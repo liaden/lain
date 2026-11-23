@@ -35,7 +35,7 @@ module Lain
           @repo_root = repo_root
           @root = root
           @shell_out_factory = shell_out_factory
-          @git = Checkout.of(repo_root, shell_out_factory:)
+          @git = WalkedCheckout.of(repo_root, shell_out_factory:)
           @pins = "#{PINS}/#{paths.project_hash(root)}"
         end
 
@@ -182,9 +182,12 @@ module Lain
         def cloned(path)
           hooks = File.readlines(Guard.record(path), chomp: true)[1]
           configs = [*carried, "core.hooksPath=#{hooks}"].flat_map { |pair| ["--config", pair] }
-          @git.run("clone", "--quiet", "--shared", "--no-checkout", "--no-tags", "--single-branch", *configs, "--",
-                   @repo_root, path)
+          clerk(path).run("clone", "--quiet", "--shared", "--no-checkout", "--no-tags", "--single-branch", *configs,
+                          "--", @repo_root, path)
         end
+
+        # The clone runs outside the pinned project: a pinned git dir would become the clone's own.
+        def clerk(path) = Checkout.of(File.dirname(path), shell_out_factory: @shell_out_factory)
 
         def carried
           IDENTITY.filter_map do |key|

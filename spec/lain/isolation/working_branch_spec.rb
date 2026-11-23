@@ -92,6 +92,13 @@ RSpec.describe Lain::Isolation::WorkingBranch, :seam do
       expect(described_class.checked_out(repo_root: @repo_root).name).to eq("feat")
     end
 
+    it "names the branch when the config names a work tree whose parent is missing" do
+      run_git(@repo_root, "switch", "-q", "-c", "feat")
+      SeedRepo.git(@repo_root, "config", "core.worktree", File.join(File.dirname(@repo_root), "gone", "missing"))
+
+      expect(described_class.checked_out(repo_root: @repo_root).name).to eq("feat")
+    end
+
     it "answers the branch's tip as a full SHA" do
       run_git(@repo_root, "switch", "-q", "-c", "feat")
 
@@ -439,7 +446,7 @@ RSpec.describe Lain::Isolation::WorkingBranch, :seam do
       real = Lain::Shell::Out.public_method(:new)
       seen = []
       counting = lambda do |*args, **kwargs|
-        seen << args.drop(3)
+        seen << args.drop(5)
         real.call(*args, **kwargs)
       end
       held_names = %r{\Arefs/heads/lain(/issue(/demo)?)?\z}

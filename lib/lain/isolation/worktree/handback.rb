@@ -361,7 +361,7 @@ module Lain
         #   dozen times per handback
         def initialize(base:, repo_root: Dir.pwd, journal: Channel::Null.instance, strategy: MergeStrategy::DEFAULT,
                        shell_out_factory: Shell::Out.public_method(:new))
-          @parent = Checkout.of(File.expand_path(repo_root), shell_out_factory:)
+          @parent = WalkedCheckout.of(File.expand_path(repo_root), shell_out_factory:)
           @journal = journal
           @strategy = strategy
           @merge = Merge.new(parent: @parent, strategy:, base:)
@@ -465,7 +465,7 @@ module Lain
 
         # Built per operation rather than held, because a stale one would name a
         # directory that has been reclaimed.
-        def checkout(lease) = Checkout.of(lease.worker_env.cwd, shell_out_factory: @shell_out_factory)
+        def checkout(lease) = WalkedCheckout.of(lease.worker_env.cwd, shell_out_factory: @shell_out_factory)
 
         # "Already has it" is asked as reachability rather than remembered from
         # the add, so a parent that moved on under a worker that committed

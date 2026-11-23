@@ -155,7 +155,7 @@ module Lain
       private
 
       def inspecting(root, layout, base, shell_out_factory)
-        git = Isolation::Checkout.of(root, shell_out_factory:)
+        git = Isolation::WalkedCheckout.of(root, shell_out_factory:)
         [Commits.new(git:, base:), Placement.new(repo_root: root, layout:, base:, shell_out_factory:),
          Epic::RedCommit.new(git:, base: base.ref)]
       end
@@ -439,7 +439,7 @@ module Lain
         def initialize(repo_root:, layout:, base:, shell_out_factory:)
           @layout = layout
           @base = base
-          @git = Isolation::Checkout.of(repo_root, shell_out_factory:)
+          @git = Isolation::WalkedCheckout.of(repo_root, shell_out_factory:)
         end
 
         # @param sha [String] the commit

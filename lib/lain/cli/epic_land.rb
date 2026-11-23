@@ -162,7 +162,7 @@ module Lain
                                                 shell_out_factory: @shell_out_factory)
       end
 
-      def checkout = Lain::Isolation::Checkout.of(@root, shell_out_factory: @shell_out_factory)
+      def checkout = Lain::Isolation::WalkedCheckout.of(@root, shell_out_factory: @shell_out_factory)
 
       def signoff = Lain::Epic::Signoff.from_journal(journals.to_a)
 

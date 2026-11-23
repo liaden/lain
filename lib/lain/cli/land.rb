@@ -144,7 +144,7 @@ module Lain
         lock.writable!
       end
 
-      def git(dir) = Isolation::Checkout.of(dir, shell_out_factory: @shell_out_factory)
+      def git(dir) = Isolation::WalkedCheckout.of(dir, shell_out_factory: @shell_out_factory)
 
       def home(root, branch)
         Isolation::MergeCoordinator::Home.for(repo_root: root, branch:, shell_out_factory: @shell_out_factory)
@@ -184,7 +184,7 @@ module Lain
       # anchor is written where the drainer reads it, after the commit is
       # fetched there from a clone that alone holds it.
       def anchored(home, ref, id)
-        here = Isolation::Checkout.of(@cwd, shell_out_factory: @shell_out_factory)
+        here = Isolation::WalkedCheckout.of(@cwd, shell_out_factory: @shell_out_factory)
         sha = here.target("#{ref}^{commit}")
         raise Error, "#{ref} names no commit in #{@cwd}" if sha.nil?
 

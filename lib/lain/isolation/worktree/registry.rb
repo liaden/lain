@@ -10,7 +10,7 @@ module Lain
       class Registry
         include Registered
 
-        # One registered worktree, with its lock read as a {LeaseLock}.
+        # One registered worktree, with its lock read as a `LeaseLock`.
         # `branch` is the full ref a checkout has out, "" when detached.
         # `seal` is the lock's reason exactly as git reported it -- what a
         # {#claim} compares, byte for byte, before anything is unlocked.
@@ -26,7 +26,7 @@ module Lain
         def initialize(repo_root:, shell_out_factory:)
           @repo_root = repo_root
           @shell_out_factory = shell_out_factory
-          @git = Checkout.of(repo_root, shell_out_factory:)
+          @git = WalkedCheckout.of(repo_root, shell_out_factory:)
           @repo_lock = RepoLock.for(repo_root)
         end
 
@@ -87,7 +87,7 @@ module Lain
           admin.empty? ? "" : File.join(admin, "locked")
         end
 
-        def at(path) = Checkout.of(path, shell_out_factory: @shell_out_factory)
+        def at(path) = WalkedCheckout.of(path, shell_out_factory: @shell_out_factory)
 
         private
 

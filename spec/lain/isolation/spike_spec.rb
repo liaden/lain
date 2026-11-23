@@ -35,6 +35,27 @@ RSpec.describe Lain::Isolation::Spike, :seam do
 
   # The spike copies what git tracks. A file the human never added is theirs
   # alone, and the workspace tells the model it is missing.
+  describe "when the checkout's config names another work tree" do
+    before do
+      @elsewhere = File.join(File.dirname(@repo), "elsewhere").tap { FileUtils.mkdir_p(_1) }
+      File.write(File.join(@elsewhere, "a.rb"), "theirs\n")
+    end
+
+    it "cuts the checkout's own tracked edit, not the other tree's" do
+      File.write(File.join(@repo, "a.rb"), "edited\n")
+      git("config", "core.worktree", @elsewhere)
+
+      expect(File.read(File.join(checkout, "a.rb"))).to eq("edited\n")
+    end
+
+    it "cuts the checkout's own edit when the named tree's parent is missing" do
+      File.write(File.join(@repo, "a.rb"), "edited\n")
+      git("config", "core.worktree", File.join(File.dirname(@repo), "gone", "missing"))
+
+      expect(File.read(File.join(checkout, "a.rb"))).to eq("edited\n")
+    end
+  end
+
   it "leaves an untracked file behind" do
     File.write(File.join(@repo, "scratch.txt"), "mine\n")
 

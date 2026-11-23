@@ -73,7 +73,7 @@ module Lain
       def reaper(repo, journal)
         @gc_factory.call(repo_root: repo, root: IsolationBackend.worktree_root(repo, paths: @paths),
                          retain_days: @config.call(root: @root, paths: @paths).isolation.retain_days, journal:,
-                         trunk: Isolation::Checkout.of(repo).trunk)
+                         trunk: Isolation::WalkedCheckout.of(repo).trunk)
       end
 
       def journaled(repo)

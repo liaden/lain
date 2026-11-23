@@ -256,7 +256,7 @@ module Lain
           # @param shell_out_factory [#call] builds the git subprocess runner
           def initialize(repo_root:, path:, branch:, process_table: Lain::Isolation::LeaseLock::ProcessTable.new,
                          shell_out_factory: Lain::Shell::Out.public_method(:new))
-            @git = Lain::Isolation::Checkout.of(repo_root, shell_out_factory:)
+            @git = Lain::Isolation::WalkedCheckout.of(repo_root, shell_out_factory:)
             @registry = Lain::Isolation::Worktree::Registry.new(repo_root:, shell_out_factory:)
             @path = path
             @branch = branch
@@ -287,7 +287,8 @@ module Lain
           # driving its epic twice does not accumulate worktrees.
           def standing?
             Dir.exist?(@path) &&
-              Lain::Isolation::Checkout.of(@path, shell_out_factory: @shell_out_factory).symbolic_head == @branch.ref
+              Lain::Isolation::WalkedCheckout.of(@path,
+                                                 shell_out_factory: @shell_out_factory).symbolic_head == @branch.ref
           end
 
           def add
@@ -683,7 +684,7 @@ module Lain
           @working_branch ||= Lain::Isolation::WorkingBranch.epic(slug, repo_root: @root)
         end
 
-        def parent = @parent ||= Lain::Isolation::Checkout.of(@root)
+        def parent = @parent ||= Lain::Isolation::WalkedCheckout.of(@root)
 
         def worktree_root = IsolationBackend.worktree_root(@root, paths: @paths)
 
@@ -1809,9 +1810,9 @@ module Lain
         def tests_tree?(path) = @layout.mapping.test_trees.any? { |tree| path.start_with?("#{tree}/") }
 
         def dirty(root)
-          Lain::Isolation::Checkout.of(root, shell_out_factory: @shell_out_factory)
-                                   .out("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
-                                   .split("\0").map { |entry| entry[3..] }
+          Lain::Isolation::WalkedCheckout.of(root, shell_out_factory: @shell_out_factory)
+                                         .out("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+                                         .split("\0").map { |entry| entry[3..] }
         end
 
         # The newest commit past `since` carrying exactly this step's message,
@@ -1819,7 +1820,7 @@ module Lain
         def earlier(root, target, digest, since)
           return unless File.file?(File.join(root, target))
 
-          git = Lain::Isolation::Checkout.of(root, shell_out_factory: @shell_out_factory)
+          git = Lain::Isolation::WalkedCheckout.of(root, shell_out_factory: @shell_out_factory)
           wanted = message(target, digest)
           git.out("log", "--first-parent", "--format=%H%x00%s", "#{since}..HEAD").split("\n")
              .map { |line| line.split("\0", 2) }
@@ -1847,8 +1848,8 @@ module Lain
         def ran(target, worker_env) = @harness.call(worker_env.cwd).run(worker_env, paths: [target])
 
         def branch_of(worker_env)
-          Lain::Isolation::Checkout.of(worker_env.cwd, shell_out_factory: @shell_out_factory)
-                                   .symbolic_head.delete_prefix("refs/heads/")
+          Lain::Isolation::WalkedCheckout.of(worker_env.cwd, shell_out_factory: @shell_out_factory)
+                                         .symbolic_head.delete_prefix("refs/heads/")
         end
 
         # The target and the module registrations alone, even when the child left other files, so the red
@@ -1856,7 +1857,7 @@ module Lain
         # commit fails by design: a hook that runs the suite would refuse
         # exactly the state this step exists to record.
         def commit(root, record, registered = [])
-          git = Lain::Isolation::Checkout.of(root, shell_out_factory: @shell_out_factory)
+          git = Lain::Isolation::WalkedCheckout.of(root, shell_out_factory: @shell_out_factory)
           paths = [record.target, *registered]
           committed!(git.run("add", "--", *paths))
           committed!(git.run("commit", "--no-verify", "-q", "-m", message(record.target, record.criteria_digest),

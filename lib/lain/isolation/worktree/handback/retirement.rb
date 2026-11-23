@@ -122,7 +122,7 @@ module Lain
             # of it next is asked there.
             def head_of(lease)
               dir = lease.worker_env.cwd
-              head = Checkout.of(dir, shell_out_factory: @shell_out_factory).head
+              head = WalkedCheckout.of(dir, shell_out_factory: @shell_out_factory).head
               raise SelfSync::Failed, "git rev-parse HEAD failed in #{dir}" unless Shell::Out.ok?(head)
 
               head.stdout.strip.tap { |commit| @parent.fold_in!(dir, commit, error: SelfSync::Failed) }
@@ -196,7 +196,7 @@ module Lain
                         retries: 1, checks: Checked::Unchecked)
             base = isolation.base
             new(sync: Checked.new(checks:, sync: SelfSync.new(base:, strategy:, retries:)), journal:, strategy:,
-                anchor: Anchor.new(parent: Checkout.of(isolation.repo_root), base:))
+                anchor: Anchor.new(parent: WalkedCheckout.of(isolation.repo_root), base:))
           end
 
           # @param sync [#call, #editorless] {SelfSync}, or {Checked} around one

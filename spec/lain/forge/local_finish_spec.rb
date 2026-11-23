@@ -60,6 +60,23 @@ RSpec.describe Lain::Forge::LocalFinish, :seam do
       expect(worktrees.size).to eq(1)
     end
 
+    it "merges into the project's own tree when the config names another work tree" do
+      elsewhere = File.join(File.dirname(root), "elsewhere").tap { FileUtils.mkdir_p(_1) }
+      git("config", "core.worktree", elsewhere)
+
+      answer = finish
+
+      expect([answer.ok?, File.read(File.join(root, "NEW")), Dir.children(elsewhere)])
+        .to eq([true, "added by the epic\n", []])
+    end
+
+    it "still reads the project's own state when the named tree's parent is missing" do
+      sha = head("epic/frugirl-mvp")
+      git("config", "core.worktree", File.join(File.dirname(root), "gone", "missing"))
+
+      expect(finish(sha:)).to be_ok
+    end
+
     it "pushes nothing, runs no forge command and checks out no second worktree" do
       finish
 

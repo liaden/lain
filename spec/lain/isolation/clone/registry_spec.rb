@@ -48,6 +48,44 @@ RSpec.describe Lain::Isolation::Clone::Registry, :seam do
     expect(entry.lock).to be_a(Lain::Isolation::LeaseLock::Retained)
   end
 
+  describe "cutting a clone of a project whose own config is hostile" do
+    def cut_state(name, commit)
+      clone = File.join(@root, name)
+      answer = registry.add(clone, commit, reason: "held")
+      git = ->(*args) { SeedRepo.git(clone, *args).stdout }
+      [Lain::Shell::Out.ok?(answer), git.call("rev-parse", "HEAD").strip, git.call("for-each-ref"),
+       git.call("ls-tree", "-r", "HEAD"), File.read(File.join(clone, ".git", "objects", "info", "alternates")),
+       git.call("config", "remote.origin.url").strip]
+    end
+
+    {
+      "core.worktree naming another directory" => ->(spec) { ["core.worktree", spec.elsewhere] },
+      "core.worktree whose parent is missing" => ->(spec) { ["core.worktree", File.join(spec.elsewhere, "gone", "x")] },
+      "core.bare set" => ->(_spec) { %w[core.bare true] }
+    }.each do |label, setting|
+      it "cuts the same clone as a clean project does with #{label}" do
+        commit = tip
+        clean = cut_state("clean", commit)
+        SeedRepo.git(@upstream, "config", *setting.call(self))
+
+        expect(cut_state("hostile", commit)).to eq(clean)
+      end
+    end
+  end
+
+  it "refuses to clone from a root below the repository's top, as git does" do
+    below = File.join(@upstream, "pkg").tap { FileUtils.mkdir_p(_1) }
+    below_registry = described_class.new(repo_root: below, root: @root,
+                                         shell_out_factory: Lain::Shell::Out.public_method(:new))
+
+    expect(Lain::Shell::Out.ok?(below_registry.add(path, tip, reason: "held"))).to be(false)
+    expect(File.exist?(path)).to be(false)
+  end
+
+  def elsewhere
+    File.join(@base, "elsewhere").tap { FileUtils.mkdir_p(_1) && File.write(File.join(_1, "other.txt"), "x\n") }
+  end
+
   it "reads an unlocked clone as unlocked, and refuses a second lock as git refuses one" do
     registry.add(path, tip, reason: "first")
     registry.unlock(path)

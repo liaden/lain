@@ -27,7 +27,7 @@ module Lain
     # untracked keeps the tree, so what goes is only what a branch holds.
     #
     # A LIVE LEASE IS NEVER TOUCHED. Liveness is read off the checkout's own
-    # {LeaseLock}, never off a journal, which a run may not have kept. A lock
+    # `LeaseLock`, never off a journal, which a run may not have kept. A lock
     # lain cannot parse, or one taken on another host, is kept too.
     #
     # EXPIRY NEVER LOSES WORK. A checkout past `retain_days` goes only after its
@@ -77,7 +77,7 @@ module Lain
         repo_root = File.expand_path(repo_root)
         clones = Clone::Registry.new(repo_root:, root: File.expand_path(root), shell_out_factory:)
         registry = Registries.new(Worktree::Registry.new(repo_root:, shell_out_factory:), clones)
-        repo = Repo.new(Checkout.of(repo_root, shell_out_factory:), trunk:)
+        repo = Repo.new(WalkedCheckout.of(repo_root, shell_out_factory:), trunk:)
         # In this order: expiring a checkout writes anchors, which the anchor
         # pass then reports on in the same run, and removing a clone drops its pin.
         @passes = [Checkouts.new(registry:, repo:, root:, table: process_table, clock:, retain_days:,
@@ -211,7 +211,7 @@ module Lain
 
         def initialize(dir, shell_out_factory:)
           @dir = dir
-          @git = Checkout.of(dir, shell_out_factory:)
+          @git = WalkedCheckout.of(dir, shell_out_factory:)
         end
 
         # The working state's first parent is HEAD and its second is the
@@ -349,8 +349,8 @@ module Lain
         # or unreadable proves nothing, and what gc cannot judge it keeps,
         # which `retain_days` still bounds.
         def moved?(entry)
-          shell = Checkout.of(entry.path, shell_out_factory: @shell_out_factory)
-                          .run("reflog", "show", "--format=%H", "HEAD")
+          shell = WalkedCheckout.of(entry.path, shell_out_factory: @shell_out_factory)
+                                .run("reflog", "show", "--format=%H", "HEAD")
           Shell::Out.ok?(shell) && shell.stdout.split("\n").any? { |commit| commit != entry.head }
         end
 

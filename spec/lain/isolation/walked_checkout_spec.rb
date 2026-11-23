@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "ripper"
 require "tmpdir"
 
 RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
@@ -10,6 +11,18 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
 
   let(:root) { File.join(@base, "repo") }
   let(:elsewhere) { File.join(@base, "elsewhere") }
+  # Every lib file that opens `Checkout` without the pin, and why:
+  # - walked_checkout.rb and clone/guard.rb are the pin itself and the clone's own pin;
+  # - spool.rb opens a git dir with no tree, chores/runner.rb a lease's own clone, tools/subagent.rb the repository
+  #   an `extends` dir names;
+  # - clone/registry.rb runs `git clone` beside the clone, because a pinned git dir would become the clone's own so
+  #   that none is cut; every other call it makes over the project is pinned;
+  # - review/source/{local_branch,github_pr}.rb mean `LocalBranch::Checkout`, a different class.
+  let(:opens_unpinned) do
+    %w[isolation/walked_checkout.rb isolation/clone/guard.rb isolation/merge_coordinator/spool.rb
+       isolation/clone/registry.rb chores/runner.rb tools/subagent.rb review/source/local_branch.rb
+       review/source/github_pr.rb].sort
+  end
   # One place builds the pin, so a site cannot drift from it. These 2 files name git's options to read a
   # command's words, never to build one.
   let(:parses_git_words) { %w[shell/named.rb approval/disclosure.rb] }
@@ -102,5 +115,20 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
                  .map { _1.delete_prefix("#{lib}/") }
 
     expect(spelled - parses_git_words).to eq(["isolation/walked_checkout.rb"])
+  end
+
+  it "is how every lib site opens a checkout, bar the ones named above" do
+    lib = File.expand_path("../../../lib/lain", __dir__)
+    opened = Dir.glob(File.join(lib, "**", "*.rb")).select { opens_checkout?(File.read(_1)) }
+                .map { _1.delete_prefix("#{lib}/") }.sort
+
+    expect(opened).to eq(opens_unpinned)
+  end
+
+  # Lexed, so a comment that mentions `Checkout.of` is not a site.
+  def opens_checkout?(source)
+    Ripper.lex(source).map { _1[1..2] }.each_cons(3).any? do |(const, name), (dot, _), (_, call)|
+      const == :on_const && name == "Checkout" && dot == :on_period && call.match?(/\A(?:of|new)\z/)
+    end
   end
 end

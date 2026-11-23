@@ -17,8 +17,8 @@ module Lain
       # @return [String]
       # @raise [Lain::Error] when repo_root is in no repository, or in a bare one
       def self.main_root(repo_root, shell_out_factory: Shell::Out.public_method(:new))
-        listed = Checkout.of(File.expand_path(repo_root), shell_out_factory:)
-                         .run("worktree", "list", "--porcelain", "-z")
+        listed = WalkedCheckout.of(File.expand_path(repo_root), shell_out_factory:)
+                               .run("worktree", "list", "--porcelain", "-z")
         raise Error, "#{repo_root} is in no git repository, so it has no main worktree" unless
           Shell::Out.ok?(listed)
 

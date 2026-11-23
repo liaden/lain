@@ -153,7 +153,7 @@ module Lain
         Shell::Out.ok?(shell) ? "" : format(UNDELETED, branch: origin.branch, reason: said(shell))
       end
 
-      def checkout(dir) = Checkout.of(dir, shell_out_factory: @shell_out_factory)
+      def checkout(dir) = WalkedCheckout.of(dir, shell_out_factory: @shell_out_factory)
 
       def said(shell) = Utf8.legible(shell.stderr).strip
 

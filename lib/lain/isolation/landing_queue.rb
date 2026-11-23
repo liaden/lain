@@ -125,7 +125,7 @@ module Lain
       # @param retries [Integer] `rebase_retries`: how many times a stale worker
       #   is asked to re-sync; 0 asks none
       # @param verify [#call] `call(candidate)` answering a {Verification} for
-      #   a {Candidate}; called once per run in which anything landed
+      #   a `Candidate`; called once per run in which anything landed
       # @param notice [#call] told who holds the branch's landing drain, or the
       #   parent checkout's lock, when a landing waits on it for long
       # @param shell_out_factory [#call] builds the subprocess runner
@@ -136,7 +136,7 @@ module Lain
 
         root = File.expand_path(repo_root)
         @desk = desk
-        @probe = Probe.new(parent: Checkout.of(root, shell_out_factory:), strategy: @desk.strategy)
+        @probe = Probe.new(parent: WalkedCheckout.of(root, shell_out_factory:), strategy: @desk.strategy)
         @retries = Integer(retries)
         @verify = verify
         @notice = notice

@@ -3,7 +3,7 @@
 module Lain
   module Forge
     # A finished epic's working branch merged into the default branch of this
-    # repository, with no remote and no pull request: {Landing}'s job for a
+    # repository, with no remote and no pull request: `Landing`'s job for a
     # project that has nowhere to push. {LocalLanding} lands an issue onto the
     # epic branch; this lands the epic branch onto the default one.
     #
@@ -30,7 +30,7 @@ module Lain
       # @param shell_out_factory [#call] every git subprocess
       def initialize(root:, shell_out_factory: Shell::Out.public_method(:new))
         @root = root
-        @checkout = Isolation::Checkout.of(root, shell_out_factory:)
+        @checkout = Isolation::WalkedCheckout.of(root, shell_out_factory:)
       end
 
       # @param slug [String] the epic whose `epic/<slug>` merges

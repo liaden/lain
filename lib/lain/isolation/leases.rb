@@ -39,7 +39,7 @@ module Lain
     #
     # The SPELLING of the id is not here: {Lain::Supervisor} numbers the actors
     # an operator adopts off a sequence this one cannot see, and the two lanes
-    # must not be able to name one resource, so {WorkerId} owns both spellings
+    # must not be able to name one resource, so `WorkerId` owns both spellings
     # and the proof that they cannot meet. This object owns only the sequence
     # its own lane counts along.
     #
@@ -210,7 +210,7 @@ module Lain
 
       # @param backend [#acquire] the {Isolation} backend a dispatch leases
       #   from; the shared-process baseline by default, whose lease is
-      #   {WorkerEnv.default} and whose release reclaims nothing -- which is
+      #   `WorkerEnv.default` and whose release reclaims nothing -- which is
       #   what lets every spawn lease unconditionally
       # @param handoff [#reclaim, #surrender] how a lease is given back. A
       #   worker's commits are never optional, and a bare release deletes a
@@ -386,7 +386,7 @@ module Lain
           .each { |args| git.run!(*args, error: Unrestored) }
       end
 
-      def checkout(path) = Checkout.of(path, shell_out_factory: @shell_out_factory)
+      def checkout(path) = WalkedCheckout.of(path, shell_out_factory: @shell_out_factory)
 
       # The surrender runs here for a StandardError, so its report can ride the
       # error the parent reads; the `ensure` then finds the lease released.

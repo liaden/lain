@@ -3,7 +3,7 @@
 module Lain
   module CLI
     # `lain epic finish [SLUG]`: take an epic whose every issue is done to main
-    # as ONE pull request. {Forge::Landing} promotes `epic/<slug>`, opens the
+    # as ONE pull request. `Forge::Landing` promotes `epic/<slug>`, opens the
     # pull request against main, merges it and deletes the remote branch. The
     # local branch stays: worktree gc reaps it once main holds it. Returns a
     # {Said} and prints nothing.
@@ -194,7 +194,7 @@ module Lain
 
       def tip(epic_slug)
         branch = "epic/#{epic_slug}"
-        checkout = Lain::Isolation::Checkout.of(@root, shell_out_factory: @shell_out_factory)
+        checkout = Lain::Isolation::WalkedCheckout.of(@root, shell_out_factory: @shell_out_factory)
         if checkout.target("refs/heads/#{branch}").nil?
           raise NoBranch, "there is no #{branch} branch in #{@root} -- #{@finisher.untouched}"
         end
@@ -224,7 +224,7 @@ module Lain
         Said.new(text: lines.join("\n"), status: answer.ok? ? 0 : 1)
       end
 
-      # Read leniently because the producers differ: {Forge::Landing}'s
+      # Read leniently because the producers differ: `Forge::Landing`'s
       # conflict carries a `state`, a {Forge::Gh} refusal a `message`, a
       # {Forge::Promotion} refusal both.
       def stopped(epic_slug, answer)
@@ -235,7 +235,7 @@ module Lain
     end
 
     class EpicFinish
-      # The epic to main as one pull request through {Forge::Landing}. Every
+      # The epic to main as one pull request through `Forge::Landing`. Every
       # run folds this epic's own forge records, so a run that stopped
       # continues from what the journal and the remote agree on.
       class Remote
@@ -267,7 +267,7 @@ module Lain
         private
 
         def remote?
-          checkout = Lain::Isolation::Checkout.of(@root, shell_out_factory: @shell_out_factory)
+          checkout = Lain::Isolation::WalkedCheckout.of(@root, shell_out_factory: @shell_out_factory)
           !checkout.out("remote").strip.empty?
         end
 
