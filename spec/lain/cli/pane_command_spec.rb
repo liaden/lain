@@ -154,6 +154,74 @@ RSpec.describe Lain::CLI::PaneCommand do
     end
   end
 
+  # A warm spawner forks the pane's program instead of a boot; the pane client asks it, and execs
+  # today's command when nothing answers.
+  describe ".launch" do
+    let(:client) { File.join(Lain::Paths::Shipped::GEM_ROOT, "exe", "lain-pane") }
+    let(:socket) { Lain::Paths.new(env: SpecHome.env("XDG_RUNTIME_DIR" => "/run/user/1")).spawner_socket }
+    let(:on) { { "XDG_RUNTIME_DIR" => "/run/user/1" } }
+
+    def esc(word) = Shellwords.escape(word)
+
+    it "execs the pane client by absolute paths, with today's command as its fallback and the shell's" do
+      expect(described_class.launch("/opt/my lain/exe/lain", %w[chat --fork], env: on, host_os: "linux-gnu"))
+        .to eq("test -x #{esc(RbConfig.ruby)} && test -f #{esc(client)} && " \
+               "exec #{esc(RbConfig.ruby)} #{esc(client)} #{esc(socket)} -- /opt/my\\ lain/exe/lain chat --fork; " \
+               "exec /opt/my\\ lain/exe/lain chat --fork")
+    end
+
+    it "keeps today's exec when the daemon is switched off" do
+      expect(described_class.launch("/opt/lain", %w[chat], env: on.merge("LAIN_DAEMON" => "off"),
+                                                           host_os: "linux-gnu"))
+        .to eq("exec /opt/lain chat")
+    end
+
+    it "keeps today's exec for a program named by PATH, which no spawner can vouch for" do
+      expect(described_class.launch("lain", %w[chat], env: on, host_os: "linux-gnu")).to eq("exec lain chat")
+    end
+
+    it "keeps today's exec away from Linux, where no spawner listens for panes" do
+      expect(described_class.launch("/opt/lain", %w[chat], env: on, host_os: "darwin23.4.0"))
+        .to eq("exec /opt/lain chat")
+    end
+
+    it "runs today's command when the pane client is missing" do
+      line = described_class.launch("/bin/echo", %w[today], env: on, host_os: "linux-gnu",
+                                                            client: "/nonexistent/lain-pane")
+      out, = Open3.capture2("/bin/sh", "-c", line)
+
+      expect(out).to eq("today\n")
+    end
+
+    it "runs today's command when the Ruby it names is missing" do
+      allow(RbConfig).to receive(:ruby).and_return("/nonexistent/bin/ruby")
+      line = described_class.launch("/bin/echo", %w[today], env: on, host_os: "linux-gnu")
+      out, = Open3.capture2("/bin/sh", "-c", line)
+
+      expect(out).to eq("today\n")
+    end
+
+    # The pane's PATH is whatever tmux handed it, so nothing on the line may be found through it.
+    it "reaches today's command through the real pane client with no spawner and a PATH that finds nothing" do
+      Dir.mktmpdir("pane launch") do |dir|
+        line = described_class.launch("/bin/echo", %w[today], env: { "XDG_RUNTIME_DIR" => dir },
+                                                              host_os: "linux-gnu")
+        out, = Open3.capture2({ "PATH" => "/nonexistent", "RUBYOPT" => nil }, "/bin/sh", "-c", line,
+                              unsetenv_others: true)
+
+        expect(out).to eq("today\n")
+      end
+    end
+
+    it "is the last step of the command .call builds" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("LAIN_DAEMON").and_return(nil)
+
+      expect(described_class.call("chat")).to end_with(described_class.launch(described_class.launcher, %w[chat]))
+        .and include("&& exec #{esc(RbConfig.ruby)} #{esc(client)} ")
+    end
+  end
+
   # exe/lain sets up its own bundle from a cache; bundler's -r in RUBYOPT, which a pane inherits from
   # the tmux server, would make every pane pay for bundler/setup before the exe's first line.
   describe ".bundle_exports" do

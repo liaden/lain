@@ -80,15 +80,24 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
     pid
   end
 
-  # The program's pid, with the program and its waiter on the cleanup list.
+  # The program's pid, acknowledged as a pane's client does, with the program and its waiter on the cleanup list.
   def forked(conn)
-    pid = answer(conn).fetch("pid")
+    pid = acked(conn)
     waiter = waiter_of(pid)
     stray(waiter) if waiter
     stray(pid)
   end
 
   def waiter_of(pid) = stat(pid)&.[](1)&.to_i
+
+  # The client's word that it heard the pid and will wait on it; until then the program does not start.
+  def acked(conn)
+    answer(conn).fetch("pid").tap { conn.puts(JSON.generate("go" => true)) }
+  end
+
+  def lain_of(root) = File.join(root, "exe", "lain")
+
+  def ruby_version = "#{RUBY_VERSION} #{RUBY_REVISION}"
 
   # A fresh spawner's listener on the same path, closed after the example.
   def rebound = described_class.listen(listening).tap { |listener| @listeners << listener }
@@ -113,8 +122,8 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
   def leader = @terminal.first
   def follower = @terminal.last
 
-  def install
-    File.join(@dir, "install").tap do |root|
+  def install(name = "install")
+    File.join(@dir, name).tap do |root|
       FileUtils.mkdir_p(File.join(root, "lib", "lain"))
       FileUtils.mkdir_p(File.join(root, "exe"))
       File.write(File.join(root, "lib", "lain.rb"), "# lain\n")
@@ -158,9 +167,12 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
 
   # As a pane's client asks: a session leader that gives its terminal up, then sends it over.
   # The connection comes back to the example, which reads the answers and can hang up.
-  def pane(argv, socket: listening, env: { "PATH" => path }, cwd: @dir)
+  def pane(argv, socket: listening, env: { "PATH" => path }, cwd: @dir,
+           program: lain_of(File.join(@dir, "install")), ruby: RbConfig.ruby, version: ruby_version)
     ours, theirs = UNIXSocket.pair
-    @pids << fork { ask_as_client(socket, theirs, "argv" => argv, "env" => env, "cwd" => cwd) }
+    fields = { "argv" => argv, "env" => env, "cwd" => cwd, "program" => program, "ruby" => ruby,
+               "ruby_version" => version }
+    @pids << fork { ask_as_client(socket, theirs, fields) }
     theirs.close
     raise "the client never connected" unless ours.wait_readable(patience)
 
@@ -262,6 +274,18 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
       expect(File.read(hung)).to eq("HUP")
     end
 
+    # A program that outlives a hang-up, as a chat that closes gracefully does, so only never starting it holds.
+    it "starts no program for a client that hangs up before it acknowledges the pid" do
+      hosted(program, setup: -> { Signal.trap("HUP", "IGNORE") })
+      conn = pane(%w[report])
+      pid = answer(conn).fetch("pid")
+
+      conn.close
+
+      Timeout.timeout(patience) { sleep 0.01 while stat(pid) }
+      expect(File.exist?(facts)).to be(false)
+    end
+
     it "answers a request that is not 1 JSON object with an error, forking nothing" do
       hosted(program)
       conn = UNIXSocket.new(listening)
@@ -270,6 +294,60 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
 
       expect(answer(conn).keys).to eq(["error"])
       expect(File.exist?(facts)).to be(false)
+    end
+  end
+
+  # A program a client names is forked only from the install and Ruby that would have run it by
+  # exec; any other is answered stale, so the client execs its own.
+  describe "a client of another install" do
+    it "is answered stale, forking nothing, while the spawner goes on serving its own" do
+      hosted(program)
+
+      other = pane(%w[report], program: lain_of(install("other")))
+
+      expect(answer(other)).to eq("stale" => true)
+      expect(File.exist?(facts)).to be(false)
+      expect(answer(pane(%w[exit 0], program: File.join(@dir, "install", "..", "install", "exe", "lain"))))
+        .to include("pid")
+    end
+
+    it "is answered stale for a program that is not a path to a file" do
+      hosted(program)
+
+      expect(answer(pane(%w[report], program: "lain"))).to eq("stale" => true)
+      expect(File.exist?(facts)).to be(false)
+    end
+
+    it "is answered stale for a relative program, even one that names its own exe/lain from its cwd" do
+      hosted(program, setup: -> { Dir.chdir(File.join(@dir, "install")) })
+
+      expect(answer(pane(%w[report], program: "exe/lain"))).to eq("stale" => true)
+      expect(File.exist?(facts)).to be(false)
+    end
+
+    it "refuses a NUL in a path as misshapen, and goes on serving" do
+      hosted(program)
+
+      expect(answer(pane(%w[report], program: "#{lain_of(File.join(@dir, "install"))}\0")).keys).to eq(["error"])
+      expect(answer(pane(%w[report], ruby: "#{RbConfig.ruby}\0")).keys).to eq(["error"])
+      expect(answer(pane(%w[exit 0]))).to include("pid")
+    end
+
+    it "is answered stale for another Ruby" do
+      hosted(program)
+
+      expect(answer(pane(%w[report], ruby: "/bin/sh"))).to eq("stale" => true)
+      expect(answer(pane(%w[report], version: "0.0.0 0"))).to eq("stale" => true)
+      expect(File.exist?(facts)).to be(false)
+    end
+
+    it "is told a request that does not name its program and Ruby is misshapen" do
+      hosted(program)
+      conn = UNIXSocket.new(listening)
+      conn.puts(JSON.generate("argv" => [], "env" => {}, "cwd" => @dir))
+      conn.send_io(follower)
+
+      expect(answer(conn).keys).to eq(["error"])
     end
   end
 
@@ -428,9 +506,10 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
       Timeout.timeout(patience) { sleep 0.01 until File.socket?(socket) }
       shown = drained(leader)
 
-      conn = pane(%w[help], socket:, env: spawner_env(home).merge("PATH" => path))
+      conn = pane(%w[help], socket:, env: spawner_env(home).merge("PATH" => path),
+                            program: lain_of(Lain::Paths::Shipped::GEM_ROOT))
 
-      pid = answer(conn).fetch("pid")
+      pid = acked(conn)
       expect(answer(conn)).to eq("pid" => pid, "status" => 0)
       fds = held(@pids.first)
       expect(fds.first(3)).to eq([File::NULL, File::NULL, File.join(@dir, "spawner.err")])

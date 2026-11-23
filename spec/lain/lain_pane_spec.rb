@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "json"
 require "open3"
 require "pty"
 require "rbconfig"
@@ -133,22 +135,127 @@ RSpec.describe "exe/lain-pane", :seam do
     expect(out).to eq("")
   end
 
-  it "exits with the status the spawner relays, under a pty, from a real spawner" do
-    skip "this host cannot fork" unless Process.respond_to?(:fork)
+  # An install whose exe/lain, run by exec, says so; forked, the spawner's starter runs instead.
+  def install(name)
+    File.join(@dir, name).tap do |root|
+      FileUtils.mkdir_p(File.join(root, "lib"))
+      FileUtils.mkdir_p(File.join(root, "exe"))
+      File.write(File.join(root, "exe", "lain"), "#!/bin/sh\necho fallback \"$@\"\n")
+      File.chmod(0o755, File.join(root, "exe", "lain"))
+    end
+  end
+
+  def lain_of(root) = File.join(root, "exe", "lain")
+
+  # A real spawner forked from this process, serving panes for `root`; returns its pid and the daemon's end.
+  def real_spawner(root, starter, setup: -> {})
     ours, theirs = UNIXSocket.pair
     listener = Lain::Daemon::Spawner::PaneListener.listen(sock)
     @pids << fork do
       ours.close
-      Lain::Daemon::Spawner.new(socket: theirs, starter: ->(argv) { exit(argv.first.to_i) },
-                                pane_listener: listener).call
+      setup.call
+      Lain::Daemon::Spawner.new(socket: theirs, starter:, root:, pane_listener: listener).call
     end
     theirs.close
     listener.forget
+    [@pids.last, ours]
+  end
 
-    reader, _writer, pid = PTY.spawn(env, RbConfig.ruby, client, sock, "--", "lain", "3")
+  def run_request(argv)
+    JSON.generate("argv" => argv, "env" => { "PATH" => ENV.fetch("PATH") }, "cwd" => @dir,
+                  "log" => File.join(@dir, "run.log"))
+  end
+
+  def answered(conn)
+    raise "no answer came" unless conn.wait_readable(patience)
+
+    JSON.parse(conn.gets)
+  end
+
+  # Children of `pid` still running; a zombie has ended.
+  def live_children(pid)
+    Dir.glob("/proc/[0-9]*/stat").filter_map do |file|
+      fields = File.read(file).split(") ").last.split
+      file[/\d+/].to_i if fields[1].to_i == pid && fields[0] != "Z"
+    rescue SystemCallError
+      nil
+    end
+  end
+
+  it "exits with the status the spawner relays, under a pty, from a real spawner" do
+    skip "this host cannot fork" unless Process.respond_to?(:fork)
+    root = install("ours")
+    real_spawner(root, ->(argv) { exit(argv.first.to_i) })
+
+    reader, _writer, pid = PTY.spawn(env, RbConfig.ruby, client, sock, "--", lain_of(root), "3")
     status = Timeout.timeout(patience) { Process.wait2(pid).last }
+    out = drained(reader)
     reader.close
 
-    expect(status.exitstatus).to eq(3)
+    expect([status.exitstatus, out]).to eq([3, ""])
+  end
+
+  it "runs its own fallback when the spawner serves another install" do
+    skip "this host cannot fork" unless Process.respond_to?(:fork)
+    real_spawner(install("theirs"), ->(_argv) { exit 3 })
+
+    out, status = in_pty(lain_of(install("ours")), "x")
+
+    expect([out.strip, status]).to eq(["fallback x", 0])
+  end
+
+  it "names its program and its Ruby in the request" do
+    asked = Queue.new
+    server = UNIXServer.new(sock)
+    Thread.new do
+      conn = server.accept
+      said = +""
+      said << conn.recvmsg(4096, scm_rights: true).first until said.include?("\n")
+      asked << JSON.parse(said.lines.first)
+      conn.write("{\"stale\":true}\n")
+      conn.close
+    end
+
+    in_pty("echo", "x")
+
+    expect(asked.pop.slice("argv", "program", "ruby", "ruby_version"))
+      .to eq("argv" => ["x"], "program" => "echo", "ruby" => RbConfig.ruby,
+             "ruby_version" => "#{RUBY_VERSION} #{RUBY_REVISION}")
+  end
+
+  it "acknowledges the pid before it waits on the status" do
+    serving do |conn|
+      conn.write("{\"pid\":1}\n")
+      acked = conn.wait_readable(patience) && conn.gets
+      conn.write("{\"pid\":1,\"status\":#{acked ? 7 : 9}}\n")
+      conn.close
+    end
+
+    _, status = in_pty("echo", "fallback")
+
+    expect(status).to eq(7)
+  end
+
+  it "starts no program when the spawner answers only after the wait ran out, so only the fallback runs" do
+    skip "this host cannot fork" unless Process.respond_to?(:fork)
+    root = install("ours")
+    ran = File.join(@dir, "ran")
+    # A program that outlives a hang-up, as a chat that closes gracefully does, so only never starting it holds.
+    spawner, daemon = real_spawner(root, ->(argv) { File.write(ran, "") if argv == ["x"] },
+                                   setup: -> { Signal.trap("HUP", "IGNORE") })
+    Process.kill(:STOP, spawner)
+
+    reader, _writer, pid = PTY.spawn(env, RbConfig.ruby, client, sock, "--", lain_of(root), "x")
+    status = Timeout.timeout(patience) { Process.wait2(pid).last }
+    out = drained(reader)
+    Process.kill(:CONT, spawner)
+    2.times do
+      daemon.puts(run_request([]))
+      2.times { answered(daemon) }
+    end
+    Timeout.timeout(patience) { sleep 0.01 until live_children(spawner).empty? }
+    reader.close
+
+    expect([out.strip, status.exitstatus, File.exist?(ran)]).to eq(["fallback x", 0, false])
   end
 end

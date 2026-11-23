@@ -2,6 +2,7 @@
 
 require "digest"
 require "json"
+require "rbconfig"
 require "socket"
 
 module Lain
@@ -22,15 +23,21 @@ module Lain
 
       STALE = { "stale" => true }.freeze
       LOG = File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW
+      STRING = ->(value) { value.is_a?(String) }
+      # Ruby's file calls refuse a NUL with an ArgumentError, not a SystemCallError.
+      NUL_FREE = ->(value) { STRING.call(value) && !value.include?("\0") }
       # The request's fields and what each must be; a request that fails one is answered, not run.
       SHAPE = {
         "argv" => ->(value) { value.is_a?(Array) && value.all?(String) },
         "env" => ->(value) { value.is_a?(Hash) && value.all? { |name, said| [name, said].all?(String) } },
-        "cwd" => ->(value) { value.is_a?(String) },
-        "log" => ->(value) { value.is_a?(String) }
+        "cwd" => STRING,
+        "log" => STRING
       }.freeze
-      # A pane's program writes to its terminal, so it has no log.
-      PANE_SHAPE = SHAPE.except("log").freeze
+      # A pane's program writes to its terminal, so it has no log. It names the exe/lain and Ruby its
+      # client would exec instead, so a fork runs only from the same exe/lain and Ruby.
+      PANE_SHAPE = SHAPE.except("log").merge(%w[program ruby ruby_version].to_h { |field| [field, NUL_FREE] }).freeze
+      # The build a Ruby at an unchanged path can still differ by, once replaced in place.
+      RUBY_BUILD = "#{RUBY_VERSION} #{RUBY_REVISION}".freeze
 
       # @param status [Process::Status]
       # @return [Integer] the exit status, or 128 plus the signal that ended it
@@ -161,6 +168,7 @@ module Lain
         fields = JSON.parse(request.line)
         wrong = misshapen(fields, PANE_SHAPE)
         return request.refuse("error" => wrong) if wrong
+        return request.refuse(STALE) unless ours?(fields)
 
         alone!
         fork { wait_on(request, fields) }
@@ -169,23 +177,48 @@ module Lain
         request.refuse("error" => "a request is 1 JSON line: #{e.message}")
       end
 
+      # Any other install or Ruby answers stale, and its client execs its own program instead. A
+      # realpath names the file the exec would run, and the build catches a Ruby replaced in place.
+      def ours?(fields)
+        same_file?(fields.fetch("program"), File.join(@root, "exe", "lain")) &&
+          same_file?(fields.fetch("ruby"), RbConfig.ruby) && fields.fetch("ruby_version") == RUBY_BUILD
+      end
+
+      def same_file?(path, own)
+        File.absolute_path?(path) && File.realpath(path) == File.realpath(own)
+      rescue SystemCallError, ArgumentError
+        false
+      end
+
+      # The program holds until the waiter releases it, which happens only once the client has
+      # heard its pid; a client that gave up first has run its own fallback.
       def wait_on(request, fields)
         ForkedExit.new(out: $stdout, err: $stderr).call do
           Process.setsid
           leave_spawner
           alone!
-          request.relay(fork { program(request, fields) })
+          held, release = IO.pipe
+          program = fork { program(request, fields, held, release) }
+          held.close
+          request.relay(program, release)
         end
       end
 
-      def program(request, fields)
+      def program(request, fields, held, release)
         ForkedExit.new(out: $stdout, err: $stderr).call do
-          request.own_terminal { |tty| [$stdin, $stdout, $stderr].each { |stdio| stdio.reopen(tty) } }
-          Dir.chdir(fields.fetch("cwd"))
-          ENV.replace(fields.fetch("env"))
-          Config.forget!
-          @starter.call(fields.fetch("argv"))
+          release.close
+          started = held.read(1)
+          held.close
+          start_pane(request, fields) if started
         end
+      end
+
+      def start_pane(request, fields)
+        request.own_terminal { |tty| [$stdin, $stdout, $stderr].each { |stdio| stdio.reopen(tty) } }
+        Dir.chdir(fields.fetch("cwd"))
+        ENV.replace(fields.fetch("env"))
+        Config.forget!
+        @starter.call(fields.fetch("argv"))
       end
 
       def run(request)

@@ -6,11 +6,14 @@
 # program starts it execs PROGRAM ARG... unchanged. It requires nothing of lain, so its own start stays cheap.
 require "io/console"
 require "json"
+require "rbconfig"
 require "socket"
 
 TIOCSCTTY = 0x540E
 TIOCNOTTY = 0x5422
 PID_WITHIN = 2
+# The spawner forks only for the install and Ruby this fallback would run under.
+RUBY_BUILD = "#{RUBY_VERSION} #{RUBY_REVISION}".freeze
 
 socket, _, *fallback = ARGV
 abort "usage: lain-pane SOCKET -- PROGRAM ARG..." if socket.nil? || fallback.empty?
@@ -25,7 +28,9 @@ end
 
 def ask(sock, fallback)
   tty = IO.for_fd(0, autoclose: false)
-  sock.write("#{JSON.generate(argv: fallback.drop(1), env: ENV.to_h, cwd: Dir.pwd)}\n")
+  request = { argv: fallback.drop(1), env: ENV.to_h, cwd: Dir.pwd, program: fallback.first, ruby: RbConfig.ruby,
+              ruby_version: RUBY_BUILD }
+  sock.write("#{JSON.generate(request)}\n")
   begin
     $stdin.ioctl(TIOCNOTTY)
   rescue SystemCallError, IOError
@@ -45,8 +50,10 @@ rescue JSON::ParserError, SystemCallError, IOError
   false
 end
 
-# The program runs once a pid is heard, so nothing here may fall back to a second one.
+# The program starts only on this word, so a pid that came after the wait gave up starts nothing;
+# once it is said, nothing here may fall back to a second program.
 def exit_status(sock)
+  sock.write("#{JSON.generate(go: true)}\n")
   status = JSON.parse(sock.gets.to_s)["status"]
   status.is_a?(Integer) ? status : 255
 rescue JSON::ParserError, SystemCallError, IOError

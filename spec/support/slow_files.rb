@@ -13,6 +13,7 @@ module SlowFiles
     spec/e2e/cockpit_approval_spec.rb
     spec/e2e/cockpit_question_spec.rb
     spec/e2e/fork_resume_spec.rb
+    spec/e2e/forked_panes_spec.rb
     spec/e2e/session_passes_spec.rb
     spec/e2e/stop_while_busy_spec.rb
     spec/e2e/todos_drain_spec.rb

@@ -9,7 +9,8 @@ module Lain
   module Daemon
     class Spawner
       # The spawner's second socket, where a pane's client asks for its program on the pane's own
-      # terminal. A request is 1 JSON line `{argv, env, cwd}` and then the terminal by `send_io`.
+      # terminal. A request is 1 JSON line `{argv, env, cwd, program, ruby, ruby_version}` and then
+      # the terminal by `send_io`; after the pid, the client's `{"go": true}` line starts the program.
       # Every read is nonblocking and each connection has a deadline, so a client that stalls
       # never holds the loop that also serves the daemon's runs.
       class PaneListener
@@ -197,41 +198,63 @@ module Lain
             close
           end
 
-          # In the waiter: names the program, hangs it up when the client goes, and relays its
-          # exit. The waiter holds no terminal, so the pane's lives only in the program.
+          # In the waiter: names the program, starts it once the client says it heard the pid, hangs
+          # it up when the client goes, and relays its exit. The waiter holds no terminal, so the
+          # pane's lives only in the program.
           #
-          # @param program [Integer] the program's pid
+          # @param program [Integer] the program's pid, held until a byte arrives on `release`
+          # @param release [IO] closed unwritten when the client goes first, so the program never starts
           # @return [void]
-          def relay(program)
+          def relay(program, release)
             @ttys.each(&:close)
             answer("pid" => program)
-            answer("pid" => program, "status" => Spawner.exit_code(outwait(program)))
+            answer("pid" => program, "status" => Spawner.exit_code(outwait(program, release)))
+          ensure
+            release.close unless release.closed?
           end
 
           private
 
           # The CHLD trap wakes the select, so the waiter watches both ends with no thread. The
           # program is reaped only here, so the pid a hang-up signals is still the program's.
-          def outwait(program)
+          def outwait(program, release)
             ended, ending = IO.pipe
             Signal.trap("CHLD") { ending.write_nonblock(".", exception: false) }
             watched = [@conn, ended]
             until (status = Process.wait2(program, Process::WNOHANG)&.last)
               ready = IO.select(watched).first
               ended.read_nonblock(4096, exception: false)
-              hang_up(program, watched) if ready.include?(@conn) && hung_up?
+              heard(program, release, watched) if ready.include?(@conn)
             end
             status
           end
 
-          def hung_up?
-            @conn.read_nonblock(4096, exception: false).nil?
-          rescue SystemCallError
-            true
+          # Whatever the client says after its pid is its word that it waits on this program.
+          def heard(program, release, watched)
+            said = said_after_pid
+            return if said == :wait_readable
+
+            said ? start(release) : hang_up(program, release, watched)
           end
 
-          def hang_up(program, watched)
+          def said_after_pid
+            @conn.read_nonblock(4096, exception: false)
+          rescue SystemCallError
+            nil
+          end
+
+          def start(release)
+            release.write(".") unless release.closed?
+          rescue SystemCallError
+            nil
+          ensure
+            release.close unless release.closed?
+          end
+
+          def hang_up(program, release, watched)
             watched.delete(@conn)
+            return release.close unless release.closed?
+
             Process.kill(:HUP, program)
           end
         end

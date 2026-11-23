@@ -6,7 +6,8 @@ require "shellwords"
 module Lain
   module CLI
     # The one recipe for a command a tmux pane can run: the environment a pane
-    # does NOT inherit, then an exec of the launching binary. Its own class,
+    # does NOT inherit, then the pane client, which asks a warm spawner to fork
+    # the launching binary and falls back to an exec of it. Its own class,
     # promoted out of {Up}, so `/fork`'s window and `/btw`'s popup reach it
     # without depending on {Up}'s session management -- the shape its three
     # production callers already forced before this file existed on its own.
@@ -67,13 +68,42 @@ module Lain
         "#{scrubbed.map { |name| "unset #{name}; " }.join}#{bundle_exports(program:)}"
       end
 
+      # The client a pane asks a warm spawner through; it loads nothing of lain.
+      CLIENT = File.join(Paths::Shipped::GEM_ROOT, "exe", "lain-pane")
+
       # Composed per call, never a constant, because `$PROGRAM_NAME` must be
       # read when the exe runs -- under rspec it is not the lain binary.
       def self.call(*argv)
         program = launcher
-        "#{scrubs(program:)}#{gem_exports}#{lain_exports}#{runtime_exports}" \
-          "exec #{Shellwords.escape(program)} #{Shellwords.join(argv)}"
+        "#{scrubs(program:)}#{gem_exports}#{lain_exports}#{runtime_exports}#{launch(program, argv)}"
       end
+
+      # The pane client, when a spawner could be listening, asks it to fork the program onto the
+      # pane, and execs today's command when none does. Ruby and the client are named by absolute
+      # path, since the pane's PATH is whatever tmux handed it; and a shell exits on an exec that
+      # fails, so the test before it is what leaves today's command to run.
+      #
+      # @param program [String] the launching binary
+      # @param argv [Array<String>] its arguments
+      # @param env [#[]] the launching process's environment
+      # @param host_os [String] the platform; only Linux's spawner listens for panes
+      # @param client [String] the pane client
+      # @return [String] the line's last step
+      def self.launch(program, argv, env: ENV, host_os: RbConfig::CONFIG["host_os"], client: CLIENT)
+        today = "exec #{Shellwords.join([program, *argv])}"
+        return today unless forkable?(program, env, host_os)
+
+        ruby = Shellwords.escape(RbConfig.ruby)
+        socket = Paths.new(env:).spawner_socket
+        "test -x #{ruby} && test -f #{Shellwords.escape(client)} && " \
+          "exec #{ruby} #{Shellwords.join([client, socket, "--", program, *argv])}; #{today}"
+      end
+
+      # A spawner forks only the program at its own exe/lain's path, so a bare name never could.
+      def self.forkable?(program, env, host_os)
+        host_os.include?("linux") && File.absolute_path?(program) && env[Daemon::SWITCH] != Daemon::OFF
+      end
+      private_class_method :forkable?
 
       # A pane starts in `-c`, so a relative path would resolve against the wrong directory; a
       # bare name is left for the pane's PATH.
