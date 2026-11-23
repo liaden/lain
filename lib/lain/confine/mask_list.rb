@@ -321,12 +321,24 @@ module Lain
       Stamp = Data.define(:mtime, :ctime, :ino, :dev) do
         def self.of(path, stat)
           found = stat.call(path)
-          new(found.mtime.dup.freeze, found.ctime.dup.freeze, found.ino, found.dev) if found.directory?
+          from_stat(found) if found.directory?
         rescue SystemCallError
           nil
         end
 
-        def changed_at = [mtime, ctime].max
+        # Of any kind, and missing is a state too: a repository with nothing added has no index, and adding
+        # one moves it.
+        def self.entry(path, stat)
+          from_stat(stat.call(path))
+        rescue Errno::ENOENT
+          new(nil, nil, nil, nil)
+        rescue SystemCallError
+          nil
+        end
+
+        def self.from_stat(found) = new(found.mtime.dup.freeze, found.ctime.dup.freeze, found.ino, found.dev)
+
+        def changed_at = [mtime, ctime].compact.max
       end
       private_constant :Stamp
 
@@ -349,9 +361,11 @@ module Lain
 
         # @param asked_at [Time] taken before any directory is stamped
         # @param by_path [Hash{String => Stamp, nil}]
-        def initialize(asked_at, by_path)
+        # @param entries [Hash{String => Stamp, nil}] each stamped by {Stamp.entry}
+        def initialize(asked_at, by_path, entries = {})
           @asked_at = asked_at.dup.freeze
           @by_path = by_path.freeze
+          @entries = entries.freeze
           freeze
         end
 
@@ -360,9 +374,13 @@ module Lain
         # @return [Boolean] whether the directory is as this ask found it, and this ask could tell
         def settled?(path, now) = vouches?(@by_path[path], now.stamp(path))
 
-        # @param stat [#call] stamps each directory again
-        # @return [Boolean] whether every directory is as this ask found it, and this ask could tell
-        def all_settled?(stat) = @by_path.all? { |path, stamp| vouches?(stamp, Stamp.of(path, stat)) }
+        # @param stat [#call] stamps each directory and entry again
+        # @return [Boolean] whether every directory, and every entry such as the index, is as this ask found it,
+        #   and this ask could tell
+        def all_settled?(stat)
+          @entries.all? { |path, stamp| vouches?(stamp, Stamp.entry(path, stat)) } &&
+            @by_path.all? { |path, stamp| vouches?(stamp, Stamp.of(path, stat)) }
+        end
 
         # @param path [String]
         # @return [Stamp, nil]
@@ -374,7 +392,7 @@ module Lain
 
         def racy?(stamp)
           changed_at = stamp.changed_at
-          @asked_at - changed_at < (changed_at.nsec.zero? ? COARSE_TICK : FINE_TICK)
+          !changed_at.nil? && @asked_at - changed_at < (changed_at.nsec.zero? ? COARSE_TICK : FINE_TICK)
         end
       end
       private_constant :Stamps
@@ -663,6 +681,116 @@ module Lain
       end
       private_constant :Beneath
 
+      # A listing kept while nothing that could change it moved. With no `--exclude-standard`, no ignore file
+      # bears on it: only a name added, removed or renamed, which moves its directory, or a rewritten index.
+      # Every directory is stamped, not only those holding a listed name, since an empty one made by 1 call
+      # can receive a `.env` from the next. Beneath a directory the last listing named as 1 leaf, a nested
+      # repo or a submodule, only the leaf itself is: {Beneath} walks and stamps the rest. A repo can become
+      # 1 or stop being 1 with no stamp here moving, so a listing is kept only while each directory the walk
+      # stopped at or found a `.git` in is a leaf of it; the root's own repo is stamped where git judges it.
+      class Kept
+        # Never listed, so nothing beneath them is stamped.
+        UNLISTED = [".", "..", Beneath::GIT_DIR, *PRUNED_WHOLE].freeze
+        # What git reads to judge the root a repository and its work tree; each moves when a call breaks, mends
+        # or reconfigures it in place.
+        OWN_GIT = %w[HEAD config objects refs].freeze
+        OWN_GIT_HEAD = "HEAD"
+        GITFILE = /\Agitdir: (.+)$/
+
+        # Kept apart from the stamps because only the listing that follows can say whether each is a leaf.
+        Taken = Data.define(:stamps, :repos)
+
+        # Each directory is stamped before its entries are read, so one made after its parent was read moves the
+        # parent; taken before git lists, so a move while it lists shows at the next ask.
+        #
+        # @param root [String] absolute, as bytes
+        # @param index [String] the index git's tracked half is read from
+        # @param stat [#call]
+        # @param leaves [Set<String>] the last listing's names
+        # @return [Taken]
+        def self.take(root, index, stat, leaves)
+          asked_at = Time.now
+          entries = own_git(root, index, stat)
+          dirs = {}
+          repos = []
+          pending = [root]
+          until pending.empty?
+            dir = pending.pop
+            dirs[dir] = Stamp.of(dir, stat)
+            pending.concat(entered(dir, root, leaves, repos))
+          end
+          Taken.new(Stamps.new(asked_at, dirs, entries), repos.freeze)
+        end
+
+        # @return [Array<String>] the directories to stamp beneath `dir`; `dir` joins `repos` where it is a leaf
+        #   or holds a `.git`
+        def self.entered(dir, root, leaves, repos)
+          name = dir.byteslice((root.bytesize + 1)..).to_s
+          leaf = leaf?(name, leaves)
+          subdirs, git = leaf ? [[], false] : below(dir, root)
+          repos << name if leaf || (git && dir != root)
+          subdirs
+        end
+
+        # @return [Hash{String => Stamp, nil}] the index and the root's own repository, stamped
+        def self.own_git(root, index, stat)
+          git = File.join(root, Beneath::GIT_DIR)
+          [index, git, *own_git_paths(root, git)].to_h { [_1, Stamp.entry(_1, stat)] }
+        end
+
+        # A `.git` file names the real git dir, as a linked worktree's does, and its HEAD is what git judges.
+        def self.own_git_paths(root, git)
+          return OWN_GIT.map { File.join(git, _1) } if File.directory?(git)
+
+          gitdir = gitfile_target(root, git)
+          gitdir ? [File.join(gitdir, OWN_GIT_HEAD)] : []
+        end
+
+        def self.gitfile_target(root, git)
+          File.binread(git)[GITFILE, 1]&.then { File.expand_path(_1.strip, root) }
+        rescue SystemCallError
+          nil
+        end
+
+        # git lists an untracked nested repo with a trailing separator, and a submodule without one.
+        def self.leaf?(name, leaves) = leaves.include?(name) || leaves.include?("#{name}#{File::SEPARATOR}")
+
+        # Below a pruned directory's top level nothing is listed, and git lists no link's contents. A `.git` file
+        # names its repository elsewhere, so a `.git` of any kind counts.
+        #
+        # @return [Array(Array<String>, Boolean)] the directories beneath to stamp, and whether a `.git` is there
+        def self.below(dir, root)
+          pruned = dir != root && PRUNED.include?(File.basename(dir))
+          found = Dir.glob(pruned ? [Beneath::GIT_DIR] : ["*/", Beneath::GIT_DIR], File::FNM_DOTMATCH, base: dir)
+          subdirs = found.filter_map do |entry|
+            name = entry.b.chomp(File::SEPARATOR)
+            path = File.join(dir, name)
+            path if entry.end_with?(File::SEPARATOR) && !UNLISTED.include?(name) && !File.symlink?(path)
+          end
+          [subdirs, found.include?(Beneath::GIT_DIR)]
+        end
+
+        # @return [Array<String>]
+        attr_reader :names
+
+        # @param names [Array<String>] as {Listing.names} answered
+        # @param taken [Taken] before the listing ran
+        def initialize(names, taken)
+          @names = names
+          @taken = taken
+          freeze
+        end
+
+        # @param stat [#call]
+        # @return [Boolean] whether no directory and not the index moved, and the last ask could tell
+        def unmoved?(stat) = @taken.stamps.all_settled?(stat)
+
+        # @param leaves [Set<String>] this listing's names
+        # @return [Boolean] whether each directory the walk stopped at or found a `.git` in is a leaf of this listing
+        def still_leaves?(leaves) = @taken.repos.all? { Kept.leaf?(_1, leaves) }
+      end
+      private_constant :Kept
+
       # One root's listing and the masks judged from it. A failed listing keeps
       # the last masks, since an empty set would unmask everything, and says
       # it was not listed, which is what keeps a related directory unread.
@@ -843,12 +971,40 @@ module Lain
           end
         end
 
+        def listing = @kept&.unmoved?(@stat) ? @kept.names : listed_afresh
+
         # A related tree walks only where git answered that it is no repository: a timed-out listing stays unlisted.
-        def listing
+        def listed_afresh
+          @below_prunes = nil
+          index = index_path
+          taken = Kept.take(@root, index, @stat, @leaves || Set.new) if index
           shell = Listing.listed(@root, @shell_out)
           names = Listing.names(shell)
+          keep(names, taken)
           @walk_listed = names.nil? && (@walks_unlisted || (!@walk_bound.nil? && !shell.nil?))
           names || (entries if @walk_listed)
+        end
+
+        # A walk that stopped at a leaf this listing no longer names entered too little, and one that entered a
+        # repo this listing does not name as 1 leaf cannot see it become one, so the next ask lists either way.
+        def keep(names, taken)
+          @leaves = (names || []).to_set
+          kept = Kept.new(names, taken) if names && taken
+          @kept = (kept if kept&.still_leaves?(@leaves))
+        end
+
+        # Asked again once the root moved, as a `.git` made, removed or replaced there moves it.
+        def index_path
+          @index = asked_index unless @index_asked&.all_settled?(@stat)
+          @index
+        end
+
+        def asked_index
+          @index_asked = Stamps.take([@root], @stat)
+          shell = git("rev-parse", "--git-path", "index")
+          File.expand_path(shell.stdout.b.chomp, @root) if Shell::Out.ok?(shell)
+        rescue Shell::Out::Timeout, SystemCallError
+          nil
         end
 
         def bounded? = @walk_listed && !@walk_bound.nil?
@@ -895,11 +1051,14 @@ module Lain
         # git lists what lies below a pruned directory's top as the directories
         # it would walk, each masked whole at the level below the prune.
         def pruned_dirs
-          shell = git("ls-files", "-z", "-co", "--directory", "--", *PRUNES)
-          return nil unless Shell::Out.ok?(shell)
+          @below_prunes ||= listed_below_prunes
+          @below_prunes&.filter_map { pruned_mask(File.join(@root, _1)) }
+        end
 
-          below = shell.stdout.b.split("\0").filter_map { below_prune(_1) }.uniq
-          below.filter_map { pruned_mask(File.join(@root, _1)) }
+        # Kept with the listing, since a directory made below a prune moves the prune's own stamp.
+        def listed_below_prunes
+          shell = git("ls-files", "-z", "-co", "--directory", "--", *PRUNES)
+          shell.stdout.b.split("\0").filter_map { below_prune(_1) }.uniq if Shell::Out.ok?(shell)
         rescue Shell::Out::Timeout, SystemCallError
           nil
         end

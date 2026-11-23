@@ -42,6 +42,9 @@ RSpec.describe Lain::Confine::MaskList, :seam do
 
   def write(name, body = "x\n") = File.write(File.join(root, name), body)
 
+  # A listing runs only once something moved, so a spec about a failing one moves a directory first.
+  def move_a_directory(dir = root) = File.write(File.join(dir, "moved.txt"), "x\n")
+
   before { git("init", "-q") }
 
   it "answers the session's policy on a path outside the project, as its masks do inside it" do
@@ -100,7 +103,249 @@ RSpec.describe Lain::Confine::MaskList, :seam do
     end
   end
 
-  # The listing runs before every call, outside the sandbox, over a tree the last call wrote.
+  describe "a listing kept while no directory and not the index moved" do
+    let(:listings) { [] }
+    let(:counting) do
+      lambda do |*argv, **opts|
+        Lain::Shell::Out.new(*argv, **opts).tap { listings << _1 if argv.include?("ls-files") }
+      end
+    end
+    let(:kept) { described_class.new(root:, policy: -> { policy }, shell_out: counting, stat: method(:aged)) }
+
+    def kept_paths = kept.masks.map(&:path)
+
+    it "runs git ls-files once over an unchanged tree asked twice" do
+      write(".env")
+      kept.masks
+
+      kept.masks
+
+      expect(listings.size).to eq(1)
+    end
+
+    it "masks a .env created after the last ask" do
+      write("README.md")
+      expect(kept_paths).to be_empty
+
+      write(".env")
+
+      expect(kept_paths).to eq([File.join(root, ".env")])
+    end
+
+    it "masks a .env written into an empty directory an earlier ask found" do
+      kept.masks
+      FileUtils.mkdir_p(File.join(root, "newdir"))
+      expect(kept_paths).to be_empty
+
+      write("newdir/.env")
+
+      expect(kept_paths).to eq([File.join(root, "newdir", ".env")])
+    end
+
+    it "lists afresh once a file deleted from disk leaves the index" do
+      write("f")
+      git("add", "f")
+      File.delete(File.join(root, "f"))
+      kept.masks
+      expect(listings.last.stdout.split("\0")).to include("f")
+
+      git("rm", "-q", "--cached", "f")
+      kept.masks
+
+      expect(listings.last.stdout.split("\0")).not_to include("f")
+    end
+
+    it "masks what a walk finds once the root's own HEAD is overwritten in place, as a fresh list does" do
+      FileUtils.mkdir_p(File.join(root, "pkg", ".venv"))
+      write("pkg/.venv/.env")
+      expect(kept_paths).to be_empty
+
+      File.write(File.join(root, ".git", "HEAD"), "garbage\n")
+
+      expect(kept_paths).to eq([File.join(root, "pkg", ".venv", ".env")])
+    end
+
+    describe "once the root's own repository changes in place" do
+      let(:fresh_paths) { described_class.new(root:, policy: -> { policy }, stat: method(:aged)).masks.map(&:path) }
+
+      before do
+        FileUtils.mkdir_p(File.join(root, "pkg", ".venv"))
+        write("pkg/.venv/.env")
+      end
+
+      it "masks as a fresh list does once its config marks it bare" do
+        expect(kept_paths).to be_empty
+
+        git("config", "core.bare", "true")
+
+        expect(kept_paths).to eq(fresh_paths).and include(File.join(root, "pkg", ".venv", ".env"))
+      end
+
+      it "masks as a fresh list does once its objects cannot be read" do
+        objects = File.join(root, ".git", "objects")
+        expect(kept_paths).to be_empty
+
+        File.chmod(0o000, objects)
+
+        expect(kept_paths).to eq(fresh_paths).and include(File.join(root, "pkg", ".venv", ".env"))
+      ensure
+        File.chmod(0o755, objects)
+      end
+
+      it "masks as a fresh list does once a linked worktree's real HEAD is overwritten in place" do
+        main = File.join(@base, "main")
+        SeedRepo.git(@base, "init", "-q", main)
+        SeedRepo.git(main, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "a")
+        held = "#{root}.held"
+        File.rename(root, held)
+        SeedRepo.git(main, "worktree", "add", "-q", root)
+        (Dir.children(held) - [".git"]).each { File.rename(File.join(held, _1), File.join(root, _1)) }
+        expect(kept_paths).to be_empty
+
+        File.write(Dir.glob(File.join(main, ".git", "worktrees", "*", "HEAD")).first, "garbage\n")
+
+        expect(kept_paths).to eq(fresh_paths).and include(File.join(root, "pkg", ".venv", ".env"))
+      end
+    end
+
+    it "masks the .git/config of a directory at a pruned name's top once git init makes it a repo in place" do
+      FileUtils.mkdir_p(File.join(root, "tmp", ".git"))
+      write("tmp/top.txt")
+      kept.masks
+      kept.lent([root])
+      write("README.md")
+      kept.masks
+      kept.lent([root])
+      git("init", "-q", "tmp")
+      kept.masks
+
+      expect(kept.lent([root]).masks.map(&:path)).to include(File.join(root, "tmp", ".git", "config"))
+    end
+
+    it "keeps the listing from the first ask after git init in a directory that was no repository" do
+      FileUtils.rm_r(File.join(root, ".git"))
+      write(".env")
+      kept.masks
+      git("init", "-q")
+
+      2.times { kept.masks }
+
+      expect(listings.size).to eq(2)
+    end
+
+    describe "over a nested repo the listing names as 1 leaf" do
+      let(:sub) { File.join(root, "sub") }
+
+      before do
+        FileUtils.mkdir_p(File.join(sub, "deep"))
+        git("init", "-q", "sub")
+        write("sub/.env")
+        write("sub/deep/notes.txt")
+      end
+
+      # Only a listing after the first knows which names are leaves.
+      def listed_twice
+        kept.masks
+        write("README.md")
+        kept.masks
+      end
+
+      it "runs git ls-files once over an unchanged tree asked twice" do
+        2.times { kept.masks }
+
+        expect(listings.size).to eq(1)
+      end
+
+      it "stamps a directory beneath the leaf once when it lists again, since the walk beneath a leaf stamps it" do
+        stats = Hash.new(0)
+        counted = described_class.new(root:, policy: -> { policy }, shell_out: counting,
+                                      stat: ->(path) { aged(path).tap { stats[path.b] += 1 } })
+        counted.masks
+        write("README.md")
+        stats.clear
+
+        counted.masks
+
+        expect([listings.size, stats[File.join(sub, "deep").b]]).to eq([2, 1])
+      end
+
+      it "masks a .env written deep inside it after a listing that stopped at the leaf" do
+        listed_twice
+
+        write("sub/deep/.env")
+
+        expect(kept_paths).to contain_exactly(File.join(sub, ".env"), File.join(sub, "deep", ".env"))
+      end
+
+      it "keeps its .env masked, and masks a later sub/x/.env, once its HEAD is overwritten in place" do
+        listed_twice
+        File.write(File.join(sub, ".git", "HEAD"), "garbage\n")
+        expect(kept_paths).to include(File.join(sub, ".env"))
+
+        FileUtils.mkdir_p(File.join(sub, "x"))
+        kept.masks
+        write("sub/x/.env")
+
+        expect(kept_paths).to contain_exactly(File.join(sub, ".env"), File.join(sub, "x", ".env"))
+      end
+
+      describe "that git did not take for a repository at the last listing" do
+        before do
+          FileUtils.rm_r(File.join(sub, ".git"))
+          FileUtils.mkdir_p([File.join(sub, ".git"), File.join(sub, ".venv")])
+          write("sub/.venv/.env")
+        end
+
+        def made_a_repo_in_place
+          git("init", "-q", "sub")
+          SeedRepo.git(sub, "config", "remote.origin.url", "https://user:synthetic-token@example.com/r.git")
+        end
+
+        it "masks what the walk beneath it finds once git init makes it one in place" do
+          listed_twice
+          made_a_repo_in_place
+
+          expect(kept_paths).to include(File.join(sub, ".venv", ".env"))
+        end
+
+        it "masks its .git/config in a lent directory rooted at the project once it is one" do
+          kept.lent([root])
+          listed_twice
+          kept.lent([root])
+          made_a_repo_in_place
+          kept.masks
+
+          expect(kept.lent([root]).masks.map(&:path)).to include(File.join(sub, ".git", "config"),
+                                                                 File.join(sub, ".venv", ".env"))
+        end
+
+        it "masks what the walk beneath it finds once the gitdir its .git file names is made" do
+          gitdir = File.join(@base, "missing.git")
+          FileUtils.rm_r(File.join(sub, ".git"))
+          write("sub/.git", "gitdir: #{gitdir}\n")
+          listed_twice
+
+          SeedRepo.git(@base, "init", "-q", "--bare", gitdir)
+
+          expect(kept_paths).to include(File.join(sub, ".venv", ".env"))
+        end
+      end
+
+      it "masks a later sub/x/.env once sub/.git is removed" do
+        listed_twice
+        FileUtils.rm_r(File.join(sub, ".git"))
+        kept.masks
+
+        FileUtils.mkdir_p(File.join(sub, "x"))
+        kept.masks
+        write("sub/x/.env")
+
+        expect(kept_paths).to contain_exactly(File.join(sub, ".env"), File.join(sub, "x", ".env"))
+      end
+    end
+  end
+
+  # The listing runs outside the sandbox, over a tree the last call wrote.
   it "runs no fsmonitor the checkout's config names" do
     marker = File.join(@base, "fsmonitor-ran")
     git("config", "core.fsmonitor", "touch #{marker}; false")
@@ -570,6 +815,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       flaky = described_class.new(root:, policy: -> { policy }, shell_out:)
       expect(related_after_masks(flaky).roots).to eq([sibling])
 
+      move_a_directory(sibling)
       failing = true
 
       expect(related_after_masks(flaky).roots).to eq([])
@@ -587,6 +833,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       flaky = described_class.new(root:, policy: -> { policy }, shell_out:)
       expect(related_after_masks(flaky).roots).to eq([sibling])
 
+      move_a_directory
       failing = true
 
       expect(related_after_masks(flaky).masks.map(&:path)).to eq([hidden, config_of(sibling)])
@@ -605,6 +852,18 @@ RSpec.describe Lain::Confine::MaskList, :seam do
 
       expect(masks.map(&:path)).to contain_exactly(File.join(sibling, "tmp", "x"),
                                                    File.join(sibling, "a", "node_modules", "p"), config_of(sibling))
+    end
+
+    it "masks a directory made below a pruned one after the last ask" do
+      SeedRepo.git(sibling, "init", "-q")
+      FileUtils.mkdir_p(File.join(sibling, "tmp"))
+      aged_list = described_class.new(root:, policy: -> { policy }, stat: method(:aged))
+      related_after_masks(aged_list)
+
+      FileUtils.mkdir_p(File.join(sibling, "tmp", "new"))
+      secret(File.join(sibling, "tmp", "new"))
+
+      expect(related_after_masks(aged_list).masks.map(&:path)).to include(File.join(sibling, "tmp", "new"))
     end
 
     it "masks each directory below a pruned one inside a nested repository whole" do
@@ -1237,6 +1496,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       File.symlink(File.join(home, ".ssh", "id_rsa"), File.join(root, "k"))
       expect(flaky.masks.map(&:path)).to eq([secret])
 
+      move_a_directory
       failing = true
 
       expect(flaky.masks.map(&:path)).to eq([secret])
