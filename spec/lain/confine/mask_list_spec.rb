@@ -1861,6 +1861,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       end
 
       # Replaying the root's first stamp stands for a coarse clock: the rename then moves neither of its times.
+      # The wall clock is pinned so the stamp sits inside the tick however long the git spawn between them takes.
       {
         "both its times fall 3 ms before the ask, inside the 10 ms tick" => ->(now) { [now - 0.003] * 2 },
         "only its ctime falls inside the tick" => ->(now) { [now - 60, now - 0.003] },
@@ -1868,10 +1869,12 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       }.each do |which, times|
         it "masks a name renamed over when #{which}" do
           write("plain.txt")
+          pinned = Time.now
+          allow(Time).to receive(:now).and_return(pinned)
           frozen = nil
           stat = lambda do |path|
             real = File.stat(path)
-            replay = -> { stat_at.new(*times.call(Time.now), real.ino, real.dev, true) }
+            replay = -> { stat_at.new(*times.call(pinned), real.ino, real.dev, true) }
             File.identical?(path, root) ? (frozen ||= replay.call) : real
           end
           coarse = described_class.new(root:, policy: -> { policy }, stat:)
