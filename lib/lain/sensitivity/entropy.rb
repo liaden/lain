@@ -3,7 +3,9 @@
 module Lain
   class Sensitivity
     # Whether a token is random enough to be a secret, judged by Shannon
-    # entropy plus the shapes that are varied but wholly predictable.
+    # entropy plus the shapes that are varied but wholly predictable. The
+    # rules are stated here; {RustShapes.decider} judges by them (`high?`,
+    # `predictable?`), and {.hinted?} is the one judgement still in Ruby.
     module Entropy
       # Hex maxes out at 4.0 bits/char, so it needs its own floor; a random
       # 32-char hex key sits at ~3.9 and a sha1 at ~3.74, so the floor cannot
@@ -76,72 +78,14 @@ module Lain
       HINTED_HEX_ENTROPY = 3.0
 
       class << self
-        def high?(token)
-          return token.length >= HEX_LENGTH && Ext::Entropy.shannon(token) >= HEX_ENTROPY if token.match?(HEX)
-
-          token.length >= BASE64_LENGTH && token.match?(BASE64) && Ext::Entropy.shannon(token) >= BASE64_ENTROPY &&
-            !predictable_path?(token)
-        end
-
         # @param token [String]
-        # @param hinted [Boolean] true when a name beside the token hints at a
-        #   secret, which is the evidence a digest-width run otherwise lacks
-        def predictable?(token, hinted: false)
-          predictable_path?(token) || Ext::Entropy.alphabet_run?(token) || (!hinted && token.match?(DIGEST_HEX))
-        end
-
+        # @return [Boolean] whether a token a hinting name holds is random enough to list
         def hinted?(token)
-          return false if token.include?("/") || predictable?(token, hinted: true)
+          return false if token.include?("/") || RustShapes.decider.predictable?(token, true)
           return Ext::Entropy.shannon(token) >= HINTED_HEX_ENTROPY if token.match?(HINTED_HEX)
 
           token.length >= HINTED_LENGTH && HINTED_CLASSES.all? { token.match?(_1) } &&
             Ext::Entropy.shannon(token) >= HINTED_ENTROPY
-        end
-
-        private
-
-        def predictable_path?(token)
-          segments = token.split("/").reject(&:empty?)
-
-          segments.size >= 2 &&
-            segments.each_index.all? { word_segment?(segments[_1]) || addressed_at?(segments, _1) }
-        end
-
-        def addressed_at?(segments, index)
-          CONTENT_ADDRESSED.any? do |layout|
-            layout.each_with_index.any? do |shape, offset|
-              start = index - offset
-              segments[index].match?(shape) && start >= 0 && start + layout.size <= segments.size &&
-                addressed_run?(segments, start, layout)
-            end
-          end
-        end
-
-        def addressed_run?(segments, start, layout)
-          layout.each_index.all? { addressed?(segments[start + _1], layout[_1]) }
-        end
-
-        def addressed?(segment, shape)
-          return segment.match?(shape) if shape.names.empty?
-
-          match = shape.match(segment)
-          !match.nil? && match[:name].split("--").reject(&:empty?).all? { word_segment?(_1) }
-        end
-
-        def word_segment?(segment)
-          (segment.match?(WORD_SEGMENT) && !high?(segment)) || segment.match?(WORD_HEX) || camel_name?(segment) ||
-            tmpname?(segment)
-        end
-
-        def tmpname?(segment)
-          prefix = TMPNAME.match(segment)&.[](:prefix)
-          !prefix.nil? && (prefix.empty? || word_segment?(prefix))
-        end
-
-        def camel_name?(segment)
-          pieces = segment.split(/[-_.]/).reject(&:empty?)
-
-          segment.match?(REAL_WORD) && pieces.all? { _1.match?(CAMEL_PIECE) }
         end
       end
     end

@@ -1,59 +1,77 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::Sensitivity::Entropy do
-  describe ".high?" do
+  let(:decider) { Lain::Sensitivity::RustShapes.decider }
+
+  describe "the decider's high?" do
     it "accepts a random 32-char base64 token" do
-      expect(described_class.high?("Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E")).to be(true)
+      expect(decider.high?("Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E")).to be(true)
     end
 
     it "accepts a 40-char git sha" do
-      expect(described_class.high?("a94a8fe5ccb19ba61c4c0873d391e987982fbbd3")).to be(true)
+      expect(decider.high?("a94a8fe5ccb19ba61c4c0873d391e987982fbbd3")).to be(true)
     end
 
     it "rejects a path of words" do
-      expect(described_class.high?("var/lib/postgresql/data/base/pg_wal_dir")).to be(false)
+      expect(decider.high?("var/lib/postgresql/data/base/pg_wal_dir")).to be(false)
     end
 
     it "rejects a hex run below the length floor" do
-      expect(described_class.high?("3f5a9c2e1d7b")).to be(false)
+      expect(decider.high?("3f5a9c2e1d7b")).to be(false)
     end
 
     it "rejects a GGUF model id" do
-      expect(described_class.high?("bartowski/GLM-4-9B-Chat-GGUF")).to be(false)
+      expect(decider.high?("bartowski/GLM-4-9B-Chat-GGUF")).to be(false)
     end
 
     it "rejects a mixed-case org and model id" do
-      expect(described_class.high?("HuggingFaceTB/SmolLM2-360M-Instruct-GGUF")).to be(false)
+      expect(decider.high?("HuggingFaceTB/SmolLM2-360M-Instruct-GGUF")).to be(false)
     end
 
     it "rejects a long base64-legal run whose entropy is below the floor" do
-      expect(described_class.high?("ghghghghghghghghghghghghgh")).to be(false)
+      expect(decider.high?("ghghghghghghghghghghghghgh")).to be(false)
     end
 
     it "still flags a prefixed token" do
-      expect(described_class.high?("ghp_6Fz9qL2vX8mN4pR7tY1wK3sD5hJ0aB2cE4gI")).to be(true)
+      expect(decider.high?("ghp_6Fz9qL2vX8mN4pR7tY1wK3sD5hJ0aB2cE4gI")).to be(true)
     end
 
     it "still flags alternating capital-digit runs either side of a slash" do
-      expect(described_class.high?("Ab1Cd2Ef3Gh4/Ij5Kl6Mn7Op8Qr9St0Uv1Wx2")).to be(true)
+      expect(decider.high?("Ab1Cd2Ef3Gh4/Ij5Kl6Mn7Op8Qr9St0Uv1Wx2")).to be(true)
     end
 
     it "still flags a second alternating run either side of a slash" do
-      expect(described_class.high?("Kd8Fj2Ls9Qw/Tr5Yu1Io7Pa3Zx6Cv4Bn0Mm")).to be(true)
+      expect(decider.high?("Kd8Fj2Ls9Qw/Tr5Yu1Io7Pa3Zx6Cv4Bn0Mm")).to be(true)
     end
 
     it "accepts real model ids" do
       ids = %w[meta-llama/Llama-3.1-8B-Instruct Qwen/Qwen2.5-Coder-7B]
-      expect(ids.map { described_class.high?(_1) }).to eq([false, false])
+      expect(ids.map { decider.high?(_1) }).to eq([false, false])
     end
 
     it "still flags a random mixed-case segment after a slash" do
-      expect(described_class.high?("keys/Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E")).to be(true)
+      expect(decider.high?("keys/Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E")).to be(true)
     end
   end
 
-  it "leaves the entropy measures to the extension" do
-    expect(described_class.methods + described_class.private_methods).not_to include(:shannon, :alphabet_run?)
+  it "leaves the entropy measures and the judgements built on them to the extension" do
+    expect(described_class.methods + described_class.private_methods)
+      .not_to include(:shannon, :alphabet_run?, :high?, :predictable?)
+  end
+
+  # A UTF-8 String with a stray byte raised ArgumentError from Ruby's regexps; the decider reads its bytes.
+  describe "a String whose bytes are not its UTF-8" do
+    def broken(text) = text.b.force_encoding(Encoding::UTF_8).tap { expect(_1).not_to be_valid_encoding }
+
+    it "is judged by its bytes, as the same bytes in binary are" do
+      token = "Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E\xff"
+
+      expect(decider.high?(broken(token))).to be(decider.high?(token.b)).and be(false)
+    end
+
+    it "is still predictable when an alphabet run covers its bytes" do
+      expect(decider.predictable?(broken("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef\xff"), false)).to be(true)
+    end
   end
 
   describe ".hinted?" do
@@ -118,17 +136,17 @@ RSpec.describe Lain::Sensitivity::Entropy do
     end
   end
 
-  describe ".predictable?" do
+  describe "the decider's predictable?" do
     it "is true for slash-joined words" do
-      expect(described_class.predictable?("var/lib/postgresql/data")).to be(true)
+      expect(decider.predictable?("var/lib/postgresql/data", false)).to be(true)
     end
 
     it "is true for an alphabet run" do
-      expect(described_class.predictable?("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef")).to be(true)
+      expect(decider.predictable?("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef", false)).to be(true)
     end
 
     it "is false for a random token" do
-      expect(described_class.predictable?("Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E")).to be(false)
+      expect(decider.predictable?("Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E", false)).to be(false)
     end
 
     {
@@ -139,27 +157,27 @@ RSpec.describe Lain::Sensitivity::Entropy do
                   "14c4fc7f162ffa8b13f164f262cea6efb905a518a11caa6216e4dd8ab2350b61"
     }.each do |algorithm, hex|
       it "is true for lowercase hex of #{algorithm}'s width" do
-        expect(described_class.predictable?(hex)).to be(true)
+        expect(decider.predictable?(hex, false)).to be(true)
       end
     end
 
     it "is false for uppercase hex of a digest's width" do
       upper = "87A760F0E59750FC3C04A887A562C415784BDD55FD442B604230DEA3587EB2CE"
 
-      expect(described_class.predictable?(upper)).to be(false)
+      expect(decider.predictable?(upper, false)).to be(false)
     end
 
     it "is false for lowercase hex one character off a digest's width" do
       widths = %w[87a760f0e59750fc3c04a887a562c415784bdd55fd442b604230dea3587eb2c
                   87a760f0e59750fc3c04a887a562c415784bdd55fd442b604230dea3587eb2ce8]
 
-      expect(widths.map { described_class.predictable?(_1) }).to eq([false, false])
+      expect(widths.map { decider.predictable?(_1, false) }).to eq([false, false])
     end
   end
 
-  describe ".predictable? over path segments" do
+  describe "the decider's predictable? over path segments" do
     it "is true for a cargo artifact path, whose crate name carries a hash suffix" do
-      expect(described_class.predictable?("target/debug/deps/word_count-46e9759e7fd1a230")).to be(true)
+      expect(decider.predictable?("target/debug/deps/word_count-46e9759e7fd1a230", false)).to be(true)
     end
 
     {
@@ -177,28 +195,28 @@ RSpec.describe Lain::Sensitivity::Entropy do
       "temporary directory with no prefix" => "/home/alice/tmp/d20261121-3138037-1x9k2p/out.log"
     }.each do |layout, path|
       it "is true for a #{layout} path" do
-        expect(described_class.predictable?(path)).to be(true)
+        expect(decider.predictable?(path, false)).to be(true)
       end
     end
 
     it "is false for a name glued to a hex run wider than a build hash" do
       path = "hook/webhook_signing_secret-cf588750bd0289e64e97338301006fdc/run"
 
-      expect(described_class.predictable?(path)).to be(false)
+      expect(decider.predictable?(path, false)).to be(false)
     end
 
     it "is false for a key-width hex segment outside a known layout" do
       path = "com/keys/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/send"
 
-      expect(described_class.predictable?(path)).to be(false)
+      expect(decider.predictable?(path, false)).to be(false)
     end
 
     it "is false for a hash segment in a layout's place but not its shape" do
-      expect(described_class.predictable?("var/lib/docker/overlay2/Xk9mP2qR7vL4nT8wZ3bY6cH1/diff")).to be(false)
+      expect(decider.predictable?("var/lib/docker/overlay2/Xk9mP2qR7vL4nT8wZ3bY6cH1/diff", false)).to be(false)
     end
 
     it "is false for a random mixed-case segment" do
-      expect(described_class.predictable?("files/Xk9mP2qR7vL4nT8wZ3bY6cH1/data")).to be(false)
+      expect(decider.predictable?("files/Xk9mP2qR7vL4nT8wZ3bY6cH1/data", false)).to be(false)
     end
 
     {
@@ -206,7 +224,7 @@ RSpec.describe Lain::Sensitivity::Entropy do
       "a random prefix" => "/home/alice/tmp/xk9mp2qr7vl4nt8wz3by6ch1q20261121-3138037-uzht41"
     }.each do |what, path|
       it "is false for a temporary directory name with #{what}" do
-        expect(described_class.predictable?(path)).to be(false)
+        expect(decider.predictable?(path, false)).to be(false)
       end
     end
   end

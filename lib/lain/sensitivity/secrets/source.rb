@@ -70,7 +70,8 @@ module Lain
         # random enough, so it can show: the rest of the key is masked, and the
         # tail alone is not a usable key.
         def judged(value)
-          lines = value.b.lines.map(&:strip).select { Regions.detect(_1, hinted: true).any? || Entropy.high?(_1) }
+          decider = RustShapes.decider
+          lines = value.b.lines.map(&:strip).select { Regions.detect(_1, hinted: true).any? || decider.high?(_1) }
           [value.b.gsub(/\r?\n/n, "\r\n"), value.b.gsub("\r\n", "\n"), *lines].uniq - [value.b]
         end
       end

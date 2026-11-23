@@ -378,7 +378,8 @@ module Lain
         def merged(*sets) = sets.each_with_object({}) { |set, all| all.merge!(set) { |_, was, now| was || now } }
 
         def refusable?(name, value)
-          (!name.nil? && Regions::SECRET_NAMING.match?(name)) || Regions.detect(value).any? || Entropy.high?(value)
+          (!name.nil? && Regions::SECRET_NAMING.match?(name)) || Regions.detect(value).any? ||
+            RustShapes.decider.high?(value)
         end
 
         def lone(bytes) = bytes.lines.map(&:strip).reject(&:empty?).then { _1.one? ? _1 : [] }

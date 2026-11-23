@@ -117,6 +117,14 @@ RSpec.describe Lain::Sensitivity::Secrets::Source do
         .to include(value, "first-line-secret-aa\nsecond-line-secret-bb")
     end
 
+    # The detector finds nothing in the line: `=` cuts it short of every token shape.
+    it "also seeks a line of a multi-line value that is random enough to be a key" do
+      line = "9m9vT2s3x9Zp=L1aBc7Yw2RtUv5NhGd8E"
+
+      expect(Lain::Sensitivity::Regions.detect(line, hinted: true)).to be_empty
+      expect(source_over("APP_SECRET" => "first-line-secret-aa\n#{line}").for_reads(nil)).to include(line)
+    end
+
     it "reads the null session's worker for no context" do
       expect(source_over(env).for_reads(nil)).to eq(source_over(env).for_reads(Lain::Session::Null.instance))
     end

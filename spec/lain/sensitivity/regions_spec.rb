@@ -219,9 +219,9 @@ RSpec.describe Lain::Sensitivity::Regions do
         expect(detect("value #{below} end")).to be_empty
       end
 
-      # `Entropy.high?` has TWO callers, and only the entropy scanner is
-      # TOKEN-filtered. An assignment's VALUE reaches it through
-      # `qualifies? -> secret_shaped?` with no length pre-filter at all, so
+      # The decider's `high?` has TWO callers, and only the entropy scanner is
+      # TOKEN-filtered. An assignment's VALUE reaches it through the decision's
+      # value-shape check with no length pre-filter at all, so
       # `Entropy::HEX_LENGTH` binds in BOTH directions on this path. Lowering it to 10
       # makes this line report a region; nothing else in the file covers that.
       it "ignores a short hex assignment value, which no token filter guards" do

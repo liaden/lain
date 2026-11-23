@@ -293,8 +293,10 @@ module Lain
 
         # The ruling is "over-mask the span, never under-mask", so no gate or exemption may shrink one.
         def scan(scanned, checksums, hinted)
-          over_masked, rows = RustScanner.default.scan(scanned).partition { _1[4] }
-          candidates(scanned, group_by_shape(rows, scanned), checksums, hinted) + over_masked.map { over_mask(*_1) }
+          rows, found = RustScanner.default.scan(scanned)
+          over_masked, rows = rows.partition { _1[4] }
+          candidates(scanned, found, group_by_shape(rows, scanned), checksums, hinted) +
+            over_masked.map { over_mask(*_1) }
         end
 
         def over_mask(name, start, finish, *)
@@ -375,13 +377,13 @@ module Lain
           end
         end
 
-        def candidates(scanned, matches_by_shape, checksums, hinted)
+        def candidates(scanned, found, matches_by_shape, checksums, hinted)
           public, disguised = matches_by_shape["PEM_PUBLIC"].partition { PublicKey.pem?(_1[1], _1[2]) }
           fields = checksums ? checksum_spans(matches_by_shape) : []
           allowed = fields + public_id_spans(matches_by_shape)
           entropy = outside(entropy_candidates(scanned, matches_by_shape, hinted), allowed)
 
-          outside(pattern_candidates(matches_by_shape, fields) + entropy, public_spans(matches_by_shape, public)) +
+          outside(pattern_candidates(found, fields) + entropy, public_spans(matches_by_shape, public)) +
             disguised.map { span(_1.begin(0), _1[0], DISGUISED_KEY, :pattern) }
         end
 
@@ -422,77 +424,16 @@ module Lain
                                             .map { _1.begin(1)..._1.end(2) }
         end
 
-        def pattern_candidates(matches_by_shape, fields)
-          CONTENT_SHAPES.each_key.flat_map do |name|
-            matches_by_shape[name].flat_map { |match| pattern_candidate(name, match, fields) }
+        def pattern_candidates(found, fields)
+          RustShapes.decider.decide(found, fields.map { [_1.begin, _1.end] }).map do |start, finish, index|
+            name = RustShapes.names.fetch(index)
+            { start:, finish:, reason: name, detector: :pattern, rank: PATTERNS.fetch(name) }
           end
         end
 
-        def pattern_candidate(name, match, fields)
-          return [value_group_span(match, name)].compact if VALUED.include?(name)
-
-          readings = ASSIGNMENTS.filter_map { _1.match(match[0]) }
-          return [span(match.begin(0), match[0], name, :pattern)] if readings.empty?
-
-          readings.filter_map { assignment_candidate(name, match, _1, fields) }
-        end
-
-        def assignment_candidate(name, match, assignment, fields)
-          return nil if reference?(assignment[:value])
-
-          candidate = value_span(match, assignment, name)
-          candidate if qualifies?(name, assignment, outside([candidate], fields).any?)
-        end
-
-        def value_group_span(match, name)
-          return nil if REFERENCE_CHECKED.include?(name) && !real_value?(match[:value])
-
-          span(match.begin(:value), match[:value], name, :pattern)
-        end
-
-        def reference?(value) = unquote(value).match?(REFERENCE_VALUE)
-
-        def real_value?(value) = !reference?(value) && substantial?(value)
-
-        # The emitted span is the UNQUOTED value. Quotes are the file's syntax,
-        # not the secret: masking a span that carries its own delimiters would
-        # destroy the quoting that made the file parse, and a quoted and an
-        # unquoted copy of one secret would address differently.
-        def value_span(match, assignment, name)
-          value = assignment[:value]
-          emitted = unquote(value)
-          within = assignment.byteoffset(:value).first + value.byteindex(emitted)
-
-          span(match.begin(0) + within, emitted, name, :pattern)
-        end
-
-        # `shaped` is false for a value inside a checksum field, which its shape alone no longer qualifies.
-        def qualifies?(name, assignment, shaped)
-          key, value = assignment.values_at(:key, :value)
-          value_shaped = shaped && secret_shaped?(value)
-          return value_shaped if VALUE_GATED_ONLY.include?(name)
-
-          (hinted?(assignment) && substantial?(value) && !ordinary?(key, value) && !value.match?(CALL_VALUE)) ||
-            value_shaped
-        end
-
-        # The `_KEY` hint needs a glued `=`, as a shell needs it and a Ruby constant is not written.
-        def hinted?(assignment)
-          key, separator, value = assignment.values_at(:key, :separator, :value)
-
-          key.match?(NAME_HINT) || (key.match?(KEY_SUFFIX) && separator == "=" && unquote(value).match?(KEY_VALUE))
-        end
-
-        def ordinary?(key, value) = !key.match?(SECRET_NAMING) && unquote(value).match?(ORDINARY_VALUE)
-
-        def substantial?(value)
-          token = unquote(value)
-
-          token.bytesize >= CredentialPatterns::SUBSTANCE_LENGTH && token.match?(ALPHANUMERIC_RUN)
-        end
-
         def entropy_candidates(scanned, matches_by_shape, hinted)
-          matches_by_shape["TOKEN"].select { secret_shaped?(_1[0], hinted: hinted || digest_hinted?(scanned, _1)) }
+          decider = RustShapes.decider
+          matches_by_shape["TOKEN"].select { decider.secret_shaped?(_1[0], hinted || digest_hinted?(scanned, _1)) }
                                    .map { span(_1.begin(0), _1[0], ENTROPY_REASON, :entropy) }
         end
 
@@ -512,20 +453,6 @@ module Lain
           { start:, finish: start + text.bytesize, reason:, detector:,
             rank: detector == :entropy ? PATTERNS.size : PATTERNS.fetch(reason) }
         end
-
-        def secret_shaped?(value, hinted: false)
-          token = unquote(value)
-
-          issuer_fixed?(token) || (Entropy.high?(token) && !Entropy.predictable?(token, hinted:))
-        end
-
-        # Quotes belong to the file's syntax, not to the secret. Left on, a short
-        # dull value clears the length floor on its own delimiters.
-        def unquote(value)
-          value.strip.delete_prefix('"').delete_suffix('"').delete_prefix("'").delete_suffix("'")
-        end
-
-        def issuer_fixed?(token) = ISSUER_FIXED.any? { token.match?(_1) }
       end
 
       # 1 scanner row, read through the part of `MatchData` the steps above use. A group that took
@@ -708,7 +635,7 @@ module Lain
         end
 
         def passable?(piece, before)
-          piece.match?(GAP) || piece.match?(GENERIC) || before.to_s.end_with?("!") || Entropy.high?(piece)
+          piece.match?(GAP) || piece.match?(GENERIC) || before.to_s.end_with?("!") || RustShapes.decider.high?(piece)
         end
 
         def separated?(gap) = !gap.include?("\n") || gap.match?(/[:=]/)

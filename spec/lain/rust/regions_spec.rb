@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "objspace"
 
 # The Rust secret-shape scan: every shape compiled once into a frozen set, and 1 crossing per text that
 # returns every shape's matches in byte offsets. Agreement with Ruby is checked 2 ways, against the
@@ -155,6 +156,12 @@ RSpec.describe Lain::Ext::Regions do
     it "refuses a text that is not a String" do
       expect { set.scan(:symbol) }.to raise_error(TypeError, /String/)
     end
+
+    it "reports the text it holds to ObjectSpace" do
+      text = "id AKIAABCDEFGHABCDEFGH\n" * 10_000
+
+      expect(ObjectSpace.memsize_of(set.scan(text))).to be >= text.bytesize
+    end
   end
 
   # 2 sets, because a stop request is read in 2 places: between matches, which only a shape that keeps
@@ -207,6 +214,34 @@ RSpec.describe Lain::Ext::Regions do
         end
         let(:crowd_complete) { ->(answer) { answer == [[], []] } }
       end
+    end
+  end
+
+  # Every line is an assignment the decision judges, so the decide reads the stop request all the way through.
+  describe "Decider#decide with the lock released" do
+    def assignments(count) = Array.new(count) { "API_TOKEN_#{_1}=hunter#{_1}pass\n" }.join
+
+    it_behaves_like "a GVL-releasing binding" do
+      let(:decider) { shapes.decider }
+      let(:big) { shapes.compiled.scan(assignments(60_000)) }
+      let(:expected) { decider.decide(big, []) }
+      let(:work) do
+        decider = self.decider
+        scan = big
+        -> { decider.decide(scan, []) }
+      end
+      let(:small_work) do
+        decider = self.decider
+        scan = shapes.compiled.scan(assignments(100))
+        -> { decider.decide(scan, []) }
+      end
+      let(:complete) { ->(rows) { rows == expected } }
+      let(:crowd_work) do
+        decider = self.decider
+        scan = shapes.compiled.scan(assignments(18_500))
+        -> { decider.decide(scan, []) }
+      end
+      let(:crowd_complete) { ->(rows) { rows.size == 37_000 } }
     end
   end
 end

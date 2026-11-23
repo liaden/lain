@@ -18,6 +18,8 @@
 //! finish whole; any other shape from the end of its last finished match to
 //! the end of the text.
 
+mod decide;
+
 use crate::nogvl::{Cancel, Halted, Threshold};
 use fancy_regex::{BytesMode, Captures, Regex, RegexBuilder};
 
@@ -173,16 +175,8 @@ impl Set {
 
 impl Shape {
     fn compile(source: &str, single_line: bool, limits: Limits) -> Result<Self, String> {
-        let build = |limit: usize| {
-            RegexBuilder::new(source)
-                .bytes_mode(BytesMode::Ascii)
-                .seek(true)
-                .backtrack_limit(limit)
-                .build()
-                .map_err(|err| err.to_string())
-        };
-        let regex = build(limits.first)?;
-        let retry = build(limits.retry)?;
+        let regex = build(source, limits.first)?;
+        let retry = build(source, limits.retry)?;
         let groups = groups_of(&regex);
         Ok(Self {
             regex,
@@ -298,6 +292,16 @@ impl Scan {
     }
 }
 
+/// 1 regex in the dialect every shape and decision rule is read in.
+fn build(source: &str, limit: usize) -> Result<Regex, String> {
+    RegexBuilder::new(source)
+        .bytes_mode(BytesMode::Ascii)
+        .seek(true)
+        .backtrack_limit(limit)
+        .build()
+        .map_err(|err| err.to_string())
+}
+
 /// A shape with names reports only its names, since Ruby's unnamed groups do
 /// not capture beside a named one; a shape with none reports every group by
 /// its number.
@@ -334,15 +338,16 @@ fn groups_of(regex: &Regex) -> Vec<Group> {
 /// when asked, so the regex work and the result building can be timed apart.
 #[cfg(not(test))]
 pub mod ffi {
-    use super::{HOLD_BELOW, Hit, OverMask, Scan as Found, Set as Shapes};
+    use super::{GroupSpan, HOLD_BELOW, Hit, OverMask, Scan as Found, Set as Shapes};
     use crate::ffi::{frozen_str, int, lookup_error};
     use crate::nogvl::{Cancel, without_gvl_when};
     use crate::read_bytes::read_bytes;
     use crate::read_text::read_text;
     use magnus::{
-        DataTypeFunctions, Error, ExceptionClass, RArray, RModule, RString, Ruby, TypedData, Value,
-        function, method, prelude::*, typed_data::Obj,
+        DataTypeFunctions, Error, ExceptionClass, Integer, RArray, RModule, RString, Ruby,
+        TypedData, Value, function, method, prelude::*, typed_data::Obj,
     };
+    use std::ops::Deref;
     use std::sync::Arc;
 
     /// A frozen compiled set, `Ractor.shareable?`.
@@ -360,15 +365,37 @@ pub mod ffi {
 
     impl DataTypeFunctions for Set {}
 
-    /// 1 text's matches, frozen. It holds the set for the group names.
+    /// The bytes `read_bytes` copied for a scan, kept for the decision.
+    pub(in crate::regions) type Text = Arc<dyn Deref<Target = [u8]> + Send + Sync>;
+
+    /// 1 text's matches, frozen. It holds the set for the group names and the
+    /// text its offsets index, for the decision; both sit behind an `Arc`, so
+    /// a decision with the GVL released borrows nothing Ruby owns.
     #[derive(TypedData)]
-    #[magnus(class = "Lain::Ext::Regions::Scan", free_immediately, frozen_shareable)]
+    #[magnus(
+        class = "Lain::Ext::Regions::Scan",
+        free_immediately,
+        frozen_shareable,
+        size
+    )]
     pub struct Scan {
-        set: Arc<Shapes>,
-        found: Found,
+        pub(in crate::regions) set: Arc<Shapes>,
+        pub(in crate::regions) found: Arc<Found>,
+        pub(in crate::regions) text: Text,
     }
 
-    impl DataTypeFunctions for Scan {}
+    impl DataTypeFunctions for Scan {
+        /// The text and the matches, so `ObjectSpace.memsize_of` sees what a
+        /// scan holds.
+        fn size(&self) -> usize {
+            let groups: usize = self.found.matches.iter().map(|hit| hit.groups.len()).sum();
+            size_of::<Self>()
+                + self.text.len()
+                + self.found.matches.len() * size_of::<Hit>()
+                + groups * size_of::<GroupSpan>()
+                + self.found.over_masked.len() * size_of::<OverMask>()
+        }
+    }
 
     /// `Lain::Ext::Regions.compile([[name, source, single_line], ...])` -> a
     /// frozen `Set`. The flag is true or false. Every entry is checked before
@@ -442,13 +469,16 @@ pub mod ffi {
         fn scan(ruby: &Ruby, rb_self: &Set, bytes: Value) -> Result<Obj<Scan>, Error> {
             let release =
                 RString::from_value(bytes).is_some_and(|text| HOLD_BELOW.releases(text.len()));
-            let found = without_gvl_when(ruby, release, || {
+            let (found, text) = without_gvl_when(ruby, release, || {
                 let (set, text) = (Arc::clone(&rb_self.inner), read_bytes(ruby, bytes, "text")?);
-                Ok(move |cancel: &Cancel<'_>| set.scan_until(&text, cancel))
+                Ok(move |cancel: &Cancel<'_>| {
+                    set.scan_until(&text, cancel).map(|found| (found, text))
+                })
             })?;
             let scan = ruby.obj_wrap(Scan {
                 set: Arc::clone(&rb_self.inner),
-                found,
+                found: Arc::new(found),
+                text: Arc::new(text),
             });
             scan.freeze();
             Ok(scan)
@@ -461,6 +491,30 @@ pub mod ffi {
         fn matches(ruby: &Ruby, rb_self: &Scan) -> Result<RArray, Error> {
             let out = ruby.ary_new_capa(rb_self.found.matches.len());
             for hit in &rb_self.found.matches {
+                out.push(row(ruby, &rb_self.set, hit)?)?;
+            }
+            out.freeze();
+            Ok(out)
+        }
+
+        /// `#matches_of(shapes)` -> the rows of `#matches` whose shape index is
+        /// in `shapes`, so a caller builds only the rows it reads.
+        fn matches_of(ruby: &Ruby, rb_self: &Scan, shapes: RArray) -> Result<RArray, Error> {
+            let mut wanted = vec![false; rb_self.set.shapes.len()];
+            for shape in shapes {
+                let index = Integer::from_value(shape)
+                    .and_then(|index| index.to_usize().ok())
+                    .filter(|&index| index < wanted.len())
+                    .ok_or_else(|| {
+                        Error::new(
+                            ruby.exception_arg_error(),
+                            "shapes must be indexes of the scan's set",
+                        )
+                    })?;
+                wanted[index] = true;
+            }
+            let out = ruby.ary_new();
+            for hit in rb_self.found.matches.iter().filter(|hit| wanted[hit.shape]) {
                 out.push(row(ruby, &rb_self.set, hit)?)?;
             }
             out.freeze();
@@ -528,8 +582,9 @@ pub mod ffi {
         let scan = regions.define_class("Scan", ruby.class_object())?;
         scan.undef_default_alloc_func();
         scan.define_method("matches", method!(Scan::matches, 0))?;
+        scan.define_method("matches_of", method!(Scan::matches_of, 1))?;
         scan.define_method("over_masked", method!(Scan::over_masked, 0))?;
-        Ok(())
+        super::decide::ffi::define(ruby, regions)
     }
 }
 

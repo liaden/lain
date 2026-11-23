@@ -68,14 +68,28 @@ RSpec.describe Lain::Ext::Regions, "binding coverage" do
   let(:scan) { set.scan("id AKIAABCDEFGHABCDEFGH") }
 
   it "calls every function and method the regions binding binds" do
-    expect(described_class.singleton_methods(false)).to contain_exactly(:compile)
+    expect(described_class.singleton_methods(false)).to contain_exactly(:compile, :decider)
     expect(described_class::Set.instance_methods(false)).to contain_exactly(:scan)
-    expect(described_class::Scan.instance_methods(false)).to contain_exactly(:matches, :over_masked)
+    expect(described_class::Scan.instance_methods(false)).to contain_exactly(:matches, :matches_of, :over_masked)
+    expect(described_class::Decider.instance_methods(false))
+      .to contain_exactly(:decide, :high?, :predictable?, :secret_shaped?)
   end
 
   it "answers .compile, #scan, #matches and #over_masked as bound" do
     expect([set.class, scan.class]).to eq([described_class::Set, described_class::Scan])
     expect([scan.matches, scan.over_masked]).to eq([[[0, 3, 23, {}]], []])
+  end
+
+  it "answers .decider, #matches_of and the decider's methods as bound" do
+    shapes = Lain::Sensitivity::RustShapes
+    found = shapes.compiled.scan("id AKIAABCDEFGHABCDEFGH")
+    aws = shapes.names.index("aws access key id")
+    decider = shapes.decider
+
+    expect([decider.class, decider.decide(found, []), found.matches_of([aws])])
+      .to eq([described_class::Decider, [[3, 23, aws]], [[aws, 3, 23, {}]]])
+    expect([decider.high?("Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E"), decider.predictable?("var/lib/app", false),
+            decider.secret_shaped?("'AKIAABCDEFGHABCDEFGH'", false)]).to eq([true, true, true])
   end
 end
 

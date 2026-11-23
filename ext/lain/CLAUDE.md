@@ -86,9 +86,12 @@ All four run in `pre-commit` on **every** worktree, because `core.hooksPath` is 
 - **Pin every dependency.** `cargo deny` bans wildcards.
 - **A String from Ruby enters through one of 2 boundaries, never a third.** Text goes through
   `read_text.rs`, which refuses a String whose bytes are not its UTF-8 text, so an offset never
-  indexes a transcoded copy. Bytes for a scan go through `read_bytes.rs`, which copies a String's
-  bytes whatever its encoding, so its offsets are byte offsets into the caller's String;
-  `Lain::Ext::Regions#scan` is its one user.
+  indexes a transcoded copy. Bytes go through `read_bytes.rs`, which copies a String's bytes
+  whatever its encoding, so its offsets are byte offsets into the caller's String. Its users are
+  `Lain::Ext::Regions::Set#scan`, over a file's bytes as they came off disk; the decider's
+  `high?`, `predictable?` and `secret_shaped?`, where a non-ASCII byte fails every length,
+  entropy and path judgement they make (the issuer patterns can match higher bytes, and their
+  one caller passes ASCII tokens); `Lain::Ext::Entropy`; and `Lain::Ext::Toml`.
 - **No crate here may own, drive, or interrogate a terminal — and none may read the
   environment to decide colour.** `NO_COLOR`, `FORCE_COLOR`, `TERM` and `isatty` are properties
   of the stream **Ruby** owns. Ruby resolves them and passes the answer across the boundary as

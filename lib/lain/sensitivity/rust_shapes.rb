@@ -10,6 +10,9 @@ module Lain
     #
     # The translation is narrow on purpose. It knows what the shapes use, and refuses any other
     # Onigmo feature by the shape's name rather than guessing what fancy-regex would make of it.
+    #
+    # The decision rules that judge a scan's matches are translated the same way and compiled once
+    # into 1 {Ext::Regions::Decider}, so the Ruby constants stay the one statement of each rule.
     module RustShapes
       # A shape uses an Onigmo feature the translation does not carry.
       class Untranslatable < Lain::Error; end
@@ -23,6 +26,8 @@ module Lain
       # alone. A shape left off over-masks to the end of the text instead: the safe side.
       SINGLE_LINE = (NAMES - ["pem private key block", "credential assignment", "toml assignment",
                               "quoted password key", "credential literal assignment", "PEM_PUBLIC"]).freeze
+      # The shapes Ruby still reads match by match: the entropy arm, the public keys and the fields.
+      UNJUDGED = NAMES.each_index.reject { Regions::CONTENT_SHAPES.key?(NAMES[_1]) }.freeze
 
       # Every detect reads the set, so threads can meet a cold one together; each would compile its own.
       COMPILING = Mutex.new
@@ -32,8 +37,14 @@ module Lain
         # @return [Ext::Regions::Set] every one of {SHAPES}, indexed as {names} lists them
         def compiled = @compiled || COMPILING.synchronize { @compiled ||= compile(SHAPES) }
 
+        # @return [Ext::Regions::Decider] the decision over a scan of {compiled}, and the entropy judgements
+        def decider = @decider || COMPILING.synchronize { @decider ||= Decision.compile }
+
         # @return [Array<String>] the shape names, at the indexes a scan reports
         def names = NAMES
+
+        # @return [Array<Integer>] the indexes of the shapes no decision judges
+        def unjudged = UNJUDGED
 
         # @param name [String]
         # @return [Boolean] whether no match of the shape can cross a newline
@@ -48,6 +59,45 @@ module Lain
           end)
         end
       end
+
+      # The rules {Ext::Regions::Decider} judges a scan's matches and a token by, gathered from the
+      # constants that state them.
+      module Decision
+        module_function
+
+        # @return [Ext::Regions::Decider]
+        def compile = Ext::Regions.decider(NAMES.map { role(_1) }, rules, bars)
+
+        def role(name)
+          return "unjudged" unless Regions::CONTENT_SHAPES.key?(name)
+          return Regions::REFERENCE_CHECKED.include?(name) ? "checked value" : "value" if Regions::VALUED.include?(name)
+
+          Regions::VALUE_GATED_ONLY.include?(name) ? "shaped match" : "match"
+        end
+
+        def rules
+          listed = { "assignment" => Regions::ASSIGNMENTS, "issuer" => Regions::ISSUER_FIXED }
+          single = {
+            "reference" => Regions::REFERENCE_VALUE, "name hint" => Regions::NAME_HINT,
+            "key suffix" => Regions::KEY_SUFFIX, "key value" => Regions::KEY_VALUE,
+            "secret naming" => Regions::SECRET_NAMING, "ordinary value" => Regions::ORDINARY_VALUE,
+            "substance" => Regions::ALPHANUMERIC_RUN, "call value" => Regions::CALL_VALUE,
+            "hex" => Entropy::HEX, "base64" => Entropy::BASE64, "word segment" => Entropy::WORD_SEGMENT,
+            "real word" => Entropy::REAL_WORD, "camel piece" => Entropy::CAMEL_PIECE, "word hex" => Entropy::WORD_HEX,
+            "tmpname" => Entropy::TMPNAME, "digest hex" => Entropy::DIGEST_HEX
+          }
+          entries = listed.to_a + single.map { |key, regexp| [key, [regexp]] } +
+                    Entropy::CONTENT_ADDRESSED.map { ["content addressed", _1] }
+          entries.map { |key, regexps| [key, regexps.map { Translation.new(key, _1).source }] }
+        end
+
+        def bars
+          { "hex_entropy" => Entropy::HEX_ENTROPY, "hex_length" => Entropy::HEX_LENGTH,
+            "base64_entropy" => Entropy::BASE64_ENTROPY, "base64_length" => Entropy::BASE64_LENGTH,
+            "substance_length" => CredentialPatterns::SUBSTANCE_LENGTH }
+        end
+      end
+      private_constant :Decision
 
       # 1 Ruby regex in the Rust dialect. Line anchors are always multiline in Ruby, so `m` is always
       # on; Ruby's `m` is Rust's `s`. Extended mode is resolved here, by dropping its whitespace and

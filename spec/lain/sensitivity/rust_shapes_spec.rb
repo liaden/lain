@@ -137,6 +137,37 @@ RSpec.describe Lain::Sensitivity::RustShapes do
     expect(out.lines(chomp: true)).to eq(%w[0 1 true])
   end
 
+  it "builds the decider once, on first use and never while lain boots" do
+    script = <<~RUBY
+      calls = 0
+      probe = TracePoint.new(:c_call) { |call| calls += 1 if call.method_id == :decider && call.self.is_a?(Module) && call.self.name == "Lain::Ext::Regions" }
+      probe.enable
+      require "lain"
+      booted = calls
+      first = Lain::Sensitivity::RustShapes.decider
+      again = Lain::Sensitivity::RustShapes.decider
+      probe.disable
+      puts booted, calls, first.equal?(again)
+    RUBY
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../../../lib", __dir__), "-e", script)
+
+    expect(status).to be_success, err
+    expect(out.lines(chomp: true)).to eq(%w[0 1 true])
+  end
+
+  it "decides every pattern candidate of a detect in 1 call, however many the text holds" do
+    decides = 0
+    probe = TracePoint.new(:c_call) do |call|
+      decides += 1 if call.method_id == :decide && call.self.is_a?(Lain::Ext::Regions::Decider)
+    end
+    text = Array.new(50) { "API_TOKEN_#{_1}=hunter#{_1}pass\nnote: Zx8Qp2Lm9Rt4Vb7Nc1Kd6Hf3Jg5\n" }.join
+
+    regions = probe.enable { Lain::Sensitivity::Regions.detect(text) }
+
+    expect(regions.size).to eq(100)
+    expect(decides).to eq(1)
+  end
+
   # The child slows the binding's compile, so every thread reaches a cold set inside one compile's window.
   it "compiles once when threads race on the first use" do
     script = <<~RUBY

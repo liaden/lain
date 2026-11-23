@@ -77,7 +77,7 @@ module Lain
         private_class_method :named
 
         def self.path?(value, regions)
-          PATH.match?(value) && regions[value].empty? && !Entropy.high?(value)
+          PATH.match?(value) && regions[value].empty? && !RustShapes.decider.high?(value)
         end
         private_class_method :path?
       end
