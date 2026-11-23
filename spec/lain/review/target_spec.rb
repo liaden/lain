@@ -105,6 +105,13 @@ RSpec.describe Lain::Review::Target, :seam do
       expect(targets.resolve("feature").name).to eq("local_branch")
     end
 
+    it "still refuses a bare number that also names a branch when core.worktree names a missing path" do
+      git("branch", pull_request.to_s, "feature")
+      git("config", "core.worktree", File.join(@repo, "gone", "missing"))
+
+      expect { targets.resolve(pull_request.to_s) }.to raise_error(described_class::Ambiguous)
+    end
+
     it "refuses a bare number that also names a branch" do
       git("branch", pull_request.to_s, "feature")
 

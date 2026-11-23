@@ -567,6 +567,33 @@ RSpec.describe Lain::Sensitivity::Taint, :seam do
       expect(scan.gated).to eq([path("s.txt")])
     end
 
+    it "gates a staged blob by its index path when the config names another work tree" do
+      elsewhere = "#{root}-elsewhere"
+      FileUtils.mkdir_p(elsewhere)
+
+      scan = scanned do
+        copied("s.txt")
+        git("add", "s.txt")
+        File.delete(path("s.txt"))
+        git("config", "core.worktree", elsewhere)
+      end
+
+      expect(scan.gated).to eq([path("s.txt")])
+    ensure
+      FileUtils.rm_rf(elsewhere)
+    end
+
+    it "gates a staged blob by its index path when the config marks the repository bare" do
+      scan = scanned do
+        copied("s.txt")
+        git("add", "s.txt")
+        File.delete(path("s.txt"))
+        git("config", "core.bare", "true")
+      end
+
+      expect(scan.gated).to eq([path("s.txt")])
+    end
+
     it "names a commit on a side branch the run left" do
       scan = scanned do
         git("checkout", "-qb", "side")

@@ -22,7 +22,8 @@ module Lain
         # @param dir [String] any directory inside a work tree
         # @return [String] the top of that work tree as git spells it
         def top_of(dir)
-          top = Isolation::Checkout.of(dir, shell_out_factory: @shell_out_factory).out("rev-parse", "--show-toplevel")
+          checkout = Isolation::WalkedCheckout.of(dir, shell_out_factory: @shell_out_factory)
+          top = checkout.out("rev-parse", "--show-toplevel")
           top.chomp.force_encoding(Encoding::UTF_8)
         end
 

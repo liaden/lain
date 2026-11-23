@@ -44,7 +44,7 @@ module Lain
 
       # @param root [String]
       # @return [Hash{String => String}] each ref and HEAD with the object it names; empty outside a repository
-      def self.refs(root) = Git.refs(Isolation::Checkout.of(root))
+      def self.refs(root) = Git.refs(Isolation::WalkedCheckout.of(root))
 
       # @return [String, nil] git's stdout as binary; nil when it failed
       def self.git(checkout, *, input: nil) = Confine::DecoyGuard.git(checkout, *, input:)
@@ -310,7 +310,7 @@ module Lain
         end
 
         def initialize(root, refs, union)
-          @checkout = Isolation::Checkout.of(root)
+          @checkout = Isolation::WalkedCheckout.of(root)
           @top = Taint.git(@checkout, "rev-parse", "--show-toplevel")&.chomp&.force_encoding(::Lain::FILESYSTEM)
           @refs = refs
           @union = union

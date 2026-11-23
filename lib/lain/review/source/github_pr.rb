@@ -246,7 +246,7 @@ module Lain
           @repo_root = File.expand_path(repo_root)
           @remote = remote.to_s
           @shell_out_factory = shell_out_factory
-          @git = Isolation::Checkout.of(@repo_root, shell_out_factory:)
+          @git = Isolation::WalkedCheckout.of(@repo_root, shell_out_factory:)
           @remote_pr = Remote.new(ref: pull_request.to_s, cwd: @repo_root, reads:)
           @since = since && since_sha!(since.to_s)
           read_refs

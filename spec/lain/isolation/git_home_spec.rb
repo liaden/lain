@@ -43,6 +43,13 @@ RSpec.describe Lain::Isolation::GitHome, :seam do
     expect(asked.size).to eq(1)
   end
 
+  it "answers the repository's common git dir when core.worktree names a path that does not exist" do
+    repo = seeded_repo("repo")
+    SeedRepo.git(repo, "config", "core.worktree", File.join(@base, "gone", "missing"))
+
+    expect(common_dir(repo)).to eq(File.join(repo, ".git"))
+  end
+
   it "sees a directory that becomes a repository, and never remembers the absence" do
     plain = FileUtils.mkdir_p(File.join(@base, "plain")).first
 

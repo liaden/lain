@@ -45,7 +45,7 @@ module Lain
         @repo_root = File.expand_path(repo_root)
         @shell_out_factory = shell_out_factory
         @account = account
-        @git = Isolation::Checkout.of(@repo_root, shell_out_factory:)
+        @git = Isolation::WalkedCheckout.of(@repo_root, shell_out_factory:)
         @projection = Lain::Survey::Projection.new(ledger:, secrets:)
       end
 

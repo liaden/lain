@@ -107,6 +107,16 @@ RSpec.describe Lain::Review::Queue::PullRequests, :seam do
                 { "kind" => "pr", "url" => "https://github.com/fuze/api/pull/12", "since" => old }])
     end
 
+    ["core.worktree", "core.bare"].each do |key|
+      it "names the commits added when the clone's config sets #{key}" do
+        old
+        head
+        git("config", key, key == "core.bare" ? "true" : File.join(File.dirname(dir), "gone", "missing"))
+
+        expect(rows.first).to have_attributes(rank: :re_review, reason: "direct, re-review: 2 commits")
+      end
+    end
+
     it "shows the whole PR when that commit is not an ancestor of the head" do
       requests.replace([asking(12, head:, mine: "f" * 40)])
 

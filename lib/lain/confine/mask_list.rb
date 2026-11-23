@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "find"
-require "pathname"
 
 module Lain
   module Confine
@@ -123,32 +122,9 @@ module Lain
         #
         # @return [Shell::Out, Isolation::Checkout::Done]
         def self.git(root, shell_out, *argv)
-          Isolation::Checkout.of(root, shell_out_factory: shell_out)
-                             .run(*own_work_tree(root), *argv, timeout: TIMEOUT, pins: Isolation::Checkout::FSMONITOR_OFF)
+          Isolation::WalkedCheckout.of(root, shell_out_factory: shell_out)
+                                   .run(*argv, timeout: TIMEOUT, pins: Isolation::Checkout::FSMONITOR_OFF)
         end
-
-        # A call can set `core.worktree` or `core.bare` in its repository's config, which git reads while it finds
-        # the repository, so a `-c` pin comes too late and only `--work-tree` holds the listing to the tree. The
-        # top is the nearest `.git` above the root, found without asking git, since asking reads the same config;
-        # `--git-dir` holds git to it, so a `.git` git would skip, such as an empty one, fails the listing into the
-        # walk instead of letting git find a farther repository whose index then names the root's own paths. A
-        # clone lain cut already pins its own.
-        #
-        # @return [Array<String>]
-        def self.own_work_tree(root)
-          return [] if Isolation::Clone::Guard.enclosing(root)
-
-          top = repository_top(root)
-          top ? ["--git-dir=#{File.join(top, Beneath::GIT_DIR)}", "--work-tree=#{top}"] : []
-        end
-
-        # Real, as git judges the directory it runs in, so a root reached through a link finds the same top.
-        def self.repository_top(root)
-          Pathname(File.realpath(root)).ascend.find { _1.join(Beneath::GIT_DIR).exist? }&.to_s
-        rescue SystemCallError
-          nil
-        end
-        private_class_method :own_work_tree, :repository_top
       end
 
       # What a call may read beyond the project, answered as 1 value so no
@@ -476,7 +452,7 @@ module Lain
       # the rule the exemption lifts. A landing is walked once per mark it
       # gains, which bounds the walks and ends every loop.
       class Beneath
-        GIT_DIR = ".git"
+        GIT_DIR = Isolation::WalkedCheckout::GIT_DIR
         SEPARATOR = File::SEPARATOR
         # Its own mark, so a listed directory is walked once by its real name.
         LISTED = :listed

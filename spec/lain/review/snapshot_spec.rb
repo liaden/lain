@@ -16,6 +16,35 @@ RSpec.describe Lain::Review::Snapshot, :seam do
 
   def snapshot(**) = described_class.new(repo_root: @repo, **).take
 
+  context "when the repository's config names another work tree" do
+    let(:elsewhere) { "#{@repo}-elsewhere" }
+
+    before do
+      FileUtils.mkdir_p(elsewhere)
+      File.write(File.join(elsewhere, "other.txt"), "x\n")
+      File.write(File.join(@repo, "README"), "changed\n")
+      git("config", "core.worktree", elsewhere)
+    end
+
+    after { FileUtils.rm_rf(elsewhere) }
+
+    it "snapshots the project's own tree, not the other one" do
+      sha = snapshot
+
+      expect(git("show", "#{sha}:README")).to eq("changed")
+      expect(git("ls-tree", "--name-only", sha).lines).not_to include("other.txt")
+    end
+
+    it "snapshots the project's own tree when the path does not exist" do
+      git("config", "core.worktree", File.join(@repo, "gone", "missing"))
+
+      sha = snapshot
+
+      expect(git("--git-dir=#{File.join(@repo, ".git")}", "--work-tree=#{@repo}", "show", "#{sha}:README"))
+        .to eq("changed")
+    end
+  end
+
   context "with a modified tracked file and a new untracked one" do
     before do
       File.write(File.join(@repo, "README"), "changed\n")

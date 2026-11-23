@@ -127,6 +127,17 @@ RSpec.describe Lain::Review::Queue::Request, :seam do
         .to eq([git("rev-parse", "HEAD"), "changed after listing"])
     end
 
+    ["core.worktree", "core.bare"].each do |key|
+      it "loads a dirty tree of the project when #{key} names something else" do
+        elsewhere = File.join(File.dirname(@repo), "#{File.basename(@repo)}-elsewhere").tap { FileUtils.mkdir_p(_1) }
+        git("config", key, key == "core.bare" ? "true" : elsewhere)
+
+        expect(load(hash).repo_root).to eq(@repo)
+      ensure
+        FileUtils.rm_rf(elsewhere)
+      end
+    end
+
     it "refuses a clean tree when the line is rebuilt" do
       expect { load(hash).review_line }.to raise_error(described_class::Refused, /repo_root/)
     end

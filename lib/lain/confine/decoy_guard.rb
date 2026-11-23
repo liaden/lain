@@ -7,7 +7,7 @@ require "shellwords"
 module Lain
   module Confine
     # Keeps a masked file's stand-in out of the repo. Inside a sandbox a mask
-    # reads as an empty file or a {Decoys} decoy, and `git commit -a` or
+    # reads as an empty file or a `Decoys` decoy, and `git commit -a` or
     # `git add -f` would stage those bytes, where an unreadable mask once
     # failed the command. Two layers: the run's git gets a clean filter that
     # maps each tracked mask back to the blob it held, and after the run an
@@ -104,7 +104,7 @@ module Lain
         return NONE if under.empty?
 
         gits = dot_gits(root.b)
-        repo = REPOS.kept(root.b, gits) { located(Isolation::Checkout.of(root)) || (NO_REPO if gits.none?) }
+        repo = REPOS.kept(root.b, gits) { located(Isolation::WalkedCheckout.of(root)) || (NO_REPO if gits.none?) }
         return NONE if repo.nil? || repo == NO_REPO
 
         stamps = repo.stamps
@@ -168,7 +168,7 @@ module Lain
       end
 
       def self.listed(repo, masks)
-        checkout = Isolation::Checkout.of(repo.top)
+        checkout = Isolation::WalkedCheckout.of(repo.top)
         listing = git(checkout, "ls-files", "-s", "-z", "--", *masks.keys) or return
         tracked = listing.split("\0").to_h { |line| line.split(/[ \t]/, 4).then { [_1.last, _1] } }
         entries = masks.sort.filter_map do |path, bytes|
@@ -189,7 +189,7 @@ module Lain
         @entries = entries
         @head = head
         @stamps = stamps
-        @checkout = Isolation::Checkout.of(repo.top) if repo
+        @checkout = Isolation::WalkedCheckout.of(repo.top) if repo
       end
 
       NONE = new(nil, [], head: nil)

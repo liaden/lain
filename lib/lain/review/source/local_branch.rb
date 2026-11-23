@@ -76,7 +76,7 @@ module Lain
         def initialize(base:, head: "HEAD", repo_root: Dir.pwd,
                        shell_out_factory: Shell::Out.public_method(:new))
           @repo_root = File.expand_path(repo_root)
-          @git = Isolation::Checkout.of(@repo_root, shell_out_factory:)
+          @git = Isolation::WalkedCheckout.of(@repo_root, shell_out_factory:)
           @head_ref = resolve!("head", head)
           @base_ref = merge_base!(base, head)
         end
@@ -234,7 +234,7 @@ module Lain
         end
 
         # git spells a binary file's counts as `-`, and that is preserved as nil
-        # rather than coerced to 0 -- see {FileStat}.
+        # rather than coerced to 0 -- see `FileStat`.
         #
         # UNQUOTED before it is decoded, and {PINS}' `core.quotePath=false`
         # is not enough on its own: that setting governs NON-ASCII paths, while a

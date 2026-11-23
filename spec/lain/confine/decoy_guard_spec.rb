@@ -52,7 +52,7 @@ RSpec.describe Lain::Confine::DecoyGuard do
   # The git commands each checkout the guard makes runs, by subcommand.
   def git_runs
     [].tap do |runs|
-      allow(Lain::Isolation::Checkout).to receive(:of).and_wrap_original do |of, *args, **options|
+      allow(Lain::Isolation::WalkedCheckout).to receive(:of).and_wrap_original do |of, *args, **options|
         of.call(*args, **options).tap do |checkout|
           allow(checkout).to(receive(:run).and_wrap_original do |run, *argv, **kw|
             (runs << argv.first) && run.call(*argv, **kw)
@@ -257,6 +257,37 @@ RSpec.describe Lain::Confine::DecoyGuard do
     end
   end
 
+  describe "a repository whose own config names another work tree" do
+    let(:elsewhere) { File.join(File.dirname(@root), "#{File.basename(@root)}-elsewhere") }
+    let(:pinned) { ["--git-dir=#{at(".git")}", "--work-tree=#{@root}"] }
+
+    before { FileUtils.mkdir_p(elsewhere) }
+
+    after { FileUtils.rm_rf(elsewhere) }
+
+    it "restores the index entry the run staged a decoy into when core.worktree points elsewhere" do
+      repo
+      git("config", "core.worktree", elsewhere)
+      before = blob(credentials)
+      held = guard
+      staged_decoy(credentials, decoy, config: pinned)
+
+      expect(held.settle).to have_attributes(restored: [credentials], commits: [])
+      expect(blob(credentials)).to eq(before)
+    end
+
+    it "restores the index entry the run staged a decoy into when core.bare is true" do
+      repo
+      git("config", "core.bare", "true")
+      before = blob(credentials)
+      held = guard
+      staged_decoy(credentials, decoy, config: pinned)
+
+      expect(held.settle).to have_attributes(restored: [credentials], commits: [])
+      expect(blob(credentials)).to eq(before)
+    end
+  end
+
   describe "what it hands the run" do
     it "points git at an attributes file that filters each tracked mask back to its blob" do
       repo
@@ -336,7 +367,7 @@ RSpec.describe Lain::Confine::DecoyGuard do
     it "keeps no failure as no repository while a .git stands at the root, so the next guard covers it" do
       repo
       failing = true
-      allow(Lain::Isolation::Checkout).to receive(:of).and_wrap_original do |of, *args, **options|
+      allow(Lain::Isolation::WalkedCheckout).to receive(:of).and_wrap_original do |of, *args, **options|
         of.call(*args, **options).tap do |checkout|
           allow(checkout).to(receive(:run).and_wrap_original do |run, *argv, **kw|
             raise Lain::Shell::Out::Timeout, "spec" if failing && argv.first == "rev-parse"
@@ -352,10 +383,10 @@ RSpec.describe Lain::Confine::DecoyGuard do
     end
 
     it "runs no git for masks outside the root, or none at all" do
-      allow(Lain::Isolation::Checkout).to receive(:of).and_call_original
+      allow(Lain::Isolation::WalkedCheckout).to receive(:of).and_call_original
       [{ "/usr/bin/mise" => "" }, {}].each { described_class.before(root: @root, masks: _1) }
 
-      expect(Lain::Isolation::Checkout).not_to have_received(:of)
+      expect(Lain::Isolation::WalkedCheckout).not_to have_received(:of)
     end
 
     it "hands the run nothing and settles to nothing for untracked masks, a non-repo, or no root" do

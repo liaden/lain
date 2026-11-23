@@ -118,6 +118,30 @@ RSpec.describe Lain::Review::Queue::LocalChanges, :seam do
     end
   end
 
+  ["core.worktree", "core.bare"].each do |key|
+    it "lists the dirty tree of the project when #{key} names something else" do
+      elsewhere = "#{@repo}-elsewhere"
+      FileUtils.mkdir_p(elsewhere)
+      File.write(File.join(@repo, "README"), "dirty\n")
+      git("config", key, key == "core.bare" ? "true" : elsewhere)
+
+      expect(by_rank(:dirty).map(&:id)).to eq(["dirty:#{@repo}"])
+    ensure
+      FileUtils.rm_rf(elsewhere)
+    end
+  end
+
+  it "lists the dirty tree of the top from a root below it when core.worktree names something else" do
+    elsewhere = "#{@repo}-elsewhere"
+    FileUtils.mkdir_p([elsewhere, File.join(@repo, "pkg")])
+    File.write(File.join(@repo, "README"), "dirty\n")
+    git("config", "core.worktree", elsewhere)
+
+    expect(rows(repo_root: File.join(@repo, "pkg")).select { _1.rank == :dirty }.map(&:id)).to eq(["dirty:#{@repo}"])
+  ensure
+    FileUtils.rm_rf(elsewhere)
+  end
+
   it "makes a dirty tree 1 row, and writes no commit, index or stash to list it" do
     commit("kept.txt")
     File.write(File.join(@repo, "README"), "changed\n")

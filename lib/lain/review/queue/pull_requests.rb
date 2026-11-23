@@ -73,7 +73,7 @@ module Lain
           clone = pull.via == :direct && pull.my_last_review && @checkouts.for(pull.repo)
           return unless clone
 
-          git = Isolation::Checkout.of(clone, shell_out_factory: @shell_out_factory)
+          git = Isolation::WalkedCheckout.of(clone, shell_out_factory: @shell_out_factory)
           return unless ancestor?(git, pull)
 
           count = git.out("rev-list", "--count", "#{pull.my_last_review}..#{pull.head_sha}").to_i

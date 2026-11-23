@@ -436,6 +436,13 @@ RSpec.describe Lain::Review::Source::GithubPr, :seam do
               *Lain::Review::Source::LocalBranch::DIFF_HYGIENE, from, to).b
     end
 
+    it "reads a since commit when the repository's config names a work tree that does not exist" do
+      since = feature_commits.first
+      run_git(@repo, "config", "core.worktree", File.join(@root, "gone", "missing"))
+
+      expect(build(since:).base_ref).to eq(since)
+    end
+
     it "diffs only the commits after an ancestor of the head" do
       since = feature_commits.first
       source = build(since:)

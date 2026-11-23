@@ -15,7 +15,7 @@ module Lain
       # @param repo_root [String] the work tree to snapshot
       # @param shell_out_factory [#call] builds the subprocess runner
       def initialize(repo_root:, shell_out_factory: Shell::Out.public_method(:new))
-        @git = Isolation::Checkout.of(File.expand_path(repo_root), shell_out_factory:)
+        @git = Isolation::WalkedCheckout.of(File.expand_path(repo_root), shell_out_factory:)
       end
 
       # Tracked changes and new untracked files, ignored files excluded.

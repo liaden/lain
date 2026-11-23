@@ -18,7 +18,7 @@ module Lain
           @since = since
           @listing = Listing.new(notes:, shell_out_factory:)
           @root = @listing.top_of(repo_root)
-          @git = Isolation::Checkout.of(@root, shell_out_factory:)
+          @git = Isolation::WalkedCheckout.of(@root, shell_out_factory:)
         end
 
         # @return [Array<Row>] branches, then the dirty tree, then recent commits

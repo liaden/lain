@@ -326,7 +326,7 @@ module Lain
 
       def notes = @notes ||= Notes.new(self)
 
-      def checkout = Isolation::Checkout.of(Dir.pwd)
+      def checkout = Isolation::WalkedCheckout.of(Dir.pwd)
 
       def here_sources = [plan_runs, local_changes]
 

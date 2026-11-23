@@ -997,6 +997,15 @@ RSpec.describe Lain::CLI::Command::Review, :seam do
       end
     end
 
+    it "names the branch hint when the repository's config names a work tree that does not exist" do
+      git(@repo, "branch", "close", "feature")
+      attached
+      command.call("feature", env)
+      git(@repo, "config", "core.worktree", File.join(File.dirname(@repo), "gone", "missing"))
+
+      expect(command.call("close", env)).to include("refs/heads/close")
+    end
+
     it "names no branch hint when there is no branch named close" do
       attached
       command.call("feature", env)

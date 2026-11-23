@@ -216,6 +216,16 @@ RSpec.describe Lain::CLI::Queue, :seam do
       )
     end
 
+    it "prints the plan run when the repository's config names a work tree that does not exist" do
+      base, head = finished_plan
+      git("config", "core.worktree", File.join(File.dirname(@repo), "gone", "missing"))
+
+      out, = capture("here")
+
+      expect(out.lines(chomp: true).map { _1.split("\t") })
+        .to eq([["plan:planning/run.md", "plan done: Ship it", "#{base[0, 8]}..#{head[0, 8]}"]])
+    end
+
     it "strips tabs and escape sequences from a plan's title" do
       finished_plan(title: "Red\e[31m\tTitle\e]0;owned\a done")
 

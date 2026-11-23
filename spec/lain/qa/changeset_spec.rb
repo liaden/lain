@@ -30,6 +30,14 @@ RSpec.describe Lain::QA::Changeset, :seam do
     expect(described_class.read(root: @repo, base:).changed).to contain_exactly("order.rb", "order_spec.rb")
   end
 
+  it "reads the changed paths when core.worktree names a path that does not exist" do
+    base
+    commit({ "order.rb" => "total\n" }, "work")
+    git("config", "core.worktree", File.join(File.dirname(@repo), "gone", "missing"))
+
+    expect(described_class.read(root: @repo, base:).changed).to eq(["order.rb"])
+  end
+
   it "quotes the range in short SHAs a human can paste" do
     base
     head = commit({ "order.rb" => "total\n" }, "work")

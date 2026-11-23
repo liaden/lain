@@ -96,7 +96,7 @@ module Lain
         @root = root.b
         @policy = policy
         @shell_out = ->(*argv, **opts) { shell.call(*argv, clock:, **opts) }
-        @git = Isolation::Checkout.of(root, shell_out_factory: @shell_out)
+        @git = Isolation::WalkedCheckout.of(root, shell_out_factory: @shell_out)
         @lock = Mutex.new
         @wall = wall
         @fingerprint = Fingerprint::NONE

@@ -121,6 +121,42 @@ RSpec.describe Lain::Sensitivity::HistoryLiterals, :seam do
     expect(File.exist?(marker)).to be(false)
   end
 
+  describe "a repository whose own config names another work tree" do
+    # A rule anchored on the root only matches a path joined to the project's own top, so a top that moved
+    # to the other tree stops classifying the history path as sensitive.
+    let(:vaulted) do
+      Lain::Sensitivity::Policy.new(
+        sensitivity: Lain::Sensitivity.new(home: File.join(@base, "home"), cwd: root,
+                                           rules: Lain::Sensitivity::Rules.from({ "denied" => ["/vault/"] }), root:),
+        root:
+      )
+    end
+
+    before do
+      SeedRepo.derived("history-literals vault", into: root) do |dir|
+        FileUtils.mkdir_p(File.join(dir, "vault"))
+        File.write(File.join(dir, "vault", "key.txt"), "VAULT_PASS=zq81734905\n")
+        SeedRepo.git(dir, "add", ".")
+        SeedRepo.git(dir, "commit", "-q", "-m", "add vault")
+        SeedRepo.git(dir, "rm", "-q", "-r", "vault")
+        SeedRepo.git(dir, "commit", "-q", "-m", "drop vault")
+      end
+    end
+
+    it "lists a value history held under a root-anchored rule when core.worktree points elsewhere" do
+      elsewhere = File.join(@base, "elsewhere").tap { FileUtils.mkdir_p(_1) }
+      git("config", "core.worktree", elsewhere)
+
+      expect(described_class.new(root:, policy: vaulted).to_a).to include("zq81734905")
+    end
+
+    it "lists a value history held when core.bare is true" do
+      git("config", "core.bare", "true")
+
+      expect(described_class.new(root:, policy: vaulted).to_a).to include("zq81734905")
+    end
+  end
+
   # A commondir a call plants after the reader was built names refs the clone does not hold; only the clone's
   # own git dir decides which history is read.
   it "reads only a clone's own refs, never those a planted commondir names" do

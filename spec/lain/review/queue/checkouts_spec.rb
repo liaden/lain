@@ -25,6 +25,15 @@ RSpec.describe Lain::Review::Queue::Checkouts, :seam do
     expect(checkouts.for("fuze/api")).to eq(dir)
   end
 
+  ["core.worktree", "core.bare"].each do |key|
+    it "maps a clone whose config sets #{key}" do
+      dir = clone_at("api", "git@github.com:fuze/api.git")
+      SeedRepo.git(dir, "config", key, key == "core.bare" ? "true" : File.join(root, "gone", "missing"))
+
+      expect(checkouts.for("fuze/api")).to eq(dir)
+    end
+  end
+
   it "maps an https origin, two levels down, ignoring case and a missing .git" do
     dir = clone_at("fuze/api", "https://github.com/Fuze/API")
     expect(checkouts.for("fuze/api")).to eq(dir)

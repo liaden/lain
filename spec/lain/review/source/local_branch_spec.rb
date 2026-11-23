@@ -256,6 +256,14 @@ RSpec.describe Lain::Review::Source::LocalBranch, :seam do
     run_git("commit", "-q", "-m", "chmod only")
   end
 
+  describe "a repository whose config names a work tree that does not exist" do
+    it "still resolves the merge base and the head" do
+      run_git("config", "core.worktree", File.join(@root, "gone", "missing"))
+
+      expect([source.base_ref, source.head_ref]).to eq([@fork_point, @second])
+    end
+  end
+
   describe "the merge base" do
     it "reports the merge base sha as base_ref, not the named base's tip" do
       expect(source.base_ref).to eq(@fork_point)

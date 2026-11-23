@@ -29,7 +29,8 @@ module Lain
       end
 
       def self.asked(root, shell_out_factory)
-        shell = Checkout.of(root, shell_out_factory:).run("rev-parse", "--path-format=absolute", "--git-common-dir")
+        shell = WalkedCheckout.of(root, shell_out_factory:).run("rev-parse", "--path-format=absolute",
+                                                                "--git-common-dir")
         Shell::Out.ok?(shell) ? shell.stdout.strip : nil
       end
 

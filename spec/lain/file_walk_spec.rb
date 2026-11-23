@@ -87,6 +87,48 @@ RSpec.describe Lain::FileWalk, :seam do
     FileUtils.rm_rf(leases) if leases
   end
 
+  describe "a repository whose own config names another work tree" do
+    let(:elsewhere) { "#{root}-elsewhere" }
+
+    before do
+      FileUtils.mkdir_p(elsewhere)
+      File.write(File.join(elsewhere, "other.rb"), "x\n")
+      init_repo
+      write(".gitignore", "target/\n")
+      write("pkg/inner.rb")
+      write("target/out.o")
+    end
+
+    after { FileUtils.rm_rf(elsewhere) }
+
+    it "lists the project's own files when core.worktree points elsewhere" do
+      git("config", "core.worktree", elsewhere)
+
+      expect(relatives).to contain_exactly(".gitignore", "pkg/inner.rb")
+    end
+
+    it "lists the project's own files, ignored ones left out, when core.bare is true" do
+      git("config", "core.bare", "true")
+
+      expect(relatives).to contain_exactly(".gitignore", "pkg/inner.rb")
+    end
+
+    it "lists a root below its repository's top as for the top's own tree" do
+      git("config", "core.worktree", elsewhere)
+
+      expect(described_class.new(root: File.join(root, "pkg")).map { File.basename(_1) }).to eq(["inner.rb"])
+    end
+
+    it "matches an include glob from the top, whichever work tree the config names" do
+      write("pkg/ignored/note.md")
+      write(".gitignore", "target/\nignored/\n")
+      git("config", "core.worktree", elsewhere)
+      below = described_class.new(root: File.join(root, "pkg"), include: ["pkg/ignored/*.md"])
+
+      expect(below.map { _1.delete_prefix("#{root}/") }).to include("pkg/ignored/note.md")
+    end
+  end
+
   describe "re-included ignored paths" do
     subject(:walk) { described_class.new(root:, include: ["notes/**/*.md"]) }
 

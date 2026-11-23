@@ -170,8 +170,8 @@ module Lain
     # nil for every way git can fail to answer, which callers read as "no repository". A nested repository's
     # config is whatever a sandboxed call wrote there, so no listing runs the fsmonitor it names.
     def git(dir, *argv)
-      shell = Isolation::Checkout.of(dir, shell_out_factory: @shell_out_factory)
-                                 .run(*argv, timeout: GIT_TIMEOUT, pins: Isolation::Checkout::FSMONITOR_OFF)
+      shell = Isolation::WalkedCheckout.of(dir, shell_out_factory: @shell_out_factory)
+                                       .run(*argv, timeout: GIT_TIMEOUT, pins: Isolation::Checkout::FSMONITOR_OFF)
       shell.stdout if Shell::Out.ok?(shell)
     rescue Shell::Out::Timeout, SystemCallError
       nil

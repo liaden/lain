@@ -143,6 +143,12 @@ RSpec.describe Lain::CLI::Gateway do
       serving { |announced| expect(announced[:caveats]).to be_empty }
     end
 
+    it "announces no caveat when the repository's config names a work tree that does not exist" do
+      SeedRepo.git(repo, "config", "core.worktree", File.join(dir, "gone", "missing"))
+
+      serving { |announced| expect(announced[:caveats]).to be_empty }
+    end
+
     it "reads the secrets again for each request, so one written after start is refused" do
       serving do |announced|
         File.write(File.join(repo, ".env"), "TOKEN=after-start-secret-abcdef0123456789\n")

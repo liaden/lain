@@ -52,7 +52,7 @@ module Lain
           Shell::Out.ok?(shell) ? shell.stdout.to_i : 0
         end
 
-        def checkout(dir) = Isolation::Checkout.of(dir, shell_out_factory: @shell_out_factory)
+        def checkout(dir) = Isolation::WalkedCheckout.of(dir, shell_out_factory: @shell_out_factory)
 
         def note_extras(name, newest, clones)
           others = clones.map(&:first) - [newest]

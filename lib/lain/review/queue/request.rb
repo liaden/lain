@@ -163,7 +163,7 @@ module Lain
 
           # Git answers in bytes, so its answer is compared as bytes.
           def answers?(dir, args, value)
-            shell = Isolation::Checkout.of(dir, shell_out_factory: @shell_out_factory).run(*args)
+            shell = Isolation::WalkedCheckout.of(dir, shell_out_factory: @shell_out_factory).run(*args)
             Shell::Out.ok?(shell) && shell.stdout.chomp.b == value.b
           end
         end
