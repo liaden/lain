@@ -70,7 +70,7 @@ RSpec.describe Lain::CLI::CompactionMount do
     instrumentation = mount(backend_for, channel:).instrumentation
 
     expect(instrumentation.model_middleware.to_a.map(&:class))
-      .to eq([Lain::Middleware::JournalRequests])
+      .to eq([Lain::Middleware::JournalRequests, Lain::CLI::Chronicle::SyncedRequest])
   end
 
   # The seam this spec exists for. A `--compact-strategy` summarizer that is

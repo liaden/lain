@@ -503,7 +503,9 @@ module Lain
         # `attachments:` the run's ONE store -- the seam carries it so a
         # grandchild inherits the same directory verbatim, and so a child's model
         # stack resolves a picture the parent's tool wrote rather than sending its
-        # address as if it were one.
+        # address as if it were one. `before_effect:` primes the run's snapshot
+        # slot and then syncs the session record, as the main agent's does, so a
+        # child's records are durable before its side effects run.
         def spawn_seam(backend:, provider:, parent:, journal:, supervisor:, switchboard:, chronicle:, isolation:,
                        handback:, middleware:, display:)
           Lain::Tools::Subagent::Seam.new(provider:, context_factory: -> { backend.context }, parent:,
@@ -518,7 +520,7 @@ module Lain
                                           isolation: spawn_leases_over(isolation, handback),
                                           before_effect: Lain::Agent::SnapshotSlot.before_effect(
                                             -> { switchboard.call.snapshots }
-                                          ))
+                                          ).with(->(**) { chronicle.sync }))
         end
 
         def spawn_leases_over(isolation, handback)

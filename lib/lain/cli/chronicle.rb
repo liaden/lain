@@ -70,6 +70,7 @@ module Lain
         end
 
         def catch_up(_timeline) = self
+        def sync = self
         def close(**) = self
 
         # The head moves, with no record to write them to but still live views
@@ -145,6 +146,24 @@ module Lain
         end
       end
 
+      # The model-phase member that syncs the record before the request it
+      # just wrote goes on to the provider: salvage matches a streamed frame to
+      # the last `request_sent`, and the provider opens that frame downstream
+      # of this member, so no frame can outlive its request's record.
+      class SyncedRequest < Middleware::Base
+        # @param journal [#sync] the journal `request_sent` was written to
+        def initialize(journal)
+          @journal = journal
+          super()
+          freeze
+        end
+
+        def call(env, &app)
+          @journal.sync
+          downstream(env, &app)
+        end
+      end
+
       # The live views alone, for a record the scribe has already written and
       # followed: a rewind, a fold's retreat, a stopped run. The views are the
       # sinks {#wrap_tee} fans telemetry to, reached through a
@@ -190,7 +209,8 @@ module Lain
       end
 
       class << self
-        # A recording Chronicle over a Paths-based fsync journal, or the {Null}
+        # A recording Chronicle over a Paths-based journal that fsyncs when
+        # synced (see {Chronicle#sync}), or the {Null}
         # duck under --no-journal. Takes no `tee:` -- --nvim wraps one AFTER
         # construction, through {#wrap_tee}, so the tee's journal leg is the ONE
         # journal this method opened. Two independent `Journal.open` calls
@@ -215,7 +235,7 @@ module Lain
           # the spool must never be able to name different sessions.
           path = File.join(paths.filing_dir(root:), Journal.stem)
           path = Paths.ephemeral_for(path) if btw
-          new(journal: Journal.open(path, fsync: true, chain: true), journal_path: path)
+          new(journal: Journal.open(path, fsync: :on_sync, chain: true), journal_path: path)
         end
 
         # Where TurnUsage and RequestSent land: the given journal, or nowhere.
@@ -227,7 +247,7 @@ module Lain
         def instrumentation(journal)
           return Agent::Instrumentation.new if journal.nil?
 
-          requests = Middleware::Stack.new([Middleware::JournalRequests.new(journal:)])
+          requests = Middleware::Stack.new([Middleware::JournalRequests.new(journal:), SyncedRequest.new(journal)])
           Agent::Instrumentation.new(journal:, model_middleware: requests)
         end
       end
@@ -333,7 +353,7 @@ module Lain
         recorder
       end
 
-      # Per-turn durability: every committed turn is on disk before any tool it
+      # Per-turn durability: every committed turn is written before any tool it
       # called runs, and the round's results before the NEXT model call. The
       # scribe duck handed on is `self`, so this stack can be wired before
       # {#start} -- turns commit only during asks.
@@ -341,7 +361,7 @@ module Lain
         Middleware::Stack.new([Middleware::JournalTurns.new(scribe: self, timeline:)])
       end
 
-      # The listener the chat's agent announces its state changes to; {LiveViews}
+      # The listener the chat's agent announces its state changes to; `LiveViews`
       # hands the status feed's here, as it hands the tee its sinks.
       #
       # @return [self]
@@ -390,6 +410,18 @@ module Lain
         self
       end
 
+      # The session journal fsyncs only here and at {#close}: once a request is
+      # written and before it is sent, before a call with side effects runs, and
+      # once the repl's line is done and the chat waits on the human, so a turn
+      # costs at most 2 fsyncs rather than 1 a record. A failed fsync raises,
+      # and keeps raising, so nothing runs past a record the disk refused.
+      #
+      # @return [self]
+      def sync
+        @journal.sync
+        self
+      end
+
       # Announce a rewind to the scribe -- see {SessionRecord::Scribe#rewound}.
       def rewound(to:)
         scribe.rewound(to:)
@@ -431,15 +463,25 @@ module Lain
       # no header would be an orphan record, while raising here would mask the
       # original error. `@spool&.close` and not `spool.close`, because calling
       # {#spool} would force the lazy open a never-spooled run must not create.
+      # A record that already failed to become durable takes no closer, and
+      # that failure was raised where it happened, so it is not raised again;
+      # the spool and the journal close either way.
       def close(reason: :exit, **detail)
-        @scribe&.close(reason:, **detail)
+        closer(reason:, **detail)
+        self
+      ensure
         @spool&.close
         @journal.close
         reap_ephemeral if reason == :exit
-        self
       end
 
       private
+
+      def closer(**fields)
+        @scribe&.close(**fields)
+      rescue Journal::Unsynced
+        nil
+      end
 
       # An UNPROMOTED ephemeral reaps on the one clean close: a promoted
       # session's path no longer wears the mark, so it survives the same test,

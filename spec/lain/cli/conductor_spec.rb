@@ -786,6 +786,44 @@ RSpec.describe Lain::CLI::Conductor do
     end
   end
 
+  # The failure was said where it happened, so the close writes what it can and raises it no second time.
+  describe "a close once the record could not be made durable" do
+    let(:session_io) { Class.new(StringIO) { def fsync = raise(Errno::EIO) }.new }
+    let(:session_file) { Lain::Journal.new(io: session_io, fsync: :on_sync, owns_io: true) }
+    let(:chronicle) do
+      Lain::CLI::Chronicle.new(journal: session_file).start(context:, toolset:, sections: SessionSections.complete)
+    end
+    # A fleet whose farewell writes to the record, as a lease release does.
+    let(:supervisor) do
+      journal = session_file
+      Class.new do
+        define_method(:stop) { journal << { "type" => "farewell" } }
+        def drain(**) = []
+      end.new
+    end
+    let(:timeline) { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store).commit(role: :user, content: "hi") }
+
+    # With the turns already caught up, the close's first write is the interrupt, or the fleet's farewell.
+    def failed_conductor(caught_up:)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new,
+                                  supervisor:)
+      Sync { |task| conductor.supervise(task, -> { timeline }) { :answered } }
+      chronicle.catch_up(timeline) if caught_up
+      expect { chronicle.sync }.to raise_error(Lain::Journal::Unsynced)
+      conductor
+    end
+
+    { "the catch-up" => [:exit, false], "the interrupt record" => [:interrupted, true],
+      "the fleet's farewell" => [:exit, true] }.each do |writer, (reason, caught_up)|
+      it "raises nothing when #{writer} meets the failure, and still closes the record" do
+        conductor = failed_conductor(caught_up:)
+
+        expect(conductor.close(reason:)).to be(conductor)
+        expect(session_io).to be_closed
+      end
+    end
+  end
+
   # A signal closes the session record DURING the conversation, and the fleet is
   # only stopped later, as the conversation's own scope unwinds. Every farewell
   # writes -- a lease release, a crashed row's reap, an actor's last message -- so

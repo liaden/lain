@@ -353,7 +353,7 @@ RSpec.describe Lain::CLI::Repl do
   # its shadow store under the state home -- so each chat gets a throwaway one.
   def spec_state(dir) = Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir })
 
-  def run_chat(input, dir:, chronicle: Lain::CLI::Chronicle::Null.new, options: { grace: 5 })
+  def run_chat(input, dir:, chronicle: Lain::CLI::Chronicle::Null.new, options: { grace: 5 }, backend: self.backend)
     output = StringIO.new
     # `**` swallows the `prompt_renderer:` keyword -- this spec is about the chat
     # round trip, and its StringIO stdin never reaches the composing path.
@@ -598,6 +598,108 @@ RSpec.describe Lain::CLI::Repl do
       expect(records.map { |record| record.fetch("type") }).to include("session", "turn")
       expect(records.any? { |record| record["type"] == "turn" && record.to_json.include?("hello from the mock") })
         .to be(true)
+    end
+  end
+
+  # The session journal syncs once the line is done and the chat waits on the human, whatever the
+  # line was, so the last thing written before the chat closes is an fsync.
+  describe "the record when the chat goes idle", :seam do
+    let(:events) { [] }
+    let(:failing_from) { nil }
+    let(:chronicle) do
+      log = events
+      from = failing_from
+      io = Class.new(StringIO) do
+        define_method(:write) do |bytes|
+          bytes.each_line { |line| log << [:record, JSON.parse(line).fetch("type")] }
+          super(bytes)
+        end
+
+        define_method(:fsync) do
+          raise Errno::EIO if from && log.count([:fsync]) + 1 >= from
+
+          (log << [:fsync]) && 0
+        end
+      end.new
+      Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:, fsync: :on_sync),
+                               journal_path: File.join(Dir.tmpdir, "repl-idle-#{SecureRandom.hex(4)}.ndjson"))
+    end
+
+    def before_close = events.take_while { _1 != [:record, "session_closed"] }
+
+    it "leaves nothing unsynced after an ask that settled" do
+      Dir.mktmpdir { |dir| run_chat("hello?\n", dir:, chronicle:) }
+
+      expect(before_close.last).to eq([:fsync])
+      expect(before_close).to include([:record, "ask_settled"])
+    end
+
+    it "leaves nothing unsynced after an ask the provider tore" do
+      torn = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
+                                       mock: Lain::Provider::Mock.new(responses: []))
+      Dir.mktmpdir { |dir| run_chat("hello?\n", dir:, chronicle:, backend: torn) }
+
+      expect(before_close.last).to eq([:fsync])
+      expect(before_close).to include([:record, "run_interrupted"])
+    end
+
+    it "leaves nothing unsynced after a /rewind" do
+      Dir.mktmpdir { |dir| run_chat("hello?\n/rewind 1\n", dir:, chronicle:) }
+
+      expect(before_close.last).to eq([:fsync])
+      expect(before_close).to include([:record, Lain::SessionRecord::REWOUND_TYPE])
+    end
+
+    it "leaves nothing unsynced after an /undo" do
+      Dir.mktmpdir { |dir| run_chat("/undo\n", dir:, chronicle:) }
+
+      expect(before_close.last).to eq([:fsync])
+    end
+
+    it "leaves nothing unsynced after a line the command refused" do
+      Dir.mktmpdir { |dir| expect(run_chat("/rewind 99\n", dir:, chronicle:)).to include("nothing to rewind") }
+
+      expect(before_close.last).to eq([:fsync])
+    end
+
+    # The record can no longer be made durable, so the chat says so in 1 line and asks nothing more.
+    describe "once an fsync fails" do
+      let(:stopped) { "the record could not be made durable: Input/output error; the chat stops here" }
+      let(:mock_provider) do
+        call = { "type" => "tool_use", "id" => "tu_1", "name" => "todo_write",
+                 "input" => { "todos" => [{ "content" => "x", "status" => "pending" }] } }
+        Lain::Provider::Mock.new(responses: [Lain::Response.new(content: [call], stop_reason: :tool_use),
+                                             Lain::Response.new(content: [{ "type" => "text", "text" => "done" }],
+                                                                stop_reason: :end_turn)])
+      end
+
+      def chat_until_stopped
+        Dir.mktmpdir { |dir| run_chat("go\nand again\n", dir:, chronicle:) }
+      end
+
+      context "when it fails before a call with side effects" do
+        let(:failing_from) { 2 }
+
+        it "says so in 1 line, with no trace, and sends nothing more" do
+          output = chat_until_stopped
+
+          expect(output.scan(stopped).size).to eq(1)
+          expect(output).not_to match(/\.rb:\d+:in /)
+          expect(mock_provider.call_count).to eq(1)
+        end
+      end
+
+      context "when it fails before the request is sent" do
+        let(:failing_from) { 1 }
+
+        it "says so in 1 line, with no trace, and sends nothing" do
+          output = chat_until_stopped
+
+          expect(output.scan(stopped).size).to eq(1)
+          expect(output).not_to match(/\.rb:\d+:in /)
+          expect(mock_provider.call_count).to eq(0)
+        end
+      end
     end
   end
 

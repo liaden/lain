@@ -203,12 +203,13 @@ module Lain
 
       def cold_reps = [@reps / 10, 5].max.clamp(..@reps)
 
-      # What a chat pays at the end of a turn: the records of one turn, each fsynced as the session's is.
+      # What a chat pays for a turn: the records of one turn, then 1 sync, as the session's journal does.
       def journal_turn_row
         Dir.mktmpdir("hot-path-turn") do |dir|
-          Journal.open(File.join(dir, "turn.ndjson"), fsync: true, chain: true) do |journal|
+          Journal.open(File.join(dir, "turn.ndjson"), fsync: :on_sync, chain: true) do |journal|
             measure(cold_reps, name: "journal_turn") do
               TURN_RECORDS.times { |n| journal.record({ "type" => "turn", "n" => n }) }
+              journal.sync
             end
           end
         end

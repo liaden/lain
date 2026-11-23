@@ -34,6 +34,13 @@ module Lain
     # own tip and fork the chain, so the second is refused rather than let in.
     class Locked < Error; end
 
+    # An fsync failed, so what this Journal wrote may never reach the disk. Kept
+    # and raised again by every later record and sync; its cause is the fsync's
+    # own error.
+    class Unsynced < Error; end
+
+    FSYNC_MODES = [false, true, :on_sync].freeze
+
     # Open a Journal on a freshly created session file, owning and later closing
     # it. The default path is a timestamped NDJSON file under {Paths#sessions_dir}
     # (`$XDG_STATE_HOME/lain/sessions/<project-hash>/`).
@@ -50,7 +57,7 @@ module Lain
     # @param path [String, nil] the file to append to (created, with parents);
     #   defaults to {default_path}
     # @param clock [#call] returns the timestamp string stamped on each record
-    # @param fsync [Boolean] fsync the fd after every {#record} -- see {#initialize}
+    # @param fsync [Boolean, Symbol] when the fd is fsynced -- see {#initialize}
     # @param paths [Paths] resolves the default location; injectable so a spec
     #   never touches the real XDG env
     # @param root [String, nil] the project root the default location is keyed
@@ -228,25 +235,27 @@ module Lain
     # @param io [IO, StringIO] the destination the Journal writes to
     # @param clock [#call] returns the timestamp string stamped on each record
     # @param owns_io [Boolean] whether {#close} should close `io`
-    # @param fsync [Boolean] fsync `io` after every {#record} that lands, so a
-    #   crash between the write and the OS's own flush can't lose it. Silently a
-    #   no-op on an `io` that truly lacks `#fsync` (note StringIO is NOT such an
-    #   IO -- it answers `#fsync` as a no-op itself) -- this is a durability
-    #   upgrade, never a new failure mode.
+    # @param fsync [Boolean, Symbol] `true` fsyncs `io` after every {#record}
+    #   that lands, so a crash between the write and the OS's own flush can't
+    #   lose it; `:on_sync` fsyncs only at {#sync} and {#close}, once for every
+    #   record written since the last; `false` never does. Silently a no-op on
+    #   an `io` that truly lacks `#fsync` (note StringIO is NOT such an IO -- it
+    #   answers `#fsync` as a no-op itself).
     # @param path [String, nil] the file this Journal opened and may therefore
     #   remove when it closes still empty (see {#close}); nil for an injected
     #   IO, whose file is the caller's and never ours to unlink
     # @param chain [String, nil] the tip to continue the chain from
     #   ({Line::ORIGIN} for a new file); nil writes no links
-    # @raise [ArgumentError] when the tip is neither the origin nor a link
+    # @raise [ArgumentError] when the tip is neither the origin nor a link, or
+    #   the fsync mode is not one of `FSYNC_MODES`
     def initialize(io:, clock: DEFAULT_CLOCK, owns_io: false, fsync: false, path: nil, chain: nil)
-      raise ArgumentError, "chain tip must be #{Line::ORIGIN} or a link, got #{chain.inspect}" \
-        unless chain.nil? || Line.tip?(chain)
-
+      refuse_unknown(chain:, fsync:)
       @io = io
       @clock = clock
       @owns_io = owns_io
       @fsync = fsync
+      @pending = false
+      @failed = nil
       @tip = chain
       @chained = !chain.nil?
       # `path:` is public, so "a file we did not open is never ours to unlink" is
@@ -308,6 +317,18 @@ module Lain
       self
     end
 
+    # Makes every record written since the last fsync durable, with 1 fsync,
+    # and does nothing when there is none: only a journal opened with
+    # `fsync: :on_sync` ever has one pending. Once an fsync has failed, every
+    # later sync and record raises that failure again.
+    #
+    # @return [self]
+    # @raise [Unsynced] the failed fsync, now or kept from before
+    def sync
+      @monitor.synchronize { flushed if @pending }
+      self
+    end
+
     # @return [Boolean]
     def closed?
       @monitor.synchronize { @closed }
@@ -315,37 +336,72 @@ module Lain
 
     # Idempotent. Closes the underlying IO only if this Journal opened it, and a
     # file this Journal CREATED that is still empty is REMOVED -- see
-    # {Unwritten#discard} for why that is so narrow.
+    # {Unwritten#discard} for why that is so narrow. A failure already raised
+    # is not raised again here; one this close's own fsync meets is.
     #
     # @return [self]
+    # @raise [Unsynced] when this close's own fsync fails
     def close
       @monitor.synchronize do
         return self if @closed
 
         @closed = true
-        # Judged BEFORE the close, through the fd: that is the only handle on the
-        # inode itself -- see {Unwritten#inode}.
-        inode = @unwritten.inode(@io)
-        @io.close if @owns_io && @io.respond_to?(:close)
-        @unwritten.discard(inode)
+        begin
+          flushed if @pending && !@failed
+        ensure
+          # Judged BEFORE the close, through the fd: that is the only handle on
+          # the inode itself -- see {Unwritten#inode}.
+          inode = @unwritten.inode(@io)
+          @io.close if @owns_io && @io.respond_to?(:close)
+          @unwritten.discard(inode)
+        end
       end
       self
     end
 
     private
 
+    def refuse_unknown(chain:, fsync:)
+      raise ArgumentError, "chain tip must be #{Line::ORIGIN} or a link, got #{chain.inspect}" \
+        unless chain.nil? || Line.tip?(chain)
+      raise ArgumentError, "fsync must be one of #{FSYNC_MODES.inspect}, got #{fsync.inspect}" \
+        unless FSYNC_MODES.include?(fsync)
+    end
+
     def write_whole(lines, entries)
       lines.each { |line| line << "\n" } unless @chained
       @monitor.synchronize do
+        raise @failed if @failed
         raise Closed, "journal is closed" if @closed
 
         tip = @chained ? linked!(lines) : @tip
         @io.write(whole(lines))
         @tip = tip
-        @io.fsync if @fsync && @io.respond_to?(:fsync)
+        @pending = true if @fsync
+        flushed if @fsync == true
         entries.each { |entry| notify(entry) }
       end
       self
+    end
+
+    # A failed fsync is kept and raised again by every later record and sync:
+    # the kernel may drop the dirty pages it could not write, so a later fsync
+    # that succeeds would vouch for bytes that are gone.
+    def flushed
+      raise @failed if @failed
+
+      @io.fsync if @io.respond_to?(:fsync)
+      @pending = false
+    rescue SystemCallError, IOError => e
+      @failed = Unsynced.new("the record could not be made durable: #{reason(e)}")
+      raise @failed, cause: e
+    end
+
+    # The error's own words, without the call site and path Ruby appends to an errno.
+    def reason(error)
+      return error.message unless error.is_a?(SystemCallError) && error.errno
+
+      SystemCallError.new(nil, error.errno).message
     end
 
     # A lone line goes as it is: joining it would copy a megabyte line once more.

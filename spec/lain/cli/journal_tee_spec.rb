@@ -115,6 +115,16 @@ RSpec.describe Lain::CLI::JournalTee do
     expect(seen).to eq([{ "type" => "probe" }])
   end
 
+  describe "#sync" do
+    it "syncs the journal it writes through" do
+      synced = instance_double(Lain::Journal, sync: nil)
+      tee = described_class.new(synced, [])
+
+      expect(tee.sync).to be(tee)
+      expect(synced).to have_received(:sync).once
+    end
+  end
+
   describe "fanning out to N sinks" do
     let(:channel) { Lain::Channel::DropOldest.new }
     let(:status_feed) { instance_double(Lain::StatusFeed) }

@@ -724,6 +724,127 @@ RSpec.describe Lain::Journal do
 
       expect { journal.record("type" => "x") }.not_to raise_error
     end
+
+    it "refuses a mode it does not know" do
+      expect { described_class.new(io: StringIO.new, fsync: :sometimes) }.to raise_error(ArgumentError, /sometimes/)
+    end
+  end
+
+  describe "#sync" do
+    let(:file_io) { instance_double(File, write: nil, "sync=": nil, fsync: nil, close: nil) }
+
+    def deferred = described_class.new(io: file_io, clock: -> { "T" }, fsync: :on_sync)
+
+    it "fsyncs once for every record written since the last sync, and never per record" do
+      journal = deferred
+
+      3.times { |n| journal.record("type" => "x", "n" => n) }
+      expect(file_io).not_to have_received(:fsync)
+      journal.sync
+
+      expect(file_io).to have_received(:fsync).once
+    end
+
+    it "does nothing when nothing was written since the last sync" do
+      journal = deferred
+      journal.record("type" => "x")
+      journal.sync
+
+      journal.sync
+
+      expect(file_io).to have_received(:fsync).once
+    end
+
+    it "does nothing over a journal that fsyncs each record" do
+      journal = described_class.new(io: file_io, clock: -> { "T" }, fsync: true)
+      journal.record("type" => "x")
+
+      journal.sync
+
+      expect(file_io).to have_received(:fsync).once
+    end
+
+    it "does nothing over a journal that never fsyncs, whose IO may be a pipe" do
+      journal = described_class.new(io: file_io, clock: -> { "T" })
+      journal.record("type" => "x")
+
+      journal.sync.close
+
+      expect(file_io).not_to have_received(:fsync)
+    end
+
+    it "is synced by close when a record was written since the last sync" do
+      journal = described_class.new(io: file_io, clock: -> { "T" }, fsync: :on_sync, owns_io: true)
+      journal.record("type" => "x")
+
+      journal.close
+
+      expect(file_io).to have_received(:fsync).ordered
+      expect(file_io).to have_received(:close).ordered
+    end
+
+    it "is not synced again by close after a sync" do
+      journal = deferred
+      journal.record("type" => "x")
+      journal.sync
+
+      journal.close
+
+      expect(file_io).to have_received(:fsync).once
+    end
+
+    describe "after an fsync fails" do
+      let(:journal) { described_class.new(io: file_io, clock: -> { "T" }, fsync: :on_sync, owns_io: true) }
+      let(:failure) { Errno::EIO.new }
+      let(:unsynced) do
+        journal.sync
+        nil
+      rescue described_class::Unsynced => e
+        e
+      end
+
+      before do
+        journal.record("type" => "x")
+        allow(file_io).to receive(:fsync).and_raise(failure)
+        unsynced
+        allow(file_io).to receive(:fsync)
+      end
+
+      it "raises a named refusal in 1 line, caused by the fsync's own error" do
+        expect(unsynced).to be_a(Lain::Error)
+        expect(unsynced.message).to eq("the record could not be made durable: Input/output error")
+        expect(unsynced.cause).to be(failure)
+      end
+
+      it "raises the same refusal from every later sync, without fsyncing again" do
+        expect { journal.sync }.to raise_error(be(unsynced))
+        expect { journal.sync }.to raise_error(be(unsynced))
+
+        expect(file_io).to have_received(:fsync).once
+      end
+
+      it "refuses every later record, writing nothing" do
+        expect { journal.record("type" => "y") }.to raise_error(be(unsynced))
+
+        expect(file_io).to have_received(:write).once
+      end
+
+      it "closes the IO without raising it a second time" do
+        expect(journal.close).to be(journal)
+
+        expect(file_io).to have_received(:close)
+        expect(file_io).to have_received(:fsync).once
+      end
+    end
+
+    it "raises the refusal from a close whose own fsync fails, after closing the IO" do
+      journal = described_class.new(io: file_io, clock: -> { "T" }, fsync: :on_sync, owns_io: true)
+      journal.record("type" => "x")
+      allow(file_io).to receive(:fsync).and_raise(Errno::EIO)
+
+      expect { journal.close }.to raise_error(described_class::Unsynced)
+      expect(file_io).to have_received(:close)
+    end
   end
 
   # The ONE duck every Journal reader speaks (Oracle::Recorded, Ledger::Index):

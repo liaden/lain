@@ -26,6 +26,9 @@ class RecordingChannel
     self
   end
 
+  # Nothing reaches a disk, so there is nothing to sync.
+  def sync = self
+
   # The status feed's duck, for the specs that tee onto this as one.
   def transition_listener = Lain::Agent::TransitionListener::Null
 end

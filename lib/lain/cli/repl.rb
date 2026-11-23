@@ -273,9 +273,21 @@ module Lain
       # `/word` runs lib-side with zero model turns -- and everything else falls
       # through to the middleware phase unchanged. The rescue covers BOTH paths,
       # so a malformed invocation renders and `converse` loops to the next
-      # prompt instead of dying.
+      # prompt instead of dying. The record is synced once the line is done,
+      # settled or torn, ask or command: the one fsync is paid while the chat
+      # waits on the human. A record that can no longer be made durable ends
+      # the conversation, said in 1 line.
       def dispatch(text)
+        answered(text).tap { @chronicle.sync }
+      rescue Journal::Unsynced => e
+        @tty.render_error(outcome.torn_by("#{e.message}; the chat stops here"))
+        :quit
+      end
+
+      def answered(text)
         settle_command(@commands.dispatch(text) { middleware_turn(text) }, text)
+      rescue Journal::Unsynced
+        raise
       rescue Lain::Error => e
         @tty.render_error(outcome.note(e).message)
         # Explicit: dispatch's return is #converse's ACTION position, and

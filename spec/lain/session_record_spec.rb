@@ -7,7 +7,7 @@ require "tmpdir"
 
 # The live session scribe writes a LOADABLE session as a chat runs -- the
 # same on-disk format Bench::Session records, so one Loader reads both, but
-# written turn-by-turn (fsync'd) rather than in one final pass. The header is
+# written turn-by-turn (fsynced once a turn) rather than in one final pass. The header is
 # written OPEN (head: nil); a graceful close anchors the head, and a process
 # that just stops leaves the open header behind. :message/:spawn events, which a
 # Timeline walk can never see (their edges point backward, the Store has no
@@ -260,13 +260,14 @@ RSpec.describe Lain::SessionRecord::Scribe do
       expect(journal_io).to be_valid_ndjson
     end
 
-    # Durability, not just correctness: with a real fsync'd file, the turns are
-    # readable from an independent handle BEFORE the session closes -- which is
-    # what "on disk before the reply renders" buys.
-    it "fsyncs each turn to a real file, readable mid-session before any close" do
+    # Durability, not just correctness: over a session's own journal, which
+    # fsyncs only when synced, the turns are readable from an independent handle
+    # BEFORE any sync or close -- which is what "on disk before the reply
+    # renders" buys a process that dies with the machine still up.
+    it "writes each turn to a real file, readable mid-session before any sync or close" do
       Dir.mktmpdir do |dir|
         path = File.join(dir, "session.ndjson")
-        durable = Lain::Journal.open(path, fsync: true)
+        durable = Lain::Journal.open(path, fsync: :on_sync)
         scribe = described_class.new(journal: durable, context:, toolset:, workspace:,
                                      sections: SessionSections.complete)
 

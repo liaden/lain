@@ -38,6 +38,22 @@ RSpec.describe Lain::Bench::HotPaths do
     end
   end
 
+  describe "the journal_turn row" do
+    it "syncs once per turn it measures, as the session's journal does", :seam do
+      synced = 0
+      allow(Lain::Journal).to receive(:open).and_wrap_original do |open, *args, **options, &block|
+        open.call(*args, **options) do |journal|
+          allow(journal).to(receive(:sync).and_wrap_original { |sync| (synced += 1) && sync.call })
+          block.call(journal)
+        end
+      end
+
+      row = described_class.new(turns: 10, reps: 1, sizes: [1_000]).send(:journal_turn_row)
+
+      expect(synced).to eq(row.reps)
+    end
+  end
+
   describe "the mask list row" do
     it "lists a real checkout's ignored secrets, while the bash rows keep their stub", :seam do
       Dir.mktmpdir("hot-path-mask-spec") do |dir|

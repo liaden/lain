@@ -609,11 +609,15 @@ module Lain
       # board's own build is not where it can be born: that runs before any
       # root reaches it. The root is the PROJECT's, where every snapshot is
       # rooted until then, and `paths:` the state home a shadow snapshot scope
-      # keeps its store in. The agent's before-effect hook primes it.
+      # keeps its store in. The agent's before-effect hook primes it, then
+      # syncs the record, so a degraded prime's record is durable before the
+      # call runs. That order covers every tool but bash, whose exec primes
+      # later, by its profile (`Exec::Priming`); its prime's record waits for
+      # the next sync point.
       def snapshotting(board, session:, journal:, channel:)
         slot = Lain::Agent::SnapshotSlot.new(root:, scope: board.snapshot_scope, paths: @paths, journal:, channel:)
         board.bind_session(session).bind_snapshots(slot)
-        { snapshot_slot: slot, before_effect: slot.before_effect }
+        { snapshot_slot: slot, before_effect: slot.before_effect.with(->(**) { chronicle.sync }) }
       end
 
       # The provider, and the compaction wiring hung off it -- the per-turn

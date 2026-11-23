@@ -325,13 +325,7 @@ module Lain
       # @param reason [Symbol] one of {Telemetry::SessionClosed::REASONS}
       # @param detail [Hash] extra closer fields, today only `error:` (the exception class of a `:crashed` close)
       def close(reason:, **detail)
-        return self if @closed
-
-        @closed = true
-        catch_up
-        @chronicle.interrupted(head: @timeline.call.head_digest, reason:) if INTERRUPT_REASONS.include?(reason)
-        stop_fleet_then_close(reason, **detail)
-        self
+        @closed ? self : closing(reason, **detail)
       end
 
       def closed? = @closed
@@ -405,10 +399,26 @@ module Lain
       # {#close} is already marked closed and nothing would close it later.
       # The kept checkouts go back after the fleet and before the record, since
       # each handback writes to it.
-      def stop_fleet_then_close(reason, **detail)
-        @supervisor.stop
+      def closing(reason, **detail)
+        @closed = true
+        wound_down(reason)
+        self
       ensure
         give_back_then_close(reason, **detail)
+      end
+
+      # A record that could no longer be made durable takes no more, and its
+      # failure was raised where it happened, so it is not raised again here.
+      # The chronicle still closes, which raises a failure its own close meets.
+      def wound_down(reason)
+        begin
+          catch_up
+          @chronicle.interrupted(head: @timeline.call.head_digest, reason:) if INTERRUPT_REASONS.include?(reason)
+        ensure
+          @supervisor.stop
+        end
+      rescue Journal::Unsynced
+        nil
       end
 
       def give_back_then_close(reason, **detail)

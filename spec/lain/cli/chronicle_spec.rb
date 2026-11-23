@@ -23,16 +23,31 @@ RSpec.describe Lain::CLI::Chronicle do
   let(:journal) { Lain::Journal.new(io: journal_io) }
   let(:timeline) { Lain::Dag::Factory.timeline(store:).commit(role: :user, content: text("hi")) }
 
+  # Notes how many lines the IO held at each fsync.
+  let(:fsyncs) do
+    Class.new(StringIO) do
+      def synced_at = @synced_at ||= []
+
+      def fsync
+        synced_at << string.lines.size
+        0
+      end
+    end
+  end
+
   def text(body) = [{ "type" => "text", "text" => body }]
 
   def records = journal_records(journal_io)
   def of_type(type) = journal_records(journal_io, type)
 
   describe ".for" do
-    it "opens a recording Chronicle on a Paths-based fsync journal when enabled" do
+    it "opens a recording Chronicle on a Paths-based journal that fsyncs only when synced" do
       Dir.mktmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
+        allow(Lain::Journal).to receive(:open).and_call_original
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
+
+        expect(Lain::Journal).to have_received(:open).with(anything, hash_including(fsync: :on_sync))
 
         expect(opened).to be_a(described_class)
         opened.start(context:, toolset:, sections: SessionSections.complete)
@@ -455,6 +470,67 @@ RSpec.describe Lain::CLI::Chronicle do
       end
 
       expect(of_type("turn").map { |record| record.fetch("digest") }).to eq(live.to_a.map(&:digest))
+    end
+
+    # The next request's sync, a side effect's, or the repl's once the line is done covers an iteration.
+    it "writes an iteration's turns without fsyncing them" do
+      io = fsyncs.new
+      synced = described_class.new(journal: Lain::Journal.new(io:, fsync: :on_sync))
+      synced.start(context:, toolset:, sections: SessionSections.complete)
+      live = timeline
+
+      synced.turn_middleware(-> { live }).call({ iteration: 0, timeline: }) do |env|
+        live = live.commit(role: :assistant, content: text("yo"))
+        env.merge(settled: true)
+      end
+
+      expect(io.string).to include('"type":"turn"')
+      expect(io.synced_at).to eq([])
+    end
+  end
+
+  describe "#sync" do
+    it "fsyncs what the session journal wrote since its last sync, once" do
+      io = fsyncs.new
+      synced = described_class.new(journal: Lain::Journal.new(io:, fsync: :on_sync))
+      synced.durable_journal << { "type" => "note" }
+
+      expect(synced.sync.sync).to be(synced)
+      expect(io.synced_at).to eq([1])
+    end
+
+    it "is answered by the Null duck with nothing to sync" do
+      null = described_class::Null.new
+
+      expect(null.sync).to be(null)
+    end
+  end
+
+  describe "#close" do
+    it "closes the spool and the journal, raising nothing more, once the record could not be made durable" do
+      Dir.mktmpdir do |dir|
+        io = Class.new(StringIO) { def fsync = raise(Errno::EIO) }.new
+        failed = described_class.new(journal: Lain::Journal.new(io:, fsync: :on_sync, owns_io: true),
+                                     journal_path: File.join(dir, "s.ndjson"))
+        failed.start(context:, toolset:, sections: SessionSections.complete)
+        spool = failed.spool
+        allow(spool).to receive(:close).and_call_original
+        expect { failed.sync }.to raise_error(Lain::Journal::Unsynced)
+
+        expect(failed.close).to be(failed)
+        expect(spool).to have_received(:close)
+        expect(io).to be_closed
+      end
+    end
+
+    it "leaves nothing unsynced" do
+      io = fsyncs.new
+      synced = described_class.new(journal: Lain::Journal.new(io:, fsync: :on_sync))
+      synced.durable_journal << { "type" => "note" }
+
+      synced.close
+
+      expect(io.synced_at).to eq([1])
     end
   end
 

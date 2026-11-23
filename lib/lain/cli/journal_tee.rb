@@ -86,6 +86,14 @@ module Lain
         self
       end
 
+      # Syncs the journal leg; the sinks keep nothing to sync.
+      #
+      # @return [self]
+      def sync
+        @journal.sync
+        self
+      end
+
       # The Journal's batch spelling: the durable leg lands whole in one write,
       # then every sink is told each event in order.
       #
