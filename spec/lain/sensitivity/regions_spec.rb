@@ -1776,4 +1776,35 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
     end
   end
+
+  describe ".recurrences" do
+    let(:first) { "abcdef123456" }
+    let(:second) { "def123456789" }
+
+    def spans(text, secrets) = described_class.recurrences(text, secrets).map { [_1.start, _1.finish] }
+
+    it "reports overlapping secrets both" do
+      expect(spans("abcdef123456789", [first, second])).to contain_exactly([0, 12], [3, 15])
+    end
+
+    it "reports each occurrence of a secret" do
+      expect(spans("#{first} and #{first}", [first])).to eq([[0, 12], [17, 29]])
+    end
+
+    it "holds every reported span to a spelling of a secret" do
+      quoted = "pa\"ss\tword1234"
+      text = "x #{quoted} y #{quoted.inspect[1..-2]} z #{first}"
+
+      held = described_class.recurrences(text, [quoted, first]).map { text.byteslice(_1.start, _1.length) }
+      expect(held).to contain_exactly(quoted, quoted.inspect[1..-2], first)
+    end
+
+    it "ignores a secret too short to be one" do
+      expect(spans("abc abc abc", ["abc"])).to be_empty
+    end
+
+    it "drops an occurrence overlapping a placeholder and keeps one beside it" do
+      expect(spans("<redacted:1>#{first}", ["<redacted:1>#{first}", first])).to eq([[12, 24]])
+    end
+  end
 end

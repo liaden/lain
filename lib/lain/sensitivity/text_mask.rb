@@ -39,7 +39,9 @@ module Lain
       class Union
         # @param values [Array<String>]
         def initialize(values)
-          @spelled = values.to_h { [_1, Regions.spellings(_1)] }
+          @values = values.uniq.freeze
+          @owners = @values.flat_map { |value| Regions.spellings(value).map { [_1, value] } }
+                           .group_by(&:first).transform_values { |pairs| pairs.map(&:last) }.freeze
           freeze
         end
 
@@ -49,9 +51,10 @@ module Lain
         # @return [Array<String>] the values some spelling of which the text holds
         def in(text)
           bytes = text.b
-          return @spelled.keys if Regions::View.of(bytes).utf16?
+          return @values if Regions::View.of(bytes).utf16?
 
-          @spelled.select { |_, spellings| spellings.any? { bytes.include?(_1) } }.keys
+          found = Ext::Recurrences.find(bytes, @owners.keys)
+          @values & found.flat_map { |start, finish| @owners.fetch(bytes.byteslice(start, finish - start)) }
         end
       end
 

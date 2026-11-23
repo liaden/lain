@@ -277,9 +277,10 @@ module Lain
           haystack = text.b
           view = View.of(haystack)
           standing = placeholder_spans(text)
-          secrets.select { _1.bytesize >= CredentialPatterns::SUBSTANCE_LENGTH }.flat_map { spelled_in(_1, view) }.uniq
-                 .flat_map { occurrences(haystack, _1) }
-                 .reject { |span| standing.any? { span.start < _1.finish && _1.start < span.finish } }
+          needles = secrets.select { _1.bytesize >= CredentialPatterns::SUBSTANCE_LENGTH }
+                           .flat_map { spelled_in(_1, view) }.uniq
+          Ext::Recurrences.find(haystack, needles).map { |start, finish| Spans::Span.new(start:, length: finish - start) }
+                          .reject { |span| standing.any? { span.start < _1.finish && _1.start < span.finish } }
         end
 
         # The UTF-8 spellings {.recurrences} seeks a value by: its bytes, and
@@ -340,11 +341,6 @@ module Lain
           return utf8 unless view.utf16?
 
           utf8 + utf8.map { String.new(_1, encoding: Encoding::UTF_8) }.select(&:valid_encoding?).map { view.encode(_1) }
-        end
-
-        def occurrences(haystack, needle)
-          Enumerator.produce(haystack.byteindex(needle)) { haystack.byteindex(needle, _1 + needle.bytesize) }
-                    .take_while(&:itself).map { Spans::Span.new(start: _1, length: needle.bytesize) }
         end
 
         # One secret is one region however many detectors reach it:

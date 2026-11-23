@@ -53,6 +53,7 @@ mod nogvl;
 mod prompt;
 mod read_bytes;
 mod read_text;
+mod recurrences;
 mod regions;
 #[cfg(test)]
 mod test_sources;
@@ -2785,6 +2786,9 @@ mod ffi {
 
         // Shannon entropy and the alphabet-run test, over a token's own symbols.
         crate::entropy::ffi::define(ruby, ext, lain_error)?;
+
+        // Every known secret's spellings found in a text in 1 automaton pass.
+        crate::recurrences::ffi::define(ruby, ext, lain_error)?;
 
         // A generic TOML parse, by the parser cargo reads a manifest with.
         crate::toml_table::ffi::define(ruby, ext, lain_error)?;

@@ -130,7 +130,7 @@ task :compile do
   end
 end
 
-MUTANT_FILES = %w[canonical event digest dag graph nogvl bm25 toml_table entropy regions/decide]
+MUTANT_FILES = %w[canonical event digest dag graph nogvl bm25 toml_table entropy regions/decide recurrences]
                .map { |f| "ext/lain/src/#{f}.rs" }.freeze
 # cargo-mutants exits 2 for a missed mutant and 3 for a timeout; the outcomes file, not the status, decides.
 MUTANT_EXITS = [0, 2, 3].freeze

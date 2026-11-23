@@ -406,6 +406,20 @@ RSpec.describe Lain::Sensitivity::TextMask do
       end
     end
 
+    it "hands a text exactly the values it holds, in the order they were given" do
+      text = "a #{values.last.inspect[1..-2]} b #{values.first}"
+
+      expect(described_class.new(values).in(text)).to eq([values.first, values.last])
+    end
+
+    it "hands a text it holds nothing of no value" do
+      expect(described_class.new(values).in("nothing secret here")).to be_empty
+    end
+
+    it "hands a text no empty value, which occurs nowhere" do
+      expect(described_class.new(["", "plainvalue123456"]).in("said plainvalue123456")).to eq(["plainvalue123456"])
+    end
+
     it "hands a UTF-16 text a value it holds" do
       text = ("\xFF\xFE".b + "said plainvalue123456".encode(Encoding::UTF_16LE).b).force_encoding(Encoding::UTF_8)
 
