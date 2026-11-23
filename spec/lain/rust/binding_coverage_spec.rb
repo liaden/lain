@@ -64,7 +64,7 @@ RSpec.describe Lain::Ext::Timeline, "binding coverage" do
 end
 
 RSpec.describe Lain::Ext::Regions, "binding coverage" do
-  let(:set) { described_class.compile([["aws", "AKIA[0-9A-Z]{16}", false]]) }
+  let(:set) { described_class.compile([["aws", "AKIA[0-9A-Z]{16}", false, []]]) }
   let(:scan) { set.scan("id AKIAABCDEFGHABCDEFGH") }
 
   it "calls every function and method the regions binding binds" do

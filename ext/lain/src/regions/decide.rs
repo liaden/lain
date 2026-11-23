@@ -922,7 +922,7 @@ mod tests {
             .iter()
             .map(|&(name, source, _)| (name.to_string(), source.to_string(), false))
             .collect();
-        Set::compile(&shapes).expect("shapes compile")
+        Set::compile(&shapes, &vec![Vec::new(); shapes.len()]).expect("shapes compile")
     }
 
     fn decided_with(text: &str, fields: &[(usize, usize)]) -> Vec<(usize, usize, &'static str)> {
@@ -1067,7 +1067,11 @@ mod tests {
 
     #[test]
     fn a_decider_refuses_a_scan_of_another_number_of_shapes() {
-        let set = Set::compile(&[("aws".to_string(), AWS.to_string(), false)]).expect("compiles");
+        let set = Set::compile(
+            &[("aws".to_string(), AWS.to_string(), false)],
+            &[Vec::new()],
+        )
+        .expect("compiles");
         assert!(decider().aligned(&set).is_err());
         assert!(decider().aligned(&self::set()).is_ok());
     }

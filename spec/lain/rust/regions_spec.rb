@@ -88,7 +88,7 @@ RSpec.describe Lain::Ext::Regions do
 
   describe ".compile" do
     it "returns a frozen, Ractor-shareable set" do
-      set = described_class.compile([["aws", "AKIA[0-9A-Z]{16}", false]])
+      set = described_class.compile([["aws", "AKIA[0-9A-Z]{16}", false, []]])
 
       expect(set).to be_frozen
       expect(Ractor.shareable?(set)).to be(true)
@@ -96,27 +96,37 @@ RSpec.describe Lain::Ext::Regions do
 
     it "raises BadShape, a Lain::Error, naming the shape that does not compile" do
       expect(described_class::BadShape.ancestors).to include(Lain::Error)
-      expect { described_class.compile([["fine", "a", false], ["broken", "(", false]]) }
+      expect { described_class.compile([["fine", "a", false, []], ["broken", "(", false, []]]) }
         .to raise_error(described_class::BadShape, /"broken"/)
     end
 
     it "refuses a shape that is not a name and a source" do
       expect { described_class.compile([["only a name"]]) }.to raise_error(TypeError)
-      expect { described_class.compile([["name", 1, false]]) }.to raise_error(TypeError)
+      expect { described_class.compile([["name", 1, false, []]]) }.to raise_error(TypeError)
     end
 
     it "refuses a shape given without its single-line flag" do
       expect { described_class.compile([%w[name a]]) }.to raise_error(TypeError, /single-line flag/)
+      expect { described_class.compile([["name", "a", false]]) }.to raise_error(TypeError, /literals/)
     end
 
     it "refuses a single-line flag that is not true or false" do
-      expect { described_class.compile([%w[name a yes]]) }.to raise_error(TypeError, /true or false/)
-      expect { described_class.compile([["name", "a", nil]]) }.to raise_error(TypeError, /true or false/)
+      expect { described_class.compile([["name", "a", "yes", []]]) }.to raise_error(TypeError, /true or false/)
+      expect { described_class.compile([["name", "a", nil, []]]) }.to raise_error(TypeError, /true or false/)
+    end
+  end
+
+  describe ".compile literals" do
+    it "refuses literals that are not an Array of Strings" do
+      expect { described_class.compile([["name", "a", false, "a"]]) }.to raise_error(TypeError, /literals/)
+      expect { described_class.compile([["name", "a", false, [1]]]) }.to raise_error(TypeError, /literals/)
     end
   end
 
   describe "Set#scan" do
-    let(:set) { described_class.compile([["runaway", '^(a|aa)+\1c', false], ["aws", "AKIA[0-9A-Z]{16}", false]]) }
+    let(:set) do
+      described_class.compile([["runaway", '^(a|aa)+\1c', false, []], ["aws", "AKIA[0-9A-Z]{16}", false, []]])
+    end
     # Only a start-of-text anchor keeps fancy-regex from failing this runaway fast, so its line comes first.
     let(:runaway_lines) { "#{"a" * 60}\nAKIAABCDEFGHABCDEFGH\nplain\n" }
 
@@ -128,7 +138,7 @@ RSpec.describe Lain::Ext::Regions do
     end
 
     it "over-masks a single-line shape on the line it cannot finish, and only there" do
-      lined = described_class.compile([["runaway", '^(a|aa)+\1c', true], ["aws", "AKIA[0-9A-Z]{16}", false]])
+      lined = described_class.compile([["runaway", '^(a|aa)+\1c', true, []], ["aws", "AKIA[0-9A-Z]{16}", false, []]])
       scan = lined.scan(runaway_lines)
 
       expect(scan.over_masked).to eq([[0, 0, 60]])
@@ -171,7 +181,7 @@ RSpec.describe Lain::Ext::Regions do
 
     context "with 1 shape that matches all through a long text" do
       it_behaves_like "a GVL-releasing binding" do
-        let(:matching) { described_class.compile([["word", '\w+(?=\s)', false]]) }
+        let(:matching) { described_class.compile([["word", '\w+(?=\s)', false, []]]) }
         let(:work) do
           compiled = matching
           -> { compiled.scan(words) }
@@ -193,7 +203,7 @@ RSpec.describe Lain::Ext::Regions do
 
     context "with many shapes that never match" do
       it_behaves_like "a GVL-releasing binding" do
-        let(:never) { described_class.compile(Array.new(40) { |i| ["never #{i}", "[a-z]{#{6 + i},}", false] }) }
+        let(:never) { described_class.compile(Array.new(40) { |i| ["never #{i}", "[a-z]{#{6 + i},}", false, []] }) }
         let(:work) do
           compiled = never
           -> { compiled.scan(words) }

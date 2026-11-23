@@ -17,10 +17,16 @@
 //! without saying so: a single-line shape line by line, each line it cannot
 //! finish whole; any other shape from the end of its last finished match to
 //! the end of the text.
+//!
+//! A shape may name literals, at least 1 of which every match contains. One
+//! Aho-Corasick pass over the text, ASCII case-insensitive for every shape
+//! since a wider net only runs a shape that cannot match, finds which occur,
+//! and a shape with literals runs only if 1 did. A shape with none always runs.
 
 mod decide;
 
 use crate::nogvl::{Cancel, Halted, Threshold};
+use aho_corasick::{AhoCorasick, MatchKind};
 use fancy_regex::{BytesMode, Captures, Regex, RegexBuilder};
 
 /// Texts shorter than this scan with the GVL held. The 24 shapes scan this
@@ -111,28 +117,110 @@ struct Run {
     finished: bool,
 }
 
+/// The literals that let a shape run: 1 automaton over every shape's, and for
+/// each of its patterns the shapes that named it.
+#[derive(Debug)]
+struct Gate {
+    finder: Option<AhoCorasick>,
+    owners: Vec<Vec<usize>>,
+    gated: Vec<bool>,
+}
+
+impl Gate {
+    fn build(literals: &[Vec<String>]) -> Result<Self, CompileError> {
+        let mut patterns: Vec<&str> = Vec::new();
+        let mut owners: Vec<Vec<usize>> = Vec::new();
+        for (shape, named) in literals.iter().enumerate() {
+            for literal in named {
+                match patterns.iter().position(|seen| seen == literal) {
+                    Some(at) => owners[at].push(shape),
+                    None => {
+                        patterns.push(literal);
+                        owners.push(vec![shape]);
+                    }
+                }
+            }
+        }
+        let finder = if patterns.is_empty() {
+            None
+        } else {
+            Some(
+                AhoCorasick::builder()
+                    .ascii_case_insensitive(true)
+                    .match_kind(MatchKind::Standard)
+                    .build(&patterns)
+                    .map_err(|err| CompileError {
+                        name: "literals".to_string(),
+                        reason: err.to_string(),
+                    })?,
+            )
+        };
+        Ok(Self {
+            finder,
+            owners,
+            gated: literals.iter().map(|named| !named.is_empty()).collect(),
+        })
+    }
+
+    /// Which shapes may match `bytes`: every ungated one, and each gated one
+    /// that has a literal in the text.
+    fn wanted(&self, bytes: &[u8]) -> Vec<bool> {
+        let mut wanted: Vec<bool> = self.gated.iter().map(|gated| !gated).collect();
+        let Some(finder) = &self.finder else {
+            return wanted;
+        };
+        let mut waiting = wanted.iter().filter(|run| !**run).count();
+        for found in finder.find_overlapping_iter(bytes) {
+            for &shape in &self.owners[found.pattern().as_usize()] {
+                if !wanted[shape] {
+                    wanted[shape] = true;
+                    waiting -= 1;
+                }
+            }
+            if waiting == 0 {
+                break;
+            }
+        }
+        wanted
+    }
+}
+
 /// The compiled shapes, in the order they were given.
 #[derive(Debug)]
 pub struct Set {
     shapes: Vec<Shape>,
+    gate: Gate,
 }
 
 impl Set {
     /// Compiles every `(name, source, single_line)` shape, refusing at the
     /// first that fails. `single_line` says no match of the shape can cross a
-    /// newline, so it may be retried line by line.
+    /// newline, so it may be retried line by line. `literals` holds 1 list a
+    /// shape in the order given, at least 1 of which every match contains; an
+    /// empty list runs its shape on every text.
     ///
     /// # Errors
     ///
     /// [`CompileError`] naming the first shape fancy-regex refuses.
-    pub fn compile(shapes: &[(String, String, bool)]) -> Result<Self, CompileError> {
-        Self::compile_with(shapes, Limits::DEFAULT)
+    pub fn compile(
+        shapes: &[(String, String, bool)],
+        literals: &[Vec<String>],
+    ) -> Result<Self, CompileError> {
+        Self::compile_with(shapes, literals, Limits::DEFAULT)
     }
 
     fn compile_with(
         shapes: &[(String, String, bool)],
+        literals: &[Vec<String>],
         limits: Limits,
     ) -> Result<Self, CompileError> {
+        if literals.len() != shapes.len() {
+            return Err(CompileError {
+                name: "literals".to_string(),
+                reason: format!("{} lists for {} shapes", literals.len(), shapes.len()),
+            });
+        }
+        let gate = Gate::build(literals)?;
         let shapes = shapes
             .iter()
             .map(|(name, source, single_line)| {
@@ -142,7 +230,7 @@ impl Set {
                 })
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self { shapes })
+        Ok(Self { shapes, gate })
     }
 
     /// The name group `group` of shape `shape` reports under.
@@ -158,7 +246,14 @@ impl Set {
     /// [`Halted`] once `cancel` is raised.
     pub fn scan_until(&self, bytes: &[u8], cancel: &Cancel<'_>) -> Result<Scan, Halted> {
         let mut scan = Scan::default();
-        for (index, shape) in self.shapes.iter().enumerate() {
+        cancel.check()?;
+        let wanted = self.gate.wanted(bytes);
+        for (index, shape) in self
+            .shapes
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| wanted[index])
+        {
             cancel.check()?;
             let first = shape.run(&shape.regex, index, bytes, 0, cancel)?;
             if first.finished {
@@ -397,28 +492,38 @@ pub mod ffi {
         }
     }
 
-    /// `Lain::Ext::Regions.compile([[name, source, single_line], ...])` -> a
-    /// frozen `Set`. The flag is true or false. Every entry is checked before
-    /// any is read, so a refusal holds no Rust state and no Symbol's `to_s`
-    /// runs.
+    /// `Lain::Ext::Regions.compile([[name, source, single_line, literals], ...])`
+    /// -> a frozen `Set`. The flag is true or false, and `literals` an Array of
+    /// Strings, at least 1 of which every match contains; empty for a
+    /// shape that always runs. Every entry is checked before any is read, so a
+    /// refusal holds no Rust state and no Symbol's `to_s` runs.
     fn compile(ruby: &Ruby, shapes: RArray) -> Result<Obj<Set>, Error> {
         let entries = shapes
             .into_iter()
             .enumerate()
             .map(|(index, entry)| shape_entry(ruby, index, entry))
             .collect::<Result<Vec<_>, Error>>()?;
-        let sources = entries
+        let (sources, literals) = entries
             .into_iter()
-            .map(|(name, source, single_line)| {
+            .map(|(name, source, single_line, literals)| {
                 Ok((
-                    read_text(ruby, name.as_value(), || "shape name".to_string())?,
-                    read_text(ruby, source.as_value(), || "shape source".to_string())?,
-                    single_line,
+                    (
+                        read_text(ruby, name.as_value(), || "shape name".to_string())?,
+                        read_text(ruby, source.as_value(), || "shape source".to_string())?,
+                        single_line,
+                    ),
+                    literals
+                        .into_iter()
+                        .map(|literal| {
+                            read_text(ruby, literal.as_value(), || "shape literal".to_string())
+                        })
+                        .collect::<Result<Vec<_>, Error>>()?,
                 ))
             })
-            .collect::<Result<Vec<_>, Error>>()?;
-        let compiled = Shapes::compile(&sources);
+            .collect::<Result<(Vec<_>, Vec<_>), Error>>()?;
+        let compiled = Shapes::compile(&sources, &literals);
         drop(sources);
+        drop(literals);
         let inner = compiled.map_err(|err| {
             lookup_error(ruby, &["Lain", "Ext", "Regions", "BadShape"], move || {
                 err.to_string()
@@ -431,11 +536,9 @@ pub mod ffi {
         Ok(set)
     }
 
-    fn shape_entry(
-        ruby: &Ruby,
-        index: usize,
-        entry: Value,
-    ) -> Result<(RString, RString, bool), Error> {
+    type ShapeEntry = (RString, RString, bool, Vec<RString>);
+
+    fn shape_entry(ruby: &Ruby, index: usize, entry: Value) -> Result<ShapeEntry, Error> {
         let refused = |what: &str| {
             Error::new(
                 ruby.exception_type_error(),
@@ -443,18 +546,28 @@ pub mod ffi {
             )
         };
         let array = RArray::from_value(entry)
-            .filter(|array| array.len() == 3)
-            .ok_or_else(|| refused("an Array of a name, a source and a single-line flag"))?;
+            .filter(|array| array.len() == 4)
+            .ok_or_else(|| {
+                refused("an Array of a name, a source, a single-line flag and literals")
+            })?;
         let (name, source) = name_and_source(array)
             .ok_or_else(|| refused("an Array of 2 Strings, a name and a source"))?;
         let flag = array.entry::<Value>(2)?;
-        if flag.is_kind_of(ruby.class_true_class()) {
-            Ok((name, source, true))
+        let single_line = if flag.is_kind_of(ruby.class_true_class()) {
+            true
         } else if flag.is_kind_of(ruby.class_false_class()) {
-            Ok((name, source, false))
+            false
         } else {
-            Err(refused("given its single-line flag as true or false"))
-        }
+            return Err(refused("given its single-line flag as true or false"));
+        };
+        let literals = RArray::from_value(array.entry::<Value>(3)?)
+            .and_then(|list| {
+                list.into_iter()
+                    .map(RString::from_value)
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or_else(|| refused("given its literals as an Array of Strings"))?;
+        Ok((name, source, single_line, literals))
     }
 
     fn name_and_source(array: RArray) -> Option<(RString, RString)> {
@@ -608,7 +721,7 @@ mod tests {
             .iter()
             .map(|&(name, source, single_line)| (name.to_string(), source.to_string(), single_line))
             .collect();
-        Set::compile_with(&owned, limits).expect("shapes compile")
+        Set::compile_with(&owned, &vec![Vec::new(); owned.len()], limits).expect("shapes compile")
     }
 
     fn masked(scan: &Scan) -> Vec<(usize, usize, usize)> {
@@ -839,7 +952,7 @@ mod tests {
             ("fine".to_string(), "a".to_string(), false),
             ("broken".to_string(), "(".to_string(), true),
         ];
-        let Err(refused) = Set::compile(&shapes) else {
+        let Err(refused) = Set::compile(&shapes, &[Vec::new(), Vec::new()]) else {
             panic!("an unclosed group compiled");
         };
 
@@ -870,5 +983,97 @@ mod tests {
 
         assert_eq!(first, again);
         assert_eq!(first, seen(&fresh, &scan(&fresh, text)));
+    }
+
+    fn gated(shapes: &[(&str, &str, &[&str])]) -> Set {
+        let owned: Vec<(String, String, bool)> = shapes
+            .iter()
+            .map(|&(name, source, _)| (name.to_string(), source.to_string(), false))
+            .collect();
+        let literals: Vec<Vec<String>> = shapes
+            .iter()
+            .map(|&(_, _, named)| named.iter().map(ToString::to_string).collect())
+            .collect();
+        Set::compile(&owned, &literals).expect("shapes compile")
+    }
+
+    fn ran(set: &Set, bytes: &[u8]) -> Vec<bool> {
+        set.gate.wanted(bytes)
+    }
+
+    #[test]
+    fn a_shape_runs_only_when_one_of_its_literals_is_in_the_text() {
+        let set = gated(&[
+            ("aws", "AKIA[0-9A-Z]{16}", &["AKIA"]),
+            ("bearer", r"bearer \w+", &["bearer", "token"]),
+            ("any", r"\w{20,}", &[]),
+        ]);
+
+        assert_eq!(ran(&set, b"nothing here"), vec![false, false, true]);
+        assert_eq!(ran(&set, b"a TOKEN"), vec![false, true, true]);
+        assert_eq!(ran(&set, b"AKIA and bearer"), vec![true, true, true]);
+    }
+
+    #[test]
+    fn a_literal_matches_whatever_the_ascii_case() {
+        let set = gated(&[("bearer", r"(?i)bearer \w+", &["bearer"])]);
+
+        assert_eq!(spans(&set, &scan(&set, b"BeArEr abc")), vec![(0, 0, 10)]);
+    }
+
+    #[test]
+    fn a_literal_shared_by_two_shapes_lets_both_run() {
+        let set = gated(&[("a", "a=1", &["="]), ("b", "b=2", &["="])]);
+
+        assert_eq!(ran(&set, b"x=y"), vec![true, true]);
+    }
+
+    #[test]
+    fn a_shape_whose_literal_is_absent_is_never_scanned_so_it_cannot_over_mask() {
+        let runaway = r"^(a|aa)+\1c";
+        let text = b"a".repeat(60);
+
+        let skipped = gated(&[("runaway", runaway, &["zz"])]);
+        let run = gated(&[("runaway", runaway, &[])]);
+
+        assert!(scan(&skipped, &text).over_masked.is_empty());
+        assert!(!scan(&run, &text).over_masked.is_empty());
+    }
+
+    #[test]
+    fn a_gated_scan_reports_what_an_ungated_scan_does() {
+        let text = b"key AKIAABCDEFGHABCDEFGH key\n";
+        let ungated = set(&[("aws", "AKIA[0-9A-Z]{16}"), ("word", r"\bkey\b")]);
+        let gated = gated(&[
+            ("aws", "AKIA[0-9A-Z]{16}", &["AKIA"]),
+            ("word", r"\bkey\b", &["key"]),
+        ]);
+
+        assert_eq!(
+            seen(&gated, &scan(&gated, text)),
+            seen(&ungated, &scan(&ungated, text))
+        );
+    }
+
+    /// The gate folds ASCII case and the shapes' `(?i)` is ASCII under bytes
+    /// mode, so a character only Unicode folds to `k` is neither found nor
+    /// matched. If the shapes became Unicode-aware the ungated scan would match
+    /// it where the gate skips the shape, and the 2 would disagree.
+    #[test]
+    fn the_gate_folds_case_exactly_as_the_shapes_do() {
+        let kelvin = "\u{212A}".as_bytes();
+        let ungated = set(&[("k", "(?i)k")]);
+        let gated = gated(&[("k", "(?i)k", &["k"])]);
+
+        assert!(scan(&ungated, kelvin).matches.is_empty());
+        assert_eq!(scan(&gated, kelvin), scan(&ungated, kelvin));
+        assert_eq!(spans(&gated, &scan(&gated, b"K")), vec![(0, 0, 1)]);
+    }
+
+    #[test]
+    fn a_list_of_literals_for_each_shape_is_required() {
+        let shapes = vec![("a".to_string(), "a".to_string(), false)];
+
+        assert!(Set::compile(&shapes, &[]).is_err());
     }
 }

@@ -29,13 +29,45 @@ module Lain
       # The shapes Ruby still reads match by match: the entropy arm, the public keys and the fields.
       UNJUDGED = NAMES.each_index.reject { Regions::CONTENT_SHAPES.key?(NAMES[_1]) }.freeze
 
+      # The literals each shape's matches always hold, at least 1 of them, ASCII case-insensitively. A
+      # shape runs only on a text holding 1, and one with none listed runs on every text: `TOKEN`
+      # because the unhinted entropy arm stays ungated, and `CHECKSUM_FIELD` because its alternatives
+      # share no fixed literal.
+      LITERALS = {
+        "openai-style api key" => %w[sk-],
+        "aws access key id" => %w[AKIA],
+        "pem private key block" => ["-----BEGIN"],
+        "github token" => %w[ghp_ gho_ ghu_ ghs_ ghr_ github_pat_],
+        "stripe key" => %w[sk_live_ sk_test_ rk_live_ rk_test_ whsec_],
+        "credential assignment" => %w[pass secret api_key api-key apikey token],
+        "dotenv assignment" => %w[=],
+        "toml assignment" => %w[=],
+        "yaml assignment" => %w[:],
+        "netrc password" => %w[password],
+        "pgpass entry" => %w[:],
+        "htpasswd hash" => %w[:],
+        "msmtprc password" => %w[password],
+        "quoted password key" => %w[pass pwd],
+        "url credentials" => %w[://],
+        "bearer header" => %w[bearer],
+        "suffixed password key" => %w[pass],
+        "mysql password flag" => %w[mysql mariadb],
+        "credential literal assignment" => %w[pass secret api_key api-key apikey token],
+        "password variable assignment" => %w[passwd= password= _pwd=],
+        "PEM_PUBLIC" => ["-----BEGIN"],
+        "OPENSSH_PUBLIC" => %w[AAAA],
+        "INTEGRITY_FIELD" => %w[sha1-],
+        "OBJECT_ID_FIELD" => %w[_id $oid],
+        "NODE_ID_FIELD" => %w[id"]
+      }.each_value(&:freeze).freeze
+
       # Every detect reads the set, so threads can meet a cold one together; each would compile its own.
       COMPILING = Mutex.new
       private_constant :COMPILING
 
       class << self
         # @return [Ext::Regions::Set] every one of {SHAPES}, indexed as {names} lists them
-        def compiled = @compiled || COMPILING.synchronize { @compiled ||= compile(SHAPES) }
+        def compiled = @compiled || COMPILING.synchronize { @compiled ||= compile(SHAPES, LITERALS) }
 
         # @return [Ext::Regions::Decider] the decision over a scan of {compiled}, and the entropy judgements
         def decider = @decider || COMPILING.synchronize { @decider ||= Decision.compile }
@@ -51,11 +83,12 @@ module Lain
         def single_line?(name) = SINGLE_LINE.include?(name)
 
         # @param shapes [Hash{String => Regexp}]
+        # @param literals [Hash{String => Array<String>}] by shape name; a shape left out runs on every text
         # @return [Ext::Regions::Set]
         # @raise [Untranslatable] naming the first shape that uses a feature the translation lacks
-        def compile(shapes)
+        def compile(shapes, literals = {})
           Ext::Regions.compile(shapes.map do |name, regexp|
-            [name, Translation.new(name, regexp).source, single_line?(name)]
+            [name, Translation.new(name, regexp).source, single_line?(name), literals.fetch(name, [])]
           end)
         end
       end

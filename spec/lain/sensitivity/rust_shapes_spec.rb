@@ -113,6 +113,79 @@ RSpec.describe Lain::Sensitivity::RustShapes do
     end
   end
 
+  describe "the required literals" do
+    def corpus_texts
+      path = File.expand_path("../../../ext/lain/corpus/regions.ndjson", __dir__)
+      File.foreach(path).map { [JSON.parse(_1).dig("input", "bytes")].pack("H*") }
+    end
+
+    # The 2 id shapes have no corpus vector, so these texts stand in for their positives.
+    def texts
+      corpus_texts + [%({"_id": "507f1f77bcf86cd799439011"}), %({"$oid": "507f1f77bcf86cd799439011"}),
+                      %({"node_id": "MDQ6VXNlcjE3NTQ0NjI5"}), %({"id": "MDQ6VXNlcjE3NTQ0NjI5"})].map(&:b)
+    end
+
+    def ungated = described_class.compile(described_class::SHAPES)
+
+    it "declares at most TOKEN and the checksum field as literal-free" do
+      free = described_class.names - described_class::LITERALS.keys
+
+      expect(free).to match_array(%w[TOKEN CHECKSUM_FIELD])
+      expect(described_class::LITERALS.keys - described_class.names).to be_empty
+    end
+
+    it "finds in every match of a shape one of that shape's literals, whatever the case" do
+      set = ungated
+      checked = texts.flat_map do |text|
+        set.scan(text).matches.filter_map do |index, start, finish, _|
+          literals = described_class::LITERALS[described_class.names[index]]
+          next unless literals
+
+          matched = text.byteslice(start...finish).downcase
+          [literals.any? { matched.include?(_1.downcase) }, described_class.names[index]]
+        end
+      end
+
+      expect(checked).not_to be_empty
+      expect(checked.reject(&:first)).to be_empty
+      expect(checked.map(&:last).uniq).to include("aws access key id", "OBJECT_ID_FIELD", "NODE_ID_FIELD")
+    end
+
+    it "scans every corpus text to the same matches as a set that runs every shape" do
+      gated = described_class.compiled
+      every = ungated
+      found = texts.map { [gated.scan(_1).matches, every.scan(_1).matches] }
+
+      expect(found.map(&:first)).to eq(found.map(&:last))
+      expect(found.flat_map(&:first)).not_to be_empty
+    end
+
+    it "hands the binding each shape's literals when it compiles the production set" do
+      script = <<~RUBY
+        require "lain"
+        seen = nil
+        Lain::Ext::Regions.singleton_class.prepend(Module.new { define_method(:compile) { |shapes| seen = shapes; super(shapes) } })
+        Lain::Sensitivity::RustShapes.compiled
+        by_name = seen.to_h { |name, _, _, literals| [name, literals] }
+        puts by_name.fetch("aws access key id").inspect, by_name.fetch("TOKEN").inspect
+      RUBY
+      out, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../../../lib", __dir__), "-e", script)
+
+      expect(status).to be_success, err
+      expect(out.lines(chomp: true)).to eq(['["AKIA"]', "[]"])
+    end
+
+    it "does not run a shape whose literals are absent, and runs it once one appears" do
+      runaway = ["runaway", '^(a|aa)+\1c', false]
+      gated = Lain::Ext::Regions.compile([[*runaway, ["zz"]]])
+      text = "a" * 60
+
+      expect(gated.scan(text).over_masked).to be_empty
+      expect(gated.scan("#{text}\nZZ").over_masked).not_to be_empty
+      expect(Lain::Ext::Regions.compile([[*runaway, []]]).scan(text).over_masked).not_to be_empty
+    end
+  end
+
   it "names its shapes in the order the compiled set indexes them" do
     expect(described_class.names).to eq(described_class::SHAPES.keys)
     expect(described_class.names).to include(*Lain::Sensitivity::Regions::CONTENT_SHAPES.keys, "TOKEN",

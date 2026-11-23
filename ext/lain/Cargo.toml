@@ -146,6 +146,10 @@ petgraph = "=0.8.3"
 # regex-automata the tree already has. It brings bit-set 0.8 beside
 # ast-grep-core's 0.11, a `multiple-versions` warning accepted on 2026-11-09.
 fancy-regex = "=0.20.0"
+# The literal gate in front of those shapes: 1 pass finds which of their required
+# literals the text holds, so a shape none of them can match never runs. Already in
+# the tree under regex-automata and fancy-regex, so this adds no crate.
+aho-corasick = "=1.1.5"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
