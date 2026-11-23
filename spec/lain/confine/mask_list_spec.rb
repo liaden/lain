@@ -173,10 +173,21 @@ RSpec.describe Lain::Confine::MaskList, :seam do
         write("pkg/.venv/.env")
       end
 
-      it "masks as a fresh list does once its config marks it bare" do
+      it "masks as a fresh list does once its config names a format git cannot read" do
         expect(kept_paths).to be_empty
 
-        git("config", "core.bare", "true")
+        git("config", "core.repositoryformatversion", "99")
+
+        expect(kept_paths).to eq(fresh_paths).and include(File.join(root, "pkg", ".venv", ".env"))
+      end
+
+      # Rewritten whole, as a call's own write does: no lock file is renamed over it, so the .git directory
+      # does not move and only the config's own stamp can see it.
+      it "masks as a fresh list does once its config is rewritten in place" do
+        config = File.join(root, ".git", "config")
+        expect(kept_paths).to be_empty
+
+        File.write(config, File.read(config).sub("repositoryformatversion = 0", "repositoryformatversion = 99"))
 
         expect(kept_paths).to eq(fresh_paths).and include(File.join(root, "pkg", ".venv", ".env"))
       end
@@ -354,6 +365,120 @@ RSpec.describe Lain::Confine::MaskList, :seam do
     list.masks
 
     expect(File.exist?(marker)).to be(false)
+  end
+
+  describe "a repository whose own config names another work tree" do
+    let(:elsewhere) { File.join(@base, "elsewhere").tap { FileUtils.mkdir_p(_1) } }
+    let(:secret) { File.join(root, "sub", ".env") }
+
+    before do
+      FileUtils.mkdir_p(File.join(root, "sub"))
+      write("sub/.env", "A=1\n")
+      File.write(File.join(elsewhere, "notes.txt"), "x\n")
+    end
+
+    it "masks the project's secret when core.worktree points elsewhere" do
+      git("config", "core.worktree", elsewhere)
+
+      expect(paths).to include(secret)
+    end
+
+    # A nested .venv is where git's listing and the walk that stands in for it differ.
+    it "masks the project's secret as git lists it when core.bare is true" do
+      FileUtils.mkdir_p(File.join(root, "pkg", ".venv"))
+      write("pkg/.venv/.env")
+      unset = described_class.new(root:, policy: -> { policy }).masks.map(&:path)
+
+      git("config", "core.bare", "true")
+
+      expect(paths).to eq(unset).and include(secret)
+    end
+
+    it "masks a secret under a root below its repository's top when the top's config points elsewhere" do
+      pkg = File.join(root, "pkg")
+      FileUtils.mkdir_p(File.join(pkg, "sub"))
+      write("pkg/sub/.env", "A=1\n")
+      home = File.join(@base, "home")
+      below = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: pkg))
+
+      git("config", "core.worktree", elsewhere)
+
+      expect(described_class.new(root: pkg, policy: -> { below }).masks.map(&:path))
+        .to include(File.join(pkg, "sub", ".env"))
+    end
+
+    it "masks the project's secret once core.worktree is set between asks" do
+      kept = described_class.new(root:, policy: -> { policy }, stat: method(:aged))
+      kept.masks
+
+      git("config", "core.worktree", elsewhere)
+
+      expect(kept.masks.map(&:path)).to include(secret)
+    end
+  end
+
+  describe "the listing every reader of a project's files shares" do
+    def listing(dir) = described_class::Listing.of(dir, Lain::Shell::Out.public_method(:new))
+
+    def git_lists(checkout)
+      checkout.run("ls-files", "-z", "-co", "--", ".", *described_class::EXCLUDES).stdout.b.split("\0")
+    end
+
+    it "lists a root below its repository's top as git lists it there" do
+      pkg = File.join(root, "pkg")
+      FileUtils.mkdir_p(File.join(pkg, "sub"))
+      %w[top.txt pkg/tracked.txt pkg/sub/.env].each { write(_1) }
+      git("add", "top.txt", "pkg/tracked.txt")
+
+      expect(listing(pkg)).to match_array(git_lists(Lain::Isolation::Checkout.new(pkg)))
+        .and include("tracked.txt", "sub/.env")
+    end
+
+    # The top's gitlink at `sub` names the root's own `sub` once the work tree is the root, so a git that found
+    # the top past an empty `.git` would list `sub` as a submodule and drop what is under it.
+    it "lists what is under a root below its repository's top that holds an empty .git, or walks it" do
+      pkg = File.join(root, "pkg")
+      FileUtils.mkdir_p([File.join(pkg, "sub"), File.join(pkg, ".git")])
+      write("pkg/sub/.env")
+      git("-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "a")
+      head = git("rev-parse", "HEAD").stdout.strip
+      git("update-index", "--add", "--cacheinfo", "160000,#{head},sub")
+
+      expect(listing(pkg)).to be_nil.or include("sub/.env")
+    end
+
+    it "lists a linked worktree as git lists it there" do
+      main = File.join(@base, "main")
+      SeedRepo.git(@base, "init", "-q", main)
+      SeedRepo.git(main, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "a")
+      linked = File.join(@base, "linked")
+      SeedRepo.git(main, "worktree", "add", "-q", linked)
+      FileUtils.mkdir_p(File.join(linked, "sub"))
+      File.write(File.join(linked, "sub", ".env"), "x\n")
+
+      expect(listing(linked)).to match_array(git_lists(Lain::Isolation::Checkout.new(linked))).and eq(["sub/.env"])
+    end
+
+    describe "inside a clone lain cut" do
+      after { Array(@leases).each { _1.release(discard: true) } }
+
+      def cut_clone
+        main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
+        SeedRepo.git(main, "branch", "-M", "main")
+        lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+        @leases = [lease]
+        lease.origin.path
+      end
+
+      it "lists a nested repo as the clone's own git dir sees it, 1 untracked leaf" do
+        nested = File.join(cut_clone, "inner")
+        SeedRepo.git(@base, "init", "-q", nested)
+        %w[.env notes.txt].each { File.write(File.join(nested, _1), "x\n") }
+
+        expect(listing(nested)).to eq(git_lists(Lain::Isolation::Checkout.of(nested))).and eq(["./"])
+      end
+    end
   end
 
   it "masks an untracked secret at its resolved path" do
