@@ -6,7 +6,8 @@ RSpec.describe Lain::Bench::HotPaths do
       render_chat_10 render_cold_10 bash_true_none bash_true_traced bash_true_reader bash_true_workspace
       mask_list_warm request_1000 request_guarded_1000
       journal_small journal_1000 journal_chained_small journal_chained_1000 mask_first_output wire_ready
-      snapshot_reader_round secrets_for_warm history_scan_launch journal_turn journal_records_typed
+      snapshot_reader_round secrets_for_warm history_scan_launch history_scan_relaunch journal_turn
+      journal_records_typed
       mask_lockfile_100k
     ]
   end
@@ -60,10 +61,11 @@ RSpec.describe Lain::Bench::HotPaths do
   describe "the history rows' fixtures" do
     it "hold sensitive values the scan finds, in a repository built under a fresh directory", :seam do
       Dir.mktmpdir("hot-path-history-spec") do |dir|
-        root = File.realpath(dir)
+        root = FileUtils.mkdir_p(File.join(File.realpath(dir), "repo")).first
         described_class::Corpus.history_repo(root, paths: 30, sensitive: 3, refs: 4)
+        paths = described_class::Corpus.state(File.join(dir, "state"))
 
-        expect(described_class::Corpus.literals(root).split.known.size).to be >= 3
+        expect(described_class::Corpus.literals(root, paths:).split.known.size).to be >= 3
       end
     end
 
@@ -80,6 +82,21 @@ RSpec.describe Lain::Bench::HotPaths do
 
       expect(built).to contain_exactly(an_instance_of(Lain::Sensitivity::Secrets::Remembered))
       expect(built.first).to have_received(:for).at_least(2).times
+    end
+
+    it "keep every pointer file under a state home of their own, never the user's", :seam do
+      given = []
+      allow(Lain::Sensitivity::HistoryLiterals).to receive(:new).and_wrap_original do |original, **options|
+        given << options[:paths]
+        original.call(**options)
+      end
+
+      described_class.new(turns: 10, reps: 1, sizes: [1_000]).send(:history_rows)
+
+      expect(given).not_to be_empty
+      user = Lain::Paths.new.state_home
+      outside = satisfy { |home| home.is_a?(String) && !"#{home}/".start_with?("#{user}/") }
+      expect(given.map { _1&.state_home }).to all(outside)
     end
   end
 

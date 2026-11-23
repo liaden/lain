@@ -604,7 +604,8 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         File.write(File.join(root, "config/credentials.yml.enc"), "not-decryptable")
         sink = []
         secrets = described_class.secrets(project: project_at(root), sensitivity: board_for(root, home).sensitivity,
-                                          child_env: Lain::Exec::ChildEnv::DEFAULT, journal: sink)
+                                          child_env: Lain::Exec::ChildEnv::DEFAULT, journal: sink,
+                                          paths: paths_at(home))
         2.times { secrets.history.to_a }
 
         degraded = have_attributes(capability: :rails_credentials, requirer: "Lain::Sensitivity::RailsCredentials",
@@ -641,7 +642,20 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
 
         expect(primed).to eq([board.guard_inputs.secrets.history])
         expect(Lain::Sensitivity::HistoryLiterals).to have_received(:new).with(root:, policy: board.sensitivity,
+                                                                               paths: an_instance_of(Lain::Paths),
                                                                                report: an_instance_of(Proc))
+      end
+    end
+
+    it "writes the history's pointer file under the board's own state home" do
+      in_tree do |root, home|
+        SeedRepo.git(root, "init", "-q")
+
+        board_for(root, home).guard_inputs.secrets.history.to_a
+
+        paths = paths_at(home)
+        container = paths.container("history", key: paths.project_hash(root))
+        expect(Dir.glob(File.join(container, "pointers-*.json"))).not_to be_empty
       end
     end
 

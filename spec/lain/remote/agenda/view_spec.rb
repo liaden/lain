@@ -38,7 +38,9 @@ RSpec.describe Lain::Remote::Agenda::View, :seam do
     policy = Lain::Sensitivity::Policy.new(
       sensitivity: Lain::Sensitivity.new(home: @home, cwd: @root, root: @root), home: @home, root: @root
     )
-    Lain::CLI::Wiring::BoardBuild.secrets(project:, sensitivity: policy, child_env: Lain::Exec::ChildEnv.new(env: {}))
+    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@home, "state") })
+    Lain::CLI::Wiring::BoardBuild.secrets(project:, sensitivity: policy, child_env: Lain::Exec::ChildEnv.new(env: {}),
+                                          paths:)
   end
 
   def bash(command) = Lain::Effect::ToolCall.new(tool_use_id: "tu_bash", name: "bash", input: { "command" => command })

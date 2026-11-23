@@ -184,13 +184,21 @@ module Lain
 
       def history_rows
         Dir.mktmpdir("hot-path-history") do |dir|
-          root = File.realpath(dir)
+          root = FileUtils.mkdir_p(File.join(File.realpath(dir), "repo")).first
           Corpus.history_repo(root, paths: HISTORY_PATHS, sensitive: HISTORY_SENSITIVE, refs: HISTORY_REFS)
-          warm = Corpus.board_secrets(root)
+          kept = Corpus.state(File.join(dir, "kept"))
+          warm = Corpus.board_secrets(root, paths: kept)
           warm.for(nil)
-          [measure(@reps, name: "secrets_for_warm") { warm.for(nil) },
-           measure(cold_reps, name: "history_scan_launch") { Corpus.literals(root).split }]
+          [measure(@reps, name: "secrets_for_warm") { warm.for(nil) }, *launch_rows(root, dir, kept)]
         end
+      end
+
+      # The first launch finds no pointer file; a relaunch reads the one the board's build wrote.
+      def launch_rows(root, dir, kept)
+        [measure(cold_reps, name: "history_scan_launch") do
+          Corpus.literals(root, paths: Corpus.state(Dir.mktmpdir("first", dir))).split
+        end,
+         measure(cold_reps, name: "history_scan_relaunch") { Corpus.literals(root, paths: kept).split }]
       end
 
       def cold_reps = [@reps / 10, 5].max.clamp(..@reps)
@@ -344,15 +352,23 @@ module Lain
           refs.times { git.call("update-ref", "refs/heads/ref#{_1}", "HEAD") }
         end
 
+        # @param root [String] the fixture repository
+        # @param paths [Paths] whose state home keeps the pointer file; never the user's
         # @return [Sensitivity::HistoryLiterals] a new instance over `root`, as a launch builds one
-        def literals(root) = Sensitivity::HistoryLiterals.new(root:, policy: policy(root))
+        def literals(root, paths:) = Sensitivity::HistoryLiterals.new(root:, policy: policy(root), paths:)
 
         # @param root [String] the fixture repository
+        # @param paths [Paths] whose state home keeps the pointer file; never the user's
         # @return [Sensitivity::Secrets::Remembered] the secret source as a chat's board builds it
-        def board_secrets(root)
+        def board_secrets(root, paths:)
           project = Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
-          ::Lain::CLI::Wiring::BoardBuild.secrets(project:, sensitivity: policy(root), child_env: Exec::ChildEnv::DEFAULT)
+          ::Lain::CLI::Wiring::BoardBuild.secrets(project:, sensitivity: policy(root), child_env: Exec::ChildEnv::DEFAULT,
+                                                  paths:)
         end
+
+        # @param dir [String] absolute, outside any fixture repository
+        # @return [Paths] a home and state home under `dir`
+        def state(dir) = Paths.new(env: { "HOME" => dir, "XDG_STATE_HOME" => File.join(dir, "state") })
 
         # @param root [String] the project root, also its home
         # @return [Sensitivity::Policy]

@@ -457,6 +457,16 @@ RSpec.describe Lain::CLI::Improve do
       expect(described_class.secrets_of(project, paths).to_a).to include(history, table)
     end
 
+    it "keeps the history's pointer file under the paths it was given" do
+      seed_history
+      trust_project(root, paths:)
+
+      described_class.secrets_of(project, paths).to_a
+
+      container = paths.container("history", key: paths.project_hash(root))
+      expect(Dir.glob(File.join(container, "pointers-*.json"))).not_to be_empty
+    end
+
     it "masks both values on the dry surface" do
       seed_history
       trust_project(root, paths:)

@@ -8,7 +8,8 @@ module Lain
     # them: in git history and in ignored files. A command can print either
     # (`git show HEAD~1:.env`), and a value no detector shapes would reach the
     # model whole. Held in memory only, because a value written down is the
-    # leak this masks.
+    # leak this masks. Which blobs were sensitive is kept across launches by
+    # {Pointers}, as ids only.
     #
     # Read once per ref set, fingerprinted off the disk so an unmoved one costs
     # no git child. A failed listing waits for the next ref move rather than
@@ -27,6 +28,11 @@ module Lain
       # frees a value only where it stands whole, never inside a longer token.
       # `-I` skips binary files and `:/` searches the whole tree from any root.
       PUBLIC = %w[grep -F -w -I -z -o --full-name -f -].freeze
+      # Each change's path and new blob, with no rename pairing and no signature a config may turn on.
+      LOG = %w[log --raw --no-abbrev -m --root --no-renames --no-show-signature -z --format= --stdin].freeze
+      CHANGE = /:\d+ \d+ \h+ (\h+) [A-Z]\d*\0([^\0]*)\0/n
+      ABSENT = /\A0+\z/
+      PROMISOR = '^(extensions\.partialclone|remote\..*\.promisor)$'
 
       # Both sets from one read, for a caller that needs the two together.
       #
@@ -83,8 +89,9 @@ module Lain
       # @param clock [#call] the monotonic source each git child's timeout reads
       # @param wall [#call] the wall time a ref fingerprint is taken at, for its racy window
       # @param report [#call] receives why an encrypted credentials file added nothing
+      # @param paths [Paths, nil] whose state home keeps which blobs a scan found sensitive; nil keeps none
       def initialize(root:, policy:, shell: Shell::Out.public_method(:new), clock: RunClock::MONOTONIC,
-                     wall: Time.method(:now), report: ->(_reason) {})
+                     wall: Time.method(:now), report: ->(_reason) {}, paths: nil)
         # Bytes, as git lists a name, so a name and the root always join.
         @root = root.b
         @policy = policy
@@ -100,6 +107,7 @@ module Lain
         @state = State.new(history: {}.freeze, on_disk: [].freeze, public: Set[].freeze)
         @priming = nil
         @credentials = RailsCredentials.new(root:, report:)
+        @pointers = paths ? Pointers.at(paths, root) : Pointers::None
       end
 
       # Starts the first enumeration off the caller's thread; {#to_a} joins it.
@@ -142,6 +150,15 @@ module Lain
       State = Data.define(:history, :on_disk, :public)
       private_constant :State
 
+      # Where a history walk starts: nil commits when they are unknown, and then nothing is kept.
+      Tips = Data.define(:commits, :shallow) do
+        # @param sensitive [Hash{String => Array<String>}]
+        # @return [Pointers::History]
+        def history(sensitive) = Pointers::History.new(tips: commits, shallow:, sensitive:)
+      end
+      UNKNOWN_TIPS = Tips.new(commits: nil, shallow: nil)
+      private_constant :Tips, :UNKNOWN_TIPS
+
       UNREAD = Object.new.freeze
       private_constant :UNREAD
 
@@ -165,8 +182,7 @@ module Lain
         fingerprint = @taken = repository.fingerprint(now: @wall.call)
         return @state if fingerprint.unchanged_since?(@fingerprint)
 
-        held = history(repository) || @state.history
-        disk = on_disk || @state.on_disk
+        held, disk = scanned(repository)
         public = tracked_publicly(repository, held.keys + Values.in_files(disk).keys, start)
         @state = State.new(history: held, on_disk: disk, public:)
         # Last, so a read that raised is retried rather than answered from a stale state.
@@ -201,24 +217,105 @@ module Lain
         end.to_set.freeze
       end
 
+      # A half git did not answer keeps what the last refresh found.
+      def scanned(repository)
+        kept = @pointers.read(@policy)
+        found = history(repository, kept.history)
+        on_disk_answer = on_disk(kept.disk)
+        remember(kept, found, on_disk_answer)
+        [found ? values_of(found.blobs).freeze : @state.history,
+         on_disk_answer ? on_disk_answer.sensitive.map { File.join(@root, _1) }.freeze : @state.on_disk]
+      end
+
+      # A walk whose tips are unknown is not kept, since the next launch could not tell what it covered.
+      def remember(kept, found, on_disk_answer)
+        now = Pointers::Kept.new(history: found&.tips ? found : kept.history, disk: on_disk_answer || kept.disk)
+        @pointers.write(@policy, now) unless now.history.equal?(kept.history) && now.disk.equal?(kept.disk)
+      end
+
+      # The tips are read before the walk, so a commit landing between them is walked again next time
+      # rather than missed.
+      def history(repository, kept_history)
+        tips = tips_now(repository)
+        since(repository, tips && kept_history, tips) || everything(repository, tips)
+      end
+
+      # nil when the history can grow where no tip shows it, or git did not answer: a ref naming a
+      # tree, whose paths no commit walk reaches, and a promisor remote, which fetches old blobs later.
+      def tips_now(repository)
+        refs = run("for-each-ref", "--format=%(objecttype) %(*objecttype)")
+        commits = run("log", "--no-walk=unsorted", "--format=%H", "--all", "--reflog")
+        shallow = repository.shallow
+        return if refs.nil? || commits.nil? || shallow.nil? || refs.split.include?("tree") || promisor?
+
+        Tips.new(commits: commits.split.uniq.sort, shallow:)
+      end
+
+      # Only a clean "no such key" vouches for a whole repository; any other answer is taken as a promisor.
+      def promisor?
+        shell = @git.run("config", "--get-regexp", PROMISOR, timeout: TIMEOUT)
+        !(shell.exitstatus.eql?(1) && shell.stderr.empty?)
+      rescue Shell::Out::Timeout, SystemCallError
+        true
+      end
+
+      # Every path and blob the new commits change, not the objects they reach: a blob an old tip
+      # already reached, copied or renamed into a sensitive path, keeps its old id. A tip git no
+      # longer has fails the log, and the caller then walks everything. A deepened shallow clone
+      # grew behind its tips, which only a walk of everything finds.
+      def since(repository, kept_history, tips)
+        return if kept_history.nil? || kept_history.shallow != tips.shallow
+        return kept_history if kept_history.tips == tips.commits
+
+        changes = run(*LOG, input: "#{[*tips.commits, *kept_history.tips.map { "^#{_1}" }].join("\n")}\n")
+        changes && tips.history(merged(kept_history.sensitive, changed(repository, changes)))
+      end
+
+      def merged(sensitive, found) = sensitive.merge(found) { |_, was, now| was | now }
+
       # `--reflog`, so a commit amended away still answers for what it held. A partial clone's unfetched
       # blob is skipped rather than failing the listing, since no git lain runs may fetch it.
-      def history(repository)
+      def everything(repository, tips)
         objects = run("rev-list", "--objects", "--all", "--reflog", "--missing=allow-any")
-        objects && values_of(repository, objects).freeze
+        objects && (tips || UNKNOWN_TIPS).history(sensitive_objects(repository, objects))
       end
 
-      def on_disk
-        listed = Confine::MaskList::Listing.of(@root, @shell_out)
-        listed && listed.map { File.join(@root, _1) }.select { sensitive?(_1) }.uniq.freeze
+      def on_disk(kept)
+        names = Confine::MaskList::Listing.of(@root, @shell_out)
+        names && classified(names, kept || Pointers::Disk.new(sensitive: [], ordinary: []))
       end
 
-      def values_of(repository, objects)
-        shas = objects.each_line.filter_map do |line|
+      # A name kept from an earlier listing keeps its answer, since classifying is pure in the path and
+      # the policy the file was written under.
+      def classified(names, kept)
+        remembered = kept.ordinary.to_h { [_1, false] }.merge(kept.sensitive.to_h { [_1, true] })
+        answers = names.to_h { |name| [name, remembered.fetch(name) { sensitive?(File.join(@root, name)) }] }
+        return kept if answers == remembered
+
+        sensitive, ordinary = answers.keys.partition { answers[_1] }
+        Pointers::Disk.new(sensitive:, ordinary:)
+      end
+
+      def sensitive_objects(repository, objects)
+        pairs = objects.each_line.filter_map do |line|
           sha, path = line.chomp.split(" ", 2)
-          sha if path && sensitive?(File.join(repository.top, path))
+          [path, sha] if path
         end
-        read(shas.uniq.reject { @blobs.key?(_1) })
+        sensitive_blobs(repository, pairs)
+      end
+
+      def changed(repository, raw)
+        pairs = raw.scan(CHANGE).map(&:reverse).reject { |_, sha| ABSENT.match?(sha) }
+        sensitive_blobs(repository, pairs)
+      end
+
+      def sensitive_blobs(repository, pairs)
+        pairs.select { |path, _| sensitive?(File.join(repository.top, path)) }
+             .group_by(&:first).transform_values { |found| found.map(&:last).uniq }
+      end
+
+      def values_of(shas)
+        read(shas.reject { @blobs.key?(_1) })
         Values.merged(*shas.map { @blobs.fetch(_1, {}) })
       end
 
@@ -388,17 +485,21 @@ module Lain
       class Repository
         # @return [Repository, Nowhere]
         def self.at(git, root)
-          shell = git.run("rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir", timeout: TIMEOUT)
-          top, git_dir, common = shell.stdout.lines(chomp: true)
-          Shell::Out.ok?(shell) && common ? new(top, git_dir, File.expand_path(common, root)) : Nowhere
+          shell = git.run("rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--git-path",
+                          "shallow", timeout: TIMEOUT)
+          top, git_dir, common, shallow = shell.stdout.lines(chomp: true)
+          return Nowhere unless Shell::Out.ok?(shell) && shallow
+
+          new(top, git_dir, File.expand_path(common, root), File.expand_path(shallow, root))
         rescue Shell::Out::Timeout, SystemCallError
           Nowhere
         end
 
         attr_reader :top
 
-        def initialize(top, git_dir, common)
+        def initialize(top, git_dir, common, shallow)
           @top = top
+          @shallow = shallow
           @heads = [File.join(git_dir, "HEAD"), File.join(common, "packed-refs"),
                     File.join(common, "reftable", "tables.list")]
           @refs = File.join(common, "refs")
@@ -411,6 +512,17 @@ module Lain
         # @return [Fingerprint]
         def fingerprint(now: Time.now)
           Fingerprint.take(@heads + [@refs] + Dir.glob("**/*", base: @refs).sort.map { File.join(@refs, _1) }, now:)
+        end
+
+        # The shallow file names the commits a clone was cut at, and a deepening fetch rewrites it.
+        #
+        # @return [String, nil] a digest of its bytes, "absent" when there is none; nil when it cannot be read
+        def shallow
+          Digest::SHA256.file(@shallow).hexdigest
+        rescue Errno::ENOENT
+          "absent"
+        rescue SystemCallError
+          nil
         end
 
         # No repository: one fingerprint forever, which matches the one a

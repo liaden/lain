@@ -92,7 +92,7 @@ module Lain
         Sensitivity::Secrets::Source.new(child_env: Exec::ChildEnv.from(@env), history:)
       end
 
-      def history = Sensitivity::HistoryLiterals.new(root:, policy:).prime
+      def history = Sensitivity::HistoryLiterals.new(root:, policy:, paths: @paths).prime
 
       def policy
         home = @paths.home

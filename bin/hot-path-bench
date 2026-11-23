@@ -65,6 +65,7 @@ module HotPathBench
     "snapshot_reader_round" => 37.9,
     "secrets_for_warm" => 4.87,
     "history_scan_launch" => 217,
+    "history_scan_relaunch" => 60,
     "journal_turn" => 79.3,
     "journal_records_typed" => 16.8,
     "mask_lockfile_100k" => 365,

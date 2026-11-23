@@ -153,6 +153,15 @@ RSpec.describe Lain::CLI::Gateway do
     end
   end
 
+  it "keeps its history's pointer file under the state home it was given" do
+    SeedRepo.git(dir, "init", "-q")
+
+    gateway.send(:history).to_a
+
+    container = paths.container("history", key: paths.project_hash(dir))
+    expect(Dir.glob(File.join(container, "pointers-*.json"))).not_to be_empty
+  end
+
   it "stops listening once interrupted" do
     port = nil
     serving { |announced| port = port_of(announced[:url]) }

@@ -47,6 +47,21 @@ class HistoryLiteralsSpecSpy
   end
 end
 
+# A policy that records every path it is asked to classify.
+class HistoryLiteralsSpecCounting < SimpleDelegator
+  attr_reader :classified
+
+  def initialize(policy)
+    super
+    @classified = []
+  end
+
+  def classify(path, **)
+    @classified << path
+    __getobj__.classify(path, **)
+  end
+end
+
 RSpec.describe Lain::Sensitivity::HistoryLiterals, :seam do
   let(:root) { File.join(@base, "repo") }
   let(:policy) do
@@ -800,6 +815,247 @@ RSpec.describe Lain::Sensitivity::HistoryLiterals, :seam do
 
     it "lists nothing, and raises nothing" do
       expect(described_class.new(root:, policy:).prime.to_a).to eq([])
+    end
+  end
+
+  describe "a launch after one that wrote the pointer file" do
+    let(:paths) { Lain::Paths.new(env: { "HOME" => File.join(@base, "home"), "XDG_STATE_HOME" => File.join(@base, "state") }) }
+    let(:pointer_file) do
+      Dir.glob(File.join(paths.container("history", key: paths.project_hash(root)), "pointers-*.json")).sole
+    end
+    let(:counting) { HistoryLiteralsSpecCounting.new(policy) }
+
+    def launch(policy: self.policy, shell: Lain::Shell::Out.public_method(:new), paths: self.paths)
+      described_class.new(root:, policy:, paths:, shell:).split
+    end
+
+    # What a launch with no pointer file knows, which a launch reading one must equal.
+    def cold
+      launch(paths: Lain::Paths.new(env: { "HOME" => File.join(@base, "home"),
+                                           "XDG_STATE_HOME" => Dir.mktmpdir("cold", @base) }))
+    end
+
+    def stored_blob(text) = SeedRepo.git(root, "hash-object", "-w", "--stdin", input: text).stdout.strip
+
+    def tree_holding(dotenv)
+      SeedRepo.git(root, "mktree", input: "100644 blob #{stored_blob(dotenv)}\t.env\n").stdout.strip
+    end
+
+    # An origin whose HEAD~2 held .env, the 2 commits after it holding none.
+    def origin_with_deep_secret
+      origin = File.join(@base, "origin")
+      SeedRepo.derived("history-literals deep origin", into: origin) do |dir|
+        File.write(File.join(dir, ".env"), "DEEP_KEY=deepsecret44120\n")
+        SeedRepo.git(dir, "add", ".env")
+        SeedRepo.git(dir, "commit", "-q", "-m", "add env")
+        SeedRepo.git(dir, "rm", "-q", ".env")
+        SeedRepo.git(dir, "commit", "-q", "-m", "drop env")
+      end
+      SeedRepo.git(origin, "config", "uploadpack.allowFilter", "true")
+      "file://#{origin}"
+    end
+
+    def relative(classified) = classified.map { _1.delete_prefix("#{root}/") }
+
+    # Nothing left on disk, so every path classified is one the history walk asked about.
+    def seed_history_only(dotenv)
+      seed_deleted(dotenv)
+      git("rm", "-q", "README")
+      git("commit", "-q", "-m", "drop readme")
+    end
+
+    def full_scans(spy) = spy.argvs.count { _1.include?("rev-list") && _1.include?("--objects") }
+
+    it "classifies no path and still knows the secret" do
+      seed_history_only("ADMIN_PIN=48291377\n")
+      launch
+
+      expect(launch(policy: counting).known).to include("48291377")
+      expect(counting.classified).to be_empty
+    end
+
+    it "classifies no path over a repo with files on disk, and still knows what they hold" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      commit("notes.txt", "ordinary notes\n")
+      File.write(File.join(root, ".env"), "API_TOKEN=disk-secret-5521\n")
+      launch
+
+      expect(launch(policy: counting).known).to include("48291377", "disk-secret-5521")
+      expect(counting.classified).to be_empty
+    end
+
+    it "classifies only a file new on disk, and knows the secret it holds" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      launch
+      FileUtils.mkdir_p(File.join(root, "svc"))
+      File.write(File.join(root, "svc/.env"), "DB_PASSWORD=new-disk-6610\n")
+
+      expect(launch(policy: counting).known).to include("48291377", "new-disk-6610")
+      expect(relative(counting.classified)).to eq(["svc/.env"])
+    end
+
+    it "re-reads a remembered sensitive file on disk, so a value written since is known" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      File.write(File.join(root, ".env"), "API_TOKEN=first-disk-1111\n")
+      launch
+      File.write(File.join(root, ".env"), "API_TOKEN=second-disk-2222\n")
+
+      expect(launch.known).to include("second-disk-2222").and(not_include("first-disk-1111"))
+    end
+
+    it "classifies only a new commit's paths, and knows both secrets" do
+      seed_history_only("ADMIN_PIN=48291377\n")
+      launch
+      commit("svc/.env", "DB_PASSWORD=72619354\n")
+      git("rm", "-q", "svc/.env")
+      git("commit", "-q", "-m", "drop svc env")
+
+      expect(launch(policy: counting).known).to include("48291377", "72619354")
+      expect(relative(counting.classified)).to eq(["svc/.env"])
+    end
+
+    it "finds an old blob a new commit copies into a sensitive path" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      commit("notes.txt", "TOKENVALUE987654\n")
+      git("rm", "-q", "notes.txt")
+      git("commit", "-q", "-m", "drop notes")
+      launch
+      File.write(File.join(root, ".env"), git("show", "HEAD~1:notes.txt").stdout)
+      git("add", ".env")
+      git("commit", "-q", "-m", "copy notes into env")
+      git("rm", "-q", ".env")
+      git("commit", "-q", "-m", "drop env again")
+      spy = HistoryLiteralsSpecSpy.new
+
+      expect(launch(shell: spy).known).to include("TOKENVALUE987654")
+      expect(full_scans(spy)).to eq(0)
+    end
+
+    it "knows what a shallow clone's deepening fetch brought in behind unmoved tips" do
+      SeedRepo.git(@base, "clone", "-q", "--depth", "1", origin_with_deep_secret, root)
+      launch
+      git("fetch", "-q", "--deepen", "5")
+
+      expect(launch.known).to include("deepsecret44120").and(match_array(cold.known))
+    end
+
+    it "knows a blob a partial clone fetched after the pointer file was written" do
+      SeedRepo.git(@base, "clone", "-q", "--filter=blob:none", origin_with_deep_secret, root)
+      launch
+      git("show", "HEAD~1:.env")
+
+      expect(launch.known).to include("deepsecret44120").and(match_array(cold.known))
+    end
+
+    it "knows a change only a merge holds, as a stash of a sensitive file does" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      commit("svc/.env", "DB_PASSWORD=committed1234\n")
+      launch
+      File.write(File.join(root, "svc/.env"), "DB_PASSWORD=stashed88123\n")
+      git("stash", "-q")
+
+      expect(launch.known).to include("stashed88123")
+    end
+
+    it "knows what a lightweight tag naming a tree holds" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      launch
+      git("tag", "treetag", tree_holding("TREE_TOKEN=treesecret99001\n"))
+
+      expect(launch.known).to include("treesecret99001")
+    end
+
+    it "knows what an annotated tag naming a tree holds" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      launch
+      git("tag", "-a", "-m", "t", "annotree", tree_holding("TREE_TOKEN=treesecret99002\n"))
+
+      expect(launch.known).to include("treesecret99002")
+    end
+
+    it "knows what a tag of a tag naming a tree holds" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      launch
+      git("tag", "-a", "-m", "t", "inner", tree_holding("TREE_TOKEN=treesecret99003\n"))
+      git("tag", "-a", "-m", "t", "outer", "inner")
+      git("tag", "-d", "inner")
+
+      expect(launch.known).to include("treesecret99003")
+    end
+
+    it "knows what a file renamed into a sensitive path holds" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      commit("notes.txt", "API_TOKEN=renamedsecret5150\n")
+      launch
+      git("mv", "notes.txt", ".env")
+      git("commit", "-q", "-m", "rename into env")
+      git("rm", "-q", ".env")
+      git("commit", "-q", "-m", "drop env")
+
+      expect(launch.known).to include("renamedsecret5150")
+    end
+
+    it "knows a new root commit's files where the config hides root diffs" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      launch
+      git("config", "log.showRoot", "false")
+      branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip
+      git("checkout", "-q", "--orphan", "orphan")
+      git("rm", "-rq", "--cached", ".")
+      commit("orphan/.env", "ORPHAN_KEY=orphansecret4411\n")
+      git("checkout", "-q", "-f", branch)
+      FileUtils.rm_rf(File.join(root, "orphan"))
+
+      expect(launch.known).to include("orphansecret4411")
+    end
+
+    it "rescans in full under a changed policy" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      launch
+      widened = Lain::Sensitivity::Policy.new(
+        sensitivity: Lain::Sensitivity.new(home: File.join(@base, "home"), cwd: root,
+                                           rules: Lain::Sensitivity::Rules.from({ "gated" => ["*.private"] }), root:),
+        root:
+      )
+      spy = HistoryLiteralsSpecSpy.new
+
+      launch(policy: widened, shell: spy)
+
+      expect(full_scans(spy)).to eq(1)
+    end
+
+    it "runs no full scan when nothing moved" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      launch
+      spy = HistoryLiteralsSpecSpy.new
+
+      expect(launch(shell: spy).known).to include("48291377")
+      expect(full_scans(spy)).to eq(0)
+    end
+
+    it "writes no secret value, and writes the file owner-only" do
+      seed_deleted("TOKEN=SECRETVALUE123\n")
+
+      expect(launch.known).to include("SECRETVALUE123")
+      expect(File.binread(pointer_file)).not_to include("SECRETVALUE123")
+      expect(File.stat(pointer_file).mode & 0o777).to eq(0o600)
+    end
+
+    it "rescans in full and rewrites the file when a scanned tip no longer exists" do
+      seed_deleted("ADMIN_PIN=48291377\n")
+      git("checkout", "-q", "-b", "pushed")
+      commit("other.txt", "dropped\n")
+      dropped = git("rev-parse", "HEAD").stdout.strip
+      git("checkout", "-q", "-")
+      launch
+      git("branch", "-q", "-D", "pushed")
+      git("reflog", "expire", "--expire=now", "--all")
+      git("gc", "-q", "--prune=now")
+      spy = HistoryLiteralsSpecSpy.new
+
+      expect(launch(shell: spy).known).to include("48291377")
+      expect(full_scans(spy)).to eq(1)
+      expect(File.read(pointer_file)).not_to include(dropped)
     end
   end
 

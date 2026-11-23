@@ -188,7 +188,7 @@ module Lain
       def self.secrets_of(project, paths)
         board = Wiring::BoardBuild
         policy = board.policy(project:, paths:, table: board.rules(project:, paths:))
-        board.secrets(project:, sensitivity: policy, child_env: Exec::ChildEnv::DEFAULT)
+        board.secrets(project:, sensitivity: policy, child_env: Exec::ChildEnv::DEFAULT, paths:)
       end
 
       # The spawn collaborators are REQUIRED: a forgotten one is a loud

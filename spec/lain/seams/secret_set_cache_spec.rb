@@ -42,7 +42,9 @@ RSpec.describe "the board's secret set across the asks of 1 call", :seam do
     policy = Lain::Sensitivity::Policy.new(
       sensitivity: Lain::Sensitivity.new(home: @home, cwd: @root, root: @root), home: @home, root: @root
     )
-    Lain::CLI::Wiring::BoardBuild.secrets(project:, sensitivity: policy, child_env: Lain::Exec::ChildEnv.new(env: {}))
+    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@home, "state") })
+    Lain::CLI::Wiring::BoardBuild.secrets(project:, sensitivity: policy, child_env: Lain::Exec::ChildEnv.new(env: {}),
+                                          paths:)
   end
 
   it "builds once for a call's approval, announcer start, output scan and announcer end" do

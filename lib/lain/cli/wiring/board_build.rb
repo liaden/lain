@@ -83,8 +83,7 @@ module Lain
           # rule, so the two rungs cannot disagree about where a relative word
           # in one command's argv lands.
           sensitivity = session_policy(project:, paths:, table:, config:)
-          factory = classifiers(project:, paths:, table:, facts: sensitivity.file_facts,
-                                reads: sensitivity.read_roots, **identity)
+          factory = session_classifiers(project:, paths:, table:, sensitivity:, **identity)
           Switchboard.for(chronicle:, options:, human:, model:, toolset:, verdict:,
                           rules: [Lain::Approval::Remembered.from(config)].reject(&:empty?),
                           approving: approving_under(arms, masks, child_env),
@@ -94,7 +93,8 @@ module Lain
                           approval_timeout: Config.approval_timeout(root: project.root, paths:),
                           silence: Lain::Approval::Silence.from(config), judge:, display:, arms:,
                           request:, containment:, fresh:, granting: granting(masks, fresh:, project:, paths:),
-                          secrets: secrets(project:, sensitivity:, child_env:, journal: chronicle.record_journal),
+                          secrets: secrets(project:, sensitivity:, child_env:, journal: chronicle.record_journal,
+                                           paths:),
                           denied_tools: config.approval.deny_tools, stops:, masks:, memo: judge_memo(config))
         end
 
@@ -159,6 +159,18 @@ module Lain
           epics = epic_home(project:, paths:, config:)
           policy(project:, paths:, table:, epic_home: epics, read_roots: read_roots(project:, paths:, epics:))
         end
+
+        # @param project [Lain::Project]
+        # @param paths [Paths]
+        # @param table [Lain::Sensitivity::Rules]
+        # @param sensitivity [Lain::Sensitivity::Policy] the session's, whose file facts and read roots they share
+        # @param identity [Hash] as {.classifiers}
+        # @return [Classifiers]
+        def session_classifiers(project:, paths:, table:, sensitivity:, **identity)
+          classifiers(project:, paths:, table:, facts: sensitivity.file_facts, reads: sensitivity.read_roots,
+                      **identity)
+        end
+        private_class_method :session_classifiers
 
         # @param project [Lain::Project]
         # @param paths [Paths]
@@ -310,9 +322,10 @@ module Lain
         # @param sensitivity [Lain::Sensitivity::Policy] what the history walk reads the sensitive paths from
         # @param child_env [Lain::Exec::ChildEnv]
         # @param journal [#<<] where a credentials file that adds no known value says why
+        # @param paths [Paths] whose state home keeps which history blobs were sensitive
         # @return [Lain::Sensitivity::Secrets::Remembered]
-        def secrets(project:, sensitivity:, child_env:, journal: Lain::Channel::Null.instance)
-          history = Lain::Sensitivity::HistoryLiterals.new(root: project.root, policy: sensitivity,
+        def secrets(project:, sensitivity:, child_env:, paths:, journal: Lain::Channel::Null.instance)
+          history = Lain::Sensitivity::HistoryLiterals.new(root: project.root, policy: sensitivity, paths:,
                                                            report: credentials_report(journal)).prime
           Lain::Sensitivity::Secrets::Remembered.new(Lain::Sensitivity::Secrets::Source.new(child_env:, history:))
         end
