@@ -71,6 +71,7 @@ module Lain
 
         def catch_up(_timeline) = self
         def sync = self
+        def turn_landed(**) = self
         def close(**) = self
 
         # The head moves, with no record to write them to but still live views
@@ -139,6 +140,11 @@ module Lain
 
         def close = @wal.close
 
+        def landed = @wal.landed
+        def recorded(fiber) = @wal.recorded(fiber)
+        def marks = @wal.marks
+        def durable(upto:) = @wal.durable(upto:)
+
         def relocate(path)
           @wal = Provider::ResponseWal.new(path) unless File.exist?(path)
           @path = path
@@ -151,15 +157,17 @@ module Lain
       # the last `request_sent`, and the provider opens that frame downstream
       # of this member, so no frame can outlive its request's record.
       class SyncedRequest < Middleware::Base
-        # @param journal [#sync] the journal `request_sent` was written to
-        def initialize(journal)
-          @journal = journal
+        # @param syncer [#sync] what makes `request_sent` durable: the journal it
+        #   was written to, or the {Chronicle} over it, which also frees the
+        #   response log of a turn this sync makes durable
+        def initialize(syncer)
+          @syncer = syncer
           super()
           freeze
         end
 
         def call(env, &app)
-          @journal.sync
+          @syncer.sync
           downstream(env, &app)
         end
       end
@@ -244,10 +252,10 @@ module Lain
         # A nil journal answers the all-Null {Agent::Instrumentation} rather than
         # an empty Hash the Agent fills from its own defaults: "reports nowhere"
         # is a value, not an absent key.
-        def instrumentation(journal)
+        def instrumentation(journal, syncer: journal)
           return Agent::Instrumentation.new if journal.nil?
 
-          requests = Middleware::Stack.new([Middleware::JournalRequests.new(journal:), SyncedRequest.new(journal)])
+          requests = Middleware::Stack.new([Middleware::JournalRequests.new(journal:), SyncedRequest.new(syncer)])
           Agent::Instrumentation.new(journal:, model_middleware: requests)
         end
       end
@@ -262,6 +270,7 @@ module Lain
         @journal_path = journal_path
         @recorder = nil
         @transition_listener = Agent::TransitionListener::Null
+        @landing = nil
       end
 
       # Read by /fork to compose the child's `--fork <session>@<head>` selector.
@@ -270,7 +279,7 @@ module Lain
 
       # Late-bound through {#scribe}: an event before {#start} raises rather
       # than vanishing.
-      def observer = ->(event) { scribe.call(event) }
+      def observer = ->(event) { scribe.call(event).tap { turn_recorded(event) } }
 
       # --nvim shares THIS session's own journal instead of opening a second
       # one, so telemetry lands in the SAME file the scribe writes turns into:
@@ -375,7 +384,7 @@ module Lain
       # leg is decorated: request_sent lands unpaired, run_recorder's precedent.
       def instrumentation
         destination = @tee || @journal
-        resolved = self.class.instrumentation(destination).with(transition_listener: @transition_listener)
+        resolved = self.class.instrumentation(destination, syncer: self).with(transition_listener: @transition_listener)
         return resolved if @recorder.nil?
 
         resolved.with(journal: Memory::JournalMemoryRoot.new(journal: destination, recorder: @recorder))
@@ -416,9 +425,26 @@ module Lain
       # costs at most 2 fsyncs rather than 1 a record. A failed fsync raises,
       # and keeps raising, so nothing runs past a record the disk refused.
       #
+      # A sync that returns is also what frees the response log of a turn the
+      # main agent has said landed, because only now is that turn on the disk:
+      # never at the mark, and not after a sync that raised.
+      #
       # @return [self]
       def sync
+        landing = @landing
+        marks = @spool&.marks
         @journal.sync
+        release_response_log(landing, marks)
+        self
+      end
+
+      # Only the main agent's landing may empty the response log; a child's turn only marks its own frames.
+      #
+      # @param by [Fiber] the fiber whose turn landed
+      # @return [self]
+      def turn_landed(by: Fiber.current)
+        @landing = by
+        @spool&.recorded(by)
         self
       end
 
@@ -476,6 +502,21 @@ module Lain
       end
 
       private
+
+      # A child's turn is written by the time its event is told, in its own fiber.
+      def turn_recorded(event)
+        @spool&.recorded(Fiber.current) if event.kind == :turn
+      end
+
+      # `@spool&.landed` and not `spool.landed`, so a run with nothing spooled
+      # still creates no wal.
+      def release_response_log(landing, marks)
+        @spool&.durable(upto: marks) if marks
+        return unless landing
+
+        @landing = nil if @landing.equal?(landing)
+        @spool&.landed
+      end
 
       def closer(**fields)
         @scribe&.close(**fields)

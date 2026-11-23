@@ -172,6 +172,8 @@ module Lain
         @streaming = nil
         @streaming_fiber = nil
         @pending = []
+        @openers = {}
+        @marks = 0
       end
 
       # A frame that gets the streaming slot writes its header immediately, so a
@@ -180,6 +182,7 @@ module Lain
         raise ArgumentError, "unknown wire #{wire.inspect}" unless WIRES.include?(wire)
 
         @monitor.synchronize do
+          @openers[Fiber.current] = nil
           header = ResponseWal.header_record(request_digest, wire)
           stream_here?(Fiber.current) ? begin_streaming(header) : BufferedFrame.new(wal: self, header:)
         end
@@ -219,6 +222,47 @@ module Lain
         end
       end
 
+      # Empties the file once nothing in it can still be wanted: no frame is
+      # streaming, and no fiber still holds a frame whose turn is not yet
+      # durable. A queued buffered frame needs no check of its own, because it
+      # only queues behind a streaming one. Check and truncate share the lock,
+      # so no frame can open between them; the append descriptor keeps writing
+      # at the new end. The next landing tries again if this one found the
+      # file busy.
+      #
+      # @return [nil]
+      def landed
+        @monitor.synchronize do
+          released = @streaming.nil? && unheld?
+          File.truncate(@path, 0) if released && File.exist?(@path)
+        end
+        nil
+      end
+
+      # The fiber's turn is written to the record, so the frames it closed are
+      # no longer unrecorded; they still hold the file until a sync begun after
+      # this has returned ({#durable}). Told by the fiber's own agent.
+      #
+      # @param fiber [Fiber] the fiber that opened the frames
+      # @return [nil]
+      def recorded(fiber)
+        @monitor.synchronize { @openers[fiber] = (@marks += 1) if @openers.key?(fiber) }
+        nil
+      end
+
+      # @return [Integer] how many turns have been recorded, read before a sync begins
+      def marks = @monitor.synchronize { @marks }
+
+      # A sync that began when {#marks} read `upto` has returned, so every turn
+      # recorded by then is on disk and its fiber stops holding the file.
+      #
+      # @param upto [Integer] {#marks} as read before that sync began
+      # @return [nil]
+      def durable(upto:)
+        @monitor.synchronize { @openers.delete_if { |_fiber, mark| mark && mark <= upto } }
+        nil
+      end
+
       # Called only by a {StreamingFrame}: append a chunk under the lock, so it
       # cannot tear against a buffered sibling's flush.
       def append_streaming(chunk, fsync:)
@@ -255,6 +299,14 @@ module Lain
       end
 
       private
+
+      # Caller holds the lock. A finished fiber with no recorded turn is let go,
+      # so a failed ask cannot hold the file for good, at the price of its
+      # complete frame going at the next landing; one with a mark waits for its sync.
+      def unheld?
+        @openers.delete_if { |fiber, mark| mark.nil? && !fiber.alive? }
+        @openers.empty?
+      end
 
       # Caller holds the lock. Streams iff the slot is free, or this fiber
       # already owns it -- a same-fiber reopen means the prior frame was

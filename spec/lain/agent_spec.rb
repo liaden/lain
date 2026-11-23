@@ -751,6 +751,54 @@ RSpec.describe Lain::Agent do
     end
   end
 
+  describe "a landed turn" do
+    it "is announced once per model turn, after the turn and its usage are recorded and before its tools run" do
+      log = []
+      journal = Class.new { define_method(:<<) { |record| log << record.class } }.new
+      a = agent([tool_response(["tu_1", "echo", { "text" => "a" }]), text_response("done")],
+                turn_landed: -> { log << :landed }, journal:,
+                tool_middleware: Lain::Middleware::Stack.new([T22Instrumentation::Tap.new(log, :tool)]))
+
+      a.ask("hi")
+
+      expect(log.take(3)).to eq([Lain::Telemetry::TurnUsage, :landed, :tool])
+      expect(log.count(:landed)).to eq(2)
+    end
+
+    it "is not announced when a stop deferred during the commit lands as the commit's region exits" do
+      landed = []
+      entered = Async::Queue.new
+      release = Async::Queue.new
+      parked = Class.new(Lain::Middleware::Base) do
+        define_method(:settle) do |_timeline|
+          entered.enqueue(true)
+          release.dequeue
+        end
+      end.new
+      a = agent(text_response("done"), turn_landed: -> { landed << :landed },
+                                       turn_middleware: Lain::Middleware::Stack.new([parked]))
+
+      Sync do |task|
+        run = task.async { a.ask("hi") }
+        task.with_timeout(5) { entered.dequeue }
+        a.interrupt(run)
+        release.enqueue(true)
+        run.wait
+      end
+
+      expect(landed).to be_empty
+    end
+
+    it "is not announced for a turn whose accounting raised" do
+      landed = []
+      over = text_response("done", usage: Lain::Usage.new(input_tokens: 100, output_tokens: 100))
+      a = agent(over, turn_landed: -> { landed << :landed }, budget: Lain::Budget.ceilings(tokens: 50))
+
+      expect { a.ask("hi") }.to raise_error(Lain::Budget::Exceeded)
+      expect(landed).to be_empty
+    end
+  end
+
   # Any failure after the assistant turn commits its calls, other than an
   # interrupt, used to leave those calls unanswered; the next ask committed user
   # text over them and every later derivation refused the chain. Each repair

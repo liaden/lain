@@ -362,6 +362,166 @@ RSpec.describe Lain::Provider::ResponseWal do
     end
   end
 
+  # A turn that reached the record no longer needs its frame, but a sibling's
+  # frame that has not closed does, so landing only ever empties a quiet file.
+  describe "landing a turn" do
+    def subject_path = File.join(@dir, "session.wal")
+
+    def spool(subject, digest, body)
+      frame = subject.open_frame(request_digest: digest, wire: "anthropic-sse")
+      frame.append(body)
+      frame.close(complete: true)
+    end
+
+    # The fiber's turn is written, and a sync that began after that has returned.
+    def made_durable(subject, fiber = Fiber.current)
+      subject.recorded(fiber)
+      subject.durable(upto: subject.marks)
+    end
+
+    it "empties a file holding a closed frame, and the next frame is written from offset 0" do
+      subject = wal
+      spool(subject, "first", "one")
+      made_durable(subject)
+
+      subject.landed
+      expect(File.size(subject_path)).to eq(0)
+
+      spool(subject, "second", "two")
+      subject.close
+
+      expect(wal.frames.map(&:request_digest)).to eq(%w[second])
+      expect(File.binread(subject_path)).to start_with(described_class::RECORD_SEPARATOR)
+    end
+
+    it "keeps the file while a sibling's frame is still streaming, and that frame still closes cleanly" do
+      subject = wal
+      spool(subject, "main", "done")
+      made_durable(subject)
+      streaming = Fiber.new do
+        frame = subject.open_frame(request_digest: "child", wire: "anthropic-sse")
+        frame.append("c1")
+        Fiber.yield
+        frame.append("c2")
+        frame.close(complete: true)
+      end
+      streaming.resume
+      size = File.size(subject_path)
+
+      subject.landed
+      expect(File.size(subject_path)).to eq(size)
+
+      streaming.resume
+      subject.close
+      expect(wal.frames.map(&:request_digest)).to eq(%w[main child])
+      expect(wal.frames).to all(be_complete)
+    end
+
+    # A closed frame is not a settled one: its turn is written only once its own agent commits,
+    # and durable only once a sync that began afterwards has returned.
+    describe "a closed frame of another live fiber" do
+      let(:spooled) { wal }
+      let(:parked) do
+        Fiber.new do
+          spool(spooled, "child", "c")
+          Fiber.yield
+        end
+      end
+
+      before do
+        spool(spooled, "main", "m")
+        made_durable(spooled)
+        parked.resume
+      end
+
+      it "keeps the file until that fiber's turn is recorded and a sync has returned" do
+        spooled.landed
+        expect(wal.frames.map(&:request_digest)).to eq(%w[main child])
+
+        spooled.recorded(parked)
+        spooled.landed
+        expect(wal.frames.map(&:request_digest)).to eq(%w[main child])
+
+        spooled.durable(upto: spooled.marks)
+        spooled.landed
+        expect(File.size(subject_path)).to eq(0)
+      end
+
+      it "keeps the file when the sync that made the turn durable began before it was recorded" do
+        began = spooled.marks
+        spooled.recorded(parked)
+
+        spooled.durable(upto: began)
+        spooled.landed
+
+        expect(File.size(subject_path)).to be > 0
+      end
+
+      it "keeps the file for a fiber that recorded its turn after the sync began and then finished" do
+        began = spooled.marks
+        spooled.recorded(parked)
+        parked.resume
+
+        spooled.durable(upto: began)
+        spooled.landed
+        expect(File.size(subject_path)).to be > 0
+
+        spooled.durable(upto: spooled.marks)
+        spooled.landed
+        expect(File.size(subject_path)).to eq(0)
+      end
+
+      it "stops holding the file once that fiber has finished" do
+        parked.resume
+        spooled.landed
+
+        expect(File.size(subject_path)).to eq(0)
+      end
+    end
+
+    it "keeps the file for a frame opened after the fiber's turn was recorded" do
+      subject = wal
+      spool(subject, "first", "one")
+      subject.recorded(Fiber.current)
+      spool(subject, "second", "two")
+      subject.durable(upto: subject.marks)
+
+      subject.landed
+
+      expect(wal.frames.map(&:request_digest)).to eq(%w[first second])
+    end
+
+    it "creates no file when nothing was ever spooled" do
+      wal.landed
+
+      expect(File).not_to exist(subject_path)
+    end
+
+    it "holds the lock from the check to the truncate, so no frame opens between them" do
+      subject = wal
+      spool(subject, "first", "one")
+      made_durable(subject)
+      opened = nil
+      allow(File).to receive(:truncate).and_wrap_original do |truncate, *args|
+        opened = Thread.new { subject.open_frame(request_digest: "racer", wire: "anthropic-sse") }
+        Thread.pass until opened.status == "sleep"
+        truncate.call(*args)
+      end
+
+      subject.landed
+      opened.value.close(complete: true)
+      subject.close
+
+      expect(wal.frames.map(&:request_digest)).to eq(%w[racer])
+    end
+
+    it "is answered by the Null spool with nothing to do" do
+      null = Lain::Provider::Spool::Null.new
+
+      expect([null.landed, null.recorded(Fiber.current), null.durable(upto: null.marks)]).to all(be_nil)
+    end
+  end
+
   describe "durability" do
     it "fsyncs on frame close and whenever the mid-stream watermark is crossed" do
       subject = wal(fsync_watermark: 8)

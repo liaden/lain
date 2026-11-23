@@ -601,6 +601,24 @@ RSpec.describe Lain::CLI::Repl do
     end
   end
 
+  # The turn lands after the last sync a model turn makes on its own, so the line's own sync is
+  # the one that makes it durable and lets its response frame go.
+  it "empties the response log at the sync that ends the line, once the turn it held has landed", :seam do
+    Dir.mktmpdir do |dir|
+      paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
+      chronicle = Lain::CLI::Chronicle.for(enabled: true, paths:, root: Dir.pwd)
+      spool = chronicle.spool
+      Fiber.new { spool.open_frame(request_digest: "blake3:earlier", wire: "ollama-json").close(complete: true) }.resume
+      wal = Lain::Paths.wal_for(chronicle.journal_path)
+      expect(File.size(wal)).to be > 0
+
+      output = run_chat("hello?\n", dir:, chronicle:)
+
+      expect(output).to include("hello from the mock")
+      expect(File.size(wal)).to eq(0)
+    end
+  end
+
   # The session journal syncs once the line is done and the chat waits on the human, whatever the
   # line was, so the last thing written before the chat closes is an fsync.
   describe "the record when the chat goes idle", :seam do

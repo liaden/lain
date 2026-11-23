@@ -18,6 +18,7 @@ RSpec.describe "when the session record reaches the disk", :seam do
   end
 
   let(:events) { [] }
+  let(:wal_sizes) { [] }
   let(:failing) { nil }
 
   # Each written line becomes [:record, type], a turn as "turn:<role>", and each fsync [:fsync].
@@ -59,10 +60,12 @@ RSpec.describe "when the session record reaches the disk", :seam do
 
   before do
     log = events
+    sizes = wal_sizes
     allow(Lain::Effect::Handler::Live).to receive(:new).and_wrap_original do |original, **options|
       original.call(**options).tap do |handler|
         allow(handler).to receive(:call).and_wrap_original do |call, env|
           log << [:handler, env.fetch(:effect).name]
+          sizes << [:handler, env.fetch(:effect).name, wal_size]
           call.call(env)
         end
       end
@@ -98,13 +101,32 @@ RSpec.describe "when the session record reaches the disk", :seam do
     agent.ask("go")
   end
 
+  # Each model call leaves its response frame in the chronicle's spool, as a real provider's transport does.
   def spy_on(provider)
     log = events
     allow(provider).to receive(:complete).and_wrap_original do |complete, *args, **options|
       log << [:provider]
-      complete.call(*args, **options)
+      wal_sizes << [:provider, nil, wal_size]
+      @main_fiber ||= Fiber.current
+      complete.call(*args, **options).tap do
+        spool_a_frame
+        @between_frame_and_commit&.call
+      end
     end
   end
+
+  def spool_a_frame
+    frame = chronicle.spool.open_frame(request_digest: "blake3:#{SecureRandom.hex(4)}", wire: "ollama-json")
+    frame.append("{}")
+    frame.close(complete: true)
+  end
+
+  def wal_size
+    path = Lain::Paths.wal_for(chronicle.journal_path)
+    File.exist?(path) ? File.size(path) : 0
+  end
+
+  def wal_when(kind, name = nil) = wal_sizes.select { _1.first(2) == [kind, name] }.map(&:last)
 
   # The records and fsyncs written before the named handler first started.
   def before_handler(name)
@@ -176,6 +198,65 @@ RSpec.describe "when the session record reaches the disk", :seam do
     seen = before_handler("bash")
     expect(seen.reject { _1.first == :handler }.last).to eq([:fsync])
     expect(seen.rindex([:record, "child_turn"])).to be > seen.index([:handler, "subagent"])
+  end
+
+  # The response log empties only after the sync that makes the main turn durable.
+  describe "the response log" do
+    it "still holds a read_file turn's frame while the tool runs, and drops it at the next request's sync" do
+      File.write(File.join(@project, "a.txt"), "kept\n")
+      chat([call("read_file", { "path" => File.join(@project, "a.txt") })])
+
+      expect(wal_when(:handler, "read_file").first).to be > 0
+      expect(wal_when(:provider)).to eq([0, 0])
+    end
+
+    it "drops a bash turn's frame at the before-effect sync, before the handler runs" do
+      chat([call("bash", { "command" => "true" })])
+
+      expect(wal_when(:handler, "bash")).to eq([0])
+    end
+
+    # The main agent's landing and a sync both happen while a child's frame is closed and its turn is not.
+    it "keeps a live child's closed frame when the main turn lands and a sync follows" do
+      kept = []
+      @between_frame_and_commit = lambda do
+        if Fiber.current != @main_fiber && kept.empty?
+          chronicle.turn_landed(by: @main_fiber)
+          chronicle.sync
+          kept << wal_size
+        end
+      end
+      chat([call("subagent", { "prompt" => "run a", "role" => "researcher" }),
+            call("subagent", { "prompt" => "run b", "role" => "researcher" })], text("a done"), text("b done"))
+
+      expect(kept).to all(be > 0)
+      expect(kept).not_to be_empty
+    end
+
+    # An actor parked between asks has its turn recorded; it must not pin the log for as long as it lives.
+    it "is not pinned by an idle live fiber whose turn was recorded and synced" do
+      parked = nil
+      @between_frame_and_commit = lambda do
+        parked ||= Fiber.new do
+          spool_a_frame
+          turn = Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store)
+                                   .commit(role: :assistant, content: [{ "type" => "text", "text" => "x" }])
+          chronicle.observer.call(turn.head)
+          Fiber.yield
+        end.tap(&:resume)
+      end
+      chat([call("bash", { "command" => "true" })])
+
+      expect(wal_when(:handler, "bash")).to eq([0])
+      expect(parked).to be_alive
+    end
+
+    it "never drops a frame because a child's turn landed" do
+      chat([call("subagent", { "prompt" => "run it", "role" => "researcher" })],
+           [call("bash", { "command" => "true" })], text("child done"))
+
+      expect(wal_when(:handler, "bash")).to all(be > 0)
+    end
   end
 
   # A record that cannot be made durable stops the run: a side effect never runs

@@ -506,6 +506,217 @@ RSpec.describe Lain::CLI::Chronicle do
     end
   end
 
+  # A turn the main agent committed is on the record once the next fsync
+  # returns, and only then may the response frame that made it be dropped.
+  describe "#turn_landed" do
+    around { |example| Dir.mktmpdir("lain-landed") { |dir| @dir = dir and example.run } }
+
+    let(:paths) { Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => @dir })) }
+    let(:opened) { described_class.for(enabled: true, paths:, root: Dir.pwd).tap { |made| @made = made } }
+    let(:wal) { Lain::Paths.wal_for(opened.journal_path) }
+
+    def spool_a_frame(chronicle)
+      frame = chronicle.spool.open_frame(request_digest: "blake3:abc", wire: "anthropic-sse")
+      frame.append("bytes")
+      frame.close(complete: true)
+    end
+
+    def landed_then_synced(chronicle)
+      chronicle.start(context:, toolset:, sections: SessionSections.complete)
+      spool_a_frame(chronicle)
+      chronicle.turn_landed
+    end
+
+    after { @made&.close }
+
+    it "empties the response log at the next sync, and not at the mark" do
+      landed_then_synced(opened)
+      expect(File.size(wal)).to be > 0
+
+      opened.sync
+
+      expect(File.size(wal)).to eq(0)
+    end
+
+    it "empties the response log once, so a later sync leaves the next frame alone" do
+      landed_then_synced(opened)
+      opened.sync
+      spool_a_frame(opened)
+
+      opened.sync
+
+      expect(Lain::Provider::ResponseWal.new(wal).frames.count).to eq(1)
+    end
+
+    it "empties the response log at the sync before the next request is sent" do
+      landed_then_synced(opened)
+
+      opened.instrumentation.model_middleware.to_a.last.call({}) { :sent }
+
+      expect(File.size(wal)).to eq(0)
+    end
+
+    it "leaves a turn that landed while the sync was in flight for the next sync" do
+      marking = Class.new(StringIO) do
+        attr_accessor :during
+
+        def fsync
+          during&.call
+          0
+        end
+      end.new
+      racing = described_class.new(journal: Lain::Journal.new(io: marking, fsync: :on_sync),
+                                   journal_path: File.join(@dir, "r.ndjson"))
+      racing.start(context:, toolset:, sections: SessionSections.complete)
+      spool_a_frame(racing)
+      marking.during = -> { racing.turn_landed }
+
+      racing.sync
+      expect(File.size(Lain::Paths.wal_for(racing.journal_path))).to be > 0
+
+      marking.during = nil
+      racing.durable_journal << { "type" => "note" }
+      racing.sync
+      expect(File.size(Lain::Paths.wal_for(racing.journal_path))).to eq(0)
+      racing.close
+    end
+
+    # A parked actor with a recorded turn must not pin the log for as long as it lives.
+    it "empties the response log past an idle live fiber whose turn was recorded and synced" do
+      opened.start(context:, toolset:, sections: SessionSections.complete)
+      actor = Fiber.new do
+        spool_a_frame(opened)
+        opened.observer.call(timeline.head)
+        Fiber.yield
+      end
+      actor.resume
+      opened.sync
+
+      3.times do
+        spool_a_frame(opened)
+        opened.turn_landed
+        opened.sync
+        expect(File.size(wal)).to eq(0)
+      end
+      expect(actor).to be_alive
+    end
+
+    it "keeps the response log past a live fiber whose turn was recorded only after the sync began" do
+      opened.start(context:, toolset:, sections: SessionSections.complete)
+      actor = Fiber.new do
+        spool_a_frame(opened)
+        Fiber.yield
+        opened.observer.call(timeline.head)
+        Fiber.yield
+      end
+      actor.resume
+      opened.turn_landed
+      opened.sync
+      expect(File.size(wal)).to be > 0
+
+      actor.resume
+      opened.turn_landed
+      opened.sync
+      expect(File.size(wal)).to eq(0)
+    end
+
+    it "keeps the response log past a child turn recorded while the sync's fsync was in flight" do
+      marking = Class.new(StringIO) do
+        attr_accessor :during
+
+        def fsync
+          during&.call
+          0
+        end
+      end.new
+      racing = described_class.new(journal: Lain::Journal.new(io: marking, fsync: :on_sync),
+                                   journal_path: File.join(@dir, "r.ndjson"))
+      racing.start(context:, toolset:, sections: SessionSections.complete)
+      child = Fiber.new do
+        spool_a_frame(racing)
+        Fiber.yield
+      end
+      child.resume
+      # Not through the observer: its write would wait on the journal's monitor, which the fsync holds.
+      marking.during = -> { racing.spool.recorded(child) }
+      racing.turn_landed
+
+      racing.sync
+
+      expect(File.size(Lain::Paths.wal_for(racing.journal_path))).to be > 0
+      racing.close
+    end
+
+    it "keeps the response log past a fiber whose turn the scribe refused to write" do
+      child = Fiber.new do
+        spool_a_frame(opened)
+        begin
+          opened.observer.call(timeline.head)
+        rescue described_class::NotStarted
+          nil
+        end
+        Fiber.yield
+      end
+      child.resume
+      opened.turn_landed
+
+      opened.sync
+
+      expect(File.size(wal)).to be > 0
+    end
+
+    it "keeps the response log while another live fiber holds a frame whose turn is not recorded" do
+      opened.start(context:, toolset:, sections: SessionSections.complete)
+      parked = Fiber.new do
+        spool_a_frame(opened)
+        Fiber.yield
+      end
+      parked.resume
+      opened.turn_landed
+
+      opened.sync
+
+      expect(File.size(wal)).to be > 0
+    end
+
+    it "keeps the response log at a sync when no turn landed since" do
+      opened.start(context:, toolset:, sections: SessionSections.complete)
+      spool_a_frame(opened)
+
+      opened.sync
+
+      expect(File.size(wal)).to be > 0
+    end
+
+    it "keeps the response log when the sync that follows cannot make the record durable" do
+      io = Class.new(StringIO) { def fsync = raise(Errno::EIO) }.new
+      failed = described_class.new(journal: Lain::Journal.new(io:, fsync: :on_sync, owns_io: true),
+                                   journal_path: File.join(@dir, "s.ndjson"))
+      landed_then_synced(failed)
+
+      expect { failed.sync }.to raise_error(Lain::Journal::Unsynced)
+      expect { failed.sync }.to raise_error(Lain::Journal::Unsynced)
+
+      expect(File.size(Lain::Paths.wal_for(failed.journal_path))).to be > 0
+      failed.close
+    end
+
+    it "opens no response log merely to empty it" do
+      opened.start(context:, toolset:, sections: SessionSections.complete)
+      opened.turn_landed
+      opened.sync
+
+      expect(File).not_to exist(wal)
+    end
+
+    it "is answered by the Null duck with nothing to empty" do
+      null = described_class::Null.new
+
+      expect(null.turn_landed).to be(null)
+      expect(null.spool.landed).to be_nil
+    end
+  end
+
   describe "#close" do
     it "closes the spool and the journal, raising nothing more, once the record could not be made durable" do
       Dir.mktmpdir do |dir|

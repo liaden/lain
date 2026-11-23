@@ -202,6 +202,9 @@ module Lain
     # @param display [#<<] where the human is told which files a tool round wrote
     # @param display_as [String] the role that report names
     # @param secrets [Sensitivity::Secrets::Source] the literals a tool-call line is masked with
+    # @param turn_landed [#call] told once each model turn is committed and recorded, outside the
+    #   region a stop is held off from, so a stop never waits on it; only the chat's own agent
+    #   is given one, because a child shares the chat's response log
     # @param instrumented [Hash{Symbol => Object}] the seven keywords a run
     #   REPORTS through (`turn_middleware:`, `transition_listener:`, etc.),
     #   accepted directly so every call site that predates `instrumentation:`
@@ -215,7 +218,7 @@ module Lain
                    budget: Budget.ceilings, progress: Progress::DEFAULT, request_override: RequestOverride::None,
                    snapshot_slot: SnapshotSlot.new, context_window: ContextWindow.default,
                    display: Channel::Null.instance, display_as: "lain",
-                   secrets: Sensitivity::Secrets::Source::DEFAULT, **instrumented)
+                   secrets: Sensitivity::Secrets::Source::DEFAULT, turn_landed: -> {}, **instrumented)
       super() # state_machines sets the initial state through the super chain.
       @toolset = toolset
       @context = context
@@ -225,6 +228,7 @@ module Lain
       @context_window = context_window
       @display = display
       @secrets = secrets
+      @turn_landed = turn_landed
       wire_callers(request_override:, instrumentation:, instrumented:,
                    model_caller:, tool_runner:, accounting:, spend:, provider:, handler:, round_budget:, before_effect:)
       seed_run_state(session, snapshot_slot, budget, progress, display:, display_as:)
@@ -715,6 +719,7 @@ module Lain
         # raise.
         account(response)
       end
+      @turn_landed.call
     end
 
     # A reply that ended with no finish keeps what it said, because the

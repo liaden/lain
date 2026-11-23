@@ -652,7 +652,8 @@ module Lain
         # turn's three readers see three windows.
         window = backend.context_window
         telemetry = mount.instrumentation
-        { provider:, context_window: window, spend: backend.attachment.spend,
+        # `turn_landed` is the chat agent's alone, because a child shares the response log its provider spools into.
+        { provider:, context_window: window, spend: backend.attachment.spend, turn_landed: -> { chronicle.turn_landed },
           instrumentation: telemetry.with(tool_middleware: ToolGuard.stack(chronicle, board),
                                           turn_middleware: turn_phase(timeline, window, backend.middleware),
                                           model_middleware: model_phase(telemetry, backend.middleware)) }
