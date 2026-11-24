@@ -198,6 +198,10 @@ RSpec.describe Lain::CLI::DaemonCommand do
         client&.stop
       end
       (stragglers - [daemon]).each { |pid| kill(pid) }
+    ensure
+      # The daemon logs into the state dir, so it must be gone before the dir is removed; the
+      # support's own reap runs only after that removal.
+      LainDaemon.reap(Lain::Paths.new)
     end
 
     def kill(pid)
