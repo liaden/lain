@@ -5685,6 +5685,153 @@ RSpec.describe Lain::Tools::Subagent do
     end
   end
 
+  describe "the files a reviewer is told are the change" do
+    let(:journal) { RecordingChannel.new }
+    let(:review) { Lain::Tools::Subagent::Reviewing.new(epic_slug: "demo", issue_id: "a") }
+    let(:answer) { Lain::Tools::Subagent::Answer.new(reviewing: review) }
+
+    # A repository on an issue branch two commits over `epic/demo`, leased as the checkout the reviewer is cut in.
+    def issue_branch_over_epic(dir)
+      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+      SeedRepo.git(dir, "branch", "epic/demo")
+      SeedRepo.git(dir, "switch", "--quiet", "-c", "issue/a")
+      FileUtils.mkdir_p(File.join(dir, "docs"))
+      File.write(File.join(dir, "docs", "m0-findings.md"), "one\ntwo\nthree\n")
+      SeedRepo.git(dir, "add", "-A")
+      SeedRepo.git(dir, "commit", "--quiet", "-m", "findings")
+      FileUtils.mkdir_p(File.join(dir, ".spike-logs"))
+      File.write(File.join(dir, ".spike-logs", "run1.out"), "a\nb\n")
+      SeedRepo.git(dir, "add", "-A")
+      SeedRepo.git(dir, "commit", "--quiet", "-m", "logs")
+    end
+
+    def leased_at(dir, base)
+      Object.new.tap do |cut|
+        cut.define_singleton_method(:acquire) do |_worker|
+          Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.default.with(cwd: dir),
+                                     origin: Lain::Isolation::Lease::Origin.new(path: dir, base:))
+        end
+      end
+    end
+
+    # The text of the one message the child was first sent.
+    def prompt_text_of(dir, answer:)
+      provider = mock(text_response("approve"))
+      tool = build_subagent(provider:, journal:, answer:,
+                            isolation: Lain::Isolation::Leases.new(backend: leased_at(dir, "c0ffee")))
+      expect(tool.call({ "prompt" => "review it" }, invocation)).to be_ok
+      provider.last_request.messages.first.fetch("content").first.fetch("text")
+    end
+
+    def commit_all(dir, message)
+      SeedRepo.git(dir, "add", "-A")
+      SeedRepo.git(dir, "commit", "--quiet", "-m", message)
+    end
+
+    it "ends a reviewer's prompt with the files of the change and their line counts" do
+      Dir.mktmpdir("lain-reviewer-change") do |dir|
+        issue_branch_over_epic(dir)
+
+        text = prompt_text_of(dir, answer:)
+
+        expect(text).to start_with("review it")
+        expect(text).to end_with("These are the files in the change under review:\n" \
+                                 ".spike-logs/run1.out (+2 -0)\ndocs/m0-findings.md (+3 -0)")
+      end
+    end
+
+    it "leaves the prompt of a child that reviews nothing as it was given" do
+      Dir.mktmpdir("lain-reviewer-change") do |dir|
+        issue_branch_over_epic(dir)
+
+        expect(prompt_text_of(dir, answer: Lain::Tools::Subagent::Answer.new)).to eq("review it")
+      end
+    end
+
+    it "says the list is unavailable, rather than saying nothing, when git cannot compare with the epic" do
+      Dir.mktmpdir("lain-reviewer-change") do |dir|
+        issue_branch_over_epic(dir)
+        SeedRepo.git(dir, "branch", "--delete", "--force", "epic/demo")
+
+        expect(prompt_text_of(dir, answer:)).to end_with("The change list is unavailable: git could not " \
+                                                         "compare this checkout with the epic's branch.")
+      end
+    end
+
+    it "adds nothing when the issue branch changes nothing over the epic" do
+      Dir.mktmpdir("lain-reviewer-change") do |dir|
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+        SeedRepo.git(dir, "branch", "epic/demo")
+
+        expect(prompt_text_of(dir, answer:)).to eq("review it")
+      end
+    end
+
+    describe "the list itself" do
+      def briefing_of(dir) = review.briefing(dir)
+
+      it "reads a binary file, a rename and a name with a tab sensibly" do
+        Dir.mktmpdir("lain-reviewer-change") do |dir|
+          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+          File.write(File.join(dir, "old.txt"), "1\n2\n3\n4\n5\n6\n")
+          commit_all(dir, "old")
+          SeedRepo.git(dir, "branch", "epic/demo")
+          SeedRepo.git(dir, "mv", "old.txt", "new.txt")
+          File.binwrite(File.join(dir, "blob.bin"), "\x00\x01\x02")
+          File.write(File.join(dir, "tab\tname.txt"), "x\n")
+          commit_all(dir, "change")
+
+          lines = briefing_of(dir).lines(chomp: true).drop(1)
+
+          expect(lines).to contain_exactly("old.txt -> new.txt (+0 -0)", "blob.bin (binary)", "tab\tname.txt (+1 -0)")
+        end
+      end
+
+      it "caps the list and says how many files it leaves out" do
+        Dir.mktmpdir("lain-reviewer-change") do |dir|
+          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+          SeedRepo.git(dir, "branch", "epic/demo")
+          57.times { |n| File.write(File.join(dir, format("f%02d.txt", n)), "x\n") }
+          commit_all(dir, "many")
+
+          lines = briefing_of(dir).lines(chomp: true).drop(1)
+
+          expect(lines.size).to eq(51)
+          expect(lines.last).to eq("and 7 more files")
+        end
+      end
+    end
+
+    it "gives a resumed reviewer no list, since it carries on a prompt it was already given" do
+      stopped = Lain::Tools::Subagent::Stopped.new(label: nil, spawn: nil, head: nil, prompt: "p", builder: nil,
+                                                   announced: nil, scope: nil, lease: nil, parent: nil)
+
+      expect(stopped.briefed("These are the files in the change under review:\nx")).to be(stopped)
+    end
+
+    # What production leases: a clone cut from the checkout, whose every ref is deleted.
+    it "lists the change over a real clone lease, where the epic's branch exists only upstream", :seam do
+      Dir.mktmpdir("lain-reviewer-clone") do |tmp|
+        repo = File.join(tmp, "repo")
+        issue_branch_over_epic(FileUtils.mkdir_p(repo).first)
+        SeedRepo.git(repo, "switch", "--quiet", "epic/demo")
+        root = File.join(Lain::Paths.new.state_home, "worktrees", Lain::Paths.new.project_hash(repo))
+        FileUtils.mkdir_p(root)
+        base = Lain::Isolation::WorkingBranch.new("issue/a", repo_root: repo,
+                                                             git: Lain::Isolation::Checkout.new(repo))
+        clones = Lain::Isolation::Clone.new(repo_root: repo, root:, base:)
+        provider = mock(text_response("approve"))
+        tool = build_subagent(provider:, journal:, answer:, isolation: Lain::Isolation::Leases.new(backend: clones))
+
+        expect(tool.call({ "prompt" => "review it" }, invocation)).to be_ok
+        expect(provider.last_request.messages.first.fetch("content").first.fetch("text"))
+          .to end_with(".spike-logs/run1.out (+2 -0)\ndocs/m0-findings.md (+3 -0)")
+      ensure
+        FileUtils.rm_rf(root) if root
+      end
+    end
+  end
+
   describe "the spawn Seam" do
     let(:seam) do
       Lain::Tools::Subagent::Seam.new(provider: mock(text_response("seamed")),

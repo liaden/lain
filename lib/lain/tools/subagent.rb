@@ -468,10 +468,12 @@ module Lain
           child = build_child(record.parent, worker_env, scope, progress:, task: prompt, builder:, opening:)
           stopped = Stopped.new(label: announced.label, spawn: spawn.digest, head: nil, prompt:, builder:,
                                 announced:, scope:, lease:, parent: EventLog::ChainWriter.correlation_of(record.parent))
-          run_child(record.built(child), opening, sync, on_stream_started:, record:,
-                                                        stopping: stops.keeping(stopped, keep), origin:)
+          run_child(record.built(child), briefed(opening, worker_env), sync,
+                    on_stream_started:, record:, stopping: stops.keeping(stopped, keep), origin:)
         end
       end
+
+      def briefed(opening, worker_env) = opening.briefed(@answer.reviewing.briefing(worker_env.checkout))
 
       # The parent reads what it leased, so it can review the tree its child
       # handed back; a child never reads a sibling's, which its own bounds cut apart.
@@ -839,11 +841,73 @@ module Lain
 
           journal << Telemetry::ReviewerReads.new(epic_slug:, issue_id:, sha: origin.base, reads: answer.reads(agent))
         end
+
+        def briefing(dir) = dir.nil? ? "" : Changes.new(epic_slug).text(dir)
+      end
+
+      # The files an issue's branch changed over its epic's, as the reviewer is told them. The epic's tip is
+      # resolved to a sha first, in the checkout and then upstream, because a clone lain cut keeps no refs of
+      # its own and reads upstream's objects through alternates.
+      class Changes
+        CAP = 50
+
+        UNAVAILABLE = "The change list is unavailable: git could not compare this checkout with the epic's branch."
+
+        # @param epic_slug [String]
+        def initialize(epic_slug) = @epic_slug = epic_slug
+
+        # @param dir [String] the reviewer's checkout
+        # @return [String] empty when nothing changed
+        def text(dir)
+          git = Isolation::Checkout.of(dir)
+          tip = tip_of(git) || tip_of(upstream_of(dir))
+          shell = tip && git.run("diff", "--numstat", "-z", "-M", "#{tip}...HEAD")
+          return UNAVAILABLE unless shell && Shell::Out.ok?(shell)
+
+          listed(shell.stdout.split("\0"))
+        end
+
+        private
+
+        def tip_of(git)
+          return unless git
+
+          shell = git.run("rev-parse", "--verify", "--quiet", "refs/heads/#{Isolation::WorkingBranch.epic_name(@epic_slug)}^{commit}")
+          shell.stdout.strip if Shell::Out.ok?(shell)
+        end
+
+        def upstream_of(dir)
+          upstream = Isolation::Clone::Guard.upstream(dir)
+          Isolation::Checkout.of(upstream) if upstream
+        end
+
+        def listed(tokens)
+          lines = entries(tokens)
+          return "" if lines.empty?
+
+          shown = lines.first(CAP)
+          shown << "and #{lines.size - CAP} more files" if lines.size > CAP
+          "These are the files in the change under review:\n#{shown.join("\n")}"
+        end
+
+        # A rename is `added removed NUL old NUL new`, any other `added removed path`.
+        def entries(tokens)
+          lines = []
+          lines << counted(tokens) until tokens.empty?
+          lines
+        end
+
+        def counted(tokens)
+          added, removed, path = tokens.shift.split("\t", 3)
+          path = "#{tokens.shift} -> #{tokens.shift}" if path.empty?
+          added == "-" ? "#{path} (binary)" : "#{path} (+#{added} -#{removed})"
+        end
       end
 
       # A null {Reviewing}, so an answer never asks whether its child reviews anything.
       module Unreviewed
         def self.record(*) = nil
+        def self.briefing(*) = ""
       end
 
       # A child's answer, kept under {ANSWER_BOUND} by asking the CHILD to
@@ -1140,6 +1204,7 @@ module Lain
         def base(prefix, parent) = prefix.base_timeline(parent:, store: parent.store)
         def run(agent, on_stream_started) = agent.ask(prompt, on_stream_started:)
         def resumed = nil
+        def briefed(text) = text.empty? ? self : with(prompt: "#{prompt}\n\n#{text}")
       end
 
       # A one-shot child that stopped before it answered, kept so a resume can carry it on: the head
@@ -1149,6 +1214,7 @@ module Lain
         def base(_prefix, parent) = Dag::Factory.timeline(head_digest: head, store: parent.store)
         def run(agent, on_stream_started) = agent.run(on_stream_started:)
         def resumed = self
+        def briefed(_text) = self
 
         # A kept directory is lent again; any other child leases as a fresh spawn would.
         #
