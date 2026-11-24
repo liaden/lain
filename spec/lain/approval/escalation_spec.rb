@@ -479,6 +479,28 @@ RSpec.describe Lain::Approval::Escalation do
         .to have_attributes(verdict: :allow, contained?: true, network?: false)
     end
 
+    it "carries a human's approval note on the ruling it settles" do
+      expect(answered(Lain::Approval::Verdict::Approve.new(note: "keep spike/m0")))
+        .to have_attributes(said: "keep spike/m0", human?: true)
+    end
+
+    it "reaches the model as the last line of the approved call's result, through the gate" do
+      surfaces = described_class::Surfaces.new(queue)
+      policy = Struct.new(:surfaces) { def rule(effect, context) = surfaces.call(effect, context) }.new(surfaces)
+      gate = Lain::Middleware::Gate.new(policy:)
+
+      env = Sync do |task|
+        ran = task.async do
+          gate.call({ effect:, tool: tools.fetch("bash"), context: }) { _1.merge(result: Lain::Tool::Result.ok("out")) }
+        end
+        task.with_timeout(1) { queue.dequeue }
+            .decide(Lain::Approval::Verdict::Approve.new(note: "keep spike/m0"), surface: "tty", authority: :human)
+        task.with_timeout(1) { ran.wait }
+      end
+
+      expect(env.fetch(:result).content).to eq("out\nthe human approved this, and said: keep spike/m0")
+    end
+
     it "is contained when a machine surface approved it, as the secret oracle may" do
       expect(answered(Lain::Approval::Verdict::Approve.new, authority: :automatic))
         .to have_attributes(verdict: :allow, contained?: true, network?: false)

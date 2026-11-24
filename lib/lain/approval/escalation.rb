@@ -1080,7 +1080,8 @@ module Lain
           return uncontained(pending) if pending.contained? && !pending.containment.able?
 
           Ruling.allow(rung: NAME, because: "#{APPROVED} (#{pending.surface})", authority: pending.authority,
-                       contained: pending.contained?, network: pending.network?, unmasked: pending.unmasked?)
+                       contained: pending.contained?, network: pending.network?, unmasked: pending.unmasked?,
+                       said: pending.approval_note)
         end
 
         # Liftable, since the next issue parks again and the human may then answer network.

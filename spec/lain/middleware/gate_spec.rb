@@ -321,6 +321,55 @@ RSpec.describe Lain::Middleware::Gate do
     end
   end
 
+  describe "a human's approval note" do
+    let(:ruling) { Lain::Approval::Escalation::Ruling }
+
+    def approved_with(said, authority: :human)
+      policy = MiddlewareGateSpecSupport::RulingPolicy.new(ruling.allow(rung: "surfaces", because: "ok", said:,
+                                                                        authority:))
+      through(described_class.new(policy:), tool_call("dangerous"))
+    end
+
+    it "ends the tool result of the call it approved, which still runs" do
+      result, reached = approved_with("keep spike/m0")
+
+      expect(result).to have_attributes(is_error: false)
+      expect(result.content).to eq("downstream ran\nthe human approved this, and said: keep spike/m0")
+      expect(reached.size).to eq(1)
+    end
+
+    it "adds nothing for a plain approval" do
+      expect(approved_with(nil).first.content).to eq("downstream ran")
+    end
+
+    it "adds nothing when a machine's allow carries words" do
+      expect(approved_with("looks fine", authority: :automatic).first.content).to eq("downstream ran")
+    end
+
+    it "masks a secret in the note for a tool no secret reader covers" do
+      key = "sk-ant-api03-QZ9vK2mR7xT4wL8nB3jH6yD1sA5fG0pE"
+      policy = MiddlewareGateSpecSupport::RulingPolicy.new(
+        ruling.allow(rung: "surfaces", because: "ok", said: "use #{key} here", authority: :human)
+      )
+
+      told = through(described_class.new(policy:), tool_call("dangerous")).first.content
+
+      expect(told).to start_with("downstream ran\nthe human approved this, and said: use ")
+      expect(told).not_to include(key)
+    end
+
+    it "adds a text block to a result of blocks" do
+      policy = MiddlewareGateSpecSupport::RulingPolicy.new(ruling.allow(rung: "r", because: "ok", said: "go",
+                                                                        authority: :human))
+      env = described_class.new(policy:).call({ effect: tool_call("dangerous"), tool: held("dangerous"),
+                                                context: nil }) do |inner|
+        inner.merge(result: Lain::Tool::Result.ok([{ "type" => "text", "text" => "out" }]))
+      end
+
+      expect(env.fetch(:result).text).to eq("out\nthe human approved this, and said: go")
+    end
+  end
+
   # The layer that withholds automatically approved output reads back what the
   # gate settled on, so the gate hands its ruling to a context that takes one,
   # whichever policy made it -- including the fixed one that asks no ladder.

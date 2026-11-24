@@ -218,7 +218,7 @@ module Lain
         # is held under and what the journal keeps, and `label` is what a surface shows.
         class Pending
           attr_reader :identity, :tool, :tool_use_id, :input, :outstanding, :surface, :decision, :latency, :cwd,
-                      :within, :timeout, :reason, :authority, :spawn, :containment
+                      :within, :timeout, :reason, :authority, :spawn, :containment, :approval_note
 
           # Defaulting here is NOT the ledger's no-default rule bent: a defaulted
           # LEDGER lets a forgotten injection become a second ledger whose

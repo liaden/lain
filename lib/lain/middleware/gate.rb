@@ -91,6 +91,9 @@ module Lain
       # would be false and would repeat it.
       LIFTABLE = "refused tool %<name>s: %<because>s"
 
+      # The last line of a result whose approval came with words.
+      APPROVAL_NOTE = "the human approved this, and said: %<said>s"
+
       # The rung a whole-tool refusal from the config is journaled under: no
       # ladder rung is asked about it, so the gate records it itself.
       CONFIG_RUNG = "config"
@@ -167,12 +170,27 @@ module Lain
         return downstream(env, &app) unless gated?(env)
 
         ruling = witnessed(@policy.rule(asked, noting(env, asked)), env[:context])
-        return downstream(env.merge(effect: asked), &app) if ruling.allow?
+        return approved(downstream(env.merge(effect: asked), &app), ruling) if ruling.allow?
 
         env.merge(result: Tool::Result.error(refusal(ruling, asked.name.inspect)))
       end
 
       private
+
+      # A human's words on an approval ride the result the call produced, so the
+      # model learns them whether or not it asked; only a person's allow carries any.
+      # Masked here because the note is typed text no tool-specific reader sees.
+      def approved(env, ruling)
+        return env unless ruling.human? && ruling.said
+
+        said = ::Lain::Sensitivity::TextMask.text(ruling.said, secrets: [])
+        result = env.fetch(:result)
+        env.merge(result: result.with(content: noted(result.content, format(APPROVAL_NOTE, said:))))
+      end
+
+      def noted(content, line)
+        content.is_a?(String) ? "#{content}\n#{line}" : [*content, { "type" => "text", "text" => line }]
+      end
 
       def denied?(effect) = effect.tool_call? && @denied_tools.include?(effect.name.to_s)
 

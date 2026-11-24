@@ -512,6 +512,15 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
       expect([blank.reason, approved.reason]).to eq([nil, nil])
     end
+
+    it "keeps an approval's note apart, as its own words on one line" do
+      approved = pending
+      approved.decide(Lain::Approval::Verdict::Approve.new(note: "keep\nspike/m0"), surface: "tty")
+      plain = pending
+      plain.decide(Lain::Approval::Verdict::Approve.new, surface: "tty")
+
+      expect([approved.approval_note, plain.approval_note]).to eq(["keep spike/m0", nil])
+    end
   end
 
   # Scenario: decide takes only a verdict
