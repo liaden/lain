@@ -273,7 +273,8 @@ module Lain
     # inside a plan's content address, because the gate decision and the
     # sign-off queue partition on the issue, and a grader joins on the criteria.
     Submission = Data.define(:stage, :slug, :content_digest, :fact, :issue_id, :criteria_digest, :changeset,
-                             :review, :manual_commands, :procedure, :reviewer_reads, :diffstat, :outside_scope) do
+                             :review, :manual_commands, :procedure, :reviewer_reads, :diffstat, :outside_scope,
+                             :review_drift) do
       # `sources` maps each source name to its text, so an approval of the
       # research is an approval of the facts it cites. With none the digest is
       # the text's alone, as it was before sources existed.
@@ -356,13 +357,16 @@ module Lain
       # `diffstat` and `outside_scope` are what the changeset touches and which
       # of those paths the issue does not allow; both are read off the changeset
       # the address already holds, so they are shown and not addressed.
+      # `review_drift` is what the caller found when it compared the reviewed
+      # commit with the gated one: the paths changed between them, or
+      # `:unreachable`. A pure value cannot ask git, so the caller does.
       def self.implementation(slug:, issue_id:, digest:, tests: nil, manual_commands: nil, procedure: nil,
-                              reviewer_reads: nil, diffstat: nil, outside_scope: nil)
+                              reviewer_reads: nil, diffstat: nil, outside_scope: nil, review_drift: nil)
         issue_id = clean_issue_id(issue_id)
         fact = "issue #{issue_id}, #{digest}, tests: #{tests_said(tests)}#{manual_said(manual_commands)}"
         Contracts::Submission.check!(stage: "implementation", slug:, content_digest: digest, fact:)
         new(stage: "implementation", slug:, content_digest: implemented(digest, issue_id), fact:, issue_id:,
-            changeset: digest, manual_commands:, procedure:, reviewer_reads:, diffstat:, outside_scope:)
+            changeset: digest, manual_commands:, procedure:, reviewer_reads:, diffstat:, outside_scope:, review_drift:)
       end
 
       def self.manual_said(commands)
@@ -402,7 +406,7 @@ module Lain
 
       def initialize(stage:, slug:, content_digest:, fact:, issue_id: nil, criteria_digest: nil, changeset: nil,
                      review: nil, manual_commands: nil, procedure: nil, reviewer_reads: nil, diffstat: nil,
-                     outside_scope: nil)
+                     outside_scope: nil, review_drift: nil)
         # Interned BEFORE the contract, so `presence:` judges the bytes that
         # actually get asked and journaled.
         stage = -stage.to_s
@@ -418,7 +422,8 @@ module Lain
               issue_id: issue_id && -issue_id.to_s, criteria_digest: criteria_digest && -criteria_digest.to_s,
               changeset: changeset && -changeset.to_s, review:,
               manual_commands: interned(manual_commands), procedure: interned(procedure), reviewer_reads:,
-              diffstat: interned(diffstat), outside_scope: interned(outside_scope))
+              diffstat: interned(diffstat), outside_scope: interned(outside_scope),
+              review_drift: review_drift == :unreachable ? review_drift : interned(review_drift))
       end
 
       def interned(lines) = lines&.map { |line| -line.to_s }&.freeze
@@ -480,9 +485,28 @@ module Lain
         reads = reviewer_reads.reads.size
         return ["review read nothing; its verdict is unverified"] if reads.zero?
 
-        ["review read #{reads} #{reads == 1 ? "file" : "files"} at #{reviewer_reads.sha}"]
+        ["review read #{reads} #{reads == 1 ? "file" : "files"} at #{reviewer_reads.sha}#{drift_clause}"]
       end
       private :reviewer_line
+
+      def drift_clause
+        return "" if review_drift.nil? || reviewed_commit_gated?
+
+        gate = "; the gate is at #{changeset[0, 7]}"
+        return "#{gate}, and #{reviewer_reads.sha} is not reachable" if review_drift == :unreachable
+
+        reread = review_drift.select { |path| reviewer_reads.reads.any? { _1.split(/[\s:]+/).include?(path) } }
+        return "#{gate}, which changes no file the review read" if reread.empty?
+
+        "#{gate}, which changes #{reread.size} #{reread.size == 1 ? "file" : "files"} the review read " \
+          "(#{reread.join(", ")})"
+      end
+      private :drift_clause
+
+      def reviewed_commit_gated?
+        changeset.start_with?(reviewer_reads.sha)
+      end
+      private :reviewed_commit_gated?
     end
 
     class Submission

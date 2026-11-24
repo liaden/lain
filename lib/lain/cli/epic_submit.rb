@@ -263,12 +263,14 @@ module Lain
           id = issue!(stage)
           digest = implemented!(id, stage)
           view = Lain::Epic::IssueView.read(@home, id)
+          review = newest_review(id)
           scenarios = view.criteria.scenarios
           commands = EpicDriver::Acceptance.of(view.issue.level, scenarios:).manual_commands
           Lain::Epic::Submission.implementation(slug: @home.slug, issue_id: id, digest:, tests: @tests,
                                                 manual_commands: commands,
                                                 procedure: commands && EpicDriver::Acceptance.procedure(scenarios),
-                                                reviewer_reads: newest_review(id), **changes(digest, view))
+                                                reviewer_reads: review, review_drift: review_drift(review, digest),
+                                                **changes(digest, view))
         end
 
         # Read through the landing's own placement, so the gate lists what the landing will judge.
@@ -279,6 +281,15 @@ module Lain
           )
           { diffstat: placement.diffstat(digest),
             outside_scope: placement.outside_scope(digest, allowed: view.allowed_paths, admitted: []) }
+        end
+
+        # Nil when no review was recorded.
+        def review_drift(review, digest)
+          return if review.nil?
+
+          shell = checkout.run("diff", "--name-only", "--no-renames", "--end-of-options", "#{review.sha}..#{digest}",
+                               env: { "LC_ALL" => "C" })
+          Shell::Out.ok?(shell) ? shell.stdout.lines(chomp: true) : :unreachable
         end
 
         def epic_branch

@@ -644,6 +644,60 @@ RSpec.describe Lain::Epic::Submission do
         expect([old.gate_question, unreviewed.gate_question]).to all(satisfy { !_1.include?("review read") })
       end
 
+      describe "when the gated commit is not the reviewed one" do
+        def gated(reads, drift:, sha: "c6cb913", digest: "5451b22#{"0" * 33}")
+          reads = Lain::Telemetry::ReviewerReads.new(epic_slug: "demo", issue_id: "c", sha:, reads:)
+          described_class.implementation(slug: "demo", issue_id: "c", digest:, reviewer_reads: reads,
+                                         review_drift: drift)
+        end
+
+        let(:six) { %w[docs/m0-findings.md a.rb b.rb c.rb d.rb e.rb] }
+
+        it "names the files the gate changes since the review that the review read" do
+          expect(gated(six, drift: ["docs/m0-findings.md", "lib/other.rb"]).gate_question).to include(
+            "review read 6 files at c6cb913; the gate is at 5451b22, " \
+            "which changes 1 file the review read (docs/m0-findings.md)"
+          )
+        end
+
+        it "matches a path inside a command the review ran" do
+          reads = ["git show c6cb913:docs/m0-findings.md", "a.rb"]
+
+          expect(gated(reads, drift: ["docs/m0-findings.md"]).gate_question)
+            .to include("changes 1 file the review read (docs/m0-findings.md)")
+        end
+
+        it "does not take a path for one the review read merely ends in" do
+          expect(gated(["xa.rb"], drift: ["a.rb"]).gate_question)
+            .to include("which changes no file the review read")
+        end
+
+        it "says so when the gate changes nothing the review read" do
+          expect(gated(six, drift: ["lib/other.rb"]).gate_question)
+            .to include("the gate is at 5451b22, which changes no file the review read")
+        end
+
+        it "says the reviewed commit is not reachable, without raising" do
+          expect(gated(six, drift: :unreachable).gate_question)
+            .to include("review read 6 files at c6cb913; the gate is at 5451b22, and c6cb913 is not reachable")
+        end
+
+        it "adds nothing when the review read the gated commit" do
+          line = gated(six, drift: [], sha: "5451b22").gate_question.lines.grep(/review read/).first
+
+          expect(line).to eq("review read 6 files at 5451b22\n")
+        end
+
+        it "adds nothing when no drift was computed" do
+          expect(gated(six, drift: nil).gate_question).to include("review read 6 files at c6cb913\n")
+        end
+
+        it "stays shareable and out of the gate address" do
+          expect(Ractor.shareable?(gated(six, drift: ["a.rb"]))).to be(true)
+          expect(gated(six, drift: ["a.rb"])).to have_same_digest_as(gated(six, drift: :unreachable))
+        end
+      end
+
       it "stays out of the gate address and the fact" do
         expect(reviewed(three)).to have_same_digest_as(unreviewed)
         expect(reviewed(three).content_digest).to eq(unreviewed.content_digest)

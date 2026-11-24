@@ -275,14 +275,67 @@ RSpec.describe Lain::CLI::EpicSubmit do
       Lain::Telemetry::ReviewerReads.new(epic_slug: slug, issue_id: id, sha:, reads:)
     end
 
-    def manual_issue_a_submitted
+    def manual_issue_a_submitted(digest: commit_sha)
       home.write_epic(Lain::Epic::Graph.new(issues: [issue("a", subject: "scripts/x.sh", level: "manual")]))
       write_research
       yield
       home.issue("a").write("the prose for a\n")
       command.submit("issue_plan", issue: "a")
-      command.submit("implementation", issue: "a", digest: commit_sha)
+      command.submit("implementation", issue: "a", digest:)
       session_records.find { |record| record["type"] == "awaiting_human" && record["issue_id"] == "a" }["summary"]
+    end
+
+    def commit_changing(*paths)
+      paths.each { File.write(File.join(root, _1), "changed\n") }
+      SeedRepo.git(root, "add", *paths)
+      SeedRepo.git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                   "commit", "-q", "-m", "amend")
+      SeedRepo.git(root, "rev-parse", "HEAD").stdout.strip
+    end
+
+    it "names the files read in the review that the gated commit changed since it", :seam do
+      reviewed_sha = commit_sha
+      gated_sha = commit_changing("x.sh", "other.rb")
+
+      summary = manual_issue_a_submitted(digest: gated_sha) do
+        session("started.ndjson", *epic_approved, stage_event("issue_plan"), reviewed("a", reviewed_sha, %w[x.sh y.sh]))
+      end
+
+      expect(summary).to include("the gate is at #{gated_sha[0, 7]}, which changes 1 file the review read (x.sh)")
+    end
+
+    it "reports a file the review read that the gated commit renamed away", :seam do
+      commit_sha
+      reviewed_sha = commit_changing("x.sh")
+      SeedRepo.git(root, "mv", "x.sh", "z.sh")
+      SeedRepo.git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                   "commit", "-q", "-m", "rename")
+      gated_sha = SeedRepo.git(root, "rev-parse", "HEAD").stdout.strip
+
+      summary = manual_issue_a_submitted(digest: gated_sha) do
+        session("started.ndjson", *epic_approved, stage_event("issue_plan"), reviewed("a", reviewed_sha, %w[x.sh]))
+      end
+
+      expect(summary).to include("which changes 1 file the review read (x.sh)")
+    end
+
+    it "never lets a review's recorded sha act as a git option", :seam do
+      planted = File.join(root.to_s, "planted")
+      summary = manual_issue_a_submitted do
+        session("started.ndjson", *epic_approved, stage_event("issue_plan"),
+                reviewed("a", "--output=#{planted}", %w[x.sh]))
+      end
+
+      expect(Dir.glob("#{planted}*")).to be_empty
+      expect(summary).to include("is not reachable")
+    end
+
+    it "says a review's commit that the repository does not hold is not reachable", :seam do
+      summary = manual_issue_a_submitted do
+        session("started.ndjson", *epic_approved, stage_event("issue_plan"), reviewed("a", "c0ffee", %w[x.sh]))
+      end
+
+      expect(summary).to include("and c0ffee is not reachable")
     end
 
     # The session journals are the project's, so two epics' issue a share them.
