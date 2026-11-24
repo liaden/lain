@@ -141,7 +141,8 @@ input; `deny_tool "tool"` refuses a whole tool and takes no fields.
   tool, input, requester, cwd, path classifications and facts come back in the same session. The
   record's reason is "the judge approved this exact call earlier this session", and the
   transcript shows a dim line, `the judge approved this earlier: tool(input)`. A deny, a
-  deferral or a judge fault is never remembered, so such a call asks the judge again.
+  deferral or a judge fault is never remembered, so such a call asks the judge again. A fresh
+  judge approval prints no line; it is recorded as an escalation at rung `auto`.
 
 ### isolation
 

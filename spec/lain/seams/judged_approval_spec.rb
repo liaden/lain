@@ -81,15 +81,16 @@ RSpec.describe "auto approval asks the judge before a human", :seam do
                                ])
     end
 
-    it "puts one judge-approved line on the run's display channel, rendered as a stamped transcript line" do
+    it "puts the approval on the display channel but prints no transcript line for it" do
       recorder, session = wiring.run_state(nil)
       agent = wiring.wire_agent(channel:, recorder:, session:, backend:)
       Sync { agent.ask("show the log") }
       channel.close
       theme = Lain::Frontend::Theme.new(pastel: Pastel.new(enabled: false))
-      lines = channel.drain.grep(Lain::Telemetry::JudgeRuled).map { Lain::Frontend::Decorators.for(_1).render(theme) }
+      ruled = channel.drain.grep(Lain::Telemetry::JudgeRuled)
 
-      expect(lines).to eq(['the judge approved bash({"command" => "git log --oneline -5"})'])
+      expect(ruled.map(&:verdict)).to eq(["approved"])
+      expect(ruled.map { Lain::Frontend::Decorators.for(_1).render(theme) }).to eq([nil])
     end
   end
 
@@ -112,8 +113,7 @@ RSpec.describe "auto approval asks the judge before a human", :seam do
       lines = channel.drain.grep(Lain::Telemetry::JudgeRuled).map { Lain::Frontend::Decorators.for(_1).render(theme) }
 
       expect(provider.requests.count { _1.tools.empty? }).to eq(1)
-      expect(lines).to eq(['the judge approved bash({"command" => "git log --oneline -5"})',
-                           'the judge approved this earlier: bash({"command" => "git log --oneline -5"})'])
+      expect(lines).to eq([nil, 'the judge approved this earlier: bash({"command" => "git log --oneline -5"})'])
     end
   end
 

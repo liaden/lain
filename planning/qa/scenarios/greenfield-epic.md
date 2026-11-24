@@ -378,8 +378,9 @@ Checks:
 
 10. **Frugirl round 4 checks (default `auto`, relaunched without `--approval`).** Record the judge's latency
     per call and any approve that was wrong, and count the human prompts for the whole journey against
-    round 3's 37. Each call the judge approves leaves one stamped transcript line, `the judge approved
-    <tool>(<input>)`, and a call it left for you parks with `the judge deferred this` on its prompt, its
+    round 3's 37. A call the judge approves prints no transcript line; its evidence is an `escalation` record at
+    rung `auto`, verdict `allow`, reason `the judge approved this call` (jq the session file for
+    `.type=="escalation" and .rung=="auto"`). A call it left for you parks with `the judge deferred this` on its prompt, its
     `lain://approval` row and the plain chat's arrival line (b26-6 fixed, T5); a call that names a credential or a path lain cannot name for certain (`cat .env`,
     `ls "$HOME"`) never reaches the judge and parks with a quoted note after the call saying why:
     `the judge did not look: its paths cannot be named`, `the judge did not look: this command is barred from automatic approval`,

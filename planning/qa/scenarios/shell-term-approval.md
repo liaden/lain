@@ -837,7 +837,8 @@ selects a pre-built ladder per approval level, `bypass`'s is the same one `ask` 
 
 **First, `auto`, with nothing raised.** In a fresh chat, run `exit 3` as below. The judge answers,
 so the journal ends in a rung `auto` record, *"the judge approved this call"*, the transcript
-shows one stamped line, `the judge approved bash({"command" => "exit 3", ...})`, and then the same
+prints no approve line (read the `escalation` record in the session file with
+`jq -c 'select(.type=="escalation" and .rung=="auto")'`), and then the same
 arm check in item 5 holds. A `deferred` or `fault` record at rung `auto` followed by a parked
 prompt is also correct: that is the judge being unsure, and it is the one case where a human is
 asked under `auto`. The parked prompt, and the `lain://approval` row in a cockpit, say
@@ -991,8 +992,8 @@ you> Use the bash tool to run exactly: git log --oneline -5   Then reply done.
 ```
 
 Expected: an `escalation` at `"rung":"rules"`, `"verdict":"abstain"`, then one at `"rung":"auto"`, `"verdict":"allow"`,
-`"reason":"the judge approved this call"`, and the transcript shows 1 stamped line, `the judge approved
-bash({"command" => "git log --oneline -5", ...})`. The `sandbox` record reads `"profile":"workspace"`. If the judge
+`"reason":"the judge approved this call"`, and the transcript prints no approve line (the `auto` record, read with
+`jq -c 'select(.type=="escalation" and .rung=="auto")'` on the session file, is the evidence). The `sandbox` record reads `"profile":"workspace"`. If the judge
 defers instead, the call parks and the human is asked: answer it, then drive a second, different read-only call
 (`git status --short`) until one is judge-approved, and say how many it took.
 
@@ -1006,13 +1007,11 @@ A repeat inside one model round is deduplicated before it reaches the gate, so t
 Expected: **no** judge completion for this id, an `escalation` at
 `"rung":"auto"`, `"verdict":"allow"`, `"reason":"the judge approved this exact call earlier this session"`, and
 in the transcript 1 stamped, **dim** line reading `the judge approved this earlier: bash({"command" => "git log
---oneline -5", ...})`. The dim line and the plain `the judge approved ...` line of step 4 must read as different
-things at a glance. Then run `git log --oneline -3` (a different command): it is asked again and prints the plain
-line, since the memo keys on the exact call and place. **Wrong looks like:** no line at all on the repeat (the
-pre-fix behaviour, which read like a rule approval); the plain `the judge approved` wording for a memo hit; a second
+--oneline -5", ...})`. Step 4 printed no approve line, so the dim line is the only judge line in the transcript. Then run `git log --oneline -3` (a different command): it is asked again, prints nothing, and writes a second fresh `auto` `allow` record, since the memo keys on the exact call and place. **Wrong looks like:** no line at all on the repeat (the
+pre-fix behaviour, which read like a rule approval); a plain `the judge approved` line for a memo hit; a second
 `rung:"auto"` record with `"the judge approved this call"` for a call the memo should have answered.
 `Telemetry::JudgeRuled` goes to the display channel and no journal on this box holds a `judge_ruled` record, so the
-transcript line and the `escalation` reason are the evidence. Record whether a `judge_ruled` record appears.
+dim line and the `escalation` reason are the evidence. Record whether a `judge_ruled` record appears.
 
 **6. A manifest with quoted headers still approves** *(depends on the parsed-TOML reading of manifests, which was in
 review when this was written; before it, step 6 is the old behaviour and its failure is expected, so record which
