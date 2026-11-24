@@ -39,6 +39,10 @@ module Lain
           # A per-minute window is a rate limit however it words the tokens it counted.
           RATE_WINDOW = /rate[\s_-]?limit|per[\s-]?min|\bTPM\b|\bRPM\b/i
 
+          # A host's usage-limit text names the signed-in account, which must not reach a journal or a model.
+          ACCOUNT_NAME = /\byou \([^)]*\)(?= have reached)/
+          ACCOUNT_ALIAS = "you (<lain:account>)"
+
           CONTEXT_LENGTH_PATTERNS = [
             /context length/i,
             /context window/i,
@@ -94,13 +98,19 @@ module Lain
           end
 
           def error_for(status, response, message, provider)
-            return quota_error(response, message, provider) if quota_exhausted?(status, message)
-            return context_length_error(response, message) if context_length_exceeded?(status, message)
-            return unavailable_error(response, message) if (502..504).cover?(status)
-            return retired_error(response, message) if status == RETIRED_STATUS
+            shown = alias_account(message)
+            return quota_error(response, shown, provider) if quota_exhausted?(status, message)
+            return context_length_error(response, shown) if context_length_exceeded?(status, message)
+            return unavailable_error(response, shown) if (502..504).cover?(status)
+            return retired_error(response, shown) if status == RETIRED_STATUS
 
             klass = STATUS_ERRORS.fetch(status, Error)
-            klass.new(response, message || STATUS_MESSAGES[status] || "An unknown error occurred")
+            klass.new(response, shown || STATUS_MESSAGES[status] || "An unknown error occurred")
+          end
+
+          # Classification reads the raw text; only the text that is kept is aliased.
+          def alias_account(message)
+            message.is_a?(String) ? message.gsub(ACCOUNT_NAME, ACCOUNT_ALIAS) : message
           end
 
           # A provider that can date its own limit is asked, once, as the error is built.

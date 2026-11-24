@@ -64,6 +64,66 @@ RSpec.describe Lain::Provider::HTTP::ErrorMiddleware do
         }
     end
 
+    describe "a usage limit that names the account" do
+      let(:message) do
+        "you (someone) have reached your session usage limit, upgrade for higher limits (ref: x)"
+      end
+      let(:aliased) { "you (<lain:account>) have reached your session usage limit, upgrade for higher limits (ref: x)" }
+      let(:provider) { instance_double(Lain::Provider::HTTP::Provider, parse_error: message) }
+
+      it "raises it with the account aliased" do
+        response = Struct.new(:status, :body).new(429, %({"error":"#{message}"}))
+
+        expect { described_class.parse_error(provider:, response:) }
+          .to raise_error(Lain::Provider::HTTP::QuotaError) { |error|
+            expect([error.message, Lain::Agent::StopReason.for(error)]).to eq([aliased, :quota])
+          }
+      end
+
+      it "raises it aliased on the streamed path too" do
+        failure = Lain::Provider::Ollama::StreamedFailure.new(provider)
+        failure.feed(%({"error":"#{message}"}))
+        first = Lain::Provider::HTTP::Error.new(Struct.new(:status, :body).new(429, nil), nil)
+
+        expect { failure.reraise(first) }
+          .to raise_error(Lain::Provider::HTTP::QuotaError) { |error|
+            expect([error.message, Lain::Agent::StopReason.for(error)]).to eq([aliased, :quota])
+          }
+      end
+    end
+
+    describe "the account alias leaves other text alone" do
+      def raised(status, message)
+        response = Struct.new(:status, :body).new(status, "")
+        provider = instance_double(Lain::Provider::HTTP::Provider, parse_error: message)
+        described_class.parse_error(provider:, response:)
+      rescue Lain::Provider::HTTP::Error => e
+        e
+      end
+
+      it "keeps a parenthesised 'you' that is not the usage-limit sentence" do
+        error = raised(403, "Make sure you (or your admin) have access")
+
+        expect([error.class, error.message]).to eq([Lain::Provider::HTTP::ForbiddenError,
+                                                    "Make sure you (or your admin) have access"])
+      end
+
+      it "keeps a rate-limit text a RateLimitError, text intact" do
+        message = "Rate limit: you (50 req/min) are over the cap per min"
+        error = raised(429, message)
+
+        expect([error.class, error.message]).to eq([Lain::Provider::HTTP::RateLimitError, message])
+      end
+
+      it "still raises the classified error for a Hash message" do
+        expect(raised(500, { "detail" => "boom" })).to be_a(Lain::Provider::HTTP::ServerError)
+      end
+
+      it "still raises the classified error for an Integer message" do
+        expect(raised(500, 42)).to be_a(Lain::Provider::HTTP::ServerError)
+      end
+    end
+
     it "reads a quota ahead of the context-length patterns" do
       message = "monthly quota: input tokens exhausted"
       response = Struct.new(:status, :body).new(429, message)
