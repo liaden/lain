@@ -2318,6 +2318,14 @@ XDG path relative, which put machine state back inside the user's repository)
     scanner with remembered per-file releases; quota pauses that keep the conversation and a retained tree handed on;
     gates that test what the issue says, record what a reviewer read and check allowed paths; held lines that die with
     their prompt.
+78. **Planned (2026-11-24, panel-reviewed)**: `planning/specs/attempt3-phase6-fixes.md`, 62 cards in 7 streams from
+    the nyotes attempt 3 phase 6 trial (`tmp/trials/nyotes-attempt3-notes.md`) and steps 1 to 3 of
+    `planning/herdr-cockpit-research-2026-11.md`: the MacBook's `linux-vm-dev` branch verified on this box and merged; the
+    idle chat's daemon reconnect storm; parks the judge should settle (loop variables, short heredocs, stat-only git,
+    rustup proxies, build output, secrets releases across tools, listing-only scans, postponed re-sends, approval notes);
+    gate reasons and stopped attempts handed to the next run, reviewer rows and a git_show tool, per-role models, a spike
+    issue kind; labelled tool lines printed once, readable parks, a stopped state and human notices; a herdr host for
+    `lain up`.
 ## Map of the documents
 
 - **Architecture & why:** `docs/devs/architecture.md`, and this document's own `## Status`/`## Milestones`
