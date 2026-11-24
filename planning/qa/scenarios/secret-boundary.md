@@ -1338,7 +1338,7 @@ the call. A set kept too long would leave a new value legible. Use a project wit
 
 1. **The old value, then the new.** Under `/mode ask`, approve `cat .env`: the result shows `<redacted:N>`. From another shell rewrite
    `.env` to a second fresh value. Approve `cat .env` again: the new value is masked too, because the set
-   learned it. Typing the value into a command is refused at egress, so check it through a file: `printf 'Zx8kLm2Pq7RtVb4Y\n' > n.txt; cat n.txt`
+   learned it. Typing the value into a command is refused at egress, so check it through a file: `printf '%s\n' '<the second value>' > n.txt; cat n.txt`
    also prints a placeholder.
 2. **A secret committed after launch.** From another shell commit a file named `deploy.env` holding `DEPLOY_PW=Lm2Pq7RtVb4Yzx8k`,
    then delete it and commit again. Ask for a read of any file that now holds `Lm2Pq7RtVb4Yzx8k` (write one by hand): masked,
