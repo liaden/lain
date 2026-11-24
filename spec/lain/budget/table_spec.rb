@@ -20,6 +20,12 @@ RSpec.describe Lain::Budget::Table do
       expect([table.iterations(role: :researcher), table.iterations(role: "issue_orchestrator")]).to eq([60, 200])
     end
 
+    it "gives each reviewer role 40 iterations" do
+      roles = %i[reviewer_code reviewer_sre reviewer_security reviewer_dba]
+
+      expect(roles.map { |role| table.iterations(role:) }).to eq([40] * 4)
+    end
+
     it "falls to the default for a name it has no row for, and for no name at all" do
       expect([table.iterations(skill: "greet"), table.iterations]).to eq([25, 25])
     end

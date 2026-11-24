@@ -248,6 +248,13 @@ RSpec.describe Lain::Epic::ReviewPack do
         expect(pack.failed).to eq("c1" => 0, "c2" => 0)
       end
 
+      it "spends 1 attempt on a round every critic ended on its ceiling, and counts no failed round" do
+        records.replace([failed_round(outcomes: %w[ceiling ceiling])])
+
+        expect(pack.attempts).to eq("c1" => 1, "c2" => 1)
+        expect(pack.failed).to eq("c1" => 0, "c2" => 0)
+      end
+
       it "counts a round every one of 2 critics failed" do
         records.replace([failed_round(outcomes: %w[failed failed])])
 

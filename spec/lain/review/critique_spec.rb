@@ -218,6 +218,17 @@ RSpec.describe Lain::Review::Critique do
       expect(checkouts.ended).to eq(1)
     end
 
+    it "records a critic that hit its iteration ceiling as a ceiling outcome, not a failure" do
+      stopped = Lain::Budget::Exceeded.new("loop ran 40 iterations, ceiling is 40", kind: :iterations)
+      failing = CritiqueSpecSpawn.new(fails: { 1 => stopped })
+      findings = described_class.new(subject: diffed(changeset), spawn: failing, window: window(32_768),
+                                     checkouts:, journal:, slots: @slots, instructions: "# critique").call
+
+      expect(findings.outcomes).to eq(%w[ceiling answered])
+      expect(journal.first.outcome).to eq("ceiling")
+      expect(journal.first.text).to include("ceiling is 40")
+    end
+
     it "records a quota error as a failed chunk, worded as an actor words it" do
       quota = Lain::Provider::HTTP::QuotaError.new("limit hit")
       failing = CritiqueSpecSpawn.new(fails: { 1 => quota })

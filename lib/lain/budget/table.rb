@@ -14,10 +14,16 @@ module Lain
 
       PER_ISSUE = { base: DEFAULT_ITERATIONS, per_issue: 3 }.freeze
 
+      REVIEWER_ITERATIONS = 40
+
       ROWS = {
         DEFAULT => DEFAULT_ITERATIONS,
         "researcher" => 60,
         "issue_orchestrator" => 200,
+        "reviewer_code" => REVIEWER_ITERATIONS,
+        "reviewer_sre" => REVIEWER_ITERATIONS,
+        "reviewer_security" => REVIEWER_ITERATIONS,
+        "reviewer_dba" => REVIEWER_ITERATIONS,
         "plan-epic" => 60,
         "create-epic-issues" => PER_ISSUE,
         "iterate-epic" => PER_ISSUE,

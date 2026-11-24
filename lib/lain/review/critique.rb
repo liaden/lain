@@ -66,7 +66,9 @@ module Lain
       SCHEMA_RESERVE_TOKENS = 1_536
 
       # "refused" stays for records written before a raised error was told apart.
-      OUTCOMES = %w[answered refused failed empty].freeze
+      # "ceiling" is a critic that ran out of iterations with no verdict: it is
+      # not the provider failure "failed" names, so it never counts as one.
+      OUTCOMES = %w[answered refused failed empty ceiling].freeze
 
       # The merged findings, still a String so a chat reply and a skill's
       # response take it as they always did, with the outcome each critic of
@@ -267,6 +269,8 @@ module Lain
 
         result = lent.call(@role, MODE, brief.to_s, model: @model)
         outcome(result.error? ? "refused" : "answered", result.text)
+      rescue ::Lain::Budget::Exceeded => e
+        ["ceiling", said?(e.message) ? Tools::Subagent::Actor.cause(e) : NOTHING_SAID]
       rescue StandardError => e
         ["failed", said?(e.message) ? Tools::Subagent::Actor.cause(e) : NOTHING_SAID]
       end
