@@ -31,8 +31,10 @@ module Lain
     #
     # A file's contents are a WHOLE ARTIFACT in {Tool::Bounds}' sense: the
     # first N bytes of one are not a partial answer, they are an answer that
-    # reads complete and is wrong. So an oversized read is refused and told
-    # where to go instead, never truncated.
+    # reads complete and is wrong. So an oversized window is refused and told
+    # where to go instead, never truncated. An oversized UNWINDOWED read is
+    # served as a window that says it is partial ({Opening}), the one
+    # exception, because its notice and its recorded span make it honest.
     #
     # {BOUND} governs the unwindowed read, decided from `File.size` before the
     # file is opened, and the bytes a window hands back, because
@@ -101,13 +103,11 @@ module Lain
         "look at its bytes with bash (`xxd PATH | head`)"
       ].freeze
 
-      # 16 KiB, the block {ReadFile.separator_within?} reads in. Two numbers
-      # meet here and neither is the ceiling, though today they agree: what a
-      # single refusal may ALLOCATE, and how much of an ordinary file has to be
-      # read before a newline turns up. A file with lines in it answers on block
-      # one, and a larger ceiling would be read in these one after another,
-      # never held together.
+      # The block {Opening} counts lines in, so a file is never held whole.
       PROBE_BLOCK = 16 * 1024
+
+      # Bytes {Opening} will read to count a file's lines.
+      COUNT_BUDGET = 4 * 1024 * 1024
 
       # Not a bound on how much may be READ -- {BOUND} owns that -- but on what
       # a line number can MEAN: past 2^53 a JSON number
@@ -239,7 +239,7 @@ module Lain
         # never held; {Read#settled} asks the descriptor again afterwards.
         def read(path)
           size = File.size(path)
-          return ReadFile.too_large(path, size) unless BOUND.admits?(size)
+          return Opening.new.read(path, size) unless BOUND.admits?(size)
 
           File.open(path, "rb") do |file|
             identity = Session::FileIdentity.from_stat(file.stat)
@@ -278,6 +278,57 @@ module Lain
         def capped(file)
           (file.read(BOUND.limit + 1) || +"").force_encoding(Encoding::UTF_8)
         end
+      end
+
+      # What an unwindowed read of a file over {BOUND} serves: the lines that
+      # fit, then where to continue. A window is not a truncated whole
+      # artifact because it says it is partial and is recorded as one, so the
+      # model keeps reading and the windows add up as any others do.
+      class Opening
+        # A file whose first line alone cannot fit has no window to serve, so
+        # it keeps {ReadFile.too_large}'s advice.
+        def read(path, size)
+          File.open(path, "r:UTF-8") do |file|
+            identity = Session::FileIdentity.from_stat(file.stat)
+            shown = fitting(file)
+            return ReadFile.too_large(path, size) if shown.empty?
+
+            Read.new(contents: "#{shown.join}#{notice(shown.size, line_total(file))}", lines: 1..shown.size,
+                     identity:).settled(file)
+          end
+        end
+
+        private
+
+        # `each_line`'s limit and the running total keep a line the walk
+        # cannot serve from being materialised past the ceiling.
+        def fitting(file)
+          used = 0
+          file.each_line(LINE_LIMIT + 1).lazy.take_while { |line| (used += line.bytesize) <= LINE_LIMIT }.to_a
+        end
+
+        # The notice's total has to be true, so it is counted. Capped, because
+        # this runs on the tier-1 path of every over-ceiling read and a
+        # multi-GB log would otherwise be read end to end for one number; past
+        # the budget the total is a floor and says so. Bytes, so a stray
+        # invalid sequence past the window cannot make the count raise.
+        def line_total(file)
+          file.rewind
+          buffer = +"".b
+          total = 0
+          last = nil
+          counted = 0
+          while counted < COUNT_BUDGET && file.read([PROBE_BLOCK, COUNT_BUDGET - counted].min, buffer)
+            counted += buffer.bytesize
+            total += buffer.count("\n")
+            last = buffer.getbyte(-1)
+          end
+          return "more than #{total}" unless file.eof?
+
+          (last == 10 ? total : total + 1).to_s
+        end
+
+        def notice(count, total) = "... #{count} of #{total} lines shown; continue with offset: #{count + 1}"
       end
 
       # `limit` lines from 1-based `offset`, either bound optional.
@@ -559,77 +610,15 @@ module Lain
         def from_the_top? = @offset == 1
       end
 
-      # Class-level because {Whole} is a shared frozen instance with no state,
-      # and because the conditional half of the advice is a fact about the FILE
-      # rather than about the reader.
+      # Class-level because {Whole} is a shared frozen instance with no state.
+      # Only a first line no window can admit reaches here, so the advice is
+      # the byte range.
       #
       # @param path [String] the resolved path, as the model spelled it back
       # @param size [Integer] `File.size`, measured before any open
       # @return [Refused]
       def self.too_large(path, size)
-        Refused.new(result: BOUND.refusal(subject: path, size:, narrower: narrower_for(path, size)))
-      end
-
-      # Two answers. Windows are unfollowable for a file that IS one line,
-      # since `offset` and `limit` count LINES, and the model spends a round
-      # trip discovering that -- QA hit it on a 1,200,003-byte one-line JSON.
-      #
-      # The probe is here rather than in {Whole#read} because it is about what
-      # to SAY, not what to decide: the decision above still costs a stat, and
-      # the probe reads at most one ceiling's worth. The block it stops on also
-      # turns the byte ceiling into lines, which is what `limit` counts.
-      #
-      # @param path [String] the resolved path, already known to be over {BOUND}
-      # @param size [Integer] `File.size` of it
-      # @return [Array<String>] the actions that would work on this file
-      def self.narrower_for(path, size)
-        block = File.open(path, "rb") { |file| first_separated(file, LINE_LIMIT)&.then { Sample.of(_1) } }
-        return LONG_LINE_NARROWER if block.nil?
-        return UNCOVERABLE_NARROWER if uncoverable?(path)
-
-        windows = [windows_sentence(size), *block.advice]
-        many_windows?(size) ? [*STRUCTURAL, *windows] : [*windows, *STRUCTURAL]
-      end
-
-      # Past this many windows a read-through costs more than finding the part
-      # that matters first.
-      MANY_WINDOWS = 20
-
-      def self.window_count(size) = size.fdiv(BOUND.limit).ceil
-
-      def self.many_windows?(size) = window_count(size) > MANY_WINDOWS
-
-      def self.windows_sentence(size)
-        "#{WINDOWS}; this file takes about #{window_count(size)} windows of #{BOUND.limit} bytes"
-      end
-
-      # A line past the first is the one no window covers, so no windows are
-      # offered and the byte range is not sent to the head of the file.
-      UNCOVERABLE_NARROWER = [
-        -"a line of it is over the #{LINE_LIMIT}-byte line limit, so no windows cover it -- read around that line " \
-         "with bash (`grep -n` to find it, `cut -c` to take part of it), and #{BASH_EDIT}"
-      ].freeze
-
-      # What the probe's block says about line lengths. Three quarters of the
-      # ceiling rather than all of it, because lines further in may run longer
-      # than the sample and a partial window's notice counts too.
-      Sample = Data.define(:bytes, :lines) do
-        def self.of(block) = new(bytes: block.bytesize, lines: block.count("\n"))
-
-        def average = bytes.fdiv(lines).ceil
-
-        def per_window = (BOUND.limit * 3 / 4) / average
-
-        # Nothing to say when lines run so long that a window holds one or
-        # none: "about 1 lines" is not advice anyone can size a window by.
-        #
-        # @return [Array<String>]
-        def advice
-          return [] if per_window < 2
-
-          ["this file's first lines average about #{average} bytes, so a limit of about #{per_window} lines " \
-           "fits one window"]
-        end
+        Refused.new(result: BOUND.refusal(subject: path, size:, narrower: LONG_LINE_NARROWER))
       end
 
       # Whether some line of the file is over the ceiling, which no window can
@@ -651,60 +640,6 @@ module Lain
       rescue SystemCallError, IOError
         false
       end
-
-      # Nil is the first-line half of {LongLine}'s question, exact rather than
-      # heuristic, and the boundary is one byte off its obvious reading.
-      #
-      # {Window#read} chunks at `LINE_LIMIT + 1` and {LongLine} refuses
-      # any chunk strictly OVER the ceiling, so a first line of exactly
-      # `limit + 1` bytes INCLUDING its newline arrives whole and IS refused.
-      # That line's newline sits at byte index `limit`, so the question
-      # agreeing with {LongLine} on every file is "is there a newline inside the
-      # first `limit` bytes" -- one byte short of the chunk size. Asked over
-      # `limit + 1`, that file is offered a window that then refuses it, which
-      # is the round trip this exists to remove.
-      #
-      # Blocks, and never a slurp: the answer here is one block, so
-      # {Whole#capped}'s single `File.read(path, N)` would allocate the whole
-      # budget per refusal on a tier-1 hot path -- the cost {Whole#read}'s
-      # stat-first ordering exists to avoid, reintroduced one line below it. The
-      # ordinary file costs one block; the worst case has read the budget while
-      # holding one block.
-      #
-      # Binary, so a block is bytes and `\n` is a byte. `read` answers nil at
-      # EOF, which ends the walk: a file that shrank out from under the stat has
-      # no separator we can claim to have seen.
-      #
-      # The budget is counted in BYTES rather than blocks so it is exactly
-      # `budget` whether or not the ceiling divides by the block size. A short
-      # count would refuse a window that works; a long one would offer a window
-      # that does not.
-      #
-      # ONE buffer, reused: `IO#read`'s second argument fills a String the
-      # caller owns, taking the worst case from 64 16 KiB Strings of garbage
-      # down to one allocation. Safe ONLY because the chain is LAZY end to end
-      # -- each block is tested and discarded before the next `read` overwrites
-      # it. An eager step anywhere in it (a `to_a`, a `select`, a non-lazy
-      # `map`) would leave every element aliasing the same String, so keep it
-      # lazy or give the buffer up.
-      #
-      # The block handed back is that reused buffer, so it is read before the
-      # file is touched again.
-      #
-      # @param file [File] positioned at the start
-      # @param budget [Integer] how many bytes may be looked at
-      # @return [String, nil] the first block holding a newline, or nil when
-      #   none within the budget does
-      def self.first_separated(file, budget)
-        block = +""
-        Enumerator.produce(budget) { |left| left - PROBE_BLOCK }
-                  .lazy
-                  .take_while(&:positive?)
-                  .map { |left| file.read([left, PROBE_BLOCK].min, block) }
-                  .take_while { |filled| !filled.nil? }
-                  .find { |filled| filled.include?("\n") }
-      end
-      private_class_method :first_separated
 
       # The SECOND check's refusal: the read came back one byte past the
       # ceiling, so the file is bigger than the stat claimed by an unknown
@@ -743,9 +678,9 @@ module Lain
           "(1-based line number) and/or limit (number of lines) to read one window of it instead. " \
           "A window that does not cover the whole file is labelled as partial; windows add up, so " \
           "edit_file's read-before-write requirement is met once the windows you have read cover " \
-          "every line of one version of the file. A read is refused rather than truncated when it would hand back " \
-          "more than #{BOUND.limit} bytes, whole or through a window, and the refusal names what to do " \
-          "instead. Returns an error result if the path " \
+          "every line of one version of the file. A whole read of a file over #{BOUND.limit} bytes returns its first " \
+          "lines and says which offset continues; a window that would hand back more than #{BOUND.limit} bytes " \
+          "is refused, and the refusal names what to do instead. Returns an error result if the path " \
           "does not exist, is a directory, cannot be read, or holds bytes that are not valid UTF-8 " \
           "text and so could not be recorded."
       end

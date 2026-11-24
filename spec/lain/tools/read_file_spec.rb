@@ -818,31 +818,77 @@ RSpec.describe Lain::Tools::ReadFile do
       write(name, line * (size / line.bytesize))
     end
 
-    # Every block size the refusal's separator probe asked the filesystem for,
-    # in order. It wraps the tool's OWN File.open rather than standing a double
-    # in front of it, so the reading is of the real call; and it filters on the
-    # path so nothing else running in the example can contribute a row.
-    def probe_blocks(path)
-      asked = []
-      allow(File).to receive(:open).and_wrap_original do |original, *args, &opened|
-        if opened && args.first == path
-          original.call(*args) { |file| opened.call(recording(file, asked)) }
-        else
-          original.call(*args, &opened)
-        end
-      end
-      asked
-    end
-
-    def recording(file, asked)
-      allow(file).to receive(:read).and_wrap_original do |read, *sizes|
-        asked << sizes.first
-        read.call(*sizes)
-      end
-      file
-    end
-
     let(:ceiling) { Lain::Tools::ReadFile::BOUND.limit }
+
+    describe "an unwindowed read of a file over the ceiling" do
+      let(:path) { write("doc.md", "#{"d" * 99}\n" * 200) }
+
+      it "returns the lines that fit and says where to continue" do
+        result = tool.call(path:)
+
+        shown = result.content.lines.count { _1.start_with?("d") }
+        expect(result).to have_attributes(is_error: false)
+        expect(result.content.bytesize).to be <= ceiling
+        expect(shown).to be_between(100, 163)
+        expect(result.content).to end_with("... #{shown} of 200 lines shown; continue with offset: #{shown + 1}")
+      end
+
+      it "records the first window as a partial read, so the rest can be read to complete it" do
+        session = Lain::Session.new
+
+        tool.call({ path: }, invocation_with(session))
+
+        expect(session.read?(path)).to be(false)
+        expect(session.partially_read?(path)).to be(true)
+      end
+
+      it "continues from the offset it names until the file is covered" do
+        session = Lain::Session.new
+        first = tool.call({ path: }, invocation_with(session))
+        next_offset = Integer(first.content[/continue with offset: (\d+)\z/, 1])
+
+        tool.call({ path:, offset: next_offset }, invocation_with(session))
+
+        expect(session.read?(path)).to be(true)
+      end
+
+      it "counts a final unterminated line toward the total" do
+        unterminated = write("tail.txt", "#{"x\n" * 9000}tail")
+
+        expect(tool.call(path: unterminated).content)
+          .to end_with("... 8064 of 9001 lines shown; continue with offset: 8065")
+      end
+
+      it "counts CRLF lines once each" do
+        crlf = write("crlf.txt", "#{"a" * 98}\r\n" * 300)
+
+        expect(tool.call(path: crlf).content).to end_with("... 161 of 300 lines shown; continue with offset: 162")
+      end
+
+      it "serves the first window of a file with invalid UTF-8 past it" do
+        bad = File.join(tmpdir, "bad.txt")
+        File.binwrite(bad, "#{"ok\n" * 8000}\xff\xfe\n")
+
+        result = tool.call(path: bad)
+
+        expect(result).to have_attributes(is_error: false)
+        expect(result.content).to end_with("... 5376 of 8001 lines shown; continue with offset: 5377")
+      end
+
+      it "stops counting at a fixed byte budget and says the total is more than that" do
+        stub_const("Lain::Tools::ReadFile::COUNT_BUDGET", 65_536)
+        long = write("long.txt", "#{"d" * 99}\n" * 2000)
+
+        expect(tool.call(path: long).content)
+          .to end_with("... 161 of more than 655 lines shown; continue with offset: 162")
+      end
+
+      it "still refuses a file whose first line alone is over the line limit" do
+        long = sparse("one.json", ceiling + 3)
+
+        expect(tool.call(path: long)).to have_attributes(is_error: true)
+      end
+    end
 
     it "refuses an unwindowed read of a file over the ceiling" do
       path = sparse("huge.bin", ceiling + 1)
@@ -851,34 +897,6 @@ RSpec.describe Lain::Tools::ReadFile do
 
       expect(result).to have_attributes(is_error: true)
       expect(result.content).to include(path, (ceiling + 1).to_s, ceiling.to_s)
-    end
-
-    it "refuses a 30 KiB source file read whole, naming the ceiling and windows that add up" do
-      path = write("service.rb", "  def call = nil # #{"x" * 40}\n" * (30 * 1024 / 60))
-
-      result = tool.call(path:)
-
-      expect(result).to have_attributes(is_error: true)
-      expect(result.content).to include(File.size(path).to_s, "ceiling of 16384",
-                                        "offset and limit", "windows that together cover every line")
-    end
-
-    it "names how many windows cover a 3 MB file and puts grep and a structural read ahead of them" do
-      path = write("big.txt", "#{"x" * 59}\n" * 50_000)
-
-      content = tool.call(path:).content
-
-      expect(content).to include("over the ceiling of 16384 bytes", "about 184 windows of 16384 bytes")
-      expect(content.index("grep it")).to be < content.index("read it in pieces")
-    end
-
-    it "keeps the windows first when a handful of them cover the file" do
-      path = write("mid.txt", "#{"x" * 59}\n" * 500)
-
-      content = tool.call(path:).content
-
-      expect(content).to include("about 2 windows of 16384 bytes")
-      expect(content.index("read it in pieces")).to be < content.index("grep it")
     end
 
     it "refuses the same file read through one window that covers it" do
@@ -899,51 +917,6 @@ RSpec.describe Lain::Tools::ReadFile do
 
       expect([top, bottom]).to all(have_attributes(is_error: false))
       expect(session.read?(path)).to be(true)
-    end
-
-    # The same mechanism, restated for the one-line case rather than relaxed.
-    # The DECISION is still reached from File.size -- what changed is that
-    # composing the ADVICE for a file over the ceiling now costs a
-    # separator probe, so "it is never read" is no longer the true statement and
-    # asserting it would be asserting the wrong thing. The bound is what carries
-    # the memory claim now: every block the probe asks for is one block, and the
-    # whole probe is at most the ceiling, against a file eight times its size.
-    #
-    # `not_to be_empty` FIRST, and it is not a formality -- it is what stops
-    # the two bounds below being vacuous. `all` and `sum` are both true of an
-    # empty Array, so a probe that stopped going through this reader at all
-    # would satisfy them while allocating whatever it liked. Measured during
-    # review: a 1 MiB `File.read(path, N)` slurp -- exactly the shape this
-    # example exists to forbid -- left it green without this line.
-    #
-    # The `File.read` assertion is narrower than it looks and is kept for what
-    # it does cover: RSpec matches whole argument lists, so `with(path)`
-    # matches only the UNBOUNDED one-arg `File.read(path)` and never
-    # `File.read(path, n)`. The bounds above are what forbid the length-taking
-    # slurp.
-    it "reads at most a bounded probe of the file it refuses, and never slurps it" do
-      path = sparse("huge.bin", ceiling * 8)
-      allow(File).to receive(:read).and_call_original
-      blocks = probe_blocks(path)
-
-      tool.call(path:)
-
-      expect(File).not_to have_received(:read).with(path)
-      expect(blocks).not_to be_empty
-      expect(blocks).to all(be_between(1, Lain::Tools::ReadFile::PROBE_BLOCK))
-      expect(blocks.sum).to be <= ceiling
-    end
-
-    # ... and the walk stops at the first separator, so the ordinary file --
-    # one that has newlines in it -- costs exactly one block however large it
-    # is. This is the half that keeps the probe off the hot path's budget.
-    it "stops the probe at the first newline" do
-      path = filled("many.txt", ceiling * 2)
-      blocks = probe_blocks(path)
-
-      tool.call(path:)
-
-      expect(blocks.size).to eq(1)
     end
 
     # The one route a file whose line no read can cover still has: it is
@@ -976,31 +949,6 @@ RSpec.describe Lain::Tools::ReadFile do
       expect(under.content.bytesize).to be <= ceiling
     end
 
-    # `offset` and `limit` count lines, so a byte figure alone cannot be
-    # followed without a round trip; the refusal turns it into lines from what
-    # the separator probe already read.
-    it "names an approximate limit in lines that one window can hold" do
-      path = filled("over.txt", ceiling * 3)
-
-      content = tool.call(path:).content
-      limit = content[/a limit of about (\d+) lines/, 1]
-
-      expect(limit).not_to be_nil
-      expect(tool.call(path:, offset: 1, limit: Integer(limit))).to have_attributes(is_error: false)
-    end
-
-    # A line past the first can be the uncoverable one. Windows cannot cover the
-    # file then, so the refusal offers none, only the bash route.
-    it "offers no windows for a file whose later line is over the line limit" do
-      path = write("later.txt", "#{"short\n" * 20}#{"L" * (ceiling + 1024)}\n#{"short\n" * 20}")
-
-      content = tool.call(path:).content
-
-      expect(content).to include("sed -i", "approval")
-      expect(content).not_to include(Lain::Tools::ReadFile::WINDOWS)
-      expect(content).not_to include("a limit of about")
-    end
-
     it "never advises a limit of about one line" do
       path = write("wide_lines.txt", "#{"w" * 9000}\n" * 3)
 
@@ -1011,15 +959,6 @@ RSpec.describe Lain::Tools::ReadFile do
       path = filled("vast.txt", ceiling * 3)
 
       expect(tool.call(path:, offset: 1, limit: 10_000).content).to include("windows add up")
-    end
-
-    it "names a window and the structural tools as the narrower actions" do
-      path = filled("huge.rb", ceiling * 2)
-
-      content = tool.call(path:).content
-
-      expect(content).to include("offset", "limit", "file_symbols", "ast_search")
-      expect(content).not_to include("code_outline")
     end
 
     # `offset` and `limit` count LINES, so advising them for a file that
@@ -1072,31 +1011,6 @@ RSpec.describe Lain::Tools::ReadFile do
         expect(content).not_to include(Lain::Tools::ReadFile::WINDOWS)
       end
 
-      # ... and it does not over-reach by one in the other direction: a first
-      # line of exactly the ceiling INCLUDING its newline is the largest one a
-      # window can still serve, so that file keeps the window advice, and the
-      # window is asserted to work rather than assumed to.
-      it "keeps the window advice for a first line of exactly the line limit, and that window works" do
-        path = write("fits.json", "#{"x" * (Lain::Tools::ReadFile::LINE_LIMIT - 1)}\nrest\n#{"short\n" * 100}")
-
-        content = tool.call(path:).content
-
-        expect(content).to include(Lain::Tools::ReadFile::WINDOWS)
-        expect(content).not_to include("head -c")
-        expect(tool.call(path:, offset: 1, limit: 1)).to have_attributes(is_error: false)
-      end
-
-      # A line-structured file keeps the window advice however large it is: its
-      # line 1 is short, so windows reach it and add up to the whole.
-      it "offers windows for a line-structured file far over the ceiling" do
-        path = filled("vast.txt", ceiling * 64)
-
-        content = tool.call(path:).content
-
-        expect(content).to include(Lain::Tools::ReadFile::WINDOWS)
-        expect(content).not_to include("head -c")
-      end
-
       it "carries none of the one-line file's bytes into the refusal" do
         path = write("one.json", "SENTINEL" * ((ceiling / 8) + 2))
 
@@ -1112,12 +1026,6 @@ RSpec.describe Lain::Tools::ReadFile do
         expect(session.read?(path)).to be(false)
         expect(session.partially_read?(path)).to be(false)
       end
-    end
-
-    it "carries none of the refused file's bytes" do
-      path = write("huge.txt", "SENTINEL\n" * ((ceiling / 9) + 2))
-
-      expect(tool.call(path:).content).not_to include("SENTINEL")
     end
 
     it "records nothing on the session for a read it refused" do

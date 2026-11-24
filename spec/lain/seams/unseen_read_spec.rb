@@ -117,8 +117,8 @@ RSpec.describe "a read the model no longer sees", :seam do
     expect(File.read(path)).to include("line 900\n")
   end
 
-  # Through the ceiling: a file too large for one result is refused whole, and
-  # two windows under the ceiling that cover it are what license the edit.
+  # Through the ceiling: a file too large for one result is served as its first
+  # window, which alone does not license an edit; windows that cover it do.
   describe "a file over the result ceiling" do
     let(:ceiling) { Lain::Tool::Bounds::CEILINGS.fetch("read_file") }
 
@@ -134,7 +134,7 @@ RSpec.describe "a read the model no longer sees", :seam do
                                         "new_string" => "line nine hundred " }])
     end
 
-    it "refuses the whole read and the edit that follows it alone" do
+    it "serves the first window of a whole read and refuses the edit that follows it alone" do
       path = source
       run = agent([read("tu_whole", path), text_response("refused"),
                    edit_last("tu_edit", path), text_response("tried")])
@@ -143,7 +143,7 @@ RSpec.describe "a read the model no longer sees", :seam do
       run.ask("now edit it")
 
       expect(File.size(path)).to be_between(ceiling + 1, 2 * ceiling)
-      expect(result_of(run, "tu_whole")).to include("is_error" => true)
+      expect(result_of(run, "tu_whole")).to include("is_error" => false)
       expect(result_of(run, "tu_edit")).to include("is_error" => true)
       expect(File.read(path)).not_to include("line nine hundred")
     end
