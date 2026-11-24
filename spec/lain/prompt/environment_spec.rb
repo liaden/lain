@@ -113,6 +113,18 @@ RSpec.describe Lain::Prompt::Environment do
     end
   end
 
+  describe "#to_s placeholders" do
+    it "says /home/<lain:user>/... works as written and not to rebuild it with $(whoami) or $HOME" do
+      text = described_class.fixed.to_s
+
+      expect(text).to include("/home/<lain:user>/", "as written in tool input", "$(whoami)", "$HOME")
+    end
+
+    it "says nothing of placeholders when there is no project" do
+      expect(described_class.none.to_s).to eq("")
+    end
+  end
+
   describe "#for_child" do
     it "defers the working directory to the role instructions, keeping every other fact" do
       text = described_class.fixed.for_child.to_s
