@@ -248,6 +248,25 @@ RSpec.describe Lain::CLI::EpicQueue do
       expect(queue.listing.lines.first).to eq("1 gate waiting for sign-off (1 held), ready-to-review first\n")
     end
 
+    context "when the gate was live and its own wait journaled the question" do
+      before do
+        wait = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest_a, summary: "Approve the research?",
+                                                  epic_slug: "alpha", stage: "research").to_journal
+        other = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest_b, summary: "another gate's question",
+                                                   epic_slug: "alpha", stage: "research").to_journal
+        write_journal("20260728T055900-100.ndjson",
+                      [wait.merge("ts" => "2026-07-28T05:59:00.000000Z"),
+                       other.merge("ts" => "2026-07-28T05:59:30.000000Z")])
+      end
+
+      it "shows that gate's question and says no adjudication ran" do
+        row = queue.listing.split("\n\n").find { |block| block.include?(digest_a) }
+
+        expect(row).to include("question:  Approve the research?", "evidence:  none (no adjudication ran)")
+        expect(row).not_to include("another gate's question")
+      end
+    end
+
     it "approves it, and the queue no longer lists it" do
       said = queue.approve(digest_a)
 

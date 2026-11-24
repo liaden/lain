@@ -339,7 +339,11 @@ module Lain
 
         def issue = item.issue_id ? "  issue #{item.issue_id}" : ""
 
-        def no_evidence = spiked ? "<none gathered -- the spike did not answer>" : "<none -- no spike ran>"
+        def no_evidence
+          return "<none gathered -- the spike did not answer>" if spiked
+
+          held ? "none (no adjudication ran)" : "<none -- no spike ran>"
+        end
       end
 
       # What a drain advances, by {Epic::Advance}'s rule, so a sign-off here
@@ -438,6 +442,17 @@ module Lain
           def key_of(record) = [record["ref"].to_s, record["epic_slug"].to_s, record["stage"].to_s]
         end
 
+        # A live gate's own wait, the only record of its question once a timeout holds it.
+        class LiveWaits < LatestBy
+          TYPE = PARKED_TYPE
+
+          private
+
+          def admits?(record) = super && record["kind"] == "gate" && record["deferred"] != true
+
+          def key_of(record) = [record["ref"].to_s, record["epic_slug"].to_s, record["stage"].to_s]
+        end
+
         class Evidence < LatestBy
           TYPE = EVIDENCE_TYPE
         end
@@ -451,7 +466,7 @@ module Lain
           def key_of(record) = [record["issue_id"].to_s, record["sha"].to_s]
         end
 
-        private_constant :LatestBy, :Deferrals, :Holds, :Parks, :Evidence, :TestRuns
+        private_constant :LatestBy, :Deferrals, :Holds, :Parks, :LiveWaits, :Evidence, :TestRuns
 
         def initialize(records, now:)
           @now = now
@@ -461,7 +476,8 @@ module Lain
           @queue = Lain::Epic::SignoffQueue.from_journal(records)
           @signoff = Lain::Epic::Signoff.from_journal(records)
           @maps = Journal::Projections.of(deferrals: Deferrals.unit, holds: Holds.unit, parks: Parks.unit,
-                                          test_runs: TestRuns.unit, evidence: Evidence.unit)
+                                          live_waits: LiveWaits.unit, test_runs: TestRuns.unit,
+                                          evidence: Evidence.unit)
                                       .over(Journal.records(records))
         end
 
@@ -490,10 +506,14 @@ module Lain
           deferral = records.fetch(address(item)) { raise UnreadableRecord, orphan_message(item) }
           parked_at = parked_at(deferral, item)
           Row.new(item:, parked_at:, waited: waited(parked_at, item), reason: deferral["reason"],
-                  question: question_of(item), spiked: evidence.key?(address(item)), tests: tests_of(item), held:)
+                  question: question_of(item, held:), spiked: evidence.key?(address(item)),
+                  tests: tests_of(item), held:)
         end
 
-        def question_of(item) = evidence.dig(address(item), "question") || parks.dig(address(item), "summary")
+        def question_of(item, held:)
+          waits = held ? live_waits : parks
+          evidence.dig(address(item), "question") || waits.dig(address(item), "summary")
+        end
 
         def tests_of(item)
           sha = parks.dig(address(item), "sha")
@@ -538,6 +558,8 @@ module Lain
         def holds = @maps[:holds].value
 
         def parks = @maps[:parks].value
+
+        def live_waits = @maps[:live_waits].value
 
         def test_runs = @maps[:test_runs].value
 
