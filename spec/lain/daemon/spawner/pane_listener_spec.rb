@@ -222,6 +222,11 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
     line && JSON.parse(line)
   end
 
+  # The next answer at a fork, past the exit reports of runs already forked; nil once the spawner hangs up.
+  def fork_answer(socket)
+    Enumerator.produce { answer(socket) }.find { |said| said.nil? || !said.key?("status") }
+  end
+
   # A line, not the whole pipe: a pane's waiter forked from the host holds the pipe's other end.
   def finished(report)
     raise "the spawner did not finish" unless report.wait_readable(patience)
@@ -411,6 +416,30 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
 
       expect(answer(stalled).keys).to eq(["error"])
       expect(answer(stalled)).to be_nil
+    end
+  end
+
+  describe "a client that hangs up before its request is whole" do
+    it "is forgotten when it said nothing, and the spawner goes on serving runs" do
+      socket, = hosted(program)
+      UNIXSocket.new(listening).close
+
+      # The 1st run can be served in the same wake as the accept, before the hang-up is read.
+      forks = Array.new(2) do
+        socket.puts(run_request([]))
+        fork_answer(socket)
+      end
+
+      expect(forks).to all(include("pid"))
+    end
+
+    it "is forgotten after half a line, and the spawner goes on serving panes" do
+      hosted(program)
+      UNIXSocket.new(listening).tap { |half| half.write('{"argv":') }.close
+
+      forked(pane([]))
+
+      expect(JSON.parse(written(facts))).to include("cwd" => @dir)
     end
   end
 

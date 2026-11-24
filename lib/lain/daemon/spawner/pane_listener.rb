@@ -146,14 +146,15 @@ module Lain
           end
 
           # Every read takes ancillary data, so the terminal is never dropped with the byte it rides on.
+          # Without exceptions an end of file reads as nil, not as an empty string.
           #
           # @return [void]
           def read
             received = @conn.recvmsg_nonblock(4096, scm_rights: true, exception: false)
             return if received == :wait_readable
+            return @gone = true if received.nil?
 
             said, _, _, *controls = received
-            @gone = said.empty? && controls.empty?
             @said << said
             @ttys.concat(controls.flat_map { |control| control.unix_rights.to_a })
           rescue SystemCallError
