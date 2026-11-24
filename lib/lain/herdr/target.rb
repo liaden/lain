@@ -56,12 +56,15 @@ module Lain
         # @param env [Hash{String=>String}] the chat's environment
         # @param interactive [Boolean] false for a scripted run, which is never a herdr agent of its own
         # @param shell_out [#call] `Shell::Out.new`, or a double
-        # @param notes [#puts] told once per pane when lain may not report there
-        def initialize(env:, interactive:, shell_out: Shell::Out.public_method(:new), notes: Sink::Null.new)
+        # @param notes [#puts] told once per pane when herdr gave no readable answer
+        # @param held [#<<] given a {Telemetry::HerdrPaneHeld} once per pane another agent holds
+        def initialize(env:, interactive:, shell_out: Shell::Out.public_method(:new), notes: Sink::Null.new,
+                       held: Sink::Null.new)
           @env = env
           @interactive = interactive
           @shell_out = shell_out
           @notes = notes
+          @held = held
           @holders = {}
           @asking = Mutex.new
         end
@@ -100,9 +103,15 @@ module Lain
         # The note is written after the lock is released, so a sink that asks again reads the
         # cached verdict instead of locking twice.
         def free?(target)
-          holder, note = decide(target)
-          @notes.puts(note) if note
+          holder, fresh = decide(target)
+          tell(holder, target.pane) if fresh
           holder.free?
+        end
+
+        def tell(holder, pane)
+          note = holder.note(pane)
+          @notes.puts(note) if note
+          @held << Telemetry::HerdrPaneHeld.new(pane:, holder: holder.name) if holder.state == :held
         end
 
         # Under a lock because the reporter, focus and the window surface share 1 resolver, and
@@ -111,13 +120,12 @@ module Lain
           key = target.with(via: nil)
           @asking.synchronize do
             known = @holders[key]
-            known ? [known, nil] : first_answer(key, target)
+            known ? [known, false] : [first_answer(key, target), true]
           end
         end
 
         def first_answer(key, target)
-          holder = @holders[key] = Holder.read(agent_get(target))
-          [holder, holder.note(target.pane)]
+          @holders[key] = Holder.read(agent_get(target))
         end
 
         def agent_get(target) = run(target.bin, "agent", "get", target.pane, environment: target.environment)
@@ -176,12 +184,9 @@ module Lain
         def free? = state == :free
 
         # @param pane [String]
-        # @return [String, nil] why lain will not report to the pane, nil when it may
+        # @return [String, nil] why lain will not report to the pane, nil when it may or another agent holds it
         def note(pane)
-          case state
-          when :held then "herdr: pane #{pane} belongs to #{name}; lain will not report there"
-          when :unknown then "herdr did not answer; lain will not report to #{pane} this chat"
-          end
+          "herdr did not answer; lain will not report to #{pane} this chat" if state == :unknown
         end
       end
     end

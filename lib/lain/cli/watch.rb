@@ -255,6 +255,7 @@ module Lain
         def start(record)
           return if @reporter
 
+          # No `held:` sink: a watch has no chat journal to keep the held-pane record in.
           resolver = Herdr::Target::Resolver.new(env: @env, interactive: true, notes: @notes)
           @reporter = Herdr::Reporter.new(resolver:, session: NO_SESSION, agent: agent_for(record),
                                           resume: false, notes: @notes)

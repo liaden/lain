@@ -1105,6 +1105,32 @@ RSpec.describe Lain::CLI::ChatLaunch do
       expect(binding_for({}).focus.focused?).to be(false)
     end
 
+    # The registration note shares the same HeldNotes and keeps printing; only this one moves.
+    it "journals a pane another agent holds to the chat's record, and prints nothing for it" do
+      env = { "HERDR_ENV" => "1", "HERDR_BIN_PATH" => stub_herdr_holder("claude"), "HERDR_PANE_ID" => "w1:p7",
+              "HERDR_SOCKET_PATH" => File.join(@dir, "s.sock") }
+      journal = []
+      screen = []
+      instance = launch_for_held(env, journal)
+      instance.send(:herdr_notes).bind(screen.method(:<<))
+
+      instance.send(:herdr_resolver).current
+
+      expect([journal, screen]).to eq([[Lain::Telemetry::HerdrPaneHeld.new(pane: "w1:p7", holder: "claude")], []])
+    end
+
+    def stub_herdr_holder(name)
+      File.join(@dir, "herdr").tap do |path|
+        File.write(path, "#!/bin/sh\necho '{\"result\":{\"agent\":{\"agent\":\"#{name}\"}}}'\n", perm: 0o755)
+      end
+    end
+
+    def launch_for_held(env, journal)
+      chronicle = instance_spy(Lain::CLI::Chronicle, journal_path: nil, record_journal: journal)
+      launch({ journal: true, provider: "ollama" }, env:, chronicle_factory: ->(**) { chronicle },
+                                                    live_views_factory: ->(**) {}).tap(&:open_chronicle)
+    end
+
     it "routes focus by the launch's environment" do
       env = { "TMUX" => "", "MARK" => "launch" }
       allow(Lain::Frontend::Focus).to receive(:for).and_call_original

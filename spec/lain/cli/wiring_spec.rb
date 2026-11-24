@@ -4980,8 +4980,8 @@ RSpec.describe Lain::CLI::Wiring do
         notices
       end
 
-      it "tells a cloud chat its width at startup", :seam do
-        expect(startup_notices_for("ollama-cloud").join).to include("cloud requests at once")
+      it "tells a cloud chat nothing of its default width at startup", :seam do
+        expect(startup_notices_for("ollama-cloud").join).not_to include("cloud requests at once")
       end
 
       it "says nothing about cloud width to a local chat", :seam do

@@ -82,7 +82,7 @@ module Lain
         NAMES = [LOCAL, CLOUD].freeze
 
         # WHICH flag selected this tier. A field rather than a literal in the
-        # message, for {Endpoint}'s stated reason, so a refusal can never name a
+        # message, for `Endpoint`'s stated reason, so a refusal can never name a
         # flag the operator did not set.
         CHAT_FLAG = "--provider"
         SUMMARIZER_FLAG = "--summarizer-provider"
@@ -173,7 +173,7 @@ module Lain
         def startup_notices
           return [] unless cloud?
 
-          [width_notice(gate.width), *retired_notice]
+          [width_notice(gate.width), *retired_notice].compact
         end
 
         # The width of the gate the provider enters, read live so a narrowing
@@ -260,11 +260,14 @@ module Lain
           end
 
           return loopback_notice(width) if loopback_forced?(width)
+          return if default_width?(width)
 
           unit = width == 1 ? "request" : "requests"
           "ollama-cloud runs up to #{width} cloud #{unit} at once; set #{ADMISSION_ENV_KEY} to change it. " \
             "It narrows on a concurrency refusal from the server."
         end
+
+        def default_width?(width) = ENV.fetch(ADMISSION_ENV_KEY, "").empty? && width == declared_width
 
         def flag = self.class.flag_for(chat: @chat)
 
@@ -297,7 +300,7 @@ module Lain
         # An unset `--api-base` means {Deployment::CLOUD_API_BASE}, which is
         # https by construction.
         #
-        # Through {Endpoint} FIRST. {Backend} has already run the value through
+        # Through `Endpoint` FIRST. {Backend} has already run the value through
         # it, but this class has a documented public constructor, so a value can
         # arrive here having passed nothing -- and a bare `URI.parse("not a
         # url")` raises `URI::InvalidURIError`, which is not a {Lain::Error} and

@@ -58,6 +58,7 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
     Handback: { worker_key: "w-1", outcome: :merged, ref: "refs/x", strategy: "s", fast_forward: true, sha: "abc",
                 sync: :current, attempts: ["fast_forward"], dirty: true, path: "/p", detail: "d",
                 checks: { "outcome" => "passed" } },
+    HerdrPaneHeld: { pane: "w1:p7", holder: "claude" },
     IsolationLease: { kind: :acquired, worker_key: "w-1", backend: "B", service: "postgres", path: "/p", base: "abc",
                       branch: "feat" },
     JudgeBreakerTripped: { requester: "agent", count: 3, because: "timeouts" },

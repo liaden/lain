@@ -242,7 +242,7 @@ module Lain
 
       def herdr_resolver
         @herdr_resolver ||= Herdr::Target::Resolver.new(env: @env, interactive: !@options[:non_interactive],
-                                                        notes: herdr_notes)
+                                                        notes: herdr_notes, held: chronicle.record_journal)
       end
 
       def herdr_reporter

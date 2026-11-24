@@ -455,9 +455,13 @@ RSpec.describe Lain::CLI::Backend::OllamaTier do
       end
     end
 
-    it "says the default width, names the variable, and says it narrows on a refusal" do
-      expect(notices_with({})).to contain_exactly(
-        a_string_matching(/up to 3 cloud requests at once/)
+    it "prints nothing for the default width" do
+      expect(notices_with({})).to eq([])
+    end
+
+    it "says a changed width, names the variable, and says it narrows on a refusal" do
+      expect(notices_with(provider_key => "2")).to contain_exactly(
+        a_string_matching(/up to 2 cloud requests at once/)
           .and(include(provider_key))
           .and(include("narrows on a concurrency refusal"))
       )

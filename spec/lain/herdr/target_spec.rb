@@ -3,6 +3,7 @@
 require "fileutils"
 require "json"
 require "open3"
+require "timeout"
 require "shellwords"
 require "tmpdir"
 
@@ -91,8 +92,9 @@ RSpec.describe Lain::Herdr::Target do
 
   describe "Resolver#current, on who holds the pane" do
     let(:notes) { StringIO.new }
+    let(:held) { [] }
 
-    def resolver_on(bin) = described_class::Resolver.new(env: herdr_env(bin), interactive: true, notes:)
+    def resolver_on(bin) = described_class::Resolver.new(env: herdr_env(bin), interactive: true, notes:, held:)
 
     def resolve(answer, times: 1)
       resolver = resolver_on(stub_herdr(answer))
@@ -125,22 +127,22 @@ RSpec.describe Lain::Herdr::Target do
       expect(resolve({ "id" => "cli:agent:get", "result" => { "type" => "agent_info" } })).to eq([nil])
     end
 
-    it "asks herdr once and notes once when several threads ask at the same moment" do
+    it "asks herdr once and journals once when several threads ask at the same moment" do
       resolver = resolver_on(stub_herdr(agent_info("claude"), delay: 0.3))
       Array.new(3) { Thread.new { resolver.current } }.each(&:join)
 
-      expect([herdr_calls.size, notes.string.lines.size]).to eq([1, 1])
+      expect([herdr_calls.size, held.size]).to eq([1, 1])
     end
 
     it "is absent when another agent holds it" do
       expect(resolve(agent_info("claude"))).to eq([nil])
     end
 
-    it "notes once that the pane belongs to that agent, and never asks herdr again" do
+    it "journals once that the pane belongs to that agent, prints nothing, and never asks herdr again" do
       resolve(agent_info("claude"), times: 3)
 
-      expect([notes.string.lines.size, notes.string, herdr_calls.size])
-        .to match([1, a_string_including("claude"), 1])
+      expect([held, notes.string, herdr_calls.size])
+        .to eq([[Lain::Telemetry::HerdrPaneHeld.new(pane: "w1:p7", holder: "claude")], "", 1])
     end
 
     it "treats an agent herdr detects but cannot name as holding the pane" do
@@ -174,11 +176,11 @@ RSpec.describe Lain::Herdr::Target do
       reentrant = Struct.new(:resolver, :seen) do
         def puts(line) = self.seen = [line, resolver.current]
       end.new
-      reentrant.resolver = described_class::Resolver.new(env: herdr_env(stub_herdr(agent_info("claude"))),
+      reentrant.resolver = described_class::Resolver.new(env: herdr_env(stub_herdr("not json")),
                                                          interactive: true, notes: reentrant)
 
       expect([reentrant.resolver.current, reentrant.seen, herdr_calls.size])
-        .to match([nil, [a_string_including("claude"), nil], 1])
+        .to match([nil, [a_string_including("did not answer"), nil], 1])
     end
 
     it "asks herdr once for a free pane however often it is asked" do
@@ -226,10 +228,10 @@ RSpec.describe Lain::Herdr::Target do
     let(:server) { "ht#{Process.pid}#{rand(10_000)}" }
     let(:tmux_env) { { "TMUX_TMPDIR" => dir } }
 
-    around do |example|
-      example.run
-    ensure
+    # Runs before the outer after hook removes `dir`: tmux finds its socket only through TMUX_TMPDIR.
+    after do
       Open3.capture3(tmux_env, "tmux", "-L", server, "kill-server")
+      raise "tmux server survived the example" unless server_gone?
     end
 
     def tmux!(*argv)
@@ -239,11 +241,33 @@ RSpec.describe Lain::Herdr::Target do
       out.strip
     end
 
+    def start_session(*argv)
+      pane = tmux!("new-session", "-d", "-s", "lain", "-P", "-F", "\#{pane_id}", *argv)
+      @server_pid = tmux!("display-message", "-p", "\#{pid}").to_i
+      pane
+    end
+
+    def server_gone?
+      return true unless @server_pid
+
+      Timeout.timeout(5) { sleep 0.05 while process_alive?(@server_pid) }
+      true
+    rescue Timeout::Error
+      false
+    end
+
+    def process_alive?(pid)
+      Process.kill(0, pid)
+      true
+    rescue Errno::ESRCH
+      false
+    end
+
     def socket_of = tmux!("display-message", "-p", "\#{socket_path}")
 
     def cockpit(chat_herdr:)
-      chat = tmux!("new-session", "-d", "-s", "lain", "-P", "-F", "\#{pane_id}", "sleep 600")
-      fork_pane = tmux!("new-window", "-d", "-t", "lain", "-P", "-F", "\#{pane_id}", "sleep 600")
+      chat = start_session("sleep 30")
+      fork_pane = tmux!("new-window", "-d", "-t", "lain", "-P", "-F", "\#{pane_id}", "sleep 30")
       tmux!("set-option", "-t", "lain", "@lain_chat_pane", chat)
       tmux!("set-option", "-t", "lain", described_class::OPTION, chat_herdr.to_option)
       [chat, fork_pane]
@@ -268,7 +292,7 @@ RSpec.describe Lain::Herdr::Target do
     end
 
     it "gives the chat pane nothing when lain up recorded no herdr pane" do
-      chat = tmux!("new-session", "-d", "-s", "lain", "-P", "-F", "\#{pane_id}", "sleep 600")
+      chat = start_session("sleep 30")
       tmux!("set-option", "-t", "lain", "@lain_chat_pane", chat)
       env = inside(chat, herdr_env(stub_not_found))
 
