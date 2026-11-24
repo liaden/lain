@@ -287,6 +287,50 @@ RSpec.describe "an Input declaring array fields" do
         .to raise_error(Lain::Tool::InvalidInput, /people\[0\]/)
     end
 
+    it "shows a valid element when a scalar stands where an object belongs" do
+      expect { person_input.build({ "people" => ["Lain"] }) }
+        .to raise_error(Lain::Tool::InvalidInput, /people\[0\]: must be an object, e\.g\. \{"name": "Lain"\}/)
+    end
+
+    it "fills the example's other required members with a placeholder" do
+      pair = Class.new(Lain::Tool::Input) do
+        field :options, :array, description: "Choices" do
+          field :id, :string, required: true, description: "Id"
+          field :label, :string, required: true, description: "Label"
+          field :weight, :integer, description: "Not required"
+        end
+      end
+      expect { pair.build({ "options" => %w[grant no] }) }
+        .to raise_error(Lain::Tool::InvalidInput, /options\[0\].*\{"id": "grant", "label": "\.\.\."\}/)
+    end
+
+    it "keeps the echoed string out of a member that is not a string" do
+      counted = Class.new(Lain::Tool::Input) do
+        field :items, :array, description: "Things" do
+          field :count, :integer, required: true, description: "How many"
+          field :tag, :string, required: true, description: "Tag"
+        end
+      end
+      expect { counted.build({ "items" => ["abc"] }) }
+        .to raise_error(Lain::Tool::InvalidInput, /e\.g\. \{"count": 0, "tag": "\.\.\."\}/)
+    end
+
+    it "does not echo a long string back" do
+      expect { person_input.build({ "people" => ["a" * 300] }) }
+        .to raise_error(Lain::Tool::InvalidInput) { |e| expect(e.message.length).to be < 150 }
+    end
+
+    it "shows only the first member when none is required" do
+      loose = Class.new(Lain::Tool::Input) do
+        field :items, :array, description: "Things" do
+          field :a, :string, description: "A"
+          field :b, :integer, description: "B"
+        end
+      end
+      expect { loose.build({ "items" => [5] }) }
+        .to raise_error(Lain::Tool::InvalidInput, /e\.g\. \{"a": "\.\.\."\}\z/)
+    end
+
     it "is refused when the field is not a list at all" do
       expect { person_input.build({ "people" => { "name" => "Lain" } }) }
         .to raise_error(Lain::Tool::InvalidInput, /people/)

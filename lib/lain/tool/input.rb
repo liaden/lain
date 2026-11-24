@@ -339,7 +339,7 @@ module Lain
 
           def cast(raw)
             return raw if raw.is_a?(@model)
-            raise InvalidInput, "must be an object" unless raw.is_a?(Hash)
+            raise InvalidInput, "must be an object, e.g. #{example(raw)}" unless raw.is_a?(Hash)
 
             @model.build(raw)
           end
@@ -352,6 +352,27 @@ module Lain
           end
 
           def to_json_schema = @model.to_json_schema
+
+          private
+
+          ECHO_LIMIT = 40
+          private_constant :ECHO_LIMIT
+
+          # A model that sent a bare string for an object usually meant it as
+          # the first member's value, so the example keeps it there -- but only
+          # where the schema would accept it, and short enough not to flood the reply.
+          def example(raw)
+            members = @model.required_fields.presence || @model.fields.keys.first(1)
+            values = members.each_with_index.to_h { |name, index| [name, placeholder(name, index, raw)] }
+            "{#{values.map { |name, value| "#{name.to_json}: #{value.to_json}" }.join(", ")}}"
+          end
+
+          def placeholder(name, index, raw)
+            type = @model.fields.dig(name, :type)
+            return raw if index.zero? && type == "string" && raw.is_a?(::String) && raw.length <= ECHO_LIMIT
+
+            { "integer" => 0, "float" => 0, "decimal" => 0, "boolean" => false, "array" => [] }.fetch(type, "...")
+          end
         end
       end
 
