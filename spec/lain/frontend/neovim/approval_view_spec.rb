@@ -764,9 +764,14 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     end
 
     it "names the directory a relative path lands in" do
-      gated(timeout: window, calls: [effect("bash", { "command" => "mkdir downloads" })]) { |_queue| nil }
+      # The row is cut at the fold's width, so the root has to be short however deep the checkout is.
+      Dir.mktmpdir("av", "/tmp") do |root|
+        Dir.chdir(File.realpath(root)) do
+          gated(timeout: window, calls: [effect("bash", { "command" => "mkdir downloads" })]) { |_queue| nil }
 
-      expect(rpc.last[:lines].first).to include(%(in #{Dir.pwd.inspect}))
+          expect(rpc.last[:lines].first).to include(%(in #{Dir.pwd.inspect}))
+        end
+      end
     end
 
     # The literal this example used to assert -- "agent" for every row --
