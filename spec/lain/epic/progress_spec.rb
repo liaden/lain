@@ -350,6 +350,28 @@ RSpec.describe Lain::Epic::Progress do
     end
   end
 
+  describe "#summary with stopped issues" do
+    let(:three) { graph_of(*%w[a b c].map { |id| issue(id, status: "in_flight") }) }
+
+    it "counts them as stopped instead of in flight" do
+      expect(fold([], graph: three).summary(stopped: %w[a b c]))
+        .to eq("stage research — 0/3 done, 3 stopped (no run holds them), 0 gates parked")
+    end
+
+    it "keeps the in-flight count of what a run still holds" do
+      expect(fold([], graph: three).summary(stopped: %w[c]))
+        .to eq("stage research — 0/3 done, 2 in flight, 1 stopped (no run holds them), 0 gates parked")
+    end
+  end
+
+  describe "#moving" do
+    it "is the in-flight ids a live run holds" do
+      graph = graph_of(issue("a", status: "in_flight"), issue("b", status: "in_flight"), issue("c"))
+
+      expect(fold([], graph:).moving(%w[a c])).to eq(%w[b])
+    end
+  end
+
   describe "the value itself" do
     it "is deeply frozen and shareable, parked items included" do
       progress = fold(journaled(transition(issue_id: "a"), gate), graph: chain)

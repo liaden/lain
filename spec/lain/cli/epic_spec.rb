@@ -38,9 +38,11 @@ RSpec.describe Lain::CLI::Epic do
   # this"; anything else is the rule that does.
   def ignores(answer: "") = instance_double(Lain::CLI::Epic::GitIgnores, reason: answer)
 
-  def command(home: :xdg, ignored: "")
-    described_class.new(root:, paths:, config: config(home), ignores: ignores(answer: ignored))
+  def command(home: :xdg, ignored: "", **extra)
+    described_class.new(root:, paths:, config: config(home), ignores: ignores(answer: ignored), **extra)
   end
+
+  def runs_holding(*held) = ->(_slug, ids) { ids - held }
 
   def issue(id, **overrides) = Lain::Epic::Issue.new(id:, title: "the #{id} issue", **overrides)
 
@@ -87,6 +89,91 @@ RSpec.describe Lain::CLI::Epic do
   # a blocks b blocks c: three waves, one issue each, so a residual view is
   # visible as soon as anything finishes.
   def chain = graph_of(issue("a", blocks: ["b"]), issue("b", blocks: ["c"]), issue("c"))
+
+  describe "an in-flight issue no run holds" do
+    let(:twenty_five) { graph_of(*(1..25).map { |n| issue("i#{n}", status: n <= 4 ? "done" : "in_flight") }) }
+
+    it "reads as stopped, and lists the issues the next run starts under ready" do
+      write_epic("alpha", twenty_five)
+
+      out = command(runs: runs_holding).status
+
+      expect(out).to include("4/25 done, 21 stopped (no run holds them)")
+      expect(out).to include("ready:\n  [~] `i10` the i10 issue")
+      expect(out).not_to include("ready: nothing")
+    end
+
+    it "keeps an issue a live run holds in flight, and lists only the stopped one" do
+      write_epic("alpha", graph_of(issue("a", status: "in_flight"), issue("b", status: "in_flight")))
+
+      out = command(runs: runs_holding("a")).status
+
+      expect(out).to include("1 in flight, 1 stopped (no run holds them)")
+      expect(out).to include("ready:\n  [~] `b` the b issue\n")
+      expect(out.split("remaining").first).not_to include("[~] `a`")
+    end
+
+    it "says liveness could not be checked, and claims nothing stopped, when the leases cannot be read" do
+      write_epic("alpha", graph_of(issue("a", status: "in_flight")))
+
+      out = command.status
+
+      expect(out).to include("1 in flight, 0 gates parked")
+      expect(out).to include("liveness not checked")
+    end
+
+    context "with real clone leases", :seam do
+      def git(dir, *) = SeedRepo.git(dir, *)
+
+      def lease_root = Lain::CLI::IsolationBackend.worktree_root(root, paths:)
+
+      def registry
+        Lain::Isolation::Clone::Registry.new(repo_root: root, root: lease_root,
+                                             shell_out_factory: Lain::Shell::Out.public_method(:new), paths:)
+      end
+
+      def lease(name, id, reason)
+        branch = Lain::CLI::EpicDriver::IssueActor.branch_name("alpha", id)
+        git(root, "branch", branch)
+        path = File.join(lease_root, name)
+        registry.add(path, git(root, "rev-parse", "HEAD").stdout.strip, reason:)
+        git(path, "fetch", "-q", root, "#{branch}:#{branch}")
+        git(path, "switch", "-q", branch)
+      end
+
+      before do
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", root)
+        FileUtils.mkdir_p(lease_root)
+        write_epic("alpha", graph_of(issue("a", status: "in_flight"), issue("b", status: "in_flight")))
+      end
+
+      it "stops only the issue whose lease holder is gone" do
+        live = Lain::Isolation::LeaseLock::ProcessTable.new.current.reason
+        lease("w1", "a", live)
+        lease("w2", "b", live.sub(/start=\S+/, "start=1"))
+
+        out = command(runs: described_class.const_get(:Runs).new(root, paths:)).status
+
+        expect(out).to include("1 in flight, 1 stopped (no run holds them)")
+        expect(out).to include("ready:\n  [~] `b` the b issue\n")
+      end
+
+      it "says liveness was not checked when listing the leases fails" do
+        lease("w1", "a", Lain::Isolation::LeaseLock::ProcessTable.new.current.reason)
+        failing = ->(*, **) { raise Lain::Isolation::Checkout::Failed, "git is unavailable" }
+
+        out = command(runs: described_class.const_get(:Runs).new(root, paths:, shell_out_factory: failing)).status
+
+        expect(out).to include("liveness not checked").and include("2 in flight, 0 gates parked")
+      end
+
+      it "reads the production default the same way" do
+        lease("w1", "a", Lain::Isolation::LeaseLock::ProcessTable.new.current.reason)
+
+        expect(command.status).to include("1 in flight, 1 stopped (no run holds them)")
+      end
+    end
+  end
 
   describe "the projection" do
     it "renders the ready set before the waves, and renders it identically twice" do

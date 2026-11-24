@@ -199,8 +199,10 @@ module Lain
       #   revision lands in; nil opens (and closes) one per edit
       # @param homes [#call, nil] answers a slug with the home an edit reads and
       #   writes through; nil resolves the plain home
+      # @param runs [#call] answers an epic slug and issue ids with the ids no live run holds
       def initialize(root: Project::Resolver.default_project.root, paths: Paths.new, config: Config.load(root:, paths:),
-                     ignores: GitIgnores.new(root), journal: nil, homes: nil)
+                     ignores: GitIgnores.new(root), journal: nil, homes: nil, runs: Runs.new(root, paths:))
+        @runs = runs
         @journal = journal
         @homes = homes || method(:home_for)
         @root = root
@@ -450,9 +452,18 @@ module Lain
         home = home_for(slug)
         walked = journals_for(slug)
         progress = Lain::Epic::Progress.fold(walked.to_a, graph: home.read_epic, epic_slug: slug)
-        Report.new(slug:, path: home.path, sessions: walked.where, progress:, note: untracked_note(home.path),
-                   closed: [closed_stage_note(slug, progress.stage, walked.to_a),
+        stopped, unchecked = stopped_in(slug, progress)
+        Report.new(slug:, path: home.path, sessions: walked.where, progress:, note: untracked_note(home.path), stopped:,
+                   closed: [closed_stage_note(slug, progress.stage, walked.to_a), unchecked,
                             *unsubmitted_notes(slug, walked.to_a)].reject(&:empty?).join("\n")).to_s
+      end
+
+      # @return [Array(Array<String>, String)] the stopped ids, and a note when liveness could not be read
+      def stopped_in(slug, progress)
+        ids = progress.in_flight_ids
+        [ids.empty? ? [] : @runs.call(slug, ids), ""]
+      rescue Runs::Unchecked => e
+        [[], "liveness not checked, so no issue is claimed stopped: #{e.message}"]
       end
 
       # A stage standing approved at bytes its artifact no longer holds opens nothing: the boundary
@@ -841,6 +852,48 @@ module Lain
       end
       private_constant :Journals
 
+      # Which in-flight issues no live run holds, read off the leases: a run
+      # takes a clone lease naming its pid and switches it onto the issue's
+      # branch, and a journal alone cannot tell a running issue from one whose
+      # run died. Clones are the only checkout production leases.
+      class Runs
+        # The leases could not be listed, so nothing can be said about a run.
+        class Unchecked < Lain::Error; end
+
+        def initialize(root, paths: Paths.new, table: Lain::Isolation::LeaseLock::ProcessTable.new,
+                       shell_out_factory: Lain::Shell::Out.public_method(:new))
+          @root = root
+          @paths = paths
+          @table = table
+          @shell_out_factory = shell_out_factory
+        end
+
+        # @param slug [String] the epic
+        # @param ids [Array<String>] in-flight issue ids
+        # @return [Array<String>] those no live lease holds
+        # @raise [Unchecked] when the repository or its leases cannot be read
+        def call(slug, ids)
+          held = holding
+          ids.reject { |id| held.include?("refs/heads/#{Lain::CLI::EpicDriver::IssueActor.branch_name(slug, id)}") }
+        rescue Lain::Isolation::Checkout::Failed => e
+          raise Unchecked, e.message
+        end
+
+        private
+
+        def holding = registry.entries.select { |entry| entry.lock.held?(@table) }.map(&:branch)
+
+        def registry
+          repo = Lain::Project::Repository.nearest(@root, paths: @paths, home: @paths.home_or_nil)
+          raise Unchecked, "#{@root} is not in a git repository" unless repo.found?
+
+          leases = Lain::CLI::IsolationBackend.worktree_root(repo.path, paths: @paths)
+          Lain::Isolation::Clone::Registry.new(repo_root: repo.path, root: leases, paths: @paths,
+                                               shell_out_factory: @shell_out_factory)
+        end
+      end
+      private_constant :Runs
+
       # The text projection of one {Epic::Progress}: summary, the ready set, the
       # remaining issues by wave. Its own object because rendering is not
       # resolving -- it knows nothing about config, homes, or journals.
@@ -853,7 +906,8 @@ module Lain
         # `sessions:` is printed rather than merely held: one epic at one home
         # folds different records from different working directories and reports
         # different progress, with nothing else in the output to say why.
-        def initialize(slug:, path:, sessions:, progress:, note:, closed: "")
+        def initialize(slug:, path:, sessions:, progress:, note:, stopped: [], closed: "")
+          @stopped = stopped
           @slug = slug
           @closed = closed
           @path = path
@@ -867,7 +921,8 @@ module Lain
         private
 
         def preamble
-          ["epic `#{@slug}` — #{@progress.summary}", "home: #{@path}", "sessions: #{@sessions}", @closed, @note]
+          ["epic `#{@slug}` — #{@progress.summary(stopped: @stopped)}", "home: #{@path}", "sessions: #{@sessions}",
+           @closed, @note]
             .reject(&:empty?).join("\n")
         end
 
@@ -875,11 +930,15 @@ module Lain
         # again below in their wave -- the wave listing is everything that
         # remains, and hiding them would make the dependency picture wrong.
         def ready
-          issues = @progress.ready
+          issues = [*@progress.ready, *stopped_issues]
           return "ready: nothing#{because}" if issues.empty?
 
           ["ready:", *issues.map { |issue| "  #{glyph(issue)}" }].join("\n")
         end
+
+        # A stopped issue is still `in_flight` in the journal, which is the status the driver launches
+        # from, so the next run starts it. Never reached with an empty ready set, so {#because} counts none.
+        def stopped_issues = @progress.graph.select { |issue| @stopped.include?(issue.id) }
 
         # Why nothing is ready, COUNTED rather than asserted. The first draft
         # said "every remaining issue is blocked or already moving", false in

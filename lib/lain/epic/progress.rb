@@ -241,14 +241,33 @@ module Lain
       def ready = graph.ready
 
       # The one line an author scans.
-      def summary
-        "stage #{stage} — #{tally("done")}/#{graph.count} done, #{tally("in_flight")} in flight, " \
+      #
+      # @param stopped [Array<String>] in-flight ids no live run holds; they read
+      #   as stopped, since the journal alone cannot tell a running issue from a
+      #   run that died
+      def summary(stopped: [])
+        "stage #{stage} — #{tally("done")}/#{graph.count} done, #{flight(stopped)}" \
           "#{parked.size} #{"gate".pluralize(parked.size)} parked#{", #{held.size} held" unless held.empty?}"
       end
+
+      # @return [Array<String>] the ids whose effective status is in flight
+      def in_flight_ids = graph.select { |issue| issue.status == "in_flight" }.map(&:id)
+
+      # @param stopped [Array<String>] in-flight ids no live run holds
+      # @return [Array<String>] the in-flight ids a run still holds
+      def moving(stopped) = in_flight_ids - stopped
 
       private
 
       def tally(status) = graph.count { |issue| issue.status == status }
+
+      def flight(stopped)
+        held_count = moving(stopped).size
+        stopped_count = in_flight_ids.count { |id| stopped.include?(id) }
+        return "#{held_count} in flight, " if stopped_count.zero?
+
+        "#{"#{held_count} in flight, " unless held_count.zero?}#{stopped_count} stopped (no run holds them), "
+      end
 
       # Member type asserted rather than ducked: `Data` freezes the instance and
       # `Array#freeze` is shallow, so this value is deeply frozen -- and
