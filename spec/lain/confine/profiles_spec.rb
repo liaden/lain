@@ -690,6 +690,76 @@ RSpec.describe Lain::Confine::Profiles do
           expect([grants, written].map { profiles.for(request(ruling("rules", rule: "composed_term"), grants: _1)) }
             .map(&:exec_files)).to eq([[tool], []])
         end
+
+        def rustup_home(names = %w[cargo rustfmt cargo-clippy])
+          script(File.join(home, ".cargo/bin"), "rustup").tap do |rustup|
+            names.each do |name|
+              File.symlink("rustup", File.join(File.dirname(rustup), name))
+              script(File.join(@base, "sysbin"), name)
+            end
+          end
+        end
+
+        def proxied(*argvs, fresh: Lain::Shell::Executable::Resolver::NeverFresh,
+                    bin: File.join(home, ".cargo/bin"))
+          argvs.flat_map { resolved(_1, path: "#{bin}:#{File.join(@base, "sysbin")}", fresh:) }
+        end
+
+        def under_both(stages)
+          [request(ruling("auto"), executables: stages), composed(executables: stages)].map { profiles.unrunnable(_1) }
+        end
+
+        # One call each: they share rustup's realpath, so one call granting it would let the others through.
+        it "runs each rustup proxy contained, under the workspace and the reader profile alike" do
+          rustup = rustup_home
+          calls = %w[cargo rustfmt cargo-clippy].map { proxied([_1, "--version"]) }
+
+          expect(calls.map { |stages| stages.map { [_1.realpath, _1.shadowed.any?] } }).to all(eq([[rustup, true]]))
+          expect(calls.map { under_both(_1) }).to all(eq([[], []]))
+        end
+
+        it "refuses a rustup proxy whose rustup was written this lineage, under either profile" do
+          rustup = rustup_home
+          written = Class.new { define_method(:fresh?) { |path| path == rustup } }.new
+
+          expect(under_both(proxied(%w[cargo --version], fresh: written))).to eq([[rustup], [rustup]])
+        end
+
+        it "runs a rustup proxy when home is named through a link, however PATH spells it, under either profile" do
+          rustup_home(%w[cargo])
+          aliased = File.join(@base, "home-alias").tap { File.symlink(home, _1) }
+          workspace = described_class.new(masks:, probe:, home: aliased, root:, workspace: true, tmpdir: scratch)
+          reader = described_class.new(masks:, probe:, home: aliased, root:)
+          both = [[workspace, ruling("auto")], [reader, ruling("rules", rule: "composed_term")]]
+          spellings = [File.join(aliased, ".cargo/bin"), File.join(home, ".cargo/bin")]
+
+          expect(spellings.map { |bin| proxied(%w[cargo --version], bin:) }
+            .map { |stages| both.map { |each, rung| each.unrunnable(request(rung, executables: stages)) } })
+            .to all(eq([[], []]))
+        end
+
+        it "refuses a link outside ~/.cargo/bin that lands on rustup, under either profile" do
+          rustup = rustup_home(%w[cargo])
+          elsewhere = File.join(home, ".local/bin").tap { FileUtils.mkdir_p(_1) }
+          File.symlink(rustup, File.join(elsewhere, "cargo"))
+
+          expect(under_both(proxied(%w[cargo --version], bin: elsewhere))).to eq([[rustup], [rustup]])
+        end
+
+        it "refuses a ~/.cargo/bin program of a rustup proxy's name that is not a link to rustup" do
+          File.delete(File.join(File.dirname(rustup_home), "cargo"))
+          plant = script(File.join(home, ".cargo/bin"), "cargo")
+
+          expect(profiles.unrunnable(request(ruling("auto"), executables: proxied(%w[cargo --version]))))
+            .to eq([plant])
+        end
+
+        it "refuses a link to rustup under a name rustup does not proxy" do
+          rustup = rustup_home(%w[cat])
+
+          expect(profiles.unrunnable(request(ruling("auto"), executables: proxied(%w[cat README.md]))))
+            .to eq([rustup])
+        end
       end
 
       it "runs the whole bin dir of a mise install a program resolved into, never a sibling version's", :seam do
@@ -969,6 +1039,14 @@ RSpec.describe Lain::Confine::Profiles do
 
         it "grants a mise install's program its ports though it shadows /usr/bin's, since it is toolchain" do
           expect(profile_of(%w[bundle install], bundle(shadowed: ["/usr/bin/bundle"])).name).to eq(:grant)
+        end
+
+        it "names cargo's grant for an unchanged rustup proxy that shadows /usr/bin's cargo" do
+          proxy = cargo(resolved: File.join(home, ".cargo/bin/cargo"), shadowed: ["/usr/bin/cargo"])
+          grant = described_class::BuildGrant.new(fresh:, home:)
+
+          expect([proxy, proxy.with(fresh: true)].map { grant.program(called(%w[cargo fetch --locked], _1), root) })
+            .to eq(["cargo", nil])
         end
 
         it "refuses a subcommand the card does not name, a leading option, a path word or a wrapper" do

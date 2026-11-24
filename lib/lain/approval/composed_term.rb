@@ -1339,7 +1339,7 @@ module Lain
       # Accepted: the user's own default or `rustup override`, and a download
       # of one that is not installed. NOT accepted: a toolchain the checkout
       # pins in a `rust-toolchain` file, whose `path` key runs whatever binary
-      # the checkout names -- {RUSTUP_PROXIES} refuse under one.
+      # the checkout names -- {PIN_CHECKED} refuse under one.
       #
       # No interpreter is here: the shell verdict refuses a program that runs
       # what its arguments name, so no term for one ever reaches this rule.
@@ -1377,7 +1377,7 @@ module Lain
       MAX_DEPTH = "-maxdepth"
       FIND_START = "-P"
 
-      RUSTUP_PROXIES = %w[rustc cargo rustup].freeze
+      PIN_CHECKED = %w[rustc cargo rustup].freeze
       # rustup looks for both, from `getcwd` upward -- the REAL cwd.
       TOOLCHAIN_FILES = %w[rust-toolchain rust-toolchain.toml].freeze
 
@@ -1579,7 +1579,7 @@ module Lain
       # The toolchain predicate. False where the cwd resolves nowhere, which is
       # the direction the root predicate already fails in.
       def unpinned?(term, cwd)
-        return true unless term.programs.intersect?(RUSTUP_PROXIES)
+        return true unless term.programs.intersect?(PIN_CHECKED)
 
         Pathname.new(@sensitivity.confinement(cwd).landing_of(CURRENT)).ascend.none? { |directory| pins?(directory) }
       rescue StandardError

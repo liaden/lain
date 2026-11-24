@@ -140,14 +140,15 @@ RSpec.describe "A string-arm call allowed automatically, inside the workspace pr
   end
 
   # The spec runs under bundler, whose env would point the call at this checkout's Gemfile.
-  def worker_env
+  def worker_env(path: ENV.fetch("PATH"))
     scrubbed = %w[BUNDLE_GEMFILE RUBYOPT BUNDLER_SETUP BUNDLE_BIN_PATH RUBYLIB].to_h { [_1, nil] }
-    Lain::WorkerEnv.new(cwd: @root, env: ENV.to_h.merge(scrubbed), checkout: @root)
+    Lain::WorkerEnv.new(cwd: @root, env: ENV.to_h.merge(scrubbed, "PATH" => path), checkout: @root)
   end
 
-  def call(command, rung:)
+  def call(command, rung:, path: ENV.fetch("PATH"))
     ruling = Lain::Approval::Escalation::Ruling.allow(rung:, because: "allowed automatically")
-    context = Lain::Middleware::WithholdAutomaticOutput::Carried.new(Lain::Session.new(worker_env:), barred: false)
+    context = Lain::Middleware::WithholdAutomaticOutput::Carried.new(Lain::Session.new(worker_env: worker_env(path:)),
+                                                                     barred: false)
     tool.call({ command: }, Lain::Tool::Invocation.new(tool_use_id: "tu_w", context: context.ruled(ruling),
                                                        channel: Lain::Channel::Null.instance))
   end
@@ -169,5 +170,20 @@ RSpec.describe "A string-arm call allowed automatically, inside the workspace pr
 
     expect(results.map(&:content)).to all(start_with("exit status: 0").and(include("hello")))
     expect(journal.events.grep(Lain::Telemetry::Sandbox).map(&:profile)).to eq(%i[workspace] * 3)
+  end
+
+  it "runs a rustup proxy linked in ~/.cargo/bin though a later PATH entry holds another of its name" do
+    proxy = File.join(Dir.home, ".cargo/bin/rustfmt")
+    linked = File.symlink?(proxy) && File.basename(File.realpath(proxy)) == "rustup"
+    skip("#{proxy} is not a link to rustup") unless linked
+
+    Dir.mktmpdir("lain-sysbin") do |sysbin|
+      File.write(File.join(sysbin, "rustfmt"), "#!/bin/sh\necho shadowed\n")
+      File.chmod(0o755, File.join(sysbin, "rustfmt"))
+      result = call("rustfmt --version", rung: Lain::Approval::Judged::NAME,
+                                         path: "#{File.dirname(proxy)}:#{sysbin}:/usr/bin:/bin")
+
+      expect(result.content).to start_with("exit status: 0").and(include("rustfmt ")), result.content
+    end
   end
 end

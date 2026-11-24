@@ -496,16 +496,36 @@ module Lain
         end
 
         # ComposedTerm's test: a user program that shadows another of its name is how an old plant shows. A
-        # program in a mise install is the toolchain, which is put ahead of /usr/bin and mise's shims on purpose.
+        # program in a mise install is the toolchain, which is put ahead of /usr/bin and mise's shims on purpose,
+        # and so is rustup's own proxy, a link of a name it proxies that lands on `~/.cargo/bin/rustup`, while
+        # this lineage left that rustup alone.
         #
         # @param stage [Shell::Executable]
-        # @param home [String] absolute; where the mise installs are
+        # @param home [String] absolute; where the mise installs and rustup are
         # @param fresh_gates [Boolean] whether a program changed this lineage is refused
         # @return [Boolean]
         def self.placed?(stage, home:, fresh_gates: true)
           Profile::GRANTED_CLASSES.include?(stage.klass) && !stage.realpath.nil? && !(fresh_gates && stage.fresh) &&
-            !(stage.klass == :user && stage.shadowed.any? && !Profile.install_bin(stage.realpath, home:))
+            !(stage.klass == :user && stage.shadowed.any? && !toolchain?(stage, home))
         end
+
+        # rustup's own proxy names.
+        RUSTUP_PROXIES = (Approval::ComposedTerm::PIN_CHECKED +
+                          %w[rustdoc rustfmt cargo-fmt cargo-clippy clippy-driver cargo-miri rust-analyzer rust-gdb
+                             rust-gdbgui rust-lldb rls]).freeze
+        HOME_RUSTUP = ".cargo/bin/rustup"
+
+        def self.toolchain?(stage, home)
+          !Profile.install_bin(stage.realpath, home:).nil? || rustup_proxy?(stage, home)
+        end
+        private_class_method :toolchain?
+
+        def self.rustup_proxy?(stage, home)
+          rustup = File.join(Profile.landing(home), HOME_RUSTUP)
+          !stage.fresh && RUSTUP_PROXIES.include?(stage.name) && stage.realpath == rustup &&
+            Profile.landing(File.dirname(stage.resolved)) == File.dirname(rustup)
+        end
+        private_class_method :rustup_proxy?
 
         # @param request [Request]
         # @param root [String]
