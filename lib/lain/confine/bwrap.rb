@@ -91,10 +91,11 @@ module Lain
       # @return [Shell::Term]
       def wrap(term, profile, trace_fd:, bound:)
         stages = (0..).each
+        view = (view_of(profile) if profile.confined?)
         Shell::Term.new(pipelines: term.pipelines.map do |pipeline|
           Shell::Term::Pipeline.new(stages: pipeline.stages.map do |stage|
             index = stages.next
-            Shell::Term::Stage.new(argv: prefix(profile, trace_fd + index, bound.argv(index)) + stage.argv,
+            Shell::Term::Stage.new(argv: prefix(profile, trace_fd + index, bound.argv(index), view) + stage.argv,
                                    discards: stage.discards)
           end)
         end)
@@ -102,7 +103,10 @@ module Lain
 
       # @param private_net [Boolean]
       # @return [Array<String>] the bwrap argv a confined call runs under, through its closing "--"
-      def namespace_argv(private_net:) = namespace(Profile.new(name: :reader, trace: false, private_net:), [])
+      def namespace_argv(private_net:)
+        profile = Profile.new(name: :reader, trace: false, private_net:)
+        namespace(profile, [], view_of(profile))
+      end
 
       # @param env [Hash] where HOME and XDG_RUNTIME_DIR are read from
       # @return [Array<String>] what {.on_path} would hide from every call but for what a profile grants beneath it
@@ -121,31 +125,39 @@ module Lain
 
       def shown(mask, dirs, files) = (@decoys.bytes_for(mask, masks: files) unless dirs.include?(mask))
 
-      def prefix(profile, own, masking)
+      def prefix(profile, own, masking, view)
         return [*trace(profile, own), @fence, "--reap-only", "--"] unless profile.confined?
 
-        [*namespace(profile, masking), *trace(profile, own), *fence(profile)]
+        [*namespace(profile, masking, view), *trace(profile, own), *fence(profile)]
+      end
+
+      def view_of(profile)
+        landings = Hash.new { |memo, path| memo[path] = real(path) }
+        writes = writable(profile, landings)
+        granted = [*under_tmp(profile, landings), *under_run(profile, landings), *under_home(profile, landings)]
+        shown = [*granted, *writes, *@seal_binds.shown(profile.sealed, writes)]
+        View.new(hidden: hidden_mounts, runtime: runtime_mask(shown),
+                 binds: granted_binds(profile, granted, writes))
       end
 
       # Landlock below ABI 9 cannot refuse a Unix connect, so /run, home and lain's runtime directory are left out of
       # the call's view. Each turns read-only last, because bwrap cannot make a later bind's mount point in a
       # read-only tmpfs.
-      def namespace(profile, masking)
-        runtime = runtime_mask(profile)
-        hidden = hidden_mounts
+      def namespace(profile, masking, view)
+        runtime = view.runtime
+        hidden = view.hidden
         [@bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
          "--size", profile.tmpfs_bytes.to_s, "--tmpfs", "/tmp",
          *hidden.flat_map { ["--size", RUN_BYTES.to_s, "--tmpfs", _1] }, *runtime.before,
          "--unshare-pid", "--die-with-parent",
-         *("--unshare-net" if profile.private_net), *git_discovery(profile), *granted_binds(profile),
+         *("--unshare-net" if profile.private_net), *git_discovery(profile), *view.binds,
          *masking, *runtime.after, *hidden.reverse.flat_map { ["--remount-ro", _1] }, "--"]
       end
 
       # Read-only binds go before the writes, so a write under home still holds what it holds, as it did over the
       # read-only root.
-      def granted_binds(profile)
-        writes = writable(profile)
-        [*[*under_tmp(profile), *under_run(profile), *under_home(profile)].flat_map { ["--ro-bind-try", _1, _1] },
+      def granted_binds(profile, granted, writes)
+        [*granted.flat_map { ["--ro-bind-try", _1, _1] },
          *writes.flat_map { ["--bind-try", _1, _1] }, *profile.homes.flat_map { housing(_1, profile) },
          *@seal_binds.for(profile.sealed, writes)]
       end
@@ -176,42 +188,42 @@ module Lain
       # Each grant is bound where it is spelled and where it lands, so a link to it still resolves in the empty home.
       # The fence and the tracer run inside the namespace, so they are bound too. A private home is mounted whole
       # over its own path.
-      def under_home(profile)
+      def under_home(profile, landings)
         return [] unless home_hidden?
 
         homes = profile.homes.map(&:path)
         [@fence, *@strace, *profile.read_dirs, *profile.exec_dirs, *profile.exec_files, *profile.unix_dirs,
          *profile.write_dirs]
-          .flat_map { [Pathname(_1).cleanpath.to_s, landing_of(_1)] }.uniq
+          .flat_map { [Pathname(_1).cleanpath.to_s, landings[_1]] }.uniq
           .select { _1 != @home && Landing.under?(_1, @home) }
-          .reject { |path| homes.any? { Landing.under?(path, _1) } || refused_grant?(path) }
+          .reject { |path| homes.any? { Landing.under?(path, _1) } || refused_grant?(path, landings) }
       end
 
-      def under_run(profile)
+      def under_run(profile, landings)
         [*profile.read_dirs, *profile.exec_dirs, *profile.exec_files, *profile.unix_dirs]
           .map { Pathname(_1).cleanpath.to_s }
           .select { _1.start_with?("#{RUN}/", "#{@runtime_root}/") }.uniq
-          .reject { refused_grant?(_1) }
+          .reject { refused_grant?(_1, landings) }
       end
 
       # A bind follows links at its source, so a grant is judged by where it lands as well as how it is spelled.
-      def refused_grant?(path)
+      def refused_grant?(path, landings)
         spelled = Pathname(path).cleanpath.to_s
-        landed = landing_of(spelled)
-        runtime = landing_of(@runtime_root)
+        landed = landings[spelled]
+        runtime = landings[@runtime_root]
         landed == runtime || Landing.under?(RUN, landed) || (@home && Landing.under?(@home, landed)) ||
           [RUN, runtime].any? { Landing.under?(landed, _1) && !Landing.under?(spelled, _1) }
       end
 
-      def landing_of(path)
+      def real(path)
         File.realpath(path)
       rescue SystemCallError
         path
       end
 
       # A mask made before the binds lets a grant inside it come back; one a wider bind would undo goes after them.
-      def runtime_mask(profile)
-        covered = shown_binds(profile).any? { Landing.under?(@runtime_root, _1) }
+      def runtime_mask(shown)
+        covered = shown.any? { Landing.under?(@runtime_root, _1) }
         return RuntimeMask.none unless covered || @private_mounts.none? { Landing.under?(@runtime_root, _1) }
         return RuntimeMask.none unless ensure_dir(@runtime_root)
 
@@ -226,19 +238,13 @@ module Lain
         false
       end
 
-      def shown_binds(profile)
-        writes = writable(profile)
-        [*under_tmp(profile), *under_run(profile), *under_home(profile), *writes,
-         *@seal_binds.shown(profile.sealed, writes)]
-      end
-
       # The fence decides what may be written; this only lifts bwrap's
       # read-only root from the grants that live outside its own /tmp. A
       # private home is written only through its own mount, never the user's.
-      def writable(profile)
+      def writable(profile, landings)
         homes = profile.homes.map(&:path)
         (profile.write_dirs - Profile::SYSTEM_WRITE)
-          .reject { |dir| homes.any? { Landing.under?(dir, _1) } || refused_grant?(dir) }
+          .reject { |dir| homes.any? { Landing.under?(dir, _1) } || refused_grant?(dir, landings) }
       end
 
       # A call whose TMPDIR is the private /tmp has no dir of its own on the
@@ -259,10 +265,10 @@ module Lain
       # granted program included; a project that is /tmp itself takes the host's
       # /tmp back whole. `-try`, because a grant that does not exist must cost
       # nothing, as it does in the fence, rather than abort bwrap.
-      def under_tmp(profile)
+      def under_tmp(profile, landings)
         project = profile.project
         granted = (profile.read_dirs + profile.exec_files).select { _1.start_with?("/tmp/") }
-        [*(project == "/tmp" ? [project] : []), *granted].uniq.reject { refused_grant?(_1) }
+        [*(project == "/tmp" ? [project] : []), *granted].uniq.reject { refused_grant?(_1, landings) }
       end
 
       # `-DD` puts the tracer in a process group of its own, as the tracee's
@@ -290,6 +296,10 @@ module Lain
         [@fence, *("--private-net" if profile.private_net),
          *grants.flat_map { |flag, values| values.flat_map { [flag, _1.to_s] } }, "--"]
       end
+
+      # What a call's stages share. Each path is resolved once here, and the memo ends with the call: a grant can
+      # change between calls.
+      View = Data.define(:hidden, :runtime, :binds)
 
       RuntimeMask = Data.define(:dir, :late) do
         # @return [RuntimeMask] one that mounts nothing

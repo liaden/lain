@@ -734,6 +734,32 @@ RSpec.describe Lain::Confine::Bwrap do
 
     def workspace(**grants) = Lain::Confine::Profile.new(name: :workspace, trace: false, **grants)
 
+    it "resolves each path once in a call that wraps 2 stages" do
+      under_home(".cargo/bin", "proj").each { FileUtils.mkdir_p(_1) }
+      resolved = []
+      real = File.method(:realpath)
+      allow(File).to receive(:realpath) { |*args| real.call(*args).tap { resolved << args.first } }
+      profile = workspace(read_dirs: under_home(".cargo/bin", "proj"), write_dirs: under_home("proj"))
+      wrapping(at_home, Lain::Shell::Term.of(%w[a], %w[b]), profile)
+
+      expect(resolved.tally.select { _2 > 1 }).to eq({})
+    end
+
+    it "follows a grant's link to where it points on the next call" do
+      first, second = %w[one two].map { under_home(_1).first.tap { |dir| FileUtils.mkdir_p(dir) } }
+      link = File.join(@home, "link")
+      File.symlink(first, link)
+      profile = workspace(read_dirs: [link])
+      launcher = at_home
+      before = flags(profile, using: launcher)
+      File.delete(link)
+      File.symlink(second, link)
+      after = flags(profile, using: launcher)
+
+      expect(before).to include(first).and not_include(second)
+      expect(after).to include(second).and not_include(first)
+    end
+
     it "hides home behind a small tmpfs before any bind, and makes it read-only after every mount" do
       argv = flags(reader)
 
