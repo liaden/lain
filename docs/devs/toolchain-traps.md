@@ -362,6 +362,26 @@ Not flakes, from the same run, and fixed in it:
 - `Lain::Bench::ApprovalReplay the disk is never asked while a call of any tool the replay holds is re-decided at any level` was red 3 of 3 on the base at seed 37921: the first I18n lookup loaded its locale files inside the disk guard. The guard now warms I18n first.
 - `a plain chat's inline prompts over a real terminal a cockpit's command> over typeahead runs a /approve typed just before the call parked, once it has` was red in 3 landing suites (seeds 17971 and 127) and green in 12 runs alone. A parked call's decision woke the call before its record was written, and under the io_uring selector that write yields, so the call could settle first. The decision is now written before the call wakes. A red under this name again is a regression.
 
+Added 2026-11-23, from the bottleneck fixes run's landing hooks. Each was red once in a landing suite, green alone, and green 3 of 3 runs of its file on the base and on the card:
+
+- `answering a subagent's question in a real cockpit reports none open in the chat pane when /inbox is typed in the input pane`
+- `answering a subagent's question in a real cockpit lists the parked question in lain://inbox and counts it in state.json`
+- `Lain::Memory::ProjectStore a read while another process writes never answers Corrupt while a sibling process appends`
+- `Lain::CLI::Consolidate.from_options reads the lineages from the file it resolved, not from a second resolution`
+- `E2E::Cassette a request naming a sandbox keeps 2 projects that share a state dir apart`
+- `Lain::Frontend::Neovim one lain per editor leaves the owner's marker and its rendered views exactly as they were`
+- `the review thread pane a layout the human has clobbered does not leave a conversation behind as the diff slot's remembered content`
+- `exe/lain-pane starts no program when the spawner answers only after the wait ran out, so only the fallback runs` (ECONNRESET at the answer)
+- `Lain::Daemon::Spawner::PaneListener`, the whole file in 1 worker ("file descriptor was not passed" at `recv_io`, all 15 examples). Treat a red anywhere in `spec/lain/daemon/spawner/pane_listener_spec.rb` as this one.
+- `Lain::CLI::Up.respawn_chat respawns on the fresh command plus the extra words, shell-escaped, and a later clear drops them` (the start line was read before its trailing newline, at load1 about 12)
+
+Two other hook runs that day went red on 18 and 11 starved examples across unrelated files, at load1 42 to 165, one of them while the kernel OOM-killed desktop helpers. Both landed green on the next run, unchanged.
+
+Not flakes, from the same run, and fixed in it:
+
+- `Lain::CLI::DaemonCommand against the real daemon stops a run by its id` and `... starts a chores run for the current project` raised `Errno::ENOTEMPTY` removing the example's own state dir: the daemon logs into `XDG_STATE_HOME`, and the daemon support reaped it only after the example's `around` had removed that dir. The example's `after` now reaps the daemon in an `ensure`. A red under either name again is a regression.
+- The mask list's racy-stamp examples (`masks a name renamed over when both its times fall 3 ms before the ask, inside the 10 ms tick` and `... when only its ctime falls inside the tick`) compared a file's stamp with the wall clock after a spawn, so a loaded box moved the stamp out of the tick. They now place the stamp on the list's own clock.
+
 A live demonstration of why this list is by NAME and not by line: `buffers_spec.rb:329` was recorded by line in an earlier chunk, and one card in this one moved that same example to `:417` by adding 88 lines above it.
 
 ### Retired flakes, with the fix that ended each

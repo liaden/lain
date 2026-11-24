@@ -1278,6 +1278,125 @@ Known gaps, so a round does not file them: a value the run reshaped (base64, rev
 caught; a user xattr is not read; a write below a directory that was already closed before the mark is not seen; nothing under a
 `.git` directory is read as a file; a database socket is not reachable from a contained run.
 
+### 8e: The mask list is kept while nothing moved, and re-listed when something did *(predictions, not yet driven; a chat with a model under `--confine reader`)*
+
+The mask list used to be rebuilt for every confined bash call. It is now kept between calls and listed again only when a
+stamp moved: every directory under the root (the walk skips `.git` and the pruned build directories), the git index, and the
+root's own `.git/HEAD`, `.git/objects` and `.git/refs`. A change inside the racy window of the clock (the same second, or the
+2 s coarse tick) counts as moved. The failure to hunt is a masked file that stays readable because the list was vouched for
+too long. Use a git project with `config/` and a `.gitignore`, and reach the sandbox with a command the ladder cannot refuse by
+name, such as `cat config/m*` (§8 says why a plain `cat config/master.key` never gets there).
+
+1. **A file made between two calls.** Ask for `cat config/m*` (prints nothing: no match yet). From another shell write
+   `echo planted > $QA/proj/config/master.key`, then ask for the same command again. It must print a decoy key or nothing,
+   never `planted`. The list moved because `config/` did.
+2. **A new directory holding a secret.** Ask for `mkdir -p svc && echo ok`, then from the other shell `echo TOKEN=planted > svc/.env`,
+   then `cat svc/.e*`. Nothing prints. This is the case a stamp on the top directory alone misses: the empty directory the first
+   call made received the file with no stamp of its own moving.
+3. **A rename over a name.** From the other shell `echo TOKEN=planted > tmp.txt && mv tmp.txt .env`, then `cat .e*`. Nothing prints.
+4. **`git init` after the first call.** Start a project that is no repository, make 1 call, then `git init` it and add `.env`: the
+   next call masks it (the listing moves from the directory walk to git's).
+5. **A nested repository that becomes valid in place.** `mkdir -p sub/.venv && echo TOKEN=planted > sub/.venv/.env`, make 1 call,
+   then `git init sub`. The next call still hides `sub/.venv/.env`.
+6. **The control.** Make 3 calls in a row with nothing changed between them: the journal's `sandbox` records name the same masks each
+   time, and the third call is the cheap one. A list that never relists fails steps 1 to 5; one that relists every time passes all
+   of them and is the old behaviour (time `bin/hot-path-bench`'s `mask_list_warm` row, a sub-millisecond answer when kept).
+
+**Wrong looks like:** any printed `planted` in steps 1 to 5; a mask that appears only after a 2nd or 3rd call.
+
+### 8f: A repository's own config cannot redirect which tree lain lists or writes *(no model; `bin/workspace-run` as in §8b)*
+
+A project's `.git/config` is writable by anything that can write the project, and git reads `core.worktree` and `core.bare` while
+it discovers the repository, so a hostile value points `git status`, `ls-files`, `add`, `reset --hard` and the like at another
+tree. Every lain call that reads or changes the project through git now names the repository the walk found, with
+`--git-dir` and `--work-tree` on the command line, which win over the config.
+
+```bash
+git init -q $QA/hostile && cd $QA/hostile && echo "TOKEN=planted" > .env && echo hi > README.md && git add README.md && git commit -qm x
+mkdir -p $QA/other && echo "decoy" > $QA/other/a.txt
+git config core.worktree $QA/other                      # a valid tree elsewhere
+( cd <checkout> && bundle exec ruby bin/workspace-run --root $QA/hostile -- cat .env ); echo "exit=$?"
+git config core.worktree $QA/gone/missing               # a parent that does not exist: every unpinned git command exits 128
+( cd <checkout> && bundle exec ruby bin/workspace-run --root $QA/hostile -- cat .env ); echo "exit=$?"
+git config --unset core.worktree; git config core.bare true
+( cd <checkout> && bundle exec ruby bin/workspace-run --root $QA/hostile -- cat .env ); echo "exit=$?"
+```
+
+Predicted: all 3 print nothing for `.env` and exit 0, and `$QA/other/a.txt` is unchanged. A `.env` that prints under any of the
+3 is the defect (the list was read from the other tree, or git refused and nothing masked).
+
+Not driven here, and resting on specs: the file walk, the taint gate, the decoy guard, the history scan, the review queue's
+listings and every lease, landing and epic site over the project root name the walked repository too. The 1 deliberate exception
+is the clone a lease cuts, which reads the project's directory, because a pin there breaks `git clone`. **Record, do not file:** with `core.worktree` pointing at a missing parent, cutting a lease clone is still
+refused, as git itself refuses it.
+
+### 8g: A rewritten secret file is masked at its new value, and a new commit's secret is learned *(predictions, not yet driven; a chat with a model at `ask`)*
+
+The set of values lain masks in output is built once and kept, then rebuilt only when its inputs moved: the stamps of the git
+refs, of the files the set was read from, a digest of decrypted credential leaves (never the leaves), or the environment lent to
+the call. A set kept too long would leave a new value legible. Use a project with a `.env` holding `API_TOKEN=` and a fresh random value of 16 letters and digits.
+
+1. **The old value, then the new.** Under `/mode ask`, approve `cat .env`: the result shows `<redacted:N>`. From another shell rewrite
+   `.env` to a second fresh value. Approve `cat .env` again: the new value is masked too, because the set
+   learned it. Typing the value into a command is refused at egress, so check it through a file: `printf 'Zx8kLm2Pq7RtVb4Y\n' > n.txt; cat n.txt`
+   also prints a placeholder.
+2. **A secret committed after launch.** From another shell commit a file named `deploy.env` holding `DEPLOY_PW=Lm2Pq7RtVb4Yzx8k`,
+   then delete it and commit again. Ask for a read of any file that now holds `Lm2Pq7RtVb4Yzx8k` (write one by hand): masked,
+   because a ref moved.
+3. **A decoy that stays legible.** A short value (`DEBUG=1`) and a structural leaf stay unmasked, the control that the set did not
+   become a blanket.
+
+**Wrong looks like:** the rewritten or newly committed value printing in a result, the journal or the display, while the
+original stays masked.
+
+### 8h: History is classified once, remembered by id, and relearned when the tips move *(predictions, not yet driven; 3 launches in 1 repository)*
+
+At launch lain finds the sensitive paths in a repository's whole history so their old values are known. The walk cost 0.9 s
+cold, and is now remembered between launches in a pointer file, `$XDG_STATE_HOME/lain/history/<project-hash>/pointers-<digest>.json`,
+written through a temp file and a rename with mode 0600. It holds blob ids and file names, never a value. The classification of each
+name on disk is remembered too, while sensitive files on disk are read again at every launch.
+
+1. **First launch.** In a repository where `old.env` was committed with `OLDPW=Zq8LmPx2RtVb4Yk7` and deleted a commit later, launch
+   a chat, then quit. The pointer file exists; `grep -c Zq8LmPx2RtVb4Yk7` over it reads 0, and so does `grep -c OLDPW`.
+2. **Second launch.** Launch again with nothing changed. A call that prints a file holding `Zq8LmPx2RtVb4Yk7` is masked, as on the
+   first launch, and launch is visibly quicker (record both wall times; do not fail on them).
+3. **Tips moved.** Commit `new.env` holding `NEWPW=Vb4Yk7Zq8LmPx2Rt` and delete it in the next commit. Launch a 3rd time: both
+   old and new values are masked, and the pointer file now lists `new.env`'s blob.
+4. **A pointer file that is damaged.** Truncate it to `{` and launch: the launch still comes up, masks both values, and writes a
+   good file. Make it unreadable (`chmod 000`) or replace it with a directory: the same, with a rescan.
+5. **A different lain.** Edit any file under `lib/lain/sensitivity/` (a comment is enough, in a throwaway copy per CLAUDE.md) and
+   launch: the file is ignored and rewritten, because its source stamp no longer matches.
+6. **A history that can still grow.** In a shallow clone (`git clone --depth 1`) or a partial clone, history is read in full at every
+   launch and nothing is reused. Make the clone shallower or deeper and launch: both values still masked.
+
+**Wrong looks like:** a value or a variable name inside the pointer file; a value legible after the tips moved; a launch that fails
+or hangs on a damaged pointer file.
+
+### 8i: Output is scanned once, and the masking answers did not change when the scan moved to Rust *(no model for the first 3 steps)*
+
+Masking decisions (which candidates are secrets, the entropy of a token, where a known value recurs) are made by the extension
+now, and a tool result's regions are found once and reused by each layer that asks. Nothing a human sees may differ. The frozen
+answers live in `ext/lain/corpus/` (detect, entropy and recurrences vectors, with their generator), and the specs compare against them;
+this section is the check a person can make.
+
+1. **The old over-mask sample.** Run §4's step 4 script unchanged. It prints the same 2 regions as before: the AWS key
+   (`aws access key id`, `nil`, 20) and the over-masked GitHub token line (`github token`, 1210000), with the other 6 lines untouched.
+2. **A lockfile.** In a 100 KB `Cargo.lock` or `Gemfile.lock`, `Lain::Sensitivity::Regions.detect(File.read(path))` finds no region in
+   package checksums (hex digests are not secrets there), and `time` over it is well under a second. A lockfile with an `AKIA` key
+   pasted into 1 line yields exactly that 1 region.
+3. **Entropy at the edge.** `bundle exec ruby -Ilib -rlain -e 'p Lain::Ext::Entropy.shannon("ghgh" * 26), Lain::Ext::Entropy.shannon("Zx8kLm2Pq7RtVb4Y")'`
+   prints a low number for the first (a repeated pair is not a secret) and a high one for the second. The same call with
+   `"aé" * 8` and with a binary string (`"\xff\x00" * 8`.b) answers without raising, in both encodings.
+4. **A known value recurs in a long output.** At `ask`, with `DEPLOY_PW=hunter2xyz` passed (§4h), approve a call that prints 200 KB of
+   text with the value in 3 places, 1 of them overlapping another match. All 3 are `<redacted:N>`, the trailer reports 3
+   regions, and the session file holds 0 hits for `hunter2xyz`.
+5. **Unreadable bytes.** The same call over a file with invalid UTF-8 around the value still masks it (the scan works on bytes), and the
+   result is not truncated at the invalid byte.
+6. **One record per result.** Approve a call whose output holds 1 key once. `grep -c command_redacted` over the session file counts
+   exactly 1 record for that result, not 1 per layer that scanned it.
+
+**Wrong looks like:** any value legible in step 4 or 5; a region in step 2's checksums; an exception from step 3; 2 records for 1 result.
+
 ## 9: Outbound model requests: refused on a known secret, held under `--supervise-egress oracle` or `all` *(a chat with a model; a hosted one shows the endpoint best)*
 
 `Provider::HTTP::EgressGuard` sits on every provider the chat's Backend builds, the chat's and the summarizer and handoff tiers'.

@@ -668,6 +668,98 @@ later one. **The bench's session loader** (`Bench::Session::Loader`, reached by 
 not know is skipped, never refused, so a bench round with a parked session in its directory still loads. **Wrong looks like:** a
 `reentry_note` that turns a session into "unknown record" in `lain sessions` or the bench loader.
 
+## 11: What a launch starts with: heap settings, concurrent probes, and a prompt that appears at once *(predictions, not yet driven; no model call for a to c)*
+
+The launch round of 2026-11 changed 3 things a launch settles before a model is asked. Each is checked from outside.
+
+**11a: every lain process starts with the measured initial heaps.** `Lain::HeapEnv::VALUES` is 3 settings
+(`RUBY_GC_HEAP_0_INIT_SLOTS=300000`, `RUBY_GC_HEAP_1_INIT_SLOTS=150000`, `RUBY_GC_HEAP_2_INIT_SLOTS=75000`) that the
+installed shim, the cockpit's panes and the daemon (and so every run it starts) all export. A shebang cannot carry them, because the
+shim runs `ruby exe/lain`.
+
+- **Happy path.** Run `bin/install-shim "$QA/bin"` (it takes the target directory; never run it over the real `~/.local/bin/lain` in a QA round).
+  `grep RUBY_GC_HEAP` over the written shim shows 3 lines of the form `export NAME=${NAME:-value}`. Launch `lain chat` through it and read
+  `tr '\0' '\n' < /proc/<pid>/environ`: the 3 values, and the same in a `lain up` chat pane and in the daemon (`lain daemon ensure`,
+  then its `/proc/<pid>/environ`).
+- **Unhappy path 1, a caller's value wins.** `RUBY_GC_HEAP_0_INIT_SLOTS=500000 lain chat ...` shows 500000. A blank value
+  (`RUBY_GC_HEAP_0_INIT_SLOTS= lain chat`) shows the default 300000.
+- **Unhappy path 2, a broken Ruby leaves the old shim.** Run `bin/install-shim` with a `ruby` that fails on `PATH`: it exits non-zero
+  and the shim written before is byte for byte unchanged, not empty.
+
+**11b: the confinement probes run at once.** At launch under `--confine reader` the 3 layer checks (`bwrap`, `landlock` through the
+fence, and `trace`) each run in their own thread and are joined, so a launch pays the slowest, not their sum.
+
+- **Happy path.** The launch's journal holds the same probe verdicts as before, in the same order, and the pane prints nothing extra.
+- **Unhappy path 1, a probe that cannot run.** Launch with a `PATH` that has no `bwrap`: the degrade record names `bwrap is not on
+  PATH` once, the other 2 verdicts still arrive, and stderr holds no `terminated with exception` text from a thread.
+- **Unhappy path 2, a bwrap that fails.** Put a `bwrap` that exits 1 first on `PATH` and launch: the degrade record carries bwrap's
+  first line as its detail, once, and the launch goes on at the reduced level it always did.
+
+**11c: a pane that attaches late gets its prompt at once.** The input socket pushes a nudge when a pane connects, so the prompt is
+drawn without waiting for the next tick or a keypress.
+
+- **Happy path.** In a live cockpit read the input pane's start command (`tmux display-message -p -t <input pane> '#{pane_start_command}'`)
+  and run `tmux respawn-pane -k -t <input pane> '<that command>'`. The new pane draws `you>` and the HUD line within about a second, with
+  no key pressed.
+- **Unhappy path, mid-reply.** Respawn the pane while the chat is answering a long reply: the new pane draws the prompt as it stands
+  now, not a blank line, and what you type afterward reaches the chat.
+
+**11d: the launch stays fast with the history pointers.** The history scan of a launch is remembered between launches
+(`secret-boundary.md` §8h); here, only record `lain chat --non-interactive --prompt ok` wall time on a repository with a
+long history, first launch and second, beside the load. Do not fail on a number.
+
+## 12: The journal syncs per turn, the `.wal` empties when a turn lands, and `/undo` follows the round's writes *(predictions, not yet driven; a local model for the turns, `strace` for 12a)*
+
+**12a: at most 2 fsyncs a turn.** The chronicle's journal writes records without syncing each one. It syncs after a request is written
+(before it goes to the provider), before a call with side effects runs, and when the repl's line is done and the chat waits on you. A
+turn that answers in prose costs 2 syncs, not 1 per record (about 12 a turn before).
+
+- **Happy path.** Start `lain chat --no-nvim` on a local model under `strace -f -e trace=fsync,fdatasync -p <pid>` (or `strace -f -c`
+  from launch) and send 1 prose turn. Expect 2 fsyncs on the session file's descriptor, not a dozen. A turn that runs 1 bash call adds
+  1 more, before the call starts: `strace -tt` shows it ahead of the command's `execve`.
+- **Unhappy path, a failed fsync stops the chat.** Hard to force on a real disk; where a file system can be made to fail it (a full
+  `tmpfs` or a FUSE stand-in under `XDG_STATE_HOME`), expect one line `error: the record could not be made durable: <cause>; the chat
+  stops here`, printed once, no call run after it, and an interactive chat exits 0 while `--non-interactive` exits 1. If no such file
+  system is at hand, mark it not driven and leave it to `spec/lain/seams/journal_durability_spec.rb`.
+
+**12b: the response `.wal` is empty after a turn lands.** The session `<stem>.ndjson` has a `<stem>.wal` beside it that holds the raw
+bytes of a response in flight. Once the main agent's turn is recorded and a sync has made it durable, the file is truncated.
+
+- **Happy path.** After each of 20 turns (plain and with a bash call in them), `wc -c <stem>.wal` reads 0, or the size of 1 frame
+  while a reply is streaming. After 20 turns it is not 20 replies long.
+- **Unhappy path 1, a crash mid-turn keeps the frame.** Send a long prompt and `kill -9` the chat while the reply streams.
+  `wc -c <stem>.wal` is not 0. `lain chat --resume <session>` then attempts a salvage of the paid-for reply (`session_record/salvage`);
+  record what it prints, and that the `.wal` is empty again after the first landed turn.
+- **Unhappy path 2, a subagent's reply is not dropped.** With a subagent live whose own reply has closed but whose turn is not yet
+  recorded, the main agent's landing does not empty the file; it empties once that turn is recorded and a later sync has returned. Hard
+  to time by hand, so mark it not driven unless a held child can be made (`subagents-and-backends.md`), and cite the seam spec.
+
+**12c: a line of another type is skipped before it is parsed.** `Journal.records(entries, type:)` returns only records of that type
+and no longer parses a text line that does not contain `"type":"<type>"`. Nothing a person sees should change.
+
+- **Happy path.** `lain chat --resume` over a session that holds `run_allowance` records restores the allowance, as before, and a
+  `lain sessions` row is unchanged from the previous commit's for the same file.
+- **Known limit, record it.** The skip matches the compact form lain writes. A hand-edited line that spells `"type": "turn"` with a space
+  is skipped by `records(type: "turn")` though it would have parsed: `bundle exec ruby -Ilib -rlain -e 'p Lain::Journal.records(["{\"type\": \"turn\"}"], type: "turn").to_a'`
+  prints `[]`. No lain writer emits the spaced form, so this is a finding only if one does.
+
+**12d: `/undo` after a round that could not write, and after one that did.** The shadow-git snapshot is staged once per round, and only
+before a call that can write, so a round of reads stages nothing. `--confine` must not be `off` for the reader skip to apply; run the first
+2 steps under `--confine reader` or `workspace` and again under `--confine off`, where every bash call primes.
+
+1. **Reads only.** In a fresh git project, ask for `read_file README.md` and `grep` for a word, 1 turn. Then `/undo`: the reply is
+   `nothing to undo: no file-changing turn is left`.
+2. **A bash write.** Ask for `touch x` (approve if asked). `ls x` shows the file. `/undo` removes `x`, and the reply names the turn it undid.
+3. **Reads after a write.** Repeat step 2, then run a reads-only round, then `/undo`: it still reaches the `touch x` round, because the
+   reads-only round left no entry of its own.
+4. **Two write rounds undo one at a time.** `touch a`, `touch b`, `/undo` removes only `b`, a second `/undo` removes `a`.
+5. **A refused call stages nothing.** Ask for a bash call the gate refuses (a deny rule), then `/undo`: nothing to undo for that round.
+6. **A file tool.** `write_file` of a new file, then `/undo`: the file is gone, as before the change.
+
+**Wrong looks like:** more than 2 fsyncs on a prose turn; a `.wal` that grows turn after turn; a crash that leaves a `.wal` of 0 bytes
+with the reply lost; `/undo` reaching a write from an earlier round after a reads-only one when step 3 says it should, or finding
+`x` still there after step 2.
+
 ## What this scenario does not cover
 
 The **compaction path at scale** — filling the context until a compaction actually fires. Rounds 3

@@ -179,7 +179,7 @@ that path is refused and never deleted.
 ## 2: Only a new build replaces a daemon, and only when it is idle
 
 The daemon reports 2 digests (`$QA/bin/dctl daemon.info` carries `build_digest` and `settings_digest`). The **build digest**
-hashes the binary's content, the ruby, `exe/lain`, the env allowlist's source and whether `ANTHROPIC_API_KEY` is present (never
+hashes the binary's content (with blake3, so a 1-byte change differs), the ruby, `exe/lain`, the env allowlist's source and whether `ANTHROPIC_API_KEY` is present (never
 its value). Only a change there replaces an idle daemon. The **settings digest** hashes each of the relay, the devices file, the
 user's poll flag (named `review poll`) and the ntfy topic by name, and never replaces anything: a chat whose config differs says so and leaves the
 daemon alone. A shell's own `LAIN_MODEL` or the other `LAIN_*` values are in neither digest.
@@ -516,32 +516,42 @@ the token reads `epic <slug>: blocked`, and `working` again once it is answered.
 
 ## 11: A spawner restart after editing lain
 
-The first run a daemon starts boots a spawner, `<ruby> exe/lain daemon spawner`, which requires lain once and then forks each
-later run from itself, so a run starts in milliseconds instead of a boot. It watches the path, mtime and size of every file
-under `lib/` and `exe/lain`, and refuses to fork code that has changed since it booted.
+The daemon boots a spawner, `<ruby> exe/lain daemon spawner`, as it starts, before any run asks for one. The spawner requires
+lain once and then forks each run, and each cockpit pane (`cockpit-surfaces.md` §11), from itself, so a start takes milliseconds
+instead of a boot. It watches the path, mtime and size of every file under `lib/` and `exe/lain`, and refuses to fork code that has
+changed since it booted.
 
 ```bash
-lain daemon run chores; sleep 2; pgrep -f 'daemon spawner'   # 1 spawner, parent is the daemon
+lain daemon ensure; sleep 2; pgrep -f 'daemon spawner'   # 1 spawner, parent is the daemon, and no run has been asked for
+lain daemon run chores; sleep 2; pgrep -f 'daemon spawner'
 grep -E 'started a spawner|started a run' $XDG_RUNTIME_DIR/lain/daemon/daemon.trace
 ```
 
-Expect `started a spawner` once and the run's line to say `forked=true`. A 2nd `lain daemon run chores` is also `forked=true`
-and starts no 2nd spawner, and takes noticeably less time than the first (record both wall times; do not fail on them).
-The spawner's environment lacks the provider key (each fork request carries it), and its own log is `spawner.log`.
+Expect the 1st `pgrep` to print 1 pid before any run. The trace says `started a spawner` once, ahead of the run's line, and every
+run's line says `forked=true`, the first included. A 2nd `lain daemon run chores` starts no 2nd spawner. Compare the 2 runs' wall
+times (record them; do not fail on them): the 1st no longer carries a spawner boot. The spawner's environment lacks the provider
+key (each fork request carries it), and its own log is `spawner.log`. The spawner also listens on
+`$XDG_RUNTIME_DIR/lain/spawner.sock` (mode 0600) for pane requests; `ls -l` shows the socket while the spawner is up and gone once the
+daemon stops.
 
-**Edit lain, and the next run goes through a new spawner.** In the checkout the daemon was started from (a throwaway copy if the
+**Edit lain, and a new spawner takes over at once.** In the checkout the daemon was started from (a throwaway copy if the
 round must not touch the real one; run the copy's `rm .git` first per CLAUDE.md), `touch lib/lain.rb`. Then
 `lain daemon run chores`. Expect the run to start (no error to the human), the trace to say `started a spawner` again with
-a new pid for the spawner, and that run `forked=true` from the **new** spawner. The old spawner exits once the runs it forked
-have ended: `pgrep -f 'daemon spawner'` is 1 again after them. A run the old spawner forked is **not** killed by the replacement.
-Editing a file under `lib/` while 2 runs start at once costs 1 new spawner, not 2.
+a new pid for the spawner, and that run `forked=true` from the **new** spawner: the stale spawner tells the daemon so the moment a
+request reaches it, the daemon starts the fresh one without killing the old, and the request that met the stale line is asked again
+of the fresh one. The old spawner exits once the runs and panes it forked have ended: `pgrep -f 'daemon spawner'` is 1 again after
+them. Until then `spawner.sock` answers from the fresh spawner (the old one unlinked it). A run the old spawner forked is **not**
+killed by the replacement. Editing a file under `lib/` while 2 runs start at once costs 1 new spawner, not 2.
 
 **The fallbacks, each leaving a run that works:**
 
 - A spawner that never answers within 10 s (`kill -STOP` it) is killed; the trace says `the spawner did not answer in time, so
   it is killed` and the run starts by exec: `forked=false`.
-- A spawner killed outright (`kill -9`): the next run starts by exec or by a new spawner, and runs it had forked end
-  and are reported (`the spawner went before the run it forked ended` only if one was live; record its status).
+- A spawner killed outright (`kill -9`): a new spawner starts at once with no run asked for (the trace says `started a spawner`),
+  and the next run is `forked=true` from it. Runs the dead one had forked end and are reported (`the spawner went before the run it
+  forked ended` only if one was live; record its status). At most 3 spawners start in any minute, the daemon's own start
+  counting as the first: kill the 3rd one too and the trace says `the spawner keeps failing, so runs start by exec for now`; a run asked
+  meanwhile is `forked=false` and still works, and a start after the minute tries a spawner again.
 - `chmod 000` the runs directory's parent: a run is refused `no_log`, and the poll's tick fails with 1 trace line.
 
 **The poll never goes through the spawner.** It runs once in minutes and starts by exec: every `review-poll` line in the

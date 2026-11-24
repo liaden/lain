@@ -1032,6 +1032,52 @@ be a rules allow: it abstains and goes to the judge (or the human), because an a
 counts the calls the rule answered: steps 1, 2, 3 (twice) and 6 make 5, and steps 4 and 5 add none (their rules records
 are abstains). Record the count against that. Delete `$C/.cargo` before leaving.
 
+## 13: A turn of 2 gated bash calls under `auto` asks the judge for both at once *(predictions, not yet driven; a chat with a model at `auto`)*
+
+A turn used to wait one judge round trip per gated call, in turn. Under `auto`, when a turn holds 2 or more calls that need approval,
+`ToolRunner#run` starts every judge request together, and each call then takes its own verdict when its turn to run comes. Calls still
+run in order, and a verdict is taken only if it answers the request the call would make now: it is looked up by the digest of that
+request, so a call whose facts moved asks again. Only the session's own judged rung does this; a leased worker's does not. Nothing
+a verdict implies (the memo, the denial breaker, the journal) happens when it is fetched, only when it is taken, so a verdict that
+a rung or the breaker settled first is left unused and journaled as such. A `judge_prefetch` record has a `call` (named as
+`judge_ruled` names it) and `used`, and nothing else. A model that is slow to judge shows the gain best: a turn of 2 bash calls went
+from 2.11 s to 1.03 s with a judge that takes 1 s a request.
+
+**Known limit, do not file it.** The preview builds its request from the runner's context, so a command rewritten before the
+`ParsedCommand` layer, the built-in restoration of the launching identity included, asks the judge a different question from the
+one the preview sent. It misses: the call asks fresh, and the turn pays what it paid before, plus 1 wasted request.
+
+Use the §12 fixture and level (`checkout auto`). Pick 2 commands no rule settles, such as `sh -c 'echo one > one.txt'` and
+`sh -c 'echo two > two.txt'`, and first confirm in 2 single-call turns that each journals a `"rung":"auto"` `escalation` record: a
+command a rule settles tests nothing here.
+
+1. **Both judged at once, run in order.** Ask for both calls in 1 turn (`Use the bash tool twice in this turn, in this order: ...`).
+   Expect 2 `"rung":"auto"` records with a verdict each, 2 `judge_prefetch` records with `used: true`, and the 2 runs in the order
+   asked (`exec_record` order, and `one.txt` is older than `two.txt`). The HUD shows both calls judged. The 2nd verdict is taken as
+   soon as the 1st call ends, not 1 judge latency later: compare the timestamps of the 2 `escalation` records against the 1st call's
+   `exec_record`, and record the turn's wall time beside the same 2 commands asked in 2 separate turns; do not fail on a number.
+2. **A call a rule settles first.** Ask for `cat README.md` and 1 judged call in 1 turn. The `cat` is a `"rung":"rules"` allow, so
+   the request started for it is unused: expect a `judge_prefetch` record with `used: false` for it, and `used: true` for the other.
+   Nothing in the result or the pane shows the unused request.
+3. **Facts that moved.** Ask for `sh -c 'echo hi > f.txt'` and then `sh -c 'cat f.txt > g.txt'` in 1 turn. The 2nd call sees a tree the
+   1st changed. Either outcome is right (`used: true`, or `used: false` and a fresh judge request for it); record which, and check
+   that the call that ran is the call that was judged.
+4. **Under `ask`, nothing is prefetched.** `/mode ask`, then the step 1 turn. Both calls park in turn, the first and then the
+   second, and the journal holds no `judge_prefetch` record. Answer `y` to both.
+5. **A stop while a request is in flight.** Under `auto`, send the step 1 turn and press Ctrl-C at once. The pane prints no
+   `Task may have ended with unhandled exception` and no backtrace, the next prompt comes up, and no `judge_prefetch` record is
+   written after the stop.
+6. **A judge that fails.** Only if the judge runs on a model you can make fail without taking the chat's own down; otherwise mark it
+   not driven and leave it to `spec/lain/approval/judge_prefetch_spec.rb`. With the judge failing, the step 1 turn falls back as a
+   fault does: each call parks for a human, no call runs unanswered, and the journal holds a `used: false`
+   record for each failed fetch, never a verdict.
+7. **The known limit.** Run a command the identity layer rewrites (a `git commit` under a configured launching identity) with a 2nd gated
+   call in the same turn. Expect `used: false` for the rewritten call and a fresh `"rung":"auto"` record for it. Record the extra
+   latency; file nothing.
+
+**Wrong looks like:** a call that runs on a verdict made for another command; a `judge_prefetch` record under `ask` or after a
+stop; 2 calls out of order; a record that carries the command text unmasked, or a fault's cause.
+
 ---
 
 ## What this scenario does not cover

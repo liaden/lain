@@ -137,6 +137,18 @@ Four consequences for code on either side:
 The case for `async` fibers over threads or Ractors, and the measurements behind
 the shellout and flood decisions, are in [`docs/devs/concurrency.md`](concurrency.md).
 
+**What a launch spends was cut in 6 places.** Every lain process starts with the heap sizes measured for it
+(`Lain::HeapEnv::VALUES`, 3 `RUBY_GC_HEAP_*_INIT_SLOTS` values): the installed shim exports them (`bin/install-shim` reads them from
+that file, since a shebang never applies to a shim that runs `ruby exe/lain`), as do `PaneCommand` for the cockpit's panes and
+`Daemon::Launch` for the daemon and so for every run, and a caller's own value wins. `Confine::Probe` runs its 3 layer checks in
+threads and joins them, journaling after the joins. The daemon's build digest hashes the binary with blake3
+(`Ext.blake3_hex`). `Sensitivity::Policy#digest` is the one digest of what `classify` reads (rules, read roots, epic home, taint and
+the classifier), and with a source stamp over the lain files that hold the built-in tables it keys the history pointer file,
+`$XDG_STATE_HOME/lain/history/<project>/pointers-<digest>.json`: blob ids and names, never a value, written by temp file and rename.
+A later launch reuses the ids while the tips are unmoved, classifies only new commits' paths when they moved (read from
+`git log --raw`, which sees a blob copied into a new path), and rescans in full for a shallow or partial repository or a damaged file.
+`InputSocket#welcome` nudges its publisher, so a pane that attaches gets its prompt at once instead of at the next tick.
+
 ## Data flow
 
 The design turns on the difference between what is sent to the model and what is stored in the
@@ -778,6 +790,18 @@ below it. `bypass` takes `Escalation::Bypass` and approves what the rules left o
 chat starts in `auto`; `Mode.new` itself still defaults to `ask`, and `/mode !` resets to `ask`. A
 scope never changes the toolset, so a flip cannot move the tool block a prompt cache keys on.
 
+Under `auto`, a turn of 2 or more calls that need approval has its judge requests started together: `ToolRunner#dispatch_runs` asks
+the `Switchboard`'s `Approval::JudgePrefetch` to start one request per such call, with `Judged#inquiry` building the request the
+judged rung would make (a bash call is previewed through its own `ParsedCommand`, so its disclosure matches the gate's). The calls
+still run in order, and each reaches the judged rung as before, which takes the fetched verdict only if it is keyed by the digest of
+the request it would make now; a call whose facts moved asks again, and the unmatched fetch is stopped. Nothing a verdict implies
+(the memo, the denial breaker, the journal) happens at fetch, so a call a rule settled first or a breaker that tripped leaves its
+verdict unused. Every unused or failed fetch is journaled as `judge_prefetch` (`call`, `used: false`), a used one after it is
+awaited, and a stop cancels what is in flight and writes nothing. Only the session's own judged rung prefetches; a leased worker's
+resolves programs through another `PATH`, and a child gets `JudgePrefetch::NONE`. A command rewritten before `ParsedCommand`,
+including the built-in identity restoration, previews a different request and misses. A turn of 2 bash calls with a 1 second judge
+went from 2.11 s to 1.03 s.
+
 **Triage is not a shell boundary.** It reads the words of a term `Shell::Verdict` parsed, and a
 verdict that abstains leaves it nothing to read, so quoted paths, redirects, globs, `sudo`, `cd /etc
 && cat shadow` and the like reach `bypass` unchecked. The parts of that gap the plan closed:
@@ -1197,6 +1221,24 @@ The arms, recorded in the session header's `arms` key when on (`CLI::Arms`):
 `qa-lain bench arms` defaults `--confine` to `off` (it takes `off`, `reader` or `workspace`) and always runs `--tripwire off`.
 Resolution and the env scrub are not arms: they run in every session.
 
+**Per-call gates run once per round or once per change, not once per call.** A `Tool` answers `side_effects?` (true unless it says
+otherwise; the read tools say false), and `Agent::BeforeEffect` is the list of hooks `ToolRunner` runs after approval and the
+toolset identity check, just before a call with side effects runs. A raising hook answers an error result and the call does not run;
+a child's agent gets the same hooks through `Subagent::Seam`. The first hook primes the round's snapshot: `ToolDelivery#perform`
+arms the round (`SnapshotSlot#arm`), the first prime stages the shadow-git baseline once under a lock that sibling fibers wait on,
+and a prime outside an armed round does nothing. A round that cannot write therefore stages nothing, and `/undo` finds nothing in
+it. Bash primes through `Exec::Priming`, wrapped around any exec but `Sandboxed` and, for `Sandboxed`, around its profiles, and skips
+the prime only when the chosen profile is confined and none of its write directories is at, under or above the slot's root. The
+inputs of a call's secret handling are kept between calls, each by checking its own stamps on every ask, with no plan object
+carried from approval to run: `Confine::MaskList` lists the project again only when a directory under the root, the git index or the
+root's own `.git` moved (a stamp inside the clock's racy window counts as moved); `Secrets::Remembered` keeps a built secret set
+while the child environment, the history's ref stamps (`HistoryLiterals::Fingerprint`, stat stamps rather than hashes) and a digest
+of the decrypted credential leaves are unmoved; and `Sensitivity::ScanInput` carries the regions found in an output, so the layers
+that scan it share 1 detection. Every git call over the project root goes through `Isolation::WalkedCheckout`, which passes
+`--git-dir` and `--work-tree` for the repository the walk found, because git reads `core.worktree` and `core.bare` from a config the
+workspace may have written; a scan in `walked_checkout_spec` names the few sites that deliberately do not (the clone a lease cuts, which a pin would break, and
+those that open a git directory or a lease's own clone).
+
 ## The secret boundary
 
 The split is forced by *when the answer is available*: a path classifier can answer before a file
@@ -1423,6 +1465,19 @@ list would under-mask without saying so. An over-masked region is named for the 
 (`over-masked: <shape> could not be scanned to the end`) and can be released like any other.
 Two shapes, the openai-style api key and the credential literal assignment, still scan in
 quadratic time on 1 long line without reaching a limit.
+
+The decisions about those candidates are made in Rust too, in 1 call per scan. `RustShapes.decider` compiles once what
+`Regions.pattern_candidates` used to decide in Ruby: which match qualifies, the value group, references and unquoting, and the
+entropy judgements (`high?`, `predictable?`, `secret_shaped?`, reached through `Lain::Ext::Regions::Decider`). The entropy itself is
+`Lain::Ext::Entropy` (`ext/lain/src/entropy.rs`), and finding where a known secret recurs in a text is `Lain::Ext::Recurrences.find`
+(`ext/lain/src/recurrences.rs`), a first-byte search per needle for a short text and 1 Aho-Corasick pass once the text bytes times
+needles pass 65,536, the crossover measured. A shape with a required literal (the key prefixes) is skipped when its literal is
+absent from the text, through 1 case-insensitive automaton built at compile time; the shapes with no literal always run, so a
+lockfile gains only about 7%, and a single-pass scan of the plain shapes was measured at 5 to 6% of the whole detect and not
+built. Span merging and masking are linear in the span count. Ruby's answers were frozen into `ext/lain/corpus/{detect,
+recurrences,entropy}.ndjson` before any of it moved, and the Rust agrees with them byte for byte; `entropy.rs` and `recurrences.rs`
+are in the mutants run. The lockfile row of `bin/hot-path-bench` (`mask_lockfile_100k`) fell to 0.46 of its base from the entropy
+move alone.
 
 Each `bash`, `read_file`, `grep` and `memory_read` result that held an over-masked region
 journals 1 `over_masked` record per shape, naming the tool, the shape and the count of spans,
@@ -1893,6 +1948,17 @@ path from the same session file, so they can never name different files.
 `Journal` (`lib/lain/journal.rb`) is the NDJSON writer: one event per line, synchronous, under
 a mutex, on its own fd, never stderr. A serialization failure is caught and replaced in-line
 with a self-describing `journal_error` record rather than tearing a line or dropping the event.
+
+The chronicle's journal is opened with `fsync: :on_sync`: records are written, not synced one by one, and `Journal#sync` makes
+every record since the last sync durable with 1 fsync. `CLI::Chronicle#sync` runs after a request is written and before it
+goes to the provider (`SyncedRequest`), before any call with side effects runs (a before-effect hook, `Agent::BeforeEffect`), and
+when the repl's line is done and the chat waits on the human, so a turn costs at most 2 fsyncs instead of 1 per record. A failed
+fsync is kept, raises `Journal::Unsynced` on every later record and sync, and ends the chat with the stop line rather than running
+past a record the disk refused; `Conductor#close` rescues it once. The `.wal` empties on the same rhythm: the main agent's
+`turn_landed:` hook (attached by `Wiring`, outside `defer_stop`) marks its turn, and the sync that follows calls
+`ResponseWal#landed`, which truncates the file under the WAL's monitor only when no frame is streaming and no frame of another
+fiber is closed but unrecorded and not yet durable. A child never truncates, and a sync that raised never does. `Journal.records(type:)`
+skips lines that do not name the type before parsing them.
 
 `SessionRecord` (`lib/lain/session_record.rb`) defines the on-disk shape written *through* that
 journal: a `session` header written first with no head (open), then one `turn` record per
@@ -2546,12 +2612,20 @@ no run is live; otherwise `Daemon.ensure` says what it waits for and keeps the o
   project is first polled at the tick after its chat registers.
   A tick while the last poll of that root still runs is skipped, and a tick the daemon was too busy to take is
   dropped, not repeated.
-- The spawner (`spawner.rs`, `lib/lain/daemon/spawner.rb`). The first run boots a `lain daemon
-  spawner` Ruby process, which `require`s lain once and then forks each run from itself, reading JSON
-  lines on its stdin. A fork answers in about 40 milliseconds against about 700 for a fresh `exe/lain`
-  boot. It forks only while it has 1 thread. When lain's own files change it answers `stale`, the
-  daemon starts the next run by exec and replaces the spawner, and a start the spawner does not answer
-  within 10 seconds is made by exec too.
+- The spawner (`spawner.rs`, `lib/lain/daemon/spawner.rb`). The daemon boots a `lain daemon
+  spawner` Ruby process as it starts (`Supervisor::warm`), before any run asks for one. It `require`s lain once and then forks each
+  run from itself, reading JSON lines on its stdin. A fork answers in about 40 milliseconds against about 700 for a fresh `exe/lain`
+  boot. It forks only while it has 1 thread. It also binds `$XDG_RUNTIME_DIR/lain/spawner.sock` (Linux only, mode 0600) in the same
+  `select` loop, where `exe/lain-pane` sends a pane's terminal as a descriptor with a request; the spawner forks the program onto it,
+  after the program waits for the client's go line. A pane's waiter leaves the spawner's process group, so the daemon's kill of that
+  group does not take a live pane, and the spawner's exit reports cover run pids only. A pane is forked only for the same `exe/lain`,
+  the same Ruby and the same Ruby build as the client's, so another install is answered `stale` to that client alone, and the client
+  execs its own fallback, which is also what happens with no daemon, `LAIN_DAEMON=off`, a bare or relative launcher, a non-Linux host
+  or any client-side failure. When lain's own files change, the spawner closes and unlinks the pane socket and writes an unsolicited
+  `stale` line; the daemon starts a fresh spawner at once without killing the old, which drains its runs and panes, and asks the
+  pending request again of the fresh one. At most 3
+  spawners start in a minute, after which runs start by exec. A start the spawner does not answer within 10 seconds is made by exec
+  too.
 
 The daemon's local socket reaches every process running as the user, so what a caller can do is the
 boundary. It can register itself, publish items stamped with its own registration, and send an offer.

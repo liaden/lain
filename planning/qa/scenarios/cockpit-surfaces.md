@@ -1541,7 +1541,8 @@ tmux -L "$QA_SOCK" display-message -p -t "$chat" '#{pane_start_command}' | grep 
 tmux -L "$QA_SOCK" capture-pane -p -t "$chat" | grep -c -e 'No such file' -e 'command not found'     # must read 0
 ```
 
-Every run: the session exists, all 3 panes read `dead=0`, and the input pane draws `you>` and the HUD line (§0 check
+On a Linux box with the daemon on, and a launcher spelled by an absolute path, `pane_start_command` is the pane client's recipe (§11)
+rather than a bare `exec`: the grep's first word is then the Ruby, and the launcher is the word after `--`. Every run: the session exists, all 3 panes read `dead=0`, and the input pane draws `you>` and the HUD line (§0 check
 3). In b, c and d the `exec` word names an **absolute** path ending `/exe/lain`; in a it may too, since the
 fix expands every spelling that holds a `/`. **Wrong looks like:** `dead=1 status=127` on the chat pane in b, or a
 chat pane whose scrollback reads `exe/lain: No such file or directory`. `pane_start_command` prints the exact string
@@ -1659,3 +1660,52 @@ so the file has no `session_closed` and its writer is dead (`lain sessions` list
   print no hint, because the chat is not starting fresh.
 - **Unhappy path 5, a home that cannot resolve.** Launch with `HOME=/`. The launch must still come up, with no hint and no
   error from the hint path; a hint must never stop the launch it decorates.
+
+## 11: Panes forked from the warm spawner, and the exec fallback when it cannot *(predictions, not yet driven; Linux, a built `lain-daemon`, no model turn needed to see the panes)*
+
+`lain up` used to boot a fresh Ruby in each of its panes (about 1.4 s for the chat pane's prompt). The daemon now keeps a warm
+spawner (`daemon.md` §11), and a pane started by an absolute launcher on Linux runs `exe/lain-pane <spawner socket> -- <exe/lain> <args>`,
+a small client that hands the spawner its terminal and asks for the program to be forked there. The measured gain on this box was
+2.17 s to 1.38 s from `lain up` to the first `you>` (median of 5 runs each). Whatever goes wrong, the pane is started by exec exactly
+as before, so the check on every arm is that the cockpit comes up and types.
+
+The spawner forks only when its own `exe/lain`, its Ruby and its Ruby's build all equal the client's: a daemon another checkout or
+another Ruby started answers stale, and the client execs its own fallback. Only an absolute launcher path is forked, never a bare
+`lain` or a relative `exe/lain`. macOS panes always exec; that is by design here, and a Mac round marks this section not driven.
+
+Use a sandbox whose `XDG_RUNTIME_DIR` is the round's own (`daemon.md`: never meet the user's daemon), `lain daemon ensure` first, and
+a fresh tmux server sized per `method.md`.
+
+1. **Forked.** `"$LAIN_REPO/exe/lain" up "$P" --session lain-qa --socket "$QA_SOCK"` against the warm daemon. `pane_start_command` of the
+   chat and input panes names `exe/lain-pane` and the spawner's `spawner.sock`. The pane programs are grandchildren of the spawner:
+   `ps -o pid,ppid,args -p <pane program pid>` shows a parent that is a `lain daemon spawner` waiter, and the program's own argv
+   still reads `... exe/lain daemon spawner` because a fork keeps its parent's argv (known, not a finding).
+2. **It is a real terminal.** In the input pane type a line: it reaches the chat. `Ctrl-C` twice during a reply stops it, and the
+   journal holds `run_interrupted` with `interrupted`. Resize the tmux window: the chat's rules redraw at the new width. `/quit`
+   leaves both panes dead with status 0. These are the same checks an exec'd pane passes; a forked pane that cannot do one is the defect.
+3. **Environment and fds.** `tr '\0' '\n' < /proc/<chat pid>/environ` holds a variable exported in the launching shell, exactly as an
+   exec'd pane does. `ls -l /proc/<chat pid>/fd` shows no socket or pipe shared with the spawner (no `spawner.sock`, no stdin pair).
+4. **Time, recorded not failed.** Time `lain up` to the first `you>` with the daemon warm, then after `lain daemon stop` (every pane by
+   exec). Repeat 3 times each, and record the medians beside the load.
+5. **No daemon.** After `lain daemon stop`, and again with `LAIN_DAEMON=off`: the cockpit comes up with 3 live panes, the chat pane's
+   process is `ruby .../exe/lain chat ...` started by exec, and the start command is the bare `exec <launcher> ...` of §9.
+6. **A spawner killed under the cockpit.** `kill -9` the spawner, then `lain up` in a new session: the panes come up (by exec if the
+   client finds no socket, or from the replacement spawner that the daemon starts at once). Record which. Panes already running
+   from the dead spawner keep running until quit.
+7. **A spawner that never answers.** `kill -STOP` the spawner and `lain up`. Each pane waits about 2 s, then starts by exec, and there
+   is exactly 1 chat program per pane: `pgrep -fc 'exe/lain chat'` reads 1. `kill -CONT` afterward. **Wrong looks like:** 2 chats in
+   a pane (the late-pid case: the client gave up while the spawner went on and forked), or a pane that never starts.
+8. **Another install is not forked.** Start the daemon from checkout A, then `lain up` from a second checkout B (absolute path, a
+   different `exe/lain`), and again with a different Ruby on `PATH` for the launching shell. Both cockpits come up, started by
+   exec, and no pane of B is a child of A's spawner. Then `touch lib/lain.rb` in A and `lain up` from A: the stale spawner is
+   replaced and the panes still come up.
+9. **A relative or bare launcher.** `cd $LAIN_REPO && exe/lain up .` (relative) and the installed `lain` shim (bare): both cockpits
+   come up by exec, with no `exe/lain-pane` in the start command.
+10. **Closing.** `tmux kill-window` on a forked cockpit leaves no `exe/lain chat` or input process behind (`pgrep -f 'exe/lain (chat|input)'`
+    prints nothing within a few seconds), and the spawner is still running and answers the next `lain up`.
+
+**Wrong looks like:** a pane with no controlling terminal (no job control, Ctrl-C ignored, a prompt that never draws); a pane that
+cannot resize; a child holding the spawner's sockets; a forked pane for a program the spawner should have refused (another checkout's);
+a cockpit that does not come up because the spawner was not there.
+
+**Known gap, record, do not file:** a forked pane's `ps` argv names the spawner, not the program.
