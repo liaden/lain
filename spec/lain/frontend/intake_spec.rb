@@ -359,11 +359,32 @@ RSpec.describe Lain::Frontend::Intake do
     end
   end
 
+  describe "a word the real [y/N] prompt does not offer" do
+    it "is named as not an answer, beside what the prompt takes" do
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { command: "rm -rf /tmp/x" })
+      pending = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 })
+      asked = Lain::Frontend::ApprovalPolicy::Asked.new("approve? [y/N] ", pending)
+      answer = Sync do |task|
+        task.async do
+          pumped_until(task) { rail.published.generation == 1 }
+          rail << line("network", 1)
+          pumped_until(task) { rail.published.generation == 2 }
+          rail << line("n", 2)
+        end
+        rail.read(:approval, asked)
+      end
+
+      expect([answer, screen.said]).to eq(
+        ["n", [[:note, 'The reply "network" decides nothing, so nothing was decided. This prompt takes y or n']]]
+      )
+    end
+  end
+
   describe "a prompt that explains why it refused a line" do
     it "has the explanation said in place of a held line" do
       asked = Class.new(String) do
         def takes?(line) = line == "n"
-        def refused = yield "only n answers"
+        def refusing(_line) = yield "only n answers"
       end.new("[y/N] ")
       Sync do |task|
         task.async do
@@ -1127,7 +1148,7 @@ RSpec.describe Lain::Frontend::Intake do
       it "does not say what answers the prompt after a control command typed at it has run" do
         asked = Class.new(String) do
           def takes?(line) = %w[y n].include?(line)
-          def refused = yield("this prompt takes y or n")
+          def refusing(_line) = yield("this prompt takes y or n")
         end.new("[y/N] ")
         Sync do |task|
           task.async do

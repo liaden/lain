@@ -20,6 +20,10 @@ RSpec.describe Lain::Frontend::Intake::Offer do
     expect(yielded(:refused)).to eq(["lain queue: Enter opens #{line}, x drops it; what you typed waits at you>"])
   end
 
+  it "says the same when told the refused line" do
+    expect(yielded(:refusing, "maybe")).to eq(yielded(:refused))
+  end
+
   it "says it is waiting while another prompt holds the terminal" do
     expect(yielded(:queued)).to eq(["lain queue: a review offer waits behind the prompt in front of you"])
   end

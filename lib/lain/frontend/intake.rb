@@ -463,7 +463,7 @@ module Lain
       # held; a `/`-line is held, since it is meant for `you>`.
       def refused(text, line, answering: false)
         text.respond_to?(:withhold) ? text.withhold(line) : retain(line, answering)
-        text.refused { |note| @screen.render_note(note) } if text.respond_to?(:refused)
+        text.refusing(line) { |note| @screen.render_note(note) } if text.respond_to?(:refusing)
       end
 
       def retain(line, answering) = answering && !line.lstrip.start_with?("/") ? @history.remember(line) : keep(line)

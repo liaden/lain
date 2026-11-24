@@ -28,6 +28,10 @@ module Lain
         # @yieldparam note [String] what does answer the offer
         def refused = yield("lain queue: Enter opens #{@line}, #{DROP} drops it; what you typed waits at you>")
 
+        # @param _line [String] what was typed; the offer says the same whatever it was
+        # @yieldparam note [String] what does answer the offer
+        def refusing(_line, &block) = refused(&block)
+
         # @yieldparam note [String] the line saying this offer waits its turn
         def queued = yield("lain queue: a review offer waits behind the prompt in front of you")
 

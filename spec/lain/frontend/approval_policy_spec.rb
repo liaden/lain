@@ -1157,6 +1157,41 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       expect(said).to eq(["this prompt takes y or n"])
     end
 
+    it "says the word is not an answer, then what the prompt takes" do
+      said = []
+      asked.refusing("network") { |note| said << note }
+
+      expect(said).to eq(['The reply "network" decides nothing, so nothing was decided. This prompt takes y or n'])
+    end
+
+    it "clips a long refused line to one line" do
+      said = []
+      asked.refusing("word " * 200) { |note| said << note }
+
+      expect(said.first).to match(/\AThe reply ".{1,320}" decides nothing/).and(satisfy { !_1.include?("\n") })
+    end
+
+    it "does not echo a reply shaped like a credential, and says it was withheld" do
+      said = []
+      asked.refusing("sk-#{"a" * 24}") { |note| said << note }
+
+      expect(said).to eq(["The reply (withheld, it looks like a credential) decides nothing, so nothing was decided. " \
+                          "This prompt takes y or n"])
+    end
+
+    it "says a /command is held for you>, where the prompt takes y or n" do
+      said = []
+      asked.refusing("/goal off") { |note| said << note }
+
+      expect(said).to eq(['"/goal off" is held for you>, so nothing was decided. This prompt takes y or n'])
+    end
+
+    it "words an unread reply as Epic::GateReply.again words an unheard one" do
+      again = Lain::Epic::GateReply.again(Lain::Epic::Gate::Unheard.new(words: "network"), "ok?")
+
+      expect(again).to start_with(format(described_class::UNHEARD, words: "network".inspect))
+    end
+
     it "does not take a /command, leading blanks or not" do
       expect(["/goal off", "  /approve"].map { |line| asked.takes?(line) }).to eq([false, false])
     end
@@ -1392,7 +1427,8 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       answer = ask_with("network", "n")
 
       expect([answer, rail.held_lines, screen.said])
-        .to eq(["n", [], [[:note, "this prompt takes y or n"]]])
+        .to eq(["n", [],
+                [[:note, 'The reply "network" decides nothing, so nothing was decided. This prompt takes y or n']]])
     end
 
     # Scenario: a slash command still works

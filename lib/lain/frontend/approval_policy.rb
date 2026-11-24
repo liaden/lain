@@ -54,6 +54,14 @@ module Lain
       REFUSED_NETWORK = "this prompt takes y, n or network"
       REFUSED_SECRETS = "this prompt takes y, n, network or secrets"
 
+      # Must read as {Epic::GateReply.again} reads, so a reply nobody can read is refused in the same words at
+      # a gate and at this prompt; the approval_policy spec pins the two together.
+      UNHEARD = "The reply %<words>s decides nothing, so nothing was decided."
+      HELD = "%<words>s is held for you>, so nothing was decided."
+      WITHHELD = "(withheld, it looks like a credential)"
+      CREDENTIAL_SHAPES = CredentialPatterns.for(:write)
+      private_constant :CREDENTIAL_SHAPES
+
       ANSWERS = "[y/N] "
       NETWORK_ANSWERS = "[y/N/network] "
       SECRETS_ANSWERS = "[y/N/network/secrets] "
@@ -150,6 +158,14 @@ module Lain
                 end)
         end
 
+        # Yields {#refused}'s note led by what became of the line, so a word the
+        # prompt does not offer is named rather than silently held.
+        #
+        # @param line [String] what the human typed
+        def refusing(line)
+          refused { |note| yield "#{said(line)} #{note.upcase_first}" }
+        end
+
         # Told by the {Intake} when this prompt is drawn, which is when the
         # call's approval window starts running.
         def drawn = @pending.drawn
@@ -162,6 +178,16 @@ module Lain
         def about = @pending
 
         private
+
+        # A credential pasted at a prompt is never echoed, the history's own rule ({Intake::Discretion}).
+        def said(line)
+          return format(UNHEARD, words: WITHHELD) if credential?(line)
+
+          words = ::Lain::Epic::GateReply.clipped(line.strip).inspect
+          format(line.lstrip.start_with?("/") ? HELD : UNHEARD, words:)
+        end
+
+        def credential?(line) = CREDENTIAL_SHAPES.each_value.any? { |shape| line.b.match?(shape) }
 
         def decided_elsewhere? = @pending.decided?
 

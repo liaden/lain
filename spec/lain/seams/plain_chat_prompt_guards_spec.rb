@@ -793,8 +793,8 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.typed
         terminal.await(PlainChatPromptGuards::APPROVAL)
         terminal.type("please also fix the tests\r")
-        terminal.await(/this prompt takes y or n/)
-        terminal.await_asked_again_after("this prompt takes y or n")
+        terminal.await(/This prompt takes y or n/)
+        terminal.await_asked_again_after("This prompt takes y or n")
 
         expect(terminal.verdicts).to be_empty
         expect(terminal.text).not_to include("held as your next prompt")
