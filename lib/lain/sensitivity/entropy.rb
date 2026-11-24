@@ -49,12 +49,19 @@ module Lain
       # A `name` group is the part a person chose, so it is judged as words.
       # The bare huggingface run is for a token that starts inside a repo name
       # cut at its dot (`models--Qwen--Qwen2.5-7B-Instruct`).
+      #
+      # A forge's `blob/<sha>` permalink names a public commit, and source comments cite
+      # them by the hundred; a compiler's `/rustc/<sha>/library` is the std source path
+      # every Rust binary embeds. The trade: a 40-hex key right after a `blob` segment
+      # is let through, so a permalink reads whole.
       CONTENT_ADDRESSED = [
         [/\Anix\z/, /\Astore\z/, /\A[0-9a-df-np-sv-z]{32}-(?<name>.+)\z/].freeze,
         [/\Agit\z/, /\Aobjects\z/, /\A[0-9a-f]{2}\z/, /\A(?:[0-9a-f]{38}|[0-9a-f]{62})\z/].freeze,
         [/\Aoverlay2\z/, /\A[0-9a-f]{64}\z/].freeze,
         [/\A(?:models|datasets|spaces)--(?<name>[\w-]+)\z/, /\Asnapshots\z/, /\A[0-9a-f]{40}\z/].freeze,
-        [/\Asnapshots\z/, /\A[0-9a-f]{40}\z/].freeze
+        [/\Asnapshots\z/, /\A[0-9a-f]{40}\z/].freeze,
+        [/\Ablob\z/, /\A[0-9a-f]{40}\z/].freeze,
+        [/\Arustc\z/, /\A[0-9a-f]{40}\z/].freeze
       ].freeze
       HEX = /\A[0-9a-fA-F]+\z/
       # md5, sha1, sha256 and sha512 widths, printed lowercase by every tool

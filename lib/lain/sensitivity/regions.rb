@@ -169,8 +169,25 @@ module Lain
       CALL_ARGUMENT = /[&*:]?(?:[A-Za-z_]\w{0,#{CredentialPatterns::SUBSTANCE_LENGTH - 2}}|
                        _?#{NAME_PIECE}(?:_#{NAME_PIECE}){1,2}|
                        _?#{SHORT_SNAKE}(?:(?:::|\.|->)#{SHORT_SNAKE})+)(?:\[\w{0,4}\])?/x
-      CALL_VALUE = /\A#{CALLEE}\((?:#{CALL_ARGUMENT}(?:,[ \t]*#{CALL_ARGUMENT})*)?
+      INVOCATION = /\A#{CALLEE}\((?:#{CALL_ARGUMENT}(?:,[ \t]*#{CALL_ARGUMENT})*)?
                     (?:,|\)(?:\.#{SNAKE_NAME}\(\))*[?;]*)?\z/x
+      # Code that assigns to a variable named for a token is not a secret: a path of lowercase names, as
+      # `std::string` and `segment.tokens[i]` are. A name is letters and underscores with at most 2
+      # trailing digits, so a hex run, a mixed-case run and a quoted literal are none. A bare word and
+      # a lone dotted pair are not code, since a passphrase can be either: a dotted path needs a `::`
+      # or `->` link, a call or a subscript of at most 3 letters or 4 digits. A call's argument must itself
+      # be such a path, so `read_token(hunter2pass)` is still found.
+      CODE_PIECE = /[a-z_]{1,24}\d{0,2}/
+      CODE_STRONG = /(?:(?:::|->)#{CODE_PIECE}|\[(?:[a-z]{1,3}|\d{1,4})\])/
+      CODE_DOTTED = /\.#{CODE_PIECE}/
+      CODE_LINK = /(?:#{CODE_STRONG}|#{CODE_DOTTED})/
+      CODE_LINKED = /#{CODE_PIECE}#{CODE_DOTTED}*#{CODE_STRONG}#{CODE_LINK}*/
+      CODE_PATH = /(?:#{CODE_LINKED}|#{CODE_PIECE})/
+      CODE_CALL = /\((?:#{CODE_LINKED}(?:,#{CODE_LINKED})*)?\)/
+      CODE_TAIL = /[;,){}]*/
+      CODE_VALUE = /\A(?:[({*&]+#{CODE_PATH}(?:#{CODE_CALL})?|#{CODE_LINKED}(?:#{CODE_CALL}(?:(?:\.|->)#{CODE_PATH})?)?|
+                    #{CODE_PIECE}#{CODE_DOTTED}*#{CODE_CALL}(?:(?:\.|->)#{CODE_PATH})?)#{CODE_TAIL}\z/x
+      CALL_VALUE = Regexp.union(INVOCATION, CODE_VALUE)
       # `.b` returns a NEW, MUTABLE String, so `frozen_string_literal` does not
       # reach this one and it has to be frozen by hand.
       BOM = "\xEF\xBB\xBF".b.freeze

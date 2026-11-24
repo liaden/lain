@@ -228,4 +228,42 @@ RSpec.describe Lain::Sensitivity::Entropy do
       end
     end
   end
+
+  describe "public tokens a source tree and a toolchain listing hold" do
+    let(:sha) { "a09a35458c702b33eeacc393d103063234e8bc28" }
+
+    it "finds no region in a commit permalink comment" do
+      text = "// ref: https://github.com/openai/whisper/blob/#{sha}/whisper/decoding.py#L480-L493\n"
+
+      expect(Lain::Sensitivity::Regions.detect(text)).to be_empty
+    end
+
+    it "guards that a toolchain bin listing stays free of regions" do
+      text = "/home/alice/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin:\ncargo\ncargo-clippy\nrustc\n"
+
+      expect(Lain::Sensitivity::Regions.detect(text)).to be_empty
+    end
+
+    it "still finds the same hex in a url that is not a blob permalink" do
+      text = "// ref: https://example.com/openai/whisper/keys/#{sha}/whisper/decoding.py#L480-L493\n"
+
+      expect(Lain::Sensitivity::Regions.detect(text)).not_to be_empty
+    end
+
+    it "still finds the same hex behind a secret's keyword" do
+      expect(Lain::Sensitivity::Regions.detect("api_secret = #{sha}\n")).not_to be_empty
+    end
+
+    it "finds no region in a rust std source path pinned to a compiler commit" do
+      text = "/rustc/#{sha}/library/core/src/str/pattern.rs\n"
+
+      expect(Lain::Sensitivity::Regions.detect(text)).to be_empty
+    end
+
+    it "still finds the same hex in a path that is not under rustc" do
+      text = "/opt/vendor/#{sha}/library/core/src/str/pattern.rs\n"
+
+      expect(Lain::Sensitivity::Regions.detect(text)).not_to be_empty
+    end
+  end
 end

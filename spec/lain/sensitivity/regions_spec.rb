@@ -1807,4 +1807,49 @@ RSpec.describe Lain::Sensitivity::Regions do
       expect(spans("<redacted:1>#{first}", ["<redacted:1>#{first}", first])).to eq([[12, 24]])
     end
   end
+
+  describe "a code assignment to a variable named for a token" do
+    [
+      "using token = std::string;",
+      "const auto & token = segment.tokens[i];",
+      "batch.token    = (whisper_token *  ) malloc(sizeof(whisper_token));",
+      "const auto token   = vocab.id_to_token.at(pairs[i].second);",
+      "auto & seq = ctx->decoders[best_decoder_id].sequence; token = seq.tokens[n];"
+    ].each do |line|
+      it "finds no region in `#{line}`" do
+        expect(detect("#{line}\n")).to be_empty
+      end
+    end
+
+    it "still finds a quoted issuer-shaped literal" do
+      expect(detect("token = \"ghp_aB3dE5gH7jK9mN1pQ3sT5vX7yZ1bC3eF5hJ7\";\n")).not_to be_empty
+    end
+
+    it "still finds a random run with no code shape" do
+      expect(detect("token = #{secret};\n")).not_to be_empty
+    end
+
+    it "still finds a hex key of 40 characters ending in a semicolon" do
+      expect(detect("token = 9f0b9fca089cc2c6396a4ccf0123456789abcdef;\n")).not_to be_empty
+    end
+
+    {
+      "a long lowercase pair joined by a dot" => "token = abcdefghijklmnop.qrstuvwx\n",
+      "a short word pair joined by a dot and ended with a semicolon" => "password = hunter.two;\n",
+      "an underscored pair joined by a dot" => "api_secret = xkq_wzp.mrt_vbn;\n",
+      "a 2-piece path with a 6-character subscript" => "token = foo.bar[kJ8fQ2]\n",
+      "a path with a 4-letter subscript" => "token = foo.bar[abcd]\n",
+      "a path with a 5-digit subscript" => "token = foo.bar[12345]\n",
+      "a passphrase of 3 dotted words" => "token = correct.horse.battery;\n",
+      "a random lowercase chain of 4 dotted names" => "password = xkqwzp.mrtvbn.hgfdsa.qwerty\n"
+    }.each do |what, line|
+      it "still finds #{what}" do
+        expect(detect(line)).not_to be_empty
+      end
+    end
+
+    it "still finds a plain lowercase word, which a passphrase can be" do
+      expect(detect("token = hunter2pass\n")).not_to be_empty
+    end
+  end
 end
