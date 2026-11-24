@@ -6,7 +6,7 @@ module Lain
       # Interprets a {Effect::ToolCall} by actually running the tool the env
       # carries.
       #
-      # It holds no {Lain::Toolset} and resolves no name: {Agent::ToolRunner}
+      # It holds no `Lain::Toolset` and resolves no name: {Agent::ToolRunner}
       # resolves the tool and hands that object to every layer of the stack and
       # then to this, calling it only if the name still resolves to that same
       # object. What a gate authorized is what runs here as long as the gate is
@@ -16,7 +16,7 @@ module Lain
       #
       # This is where correctness gate 3 is enforced. A tool that raises must
       # never propagate past the loop, so every run is wrapped: any
-      # `StandardError` becomes a {Tool::Result} with `is_error: true`. The
+      # `StandardError` but a provider's usage limit becomes a {Tool::Result} with `is_error: true`. The
       # raising happens honestly inside the tool (contracts stay Eiffel-strict);
       # the *conversion* happens here, once, at the boundary the loop trusts.
       #
@@ -51,6 +51,10 @@ module Lain
         def run(tool, input, invocation)
           tool.call(input, invocation)
         rescue StandardError => e
+          # A usage limit is the provider's, not the tool's: a child's limit is the parent's too, so
+          # the model is not handed it as text. It rises to the agent's own pause or stop.
+          raise if Agent::StopReason.quota?(e)
+
           # Correctness gate 3: a failing tool returns a tool_result with
           # is_error: true; it is never dropped and never raised past the loop.
           #

@@ -47,6 +47,13 @@ module Lain
           nil # an object split across chunks; keep accumulating
         end
 
+        # @return [String, nil] what the last complete error body said, if one arrived
+        def message
+          return if @body.nil?
+
+          Provider::HTTP::Provider::ErrorBody.parse(ErrorResponse.new(body: @body, status: nil))
+        end
+
         # @param error [Provider::HTTP::Error] what the middleware raised with
         #   the consumed body
         # @raise [Provider::HTTP::Error] `error` itself, or the better error the

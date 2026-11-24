@@ -92,6 +92,13 @@ module Lain
           @blocks[tool_use] = block
         end
 
+        # A usage limit ended the round: every call without an answer is told so, rather than
+        # told it was interrupted.
+        def stopped_by_limit = @limited = true
+
+        # @return [String, nil] why the round was cut short, when something other than an interrupt did it
+        def reason = @limited ? "usage_limit" : nil
+
         # @return [Boolean] whether any call's answer asked the turn to end
         def ends_turn? = @ending.any?
 
@@ -144,7 +151,8 @@ module Lain
         def cancellation(tool_use) = Tool::Cancellation.block(tool_use.id, notice(tool_use))
 
         def notice(tool_use)
-          return :was_running if @dispatched.key?(tool_use)
+          return @limited ? :limit_was_running : :was_running if @dispatched.key?(tool_use)
+          return :limit_never_dispatched if @limited
 
           @awaiting.key?(tool_use) ? :awaiting_approval : :never_dispatched
         end
@@ -450,9 +458,19 @@ module Lain
       # outside a reactor works too.
       def gather(uses, context, answers)
         Sync do |task|
-          uses.map { |tool_use| task.async { answer(tool_use, context, answers) } }
-              .each(&:wait)
+          failures = uses.map { |tool_use| task.async { failing { answer(tool_use, context, answers) } } }
+                         .map(&:wait).grep(Exception)
+          raise failures.find { |failure| StopReason.quota?(failure) } || failures.first unless failures.empty?
         end
+      end
+
+      # A sibling's failure is held until every sibling has answered, so none runs on unowned
+      # through a pause the failure causes.
+      def failing
+        yield
+        nil
+      rescue StandardError => e
+        e
       end
 
       # Concurrency is opted into per tool AND only within one contiguous run of

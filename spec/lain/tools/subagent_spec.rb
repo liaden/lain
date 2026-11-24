@@ -446,6 +446,78 @@ RSpec.describe Lain::Tools::Subagent do
     expect(tool.description).not_to include("cannot run commands")
   end
 
+  describe "a one-shot child that meets a usage limit" do
+    let(:clock) do
+      Class.new do
+        attr_reader :now, :waits
+
+        def initialize(now)
+          @now = now
+          @waits = []
+        end
+
+        def until(time)
+          @waits << time
+          @now = [time, @now].max
+        end
+      end.new(Time.utc(2026, 11, 24, 12))
+    end
+
+    def limited_provider(*errors)
+      Class.new(Lain::Provider::Mock) do
+        define_method(:complete) do |request, **opts|
+          raise errors.shift unless errors.empty?
+
+          super(request, **opts)
+        end
+      end.new(responses: [text_response("landed")])
+    end
+
+    def quota(reset)
+      headers = { "retry-after" => reset }
+      Lain::Provider::HTTP::QuotaError.new(Struct.new(:status, :body, :headers).new(429, "", headers), "limit")
+    end
+
+    it "waits for the reset and answers, rather than ending the parent's run on the error" do
+      journal = RecordingChannel.new
+      tool = build_subagent(provider: limited_provider(quota("600")), journal:, sleeper: clock)
+
+      result = tool.call({ "prompt" => "go" }, invocation)
+
+      expect([result.content, clock.waits]).to eq(["landed", [Time.utc(2026, 11, 24, 12, 10)]])
+      expect(journal.events.grep(Lain::Telemetry::RunInterrupted).map(&:reason)).to eq([:quota])
+    end
+
+    it "tells the parent it paused, as a paused-lifecycle message" do
+      io = StringIO.new
+      session = Lain::Journal.new(io:)
+      tool = build_subagent(provider: limited_provider(quota("600")), journal: session, sleeper: clock,
+                            observer: CoreGraph.scribe(journal: session))
+
+      tool.call({ "prompt" => "go" }, invocation)
+
+      paused = journal_records(io).select { |entry| entry.dig("payload", "lifecycle") == "paused" }
+      expect(paused.map { |entry| entry.dig("payload", "text") }).to all(start_with("paused: usage quota, resumes at"))
+      expect(paused.size).to eq(1)
+    end
+
+    it "attributes the pause to the spawn" do
+      journal = RecordingChannel.new
+      tool = build_subagent(provider: limited_provider(quota("600")), journal:, sleeper: clock)
+
+      tool.call({ "prompt" => "go" }, invocation)
+
+      expect(journal.events.grep(Lain::Telemetry::RunInterrupted).first.spawn).not_to be_nil
+    end
+
+    it "fails with the limit when the reset is further off than the longest wait" do
+      tool = build_subagent(provider: limited_provider(quota("21601")), sleeper: clock)
+
+      expect { tool.call({ "prompt" => "go" }, invocation) }.to raise_error(Lain::Provider::HTTP::QuotaError)
+      expect(clock.waits).to eq([])
+    end
+  end
+
   # A child's live channel is Null, so a live mask would be detection nothing shows.
   it "runs no live detection for a child's bash, and builds the child no display" do
     secret = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"

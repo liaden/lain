@@ -253,6 +253,64 @@ RSpec.describe Lain::Agent::ToolDelivery do
   # committed user text over them, so every later derivation refused the chain.
   # The repair answers with a sentence of its own and none of the refused
   # blocks: re-committing those would raise again.
+  describe "a turn the provider's usage limit stops" do
+    let(:limited_handler) do
+      Lain::Effect::Handler::Mock.new do |effect, _|
+        raise Lain::Provider::HTTP::QuotaError, "session usage limit" if effect.tool_use_id == "tu_2"
+
+        Lain::Tool::Result.ok("ran #{effect.tool_use_id}")
+      end
+    end
+
+    def limited
+      committed = nil
+      expect do
+        Sync { delivery_over(limited_handler).perform(response, timeline:, session:) { |turn| committed = turn } }
+      end.to raise_error(Lain::Provider::HTTP::QuotaError)
+      committed
+    end
+
+    it "commits what was earned and says the stopped call did not finish, then raises the limit" do
+      contents = limited.head.content.map { |block| block["content"] }
+
+      expect(contents.first).to eq("ran tu_1")
+      expect(contents.last).to include("usage limit")
+    end
+
+    it "journals the cancellation" do
+      limited
+
+      expect(journal.grep(Lain::Telemetry::ToolCancelled).map(&:cancelled)).to eq([["tu_2"]])
+    end
+
+    it "names the limit as the reason, which an interrupt's record does not" do
+      limited
+
+      expect(journal.grep(Lain::Telemetry::ToolCancelled).map(&:reason)).to eq(["usage_limit"])
+    end
+
+    it "tells a call that was running its effects may be partial, not that it was not run" do
+      content = limited.head.content.last["content"]
+
+      expect(content).to include("while it ran").and(include("partial"))
+      expect(content).not_to include("Not run")
+    end
+
+    context "with a call the limit stopped before it was dispatched" do
+      let(:response) do
+        tool_response(["tu_1", "echo", { "text" => "a" }], ["tu_2", "echo", { "text" => "b" }],
+                      ["tu_3", "echo", { "text" => "c" }])
+      end
+
+      it "says that call was not run" do
+        contents = limited.head.content.map { |block| block["content"] }
+
+        expect(contents.last).to start_with("Not run")
+        expect(contents[1]).to include("while it ran")
+      end
+    end
+  end
+
   describe "a turn whose results cannot be committed" do
     let(:timeline) { refusing("ran tu_2", response) }
     let(:outcome) do

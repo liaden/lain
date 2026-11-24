@@ -349,9 +349,7 @@ module Lain
     # so a pause between the two grants no fresh ceiling.
     #
     # @return [Lain::Response] the final assistant response
-    def resume
-      @dispatch_lock.synchronize { ceilinged(allowed) { Sync { run_loop(nil, from: @iterations) } } }
-    end
+    def resume(on_stream_started: nil) = @dispatch_lock.synchronize { rerun(on_stream_started) }
 
     # Is a dispatch in flight RIGHT NOW? A different question from {#state},
     # which records what the loop was last doing. The two disagree exactly when
@@ -491,6 +489,9 @@ module Lain
       @timeline.checkout(head.parent).commit(role: :user, content: head.content + prompt)
                .tap { |folded| on_fold.call(@timeline, folded) }
     end
+
+    # A head ToolDelivery could not answer is repaired before the resume asks, so the request is whole.
+    def rerun(cue) = answer_stranded(:errored).then { ceilinged(allowed) { Sync { run_loop(cue, from: @iterations) } } }
 
     # The repair every stranded head gets, through the one mint every repair
     # shares; a head with nothing stranded is left exactly as it is.

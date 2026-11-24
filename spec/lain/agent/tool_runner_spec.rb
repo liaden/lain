@@ -1122,4 +1122,21 @@ RSpec.describe Lain::Agent::ToolRunner do
       expect(journal).to be_empty
     end
   end
+
+  describe "a gathered run in which one call fails and another meets the usage limit" do
+    it "raises the usage limit, whichever call failed first" do
+      log = []
+      handler = Lain::Effect::Handler::Mock.new do |effect, _|
+        raise "boom" if effect.tool_use_id == "tu_1"
+
+        raise Lain::Provider::HTTP::QuotaError, "session usage limit"
+      end
+      tools = [ToolRunnerSpecSupport::ProbeTool.new(name: "a", safe: true, log:),
+               ToolRunnerSpecSupport::ProbeTool.new(name: "b", safe: true, log:)]
+      runner = described_class.new(handler:, toolset: Lain::Toolset.new(tools))
+
+      expect { Sync { runner.run(tool_response(["tu_1", "a", {}], ["tu_2", "b", {}]), context: nil) } }
+        .to raise_error(Lain::Provider::HTTP::QuotaError)
+    end
+  end
 end

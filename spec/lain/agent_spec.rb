@@ -338,6 +338,53 @@ RSpec.describe Lain::Agent do
   # empty one leaves this file, status_feed and session_record entirely green
   # and reddens only supervisor_spec -- so `echo` is pinned here, where a
   # reader of the factory will find it, and not left to a distant file.
+  describe "a main-chat turn whose tool meets the provider's usage limit" do
+    let(:limit) { Lain::Provider::HTTP::QuotaError.new("you have reached your session usage limit") }
+    let(:limiting) do
+      error = limit
+      Class.new(Lain::Tool) do
+        define_method(:name) { "spawn_role" }
+        define_method(:description) { "A child that hits the limit." }
+        define_method(:input_schema) { { type: :object, properties: {} } }
+        define_method(:perform) { |_input, _context| raise error }
+      end.new
+    end
+    let(:toolset) { CoreGraph.toolset([EchoTool.new, limiting]) }
+
+    it "ends the turn on the limit, with the earned answer kept and the stopped call said so" do
+      chat = agent([tool_response(["tu_1", "echo", { "text" => "kept" }], ["tu_2", "spawn_role", {}])])
+
+      expect { chat.ask("go") }.to raise_error(Lain::Provider::HTTP::QuotaError)
+
+      results = chat.timeline.head.content
+      expect(results.map { |block| block["tool_use_id"] }).to eq(%w[tu_1 tu_2])
+      expect(results.first["content"]).to include("kept")
+      expect(results.last["content"]).to include("usage limit")
+    end
+
+    it "resumes from a head still holding unanswered calls by answering them before it asks" do
+      provider = CoreGraph.provider(tool_response(["tu_1", "spawn_role", {}]), text_response("done"))
+      chat = described_class.new(provider:, toolset:, context:)
+      expect { chat.ask("go") }.to raise_error(Lain::Provider::HTTP::QuotaError)
+      chat.instance_variable_set(:@timeline, chat.timeline.rewind(1))
+      expect(chat.timeline.head.role).to eq("assistant")
+
+      chat.resume
+
+      expect(provider.last_request.messages.last["content"].first["tool_use_id"]).to eq("tu_1")
+    end
+
+    it "resumes onto a request that answers every call" do
+      provider = CoreGraph.provider(tool_response(["tu_1", "spawn_role", {}]), text_response("done"))
+      chat = described_class.new(provider:, toolset:, context:)
+      expect { chat.ask("go") }.to raise_error(Lain::Provider::HTTP::QuotaError)
+
+      chat.resume
+
+      expect(provider.last_request.messages.last["content"].first["tool_use_id"]).to eq("tu_1")
+    end
+  end
+
   describe "the graph CoreGraph hands out by default" do
     it "runs to completion holding no file descriptor of its own" do
       expect(CoreGraph.journal).to be(Lain::Channel::Null.instance)

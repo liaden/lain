@@ -280,6 +280,19 @@ module Lain
             @spawn = @lineage.spawn(@parent, prompt:, resumed:, lifecycle:)
           end
 
+          # What a one-shot child does at a usage limit: the same wait an actor makes, with the pause
+          # told to the parent the way an actor tells it and attributed to this spawn.
+          #
+          # @param agent [Agent] the child, resumed after each wait
+          # @param sleeper [#now, #until] the clock waited on
+          # @param journal [#<<] where the pause is recorded
+          # @param on_stream_started [#call, nil]
+          # @return [Agent::QuotaWait]
+          def quota_wait(agent, sleeper:, journal:, on_stream_started: nil)
+            Agent::QuotaWait.new(agent:, sleeper:, journal:, spawn: spawn_digest, on_stream_started:,
+                                 on_pause: method(:paused))
+          end
+
           # A launched actor ends its own spawn, by its farewell or its failure,
           # so the record hands the ending over and writes none on the way out.
           #
@@ -300,6 +313,19 @@ module Lain
           end
 
           private
+
+          def spawn_digest = @spawn&.digest
+
+          # Told again only when the resume moved, as an actor tells it.
+          def paused(error, resume)
+            text = Agent::QuotaWait.note(error, resume)
+            return if text == @told_paused
+
+            @told_paused = text
+            @lineage.note(@parent, from: @lineage.correlation_of(@child.settled), to: @lineage.correlation_of(@parent),
+                                   text:, causal_parents: [spawn_digest].compact,
+                                   lifecycle: StatusFeed::SpawnLifecycle::PAUSED)
+          end
 
           # Nothing ends a spawn that never happened -- a refused lease writes
           # no :spawn. Shielded from a further stop, because this runs while
@@ -354,7 +380,7 @@ module Lain
           # The live-view journal first, which in a chat is also the session
           # file; the session record alone when that is what refused.
           def lost(record, lifecycle, error)
-            loss = EndingNotRecorded.new(spawn: @spawn.digest, record:, lifecycle:, error: error.class.name)
+            loss = EndingNotRecorded.new(spawn: spawn_digest, record:, lifecycle:, error: error.class.name)
             [@consumed, @journal].find { |sink| noted?(sink, loss) }
           end
 

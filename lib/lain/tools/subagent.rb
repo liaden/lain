@@ -117,11 +117,15 @@ module Lain
       # either, since a grandchild works where its parent was put.
       #
       # `lend` is what each child may read outside the project, see {#lend_reads}.
+      #
+      # `sleeper` is the clock a child waits on at a usage limit, one-shot or actor.
       def initialize(toolset:, policy:, seam: nil, budget: Budget.ceilings,
                      name: NAME, announces_as: name, mode: :one_shot,
                      log: Log::Null, persona: Role::Persona::Null, model: ModelChoice::Null,
-                     answer: ANSWER, compaction: ParentView::None, kept: Unkept, lend: NoLend, **spawn_over)
+                     answer: ANSWER, compaction: ParentView::None, kept: Unkept, lend: NoLend,
+                     sleeper: Agent::QuotaWait::Sleeper.new, **spawn_over)
         super()
+        @sleeper = sleeper
         @seam = Seam.resolve(seam, **spawn_over)
         @announces_as = Requester.of(announces_as)
         raise ArgumentError, %("lain" is the root's name, not a child's) if @announces_as.label == "lain"
@@ -230,7 +234,7 @@ module Lain
       # the clock the actor waits on at a usage limit.
       #
       # @raise [Lain::Budget::Ceilings::Unrunnable] when the holder has no room for a child
-      def launch_actor(prompt, worker_env:, parent: parent_timeline, sleeper: Actor::Sleeper.new)
+      def launch_actor(prompt, worker_env:, parent: parent_timeline, sleeper: @sleeper)
         # Per launch: the floor note has no lifecycle exemption, so an
         # actor-mode sibling under the floor is reported too.
         policy.prefix.journal_floor(journal)
@@ -259,7 +263,8 @@ module Lain
       # Subagent, so `protected` can no longer say "only the spawn machinery".
       def descend(parent:, escalation:, holder:, bounds: NO_BOUNDS, spend: Budget::Shared::Null, lend: NoLend)
         config = @builder.config(parent:, escalation:, holder:, bounds:, spend:, lend:)
-        self.class.new(**config, name: @name, announces_as: @announces_as, mode: @mode, log: @log, answer: @answer)
+        self.class.new(**config, name: @name, announces_as: @announces_as, mode: @mode, log: @log, answer: @answer,
+                                 sleeper: @sleeper)
       end
 
       # A copy of this spawner lending `paths` read-only to every agent it spawns, and on through the spawners
@@ -463,7 +468,7 @@ module Lain
           child = build_child(record.parent, worker_env, scope, progress:, task: prompt, builder:, opening:)
           stopped = Stopped.new(label: announced.label, spawn: spawn.digest, head: nil, prompt:, builder:,
                                 announced:, scope:, lease:, parent: EventLog::ChainWriter.correlation_of(record.parent))
-          run_child(record.built(child), opening, sync, on_stream_started:,
+          run_child(record.built(child), opening, sync, on_stream_started:, record:,
                                                         stopping: stops.keeping(stopped, keep), origin:)
         end
       end
@@ -531,20 +536,24 @@ module Lain
       # to the child that made the commits, and only this block still holds
       # it live. A child that raised never reaches it, and its lease syncs the
       # checkout with nobody to ask before surrendering it.
-      def run_child(child, opening, sync, on_stream_started:, stopping:, origin:)
+      def run_child(child, opening, sync, on_stream_started:, record:, stopping:, origin:)
         child.answered do |agent, tools|
-          answered = refusing_malformed(asked(agent, opening, on_stream_started, stopping))
+          waiting = record.quota_wait(agent, sleeper: @sleeper, journal:, on_stream_started:)
+          answered = refusing_malformed(asked(waiting, opening, agent, on_stream_started, stopping))
           @answer.bounded(agent, answered, journal:, origin:).tap { sync.call(Isolation::SelfSync.worker(agent, tools:)) }
         end
       end
 
+      # A usage limit is waited out and the child resumed, as an actor's is, so a one-shot child
+      # does not end its parent's run on a limit that resets within the window.
+      #
       # Only the child's own run is rescued: a ceiling hit later, in the
       # self-sync ask, follows a complete answer and must not read as a stop.
       #
       # An interrupt has no parent left to tell, so its stop is only kept and
       # recorded, for a run that resumes it later.
-      def asked(agent, opening, on_stream_started, stopping)
-        opening.run(agent, on_stream_started)
+      def asked(waiting, opening, agent, on_stream_started, stopping)
+        waiting.call { opening.run(agent, on_stream_started) }
       rescue Budget::Exceeded => e
         raise Budget::Exceeded.new(@answer.partial(agent, stopped_message(e, agent, stopping)), kind: e.kind)
       rescue StandardError => e

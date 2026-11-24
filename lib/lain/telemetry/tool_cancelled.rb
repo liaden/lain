@@ -17,6 +17,7 @@ module Lain
         attribute :running, default: -> { [] }
         attribute :never_ran, default: -> { [] }
         attribute :completed, default: -> { [] }
+        attribute :reason, default: nil
         validates :head, presence: { message: "must name the assistant turn whose calls were cancelled, got nil" }
         validates :cancelled, presence: { message: "must name at least one cancelled call" }
       end
@@ -41,9 +42,12 @@ module Lain
     # "the tool ran and its effects are on disk" are indistinguishable, and only
     # the process present at the tear knows which.
     #
+    # `reason` is nil for an interrupt, and "usage_limit" when the provider's limit cut the round short,
+    # so the two tears can be told apart; a record written before the field existed reads as an interrupt.
+    #
     # A turn whose tools all returned emits NOTHING: the presence of a record is
     # itself the signal.
-    ToolCancelled = Data.define(:head, :cancelled, :running, :never_ran, :completed) do
+    ToolCancelled = Data.define(:head, :cancelled, :running, :never_ran, :completed, :reason) do
       include Journalable
 
       # `settle!` rebuilds each id list as a frozen Array of frozen Strings,

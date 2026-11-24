@@ -53,9 +53,10 @@ RSpec.describe Lain::Tool::Cancellation do
   describe "the notices" do
     let(:notices) { described_class::NOTICES }
 
-    it "names five kinds, each with its own sentence" do
-      expect(notices.keys).to contain_exactly(:unknown, :never_dispatched, :awaiting_approval, :was_running, :errored)
-      expect(notices.values.uniq.size).to eq(5)
+    it "names seven kinds, each with its own sentence" do
+      expect(notices.keys).to contain_exactly(:unknown, :never_dispatched, :awaiting_approval, :was_running, :errored,
+                                              :limit_never_dispatched, :limit_was_running)
+      expect(notices.values.uniq.size).to eq(7)
       expect(notices.values).to all(be_frozen)
     end
 

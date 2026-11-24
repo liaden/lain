@@ -40,6 +40,10 @@ module Lain
         RULES.find(-> { TORN }) { |_reason, applies| applies.call(chain) }.first
       end
 
+      # @param error [Exception]
+      # @return [Boolean] whether a provider's usage limit is what stopped it
+      def self.quota?(error) = self.for(error) == :quota
+
       # Only {CLI::Repl::Ask} reads it: the one other caller, Conductor#stopped, is handed a
       # {Lain::Stopped}, which never carries a status.
       # @param error [Exception]
@@ -60,12 +64,19 @@ module Lain
       # @param now [Time] the moment a retry-after in seconds counts from
       # @return [String, nil] an ISO 8601 time the quota resets, when the response says
       def self.reset_at(error, now: Time.now)
+        looked_up = quota_in_chain(error)&.reset
+        return looked_up.at.utc.iso8601 if looked_up
+
         headers = quota_in_chain(error)&.response&.then do |response|
           response.respond_to?(:headers) ? response.headers : nil
         end
         seconds = Provider::AnthropicWire::RESET_HEADER_PARSER.call(headers&.[]("retry-after"))
         (now + seconds).utc.iso8601 if seconds
       end
+
+      # @param error [Exception]
+      # @return [String, nil] which allowance is spent ("session", "weekly"), when the provider says
+      def self.window(error) = quota_in_chain(error)&.reset&.window
 
       def self.quota_in_chain(error)
         Enumerator.produce(error, &:cause).take_while(&:itself).find { |e| e.is_a?(Provider::HTTP::QuotaError) }

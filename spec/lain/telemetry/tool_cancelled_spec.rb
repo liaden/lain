@@ -52,6 +52,13 @@ RSpec.describe Lain::Telemetry::ToolCancelled do
     expect(bare.completed).not_to equal(twin.completed)
   end
 
+  it "names no reason for an interrupt, and carries one when the provider's usage limit stopped the turn" do
+    limited = described_class.new(head: "blake3:aaa", cancelled: %w[tu_1], reason: "usage_limit")
+
+    expect([record.reason, limited.reason]).to eq([nil, "usage_limit"])
+    expect(limited.to_journal).to include("reason" => "usage_limit")
+  end
+
   it "refuses a record that names no torn turn" do
     expect { described_class.new(head: nil, cancelled: %w[tu_1]) }
       .to raise_error(ArgumentError, /head must name the assistant turn/)

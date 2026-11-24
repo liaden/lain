@@ -43,17 +43,6 @@ module Lain
         # nothing.
         class NotLaunched < Error; end
 
-        # The clock an actor waits on at a usage limit. `Kernel#sleep` yields
-        # the fiber under Async's scheduler, so a wait holds no thread, and a
-        # stop lands on it at once.
-        class Sleeper
-          # @return [Time]
-          def now = Time.now
-
-          # @param time [Time] the moment to wait until
-          def until(time) = sleep([time - now, 0].max)
-        end
-
         # `address` is the stable name the parent tells this actor by: its
         # :spawn digest, present from launch, BEFORE the child's first commit
         # gives its chain a correlation.
@@ -76,14 +65,14 @@ module Lain
         # ends having sent none, as a child its ceiling stopped does.
         #
         # At a usage limit the actor waits on `sleeper` until the reset, or
-        # `probe` seconds when the provider names none, at most `probes` times.
+        # `probe_every` seconds when the provider names none, at most `probe_limit` times.
         def initialize(agent:, lineage:, parent:, journal: Channel::Null.instance,
                        registration: AskHuman::Directory::Unheld, answer: ANSWER,
                        worker: Isolation::SelfSync::Unaskable, reservation: Budget::Shared::Unreserved,
-                       sleeper: Sleeper.new, probe: 900, probes: 16)
+                       sleeper: Agent::QuotaWait::Sleeper.new, probe_every: 900, probe_limit: 16)
           @sleeper = sleeper
-          @probe = probe
-          @probes = probes
+          @probe_every = probe_every
+          @probe_limit = probe_limit
           @worker = worker
           @reservation = reservation
           @agent = agent
@@ -163,12 +152,6 @@ module Lain
         private_constant :UNTOLD
 
         QUOTA_STOPPED = "stopped by the provider's usage limit"
-        PAUSED_BY = "paused by the provider's usage limit"
-
-        # A usage window runs 5 hours, so a reset further off is a longer limit,
-        # a weekly one say: the actor stops for good, naming the reset, rather
-        # than hold its checkout and its slot for days.
-        LONGEST_WAIT = 6 * 60 * 60
 
         # Why a turn failed, in words a parent or a report can show: a usage
         # limit says when it resets, anything else names its class and message.
@@ -177,15 +160,11 @@ module Lain
         # @param now [Time] the moment a retry-after in seconds counts from
         # @return [String]
         def self.cause(error, now: Time.now)
-          return "#{error.class}: #{error.message}" unless quota?(error)
+          return "#{error.class}: #{error.message}" unless Agent::StopReason.quota?(error)
 
           reset = Agent::StopReason.reset_at(error, now:)
           reset ? "#{QUOTA_STOPPED}; resets at #{reset}" : QUOTA_STOPPED
         end
-
-        # @param error [Exception]
-        # @return [Boolean] whether a usage limit stopped the turn
-        def self.quota?(error) = Agent::StopReason.for(error) == :quota
 
         # Worded when the turn failed, so a reset counted in seconds is read from that moment.
         # @return [String, nil] why the turn failed, in {.cause}'s words; nil for
@@ -271,63 +250,25 @@ module Lain
           raise e
         end
 
-        # A usage limit pauses the turn rather than failing it: the actor waits
-        # out the window and resumes the same agent from its last committed
-        # turn. It resumes rather than asks, because a fresh ask would fold the
-        # stranded prompt into a second copy of itself. The wait happens
+        # A usage limit pauses the turn rather than failing it. The wait happens
         # before the turn fails, so the supervisor never retires the row
-        # mid-pause. Each try is kept as a value and raised only after the
-        # loop, so a later error never carries an earlier limit as its cause.
+        # mid-pause.
         def asked(prompt)
-          outcome = (1..@probes).inject(tried { @agent.ask(prompt) }) { |last, wait| resumed(last, wait) }
-          raise outcome if outcome.is_a?(Exception)
-
-          outcome
-        end
-
-        def resumed(last, wait)
-          resume = resume_at(last) if last.is_a?(Exception) && self.class.quota?(last)
-          return last unless resume && resume - @sleeper.now <= LONGEST_WAIT
-
-          paused(last) if wait == 1
-          told_paused(last, resume)
-          @sleeper.until(resume)
-          tried { @agent.resume }
-        end
-
-        def tried
-          yield
-        rescue StandardError => e
-          e
-        end
-
-        def resume_at(error)
-          reset = Agent::StopReason.reset_at(error, now: @sleeper.now)
-          reset ? Time.iso8601(reset) : @sleeper.now + @probe
-        end
-
-        def paused(error)
-          @journal << Telemetry::RunInterrupted.new(
-            head: @agent.timeline.head_digest&.to_s, reason: :quota, detail: Agent::StopReason.detail(error),
-            reset_at: Agent::StopReason.reset_at(error, now: @sleeper.now), spawn: @address
-          )
+          waiting = Agent::QuotaWait.new(agent: @agent, sleeper: @sleeper, journal: @journal, spawn: @address,
+                                         probe_every: @probe_every, probe_limit: @probe_limit,
+                                         on_pause: method(:told_paused))
+          waiting.call { @agent.ask(prompt) }
         end
 
         # Told again only when a reset the provider named moved, so no reader keeps a stale time,
         # while probing with no reset is told once. The note skips {#reply}'s settle, since the
         # child's spend keeps growing after the pause.
         def told_paused(error, resume)
-          text = "#{PAUSED_BY}; #{waiting(error, resume)}"
+          text = Agent::QuotaWait.note(error, resume, probe_every: @probe_every)
           return if text == @told_paused
 
           @told_paused = text
           noted(text, lifecycle: StatusFeed::SpawnLifecycle::PAUSED)
-        end
-
-        def waiting(error, resume)
-          return "checking again every #{@probe / 60} minutes" unless Agent::StopReason.reset_at(error)
-
-          "resumes at #{resume.utc.iso8601}"
         end
 
         def worded(error) = @worded ||= self.class.cause(error, now: @sleeper.now)

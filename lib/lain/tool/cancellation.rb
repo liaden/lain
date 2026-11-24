@@ -71,6 +71,13 @@ module Lain
       ERRORED = "This tool call's result never reached the conversation: the run failed with an error " \
                 "before it could be recorded. Check before assuming its effects did or did not happen."
 
+      # The provider's usage limit cut the round short, after some calls had answered. The run
+      # resumes once the window resets; what the limit stopped can be asked again.
+      LIMIT_NEVER_DISPATCHED = "Not run: the provider's usage limit stopped the round before this call was " \
+                               "dispatched. Call it again if it is still needed."
+      LIMIT_WAS_RUNNING = "The provider's usage limit stopped this call while it ran, so its effects may be " \
+                          "partial: check before calling it again."
+
       # Composed, never re-typed, so the shared fact cannot drift between the
       # four kinds that state it. Frozen, because an interpolated literal is
       # mutable even under `frozen_string_literal` and each is read straight
@@ -79,7 +86,9 @@ module Lain
                   never_dispatched: "#{NO_RESULT} #{NEVER_DISPATCHED}".freeze,
                   awaiting_approval: "#{NO_RESULT} #{AWAITING_APPROVAL}".freeze,
                   was_running: "#{NO_RESULT} #{WAS_RUNNING}".freeze,
-                  errored: ERRORED }.freeze
+                  errored: ERRORED,
+                  limit_never_dispatched: LIMIT_NEVER_DISPATCHED,
+                  limit_was_running: LIMIT_WAS_RUNNING }.freeze
 
       # @param id [String] the tool_use id being answered
       # @param kind [Symbol] a key of {NOTICES}

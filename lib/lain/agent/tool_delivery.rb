@@ -76,12 +76,24 @@ module Lain
       rescue Async::Stop => e
         cancel(answers, timeline, session, &commit)
         raise e
+      rescue StandardError => e
+        raise unless StopReason.quota?(e)
+
+        stopped_by_limit(answers, timeline, session, &commit)
+        raise e
       else
         settle(delivery, timeline, session, &commit)
         answers.ends_turn_text if answers.ends_turn?
       end
 
       private
+
+      # The round's answers are kept and the calls without one say the limit stopped them, so the
+      # resume asks over a conversation in which every call is answered.
+      def stopped_by_limit(answers, timeline, session, &commit)
+        answers.stopped_by_limit
+        cancel(answers, timeline, session, &commit)
+      end
 
       # The snapshot rides here, not with the assistant commit: that commit
       # happens BEFORE the tools run, so this is the earliest point where both
@@ -231,7 +243,7 @@ module Lain
       def record_cancellation(answers, torn)
         return unless answers.cancelled?
 
-        @journal << Telemetry::ToolCancelled.new(head: torn, **answers.partition)
+        @journal << Telemetry::ToolCancelled.new(head: torn, reason: answers.reason, **answers.partition)
       end
     end
   end

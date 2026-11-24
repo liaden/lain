@@ -87,6 +87,37 @@ RSpec.describe Lain::Agent::StopReason do
     it "has no reset when the response carries no header" do
       expect(described_class.reset_at(wrapped_quota)).to be_nil
     end
+
+    describe "a reset the provider looked up" do
+      def stamped(window: "session", at: Time.utc(2026, 11, 24, 16), headers: {})
+        response = Struct.new(:status, :body, :headers).new(429, "", headers)
+        quota = Lain::Provider::HTTP::QuotaError.new(response, "session usage limit reached",
+                                                     reset: Lain::Provider::HTTP::QuotaReset.new(window:, at:))
+        caused_by(quota, status_error(429))
+      end
+
+      it "is the reset, ahead of any Retry-After" do
+        error = stamped(headers: { "retry-after" => "120" })
+
+        expect(described_class.reset_at(error)).to eq("2026-11-24T16:00:00Z")
+      end
+
+      it "names the window that is spent" do
+        expect(described_class.window(stamped(window: "weekly"))).to eq("weekly")
+      end
+
+      it "names no window for a quota the provider did not date" do
+        expect(described_class.window(wrapped_quota)).to be_nil
+      end
+    end
+  end
+
+  describe ".quota?" do
+    it "is true for a usage limit and false for a plain rate limit" do
+      limit = caused_by(Lain::Provider::HTTP::QuotaError.new("session usage limit reached"), status_error(429))
+
+      expect([described_class.quota?(limit), described_class.quota?(status_error(429))]).to eq([true, false])
+    end
   end
 
   describe "a transport failure" do

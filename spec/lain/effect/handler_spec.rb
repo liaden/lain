@@ -146,6 +146,17 @@ RSpec.describe Lain::Effect::Handler do
         expect(result.content).not_to include("RuntimeError")
       end
 
+      # The exception to the rule above: a child's usage limit is the parent's too, and as
+      # text it would let the model wrap up as if the work were done.
+      it "lets a usage limit rise to the agent that owns the pause" do
+        limited = tool(:limited) do |_input, _context|
+          raise Lain::Provider::HTTP::QuotaError, "you have reached your session usage limit"
+        end
+
+        expect { handler.call(env_for(tool_call("limited"), tool: limited)) }
+          .to raise_error(Lain::Provider::HTTP::QuotaError)
+      end
+
       it "turns an invalid input into an error Result rather than dispatching" do
         strict = tool(:strict) { |_input, _context| Lain::Tool::Result.ok("ran") }
         allow(strict).to receive(:input_schema).and_return(

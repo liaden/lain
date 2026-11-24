@@ -33,6 +33,8 @@ module Lain
         SHOW_PATH = "api/show"
         # Every pulled model with its manifest digest, loaded or not.
         TAGS_PATH = "api/tags"
+        # The hosted account's allowances; a local server has no such route.
+        BALANCE_PATH = "api/balance"
         DEFAULT_API_BASE = "http://localhost:11434"
 
         # What an HTTP header field value cannot carry. `[[:cntrl:]]` is the
@@ -85,7 +87,7 @@ module Lain
         end
 
         # One streaming round trip. Raw byte chunks (any TCP boundary) are yielded
-        # to `on_chunk`; {StreamAssembler} owns the NDJSON line reassembly. Only
+        # to `on_chunk`; `StreamAssembler` owns the NDJSON line reassembly. Only
         # the vendored `on_data` byte-feeding is reused here, NOT the SSE engine
         # (`build_on_data_handler`), which folds every chunk through
         # `EventStreamParser` -- meaningless for `application/x-ndjson`.
@@ -102,12 +104,57 @@ module Lain
               req.headers = headers.merge(req.headers) unless headers.empty?
               # On the context so RetryTap#retry_block reaches THIS request's
               # attempt and frame off the retried env, exactly as #sync_post does.
-              req.options.context = (req.options.context || {}).merge(retry_attempt: attempt, wal_frame: frame)
+              req.options.context = (req.options.context || {}).merge(retry_attempt: attempt, wal_frame: frame,
+                                                                      streamed_failure: failure)
               install_on_data(req, failure, frame, &on_chunk)
             end
           end
         rescue Provider::HTTP::Error => e
           failure.reraise(e)
+        end
+
+        # A streamed failure's body is gone from the env by the time the error
+        # middleware asks, so the message comes from what {StreamedFailure} kept.
+        # Without it a usage-limit 429 is a bodyless rate limit, which is retried
+        # for minutes against a window that resets in hours.
+        def parse_error(response)
+          super || streamed_failure_of(response)&.message
+        end
+
+        def streamed_failure_of(response)
+          return unless response.respond_to?(:request)
+
+          response.request&.context&.dig(:streamed_failure)
+        end
+
+        # The account's allowances and when each refills. Asked only after a
+        # usage-limit refusal, so it takes the probe's short budget.
+        def balance
+          probe_connection.get(BALANCE_PATH)
+        end
+
+        # When a spent hosted allowance refills, from the account's balance. A local server has
+        # no balance, and an unanswering one leaves the limit undated for the caller's probing.
+        #
+        # @return [Provider::HTTP::QuotaReset, nil]
+        def quota_reset
+          return if @config.ollama_api_key.nil? || Thread.current[LOOKING_UP]
+
+          looking_up { Balance.new(balance.body).exhausted_reset }
+        rescue StandardError => e
+          @sink.puts("ollama balance lookup failed: #{e.class}")
+          nil
+        end
+
+        # The balance request goes through this same error mapping, so a usage limit answered to it would
+        # ask for its own reset again without end. Fiber-local, so a concurrent chat is not muted.
+        LOOKING_UP = :lain_ollama_balance_lookup
+
+        def looking_up
+          Thread.current[LOOKING_UP] = true
+          yield
+        ensure
+          Thread.current[LOOKING_UP] = nil
         end
 
         # The models currently resident, each with the context length its runner

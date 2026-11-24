@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "faraday"
-
 # Vendored from ruby_llm 1.16.0 (2cf34b9), lib/ruby_llm/error_middleware.rb.
 # Registered under :lain_provider_http_errors instead of :llm_errors, so the
 # global Faraday::Middleware registry never collides with an actual ruby_llm
@@ -9,6 +7,8 @@ require "faraday"
 # inline `rubocop:disable Metrics/PerceivedComplexity`; CLAUDE.md forbids
 # disabling Metrics cops here, so it is a lookup table plus one collaborator
 # instead. Behavior, including the 400/429 context-length sniff, is unchanged.
+
+require "faraday"
 
 module Lain
   class Provider
@@ -84,7 +84,7 @@ module Lain
             status = response.status
             return message if success?(status)
 
-            raise error_for(status, response, message)
+            raise error_for(status, response, message, provider)
           end
 
           private
@@ -93,8 +93,8 @@ module Lain
             (200..399).cover?(status)
           end
 
-          def error_for(status, response, message)
-            return quota_error(response, message) if quota_exhausted?(status, message)
+          def error_for(status, response, message, provider)
+            return quota_error(response, message, provider) if quota_exhausted?(status, message)
             return context_length_error(response, message) if context_length_exceeded?(status, message)
             return unavailable_error(response, message) if (502..504).cover?(status)
             return retired_error(response, message) if status == RETIRED_STATUS
@@ -103,8 +103,9 @@ module Lain
             klass.new(response, message || STATUS_MESSAGES[status] || "An unknown error occurred")
           end
 
-          def quota_error(response, message)
-            QuotaError.new(response, message)
+          # A provider that can date its own limit is asked, once, as the error is built.
+          def quota_error(response, message, provider)
+            QuotaError.new(response, message, reset: provider.respond_to?(:quota_reset) ? provider.quota_reset : nil)
           end
 
           def context_length_error(response, message)

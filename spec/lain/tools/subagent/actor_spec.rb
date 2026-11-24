@@ -397,12 +397,17 @@ RSpec.describe Lain::Tools::Subagent::Actor do
     end
   end
 
-  def quota(headers = {})
-    Lain::Provider::HTTP::QuotaError.new(Struct.new(:status, :body, :headers).new(429, "", headers), "limit reached")
+  def quota(headers = {}, **options)
+    reset = options.delete(:reset)
+    headers = headers.merge(options.transform_keys(&:to_s))
+    Lain::Provider::HTTP::QuotaError.new(Struct.new(:status, :body, :headers).new(429, "", headers), "limit reached",
+                                         reset:)
   end
 
   describe "a child that meets a usage limit" do
     let(:sent) { [] }
+
+    around { |example| with_env("TZ" => "America/New_York") { example.run } }
 
     # Raises the scripted errors in order, then answers; every request is kept, raised or not.
     def provider(*errors, answer: text_response("ready"))
@@ -488,7 +493,7 @@ RSpec.describe Lain::Tools::Subagent::Actor do
       it "tells the parent it paused, and when it resumes" do
         launched(provider(quota("retry-after" => "600"))) { |actor, _| actor.settle }
 
-        expect(lifecycle_text("paused")).to eq("paused by the provider's usage limit; resumes at 2026-11-21T12:10:00Z")
+        expect(lifecycle_text("paused")).to eq("paused: usage quota, resumes at 07:10 EST")
       end
 
       it "tells the parent again when a later limit moves the resume" do
@@ -496,7 +501,7 @@ RSpec.describe Lain::Tools::Subagent::Actor do
 
         paused = journal_records(session_io).select { |record| record.dig("payload", "lifecycle") == "paused" }
         expect(paused.map { |record| record.dig("payload", "text")[/resumes at (.*)/, 1] })
-          .to eq(%w[2026-11-21T12:10:00Z 2026-11-21T12:30:00Z])
+          .to eq(["07:10 EST", "07:30 EST"])
         expect(journal_records(session_io, "run_interrupted").size).to eq(1)
       end
     end
@@ -521,6 +526,109 @@ RSpec.describe Lain::Tools::Subagent::Actor do
       end
     end
 
+    # A role the actor spawned hits the limit inside the tool call, the way a
+    # one-shot child's provider does: the error must reach the actor's own pause.
+    context "when a tool the turn called meets the limit" do
+      let(:effects) { [] }
+      let(:events) { [] }
+      let(:limits) { [quota("retry-after" => "600")] }
+
+      def spawn_role
+        limits = self.limits
+        Class.new(Lain::Tool) do
+          define_method(:name) { "spawn_role" }
+          define_method(:description) { "Spawns a child that hits the limit once." }
+          define_method(:parallel_safe?) { true }
+          define_method(:input_schema) { { type: :object, properties: {} } }
+          define_method(:perform) do |_input, _context|
+            raise limits.shift unless limits.empty?
+
+            Lain::Tool::Result.ok("child ok")
+          end
+        end.new
+      end
+
+      def side(delay: 0)
+        events = self.events
+        Class.new(Lain::Tool) do
+          define_method(:name) { "side" }
+          define_method(:description) { "A sibling with an effect." }
+          define_method(:parallel_safe?) { true }
+          define_method(:input_schema) { { type: :object, properties: {} } }
+          define_method(:perform) do |_input, _context|
+            sleep delay
+            events << :side_done
+            Lain::Tool::Result.ok("side done")
+          end
+        end.new
+      end
+
+      def results_of(request)
+        message = request.messages.last
+        (message[:content] || message["content"]).to_a.select { |block| block["type"] == "tool_result" }
+      end
+
+      def run_with(provider, tools, sleeper: clock)
+        only = tools.map { |tool| tool.name.to_sym }
+        launched(provider, sleeper:, toolset: Lain::Toolset.new(tools),
+                           policy: CoreGraph.spawn_policy(only:)) { |actor, _| actor.settle }
+      end
+
+      it "pauses the actor to the reset instead of handing the model the error text" do
+        run_with(scripted(tool_response(["c1", "spawn_role", {}]), text_response("landed")), [spawn_role])
+
+        expect(journal_records(session_io, "run_interrupted").map { |record| record.values_at("reason", "reset_at") })
+          .to eq([["quota", "2026-11-21T12:10:00Z"]])
+        expect(clock.waits).to eq([Time.utc(2026, 11, 21, 12, 10)])
+      end
+
+      it "resumes onto a request that answers every call: the earned result kept, the stopped call said so" do
+        provider = scripted(tool_response(["c1", "side", {}], ["c2", "spawn_role", {}]), text_response("landed"))
+        run_with(provider, [side, spawn_role])
+
+        results = results_of(sent.last)
+        expect(results.map { |block| block["tool_use_id"] }).to eq(%w[c1 c2])
+        expect(results.first.fetch("content")).to include("side done")
+        expect(results.last.fetch("content")).to include("usage limit")
+        expect(events).to eq([:side_done])
+      end
+
+      it "lets parallel siblings finish before the pause starts" do
+        waiting = Class.new do
+          def initialize(events) = @events = events
+          def now = Time.utc(2026, 11, 21, 12)
+          def until(_time) = @events << :pause_started
+        end.new(events)
+        provider = scripted(tool_response(["c2", "spawn_role", {}], ["c1", "side", {}]), text_response("landed"))
+        run_with(provider, [side(delay: 0.1), spawn_role], sleeper: waiting)
+
+        expect(events).to eq(%i[side_done pause_started])
+      end
+    end
+
+    context "when the provider dated the limit from its own accounting" do
+      def dated(window)
+        quota(reset: Lain::Provider::HTTP::QuotaReset.new(window:, at: Time.utc(2026, 11, 21, 15)))
+      end
+
+      it "names the spent window in the pause note and waits for that reset" do
+        launched(provider(dated("session"))) { |actor, _| actor.settle }
+
+        expect(lifecycle_text("paused")).to eq("paused: session quota, resumes at 10:00 EST")
+        expect(clock.waits).to eq([Time.utc(2026, 11, 21, 15)])
+        expect(journal_records(session_io, "run_interrupted").map { |record| record["reset_at"] })
+          .to eq(["2026-11-21T15:00:00Z"])
+      end
+
+      it "stops for good when the weekly reset is days away, naming it" do
+        error = quota(reset: Lain::Provider::HTTP::QuotaReset.new(window: "weekly", at: Time.utc(2026, 11, 27)))
+        launched(provider(error)) { |actor| expect { actor.settle }.to raise_error(Lain::Provider::HTTP::QuotaError) }
+
+        expect(clock.waits).to eq([])
+        expect(lifecycle_text("failed")).to eq("stopped by the provider's usage limit; resets at 2026-11-27T00:00:00Z")
+      end
+    end
+
     context "with an iteration ceiling of 3" do
       it "counts the iterations used before the pause, so the run sends 3 requests in all" do
         echo = ->(id) { tool_response([id, "echo", { "text" => id }]) }
@@ -537,7 +645,8 @@ RSpec.describe Lain::Tools::Subagent::Actor do
 
     context "when stopped during the wait, on the real clock" do
       it "ends the wait at once, with no cause, and the row reads stopped" do
-        launched(provider(quota("retry-after" => "3600")), sleeper: described_class::Sleeper.new) do |actor, supervisor|
+        launched(provider(quota("retry-after" => "3600")),
+                 sleeper: Lain::Agent::QuotaWait::Sleeper.new) do |actor, supervisor|
           row = supervisor.find { |registration| registration.actor.equal?(actor) }
           actor.stop
 
@@ -548,7 +657,8 @@ RSpec.describe Lain::Tools::Subagent::Actor do
 
     context "when drained during the wait, on the real clock" do
       it "times the drain out on its own bound, and a stop then ends the wait at once" do
-        launched(provider(quota("retry-after" => "3600")), sleeper: described_class::Sleeper.new) do |actor, supervisor|
+        launched(provider(quota("retry-after" => "3600")),
+                 sleeper: Lain::Agent::QuotaWait::Sleeper.new) do |actor, supervisor|
           row = supervisor.find { |registration| registration.actor.equal?(actor) }
           pumped_until(Async::Task.current, reason: "the pause note") { lifecycle_text("paused") }
           supervisor.drain(within: 0.05).each(&:settle)
@@ -568,7 +678,7 @@ RSpec.describe Lain::Tools::Subagent::Actor do
         paused = journal_records(session_io).select { |record| record.dig("payload", "lifecycle") == "paused" }
         expect(clock.waits.size).to eq(3)
         expect(paused.map { |record| record.dig("payload", "text") })
-          .to eq(["paused by the provider's usage limit; checking again every 15 minutes"])
+          .to eq(["paused: usage quota, checking again every 15 minutes"])
       end
 
       it "probes every 15 minutes, 16 times, then fails with the quota cause" do
