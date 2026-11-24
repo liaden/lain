@@ -904,10 +904,27 @@ RSpec.describe Lain::Approval::Parked::Queue do
         expect(queue.denied(requester: "agent", path: "/home")).to be_nil
       end
 
-      it "remembers nothing when the silence rule postponed it" do
+      it "remembers a call the silence rule postponed, in the words the model was told" do
         effect = tool_call("bash", { "command" => "cat .env" })
 
-        expect(repeat_of(lapsed(effect, silence: Lain::Approval::Silence::HOLD), effect)).to be_nil
+        expect(repeat_of(lapsed(effect, silence: Lain::Approval::Silence::HOLD), effect))
+          .to have_attributes(reason: start_with("postponed after 0:01 with no answer; the call waits for a human"),
+                              authority: :automatic)
+      end
+
+      it "does not remember a different call" do
+        queue = lapsed(tool_call("bash", { "command" => "cat .env" }), silence: Lain::Approval::Silence::HOLD)
+
+        expect(repeat_of(queue, tool_call("bash", { "command" => "ls" }))).to be_nil
+      end
+
+      it "parks a postponed call again once a human speaks" do
+        effect = tool_call("bash", { "command" => "cat .env" })
+        queue = lapsed(effect, silence: Lain::Approval::Silence::HOLD)
+
+        queue.forget_lapsed
+
+        expect(repeat_of(queue, effect)).to be_nil
       end
 
       it "is forgotten once a human speaks, so the resend parks again for a real answer" do

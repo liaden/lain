@@ -956,7 +956,7 @@ module Lain
         # realpath is a plain syscall, not a scheduler hook. A declined release
         # is a no about a file's regions, not about its path.
         #
-        # A silence deny holds only the exact call, in the words the model was
+        # A silence deny or postpone holds only the exact call, in the words the model was
         # told: nobody judged its paths, but resending it would only wait again.
         def remember(pending)
           return unless pending.outstanding.none?
@@ -969,7 +969,7 @@ module Lain
             reason = pending.reason.to_s
             denied_paths(pending).each { (@denials[pending.requester] ||= {})[_1] = reason }
             remember_call(pending, reason)
-          elsif silence_denial?(pending)
+          elsif silence_lapse?(pending)
             remember_call(pending, pending.told)
           end
         end
@@ -1040,7 +1040,9 @@ module Lain
 
         def human_release?(pending) = pending.tool_call? && pending.human? && pending.approved? && pending.unmasked?
 
-        def silence_denial?(pending) = pending.tool_call? && pending.timed_out? && pending.decision == :deny
+        def silence_lapse?(pending)
+          pending.tool_call? && pending.timed_out? && %i[deny postpone].include?(pending.decision)
+        end
 
         def below(path) = path.end_with?("/") ? path : "#{path}/"
 

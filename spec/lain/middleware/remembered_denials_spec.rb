@@ -302,6 +302,39 @@ RSpec.describe Lain::Middleware::RememberedDenials do
                                                           "reason" => "the window closed with no answer earlier"))
     end
 
+    it "answers a repeat of a postponed call at once with the postpone, without reaching the tool" do
+      silent = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new), timeout: 0.01,
+                                                 silence: Lain::Approval::Silence::HOLD)
+      Sync { silent.adjudicate(call("bash", { "command" => "make deploy" }), in_project) }
+
+      result, reached = through(call("bash", { "command" => "make deploy" }),
+                                via: described_class.new(queue: silent, sensitivity: policy, denial:))
+
+      expect([result.content, reached])
+        .to match([include("postponed after 0:01 with no answer", "the call waits for a human"), []])
+    end
+
+    it "does not count replayed postpones toward the denial breaker" do
+      silent = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new), timeout: 0.01,
+                                                 silence: Lain::Approval::Silence::HOLD)
+      breaker = Lain::Approval::DenialBreaker.for(:breaker, journal: [])
+      surfaces = Lain::Approval::Escalation::Surfaces.new(silent, denials: breaker)
+      effect = call("bash", { "command" => "make deploy" })
+      Sync { surfaces.call(effect, in_project) }
+      replay = described_class.new(queue: silent, sensitivity: policy, denial:)
+
+      Sync do
+        (Lain::Approval::DenialBreaker::IN_A_ROW + 2).times do
+          replay.call({ effect:, tool: Lain::Toolset::Unheld.new("unused"), context: in_project }) do |inner|
+            surfaces.call(effect, in_project)
+            inner
+          end
+        end
+      end
+
+      expect(breaker.tripped?(Lain::Approval::Parked::Queue::REQUESTER.name)).to be(false)
+    end
+
     it "refuses a command through a 2nd link to the file a denied link landed on" do
       File.write(File.join(@dir, ".env.local"), "K=v\n")
       %w[cfglink cfglink2].each { File.symlink(".env.local", File.join(@dir, _1)) }
