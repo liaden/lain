@@ -370,7 +370,9 @@ RSpec.describe Lain::Sensitivity::Taint, :seam do
         end
       RUBY
       lib = File.expand_path("../../../lib", __dir__)
-      out, err, status = Open3.capture3({ "LC_ALL" => "C", "LANG" => nil, "LANGUAGE" => nil },
+      # A linked worktree's hook exports GIT_DIR and GIT_INDEX_FILE, which outrank the child's `-C root`: its
+      # `git init` then marked the real repository bare.
+      out, err, status = Open3.capture3(SeedRepo::SCRUB.merge("LC_ALL" => "C", "LANG" => nil, "LANGUAGE" => nil),
                                         RbConfig.ruby, "-I", lib, "-rfileutils", "-e", script, key)
 
       expect([status.success?, err.lines.grep(/Error/)]).to eq([true, []])
