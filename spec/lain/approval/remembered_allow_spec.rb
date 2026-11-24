@@ -209,6 +209,14 @@ RSpec.describe Lain::Approval::RememberedAllow do
       expect(replay.call(bash("cat whisper.h"), reading("cat whisper.h"))).to be_nil
     end
 
+    it "does not cover a later sed range over a file too large to scan whole, which still parks" do
+      write("whisper.cpp", "#define K \"#{token}\"\n".ljust(Lain::Approval::Disclosure::Scanner::CAP + 1, "x"))
+      released_by_human("grep -n K whisper.cpp")
+
+      expect(reading("grep -n K whisper.cpp").disclosure.holdings).to eq("whisper.cpp" => 1)
+      expect(replay.call(bash("sed -n '1,50p' whisper.cpp"), reading("sed -n '1,50p' whisper.cpp"))).to be_nil
+    end
+
     it "remembers nothing of a release that read a binary" do
       write("m0-spike", "\x7fELF\x02\x01\x01".b + ("\x00\xff\x80\x01".b * 4096))
       released_by_human("cat whisper.h m0-spike")
