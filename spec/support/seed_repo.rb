@@ -3,6 +3,7 @@
 require "fileutils"
 require "tmpdir"
 require "concurrent/map"
+require_relative "spec_cleanup"
 
 # A throwaway git repo to start an example from, built ONCE and copied after
 # that.
@@ -129,7 +130,7 @@ module SeedRepo
 
     def new_template(seed)
       dir = Dir.mktmpdir("lain-seed-template")
-      at_exit { FileUtils.remove_entry(dir, true) }
+      SpecCleanup.remove_at_exit(dir)
       copy_into(seed, dir)
     end
 
@@ -150,7 +151,7 @@ module SeedRepo
 
     def build(files)
       dir = Dir.mktmpdir("lain-seed-template")
-      at_exit { FileUtils.remove_entry(dir, true) }
+      SpecCleanup.remove_at_exit(dir)
       git(dir, "init", "-q")
       git(dir, "config", "user.email", "test@example.com")
       git(dir, "config", "user.name", "Test")

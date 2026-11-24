@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "tmpdir"
+require_relative "spec_cleanup"
 
 # Temporary directories for the specs that mint UNIX SOCKETS inside them -- the
 # editor and cockpit harnesses, which spawn a real `nvim --listen` and hand the
@@ -43,7 +44,7 @@ module SocketTmpdir
   # assigned in a plain `module` body, outside any RSpec example group.
   def self.persistent(prefix)
     File.realpath(Dir.mktmpdir(prefix, BASE)).tap do |dir|
-      at_exit { FileUtils.remove_entry(dir) if File.directory?(dir) }
+      SpecCleanup.remove_at_exit(dir)
     end
   end
 end

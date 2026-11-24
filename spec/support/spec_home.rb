@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "tmpdir"
+require_relative "spec_cleanup"
 
 # A Paths built from a Hash with no HOME and no XDG_CONFIG_HOME falls back to
 # Dir.home, the developer's real home, where their config.rb runs or is refused
@@ -9,7 +10,7 @@ require "tmpdir"
 # Dir.home itself stays real, because child processes and leak guards read it.
 module SpecHome
   DIR = Dir.mktmpdir("lain-spec-home-")
-  at_exit { FileUtils.remove_entry(DIR, true) }
+  SpecCleanup.remove_at_exit(DIR)
 
   def self.env(env) = env.key?("HOME") || env.key?("XDG_CONFIG_HOME") ? env : { "HOME" => DIR }.merge(env)
 end

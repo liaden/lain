@@ -43,7 +43,7 @@ module HistoryRewriteRepo
 
     def build
       dir = Dir.mktmpdir("lain-history-template")
-      at_exit { FileUtils.remove_entry(dir, true) }
+      SpecCleanup.remove_at_exit(dir)
       FileUtils.cp_r("#{SeedRepo.at("big.rb" => content)}/.", dir)
       branch(dir)
       dir

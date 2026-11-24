@@ -75,7 +75,7 @@ module NeovimSurfaceFixture
   FileUtils.mkdir_p(File.join(PROJECT, "lib"))
   File.write(File.join(PROJECT, "lib/a.rb"), "class A\nend\n")
 
-  at_exit { FileUtils.remove_entry(PROJECT) if File.directory?(PROJECT) }
+  SpecCleanup.remove_at_exit(PROJECT)
 end
 
 # The session as this surface's gesture leg uses it. A recorder rather than a

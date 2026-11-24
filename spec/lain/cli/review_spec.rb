@@ -31,7 +31,7 @@ module ReviewCliFixture
 
     def build
       dir = Dir.mktmpdir("lain-review-cli-template")
-      at_exit { FileUtils.remove_entry(dir, true) }
+      SpecCleanup.remove_at_exit(dir)
       FileUtils.cp_r("#{SeedRepo.at("a.rb" => "a\nb\nc\n")}/.", dir)
       # `main` by NAME: the command's default base is the branch a landing
       # targets, and `git init`'s default branch name is the developer's own.

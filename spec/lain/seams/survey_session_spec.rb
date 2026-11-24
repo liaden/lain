@@ -77,7 +77,7 @@ module SurveyTree
 
     def build(name)
       dir = Dir.mktmpdir("lain-survey-tree")
-      at_exit { FileUtils.remove_entry(dir, true) }
+      SpecCleanup.remove_at_exit(dir)
       send(name, dir)
       dir
     end

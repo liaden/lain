@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "tmpdir"
+require_relative "spec_cleanup"
 
 # Every suite process gets its own XDG state home, so no example can write
 # into the real ~/.local/state: shadow stores, gc stamps, worktree roots and
@@ -10,5 +11,5 @@ require "tmpdir"
 module IsolatedStateHome
   DIR = Dir.mktmpdir("lain-state-home-")
   ENV["XDG_STATE_HOME"] = DIR
-  at_exit { FileUtils.remove_entry(DIR, true) }
+  SpecCleanup.remove_at_exit(DIR)
 end

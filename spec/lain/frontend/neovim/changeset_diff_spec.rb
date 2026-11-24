@@ -43,7 +43,7 @@ module ChangesetDiffFixture
   FileUtils.mkdir_p(File.join(PROJECT, "sub"))
   File.write(File.join(PROJECT, "sub", "nested.rb"), "class Nested\n  def call = 1\nend\n")
 
-  at_exit { FileUtils.remove_entry(PROJECT) if File.directory?(PROJECT) }
+  SpecCleanup.remove_at_exit(PROJECT)
 end
 
 # A corpus-shaped source, reduced to the four messages a {Lain::Review::Changeset}

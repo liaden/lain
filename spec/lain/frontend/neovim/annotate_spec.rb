@@ -65,7 +65,7 @@ module AnnotateFixture
     return { ok = ok, err = tostring(err), sent = seen, calls = calls }
   LUA
 
-  at_exit { FileUtils.remove_entry(PROJECT) if File.directory?(PROJECT) }
+  SpecCleanup.remove_at_exit(PROJECT)
 end
 
 # `:seam` as well as `:nvim`, because every example here drives a REAL editor

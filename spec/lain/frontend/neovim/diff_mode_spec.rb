@@ -89,7 +89,7 @@ module DiffModeFixture
     })
   LUA
 
-  at_exit { FileUtils.remove_entry(PROJECT) if File.directory?(PROJECT) }
+  SpecCleanup.remove_at_exit(PROJECT)
 end
 
 RSpec.describe Lain::Frontend::Neovim, :nvim do

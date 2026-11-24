@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "tmpdir"
+require_relative "spec_cleanup"
 
 # Every suite process gets its own XDG config home, so no example reads the
 # developer's ~/.config/lain: the user's config.rb there runs in every project,
@@ -10,5 +11,5 @@ require "tmpdir"
 module IsolatedConfigHome
   DIR = Dir.mktmpdir("lain-config-home-")
   ENV["XDG_CONFIG_HOME"] = DIR
-  at_exit { FileUtils.remove_entry(DIR, true) }
+  SpecCleanup.remove_at_exit(DIR)
 end

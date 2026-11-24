@@ -155,6 +155,10 @@ RSpec.describe "exe/lain-pane", :seam do
       ours.close
       setup.call
       Lain::Daemon::Spawner.new(socket: theirs, starter:, root:, pane_listener: listener).call
+    rescue StandardError => e
+      warn e.full_message
+    ensure
+      exit!(0)
     end
     theirs.close
     listener.forget
