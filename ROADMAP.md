@@ -165,7 +165,7 @@ was worth removing.
   - the confinement probe tests the bwrap argv and binary the sandbox runs, and bootsnap stops caching
     tmpdir copies (83G at the audit);
   - a Lima template that runs lain on the Mac with every Linux confinement layer.
-- **Bottleneck fixes (2026-11-23).** `[planned]` `planning/specs/bottleneck-fixes-2026-11.md`, 28 cards,
+- **Bottleneck fixes (2026-11-23).** `[done]` `planning/specs/bottleneck-fixes-2026-11.md`, 28 cards and 5 fix cards, 2026-11-23,
   from `planning/bottleneck-solutions-research-2026-11.md`:
   - the snapshot stage only before a call that can write, a mask list and secret set rebuilt only when
     a stamp moved, and 1 secret scan per output;

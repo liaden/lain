@@ -1,6 +1,7 @@
 # Bottleneck fixes: per-call gates, launch, panes, journal, judge, masking
 
-status: in-progress
+status: done
+head: 165b3bb64f65fa4c52e1e0ac36af35aac8a03670
 base: a416bd2a787801cd0c4e9b06f8efd64406d4f16e
 commit-mode: orchestrator-commits
 language: ruby, rust
@@ -1465,6 +1466,164 @@ Spec files: `spec/conformance_corpus_spec.rb`, `spec/lain/sensitivity/regions_sp
 
 **Stop and report if:**
 - The automaton's build cost exceeds the scan saved for the median of 3 secrets and a 48-byte text. Then use it only above a size the card measures.
+### Stream G: defects found during the run
+
+Cards added while the plan ran, each found by a review or a repeat flake.
+
+### F1: Pin the work tree when the mask list asks git what is listed          [risk: high]
+
+**Depends on:** T4
+**Files:** `lib/lain/confine/mask_list.rb`, `spec/lain/confine/mask_list_spec.rb`; `lib/lain/isolation/checkout.rb` and its spec if the pin belongs there
+**Found by:** T4's second review (`t4rev_gitconf.rb`), present on the base
+
+Setting `core.worktree` in the project's own `.git/config` (`git config core.worktree /elsewhere`) makes `git ls-files -co` list another tree. A fresh MaskList then masks nothing under the root: `sub/.env` drops out of the masks, so a sandboxed bash call can read it. `core.bare=true` breaks the listing the same way. Inside a sandboxed workspace call the write to `.git/config` is refused by the seal, so this is reachable through a call that runs unconfined: a box with no sandbox (macOS), or a run a human approved to go unconfined. `core.bare` alone never unmasked anything on the base (the walk fallback over-masks); that scenario guards listing accuracy. A root below its repository's top (a `.lain/` package in a monorepo) has the same defect through the parent's config.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: a project whose core.worktree points elsewhere is still masked
+  Given a repo with sub/.env and core.worktree set to another directory
+  When the mask list is asked
+  Then sub/.env is masked
+
+Scenario: core.bare does not unmask the project
+  Given a repo with sub/.env and core.bare set to true
+  When the mask list is asked
+  Then sub/.env is masked
+
+Scenario: setting core.worktree between calls relists
+  Given a mask list over a repo, asked once
+  When core.worktree is set to another directory and the list is asked again
+  Then sub/.env is still masked
+```
+
+**Stop and report if:**
+- Another git call over the project (snapshots, history literals, the reader's ls-files) reads the same config and would also list or diff the wrong tree: list each one with its file and line, and do not widen this card past MaskList without a ruling.
+- Pinning the work tree changes a listing for a normal repo, a linked worktree, or a repo whose .git is a gitfile.
+
+### F2: Pin every git call over the project to the repository the walk found          [risk: high]
+
+**Depends on:** F1, T25
+**Files:** `lib/lain/confine/mask_list.rb` (to move its pin out), the new home of the shared pin, `lib/lain/file_walk.rb`, `lib/lain/sensitivity/history_literals.rb`, `lib/lain/sensitivity/taint.rb`, `lib/lain/confine/decoy_guard.rb`, `lib/lain/isolation/git_home.rb`, `lib/lain/review/queue/listing.rb`, `lib/lain/review/queue/local_changes.rb`, `lib/lain/qa/changeset.rb`, and the spec of each
+**Reuse:** `MaskList::Listing.own_work_tree` and `.repository_top` (F1): `--git-dir=<top>/.git` and `--work-tree=<top>`, the top found by walking up from the realpath for a `.git` without asking git, skipped inside a clone lain cut (`Isolation::Clone::Guard.enclosing`). `Isolation::Checkout::FSMONITOR_OFF`.
+**Found:** F1's stop condition 1. These call sites run git over the project and read the repository config that git reads while it finds the repository, so `core.worktree` or `core.bare` set by a workspace call can point them at another tree:
+- `file_walk.rb:~172-174` (the listing behind grep, glob and list_files) and `rev-parse --show-prefix` at `~123`;
+- `history_literals.rb:~99` and `~488` (`rev-parse --show-toplevel`); `~210` and `~247` read refs and log only;
+- `taint.rb:~313-314` (`--show-toplevel`), `~338` (`diff-index --cached`), `~345` (`ls-files -s`);
+- `decoy_guard.rb:~107` (`located`, via `--show-toplevel` at `~33`), `~171-172`, `~280`;
+- `git_home.rb:~32`, `review/queue/listing.rb:~25`, `review/queue/local_changes.rb:~21`, `qa/changeset.rb:~20`.
+
+First, for each site, record what a hostile `core.worktree` or `core.bare` does to it today: a secret unmasked or unlisted, a wrong file read, or no effect. Put that table in the hand-back. Then move F1's pin to 1 shared place, so no site builds its own argv, and route every site that reads the project's tree through it. A site whose redirect has no effect may stay unpinned, with the reason in the hand-back. Delete the mask list's private copy once it calls the shared one.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: a hostile worktree config cannot redirect a pinned site
+  Given a project whose .git/config sets core.worktree to another directory holding different files
+  When each pinned site runs over the project
+  Then it reads the project's own tree, as with no such config
+
+Scenario: a root below its repository's top is pinned to that top
+  Given a root below the top, and the top's config sets core.worktree elsewhere
+  When each pinned site runs over the root
+  Then it answers as for the top's own tree
+
+Scenario: a clone lain cut keeps its own pin
+  Given a root inside a clone lain cut
+  When each pinned site runs
+  Then it runs as it does today
+
+Scenario: 1 pin
+  Given the shared pin
+  Then no lib file outside it builds a --work-tree or --git-dir argument
+```
+
+**Stop and report if:**
+- a site needs git to find a repository other than the walked top (a submodule, a nested repo) for a correct answer;
+- pinning a site changes what it answers with no hostile config set.
+
+### F3: Take the wall clock out of the mask list's racy-stamp examples          [risk: low]
+
+**Depends on:** F1
+**Files:** `spec/lain/confine/mask_list_spec.rb`, and `lib/lain/confine/mask_list.rb` only if the ask's time must be injected
+**Found:** during F1, the examples "masks a name renamed over when both its times fall 3 ms before the ask, inside the 10 ms tick" and "masks a name renamed over when only its ctime falls inside the tick" failed at load 23, on base as often as on the card (6 of 8 runs each).
+
+The replayed stamp is built from `Time.now` at the first stat, while the list takes its ask time (`asked_at = Time.now`, `mask_list.rb:~382`) before it stamps. When the git spawn between the two takes more than about 7 ms, the replayed stamp falls outside the tick and the example asserts nothing about the racy rule. The examples must place the stamp relative to the ask time the list itself uses, whatever the box's load: inject the time source the list reads `asked_at` from (default the wall clock, as today), or derive the replay from the recorded ask, never from a second `Time.now`.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: the racy examples hold under any spawn delay
+  Given the 3 "masks a name renamed over when" examples
+  When a 50 ms delay is added between the ask time and the first stamp
+  Then each example still places the stamp inside the tick and passes
+
+Scenario: the racy rule is still pinned
+  Given the racy-stamp check backed out on a copy
+  When the 3 examples run
+  Then each fails
+```
+
+**Stop and report if:** the fix needs a wall-clock threshold of its own, or a change outside the 2 files.
+
+### F4: Pin the git calls that change the project's state          [risk: high]
+
+**Depends on:** F2
+**Files:** the sites listed below and their specs; `lib/lain/isolation/walked_checkout.rb` only if a site needs something it does not offer
+**Reuse:** `Isolation::WalkedCheckout.of` (F2), its spec's scan for `--git-dir` and `--work-tree`
+**Found:** F2's review. These run git over the project root through an unpinned `Isolation::Checkout.of`, or a raw spawn, so a `core.worktree` or `core.bare` that a workspace call writes into the project's `.git/config` redirects them:
+- `forge/local_finish.rb:~76` and `~93-94` (`status --porcelain`, `diff`, `ls-files --others` over the root's tree);
+- `isolation/spike.rb:~168` and `~176` (`ls-files`, `add --update`);
+- the isolation, lease, worktree and merge machinery, the epic and land drivers, and `forge/*`: every call whose root is the project.
+
+First, grep `lib/` for every git call whose root is the project and that does not go through `WalkedCheckout`. For each, record in the hand-back what a hostile `core.worktree` (valid, and missing-parent) and `core.bare` does to it today: a wrong tree read or written, a refused operation, or no effect. Then route each through `WalkedCheckout`. A call over a root that is not the project (a clone lain cut, a lease's own worktree, a scratch repo) stays, with 1 line each in the hand-back. Many specs assert the exact git argv through fakes: update each assertion to the pinned argv, never loosen it to ignore the flags.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: a hostile worktree config cannot redirect a write
+  Given a project whose .git/config sets core.worktree to another directory
+  When each pinned state-changing site runs over the project
+  Then it reads and writes the project's own tree, as with no such config
+
+Scenario: no answer changes without a hostile config
+  Given a top, a root below it, a linked worktree and a submodule
+  When each pinned site runs
+  Then its result is what it was before the pin
+
+Scenario: 1 pin
+  Given every lib file
+  Then none outside WalkedCheckout and the allowlist builds --git-dir or --work-tree
+```
+
+**Stop and report if:**
+- a site must let git find a repository other than the walked top for a correct answer (a lease's own worktree, a submodule update);
+- pinning a site changes a landing, merge or lease result with no hostile config set.
+
+### F5: Find why the real-daemon examples of daemon_command_spec fail under load          [risk: medium]
+
+**Depends on:** none
+**Files:** `spec/lain/cli/daemon_command_spec.rb`, and the lib file the cause is in, if it is in lib
+**Found:** this run's landings. These failed in full-suite hook runs and passed alone each time:
+- "Lain::CLI::DaemonCommand against the real daemon stops a run by its id": T13's hook, then F4's;
+- "Lain::CLI::DaemonCommand against the real daemon starts a chores run for the current project": T25's first hook (STARVED at load 157), then F4's (load about 14).
+
+Both use the real daemon. Find the cause before changing anything: a wait with a fixed budget that a loaded box overruns, a shared socket or state directory between workers, a daemon left over from another example, or a real defect in `DaemonCommand` or the daemon that load exposes. Reproduce it: run the file under load (`stress-ng` or a parallel CPU burner under `nice`, bounded by `timeout`) and with the suite's worker env (`TEST_ENV_NUMBER`), and record which wait or call fails. Fix the cause. A wider timeout is not a fix unless the wait is for an event that has no other signal; if that is the only fix, stop and report, as a decision for the user.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: the examples hold under load
+  Given the box loaded to at least 2 per core
+  When daemon_command_spec runs 5 times
+  Then the 2 examples pass every time
+
+Scenario: the cause is named
+  Then the hand-back names the wait or call that failed and why load made it fail
+```
+
+**Stop and report if:** the only fix is a looser threshold, or the cause is in the daemon's Rust crate.
+
 ## Integration checks
 
 After the last card lands:
@@ -1487,6 +1646,7 @@ After the last card lands:
 
 ## Execution log
 
+
 - Run started 2026-11-23. Base main at a416bd2a7 (the plan commit over the Grounding base 9a82c7363; no lib, spec, crates or ext change between them, so Grounding holds).
 - Start state: worktree nyotes/implement-readiness at ~/w/ir left alone. Snapshots in the session scratchpad bf-run/ (start-status.txt, start-worktrees.txt, start-branches.txt, start-submodules.txt).
 - Pre-staged user work unstaged for the run. Re-stage at close-out: `git add .gitmodules && git update-index --add --cacheinfo 160000,b48d660ae3c1f6037094d6cfc6b5d9f5938a7957,references/repos/cliffcompaction --cacheinfo 160000,36be9c612e64082a4f0d4d0a94706c38ecbc20a1,references/repos/pi`.
@@ -1502,3 +1662,267 @@ After the last card lands:
 - The plan's second panel round on the 10 rewritten high-risk cards was offered; the user went to execution instead. Each high-risk card gets a high-depth review.
 
 ### Run log
+
+- 09:06 T1 T2 T5 T8 T9 T11 T12 T14 T15 T22 T23 started, cut at c1cf290e8
+- 09:10 T5 handed back (spec NameError red; 69/0; 1098/0 wide). Medium review started.
+- 09:11 T14 stopped: warm() needs a call in main.rs serve_unix (warming in Supervisor::new broke 5 scripted tests). Ruling: main.rs joins T14, with a red-first test of the start path. Continued. QA note: daemon.md needs warm-start and stale-handover scenarios.
+- 09:11 T8 handed back (52/1 red, 52/0; 1988/0 wide). Low review started.
+- 09:11 T5 medium review APPROVE-WITH-FIXES: substantive, inject the take time instead of spec sleeps (also the seam T6 and T13 need); YARD note on argument order; reflog comment. Fix round sent; second review after.
+- 09:12 T14 main.rs wired (start-path test red then green; 214/14/8 green). 8 tests in crates/lain-daemon/tests/supervisor.rs assume a cold first run; ruling: that file joins T14, rewrite premises to warm, grep Ruby daemon specs for the same premise.
+- 09:12 T12 handed back (7/7 red, 244/0; 3785/0 wide); classify makes no fs read, T13 clear. Medium review started.
+- 09:13 T11 handed back (41/2 red, 41/0; 2488/0 wide). Wiring: .rubocop.yml NewThread exclude for probe.rb, applied in the worktree. wire_ready unmeasurable at load 9 to 10; main re-measures at landing. Medium review started.
+- 09:13 T23 handed back (20/1 red; 2744/0 over sensitivity, middleware, censuses; other ratchets not run). Spans.checked keeps an existing Span. Low review started, with the remaining ratchets.
+- 09:13 T14 done (all targets green: 214/14/8/47; fmt, clippy clean); tests/supervisor.rs warmed() and 1 test rewritten to the warm premise. Medium review started.
+- 09:13 T12 medium review APPROVE (cross-process determinism probed; classify pure); reviewer's spec runs were blocked by permissions, so the implementer does the input back-outs with 2 mechanical nits. T13 note: key only classify on the digest; source stamp must cover the built-in tables.
+- 09:14 T11 medium review APPROVE-WITH-FIXES, mechanical: report_on_exception off; exception-reaches-caller spec; implementer runs the back-outs. Main verifies the diff, then land.
+- 09:14 T5 fixes done (wall: keyword red; 2606/0). Second review (same reviewer) started.
+- 09:14 T1 handed back (26/3 red, 26/0; 1700/0). Provisional CEILINGS from load 8 applied in the worktree as wiring (lowering later is free; re-seed on a quiet box). Spec file now 13 s under load: slow_files decision at landing. Low review started.
+- 09:15 T14 medium review APPROVE-WITH-FIXES (2 mutants red; env stop condition clear): stale line with a pending request test; tokio sleep; boot_spawner doc. Fix round sent; main verifies.
+- 09:15 T5 second review APPROVE; reflog comment nit reworded by main.
+- 09:15 T1 low review APPROVE-WITH-FIXES: substantive, snapshot_reader_round must run the real reader Sandboxed (Mock would let T3 claim a gain it did not make); ruling: hot_paths.rb joins T3 to wire the snapshots binding into the row. Spec cost cut instead of slow_files. Fix round sent.
+- 09:15 T22 handed back (29/13 red; 474/0; cargo corpus 11 passed; gitleaks clean after spaced hex). Deviations: no rank field (Region has none); input key bytes in spaced hex. Medium review started.
+- 09:16 T14 fixes done (stale-with-pending test red by back-out; all targets green). Approved; lands after T5.
+- 09:16 T23 low review APPROVE (3945/0 ratchet + sensitivity + middleware).
+- 09:16 T9 handed back (NameError red; 1230/0; part of the ratchet list only in an earlier wider run). Medium review waits for the T5 landing to release the gate.
+- 09:16 T8 low review APPROVE-WITH-FIXES: substantive, the restart-close example flakes about 1 in 10 with the nudge (a nudge frame lands before the close); implementer makes the race deterministic red, then fixes the example's premise.
+- 09:16 T12 nits done; every digest input reds a spec when backed out (2 examples added for mutually masked anchors); 1920/0. Approved; queued to land.
+- 09:17 T11 fixes done (stderr spec red; back-outs red; 2490/0); the .rubocop.yml wiring was dropped (no offense left). Main verified the diff. Approved; queued. wire_ready to be measured on a quiet box after landing.
+- 09:19 T5 landed 6581ca805 (attempt 1; hook passed, log hook-T5-1.log)
+- 09:20 T5 worktree removed. Queue started: T14 T23 T11 T12. T9 medium review started (told to wait on locks).
+- 09:20 T22 medium review REQUEST-CHANGES: no over_masked_by record; 12 of 20 PATTERNS reasons never fire; alphabet_run barely true; recurrence merges unasserted. Fix round sent; second review after.
+- 09:23 T1 fixes done (28/2 red, 28/0; 1702/0; spec file 2.7 s, no slow_files entry). Provisional snapshot_reader_round ceiling 37.9 (real reader Sandboxed). Second review (same reviewer) started.
+- 09:30 T1 second review APPROVE-WITH-FIXES, comment nit reworded by main. Approved. Note for T3: Bash#caller_for builds Sandboxed without the snapshots binding; T3 passes it in the row (hot_paths.rb joins T3) and names the row.
+- 09:31 T14 landing attempt 1 red, log hook-T14-1.log
+- 09:32 T14 landing attempt 1 red, card-caused: remote_surface_spec worker_pid takes the daemon's sole child, now 2 with the warm spawner. Main restored clean. remote_surface_spec joins T14; sent back. Hook log hook-T14-1.log.
+- 09:33 T15 handed back (NameError red + 98/2; 107/0; 1674/0). The fds example now counts the pane listener. Notes: TIOCSCTTY Linux value only (macOS in scope); socket needs XDG_RUNTIME_DIR. High review started.
+- 09:37 T23 landed bf5a26b4c (attempt 1; hook passed, log hook-T23-1.log)
+- 09:37 T8 fix done (race made deterministic red; example reads to EOF; 20/20 green). Main verified the diff. Approved; queued.
+- 09:37 T2 handed back (NameError red; 102/0; 9582 wide with 1 duck fixture fixed, 948/0). agent_spec.rb joined (duck fixtures, KEYWORDS). Child scenario tested via Seam, not production wiring. Medium review started.
+- 09:38 T11 landing attempt 1 aborted before commit: ThreadSafety/NewThread still fires (the implementer's 'offense gone' was wrong; my earlier clean run had the exclude applied). land.sh died silently under pipefail without restoring; main restored by hand, script fixed (rubocop step, EXIT trap). .rubocop.yml exclude back in T11.
+- 09:38 T2 medium review APPROVE-WITH-FIXES: substantive, no spec on the child hook line (subagent_spec joins); toolset recheck before the hooks; Seam doc. Fix round sent; second review after.
+- Notes for T3 and T19 (from T2 review): add before_effect: at wiring.rb agent build (~579), toolset_build.rb spawn_seam (~506) and cli/epic_submit.rb Seam.new (~1220); consolidation.rb, improve.rb and bench/live_replay.rb build their own Agent with NONE by choice. T19 decides whether an fsync failure stops the run rather than reading as a tool error.
+- 09:40 T14 fix: worker_pid picks the relay child by cmdline (red alone, then 51/0; core+daemon tiers 70/0). Main verified. Queued for attempt 2.
+- 09:44 T11 landed 25a34bccd (attempt 2; hook passed, log hook-T11-2.log)
+- 09:44 T9 medium review APPROVE-WITH-FIXES (3 mutants red; 1991/0 ratchet): shim rm before ruby (mechanical); check daemon-started runs get the heap (not in KEEP/RUN_ENV). Fix round sent.
+- 09:44 Orphaned tmux server pid 568299 (pc-078260, 21 h, from an earlier run) stopped on the user's yes.
+- 09:47 T12 landed 5a03f8740 (attempt 2; hook passed, log hook-T12-2.log)
+- 10:10 T1 landed 97805bcc9 (attempt 2; hook passed, log hook-T1-2.log)
+- 10:12 T2 fixes done (child-hook specs red by deletion; recheck-before-hooks red first; 2625/0). Second review (same reviewer) started.
+- 10:12 T9 fixes done (shim reads heap before rm, red first; runs inherit the heap through settings.env, traced). Main verified. Approved; queued.
+- 10:15 T8 landed 601bb3376 (attempt 2; hook passed, log hook-T8-2.log)
+- 10:16 Worktrees for T23 T11 T12 T1 T8 removed. T6 T18 started, cut at 601bb3376.
+- 10:16 T2 second review APPROVE (3 back-outs red). Queued after T14, T9.
+- 10:16 T6 (opus) and T18 implementers spawned. T22 fixes done (coverage specs red first; detect 1097 records, 467 KB, over-mask as fill; gitleaks clean); wiring_spec 4 red in a combined run, green alone. Second review (same reviewer) started.
+- 10:17 T15 high review APPROVE-WITH-FIXES (real daemon drive clean; stale bytes agree with T14; 7 of 12 mutants survived): 3 substantive tests (listener forget, stale close during drain, reap reports runs only); Linux-only pane path (mac execs); spec cleanup; deadline 0.2 s; alone! before waiter fork; Pane renamed PaneListener. Fix round sent; second review after.
+- 10:24 T14 landed d81a0006b (attempt 2; hook passed, log hook-T14-2.log)
+- 10:25 T6 stopped before code: the key's history parts are private (Repository, on_disk) and secrets_for_warm times a bare Source. Ruling: history_literals.rb (+spec) and hot_paths.rb (+spec) join T6; the row times Remembered over Source. Continued.
+- 10:25 T14 landed d81a0006b (attempt 2). T9 attempt 2 aborted before commit: land.sh linted bin/install-shim (bash) as Ruby; filter fixed to .rb, Rakefile and ruby shebangs. Main clean.
+- 10:26 T22 second review APPROVE (all 20 reasons recorded; over-mask needs the 1 MB production limit, fill encoding sound; ratchet 1690/0, wiring_spec did not red). Fill documentation nit sent; land after.
+- 10:31 T9 landed 2da40f5d7 (attempt 3; hook passed, log hook-T9-3.log)
+- 10:32 T9 landed 2da40f5d7 (attempt 3). T22 nit done (fill documented, corpus.rs asserts it); approved, queued after T2.
+- 10:32 T18 handed back (9/1 red; 239/0; part of ratchet list). journal_records_typed 8.62 ms at load 2.6 (provisional ceiling 16.8). Low review started.
+- 10:36 T2 landing attempt 3 red, log hook-T2-3.log
+- 11:07 T18 low review APPROVE (all writers compact JSON; ratchet 1913/0). Queued.
+- 11:08 T2 landing waited about 35 min: wait-quiet counted agents' lock waiters (non-shell wrappers with rspec in argv) queued behind the landing's suite lock; agents killed their own waiters. Landings now use wait-runners.sh (counts ruby/rspec/cargo/rustc only). Queued T22 and T18 still use the old copy.
+- 11:09 T2 landing attempt 3 red on yard-lint --staged only (suite passed): 6 pre-existing ReferenceTypo offenses in touched files; sent to the implementer. land.sh now runs yard-lint --staged before the commit. T22 queue timed out in the old wait-quiet (30 min); requeue with wait-runners. T18 landing in its hook.
+- 11:09 T15 fixes done (5 pinning examples red under the reviewer's mutants; mac Off; 113/0; tiers 74/0; ratchet 1674/0). Second review (same reviewer) started.
+- 11:11 T18 landing attempt 1 red, log hook-T18-1.log
+- 11:15 T22 landed b3a7d7a04 (attempt 2; hook passed, log hook-T22-2.log)
+- 11:15 T2 yard refs turned to plain text (yard-lint clean on 17 files). Requeued (attempt 4; land.sh now checks yard-lint --staged before the suite).
+- 11:16 T18 landing attempt 1 red on yard-lint --staged only: 2 pre-existing refs in resume.rb:11-12; main turned them into plain text. T22 landed b3a7d7a04 (attempt 2).
+- 11:24 T2 landed e6589cc02 (attempt 4; hook passed, log hook-T2-4.log)
+- 11:27 T18 landed dc61fa720 (attempt 2; hook passed, log hook-T18-2.log)
+- 11:28 T6 done (NameError/NoMethodError red; 4879/0 over 96 files); secrets_for_warm 0.67 ms vs 3.49 bare at load 10. Envs keyed by value. High review started.
+- 11:33 T15 second review APPROVE-WITH-FIXES, mechanical (ENOENT race in the spec's /proc read; pin the conn close). 10 of 12 mutants red; real daemon clean. Sent; main verifies, then land.
+- 11:33 T2 landed e6589cc02 (attempt 4), T18 landed dc61fa720 (attempt 2). Worktrees T14 T9 T22 T2 T18 removed. T3 T10 T24 cut at dc61fa720.
+- 11:33 T3 (opus; epic_submit.rb and bench/hot_paths.rb join), T10, T24 implementers spawned. Briefs now say to wrap locked commands so their argv carries no rspec.
+- 11:35 T10 done (55/1 red; 688/0). Read+blake3 11.0 ms at load 2.8 (SHA256.file 27.2, read alone 8.3): stop bar of 10 ms at load under 2 to be re-measured by main on a quiet box. Low review started.
+- 11:36 T10 low review APPROVE (1015/0). Main measured read+blake3 7.17 ms vs SHA256.file 27.3 ms at load 6.9 (25 reps, median): under the 10 ms bar even loaded. Queued.
+- 11:36 T6 high review APPROVE-WITH-FIXES (no production leak; real bash masked after a rewrite; 2 survivors): rewrite seam examples cannot fail on the .env stamp; stamp-before-build unpinned; LIMIT unpinned; double glob; improve.rb doc. Fix round sent; second review after.
+- 11:37 T3 stopped before code: Sandbox#wrap builds the Sandboxed (sandbox.rb not on the card); the unprimed-round fallback could land an empty record that /undo then targets. Rulings: sandbox.rb (+spec) join; pin today's /undo behaviour for 3 round shapes on the base first and keep it; confined? check added; epic_submit stays out. Continued.
+- 11:44 T10 landing attempt 1 red, log hook-T10-1.log
+- 11:45 T15 second-review fixes done (ENOENT skip; conn-close pin red by deletion; 113/0; tiers 74/0). Approved; queued.
+- 11:45 T6 fixes done (each item red under its mutant; 4881/0). Second review (same reviewer) started.
+- 11:58 T15 landing attempt 1 red, log hook-T15-1.log
+- 12:05 T10 landing attempt 1 red, 1 failure: spec/lain/cli/daemon_command_spec.rb "against the real daemon stops a run by its id" (ENOTEMPTY removing the state dir's lain/daemon). Alone on base: green 3 of 3 (44/0 each). Neither reproduces: recorded by name for toolchain-traps.md at close-out; T10 relands. Flake list: daemon_command_spec "stops a run by its id".
+- 12:05 T15 landing attempt 1 red, card-caused: run_clock_spec MONOTONIC discipline (pane_listener.rb named Process::CLOCK_MONOTONIC). Main fixed it to RunClock::MONOTONIC.call (55/0 with run_clock and spawner specs). run_clock_spec added to the ratchet list in both brief templates.
+- 12:05 T6 second review APPROVE (13 mutants all red; real bash masked; racy 0 of 800 stale). 2 mechanical nits sent; land after. tmp/probes/ dropped from the landing wait pattern (a waiting probe wrapper matched it).
+- 12:16 T15 landed 8d0e7e679 (attempt 2; hook passed, log hook-T15-2.log)
+12:16 T6 approved after nits; queued behind T10
+- 12:22 T10 landed 130c66c30 (attempt 2; hook passed, log hook-T10-2.log)
+12:22 T15 landed 8d0e7e679; T10 landed 130c66c30; push failed (ssh agent has no identities); T4 and T16 cut
+12:23 T6 queued (queue-14)
+12:24 pushed 130c66c30 to origin/main after user loaded ssh key
+12:30 T16 handed back; review waits for T6 landing (swap full)
+12:30 T6 attempt 1 red on yard-lint (2 pre-existing ReferenceTypo in improve.rb); fixed in worktree; requeued
+- 12:40 T6 landed b90ca225c (attempt 2; hook passed, log hook-T6-2.log)
+12:40 T6 landed b90ca225c; T7 T13 cut
+- 12:41 T7 (sonnet) and T13 (opus) started; T16 medium review started.
+- 12:41 T3 stopped: 8 spec files outside list fail (87 examples, NotBound on hand-built boards, exec identity, ivar walks); Sandboxed kept as-is via Priming::ByProfile (ClassLength); Wiring 310/309. Ruling: 8 specs join T3; keep the decorator; try to stay at 309, else hand back a raise in its own commit. Continued.
+- 12:43 T24 handed back; ruled: drop delegators (corpus_generator + conformance_corpus_spec join), encoding parity, A/B bench for the ratio stop; Rakefile MUTANT_FILES applied in worktree. Continued.
+- 12:43 T7 handed back (red 42/1, green 3102/0); medium review started
+- 12:45 T16 medium review APPROVE-WITH-FIXES: 3 surviving mutants (reclaim, HUP restore, pid timeout) + post-pid errors fell back to a 2nd exec (substantive). Fix round sent; second review after. T17 note: a late pid after the 2 s wait can run 2 programs.
+- 12:46 T4 stopped: walk 27.9 ms > ls-files 24.7 ms on main (1112 dirs, 350 in references/repos). Ruling: prune nested repos and submodules (stamp their root), clears on per-call arithmetic (2 asks per call); re-measure; report write_file rename and snapshot index. Continued.
+- 12:46 T7 medium review APPROVE-WITH-FIXES: memo-by-content unguarded (mutant survives 246 green), over/detected untested. Fix round sent; second review after.
+- 12:48 T3 handed back (8 specs repaired, 2369/0; NoSwitchboard gains SnapshotSlot::Null). Ruled: ClassLength 309->310 lands as its own commit first (T3cfg, symlinked worktree). High review started.
+- 12:49 T4 stopped 2nd time: nested-repo .git/HEAD rewrite changes ls-files with no dir moving. Pruned main: moving call 49.0 vs 49.9 today, still call 7.7. write_file writes in place; snapshot uses its own index. Ruling: prove base leaves files in a valid nested repo unmasked; then leaf-agreement prune + HEAD stamp; remaining holes documented. Continued. Close-out note for user: base leaves files inside an untracked nested repo unmasked (pending T4 proof).
+- 12:49 T7 fix round done (content-key mutant now red 43/1; over mutant red 59/1; 3418/0). Second review sent to the same reviewer.
+- 12:49 T4 3rd stop: base masks sub/.env (Beneath walks and stamps under listed leaves), so the nested-repo hole is not a mask hole and no pre-existing gap. Ruling: prune onto Beneath's stamps, scenarios, re-check 3 holes against masks, re-measure. Continued. (Retract the close-out note about an unmasked nested repo.)
+- 12:50 T7 second review APPROVE; queued (queue-16)
+- 12:51 T16 fix round done (10 examples; reds via back-out for 1-3, garbage-status red on old code; 609/0). Second review after T7 lands.
+- 12:56 T7 landed d3a5355ca (attempt 1; hook passed, log hook-T7-1.log)
+- 12:56 T7 landed d3a5355ca; worktree removed. T16 second review sent.
+- 12:57 T13 stopped: second launch only 5% faster (307 -> 293 ms; 122-166 ms is on_disk classify of 2000 files). Ruling: remember on-disk answers keyed by listing digest + source stamp (on_disk is in the card's file; classify pure); hot_paths.rb + spec join T13 with tmp Paths (shares file with T3, 3-way merge). Continued.
+- 12:58 T16 second review APPROVE (all mutants red); queued (queue-17)
+- 13:03 T24 fix round done (delegators gone, encoding parity over 12 encodings, mask_lockfile_100k ratio 0.46 at load 3.5, mutants 67/0/11). Review after T16 lands.
+- 13:07 T16 landed 09c77341d (attempt 1; hook passed, log hook-T16-1.log)
+- 13:07 T16 landed 09c77341d; T17 cut; T24 medium review started
+- 13:09 T17 stopped before code: per-user spawner runs the daemon's checkout, so another install's cockpit gets main's code in panes; late-pid window not closable in PaneCommand. Ruling: spawner.rb, pane_listener.rb, exe/lain-pane + specs join T17; identity check answers stale for a foreign exe/Ruby; go byte closes the late-pid window. Continued.
+- 13:10 T24 medium review APPROVE-WITH-FIXES: no pin that Ruby went to Rust; stale corpus title; BASE64 gate mutant survives (pre-existing, closed here); admission rests on the 2026-11-10 all-scanning-in-Rust ruling. Mechanical fix round; coordinator verifies.
+- 13:12 T24 fixes verified by coordinator; queued (queue-18)
+- 13:12 T24 queue-18 died silently at start (nohup reaped); rerun as queue-19 in a tracked job
+- 13:13 T13 handed back: second launch 181 -> 45 ms (75%), 9 secrets kept; on-disk answers remembered; bench uses tmp state home. Applied provisional ceiling history_scan_relaunch 60 (re-seed at close-out). High review after T24 lands.
+- 13:16 T24 attempt 1 red: rubocop LineLength on my own Rakefile MUTANT_FILES edit; wrapped; relanding
+- 13:19 T4 handed back: prune on leaves resting on Beneath stamps (in reusable?); moving call 49.4 vs 50.4 today, still call 7.8; holes leave masks unchanged; commondir stop cleared with evidence. High review after T24 lands.
+- 13:25 T24 landed 7bcd5c1a9 (attempt 2; hook passed, log hook-T24-2.log)
+- 13:25 T24 landed 7bcd5c1a9; T25 cut; T4 and T13 high reviews started
+- 13:33 T25 stopped before code: needs rust_scanner.rb and Entropy callers. Ruling: rust_scanner joins; option b (repoint history_literals, egress, source, entropy_spec; no forwarders), T25 lands after T13 (shared history_literals.rb, 3-way); invalid UTF-8 must mask at least as much as base. Continued.
+- 13:34 T3 high review APPROVE-WITH-FIXES: spawn_seam hook unpinned (M16), unwritable_by? text-vs-realpath root, 2 unpinned lines, call tmpdir leak on a raised stage (substantive), helper duplication, 2 seam names. Coordinator fixed the .rubocop.yml reason (present reason, not future work). Fix round sent; second high review after.
+- 13:39 T3 fix round done (3261/0; reds: 2,5,7 before code; 1,3,4 by back-out). Second high review sent to the same reviewer.
+- 13:39 T13 high review REQUEST-CHANGES: BLOCKER shallow deepen and partial-clone lazy fetch grow history behind unmoved tips (warm misses a secret cold finds); 4 secret-path lines unpinned (-m, tree guard, --no-renames, --root); gateway paths unpinned; Improve drops paths behind a default; stamp misses landing.rb and Ruby version; nits. Fix round sent; second high review after.
+- 13:42 T17 handed back: identity check (exe realpath + Ruby realpath/version/revision), go answer closes late pid, PaneCommand by absolute path with fallback; lain up -790 ms. slow_files.rb line applied by coordinator, linted. High review started.
+- 13:44 T4 high review REQUEST-CHANGES: BLOCKER invalid-to-valid nested .git moves no stamp, real sandbox leaked v/.venv/.env; @below_prunes reset unpinned; root .git made invalid keeps old listing; nits. Fix round sent; second high review after. Note: workspace_profile_spec:66 fails for reviewers (abstract socket EPERM / SUN_LEN under long TMPDIR), also on the cut.
+- 13:47 T3 second high review APPROVE; queued T3cfg then T3 (queue-21)
+- 13:57 T3cfg landed db770eabe (attempt 1; hook passed, log hook-T3cfg-1.log)
+- 13:57 T13 fix round done (warm=cold incl shallow/partial; 348/0, 4479/0) but launch doubled: 321/94 ms vs 181/45 before. Sent back to account for and fold the new git spawns before second review.
+- 14:02 T3 attempt 1 red on yard-lint --staged: ReferenceTypo {Subagent} (bash.rb) and {Agent#commit_and_account} (private, tool_delivery.rb), both green in the worktree; made plain code spans; relanding
+- 14:08 T3 attempt 2 red: {Tool::ResultBlock.of} stale. Converted outside refs in that docstring; yard-lint --staged now run in the worktree first (yl-staged.sh): clean. Relanding.
+- 14:17 T3 landed 39481161a (attempt 3; hook passed, log hook-T3-3.log)
+- 14:17 T3 landed 39481161a (attempt 3); pushed to origin; T19 cut
+- 14:20 T13 timing explained by load (47/187 ms at load 6.7; fix round added 1 git config child, 1.3 ms, kept for correctness). Second high review sent to the same reviewer.
+- 14:23 T4 fix round done (blocker: entered dirs holding .git void reuse unless listed as a leaf; root .git stamped; 141/0, 4331/0; reviewer probes clean). Second high review sent to the same reviewer.
+- 14:30 T13 second high review APPROVE-WITH-FIXES (3 mechanical nits: digest prefix in file name, in-file digest check unpinned, temp leftovers). Sent; coordinator verifies.
+- 14:31 T17 high review APPROVE-WITH-FIXES: NUL byte crashes the spawner (daemon then drops headless exit reports), absolute-path guard unpinned, doc drift, e2e assertions vacuous; identity matrix and go answer sound; lain up -610 ms at load 19. Mechanical fix round; coordinator verifies.
+- 14:32 T19 stopped on condition 2: request_sent unsynced before a WAL frame can be fsynced (power loss). Ruling: option 2 (sync after request_sent, before effects, at ask end; drop mid-ask iteration-end sync); RecordingChannel/JournalTee and hot_paths.rb + spec join T19 (shares hot_paths with T13, 3-way). Continued.
+- 14:33 T25 handed back: decide in Rust, 1 call per scan; 5494/0; byte-identical over 655,704 lines; mask_lockfile_100k 128.6 -> 38.1 ms. Rakefile MUTANT_FILES += regions/decide applied and linted by coordinator. High review started.
+- 14:35 T13 nits verified (name shape, digest check, temp prune); staged yard-lint clean; queued (queue-24)
+- 14:35 T4 second high review APPROVE-WITH-FIXES (gitfile marker spec required; root .git/config and linked-worktree HEAD stamps; OWN_GIT_DIRS spec; bench note). Last fix round sent; coordinator verifies.
+- 14:35 NEW CARD F1 (to fold into the plan): pre-existing hole found by T4's review: core.worktree (or core.bare) in the project's .git/config makes git ls-files list another tree, so a fresh MaskList masks nothing under the root (sub/.env unmasked). Fix: pin core.worktree=<root> / core.bare=false (or --work-tree) on MaskList's listing, or in Isolation::Checkout's pins for every call over the project. Files: lib/lain/confine/mask_list.rb or lib/lain/isolation/checkout.rb + specs. Risk high. Depends on T4. Starts when T4 lands.
+- 14:37 T17 fixes verified (NUL_FREE shape + ArgumentError rescue, STRING, docs, e2e asserts); staged yard-lint clean; queued behind T13 (queue-25)
+- 14:43 T13 landing attempt 1 red, log hook-T13-1.log
+- 14:44 T13 attempt 1 hook red: 7 failures in unrelated areas (e2e cockpit_question x2, project_store, consolidate, wire_contract, nvim runtime x2) at load 45-58 (5-min). Alone-runs queued behind T17 (t13-alone.sh).
+- 14:52 T17 landed cf1a788d7 (attempt 1; hook passed, log hook-T17-1.log)
+- 14:52 T17 landed cf1a788d7 (hook green incl e2e; evidence T13's red was contention)
+- 14:54 T13 flaky procedure: all 7 green alone with the card (load 2.4), consolidate_spec 3/3 green on base; none in toolchain-traps or this log. Recorded by name as contention flakes (to toolchain-traps at close-out): "answering a subagent's question in a real cockpit reports none open in the chat pane when /inbox is typed in the input pane"; "... lists the parked question in lain://inbox and counts it in state.json"; "ProjectStore a read while another process writes never answers Corrupt while a sibling process appends"; "Consolidate.from_options reads the lineages from the file it resolved, not from a second resolution"; "E2E::Cassette a request naming a sandbox keeps 2 projects that share a state dir apart"; "Neovim one lain per editor leaves the owner's marker and its rendered views exactly as they were"; "the review thread pane a layout the human has clobbered does not leave a conversation behind as the diff slot's remembered content". Relanding T13.
+- 14:57 T19 handed back (option 2: SyncedRequest after request_sent, prime then fsync before effects, end-of-ask sync; <=2 fsyncs/turn; failed fsync at request stops run; journal_turn -54.8 ms at load 1.7). Coordinator applied compaction_mount_spec member pin. Open for T20: turn_landed now runs before the turn is synced; rule at T20's start (truncate after the next sync).
+- 14:59 T13 landed 33fd929a0 (attempt 2; hook passed, log hook-T13-2.log)
+- 14:59 T13 landed 33fd929a0 (attempt 2, hook green); worktree removed
+- 15:04 T4 last fixes verified (gitfile marker, root .git stamps, objects spec; over-mask only in gitfile-to-missing); staged yard-lint clean; queued (queue-27)
+- 15:09 T4 landed 6783d1d96 (attempt 1; hook passed, log hook-T4-1.log)
+- 15:10 T4 landed 6783d1d96; F1 cut and started
+- 15:13 T19 high review APPROVE-WITH-FIXES. Ruled: end-of-ask sync moves to REPL idle (after settled/torn asks and slash commands; ask.rb + command dispatch join); sticky fsync failure; bash prime comment corrected + order spec for non-bash; turn_landed dropped (T20 adds with caller); nits. Fix round sent; second high review after.
+- 15:18 F1 handed back: --work-tree=<root> on MaskList's git (only when the root holds its own .git and is not in a lain clone); -c pins too late; 3/3 red then 149/0, 3920/0. Stop 1 fired: file_walk, history_literals/taint/decoy_guard --show-toplevel, git_home, review queue, qa changeset follow core.worktree. Ruling: F1 lands MaskList only; the rest offered to the user as F2 (pin every Checkout over the project), not started. High review started.
+- 15:18 T25 high review APPROVE-WITH-FIXES: parity held everywhere (38 regexes x 20k, 40,300 texts, 4 ref repos); egress/source high? unpinned; decide holds GVL 1 s on 5 MB (ruled: fix here with nogvl + cancel); stale read_bytes/CLAUDE.md docs; nits. Fix round sent; second high review after.
+- 15:21 T19 fix round done (ensure in Repl#dispatch; sticky fsync; order spec; turn_landed dropped; 702/0, wide 11033/2 env). Second high review sent to the same reviewer.
+- 15:32 F1 high review APPROVE-WITH-FIXES: 2 guards unpinned; below-top root still exposed via parent config (ruled: fix in F1); config-in-place example; card reachability corrected (unconfined calls only). Fix round sent; second review after.
+- 15:35 T19 second high review APPROVE-WITH-FIXES: raw EIO backtrace on sticky failure (ruled: Journal::Unsynced, dispatch renders 1 line and ends the chat); Chronicle#close ensure; redundant || @failed; 2 idle specs. Last round, coordinator verifies.
+15:45 T19 fix round 4: conductor.rb joins (close re-raise)
+15:46 F1 fix round back; second review sent
+15:46 flake (pre-existing, not a repeat): mask_list_spec "masks a name renamed over when both its times fall 3 ms before the ask, inside the 10 ms tick" and "... when only its ctime falls inside the tick": wall-clock dependent, red at load 23 on base 6 of 8. Queue F3 after F1: freeze the comparison clock so the example asserts the property, not a 7 ms spawn.
+15:49 F1 second review APPROVE-WITH-FIXES (--git-dir pin for empty .git + gitlink); fix round 2 sent; third review follows
+15:50 T19 approved (coordinator verified last mechanical round + conductor.rb); queued attempt 1 (queue-28)
+- 15:55 T19 landed 8fbcf22cc (attempt 1; hook passed, log hook-T19-1.log)
+15:55 T19 landed 8fbcf22cc (1355 files in runtime log); T20 cut
+15:56 T20 started (rulings: turn_landed + caller join; truncate after next sync point)
+15:57 T25 fix round back (mutants 111/25/35, mask_lockfile_100k 123.6 to 37.4 ms); CLAUDE.md bullet applied; second high review sent
+15:59 F1 fix round 2 back (--git-dir pin; 3926/0 at load 9); third review sent
+16:00 T25 second review APPROVE-WITH-FIXES (read_bytes users list + ASCII claim, doc only); coordinator applied both doc edits, fmt+doc clean; third review (scoped) sent
+16:01 F1 third review APPROVE; NITs left out to avoid a 4th review: explicit --git-dir skips safe.directory (no secret or exec impact found; fsmonitor pinned off), and a relative-gitfile example is probe-only. Queued to land (queue-29)
+- 16:04 F1 landed 6655d4cc9 (attempt 1; hook passed, log hook-F1-1.log)
+16:04 F1 landed 6655d4cc9 (1355 files). T25 round-3 APPROVE; coordinator reworded doc per its NIT; round 4 (scoped) sent. F3 cut
+16:05 F3 started (sonnet). T25 round 4 APPROVE
+16:05 T25 approved round 4; history_literals.rb rebased onto main (T13) by coordinator, 1-line hunk; queued attempt 1 (queue-30)
+16:06 T20 handed back (499/18 red, 498/0, wide 12750/2 identity env); review waits for T25 landing
+- 16:15 T25 landing attempt 1 red, log hook-T25-1.log
+16:16 T25 attempt 1 hook red: 38192 examples, 18 failures, watchdog reports load 42 to 157 during the run (another load on the box, gone by 16:16). Log kept as hook-T25-1.keep.log. Running each alone in the T25 worktree under exclusive locks (t25-alone.out).
+16:16 F3 handed back: spec-only, Time.now pinned; red with 50 ms sleep 3/2, green 3/0, file 155/0. Skipped: the racy-check-backed-out scenario.
+16:18 T25 hook red ruled environmental: all 18 are watchdog STARVED or screen-wait timeouts at load 42-157 with memory stalls up to 91%; 17 pass alone in the T25 worktree, and consolidate_spec "shows lineage A's clerk only lineage A's items in its manifest" fails alone there only because my rebase put main's history_literals.rb (needs pointers.rb) into the old worktree; it passes 3/3 on main. Not evidence; re-queued at load 2 (attempt 2, queue-31).
+16:24 user said yes to F2 (pin every project git call); card written to F2.card.md; cut after T25 lands (shares history_literals.rb)
+- 16:25 T25 landing attempt 2 red, log hook-T25-2.log
+16:28 T25 attempt 2 hook red: 38192 examples, 1 failure: lain_pane_spec "exe/lain-pane starts no program when the spawner answers only after the wait ran out, so only the fallback runs" (ECONNRESET at answered). Alone green; file 3/3 green on main and 3/3 with T25 applied (probe worktree, removed). Recorded by name as a flake (first sighting); a repeat becomes an F card. Re-queued attempt 3 (queue-32).
+16:28 F3 proofs done: racy? backed out gives 3/3 red; ratchet 1718/0. Review after T25 lands.
+- 16:34 T25 landed ca83ce48e (attempt 3; hook passed, log hook-T25-3.log)
+16:34 T25 landed ca83ce48e (attempt 3, 1355 files). T26 and F2 cut
+16:34 started: T20 review (opus), F3 review (sonnet), T26 (rust, opus), F2 (ruby, opus)
+16:35 F3 APPROVE (sonnet review); queued (queue-33)
+- 16:39 F3 landed 8da880e7f (attempt 1; hook passed, log hook-F3-1.log)
+16:39 F3 landed 8da880e7f
+16:41 T20 review APPROVE-WITH-FIXES: flag read after fsync (mech), child frame truncation (ruled: fix, no truncate while a not-yet-durable frame may be held), dead pending check, interrupt example. Fix round sent; second review follows
+16:45 F2 handed back (WalkedCheckout pin; red 254/16; green 4158/0). Ruling: review queue request.rb, checkouts.rb, pull_requests.rb join; bench run asked; history_literals core.worktree case to be explained
+16:47 T20 fix round back (fiber-keyed openers; 503/0; wide 12755/2 identity env); second review sent
+16:49 T26 handed back (40/3 red, 40/0; 4043/0; cargo 419; Rust tests written after code); high review started
+16:53 F2 second hand-back (queue sites routed; 87/5 red; 4346/2 tick flakes fixed on main; bench touched rows under ceiling); high review started
+16:54 T26 review APPROVE-WITH-FIXES (literals certain over 53599 files; unpinned Ruby wiring; 3-or-4 shim; BytesMode coupling). Fix round sent; second review follows. Pre-existing, not T26: Ruby reference masks 'toKen = ...' and 'paſſword' where the Rust set does not (ASCII-only (?i)); raise at close-out
+16:56 T20 second review APPROVE-WITH-FIXES: live actor pins the WAL (ruled: fix; release an opener once its frame closed and its turn record is durable; children mark, only main truncates). Fix round 2 sent; third review follows
+16:57 F2 review APPROVE-WITH-FIXES. Rulings: pin git_home and changeset (missing-path worktree breaks them); every Checkout.of over the project routes through WalkedCheckout (review snapshot, target, sources, gateway, command/review, queue); widen scan with allowlist; DRY GIT_DIR. Fix round sent; second review follows
+16:59 T26 fix round back (wiring pinned 41/1 under both mutants; shim gone from FFI; binding_coverage joins). decide.rs joins for 2 test call sites (approved); Kelvin test must be shown red
+17:00 T20 fix round 2 back (mark on :turn, release after durable sync; 508/0; wide 12760/2 env); third review sent
+17:01 T26 follow-ups done (Set::compile renamed, Kelvin test red under UnicodeBytes; cargo 420; 144/0); second review sent
+17:02 T26 second review APPROVE; queued (queue-34)
+- 17:13 T26 landed 80e7f996a (attempt 1; hook passed, log hook-T26-1.log)
+17:13 T26 landed 80e7f996a (1355 files). T27 cut
+17:13 T27 started (rust, opus; measure-first)
+17:14 F2 fix round 2 back (7 review/CLI sites routed with reds; git_home, changeset pinned; scan widened; 7592/1 own example fixed). Ruling: state-changing families (isolation, lease, worktree, merge, epic and land drivers, forge) become F4 after F2 lands, under the user's 'every git call' yes. Second review sent
+17:14 T27 measured, lands nothing: plain 15 shapes are 5.2-5.4% of detect on mask_lockfile_100k and 6.1-6.2% on 48 bytes (gated, load 1.5-1.6, medians of 100 and 20000 runs, 3 repeats). Finding for the profiling pass: Regions.detect on the lockfile is about 38 ms, of which the Rust scan is about 2 ms; the rest is Ruby after the scan. T27 worktree removed (no code). T28 cut.
+17:14 T28 started (rust, sonnet, risk medium)
+17:17 F2 second review APPROVE. Coordinator turned 2 pre-existing {Decoys} and {FileStat} references into code spans for the staged yard-lint. Queued (queue-35). F4 must also cover forge/local_finish.rb:76,93-94 and isolation/spike.rb:168,176 (read the tree, unpinned).
+- 17:20 F2 landed 164a2626f (attempt 1; hook passed, log hook-F2-1.log)
+17:20 F2 landed 164a2626f
+17:21 F4 card written and cut at 164a2626f
+17:36 T28 handed back (threshold 65536 byte-needles; 48 B 7.8 to 0.5 us; 200 KB 141 to 34.5 us; cargo 429; 2586/0). Rakefile line applied; review started (sonnet)
+17:40 F4 handed back (28 lib files routed; registry clone stop: pinned clone breaks leasing). Ruling: keep the clone unpinned if a spec shows valid, missing-parent and bare hostile configs leave the cloned refs and HEAD unchanged; else stop
+17:41 F4: missing-parent worktree refuses registry.add (fail closed). Ruling: split, ref ops pinned, clone source = walked .git path; stop if the clone's remote or later readers differ
+17:43 F4 split done (clone from walked .git; remote URL ends in .git, accepted: no lib reader; 347/0). High review started
+17:44 T20 round-3 reviewer stalled (background work never finished, no live process); stopped; fresh opus reviewer started
+17:46 F4 review APPROVE-WITH-FIXES: clone-source split unneeded (refusal came from ref ops; .git source clones whole top for a below-top root), revert it; routing scan to eq + Checkout.(of|new). Fix round sent; second review follows
+17:49 T20 round-3 review APPROVE-WITH-FIXES (dead fiber with mark released early; 2 chronicle ordering gaps; open_frame reset unpinned; duck comment). Side note ruled: accept releasing a failed child ask's unrecorded frame, named in a comment. Fix round 3 sent; 4th review follows
+17:50 F4 fix round back (split reverted; Ripper scan with eq allowlist; 456/0); second review sent
+17:52 F4 second review APPROVE. Coordinator turned 7 pre-existing {Ref} doc references into code spans for the staged yard-lint (yl-codespan.sh). Queued (queue-36).
+18:01 T20 fix round 3 back (dead-with-mark waits; ordering examples via spool.recorded since observer inside fsync deadlocks; open_frame reset pinned; 512/0; wide 12764/4 = identity pair + 2 tick examples fixed on main by F3). 4th review after F4 landing
+18:03 T28 review APPROVE-WITH-FIXES: mutants row wrong (shared target dir stale builds; reviewer: 26/0/3/5); empty-value change to pin. Fix round sent; coordinator verifies (mechanical, medium risk). Note: the shared bf-cargo target dir can serve stale mutant builds; use private dirs for mutants
+- 18:06 F4 landing attempt 1 red, log hook-F4-1.log
+18:15 F4 attempt 1 hook red: 38250 examples, 17 failures, load about 14. All 15 of spec/lain/daemon/spawner/pane_listener_spec.rb in 1 worker ("file descriptor was not passed" at recv_io; first sighting, recorded by name as the whole file "Lain::Daemon::Spawner::PaneListener"), plus daemon_command_spec "against the real daemon stops a run by its id" and "against the real daemon starts a chores run for the current project". Both daemon_command names are REPEATS this run, so F5 is queued for them. pane_listener: alone green in F4 and base; file 3/3 green on base and 3/3 with F4. The spawner runs no git, so F4 cannot reach it. Re-queued (attempt 2, queue-37).
+18:16 T28 coordinator-verified (row 26 0 3 5 sums to total 398 84 5 55; empty-value example). Queued behind F4 (queue-38)
+18:16 F5 card written (daemon_command real-daemon repeats); cut after the landings
+- 18:18 F4 landed 398996a75 (attempt 2; hook passed, log hook-F4-2.log)
+18:19 F4 landed 398996a75
+- 18:24 T28 landed e62a88abc (attempt 1; hook passed, log hook-T28-1.log)
+18:24 T28 landed e62a88abc. F4, T28 worktrees removed; F5 cut
+18:25 T20 round-4 review sent; F5 started (ruby, sonnet)
+18:26 T20 round-4 review APPROVE; queued (queue-39)
+- 18:34 T20 landed 3524ee736 (attempt 1; hook passed, log hook-T20-1.log)
+18:34 T20 landed 3524ee736; T21 cut
+18:34 T21 started (ruby, opus; rulings: property not wall clock, no 10 s sleep, Wiring stays 310, replay measured)
+- 18:36 user: push to origin once the plan is done (after close-out lands)
+- 18:40 F5 handed back (cause ENOTEMPTY: daemon logs into state dir, reaped after rmdir); review started
+- 18:46 F5 approved (sonnet), reap moved into ensure per NIT; 44/0; queued
+- 18:51 F5 landing attempt 1 red, log hook-F5-1.log
+- 18:54 F5 attempt 1 red: up_spec "respawns on the fresh command plus the extra words, shell-escaped, and a later clear drops them" (start line read before its trailing newline), seed 874, hook load ~12. File green 3/3 card, 3/3 base at load 5. Recorded (first seen); re-landing
+- 18:59 F5 landing attempt 2 red, log hook-F5-2.log
+- 19:00 F5 attempt 2 red: 11 failures, 1-2 per worker, 10 STARVED; global OOM kill at 18:57 (dbus-broker, fusermount3), load 165. Environmental; attempt 3
+- 19:04 F5 landed 46c863a5c (attempt 3; hook passed, log hook-F5-3.log)
+- 19:04 F5 landed 46c863a5c (attempt 3)
+- 19:13 T21 handed back (2.11s -> 1.03s on 2 bash calls; unused 24.5% by rows, replay could not give it); opus panel review round 1
+- 19:28 T21 review 1: APPROVE-WITH-FIXES (3 SF: raising fetch unjournaled + stderr; preview double fault record; preview context lacks disclosure notes so noted calls always miss; 5 NITs). Fix round 1 sent, all items
+- 19:41 T21 fix round 1 back (all 8; 1307/0; parsed_command.rb joined via #carry); review round 2 sent
+- 19:55 T21 review 2: APPROVE-WITH-FIXES (SF: switchboard silent-preview unpinned, seam curl to example.com; NIT RestoreIdentity limit). Fix round 2 sent; review 3 to follow
+- 19:57 T21 fix round 2 back (specs only, 1094/0); review round 3 sent
+- 20:11 T21 review 3: APPROVE (20/20 mutants; 2 faults per call pre-existing on main). yard-lint codespans for JudgeRuled; queued
+- 20:16 T21 landed 70e5668b1 (attempt 1; hook passed, log hook-T21-1.log)
+- 20:16 T21 landed 70e5668b1 (attempt 1); all cards landed, close-out starts
+- 20:36 Close-out checks at 70e5668b1: pspec 38330 examples, 0 failures, 13 pending (2:34); rubocop 2851 files clean; cargo test, clippy, deny ok; zeitwerk-census --check ok (seed 216786); comment-census --check-tickets 0 banned (1 AMBIGUOUS C1 in completion.rb, Unicode). forked_panes_spec ran 0 examples: it is :core, so the plan's command needs --tag core. rust:mutants killed by the harness under memory pressure (swap full, load 39); not restarted pending the user.
+- 20:44 Docs committed 786aaeb8a (QA scenarios for streams A to F incl. journal and /undo; architecture paragraph per stream; this run's flake names in toolchain-traps) and 165b3bb64 (placeholder for a gitleaks-tripping literal)
+- 21:28 rust:mutants restarted on the user's OK, reaped again by the harness under memory pressure (swap 100%) after 21 of 542 mutants in about 39 min. Not restarted.
+- 21:28 bin/install-shim re-run: ~/.local/bin/lain exports the 3 RUBY_GC_HEAP_*_INIT_SLOTS. No ext/lain, crates or Rakefile change since e62a88abc, whose sweep matched the baseline (total 398 84 5 55).
+- 21:30 User ruling: skip the forked panes spec (:core) and the bench ceiling re-seed for now; swap stays full, so the harness reaps long background runs. Provisional ceilings stay (T1's, history_scan_relaunch 60, journal_records_typed 16.8, snapshot_reader_round 37.9); lain-pane start and wire_ready not re-measured. Manual pass (Integration checks, 5 items) owed by the user.
+- 21:30 Close-out. 28 plan cards: 27 landed, T27 measured and landed no code. Fix cards F1 to F5 landed. Done.
