@@ -138,11 +138,6 @@ RSpec.describe Lain::Ext::Bm25 do
         -> { described_class.build(batch) }
       end
       let(:complete) { ->(index) { index.is_a?(described_class) && index.search("w0", 5).size == 5 } }
-      # A build and a search beside each other, each under its threshold.
-      let(:small_work) do
-        small = synthetic(100)
-        -> { described_class.build(small).search("w0 w1 w2", 10) }
-      end
       # Over the build threshold, though far cheaper than `work`.
       let(:crowd_work) do
         crowd = synthetic(1_000)

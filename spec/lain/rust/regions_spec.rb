@@ -186,11 +186,6 @@ RSpec.describe Lain::Ext::Regions do
           compiled = matching
           -> { compiled.scan(words) }
         end
-        let(:small_work) do
-          compiled = matching
-          small = words.byteslice(0, 4096)
-          -> { compiled.scan(small) }
-        end
         let(:complete) { ->(scan) { scan.matches.size == 400_000 } }
         let(:crowd_work) do
           compiled = matching
@@ -207,11 +202,6 @@ RSpec.describe Lain::Ext::Regions do
         let(:work) do
           compiled = never
           -> { compiled.scan(words) }
-        end
-        let(:small_work) do
-          compiled = never
-          small = words.byteslice(0, 4096)
-          -> { compiled.scan(small) }
         end
         let(:complete) { ->(scan) { scan.matches.empty? && scan.over_masked.empty? } }
         let(:crowd_work) do
@@ -238,11 +228,6 @@ RSpec.describe Lain::Ext::Regions do
       let(:work) do
         decider = self.decider
         scan = big
-        -> { decider.decide(scan, []) }
-      end
-      let(:small_work) do
-        decider = self.decider
-        scan = shapes.compiled.scan(assignments(100))
         -> { decider.decide(scan, []) }
       end
       let(:complete) { ->(rows) { rows == expected } }

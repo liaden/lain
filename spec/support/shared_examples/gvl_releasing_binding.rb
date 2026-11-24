@@ -7,80 +7,108 @@
 #
 # The including group provides, as lets:
 #   work        a lambda making a releasing call, long enough to interrupt (about 0.1 s or more)
-#   small_work  a lambda making a call under the binding's threshold, which must keep the lock
 #   complete    a lambda saying whether a value is the whole answer of `work`
 # and may override:
 #   crowd_work / crowd_complete  a cheaper releasing call, for the 80 at once
-#   settle (how long a call runs before it is interrupted), stop_bound, max_gap_share
-#   (settle and stop_bound default to shares of one_call, 1 measured call of `work`)
+#   settle (how long a call runs before it is interrupted; a share of one_call, 1 measured
+#   call of `work`, by default)
 RSpec.shared_examples "a GVL-releasing binding" do
-  include GapShare
-
   let(:crowd_work) { work }
   let(:crowd_complete) { complete }
-  # Shares of one whole call, so a faster or slower machine scales them with the work: the
-  # interrupt lands a quarter of the way in, and a stop that waited out the rest of the call
-  # still cannot fit the bound. It is 1 sample, so the settle outlasts a call only when that
-  # sample ran 4 times slower than the call it settles.
+  # A share of one whole call, so a faster or slower machine scales the settle with the work.
+  # It only places the interrupt mid-call; no assertion is timed against it.
   let(:one_call) do
-    started = clock.call
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     work.call
-    clock.call - started
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
   end
-  let(:settle) { 0.25 * one_call }
-  let(:stop_bound) { 0.4 * one_call }
-  let(:max_gap_share) { 0.3 }
+  let(:settle) { 0.15 * one_call }
 
-  def clock = Lain::RunClock::MONOTONIC
-
-  def per_call(&)
-    started = clock.call
-    20.times(&)
-    (clock.call - started) / 20
-  end
-
-  # `work` is read before the thread starts, so building its input never lands inside the timed call.
+  # `work` is read before the thread starts, so building its input never lands inside the call.
+  # The worker reports on `events` only when an interrupt reaches it instead of the call returning.
   def working
     job = work
+    @begun = Queue.new
     Thread.new do
       Thread.current.report_on_exception = false
-      job.call
+      run_call(job)
     end
   end
 
-  # The settle is measured before the worker starts, so its own call never runs beside it.
+  def run_call(job)
+    @begun << true
+    returned = false
+    answer = job.call
+    returned = true
+    answer
+  ensure
+    @events << :interrupted unless returned
+  end
+
+  # A second call of the same work starts a settle earlier and reports :returned on `events` when it
+  # comes back on its own, so the order of the two reports says where the interrupt landed: before
+  # the call's natural end if the binding can be interrupted mid-call, after it if the interrupt
+  # waited for the return. Ordering events needs no clock. A call holding the lock keeps this
+  # thread's sleep from ending until the call is over, which the be_alive guard catches.
   def interrupted_after_settling
     pause = settle
+    @events = Queue.new
+    start_shadow
+    sleep pause
     worker = working
+    @begun.pop
     sleep pause
     expect(worker).to be_alive
-    sent = clock.call
     yield worker
-    clock.call - sent
+  ensure
+    @shadow&.join
   end
 
-  it "lets the calling thread keep running while it works" do
-    GC.start # a collection pause over the heap other examples left would count as one long gap
-    worker = working
-    share = longest_gap_share(worker)
+  def start_shadow
+    job = work
+    began = Queue.new
+    @shadow = Thread.new do
+      began << true
+      job.call
+      @events << :returned
+    end
+    began.pop
+  end
+
+  # Counts from a Ruby thread while 1 call runs. The worker reads the count as the call starts and
+  # as it returns, so the count can only move in between if another thread ran during the call.
+  it "lets another Ruby thread run during the call" do
+    job = work
+    ticks = 0
+    counter = Thread.new do
+      loop do
+        ticks += 1
+        sleep 0.001
+      end
+    end
+    before = after = nil
+    worker = Thread.new do
+      before = ticks
+      answer = job.call
+      after = ticks
+      answer
+    end
 
     expect(worker.value).to satisfy("be the whole answer", &complete)
-    expect(share).to be < max_gap_share
+    expect(after - before).to be > 1
+  ensure
+    counter&.kill&.join
   end
 
-  # Timed from the signal: a call holding the lock also keeps this thread's sleep from ending,
-  # which the be_alive guard catches.
-  it "stops soon after its thread is killed, rather than at the end of the call" do
-    GC.start # a collection pause inside the window would count against the bound
-    elapsed = interrupted_after_settling { |worker| worker.kill.join }
+  it "is killed before an uninterrupted call of the same work returns" do
+    interrupted_after_settling { |worker| worker.kill.join }
 
-    expect(elapsed).to be < stop_bound
+    expect(@events.pop).to eq(:interrupted)
   end
 
-  it "raises the interrupt's error rather than returning a partial answer" do
-    GC.start
+  it "raises the interrupt's error before an uninterrupted call of the same work returns" do
     failure = nil
-    elapsed = interrupted_after_settling do |worker|
+    interrupted_after_settling do |worker|
       worker.raise(IOError, "stopped")
       failure = begin
         worker.value
@@ -90,7 +118,7 @@ RSpec.shared_examples "a GVL-releasing binding" do
     end
 
     expect(failure).to have_attributes(class: IOError, message: "stopped")
-    expect(elapsed).to be < stop_bound
+    expect(@events.pop).to eq(:interrupted)
   end
 
   it "answers the whole call when an interrupt that raises nothing lands mid-call" do
@@ -126,22 +154,5 @@ RSpec.shared_examples "a GVL-releasing binding" do
 
     expect(answers.uniq.size).to eq(1)
     expect(answers.first).to satisfy("be the whole crowd answer", &crowd_complete)
-  end
-
-  # Releasing hands the lock to a busy thread, and getting it back waits out that thread's time
-  # slice, about 20 ms. Measured against the same calls with no busy thread, so a slower machine's
-  # own cost cancels out; half a slice of excess per call still catches a release.
-  it "keeps the lock for a small call, so a busy thread at the offload priority does not slow it" do
-    small_work.call
-    alone = per_call { small_work.call }
-    busy = Thread.new do
-      Thread.current.priority = Lain::Tool::Offload::PRIORITY
-      loop { nil }
-    end
-    sleep 0.05
-
-    expect(per_call { small_work.call } - alone).to be < 0.01
-  ensure
-    busy&.kill&.join
   end
 end

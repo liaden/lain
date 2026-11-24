@@ -191,10 +191,6 @@ RSpec.describe Lain::Ext::Fuzzy do
         handle = many
         -> { handle.match("lnpart9f1", limit: 50) }
       end
-      let(:small_work) do
-        small = described_class.new(Array.new(100) { |i| "lib/lain/part#{i}/file#{i}.rb" })
-        -> { small.match("lnpart9f1", limit: 50) }
-      end
       let(:complete) do
         expected = ranked
         ->(hits) { hits == expected }
@@ -205,14 +201,6 @@ RSpec.describe Lain::Ext::Fuzzy do
       end
       let(:crowd_complete) { ->(hits) { hits.size == 50 } }
       let(:settle) { 0.02 }
-      let(:max_gap_share) { 0.5 }
-      # Relative to one whole match, since a kill that waited for the end would still fit an
-      # absolute bound.
-      let(:stop_bound) do
-        started = clock.call
-        work.call
-        0.3 * (clock.call - started)
-      end
     end
   end
 

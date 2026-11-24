@@ -79,10 +79,6 @@ RSpec.describe Lain::Ext::TreeSitter do
         big = "def m(a)\n  a.save(1, 2)\nend\n" * 12_000
         -> { described_class.query(big, "ruby", query) }
       end
-      let(:small_work) do
-        small = "def m(a)\n  a.save(1, 2)\nend\n" * 20
-        -> { described_class.query(small, "ruby", query) }
-      end
       let(:complete) { ->(captures) { captures.size == 24_000 } }
       let(:crowd_work) do
         source = "def m(a)\n  a.save\nend\n" * 2_000

@@ -70,10 +70,6 @@ RSpec.describe Lain::Ext::AstGrep do
         big = "def m(a)\n  a.save(1, 2)\nend\n" * 15_000
         -> { described_class.search(big, "ruby", pattern) }
       end
-      let(:small_work) do
-        small = "def m(a)\n  a.save(1, 2)\nend\n" * 20
-        -> { described_class.search(small, "ruby", pattern) }
-      end
       let(:complete) { ->(matches) { matches.size == 15_000 } }
       let(:crowd_work) do
         source = "def m(a)\n  a.save\nend\n" * 2_000
