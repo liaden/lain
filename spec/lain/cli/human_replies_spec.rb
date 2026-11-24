@@ -360,7 +360,7 @@ RSpec.describe Lain::CLI::HumanReplies do
     it "lists every queued question and resolves the live promise with one read answer" do
       Sync do
         announced(ask_human, "what now?")
-        allow(conductor).to receive(:read_reply).with("human> ").and_return("go left")
+        allow(conductor).to receive(:read_reply).with(/\Ahuman> \(answering \S+: what now\?\) \z/).and_return("go left")
 
         answer = replies.drain_at_prompt
 
@@ -381,6 +381,18 @@ RSpec.describe Lain::CLI::HumanReplies do
         expect(replies.drain_at_prompt).to eq("go left")
         expect(ask_human.last_answer.body["answer"]).to eq("go left")
       end
+    end
+
+    it "lists a held gate with how to answer it, and a typed line never answers it" do
+      held = Struct.new(:epic_slug, :stage, :artifact_digest).new("m0-spike", "implementation", "sha256:ab12")
+      replies = described_class.new(tty:, conductor:, ask_human: directory, questions:, held_gates: -> { [held] })
+      allow(conductor).to receive(:read_reply)
+
+      answer = replies.drain_at_prompt
+
+      expect(answer).to eq("")
+      expect(output.string).to include("held gate m0-spike implementation: lain epic approve|deny sha256:ab12")
+      expect(conductor).not_to have_received(:read_reply)
     end
 
     it "renders the honest empty state and never reads a reply when nothing is queued" do

@@ -421,8 +421,10 @@ module Lain
       #   parked item when a reply prompt drains mid-ask
       # @param gesture [String] the line under the document naming what the human
       #   can do here -- {Inbox::TYPED_GESTURE} for a chat with no editor
-      def drain_inbox(items, reader:, answering: items.first, gesture: Inbox::GESTURE, &on_answer)
-        @inbox.drain(items, reader:, answering:, gesture:, &on_answer)
+      # @param held [Array<#epic_slug, #stage, #artifact_digest>] gates a human holds, listed with the command that
+      #   answers each; a typed line never answers one
+      def drain_inbox(items, reader:, answering: items.first, gesture: Inbox::GESTURE, held: [], &on_answer)
+        @inbox.drain(items, reader:, answering:, gesture:, held:, &on_answer)
       end
 
       # One countdown tick: render remaining time + offered keys on the
@@ -800,6 +802,9 @@ module Lain
         # would point at something that does not exist.
         TYPED_GESTURE = "type a reply"
 
+        # Characters of the question the `human>` prompt quotes; the listing above holds the rest.
+        ANSWERING_WIDTH = 40
+
         # Which columns this surface paints, and the whole of what it adds to a
         # shared row. A table rather than a branch per column, so a row drawn
         # here and one drawn in the editor can differ by escape codes and by
@@ -869,11 +874,11 @@ module Lain
         # `answering` is the caller's own object and is not handed back: it
         # already knows which item it named, and a round trip would only offer
         # a second place for the two to disagree.
-        def drain(items, reader:, answering:, gesture: GESTURE)
-          return render_empty if items.empty?
+        def drain(items, reader:, answering:, gesture: GESTURE, held: [])
+          return render_empty if items.empty? && held.empty?
+          return list_held(held) if items.empty?
 
-          @output.puts(@fit.call(listing(items, answering, gesture).join("\n")))
-          @output.flush
+          show([*listing(items, answering, gesture), *held_lines(held)])
           answer = accepted(answering, reader)
           yield answer unless answer.empty?
         end
@@ -891,7 +896,7 @@ module Lain
         # recursive, because a caller that never types anything acceptable is a
         # real caller and each attempt would cost a frame.
         def accepted(answering, reader)
-          Enumerator.produce { reader.call("human> ").to_s }
+          Enumerator.produce { reader.call(prompt_for(answering)).to_s }
                     .lazy.filter_map { |typed| settled(answering, typed) }.first
         end
 
@@ -908,6 +913,33 @@ module Lain
         rescue ArgumentError => e
           refuse(e)
           nil
+        end
+
+        # A prompt that names its question, so a human reading `human>` after a
+        # long listing does not guess which item a typed line will answer.
+        def prompt_for(answering)
+          from = Tools::AskHuman::InboxRow.sender(answering.from)
+          "human> (answering #{from}: #{clipped(summarized(answering.question))}) "
+        end
+
+        def clipped(summary)
+          one_line = Tools::AskHuman::InboxRow.one_line(summary)
+          return one_line if one_line.length <= ANSWERING_WIDTH
+
+          "#{one_line[0, ANSWERING_WIDTH + 1].sub(/\s*\S*\z/, "")} ..."
+        end
+
+        def list_held(held) = show(held_lines(held))
+
+        def show(lines)
+          @output.puts(@fit.call(lines.join("\n")))
+          @output.flush
+        end
+
+        def held_lines(held)
+          held.map do |gate|
+            "held gate #{gate.epic_slug} #{gate.stage}: lain epic approve|deny #{gate.artifact_digest}"
+          end
         end
 
         def refuse(error)

@@ -119,6 +119,9 @@ module Lain
         def self.ask(_anchor_id, _question) = Nothing
       end
 
+      NO_HELD_GATES = -> { [] }
+      private_constant :NO_HELD_GATES
+
       # A run with no approval queue, so the silence rule denied nothing to lift.
       module NoLapses
         def self.forget_lapsed = nil
@@ -132,7 +135,10 @@ module Lain
       # WHICH agent is stuck.
       #
       # `goal:` is the chat's standing-goal driver, which the editor can stop.
-      def initialize(tty:, conductor:, ask_human:, questions:, goal: GoalDriver::Null)
+      #
+      # `held_gates:` answers the gates a human holds, each with `#epic_slug`, `#stage` and `#artifact_digest`,
+      # and is called on every `/inbox` so the listing is never older than the drain.
+      def initialize(tty:, conductor:, ask_human:, questions:, goal: GoalDriver::Null, held_gates: NO_HELD_GATES)
         @tty = tty
         @conductor = conductor
         @goal = goal
@@ -148,7 +154,7 @@ module Lain
         @inbox = Pending.new(live: ->(digest) { ask_human.awaiting?(digest) })
         @reads = OpenReads.new
         @queued = questions ? Queued.new(questions) : Queued::NOTHING
-        @reply = Reply.new(tty:, conductor:, inbox: @inbox, editor: -> { @editor })
+        @reply = Reply.new(tty:, conductor:, inbox: @inbox, editor: -> { @editor }, held: held_gates)
         # READERS, never the surfaces: every one is bound after this returns, so
         # resolving each per call is what makes a late bind visible without
         # anybody remembering to rebuild.
@@ -302,7 +308,7 @@ module Lain
       # ONE queue is what keeps the lines in the order they were typed.
       def hold(line) = @conductor.hold(line)
 
-      # The oldest held line, or nil when nothing is held. {Repl#next_text}
+      # The oldest held line, or nil when nothing is held. `Repl#next_text`
       # asks this before it reads, so a held line is dispatched first and in
       # the order it was typed.
       def take_held = @conductor.take_held
@@ -1360,8 +1366,10 @@ module Lain
         # itself once.
         class UnknownArm < Error; end
 
-        def initialize(tty:, conductor:, inbox:, commands: NoSessionCommands.new, editor: -> { NoEditor })
+        def initialize(tty:, conductor:, inbox:, commands: NoSessionCommands.new, editor: -> { NoEditor },
+                       held: NO_HELD_GATES)
           @tty = tty
+          @held = held
           @editor = editor
           @conductor = conductor
           @inbox = inbox
@@ -1580,7 +1588,7 @@ module Lain
           nil
         end
 
-        # The SAME synthetic Response {Repl#deliver_text} builds, so a command's
+        # The SAME synthetic Response `Repl#deliver_text` builds, so a command's
         # answer reaches the terminal through one renderer whichever prompt it
         # was typed at.
         def spoken(text) = Response.new(content: [{ "type" => "text", "text" => text }], stop_reason: :end_turn)
@@ -1621,7 +1629,9 @@ module Lain
         def drained(answering:, ended:)
           answer = ""
           reading = drain_reader(-> { answer = ended })
-          @tty.drain_inbox(@inbox, answering:, reader: reading, gesture: drain_gesture) { |typed| answer = typed }
+          @tty.drain_inbox(@inbox, answering:, reader: reading, gesture: drain_gesture, held: @held.call) do |typed|
+            answer = typed
+          end
           [answer, answering]
         end
 

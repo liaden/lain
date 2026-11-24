@@ -113,6 +113,11 @@ module Lain
         drain(digest, Lain::Approval::Verdict::Deny.new(note: reason), answered_by)
       end
 
+      # Read afresh from the journals on each call, unlike the memoized fold the verbs use.
+      #
+      # @return [Array<Lain::Epic::SignoffQueue::Item>] every gate a human holds in this project's filing journals
+      def held_gates = Lain::Epic::Signoff.from_journal(walk(SessionJournals::Tolerate).to_a).held_items
+
       private
 
       # ONE command per instance: the fold is memoized, so an instance reused

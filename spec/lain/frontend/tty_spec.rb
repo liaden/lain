@@ -1400,6 +1400,46 @@ RSpec.describe Lain::Frontend::TTY do
         .not_to yield_control
     end
 
+    it "names who the prompt answers and what it asked, the question clipped" do
+      prompts = []
+      reader = ->(prompt) { (prompts << prompt) && "" }
+      wordy = "The sandbox's workspace tier refuses writes outside the declared roots and says nothing useful"
+
+      drain_tty.drain_inbox([item(question: wordy, from: "test_engineer"), item(question: "later?")], reader:) { nil }
+
+      expect(prompts).to eq(["human> (answering test_engineer: The sandbox's workspace tier refuses ...) "])
+    end
+
+    it "keeps a short question whole in the prompt" do
+      prompts = []
+      reader = ->(prompt) { (prompts << prompt) && "" }
+
+      drain_tty.drain_inbox([item(question: "which db?")], reader:) { nil }
+
+      expect(prompts).to eq(["human> (answering orchestrator: which db?) "])
+    end
+
+    it "lists a held gate with the command that answers it, and reads nothing for it" do
+      held = Struct.new(:epic_slug, :stage, :artifact_digest).new("m0-spike", "implementation", "sha256:ab12")
+
+      drain_tty.drain_inbox([], held: [held], reader: ->(_prompt) { raise "must not read" }) { raise "must not yield" }
+
+      expect(output.string).to include("held gate m0-spike implementation: lain epic approve|deny sha256:ab12")
+      expect(output.string).not_to include("no questions pending")
+    end
+
+    it "lists held gates beside the questions and still reads for the oldest question" do
+      held = Struct.new(:epic_slug, :stage, :artifact_digest).new("m0-spike", "implementation", "sha256:ab12")
+      resolved = []
+
+      drain_tty.drain_inbox([item(question: "which db?")], held: [held], reader: ->(_prompt) { "pg" }) do |answer|
+        resolved << answer
+      end
+
+      expect(output.string).to include("which db?", "held gate m0-spike implementation")
+      expect(resolved).to eq(["pg"])
+    end
+
     it "reads the answer through an injected reader (the conductor's read_reply seam)" do
       prompts = []
       reader = lambda do |prompt|
@@ -1411,7 +1451,7 @@ RSpec.describe Lain::Frontend::TTY do
       drain_tty.drain_inbox([item(question: "which db?")], reader:) { |answer| resolved << answer }
 
       expect(resolved).to eq(["from-conductor"])
-      expect(prompts).to eq(["human> "])
+      expect(prompts).to eq(["human> (answering orchestrator: which db?) "])
     end
 
     # Where "shown their own text again" is served, and the split that makes

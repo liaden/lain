@@ -3671,6 +3671,31 @@ RSpec.describe Lain::CLI::Wiring do
       end
     end
 
+    it "lists a gate held in the session journals at /inbox, read afresh each time", :seam do
+      Dir.mktmpdir do |dir|
+        paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => File.join(dir, "state") }))
+        drawn = StringIO.new
+        factory = lambda do |channel:, **|
+          Lain::Frontend::TTY.new(channel:, output: drawn, history_path: File.join(dir, "history"))
+        end
+        wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, paths:, stdin: StringIO.new("quit\n"),
+                            tty_factory: factory, conductor_opener:)
+        wiring.run(backend:, resumed: nil, nvim: nil)
+        wiring.conductor.close(reason: :exit)
+        held = Lain::Epic::GateDecision.new(artifact_digest: "blake3:h1", epic_slug: "alpha", stage: "issue_plan",
+                                            verdict: Lain::Approval::Verdict::Hold.new(note: "later"),
+                                            answered_by: "human", policy: "signoff", latency: 0.1, issue_id: "a")
+        filing = paths.filing_dir(root: wiring.project.root)
+        FileUtils.mkdir_p(filing)
+        File.write(File.join(filing, "held.ndjson"),
+                   "#{JSON.generate({ "ts" => Time.now.utc.iso8601(6) }.merge(held.to_journal))}\n")
+
+        wiring.command_env.replies.drain_at_prompt
+
+        expect(drawn.string).to include("held gate alpha issue_plan: lain epic approve|deny blake3:h1")
+      end
+    end
+
     def run_wiring(input: "quit\n", options: { grace: 5 }, backend: self.backend)
       Dir.mktmpdir do |dir|
         wiring = new_wiring(options:, chronicle:, status_feed:, stdin: StringIO.new(input),
