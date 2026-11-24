@@ -1,6 +1,7 @@
 # nyotes attempt 3 phase 6 fixes, and the linux-vm-dev merge
 
-status: draft
+status: in-progress
+base: 0e9362a73fefad21e4176f2b98994533366f1405
 commit-mode: orchestrator-commits
 language: ruby
 panel: Ruby (Linus Torvalds, Jeremy Evans, Sandi Metz, Richard Schneeman, Aaron Patterson)
@@ -1793,3 +1794,19 @@ After the last card lands:
 - `planning/qa/scenarios/*.md` updated per stream.
 
 ## Execution log
+
+- Run started 2026-11-24. Base main at 0e9362a73 (the plan commit over the Grounding base f15d165a7; nothing else between them, so Grounding holds). origin/linux-vm-dev still at d0533d5f2, merge-base 39481161a, 44 commits ahead.
+- Start state: worktree nyotes/implement-readiness at ~/w/ir left alone. Snapshots in the session scratchpad p6-run/ (start-status.txt, start-worktrees.txt, start-branches.txt, start-submodules.txt).
+- Pre-staged user work unstaged for the run. Re-stage at close-out: `git add .gitmodules && git update-index --add --cacheinfo 160000,b48d660ae3c1f6037094d6cfc6b5d9f5938a7957,references/repos/cliffcompaction --cacheinfo 160000,36be9c612e64082a4f0d4d0a94706c38ecbc20a1,references/repos/pi`.
+- Hook: pre-commit hygiene hooks, gitleaks, lychee and vale (docs), shellcheck, cargo fmt/clippy/test (rust files), `bundle exec rake compile daemon:build check` (rubocop whole repo + pspec, about 121s), daemon-tier (`rspec --tag core --tag daemon`, for daemon paths), yard-lint --staged, bin/lint-gherkin-docs (planning/specs), bin/lint-commit-msg (commit-msg), bin/lint-price-freshness. The suite cannot run beside another. Example count: the hook log's first pass or tmp/parallel_runtime_rspec.log.
+- Agent checks on own paths: bundle exec rubocop <paths>; bundle exec yard-lint <ruby paths>; shellcheck on shell files; Rust: cargo fmt --check, cargo clippy, cargo test with CARGO_TARGET_DIR=$HOME/tmp/lain/p6-cargo.
+- Ratchet specs: spec/*_spec.rb, spec/lain/rust/binding_coverage_spec.rb, spec/lain/telemetry/round_trip_spec.rb, spec/lain/review/journal_discriminators_spec.rb, spec/lain/sensitivity_spec.rb, spec/lain/comment_census_spec.rb, spec/lain/zeitwerk_census_spec.rb, spec/lain/cli_spec.rb, spec/lain/project/root_defaults_spec.rb, spec/lain/cli/pane_command_spec.rb, spec/lain/cli/wiring_spec.rb, spec/lain/cli/tool_guard_spec.rb, spec/lain/tools/parallel_safety_spec.rb, spec/lain/tools/parallel_commutation_spec.rb, spec/lain/run_clock_spec.rb.
+- Build outputs a worktree needs: lib/lain/lain.so and target/release/lain-daemon (Nov 24 11:31, after the last ext and crate change), target/release/lain-fence, tmp/parallel_runtime_rspec.log. The branch changes only crates/lain-fence tests, so the outputs hold for the merge.
+- Locks: tmp/gate.lock and tmp/suite.lock. Landing wait: wait-runners.sh (counts ruby, rspec, cargo, rustc, llama-server, lain-daemon processes) on 'rspec|parallel_rspec|cargo (test|build|clippy)|rake (pspec|check|compile|daemon)|llama-server'.
+- Landings run with the terminal identity unset (KITTY_*, TERM_PROGRAM) and LAIN_SPEC_WORKERS=10.
+- Worktree prefix: tmp/worktrees/p6-<id>, branch card/p6-<id>. Each worktree TMPDIR=$HOME/tmp/lain/p6-<id>.
+- Memory 15 GB (12 available at start), load 1.1 on 16 cores. Go wide (memory go-wide-on-plan-runs), watching free memory and swap.
+- Implementer model: opus for high risk, sonnet otherwise. No path needs user approval.
+- Stream M: the main session makes the merge in tmp/worktrees/p6-M (branch card/p6-M); M1, M2 and M3 run there in turn; the merge commit lands on main by ff-only, then a full suite on main.
+
+### Run log
