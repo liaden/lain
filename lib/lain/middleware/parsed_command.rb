@@ -73,11 +73,20 @@ module Lain
         effect = ::Lain::Sensitivity::Policy.unwrapped(env.fetch(:effect))
         return downstream(env, &app) unless effect.tool_call? && effect.name == "bash"
 
-        context = env[:context]
+        named, context = carry(effect, env[:context])
+        downstream(env.merge(named:, context:), &app)
+      end
+
+      # What {#call} hands down for a bash call, so a caller outside the stack can build the context the gate will
+      # read: the parse, its paths, and the disclosure, which no rung adds to.
+      #
+      # @param effect [Effect::ToolCall] a bash call
+      # @param context [Object, nil] a caller threading no session has no context to carry it
+      # @return [Array(Shell::Named, Object)] the paths, and the context carrying them
+      def carry(effect, context)
         parsed = parse(effect)
         named = Shell::Named.for_call(effect, context, home: @home, parsed:)
-        # A caller threading no session has no context to carry it.
-        downstream(env.merge(named:, context: context && carrying(context, parsed, named)), &app)
+        [named, context && carrying(context, parsed, named)]
       end
 
       private

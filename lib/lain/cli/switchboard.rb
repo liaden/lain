@@ -409,6 +409,14 @@ module Lain
         end
       end
 
+      # Asks the judge about a turn's gated calls together, but only while the approval level is `auto`.
+      #
+      # @return [Approval::JudgePrefetch]
+      def judge_prefetch
+        @judge_prefetch ||= Approval::JudgePrefetch.new(inquire: method(:judge_inquiry), journal: @journal,
+                                                        auto: -> { @mode_switch.current.approval.name == :auto })
+      end
+
       # The approval key's flip, journaled and applied as a `/mode` flip is,
       # with the scope and the layers left where they are.
       #
@@ -614,9 +622,28 @@ module Lain
 
       def judged(classifiers)
         asking = attended_asking || Approval::Judged::Unattended.new
-        Approval::Judged.new(judge: @judge, policy: @sensitivity, asking:, journal: @journal, display: @display,
-                             facts: facts_over(classifiers), request: @request, denials: @denials, masks: @masks,
-                             memo: @memo, allows: remembered_allows, opaque: opaque_over(classifiers))
+        built = Approval::Judged.new(judge: @judge, policy: @sensitivity, asking:, journal: @journal,
+                                     display: @display, facts: facts_over(classifiers, faults:), request: @request,
+                                     denials: @denials, masks: @masks, memo: @memo, allows: remembered_allows,
+                                     opaque: opaque_over(classifiers, faults:), prefetch: judge_prefetch,
+                                     preview: Approval::Judged::Preview.new(facts: facts_over(classifiers),
+                                                                            opaque: opaque_over(classifiers)))
+        @previewing ||= built
+        built
+      end
+
+      # Only the session's own rung is asked ahead of a turn: it is built first, and a leased worker's resolves
+      # its programs through another PATH, so what it would ask is not what this one would.
+      # The context it is asked in is the one the stack builds for the gate, disclosure included, so the
+      # request it describes is the one the call's turn makes.
+      def judge_inquiry(effect, context)
+        carried = effect.name == "bash" ? preview_parse.carry(effect, context).last : context
+        @previewing.inquiry(effect, carried)
+      end
+
+      def preview_parse
+        @preview_parse ||= Middleware::ParsedCommand.new(home: @sensitivity.home,
+                                                         scan: Approval::Disclosure::Scanner.over(@sensitivity))
       end
 
       # With no queue no human answered, so nothing stands to be replayed.
@@ -626,19 +653,20 @@ module Lain
 
       # Over the ladder's own factory, so a leased worker's stages resolve
       # through its PATH and checkout as its rules rung's do.
-      def facts_over(classifiers)
+      # `told` is where a stage that cannot be resolved is reported; a preview of the call's facts leaves it out.
+      def facts_over(classifiers, **told)
         return Approval::Judge::Facts::Off unless @judge_facts
 
-        Approval::Judge::Facts::Resolving.new(verdict: @verdict, stages: classifiers, faults:)
+        Approval::Judge::Facts::Resolving.new(verdict: @verdict, stages: classifiers, **told)
       end
 
       # Built whatever the facts arm says, because an opaque call is weighed only on what its programs resolve to;
       # the judged rung still routes one only where the workspace masks hold it.
-      def opaque_over(classifiers)
+      def opaque_over(classifiers, **told)
         return Approval::Judge::Facts::Unrouted unless @judge_opaque && @masks.on?
 
         runs = ::Lain::Tools::Bash::ShellRuns.new(home: @sensitivity.home)
-        Approval::Judge::Facts::Resolving.new(verdict: @verdict, stages: classifiers, faults:, runs:,
+        Approval::Judge::Facts::Resolving.new(verdict: @verdict, stages: classifiers, **told, runs:,
                                               received: @child_env.method(:received_unlent))
       end
 

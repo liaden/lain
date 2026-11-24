@@ -1854,6 +1854,24 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
+    it "tells no stage's fault while the prefetch previews a call, and the ladder's own resolution tells it" do
+      raising = Struct.new(:error) { def for(_env) = ->(_term) { raise error } }.new(RuntimeError.new("boom"))
+      in_project do |root, home|
+        board = board_in(root, home, judge_facts: "facts", resolver: raising)
+        other = gated_call.class.new("bash", { "command" => "cat NOTES.md", "cwd" => root }, "tu_2")
+        faults = -> { journal_records(journal_io, "escalation_fault") }
+
+        Sync do
+          turn = board.judge_prefetch.start([cat_readme(root), other], context: nil)
+          expect(faults.call).to be_empty
+          board.policy_switch.call(cat_readme(root), nil)
+          turn.cancel
+        end
+
+        expect(faults.call).to include(a_hash_including("tool_use_id" => "tu_1", "message" => "boom"))
+      end
+    end
+
     it "tells the judge the human's last line under --judge-facts request" do
       in_project do |root, home|
         clean_make(root, home, judge_facts: "request", request: heard("summarize the README"))

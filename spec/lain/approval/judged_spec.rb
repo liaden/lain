@@ -66,6 +66,8 @@ RSpec.describe Lain::Approval::Judged do
 
   def escalations = journal_records(journal_io, "escalation")
 
+  def under(arm) = Lain::Approval::DenialBreaker.for(arm, journal:)
+
   # Runs the rung in a reactor; a parked call is answered by the human the
   # block plays, and an unparked one finishes on its own.
   def ruled(subject, effect, within: context, &human)
@@ -1282,8 +1284,6 @@ RSpec.describe Lain::Approval::Judged do
   end
 
   describe "the judge-denial arms" do
-    def under(arm) = Lain::Approval::DenialBreaker.for(arm, journal:)
-
     def as(requester) = context.with(requester:)
 
     it "applies a judge deny under off, exactly as with no arm given" do
@@ -2604,6 +2604,128 @@ RSpec.describe Lain::Approval::Judged do
         expect(judged_by(Lain::CLI::Arms::DEFAULT)).to be_empty
         expect(escalations).to include(a_hash_including("reason" => described_class::UNJUDGEABLE, "note" => unlooked))
       end
+    end
+  end
+
+  describe "prefetching the judge's answer" do
+    let(:memo) { Lain::Approval::JudgeMemo.new }
+    let(:fetched) { [:approve, nil, {}] }
+    let(:prefetch) do
+      Class.new do
+        attr_reader :taken
+
+        def initialize(verdict)
+          @verdict = verdict
+          @taken = []
+        end
+
+        def take(key, _call_id)
+          @taken << key
+          @verdict
+        end
+      end.new(fetched)
+    end
+
+    def inquiry_of(subject, effect = bash, within: context) = subject.inquiry(effect, within)
+
+    it "describes the request it would make without asking the judge" do
+      scripted = answering("approve")
+
+      inquiry = inquiry_of(rung(scripted))
+
+      expect([inquiry.call, scripted.prompts]).to eq(['bash({"command" => "make test"})', []])
+      expect(inquiry.key).to be_a(String)
+    end
+
+    it "gives the verdict, the fault it hit and what was read when the request is asked" do
+      scripted = answering("approve")
+
+      verdict, cause, read = Sync { inquiry_of(rung(scripted)).ask.call }
+
+      expect([verdict, cause, read.keys]).to eq([:approve, nil, %i[prompt_digest facts_digest request_digest]])
+      expect(scripted.prompts.size).to eq(1)
+    end
+
+    it "tells no fault of its own when previewing a call whose facts cannot be resolved, and the gate tells 1" do
+      broken = ->(*) { raise "no verdict" }
+      told = Lain::Approval::Escalation::Faults.new(journal)
+      live = Lain::Approval::Judge::Facts::Resolving.new(verdict: broken, stages: nil, faults: told)
+      silent = Lain::Approval::Judge::Facts::Resolving.new(verdict: broken, stages: nil)
+      preview = described_class::Preview.new(facts: silent, opaque: Lain::Approval::Judge::Facts::Unrouted)
+      subject = rung(answering("approve"), facts: live, preview:)
+      faults = -> { journal_records(journal_io, "escalation_fault") }
+
+      inquiry_of(subject)
+      expect(faults.call).to be_empty
+
+      ruled(subject, bash)
+      expect(faults.call.size).to eq(1)
+    end
+
+    it "keys a call apart from the same call somewhere else" do
+      subject = rung(answering("approve"))
+      elsewhere = context.with(worker_env: Lain::WorkerEnv.new(cwd: "#{root}/sub", env: {}))
+
+      expect(inquiry_of(subject).key).not_to eq(inquiry_of(subject, within: elsewhere).key)
+    end
+
+    it "describes nothing for a call barred from automatic approval" do
+      expect(inquiry_of(rung(answering("approve")), within: context.with(automatic_approval_barred: true))).to be_nil
+    end
+
+    it "describes nothing for a call the judge approved already" do
+      subject = rung(answering("approve"), memo:)
+      ruled(subject, bash)
+
+      expect(inquiry_of(subject)).to be_nil
+    end
+
+    it "describes nothing for a requester the breaker stopped asking about" do
+      scripted = answering("deny")
+      breaker = under(:breaker)
+      3.times { ruled(rung(scripted, denials: breaker), bash) }
+
+      expect(inquiry_of(rung(scripted, denials: breaker))).to be_nil
+    end
+
+    it "settles the call on the verdict it was handed under the request's key, asking nobody" do
+      scripted = answering("deny")
+      subject = rung(scripted, prefetch:)
+
+      ruling = ruled(subject, bash)
+
+      expect([ruling.verdict, ruling.rung, scripted.prompts]).to eq([:allow, "auto", []])
+      expect(prefetch.taken).to eq([inquiry_of(subject).key])
+    end
+
+    context "when no verdict was fetched for its request" do
+      let(:fetched) { nil }
+
+      it "asks the judge itself" do
+        scripted = answering("approve")
+
+        ruling = ruled(rung(scripted, prefetch:), bash)
+
+        expect([ruling.verdict, scripted.prompts.size]).to eq([:allow, 1])
+      end
+    end
+
+    it "remembers an approval it was handed like one it asked for" do
+      subject = rung(answering("deny"), prefetch:, memo:)
+      2.times { ruled(subject, bash) }
+
+      expect(prefetch.taken.size).to eq(1)
+    end
+
+    it "takes no verdict for a call a tripped breaker hands down, so its fetch goes unused" do
+      scripted = answering("deny")
+      breaker = under(:breaker)
+      3.times { ruled(rung(scripted, denials: breaker), bash) }
+      subject = rung(scripted, prefetch:, denials: breaker)
+
+      ruled(subject, bash) { |pending| pending.deny(surface: "human_spec", authority: :human) }
+
+      expect(prefetch.taken).to be_empty
     end
   end
 end

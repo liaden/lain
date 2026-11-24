@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "async"
+require "async/variable"
 
 # Shared fixtures, kept out of the RSpec block (Lint/ConstantDefinitionInBlock).
 module ToolRunnerSpecSupport
@@ -246,6 +247,68 @@ RSpec.describe Lain::Agent::ToolRunner do
 
       expect(block["is_error"]).to be(true)
       expect(log).to be_empty
+    end
+  end
+
+  describe "the judge prefetch" do
+    let(:log) { [] }
+    let(:toolset) { Lain::Toolset.new(%w[bash read_file].map { |name| ToolRegistry.build(name) }) }
+    let(:handler) do
+      Lain::Effect::Handler::Mock.new do |effect, _context|
+        log << "ran:#{effect.tool_use_id}"
+        Lain::Tool::Result.ok("ran")
+      end
+    end
+    let(:turn) do
+      Class.new do
+        def initialize(log) = @log = log
+        def finish = @log << "finish"
+        def cancel = @log << "cancel"
+      end.new(log)
+    end
+    let(:prefetch) do
+      Class.new do
+        def initialize(log, turn)
+          @log = log
+          @turn = turn
+        end
+
+        def start(calls, context:)
+          @log << "start:#{calls.map(&:tool_use_id).to_a.join(",")}:#{context}"
+          @turn
+        end
+      end.new(log, turn)
+    end
+    let(:response) { tool_response(["tu_1", "bash", {}], ["tu_2", "read_file", {}], ["tu_3", "bash", {}]) }
+
+    def runner = described_class.new(handler:, toolset:, judge_prefetch: prefetch)
+
+    it "starts over the calls that need approval before any call runs, finishes after the last, and cancels" do
+      runner.run(response, context: "ctx")
+
+      expect(log).to eq(["start:tu_1,tu_3:ctx", "ran:tu_1", "ran:tu_2", "ran:tu_3", "finish", "cancel"])
+    end
+
+    it "cancels what is in flight when the turn is stopped before its calls answer" do
+      blocked = Async::Variable.new
+      stopping = Lain::Effect::Handler::Mock.new { |_effect, _context| blocked.wait }
+
+      Sync do |task|
+        running = task.async do
+          described_class.new(handler: stopping, toolset:, judge_prefetch: prefetch).run(response, context: nil)
+        end
+        running.stop
+      end
+
+      expect(log).to eq(["start:tu_1,tu_3:", "cancel"])
+    end
+
+    it "cancels it when the turn raises" do
+      raising = Lain::Effect::Handler::Mock.new { |_effect, _context| raise Lain::Error, "boom" }
+
+      expect { described_class.new(handler: raising, toolset:, judge_prefetch: prefetch).run(response, context: nil) }
+        .to raise_error(Lain::Error)
+      expect(log.last).to eq("cancel")
     end
   end
 

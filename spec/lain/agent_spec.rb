@@ -3106,6 +3106,7 @@ RSpec.describe Lain::Agent do
         tool_observer: Lain::Agent::ToolRunner::Observer::Null.new,
         round_budget: Lain::Tool::RoundBudget.static,
         before_effect: Lain::Agent::BeforeEffect::NONE,
+        judge_prefetch: Lain::Approval::JudgePrefetch::NONE,
         journal: RecordingChannel.new, spend: Lain::Budget::Shared.new }.fetch(keyword)
     end
 
@@ -3183,7 +3184,7 @@ RSpec.describe Lain::Agent do
     it "names the ingredient vocabulary its refusals are keyed on" do
       expect(described_class::KEYWORDS)
         .to contain_exactly(:provider, :model_middleware, :handler, :tool_middleware, :tool_observer, :round_budget,
-                            :before_effect, :journal, :spend)
+                            :before_effect, :judge_prefetch, :journal, :spend)
       expect(described_class::OMITTED).to be_frozen
     end
 

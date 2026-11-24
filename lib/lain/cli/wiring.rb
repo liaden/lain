@@ -581,7 +581,7 @@ module Lain
                         timeline:, request_override: Lain::Agent::RequestOverride.new, # ResendBridge's slot
                         round_budget: arms.round_budget_policy,
                         budget: backend.ceilings.with(depth: 1), # one level of children below the chat
-                        **shown(board, channel), mailbox: notes.mailbox,
+                        **shown(board, channel), mailbox: notes.mailbox, judge_prefetch: board.judge_prefetch,
                         **snapshotting(board, session:, journal: chronicle.record_journal, channel:),
                         **backing(backend, channel, -> { agent.timeline }, board:)).tap do |built|
           agent = built

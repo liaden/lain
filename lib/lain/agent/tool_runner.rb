@@ -219,8 +219,9 @@ module Lain
                      observer: Observer::Null.new, round_budget: Tool::RoundBudget::NONE, room: ROOMLESS,
                      head: HEADLESS, journal: Channel::Null.instance, display: Channel::Null.instance,
                      secrets: Sensitivity::Secrets::Source::DEFAULT, clock: RunClock::MONOTONIC,
-                     before_effect: BeforeEffect::NONE)
+                     before_effect: BeforeEffect::NONE, judge_prefetch: Approval::JudgePrefetch::NONE)
         @handler = handler
+        @judge_prefetch = judge_prefetch
         @before_effect = before_effect
         @middleware = middleware
         @toolset = toolset
@@ -257,10 +258,7 @@ module Lain
         refuse_foreign_answers(response, answers)
         uses = answers.uses
         names = names_by_id(uses)
-        safety = safety_by_name(uses)
-        contiguous_runs(uses, safety).each do |run|
-          gatherable?(run, safety) ? gather(run, context, answers) : sequential(run, context, answers)
-        end
+        dispatch_runs(uses, safety_by_name(uses), context, answers)
         bounded(answers).tap { |blocks| observe_all(names, blocks) }
       end
 
@@ -305,6 +303,22 @@ module Lain
       end
 
       private
+
+      # The judge is asked about the turn's gated calls together, ahead of the first run, because a bash call
+      # is a run of its own and nothing else would overlap two judge waits. A stop or a raise cancels what is
+      # still asked, so nothing spends or journals once the turn is over.
+      def dispatch_runs(uses, safety, context, answers)
+        fetched = @judge_prefetch.start(uses.lazy.map { effect_of(_1) }.select { resolved(_1.name).requires_approval? },
+                                        context:)
+        begin
+          contiguous_runs(uses, safety).each do |run|
+            gatherable?(run, safety) ? gather(run, context, answers) : sequential(run, context, answers)
+          end
+          fetched.finish
+        ensure
+          fetched.cancel
+        end
+      end
 
       # The observation seam, deliberately HERE and not inside {#gather}. An
       # observer may spawn work on the ambient reactor -- an eager summary is the
@@ -480,18 +494,18 @@ module Lain
       # innermost app writes the handler's answer to `:result`, which the
       # layers on the way out can observe.
       def dispatch(tool_use, context, answers)
-        effect = Effect::ToolCall.new(
-          tool_use_id: tool_use.id,
-          name: tool_use.name,
-          # Gate 5: a parsed object, never a serialized JSON string. The Provider
-          # guarantees this even on the streaming path, where the wire hands back
-          # `input` as a raw String.
-          input: tool_use.input
-        )
+        effect = effect_of(tool_use)
         @middleware.call({ effect:, context:, tool: resolved(effect.name) }) do |env|
           answers.dispatching(tool_use)
           env.merge(result: interpreted(effect.name, env, context))
         end.result
+      end
+
+      # Gate 5: a parsed object, never a serialized JSON string. The Provider
+      # guarantees this even on the streaming path, where the wire hands back
+      # `input` as a raw String.
+      def effect_of(tool_use)
+        Effect::ToolCall.new(tool_use_id: tool_use.id, name: tool_use.name, input: tool_use.input)
       end
 
       # Approval can take as long as a human takes, and a `/mode` flip in that

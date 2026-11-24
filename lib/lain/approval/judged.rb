@@ -220,12 +220,15 @@ module Lain
         def with(**changes) = changes.empty? ? self : self.class.new(digests: @digests, **to_h, **changes)
       end
 
+      # The fact builders a previewed call is resolved with.
+      Preview = Data.define(:facts, :opaque)
+
       # @param judge [#call] answers `:approve`, `:deny`, `:defer` or `:fault` (`Judge`)
       # @param policy [Sensitivity::Policy] what decides whether a call's path may be judged
       # @param asking [#call] the rung a call goes to when the judge does not
       #   settle it: {Escalation::Surfaces}, or {Unattended}
       # @param journal [#<<]
-      # @param display [#<<] told a {Telemetry::JudgeRuled} for each call the judge approves or denies
+      # @param display [#<<] told a `Telemetry::JudgeRuled` for each call the judge approves or denies
       # @param facts [#call] `(command, cwd, tool_use_id:, parsed:) -> Judge::Facts` for a bash call; none by default
       # @param request [#call] `context -> Judge::Request or nil`, what the call was made for; none by default
       # @param denials [DenialBreaker, DenialBreaker::Unbroken] what a judge's deny does; applied by default
@@ -234,10 +237,17 @@ module Lain
       # @param allows [RememberedAllow, RememberedAllow::None] a human's allows an exact repeat is settled by
       # @param opaque [Judge::Facts::Resolving, Judge::Facts::Unrouted] the facts of a call whose paths cannot be
       #   named, which it is weighed on under the workspace masks; never weighed by default
+      # @param prefetch [JudgePrefetch, JudgePrefetch::NONE] where a verdict asked for ahead of the call's turn is
+      #   taken from; none by default
+      # @param preview [Preview] the facts for a call previewed ahead of its turn, which must tell no fault of
+      #   its own, since the call's turn resolves the same facts again and tells it; the live ones by default
       def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
                      masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
-                     opaque: Judge::Facts::Unrouted)
+                     opaque: Judge::Facts::Unrouted, prefetch: JudgePrefetch::NONE,
+                     preview: Preview.new(facts:, opaque:))
+        @prefetch = prefetch
+        @preview = preview
         @judge = judge
         @opaque = opaque
         @allows = allows
@@ -268,13 +278,38 @@ module Lain
         end
       end
 
+      # The request this rung would make for a call as things stand, so it can be asked ahead of the call's turn.
+      # Nothing here parks, journals or counts: a call the judge would not be asked about, or already approved,
+      # or whose requester the breaker stopped asking about, has none.
+      #
+      # @param effect [Effect::ToolCall]
+      # @param context [Object, nil] as {#call} reads it
+      # @return [JudgePrefetch::Inquiry, nil]
+      def inquiry(effect, context)
+        case judgement_of(effect, context, builder: @preview.facts, opaque_builder: @preview.opaque)
+        in Judgement::Weighable(facts:) then inquiry_over(effect, context, facts)
+        else nil
+        end
+      end
+
       private
 
-      def judgement_of(effect, context)
+      def inquiry_over(effect, context, facts)
+        return if @denials.tripped?(requester_of(context))
+
+        place = place_for(effect, context, facts)
+        key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
+        return if key.nil? || @memo.approved?(key)
+
+        JudgePrefetch::Inquiry.new(key:, call: format(CALL, tool: effect.name, input: effect.input.inspect),
+                                   ask: -> { asked(effect, place) })
+      end
+
+      def judgement_of(effect, context, builder: @facts, opaque_builder: @opaque)
         named = named_in(effect, context)
         Judgement.of(effect, bounds: held_to(context), named:,
-                             facts: -> { facts_for(effect, context, named.opaque? ? @opaque : @facts) },
-                             masks: @masks, opaque: @opaque.routes? && @masks.on?,
+                             facts: -> { facts_for(effect, context, named.opaque? ? opaque_builder : builder) },
+                             masks: @masks, opaque: opaque_builder.routes? && @masks.on?,
                              verdict: ->(path) { verdict_on(path, context) }, barred: Escalation.barred?(context),
                              env: ::Lain::Session.worker_env_of(context).env)
       end
@@ -320,7 +355,7 @@ module Lain
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
         return remembered(effect, context) if @memo.approved?(key)
 
-        verdict, cause, read = asked(effect, place)
+        verdict, cause, read = @prefetch.take(key, effect.tool_use_id) || asked(effect, place)
         @memo.approve(key) if verdict == :approve
         ruled(verdict, effect, context, cause, read:)
       end
