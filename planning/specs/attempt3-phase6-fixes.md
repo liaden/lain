@@ -131,6 +131,7 @@ none
 ```mermaid
 flowchart LR
   M1 --> M2 --> M3 --> MERGE((merge commit))
+  MERGE --> M4
   MERGE --> P1 & P2 & F1 & F3
   P1 & P2 --> P3
   MERGE --> A2 & A5 & A7 & A8 & A11 & A12 & A13 & A15
@@ -262,6 +263,39 @@ Spec file: none (smoke script; its transcript goes in the plan's execution log)
 - `cargo test` or `rustfmt` parks or fails on the rustup proxy. That would show A5's fault on top of the branch's new `$HOME` tmpfs. Report it, and do not fix it here.
 - The chat process's `/proc/<pid>/io` rchar grows more than 10 MB in 10 s while idle. That is P1's spin, which already exists on `main`. Note it, and do not block the merge on it.
 - `pgrep -f 'lain-daemon'` shows the user's daemon restarted during the smoke.
+
+### M4: Trim the Ruby side of a confined call's bwrap argv          [risk: medium]
+
+Added 2026-11-24 by the user's ruling on M2's stop.
+
+**Depends on:** M1, M2 and M3 (merged)
+**Files:** `lib/lain/confine/bwrap.rb` (`#wrap`, `refused_grant?`, `shown_binds`), `spec/lain/confine/bwrap_spec.rb`
+**Reuse:** M2's split of 1 call (`tmp/worktrees/p6-M/.handback-M2.md`, copied to the run's scratchpad as `handback-M2.md`): about 1.4 ms in `Bwrap#wrap` from repeated realpaths in `refused_grant?` and `shown_binds` built twice
+**Shared-file wiring:** none
+**Reachable from:** `Exec::Sandboxed` -> `Confine::Bwrap#wrap`, timed by the `bin/hot-path-bench` rows `bash_true_reader`, `bash_true_workspace`, `bash_true_workspace_masked`
+
+The trim must not change behaviour on the user's MacBook (memory `profiling-changes-safe-on-mbp`): the argv bwrap receives is byte-identical before and after, on this box and on the arm64 Ubuntu VM, where `/bin/sh` is dash. Specs stay shell- and arch-independent.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: The argv is unchanged
+  Given the reader, workspace and masked-workspace profiles over a fixture home
+  When Bwrap#wrap builds the argv before and after the trim
+  Then the 2 argv arrays are equal
+
+Scenario: Each path is resolved once per call
+  Given a spy on File.realpath
+  When Bwrap#wrap builds 1 workspace argv
+  Then no path is resolved more than once
+```
+Spec file: `spec/lain/confine/bwrap_spec.rb`
+
+**Stop and report if:**
+- Resolving a path once would cache it across calls. A grant can change between calls, so the memo lives for 1 `#wrap` only.
+- The trim saves under 0.5 ms per call on `bin/hot-path-bench` at a load under 2. Report the numbers; the ceiling re-seed still follows.
+
+After M4 lands, the main session re-seeds the `bash_true_reader` and `bash_true_workspace` ceilings from 3 logs at a load under 2, in their own commit, saying the rest is bwrap's home and /run masks. Ceilings are only raised (1 global table serves the MacBook too).
 
 ### Stream P: the idle spin
 
@@ -1810,3 +1844,13 @@ After the last card lands:
 - Stream M: the main session makes the merge in tmp/worktrees/p6-M (branch card/p6-M); M1, M2 and M3 run there in turn; the merge commit lands on main by ff-only, then a full suite on main.
 
 ### Run log
+- 13:45 M merge made in tmp/worktrees/p6-M (2 conflicts resolved per the card, staged, uncommitted); build caches copied in. M1 (opus) started.
+- 13:57 M1 stopped: 3 merge-only reds (bwrap_spec x2, sandbox shared-clone) from dash-only ENOENT wording behind the branch's $HOME tmpfs; /bin/sh is bash here. 38668 examples (main 38382 + 286). Ruling: spec-only regex fix rides in the merge resolution, with a back-out per example. cargo deny (lain-remote) red on main too (2 RUSTSEC advisories), only runs on apps/lain-remote Cargo files.
+- 14:01 M1 done: 3 regexes accept bash's ENOENT wording beside dash's (bwrap_spec, sandbox_spec), staged in the merge; back-outs red for 2, the linked target/ example reds only with both the exec rule and the home mask removed (layered on this box, accepted). Serial 5-file run 492/0. M2 started.
+- 14:19 M2 stopped on the 10% condition: bash_true_reader +40% (11.99 to 16.77 ms), workspace +32%, workspace_masked +24%, loads 0.83 to 1.98; about 1.4 ms Ruby Bwrap#wrap (refused_grant? realpaths, shown_binds), 3.5 to 4.8 ms inside bwrap (argv 67 to 122 tokens, home and /run tmpfs, 13 re-binds). --check exits 1 on reader and workspace (request_1000000, request_guarded_1000000, wire_ready already red on main). Suite wall not run. Asked the user; M3 started meanwhile.
+- 14:25 User ruling on M2: land the merge; new card M4 trims the Ruby-side Bwrap#wrap cost (refused_grant? realpaths, shown_binds built twice); after M4, re-seed the bash_true_reader and bash_true_workspace ceilings from 3 idle-box logs in their own commit saying why (bwrap's home and /run masks). M2 step 3 (suite wall) runs after M3.
+- 14:26 User ruling: profiling changes must not cause issues on the MBP (macOS native, arm64 Ubuntu VM with dash). M4 constraints: identical behaviour on both, shell- and arch-independent specs, ceilings only raised; reviewer checks it.
+- 14:38 M3 done: cockpit answered, contained cargo test/rustfmt/shellcheck/git status ran in a linked worktree with no park, masks hid XDG_RUNTIME_DIR, /run/user/1000, ~/.config/herdr and ~/.ssh; idle rchar 72 to 229 KB per 10 s; user daemon pids unchanged. Findings routed: (1) nvim hit-enter prompt (user's lsp.lua:117 conflict markers) holds every chat prompt -> P3 brief; (2) tripwire strong unresolved_exec on cargo's test binary in target/debug -> A6 brief; (3) list_files /home returned the real account name to the model -> I2 brief, check egress aliasing; (4) a dying chat restarted the private daemon at teardown -> smoke only; (5) fresh state dir makes $XDG_STATE_HOME/lain/history a directory, chat warns "history unavailable" -> note for close-out, candidate card. M2 resumed for the suite wall.
+- 14:47 M2 done: 3 pspec runs green, 38668/0/13 pending, walls 162/152/148 s. runtime-census --check 1: up_spec 28.2/26.2/24.8 over 24 (merge touches up.rb), factory_spec 23.0/23.9/25.1 over 22 (already over on main). Ceilings kept (memory profiling-pass-after-round30); handed to the profiling pass. Landing the merge.
+- 15:02 M landing attempt 1 red, log hook-M-1.log
+- 15:10 M landed 5d02dbf6b (merge commit in main; attempt 2; hook passed, log hook-M-2.log)
