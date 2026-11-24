@@ -1978,4 +1978,24 @@ RSpec.describe Lain::Provider::Ollama do
       expect(described_class.new(deployment:, transport:).model_identity("qwen3:4b")).to be_nil
     end
   end
+
+  describe "#thinking_levels" do
+    def levels_of(values)
+      body = { "thinking" => { "values" => values } }
+      transport = Class.new { define_method(:model_details) { |_| Struct.new(:body).new(body) } }.new
+      described_class.new(transport:).thinking_levels("m")
+    end
+
+    it "keeps the booleans a model lists beside its graded names, in order" do
+      expect(levels_of([false, "low", "medium", "high", "max"])).to eq([false, "low", "medium", "high", "max"])
+    end
+
+    it "keeps a list of booleans alone" do
+      expect([levels_of([false, true]), levels_of([true]), levels_of([false])]).to eq([[false, true], [true], [false]])
+    end
+
+    it "drops an entry that is neither a boolean nor a string" do
+      expect(levels_of([1, "low", nil])).to eq(["low"])
+    end
+  end
 end

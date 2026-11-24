@@ -88,6 +88,95 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
       expect(provider.requests.sole.extra).to include("num_batch" => 1024, "num_ctx" => 8192)
     end
 
+    def levelled(levels, asked: [])
+      provider.define_singleton_method(:thinking_levels) { |model| (asked << model) && levels }
+      asked
+    end
+
+    it "asks with think false when the model reports thinking levels that include false" do
+      levelled([false, true])
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).to include("think" => false, "num_batch" => 1024)
+    end
+
+    it "asks with the lowest level a model lists when none of them is off" do
+      levelled(%w[high low medium])
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).to include("think" => "low")
+    end
+
+    it "sends no think field when the levels mix graded names with one it does not know" do
+      levelled(%w[low medium high max])
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).not_to have_key("think")
+    end
+
+    # Each list is what a local model's /api/show reported, in its own types.
+    {
+      "gemma4 and laguna" => [[false, true], { "think" => false }],
+      "a model that only thinks" => [[true], nil],
+      "lfm2.5" => [[false], { "think" => false }],
+      "muse-glimmer, whose list ends in max" => [[false, "low", "medium", "high", "max"], { "think" => false }]
+    }.each do |kind, (values, expected)|
+      it "answers #{kind} through the production provider" do
+        body = { "thinking" => { "values" => values } }
+        transport = Class.new { define_method(:model_details) { |_| Struct.new(:body).new(body) } }.new
+        provider.define_singleton_method(:thinking_levels) do |model|
+          Lain::Provider::Ollama.new(transport:).thinking_levels(model)
+        end
+        built.call(**question)
+
+        expect(provider.requests.sole.extra.slice("think")).to eq(expected || {})
+      end
+    end
+
+    it "pins the trimmed real body of a levelled model to think false" do
+      body = JSON.parse(File.read(File.expand_path("../../../fixtures/ollama/show/graded_with_max.json", __dir__)))
+      transport = Class.new { define_method(:model_details) { |_| Struct.new(:body).new(body) } }.new
+      provider.define_singleton_method(:thinking_levels) do |model|
+        Lain::Provider::Ollama.new(transport:).thinking_levels(model)
+      end
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).to include("think" => false)
+    end
+
+    it "sends no think field when the model reports no thinking levels" do
+      levelled(nil)
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).not_to have_key("think")
+    end
+
+    it "sends no think field when the model reports an empty list of levels" do
+      levelled([])
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).not_to have_key("think")
+    end
+
+    it "sends no think field from a provider that cannot list levels" do
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).not_to have_key("think")
+    end
+
+    it "probes through one provider across judged calls, though the backend builds a fresh one on each ask" do
+      builds = 0
+      allow(backend).to receive(:provider) do
+        builds += 1
+        Lain::Provider::Mock.new(responses: Array.new(2) { text_response("APPROVE") }).tap do |fresh|
+          fresh.define_singleton_method(:thinking_levels) { |_model| %w[on off] }
+        end
+      end
+      2.times { built.call(**question) }
+
+      expect(builds).to eq(1)
+    end
+
     it "records exactly one request_sent per judged call" do
       backend.journal_slot.bind(journal)
       built.call(**question)

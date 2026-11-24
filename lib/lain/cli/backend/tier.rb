@@ -43,9 +43,15 @@ module Lain
 
         # @return [Provider::Journaled] over a provider that pays each answer
         def provider
-          @provider ||= Provider::Journaled.new(provider: Paying.new(bare_provider, method(:paid)),
+          @provider ||= Provider::Journaled.new(provider: Paying.new(unwrapped_provider, method(:paid)),
                                                 journal: Summarizer::RunJournal.new(@backend.journal_slot),
                                                 requester: @role)
+        end
+
+        # @return [Array<String>, nil] what the tier's own provider says its model accepts,
+        #   nil when it does not say or cannot be asked
+        def thinking_levels
+          unwrapped_provider.thinking_levels(model) if unwrapped_provider.respond_to?(:thinking_levels)
         end
 
         # @return [String]
@@ -65,6 +71,8 @@ module Lain
         end
 
         private
+
+        def unwrapped_provider = @unwrapped_provider ||= bare_provider
 
         def bare_provider = @backend.provider(**arm_name, requester: @role, queue: @queue)
 

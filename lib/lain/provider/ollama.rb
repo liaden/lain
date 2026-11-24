@@ -432,15 +432,16 @@ module Lain
         @model_capabilities[model] ||= probe_capabilities(model)
       end
 
-      # The reasoning levels `/api/show` lists under `thinking.values`, kept per
+      # The reasoning settings `/api/show` lists under `thinking.values`, kept per
       # model for the same reason {#model_capabilities} is. nil is "the server did
       # not say", which a caller must not read as "none accepted".
       #
       # @param model [String]
-      # @return [Array<String>, nil]
+      # @return [Array<String, Boolean>, nil] graded names beside the booleans a
+      #   model lists (`false` is "may be switched off"), in the server's order
       def thinking_levels(model)
         values = show_body(model)&.dig("thinking", "values")
-        values.is_a?(Array) ? values.grep(String).freeze : nil
+        values.is_a?(Array) ? values.select { _1.is_a?(String) || [true, false].include?(_1) }.freeze : nil
       end
 
       # Which weights THIS server holds for `model`: the manifest digest of the

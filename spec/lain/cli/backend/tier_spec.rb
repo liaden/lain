@@ -33,6 +33,16 @@ RSpec.describe Lain::CLI::Backend::Tier do
     expect(tier.model).to eq("qwen3-coder:30b")
   end
 
+  it "answers nil for levels from a provider that cannot list them" do
+    expect(tier.thinking_levels).to be_nil
+  end
+
+  it "asks the tier's own provider for the levels of its live model" do
+    provider.define_singleton_method(:thinking_levels) { |model| [model] }
+
+    expect(tier.thinking_levels).to eq(["qwen3:4b"])
+  end
+
   it "carries the chat's runner options" do
     expect(tier.extra).to eq("num_batch" => 1024, "num_ctx" => 8192)
   end

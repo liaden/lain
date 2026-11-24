@@ -1,0 +1,18 @@
+{
+  "capabilities": [
+    "completion",
+    "vision",
+    "tools",
+    "thinking"
+  ],
+  "thinking": {
+    "values": [
+      false,
+      "low",
+      "medium",
+      "high",
+      "max"
+    ],
+    "default": "high"
+  }
+}

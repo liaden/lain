@@ -11,9 +11,28 @@ module Lain
         # @return [JudgeSource] whose judge asks through a Tier, which journals and pays for it
         def self.for(backend, config:)
           tier = Backend::Tier.new(role: Approval::Judge::ROLE, backend:, model: :follow, queue: true)
-          new(provider: -> { tier.provider }, model: -> { tier.model }, extra: -> { tier.extra },
+          new(provider: -> { tier.provider }, model: -> { tier.model }, extra: -> { thinking_off(tier) },
               slots: backend.slots, timeout: config.judge_timeout)
         end
+
+        # The graded names ollama's `/api/show` lists under `thinking.values` for
+        # a model that reasons in steps (gpt-oss: low, medium, high), lowest first.
+        GRADED_LEVELS = %w[minimal low medium high].freeze
+
+        # A thinking model can spend the judge's whole output budget reasoning
+        # before it names a verdict, which parks the call as unaskable. Only a
+        # model that lists `false` is sent it, since a levels-only model refuses
+        # `false` with a 400; one listing graded names alone gets its lowest, and
+        # a name no one grades sends nothing.
+        def self.thinking_off(tier)
+          levels = tier.thinking_levels.to_a
+          named = levels.grep(String)
+          level = if levels.include?(false) then false
+                  elsif named.any? && (named - GRADED_LEVELS).empty? then named.min_by { GRADED_LEVELS.index(_1) }
+                  end
+          level.nil? ? tier.extra : tier.extra.merge(Provider::Ollama::Encoding::THINK_KEY => level)
+        end
+        private_class_method :thinking_off
 
         # @param provider [#call] builds the provider the judge asks through
         # @param model [String, #call] the model the judge asks, read at each judged call
