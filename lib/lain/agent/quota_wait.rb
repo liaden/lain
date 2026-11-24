@@ -105,7 +105,7 @@ module Lain
       def paused(error)
         @journal << Telemetry::RunInterrupted.new(
           head: @agent.timeline.head_digest&.to_s, reason: :quota, detail: StopReason.detail(error),
-          reset_at: StopReason.reset_at(error, now: @sleeper.now), spawn: @spawn
+          reset_at: StopReason.reset_at(error, now: @sleeper.now), spawn: @spawn, paused: true
         )
       end
     end

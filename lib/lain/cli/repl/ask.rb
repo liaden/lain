@@ -10,6 +10,10 @@ module Lain
       # out of the ask as a value by {#attempt} precisely so {#settle} can be
       # the single place deciding between the two, whichever frame produced it.
       #
+      # A usage limit is not a refusal but a wait: the ask pauses until the
+      # reset and resumes, as a child's does, and is refused only for a limit
+      # too far off to wait for.
+      #
       # THE VALUE PATH IS THE WHOLE POINT, and it is not a style preference.
       # {Conductor#supervise} runs the ask inside an `Async::Task`, and
       # `Async::Task#run` rescues its block and logs `Task may have ended with
@@ -36,11 +40,15 @@ module Lain
         # @param tty [#render_error] the one boundary a refusal is said at
         # @param clock [#call] monotonic seconds; the elapsed time of {#settle}'s record
         # @param chronicle [#catch_up, #interrupted, #settled] the session record
-        def initialize(agent:, tty:, chronicle:, clock: RunClock::MONOTONIC)
+        # @param sleeper [#now, #until] the clock a usage limit is waited out on
+        def initialize(agent:, tty:, chronicle:, clock: RunClock::MONOTONIC, sleeper: Agent::QuotaWait::Sleeper.new)
           @agent = agent
           @tty = tty
           @chronicle = chronicle
           @clock = clock
+          @pausing = Pausing.new(sleeper, clock)
+          @anchor = Anchor.new(agent:, chronicle:, tty:)
+          @told_paused = nil
           @unfold = NOTHING_FOLDED
           @settled = []
           # An Ask is built per prompt, so construction time is the prompt's start.
@@ -53,6 +61,9 @@ module Lain
         # @return [Array<Telemetry::AskSettled>] empty until {#settle} has seen a reply
         attr_reader :settled
 
+        # A usage limit pauses the ask as it pauses a child's, inside the
+        # supervised task, so a /stop ends the wait like any other stop.
+        #
         # @param text [String] the line to ask
         # @param iterations [Integer, nil] this line's iteration ceiling; nil leaves the agent's own
         # @return [Lain::Response, Lain::Error] the model's answer, or the
@@ -60,7 +71,7 @@ module Lain
         #   rather than dying.
         def attempt(text, iterations: nil)
           @unfold = NOTHING_FOLDED
-          @agent.ask(text, on_fold: method(:resending), **{ iterations: }.compact)
+          waiting.call { @agent.ask(text, on_fold: method(:resending), **{ iterations: }.compact) }
         rescue Lain::Error => e
           e
         end
@@ -95,7 +106,65 @@ module Lain
         NOTHING_FOLDED = -> {}
         private_constant :NOTHING_FOLDED
 
+        # The one place an interruption is recorded and told, a pause's included: catch up, anchor, announce.
+        class Anchor
+          # @param agent [Lain::Agent] whose committed turns are caught up first
+          # @param chronicle [#catch_up, #interrupted] the session record
+          # @param tty [#announce] told the interruption as it was recorded
+          def initialize(agent:, chronicle:, tty:)
+            @agent = agent
+            @chronicle = chronicle
+            @tty = tty
+          end
+
+          # @param record [Telemetry::RunInterrupted]
+          # @return [self]
+          def <<(record)
+            @chronicle.catch_up(@agent.timeline)
+            optional = { status: record.status, detail: record.detail, reset_at: record.reset_at }.compact
+            @chronicle.interrupted(head: record.head, reason: record.reason, paused: record.paused, **optional)
+            @tty.announce(record)
+            self
+          end
+        end
+
+        # The sleeper a wait runs on, counting the seconds it held the ask, which the ask's own time leaves out.
+        class Pausing
+          # @return [Numeric] the seconds spent waiting so far
+          attr_reader :seconds
+
+          # @param sleeper [#now, #until] the clock waited on
+          # @param clock [#call] monotonic seconds
+          def initialize(sleeper, clock)
+            @sleeper = sleeper
+            @clock = clock
+            @seconds = 0
+          end
+
+          # @return [Time]
+          def now = @sleeper.now
+
+          # @param time [Time] the moment to wait until
+          def until(time)
+            started = @clock.call
+            @sleeper.until(time)
+            @seconds += @clock.call - started
+          end
+        end
+        private_constant :Anchor, :Pausing
+
         private
+
+        def waiting
+          Agent::QuotaWait.new(agent: @agent, sleeper: @pausing, journal: @anchor, on_pause: method(:paused))
+        end
+
+        # A limit with no reset is probed every few minutes, and the same line at every probe would bury the chat.
+        def paused(error, resume)
+          text = Agent::QuotaWait.note(error, resume)
+          @tty.render_warning(text) unless text == @told_paused
+          @told_paused = text
+        end
 
         # A failed stop is said as an error, after whatever text the model got
         # out that is worth keeping.
@@ -118,7 +187,7 @@ module Lain
 
         def record_settled(response)
           @chronicle.catch_up(@agent.timeline)
-          seconds = @clock.call - @started
+          seconds = @clock.call - @started - @pausing.seconds
           record = Telemetry::AskSettled.new(head: @agent.timeline.head_digest, stop_reason: response.stop_reason,
                                              turns: @agent.iterations, seconds:)
           @chronicle.settled(record)
@@ -156,9 +225,8 @@ module Lain
         end
 
         def anchor(reason:, status: nil, detail: nil, reset_at: nil)
-          @chronicle.catch_up(@agent.timeline)
-          @chronicle.interrupted(head: @agent.timeline.head_digest, **{ reason:, status:, detail:, reset_at: }.compact)
-          @tty.announce(Telemetry::RunInterrupted.new(head: @agent.timeline.head_digest, reason:))
+          @anchor << Telemetry::RunInterrupted.new(head: @agent.timeline.head_digest, reason:, status:, detail:,
+                                                   reset_at:)
         end
 
         # The Agent is about to send a turn cut from the stranded turn's parent.

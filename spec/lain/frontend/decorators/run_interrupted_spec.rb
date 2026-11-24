@@ -13,6 +13,12 @@ RSpec.describe Lain::Frontend::Decorators::RunInterrupted do
     expect(%i[interrupted grace_expired stopped].map { decorator(_1).note }).to all(be_nil)
   end
 
+  it "has no note for a pause at a usage limit, which is still working" do
+    pause = Lain::Telemetry::RunInterrupted.new(head: "ab", reason: :quota, paused: true)
+
+    expect([described_class.new(pause).note, decorator(:quota).note]).to eq([nil, "ask failed: quota"])
+  end
+
   it "is the decorator Decorators.for picks" do
     event = Lain::Telemetry::RunInterrupted.new(head: "ab", reason: :transport)
 

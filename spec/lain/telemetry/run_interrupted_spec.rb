@@ -30,6 +30,14 @@ RSpec.describe Lain::Telemetry::RunInterrupted do
     expect(described_class.new(head: nil, reason: :torn).to_journal).not_to include("detail", "reset_at")
   end
 
+  it "marks a pause at a usage limit, and leaves the mark off a stop" do
+    pause = described_class.new(head: nil, reason: :quota, reset_at: "2026-11-01T10:00:00Z", paused: true)
+
+    expect([pause.paused, pause.to_journal["paused"]]).to eq([true, true])
+    expect(described_class.new(head: nil, reason: :quota).to_journal).not_to have_key("paused")
+    expect(described_class.new(head: nil, reason: :quota).paused).to be(false)
+  end
+
   # Its own enum, NOT {SessionClosed}'s. That one has nowhere to put a
   # provider stall, and its `:exit`/`:salvaged` describe how a SESSION ended,
   # which no interrupted run can be. The overlap is exactly

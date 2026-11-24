@@ -8,8 +8,8 @@ module Lain
       class RunInterrupted
         def initialize(event) = @event = event
 
-        # @return [String, nil] the failure, or nil for a stop the human made themselves
-        def note = @event.human? ? nil : "ask failed: #{@event.reason}"
+        # @return [String, nil] the failure, or nil for a stop the human made themselves or a pause
+        def note = @event.human? || @event.paused ? nil : "ask failed: #{@event.reason}"
 
         def render(_theme) = nil
 

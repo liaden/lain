@@ -84,6 +84,16 @@ RSpec.describe Lain::Agent::QuotaWait do
     end
   end
 
+  it "journals one pause, marked as a pause, however many waits it takes" do
+    journal = []
+    errors = [quota("retry-after" => "60"), quota("retry-after" => "60")]
+    agent.define_singleton_method(:resume) { |**| errors.empty? ? :ok : raise(errors.shift) }
+
+    wait(journal:).call { raise errors.shift }
+
+    expect(journal.map { _1.to_h.slice(:reason, :paused) }).to eq([{ reason: :quota, paused: true }])
+  end
+
   describe ".note" do
     around { |example| with_env("TZ" => "America/New_York") { example.run } }
 

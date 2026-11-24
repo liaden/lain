@@ -93,8 +93,7 @@ module Lain
 
         def advanced(record)
           reason = stop_reason(record)
-          return progressed(child_of(record)) if reason && child_of(record)
-          return main(Telemetry::RunInterrupted.human?(reason) ? :idle : :done) unless reason.nil?
+          return stopped(record, reason) unless reason.nil?
 
           case record
           when Telemetry::RequestSent then Telemetry::RequestSent.agent?(record.to_journal) ? main(:working) : base
@@ -111,6 +110,22 @@ module Lain
           case record
           when Telemetry::RunInterrupted then record.spawn
           when Telemetry::Untyped then record["spawn"]
+          end
+        end
+
+        def stopped(record, reason)
+          return progressed(child_of(record)) if child_of(record)
+          return main(:working) if paused?(record)
+
+          main(Telemetry::RunInterrupted.human?(reason) ? :idle : :done)
+        end
+
+        # A run waiting out a usage limit has not stopped, so it is still at work.
+        def paused?(record)
+          case record
+          when Telemetry::RunInterrupted then record.paused
+          when Telemetry::Untyped then record["paused"] == true
+          else false
           end
         end
 

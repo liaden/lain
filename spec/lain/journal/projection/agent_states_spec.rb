@@ -171,6 +171,32 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
     end
   end
 
+  describe "main's pause at a usage limit" do
+    pause = telemetry::RunInterrupted.new(head: nil, reason: :quota, reset_at: "2026-11-01T10:00:00Z", paused: true)
+    stopped = telemetry::RunInterrupted.new(head: nil, reason: :stopped)
+    from_file = ->(record) { telemetry.read(JSON.parse(JSON.generate(record.to_journal)), strict: false) }
+    main_after = ->(*records) { described_class.over(records).agents.first.to_h.slice(:state, :failure) }
+
+    it "keeps main working through the wait, and done with no failure once it resumes and settles" do
+      expect(main_after.call(request.call, pause)).to eq(state: :working, failure: nil)
+      expect(main_after.call(request.call, pause, request.call, settled)).to eq(state: :done, failure: nil)
+    end
+
+    it "ends idle, not failed, when the human stops the wait" do
+      expect(main_after.call(request.call, pause, stopped)).to eq(state: :idle, failure: nil)
+    end
+
+    it "folds alike when read back from a file" do
+      expect(main_after.call(request.call, from_file.call(pause))).to eq(state: :working, failure: nil)
+    end
+
+    it "still reads a final quota stop as main's failure" do
+      final = telemetry::RunInterrupted.new(head: nil, reason: :quota, reset_at: "2026-11-01T10:00:00Z")
+
+      expect(main_after.call(request.call, pause, final)).to eq(state: :done, failure: "quota")
+    end
+  end
+
   describe "why a failed ask failed" do
     failed = telemetry::RunInterrupted.new(head: nil, reason: :max_tokens)
     agent_after = ->(*records) { described_class.over(records).agents.first }

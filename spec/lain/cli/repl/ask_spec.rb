@@ -188,9 +188,55 @@ RSpec.describe Lain::CLI::Repl::Ask do
     let(:display) { [] }
     let(:records) { io.string.each_line.map { |line| JSON.parse(line) } }
 
-    it "journals a quota stop with the provider's words, through the real record_interruption" do
+    let(:session_limit) { limit_in(120) }
+    let(:limited) do
+      Class.new(Lain::Provider::Mock) do
+        def initialize(limits:, **)
+          super(**)
+          @limits = limits
+        end
+
+        def complete(request, **)
+          return super if @limits.empty?
+
+          @requests << request
+          wrapped(@limits.shift)
+        end
+
+        # How a usage limit reaches an ask: as the backend's status error, with the limit as its cause.
+        def wrapped(limit)
+          raise limit
+        rescue Lain::Provider::HTTP::QuotaError
+          raise Lain::Provider::Ollama::APIStatusError.new("429", status: 429)
+        end
+      end
+    end
+    let(:clock) do
+      Class.new do
+        attr_reader :now, :waits
+
+        def initialize(now)
+          @now = now
+          @waits = []
+        end
+
+        def until(time)
+          @waits << time
+          @now = [time, @now].max
+        end
+      end.new(Time.now)
+    end
+
+    def limit_in(seconds)
+      reset = Lain::Provider::HTTP::QuotaReset.new(window: "session", at: clock.now + seconds)
+      Lain::Provider::HTTP::QuotaError.new(nil, "you have reached your session usage limit", reset:)
+    end
+
+    def quota_records = records.select { _1["type"] == "run_interrupted" }
+
+    it "journals a quota stop with the provider's words when the reset is too far off to wait for" do
       real_chronicle.start(context: real_context, toolset: real_agent.toolset, sections: SessionSections.complete)
-      quota = Lain::Provider::HTTP::QuotaError.new("you have reached your session usage limit")
+      quota = limit_in(Lain::Agent::QuotaWait::LONGEST_WAIT + 60)
       wrapped = begin
         raise quota
       rescue StandardError
@@ -201,12 +247,85 @@ RSpec.describe Lain::CLI::Repl::Ask do
         end
       end
       allow(real_agent).to receive(:ask).and_raise(wrapped)
-      real_ask = described_class.new(agent: real_agent, tty:, chronicle: real_chronicle)
+      real_ask = described_class.new(agent: real_agent, tty:, chronicle: real_chronicle, sleeper: clock)
 
       real_ask.settle(real_ask.attempt("hi"))
 
-      interrupted = records.find { |record| record["type"] == "run_interrupted" }
-      expect(interrupted).to include("reason" => "quota", "detail" => "you have reached your session usage limit")
+      expect(quota_records.map { _1.slice("reason", "detail", "paused") })
+        .to eq([{ "reason" => "quota", "detail" => "you have reached your session usage limit" }])
+      expect(clock.waits).to eq([])
+    end
+
+    # Scenario: A quota stop in the chat waits and resumes
+    it "says the pause, waits out the reset on its clock, then answers the same prompt" do
+      provider = limited.new(limits: [session_limit], responses: [text_response("after the reset")])
+      agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), context: real_context)
+      real_chronicle.start(context: real_context, toolset: agent.toolset, sections: SessionSections.complete)
+      real_ask = described_class.new(agent:, tty:, chronicle: real_chronicle, sleeper: clock)
+
+      shown = real_ask.settle(real_ask.attempt("hi"))
+
+      resumes = clock.now.getlocal.strftime("%H:%M")
+      expect(tty).to have_received(:render_warning).with(a_string_starting_with(
+                                                           "paused: session quota, resumes at #{resumes}"
+                                                         )).once
+      expect([clock.waits.size, shown.text]).to eq([1, "after the reset"])
+      prompts = provider.last_request.messages.select { |message| message["role"] == "user" }
+      expect(prompts.map { |message| message["content"].first["text"] }).to eq(["hi"])
+      expect(quota_records.map { _1.slice("reason", "paused") }).to eq([{ "reason" => "quota", "paused" => true }])
+    end
+
+    it "records 1 pause and says it once over 2 limits with the same reset, then answers" do
+      provider = limited.new(limits: [limit_in(120), limit_in(120)], responses: [text_response("answered")])
+      agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), context: real_context)
+      real_chronicle.start(context: real_context, toolset: agent.toolset, sections: SessionSections.complete)
+      real_ask = described_class.new(agent:, tty:, chronicle: real_chronicle, sleeper: clock)
+
+      shown = real_ask.settle(real_ask.attempt("hi"))
+
+      expect([shown.text, clock.waits.size, quota_records.size]).to eq(["answered", 2, 1])
+      expect(tty).to have_received(:render_warning).once
+    end
+
+    it "says the pause again when the reset moves, still as 1 record" do
+      provider = limited.new(limits: [limit_in(120), limit_in(7200)], responses: [text_response("answered")])
+      agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), context: real_context)
+      real_chronicle.start(context: real_context, toolset: agent.toolset, sections: SessionSections.complete)
+      real_ask = described_class.new(agent:, tty:, chronicle: real_chronicle, sleeper: clock)
+
+      real_ask.settle(real_ask.attempt("hi"))
+
+      expect(tty).to have_received(:render_warning).with(a_string_starting_with("paused: session quota")).twice
+      expect(quota_records.size).to eq(1)
+    end
+
+    it "leaves the paused time out of the seconds the settled ask took" do
+      provider = limited.new(limits: [session_limit], responses: [text_response("answered")])
+      agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), context: real_context)
+      real_chronicle.start(context: real_context, toolset: agent.toolset, sections: SessionSections.complete)
+      real_ask = described_class.new(agent:, tty:, chronicle: real_chronicle, sleeper: clock,
+                                     clock: -> { clock.now.to_f })
+
+      real_ask.settle(real_ask.attempt("hi"))
+
+      expect(records.find { _1["type"] == "ask_settled" }["seconds"]).to be_within(0.001).of(0)
+    end
+
+    # Scenario: /stop ends the wait
+    it "ends the wait on a stop, with the run recorded as interrupted by the quota" do
+      provider = limited.new(limits: [session_limit], responses: [text_response("never")])
+      agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), context: real_context)
+      real_chronicle.start(context: real_context, toolset: agent.toolset, sections: SessionSections.complete)
+      real_ask = described_class.new(agent:, tty:, chronicle: real_chronicle)
+
+      Sync do |task|
+        asking = task.async { real_ask.attempt("hi") }
+        asking.stop
+        expect(asking).to be_stopped
+      end
+
+      expect(provider.call_count).to eq(1)
+      expect(records.select { _1["type"] == "run_interrupted" }.map { _1["reason"] }).to eq(["quota"])
     end
 
     it "journals ask_settled once after the last turn record and tells the display channel" do
@@ -374,7 +493,8 @@ RSpec.describe Lain::CLI::Repl::Ask do
         ask.settle(ask.attempt("go"))
 
         expect(chronicle).to have_received(:replaced).with(to: stranded.head.parent, with: stranded).ordered
-        expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :transport).ordered
+        expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :transport,
+                                                              paused: false).ordered
       end
 
       it "leaves the folded turn in the record when the failure came after the wire" do
@@ -457,7 +577,7 @@ RSpec.describe Lain::CLI::Repl::Ask do
         it "records one run_interrupted naming #{reason} and the head" do
           ask.settle(stopped(reason, "partial"))
 
-          expect(chronicle).to have_received(:interrupted).once.with(head: "sha-head", reason:)
+          expect(chronicle).to have_received(:interrupted).once.with(head: "sha-head", reason:, paused: false)
         end
       end
 
@@ -497,7 +617,7 @@ RSpec.describe Lain::CLI::Repl::Ask do
       ask.settle(Lain::Error.new("torn"))
 
       expect(chronicle).to have_received(:catch_up).with(timeline).ordered
-      expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :torn).ordered
+      expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :torn, paused: false).ordered
     end
 
     it "leaves the session record alone when nothing was refused" do
@@ -512,13 +632,14 @@ RSpec.describe Lain::CLI::Repl::Ask do
     it "names a provider stall rather than a generic interruption" do
       ask.settle(wrapped_stall)
 
-      expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :stalled_stream)
+      expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :stalled_stream, paused: false)
     end
 
     it "journals the status of a request the provider rejected" do
       ask.settle(Lain::Provider::Ollama::APIStatusError.new("model not found", status: 404))
 
-      expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :rejected, status: 404)
+      expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason: :rejected, paused: false,
+                                                            status: 404)
     end
 
     it "follows a stall's error with the variable that waits longer" do
@@ -545,7 +666,7 @@ RSpec.describe Lain::CLI::Repl::Ask do
         Lain::Error.new("no known kind") => :torn }.each do |error, reason|
         ask.settle(error)
 
-        expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason:)
+        expect(chronicle).to have_received(:interrupted).with(head: "sha-head", reason:, paused: false)
       end
     end
   end

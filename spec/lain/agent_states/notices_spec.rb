@@ -61,6 +61,16 @@ RSpec.describe Lain::AgentStates::Notices do
     expect(sent).to eq(["failed: main (max_tokens)"])
   end
 
+  it "sends nothing while main waits out a usage limit" do
+    subject = notices
+    tracker << request
+    tracker << telemetry::RunInterrupted.new(head: nil, reason: :quota, reset_at: "2026-11-01T10:00:00Z", paused: true)
+    now[0] += 31
+    subject.tick
+
+    expect(sent).to eq([])
+  end
+
   it "notifies once about a wait that outlasts the delay" do
     subject = notices
     change(tracker, blocked)

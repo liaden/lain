@@ -278,9 +278,10 @@ module Lain
       # @param status [Integer, nil] the HTTP status a rejected request earned
       # @param detail [String, nil] the provider's own words for a quota stop
       # @param reset_at [String, nil] when that quota resets, ISO 8601
+      # @param paused [Boolean] whether the run is waiting out that quota rather than stopped
       # @return [self]
-      def interrupted(reason:, head: @written.head, status: nil, detail: nil, reset_at: nil)
-        record = Telemetry::RunInterrupted.new(head:, reason:, status:, detail:, reset_at:)
+      def interrupted(reason:, head: @written.head, status: nil, detail: nil, reset_at: nil, paused: false)
+        record = Telemetry::RunInterrupted.new(head:, reason:, status:, detail:, reset_at:, paused:)
         @journal << record
         @live << record
         self

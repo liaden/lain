@@ -89,8 +89,8 @@ module Lain
           self
         end
 
-        def interrupted(head:, reason:, status: nil, detail: nil, reset_at: nil)
-          @live << Telemetry::RunInterrupted.new(head:, reason:, status:, detail:, reset_at:)
+        def interrupted(head:, reason:, status: nil, detail: nil, reset_at: nil, paused: false)
+          @live << Telemetry::RunInterrupted.new(head:, reason:, status:, detail:, reset_at:, paused:)
           self
         end
 
@@ -175,7 +175,7 @@ module Lain
       # The live views alone, for a record the scribe has already written and
       # followed: a rewind, a fold's retreat, a stopped run. The views are the
       # sinks {#wrap_tee} fans telemetry to, reached through a
-      # {JournalTee} over no journal, so a closed Channel is swallowed as it is
+      # `JournalTee` over no journal, so a closed Channel is swallowed as it is
       # everywhere else.
       #
       # A view that raises is NOT raised into the caller, and that is the one
@@ -471,9 +471,10 @@ module Lain
       # @param status [Integer, nil] the HTTP status a rejected request earned
       # @param detail [String, nil] the provider's own words for a quota stop
       # @param reset_at [String, nil] when that quota resets, ISO 8601
+      # @param paused [Boolean] whether the run is waiting out that quota rather than stopped
       # @return [self]
-      def interrupted(head:, reason:, status: nil, detail: nil, reset_at: nil)
-        scribe.interrupted(head:, reason:, status:, detail:, reset_at:)
+      def interrupted(head:, reason:, status: nil, detail: nil, reset_at: nil, paused: false)
+        scribe.interrupted(head:, reason:, status:, detail:, reset_at:, paused:)
         self
       end
 
