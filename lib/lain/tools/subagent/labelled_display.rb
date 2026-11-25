@@ -3,10 +3,12 @@
 module Lain
   module Tools
     class Subagent < Tool
-      # A child's display, stamping the child's name on each tool call it forwards so the
-      # chat pane can say whose line it is. A grandchild's call passes through its own
-      # labelled display first, so a call that already names an agent keeps that name.
+      # A child's display, stamping the child's name on each tool call and step change it forwards
+      # so the chat pane can say whose line it is. A grandchild's event passes through its own
+      # labelled display first, so an event that already names an agent keeps that name.
       class LabelledDisplay
+        STAMPED = [Telemetry::ToolCalled, Telemetry::StepChanged].freeze
+
         # @param inner [#<<] the display this one forwards to
         # @param label [String] the agent's name
         def initialize(inner, label:)
@@ -20,7 +22,7 @@ module Lain
 
         private
 
-        def stamp?(event) = event.is_a?(Telemetry::ToolCalled) && event.who.empty?
+        def stamp?(event) = STAMPED.include?(event.class) && event.who.empty?
       end
     end
   end

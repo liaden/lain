@@ -1015,7 +1015,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
       factory = lambda do |**kwargs|
         wiring = Lain::CLI::Wiring.new(**kwargs)
         recorder, session = wiring.run_state(nil)
-        built = [wiring, wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:,
+        built = [wiring, wiring.wire_agent(recorder:, session:,
                                            backend: offline_backend), session]
         raise Lain::Error, "stop here"
       end

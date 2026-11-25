@@ -151,7 +151,7 @@ RSpec.describe Lain::Middleware::ParsedCommand do
       )
       recorder, session = wiring.run_state(nil)
       backend = backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: judge, root: @root)
-      wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
+      wiring.wire_agent(recorder:, session:, backend:)
       [wiring.instance_variable_get(:@switchboard), session]
     end
 

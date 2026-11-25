@@ -386,7 +386,7 @@ module Lain
                                            status_feed: StatusFeed.new(path: File.join(dir, "status.json")),
                                            paths: Paths.new(env: { "HOME" => dir }))
           recorder, session = wiring.run_state(nil)
-          wiring.wire_agent(channel: Channel.new, recorder:, session:, backend: offline_backend(dir))
+          wiring.wire_agent(recorder:, session:, backend: offline_backend(dir))
         end
 
         # The real Backend with only the network edge swapped for a mock.

@@ -49,8 +49,14 @@ module Lain
         def run_state(resumed)
           recorder = memory_view(resumed)
           chronicle.wrap_memory(recorder)
-          [recorder, chronicle.wrap_session(session_over(recorder, resumed))]
+          [recorder, chronicle.wrap_session(session_over(recorder, resumed, display))]
         end
+
+        # The run's display channel, one per run: the session shows its step
+        # changes on it, and the terminal draws it.
+        #
+        # @return [Lain::Channel]
+        def display = @display ||= Lain::Channel.new
 
         # What a resumed chat is told about the memory it is NOT picking up: its
         # view is the one it recorded, and entries other chats have added since
@@ -96,10 +102,10 @@ module Lain
         # it over the view it folded -- so it is pointed at the re-opened view
         # rather than rebuilt, which would lose the read-set, pin-set and todo
         # list replay just restored.
-        def session_over(recorder, resumed)
-          return Lain::Session.new(memory: recorder, worker_env: chat_env, root:) if resumed.nil?
+        def session_over(recorder, resumed, steps)
+          return Lain::Session.new(memory: recorder, worker_env: chat_env, root:, steps:) if resumed.nil?
 
-          resumed.session.watch_memory(recorder)
+          resumed.session.watch_memory(recorder).steps_into(steps)
         end
       end
     end

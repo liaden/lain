@@ -1696,13 +1696,14 @@ module Lain
         # @param worker_env [WorkerEnv] the child's environment
         # @param scope [Session::Unconfined, Session::Confined] where the
         #   child's tools are confined to
+        # @param steps [#<<] where the child's step changes are shown
         # @return [Array(#context_for, Session)] the child's pipeline source and
         #   its session
-        def call(base:, worker_env:, scope:)
+        def call(base:, worker_env:, scope:, steps:)
           cuts = @session.compaction_cuts
-          return None.call(worker_env:, scope:) unless cuts.reverse_each.any? { |cut| holds?(cut, base) }
+          return None.call(worker_env:, scope:, steps:) unless cuts.reverse_each.any? { |cut| holds?(cut, base) }
 
-          [@source.call, Session.new(worker_env:, scope:, seeded_cuts: cuts)]
+          [@source.call, Session.new(worker_env:, scope:, seeded_cuts: cuts, steps:)]
         end
 
         private
@@ -1712,8 +1713,8 @@ module Lain
         # The view of a spawn whose parent no compaction reaches: a grandchild,
         # or a spawn built with no parent session to read.
         module None
-          def self.call(worker_env:, scope:, **)
-            [Agent::PipelineSource::Null, Session.new(worker_env:, scope:)]
+          def self.call(worker_env:, scope:, steps:, **)
+            [Agent::PipelineSource::Null, Session.new(worker_env:, scope:, steps:)]
           end
         end
       end
@@ -2180,7 +2181,8 @@ module Lain
           worker_env = with_lend(worker_env)
           chain = own_chain(parent, progress, opening) { child.timeline }
           progress.measuring(ceiling: @budget.iterations) { child }
-          view = @compaction.call(base: chain.base, worker_env: scope.env_over(worker_env), scope:)
+          view = @compaction.call(base: chain.base, worker_env: scope.env_over(worker_env), scope:,
+                                  steps: child_steps)
           # Minted afresh for a resumed child too, so what it leased to its own children before a stop is not read back.
           cell = Sensitivity::Bounds::Cell.new(Sensitivity::Bounds::NONE)
           union = child_union(chain.timeline, chain.escalation, Holder.of(-> { child }), spend, cell)
@@ -2317,6 +2319,9 @@ module Lain
             display: child_display, display_as: @name
           )
         end
+
+        # Display alone: the todo write that moved the step is already in the session file as a TodoSnapshot.
+        def child_steps = LabelledDisplay.new(@seam.display_channel, label: @name)
 
         def child_display
           LabelledDisplay.new(CLI::JournalTee.new(@seam.telemetry, @seam.display_channel), label: @name)

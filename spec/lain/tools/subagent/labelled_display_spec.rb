@@ -28,6 +28,12 @@ RSpec.describe Lain::Tools::Subagent::LabelledDisplay do
     expect(sink.map(&:who)).to eq(["grandchild"])
   end
 
+  it "stamps its label on a step change it forwards" do
+    described_class.new(sink, label: "test_engineer") << Lain::Telemetry::StepChanged.new(step: "write the tests")
+
+    expect(sink.map(&:who)).to eq(["test_engineer"])
+  end
+
   it "forwards any other event untouched" do
     other = Lain::Telemetry::RunAllowance.new(iterations: 3)
     described_class.new(sink, label: "m0-review") << other

@@ -869,6 +869,53 @@ RSpec.describe Lain::Session do
 
       expect(session.reminders).to eq([])
     end
+
+    describe "announcing the current step" do
+      subject(:session) { described_class.new(steps:) }
+
+      let(:steps) { [] }
+
+      it "sends the in_progress item when it becomes the current step" do
+        session.write_todos([todo("write the scaffold tests", "in_progress"), todo("ship it", "pending")])
+
+        expect(steps).to eq([Lain::Telemetry::StepChanged.new(step: "write the scaffold tests")])
+      end
+
+      it "sends nothing when a later list leaves the in_progress item unchanged" do
+        session.write_todos([todo("write the scaffold tests", "in_progress")])
+        session.write_todos([todo("write the scaffold tests", "in_progress"), todo("ship it", "pending")])
+
+        expect(steps.size).to eq(1)
+      end
+
+      it "sends the new item when the in_progress item changes" do
+        session.write_todos([todo("a", "in_progress"), todo("b", "pending")])
+        session.write_todos([todo("a", "completed"), todo("b", "in_progress")])
+
+        expect(steps.map(&:step)).to eq(%w[a b])
+      end
+
+      it "sends nothing for a list with no in_progress item" do
+        session.write_todos([todo("a", "pending")])
+
+        expect(steps).to be_empty
+      end
+
+      it "announces a step again once another has come between" do
+        session.write_todos([todo("a", "in_progress")])
+        session.write_todos([todo("a", "completed")])
+        session.write_todos([todo("a", "in_progress")])
+
+        expect(steps.map(&:step)).to eq(%w[a a])
+      end
+
+      it "takes its sink after construction through steps_into" do
+        late = []
+        described_class.new.steps_into(late).write_todos([todo("a", "in_progress")])
+
+        expect(late.map(&:step)).to eq(["a"])
+      end
+    end
   end
 
   describe "#todos" do

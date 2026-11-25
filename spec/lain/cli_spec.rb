@@ -287,7 +287,7 @@ RSpec.describe LainCLI do
                                       options: { grace: 5, tripwire: }, chronicle: Lain::CLI::Chronicle::Null.new,
                                       status_feed: instance_double(Lain::StatusFeed, bind_store: nil), paths:)
         recorder, session = armed.run_state(nil)
-        agent = armed.wire_agent(channel:, recorder:, session:,
+        agent = armed.wire_agent(recorder:, session:,
                                  backend: backend(provider: "ollama", model: nil, max_tokens: 4096))
         agent.instance_variable_get(:@instrumentation).tool_middleware.to_a
       end

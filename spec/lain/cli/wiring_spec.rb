@@ -613,6 +613,30 @@ RSpec.describe Lain::CLI::Wiring do
       expect(seen).to eq([0, backend.model])
     end
 
+    it "shows a todo's step change on the channel the agent was wired with", :seam do
+      steps = nil
+
+      Dir.mktmpdir("wiring-steps") do |dir|
+        terminal = lambda do |channel:, **|
+          Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
+        end
+        wiring = new_wiring(options: { grace: 5, prompt: "hello", non_interactive: true, human: "remote" },
+                            human: Lain::CLI::Human.new(kind: :remote), chronicle:, status_feed:,
+                            stdin: StringIO.new, tty_factory: terminal,
+                            paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir }))
+        allow(wiring).to receive(:wire_agent).and_wrap_original do |original, **kwargs|
+          original.call(**kwargs).tap do
+            kwargs[:session].write_todos([Struct.new(:content, :status).new("write the scaffold tests", "in_progress")])
+            steps = wiring.send(:channel).drain.grep(Lain::Telemetry::StepChanged).map(&:step)
+          end
+        end
+        Timeout.timeout(20) { wiring.run(backend:, resumed: nil, nvim: nil) }
+        wiring.conductor.close(reason: :exit)
+      end
+
+      expect(steps).to eq(["write the scaffold tests"])
+    end
+
     # A phone's run reads no line, and its parked calls are answered only away from the terminal.
     it "builds the Repl of a run the phone answers as one nobody types into", :seam do
       attended = []

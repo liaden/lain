@@ -286,7 +286,7 @@ module Lain
         # waiting on, and this is the seam a startup notice already travels.
         @notice = notice || SILENT
         recorder, session = run_state(resumed)
-        agent = wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:, resumed:, views: nvim, notice:)
+        agent = wire_agent(recorder:, session:, backend:, resumed:, views: nvim, notice:)
         startup = [*resumed&.notices, *memory_notices(recorder, resumed), *@observers.notices, *backend.startup_notices]
         tty = open_terminal(agent, notice, startup, backend)
         @rail = IntakeBuild.rail(tty:, human: human_input, notes:, on_cycle: approval_key,
@@ -327,7 +327,7 @@ module Lain
       # in the user's own tree.
       def chat_env = Lain::WorkerEnv.default.with(cwd: project.cwd)
 
-      def wire_agent(channel:, recorder:, session:, backend:, resumed: nil, views: nil, notice: nil)
+      def wire_agent(recorder:, session:, backend:, channel: self.channel, resumed: nil, views: nil, notice: nil)
         # The run's ONE display Channel, in a slot because #run hands the same
         # one to the TTY after this returns. It is not a journal: the TTY skips
         # every record it does not render, so collaborators that record are
@@ -489,9 +489,9 @@ module Lain
           IsolationBackend.resolve(options[:isolation], root:, journal: durable_journal, cwd: project.cwd)
       end
 
-      # The run's ONE display Channel, and {Lain::Channel::Null} until
-      # {#wire_agent} has opened one.
-      def channel = @channel || Lain::Channel::Null.instance
+      # The run's ONE display Channel, opened with the state the session is built over,
+      # so the session's step changes and the terminal share it. A read before #run opens it early.
+      def channel = @channel || run_state_source.display
 
       # Where a collaborator's records go when nothing live folds them -- the
       # isolation leases, the handback, the supervisor's reaps and drain, the

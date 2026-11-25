@@ -128,6 +128,7 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
                   who: "m0-review" },
     ToolCancelled: { head: d, cancelled: %w[tu_2 tu_3], running: %w[tu_2], never_ran: %w[tu_3], completed: %w[tu_1] },
     ToolOutput: { tool_use_id: "tu_1", stream: :stdout, bytes: "out\n" },
+    StepChanged: { step: "write the scaffold tests", who: "test_engineer" },
     Tripwire: { requester: "dev-1", signal: "refused_exec", weight: "high", score: 5, stop: "would_stop",
                 evidence: [{ "signal" => "refused_exec" }] },
     TripwireStop: { requester: "dev-1", signal: "refused_exec", outcome: "stopped", unseeded: ["x"] },

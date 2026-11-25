@@ -49,6 +49,8 @@ module Lain
     # @param journal [#<<] where {Telemetry::SessionRead} /
     #   {Telemetry::SessionPin} / {Telemetry::TodoSnapshot} land; the Null
     #   channel records nothing and is what every non-chat Session uses
+    # @param steps [#<<] where a {Telemetry::StepChanged} goes when a todo write
+    #   moves the in_progress item; the Null channel shows nothing
     # @param scope [Unconfined, Confined] where the session's tools are
     #   confined to; a child spawned under plan scope is handed its parent's
     # @param seeded_cuts [Array<Telemetry::CompactionCut>] cuts another
@@ -61,7 +63,8 @@ module Lain
     #   the checkout, then the worker's cwd, when absent
     # @raise [UnrecordedParent] when a seeded cut's parent is not seeded before it
     def initialize(memory: Memory::Recorder.new, worker_env: WorkerEnv.default,
-                   journal: Channel::Null.instance, scope: Unconfined, seeded_cuts: [], root: nil)
+                   journal: Channel::Null.instance, scope: Unconfined, seeded_cuts: [], root: nil,
+                   steps: Channel::Null.instance)
       @journal = @cut_sink = journal
       @root = root
       @reads = ReadSet.new(@withheld_sources = Withheld.new)
@@ -69,7 +72,7 @@ module Lain
       @documents = []
       @pre_images = PreImages::Closed
       start_marks
-      start_todos
+      start_todos(steps)
       @compaction_cuts = [].freeze
       @cuts_by_address = {}
       seeded_cuts.each { |cut| hold_cut(cut) }
@@ -505,6 +508,7 @@ module Lain
       @todo_lists << [head, list]
       show_todos(list)
       @journal << Telemetry::TodoSnapshot.from(list, head:)
+      announce_step(list)
       self
     end
 
@@ -619,6 +623,18 @@ module Lain
     # @return [self]
     def cuts_into(sink)
       @cut_sink = sink
+      self
+    end
+
+    # Send the step changes {#write_todos} finds to `sink`. The RESUMED case
+    # needs it for {#journals_into}'s reason: {SessionRecord::Replay} builds
+    # this Session with no sink, so a replayed todo write shows nothing, and
+    # only then does the run that resumes it hand over its display.
+    #
+    # @param sink [#<<] where a {Telemetry::StepChanged} goes
+    # @return [self]
+    def steps_into(sink)
+      @steps = sink
       self
     end
 
@@ -834,11 +850,19 @@ module Lain
       source.kind == :file ? Withheld::Source.file(normalize(source.key)) : source
     end
 
-    def start_todos
+    def start_todos(steps)
+      @steps = steps
+      @step = nil
       @todo_lists = []
       @completed_todos = 0
       @requests_sent = 0
       show_todos([])
+    end
+
+    def announce_step(list)
+      current = list.find { |todo| todo.status == "in_progress" }&.content
+      @steps << Telemetry::StepChanged.new(step: current) if current && current != @step
+      @step = current
     end
 
     def show_todos(list)
@@ -1226,6 +1250,9 @@ module Lain
 
       # @return [self]
       def cuts_into(_sink) = self
+
+      # @return [self]
+      def steps_into(_sink) = self
 
       # @return [false]
       def read?(_path) = false

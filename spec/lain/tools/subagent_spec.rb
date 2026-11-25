@@ -3077,6 +3077,20 @@ RSpec.describe Lain::Tools::Subagent do
         expect(display.drain.grep(Lain::Telemetry::ToolCalled).map(&:who).uniq).to eq(["m0-review"])
       end
 
+      it "shows a child's step change on the display, labelled with the child's name" do
+        todo = { "todos" => [{ "content" => "write the scaffold tests", "status" => "in_progress" }] }
+        provider = mock(tool_response(["t1", "todo_write", todo]), text_response("done"))
+        tool = build_subagent(provider:, name: "test_engineer", policy: spawn_policy(only: %i[todo_write]),
+                              toolset: Lain::Toolset.new([Lain::Tools::TodoWrite.new]),
+                              display_channel: display, telemetry:)
+
+        Dir.chdir(tmpdir) { tool.call({ "prompt" => "plan it" }, invocation) }
+
+        expect(display.drain.grep(Lain::Telemetry::StepChanged))
+          .to eq([Lain::Telemetry::StepChanged.new(step: "write the scaffold tests", who: "test_engineer")])
+        expect(telemetry.drain.grep(Lain::Telemetry::StepChanged)).to be_empty
+      end
+
       it "sends nothing for a child that only reads" do
         path = write("notes.txt", "hello")
         provider = mock(tool_response(["r1", "read_file", { "path" => path }]), text_response("read"))

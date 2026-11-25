@@ -13,6 +13,7 @@ module Lain
           TTY::PromptUnclosed => PromptUnclosed,
           Telemetry::FilesWritten => FilesWritten,
           Telemetry::ToolCalled => ToolCalled,
+          Telemetry::StepChanged => StepChanged,
           Telemetry::AssistantText => AssistantText,
           Telemetry::JudgeRuled => JudgeRuled,
           Telemetry::AskSettled => AskSettled,

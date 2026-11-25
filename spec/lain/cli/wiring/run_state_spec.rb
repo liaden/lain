@@ -44,6 +44,25 @@ RSpec.describe Lain::CLI::Wiring::RunState do
     end
   end
 
+  describe "the session's step changes" do
+    let(:todo) { Struct.new(:content, :status).new("write the scaffold tests", "in_progress") }
+    let(:display) { state.display }
+
+    it "reach the display a fresh chat shows on" do
+      _, session = state.run_state(nil)
+      session.write_todos([todo])
+
+      expect(display.drain).to eq([Lain::Telemetry::StepChanged.new(step: "write the scaffold tests")])
+    end
+
+    it "reach the display a resumed chat shows on" do
+      _, session = state.run_state(resumed_over(store.view))
+      session.write_todos([todo])
+
+      expect(display.drain.map(&:step)).to eq(["write the scaffold tests"])
+    end
+  end
+
   describe "#memory_notices" do
     it "tells a fresh chat nothing" do
       recorder, = state.run_state(nil)
