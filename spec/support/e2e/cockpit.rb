@@ -57,6 +57,9 @@ module E2E
       await_prompt(boot_seconds)
     rescue StandardError => e
       raise "#{e.message}\n#{abandon}"
+    rescue SpecWatchdog::Stuck => e
+      # The same class, so a starvable example the watchdog excused stays pending.
+      raise SpecWatchdog::Stuck, "#{e.message}\n#{abandon}", e.backtrace
     end
 
     # A line is sent only once the input pane shows it, so an Enter can never overtake its text.
@@ -192,7 +195,7 @@ module E2E
     # The client is ended first because it may not have started its tmux server yet, and a
     # kill-server sent before that finds nothing to kill.
     def abandon
-      panes = %i[input editor].map { |name| "#{name} pane:\n#{capture(name)}" }.join("\n")
+      panes = %i[chat input editor].map { |name| "#{name} pane:\n#{capture(name)}" }.join("\n")
       panes.tap { stop_quietly }
     end
 

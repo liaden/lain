@@ -316,6 +316,104 @@ RSpec.describe Lain::Frontend::Neovim::RpcThread, "the rails it hands on" do
   end
 end
 
+# `lain up` starts the editor and the chat side by side, and on a loaded box the chat can reach
+# the socket before nvim listens on it.
+RSpec.describe Lain::Frontend::Neovim::RpcThread, "attaching to an editor that is still starting" do
+  let(:notices) { Thread::Queue.new }
+  let(:socket) { HeadlessEditor.socket_path("lain-rpc-late-editor") }
+
+  def waiting = "waiting for nvim to listen on #{socket}"
+
+  def listen(path)
+    HeadlessEditor::Session.new(path, spawn(HeadlessEditor.binary, *HeadlessEditor::FLAGS, "--listen", path,
+                                            out: File::NULL, err: File::NULL))
+  end
+
+  def injected?(path = socket) = HeadlessEditor.connect(path).exec_lua("return type(_G.__lain) == 'table'", [])
+
+  # The notice is the sign the attach has missed at least once, so the editor starts only after it.
+  # True when the attach that started returned and injected the runtime.
+  def attached_late?(rpc)
+    attaching = Thread.new { rpc.start }
+    expect(notices.pop).to eq(waiting)
+    @editor = listen(socket)
+    attaching.value.equal?(rpc) && injected?
+  end
+
+  after { @editor&.reap }
+
+  it "attaches once an editor begins listening after the attach started, saying once that it waits", :nvim do
+    rpc = described_class.new(socket_path: socket, notify: notices.method(:push))
+
+    expect(attached_late?(rpc)).to be(true)
+    expect(notices).to be_empty
+  ensure
+    rpc&.stop
+  end
+
+  it "waits out a stale socket file a dead editor left, which a starting nvim replaces", :nvim do
+    UNIXServer.new(socket).close
+    rpc = described_class.new(socket_path: socket, notify: notices.method(:push))
+
+    expect(attached_late?(rpc)).to be(true)
+  ensure
+    rpc&.stop
+  end
+
+  it "says it waits through the chat's warning sink when built by the frontend", :nvim do
+    frontend = Lain::Frontend::Neovim.new(forks: no_forks, channel: Lain::Channel.new, socket_path: socket,
+                                          compose_notify: notices.method(:push))
+    seen = Thread::Queue.new
+    running = Thread.new { frontend.run { seen << injected? } }
+
+    expect(notices.pop).to eq(waiting)
+    @editor = listen(socket)
+    running.join
+    expect(seen.pop).to be(true)
+  end
+
+  # A wait that never gives up runs out of ticks or pauses and raises rather than spinning.
+  def pause_into(pauses) = ->(seconds) { (pauses << seconds).size > 10 ? raise("still waiting") : nil }
+
+  it "pauses one poll per miss and raises once its patience is spent, with no real waiting" do
+    ticks = (0..10).each
+    pauses = []
+    rpc = described_class.new(socket_path: socket, patience: 3, clock: -> { ticks.next }, pause: pause_into(pauses),
+                              notify: notices.method(:push))
+
+    expect { rpc.start }.to raise_error(Errno::ENOENT)
+    expect(pauses).to eq([described_class::ATTACH_POLL] * 3)
+    expect(notices.size).to eq(1)
+  ensure
+    rpc&.stop
+  end
+
+  it "fails at once when the socket's directory does not exist, since no editor can listen there" do
+    pauses = []
+    missing = File.join(File.dirname(socket), "lain-rpc-no-dir-#{SecureRandom.hex(6)}", "nvim.sock")
+    ticks = (0..10).each
+    rpc = described_class.new(socket_path: missing, clock: -> { ticks.next }, pause: pause_into(pauses),
+                              notify: notices.method(:push))
+
+    expect { rpc.start }.to raise_error(Errno::ENOENT)
+    expect(pauses).to be_empty
+    expect(notices).to be_empty
+  ensure
+    rpc&.stop
+  end
+
+  # The clock never moves, so only the stop can end this wait.
+  it "ends a wait when stopped, without spending its patience" do
+    rpc = described_class.new(socket_path: socket, clock: -> { 0 }, notify: notices.method(:push))
+    attaching = Thread.new { rpc.start }
+    notices.pop
+
+    rpc.stop
+
+    expect { attaching.value }.to raise_error(Errno::ENOENT)
+  end
+end
+
 RSpec.describe Lain::Frontend::Neovim::RenderQueue do
   # The lua-side `checked_lines` (47_diff, 51_thread) is the
   # convention this matches: `nvim_buf_set_lines` refuses an item containing a

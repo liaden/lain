@@ -43,7 +43,7 @@ module Lain
       # The token for the runtime as it stands on disk right now.
       #
       # Read through the loader on every call rather than memoized, for
-      # {RuntimeLoader#source}'s own reason: the runtime is a thing on disk, not a
+      # `RuntimeLoader#source`'s own reason: the runtime is a thing on disk, not a
       # thing the process learned at boot.
       #
       # @return [String] 64 hex characters
@@ -141,7 +141,7 @@ module Lain
         # unbounded is safe.
         @resend_inbox = Thread::Queue.new
         @resend_failure = nil
-        @rpc = build_rpc(socket_path:, version:, protocol:, render_capacity:)
+        @rpc = build_rpc(socket_path:, version:, protocol:, render_capacity:, notify: compose_notify)
         build_round_trips(compose_notify:, question_notify:)
         # `questions:` is what makes the inbox's `<CR>` a real gesture rather
         # than a refusal: the view that resolves the line needs the surface the
@@ -223,7 +223,7 @@ module Lain
       # The diff surface is wired HERE and only here, which is what makes
       # {ReviewView::Unwired}'s refusal unreachable from a review drawn in a real
       # editor. What the caller supplies instead is the CHANGESET, through
-      # {ReviewView#reviewing}, once per round.
+      # `ReviewView#reviewing`, once per round.
       #
       # @return [ReviewView]
       def review_view = @review_view ||= ReviewView.new(changesets: ChangesetDiff.new(rpc: @rpc))
@@ -332,11 +332,11 @@ module Lain
 
       def held_notes = @held_notes ||= HeldNotes.new(rpc: @rpc)
 
-      def build_rpc(socket_path:, version:, protocol:, render_capacity:)
+      def build_rpc(socket_path:, version:, protocol:, render_capacity:, notify:)
         listener = FrontendListener.new(channel: @channel, compose: method(:compose), resend: method(:post_resend),
                                         question: method(:question_view), review: method(:changeset_review),
                                         held_notes: method(:held_notes))
-        RpcThread.new(socket_path:, version:, protocol:, render_capacity:, listener:)
+        RpcThread.new(socket_path:, version:, protocol:, render_capacity:, listener:, notify:)
       end
 
       # Private because {#bind_changeset_review} is the whole of this

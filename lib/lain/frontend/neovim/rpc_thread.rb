@@ -350,7 +350,7 @@ module Lain
           @queue.size.times { send_command(client, @queue.pop) }
         end
 
-        # Release any producer blocked in {#post_render}/{#post_view} with a
+        # Release any producer blocked in `#post_render`/{#post_view} with a
         # ClosedQueueError, the same shape {Lain::Channel#close} uses to
         # release its own blocked producers. MUST run once nobody will ever
         # call {#drain} again (RPC-thread death, or normal teardown after the
@@ -949,7 +949,7 @@ module Lain
       # The single thread that owns the nvim RPC session -- exactly one, because
       # the neovim gem's {::Neovim::Session} is single-threaded by construction
       # (`main_thread_only` raises off-thread). It attaches over a unix socket,
-      # injects the runtime once ({RuntimeLoader}), then runs ONE select loop
+      # injects the runtime once (`RuntimeLoader`), then runs ONE select loop
       # that both serves inbound requests from the editor and drains queued
       # render work outbound -- the two directions the gem forces onto one
       # thread.
@@ -957,7 +957,7 @@ module Lain
       # The load-bearing gem traps this is built around:
       #
       # * Every touch of the session happens HERE. Other threads hand render work
-      #   in through {#post_render} (a queue plus a wake pipe) and drain inbound
+      #   in through `#post_render` (a queue plus a wake pipe) and drain inbound
       #   commands from {#command_inbox}; they never call nvim themselves.
       # * The gem flushes writes only on the loop's NEXT read. This loop reads only
       #   when the socket is readable (it must also stay free to render), so it
@@ -1095,7 +1095,7 @@ module Lain
         end
 
         # The injected chunk is assembled from runtime.lua plus runtime/*.lua --
-        # see {RuntimeLoader} for why it is concatenated rather than required.
+        # see `RuntimeLoader` for why it is concatenated rather than required.
         RUNTIME = RuntimeLoader.new.freeze
 
         # How long the readable-wait may block before re-checking the stop flag and
@@ -1106,6 +1106,16 @@ module Lain
         # message starvation is nvim itself, which serializes blocking rpcrequests
         # (an unanswered one blocks the editor from sending another).
         BACKSTOP_SECONDS = 0.05
+
+        # How long an attach waits for an editor to start listening. `lain up` starts nvim and the
+        # chat side by side, and on a loaded box the chat reached the socket first and died, leaving
+        # a cockpit whose input pane waited for it forever. The bound is what still ends a chat
+        # pointed at a socket no editor will ever serve.
+        ATTACH_PATIENCE = 30
+
+        # The gap between attempts. A refused connect is a stale socket file a dead editor left
+        # behind, which a starting nvim replaces when it listens.
+        ATTACH_POLL = 0.05
 
         # @param socket_path [String] a listening nvim's unix socket
         # @param version [String] the gem version, surfaced by :LainVersion
@@ -1119,10 +1129,19 @@ module Lain
         #   render queue. Defaults to {Listener::Null}.
         # @param render_capacity [Integer] see {RenderQueue::DEFAULT_CAPACITY};
         #   overridable so a spec can saturate the queue at a scale that runs fast
+        # @param patience [Numeric] seconds to wait for the editor to listen, see {ATTACH_PATIENCE}
+        # @param clock [#call] monotonic seconds the patience is measured against
+        # @param pause [#call] sleeps between attempts, given {ATTACH_POLL}
+        # @param notify [#call] told once, at the first miss, that the attach is waiting
         def initialize(socket_path:, version: Lain::VERSION, protocol: nil,
                        listener: Listener::Null.new,
-                       render_capacity: RenderQueue::DEFAULT_CAPACITY)
+                       render_capacity: RenderQueue::DEFAULT_CAPACITY, patience: ATTACH_PATIENCE,
+                       clock: RunClock::MONOTONIC, pause: Kernel.method(:sleep), notify: SILENT)
           @socket_path = socket_path
+          @patience = patience
+          @clock = clock
+          @pause = pause
+          @notify = notify
           @version = version
           @protocol = protocol
           @listener = listener
@@ -1226,7 +1245,7 @@ module Lain
         # beforehand is a check-then-act with a whole round trip in the gap, and
         # what it would race is a second lain doing the same.
         def attach
-          @socket = Socket.unix(@socket_path)
+          @socket = listening_socket
           @connection = ::Neovim::Connection.new(@socket, @socket)
           @client = ::Neovim::Client.from_event_loop(::Neovim::EventLoop.new(@connection))
           source = RUNTIME.source
@@ -1238,10 +1257,27 @@ module Lain
           refuse(refusal, token) unless refusal.nil?
         end
 
+        def listening_socket
+          deadline = @clock.call + @patience
+          misses = 0
+          begin
+            Socket.unix(@socket_path)
+          rescue Errno::ENOENT, Errno::ECONNREFUSED
+            raise unless waitable? && @clock.call <= deadline
+
+            @notify.call("waiting for nvim to listen on #{@socket_path}") if (misses += 1) == 1
+            @pause.call(ATTACH_POLL)
+            retry
+          end
+        end
+
+        # No editor can ever listen in a directory that does not exist, and a stopped thread has nobody to attach for.
+        def waitable? = !@stopped && File.directory?(File.dirname(@socket_path))
+
         # The two things the injection can decline, kept apart because they are
         # different news for the human: another lain is IN there, or another
         # lain's runtime was LEFT there. The token is digested off `source` rather
-        # than off a second {RuntimeLoader#source} call, so it names the exact
+        # than off a second `RuntimeLoader#source` call, so it names the exact
         # bytes nvim was handed and not a re-read that could have changed
         # underneath.
         def refuse(refusal, token)
