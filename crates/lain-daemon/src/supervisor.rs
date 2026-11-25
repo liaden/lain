@@ -16,14 +16,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lain_rpc::RpcError;
 use lain_wire::{AgendaItem, Delta, RunProfile, RunStart};
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
+use nix::sys::signal::Signal;
 use rmpv::Value;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::registry::{ProcTable, Procs};
-use crate::spawner::{Spawned, Spawner};
+use crate::spawner::{Spawned, Spawner, signal_run};
 
 /// How long a stopped run's group has between TERM and KILL: past the chat's own 60 s shutdown
 /// grace (`CLI::Shutdown::GRACE_DEFAULT`), so a KILL never cuts the cleanup it is doing.
@@ -1012,10 +1011,7 @@ fn start_spawner(settings: &Settings) -> Option<Arc<Spawner>> {
 }
 
 fn signal_group(pid: u32, signal: Signal) {
-    let Ok(group) = i32::try_from(pid) else {
-        return;
-    };
-    match killpg(Pid::from_raw(group), signal) {
+    match signal_run(pid, signal) {
         Ok(()) => tracing::info!(pid, ?signal, "signalled a run's group"),
         Err(error) => tracing::warn!(%error, pid, ?signal, "could not signal a run's group"),
     }
@@ -1641,6 +1637,42 @@ exec sleep 25
         assert!(!alive(late), "the fork its start gave up on still runs");
         let listed: Vec<u32> = supervisor.list().iter().map(|run| run.pid).collect();
         assert_eq!(vec![first.pid, run.pid], listed);
+    }
+
+    /// Forks each run in the spawner's own group, where a real fork sits until its `setsid`, and
+    /// reports its exit as a real spawner does.
+    const BEFORE_SESSION: &str = r#"#!/bin/sh
+if [ "$3" = spawner ]; then
+  IFS= read -r line
+  sleep 25 & run=$!
+  echo $run > "$PROBE/forked"
+  echo "{\"pid\":$run}" >&0
+  wait $run
+  echo "{\"pid\":$run,\"status\":$?}" >&0
+  exec sleep 25
+fi
+[ "$2" = daemon ] && exit 0
+exec sleep 25
+"#;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stop_before_the_fork_leads_its_session_terms_the_run() {
+        let (_dir, supervisor, probe, chores) = spawning(BEFORE_SESSION);
+        let first = supervisor.start(chores.clone()).await.expect("first");
+        let _first = KillOnDrop(Some(first.pid));
+        let run = supervisor.start(chores).await.expect("forked");
+        assert_eq!(
+            run.pid,
+            pid_in(&probe.join("forked")),
+            "the run started by exec"
+        );
+
+        let stopped = tokio::time::timeout(Duration::from_secs(5), supervisor.stop(&run.id))
+            .await
+            .expect("the TERM never reached the run")
+            .expect("stopped");
+
+        assert_eq!(Some(128 + 15), stopped.ended);
     }
 
     /// The first spawner answers its first request stale and then reads nothing more, as a real

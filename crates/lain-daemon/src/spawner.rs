@@ -284,16 +284,20 @@ fn answered(shared: &Mutex<Shared>, line: &str) {
 /// would run twice, and unlisted. A forked run leads a session of its own, so its group is its own.
 fn abandon(pid: u32) {
     tracing::warn!(pid, "killed a run forked after its start gave up on it");
-    let Ok(group) = i32::try_from(pid) else {
-        return;
-    };
-    // A child that has not reached its setsid yet leads no group, so it is killed by pid.
-    let killed = match killpg(Pid::from_raw(group), Signal::SIGKILL) {
-        Err(Errno::ESRCH) => kill(Pid::from_raw(group), Signal::SIGKILL),
-        other => other,
-    };
-    if let Err(error) = killed {
+    if let Err(error) = signal_run(pid, Signal::SIGKILL) {
         tracing::warn!(%error, pid, "could not kill a run forked after its start gave up on it");
+    }
+}
+
+/// Signals a run's group. The spawner answers with a fork's pid before the child reaches its
+/// setsid, and until then it leads no group, so it is signalled by pid. The fallback can reach a
+/// stranger only in one window: the spawner reaped the run and its `{pid, status}` line is not
+/// read yet, while the pid has already been reused.
+pub(crate) fn signal_run(pid: u32, signal: Signal) -> nix::Result<()> {
+    let group = Pid::from_raw(i32::try_from(pid).map_err(|_| Errno::ESRCH)?);
+    match killpg(group, signal) {
+        Err(Errno::ESRCH) => kill(group, signal),
+        other => other,
     }
 }
 

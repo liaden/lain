@@ -172,7 +172,13 @@ RSpec.describe Lain::CLI::DaemonCommand do
           FileUtils.mkdir_p(File.join(@root, ".git"))
           @state = state
           @lain = File.join(state, "fake-lain")
-          File.write(@lain, "trap('TERM') { exit }\nsleep\n")
+          FileUtils.touch(@lain)
+          # The run's interpreter is sh, not Ruby: Ruby drops a TERM that lands a few ms into its
+          # boot, and an after hook stops a run that soon after it started. A lost TERM costs the
+          # daemon's 70 s grace before its KILL, past the 30 s watchdog.
+          @ruby = File.join(state, "fake-ruby")
+          File.write(@ruby, "#!/bin/sh\ntrap 'exit 0' TERM\nwhile :; do sleep 1; done\n")
+          File.chmod(0o700, @ruby)
           with_env("XDG_RUNTIME_DIR" => daemon_env.fetch("XDG_RUNTIME_DIR"), "XDG_STATE_HOME" => state) { example.run }
         end
       end
@@ -182,7 +188,7 @@ RSpec.describe Lain::CLI::DaemonCommand do
       project = Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :git)
       allow(Lain::Project::Resolver).to receive(:default_project).and_return(project)
       allow(Lain::Daemon::Launch).to receive(:current).and_wrap_original do |original, **keywords|
-        original.call(**keywords).with(lain: @lain)
+        original.call(**keywords).with(ruby: @ruby, lain: @lain)
       end
     end
 
@@ -371,7 +377,7 @@ RSpec.describe Lain::CLI::DaemonCommand do
     it "shows the daemon's note that a restart waits on a live run" do
       run_id
       @lain = File.join(File.dirname(@lain), "another-lain")
-      File.write(@lain, "sleep\n")
+      FileUtils.touch(@lain)
 
       expect(start("ensure")).to include("live run")
     end
