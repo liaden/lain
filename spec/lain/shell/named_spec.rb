@@ -565,8 +565,8 @@ RSpec.describe Lain::Shell::Named do
       expect(patterns("grep -e x -r lib")).to eq(%w[/p/lib/**])
       expect(patterns("rg x")).to eq(%w[/p/**])
       expect(patterns("rg x lib")).to eq(%w[/p/lib/**])
-      expect(patterns("ag x lib")).to eq(%w[/p/lib/**])
-      expect(patterns("ack x lib")).to eq(%w[/p/lib/**])
+      expect(patterns("ag --noagrc x lib")).to eq(%w[/p/lib/**])
+      expect(patterns("ack --noenv x lib")).to eq(%w[/p/lib/**])
       expect(patterns("find -name x")).to eq(%w[/p/**])
     end
 
