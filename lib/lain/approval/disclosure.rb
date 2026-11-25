@@ -107,6 +107,25 @@ module Lain
         # @return [Scanner, Unscanned]
         def self.over(policy) = policy.file_facts.equal?(FileFacts::LIVE) ? new(policy) : Unscanned
 
+        # The digest a call's whole files name this file by, read as {#call} reads it, so a later read of the same
+        # bytes matches the release they were shown under.
+        #
+        # @param path [String] absolute
+        # @return [String, nil] nil past the cap, for a binary, or for anything but a regular file
+        def self.whole_digest(path)
+          File.open(path, OPEN_FLAGS) { |file| digest_of(leading(file)) if file.stat.file? }
+        rescue SystemCallError, IOError
+          nil
+        end
+
+        # @param file [IO] open on a regular file
+        # @return [String] the first bytes a scan reads, one past the cap so an over-cap file shows as one
+        def self.leading(file) = file.read(CAP + 1).to_s
+
+        # @param bytes [String] as {.leading} read them
+        # @return [String, nil] their digest, nil unless they are the whole file as text
+        def self.digest_of(bytes) = (Canonical.digest_bytes(bytes) unless bytes.bytesize > CAP || Binary.of?(bytes))
+
         # @param classifier [#checksums?] whether a path is a lockfile of checksums
         def initialize(classifier)
           @classifier = classifier
@@ -133,11 +152,11 @@ module Lain
           return if stat.chardev?
           return UNREAD unless stat.file?
 
-          bytes = file.read(CAP + 1).to_s
+          bytes = Scanner.leading(file)
           return Count.new(regions: regions(path, bytes.byteslice(0, CAP)), whole: false) if bytes.bytesize > CAP
           return executable(path, bytes) if Binary.of?(bytes)
 
-          Count.new(regions: regions(path, bytes), whole: true, digest: Canonical.digest_bytes(bytes))
+          Count.new(regions: regions(path, bytes), whole: true, digest: Scanner.digest_of(bytes))
         end
 
         # No digest, since what was scanned is the printable runs and not the file.

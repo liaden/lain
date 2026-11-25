@@ -248,6 +248,119 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
   end
 
+  # A whole-file secrets answer on a command is consent to read the file contained with its masks standing,
+  # never a release of its regions to the model, so a read_file it covers is masked without asking.
+  describe "a file a human's secrets answer on a command released whole" do
+    let(:file) { write("whisper.h", dotenv) }
+    let(:queue) do
+      Lain::Approval::Parked::Queue.new(journal: queue_journal, timeout: 0.1,
+                                        containment: Lain::Confine::Sandbox::Containment::ABLE)
+    end
+
+    def grep_context(command, requester)
+      parsed = Lain::Shell::Parse.new.call(command)
+      named = Lain::Shell::Named.from(parsed, cwd: dir, home: File.join(dir, "home"))
+      scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(dir, "home"), cwd: dir))
+      held = Lain::Approval::Disclosure.of(named, parsed.stages, cwd: dir, scan:)
+      asked = requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
+      SimpleDelegator.new(asked).tap { |context| context.define_singleton_method(:disclosure) { held } }
+    end
+
+    # Through the board's asking rung, which writes the release into the ledger as the human answers.
+    def answered_secrets(command, requester: nil)
+      asking = Lain::Approval::Escalation::Releasing.new(Lain::Approval::Escalation::Surfaces.new(queue), ledger:)
+      call = Lain::Effect::ToolCall.new(tool_use_id: "tu_g", name: "bash", input: { "command" => command })
+      Sync do |task|
+        run = task.async { asking.call(call, grep_context(command, requester)) }
+        task.with_timeout(1) { queue.dequeue }
+            .decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
+        run.wait
+      end
+    end
+
+    it "does not ask again, and keeps every region masked" do
+      answered_secrets("grep -n API #{File.basename(file)}")
+
+      content = read(file).fetch(:result).content
+
+      expect(parks.size).to eq(1)
+      expect(content).not_to include(api_key)
+      expect(content).to include("<redacted:1>", described_class::Trailer::REASONS.fetch(:released))
+    end
+
+    def child_stack(requester)
+      Lain::Middleware::Stack.new([described_class.new(ledger:, queue:, journal:, requester:)])
+    end
+
+    def read_as(requester)
+      Sync { dispatch(effect(file), subject_stack: child_stack(requester)) }.fetch(:result).content
+    end
+
+    it "is checked under the reading child's name, not the main chat's" do
+      answered_secrets("grep -n API #{File.basename(file)}")
+
+      read_as("researcher")
+
+      expect(parks.size).to eq(2)
+    end
+
+    it "covers a child's read of a file released to that child" do
+      answered_secrets("grep -n API #{File.basename(file)}", requester: "researcher")
+
+      content = read_as("researcher")
+
+      expect(parks.size).to eq(1)
+      expect(content).to include(described_class::Trailer::REASONS.fetch(:released))
+    end
+
+    it "leaves another requester asked after the releasing one read the file" do
+      answered_secrets("grep -n API #{File.basename(file)}")
+      read(file)
+
+      read_as("researcher")
+
+      expect(parks.size).to eq(2)
+    end
+
+    it "asks again for another requester" do
+      answered_secrets("grep -n API #{File.basename(file)}", requester: "researcher")
+
+      read(file)
+
+      expect(parks.size).to eq(2)
+    end
+
+    it "asks again once the file changed" do
+      answered_secrets("grep -n API #{File.basename(file)}")
+      File.write(file, "#{dotenv}EXTRA=1\n")
+
+      read(file)
+
+      expect(parks.size).to eq(2)
+    end
+
+    it "asks again for a file too large to have been scanned whole" do
+      big = write("big.h", dotenv.ljust(Lain::Approval::Disclosure::Scanner::CAP + 1, "x"))
+      ledger.release_files([[big, Lain::Canonical.digest_bytes(File.binread(big))]], authority: :human,
+                                                                                     requester: "agent")
+
+      read(big)
+
+      expect(parks.size).to eq(1)
+    end
+
+    it "asks again for a git_show blob of the file" do
+      answered_secrets("grep -n API #{File.basename(file)}")
+      blob = ->(_input, _invocation) { Lain::Tool::Result.ok(dotenv) }
+      shown = Lain::Effect::ToolCall.new(tool_use_id: "tu_b", name: "git_show",
+                                         input: { "ref" => "main", "path" => file })
+
+      Sync { dispatch(shown, tool: blob) }
+
+      expect(parks.size).to eq(2)
+    end
+  end
+
   # A ref's blob of a file is ruled on under its own key, so no ruling on it reaches the file, and what the
   # records name is the file a human knows.
   describe "a git_show blob of a file" do

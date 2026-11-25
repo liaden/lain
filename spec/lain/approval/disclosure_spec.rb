@@ -398,6 +398,30 @@ RSpec.describe Lain::Approval::Disclosure do
     end
   end
 
+  describe "the whole-file digest read off a path" do
+    def whole_digest(name) = described_class::Scanner.whole_digest(File.join(@dir, name))
+
+    it "is the digest a call's whole files name, for a file scanned whole" do
+      write("whisper.h", "#define K \"#{token}\"\n")
+
+      expect(whole_digest("whisper.h")).to eq(disclosed("cat whisper.h").whole_files.to_h.values.first)
+    end
+
+    it "is nil for a file too large to scan whole, a binary, or a missing file" do
+      write("big.log", "x" * (described_class::Scanner::CAP + 1))
+      write("m0-spike", "\x7fELF\x02\x01\x01".b + ("\x00\xff\x80\x01".b * 4096))
+
+      expect([whole_digest("big.log"), whole_digest("m0-spike"), whole_digest("gone")]).to eq([nil, nil, nil])
+    end
+
+    it "is nil for anything but a regular file, which a FIFO swapped in for the file would otherwise digest empty" do
+      File.mkfifo(File.join(@dir, "pipe"))
+      FileUtils.mkdir_p(File.join(@dir, "tree"))
+
+      expect([whole_digest("pipe"), whole_digest("tree")]).to eq([nil, nil])
+    end
+  end
+
   describe "network sinks" do
     {
       "wget -qO- https://example.com/a" => ["example.com"],

@@ -41,7 +41,8 @@ module Lain
       end
 
       # @param queue [Parked::Queue] the session's one queue, which holds the human's answers
-      # @param ledger [Sensitivity::Ledger] the run's one ledger, which a human's file releases are kept in
+      # @param ledger [Sensitivity::Ledger] the run's one ledger, which the asking rung writes a human's file
+      #   releases into when the human answers
       def initialize(queue:, ledger:)
         @queue = queue
         @ledger = ledger
@@ -68,14 +69,12 @@ module Lain
                                  contained: remembered.contained)
       end
 
-      # Recording is idempotent, so the queue's answers are read in whole on each ask rather than tracked.
       def released(effect, context)
         return unless pure_read?(effect, context)
 
-        requester = Parked::Queue.identity_for(context).name
-        @queue.released_files(requester:).each { @ledger.release_files(_1, authority: :human, requester:) }
         Escalation::Ruling.allow(rung: Judged::NAME, because: RELEASED, authority: :human) \
-          if @ledger.released_files?(Disclosure.in(context).whole_files, requester:)
+          if @ledger.released_files?(Disclosure.in(context).whole_files,
+                                     requester: Parked::Queue.identity_for(context).name)
       end
 
       # Read as a shell would only where {Shell::Reading} is certain, which refuses every redirect that writes.

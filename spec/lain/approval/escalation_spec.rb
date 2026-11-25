@@ -2215,5 +2215,11 @@ RSpec.describe Lain::Approval::Escalation do
       expect(wired.call(curl, nil)).to be(false)
       expect(rulings.last).to include("rung" => "triage", "verdict" => "deny", "tool_use_id" => "tu_2")
     end
+
+    it "takes the asking rung, which is the ladder's last" do
+      asking = described_class::Surfaces.new(queue)
+
+      expect(described_class.for(queue:, tools:, journal:, asking:).to_a.last).to be(asking)
+    end
   end
 end

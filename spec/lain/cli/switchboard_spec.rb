@@ -767,6 +767,26 @@ RSpec.describe Lain::CLI::Switchboard do
         expect(asked).to eq(["bash"])
       end
 
+      it "is written into the board's one ledger when the human answers, under each approval level that asks" do
+        held = %i[auto ask].map do |approval|
+          released = switchboard(approval:, judge: judge_answering(:defer),
+                                 containment: Lain::Confine::Sandbox::Containment::ABLE)
+          ruled(released, bash("grep -n x whisper.h")) do |pending|
+            pending.decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
+          end
+          released.ledger.released_files?(whole.whole_files, requester: "agent")
+        end
+
+        expect(held).to eq([true, true])
+      end
+
+      it "writes nothing into the ledger for a plain yes" do
+        released = board
+        ruled(released, bash("grep -n x whisper.h")) { _1.approve(surface: "spec", authority: :human) }
+
+        expect(released.ledger.released_files?(whole.whole_files, requester: "agent")).to be(false)
+      end
+
       it "is read off the board's one ledger, the object the guard's inputs hold" do
         released = board
         released.ledger.release_files(whole.whole_files, authority: :human, requester: "agent")

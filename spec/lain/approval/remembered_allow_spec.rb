@@ -114,9 +114,11 @@ RSpec.describe Lain::Approval::RememberedAllow do
                      .tap { |context| context.define_singleton_method(:disclosure) { held } }
     end
 
+    # Through the board's asking rung, which is what writes the release into the ledger.
     def released_by_human(command, requester: nil)
+      asking = Lain::Approval::Escalation::Releasing.new(Lain::Approval::Escalation::Surfaces.new(queue), ledger:)
       Sync do |task|
-        run = task.async { queue.adjudicate(bash(command), reading(command, requester:)) }
+        run = task.async { asking.call(bash(command), reading(command, requester:)) }
         task.with_timeout(1) { queue.dequeue }
             .decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
         run.wait

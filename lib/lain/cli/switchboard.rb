@@ -606,7 +606,7 @@ module Lain
         end
 
         Approval::Escalation.for(queue: @approvals, tools: @toolset, journal: @journal, rules:, triage:,
-                                 containment: @containment)
+                                 containment: @containment, asking: releasing(surfaces))
       end
 
       # `auto` approval's ladder: the deterministic rungs, then the judge. An
@@ -687,8 +687,12 @@ module Lain
       end
 
       def attended_asking
-        @approvals && (@attended_asking ||= Approval::Escalation::Surfaces.new(@approvals, denials: @denials))
+        @approvals && (@attended_asking ||= releasing(surfaces(denials: @denials)))
       end
+
+      def releasing(asking) = Approval::Escalation::Releasing.new(asking, ledger: @ledger)
+
+      def surfaces(denials: Approval::DenialBreaker::Off) = Approval::Escalation::Surfaces.new(@approvals, denials:)
 
       def uncontained_asking = attended_asking || Approval::Escalation::Uncontained.new(@containment)
 

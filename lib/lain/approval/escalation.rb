@@ -256,8 +256,10 @@ module Lain
       #
       # This is `ask` approval's ladder: what the deterministic rungs leave
       # open parks on the queue.
-      def self.for(queue:, tools:, journal:, rules: [], triage: Triage.new, containment: UNSTATED)
-        asking = Surfaces.new(queue)
+      #
+      # `asking` is the rung a call the deterministic rungs leave open parks through, the queue's own by default.
+      def self.for(queue:, tools:, journal:, rules: [], triage: Triage.new, containment: UNSTATED,
+                   asking: Surfaces.new(queue))
         over(asking, label: "ask", tools:, journal:, rules:, triage:, containment:, asking:)
       end
 
