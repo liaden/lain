@@ -155,11 +155,25 @@ module Lain
           # @return [Epic::GateView] the gate as it stands over this exact commit
           def call(issue_id, sha:, tests: nil)
             @submit.submit("implementation", @slug, issue: issue_id, digest: sha, tests:)
-            partition = Lain::Epic::SignoffQueue::Partition.new(epic_slug: @slug, stage: "implementation", issue_id:)
-            Lain::Epic::Signoff.from_journal(@journals.call).view(partition, current: address(issue_id, sha))
+            reread(issue_id => sha).fetch(issue_id)
+          end
+
+          # The gates as the journal holds them now, folded once and without asking any of them again.
+          #
+          # @param shas_by_issue [Hash{String => String}] each issue's anchored commit
+          # @return [Hash{String => Epic::GateView}]
+          def reread(shas_by_issue)
+            signoff = Lain::Epic::Signoff.from_journal(@journals.call)
+            shas_by_issue.to_h do |issue_id, sha|
+              [issue_id, signoff.view(partition(issue_id), current: address(issue_id, sha))]
+            end
           end
 
           private
+
+          def partition(issue_id)
+            Lain::Epic::SignoffQueue::Partition.new(epic_slug: @slug, stage: "implementation", issue_id:)
+          end
 
           def address(issue_id, sha)
             Lain::Epic::Submission.implementation(slug: @slug, issue_id:, digest: sha).digest
@@ -559,8 +573,10 @@ module Lain
         end
 
         def loop_over(fleet, checkout, layout, width:, budget:)
+          gate = self.gate
           Run.new(slug:, progress: -> { epics.progress(slug) }, plans: ->(issue_id) { plan_for(issue_id, layout) },
-                  actors: actors(fleet, layout), supervisor: fleet, gate:, landing: landing(checkout, layout), width:,
+                  actors: actors(fleet, layout), supervisor: fleet, gate:, reread: gate.method(:reread),
+                  landing: landing(checkout, layout), width:,
                   budget:, attempts:, red_only: RedOnly.new(git: parent, base: working_branch),
                   interrupt: @optional.fetch(:interrupt), grading: @optional.fetch(:grading) || Run::Ungraded,
                   qa_gate: qa_gate(checkout), tip_tests: tip_tests(layout), keeping: kept_trees)
@@ -844,19 +860,6 @@ module Lain
 
         NOT_LANDED = "the landing queue left its work off the working branch (%<kind>s), so it waits on its ref"
 
-        # The one state a rerun cannot recover on its own: the work is anchored
-        # and the issue is still in flight, but the merge never happened, so the
-        # next attempt's anchor would be refused by this one. The way out is a
-        # command, and the reply has to name it.
-        STRANDED = "its work is anchored at %<sha>s but never reached the working branch (%<why>s) -- finish it " \
-                   "with `%<remedy>s`, which merges what is already anchored"
-
-        # Everything the landing refused BEFORE it merged anything. There is no
-        # merge to resume, so the refusal speaks for itself: each of these names
-        # its own remedy already.
-        REFUSED = "its landing was refused before anything merged, so its work is still anchored and the issue " \
-                  "is untouched: %<why>s"
-
         # How many issues to carry, stated in ONE place because the order is the
         # rule: a human who typed `--width N` meant it, a project that declared
         # `epics width:` meant it for every run of theirs, and only when neither
@@ -984,47 +987,6 @@ module Lain
             asking.wait
             answered(asking)
           end
-        end
-
-        # The phase belongs to the issue's whole gate, so every sentence names the commit this run anchored.
-        module Unopened
-          GATE_PARKED = "its implementation gate parked %<sha>s for sign-off, so nothing landed: see `lain epic queue`"
-
-          GATE_HELD = "a human held its implementation gate (%<digest>s), so %<sha>s did not land: answer it with " \
-                      "`lain epic approve %<digest>s` or `lain epic deny %<digest>s`"
-
-          GATE_DENIED = "its implementation gate denied %<sha>s, so nothing landed"
-
-          GATE_UNDECIDED = "its implementation gate has no decision on %<sha>s, so nothing landed: submit it again " \
-                           "with `%<remedy>s`"
-
-          GATE_STALE = "%<note>s, so %<sha>s did not land"
-
-          # @param view [Epic::GateView] the gate over the issue's commit, in any phase but approved
-          # @param slug [String] the epic
-          # @param issue_id [String]
-          # @param sha [String] the anchored commit
-          # @return [String]
-          def self.reason(view, slug:, issue_id:, sha:)
-            case view.phase
-            when :parked then format(GATE_PARKED, sha:)
-            when :held then format(GATE_HELD, sha:, digest: view.held.last)
-            when :denied then denied(view, slug, issue_id, sha)
-            when :open then undecided(slug, issue_id, sha)
-            else format(GATE_STALE, sha:, note: Lain::CLI::Epic.unsubmitted_note("its implementation", view))
-            end
-          end
-
-          # The partition stands denied over whichever commit was refused last, which need not be this one.
-          def self.denied(view, slug, issue_id, sha)
-            view.denied?(view.current) ? format(GATE_DENIED, sha:) : undecided(slug, issue_id, sha)
-          end
-
-          def self.undecided(slug, issue_id, sha)
-            remedy = Lain::Epic::Remedy.submit("implementation", slug, issue: issue_id, digest: sha)
-            format(GATE_UNDECIDED, sha:, remedy:)
-          end
-          private_class_method :denied, :undecided
         end
 
         # The grading hook's Null: nobody is benching an ordinary
@@ -1168,12 +1130,14 @@ module Lain
         #   every checkpoint, because in an epic QA is not optional
         # @param tip_tests [#call] `call(issue_id, sha)`, the project's suite run
         #   on the anchored sha just before its gate is asked -- see {#gated}
+        # @param reread [#call] `call(shas_by_issue) -> Hash{String => Epic::GateView}`, the gates as the journal holds
+        #   it when the run ends
         # @param keeping [#call] `call(registration) -> Array<String>`, the
         #   uncommitted trees a retired row's release kept, as the next attempt
         #   will be lent them
-        def initialize(slug:, progress:, plans:, actors:, supervisor:, gate:, landing:, red_only:, width:, budget: nil,
-                       interrupt: -> { false }, attempts: nil, grading: Ungraded, qa_gate: QaGate::Unaudited,
-                       tip_tests: Untested, keeping: Unkept)
+        def initialize(slug:, progress:, plans:, actors:, supervisor:, gate:, landing:, red_only:, width:, reread:,
+                       budget: nil, interrupt: -> { false }, attempts: nil, grading: Ungraded,
+                       qa_gate: QaGate::Unaudited, tip_tests: Untested, keeping: Unkept)
           @slug = slug
           @keeping = keeping
           @qa_gate = qa_gate
@@ -1183,12 +1147,12 @@ module Lain
           @actors = actors
           @supervisor = supervisor
           @landing = landing
-          @bounds = Bounds.new(width:, budget:, interrupt:)
           @attempts = attempts || ->(_issue_id) { 1 }
           @grading = grading
           @red_only = red_only
           @halted = false
-          @asking = Asking.new(gate:, interrupt: -> { @halted || interrupt.call })
+          @summary = RunSummary.new(slug:, reread:)
+          stoppable(gate:, width:, budget:, interrupt:)
         end
 
         # A session journal that cannot be read ends the whole run, wherever it
@@ -1235,6 +1199,12 @@ module Lain
         end
 
         private
+
+        # What a stop reaches: the bounds the loop reads, and the gate wait that ends when the run is halted.
+        def stoppable(gate:, width:, budget:, interrupt:)
+          @bounds = Bounds.new(width:, budget:, interrupt:)
+          @asking = Asking.new(gate:, interrupt: -> { @halted || interrupt.call })
+        end
 
         def carried = [@settling, *@live].compact
 
@@ -1515,7 +1485,7 @@ module Lain
           return reported(entry, UNSETTLED) if opened == Asking::STOPPED
           return land(entry, report) if opened.phase == :approved
 
-          reported(entry, Unopened.reason(opened, slug: @slug, issue_id: entry.issue_id, sha: report.sha))
+          reported(entry, @summary.reason(entry.issue_id, report.sha, opened))
         end
 
         def halted(entry, report, kept)
@@ -1553,23 +1523,9 @@ module Lain
 
           reported(entry, stood(moved))
         rescue StandardError => e
-          reported(entry, unlanded(entry, report, e))
+          reported(entry, @summary.unlanded(entry.issue_id, report.sha, e))
           raise if e.is_a?(JournalUnreadable)
         end
-
-        # `--resume` finishes a merge that HAPPENED and was journaled, so it is
-        # the way out of exactly one state. A refusal raised before anything
-        # merged has nothing to resume -- the command would answer that there is
-        # no landing to resume -- so sending a human there would cost them a second
-        # refusal to work out. It reports itself instead.
-        def unlanded(entry, report, error)
-          return format(REFUSED, why: error.message) if refused_before_merging?(error)
-
-          remedy = Lain::Epic::Remedy.land(entry.issue_id, @slug, resume: true)
-          format(STRANDED, sha: report.sha, remedy:, why: "#{error.class}: #{error.message}")
-        end
-
-        def refused_before_merging?(error) = error.is_a?(RefusedBeforeActing)
 
         def stood(moved)
           stalled = moved.reject(&:done).first
@@ -1578,12 +1534,14 @@ module Lain
         end
 
         def reported(entry, reason)
-          cause = @causes[entry.issue_id]
-          reason = "#{reason} (its actor failed: #{cause})" if cause
+          reason = RunSummary.with_cause(reason, @causes[entry.issue_id])
           @reported << Reported.new(issue_id: entry.issue_id, reason:)
         end
 
-        def result = Result.new(landed: @landed, reported: @reported, stopped: @stopped, audited: @audited)
+        def result
+          Result.new(landed: @landed, reported: @summary.refreshed(@reported, @causes), stopped: @stopped,
+                     audited: @audited)
+        end
       end
 
       # The suite runner a project's declared tests preset names, as a

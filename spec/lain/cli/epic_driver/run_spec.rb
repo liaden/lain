@@ -99,11 +99,19 @@ class RunSpecGate
     sleep(@delay) unless @delay.nil?
     raise Lain::Error, "#{issue_id}'s gate could not be asked" if @raising.include?(issue_id)
 
+    answered(issue_id, sha)
+  end
+
+  def reread(shas_by_issue) = shas_by_issue.to_h { |issue_id, sha| [issue_id, answered(issue_id, sha)] }
+
+  def answered(issue_id, sha)
     answer = @answers.find { |_, ids| ids.include?(issue_id) }&.first
     self.class.view(issue_id, sha, VERDICTS.fetch(answer, Lain::Approval::Verdict::Approve).new)
   end
 
   def address(issue_id, sha) = self.class.address(issue_id, sha)
+
+  def self.reread(shas_by_issue) = shas_by_issue.to_h { |issue_id, sha| [issue_id, view(issue_id, sha)] }
 
   def self.address(issue_id, sha) = Lain::Epic::Submission.implementation(slug: "demo", issue_id:, digest: sha).digest
 
@@ -236,15 +244,18 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
   end
 
   # The loop, assembled over the fakes an example set up.
+  def reasking(gate) = ->(shas) { shas.to_h { |issue_id, sha| [issue_id, gate.call(issue_id, sha:)] } }
+
   def run_over(issues:, statuses:, reports:, landing: nil, gate: RunSpecGate.new, refusals: {}, retiring: [],
                width: 2, budget: nil, attempts: nil, grading: nil, log: [], red_only: nil, subjects: plans,
-               qa_gate: nil, tip_tests: nil, interrupt: nil, causes: {})
+               qa_gate: nil, tip_tests: nil, interrupt: nil, causes: {}, reread: nil)
     live = { now: 0 }
     supervisor = RunSpecSupervisor.new(reports, live, raising: retiring, log:, causes:)
     actors = RunSpecActors.new(supervisor, live, refusals:)
     settled = landing || RunSpecLanding.new(statuses)
+    reread ||= gate.respond_to?(:reread) ? gate.method(:reread) : reasking(gate)
     run = described_class.new(slug: "demo", progress: progress_over(issues, statuses), plans: subjects, actors:,
-                              supervisor:, gate:,
+                              supervisor:, gate:, reread:,
                               landing: settled, width:, budget:,
                               red_only: red_only || described_class::Identical,
                               **(attempts ? { attempts: } : {}), **(grading ? { grading: } : {}),
@@ -585,7 +596,8 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
         statuses.value?("done") ? raise(torn) : folds.call
       }, plans:,
                                 actors: RunSpecActors.new(supervisor, live), supervisor:, gate: RunSpecGate.new,
-                                landing: RunSpecLanding.new(statuses), width: 1, red_only: described_class::Identical)
+                                landing: RunSpecLanding.new(statuses), width: 1, red_only: described_class::Identical,
+                                reread: RunSpecGate.method(:reread))
 
       result = run.call
 
@@ -595,6 +607,15 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
   end
 
   describe "the gate" do
+    it "refuses to be built without a way to reread its gates" do
+      expect do
+        described_class.new(slug: "demo", progress: -> {}, plans:, actors: nil, supervisor: nil, gate: nil,
+                            landing: nil, red_only: described_class::Identical, width: 1)
+      end.to raise_error(ArgumentError, /reread/)
+    end
+
+    def unopened = Lain::CLI::EpicDriver::RunSummary::Unopened
+
     it "lands nothing for an issue whose implementation gate parked" do
       statuses = { "a" => "in_flight" }
       run, _actors, landing = run_over(issues: [issue("a")], statuses:, reports: { "a" => anchored("sha-a") },
@@ -615,7 +636,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
 
       reason = run.call.reported.first.reason
 
-      expect(reason).to eq(format(described_class::Unopened::GATE_DENIED, sha: "sha-a"))
+      expect(reason).to eq(format(unopened::GATE_DENIED, sha: "sha-a"))
       expect(landing.landed).to be_empty
     end
 
@@ -627,7 +648,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       reason = run.call.reported.first.reason
 
       address = gate.address("a", "sha-a")
-      expect(reason).to eq(format(described_class::Unopened::GATE_HELD, sha: "sha-a", digest: address))
+      expect(reason).to eq(format(unopened::GATE_HELD, sha: "sha-a", digest: address))
       expect(reason).to include("lain epic approve #{address}")
       expect(landing.landed).to be_empty
     end
@@ -648,8 +669,62 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
 
       reason = run.call.reported.first.reason
 
-      expect(reason).to eq(format(described_class::Unopened::GATE_DENIED, sha: "sha-a"))
+      expect(reason).to eq("#{format(unopened::GATE_DENIED, sha: "sha-a")}: wrong table")
       expect(landing.landed).to be_empty
+    end
+
+    it "keeps what landed when the end of run reread meets an unreadable journal" do
+      torn = Class.new(Lain::Error) { include Lain::JournalUnreadable }.new("torn line 3")
+      run, = run_over(issues: [issue("a"), issue("b")], statuses: { "a" => "in_flight", "b" => "in_flight" },
+                      reports: { "a" => anchored("sha-a"), "b" => anchored("sha-b") }, width: 1,
+                      gate: RunSpecGate.new(held: %w[b]), reread: ->(_shas) { raise torn })
+
+      result = run.call
+
+      expect(result.landed.map(&:issue_id)).to eq(%w[a])
+      expect(result.reported.first.reason).to include("held")
+    end
+
+    it "keeps a held gate's reason when the end of run reread raises" do
+      run, = run_over(issues: [issue("a")], statuses: { "a" => "in_flight" }, reports: { "a" => anchored("sha-a") },
+                      width: 1, gate: RunSpecGate.new(held: %w[a]), reread: ->(_shas) { raise Lain::Error, "boom" })
+
+      expect(run.call.reported.first.reason).to include("held")
+    end
+
+    it "folds the journal once for every gate it rereads" do
+      folds = 0
+      submit = Object.new
+      submit.define_singleton_method(:submit) { |*, **| nil }
+      gate = Lain::CLI::EpicDriver::Factory::Gate.new(submit:, slug: "demo", journals: -> { (folds += 1) && [] })
+
+      gate.reread({ "a" => "sha-a", "b" => "sha-b" })
+
+      expect(folds).to eq(1)
+    end
+
+    it "reports a gate denied from the CLI after it was held as denied, with the reason's first line" do
+      records = []
+      denial = "wrong table\nsecond line"
+      decision = lambda do |issue, verdict|
+        address = Lain::Epic::Submission.implementation(slug: "demo", issue_id: issue, digest: "sha-#{issue}").digest
+        Lain::Epic::GateDecision.new(artifact_digest: address, epic_slug: "demo", stage: "implementation",
+                                     verdict:, answered_by: "human", policy: "hands_off", latency: 0.0,
+                                     issue_id: issue).to_journal
+      end
+      submit = Object.new
+      submit.define_singleton_method(:submit) do |_stage, _slug, issue:, **|
+        verdict = issue == "a" ? Lain::Approval::Verdict::Hold.new : Lain::Approval::Verdict::Deny.new(note: denial)
+        records << decision.call("a", verdict)
+      end
+      gate = Lain::CLI::EpicDriver::Factory::Gate.new(submit:, slug: "demo", journals: -> { records })
+      run, = run_over(issues: [issue("a"), issue("b")], statuses: { "a" => "in_flight", "b" => "in_flight" },
+                      reports: { "a" => anchored("sha-a"), "b" => anchored("sha-b") }, width: 1, gate:,
+                      reread: gate.method(:reread))
+
+      reason = run.call.reported.find { |entry| entry.issue_id == "a" }.reason
+
+      expect(reason).to eq("#{format(unopened::GATE_DENIED, sha: "sha-a")}: wrong table")
     end
 
     def silent_gate(records)
@@ -971,7 +1046,8 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       interrupted = false
       run = described_class.new(slug: "demo", progress: progress_over([issue("a"), issue("b")], statuses),
                                 plans:, actors:, supervisor:, gate: RunSpecGate.new, landing:, width: 1,
-                                red_only: described_class::Identical, interrupt: -> { interrupted })
+                                red_only: described_class::Identical, reread: RunSpecGate.method(:reread),
+                                interrupt: -> { interrupted })
 
       allow(landing).to receive(:call).and_wrap_original do |original, *args, **options|
         interrupted = true
@@ -996,7 +1072,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       elapsed = Sync do |task|
         run = described_class.new(slug: "demo", progress: progress_over([issue("a")], statuses), plans:, actors:,
                                   supervisor:, gate: RunSpecGate.new(delay: 30), landing:, width: 1,
-                                  red_only: described_class::Identical,
+                                  red_only: described_class::Identical, reread: RunSpecGate.method(:reread),
                                   interrupt: -> { interrupted })
         task.async do
           sleep 0.2
@@ -1030,7 +1106,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
         run = described_class.new(slug: "demo", progress: progress_over([issue("a")], statuses), plans:,
                                   actors: RunSpecActors.new(supervisor, live), supervisor:,
                                   gate: gate_over(asker), landing: RunSpecLanding.new(statuses), width: 1,
-                                  red_only: described_class::Identical,
+                                  red_only: described_class::Identical, reread: RunSpecGate.method(:reread),
                                   interrupt: -> { interrupted })
         task.async do
           sleep 0.2
@@ -1058,7 +1134,8 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       folds = progress_over(ids.map { |id| issue(id) }, statuses)
       progress = -> { on_fold.call.then { folds.call } }
       run = described_class.new(slug: "demo", progress:, plans: subjects, actors:, supervisor:, gate:, landing:,
-                                width:, red_only: described_class::Identical, keeping:)
+                                width:, red_only: described_class::Identical, keeping:,
+                                reread: RunSpecGate.method(:reread))
       [run, actors, landing, supervisor]
     end
 
@@ -1295,7 +1372,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       run = described_class.new(slug: "demo", progress: progress_over([issue("a")], statuses), plans:,
                                 actors: RunSpecActors.new(supervisor, live, actor: RunSpecWorkingActor), supervisor:,
                                 gate: RunSpecGate.new, landing: RunSpecLanding.new(statuses), width: 1,
-                                red_only: described_class::Identical, tip_tests:)
+                                red_only: described_class::Identical, reread: RunSpecGate.method(:reread), tip_tests:)
 
       result, = stopped_when(run, -> { testing })
 
@@ -1353,7 +1430,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
         described_class.new(slug: "demo", progress: progress_over(ids.map { |id| issue(id) }, statuses), plans:,
                             actors: launching_actors(supervisor, stopped), supervisor:,
                             gate: RunSpecGate.new, landing: RunSpecLanding.new(statuses), width: 1,
-                            red_only: described_class::Identical)
+                            red_only: described_class::Identical, reread: RunSpecGate.method(:reread))
       end
 
       def stopped_while_launching(ready, ids: %w[a])
