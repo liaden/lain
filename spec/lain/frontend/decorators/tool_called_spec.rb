@@ -15,6 +15,11 @@ RSpec.describe Lain::Frontend::Decorators::ToolCalled do
     expect(rendered).to eq("▸ [01ab] edit_file lib/a.rb")
   end
 
+  it "leads with the agent's label when the call names one" do
+    expect(rendered(who: "m0-review", tool: "grep", summary: "pattern in docs/m0-findings.md"))
+      .to eq("m0-review ▸ [01ab] grep pattern in docs/m0-findings.md")
+  end
+
   it "adds the outcome and the time when the call ends" do
     expect(rendered(phase: "end", outcome: "ok", seconds: 15.31)).to eq("▸ [01ab] edit_file lib/a.rb  ok 15.3s")
   end

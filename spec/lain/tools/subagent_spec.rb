@@ -3065,6 +3065,18 @@ RSpec.describe Lain::Tools::Subagent do
         expect(recorded).to eq(shown)
       end
 
+      it "labels a child's tool lines on the display with the child's name" do
+        path = write("notes.txt", "hello")
+        provider = mock(tool_response(["r1", "read_file", { "path" => path }]), text_response("read"))
+        tool = build_subagent(provider:, name: "m0-review", policy: spawn_policy(only: %i[read_file]),
+                              toolset: Lain::Toolset.new([Lain::Tools::ReadFile.new]),
+                              display_channel: display, telemetry:)
+
+        Dir.chdir(tmpdir) { tool.call({ "prompt" => "read it" }, invocation) }
+
+        expect(display.drain.grep(Lain::Telemetry::ToolCalled).map(&:who).uniq).to eq(["m0-review"])
+      end
+
       it "sends nothing for a child that only reads" do
         path = write("notes.txt", "hello")
         provider = mock(tool_response(["r1", "read_file", { "path" => path }]), text_response("read"))

@@ -13,10 +13,14 @@ module Lain
         def stamped? = true
 
         # @param theme [Frontend::Theme]
-        # @return [String] `▸ [call tag] tool summary`, plus `  outcome 400ms` once the call ended
-        def render(theme) = theme.paint(:tool_header, [head, tail].compact.join("  "))
+        # @return [String] `name ▸ [call tag] tool summary`, plus `  outcome 400ms` once ended
+        def render(theme) = theme.paint(:tool_header, [label, body].compact.join(" "))
 
         private
+
+        def body = [head, tail].compact.join("  ")
+
+        def label = (@event.who unless @event.who.empty?)
 
         def head = ["▸", "[#{@event.tool_use_id.to_s.chars.last(4).join}]", @event.tool, summary].compact.join(" ")
 

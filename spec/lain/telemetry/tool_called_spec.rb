@@ -17,6 +17,15 @@ RSpec.describe Lain::Telemetry::ToolCalled do
              "phase" => "end", "outcome" => "ok", "seconds" => 0.4)
   end
 
+  it "names no agent unless told, and journals no who then" do
+    expect(record).to have_attributes(who: "")
+    expect(record.to_journal).not_to have_key("who")
+  end
+
+  it "journals the agent that ran the call" do
+    expect(record(who: "m0-review").to_journal).to include("who" => "m0-review")
+  end
+
   it "is shareable across Ractors even when built from mutable strings" do
     expect(record(summary: +"lib/a.rb", tool: +"edit_file", tool_use_id: +"tu_1", phase: "end", outcome: +"ok",
                   seconds: 0.4)).to be_deeply_frozen

@@ -2314,8 +2314,12 @@ module Lain
             tool_middleware: child_stack(session.worker_env, allowed, chain, task:, cell:),
             session:, budget: @budget, accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
             context_window: @seam.context_window, before_effect: @seam.before_effect,
-            display: CLI::JournalTee.new(@seam.telemetry, @seam.display_channel), display_as: @name
+            display: child_display, display_as: @name
           )
+        end
+
+        def child_display
+          LabelledDisplay.new(CLI::JournalTee.new(@seam.telemetry, @seam.display_channel), label: @name)
         end
 
         # A child's payments go to the session file, never to the live tee:

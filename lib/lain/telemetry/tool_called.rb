@@ -11,6 +11,7 @@ module Lain
         attribute :phase, :lain_interned
         attribute :outcome
         attribute :seconds
+        attribute :who, :lain_interned, default: ""
         validates :phase, inclusion: { in: %w[start end] }
       end
     end
@@ -18,13 +19,16 @@ module Lain
     # A tool call at one of its two edges, so the human sees what is running
     # while it runs and how it ended. `summary` is one masked line naming the
     # call's target, never file bytes. `phase` is `"start"` or `"end"`; `outcome`
-    # and `seconds` are nil until the end.
-    ToolCalled = Data.define(:tool_use_id, :tool, :summary, :phase, :outcome, :seconds) do
+    # and `seconds` are nil until the end. `who` names the child agent that ran the call, and
+    # is empty for the main chat, which then journals no `who`.
+    ToolCalled = Data.define(:tool_use_id, :tool, :summary, :phase, :outcome, :seconds, :who) do
       include Journalable
 
-      def initialize(tool_use_id:, tool:, summary:, phase:, outcome:, seconds:)
-        super(**Carriers::ToolCalled.settle!(tool_use_id:, tool:, summary:, phase:, outcome:, seconds:))
+      def initialize(tool_use_id:, tool:, summary:, phase:, outcome:, seconds:, who: "")
+        super(**Carriers::ToolCalled.settle!(tool_use_id:, tool:, summary:, phase:, outcome:, seconds:, who:))
       end
+
+      def to_journal = omitting_defaults(super, Carriers::ToolCalled, :who)
     end
   end
 end
