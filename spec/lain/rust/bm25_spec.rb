@@ -130,8 +130,7 @@ RSpec.describe Lain::Ext::Bm25 do
       expect(share).to be < 0.3
     end
 
-    # A build over this many documents takes a few hundred milliseconds, and the bound allows for
-    # suite load while staying well under the roughly 600 ms a build holding the lock would take.
+    # A build over this many documents runs long enough to be interrupted part-way through.
     it_behaves_like "a GVL-releasing binding" do
       let(:work) do
         batch = long_pairs

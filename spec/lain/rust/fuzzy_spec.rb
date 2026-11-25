@@ -200,7 +200,6 @@ RSpec.describe Lain::Ext::Fuzzy do
         -> { handle.match("lnpart9f1", limit: 50) }
       end
       let(:crowd_complete) { ->(hits) { hits.size == 50 } }
-      let(:settle) { 0.02 }
     end
   end
 

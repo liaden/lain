@@ -10,25 +10,30 @@
 #   complete    a lambda saying whether a value is the whole answer of `work`
 # and may override:
 #   crowd_work / crowd_complete  a cheaper releasing call, for the 80 at once
-#   settle (how long a call runs before it is interrupted; a share of one_call, 1 measured
-#   call of `work`, by default)
 RSpec.shared_examples "a GVL-releasing binding" do
   let(:crowd_work) { work }
   let(:crowd_complete) { complete }
-  # A share of one whole call, so a faster or slower machine scales the settle with the work.
-  # It only places the interrupt mid-call; no assertion is timed against it.
-  let(:one_call) do
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    work.call
-    Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+  # Ticks from a Ruby thread stand in for progress. Every comparison below is between 2 counts
+  # taken in the same run, so no duration is sampled or bounded and a loaded box stretches both sides.
+  before do
+    @ticks = 0
+    @counter = Thread.new do
+      loop do
+        @ticks += 1
+        sleep 0.001
+      end
+    end
   end
-  let(:settle) { 0.15 * one_call }
+
+  after { @counter.kill.join }
 
   # `work` is read before the thread starts, so building its input never lands inside the call.
-  # The worker reports on `events` only when an interrupt reaches it instead of the call returning.
+  # The worker records the tick it was interrupted at, and nothing when the call returns on its own.
   def working
     job = work
     @begun = Queue.new
+    @interrupted_at = nil
     Thread.new do
       Thread.current.report_on_exception = false
       run_call(job)
@@ -42,73 +47,116 @@ RSpec.shared_examples "a GVL-releasing binding" do
     returned = true
     answer
   ensure
-    @events << :interrupted unless returned
+    @interrupted_at = @ticks unless returned
   end
 
-  # A second call of the same work starts a settle earlier and reports :returned on `events` when it
-  # comes back on its own, so the order of the two reports says where the interrupt landed: before
-  # the call's natural end if the binding can be interrupted mid-call, after it if the interrupt
-  # waited for the return. Ordering events needs no clock. A call holding the lock keeps this
-  # thread's sleep from ending until the call is over, which the be_alive guard catches.
-  def interrupted_after_settling
-    pause = settle
-    @events = Queue.new
-    start_shadow
-    sleep pause
-    worker = working
+  # Waits until another thread has ticked a few times since the worker began, and says whether the
+  # call is still running by then. A call holding the lock never allows the ticks, and a starved
+  # main thread can resume after a call that released it has already returned.
+  def in_the_call?(worker)
     @begun.pop
-    sleep pause
-    expect(worker).to be_alive
-    yield worker
-  ensure
-    @shadow&.join
+    target = @ticks + 3
+    sleep 0.001 until @ticks >= target || !worker.alive?
+    worker.alive?
   end
+
+  # A trial where the call was already over when this thread got to interrupt it proves nothing, so
+  # it is run again; a binding that holds the lock is over every time and fails on the last try.
+  def trial_in_the_call(attempts = 3)
+    shadow = start_shadow
+    worker = working
+    over = !in_the_call?(worker)
+    finish(shadow, worker) if over
+    return trial_in_the_call(attempts - 1) if over && attempts > 1
+
+    expect(worker).to be_alive, "the call was over before another thread ticked 3 times: the binding " \
+                                "holds the lock, or its work is faster than 3 ticks, or the box is starved"
+    [shadow, worker]
+  end
+
+  # The worker can also finish between the trial's check and the wakeup.
+  def wakened_in_the_call(attempts = 3)
+    shadow, worker = trial_in_the_call
+    worker.wakeup
+    [shadow, worker]
+  rescue ThreadError
+    finish(shadow, worker)
+    raise if attempts == 1
+
+    wakened_in_the_call(attempts - 1)
+  end
+
+  def finish(*threads)
+    threads.compact.each do |thread|
+      thread.join
+    rescue StandardError
+      nil
+    end
+  end
+
+  # An uninterrupted call of the same work runs beside the worker from the same start, and its span
+  # in ticks is the whole call under the same load. The share of that span gone when the interrupt
+  # took effect is near 0 for a call stopped mid-way and near 1 for one that waited for its own
+  # return, so the answer sits far from the 0.5 line either way. A trial whose call ended before
+  # the interrupt landed, or whose counter was starved, is void and run again.
+  def share_of_call_run_before_interrupt(attempts = 3, &interrupt)
+    shadow, worker = trial_in_the_call
+    yield(worker)
+    first, last = shadow.value
+    void = too_few_ticks?(first, last) || @interrupted_at.nil?
+    return share_of_call_run_before_interrupt(attempts - 1, &interrupt) if void && attempts > 1
+
+    expect(last - first).to be >= resolvable_span, "the counter thread was starved over the whole call"
+    expect(@interrupted_at).not_to be_nil
+    (@interrupted_at - first).fdiv(last - first)
+  ensure
+    finish(shadow, worker)
+  end
+
+  # Fewer ticks than this over a whole call cannot place an interrupt within a tenth of it, so a
+  # starved counter thread makes the trial void rather than the binding wrong.
+  def resolvable_span = 10
+
+  def too_few_ticks?(first, last) = last - first < resolvable_span
 
   def start_shadow
     job = work
     began = Queue.new
-    @shadow = Thread.new do
+    shadow = Thread.new do
+      first = @ticks
       began << true
       job.call
-      @events << :returned
+      [first, @ticks]
     end
     began.pop
+    shadow
   end
 
-  # Counts from a Ruby thread while 1 call runs. The worker reads the count as the call starts and
-  # as it returns, so the count can only move in between if another thread ran during the call.
+  # The worker reads the count as the call starts and as it returns, so the count can only move in
+  # between if another thread ran during the call.
   it "lets another Ruby thread run during the call" do
     job = work
-    ticks = 0
-    counter = Thread.new do
-      loop do
-        ticks += 1
-        sleep 0.001
-      end
-    end
     before = after = nil
     worker = Thread.new do
-      before = ticks
+      before = @ticks
       answer = job.call
-      after = ticks
+      after = @ticks
       answer
     end
 
     expect(worker.value).to satisfy("be the whole answer", &complete)
     expect(after - before).to be > 1
-  ensure
-    counter&.kill&.join
   end
 
-  it "is killed before an uninterrupted call of the same work returns" do
-    interrupted_after_settling { |worker| worker.kill.join }
+  it "is killed in the first half of the span an uninterrupted call takes" do
+    share = share_of_call_run_before_interrupt { |worker| worker.kill.join }
 
-    expect(@events.pop).to eq(:interrupted)
+    expect(share).to be < 0.5
   end
 
-  it "raises the interrupt's error before an uninterrupted call of the same work returns" do
+  it "raises the interrupt's error in the first half of the span an uninterrupted call takes" do
     failure = nil
-    interrupted_after_settling do |worker|
+    share = share_of_call_run_before_interrupt do |worker|
       worker.raise(IOError, "stopped")
       failure = begin
         worker.value
@@ -118,17 +166,15 @@ RSpec.shared_examples "a GVL-releasing binding" do
     end
 
     expect(failure).to have_attributes(class: IOError, message: "stopped")
-    expect(@events.pop).to eq(:interrupted)
+    expect(share).to be < 0.5
   end
 
   it "answers the whole call when an interrupt that raises nothing lands mid-call" do
-    answer = nil
-    interrupted_after_settling do |worker|
-      worker.wakeup
-      answer = worker.value
-    end
+    shadow, worker = wakened_in_the_call
 
-    expect(answer).to satisfy("be the whole answer", &complete)
+    expect(worker.value).to satisfy("be the whole answer", &complete)
+  ensure
+    finish(shadow, worker)
   end
 
   it "still finishes under a stream of interrupts that raise nothing, since its restarts are bounded" do
