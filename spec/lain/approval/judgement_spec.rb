@@ -51,6 +51,65 @@ RSpec.describe Lain::Approval::Judgement, :seam do
     dir
   end
 
+  describe "a git command that rewrites history or discards work" do
+    def parked(command, **) = judged(command, **).then { [_1.reason, _1.details] }
+
+    it "is unweighable as a rewrite naming the revision it moves to, with or without the masks" do
+      [described_class::Unmasked, masking].each do |masks|
+        expect(parked("git reset --hard epic/nyotes", masks:)).to eq([:rewrite, ["epic/nyotes"]])
+      end
+    end
+
+    it "names HEAD for a bare hard reset and the revision a detach moves to" do
+      expect([parked("git reset --hard"), parked("git checkout --detach v1")])
+        .to eq([[:rewrite, ["HEAD"]], [:rewrite, ["v1"]]])
+    end
+
+    it "parks the same way when the command is compound, quoted, ends in --, or follows another reset word" do
+      commands = ["git reset --hard epic/nyotes && git status", "git reset --hard epic/nyotes; echo done",
+                  "git reset --hard 'epic/nyotes'", "git reset --hard epic/nyotes --",
+                  "echo reset && git reset --hard epic/nyotes", "cd src && git reset --hard epic/nyotes"]
+
+      expect(reasons(commands)).to eq(commands.to_h { [_1, :rewrite] })
+    end
+
+    it "says a revision it could not read rather than falling back to the object-store reason" do
+      expect(parked("git reset --hard -z x")).to eq([:rewrite, []])
+    end
+
+    it "parks a glob pathspec write as discarding the paths it names" do
+      expect(parked("git restore '*.rb'")).to eq([:discards, ["*.rb"]])
+      expect(parked("git checkout -- .")).to eq([:discards, ["."]])
+    end
+
+    it "parks each other history rewrite or work discard under its own reason, never the store" do
+      forms = { "git rebase -i main" => :rebase, "git filter-branch" => :filter_branch,
+                "git branch -D x" => :ref_moved, "git update-ref refs/heads/main HEAD~1" => :ref_moved,
+                "git tag -f v1" => :ref_moved, "git push --force" => :force_push,
+                "git stash drop" => :stash_dropped, "git clean -fdx" => :clean, "git checkout -f main" => :discards }
+
+      expect(reasons(forms.keys)).to eq(forms)
+    end
+
+    it "keeps a soft or mixed reset and an amend weighable, since they keep the work" do
+      kept = ["git reset --soft HEAD~1", "git reset HEAD~1", "git commit --amend -m x"]
+
+      expect(kept.map { judged(_1) }).to all(be_a(described_class::Weighable))
+    end
+
+    it "names a command that can discard or rewrite as that, and leaves an ordinary write to the store reason" do
+      destructive = ["git gc --prune=now", "git worktree remove --force ../wt", "git pull --rebase", "git prune",
+                     "git reflog expire --expire=now --all", "git read-tree -u --reset HEAD",
+                     "git checkout-index -f -a", "git tag -d v1", "git fetch --force origin main:main",
+                     "git merge --abort"]
+      ordinary = ["git commit -am x", "git add -A", "git checkout main", "git switch main", "git push",
+                  "git fetch origin", "git log -p", "git show HEAD~1"]
+
+      expect(reasons(destructive).values.uniq).to eq([:git_change])
+      expect(reasons(ordinary).values.uniq).to eq([:git_store])
+    end
+  end
+
   describe "a git read of the project's own history under the workspace masks" do
     it "is weighed, and the judge is told the history is masked" do
       judgement = judged("git status && git log && git branch -a", masks: masking)

@@ -1116,6 +1116,7 @@ RSpec.describe Lain::Approval::Judged do
                                         home:, root:)
         end
         let(:store) { "the judge did not look: #{described_class::GIT_STORE}" }
+        let(:change) { "the judge did not look: #{described_class::GIT_CHANGE}" }
         let(:opaque) { "the judge did not look: #{described_class::OPAQUE}" }
         let(:below) { "the judge did not look: #{described_class::BELOW_TOP}" }
 
@@ -1134,6 +1135,38 @@ RSpec.describe Lain::Approval::Judged do
           end
 
           expect([scripted.prompts.size, notes]).to eq([0, [store]])
+        end
+
+        it "parks a hard reset as a rewrite naming the ref, not as the object store" do
+          notes = nil
+          ruled(rung(answering("approve")), bash("git reset --hard epic/nyotes")) do |pending|
+            notes = pending.notes
+            pending.deny(surface: "human_spec")
+          end
+
+          expect(notes.join).to include("epic/nyotes", "discard")
+          expect(notes.join).not_to include(described_class::GIT_STORE)
+        end
+
+        it "says a bare hard reset discards uncommitted changes, naming HEAD" do
+          notes = nil
+          ruled(rung(answering("approve")), bash("git reset --hard")) do |pending|
+            notes = pending.notes
+            pending.deny(surface: "human_spec")
+          end
+
+          expect(notes).to eq(["the judge did not look: #{described_class::REWRITE_HEAD}"])
+        end
+
+        it "says a revision it could not read when a hard reset's revision is not known" do
+          notes = nil
+          ruled(rung(answering("approve")), bash("git reset --hard -z x")) do |pending|
+            notes = pending.notes
+            pending.deny(surface: "human_spec")
+          end
+
+          expect(notes).to eq(["the judge did not look: it moves HEAD or the branch to a revision it could not " \
+                               "read, which can leave commits unreachable or discard uncommitted changes"])
         end
 
         it "still asks the judge about a short log that prints no bodies" do
@@ -1235,19 +1268,34 @@ RSpec.describe Lain::Approval::Judged do
         end
 
         it "unattended, refuses a write to the shared store, a skipped hook and a whole-tree read, naming the store" do
-          commands = ["git stash clear", "git tag -d v1", "git branch -D feature", "git switch -c topic", "git push",
-                      "git commit --no-verify -m x", "git --git-dir=/x/.git add .", "git diff", "git add ."]
+          commands = ["git switch -c topic", "git push", "git commit --no-verify -m x", "git --git-dir=/x/.git add .",
+                      "git add ."]
 
           expect(commands.to_h { [_1, unattended(_1)] }).to eq(commands.to_h { [_1, [:deny, 0, store]] })
+          expect(unattended("git diff")).to eq([:deny, 0, store])
         end
 
-        it "unattended, refuses a root, glob or magic pathspec, naming the store, in either checkout" do
+        it "unattended, refuses a pathspec write that discards work, naming what it discards, in either checkout" do
+          commands = ["git restore '*'", "git restore .", "git checkout -- '*'", "git checkout -- .",
+                      "git rm -r ':/'", "git restore -m '*'", "git restore -m ':/'"]
+          real = commands.to_h { [_1, unattended(_1)] }
+          link_worktree
+
+          expect([real, commands.to_h { [_1, unattended(_1)] }]).to eq([real, real])
+          expect(real.values.map(&:last)).to all(include("discard uncommitted changes to "))
+        end
+
+        it "unattended, names a stash drop, a forced ref and a clean for what they destroy, not the store" do
+          expect(["git stash clear", "git tag -d v1", "git branch -D feature"].map { unattended(_1).last })
+            .to eq(["the judge did not look: #{described_class::STASH_DROPPED}", change,
+                    "the judge did not look: #{described_class::REF_MOVED}"])
+        end
+
+        it "unattended, refuses a root, glob or magic pathspec of an ordinary write, naming the store" do
           commands = ["git add -f '*'", "git add '*.pem'", "git add :/", "git add ':(top)'", "git add ':!x'",
-                      "git add ':(glob)**'", "git add .", "git restore '*'", "git restore .", "git checkout -- '*'",
-                      "git checkout -- .", "git rm -r ':/'", "git restore -m '*'", "git restore -m ':/'",
-                      "git commit -m x -o '*'", "git commit -m x -o ':/'", "git commit -m -- -a",
-                      "git commit --message -- -a", "git commit -m -- --no-verify", "git commit -F -- -a",
-                      "git checkout --conflict -- -f lib/x.rb"]
+                      "git add ':(glob)**'", "git add .", "git commit -m x -o '*'", "git commit -m x -o ':/'",
+                      "git commit -m -- -a", "git commit --message -- -a", "git commit -m -- --no-verify",
+                      "git commit -F -- -a"]
           refused = commands.to_h { [_1, [:deny, 0, store]] }
           real = commands.to_h { [_1, unattended(_1)] }
           link_worktree
@@ -1256,14 +1304,14 @@ RSpec.describe Lain::Approval::Judged do
         end
 
         it "unattended, refuses a commit naming a credential as its attached message file" do
-          unweighable = format(described_class::UNWEIGHABLE, path: File.join(root, ".env"))
+          unweighable = format(described_class::UNWEIGHABLE, detail: File.join(root, ".env"))
 
           expect(unattended("git commit -F.env")).to eq([:deny, 0, "the judge did not look: #{unweighable}"])
         end
 
         it "unattended, refuses a checkout-local write run below the top level, in either checkout" do
           FileUtils.mkdir_p(File.join(root, "lib"))
-          commands = ["cd lib && git add -A", "cd lib && git commit -am x", "cd lib && git reset --hard",
+          commands = ["cd lib && git add -A", "cd lib && git commit -am x",
                       "cd lib && git add x.rb", "cd lib && git commit -m x"]
           refused = commands.to_h { [_1, [:deny, 0, below]] }
           real = commands.to_h { [_1, unattended(_1)] }
@@ -1942,6 +1990,7 @@ RSpec.describe Lain::Approval::Judged do
       let(:home) { File.join(@base, "home") }
       let(:root) { File.join(home, "project") }
       let(:opaque) { "the judge did not look: #{described_class::OPAQUE}" }
+      let(:change) { "the judge did not look: #{described_class::GIT_CHANGE}" }
 
       before do
         FileUtils.mkdir_p(File.join(root, ".git", "objects"))
@@ -1961,7 +2010,78 @@ RSpec.describe Lain::Approval::Judged do
         end
       end
 
-      it "replays for git push, which reads the object store" do
+      it "replays for a git read of the object store" do
+        answered("git log -p")
+
+        repeat = ruled(remembering, bash("git log -p"))
+
+        expect([repeat.verdict, repeat.authority, asked_human.size]).to eq([:allow, :human, 1])
+      end
+
+      it "replays a read-only git call a human allowed, however the judge weighed it" do
+        forms = ["git status", "git show --stat abc1234", "git diff --stat", "git log -p"]
+
+        again = forms.to_h do |form|
+          ruled(remembering(answering("defer")), bash(form)) do |pending|
+            pending.approve(surface: "human_spec", authority: :human)
+          end
+          repeat = ruled(remembering(answering("defer")), bash(form))
+          [form, [repeat.authority, repeat.verdict]]
+        end
+
+        expect(again).to eq(forms.to_h { [_1, %i[human allow]] })
+      end
+
+      it "parks a weighable git write again after a human allowed it, an amend or a soft reset among them" do
+        forms = ["git commit --amend -m x", "git reset --soft HEAD~1", "git restore src/a.rb", "git rm -r src"]
+
+        humans = forms.to_h do |form|
+          asked = 0
+          2.times do
+            ruled(remembering(answering("defer")), bash(form)) do |pending|
+              asked += 1
+              pending.approve(surface: "human_spec", authority: :human)
+            end
+          end
+          [form, asked]
+        end
+
+        expect(humans).to eq(forms.to_h { [_1, 2] })
+      end
+
+      it "parks a git run through a wrapper again, since it cannot be told from any other write" do
+        forms = ["bundle exec git reset --hard", "bundle exec git checkout .", "bundle exec git branch x"]
+
+        humans = forms.to_h do |form|
+          asked = 0
+          2.times do
+            ruled(remembering(answering("defer")), bash(form)) do |pending|
+              asked += 1
+              pending.approve(surface: "human_spec", authority: :human)
+            end
+          end
+          [form, asked]
+        end
+
+        expect(humans).to eq(forms.to_h { [_1, 2] })
+      end
+
+      it "replays a listing a human allowed, under the subcommands that otherwise write" do
+        forms = ["git branch -a", "git tag", "git stash list", "git worktree list", "git remote -v",
+                 "git config --get user.name", "git ls-remote origin"]
+
+        repeats = forms.to_h do |form|
+          ruled(remembering(answering("defer")), bash(form)) do |pending|
+            pending.approve(surface: "human_spec", authority: :human)
+          end
+          repeat = ruled(remembering(answering("defer")), bash(form))
+          [form, [repeat.authority, repeat.verdict]]
+        end
+
+        expect(repeats).to eq(forms.to_h { [_1, %i[human allow]] })
+      end
+
+      it "replays git push, an ordinary write of the object store" do
         answered("git push")
 
         repeat = ruled(remembering, bash("git push"))
@@ -1969,13 +2089,28 @@ RSpec.describe Lain::Approval::Judged do
         expect([repeat.verdict, repeat.authority, asked_human.size]).to eq([:allow, :human, 1])
       end
 
-      it "replays for a checkout-local write run below the top level" do
+      it "replays a checkout-local write run below the top level" do
         FileUtils.mkdir_p(File.join(root, "lib"))
         answered("cd lib && git add -A")
 
         repeat = ruled(remembering, bash("cd lib && git add -A"))
 
         expect([repeat.verdict, repeat.authority, asked_human.size]).to eq([:allow, :human, 1])
+      end
+
+      it "replays the ordinary writes a human allowed, and a branch or config edit named after a `--`" do
+        forms = ["git stash", "git branch -- x", "git tag v1", "git config user.name x", "git config edit",
+                 "git merge x", "git fetch --force", "git mv a b"]
+
+        repeats = forms.to_h do |form|
+          ruled(remembering(answering("defer")), bash(form)) do |pending|
+            pending.approve(surface: "human_spec", authority: :human)
+          end
+          repeat = ruled(remembering(answering("defer")), bash(form))
+          [form, [repeat.authority, repeat.verdict]]
+        end
+
+        expect(repeats).to eq(forms.to_h { [_1, %i[human allow]] })
       end
 
       it "replays for a glob with more matches than the judge weighs" do
@@ -1987,6 +2122,39 @@ RSpec.describe Lain::Approval::Judged do
         repeat = ruled(remembering, bash("cat many/*.txt"))
 
         expect([repeat.verdict, repeat.authority, asked_human.size]).to eq([:allow, :human, 1])
+      end
+
+      it "parks a second identical hard reset again, for the rewrite, never replaying the first yes" do
+        answered("git reset --hard epic/nyotes")
+
+        answered("git reset --hard epic/nyotes", approve: false)
+
+        expect([asked_human.size, asked_human.last.notes.join]).to match([2, include("epic/nyotes")])
+      end
+
+      it "parks every form that rewrites history or discards work again after a human said yes to it" do
+        forms = ["git reset --hard epic/nyotes && git status", "git reset --hard epic/nyotes; echo done",
+                 "git reset --hard 'epic/nyotes'", "git reset --hard epic/nyotes --",
+                 "echo reset && git reset --hard epic/nyotes", "git reset --keep HEAD~1", "git reset --hard",
+                 "git checkout --detach v1", "git switch -d v1", "git checkout -f main", "git checkout -- .",
+                 "git restore '*'", "git rm '*.rb'", "git rebase -i main", "git branch -D x", "git tag -f v1",
+                 "git update-ref refs/heads/main HEAD~1", "git push --force", "git push -f origin main",
+                 "git filter-branch", "git stash drop", "git stash clear", "git clean -fdx", "git checkout .",
+                 "git checkout HEAD .", "git checkout src/", "git branch --del x", "git push --force-w",
+                 "git push --mir", "git switch --discard main", "git checkout --forc main",
+                 "git worktree remove --force ../wt", "git push origin :branch", "git gc --prune=now", "git prune",
+                 "git reflog expire --expire=now --all", "git pull --rebase", "git read-tree -u --reset HEAD",
+                 "git checkout-index -f -a", "git clean -n", "git rebase --abort",
+                 "git restore --staged .", "git rm --cached -r .", "git switch --detach v1", "git branch -d merged"]
+
+        again = forms.to_h do |form|
+          answered(form)
+          before = asked_human.size
+          answered(form, approve: false)
+          [form, asked_human.size - before]
+        end
+
+        expect(again).to eq(forms.to_h { [_1, 1] })
       end
 
       it "parks git push again once the program it runs was rewritten" do

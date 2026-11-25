@@ -43,9 +43,22 @@ module Lain
       OPAQUE = "its paths cannot be named"
       BARRED = "this command is barred from automatic approval"
       TOO_MANY = "it reaches more files than the judge weighs"
-      UNWEIGHABLE = "%<path>s is not a path it may weigh"
+      UNWEIGHABLE = "%<detail>s is not a path it may weigh"
       GIT_STORE = "it reads the repository's object store, which the judge cannot weigh"
       BELOW_TOP = "it is a git write run below its checkout's top level, so the judge cannot see which tree it writes"
+      GIT_CHANGE = "it runs a git command that can discard work or rewrite history in a way lain cannot name; " \
+                   "each such call is asked again"
+      REWRITE_HEAD = "it resets the working tree and index to HEAD, discarding uncommitted changes"
+      REWRITE = "it moves HEAD or the branch to %<detail>s, which can leave commits unreachable or discard " \
+                "uncommitted changes"
+      UNREAD_REVISION = "a revision it could not read"
+      DISCARDS = "it can discard uncommitted changes to %<detail>s"
+      REBASE = "it rebases, which rewrites the branch's commits"
+      FILTER_BRANCH = "it rewrites every commit it reaches"
+      REF_MOVED = "it forces, moves or deletes a branch, tag or ref, which can orphan commits"
+      FORCE_PUSH = "it force-pushes or deletes on the remote, which can overwrite commits there"
+      STASH_DROPPED = "it drops stashed changes, which git does not keep"
+      CLEAN = "it deletes untracked files, which git cannot restore"
       DEFERRED = "deferred"
       DEFERRAL_NOTE = "the judge deferred this"
       ESCALATED = "the judge refused this call, and a judge's refusal goes to a human"
@@ -61,10 +74,16 @@ module Lain
       CALL = "%<tool>s(%<input>s)"
       NOTHING_NAMED = ::Lain::Shell::Named.new(paths: [].freeze, opaque: false)
       # Unweighable for their size or kind alone, so their exact text is still the exact call a human allowed.
+      # A read of the object store is the same read each time, so a human's yes to it replays; a git change
+      # never arrives here, since `remembered_allow` refuses it first.
       REPLAYABLE = %i[git_store below_top too_many].freeze
       HUMAN_REMEMBERED = "human_remembered"
-      UNWEIGHED = { opaque: OPAQUE, barred: BARRED, below_top: BELOW_TOP, git_store: GIT_STORE,
-                    too_many: TOO_MANY }.freeze
+      UNWEIGHED = {
+        opaque: OPAQUE, barred: BARRED, below_top: BELOW_TOP, git_store: GIT_STORE, git_change: GIT_CHANGE,
+        too_many: TOO_MANY, rewrite: REWRITE, discards: DISCARDS, rebase: REBASE, filter_branch: FILTER_BRANCH,
+        ref_moved: REF_MOVED, force_push: FORCE_PUSH, stash_dropped: STASH_DROPPED, clean: CLEAN,
+        protected_target: UNWEIGHABLE
+      }.freeze
 
       # The files a named path stands for when the judge would be asked: the
       # path, every match of its glob, and every entry below a recursive
@@ -325,7 +344,12 @@ module Lain
       end
 
       def why(unweighed)
-        UNWEIGHED.fetch(unweighed.reason) { format(UNWEIGHABLE, path: unweighed.details.first) }
+        reason = unweighed.reason
+        return REWRITE_HEAD if reason == :rewrite && unweighed.details == [::Lain::Shell::Named::HEAD]
+
+        detail = unweighed.details.join(", ")
+        detail = UNREAD_REVISION if detail.empty? && reason == :rewrite
+        format(UNWEIGHED.fetch(reason), detail:)
       end
 
       # A weighable call has passed the resolved-program bar already.
@@ -333,10 +357,15 @@ module Lain
         replayed(effect, remembered_allow(effect, context)) || judged(effect, context, facts)
       end
 
-      # An opaque command can mean another call on each run, so a human's yes to it is never replayed.
-      def remembered_allow(effect, context) = (@allows.call(effect, context) unless opaque?(effect, context))
+      # An opaque command can mean another call on each run, so a human's yes to it is never replayed. Nor
+      # is one with a git command that can discard work or rewrite history, or that lain cannot classify.
+      def remembered_allow(effect, context)
+        @allows.call(effect, context) unless opaque?(effect, context) || discards_work?(effect, context)
+      end
 
       def opaque?(effect, context) = named_in(effect, context).opaque?
+
+      def discards_work?(effect, context) = named_in(effect, context).paths.any?(&:destructive?)
 
       # These calls stopped before the resolved-program bar and the protected-target check, so both are read
       # here, and only for a remembered yes.

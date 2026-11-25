@@ -16,7 +16,8 @@ module Lain
     # the call names outright, and a git read of another repository or of an
     # object the project's refs may not reach.
     module Judgement
-      REASONS = %i[opaque barred below_top git_store protected_target too_many].freeze
+      REASONS = %i[opaque barred below_top git_store git_change rewrite discards rebase filter_branch ref_moved
+                   force_push stash_dropped clean protected_target too_many].freeze
 
       # @!attribute [r] facts
       #   @return [Judge::Facts] what the judge is told, the sandbox's masks included
@@ -29,7 +30,8 @@ module Lain
       # @!attribute [r] reason
       #   @return [Symbol] one of {REASONS}
       # @!attribute [r] details
-      #   @return [Array<String>] the path a protected target names, or each reason a bar gives; else none
+      #   @return [Array<String>] the path a protected target names, the revision a rewrite moves to or the
+      #     paths a discard names, or each reason a bar gives; else none
       class Unweighable
         def initialize(reason:, details: [])
           raise ArgumentError, "#{reason.inspect} is not one of #{REASONS.inspect}" unless REASONS.include?(reason)
@@ -319,6 +321,7 @@ module Lain
           read = script && script_in(effect)
           return walked(effect, named, -> { script.call(read) }) if read
           return Unweighable.new(reason: :opaque) if named.opaque? && !@opaque
+          return discarded(named.paths.filter_map(&:discard).first) if named.paths.any?(&:discard)
           return Unweighable.new(reason: :below_top) if named.paths.any? { below_top?(_1) }
 
           walked(effect, named, facts)
@@ -326,16 +329,24 @@ module Lain
 
         private
 
+        # Decided from the named path, not the command's words, so a quoted, compound or abbreviated form
+        # parks for what it does; none of these reasons is one a remembered yes replays.
+        def discarded(discard) = Unweighable.new(reason: discard.kind, details: discard.details)
+
         def walked(effect, named, facts)
           own = OwnHistory.new(command_of(effect), root: @bounds.root, files: @files, env: @env)
           history, walking = named.paths.partition { history_masked?(_1, own) }
           reached = walking.map { Judged::Reach.of(_1, facts: @files) }
           return Unweighable.new(reason: :too_many) if reached.any?(&:nil?)
-          return Unweighable.new(reason: :git_store) if reached_store?(walking, reached)
+          return store_reason(named) if reached_store?(walking, reached)
 
           resolved = facts.call
           barred(resolved) || weighed(effect, walking.zip(reached), resolved, history: history.any?, own:)
         end
+
+        # A read or an ordinary write of the store may be replayed after a human's yes; a command that can
+        # discard work or rewrite history is never replayed, whatever it is.
+        def store_reason(named) = Unweighable.new(reason: named.paths.any?(&:destructive?) ? :git_change : :git_store)
 
         def script_in(effect) = (Judge::Facts::Script.of(command_of(effect)) if @masks.on?)
 

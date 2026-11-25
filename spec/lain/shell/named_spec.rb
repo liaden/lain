@@ -359,6 +359,164 @@ RSpec.describe Lain::Shell::Named do
         expect(writes.to_h { [_1, whole_tree(_1)] }).to eq(writes.to_h { [_1, [[true, true]]] })
       end
 
+      describe "what a git command discards" do
+        def discards(command) = named(command).paths.filter_map(&:discard).uniq.map { [_1.kind, _1.details] }
+
+        it "reads the revision a reset or detach moves to from git's own parse, wherever it stands" do
+          {
+            "git reset --hard epic/nyotes" => ["epic/nyotes"], "git reset --hard" => ["HEAD"],
+            "git reset -q --hard epic/nyotes" => ["epic/nyotes"], "git reset --keep HEAD~3" => ["HEAD~3"],
+            "git reset --hard 'epic/nyotes'" => ["epic/nyotes"], "git reset --hard epic/nyotes --" => ["epic/nyotes"],
+            "git reset --hard epic/nyotes && git status" => ["epic/nyotes"],
+            "echo reset && git reset --hard epic/nyotes" => ["epic/nyotes"],
+            "git checkout --conflict merge --detach v1" => ["v1"], "git switch -d v1" => ["v1"],
+            "cd lib && git reset --hard x" => ["x"], "git -C lib reset --hard x" => ["x"]
+          }.each { |command, ref| expect(discards(command)).to eq([[:rewrite, ref]]), command }
+        end
+
+        it "carries no revision when git's parse does not reach it" do
+          expect(discards("git reset --hard -z x")).to eq([[:rewrite, []]])
+        end
+
+        it "names the paths a glob or root pathspec write discards" do
+          {
+            "git restore '*'" => ["*"], "git restore ." => ["."], "git checkout -- '*.rb'" => ["*.rb"],
+            "git rm '*.rb'" => ["*.rb"], "git rm -r ':/'" => [":/"], "git restore ./" => ["./"]
+          }.each { |command, paths| expect(discards(command)).to eq([[:discards, paths]]), command }
+        end
+
+        it "names the other forms that rewrite history or throw work away, each by its own kind" do
+          {
+            "git rebase main" => :rebase, "git rebase -i main" => :rebase, "git filter-branch" => :filter_branch,
+            "git filter-repo --force" => :filter_branch, "git branch -f main HEAD~1" => :ref_moved,
+            "git branch -D x" => :ref_moved, "git branch -M main" => :ref_moved, "git tag -f v1" => :ref_moved,
+            "git update-ref refs/heads/main HEAD~1" => :ref_moved, "git push --force" => :force_push,
+            "git push -f origin main" => :force_push, "git push --force-with-lease" => :force_push,
+            "git push origin +main" => :force_push, "git push -d origin x" => :force_push,
+            "git push --mirror" => :force_push, "git push origin :branch" => :force_push,
+            "git stash drop" => :stash_dropped, "git stash clear" => :stash_dropped,
+            "git stash -q drop" => :stash_dropped, "git clean -fdx" => :clean, "git clean -f" => :clean,
+            "git checkout -f main" => :discards, "git switch --discard-changes main" => :discards,
+            "git switch --force-create x" => :ref_moved,
+            "git checkout -B x" => :ref_moved,
+            "git reset --keep HEAD~1" => :rewrite, "git reset --merge HEAD~1" => :rewrite
+          }.each { |command, kind| expect(discards(command).map(&:first)).to eq([kind]), command }
+        end
+
+        it "reads a long option by any unambiguous prefix, as git does, for each rule that takes one" do
+          {
+            "git push --forc" => :force_push, "git push --force-w" => :force_push, "git push --mir" => :force_push,
+            "git push --del origin x" => :force_push, "git branch --forc x" => :ref_moved,
+            "git switch --discard main" => :discards, "git checkout --forc main" => :discards,
+            "git reset --ha HEAD~1" => :rewrite
+          }.each { |command, kind| expect(discards(command).map(&:first)).to eq([kind]), command }
+        end
+
+        it "names the pathspecs a checkout discards without a --, and not the branch it switches to" do
+          {
+            "git checkout ." => ["."], "git checkout ./" => ["./"], "git checkout src/" => ["src/"],
+            "git checkout HEAD ." => ["."], "git checkout HEAD src/a.rb" => ["src/a.rb"], "git checkout ':/'" => [":/"],
+            "git -C src checkout ." => ["."]
+          }.each { |command, paths| expect(discards(command)).to eq([[:discards, paths]]), command }
+          expect(discards("git checkout feature/x")).to be_empty
+        end
+
+        it "has a rule for every subcommand git's own table marks as rewriting" do
+          readings = described_class.const_get(:GitWrite)::READINGS
+          rewriting = readings.select { |_, reading| reading.rewrites }.keys
+
+          expect(rewriting - described_class::GitDiscard::RULES.keys).to be_empty
+        end
+
+        it "keeps a sentence only for the forms it is true of" do
+          harmless = ["git clean -n", "git clean --dry-run", "git rebase --abort", "git rebase --quit",
+                      "git restore --staged .", "git rm --cached -r .", "git branch -d merged", "git tag -d v1"]
+
+          expect(harmless.to_h { [_1, discards(_1)] }).to eq(harmless.to_h { [_1, []] })
+        end
+
+        it "leaves what keeps the work alone" do
+          ["git reset --soft HEAD~1", "git reset HEAD~1", "git reset", "git commit --amend -m x", "git checkout main",
+           "git switch main", "git mv ':(top)a' b", "git restore src/a.rb", "git rm -r src", "git push",
+           "git branch", "git branch -a", "git tag v1", "git stash", "git stash list", "git log -p",
+           "git add -A", "git commit -am x", "echo reset", "make clean"].each { expect(discards(_1)).to be_empty, _1 }
+        end
+      end
+
+      describe "whether a git command can discard work or rewrite history" do
+        def destructive?(command) = named(command).paths.any?(&:destructive?)
+
+        def expect_all(commands, value)
+          expect(commands.to_h { [_1, destructive?(_1)] }).to eq(commands.to_h { [_1, value] })
+        end
+
+        it "never trusts a git it reads through a wrapper, whatever it says" do
+          expect_all(["bundle exec git reset --hard", "bundle exec git checkout .", "bundle exec git branch x",
+                      "bundle exec git status"], true)
+        end
+
+        it "refuses any reset, and a checkout, switch or restore that overwrites files: each moves the branch" do
+          expect_all(["git reset --hard x", "git reset --soft HEAD~1", "git reset HEAD~1", "git reset", "git restore a",
+                      "git restore --staged .", "git checkout .", "git checkout -- a", "git checkout -f main",
+                      "git checkout --force main", "git checkout -B x", "git checkout HEAD src/a.rb",
+                      "git switch -f main", "git switch --discard-changes main", "git switch --force-create x"], true)
+        end
+
+        it "refuses what deletes files or saved state" do
+          expect_all(["git clean -n", "git clean -fdx", "git stash drop", "git stash clear", "git rm a",
+                      "git rm -r src", "git rm --cached a", "git worktree remove ../wt", "git read-tree -u HEAD"], true)
+        end
+
+        it "refuses what rewrites commits or moves a ref by force" do
+          expect_all(["git rebase main", "git rebase --abort", "git commit --amend -m x", "git filter-branch",
+                      "git filter-repo --force", "git replace a b", "git update-ref -d refs/heads/x",
+                      "git branch -d x", "git branch -D x", "git branch -f x", "git branch -m a b", "git branch -M a b",
+                      "git branch -c a b", "git branch --delete x", "git branch --forc x",
+                      "git tag -d v1", "git tag -f v1", "git tag --del v1", "git push --force", "git push -f",
+                      "git push --force-with-lease", "git push --force-if-includes", "git push --delete o x",
+                      "git push -d o x", "git push --mirror", "git push --prune o", "git push o +main",
+                      "git push o :main", "git pull --rebase", "git pull -r", "git branch -D -- x"], true)
+        end
+
+        it "refuses what abandons an operation in progress or deletes a remote or a submodule's work" do
+          expect_all(["git merge --abort", "git cherry-pick --abort", "git am --abort", "git revert --abort",
+                      "git cherry-pick --quit", "git remote remove x", "git remote rm x",
+                      "git submodule update --force", "git submodule update -f"], true)
+        end
+
+        it "refuses a fetch that forces a local ref, and leaves a fetch that only updates tracking refs" do
+          expect_all(["git fetch --force o main:main", "git fetch -f o main:main", "git fetch o +main:main"], true)
+          expect_all(["git fetch", "git fetch --force", "git fetch o +main", "git fetch o main:main", "git merge x",
+                      "git cherry-pick x", "git remote add o u", "git remote -v", "git submodule update"], false)
+        end
+
+        it "refuses what deletes history nothing points at" do
+          expect_all(["git reflog expire --all", "git reflog delete HEAD@{1}", "git gc", "git gc --prune=now",
+                      "git prune", "git notes remove"], true)
+        end
+
+        it "refuses a subcommand it has no row for, so a shape it cannot classify never replays" do
+          expect_all(["git frobnicate", "git checkout-index -f -a", "git co ."], true)
+        end
+
+        it "leaves the ordinary writes and the reads alone" do
+          expect_all(["git add -A", "git commit -m x", "git push", "git push origin main", "git stash", "git stash pop",
+                      "git stash push -m x", "git stash list", "git branch x", "git branch -a", "git branch -- x",
+                      "git tag v1", "git tag -- v1", "git tag -l", "git config user.name x", "git config edit",
+                      "git mv a b", "git merge x", "git cherry-pick x", "git revert x",
+                      "git fetch --force", "git worktree add ../wt", "git worktree list",
+                      "git remote add o u", "git checkout main", "git checkout feature/x", "git switch main",
+                      "git switch -c x", "git diff --output=out.txt", "git log -p", "git show --stat abc1234",
+                      "git diff --stat", "git status", "git -C src log -p", "git --version"], false)
+        end
+      end
+
+      it "reads a git grep that opens its matches in a program as running one" do
+        ["git grep -Ovim foo", "git grep -nOvim foo", "git grep --open-files-in-pager=sh foo",
+         "git grep --open-files sh foo"].each { expect(named(_1).opaque?).to be(true), _1 }
+        expect(named("git grep -n foo").opaque?).to be(false)
+      end
+
       it "keeps in the class the forms each subcommand reads as it says" do
         ["git add lib/x.rb", "git commit -m msg", "git commit --amend -m x", "git commit --squash=HEAD -m x",
          "git reset main~0", "git reset --soft HEAD~1", "git rm --cached f", "git commit -m x -i lib",

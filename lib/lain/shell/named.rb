@@ -35,15 +35,31 @@ module Lain
       # @!attribute git [Boolean] a tree a git subcommand reads or writes, so its
       #   history is reached through `.git` even where that is a pointer file;
       #   with no pattern, the `.git` a checkout-local write lands in
-      Path = Data.define(:word, :resolved, :written, :directory, :pattern, :guess, :git) do
+      # @!attribute discard [Discard, nil] what the git command that names this path throws away, if anything
+      # @!attribute destructive [Boolean] the git command that names this path can discard work or rewrite
+      #   history, or is one nothing here can classify
+      Path = Data.define(:word, :resolved, :written, :directory, :pattern, :guess, :git, :discard, :destructive) do
         # Data has no per-member defaults, so the keywords are defaulted here.
-        def initialize(guess: false, git: false, **) = super
+        def initialize(guess: false, git: false, discard: nil, destructive: false, **) = super
 
         def checkout_git? = git && pattern.nil?
+
+        def destructive? = destructive
 
         # Whether the command wrote it so that the directory it runs in cannot
         # move it: a rooted path, or a `~` the home resolves.
         def absolute? = word.delete(%q('")).start_with?("/", "~")
+      end
+
+      # What a git command throws away that no later command can get back, as the reason the judge is not
+      # asked about it and the words that complete that reason.
+      #
+      # @!attribute kind [Symbol] one of `Approval::Judgement::REASONS`
+      # @!attribute details [Array<String>] the revision it moves to, or the paths it discards; else none
+      Discard = Data.define(:kind, :details) do
+        def initialize(kind:, details: [])
+          super(kind:, details: Ractor.make_shareable(details.map { -_1.to_s }))
+        end
       end
 
       # @param command [String] the command as the model wrote it
@@ -57,6 +73,7 @@ module Lain
       HOMED = %r{\A~(/|\z)}
       PROCESS_FILE = %r{\A/(proc|dev/fd)/}
       COMMAND = "command"
+      HEAD = "HEAD"
       RUNS_IN = "cwd"
       UNPLACED = "/.lain-unplaced-cwd"
       private_constant :RUNS_IN, :UNPLACED
@@ -563,6 +580,9 @@ module Lain
                                   whole: ["d", %w[--detach].freeze], paths: :none, rewrites: true)
         }.freeze
         MESSAGE = "--message"
+        # The subcommands whose pathspec write overwrites work; a move only relocates it.
+        DISCARDING = %w[restore rm checkout].freeze
+        TOP = %w[. ./].freeze
         # git expands these itself, so the files they match are known only to it.
         MAGIC = /\A:|[*?\[]/
 
@@ -616,6 +636,15 @@ module Lain
           [:git, writes ? :written : :root]
         end
 
+        # @return [Discard, nil] what a whole-tree write of this subcommand throws away
+        def discard
+          return Discard.new(kind: :rewrite, details: [revision]) if whole? && @reading.rewrites
+          return if keeps_worktree?
+
+          reached = pathspecs.map { @words[_1] }.select { MAGIC.match?(_1) || TOP.include?(_1) }
+          Discard.new(kind: :discards, details: reached) if DISCARDING.include?(@words.first) && reached.any?
+        end
+
         # @return [Hash{Integer=>Integer}] each `-m` or `--message` value's word,
         #   to where the message starts in it
         def messages
@@ -640,6 +669,14 @@ module Lain
           word = @words[index]
           word.size > start || word.include?("=") ? [index, start] : [index + 1, 0]
         end
+
+        def revision
+          index = (1...(@separator || @words.size)).find { !@taken.include?(_1) && !option?(_1) }
+          index ? @words[index] : HEAD
+        end
+
+        # `--cached` and `--staged` touch the index alone, so the file on disk keeps its edits.
+        def keeps_worktree? = has?("", %w[--cached --staged]) && !has?("W", %w[--worktree])
 
         def outside?(text) = text.start_with?("/", "~") || text.split("/").include?("..")
 
@@ -689,6 +726,147 @@ module Lain
           @unknown ||= !valued && !@reading.attached.include?(letter)
           @taken << (index + 1) if valued && last
         end
+      end
+
+      # The one table of git commands that must never replay, and the wording of why a park says so. A
+      # subcommand in no table is refused too: what lain cannot classify it cannot call ordinary.
+      module GitDiscard
+        HARD = GitWrite::READINGS.fetch("reset").whole.last
+        DROPS = %w[drop clear].freeze
+        WORKING_TREE = "the working tree"
+
+        # @param rest [Array<String>] the words after the subcommand, up to its `--`
+        # @param letters [String] the short options that count
+        # @param longs [Array<String>] the long options that count, each also taken by any prefix of it
+        def self.flag?(rest, letters, longs)
+          rest.any? do |word|
+            name = word.partition("=").first
+            if word.start_with?("--")
+              name.size > 2 && longs.any? { _1.start_with?(name) }
+            else
+              word.match?(/\A-./) && word[1..].count(letters).positive?
+            end
+          end
+        end
+
+        def self.forcing?(rest)
+          flag?(rest, "fd", %w[--force --force-with-lease --force-if-includes --delete --mirror]) ||
+            rest.any? { _1.start_with?("+", ":") }
+        end
+
+        def self.dropping?(rest) = DROPS.include?(rest.reject { _1.start_with?("-") }.first)
+
+        # With no revision named a reset is to HEAD; a word it cannot place may be an option's value, so none is read.
+        def self.reset(rest)
+          Discard.new(kind: :rewrite, details: rest.none? { !_1.start_with?("-") } ? [HEAD] : [])
+        end
+
+        def self.always(kind) = ->(_) { Discard.new(kind:) }
+
+        def self.with(kind, letters, longs) = ->(rest) { Discard.new(kind:) if flag?(rest, letters, longs) }
+
+        def self.lacking(kind, letters, longs) = ->(rest) { Discard.new(kind:) unless flag?(rest, letters, longs) }
+
+        # Without a `--` git guesses between a revision and a path; a word after the first operand cannot be
+        # the revision, and a first one ending in `/` or holding a glob is not a branch name.
+        def self.pathspecs(rest)
+          operands = rest.reject { _1.start_with?("-") }
+          path = ->(word) { GitWrite::TOP.include?(word) || word.end_with?("/") || GitWrite::MAGIC.match?(word) }
+          operands.size > 1 ? operands.drop(1) : operands.select(&path)
+        end
+
+        def self.forced(subcommand)
+          lambda do |rest|
+            if flag?(rest, subcommand == "checkout" ? "B" : "", subcommand == "switch" ? %w[--force-create] : [])
+              Discard.new(kind: :ref_moved)
+            elsif flag?(rest, "f", %w[--force --discard-changes])
+              Discard.new(kind: :discards, details: [WORKING_TREE])
+            elsif subcommand == "checkout" && !flag?(rest, "bt", %w[--track --orphan])
+              found = pathspecs(rest)
+              Discard.new(kind: :discards, details: found) if found.any?
+            end
+          end
+        end
+
+        RULES = {
+          "reset" => ->(rest) { reset(rest) if flag?(rest, "", HARD) },
+          "checkout" => forced("checkout"), "switch" => forced("switch"),
+          "rebase" => lacking(:rebase, "", %w[--abort --quit]), "filter-branch" => always(:filter_branch),
+          "filter-repo" => always(:filter_branch), "update-ref" => always(:ref_moved),
+          "clean" => lacking(:clean, "n", %w[--dry-run]),
+          "branch" => with(:ref_moved, "fDM", %w[--force]), "tag" => with(:ref_moved, "f", %w[--force]),
+          "push" => ->(rest) { Discard.new(kind: :force_push) if forcing?(rest) },
+          "stash" => ->(rest) { Discard.new(kind: :stash_dropped) if dropping?(rest) }
+        }.freeze
+
+        # What may never replay, grouped by why. A subcommand in no table is refused too, so a shape nothing
+        # here can classify fails closed.
+        #
+        # Moves the branch or the index, or overwrites files, in every form of it.
+        MOVES_OR_OVERWRITES = %w[reset restore].freeze
+        # Deletes files or saved state in every form of it.
+        DELETES = %w[clean rm].freeze
+        # Rewrites commits or refs in every form of it.
+        REWRITES = %w[rebase filter-branch filter-repo replace update-ref].freeze
+        # Deletes objects nothing points at in every form of it.
+        PRUNES = %w[gc prune].freeze
+        ALWAYS = (MOVES_OR_OVERWRITES + DELETES + REWRITES + PRUNES).freeze
+        # Subcommands refused only in the forms that discard or rewrite; each lambda reads the words before a
+        # `--` and then all of them.
+        SHAPES = {
+          "checkout" => ->(rest, words) { words.include?("--") || checkout_overwrites?(rest) },
+          "switch" => ->(rest, _) { flag?(rest, "fC", %w[--force --discard-changes --force-create]) },
+          "commit" => ->(rest, _) { flag?(rest, "", %w[--amend]) },
+          "branch" => ->(rest, _) { flag?(rest, "dDfmMcC", %w[--delete --force --move --copy]) },
+          "tag" => ->(rest, _) { flag?(rest, "df", %w[--delete --force]) },
+          "push" => ->(rest, _) { forcing?(rest) || flag?(rest, "", %w[--prune]) },
+          "pull" => ->(rest, _) { flag?(rest, "r", %w[--rebase]) },
+          "stash" => ->(rest, _) { dropping?(rest) },
+          "worktree" => ->(rest, _) { rest.reject { _1.start_with?("-") }.first == "remove" },
+          "read-tree" => ->(rest, _) { flag?(rest, "u", %w[--reset]) },
+          "reflog" => ->(rest, _) { rest.intersect?(%w[expire delete]) },
+          "notes" => ->(rest, _) { rest.include?("remove") },
+          "merge" => ->(rest, _) { flag?(rest, "", ABANDONS) },
+          "cherry-pick" => ->(rest, _) { flag?(rest, "", ABANDONS) },
+          "revert" => ->(rest, _) { flag?(rest, "", ABANDONS) },
+          "am" => ->(rest, _) { flag?(rest, "", ABANDONS) },
+          "remote" => ->(rest, _) { %w[remove rm].include?(rest.reject { _1.start_with?("-") }.first) },
+          "submodule" => ->(rest, _) { flag?(rest, "f", %w[--force]) },
+          "fetch" => ->(rest, _) { forces_a_local_ref?(rest) }
+        }.freeze
+        # Subcommands that write ordinarily: a human's yes to one of these replays.
+        ORDINARY = %w[add mv config symbolic-ref ls-remote apply init clone].freeze
+        # Each throws away the state of an operation half done.
+        ABANDONS = %w[--abort --quit].freeze
+        NEVER = ->(*) { false }
+        KNOWN = (ALWAYS + SHAPES.keys + ORDINARY + GitReads::TABLE.keys).freeze
+
+        # @param subcommand [String]
+        # @param words [Array<String>] every word after the subcommand
+        # @return [Boolean] whether the command can discard work or rewrite history, or is not one this knows
+        def self.destructive?(subcommand, words)
+          return true unless KNOWN.include?(subcommand)
+
+          before = words.take_while { |word| word != "--" }
+          ALWAYS.include?(subcommand) || SHAPES.fetch(subcommand, NEVER).call(before, words)
+        end
+
+        # A fetch moves only remote-tracking refs unless a refspec names a local destination, and only a
+        # forced one can move a local branch backwards.
+        def self.forces_a_local_ref?(rest)
+          refspecs = rest.reject { _1.start_with?("-") }.select { _1.include?(":") }
+          refspecs.any? && (flag?(rest, "f", %w[--force]) || refspecs.any? { _1.start_with?("+") })
+        end
+
+        def self.checkout_overwrites?(rest)
+          flag?(rest, "fB",
+                %w[--force --discard-changes]) || (!flag?(rest, "bt", %w[--track --orphan]) && pathspecs(rest).any?)
+        end
+
+        # @param subcommand [String]
+        # @param words [Array<String>] those after the subcommand; an option stops at `--`
+        # @return [Discard, nil]
+        def self.of(subcommand, words) = RULES[subcommand]&.call(words.take_while { _1 != "--" })
       end
 
       # What a program does with the words {Argv} read, where this object
@@ -782,6 +960,33 @@ module Lain
         end
 
         def git? = @command == "git" && !@untrusted
+
+        # @return [Discard, nil] what this git command throws away
+        def discard
+          return unless git?
+
+          return @git_write.discard if @git_write
+
+          GitDiscard.of(word(operands.first), @argv.words.drop(operands.first.to_i + 1))
+        end
+
+        # A git run through a wrapper is built untrusted, so its subcommand cannot be told and it counts
+        # whatever it says; any other is judged by {GitDiscard.destructive?}.
+        def destructive?
+          return true if @command == "git" && @untrusted
+          return false unless git?
+
+          subcommand = word(operands.first)
+          !subcommand.empty? && GitDiscard.destructive?(subcommand, @argv.words.drop(operands.first + 1))
+        end
+
+        # A written pathspec such as `.` reaches the store without being a path the command implies, so every
+        # path of its stage carries what it discards and whether it can discard or rewrite.
+        def marked_with_git_effect(paths)
+          found = discard
+          changes = destructive?
+          paths.map { _1.is_a?(Path) ? _1.with(discard: found, destructive: changes) : _1 }
+        end
 
         def opaque? = runs_others? || changes_directory? || extracts_outside?
 
@@ -895,7 +1100,19 @@ module Lain
           ([@name, @command].intersect?(RUNS_OTHERS) && !bare_env?) || ALWAYS_OPAQUE.include?(@command) ||
             (@command == "find" && @argv.words.intersect?(FIND_ACTIONS)) ||
             (PROGRAM_OPTIONS.key?(@command) && @argv.flag?(*PROGRAM_OPTIONS[@command], before: global_end)) ||
-            (@command == "bundle" && @argv.words.first != "install") || runs_code? || sed_runs? || jq_loads?
+            (@command == "bundle" && @argv.words.first != "install") || runs_code? || runs_a_helper?
+        end
+
+        def runs_a_helper? = sed_runs? || jq_loads? || opens_in_program?
+
+        # `git grep -O<cmd>` runs the command on the files it matched.
+        def opens_in_program?
+          git? && word(operands.first) == "grep" && @argv.options.any? { |index| pager_option?(word(index)) }
+        end
+
+        def pager_option?(option)
+          name = option.partition("=").first
+          option.match?(/\A-[^-]*O/) || (name.size > 4 && "--open-files-in-pager".start_with?(name))
         end
 
         # git's own options come before its subcommand; `git log -c` is log's.
@@ -1558,7 +1775,7 @@ module Lain
         end
 
         def within_directory(words, program, except: nil)
-          [*word_paths(words, program, except:), *rev_paths(program), *implied_paths(program)]
+          program.marked_with_git_effect([*word_paths(words, program, except:), *implied_paths(program)])
         end
 
         # Every later `..` is unsafe there, as after a `cd`.
@@ -1587,7 +1804,7 @@ module Lain
         end
 
         def implied_paths(program)
-          program.implied.map { _1 == :git ? dotgit : tree(_1, program) }
+          [*rev_paths(program), *program.implied.map { _1 == :git ? dotgit : tree(_1, program) }]
         end
 
         def tree(kind, program)
