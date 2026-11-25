@@ -288,6 +288,16 @@ RSpec.describe Lain::Approval::Judged do
                                           "note" => "the judge did not look: its paths cannot be named")
     end
 
+    it "lets the judge settle a loop whose body names each file through a 2nd variable" do
+      scripted = answering("approve")
+      ruling = settled(rung(scripted),
+                       bash('for i in 1 2 3; do f=/p/logs/run$i.err; echo "== $f"; tail -5 "$f"; done'))
+
+      expect([ruling.verdict, ruling.authority]).to eq(%i[allow automatic])
+      expect(scripted.prompts.sole).to include("/p/logs/run1.err")
+      expect(escalations.map { _1["reason"] }).not_to include("unjudgeable")
+    end
+
     it "tells the parked row why the judge did not look at a path it may not weigh" do
       ruled(rung(answering("approve")), call("read_file", { "path" => ".env" })) do |pending|
         expect(pending.notes).to eq(["the judge did not look: .env is not a path it may weigh"])
