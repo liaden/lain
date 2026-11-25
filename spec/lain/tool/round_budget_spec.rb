@@ -97,6 +97,12 @@ RSpec.describe Lain::Tool::RoundBudget do
                 "re-request it in a later round, or narrower with offset and limit"])
     end
 
+    it "names git_show's window as its narrower form, as read_file's is" do
+      delivered, = bounded(round26, blocks, ids.map { |id| call(id, Lain::Tools::GitShow.new) })
+
+      expect(delivered[3]["content"]).to include("or narrower with offset and limit")
+    end
+
     it "journals one round_bounded record naming the basis, the budget and every id's fate" do
       _, records = outcome
 

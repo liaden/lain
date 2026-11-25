@@ -99,6 +99,7 @@ module ToolRegistry
     "list_files" => -> { Lain::Tools::ListFiles.new },
     "glob" => -> { Lain::Tools::Glob.new },
     "grep" => -> { Lain::Tools::Grep.new },
+    "git_show" => -> { Lain::Tools::GitShow.new },
     "memory_read" => -> { Lain::Tools::MemoryRead.new(index: Lain::Memory::Index.empty) },
     "ast_search" => -> { Lain::Tools::AstSearch.new },
     "ast_dump" => -> { Lain::Tools::AstDump.new },

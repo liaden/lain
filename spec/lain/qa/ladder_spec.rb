@@ -349,7 +349,7 @@ RSpec.describe Lain::QA::Ladder do
     let(:child_context) { Lain::Context.new(model: "the-session-model", max_tokens: 256) }
     let(:union) do
       Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new,
-                         Lain::Tools::Glob.new, Lain::Tools::Grep.new])
+                         Lain::Tools::Glob.new, Lain::Tools::Grep.new, Lain::Tools::GitShow.new])
     end
 
     around do |example|

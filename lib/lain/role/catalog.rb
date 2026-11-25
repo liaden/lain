@@ -11,7 +11,7 @@ module Lain
     #
     # Attenuation is expressed against tool NAMES, resolved at spawn time against
     # whatever union the seam supplies; a name the union lacks fails loudly then
-    # (through {Toolset#only}), which is the honest place for it -- the catalog
+    # (through `Toolset#only`), which is the honest place for it -- the catalog
     # states intent, the spawn supplies the union.
     module Catalog
       class Unknown < Error; end
@@ -28,8 +28,9 @@ module Lain
         # The reviewer an issue orchestrator hands its reviewing to. It reads
         # and SEARCHES the code it judges, and holds nothing that writes or
         # reaches the network: a review must not edit the tree under it, and
-        # the three reviewers above hold `bash`, which writes.
-        Role.new(name: :reviewer_code, only: %i[read_file list_files glob grep]),
+        # the three reviewers above hold `bash`, which writes. `git_show` reads
+        # another ref, so a spike's logs need no checkout of their own.
+        Role.new(name: :reviewer_code, only: %i[read_file list_files glob grep git_show]),
         # Research walks many files and pages, so it gets a ceiling above the default.
         # Its shell and writer reach only its own kept lease, whether the chat's
         # `subagent` tool or a role skill spawned it.

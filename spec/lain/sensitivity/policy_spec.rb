@@ -17,7 +17,7 @@ module SensitivityPolicySpecSupport
   # a path is in this table.
   DECLARED = { "read_file" => "path", "glob" => "path", "grep" => "path", "list_files" => "path",
                "edit_file" => "path", "write_file" => "path",
-               "ast_search" => "path", "file_symbols" => "path",
+               "ast_search" => "path", "file_symbols" => "path", "git_show" => "path",
                "bash" => "cwd" }.freeze
 
   # The field spellings a path can arrive under, asked of the tool's own

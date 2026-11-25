@@ -50,6 +50,9 @@ module Lain
     #    not.
     class Ledger
       ROOT = "/"
+      # Joins a file's path to a version of it kept apart, such as its blob in a ref. No path holds a NUL, so
+      # no file can spell such a key, and {#forget} on the file reaches every version.
+      SCOPED = "\0"
       ABSOLUTE_CONTRACT = "the ledger is per-RUN and reaches every child, so it has no cwd to resolve against -- " \
                           "resolve the path against the reading worker's cwd first"
 
@@ -210,9 +213,9 @@ module Lain
       def forget(path)
         key = key!(path)
         locked do
-          cleared = (held(key, @declined) | held(key, @lapsed)).size
-          @declined.delete(key)
-          @lapsed.delete(key)
+          keys = [@declined, @lapsed].flat_map(&:keys).uniq.select { _1 == key || _1.start_with?("#{key}#{SCOPED}") }
+          cleared = keys.sum { (held(_1, @declined) | held(_1, @lapsed)).size }
+          [@declined, @lapsed].each { |table| keys.each { table.delete(_1) } }
           cleared
         end
       end

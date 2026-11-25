@@ -690,7 +690,7 @@ RSpec.describe Lain::Tool::Bounds do
                                                "run_skill", "ask_human", "subagent", "grep", "glob",
                                                "list_files", "file_symbols", "test_pattern", "web_search",
                                                "ast_search", "ast_dump", "web_fetch", "epic_review", "epic_status",
-                                               "epic_show")
+                                               "epic_show", "git_show")
     end
 
     it "gives every row the one static figure, with no per-model variation" do

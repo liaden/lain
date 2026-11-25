@@ -82,7 +82,7 @@ module Lain
           @source.nil? || (@source == source && @ledger.equal?(ledger) && @sensitivity.equal?(sensitivity))
         end
 
-        def secret?(path) = !@sensitivity.classify(path).oracle_approvable?
+        def secret?(key) = !@sensitivity.classify(Middleware::RedactSecretReads.file_of(key)).oracle_approvable?
       end
     end
   end

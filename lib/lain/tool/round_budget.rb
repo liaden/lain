@@ -15,7 +15,8 @@ module Lain
     class RoundBudget
       # The second action a withheld result offers, for the tools that have a
       # narrower form of the same call.
-      NARROWER = { "read_file" => "narrower with offset and limit" }.freeze
+      NARROWER = { "read_file" => "narrower with offset and limit",
+                   "git_show" => "narrower with offset and limit, or with a smaller log" }.freeze
       private_constant :NARROWER
 
       # One call of the round: its id, the tool that answered it, and whether

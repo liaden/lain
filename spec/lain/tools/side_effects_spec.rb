@@ -11,6 +11,7 @@ module SideEffectsSpecSupport
     "list_files" => [false, "lists a directory"],
     "glob" => [false, "matches paths without opening them"],
     "grep" => [false, "reads files for a pattern"],
+    "git_show" => [false, "reads a ref's blobs and log through git and writes nothing"],
     "memory_read" => [false, "reads the in-memory index"],
     "file_symbols" => [false, "parses a file it only reads"],
     "ast_search" => [false, "parses files it only reads"],

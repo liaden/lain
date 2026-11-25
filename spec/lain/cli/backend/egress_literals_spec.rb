@@ -81,6 +81,22 @@ RSpec.describe Lain::CLI::Backend::EgressLiterals do
       expect(holder.egress.flagged).to include(first)
     end
 
+    # A ref's blob is ledgered under its own key, and is still the secret path it names.
+    it "moves a human's release of a secret path's blob in a ref from refused to flagged" do
+      holder.bind(secrets, ledger:, sensitivity:)
+      ledger.release(Lain::Middleware::RedactSecretReads.ref_key("/repo/.env", "main"), regions.take(1),
+                     authority: :human)
+
+      expect(refused(first, second)).to eq([false, true])
+    end
+
+    it "still refuses a value a human released from an ordinary path's blob in a ref" do
+      holder.bind(secrets, ledger:, sensitivity:)
+      ledger.release(Lain::Middleware::RedactSecretReads.ref_key("/repo/leak.txt", "main"), regions, authority: :human)
+
+      expect(refused(first, second)).to eq([true, true])
+    end
+
     it "still refuses a value a surface released automatically" do
       holder.bind(secrets, ledger:, sensitivity:)
       ledger.release("/repo/.env", regions, authority: :automatic)

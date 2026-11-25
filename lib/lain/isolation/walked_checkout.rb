@@ -22,6 +22,9 @@ module Lain
         new(dir, shell_out_factory:)
       end
 
+      # @return [String, nil] the nearest directory above this one holding a `.git`, as the pin names it
+      def top = repository_top
+
       private
 
       # Looked for at each command, so a repository made after this object was is seen.

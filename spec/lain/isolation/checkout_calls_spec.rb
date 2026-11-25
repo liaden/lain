@@ -14,8 +14,10 @@ module CheckoutCalls
 
   # path => [call count, reason]; a count that moves either way fails
   ALLOWED = {
-    "lib/lain/isolation/clone/guard.rb" => [1, "the guard is what Checkout.of asks, and it answers a plain " \
-                                               "checkout for a dir outside any clone lain cut"]
+    "lib/lain/isolation/clone/guard.rb" => [2, "the guard is what Checkout.of asks, and it answers a plain " \
+                                               "checkout for a dir outside any clone lain cut; and its " \
+                                               "upstream_checkout opens the store a clone reads from, pinned " \
+                                               "by environment to that git dir, since a clone holds no refs"]
   }.freeze
 
   Call = Data.define(:path, :line)

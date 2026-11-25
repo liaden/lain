@@ -234,6 +234,83 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(content).to eq(ordinary)
       expect(queue.to_a).to be_empty
     end
+
+    # A blob read from a ref is a file's bytes under the path the call names, so it parks as read_file does.
+    it "masks a git_show blob nobody released, after asking for it" do
+      blob = ->(_input, _invocation) { Lain::Tool::Result.ok(one_secret) }
+      shown = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "git_show",
+                                         input: { "ref" => "main", "path" => "settings.txt" })
+
+      content = Sync { dispatch(shown, tool: blob) }.fetch(:result).content
+
+      expect(content).not_to include(api_key)
+      expect(parks.size).to eq(1)
+    end
+  end
+
+  # A ref's blob of a file is ruled on under its own key, so no ruling on it reaches the file, and what the
+  # records name is the file a human knows.
+  describe "a git_show blob of a file" do
+    let(:file) { write("settings.txt", one_secret) }
+
+    def shown(path, content: one_secret, tool_use_id: "tu_1", &answer)
+      blob = ->(_input, _invocation) { Lain::Tool::Result.ok(content) }
+      call = Lain::Effect::ToolCall.new(tool_use_id:, name: "git_show", input: { "ref" => "main", "path" => path })
+      Sync do |task|
+        run = task.async { dispatch(call, tool: blob) }
+        answer&.call(queue)
+        run.wait
+      end
+    end
+
+    it "is masked again without asking once declined, while a read_file of the file still asks" do
+      shown(file) { |q| q.dequeue.deny(surface: "spec") }
+      again = shown(file, tool_use_id: "tu_2").fetch(:result).content
+
+      expect(again).not_to include(api_key)
+      expect(parks.size).to eq(1)
+      read(file, tool_use_id: "tu_3")
+      expect(parks.size).to eq(2)
+      expect(redactions.map(&:key).uniq).to eq([file])
+    end
+
+    it "says it timed out on its next read, while a read_file of the file still asks" do
+      shown(file)
+      again = shown(file, tool_use_id: "tu_2").fetch(:result).content
+
+      expect(again).to include(described_class::Trailer::REASONS.fetch(:timed_out))
+      expect(parks.size).to eq(1)
+      read(file, tool_use_id: "tu_3")
+      expect(parks.size).to eq(2)
+    end
+
+    it "releases the blob and not the file, and its record names the file" do
+      content = shown(file) { approve(queue) }.fetch(:result).content
+
+      expect(content).to eq(one_secret)
+      expect(releases.map(&:path)).to eq([file])
+      read(file, tool_use_id: "tu_2")
+      expect(parks.size).to eq(2)
+    end
+
+    context "when a value lain knows is all it holds" do
+      subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:) }
+
+      let(:secrets) do
+        Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null)
+      end
+      let(:child_env) do
+        Lain::Exec::ChildEnv.new(pass: %w[DATABASE_URL], env: { "DATABASE_URL" => "postgres://app:hunter2xyz@db/app" })
+      end
+
+      it "journals the blob's mask and the file's apart" do
+        known = write("deploy.txt", "pw=hunter2xyz\n")
+        shown(known, content: "pw=hunter2xyz\n")
+        read(known, tool_use_id: "tu_2")
+
+        expect(redactions.map(&:key)).to eq([known, known])
+      end
+    end
   end
 
   describe "the release path" do

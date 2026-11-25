@@ -28,7 +28,7 @@ module Lain
     #
     # **Unless the whole is kept.** What made a head wrong was that it read as
     # the whole, and what made a refusal right was that nothing else was on
-    # offer. A tool handed a {Spill} keeps every byte in a file, so {Spilled}
+    # offer. A tool handed a `Spill` keeps every byte in a file, so {Spilled}
     # hands back a head that says in its own last line how much of how many it
     # is and where the rest is: a head that names the whole never reads as it.
     # A tool with no spill still refuses.
@@ -228,7 +228,8 @@ module Lain
         "web_fetch" => RESULT_BYTES,
         "epic_review" => RESULT_BYTES,
         "epic_status" => RESULT_BYTES,
-        "epic_show" => RESULT_BYTES
+        "epic_show" => RESULT_BYTES,
+        "git_show" => RESULT_BYTES
       }.freeze
 
       # The disclosing shape: cap the rows, say so in the rows.
@@ -418,7 +419,7 @@ module Lain
         # since bytes the result block would refuse are still in the file.
         #
         # @param head [String] the first bytes of the whole, as many as the ceiling
-        # @param size [Integer] the whole's size
+        # @param size [Integer] bytes the tool produced, counted past what was kept
         # @param kept [Integer] the bytes the file holds
         # @param path [String, nil] the file, or nil when nothing could be kept
         # @param beside [String] what leads the result, such as an exit status
@@ -431,7 +432,7 @@ module Lain
         end
 
         # @param shown [Integer] the bytes of the head the result shows
-        # @param size [Integer] the whole's size
+        # @param size [Integer] bytes the tool produced, counted past what was kept
         # @param kept [Integer] the bytes the file holds
         # @param path [String, nil] the file, or nil when nothing could be kept
         # @param unkept [String, nil] why nothing could be kept, when it is known

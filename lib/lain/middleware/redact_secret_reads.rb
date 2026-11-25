@@ -91,7 +91,7 @@ module Lain
       # returns file bytes under some other name is unguarded by design until it
       # earns a place here. `bash` is masked as {COMMAND_TOOLS} and never parks:
       # what file `cat` read is the path boundary's question.
-      GUARDED_TOOLS = Set["read_file"].freeze
+      GUARDED_TOOLS = Set["read_file", "git_show"].freeze
 
       COMMAND_TOOLS = Set["bash"].freeze
       OUTPUT_TRAILER = "%<count>d %<noun>s masked in this command's output%<prior>s; " \
@@ -116,6 +116,22 @@ module Lain
       # The key a guarded tool names its file under. Named rather than inline
       # because {TEXT} above is a different string that happens to look related.
       PATH_INPUT = "path"
+
+      # The tools whose path names a file in a ref, beside the input that names the ref. Such a blob is not
+      # the working tree's file, so its regions are ruled on under their own ledger key and cannot reconcile
+      # away a release made for that file.
+      REF_INPUTS = { "git_show" => "ref" }.freeze
+
+      REF_SEPARATOR = ::Lain::Sensitivity::Ledger::SCOPED
+
+      # @param path [String] absolute
+      # @param ref [String]
+      # @return [String] the ledger key a blob of `path` in `ref` is ruled on under
+      def self.ref_key(path, ref) = "#{path}#{REF_SEPARATOR}#{ref}"
+
+      # @param key [String] a ledger key
+      # @return [String] the file it is for, which is what a path's sensitivity is judged by
+      def self.file_of(key) = key.partition(REF_SEPARATOR).first
 
       # The queue an unattended run does not wire. `--non-interactive` is its only
       # caller: {CLI::Switchboard#approvals} is nil there, and the gate of the same
@@ -201,10 +217,11 @@ module Lain
         freeze
       end
 
-      Withheld = Data.define(:session, :path, :scan, :unreleased, :shown)
+      Withheld = Data.define(:session, :path, :key, :scan, :unreleased, :shown)
 
       # What one masking decision needs to carry, so the collaborators it touches
-      # do not become five parameters on every method.
+      # do not become five parameters on every method. `path` is the file, for
+      # everything a human or the record reads; `key` is the ledger's.
       class Withheld
         # A known value inside a masked region shares its placeholder, so slots are counted, not finds.
         def found = released + scan.placeholders(unreleased, shown)
@@ -278,7 +295,7 @@ module Lain
         # nobody looked at, and re-prompt for them forever after.
         return unreadable(carried, effect) unless scan.readable?
 
-        withheld = withheld_in(carried, path, scan)
+        withheld = withheld_in(carried, path, ledger_key(effect, path), scan)
         return carried unless withheld.masks?
 
         why = remembered(withheld)
@@ -401,9 +418,9 @@ module Lain
       # never scanned in part, and there is no size cap. So a scan that reaches
       # the ledger has by construction seen every byte, which is what makes the
       # reconcile inside `outstanding` sound.
-      def withheld_in(carried, path, scan)
-        Withheld.new(session: session_of(carried), path:, scan:, shown: [],
-                     unreleased: @ledger.outstanding(path, scan.regions, complete: true))
+      def withheld_in(carried, path, key, scan)
+        Withheld.new(session: session_of(carried), path:, key:, scan:, shown: [],
+                     unreleased: @ledger.outstanding(key, scan.regions, complete: true))
       end
 
       # ABSOLUTE, resolved against the READING WORKER's cwd and never the
@@ -416,6 +433,11 @@ module Lain
       end
 
       def session_of(carried) = carried.fetch(:context) || Session::Null.instance
+
+      def ledger_key(effect, path)
+        field = REF_INPUTS[effect.name]
+        field ? self.class.ref_key(path, effect.input[field]) : path
+      end
 
       # Judged from the reading worker's base, as the gate judges the same path.
       def lockfile(carried)
@@ -434,7 +456,7 @@ module Lain
       # would have released. Two sibling fibers can both park for the same digests
       # (the check and the record sit either side of the await), which costs one
       # extra prompt and nothing else.
-      def declined?(withheld) = withheld.unreleased.all? { @ledger.declined?(withheld.path, _1) }
+      def declined?(withheld) = withheld.unreleased.all? { @ledger.declined?(withheld.key, _1) }
 
       # Why a read is masked without asking, or nil when it must ask.
       def remembered(withheld)
@@ -445,7 +467,7 @@ module Lain
         (lapsed?(withheld) ? :timed_out : :declined) if declined?(withheld)
       end
 
-      def lapsed?(withheld) = withheld.unreleased.all? { @ledger.lapsed?(withheld.path, _1) }
+      def lapsed?(withheld) = withheld.unreleased.all? { @ledger.lapsed?(withheld.key, _1) }
 
       # The await is the only place in this class that can be unwound from
       # outside, and the read-set is already wrong when it is.
@@ -475,7 +497,7 @@ module Lain
               elsif settled.postponed? then :postponed
               else :declined
               end
-        @ledger.lapse(withheld.path, withheld.unreleased) if why == :timed_out
+        @ledger.lapse(withheld.key, withheld.unreleased) if why == :timed_out
         mask(carried, effect, withheld, why)
       ensure
         withheld.session.record_withheld(Session::Withheld::Source.file(withheld.path)) unless decided
@@ -489,7 +511,7 @@ module Lain
       # a secret was sent: the decision record names no file and no count, and a
       # {Telemetry::SourceMasked} would resume the file as masked.
       def release(carried, effect, withheld, settled)
-        @ledger.release(withheld.path, withheld.unreleased, authority: settled.authority)
+        @ledger.release(withheld.key, withheld.unreleased, authority: settled.authority)
         record(Telemetry::ReadReleased) do
           Telemetry::ReadReleased.new(tool_use_id: effect.tool_use_id, path: withheld.path,
                                       regions: withheld.unreleased.length, requester: settled.requester,
@@ -513,7 +535,7 @@ module Lain
           record(Telemetry::SourceMasked) { redaction(effect, withheld) }
           record_over_masked(effect, withheld.unreleased)
         end
-        @ledger.decline(withheld.path, withheld.unreleased) unless why == :postponed
+        @ledger.decline(withheld.key, withheld.unreleased) unless why == :postponed
         carried.merge(result: masked_read(withheld, why))
       end
 
@@ -525,7 +547,7 @@ module Lain
 
       # A known value is never ruled on, so the ledger cannot say whether its mask is news.
       def transition?(withheld)
-        withheld.unreleased.empty? ? @known_masked.add?(withheld.path) : !declined?(withheld)
+        withheld.unreleased.empty? ? @known_masked.add?(withheld.key) : !declined?(withheld)
       end
 
       # `complete: false`, because a row is a partial view: a complete reconcile

@@ -49,6 +49,13 @@ RSpec.describe Lain::Role::Catalog do
     end
   end
 
+  describe "the code reviewer" do
+    it "reads and searches the tree, and reads other refs through git_show, with nothing that writes" do
+      expect(described_class.fetch(:reviewer_code).only).to contain_exactly(:read_file, :list_files, :glob, :grep,
+                                                                            :git_show)
+    end
+  end
+
   describe "the researcher" do
     it "searches the tree beside reading and fetching" do
       expect(described_class.fetch(:researcher).only).to include(:grep, :glob, :read_file, :list_files)

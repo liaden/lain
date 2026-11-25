@@ -304,7 +304,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     # exact match is what makes the negative mean something.
     it "attenuates the child from the floor, never from the main agent's own set" do
       full = toolset_build.build(recorder, ask_human:)
-      floor = Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name)
+      floor = Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name) + %w[git_show]
 
       inherited = full.fetch("subagent").attenuates_from.names
 
@@ -525,7 +525,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       # conversation nobody is watching.
       it "appends the epic's tools where a child cannot inherit them" do
         full = toolset_build.build(recorder, ask_human:)
-        floor = Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name)
+        floor = Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name) + %w[git_show]
 
         expect(full.fetch("request_review")).to be(review_tool)
         expect(full.fetch("subagent").attenuates_from.names).to match_array(floor)
@@ -1007,12 +1007,12 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           expect(chat_subagent.roles).to eq(%w[researcher reviewer_code])
         end
 
-        it "gives the reviewer only the four read tools" do
+        it "gives the reviewer only the four read tools and git_show" do
           spawn_reviewer
 
           # ask_human is the question channel every attended child is given, not a capability of the role
           expect(provider.requests.first.tools.map { |tool| tool.fetch("name") } - %w[ask_human])
-            .to match_array(%w[read_file list_files glob grep])
+            .to match_array(%w[read_file list_files glob grep git_show])
         end
 
         it "reads a file in the epic home with no approval asked" do
@@ -1916,7 +1916,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
        :seam do
       toolset_build.build(recorder, ask_human:)
       epic = issue_epic
-      floor = Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name)
+      floor = Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name) + %w[git_show]
 
       expect(epic.policy.only).to eq(orchestrator.spawn_policy.only)
       expect(Lain.live(epic.seam.holder).depth).to eq(2)
@@ -1993,7 +1993,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       spawner = issue_epic.attenuates_from.fetch("subagent")["dev"]
 
       expect(spawner.policy.only).to eq(dev.spawn_policy.only)
-      expect(spawner.attenuates_from.names).to match_array(Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name))
+      expect(spawner.attenuates_from.names)
+        .to match_array(Lain::CLI::Wiring::BaseTools.build(recorder).map(&:name) + %w[git_show])
     end
 
     # The orchestrator names each child's role: dev implements, reviewer_code

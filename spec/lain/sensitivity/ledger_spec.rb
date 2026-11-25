@@ -710,6 +710,19 @@ RSpec.describe Lain::Sensitivity::Ledger do
               ledger.declined?(other_path, one.first)]).to eq([false, false, true])
     end
 
+    # A blob of the file in a ref is ruled on under its own key, and /release names the file.
+    it "forgets the declines of the file's blobs in a ref too, and no other file's" do
+      blob = "#{path}#{described_class::SCOPED}main"
+      near = "#{path}.bak#{described_class::SCOPED}main"
+      ledger.decline(blob, one)
+      ledger.lapse(blob, one)
+      ledger.decline(near, one)
+
+      expect(ledger.forget(path)).to eq(1)
+      expect([ledger.declined?(blob, one.first), ledger.lapsed?(blob, one.first),
+              ledger.declined?(near, one.first)]).to eq([false, false, true])
+    end
+
     it "counts a lapse on one region and a decline on another as 2" do
       ledger.lapse(path, [two.first])
       ledger.decline(path, [two.last])

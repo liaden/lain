@@ -36,7 +36,19 @@ module Lain
           @root = root
           @shell_out_factory = shell_out_factory
           @git = WalkedCheckout.of(repo_root, shell_out_factory:)
+          @paths = paths
           @pins = "#{PINS}/#{paths.project_hash(root)}"
+        end
+
+        # A clone kept aside sits in its lease root's `retained/`, and its pin is still keyed by that root.
+        #
+        # @param path [String] a clone lain cut, kept aside or not
+        # @param paths [Paths]
+        # @return [String] the ref upstream holds the clone's cut commit under
+        def self.pin_of(path, paths: Paths.new)
+          dir = File.dirname(path)
+          root = File.basename(dir) == Worktree::RETAINED ? File.dirname(dir) : dir
+          "#{PINS}/#{paths.project_hash(root)}/#{File.basename(path)}"
         end
 
         # @return [String] upstream, the repository every lease is cut from
@@ -219,7 +231,7 @@ module Lain
           failed
         end
 
-        def pin(path) = "#{@pins}/#{File.basename(path)}"
+        def pin(path) = self.class.pin_of(path, paths: @paths)
 
         def repin(from, to)
           held = @git.target(pin(from))

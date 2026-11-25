@@ -73,6 +73,53 @@ RSpec.describe Lain::Isolation::Clone::Guard, :seam do
     end
   end
 
+  describe ".upstream_checkout" do
+    # Upstream's own config is read too, so the pins are what keep its fsmonitor and a planted commondir out.
+    it "runs git in upstream's git dir, pinned by environment, with fsmonitor off" do
+      main = seeded(File.join(@base, "main"))
+      calls = []
+      spy = lambda do |*argv, environment: {}, **options|
+        calls << [argv, environment]
+        Lain::Shell::Out.new(*argv, environment:, **options)
+      end
+      git = File.join(main, ".git")
+
+      described_class.upstream_checkout(cut(main), shell_out_factory: spy).run("rev-parse", "HEAD")
+
+      argv, environment = calls.first
+      expect(argv.each_cons(2)).to include(["-c", "core.fsmonitor=false"])
+      expect(environment).to include("GIT_DIR" => git, "GIT_COMMON_DIR" => git)
+    end
+  end
+
+  describe ".cut_commit" do
+    let(:main) { seeded(File.join(@base, "main")) }
+    let(:root) { File.join(Lain::Paths.new.state_home, "worktrees", Lain::Paths.new.project_hash(main)) }
+    let(:registry) do
+      Lain::Isolation::Clone::Registry.new(repo_root: main, root:, shell_out_factory: Lain::Shell::Out.public_method(:new))
+    end
+    let(:tip) { SeedRepo.git(main, "rev-parse", "HEAD").stdout.strip }
+
+    before do
+      FileUtils.mkdir_p(File.join(root, "retained"))
+      raise "not cut" unless Lain::Shell::Out.ok?(registry.add(File.join(root, "a"), tip, reason: "spec"))
+    end
+
+    after { FileUtils.rm_rf(root) }
+
+    it "answers the commit a clone was cut at" do
+      expect(described_class.cut_commit(File.join(root, "a"))).to eq(tip)
+    end
+
+    # A retained clone sits one directory deeper, and its pin is still keyed by the lease root.
+    it "answers it for a clone kept aside in retained/" do
+      aside = File.join(root, "retained", "a-1")
+      raise "not moved" unless Lain::Shell::Out.ok?(registry.move(File.join(root, "a"), aside))
+
+      expect(described_class.cut_commit(aside)).to eq(tip)
+    end
+  end
+
   describe "a tampered clone's refusal" do
     it "is one sentence whether a guarded checkout, the registry or the guard is asked" do
       main = seeded(File.join(@base, "main"))

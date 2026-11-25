@@ -301,11 +301,11 @@ module Lain
         def build(recorder, ask_human:, stops: [])
           spill.sweep
           base = capability_floor(recorder)
-          @role_spawn = role_spawn_seam(base)
+          @floor = children_floor(base)
+          @role_spawn = role_spawn_seam(@floor)
           @docent = Lain::Review::Docent::Answerer.new(spawn: @role_spawn)
-          @floor = base
           submitter = EpicSubmit.in_chat(**@in_chat, asker: ask_human, role_spawn: @role_spawn)
-          Lain::Toolset.new(base.to_a + [chat_subagent(base).restore(stops), ask_human, run_skill, session_usage] +
+          Lain::Toolset.new(base.to_a + [chat_subagent(@floor).restore(stops), ask_human, run_skill, session_usage] +
                             epic.tools(submitter:, critique: document_critique))
         end
 
@@ -430,6 +430,10 @@ module Lain
                                                       search: Lain::Config.search(root: @root,
                                                                                   paths: @in_chat.fetch(:paths))))
         end
+
+        # What a child attenuates from: the floor and the reads only a role names. The chat reaches
+        # another ref through bash, so its own set, and the request every recording pins, stay as they were.
+        def children_floor(base) = Lain::Toolset.new(base.to_a + [Lain::Tools::GitShow.new])
 
         def bash_exec = Lain::Exec::Priming.over(@arms.sandboxed? ? confined(@exec) : @exec, snapshots:)
 

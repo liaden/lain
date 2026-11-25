@@ -101,12 +101,15 @@ module Lain
         # what it found there, so each is a `read_file` with a query attached.
         "ast_search" => "path",
         "file_symbols" => "path",
+        # A path in a ref rather than on disk, judged as read_file's is: by its
+        # name, and by where that name lands on disk, the stricter verdict winning.
+        "git_show" => "path",
         "bash" => "cwd"
       }.freeze
 
       # The tools above that only read what their path names, and so the ones
       # a confined child may run anywhere in its scope and nowhere else unasked.
-      READ_TOOLS = %w[read_file glob grep list_files ast_search file_symbols].freeze
+      READ_TOOLS = %w[read_file glob grep list_files ast_search file_symbols git_show].freeze
 
       # A file a sandbox hides from a call, and the verdict reason that hid it.
       Mask = Data.define(:path, :reason)

@@ -137,6 +137,30 @@ module Lain
           git && (File.basename(git) == ".git" ? File.dirname(git) : git)
         end
 
+        # The repository a clone lain cut reads its objects from, as a checkout of that store's git dir alone.
+        # A clone holds no refs, so a ref the clone's reader names is resolved there. Pinned by environment,
+        # as `Guarded` pins the clone's own, and with fsmonitor off, since upstream's config is read too.
+        #
+        # @param root [String] a clone lain cut
+        # @param shell_out_factory [#call]
+        # @return [Checkout, nil] nil for anything lain did not cut or a record naming no store
+        def self.upstream_checkout(root, shell_out_factory: Shell::Out.public_method(:new))
+          objects = upstream_objects(root).first
+          return unless objects
+
+          git = File.dirname(objects)
+          Checkout.new(git, shell_out_factory:, pins: Checkout::FSMONITOR_OFF,
+                            env: { "GIT_DIR" => git, "GIT_COMMON_DIR" => git })
+        end
+
+        # @param root [String] a clone lain cut
+        # @param paths [Paths] keys the lease root's pins, as {Registry} keys them
+        # @return [String, nil] the commit lain cut the clone at, from the pin upstream holds for it
+        def self.cut_commit(root, paths: Paths.new)
+          answer = upstream_checkout(root)&.run("rev-parse", "--verify", "--quiet", Registry.pin_of(root, paths:))
+          answer.stdout.strip if answer && Shell::Out.ok?(answer)
+        end
+
         # Read from lain's record, never from the clone's alternates file,
         # which a call may have written.
         #
