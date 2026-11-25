@@ -43,8 +43,8 @@ end
 # runs read, the mise ruby and cargo, the real sandbox.
 RSpec.describe "A project's own tests inside the workspace profile", :seam do
   around do |example|
-    # A short name: the fence test binds a Unix socket beneath the call's TMPDIR, and SUN_LEN is 108 bytes.
-    Dir.mktmpdir("w") do |dir|
+    # Under /tmp, not TMPDIR: the fence test binds a Unix socket beneath the lease, and SUN_LEN is 108 bytes.
+    Dir.mktmpdir("w", "/tmp") do |dir|
       @lease = File.realpath(dir)
       leased.each { |entry| FileUtils.cp_r(File.join(source, entry), @lease) }
       FileUtils.mkdir_p([File.join(@lease, "tmp"), File.join(@lease, "target")])

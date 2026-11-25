@@ -351,8 +351,6 @@ Added 2026-11-20, from the round 30 fix run. Each was red once and green on a re
 
 Not a flake, from the same run, and fixed in it: `Lain::CLI::Wiring` "sends a finished agent's notice after the delay, through the terminal and the feed" was red whenever the runner sat in kitty, because the notifier picks its escape from `KITTY_WINDOW_ID` and `TERM_PROGRAM` in the real `ENV`. `spec/support/terminal_env.rb` now drops both before the suite, and a spec that wants a terminal stubs `ENV`. A red under that name again is a regression.
 
-Not a flake, from the same run: `A project's own tests inside the workspace profile passes the fence crate's tests, skipping only what the kernel's Landlock ABI cannot enforce` fails with "path must be shorter than SUN_LEN" when `TMPDIR` is long, because the fence's socket lives under it. Keep `TMPDIR` short (`$HOME/tmp/lain/<short>`) before reading that red as a regression.
-
 Not flakes, from the same run, and fixed in it:
 
 - `Lain::Bench::ApprovalReplay the disk is never asked while a call of any tool the replay holds is re-decided at any level` was red 3 of 3 on the base at seed 37921: the first I18n lookup loaded its locale files inside the disk guard. The guard now warms I18n first.
