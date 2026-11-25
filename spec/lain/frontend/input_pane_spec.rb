@@ -1421,12 +1421,16 @@ RSpec.describe Lain::Frontend::InputPane do
 
     context "with a prompt drawn by the line editor" do
       # Reline reads the terminal it was pointed at, so the pane's PTY is made its
-      # input and output for the example and the runner's put back after.
+      # input and output for the example and the runner's put back after. Reline traps CONT and
+      # WINCH while it reads, and the pane thread dies with that read pending, so they are put back too.
       around do |example|
         saved = [Reline.core.io_gate.instance_variable_get(:@input), Reline.core.output]
+        traps = %w[CONT WINCH].to_h { |name| [name, Signal.trap(name, "SYSTEM_DEFAULT")] }
+        traps.each { |name, handler| Signal.trap(name, handler || "SYSTEM_DEFAULT") }
         example.run
       ensure
         Reline.input, Reline.output = saved
+        traps&.each { |name, handler| Signal.trap(name, handler || "SYSTEM_DEFAULT") }
         @pty&.each(&:close)
       end
 

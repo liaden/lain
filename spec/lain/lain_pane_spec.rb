@@ -259,15 +259,23 @@ RSpec.describe "exe/lain-pane", :seam do
     skip "this host cannot fork" unless Process.respond_to?(:fork)
     root = install("ours")
     ran = File.join(@dir, "ran")
+    worker = Process.pid
+    # A CONT handler another spec left in this worker, which the spawner's fork inherits; so the
+    # spawner is held on a latch, never by STOP and CONT.
+    left_behind = Signal.trap("CONT") { exit unless Process.pid == worker }
+    held, release = IO.pipe
     # A program that outlives a hang-up, as a chat that closes gracefully does, so only never starting it holds.
-    spawner, daemon = real_spawner(root, ->(argv) { File.write(ran, "") if argv == ["x"] },
-                                   setup: -> { Signal.trap("HUP", "IGNORE") })
-    Process.kill(:STOP, spawner)
+    setup = lambda do
+      Signal.trap("HUP", "IGNORE")
+      held.read(1)
+    end
+    spawner, daemon = real_spawner(root, ->(argv) { File.write(ran, "") if argv == ["x"] }, setup:)
+    held.close
 
     reader, _writer, pid = PTY.spawn(env, RbConfig.ruby, client, sock, "--", lain_of(root), "x")
     status = Timeout.timeout(patience) { Process.wait2(pid).last }
     out = drained(reader)
-    Process.kill(:CONT, spawner)
+    release.write(".")
     2.times do
       run_answered_by(daemon, spawner, status)
     end
@@ -275,5 +283,8 @@ RSpec.describe "exe/lain-pane", :seam do
     reader.close
 
     expect([out.strip, status.exitstatus, File.exist?(ran)]).to eq(["fallback x", 0, false])
+  ensure
+    Signal.trap("CONT", left_behind) if left_behind
+    release&.close
   end
 end
