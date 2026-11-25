@@ -110,6 +110,8 @@ module Lain
       #   spec completes against a fixture tree rather than the real cwd.
       #   Only the sources are injectable, not the {Completion} around them:
       #   the theme and the screen are this class's to hand over
+      # @param after [#call] `after.call(delay) { ... }` runs the block once `delay` seconds have
+      #   passed; injectable so a spec passes the start delay without waiting for it
       # @param alternate_screen [Boolean] whether {#run} draws on the terminal's
       #   alternate screen; false leaves the answer in the scrollback on exit
       def initialize(channel:, output: $stdout, input: NoKeys, pastel: Pastel.new(enabled: output.tty?),
@@ -118,21 +120,19 @@ module Lain
                      clock: RunClock::MONOTONIC,
                      state_path: ProjectDir.new.state_path,
                      wall_clock: -> { Time.now }, layers: NO_LAYERS, tmux: TmuxMessage.new,
-                     completion_sources: Completion::Sources.new, alternate_screen: true)
+                     completion_sources: Completion::Sources.new, alternate_screen: true,
+                     after: LongCalls::Timer.new)
         @channel = channel
+        @calls = LongCalls.new(after:) { |event| print_decorated(Decorators::ToolCalled.new(event, running: true)) }
         @alternate_screen = alternate_screen
         @output = output
         @pastel = pastel
         @theme = theme
-        @layers = layers
         build_prompt_stack(prompt_renderer:, history_path:)
-        @countdown = Countdown.new(output:, input:, pastel:, clock:)
-        @indicator = indicator_on(@countdown, clock:)
-        @bell = Bell.new(output:, layers:, tmux: written_by(@countdown, tmux))
+        build_writers(input:, clock:, tmux:, layers:)
         @wall_clock = wall_clock
         @warmth = Warmth.new(path: state_path, clock: wall_clock)
         @inbox = inbox_on(output:, pastel:, wall_clock:)
-        @notes = Notes.new(output:, writer: @countdown)
         # Built here, CLAIMED in #run: constructing a TTY must not rebind the
         # human's keys. Draws through {Countdown#draw}, the existing owner of
         # writing to the screen while the prompt is live.
@@ -169,6 +169,7 @@ module Lain
         # After the renderer joins (no concurrent writer left) and before the
         # screen flips back: a block that raised mid-countdown must never
         # leave the terminal raw (see Countdown's window lifecycle).
+        @calls.clear
         @countdown.stop
         @indicator.stop
         exit_alternate_screen if @alternate_screen
@@ -543,12 +544,25 @@ module Lain
       def render(event)
         @indicator.start if working?(event)
         @indicator.stop if event.is_a?(Telemetry::AskSettled)
+        track_call(event)
         decorator = Decorators.for(event)
-        rendered = decorator&.render(@theme)
-        @indicator.clear unless rendered.nil?
-        rendered = stamp(rendered) if decorator&.stamped? && !rendered.nil?
-        @countdown.print_above(fitted(rendered, decorator), line_shaped: decorator.line_shaped?) unless rendered.nil?
+        print_decorated(decorator) if decorator
         ring_for(decorator)
+      end
+
+      def track_call(event)
+        return unless event.is_a?(Telemetry::ToolCalled)
+
+        event.phase == "start" ? @calls.start(event) : @calls.finish(event)
+      end
+
+      def print_decorated(decorator)
+        rendered = decorator.render(@theme)
+        return if rendered.nil?
+
+        @indicator.clear
+        rendered = stamp(rendered) if decorator.stamped?
+        @countdown.print_above(fitted(rendered, decorator), line_shaped: decorator.line_shaped?)
       end
 
       def ring_for(decorator)
@@ -671,6 +685,16 @@ module Lain
       def build_prompt_stack(prompt_renderer:, history_path:)
         @composer = PromptComposer.new(theme: @theme, renderer: prompt_renderer, notify: method(:render_warning))
         @history = History.new(path: history_path, notify: method(:render_warning))
+      end
+
+      # Everything that writes to the screen from beside the editor, sharing the one
+      # {Countdown} so none of them tears the status line.
+      def build_writers(input:, clock:, tmux:, layers:)
+        @layers = layers
+        @countdown = Countdown.new(output: @output, input:, pastel: @pastel, clock:)
+        @indicator = indicator_on(@countdown, clock:)
+        @bell = Bell.new(output: @output, layers:, tmux: written_by(@countdown, tmux))
+        @notes = Notes.new(output: @output, writer: @countdown)
       end
 
       # Durable history: write-through on each kept line rather

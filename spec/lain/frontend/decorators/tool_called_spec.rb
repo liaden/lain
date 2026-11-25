@@ -11,13 +11,17 @@ RSpec.describe Lain::Frontend::Decorators::ToolCalled do
 
   def rendered(**over) = described_class.new(record(**over)).render(theme)
 
-  it "names the tool and its summary when the call starts" do
-    expect(rendered).to eq("▸ [01ab] edit_file lib/a.rb")
+  it "prints nothing when the call starts, since the finish line says it all" do
+    expect(rendered).to be_nil
+  end
+
+  it "names the call and says it is running when asked to announce a long call" do
+    expect(described_class.new(record, running: true).render(theme)).to eq("▸ [01ab] edit_file lib/a.rb … running")
   end
 
   it "leads with the agent's label when the call names one" do
-    expect(rendered(who: "m0-review", tool: "grep", summary: "pattern in docs/m0-findings.md"))
-      .to eq("m0-review ▸ [01ab] grep pattern in docs/m0-findings.md")
+    expect(rendered(phase: "end", outcome: "ok", seconds: 0.4, who: "m0-review", tool: "grep", summary: "pattern"))
+      .to eq("m0-review ▸ [01ab] grep pattern  ok 400ms")
   end
 
   it "adds the outcome and the time when the call ends" do
@@ -47,9 +51,10 @@ RSpec.describe Lain::Frontend::Decorators::ToolCalled do
 
   it "paints the line with the tool_header token" do
     pastel = Pastel.new(enabled: true)
-    painted = described_class.new(record).render(Lain::Frontend::Theme.new(pastel:, tokens:, detect: -> { 16 }))
+    theme = Lain::Frontend::Theme.new(pastel:, tokens:, detect: -> { 16 })
+    painted = described_class.new(record(phase: "end", outcome: "ok", seconds: 0.4)).render(theme)
 
-    expect(painted).to eq(pastel.decorate("▸ [01ab] edit_file lib/a.rb", :bold))
+    expect(painted).to eq(pastel.decorate("▸ [01ab] edit_file lib/a.rb  ok 400ms", :bold))
   end
 
   it "is one stamped, whole line" do

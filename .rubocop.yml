@@ -433,6 +433,7 @@ ThreadSafety/NewThread:
     - "lib/lain/frontend/neovim/rpc_thread.rb"
     - "lib/lain/frontend/tty.rb"
     - "lib/lain/frontend/tty/indicator.rb"
+    - "lib/lain/frontend/tty/long_calls.rb"
     - "lib/lain/gateway/server.rb"
     - "lib/lain/provider/http/streaming/faraday_handlers.rb"
     - "lib/lain/review/queue/pending.rb"

@@ -48,6 +48,56 @@ RSpec.describe Lain::Frontend::TTY do
     Reline.core.config.reset_variables
   end
 
+  describe "a tool call's lines" do
+    let(:timers) { [] }
+    let(:tty) do
+      described_class.new(channel:, output:, input:, alternate_screen: false,
+                          after: ->(delay, &fire) { timers << [delay, fire] })
+    end
+
+    def call_event(phase, **over)
+      ended = phase == "end"
+      Lain::Telemetry::ToolCalled.new(tool_use_id: "toolu_7ntz", tool: "bash", summary: "cargo test", phase:,
+                                      outcome: ("ok" if ended), seconds: (0.4 if ended), **over)
+    end
+
+    def show(event)
+      channel.push(event)
+      tty.drain_and_render
+    end
+
+    def rows = output.string.lines.map { |row| row.sub(/\A\S+ /, "").chomp }
+
+    it "prints only the finish line for a call that ends before the start delay" do
+      show(call_event("start"))
+      show(call_event("end"))
+      timers.map(&:last).each(&:call)
+
+      expect(rows).to eq(["▸ [7ntz] bash cargo test  ok 400ms"])
+    end
+
+    it "waits 2 seconds before saying a call is running" do
+      show(call_event("start"))
+
+      expect(timers.map(&:first)).to eq([2])
+    end
+
+    it "prints a running line for a call still open at the delay, then the finish line" do
+      show(call_event("start"))
+      timers.map(&:last).each(&:call)
+      show(call_event("end"))
+
+      expect(rows).to eq(["▸ [7ntz] bash cargo test … running", "▸ [7ntz] bash cargo test  ok 400ms"])
+    end
+
+    it "says nothing for a call still open when the chat has shut down" do
+      tty.run { show(call_event("start")) }
+      timers.map(&:last).each(&:call)
+
+      expect(rows).to eq([])
+    end
+  end
+
   # What production actually announces and lists -- a whole Question::Set
   # wearing the one clamped line the inbox rows show
   # (Tools::AskHuman::Announcement). A bare String is still legal on both
