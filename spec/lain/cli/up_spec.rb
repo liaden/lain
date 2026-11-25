@@ -141,12 +141,61 @@ RSpec.describe Lain::CLI::Up do
     end
 
     describe "recording the herdr pane" do
+      let(:holder_answer) { FakeShellOut.new(1, '{"error":{"code":"agent_not_found"}}', "") }
+      let(:herdr_calls) { [] }
+      let(:up) do
+        asked = lambda do |*argv, **kwargs|
+          next Lain::Shell::Out.new(*argv, **kwargs) unless argv.first == "/opt/herdr"
+
+          herdr_calls << [argv, kwargs[:environment]]
+          holder_answer
+        end
+        described_class.new(session:, socket:, state_path:, chat_preflight: no_preflight, shell_out_factory: asked,
+                            chat_command: "sleep 30")
+      end
+
+      def pane_environment
+        chat = tmux("show-options", "-v", "-t", session, Lain::CLI::Up::Panes::CHAT)
+        pid = tmux("display-message", "-p", "-t", chat, "\#{pane_pid}")
+        File.read("/proc/#{pid}/environ").split("\0")
+      end
+
       def herdr_env(pane)
         { "HERDR_ENV" => "1", "HERDR_BIN_PATH" => "/opt/herdr", "HERDR_PANE_ID" => pane,
           "HERDR_SOCKET_PATH" => "/run/herdr.sock" }
       end
 
       def recorded = tmux("show-options", "-v", "-t", session, Lain::Herdr::Target::OPTION)
+
+      context "when herdr reports the pane held by an agent" do
+        let(:holder_answer) { FakeShellOut.new(0, "", '{"result":{"agent":{"agent":"claude"}}}') }
+
+        it "records nothing" do
+          up.call(env: herdr_env("w1:p3"))
+
+          expect(recorded).to be_empty
+        end
+
+        it "clears a record an earlier launch left behind" do
+          up.call(env: {})
+          tmux("set-option", "-t", session, Lain::Herdr::Target::OPTION,
+               '{"bin":"/opt/herdr","pane":"w1:p3","socket":"/s"}')
+          up.call(env: herdr_env("w1:p3"))
+
+          expect(recorded).to be_empty
+        end
+      end
+
+      context "when herdr gives no readable answer" do
+        let(:holder_answer) { FakeShellOut.new(1, "", "") }
+
+        it "records nothing and says so in the launch report" do
+          report = up.call(env: herdr_env("w1:p3"))
+
+          expect(recorded).to be_empty
+          expect(report.warnings).to include(a_string_matching(/herdr did not answer/))
+        end
+      end
 
       it "records the pane, binary and socket when it creates the cockpit from a herdr pane" do
         up.call(env: herdr_env("w1:p3"))
@@ -189,10 +238,33 @@ RSpec.describe Lain::CLI::Up do
         expect(Lain::Herdr::Target.from_option(recorded).pane).to eq("w1:p3")
       end
 
-      it "starts its tmux server with no HERDR_ name in the environment" do
+      it "asks herdr who holds the pane, on the pane's own server" do
         up.call(env: herdr_env("w1:p3"))
 
+        expect(herdr_calls).to eq([[%w[/opt/herdr agent get w1:p3], { "HERDR_SOCKET_PATH" => "/run/herdr.sock" }]])
+      end
+
+      it "asks herdr about the pane even when the launch inherits TMUX" do
+        up.call(env: herdr_env("w1:p3").merge("TMUX" => "/tmp/outer,1,0"))
+
+        expect(Lain::Herdr::Target.from_option(recorded).pane).to eq("w1:p3")
+      end
+
+      it "starts its tmux server with no HERDR_ name in the environment" do
+        with_env(herdr_env("w1:p3")) { up.call(env: ENV.to_h) }
+
         expect(tmux("show-environment", "-g").lines.grep(/\AHERDR_/)).to be_empty
+        expect(pane_environment.grep(/\AHERDR_/)).to be_empty
+      end
+
+      it "keeps HERDR_ names out of its panes on a running server without touching the global environment" do
+        with_env(herdr_env("w1:p3")) do
+          system("tmux", "-L", socket, "-f", File::NULL, "new-session", "-d", "-s", "control")
+          up.call(env: ENV.to_h)
+        end
+
+        expect(pane_environment.grep(/\AHERDR_/)).to be_empty
+        expect(tmux("show-environment", "-g").lines.grep(/\AHERDR_PANE_ID=w1:p3/)).not_to be_empty
       end
     end
 
@@ -1440,7 +1512,7 @@ RSpec.describe Lain::CLI::Up do
       report = with_env("OLLAMA_API_KEY" => nil) { run_up(calls) }
 
       expect(report.warnings).to be_empty
-      expect(calls.flatten).not_to include("show-environment")
+      expect(calls).not_to include(a_collection_including("show-environment", "OLLAMA_API_KEY"))
     end
 
     it "asks nothing when reattaching, since no chat pane is spawned" do
@@ -1469,7 +1541,7 @@ RSpec.describe Lain::CLI::Up do
       calls = []
       run_up(calls, key_held: false, chat_args: ["--provider", "ollama"])
 
-      expect(calls.flatten).not_to include("show-environment")
+      expect(calls).not_to include(a_collection_including("show-environment", "OLLAMA_API_KEY"))
     end
   end
 

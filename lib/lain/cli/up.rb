@@ -177,6 +177,8 @@ module Lain
       DETACHED_WIDTH = 200
       DETACHED_HEIGHT = 50
 
+      HERDR_NAME = /\AHERDR_\w+/
+
       Report = Data.define(:session, :created, :warnings, :state_path)
 
       # `created` is what makes a second `lain up` read as "reattaching" rather
@@ -284,8 +286,8 @@ module Lain
         # Every MUTATING call goes through here, so a broken or sandboxed tmux
         # fails loudly instead of leaving a half-configured session and no
         # error anywhere.
-        def act(*args)
-          shell_out = run(*args)
+        def act(*args, **)
+          shell_out = run(*args, **)
           return shell_out if Shell::Out.ok?(shell_out)
 
           raise TmuxUnavailable, "tmux #{args.first} failed: #{shell_out.stderr.strip}"
@@ -1267,6 +1269,7 @@ module Lain
                      gc_schedule: GcSchedule.for(cwd:, paths:))
         @session = session
         @tmux = Tmux.new(socket:, shell_out_factory:)
+        @shell_out_factory = shell_out_factory
         @surface = TmuxSurface.new(socket:, shell_out_factory:)
         @cwd = cwd
         @paths = paths
@@ -1423,7 +1426,8 @@ module Lain
         cockpit = cockpit_wanted?
         first = @tmux.act("new-session", "-d", "-s", @session, "-n", CHAT_WINDOW, "-c", @cwd,
                           "-x", DETACHED_WIDTH.to_s, "-y", DETACHED_HEIGHT.to_s,
-                          "-P", "-F", PANE_ID).stdout.strip
+                          "-P", "-F", PANE_ID, environment: herdr_unsets).stdout.strip
+        remove_herdr_from_session
         keep_failed_pane
         record_resume_command
         @warnings.concat(missing_key_warnings)
@@ -1657,19 +1661,45 @@ module Lain
         []
       end
 
+      # A server started by this launch takes the client's environment, which is the process's
+      # own, so the names come from ENV rather than from the caller's `env`. Every pane under it
+      # would otherwise inherit the herdr identity of whatever pane started lain.
+      def herdr_unsets = ENV.keys.grep(HERDR_NAME).to_h { |name| [name, nil] }
+
+      # A server already running keeps what its first client had, and a pane copies it. Marking the
+      # names removed on THIS session only leaves the global environment, and so the human's own
+      # windows, alone; every lain pane starts after this (the chat and editor are respawned and
+      # the input pane is a split), so none inherits it.
+      def remove_herdr_from_session
+        held = @tmux.run("show-environment", "-g").stdout.lines.filter_map { |line| line[HERDR_NAME] }
+        held.each { |name| @tmux.act("set-environment", "-t", target, "-r", name) }
+      end
+
       # Rewritten on every launch, so a reattach from another pane or a plain terminal never leaves
       # the chat reporting to a pane the human no longer sits in. A nested launch inherits the OUTER
       # client's HERDR_*, so it neither records nor clears; a stale record is safe because the
-      # resolver asks herdr who holds the pane.
+      # resolver asks herdr who holds the pane. A pane an agent holds is not recorded, so the
+      # chat never reports over it.
       def record_herdr_pane(env, nested)
         return if nested
 
-        herdr = Herdr::Target.from_env(env)
+        herdr = free_herdr_pane(env)
         if herdr
           @tmux.act("set-option", "-t", target, Herdr::Target::OPTION, herdr.to_option)
         else
           @tmux.run("set-option", "-u", "-t", target, Herdr::Target::OPTION)
         end
+      end
+
+      # The launch report is where a human reads what herdr would not answer.
+      WarningNotes = Data.define(:warnings) do
+        def puts(note) = warnings << note
+      end
+
+      # TMUX is dropped so the resolver reads HERDR_* itself rather than a recorded option.
+      def free_herdr_pane(env)
+        Herdr::Target::Resolver.new(env: env.except("TMUX"), interactive: true, shell_out: @shell_out_factory,
+                                    notes: WarningNotes.new(@warnings)).current
       end
 
       # tmux scopes extended-keys to the server, so this change is server-wide.
