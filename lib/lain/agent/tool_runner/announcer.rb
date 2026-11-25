@@ -73,10 +73,14 @@ module Lain
         def outcome(block, context)
           return "ok" unless block["is_error"]
 
-          "failed #{masked(block["content"].to_s.lines.first.to_s.chomp, context)}".strip
+          "failed #{masked(shown_failure(block), context)}".strip
         end
 
         private
+
+        def shown_failure(block)
+          Tool::ResultBlock.wrap(block).human || block["content"].to_s.lines.first.to_s.chomp
+        end
 
         def summary(tool_use, context)
           input = tool_use.input

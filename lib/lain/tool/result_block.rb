@@ -69,7 +69,7 @@ module Lain
           "tool_use_id" => tool_use_id,
           "content" => committable.content,
           "is_error" => committable.error?
-        }.freeze, ends_turn: committable.ends_turn)
+        }.freeze, ends_turn: committable.ends_turn, human: committable.human)
       end
 
       # Re-lenses a block that has already been built (or has come back through
@@ -107,9 +107,10 @@ module Lain
       end
       private_class_method :refuse_unpaired
 
-      def initialize(hash, ends_turn: false)
+      def initialize(hash, ends_turn: false, human: nil)
         @hash = hash
         @ends_turn = ends_turn
+        @human = human
         freeze
       end
       private_class_method :new
@@ -140,6 +141,10 @@ module Lain
       # Whether the agent's turn ends once this round is committed. Known only
       # to a lens {.of} built: a block read back off the wire never ends one.
       def ends_turn? = @ends_turn
+
+      # The one line a person is shown for a failure, or nil. Like {#ends_turn?}
+      # it rides the lens and never the hash, so the wire block is unchanged.
+      attr_reader :human
 
       private
 

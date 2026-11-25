@@ -271,7 +271,11 @@ module Lain
     # `ends_turn` is the one way a tool stops its agent's loop without failing:
     # the round's results are committed and the agent waits for the next human
     # line rather than asking the model again. Only {.held} sets it.
-    Result = Data.define(:content, :is_error, :ends_turn) do
+    #
+    # `human` is the one line a person is shown for a failure in place of the model's
+    # own text, which is written to be acted on and runs to several lines. It is
+    # display only: it never reaches the wire, so the model's result is unchanged.
+    Result = Data.define(:content, :is_error, :ends_turn, :human) do
       include Declarative
 
       # `content` is either a String or an Array of provider content blocks --
@@ -303,8 +307,8 @@ module Lain
       # A failed result carrying an error message or blocks. This is what a
       # raising or contract-violating tool is turned into, and what a tool that
       # detects its own failure should return directly.
-      def self.error(content)
-        new(content:, is_error: true)
+      def self.error(content, human: nil)
+        new(content:, is_error: true, human:)
       end
 
       # A successful result that ends the agent's turn once its round is
@@ -313,12 +317,13 @@ module Lain
         new(content:, ends_turn: true)
       end
 
-      def initialize(content:, is_error: false, ends_turn: false)
+      def initialize(content:, is_error: false, ends_turn: false, human: nil)
         self.class.check!(content:)
 
         # Coerce to a strict Boolean so `is_error` is never a truthy-but-not-true
         # value that a `== true` check downstream would miss.
-        super(content:, is_error: is_error ? true : false, ends_turn: ends_turn ? true : false)
+        super(content:, is_error: is_error ? true : false, ends_turn: ends_turn ? true : false,
+              human: human && -human)
       end
 
       # What a middleware answers in place of a tool's own result, still ending

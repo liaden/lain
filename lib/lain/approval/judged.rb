@@ -38,6 +38,7 @@ module Lain
       DENIED_TOLD = "the judge refused this call; that is a model's answer, not a human's, and a human can still " \
                     "approve it by switching approval to ask, so tell the user what you needed it for rather than " \
                     "re-sending it"
+      DENIED_SHOWN = "denied by the judge"
       UNLOOKED = "the judge did not look: %<why>s"
       OPAQUE = "its paths cannot be named"
       BARRED = "this command is barred from automatic approval"
@@ -440,7 +441,7 @@ module Lain
       def denied(effect, read)
         show(effect, "denied")
         told = @asking.respond_to?(:denied_told) ? @asking.denied_told : DENIED_TOLD
-        Read.deny(rung: NAME, because: DENIED, said: told, digests: read)
+        Read.deny(rung: NAME, because: DENIED, said: told, shown: DENIED_SHOWN, digests: read)
       end
 
       # Evidence about a call must never cost the call, so a notice that fails is lost.

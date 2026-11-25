@@ -87,6 +87,10 @@ RSpec.describe Lain::Tool::Bounds do
       expect(refusal).to be_a(Lain::Tool::Result).and be_error
     end
 
+    it "leaves the human summary to the tool, which alone knows its own subject" do
+      expect(bound.refusal(subject: "big.rb", size: 5_242_880, narrower:).human).to be_nil
+    end
+
     it "states the actual size" do
       refusal = bound.refusal(subject: "big.rb", size: 5_242_880, narrower:)
 

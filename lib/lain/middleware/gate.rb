@@ -172,7 +172,7 @@ module Lain
         ruling = witnessed(@policy.rule(asked, noting(env, asked)), env[:context])
         return approved(downstream(env.merge(effect: asked), &app), ruling) if ruling.allow?
 
-        env.merge(result: Tool::Result.error(refusal(ruling, asked.name.inspect)))
+        env.merge(result: Tool::Result.error(refusal(ruling, asked.name.inspect), human: ruling.shown))
       end
 
       private

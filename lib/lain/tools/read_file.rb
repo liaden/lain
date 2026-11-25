@@ -195,10 +195,28 @@ module Lain
       # and NOTHING else, so "the refusal carries none of the bytes" is a
       # property of what this object can contain, and the branch that refuses
       # cannot reach {Lain::Session#record_read} at all.
-      Refused = Data.define(:result) do
-        def deliver(_session, _path, _tool_use_id) = result
+      Refused = Data.define(:result, :human) do
+        def deliver(_session, _path, _tool_use_id) = result.with(human:)
 
         def settled(_file) = self
+      end
+
+      # The 1 line a person is shown for a refusal. A `size` of nil is a count that stopped at a
+      # prefix, so it says only that the limit was passed, never a size it did not measure.
+      #
+      # @param bound [Tool::Bounds::Artifact]
+      # @param size [Integer, nil] the measured size, or nil when only a prefix was read
+      # @param noun [String] what the limit bounds: a window or a whole read
+      # @return [String]
+      def self.refusal_line(bound, size, noun)
+        limit = ActiveSupport::NumberHelper.number_to_human_size(bound.limit)
+        return "read_file refused: over #{limit}" unless size
+
+        measured = ActiveSupport::NumberHelper.number_to_human_size(size)
+        # Both round to one text just past the limit, and "16 KB, over 16 KB" reads as a contradiction.
+        return "read_file refused: over the #{limit} #{noun}" if measured == limit
+
+        "read_file refused: #{measured}, over the #{limit} #{noun}"
       end
 
       # What an {Unsettled} read says in place of being recorded.
@@ -431,7 +449,8 @@ module Lain
           # covers both and neither has to be distinguished.
           def refusal(path)
             Refused.new(result: LINE_BOUND.refusal(subject: "the first #{@size} bytes of line #{@number} of #{path}",
-                                                   size: @size, narrower:))
+                                                   size: @size, narrower:),
+                        human: ReadFile.refusal_line(LINE_BOUND, nil, "limit"))
           end
 
           private
@@ -558,7 +577,8 @@ module Lain
 
           Refused.new(result: BOUND.refusal(subject: "the window over #{covered(count)} of #{path}, with the line " \
                                                      "saying it is partial,",
-                                            size:, narrower: WINDOW_NARROWER))
+                                            size:, narrower: WINDOW_NARROWER),
+                      human: ReadFile.refusal_line(BOUND, size, "window"))
         end
 
         # Names the span it MEASURED and that span's true size, so the sentence
@@ -574,7 +594,7 @@ module Lain
           Refused.new(result: BOUND.refusal(
             subject: "the window over #{covered(budget.lines.size)} of #{path}",
             size: budget.size, narrower: WINDOW_NARROWER
-          ))
+          ), human: ReadFile.refusal_line(BOUND, nil, "window"))
         end
 
         # A complete window withheld nothing, so it says nothing -- and stays
@@ -618,7 +638,8 @@ module Lain
       # @param size [Integer] `File.size`, measured before any open
       # @return [Refused]
       def self.too_large(path, size)
-        Refused.new(result: BOUND.refusal(subject: path, size:, narrower: LONG_LINE_NARROWER))
+        Refused.new(result: BOUND.refusal(subject: path, size:, narrower: LONG_LINE_NARROWER),
+                    human: refusal_line(BOUND, size, "limit"))
       end
 
       # Whether some line of the file is over the ceiling, which no window can
@@ -653,7 +674,8 @@ module Lain
       # @return [Refused]
       def self.grew_past(path, size)
         Refused.new(result: BOUND.refusal(subject: "the first #{size} bytes of #{path}", size:,
-                                          narrower: [WINDOWS, *STRUCTURAL]))
+                                          narrower: [WINDOWS, *STRUCTURAL]),
+                    human: refusal_line(BOUND, nil, "limit"))
       end
 
       # `Canonical` asks this same question later and answers it with a raise

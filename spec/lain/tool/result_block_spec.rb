@@ -49,6 +49,16 @@ RSpec.describe Lain::Tool::ResultBlock do
       expect(block).not_to be_ends_turn
     end
 
+    it "carries a Result's human summary beside the block, never on the wire" do
+      shown = described_class.of(Lain::Tool::Result.error("long text", human: "short"), tool_use_id: "tu_1")
+
+      expect(shown.human).to eq("short")
+      expect(shown.to_h.keys).to eq(%w[type tool_use_id content is_error])
+      expect(shown.content).to eq("long text")
+      expect(block.human).to be_nil
+      expect(shown.human).to be_frozen
+    end
+
     it "keeps a held Result held when its bytes are refused" do
       refused = described_class.of(Lain::Tool::Result.held("caf\xE9".b), tool_use_id: "tu_1")
 

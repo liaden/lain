@@ -275,6 +275,21 @@ RSpec.describe Lain::Middleware::Gate do
       expect(told.first.content).to include("remembered no", "no approval will lift this")
     end
 
+    it "shows the human the line a ruling carries, leaving the model's text whole" do
+      policy = ruled(ruling.deny(rung: "auto", because: "x", said: "the judge said no. really", shown: "denied by it"))
+
+      result = through(described_class.new(policy:), tool_call("dangerous")).first
+
+      expect(result.human).to eq("denied by it")
+      expect(result.content).to eq('approval denied for tool "dangerous": the judge said no. really')
+    end
+
+    it "shows nothing extra for a ruling that carries no line" do
+      policy = ruled(ruling.deny(rung: "surfaces", because: "x", said: "no thanks. really"))
+
+      expect(through(described_class.new(policy:), tool_call("dangerous")).first.human).to be_nil
+    end
+
     # Scenario: a human's denial is unchanged
     it "keeps the injected sentence for a deny that is not final, reason and all" do
       policy = ruled(ruling.deny(rung: "surfaces", because: "a surface refused this call (tty)", authority: :human))

@@ -97,6 +97,10 @@ RSpec.describe Lain::Approval::Judged do
     expect(queue.to_a).to be_empty
   end
 
+  it "gives a judge deny the line a person is shown" do
+    expect(ruled(rung(answering("deny")), bash).shown).to eq("denied by the judge")
+  end
+
   it "applies a judge deny, not final" do
     ruling = ruled(rung(answering("deny")), bash)
 

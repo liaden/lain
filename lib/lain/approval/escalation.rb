@@ -96,7 +96,7 @@ module Lain
       # Deeply frozen -- strings interned, `fault` coerced to a strict Boolean --
       # so `Ractor.shareable?` holds and the record is safe to share.
       Ruling = Data.define(:verdict, :rung, :reason, :fault, :authority, :final, :told, :said, :rule, :note, :liftable,
-                           :builds, :contained, :network, :unmasked)
+                           :builds, :contained, :network, :unmasked, :shown)
 
       class Ruling
         # Reopened rather than written in the `Data.define` block: a constant
@@ -154,6 +154,9 @@ module Lain
         # parks, and never the model: the ladder hands it down as {Noted}, and it
         # is left off `told` and `said` so no refusal can carry it.
         #
+        # `shown` is the 1 line a person sees for a refusal in place of `said`, which is written for the
+        # model and runs long. Display only: no record and no tool_result carries it.
+        #
         # `builds` carries a rule's word that its allow runs a build, which the sandbox reads to choose a
         # profile that can write.
         #
@@ -163,7 +166,7 @@ module Lain
         # lifted, which no machine may make.
         def initialize(verdict:, rung:, reason:, fault: false, authority: :automatic, final: false, told: nil,
                        said: nil, rule: nil, note: nil, liftable: false, builds: false, contained: false,
-                       network: false, unmasked: false)
+                       network: false, unmasked: false, shown: nil)
           unless VERDICTS.include?(verdict)
             raise Error, "unknown verdict #{verdict.inspect}; expected one of #{VERDICTS.inspect}"
           end
@@ -174,9 +177,9 @@ module Lain
           unmasking(authority, contained, network) if unmasked == true
 
           super(verdict:, rung: -rung.to_s, reason: -reason.to_s, fault: fault == true, authority:,
-                final: final == true, told: -(told || reason).to_s, said: spoken(said), rule: spoken(rule),
-                note: spoken(note), liftable: liftable == true, builds: builds == true,
-                contained: contained == true, network: network == true, unmasked: unmasked == true)
+                final: final == true, told: -(told || reason).to_s, liftable: liftable == true,
+                builds: builds == true, contained: contained == true, network: network == true,
+                unmasked: unmasked == true, **spoken_words(said:, rule:, note:, shown:))
         end
 
         def allow? = verdict == :allow
@@ -208,6 +211,8 @@ module Lain
           raise Error, "only a contained call may be unmasked" unless contained == true
           raise Error, "an unmasked call has no network" if network == true
         end
+
+        def spoken_words(**words) = words.transform_values { |word| spoken(word) }
 
         # One spelling of no reason, so a blank never leaves a dangling ": ".
         def spoken(said) = (-said.to_s if said.present?)

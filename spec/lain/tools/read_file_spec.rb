@@ -899,6 +899,44 @@ RSpec.describe Lain::Tools::ReadFile do
       expect(result.content).to include(path, (ceiling + 1).to_s, ceiling.to_s)
     end
 
+    it "tells the human a file is over the limit, beside the model's text" do
+      path = sparse("huge.bin", ceiling + 1)
+
+      result = tool.call(path:)
+
+      expect(result.human).to eq("read_file refused: over the 16 KB limit")
+      expect(result.content).to include(path, (ceiling + 1).to_s)
+    end
+
+    it "keeps the size when it reads differently from the limit" do
+      path = sparse("huge.bin", ceiling * 2)
+
+      expect(tool.call(path:).human).to eq("read_file refused: 32 KB, over the 16 KB limit")
+    end
+
+    it "says only that a window passed the limit, since the walk stops at the first line over it" do
+      path = write("service.rb", "#{"x" * 99}\n" * 215)
+
+      expect(tool.call(path:, offset: 1, limit: 215).human).to eq("read_file refused: over 16 KB")
+    end
+
+    it "names a window measured whole as a window" do
+      path = write("service.rb", "#{"x" * 99}\n" * 164)
+
+      expect(tool.call(path:, offset: 1, limit: 163).human).to eq("read_file refused: over the 16 KB window")
+    end
+
+    it "does not pass a measured prefix off as the size when a line is split" do
+      path = write("one.json", "#{"y" * (Lain::Tools::ReadFile::LINE_LIMIT + 10)}\n")
+
+      expect(tool.call(path:, offset: 1, limit: 5).human).to eq("read_file refused: over 15.8 KB")
+    end
+
+    it "does not pass the bytes read off as the size when the file grew past its stat" do
+      expect(described_class.grew_past("a.log", ceiling + 1).deliver(nil, nil, nil).human)
+        .to eq("read_file refused: over 16 KB")
+    end
+
     it "refuses the same file read through one window that covers it" do
       path = write("service.rb", "  def call = nil # #{"x" * 40}\n" * (30 * 1024 / 60))
 

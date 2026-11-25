@@ -54,6 +54,24 @@ RSpec.describe Lain::Agent::ToolRunner::Announcer do
     expect(display.last.outcome).to eq("failed boom")
   end
 
+  it "shows a failed tool's human summary in place of the first line of its text" do
+    result = Lain::Tool::Result.error("window too big\nnarrow it\nor else", human: "read_file refused: too big")
+    block = Lain::Tool::ResultBlock.of(result, tool_use_id: "tu_1")
+
+    run_call({ "command" => "ls" }, block:)
+
+    expect(display.last.outcome).to eq("failed read_file refused: too big")
+  end
+
+  it "masks a credential in a human summary" do
+    token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
+    result = Lain::Tool::Result.error("boom", human: "refused #{token}")
+
+    run_call({ "command" => "ls" }, block: Lain::Tool::ResultBlock.of(result, tool_use_id: "tu_1"))
+
+    expect(display.last.outcome).to eq("failed refused <redacted:1>")
+  end
+
   it "survives a display that raises" do
     broken = Class.new { def <<(_event) = raise("display down") }.new
 
