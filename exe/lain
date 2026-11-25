@@ -493,7 +493,7 @@ class LainCLI < Thor
   def up(path = nil, *chat_args)
     # ENV.key?("TMUX") is THIS shell's own answer to "am I already an
     # attached tmux client" -- Up#attach_command turns that into the right
-    # verb (switch-client vs. attach); see its doc comment for why the
+    # verb (switch-client vs. attach); see TmuxHost#attach_argv for why the
     # branch has to happen before exec, and the cross-server known gap.
     plan = Lain::CLI::Up.from_options(options, **up_argv(path, chat_args), **ChatPreflightFork.wiring)
                         .launch_plan(nested: ENV.key?("TMUX"))

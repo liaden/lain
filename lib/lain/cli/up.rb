@@ -177,8 +177,6 @@ module Lain
       DETACHED_WIDTH = 200
       DETACHED_HEIGHT = 50
 
-      HERDR_NAME = /\AHERDR_\w+/
-
       Report = Data.define(:session, :created, :warnings, :state_path)
 
       # `created` is what makes a second `lain up` read as "reattaching" rather
@@ -205,7 +203,7 @@ module Lain
       end
 
       # {#launch_plan}'s return shape: what to print, in print order, then
-      # exactly the `Kernel.exec` array {#attach_command} composed.
+      # exactly the `Kernel.exec` array {Up#attach_command} composed.
       LaunchPlan = Data.define(:messages, :argv)
 
       # The `up` flags as this class's constructor keywords. It earns its keep
@@ -271,12 +269,12 @@ module Lain
         # @return [Array<String>] the flag that puts a later `lain up` on this socket
         def socket_words = @socket ? ["--socket", @socket] : []
 
-        # Composed but not run: {Up#attach_command} hands this to `Kernel.exec`,
+        # Composed but not run: {TmuxHost#attach_argv} hands this to `Kernel.exec`,
         # which has to replace the process rather than spawn a child.
         def argv(*) = ["tmux", *socket_flag, *]
 
         # TOLERATES a nonzero exit, which two callers need: `has-session`'s "no
-        # such session" is an answer, and {Up#keep_failed_pane} is best-effort.
+        # such session" is an answer, and `TmuxHost#keep_failed_pane` is best-effort.
         def run(*, **)
           @shell_out_factory.call(*argv(*), **).tap(&:run_command)
         rescue Errno::ENOENT
@@ -389,7 +387,7 @@ module Lain
                      '#{m:-*,#{e|-:#{pane_height},%<rows>d}}}" ' \
                      '"resize-pane -t %<input>s -y %<rows>d"'
 
-        # And what it does once a human is looking. {Up#run_chat} makes the
+        # And what it does once a human is looking. `TmuxHost#run_chat` makes the
         # chat pane hold its screen on ANY exit, which is what lets a chat that
         # exited 0 be quoted rather than found missing; from the attach on, the
         # window's own `failed` governs it again, so an ordinary `/exit` still
@@ -431,7 +429,7 @@ module Lain
         end
 
         # The same two rules, re-asserted from what the session already
-        # records -- {Up#keep_failed_pane}'s reason, and its argument
+        # records -- `TmuxHost#keep_failed_pane`'s reason, and its argument
         # verbatim: a session `lain up` did not build this time, or built
         # before these hooks existed, still earns them. Without it anyone who
         # upgrades with a cockpit open keeps a one-row input pane until they
@@ -487,7 +485,7 @@ module Lain
           self
         end
 
-        # Best-effort, {Up#keep_failed_pane}'s rule: a tmux too old for a hook,
+        # Best-effort, `TmuxHost#keep_failed_pane`'s rule: a tmux too old for a hook,
         # a format comparison or a pane-scoped option must lose the nicety
         # rather than the cockpit.
         def arm(recipe, event, **fields)
@@ -575,7 +573,7 @@ module Lain
 
         def with_extra(command) = [command, *@extra.map { |word| Shellwords.escape(word) }].join(" ")
 
-        # Released after the respawn, which {Up#run_chat} would otherwise have left holding
+        # Released after the respawn, which `TmuxHost#run_chat` would otherwise have left holding
         # a dead screen: the human is attached, so the window's own `failed` governs again.
         def after_exit
           "while kill -0 #{@waiting_on} 2>/dev/null; do sleep 0.1; done; " \
@@ -738,7 +736,7 @@ module Lain
       # `remain-on-exit failed` still holds the corpse on screen -- which is
       # what makes a small bound a trade rather than a compromise.
       #
-      # Best-effort throughout, on {Up#keep_failed_pane}'s rule: a diagnostic
+      # Best-effort throughout, on `TmuxHost#keep_failed_pane`'s rule: a diagnostic
       # that cannot tell must never close a cockpit that would otherwise open.
       class PaneCorpse
         # Seconds from the pane's spawn: ~7x the 11-20ms reap latency measured
@@ -856,7 +854,7 @@ module Lain
         #
         # It names the SESSION and what a re-run does with it, because the
         # shorter "there is nothing to attach to" is true for exactly one
-        # command: the session was built and {Up#keep_failed_pane} is holding
+        # command: the session was built and `TmuxHost#keep_failed_pane` is holding
         # the corpse in it on purpose, so the next `lain up` reattaches straight
         # into that pane.
         def report(status)
@@ -1186,9 +1184,18 @@ module Lain
       # @raise [Workdir::MissingParent]
       # @raise [Flags::SocketWithoutCockpit]
       def self.from_options(options, chat_args:, path: nil, preflight_run: nil)
-        new(chat_args:, **Flags.new(options).to_h, **Workdir.option(path, create: options[:create]),
-            **{ preflight_run: }.compact)
+        keywords = { **Flags.new(options).to_h, **Workdir.option(path, create: options[:create]) }
+        new(chat_args:, **keywords, host: launch_host(keywords), **{ preflight_run: }.compact)
       end
+
+      # Only the exe's path reads the launching environment for its host, so a spec that
+      # builds an Up directly gets the tmux host whatever shell it runs in. The shell's
+      # directory stands in for an absent PATH, as {Up#initialize}'s own `cwd:` does.
+      def self.launch_host(keywords)
+        Host.for(ENV, session: keywords[:session], socket: keywords[:socket], cwd: keywords.fetch(:cwd) { Dir.pwd },
+                      shell_out_factory: Shell::Out.public_method(:new))
+      end
+      private_class_method :launch_host
 
       # Adopts `pane_id` as its own session's input pane. The session is asked
       # of tmux for that pane, because `lain input --socket` carries no session
@@ -1258,6 +1265,9 @@ module Lain
       # group driving real tmux hands in a no-op so it keeps measuring tmux.
       # `gc_schedule:` spawns the launching binary too, and declines to when
       # that binary is not lain.
+      #
+      # `host:` defaults to tmux rather than to `Host.for`: only `.from_options`
+      # chooses a host from the launching environment.
       def initialize(session: DEFAULT_SESSION, socket: nil, cwd: Dir.pwd,
                      state_path: ProjectDir.new(root: cwd).state_path,
                      chat_command: nil, input_command: nil, chat_args: [],
@@ -1267,14 +1277,12 @@ module Lain
                      preflight_run: ChatPreflight.spawning(shell_out_factory),
                      chat_preflight: ChatPreflight.new(run: preflight_run, cwd:),
                      binaries: Binaries.new,
-                     gc_schedule: GcSchedule.for(cwd:, paths:))
+                     gc_schedule: GcSchedule.for(cwd:, paths:),
+                     host: TmuxHost.new(session:, socket:, cwd:, shell_out_factory:))
         @session = session
-        @tmux = Tmux.new(socket:, shell_out_factory:)
-        @shell_out_factory = shell_out_factory
-        @surface = TmuxSurface.new(socket:, shell_out_factory:)
+        @host = host
         @cwd = cwd
         @paths = paths
-        @panes = Panes.new(tmux: @tmux, session: @session, window: chat_target)
         @hud = Hud.new(state_path:, interval: status_interval, reviews_path: review_counts(cwd:, paths:, chat_args:))
         @chat_args = chat_args
         @chat_command = chat_command
@@ -1293,12 +1301,12 @@ module Lain
       def call(env: ENV, nested: false)
         # Per call, so a second launch through one Up reports only its own.
         @warnings = []
-        @tmux.require_supported_version
+        @host.require_usable
         @gc_schedule.call
-        created = !session_exists?
+        created = !@host.reattach?
         created ? create_session : reattach_session
-        configure_session
-        record_herdr_pane(env, nested)
+        @warnings.concat(@host.configure(@hud))
+        @warnings.concat(@host.record_caller(env, nested:))
         Report.new(session: @session, created:, warnings: @warnings.dup, state_path: @hud.state_path)
       end
 
@@ -1308,22 +1316,13 @@ module Lain
       #
       # {PaneCorpse} hangs off HERE and not off `#call` by decision: `#call` was
       # asked to build a session and it built one, with a corpse in it, which is
-      # what {#keep_failed_pane} is for. What a corpse changes is whether
+      # what `TmuxHost#keep_failed_pane` is for. What a corpse changes is whether
       # ATTACHING is still the right next move -- this method's whole subject --
       # and it keeps the refusal off every other caller, none of which attaches.
       #
-      # `@corpse` is nil by ABSENCE on the reattach path, since {#build_panes}
-      # is its only writer. Deliberate twice over: there is no launch to judge,
-      # and a corpse the operator came back to is evidence they are entitled to
-      # attach to and read rather than something to lock them out of.
-      #
-      # The chat is probed BEFORE the input pane, always, whether or not the
-      # chat turns out to be dead: raising the moment the chat's death was
-      # known used to skip the input pane entirely, so an operator who lost
-      # both panes at once was refused in the chat's words alone and sent
-      # straight back into a session the refusal never mentioned had no
-      # keyboard either. {PaneCorpse#call} is idempotent and bounded by its
-      # own grace, so asking it here costs the failing path nothing new.
+      # A reattach has no launch to judge, and a corpse the operator came back to
+      # is evidence they are entitled to attach to and read rather than something
+      # to lock them out of -- so only a build leaves the host anything to report.
       #
       # @param nested [Boolean] forwarded to {#attach_command} unchanged
       # @param env [Hash{String=>String}] the launching process's environment, forwarded to {#call}
@@ -1332,8 +1331,7 @@ module Lain
       # @raise [ChatDied] the chat pane died before anyone could attach to it
       def launch_plan(nested:, env: ENV, probe: Liveness::Probe.new)
         report = call(env:, nested:)
-        died = @corpse&.call
-        input_died = @input_corpse&.call
+        died, input_died = @host.pane_deaths
         raise ChatDied, [died, input_died].compact.join("\n\n") if died
 
         # A dead INPUT pane is not a reason to withhold the transcript, so it
@@ -1343,28 +1341,17 @@ module Lain
                        argv: attach_command(nested:))
       end
 
-      # `switch-client` when the CALLING shell is itself an attached tmux
-      # client, plain `attach` otherwise. The branch has to happen BEFORE exec
-      # rather than be caught after: tmux refuses a nested `attach`, and by then
-      # `Kernel.exec` has already replaced the process, so the refusal comes out
-      # raw past any rescue. `nested:` is the caller's OWN answer rather than
-      # this class reading ENV, so a spec exercises the same branch a real
-      # nested shell hits with no environment coupling.
-      #
-      # Known gap: `switch-client` only reaches a session on the SAME server the
-      # caller is attached to, so `lain up --socket other` from inside a
-      # different tmux server is unhandled.
+      # `nested:` is the caller's OWN answer rather than this class reading ENV,
+      # so a spec exercises the same branch a real nested shell hits with no
+      # environment coupling. {TmuxHost#attach_argv} says why the branch has to
+      # happen before exec.
       #
       # @param nested [Boolean] true when the calling shell is itself an
       #   attached tmux client
       # @return [Array<String>] argv for Kernel.exec
-      def attach_command(nested:) = @tmux.argv(nested ? "switch-client" : "attach", "-t", target)
+      def attach_command(nested:) = @host.attach_argv(nested:)
 
       private
-
-      # The one query that TOLERATES a nonzero exit: "no such session" is the
-      # expected, non-error answer that drives #call into #create_session.
-      def session_exists? = Shell::Out.ok?(@tmux.run("has-session", "-t", target))
 
       # `@chat_args` is the exe's `-- ARGS` capture: chat's own flags to
       # validate, never Up's. The recipe only escapes each one for the shell
@@ -1398,58 +1385,37 @@ module Lain
       # The ordering IS the fix, and each step is load-bearing.
       #
       # {ChatPreflight} FIRST, as the only step that can REFUSE: a refusal
-      # raised after `new-session` would leave a session behind for the next
-      # `lain up` to reattach to. Nothing tmux has been asked to do yet --
-      # `has-session` creates no server.
+      # raised after the host builds would leave a session behind for the next
+      # `lain up` to reattach to. Nothing the host has been asked to do yet
+      # creates one.
       #
       # `cockpit_wanted?` next, because it spawns `nvim --version` and touches
-      # no tmux, keeping its cost out of the window below.
+      # no tmux, keeping its cost out of the build that follows.
       #
-      # Then the window is opened EMPTY, carrying tmux's own default shell, so
-      # {#keep_failed_pane} has somewhere to land BEFORE any pane runs a command
-      # that can die -- see that method for the bug this closes.
-      #
-      # `-c` on the plain window too, not only the cockpit's two panes: a
-      # `--no-nvim` session inheriting tmux's default-path would run its chat
-      # wherever the tmux SERVER was started, a different project from the one
-      # `lain up PATH` names and the one the HUD reads.
-      #
-      # `-x`/`-y` for {DETACHED_WIDTH}'s reason: every pane below opens while
-      # the session is still detached, so the size stated here is what the split
-      # and nvim's own layout are computed against.
-      #
-      # The window's own pane is asked for its id as it is opened, because
-      # that is the only moment it is unambiguously THE pane: everything below
-      # targets an id rather than the window, which tmux would resolve to
-      # whichever pane is active by then.
+      # The plugin warning follows the host's own, because the editor pane it
+      # describes is given its command after the host has checked the provider keys.
       def create_session
         @warnings.concat(@chat_preflight.call(@chat_args))
         cockpit = cockpit_wanted?
-        first = @tmux.act("new-session", "-d", "-s", @session, "-n", CHAT_WINDOW, "-c", @cwd,
-                          "-x", DETACHED_WIDTH.to_s, "-y", DETACHED_HEIGHT.to_s,
-                          "-P", "-F", PANE_ID, environment: herdr_unsets).stdout.strip
-        remove_herdr_from_session
-        keep_failed_pane
-        record_resume_command
-        @warnings.concat(missing_key_warnings)
-        build_panes(cockpit, first)
+        @warnings.concat(@host.build(layout(cockpit)))
+        warn_missing_plugin if cockpit
       end
 
-      # Stored only at creation: a reattach carries its own flags, not the ones the cockpit was built with.
-      def record_resume_command
-        words = ["up", @cwd, "--session", @session, *@tmux.socket_words, *@cockpit.up_words, "--",
-                 *ChildArgv.fresh(@chat_args)]
-        @tmux.act("set-option", "-t", target, Herdr::Reporter::CockpitSession::OPTION, JSON.generate(words))
+      def reattach_session = @warnings.concat(@host.reattach(editor_wanted: @cockpit.requested?))
+
+      # The commands are left uncomposed until the host gives each pane its own, so a socket
+      # {Cockpit} refuses is refused after the host has a session to clear, as it always was.
+      def layout(cockpit)
+        flags = -> { cockpit ? @cockpit.chat_flags : [] }
+        Host::Layout.new(editor: (-> { @cockpit.nvim_pane_command } if cockpit),
+                         chat: -> { chat_pane_command(flags.call) },
+                         fresh_chat: -> { chat_pane_command(flags.call, ChildArgv.fresh(@chat_args)) },
+                         input: -> { input_pane_command },
+                         resume_words:, provider_keys: provider_keys.select { |name| EnvDefaults.string(name) })
       end
 
-      # Checked after `new-session` because a server lain just started takes
-      # this shell's environment, and only an older one can be missing the key.
-      def missing_key_warnings
-        held = provider_keys.select { |name| EnvDefaults.string(name) }
-        @surface.missing_from_global_environment(held).map do |name|
-          "the chat pane will not see #{name}: the running tmux server's environment lacks it -- " \
-            "run `tmux set-environment -g #{name} \"$#{name}\"` and retry"
-        end
+      def resume_words
+        ["up", @cwd, "--session", @session, *@host.up_words, *@cockpit.up_words, "--", *ChildArgv.fresh(@chat_args)]
       end
 
       # Only the provider this launch types or pins in the environment: a
@@ -1465,93 +1431,6 @@ module Lain
           elsif arg.start_with?("--provider=") then arg.delete_prefix("--provider=")
           end
         end.last&.strip
-      end
-
-      # `lain up` builds a WORKING session or none at all. Splitting
-      # `new-session` from the command it used to carry is what made that
-      # something to keep on purpose: a failure in between strands a session
-      # called `lain` whose chat window is a bare login shell, and since
-      # #configure_session never ran, the retry finds it, reports "reattaching"
-      # with NO warnings, and drops the operator at a shell prompt.
-      #
-      # Scoped to AFTER the window exists, deliberately: a `new-session` that
-      # failed because another `lain up` just took the name must never be
-      # answered by killing THEIR session.
-      #
-      # EVERY PANE IS SPLIT BEFORE ANY PANE IS GIVEN A COMMAND, and the chat's
-      # is given last. `remain-on-exit failed` REMOVES a pane that exits 0, so
-      # while the chat ran before the split that hangs off it, a chat that
-      # exited cleanly during start-up (`lain up -- --help`) took the pane the
-      # input pane was about to split from: measured five times, four raised a
-      # raw `can't find pane` out of tmux past {ChatDied}'s written sentence,
-      # and the fifth won the race and attached the operator to a lone input
-      # pane waiting forever for a chat that had gone. A login shell cannot
-      # vanish in between.
-      #
-      # {PaneCorpse} starts its clock HERE for both panes. For the chat that
-      # is its spawn, exactly; the input pane was spawned earlier, so its
-      # grace is already partly spent and it only ever waits less.
-      def build_panes(cockpit, first)
-        editor = cockpit ? first : Panes::NO_EDITOR
-        chat = cockpit ? split_chat_pane(first) : first
-        input = spawn_input_pane(chat)
-        @panes.record(chat:, input:, editor:)
-        run_editor(first) if cockpit
-        run_chat(chat, cockpit)
-        # Where the human types is where the cursor belongs, stated rather than
-        # left to the order the panes happened to be made in.
-        @tmux.act("select-pane", "-t", input)
-        watch_panes(chat:, input:)
-      rescue StandardError
-        @tmux.run("kill-session", "-t", target)
-        raise
-      end
-
-      # The chat pane holds its screen on ANY exit, not just a failing one:
-      # that is what lets a chat which exited 0 be QUOTED rather than found
-      # missing, and {Panes::RELEASE_CHAT} hands it back to the window's own
-      # `failed` the moment a human attaches. Best-effort, {#keep_failed_pane}'s
-      # rule -- a tmux without pane-scoped options must lose the diagnostic
-      # rather than the cockpit.
-      def run_chat(chat, cockpit)
-        @tmux.run("set-option", "-p", "-t", chat, "remain-on-exit", "on")
-        flags = cockpit ? @cockpit.chat_flags : []
-        @tmux.act("set-option", "-t", target, ChatRestart::FRESH,
-                  chat_pane_command(flags, ChildArgv.fresh(@chat_args)))
-        @tmux.act("respawn-pane", "-k", "-t", chat, "-c", @cwd, chat_pane_command(flags))
-      end
-
-      # Two corpses, and only one of them refuses. Nothing to attach TO is a
-      # refusal; a cockpit with no keyboard is a sentence, because the
-      # transcript is still worth reading and the human can still kill the
-      # session from outside.
-      def watch_panes(chat:, input:)
-        @corpse = PaneCorpse.watching(tmux: @tmux, target: chat, session: @session,
-                                      noun: "chat", consequence: "so this did not attach")
-        @input_corpse = PaneCorpse.watching(tmux: @tmux, target: input, session: @session, noun: "input",
-                                            consequence: "so this cockpit has no keyboard -- a chat reading " \
-                                                         "its human from a pane reads no stdin of its own")
-      end
-
-      # Split off the CHAT pane rather than the window, which is what puts it
-      # under the transcript instead of under the whole cockpit: a window
-      # split would run the full width and take its rows from the editor too.
-      #
-      # @return [String] the input pane's id
-      def spawn_input_pane(chat)
-        @tmux.act("split-window", "-v", "-l", INPUT_PANE_HEIGHT.to_s, "-t", chat, "-c", @cwd,
-                  "-P", "-F", PANE_ID, input_pane_command).stdout.strip
-      end
-
-      # Reattaching rebuilds nothing, so all it owes is the missing-editor
-      # warning and a re-assert of the two things a session carries rather
-      # than a pane: a session `lain up` did not create, or created before
-      # either of them did, still earns its corpse and its seating.
-      def reattach_session
-        warn_editorless_reattach
-        warn_ended_chat
-        keep_failed_pane
-        @panes.rearm
       end
 
       # The degrade contract, and its "degraded is never silent" rule: no nvim
@@ -1570,42 +1449,6 @@ module Lain
         false
       end
 
-      # Reattaching with --nvim: #create_session never ran, so a window with no
-      # EDITOR pane means the request is being ignored, and degraded is never
-      # silent. Asked of {Panes} rather than of the pane count, which answers
-      # two for a plain chat over its input pane as readily as for half a
-      # cockpit.
-      def warn_editorless_reattach
-        return unless @cockpit.requested? && !@panes.editor?
-
-        @warnings << "session '#{@session}' already exists without the nvim pane -- reattaching as-is " \
-                     "(kill the session and re-run `lain up --nvim` for the cockpit, or attach plain)"
-      end
-
-      def warn_ended_chat
-        return unless @panes.chat_ended?
-
-        @warnings << "session '#{@session}' has no live chat pane -- the chat has ended and this reattach " \
-                     "shows what it left; `#{@tmux.argv("kill-session", "-t", @session).join(" ")}` starts fresh"
-      end
-
-      # Opened EMPTY, carrying tmux's default shell, for {#build_panes}'s
-      # reason: the pane the input pane splits from must be one that cannot
-      # exit on its own. Its command arrives on {#run_chat}'s respawn.
-      #
-      # @return [String] the chat pane's id
-      def split_chat_pane(first)
-        @tmux.act("split-window", "-h", "-t", first, "-c", @cwd, "-P", "-F", PANE_ID).stdout.strip
-      end
-
-      # Every pane pinned to ONE cwd with tmux's -c and the editor handed ONE
-      # socket, so the convention cannot silently diverge between the editor
-      # and the chat that attaches to it.
-      def run_editor(editor)
-        warn_missing_plugin
-        @tmux.act("respawn-pane", "-k", "-t", editor, "-c", @cwd, @cockpit.nvim_pane_command)
-      end
-
       # Probed only on the create path: a reattach never rebuilds the pane
       # commands, so it has nothing new to warn about even when the shipped
       # plugin cannot be located.
@@ -1614,17 +1457,6 @@ module Lain
 
         @warnings << "lain's nvim plugin directory not found at #{@cockpit.nvim_plugin_root} -- cockpit opening " \
                      "with a plain nvim pane (reinstall the gem, or run :LainStart yourself once attached)"
-      end
-
-      def configure_session
-        set_option("status-right", @hud.status_right)
-        set_option("status-right-length", "120")
-        set_option("status-interval", @hud.interval.to_s)
-        @tmux.act("set-window-option", "-t", chat_target, "monitor-bell", "on")
-        set_option("mouse", "on")
-        @tmux.act("set-window-option", "-t", chat_target, "pane-border-status", "top")
-        @panes.title
-        enable_extended_keys
       end
 
       # The project the chat will open, read from `--root` and `--cwd` as the chat reads them, so the bar counts
@@ -1661,101 +1493,6 @@ module Lain
       rescue Lain::Error, SystemCallError
         []
       end
-
-      # A server started by this launch takes the client's environment, which is the process's
-      # own, so the names come from ENV rather than from the caller's `env`. Every pane under it
-      # would otherwise inherit the herdr identity of whatever pane started lain.
-      def herdr_unsets = ENV.keys.grep(HERDR_NAME).to_h { |name| [name, nil] }
-
-      # A server already running keeps what its first client had, and a pane copies it. Marking the
-      # names removed on THIS session only leaves the global environment, and so the human's own
-      # windows, alone; every lain pane starts after this (the chat and editor are respawned and
-      # the input pane is a split), so none inherits it.
-      def remove_herdr_from_session
-        held = @tmux.run("show-environment", "-g").stdout.lines.filter_map { |line| line[HERDR_NAME] }
-        held.each { |name| @tmux.act("set-environment", "-t", target, "-r", name) }
-      end
-
-      # Rewritten on every launch, so a reattach from another pane or a plain terminal never leaves
-      # the chat reporting to a pane the human no longer sits in. A nested launch inherits the OUTER
-      # client's HERDR_*, so it neither records nor clears; a stale record is safe because the
-      # resolver asks herdr who holds the pane. A pane an agent holds is not recorded, so the
-      # chat never reports over it.
-      def record_herdr_pane(env, nested)
-        return if nested
-
-        herdr = free_herdr_pane(env)
-        if herdr
-          @tmux.act("set-option", "-t", target, Herdr::Target::OPTION, herdr.to_option)
-        else
-          @tmux.run("set-option", "-u", "-t", target, Herdr::Target::OPTION)
-        end
-      end
-
-      # The launch report is where a human reads what herdr would not answer.
-      WarningNotes = Data.define(:warnings) do
-        def puts(note) = warnings << note
-      end
-
-      # TMUX is dropped so the resolver reads HERDR_* itself rather than a recorded option.
-      def free_herdr_pane(env)
-        Herdr::Target::Resolver.new(env: env.except("TMUX"), interactive: true, shell_out: @shell_out_factory,
-                                    notes: WarningNotes.new(@warnings)).current
-      end
-
-      # tmux scopes extended-keys to the server, so this change is server-wide.
-      def enable_extended_keys
-        return unless @tmux.run("show-options", "-sv", "extended-keys").stdout.strip == "off"
-
-        @tmux.act("set-option", "-s", "extended-keys", "on")
-        @warnings << "set the tmux server option extended-keys on (server-wide; tmux has no session scope for it)"
-      end
-
-      # A chat pane that dies takes its error message with it, and when it is
-      # the session's only pane it takes the window, the session and the tmux
-      # SERVER too -- so a perfectly clear refusal reaches the operator as a
-      # terminal that blinks once and returns to the shell. That is how the
-      # 2026-08-06 "starts and immediately crashes" report looked from outside,
-      # with the cause legible only from a probe socket with remain-on-exit
-      # forced on.
-      #
-      # WHEN this is written is the whole of it, because tmux reads the option
-      # at pane-DEATH time. As the LAST thing #configure_session did, four tmux
-      # invocations after the pane was already running chat, the fastest crashes
-      # -- exactly the ones it was written for -- died into a window with no
-      # option yet, and `up` then failed on its next tmux call with "no server
-      # running" instead of leaving a corpse to read. Measured 9 losses in 20
-      # forced repeats. tmux offers no creation-time flag for a window option
-      # and, since 2.9, no scope between the window and the user's GLOBALS,
-      # which `lain up` does not write -- so {#create_session} opens the window
-      # bare and respawns the command into it.
-      #
-      # That replaces the party running the race rather than narrowing it: what
-      # sits in the pane for the ~17-26ms in between is the user's LOGIN SHELL,
-      # and a pathological `default-command` that exits there still takes pane
-      # to window to session to server. Small, real, and not retired by the fix.
-      #
-      # `failed` and not `on`, so a clean exit still closes the pane and this
-      # only holds the screen when there is something to read.
-      #
-      # #run, not #act -- best-effort ON PURPOSE, because `failed` needs tmux
-      # >= 3.2 and failing `lain up` outright on an older tmux would trade a
-      # working cockpit for a diagnostic nicety. The degrade is exact on
-      # `2.6 <= v < 3.2`; below 2.6 it is not, since {#run_chat}'s
-      # `respawn-pane -c` did not exist yet and goes through #act. That is also
-      # why this stays its OWN invocation rather than being chained onto
-      # #create_session's with tmux's `;`, which would close the race just as
-      # tightly: tmux aborts a command list at the first failure, so an older
-      # tmux would be left with a half-created session AND a raise out of
-      # #act.
-      def keep_failed_pane = @tmux.run("set-window-option", "-t", chat_target, "remain-on-exit", "failed")
-
-      def chat_target = "=#{@session}:#{CHAT_WINDOW}"
-
-      # `=` matches the session name exactly, not as a prefix; the colon stops set-option reading it as a pane.
-      def target = "=#{@session}:"
-
-      def set_option(name, value) = @tmux.act("set-option", "-t", target, name, value)
     end
   end
 end
