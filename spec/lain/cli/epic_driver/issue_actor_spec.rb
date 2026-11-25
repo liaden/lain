@@ -1416,4 +1416,656 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       end
     end
   end
+
+  # A relaunch after an attempt stopped: its records sit in the chat's session file, the orchestrator's and
+  # the test engineer's spawns each in the issue's lane, and the branch it worked on is kept.
+  context "when an earlier attempt at the issue stopped" do
+    let(:secret) { "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5" }
+    let(:last_paragraph) { "Next I meant to wire the refund into the order total." }
+    let(:last_text) { "I read the order model first.\n\n#{last_paragraph}" }
+    let(:todos) do
+      [{ "content" => "read the order model", "status" => "completed" },
+       { "content" => "wire the refund", "status" => "in_progress" },
+       { "content" => "total the lines", "status" => "pending" }]
+    end
+
+    def journals
+      types = described_class::EarlierAttempts::TYPES
+      -> { Lain::CLI::SessionJournals.of(paths, repo, types:, damage: Lain::CLI::SessionJournals::Tolerate).to_a }
+    end
+
+    def attempts = described_class::EarlierAttempts.new(journals:)
+
+    def attempted_actor(supervisor)
+      renderer = backend.library.renderer
+      described_class.new(slug: "demo", supervisor:, subagent: build.method(:epic_subagent), renderer:, home:, plan:,
+                          repo_root: repo, tests: red_step(renderer), lanes: child_lanes, attempts:)
+    end
+
+    def relaunched(attempt: 2)
+      supervising do |supervisor|
+        attempted_actor(supervisor).call("a", subject: "app/models/order.rb", acceptance: tested, attempt:)
+                                   .actor.settle
+      end
+      provider.requests
+    end
+
+    def brief_of(requests) = first_prompt(requests.last)
+
+    def attempt_section(brief) = brief[/^## Where the earlier attempt stopped\n.*?(?=^## |\z)/m]
+
+    def journaled(*records)
+      File.open(File.join(paths.filing_dir(root: repo), "attempt.ndjson"), "a") do |io|
+        journal = Lain::Journal.new(io:, clock: -> { "2026-01-03T00:00:00Z" })
+        records.each { journal.record(_1) }
+      end
+    end
+
+    def digest(name) = "blake3:#{Digest::SHA256.hexdigest(name)}"
+
+    def spawned(role, lane: "issue.demo.a.1")
+      Lain::Telemetry::Message.new(digest: digest("#{role}-#{lane}"), kind: :spawn, from: nil, to: nil,
+                                   payload: { "lane" => lane, "role" => role.to_s, "prefix" => "fresh" },
+                                   causal_parents: [], correlation: nil)
+    end
+
+    def turn(name, parent, role, content)
+      Lain::Telemetry::ChildTurn.new(digest: digest(name), kind: :turn, from: nil, to: nil,
+                                     render_parent: parent && digest(parent),
+                                     payload: { "role" => role, "content" => content, "meta" => {} },
+                                     causal_parents: [], correlation: nil)
+    end
+
+    def text(words) = { "type" => "text", "text" => words }
+
+    def called(id, name, input) = { "type" => "tool_use", "id" => id, "name" => name, "input" => input }
+
+    def answered(id, words) = { "type" => "tool_result", "tool_use_id" => id, "content" => words, "is_error" => false }
+
+    def stopped_on_quota(spawn, head)
+      Lain::Telemetry::RunInterrupted.new(head: digest(head), reason: :quota, detail: "weekly limit reached",
+                                          spawn: spawn.digest)
+    end
+
+    def orchestrator_stopped(said = last_text)
+      spawn = spawned(described_class::ROLE)
+      journaled(spawn,
+                turn("o1", nil, "user", [text("the brief")]),
+                turn("o2", "o1", "assistant", [text("planning"), called("t1", "todo_write", { "todos" => todos })]),
+                turn("o3", "o2", "user", [answered("t1", "ok")]),
+                turn("o4", "o3", "assistant", [text(said)]),
+                stopped_on_quota(spawn, "o4"))
+    end
+
+    def kept_branch(names = %w[one two three], subject: ->(name) { "add #{name}" })
+      git(repo, "switch", "-q", "-c", "lain/issue/demo/a", "main")
+      names.each do |name|
+        File.write(File.join(repo, "#{name}.txt"), "#{name}\n")
+        git(repo, "add", "#{name}.txt")
+        git(repo, "commit", "-q", "-m", subject.call(name))
+      end
+      git(repo, "switch", "-q", "main")
+      git(repo, "update-ref", "refs/lain/owned/heads/lain/issue/demo/a", git(repo, "rev-parse", "main"))
+    end
+
+    # git prints a subject as raw bytes, and a dash a model writes is not ASCII.
+    it "lists a kept commit whose subject is not ASCII" do
+      kept_branch(%w[one], subject: ->(_) { "total the café lines — properly" })
+      orchestrator_stopped
+
+      expect(attempt_section(brief_of(relaunched))).to include("total the café lines — properly")
+    end
+
+    # git log reads the user's own config, which may show every signature, and a subject may hold any byte but NUL.
+    it "lists a signed commit under log.showSignature, and a subject holding a record separator" do
+      keygen = ENV["PATH"].split(":").map { File.join(_1, "ssh-keygen") }.find { File.executable?(_1) }
+      skip("ssh-keygen is not installed") if keygen.nil?
+      key = File.join(@root, "signing")
+      system(keygen, "-q", "-t", "ed25519", "-N", "", "-f", key, exception: true)
+      { "gpg.format" => "ssh", "user.signingkey" => "#{key}.pub", "commit.gpgsign" => "true",
+        "log.showSignature" => "true" }.each { |name, value| git(repo, "config", name, value) }
+      kept_branch(%w[one two], subject: ->(name) { name == "one" ? "signed one" : "split \x1e here" })
+      orchestrator_stopped
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include("signed one (1 file changed", "split \x1e here (1 file changed")
+      expect(section).not_to include("Good", "signature")
+    end
+
+    it "lists the newest commits and the first open todos up to their caps, and says how many it left out" do
+      names = Array.new(described_class::MAX_COMMITS + 5) { "c#{_1}" }
+      kept_branch(names)
+      todos.replace(Array.new(described_class::MAX_TODOS + 5) { { "content" => "todo #{_1}", "status" => "pending" } })
+      orchestrator_stopped
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include("add c#{names.size - 1}", "5 older ones are not listed.", "todo 0",
+                                 "5 more are not listed.")
+      expect(section).not_to include("add c4 ", "add c4\n", "todo #{described_class::MAX_TODOS} ",
+                                     "todo #{described_class::MAX_TODOS}\n")
+    end
+
+    it "keeps the last paragraph and the guidance when the lists push the section past its cap" do
+      long = Array.new(described_class::MAX_COMMITS) { "c#{_1}" }
+      kept_branch(long, subject: ->(name) { "#{name} #{"s" * 300}" })
+      long_todo = ->(index) { { "content" => "todo #{index} #{"t" * 300}", "status" => "pending" } }
+      todos.replace(Array.new(described_class::MAX_TODOS, &long_todo))
+      orchestrator_stopped
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include("This section is cut at", "> #{last_paragraph}", "Read your branch before you plan",
+                                 "(cut at #{described_class::MAX_LINE} of its")
+      expect(section).not_to include("s" * (described_class::MAX_LINE + 1))
+    end
+
+    it "briefs the relaunch with the kept branch's commits, the stop, the open todos and the last paragraph" do
+      kept_branch
+      orchestrator_stopped
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include("add one", "add two", "add three", "1 file changed, 1 insertion(+)",
+                                 "quota", "weekly limit reached", "wire the refund", "total the lines",
+                                 "> #{last_paragraph}")
+      expect(section).not_to include("read the order model", "I read the order model first")
+    end
+
+    it "says the quoted words are the earlier orchestrator's, never a person's" do
+      orchestrator_stopped
+
+      expect(attempt_section(brief_of(relaunched))).to include("the earlier #{described_class::ROLE} wrote")
+                                                   .and(satisfy { !_1.include?("human") })
+    end
+
+    it "masks a secret in the last paragraph, since a release reached only the attempt that asked for it" do
+      orchestrator_stopped("The token is #{secret} and it works.")
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include("<redacted:")
+      expect(section).not_to include(secret)
+    end
+
+    it "cuts an oversize last paragraph to a bound, and says the quote was cut" do
+      orchestrator_stopped("y" * 200_000)
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section.bytesize).to be < 5_000
+      expect(section).to include("cut at #{described_class::MAX_QUOTE}")
+    end
+
+    it "reads only this issue's lanes and the orchestrator's own spawn" do
+      spawn = spawned(described_class::ROLE, lane: "issue.demo.b.1")
+      journaled(spawn, turn("b1", nil, "assistant", [text("issue b's words")]), stopped_on_quota(spawn, "b1"))
+
+      expect(brief_of(relaunched)).not_to include("## Where the earlier attempt stopped", "issue b's words")
+    end
+
+    it "adds no section when no attempt was recorded and the branch was cut fresh" do
+      expect(brief_of(relaunched(attempt: 1))).not_to include("## Where the earlier attempt stopped")
+    end
+
+    describe "the red step's test engineer" do
+      let(:question) { "Which toolchain should the tests build with?" }
+      let(:answer) { "Use the pinned 1.100.0 toolchain." }
+      let(:probe) { "The toolchain probe found cargo 1.100.0, and clippy-driver is not yet confirmed." }
+
+      def engineer_stopped
+        spawn = spawned(:test_engineer)
+        journaled(spawn,
+                  turn("e1", nil, "user", [text("write the tests")]),
+                  turn("e2", "e1", "assistant", [called("q1", "ask_human", { "question" => question })]),
+                  turn("e3", "e2", "user", [answered("q1", answer)]),
+                  turn("e4", "e3", "assistant", [text(probe)]),
+                  stopped_on_quota(spawn, "e4"))
+      end
+
+      it "hands a relaunched red step the stopped test engineer's last text and its answered questions" do
+        engineer_stopped
+
+        prompt = first_prompt(relaunched(attempt: 1).first)
+        expect(prompt).to include(probe, question, answer, "quota")
+      end
+
+      it "masks a secret in the test engineer's last text, its question and its answer" do
+        spawn = spawned(:test_engineer)
+        journaled(spawn,
+                  turn("e1", nil, "user", [text("write the tests")]),
+                  turn("e2", "e1", "assistant", [called("q1", "ask_human", { "question" => "Is #{secret} live?" })]),
+                  turn("e3", "e2", "user", [answered("q1", "Yes, #{secret} is live.")]),
+                  turn("e4", "e3", "assistant", [text("I probed with #{secret}.")]),
+                  stopped_on_quota(spawn, "e4"))
+
+        prompt = first_prompt(relaunched(attempt: 1).first)
+        expect(prompt).to include("Is <redacted:", "Yes, <redacted:", "I probed with <redacted:")
+        expect(prompt).not_to include(secret)
+      end
+    end
+
+    it "says the last text could not be found when the record holds none of the attempt's turns" do
+      spawn = spawned(described_class::ROLE)
+      journaled(spawn, stopped_on_quota(spawn, "missing"))
+
+      expect(attempt_section(brief_of(relaunched))).to include("The last text it wrote could not be found")
+    end
+
+    it "cuts an oversize stop, todo and status each to a bound with a note, and caps the whole section" do
+      spawn = spawned(described_class::ROLE)
+      many = Array.new(40) { { "content" => "todo #{_1} #{"t" * 5_000}", "status" => "s#{"u" * 5_000}" } }
+      journaled(spawn,
+                turn("o1", nil, "assistant", [called("t1", "todo_write", { "todos" => many }), text("p" * 200_000)]),
+                Lain::Telemetry::RunInterrupted.new(head: digest("o1"), reason: :quota, detail: "d" * 50_000,
+                                                    spawn: spawn.digest))
+
+      section = attempt_section(brief_of(relaunched))
+      limit = described_class::MAX_SECTION
+      expect(section.size).to be <= limit + 200
+      expect(section).to include("cut at #{described_class::MAX_LINE}", "This section is cut at #{limit}")
+      expect(section).not_to include("d" * (described_class::MAX_LINE + 1), "t" * (described_class::MAX_LINE + 1),
+                                     "u" * (described_class::MAX_LINE + 1))
+    end
+
+    it "masks a secret in a todo's status" do
+      spawn = spawned(described_class::ROLE)
+      journaled(spawn,
+                turn("o1", nil, "assistant",
+                     [called("t1", "todo_write", { "todos" => [{ "content" => "c", "status" => secret }] })]),
+                stopped_on_quota(spawn, "o1"))
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include("[<redacted:")
+      expect(section).not_to include(secret)
+    end
+
+    # The records a real launch writes, through the epic_subagent path a run takes, journaled as the chat's
+    # scribe journals them. The retry in the same lane is the one a stopped, unanchored attempt gets.
+    context "when the attempt's records come from a real launch" do
+      let(:first_words) { "I totalled the lines.\n\nThe refund still needs its own scenario." }
+      let(:script) { [*test_engineer, text_response(first_words), *test_engineer, text_response("plan done")] }
+      let(:observed) { [] }
+      let(:chronicle) do
+        seen = observed
+        file = File.join(paths.filing_dir(root: repo), "real-attempt.ndjson")
+        sink = lambda do |event|
+          seen << event
+          record = event.kind == :turn ? Lain::Telemetry::ChildTurn : Lain::Telemetry::Message
+          File.open(file, "a") { |io| Lain::Journal.new(io:).record(record.from_event(event)) }
+        end
+        Lain::CLI::Chronicle::Null.new.tap { |null| null.define_singleton_method(:observer) { sink } }
+      end
+      let(:shared_parent) { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store) }
+      let(:build) do
+        Lain::CLI::Wiring::ToolsetBuild.new(
+          human: Lain::CLI::Human.new(kind: :terminal),
+          backend:, provider:, chronicle:, options: {}, supervisor: Lain::Supervisor.new,
+          parent: -> { shared_parent }, journal: Lain::Channel::Null.instance,
+          library: backend.library, epic: SpecNulls.unmounted_epic, root: repo,
+          switchboard: -> { SpecNulls::NoSwitchboard }, askers: SpecNulls::UnwiredAskers.build,
+          **SpecNulls.unloaded_project
+        ).tap do |toolset|
+          toolset.build(Lain::Memory::Recorder.new,
+                        ask_human: Lain::Tools::AskHuman.new(parent: -> { CoreGraph.timeline }))
+        end
+      end
+
+      def actor_spawn = observed.find { _1.kind == :spawn && _1.body["lifecycle"] == "launched" }
+
+      def first_attempt
+        supervising do |supervisor|
+          attempted_actor(supervisor).call("a", subject: "app/models/order.rb", acceptance: tested).actor.settle
+        end
+        git(repo, "branch", "-f", "lain/issue/demo/a", epic_tip)
+        git(repo, "update-ref", "refs/lain/owned/heads/lain/issue/demo/a", epic_tip)
+      end
+
+      def ending?(record)
+        record["type"] == "run_interrupted" || (record["kind"] == "message" && record.dig("payload", "lifecycle"))
+      end
+
+      it "names the orchestrator's role on its spawn, and briefs the retry in its lane with what it wrote" do
+        first_attempt
+
+        section = attempt_section(brief_of(relaunched(attempt: 1)))
+        expect(actor_spawn.body["role"]).to eq(described_class::ROLE)
+        expect(section).to include("> The refund still needs its own scenario.", "run ended (stopped): actor stopped")
+        expect(section).not_to include("I totalled the lines.")
+      end
+
+      it "walks from the root its spawn's task names when no ending was recorded, as after a killed process" do
+        first_attempt
+        unended = journals.call.reject { ending?(_1) }
+
+        attempt = described_class::EarlierAttempts.new(journals: -> { unended }).call(["issue.demo.a.1"])
+                                                  .of(described_class::ROLE)
+        expect(attempt.last_text).to eq(first_words)
+        expect(attempt.stop).to include("no recorded stop")
+      end
+    end
+  end
+end
+
+# The reader alone, over records journaled and parsed back as a session file holds them: which spawn and
+# which ending it reads, and what it makes of a record of the wrong shape.
+RSpec.describe Lain::CLI::EpicDriver::IssueActor::EarlierAttempts do
+  let(:role) { Lain::CLI::EpicDriver::IssueActor::ROLE }
+  let(:lanes) { %w[issue.demo.a.1 issue.demo.a.2] }
+
+  def digest(name) = "blake3:#{Digest::SHA256.hexdigest(name)}"
+
+  def parsed(*records)
+    io = StringIO.new
+    journal = Lain::Journal.new(io:, clock: -> { "2026-01-03T00:00:00Z" })
+    records.each { journal.record(_1) }
+    io.string.lines.map { Lain::Journal.parse(_1) }
+  end
+
+  def read(records) = described_class.new(journals: -> { records }).call(lanes)
+
+  def spawned(name, lane: "issue.demo.a.1", task: nil, role: self.role)
+    payload = { "lane" => lane, "role" => role, "prefix" => "fresh", "task" => task }.compact
+    Lain::Telemetry::Message.new(digest: digest(name), kind: :spawn, from: nil, to: nil, payload:, causal_parents: [],
+                                 correlation: nil)
+  end
+
+  def turn(name, parent, speaker, content)
+    Lain::Telemetry::ChildTurn.new(digest: digest(name), kind: :turn, from: nil, to: nil,
+                                   render_parent: parent && digest(parent),
+                                   payload: { "role" => speaker, "content" => content, "meta" => {} },
+                                   causal_parents: [], correlation: nil)
+  end
+
+  # Both orders, since a real record's causal parents are in digest order and name no role for either.
+  def ended(spawn, head, order: :sort, **payload)
+    Lain::Telemetry::Message.new(digest: digest("end-#{spawn.digest}-#{head}-#{payload}-#{order}"), kind: :message,
+                                 from: nil, to: nil, payload:,
+                                 causal_parents: [spawn.digest, digest(head)].public_send(order), correlation: nil)
+  end
+
+  def text(words) = { "type" => "text", "text" => words }
+
+  def called(id, name, input) = { "type" => "tool_use", "id" => id, "name" => name, "input" => input }
+
+  def result(id, words, error: false)
+    { "type" => "tool_result", "tool_use_id" => id, "content" => words,
+      "is_error" => error }
+  end
+
+  describe "which attempt it reads" do
+    it "reads the newest spawn in the issue's lanes, and that spawn's newest ending" do
+      old = spawned("old", lane: "issue.demo.a.1")
+      new = spawned("new", lane: "issue.demo.a.2")
+      records = parsed(old, turn("o1", nil, "assistant", [text("old words")]),
+                       ended(old, "o1", lifecycle: "stopped", text: "actor stopped"),
+                       ended(old, "o1", lifecycle: "failed", text: "old failure"),
+                       new, turn("n1", nil, "assistant", [text("first ending words")]),
+                       ended(new, "n1", lifecycle: "paused", text: "waiting on the limit"),
+                       turn("n2", "n1", "assistant", [text("second ending words")]),
+                       ended(new, "n2", lifecycle: "failed", text: "it raised"))
+
+      attempt = read(records).of(role)
+      expect([attempt.last_text, attempt.stop]).to eq(["second ending words", "run ended (failed): it raised"])
+    end
+
+    it "counts no errored tool result as an answer" do
+      spawn = spawned("s")
+      records = parsed(spawn,
+                       turn("a1", nil, "assistant", [called("q1", "ask_human", { "question" => "first?" }),
+                                                     called("q2", "ask_human", { "question" => "second?" })]),
+                       turn("u1", "a1", "user", [result("q1", "invalid input", error: true), result("q2", "yes")]),
+                       ended(spawn, "u1", lifecycle: "stopped", text: "actor stopped"))
+
+      expect(read(records).of(role).answered.map { [_1.question, _1.answer] }).to eq([["second?", "yes"]])
+    end
+  end
+
+  describe "how the attempt ended" do
+    %i[sort reverse].each do |order|
+      it "reads an actor's stopped note, and walks from the head it names, its parents in #{order} order" do
+        spawn = spawned("s")
+        records = parsed(spawn, turn("a1", nil, "assistant", [text("the actor's last words")]),
+                         ended(spawn, "a1", order:, lifecycle: "settled", text: "the answer"),
+                         ended(spawn, "a1", order:, lifecycle: "stopped", text: "actor stopped"))
+
+        attempt = read(records).of(role)
+        expect([attempt.stop, attempt.last_text]).to eq(["run ended (stopped): actor stopped",
+                                                         "the actor's last words"])
+      end
+    end
+
+    it "reads a one-shot that returned an answer, and walks from its final turn" do
+      spawn = spawned("s", role: "test_engineer")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("wrote the spec")]),
+                       ended(spawn, "a1", lifecycle: "stopped", result: "wrote the spec", final: digest("a1")))
+
+      attempt = read(records).of("test_engineer")
+      expect([attempt.stop, attempt.last_text]).to eq(["run ended (stopped) and returned an answer", "wrote the spec"])
+    end
+
+    it "walks from the root its task names to the newest turn when nothing ended it" do
+      prompt = "carry issue a"
+      spawn = spawned("s", task: Lain::Canonical.digest(prompt))
+      records = parsed(spawn, turn("r", nil, "user", [text(prompt)]), turn("a1", "r", "assistant", [text("first")]),
+                       turn("x", nil, "user", [text("another child's prompt")]),
+                       turn("u2", "a1", "user", [result("t", "ok")]),
+                       turn("a3", "u2", "assistant", [text("newest words")]),
+                       turn("x2", "x", "assistant", [text("another child's words")]))
+
+      attempt = read(records).of(role)
+      expect([attempt.last_text, attempt.stop]).to eq(["newest words", described_class::NO_STOP])
+    end
+
+    it "finds no last text when no turn carries its task" do
+      spawn = spawned("s", task: Lain::Canonical.digest("a prompt nobody recorded"))
+      records = parsed(spawn, turn("x", nil, "user", [text("another child's prompt")]))
+
+      expect(read(records).of(role).last_text).to eq("")
+    end
+  end
+
+  describe "which of the records after its spawn are the attempt's, and what it reads off them" do
+    def interrupted(spawn, head, **fields)
+      Lain::Telemetry::RunInterrupted.new(head: digest(head), reason: :quota, spawn: spawn.digest, **fields)
+    end
+
+    it "reads no older spawn's ending for a relaunch that shares its digest and was killed with no ending" do
+      task = "write the tests"
+      spawn = spawned("same", task: Lain::Canonical.digest(task))
+      records = parsed(spawn, turn("r", nil, "user", [text(task)]), turn("a1", "r", "assistant", [text("first words")]),
+                       ended(spawn, "a1", lifecycle: "failed", error: "Lain::Budget::Exceeded"),
+                       spawn, turn("b1", "r", "assistant", [text("second words")]))
+
+      attempt = read(records).of(role)
+      expect(attempt.stop).to eq(described_class::NO_STOP)
+      expect(attempt.last_text).not_to include("first words")
+    end
+
+    it "quotes no older attempt's words for a relaunch killed before its first turn" do
+      task = "write the tests"
+      spawn = spawned("same", task: Lain::Canonical.digest(task))
+      records = parsed(spawn, turn("r", nil, "user", [text(task)]), turn("a1", "r", "assistant", [text("first words")]),
+                       spawn)
+
+      expect(read(records).of(role).last_text).to eq("")
+    end
+
+    it "takes no other spawn's interruption after this one as its stop" do
+      spawn = spawned("s")
+      other = spawned("other", lane: "issue.demo.b.1")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("mine")]),
+                       ended(spawn, "a1", lifecycle: "stopped", text: "actor stopped"),
+                       other, interrupted(other, "a1", detail: "the other issue's limit"))
+
+      expect(read(records).of(role).stop).to eq("run ended (stopped): actor stopped")
+    end
+
+    it "takes a plain tell that cites the spawn, with no lifecycle, as no ending" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("words")]),
+                       ended(spawn, "a1", lifecycle: "stopped", text: "actor stopped"),
+                       ended(spawn, "a1", text: "a tell after the stop"))
+
+      expect(read(records).of(role).stop).to eq("run ended (stopped): actor stopped")
+    end
+
+    it "takes a blank line holding spaces as a paragraph break" do
+      attempt = Lain::CLI::EpicDriver::IssueActor::Attempt.new(role:, stop: "", todos: [], answered: [],
+                                                               last_text: "first paragraph\n  \t\nlast paragraph")
+
+      expect(attempt.last_paragraph).to eq("last paragraph")
+    end
+
+    it "keeps the newest todo list" do
+      spawn = spawned("s")
+      older = { "todos" => [{ "content" => "old item", "status" => "pending" }] }
+      newer = { "todos" => [{ "content" => "new item", "status" => "pending" }] }
+      records = parsed(spawn, turn("a1", nil, "assistant", [called("t1", "todo_write", older)]),
+                       turn("u1", "a1", "user", [result("t1", "ok")]),
+                       turn("a2", "u1", "assistant", [called("t2", "todo_write", newer)]),
+                       ended(spawn, "a2", lifecycle: "stopped", text: "actor stopped"))
+
+      expect(read(records).of(role).todos.map(&:content)).to eq(["new item"])
+    end
+
+    it "lists the questions oldest first" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [called("q1", "ask_human", { "question" => "first?" })]),
+                       turn("u1", "a1", "user", [result("q1", "one")]),
+                       turn("a2", "u1", "assistant", [called("q2", "ask_human", { "question" => "second?" })]),
+                       turn("u2", "a2", "user", [result("q2", "two")]),
+                       ended(spawn, "u2", lifecycle: "stopped", text: "actor stopped"))
+
+      expect(read(records).of(role).answered.map(&:question)).to eq(%w[first? second?])
+    end
+
+    it "walks past a pause the run resumed from, and names no stop when nothing ended it" do
+      task = "orchestrate"
+      spawn = spawned("s", task: Lain::Canonical.digest(task))
+      records = parsed(spawn, turn("r", nil, "user", [text(task)]), turn("t1", "r", "assistant", [text("before")]),
+                       interrupted(spawn, "t1", paused: true, reset_at: "2026-01-04T00:00:00Z"),
+                       turn("t2", "t1", "user", [result("x", "ok")]),
+                       turn("t3", "t2", "assistant", [text("after the resume")]))
+
+      attempt = read(records).of(role)
+      expect([attempt.stop, attempt.last_text]).to eq([described_class::NO_STOP, "after the resume"])
+    end
+
+    it "skips a newest assistant turn that only calls tools, for the last text" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("the words")]),
+                       turn("u1", "a1", "user", [result("t", "ok")]),
+                       turn("a2", "u1", "assistant", [called("t2", "read_file", { "path" => "x" })]),
+                       ended(spawn, "a2", lifecycle: "stopped", text: "actor stopped"))
+
+      expect(read(records).of(role).last_text).to eq("the words")
+    end
+
+    it "reads a set of questions asked at once" do
+      spawn = spawned("s")
+      asked = { "questions" => [{ "id" => "a", "body" => "first?" }, { "id" => "b", "body" => "second?" }] }
+      records = parsed(spawn, turn("a1", nil, "assistant", [called("q1", "ask_human", asked)]),
+                       turn("u1", "a1", "user", [result("q1", "both yes")]),
+                       ended(spawn, "u1", lifecycle: "stopped", text: "actor stopped"))
+
+      exchanges = read(records).of(role).answered.map { [_1.question, _1.answer] }
+      expect(exchanges).to eq([["first?\n\nsecond?", "both yes"]])
+    end
+
+    it "reads an answer handed back as a list of text blocks" do
+      spawn = spawned("s")
+      blocks = [{ "type" => "text", "text" => "part one" }, { "type" => "text", "text" => "part two" }]
+      records = parsed(spawn, turn("a1", nil, "assistant", [called("q1", "ask_human", { "question" => "which?" })]),
+                       turn("u1", "a1", "user", [result("q1", blocks)]),
+                       ended(spawn, "u1", lifecycle: "stopped", text: "actor stopped"))
+
+      expect(read(records).of(role).answered.map(&:answer)).to eq(["part one\n\npart two"])
+    end
+
+    # A record read back from a file can carry bytes no UTF-8 reader accepts.
+    it "reads text that is not valid UTF-8 as text, rather than raising" do
+      spawn = spawned("s")
+      bad = (+"caf\xE9 \xFF").force_encoding(Encoding::UTF_8)
+      listed = { "todos" => [{ "content" => "todo", "status" => "pending" }] }
+      records = parsed(spawn, turn("a1", nil, "assistant", [called("t1", "todo_write", listed), text("ok")]),
+                       ended(spawn, "a1", lifecycle: "stopped", text: "actor stopped"))
+      records[1]["payload"]["content"][1]["text"] = "first\n\n#{bad}"
+      records[1]["payload"]["content"][0]["input"]["todos"][0]["content"] = bad
+
+      attempt = read(records).of(role)
+      expect([attempt.last_paragraph, attempt.todos.first.content]).to all(satisfy(&:valid_encoding?))
+    end
+
+    it "says when a paused run was to resume" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("words")]),
+                       interrupted(spawn, "a1", paused: true, reset_at: "2026-01-04T00:00:00Z", detail: "weekly"))
+
+      expect(read(records).of(role).stop)
+        .to eq("run stopped (quota), waiting out a usage limit until 2026-01-04T00:00:00Z: weekly")
+    end
+
+    it "keeps only the first line of the words an ending gives" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("words")]),
+                       ended(spawn, "a1", lifecycle: "failed", text: "line one\nline two"))
+
+      expect(read(records).of(role).stop).to eq("run ended (failed): line one")
+    end
+
+    it "says a one-shot stopped and returned an answer, as a real finished test engineer records it" do
+      spawn = spawned("s", role: "test_engineer")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("the answer")]),
+                       ended(spawn, "a1", lifecycle: "stopped", result: "the answer", final: digest("a1")))
+
+      expect(read(records).of("test_engineer").stop).to eq("run ended (stopped) and returned an answer")
+    end
+
+    it "falls back to the ending's result, then its partial, when no turn of the attempt was recorded" do
+      answered = spawned("a")
+      ceilinged = spawned("c", role: "test_engineer")
+      records = parsed(answered, ended(answered, "unrecorded", lifecycle: "stopped", result: "the result"),
+                       ceilinged, ended(ceilinged, "gone", lifecycle: "failed", partial: "the partial"))
+
+      attempts = read(records)
+      expect([attempts.of(role).last_text, attempts.of("test_engineer").last_text]).to eq(["the result", "the partial"])
+    end
+
+    it "reads the orchestrator's spawn, never a newer spawn of another role in the lane" do
+      mine = spawned("mine")
+      theirs = spawned("theirs", role: "test_engineer")
+      records = parsed(mine, turn("a1", nil, "assistant", [text("the orchestrator's words")]),
+                       ended(mine, "a1", lifecycle: "stopped", text: "actor stopped"),
+                       theirs, turn("t1", nil, "assistant", [text("the engineer's words")]),
+                       ended(theirs, "t1", lifecycle: "stopped", text: "actor stopped"))
+
+      expect(read(records).of(role).last_text).to eq("the orchestrator's words")
+    end
+  end
+
+  describe "a record of the wrong shape" do
+    it "reads a question asked as a Hash as text, rather than raising" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [called("q1", "ask_human", { "question" => { "x" => 1 } })]),
+                       turn("u1", "a1", "user", [result("q1", "yes")]),
+                       ended(spawn, "u1", lifecycle: "stopped", text: "actor stopped"))
+
+      expect(read(records).of(role).answered.map(&:question)).to all(be_a(String))
+    end
+
+    it "skips what it cannot read, and still reads the attempt" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant",
+                                   [called("t1", "todo_write", { "todos" => ["loose", { "content" => 3 }] }),
+                                    "a loose block", text("still read")]),
+                       ended(spawn, "a1", lifecycle: "stopped", text: "actor stopped"))
+      records += [{ "type" => "message", "kind" => "spawn", "payload" => "not a hash" },
+                  { "type" => "message", "kind" => "message", "payload" => { "lifecycle" => "x" },
+                    "causal_parents" => "not a list" },
+                  { "type" => "child_turn", "digest" => "d", "payload" => %w[not a hash] },
+                  { "type" => "run_interrupted", "spawn" => spawn.digest, "reason" => { "odd" => 1 },
+                    "detail" => ["odd"], "head" => digest("a1") }]
+
+      attempt = read(records).of(role)
+      expect(attempt.last_text).to eq("still read")
+      expect(attempt.todos.map(&:content)).to eq(["3"])
+      expect(attempt.stop).to be_a(String)
+    end
+  end
 end

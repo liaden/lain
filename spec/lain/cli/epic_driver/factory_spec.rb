@@ -571,6 +571,31 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       expect(folds).to eq(2)
     end
 
+    # A stopped attempt's records sit in the chat's session files, which the run's own reader folds, so an
+    # attempt journaled while the run goes on reaches an issue launched after it.
+    it "hands its issue actors the earlier attempts read from the project's session files, past a torn tail" do
+      write_epic([issue("a")])
+      approve_plan("a")
+      readers = []
+      allow(Lain::CLI::EpicDriver::IssueActor).to receive(:new) do |supervisor:, attempts:, **|
+        readers << attempts
+        FactorySpecActors.new(supervisor, log, repo)
+      end
+      factory_over(mount, record: chronicle).run(width: 1)
+      spawn = Lain::Telemetry::Message.new(digest: "blake3:#{"e" * 64}", kind: :spawn, from: nil, to: nil,
+                                           payload: { "lane" => "issue.demo.b.1", "role" => "issue_orchestrator" },
+                                           causal_parents: [], correlation: nil)
+      File.open(File.join(paths.filing_dir(root: repo), "attempt.ndjson"), "a") do |io|
+        journal = Lain::Journal.new(io:, clock: -> { "2026-01-02T00:00:00Z" })
+        journal.record(spawn)
+        journal.record(Lain::Telemetry::RunInterrupted.new(head: nil, reason: :quota, spawn: spawn.digest))
+      end
+      File.write(File.join(paths.filing_dir(root: repo), "torn.ndjson"), "{\"ts\":\"2026-01-02T00:00:01Z\",\"ty")
+
+      expect(readers.size).to eq(1)
+      expect(readers.first.call(["issue.demo.b.1"]).of("issue_orchestrator").stop).to include("quota")
+    end
+
     # The lent ladder reaches the object that climbs it. Asserted over a real run
     # because the gate is wired per run: a derivation checked on its own passes
     # while nothing carries the answer this far.

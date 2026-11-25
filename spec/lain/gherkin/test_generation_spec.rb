@@ -235,4 +235,69 @@ RSpec.describe Lain::Gherkin::TestGeneration do
       .to raise_error(Lain::Error, /#{Regexp.escape(all_rubric_criteria.digest)}/)
     expect(provider.call_count).to eq(0)
   end
+
+  # What a stopped earlier test engineer left, in the shape the red step hands over: whoever reads the record
+  # has already masked it, so this prompt quotes it as given.
+  describe "a previous attempt's findings" do
+    let(:findings) { Data.define(:stop, :last_text, :answered) }
+    let(:asked) { Data.define(:question, :answer) }
+    let(:probe) { "The toolchain probe found cargo 1.100.0; clippy-driver is not yet confirmed." }
+
+    def prompted(previous)
+      provider = mock(text_response("wrote the spec"))
+      generation(role_spawn(provider:)).call(criteria, subject: "app/models/order.rb", level: "unit", previous:)
+      prompt_of(provider)
+    end
+
+    def stopped(last_text: probe, answered: [asked.new(question: "Which toolchain?", answer: "The pinned one.")])
+      findings.new(stop: "its run stopped (quota): weekly limit reached", last_text:, answered:)
+    end
+
+    def section(prompt) = prompt[/^## Your previous attempt\n.*\z/m]
+
+    it "carries the previous attempt's stop, its last text, and the questions it asked with their answers" do
+      expect(section(prompted(stopped))).to include("quota", "> #{probe}", "Which toolchain?", "The pinned one.")
+    end
+
+    it "says the last text is the earlier test engineer's own" do
+      expect(section(prompted(stopped))).to include("the earlier test_engineer wrote")
+    end
+
+    it "cuts an oversize last text to a bound, and says the quote was cut" do
+      text = section(prompted(stopped(last_text: "z" * 200_000)))
+
+      expect(text.bytesize).to be < 10_000
+      expect(text).to include("cut at #{described_class::MAX_QUOTE}")
+    end
+
+    it "keeps only the newest answered questions, and says how many it left out" do
+      many = Array.new(described_class::MAX_ANSWERED + 3) { asked.new(question: "question #{_1}", answer: "a#{_1}") }
+      text = section(prompted(stopped(answered: many)))
+
+      expect(text).to include("question #{described_class::MAX_ANSWERED + 2}", "3 earlier")
+      expect(text).not_to include("question 2\n")
+    end
+
+    it "cuts an oversize stop to a bound with a note, and caps the whole section" do
+      many = Array.new(described_class::MAX_ANSWERED) { asked.new(question: "q" * 50_000, answer: "a" * 50_000) }
+      stopped_at = findings.new(stop: "s" * 50_000, last_text: "z" * 200_000, answered: many)
+      text = section(prompted(stopped_at))
+
+      expect(text).to include("cut at #{described_class::MAX_LINE}",
+                              "This section is cut at #{described_class::MAX_SECTION}")
+      expect(text).not_to include("s" * (described_class::MAX_LINE + 1), "a" * (described_class::MAX_EXCHANGE + 1))
+      expect(text.size).to be <= described_class::MAX_SECTION + 200
+    end
+
+    it "keeps the last text and the guidance when the questions push the section past its cap" do
+      many = Array.new(described_class::MAX_ANSWERED) { asked.new(question: "q" * 50_000, answer: "a" * 50_000) }
+      text = section(prompted(stopped(answered: many)))
+
+      expect(text).to include("This section is cut at", "> #{probe}", "Use what it found")
+    end
+
+    it "adds nothing for a first attempt" do
+      expect(prompted(nil)).not_to include("## Your previous attempt")
+    end
+  end
 end

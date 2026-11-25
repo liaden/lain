@@ -26,6 +26,17 @@ module Lain
       SKILL = :"gherkin-tests"
       private_constant :SKILL
 
+      ROLE = :test_engineer
+
+      # The most of a previous attempt's last text the prompt quotes, of each question or answer it was
+      # handed, of how it ended, how many exchanges, and the whole section. No writer bounded any of it,
+      # and every character here is paid for again on each of the test engineer's turns.
+      MAX_QUOTE = 4_000
+      MAX_EXCHANGE = 600
+      MAX_LINE = 200
+      MAX_ANSWERED = 10
+      MAX_SECTION = 12_000
+
       # Wraps {Skill::RoleSpawn}'s one-shot result rather than replacing it: the
       # extra fields ride ALONGSIDE its return, not inside it. Deeply frozen --
       # `result` is already a frozen {Tool::Result}, `criteria_digest` is
@@ -70,10 +81,12 @@ module Lain
       # @param level [String] a level the layout declares
       # @param name [String, nil] names the test file at a level whose tests
       #   mirror no source
+      # @param previous [#stop, #last_text, #answered, nil] what a previous test engineer left when it
+      #   stopped, already masked by whoever read it; nil for a first attempt
       # @return [Record]
       # @raise [TestLayout::Unplaceable] before anything is spawned, when the
       #   layout has nowhere to put the subject's tests
-      def call(criteria, subject:, level:, name: nil)
+      def call(criteria, subject:, level:, name: nil, previous: nil)
         mechanical, rubric_scenarios = criteria.partition(&:mechanical)
         if mechanical.empty?
           # Raised by {#call} when EVERY scenario in the Criteria is rubric-flagged
@@ -89,7 +102,7 @@ module Lain
 
         target = @guard.layout.mapping.test_path(subject, level:, name:)
         before = digest(target)
-        result = @role_spawn.call(:test_engineer, :fresh, prompt(mechanical, subject, level, target))
+        result = @role_spawn.call(ROLE, :fresh, prompt(mechanical, subject, level, target) + previous_section(previous))
         Record.new(result:, criteria_digest: criteria.digest, rubric_scenarios:, target:, before:,
                    after: digest(target), verdict: @guard.check_file(target, declared: target))
       end
@@ -99,6 +112,37 @@ module Lain
       def digest(target)
         path = File.join(@guard.root, target)
         File.file?(path) ? Digest::SHA256.file(path).hexdigest : nil
+      end
+
+      # The previous test engineer's words, labelled as its own: nobody reviewed them. The exchanges go last,
+      # since they are what the cap may cut.
+      def previous_section(previous)
+        return "" if previous.nil?
+
+        stop = Lain::Quotation.line(previous.stop, limit: MAX_LINE)
+        section = ["## Your previous attempt",
+                   "An earlier #{ROLE} started on these tests and stopped. How it ended: #{stop}.",
+                   *last_text(previous.last_text), "Use what it found, but check it before you rely on it.",
+                   *exchanges(previous.answered)]
+        "\n#{Lain::Quotation.capped(section.join("\n\n"), limit: MAX_SECTION)}\n"
+      end
+
+      def last_text(text)
+        text = text.to_s.strip
+        text.empty? ? [] : ["The last text the earlier #{ROLE} wrote:", Lain::Quotation.block(text, limit: MAX_QUOTE)]
+      end
+
+      def exchanges(answered)
+        return [] if answered.empty?
+
+        left_out = answered.size - MAX_ANSWERED
+        ["The questions it asked, and the answers it was handed:", *answered.last(MAX_ANSWERED).map { exchange(_1) },
+         *("#{left_out} earlier questions are left out." if left_out.positive?)]
+      end
+
+      def exchange(asked)
+        "Asked:\n#{Lain::Quotation.block(asked.question, limit: MAX_EXCHANGE)}\n" \
+          "Answered:\n#{Lain::Quotation.block(asked.answer, limit: MAX_EXCHANGE)}"
       end
 
       def target_sentence(subject, level, target)

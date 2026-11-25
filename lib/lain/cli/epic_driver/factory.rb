@@ -667,7 +667,8 @@ module Lain
                          tests: issue_tests(layout), renderer: @library.renderer, home: @mount.home,
                          plan: ->(issue_id) { submit.ensure_plan_approved!(issue_id, slug) },
                          repo_root: @root, lanes: child_lanes, aside: isolation,
-                         ruling: IssueActor::LastRuling.new(slug:, journals: method(:signoffs)))
+                         ruling: IssueActor::LastRuling.new(slug:, journals: method(:signoffs)),
+                         attempts: IssueActor::EarlierAttempts.new(journals: method(:attempt_records)))
         end
 
         def issue_tests(layout)
@@ -728,6 +729,12 @@ module Lain
         # to be visible to the very next question about it.
         def signoffs
           SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]).to_a
+        end
+
+        # Read only to brief the next attempt, so a torn line is skipped rather than refused.
+        def attempt_records
+          SessionJournals.of(@paths, @root, types: IssueActor::EarlierAttempts::TYPES,
+                                            damage: SessionJournals::Tolerate).to_a
         end
       end
 
@@ -1659,13 +1666,15 @@ module Lain
         #   spawn is not the failed attempt's
         # @param name [String, nil] the issue, which names the test file at a
         #   level whose tests mirror no source
+        # @param previous [IssueActor::Attempt, nil] what the issue's previous test_engineer left when it
+        #   stopped, handed to a fresh generation; nil when none was recorded
         # @return [Red]
         # @raise [Error] when the project declares no test layout, or declares
         #   no level whose tests mirror their sources; when the test_engineer
         #   child leaves no tests the layout accepts; when the subject's tests
         #   already pass before any work is done, or a carried commit's no
         #   longer fail; or when git refuses the failing tests' commit
-        def call(criteria, worker_env, subject:, since:, lane:, level: nil, name: nil)
+        def call(criteria, worker_env, subject:, since:, lane:, level: nil, name: nil, previous: nil)
           guard = Lain::TestLayout::Guard.new(layout: declared, root: worker_env.cwd)
           level ||= default_level(guard.layout)
           target = guard.layout.mapping.test_path(subject, level:, name:)
@@ -1673,14 +1682,14 @@ module Lain
           return carry(criteria, worker_env, target, carried) unless carried.nil?
 
           @test_layout.declare(root: worker_env.cwd, path: target)
-          fresh(criteria, worker_env, guard, subject:, level:, lane:, name:)
+          fresh(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
         end
 
         private
 
-        def fresh(criteria, worker_env, guard, subject:, level:, lane:, name:)
+        def fresh(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
           before = dirty(worker_env.cwd)
-          record = generated(criteria, worker_env, guard, subject:, level:, lane:, name:)
+          record = generated(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
           harness = @harness.call(worker_env.cwd)
           stray!(dirty(worker_env.cwd) - before - [record.target], harness.adapter)
           registered = register(harness.adapter, worker_env.cwd, subject)
@@ -1715,10 +1724,10 @@ module Lain
                        "no level to generate the issue's tests at"
         end
 
-        def generated(criteria, worker_env, guard, subject:, level:, lane:, name:)
+        def generated(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
           lent = @role_spawn.within(worker_env, lane:)
           record = Lain::Gherkin::TestGeneration.new(renderer: @renderer, role_spawn: lent, guard:)
-                                                .call(criteria, subject:, level:, name:)
+                                                .call(criteria, subject:, level:, name:, previous:)
           return record if record.generated?
 
           raise Error, "the test_engineer child #{ungenerated(record)}, so nothing was committed"

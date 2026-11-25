@@ -24,6 +24,8 @@ module Lain
 
         SKILL = :"implement-issue"
 
+        TEST_ROLE = Lain::Gherkin::TestGeneration::ROLE
+
         # What one launch left standing: the actor, the id its anchor will take,
         # the branch its work is on, and the red step that precedes it.
         Launch = Data.define(:actor, :worker_id, :branch, :tests)
@@ -233,7 +235,7 @@ module Lain
           def ruled_on_label = anchored ? "`#{ruled_on}`" : "gate address `#{ruled_on}`"
         end
 
-        # The most of a ruling's reason a brief quotes: a note has no bound upstream, and a brief is a prompt.
+        # The most of any one text a brief quotes: a note or a reply has no bound upstream, and a brief is a prompt.
         MAX_QUOTE = 2_000
 
         # A launch with no sign-off record to read.
@@ -283,13 +285,239 @@ module Lain
           def address(issue_id, sha) = Lain::Epic::Submission.implementation_address(slug: @slug, issue_id:, sha:)
         end
 
+        # What an earlier attempt's agent left when it stopped, read back from its records: why it stopped,
+        # the todos it had not closed, the last text it wrote, and the questions it asked with the answers
+        # it was given. Every text is the agent's own or a tool's, masked, and never a person's ruling.
+        Attempt = Data.define(:role, :stop, :todos, :last_text, :answered) do
+          def last_paragraph = last_text.strip.split(/\n[ \t]*\n/).last.to_s
+        end
+
+        # One `ask_human` call of an earlier attempt and the tool result it was handed.
+        Exchange = Data.define(:question, :answer)
+
+        # An open todo of an earlier attempt, as its last `todo_write` left it.
+        Todo = Data.define(:content, :status) do
+          def listed
+            "- [#{Lain::Quotation.line(status, limit: MAX_LINE)}] #{Lain::Quotation.line(content, limit: MAX_LINE)}"
+          end
+        end
+
+        # The earlier attempts an issue's lanes record, by the role each spawn named.
+        Attempts = Data.define(:by_role) do
+          def of(role) = by_role[role.to_s]
+        end
+
+        # The most of an earlier attempt's commits and open todos a brief lists, the most of any one listed
+        # line it keeps, and the most of the whole section: each is text no writer bounded, in a prompt.
+        MAX_COMMITS = 20
+        MAX_TODOS = 20
+        MAX_LINE = 200
+        MAX_SECTION = 6_000
+
+        # One commit an earlier attempt left on the issue's kept branch. Its subject and stat are read from
+        # git, which the next attempt reads too, so nothing here is held back from it.
+        Commit = Data.define(:sha, :subject, :stat) do
+          def listed
+            line = "`#{sha}` #{subject}#{" (#{stat})" unless stat.empty?}"
+            "- #{Lain::Quotation.line(line, limit: MAX_LINE)}"
+          end
+        end
+
+        # A launch with no session record to read.
+        module Unattempted
+          def self.call(_lanes) = Attempts.new(by_role: {})
+        end
+
+        # Each role's newest spawn in an issue's lanes, read from the chat's session records: the `message`
+        # spawn that names the lane, the `run_interrupted` or lifecycle `message` that ended it, and the
+        # `child_turn` records its chain is walked through from the head that ending names. A spawn nothing
+        # ended, as a killed process leaves it, is walked from the root turn its `task` digest names to the
+        # newest turn below it. The child's words stay in its own `child_turn` records; they are read here,
+        # never moved. A record of the wrong shape is skipped or read as text, never raised on: this only
+        # briefs, and a launch must not die of a damaged line.
+        #
+        # Masked as a second reader is, with nobody to release anything to: a secret a release put in the
+        # transcript reached only the agent that asked for it, and the next attempt is not that agent.
+        class EarlierAttempts
+          MESSAGE = Lain::Telemetry::Message.allocate.journal_type
+          INTERRUPTED = Lain::Telemetry::RunInterrupted.allocate.journal_type
+          CHILD_TURN = Lain::SessionRecord::CHILD_TURN_TYPE
+          TYPES = [MESSAGE, INTERRUPTED, CHILD_TURN].freeze
+
+          NO_STOP = "run has no recorded stop, so its process may have ended under it"
+
+          # @param journals [#call] answers the project's session records of {TYPES}, oldest first
+          # @param secrets [#to_a] values masked wherever they appear
+          def initialize(journals:, secrets: Lain::Sensitivity::Secrets::Source::DEFAULT)
+            @journals = journals
+            @secrets = secrets
+          end
+
+          # @param lanes [Array<String>] every lane an attempt at the issue ran in
+          # @return [Attempts]
+          def call(lanes)
+            records = @journals.call.to_a.grep(Hash)
+            spawns = records.select { spawn_in?(_1, lanes) }.to_h { [body(_1)["role"].to_s, _1] }
+            Attempts.new(by_role: spawns.to_h { |role, spawn| [role, attempt(role, spawn, records)] })
+          end
+
+          private
+
+          def spawn_in?(record, lanes)
+            record["type"] == MESSAGE && record["kind"] == "spawn" && lanes.include?(body(record)["lane"])
+          end
+
+          def body(record) = record["payload"].is_a?(Hash) ? record["payload"] : {}
+
+          # Spawns are content-addressed, so a relaunch on the same task shares its digest with the attempts
+          # before it: only what was recorded after this spawn record is this attempt's.
+          def attempt(role, spawn, records)
+            later = records.drop(records.index { _1.equal?(spawn) } + 1)
+            ending, head = where_it_stopped(spawn, later)
+            chain = chain(head, turns_in(records))
+            masked(Attempt.new(role:, stop: stop(ending), todos: todos(chain), last_text: last_text(chain, ending),
+                               answered: answered(chain.reverse)))
+          end
+
+          # A pause is not an ending: the run resumes after it. It is the stop only when the newest turn the
+          # attempt recorded is not after it, so the run never came back.
+          def where_it_stopped(spawn, later)
+            digest = spawn["digest"]
+            ending = later.select { ended?(_1, digest) }.last
+            return [ending, head(ending, digest)] unless ending.nil?
+
+            walked = newest_below_task(spawn, later)
+            pause = later.select { paused?(_1, digest) }.last
+            return [nil, walked] if pause.nil? || after?(walked, pause, later)
+
+            [pause, walked || pause["head"]]
+          end
+
+          def after?(turn, record, later)
+            !turn.nil? && later.index { _1["digest"] == turn }.to_i > later.index { _1.equal?(record) }
+          end
+
+          def paused?(record, digest) = record["type"] == INTERRUPTED && record["spawn"] == digest && record["paused"]
+
+          def ended?(record, digest)
+            return record["spawn"] == digest && !record["paused"] if record["type"] == INTERRUPTED
+
+            record["type"] == MESSAGE && record["kind"] == "message" && body(record).key?("lifecycle") &&
+              parents(record).include?(digest)
+          end
+
+          def parents(record) = record["causal_parents"].is_a?(Array) ? record["causal_parents"] : []
+
+          # A record's causal parents are in digest order, so the head is whichever is not the spawn.
+          def head(ending, spawn)
+            return if ending.nil?
+            return ending["head"] if ending["type"] == INTERRUPTED
+
+            (parents(ending) - [spawn]).first
+          end
+
+          def child_turn?(record) = record["type"] == CHILD_TURN && record["payload"].is_a?(Hash)
+
+          def turns_in(records) = records.select { child_turn?(_1) }.to_h { [_1["digest"], _1] }
+
+          # Turns are recorded in commit order, so a parent always precedes the turns below it.
+          def newest_below_task(spawn, later)
+            after = later.select { child_turn?(_1) }
+            root = after.find { Lain::Canonical.digest(text_of(_1)) == body(spawn)["task"] }
+            return if root.nil?
+
+            below = descendants(root["digest"], after)
+            after.reverse_each.find { below.include?(_1["digest"]) }["digest"]
+          end
+
+          def descendants(root, turns)
+            turns.inject(Set[root]) { |set, turn| set.include?(turn["render_parent"]) ? set << turn["digest"] : set }
+          end
+
+          def chain(head, turns)
+            Enumerator.produce(head) { turns.dig(_1, "render_parent") }.take_while { turns.key?(_1) }.map { turns[_1] }
+          end
+
+          def stop(ending)
+            return NO_STOP if ending.nil?
+            return interrupted(ending) if ending["type"] == INTERRUPTED
+
+            said = body(ending)
+            return "run ended (#{said["lifecycle"]}) and returned an answer" if said.key?("result")
+
+            words = legible(said["text"] || [said["error"], said["message"]].compact.join(": "))
+            "run ended (#{said["lifecycle"]})#{": #{words.to_s.lines.first.to_s.strip}" unless words.to_s.strip.empty?}"
+          end
+
+          def interrupted(ending)
+            waiting = ", waiting out a usage limit#{" until #{legible(ending["reset_at"])}" if ending["reset_at"]}" if
+              ending["paused"]
+            detail = ": #{legible(ending["detail"])}" if ending["detail"]
+            "run stopped (#{legible(ending["reason"])})#{waiting}#{detail}"
+          end
+
+          def todos(chain)
+            listed = chain.lazy.flat_map { uses(_1, "todo_write") }.first
+            Array(input(listed)["todos"]).grep(Hash).reject { _1["status"] == "completed" }
+                                         .map { todo(_1) }
+          end
+
+          def todo(listed) = Todo.new(content: legible(listed["content"]), status: legible(listed["status"]))
+
+          def last_text(chain, ending)
+            written = chain.lazy.select { _1.dig("payload", "role") == "assistant" }.map { text_of(_1) }
+                           .find { !_1.strip.empty? }
+            written || legible(body(ending.to_h)["result"] || body(ending.to_h)["partial"])
+          end
+
+          def answered(turns)
+            asked = turns.flat_map { uses(_1, "ask_human") }.to_h { [_1["id"], question(input(_1))] }
+            turns.flat_map { blocks(_1) }
+                 .select { _1["type"] == "tool_result" && asked.key?(_1["tool_use_id"]) && !_1["is_error"] }
+                 .map { Exchange.new(question: asked[_1["tool_use_id"]], answer: words(_1["content"])) }
+          end
+
+          def input(use) = use.to_h["input"].is_a?(Hash) ? use["input"] : {}
+
+          def question(input)
+            legible(input["question"] || Array(input["questions"]).grep(Hash).filter_map { _1["body"] }.join("\n\n"))
+          end
+
+          def blocks(turn) = Array(turn.dig("payload", "content")).grep(Hash)
+
+          def uses(turn, name) = blocks(turn).select { _1["type"] == "tool_use" && _1["name"] == name }
+
+          def text_of(turn) = legible(blocks(turn).select { _1["type"] == "text" }.map { _1["text"].to_s }.join("\n\n"))
+
+          def words(content)
+            legible(content.is_a?(Array) ? content.grep(Hash).map { _1["text"].to_s }.join("\n\n") : content)
+          end
+
+          # The one door every text read off a record goes through: a byte no UTF-8 reader accepts must not
+          # kill a launch, and a brief is only text.
+          def legible(value) = Utf8.legible(value.to_s)
+
+          # One transcript, so a region masked in one text is masked wherever else it stands.
+          def masked(attempt)
+            stop, last_text, *rest = Lain::Sensitivity::TextMask.transcript(texts_of(attempt), secrets: @secrets)
+            todos = attempt.todos.map { |todo| todo.with(content: rest.shift, status: rest.shift) }
+            attempt.with(stop:, last_text:, todos:,
+                         answered: rest.each_slice(2).map { |question, answer| Exchange.new(question:, answer:) })
+          end
+
+          def texts_of(attempt)
+            [attempt.stop, attempt.last_text, *attempt.todos.flat_map { [_1.content, _1.status] },
+             *attempt.answered.flat_map { [_1.question, _1.answer] }]
+          end
+        end
+
         # What the actor is seeded with: the skill that runs a plan, then this
         # issue's own contract -- the issue as it was approved, the failing
         # tests it must turn green, where an earlier attempt's work was kept,
         # and where its work has to end up.
-        Brief = Data.define(:renderer, :slug, :view, :cut, :tests, :earlier, :ruling) do
+        Brief = Data.define(:renderer, :slug, :view, :cut, :tests, :earlier, :ruling, :previous, :commits) do
           def to_s
-            [renderer.render(SKILL), carrying, *ruled, *earlier_work, viewed, tests.briefed(self), settling]
+            [renderer.render(SKILL), carrying, *ruled, *stopped, *earlier_work, viewed, tests.briefed(self), settling]
               .join("\n\n")
           end
 
@@ -354,12 +582,51 @@ module Lain
             reason = ruling.reason.strip
             return ", and gave no reason." if reason.empty?
 
-            quoted = reason[0, MAX_QUOTE].lines.map { "> #{_1}".rstrip }.join("\n")
-            ", saying:\n\n#{quoted}#{cut_from(reason)}"
+            ", saying:\n\n#{Lain::Quotation.block(reason, limit: MAX_QUOTE)}"
           end
 
-          def cut_from(reason)
-            reason.size > MAX_QUOTE ? "\n\nThe quote is cut at #{MAX_QUOTE} of its #{reason.size} characters." : ""
+          # Read back for the next attempt to carry on from, and labelled as the agent's, since nobody reviewed it.
+          # The lists go last: they are what the cap may cut, and the last paragraph and guidance are not.
+          def stopped
+            return [] if previous.nil? && commits.empty?
+
+            section = ["## Where the earlier attempt stopped", *attempt_left,
+                       "Read your branch before you plan: carry on from where it stopped rather than starting over, " \
+                       "and check what it claims before you rely on it.", *kept_commits, *open_todos].join("\n\n")
+            [Lain::Quotation.capped(section, limit: MAX_SECTION)]
+          end
+
+          def kept_commits
+            return [] if commits.empty?
+
+            listed = commits.last(MAX_COMMITS).map(&:listed)
+            older = commits.size - MAX_COMMITS
+            ["Your branch carries #{commits.size} commits over the tip of `#{working_branch}`, made by an " \
+             "earlier attempt:", listed.join("\n"), *("#{older} older ones are not listed." if older.positive?)]
+          end
+
+          def attempt_left
+            return [] if previous.nil?
+
+            role = previous.role
+            ["The earlier #{role}'s #{Lain::Quotation.line(previous.stop, limit: MAX_LINE)}.", last_words(role)]
+          end
+
+          def open_todos
+            todos = previous&.todos.to_a
+            return [] if todos.empty?
+
+            listed = todos.first(MAX_TODOS).map(&:listed)
+            ["Its todos still open:", listed.join("\n"),
+             *("#{todos.size - MAX_TODOS} more are not listed." if todos.size > MAX_TODOS)]
+          end
+
+          def last_words(role)
+            paragraph = previous.last_paragraph.strip
+            return "The last text it wrote could not be found in the record." if paragraph.empty?
+
+            "The last paragraph the earlier #{role} wrote, in its own words:\n\n" \
+              "#{Lain::Quotation.block(paragraph, limit: MAX_QUOTE)}"
           end
 
           def earlier_work
@@ -441,9 +708,10 @@ module Lain
         # @param aside [#hold_earlier_work] the supervisor's backend, naming the
         #   earlier attempt's checkout it holds for a lease to read
         # @param ruling [#call] `call(issue_id, shas:) -> Ruling or nil`, the human's last gate ruling
+        # @param attempts [#call] `call(lanes) -> Attempts`, what earlier attempts in those lanes left
         def initialize(slug:, supervisor:, subagent:, tests:, renderer:, home:, plan:, repo_root:, lanes:,
                        shell_out_factory: Lain::Shell::Out.public_method(:new), user_home: Dir.home,
-                       aside: NothingAside, ruling: Unruled)
+                       aside: NothingAside, ruling: Unruled, attempts: Unattempted)
           @slug = slug
           @supervisor = supervisor
           @subagent = subagent
@@ -457,6 +725,7 @@ module Lain
           @user_home = user_home
           @aside = aside
           @ruling = ruling
+          @attempts = attempts
         end
 
         # @param issue_id [String] the issue to launch
@@ -502,13 +771,16 @@ module Lain
           criteria = criteria_of(view)
           red = nil
           held = nil
+          attempts = @attempts.call([lane, *earlier])
+          id = view.issue.id
           actor = @supervisor.adopt(role: ROLE, worker_id: lane) do |worker_env|
             kept = @aside.hold_earlier_work(worker_env.cwd, earlier:)
-            held = cut(worker_env, view.issue.id)
-            step = acceptance.red_step(@tests)
-            red = step.call(criteria, worker_env, subject:, level:, since: held.from, lane:, name: view.issue.id)
-            launched(worker_env, held, lane, view.issue.id, lent: [*view.lends(home: @user_home), *kept],
-                                                            prompt: brief(view, held, red, kept, earlier))
+            held = cut(worker_env, id)
+            red = red_step(acceptance, criteria, worker_env, held, subject:, level:, lane:, name: id,
+                                                                   previous: attempts.of(TEST_ROLE))
+            launched(worker_env, held, lane, id,
+                     lent: [*view.lends(home: @user_home), *kept],
+                     prompt: brief(view, held, red, kept, earlier, previous: attempts.of(ROLE)))
           end
           Launch.new(actor:, worker_id: lane, branch: held.branch.name, tests: red)
         end
@@ -584,9 +856,27 @@ module Lain
           @subagent.call(**@lanes.over(worker_env, branch.name), lane:, issue_id:, epic_slug: @slug)
         end
 
-        def brief(view, cut, red, kept, earlier)
+        def red_step(acceptance, criteria, worker_env, held, **)
+          acceptance.red_step(@tests).call(criteria, worker_env, since: held.from, **)
+        end
+
+        def brief(view, cut, red, kept, earlier, previous:)
           ruling = @ruling.call(view.issue.id, shas: anchored(earlier))
-          Brief.new(renderer: @renderer, slug: @slug, view:, cut:, tests: red, earlier: kept, ruling:).to_s
+          Brief.new(renderer: @renderer, slug: @slug, view:, cut:, tests: red, earlier: kept, ruling:, previous:,
+                    commits: commits_over(cut)).to_s
+        end
+
+        def commits_over(cut)
+          return [] unless cut.reused? # a fresh cut has no commits of its own, so spare the subprocess
+
+          # The user's own config may show every signature, and only NUL is a byte no subject can hold.
+          log = Utf8.legible(checkout(@repo_root).out("log", "--no-show-signature", "--reverse",
+                                                      "--format=%x00%h%x00%s", "--shortstat",
+                                                      "#{cut.from}..#{cut.stood_at}"))
+          log.split("\x00").drop(1).each_slice(2).map do |sha, rest|
+            subject, stat = rest.to_s.split("\n", 2)
+            Commit.new(sha:, subject: subject.to_s, stat: stat.to_s.strip)
+          end
         end
 
         def anchored(lanes)

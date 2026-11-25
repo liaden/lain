@@ -364,7 +364,7 @@ module Lain
                                                            supervisor: seam.supervisor),
                                     policy: backend.spawn_policy(ISSUE_ORCHESTRATOR), budget: orchestrator_budget,
                                     persona: persona(ISSUE_ORCHESTRATOR), mode: :actor,
-                                    announces_as: ISSUE_ORCHESTRATOR.to_s, answer:,
+                                    announces_as: orchestrator, answer:,
                                     model: roles.choice_for(ISSUE_ORCHESTRATOR))
         end
 
@@ -710,6 +710,10 @@ module Lain
         def announcing(requester, over: seam)
           over.with(tool_middleware: over.tool_middleware.with(requester:))
         end
+
+        # Named with its role, so its spawn record carries one: the next attempt's brief finds the
+        # orchestrator's record by it, and every other spawn in its lane is a different agent's.
+        def orchestrator = Lain::Requester.new(name: ISSUE_ORCHESTRATOR.to_s, role: ISSUE_ORCHESTRATOR.to_s)
       end
     end
   end
