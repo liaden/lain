@@ -257,11 +257,11 @@ module Lain
         # against 9 us for the render itself. Avoiding a fork/exec per prompt is
         # the ENTIRE argument for composing in process.
         #
-        # Deliberately NOT refreshed on SIGWINCH. Reline installs its own WINCH
-        # handler for the line editor's redraw and `Signal.trap` REPLACES rather
-        # than chains, so trapping it here would break the editor's resize to
-        # keep a status row from wrapping. A terminal resized mid-chat keeps the
-        # width it started with.
+        # Deliberately NOT refreshed on SIGWINCH. A trap set after Reline's
+        # replaces Reline's handler for the line editor's redraw (Reline chains
+        # only to a handler it found, so one installed first is safe), and a
+        # status row's width is not worth that. A terminal resized mid-chat
+        # keeps the width it started with.
         def resolve_room(screen)
           usable(@format.settings["max_width"]) || usable(read_screen(screen)) || FALLBACK_COLUMNS
         end

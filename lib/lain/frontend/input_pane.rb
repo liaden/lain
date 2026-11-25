@@ -79,8 +79,10 @@ module Lain
       # @param geometry [#moved!] the pane's own window, measured off the
       #   terminal it was handed; {Geometry::Blind} where there is none
       # @param cycle_key [String] the key that cycles approval, from the user's config
+      # @param reseat [Reseat, Reseat::Idle] what holds the pane at its height on a host that
+      #   cannot, from the environment the pane was started in
       def initialize(path:, tty:, input: StdinPump.process_input, commands: [], layers: [], tick: TICK,
-                     geometry: Geometry.for(input), cycle_key: StdinPump::CYCLE_KEY)
+                     geometry: Geometry.for(input), cycle_key: StdinPump::CYCLE_KEY, reseat: Reseat.from_env(ENV))
         @keys = Draft::Keys.for(LineEditor.keystroke(cycle_key).pack("C*"))
         @cycle_key = cycle_key
         @path = path
@@ -90,11 +92,11 @@ module Lain
         @layers = layers
         @tick = tick
         @geometry = geometry
+        @reseat = reseat
         @rail = Intake.new(screen: tty, on_cycle: -> { emit(@client, { "v" => "cycle" }) })
         @pump = StdinPump::Idle
-        @relay = Relay.new
+        @relay = Relay.new.tap { |relay| @rail.route(relay) }
         @rows = HeaderRows.new(tty:)
-        @rail.route(@relay)
         start_unconnected
       end
 
@@ -119,7 +121,7 @@ module Lain
       def run
         CLI::Signals.new(sink: @relay).guarding do
           Sync do |task|
-            relaying = task.async { @relay.each { |name| signal(task, name) } }
+            relaying = task.async { @reseat.watching(task) { @relay.each { |name| signal(task, name) } } }
             # The screen is claimed only once there is something to draw on it:
             # a pane waiting for a chat that has not started yet says so on the
             # ordinary scrollback, where the human can still read it.
@@ -594,11 +596,12 @@ module Lain
       # its `window-layout-changed` hook is a bare `resize-pane` -- so this is
       # the only witness the pane has that its rows moved.
       #
-      # NOT a SIGWINCH trap and NOT `TTY::Screen`, both foreclosed before this
-      # existed: `Signal.trap` REPLACES rather than chains, so trapping WINCH
-      # would take the line editor's own resize redraw away, and `TTY::Screen`
+      # NOT a SIGWINCH trap and NOT `TTY::Screen`: a trap set during a read
+      # replaces Reline's redraw handler, which only chains to one it found
+      # before the read, and `TTY::Screen`
       # shells out `tput` whenever no ioctl answer is set -- two subprocess
       # spawns per read, measured. An ioctl on a held descriptor costs neither.
+      # `Reseat` does trap WINCH on the herdr host, installed before any read.
       #
       # A LATCH rather than a diff against the last size painted at, because the
       # gesture this exists for ENDS WHERE IT STARTED: a poller comparing sizes
