@@ -68,7 +68,7 @@ module ChatFlags
   # An entry names a top-level command, or a `[Thor class, command]` pair for a
   # subcommand's own flag (`queue`'s `json`, `all`, `matches` and `critique`), since LainCLI.commands cannot see it.
   QUEUE_PRS = [[Lain::CLI::Queue, "prs"]].freeze
-  ELSEWHERE = { session: %w[up watch], socket: %w[up], nvim_socket: %w[up], create: %w[up],
+  ELSEWHERE = { session: %w[up watch], socket: %w[up], nvim_socket: %w[up], create: %w[up], host: %w[up],
                 upstream: %w[gateway], port: %w[gateway], log: %w[gateway],
                 json: [[Lain::CLI::Queue, "here"], [Lain::CLI::Queue, "local"], *QUEUE_PRS],
                 all: QUEUE_PRS, matches: QUEUE_PRS, critique: [[Lain::CLI::Queue, "open"]],

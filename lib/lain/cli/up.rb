@@ -177,17 +177,22 @@ module Lain
       DETACHED_WIDTH = 200
       DETACHED_HEIGHT = 50
 
-      Report = Data.define(:session, :created, :warnings, :state_path)
+      Report = Data.define(:name, :kind, :created, :warnings, :state_path)
 
       # `created` is what makes a second `lain up` read as "reattaching" rather
       # than "duplicating"; `warnings` carries the notices the exe says before
       # attaching -- a missing nvim, an unlocatable plugin -- so a degraded
       # cockpit is never a silent one.
+      #
+      # @!attribute [r] name
+      #   @return [String] what the host calls the cockpit: a tmux session's name or a herdr tab's label
+      # @!attribute [r] kind
+      #   @return [String] what the cockpit is: "tmux session" or "herdr tab"
       class Report
         # The Report's own knowledge: it already carries exactly the two fields
         # that decide the line, so the exe just says what comes back.
         def announcement
-          created ? "created tmux session '#{session}'" : "reattaching to '#{session}'"
+          created ? "created #{kind} '#{name}'" : "reattaching to '#{name}'"
         end
 
         # The one place a human is told where the state feed is. The file sits in
@@ -233,6 +238,9 @@ module Lain
         # @return [Hash] the keywords {Up#initialize} takes
         # @raise [SocketWithoutCockpit]
         def to_h = { session: @options[:session], socket: @options[:socket], nvim: }
+
+        # @return [String, nil] the editor socket the launch named; nil when lain derives it
+        def nvim_socket = @options[:nvim_socket].to_s.empty? ? nil : @options[:nvim_socket]
 
         private
 
@@ -1180,20 +1188,23 @@ module Lain
       # @option options [Boolean] :nvim open the nvim + chat cockpit
       # @option options [String, nil] :nvim_socket an explicit nvim socket; derived when unset
       # @option options [Boolean] :create make a missing PATH
+      # @option options [String, nil] :host `tmux` or `herdr`; nil chooses herdr inside a herdr pane
       # @raise [Workdir::NotADirectory]
       # @raise [Workdir::MissingParent]
       # @raise [Flags::SocketWithoutCockpit]
       def self.from_options(options, chat_args:, path: nil, preflight_run: nil)
-        keywords = { **Flags.new(options).to_h, **Workdir.option(path, create: options[:create]) }
-        new(chat_args:, **keywords, host: launch_host(keywords), **{ preflight_run: }.compact)
+        flags = Flags.new(options)
+        keywords = { **flags.to_h, **Workdir.option(path, create: options[:create]) }
+        host = launch_host(keywords, host: options[:host], nvim_socket: flags.nvim_socket)
+        new(chat_args:, **keywords, host:, **{ preflight_run: }.compact)
       end
 
       # Only the exe's path reads the launching environment for its host, so a spec that
       # builds an Up directly gets the tmux host whatever shell it runs in. The shell's
       # directory stands in for an absent PATH, as {Up#initialize}'s own `cwd:` does.
-      def self.launch_host(keywords)
-        Host.for(ENV, session: keywords[:session], socket: keywords[:socket], cwd: keywords.fetch(:cwd) { Dir.pwd },
-                      shell_out_factory: Shell::Out.public_method(:new))
+      def self.launch_host(keywords, host:, nvim_socket:)
+        Host.for(ENV, host:, nvim_socket:, session: keywords[:session], socket: keywords[:socket],
+                      cwd: keywords.fetch(:cwd) { Dir.pwd }, shell_out_factory: Shell::Out.public_method(:new))
       end
       private_class_method :launch_host
 
@@ -1208,7 +1219,9 @@ module Lain
       #   no chat listens there the slot is left alone
       # @return [String, nil] why nothing was adopted, or nil
       def self.adopt_input(pane_id, socket: nil, chat_socket: nil, shell_out_factory: Shell::Out.public_method(:new))
-        return "no chat is listening on #{chat_socket}; input pane not adopted" unless listening?(chat_socket)
+        unless chat_socket.nil? || listening?(chat_socket)
+          return "no chat is listening on #{chat_socket}; input pane not adopted"
+        end
 
         tmux = Tmux.new(socket:, shell_out_factory:)
         answer = tmux.run("display-message", "-p", "-t", pane_id, SESSION_NAME)
@@ -1220,15 +1233,16 @@ module Lain
         Panes.new(tmux:, session:, window: "#{session}:#{CHAT_WINDOW}").adopt_input(pane_id)
       end
 
+      # One connect, the probe every caller shares for "does a process still serve this socket".
+      #
+      # @param path [String] the socket
+      # @return [Boolean]
       def self.listening?(path)
-        return true unless path
-
         UNIXSocket.new(path).close
         true
       rescue SystemCallError, ArgumentError
         false
       end
-      private_class_method :listening?
 
       # What `/clear` asks: the chat pane named restarts on its original command, under a
       # fresh session file, once the asking chat has exited.
@@ -1303,11 +1317,12 @@ module Lain
         @warnings = []
         @host.require_usable
         @gc_schedule.call
-        created = !@host.reattach?
-        created ? create_session : reattach_session
+        created = !(@host.reattach? && reattach_session)
+        create_session if created
         @warnings.concat(@host.configure(@hud))
         @warnings.concat(@host.record_caller(env, nested:))
-        Report.new(session: @session, created:, warnings: @warnings.dup, state_path: @hud.state_path)
+        Report.new(name: @host.name, kind: @host.kind, created:, warnings: @warnings.dup,
+                   state_path: @hud.state_path)
       end
 
       # Everything the exe needs to finish `lain up`, in the order it needs it:
@@ -1401,13 +1416,15 @@ module Lain
         warn_missing_plugin if cockpit
       end
 
-      def reattach_session = @warnings.concat(@host.reattach(editor_wanted: @cockpit.requested?))
+      # nil when the host found nothing to reattach to after all, so the launch builds instead.
+      def reattach_session = @host.reattach(editor_wanted: @cockpit.requested?)&.then { |said| @warnings.concat(said) }
 
       # The commands are left uncomposed until the host gives each pane its own, so a socket
       # {Cockpit} refuses is refused after the host has a session to clear, as it always was.
       def layout(cockpit)
         flags = -> { cockpit ? @cockpit.chat_flags : [] }
         Host::Layout.new(editor: (-> { @cockpit.nvim_pane_command } if cockpit),
+                         editor_socket: (-> { @cockpit.socket } if cockpit),
                          chat: -> { chat_pane_command(flags.call) },
                          fresh_chat: -> { chat_pane_command(flags.call, ChildArgv.fresh(@chat_args)) },
                          input: -> { input_pane_command },

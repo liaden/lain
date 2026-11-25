@@ -133,7 +133,7 @@ RSpec.describe Lain::CLI::Up do
 
       report = up.call
 
-      expect(report.session).to eq(session)
+      expect(report.name).to eq(session)
       expect(report.created).to be true
       expect(session_count).to eq(1)
       status_right = tmux("show-options", "-v", "-t", session, "status-right")
@@ -1132,7 +1132,9 @@ RSpec.describe Lain::CLI::Up do
   end
 
   describe "Report#announcement" do
-    def report(created:) = described_class::Report.new(session: "lain", created:, warnings: [], state_path: "/s.json")
+    def report(created:)
+      described_class::Report.new(name: "lain", kind: "tmux session", created:, warnings: [], state_path: "/s.json")
+    end
 
     it "announces a fresh creation" do
       expect(report(created: true).announcement).to eq("created tmux session 'lain'")

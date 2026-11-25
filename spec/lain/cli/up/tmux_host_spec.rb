@@ -294,7 +294,7 @@ RSpec.describe Lain::CLI::Up::TmuxHost do
     it "composes a pane's command only when that pane is given it, and clears the session when one refuses" do
       refusing = Lain::CLI::Up::Host::Layout.new(
         editor: -> { raise Lain::Error, "no editor command" }, chat: -> { "chat" }, fresh_chat: -> { "chat" },
-        input: -> { "input" }, resume_words: ["up"], provider_keys: []
+        input: -> { "input" }, resume_words: ["up"], provider_keys: [], editor_socket: nil
       )
 
       expect { host.build(refusing) }.to raise_error(Lain::Error, "no editor command")

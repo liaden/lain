@@ -490,6 +490,8 @@ class LainCLI < Thor
                               desc: "Listen on this nvim socket instead of the per-project one lain derives"
   method_option :create, type: :boolean, default: false,
                          desc: "Make PATH if it does not exist (its parent must)"
+  method_option :host, type: :string, enum: %w[tmux herdr],
+                       desc: "Build the cockpit in tmux or as a herdr tab; herdr when run inside a herdr pane"
   def up(path = nil, *chat_args)
     # ENV.key?("TMUX") is THIS shell's own answer to "am I already an
     # attached tmux client" -- Up#attach_command turns that into the right
@@ -498,6 +500,9 @@ class LainCLI < Thor
     plan = Lain::CLI::Up.from_options(options, **up_argv(path, chat_args), **ChatPreflightFork.wiring)
                         .launch_plan(nested: ENV.key?("TMUX"))
     plan.messages.each { |line| say(line) }
+    # A herdr tab is already open in the running client, so there is nothing to attach.
+    return unless plan.argv
+
     # exec REPLACES this process, so nothing after this line ever runs --
     # flush stdout first: `say`'s writes above are not guaranteed flushed
     # yet when stdout isn't a TTY (no at_exit/implicit flush fires once

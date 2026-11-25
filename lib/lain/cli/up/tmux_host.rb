@@ -31,6 +31,12 @@ module Lain
           @panes = Panes.new(tmux: @tmux, session:, window: chat_target)
         end
 
+        # @return [String] the session's name
+        def name = @session
+
+        # @return [String]
+        def kind = "tmux session"
+
         # @return [void]
         # @raise [TmuxUnavailable] tmux is missing, older than 3.5, or its banner cannot be read
         def require_usable = @tmux.require_supported_version
