@@ -1396,6 +1396,9 @@ module Lain
         # the supervisor lists the launch. nil once a stop has ended it. A
         # refusal is carried out of the task rather than failing it: a task
         # that fails before anyone waits on it logs to stderr, into the chat pane.
+        # The task names itself before its first wait, because `async` runs it
+        # up to that wait before handing it back, and a stop that lands there
+        # would otherwise find no task to end.
         def launched(issue, subject)
           return if @halted
 
@@ -1403,13 +1406,14 @@ module Lain
           return launch_actor(issue, subject) if task.nil?
 
           refusal = nil
-          @launch_task = task.async do
+          launch_task = task.async do |own_task|
+            @launch_task = own_task
             launch_actor(issue, subject)
           rescue StandardError => e
             refusal = e
             nil
           end
-          @launch_task.wait.tap { raise refusal unless refusal.nil? }
+          launch_task.wait.tap { raise refusal unless refusal.nil? }
         ensure
           @launch_task = nil
         end

@@ -1425,7 +1425,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
         end
       end
 
-      def launching_run(supervisor, stopped, ids)
+      def launching_run(supervisor, stopped, ids, plans: self.plans)
         statuses = ids.to_h { |id| [id, "in_flight"] }
         described_class.new(slug: "demo", progress: progress_over(ids.map { |id| issue(id) }, statuses), plans:,
                             actors: launching_actors(supervisor, stopped), supervisor:,
@@ -1485,9 +1485,38 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       context "when the issue takes a while to read before its lease is asked for" do
         let(:read_delay) { 0.2 }
 
-        it "asks for no lease after a stop that lands during the read" do
-          stopped = stopped_while_launching(->(stopped) { stopped[:reading] })
+        # The stop is woken as the plan is read, so it queues ahead of the run
+        # and lands at the read's first wait, before the run has the launch's
+        # task back: the order a loaded box gave a polling stop.
+        def stopped_during_the_read
+          stopped = { turns: [], launched: [], supervisor: Lain::Supervisor.new(isolation:) }
+          read = Thread::Queue.new
+          reading = lambda do |id|
+            read << id
+            plans.call(id)
+          end
+          stopped[:result] = Sync do |task|
+            stopped[:supervisor].run(task)
+            run = launching_run(stopped[:supervisor], stopped, %w[a], plans: reading)
+            task.async { stop_at_the_read(run, stopped, read) }
+            run.call
+          ensure
+            stopped[:supervisor].stop
+          end
+          stopped
+        end
 
+        def stop_at_the_read(run, stopped, read)
+          read.pop
+          stopped[:reading_at_stop] = stopped[:reading]
+          stopped[:named] = run.stop
+        end
+
+        it "asks for no lease after a stop that lands during the read" do
+          stopped = stopped_during_the_read
+
+          expect(stopped[:reading_at_stop]).to be(true)
+          expect(stopped[:named]).to eq(described_class::Halt.new(halted: true, issues: [], launching: "a"))
           expect(stopped[:launched]).to be_empty
           expect(isolation.acquiring).to be(false)
           expect(reason_for(stopped[:result], "a")).to eq(described_class::LAUNCH_STOPPED)
