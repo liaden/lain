@@ -153,6 +153,7 @@ RSpec.describe "exe/lain-pane", :seam do
     listener = Lain::Daemon::Spawner::PaneListener.listen(sock)
     @pids << fork do
       ours.close
+      $stderr.reopen(spawner_log, "a")
       setup.call
       Lain::Daemon::Spawner.new(socket: theirs, starter:, root:, pane_listener: listener).call
     rescue StandardError => e
@@ -164,6 +165,20 @@ RSpec.describe "exe/lain-pane", :seam do
     listener.forget
     [@pids.last, ours]
   end
+
+  def spawner_log = File.join(@dir, "spawner.err")
+
+  # A reset says only that the spawner end closed; this says why, so a red under load explains itself.
+  def run_answered_by(conn, spawner, pane_status)
+    conn.puts(run_request([]))
+    2.times { answered(conn) }
+  rescue SystemCallError, IOError => e
+    ended = Process.wait2(spawner, Process::WNOHANG)&.last
+    raise "#{e.class}: #{e.message}; spawner #{ended ? ended.inspect : "still running"}; " \
+          "pane client #{pane_status.inspect}; spawner stderr: #{spawner_said.inspect}"
+  end
+
+  def spawner_said = File.exist?(spawner_log) ? File.read(spawner_log) : "nothing written"
 
   def run_request(argv)
     JSON.generate("argv" => argv, "env" => { "PATH" => ENV.fetch("PATH") }, "cwd" => @dir,
@@ -254,8 +269,7 @@ RSpec.describe "exe/lain-pane", :seam do
     out = drained(reader)
     Process.kill(:CONT, spawner)
     2.times do
-      daemon.puts(run_request([]))
-      2.times { answered(daemon) }
+      run_answered_by(daemon, spawner, status)
     end
     Timeout.timeout(patience) { sleep 0.01 until live_children(spawner).empty? }
     reader.close
