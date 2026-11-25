@@ -79,6 +79,130 @@ RSpec.describe Lain::Approval::Judgement, :seam do
     end
   end
 
+  describe "a stat-only git diff or show" do
+    let(:worktree) { File.join(@base, "wt") }
+    let(:shown) { SeedRepo.git(root, "rev-parse", "HEAD").stdout.strip }
+
+    before do
+      SeedRepo.git(root, "add", "src/a.rb")
+      SeedRepo.git(root, "commit", "-qm", "second")
+      SeedRepo.git(root, "branch", "topic")
+      SeedRepo.git(root, "worktree", "add", "-q", "--detach", worktree)
+    end
+
+    def object(spec) = SeedRepo.git(root, "rev-parse", spec).stdout.strip
+
+    it "is weighed in a leased worktree, for status, a stat diff and a stat show of a commit on HEAD's history" do
+      parts = ["git status --short", "git diff --stat", "git show --stat #{object("HEAD~1")}"]
+      commands = [*parts, parts.join("; ")]
+
+      expect(reasons(commands, masks: masking, at: worktree)).to eq(commands.to_h { [_1, false] })
+    end
+
+    it "is weighed for a commit named by an abbreviated sha, a ref, HEAD~n, or each stat-only form" do
+      commands = ["git show --stat #{shown[0, 7]}", "git show --stat topic", "git show --stat HEAD~1",
+                  "git show --numstat #{shown}", "git show --shortstat #{shown}", "git show --name-only #{shown}",
+                  "git show --name-status #{shown}", "git show --stat=80 --no-color #{shown}",
+                  "git diff --stat #{shown}", "git diff --name-only --cached"]
+
+      expect(reasons(commands, masks: masking)).to eq(commands.to_h { [_1, false] })
+    end
+
+    it "is weighed for a commit only the reflog still reaches" do
+      SeedRepo.git(root, "reset", "-q", "--hard", "HEAD~1")
+
+      expect(judged("git show --stat #{shown[0, 9]}", masks: masking)).to be_a(described_class::Weighable)
+    end
+
+    it "walks a sha no ref or reflog reaches, and one that names no object" do
+      loose = SeedRepo.git(root, "commit-tree", "HEAD^{tree}", "-m", "loose").stdout.strip
+      commands = ["git show --stat #{loose}", "git show --stat #{loose[0, 7]}", "git show --stat deadbeef"]
+
+      expect(reasons(commands, masks: masking)).to eq(commands.to_h { [_1, :git_store] })
+    end
+
+    it "walks a reachable sha shown with anything that can print a patch, a body or a blob" do
+      sha = shown
+      commands = ["git show #{sha}", "git show -p --stat #{sha}", "git show --stat -u #{sha}",
+                  "git show --stat -U3 #{sha}", "git show --stat --unified=3 #{sha}",
+                  "git show --patch-with-stat #{sha}",
+                  "git show --stat --patch-with-raw #{sha}", "git show --stat --word-diff #{sha}",
+                  "git show --stat --color-words #{sha}", "git show --stat --format=%B #{sha}",
+                  "git show --stat --pretty=format:%s #{sha}", "git show --stat --format=%N #{sha}",
+                  "git show --stat '--format=%(describe)' #{sha}", "git show --stat --notes #{sha}",
+                  "git show --stat --show-signature #{sha}", "git show --stat -W #{sha}",
+                  "git show --stat --function-context #{sha}", "git show --stat --textconv #{sha}",
+                  "git show --stat --ext-diff #{sha}", "git show --stat --binary #{sha}",
+                  "git show --stat --full-index -p #{sha}", "git show --stat -m #{sha}", "git show --stat --cc #{sha}",
+                  "git show --stat -c #{sha}", "git show --stat --raw #{sha}", "git show --stat #{sha} -- README",
+                  "git show --stat #{sha}~1", "git show --stat #{sha} && git show #{sha}",
+                  "git show --stat #{sha}; echo #{sha}", "git log -p #{sha}"]
+
+      expect(reasons(commands, masks: masking).values).to all(be_a(Symbol))
+    end
+
+    it "walks a stat show of a blob, a tree or a tag object, or of a <sha>:<path>" do
+      SeedRepo.git(root, "tag", "-a", "v1", "-m", "tagged")
+      commands = [object("HEAD:README"), object("HEAD^{tree}"), object("v1"), "#{shown}:README"]
+                 .map { "git show --stat #{_1}" }
+
+      expect(reasons(commands, masks: masking).values).to all(be_a(Symbol))
+    end
+
+    # rev-list would peel a tag to the commit it reaches, so the object's own type is read first.
+    it "walks a stat show of a tag object without asking which commits the refs reach" do
+      SeedRepo.git(root, "tag", "-a", "v1", "-m", "tagged")
+      tag = object("v1")
+      asked = []
+      allow(Lain::Shell::Out).to receive(:new).and_wrap_original do |new, *argv, **options|
+        asked << argv
+        new.call(*argv, **options)
+      end
+
+      expect(judged("git show --stat #{tag}", masks: masking).reason).to eq(:git_store)
+      expect(asked.flatten).to include("cat-file")
+      expect(asked.flatten).not_to include("rev-list")
+    end
+
+    it "walks a stat diff or show whose words the walk cannot read literally, though the opaque route is open" do
+      commands = ["git diff --stat $(echo -p)", "git diff --stat {-p,}", "git diff --stat \"$FLAG\"",
+                  "git diff --stat *", "git show --stat $(echo #{shown})"]
+
+      expect(reasons(commands, masks: masking, opaque: true).values).to all(be_a(Symbol))
+    end
+
+    it "walks a stat show or diff under an alias or a -c config" do
+      SeedRepo.git(root, "config", "alias.st", "show")
+      commands = ["git st --stat #{shown}", "git -c log.showSignature=true show --stat #{shown}",
+                  "git -c diff.external=cat diff --stat", "git -c format.pretty=%B show --stat",
+                  "git -p show --stat #{shown}", "git --paginate show --stat #{shown}",
+                  "git --bare show --stat #{shown}", "git --namespace=x show --stat #{shown}"]
+
+      expect(reasons(commands, masks: masking).values).to all(be_a(Symbol))
+    end
+
+    it "names the git store for a stat show of a reachable sha when nothing masks the output" do
+      expect(judged("git show --stat #{shown}")).to eq(described_class::Unweighable.new(reason: :git_store))
+    end
+  end
+
+  describe "a project whose .git is an empty directory inside another repository" do
+    let(:parent) { File.join(home, "parent").tap { FileUtils.mkdir_p(_1) } }
+    let(:root) { File.join(parent, "project") }
+
+    before do
+      FileUtils.mv(File.join(root, ".git"), File.join(parent, ".git"))
+      FileUtils.mkdir_p(File.join(root, ".git"))
+    end
+
+    it "walks a git read rather than answer it from the outer repository" do
+      sha = SeedRepo.git(parent, "rev-parse", "HEAD").stdout.strip
+      commands = ["git show --stat #{sha}", "git show --stat HEAD", "git log -p"]
+
+      expect(reasons(commands, masks: masking)).to eq(commands.to_h { [_1, :git_store] })
+    end
+  end
+
   describe "a git read the history mask does not cover" do
     it "walks a read of the working tree, which prints a tracked secret deeper than the mask lists" do
       deep = File.join(root, "vendor", "pkg", ".env")

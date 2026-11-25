@@ -1104,7 +1104,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       def judge_asked_about_git_log(board)
-        FileUtils.mkdir_p(File.join(@root, ".git", "objects"))
+        SeedRepo.git(@root, "init", "-q")
         Sync { |task| task.with_timeout(5) { board.policy_switch.rule(bash_of("git log"), nil) } }
         asked
       end

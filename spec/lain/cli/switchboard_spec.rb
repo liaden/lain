@@ -132,7 +132,7 @@ RSpec.describe Lain::CLI::Switchboard do
     def asked_under(**masking)
       Dir.mktmpdir("lain-switchboard-masked") do |dir|
         root = File.join(File.realpath(dir), "repo")
-        FileUtils.mkdir_p(File.join(root, ".git", "objects"))
+        SeedRepo.git(dir, "init", "-q", root)
         policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: dir, cwd: root, root:),
                                                home: dir, root:)
         asked = []

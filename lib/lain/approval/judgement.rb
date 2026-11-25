@@ -111,6 +111,11 @@ module Lain
         GIT_ENV = /\AGIT_/
         # A bare hex run of 4 or more is what git takes as an abbreviated object id.
         OBJECT = /(?<![[:alnum:]])\h{4,}(?![[:alnum:]])|\w_HEAD\b/
+        SHA = /\A\h{4,64}\z/
+        # A word bash hands git as written: no expansion, glob, brace or substitution could make it an option.
+        PLAIN = %r{\A[[:alnum:]_./@^~=,:+-]+\z}
+        COMMIT = "commit"
+        DOTGIT = ".git"
         PAST_REFS = /\A(--(no-index|stdin|untracked|no-exclude-standard|git-dir|work-tree|
                            indexed-objects|alternate-refs)\b|GIT_)/x
         WORDS = /[;&|()<>]+|[^\s;&|()<>]+/
@@ -120,7 +125,7 @@ module Lain
         DRIVERS = '^diff\..*\.(textconv|command)$|^diff\.external$'
         CONFIG_ENV = %w[GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM HOME XDG_CONFIG_HOME].freeze
         NO_MATCH = 1
-        CONFIG_TIMEOUT = 10
+        GIT_TIMEOUT = 10
 
         # @param command [Object] as the model sent it; anything but a String covers nothing
         # @param root [String, nil] absolute; the project's
@@ -150,25 +155,67 @@ module Lain
           @reached_only
         end
 
-        def history_words? = @words.none? { unreached?(_1) } && invocations.all? { history_only?(*_1) }
+        def history_words?
+          @words.none? { _1.match?(PAST_REFS) } && invocations.all? { history_only?(*_1) } && objects_reached?
+        end
+
+        # An object id leaves the history the mask was read from unless it is the whole of a word a stat-only
+        # diff or show names, and a commit the refs or reflog reach, as `HistoryLiterals` walks them.
+        def objects_reached?
+          object_indices = @words.each_index.select { object?(@words[_1]) }
+          object_indices.empty? ||
+            ((object_indices - stat_sha_indices).empty? && reachable_commits?(@words.values_at(*object_indices)))
+        end
 
         # A path is not an object name, but an object name can lead a `<rev>:<path>`.
-        def unreached?(word) = word.split(File::SEPARATOR, 2).first.to_s.match?(OBJECT) || word.match?(PAST_REFS)
+        def object?(word) = word.split(File::SEPARATOR, 2).first.to_s.match?(OBJECT)
 
-        def invocations = @words.each_index.select { git?(@words[_1]) }.map { invoked(@words.drop(_1 + 1)) }
+        def stat_sha_indices
+          invocations.select { stats_only?(*_1) }.flat_map { _1[1] }.select { @words[_1].match?(SHA) }
+        end
+
+        def stats_only?(command, at, global)
+          args = @words.values_at(*at, *global)
+          args.all? { _1.match?(PLAIN) } &&
+            Shell::Named.git_stats_only?(command, options: @words.values_at(*at).select { _1.start_with?("-") },
+                                                  global: @words.values_at(*global))
+        end
+
+        # Asked with each name's full id, of the commits no ref or reflog reaches; none means all are reached.
+        def reachable_commits?(names)
+          ids = commit_objects(names)
+          !ids.nil? && git_out("rev-list", *ids, "--not", "--all", "--reflog") == ""
+        end
+
+        # rev-list peels a tag to the commit it points at, so each object's own type is read first.
+        #
+        # @return [Array<String>, nil] each name's full id, or nil unless every one names a commit
+        def commit_objects(names)
+          found = git_out("cat-file", "--batch-check", input: "#{names.join("\n")}\n")&.lines&.map(&:split)
+          found.map(&:first) if found&.size == names.size && found.all? { _1[1] == COMMIT }
+        end
+
+        def invocations = @words.each_index.select { git?(@words[_1]) }.map { invoked(_1 + 1) }
 
         def git?(word) = word == "git" || word.end_with?("/git")
 
-        # @return [Array(String, Array<String>)] the subcommand, and every word after it up to the next command
-        def invoked(rest)
-          own = rest.take_while { !_1.match?(BETWEEN) }
-          at = own.each_index.find { |index| !own[index].start_with?("-") && !valued?(own, index) }
-          at ? [own[at], own.drop(at + 1)] : [nil, []]
+        # @return [Array(String, Array<Integer>, Array<Integer>)] the subcommand, where each word after it up to
+        #   the next command is, and where each option before it is
+        def invoked(from)
+          own = (from...@words.size).take_while { !@words[_1].match?(BETWEEN) }
+          at = own.index { |index| !@words[index].start_with?("-") && !valued?(index, from) }
+          at ? [@words[own[at]], own.drop(at + 1), own.first(at).select { @words[_1].start_with?("-") }] : [nil, [], []]
         end
 
-        def valued?(words, index) = index.positive? && VALUED.include?(words[index - 1])
+        def valued?(index, from) = index > from && VALUED.include?(@words[index - 1])
 
-        def history_only?(command, args)
+        # A stat-only diff prints names and counts, and a stat-only show adds the commit's message and notes;
+        # neither prints a file's contents.
+        def history_only?(command, at, global)
+          stats_only?(command, at, global) || reads_history?(command, @words.values_at(*at))
+        end
+
+        def reads_history?(command, args)
           case command
           when ->(subcommand) { Shell::GitReads.facet?(subcommand, :history_only) } then true
           when *LISTS.keys then args.all? { LISTS.fetch(command).include?(_1.split("=", 2).first) }
@@ -192,12 +239,25 @@ module Lain
         end
 
         # Asked of git itself, under the config the call would read; an answer other than "none" keeps the walk.
+        # `git config` answers outside a repository too, so a `.git` git cannot open is refused first.
         def no_driver_configured?
-          Shell::Out.new("git", "-C", @root, "config", "--get-regexp", DRIVERS, environment: config_env,
-                                                                                timeout: CONFIG_TIMEOUT)
-                    .run_command.exitstatus.eql?(NO_MATCH)
+          !git_out("rev-parse", "--absolute-git-dir").nil? &&
+            git("config", "--get-regexp", DRIVERS).exitstatus.eql?(NO_MATCH)
         rescue Shell::Out::Timeout, SystemCallError
           false
+        end
+
+        def git_out(*, input: nil)
+          shell = git(*, input:)
+          shell.stdout if shell.exitstatus.eql?(0)
+        rescue Shell::Out::Timeout, SystemCallError
+          nil
+        end
+
+        # `Isolation::WalkedCheckout` pins each ask to the nearest `.git`, so a `.git` git would skip fails the
+        # ask instead of letting git answer from a repository farther up.
+        def git(*, input: nil)
+          Isolation::WalkedCheckout.of(@root).run(*, env: config_env, timeout: GIT_TIMEOUT, input:)
         end
 
         # This process's own git variables are dropped, so the answer is the call's.
@@ -213,14 +273,21 @@ module Lain
 
         # The object database the nearest `.git` above a directory reads, a linked worktree's its common one.
         def store_of(directory)
-          marker = File.join(directory, ".git")
-          return pointed(marker) if @files.file?(marker)
-          return File.realpath(marker) if @files.directory?(marker)
+          marker = top_of(directory)&.then { File.join(_1, DOTGIT) }
+          return unless marker
 
-          parent = File.dirname(directory)
-          store_of(parent) unless parent == directory
+          @files.file?(marker) ? pointed(marker) : File.realpath(marker)
         rescue SystemCallError
           nil
+        end
+
+        # @return [String, nil] the nearest directory at or above this one holding a `.git`
+        def top_of(directory)
+          marker = File.join(directory, DOTGIT)
+          return directory if @files.file?(marker) || @files.directory?(marker)
+
+          parent = File.dirname(directory)
+          top_of(parent) unless parent == directory
         end
 
         def pointed(marker)

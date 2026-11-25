@@ -251,6 +251,36 @@ RSpec.describe Lain::Shell::Named do
         .each { expect(patterns(_1)).not_to include("/p/**"), _1 }
     end
 
+    it "reads no tree for a diff that prints only names and counts" do
+      ["git diff --stat", "git diff --numstat", "git diff --shortstat", "git diff --name-only",
+       "git diff --name-status", "git diff --stat=80", "git diff --cached --stat", "git diff --staged --name-only",
+       "git diff --stat HEAD~2", "git diff --no-color --stat HEAD~1..HEAD", "git --no-pager diff --stat"]
+        .each { expect(patterns(_1)).not_to include("/p/**"), _1 }
+    end
+
+    it "reads the whole tree for a stat diff that may also print a patch, a blob, or a file outside the project" do
+      ["git diff", "git diff --stat -p", "git diff --stat --patch", "git diff --stat -U3",
+       "git diff --stat --unified=3", "git diff --patch-with-stat", "git diff --stat --patch-with-raw",
+       "git diff --stat --word-diff",
+       "git diff --stat --color-words", "git diff --stat -W", "git diff --stat --function-context",
+       "git diff --stat --textconv", "git diff --stat --ext-diff", "git diff --stat --binary",
+       "git diff --stat --full-index -p", "git diff --stat --raw", "git diff --stat --no-index a b",
+       "git diff --stat --cc", "git diff --stat -c", "git -p diff --stat", "git --git-dir=.git diff --stat",
+       "git dstat --stat", "git diff -su", "git diff --stat --cached=x", "git diff --name-only=x"]
+        .each { expect(patterns(_1)).to include("/p/**"), _1 }
+    end
+
+    it "reads the whole tree for a stat diff holding a word bash could turn into an option" do
+      ["git diff --stat $(echo -p)", "git diff --stat {-p,}", "git diff --stat \"$FLAG\"", "git diff --stat $FLAG",
+       "git diff --stat *", "git diff --stat -- $(echo x)"]
+        .each { expect(patterns(_1)).to include("/p/**"), _1 }
+    end
+
+    it "reads the whole tree for a stat-only show, which can print a blob or a commit body" do
+      ["git show --stat", "git show --stat HEAD", "git show --name-only 5ee71863"]
+        .each { expect(patterns(_1)).to include("/p/**"), _1 }
+    end
+
     it "reads the whole tree for every subcommand but the few that print no file contents" do
       ["git stash show", "git stash list", "git archive HEAD", "git format-patch -1 --stdout", "git reflog -p",
        "git whatchanged", "git range-diff A...B", "git cat-file -p HEAD", "git notes show", "git annotate f", "git"]

@@ -143,10 +143,6 @@ RSpec.describe "git lazy fetch discipline" do
     "lain/approval/composed_term/repository.rb" => lambda {
       Lain::Approval::ComposedTerm::Repository.git("rev-parse", "HEAD", directory: repo)
     },
-    "lain/approval/judgement.rb" => lambda {
-      Lain::Approval::Judgement.const_get(:OwnHistory).new("git log", root: repo, files: nil, env: {})
-                               .send(:no_driver_configured?)
-    },
     "lain/approval/lease_commit.rb" => lambda {
       rule = Lain::Approval::LeaseCommit.allocate
       git = Struct.new(:resolved).new("git")

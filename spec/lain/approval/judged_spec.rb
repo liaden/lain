@@ -1639,8 +1639,8 @@ RSpec.describe Lain::Approval::Judged do
     let(:root) { File.join(home, "project") }
 
     before do
-      FileUtils.mkdir_p([File.join(root, ".git", "objects"), File.join(root, "crates", "store"),
-                         File.join(root, ".lain-views"), File.join(root, "wide")])
+      FileUtils.mkdir_p([File.join(root, ".git", "objects"), File.join(root, ".git", "refs"),
+                         File.join(root, "crates", "store"), File.join(root, ".lain-views"), File.join(root, "wide")])
       File.write(File.join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
       File.write(File.join(root, ".lain-views", "x.md"), "Given a view\n")
       (described_class::Reach::ENTRIES + 1).times { File.write(File.join(root, "wide", "f#{_1}"), "") }

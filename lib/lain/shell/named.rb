@@ -61,6 +61,25 @@ module Lain
       UNPLACED = "/.lain-unplaced-cwd"
       private_constant :RUNS_IN, :UNPLACED
 
+      # Measured against a committed canary: given one of these and nothing outside its quiet set, a diff
+      # prints names and counts only, and a show adds the commit's header, message and notes. Any other option, a
+      # cluster included, could add a patch, a note, a signature check's output, or a file from outside the
+      # project, and a global one could point git at another config.
+      GIT_STATS = %w[--stat --numstat --shortstat --name-only --name-status].freeze
+      GIT_STAT_QUIET = { "diff" => %w[--no-color --cached --staged --], "show" => %w[--no-color] }.freeze
+      GIT_GLOBAL_QUIET = %w[-C --no-pager].freeze
+      GIT_STAT_WIDTH = /\A--stat=/
+
+      # @param subcommand [String, nil]
+      # @param options [Array<String>] each option word after the subcommand
+      # @param global [Array<String>] each option word before it
+      # @return [Boolean] whether a diff or show prints no file contents and no patch
+      def self.git_stats_only?(subcommand, options:, global:)
+        names = options.map { _1.match?(GIT_STAT_WIDTH) ? "--stat" : _1 }
+        GIT_STAT_QUIET.key?(subcommand) && global.all? { GIT_GLOBAL_QUIET.include?(_1) } &&
+          names.intersect?(GIT_STATS) && (names - GIT_STATS - GIT_STAT_QUIET.fetch(subcommand)).empty?
+      end
+
       # The one reading of where a call runs, so the rungs that read one call
       # cannot place its paths under different directories.
       #
@@ -749,11 +768,13 @@ module Lain
         # @param untrusted [Boolean] the name may not be the program that runs,
         #   so only a reading that makes it opaque applies, never one that
         #   claims to know what it reads, writes or where it runs
-        def initialize(texts, untrusted: false)
+        # @param unread [Boolean] a word is not the literal bash hands the program, so it may be any option
+        def initialize(texts, untrusted: false, unread: false)
           @written_name = texts.first.to_s
           @name = @written_name.rpartition("/").last
           @command = TARS.include?(@name) ? "tar" : Programs.canonical(@name)
           @untrusted = untrusted
+          @unread = unread
           @argv = Argv.new(texts.drop(1), @command)
           @displaced = OperandRoles.displaced?(@command, @argv)
           @git_from = git? ? subcommand_at : 0
@@ -1008,14 +1029,22 @@ module Lain
 
         # Only a subcommand `GitReads` calls tree-free prints no file contents, because nearly every other one
         # can print a blob, a patch or a commit body (a body can quote any file); `log` joins them
-        # when it prints neither.
+        # when it prints neither, and `diff` when it prints only names and counts.
         def git_tree?
           return false unless @command == "git"
 
           subcommand = word(operands.first)
-          return false if GitReads.facet?(subcommand, :tree_free)
+          return false if GitReads.facet?(subcommand, :tree_free) || git_stats_only?
 
           subcommand != "log" || @argv.flag?(*GIT_PATCH) || git_body?
+        end
+
+        def git_stats_only?
+          subcommand = operands.first
+          return false unless word(subcommand) == "diff" && !@unread
+
+          global, own = @argv.options.map { [_1, word(_1)] }.partition { |index, _| index < subcommand }
+          Named.git_stats_only?(word(subcommand), options: own.map(&:last), global: global.map(&:last))
         end
 
         def git_body?
@@ -1486,7 +1515,8 @@ module Lain
 
         def name(stage, words)
           inner = unbundled(words)
-          program = Program.new(inner.texts, untrusted: !inner.equal?(words))
+          program = Program.new(inner.texts, untrusted: !inner.equal?(words),
+                                             unread: inner.literals.any? { _1.nil? || _1.filled || _1.glob? })
           named = opaque_stage?(program, inner) ? [:opaque] : stage_paths(stage, inner, program)
           @opaque ||= named.include?(:opaque)
           @paths.concat(named.grep(Path))
