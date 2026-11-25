@@ -36,7 +36,7 @@ RSpec.describe Lain::CLI::Wiring::HerdrBinding do
     target = Lain::Herdr::Target.new(bin:, pane: "w1:p7", socket: File.join(root, "s.sock"), via: :env)
     resolver = Object.new.tap { |answer| answer.define_singleton_method(:current) { target } }
     session = instance_double(Lain::CLI::Chronicle, journal_path: File.join(root, "s.ndjson"))
-    Lain::Herdr::Reporter.new(resolver:, session:, notes:)
+    Lain::Herdr::Reporter.new(resolver:, session:, notes:, display: "main")
   end
 
   def commit_env(value)
@@ -61,26 +61,26 @@ RSpec.describe Lain::CLI::Wiring::HerdrBinding do
     built.call(tmux: Lain::Frontend::TTY::Notifier.for_chat(secrets, root, env: {}, output: StringIO.new, notes:))
   end
 
-  def report(subject, summary)
+  def report(subject, tool)
     tracker = Lain::AgentStates::Tracker.new(clock:)
     tracker.on_change(&subject)
-    tracker << Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "c1", summary:, requester: "agent",
-                                                  tool: "bash", tool_use_id: "c1", spawn: nil)
+    tracker << Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "c1", summary: "bash", requester: "agent",
+                                                  tool:, tool_use_id: "c1", spawn: nil)
     subject.release
   end
 
-  def messages
+  def blocked_labels
     calls = File.readlines(calls_path, chomp: true).map { _1.split("\x1f") }
-    calls.select { _1.include?("--message") }.map { _1[_1.index("--message") + 1] }
+    calls.select { _1.include?("--state-label") }.map { _1[_1.index("--state-label") + 1] }
   end
 
-  it "masks a reported summary with the chat's own secrets once the terminal is built" do
+  it "masks a reported tool name with the chat's own secrets once the terminal is built" do
     subject = reporter(stub_herdr)
     build_terminal(described_class.new(notes:, reporter: subject, resolver: nobody), chat_secrets)
-    report(subject, "bash: psql --password zq7Rk2mWvP9x")
+    report(subject, "psql-zq7Rk2mWvP9x")
 
-    expect(messages.sole).to start_with("bash: psql --password")
-    expect(messages.sole).not_to include("zq7Rk2mWvP9x")
+    expect(blocked_labels.sole).to start_with("blocked=approve psql-")
+    expect(blocked_labels.sole).not_to include("zq7Rk2mWvP9x")
   end
 
   it "masks the terminal's own lines with the chat's secrets" do

@@ -23,12 +23,21 @@ module Lain
 
       RESUME_WORDS = 64
 
+      # herdr's sidebar truncates at about this many columns.
+      SIDEBAR_COLUMNS = 25
+
+      BLOCKED_TEXT = { "approval" => "approve", "gate" => "gate", "question" => "question" }.freeze
+
       # Used until the chat's terminal hands over its own mask ({#mask_with}): it knows detected regions
       # and the process's secret-named environment values, but not a committed .env or a passed
       # connection string, which only the chat's secret source holds.
       MASK = ->(text) { Sensitivity::TextMask.text(text, secrets: Sensitivity::Secrets::Source::DEFAULT) }
 
-      Report = Data.define(:state, :what)
+      # The first open wait, since it is the one the agent's own `what` and the human's notices name; the
+      # sidebar has room for 1.
+      Waiting = Data.define(:kind, :tool)
+
+      Report = Data.define(:state, :waiting)
 
       # A chat with no herdr to tell drops every message, but its commands still mask through {MASK}.
       Null = Data.define do
@@ -85,13 +94,14 @@ module Lain
       #   a cockpit's resume command
       # @param child_argv [CLI::ChildArgv] builds a plain chat's resume command from the live run
       # @param agent [String] the agent name herdr shows
+      # @param display [String] what herdr's sidebar calls this agent
       # @param resume [Boolean] false never sends a resume command
       # @param shell_out_factory [#call] `Shell::Out.new`'s shape
       # @param notes [#puts] told once each time reporting starts failing
-      # @param mask [#call] takes a wait's summary and answers it with secrets masked; see {#mask_with}
+      # @param mask [#call] takes a text and answers it with secrets masked; see {#mask_with}
       # @param background [#call] starts the worker off the caller's stack
-      def initialize(resolver:, session:, up_command: [], child_argv: CLI::ChildArgv.bare, agent: AGENT, resume: true,
-                     shell_out_factory: Shell::Out.public_method(:new), notes: Sink::Null.new, mask: MASK,
+      def initialize(resolver:, session:, display:, up_command: [], child_argv: CLI::ChildArgv.bare, agent: AGENT,
+                     resume: true, shell_out_factory: Shell::Out.public_method(:new), notes: Sink::Null.new, mask: MASK,
                      background: Thread.public_method(:new))
         @resolver = resolver
         @session = session
@@ -102,6 +112,7 @@ module Lain
         @shell_out_factory = shell_out_factory
         @notes = notes
         @mask = mask
+        @display = fit(plain(display))
         @background = background
         @jobs = Thread::Queue.new
         @start = Mutex.new
@@ -198,14 +209,46 @@ module Lain
       end
 
       def next_report(change)
-        what = change.agent.state == :blocked ? change.agent.what : @report&.what
-        Report.new(state: STATES.fetch(change.rollup), what: change.rollup == :blocked ? what : nil)
+        waiting = change.agent.state == :blocked ? waiting_on(change.agent) : @report&.waiting
+        Report.new(state: STATES.fetch(change.rollup), waiting: change.rollup == :blocked ? waiting : nil)
+      end
+
+      def waiting_on(agent)
+        wait = agent.waits.first
+        Waiting.new(kind: wait.kind, tool: wait.tool) if wait
       end
 
       def send_report(target, report)
         @target = target
         herdr(target, "pane", "report-agent", target.pane, *identity, "--state", report.state, *seq,
-              *message(report.what), *resume_command(target))
+              *resume_command(target))
+        describe_agent(target, blocked_text(report.waiting))
+      end
+
+      # Only a blocked text says something herdr's own state words do not, so only it is sent, and only when
+      # it is new. herdr keeps a pane's texts after release-agent, so the first call wipes an earlier agent's.
+      def describe_agent(target, text)
+        return if @display_sent && (text.nil? || @described == text)
+
+        sent = herdr(target, "pane", "report-metadata", target.pane, *identity, *seq, *display_flags(text))
+        @display_sent = true if sent
+        @described = text if sent
+      end
+
+      def display_flags(text)
+        [*("--clear-state-labels" unless @display_sent), "--display-agent", @display,
+         *(text ? ["--state-label", "blocked=#{text}"] : [])]
+      end
+
+      def blocked_text(waiting)
+        return unless waiting
+
+        fit(plain([BLOCKED_TEXT.fetch(waiting.kind), waiting.tool].compact.join(" ")))
+      end
+
+      def fit(text)
+        used = 0
+        text.each_grapheme_cluster.take_while { (used += Ext::Prompt.width(_1)) <= SIDEBAR_COLUMNS }.join
       end
 
       def described(token_flags)
@@ -215,7 +258,7 @@ module Lain
 
       def released
         target = @target
-        @target = nil
+        @target = @described = @display_sent = nil
         herdr(target, "pane", "release-agent", target.pane, *identity, *seq) if target
       end
 
@@ -225,10 +268,6 @@ module Lain
       def seq
         @seq = [@seq + 1, Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond)].max
         ["--seq", @seq.to_s]
-      end
-
-      def message(what)
-        what.to_s.empty? ? [] : ["--message", plain(what)]
       end
 
       def plain(text) = Frontend::TTY::Notifier.plain(text, mask: @mask)
@@ -271,15 +310,20 @@ module Lain
         []
       end
 
+      # @return [Boolean] whether herdr took the call
       def herdr(target, *argv)
-        answer = @shell_out_factory.call(target.bin, *argv, environment: target.environment, timeout: TIMEOUT)
-                                   .tap(&:run_command)
-        Shell::Out.ok?(answer) ? recovered : failed(target)
-      rescue SystemCallError, Shell::Out::Timeout
-        failed(target)
+        went = deliver(target, argv)
+        went ? @failing = false : failed(target)
+        went
       end
 
-      def recovered = @failing = false
+      def deliver(target, argv)
+        answer = @shell_out_factory.call(target.bin, *argv, environment: target.environment, timeout: TIMEOUT)
+                                   .tap(&:run_command)
+        Shell::Out.ok?(answer)
+      rescue SystemCallError, Shell::Out::Timeout
+        false
+      end
 
       def failed(target) = note("herdr: reporting to pane #{target.pane} failed; lain retries on the next change")
 

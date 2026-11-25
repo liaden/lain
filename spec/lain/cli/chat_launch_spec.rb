@@ -384,6 +384,24 @@ RSpec.describe Lain::CLI::ChatLaunch do
         words
       end
 
+      it "labels the chat's pane main in herdr's sidebar" do
+        wiring = wiring_holding(nil)
+        project = throwaway_project(@herdr_dir)
+        instance = launch({ journal: true, provider: "ollama" }, env: herdr_env(unlinked),
+                                                                 project_factory: -> { project },
+                                                                 wiring_factory: ->(**) { wiring })
+        allow(wiring).to receive(:run) do
+          agent = Lain::Journal::Projection::AgentStates::Agent.new(id: "main", state: :working, what: nil)
+          reporter = instance.send(:herdr_reporter)
+          reporter.call(Lain::AgentStates::Tracker::Change.new(rollup: :working, agent:, since: 0.0))
+          reporter.release
+        end
+        instance.call { |_notice| nil }
+
+        expect([probes.grep(/report-agent/).size, probes.grep(/report-metadata/).sole])
+          .to match([1, include("--display-agent main")])
+      end
+
       it "writes the resume command at the approval the run holds when it is written, not at launch" do
         switch = Lain::Mode::Switch.new(Lain::Mode.new(approval: :auto), journal: instance_spy(Lain::Journal))
         before, after = resume_words_during_run({ approval: "auto" }, mode_switch: switch)

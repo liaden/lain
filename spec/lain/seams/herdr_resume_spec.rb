@@ -53,7 +53,8 @@ RSpec.describe Lain::Herdr::Reporter, :seam do
 
     it "stores a command that comes back on the same socket and flags, and resumes the session" do
       stored = stored_by_up(socket: "alt", nvim: nil, chat_args: %w[--approval ask --resume older.ndjson])
-      words = described_class.new(resolver:, session: chronicle, up_command: stored).resume_words(target)
+      words = described_class.new(resolver:, session: chronicle, up_command: stored,
+                                  display: "main").resume_words(target)
 
       expect(words).to eq(["lain", "up", dir, "--session", "work", "--socket", "alt", "--no-nvim",
                            "--", "--approval", "ask", "--resume", name])
@@ -76,7 +77,7 @@ RSpec.describe Lain::Herdr::Reporter, :seam do
       argv = Lain::CLI::ChildArgv.new(root: dir, cwd: dir, journal_path: -> { journal_path }, typed: {}, mode: lambda {
         Lain::Mode.new(approval: :bypass)
       })
-      words = described_class.new(resolver:, session: chronicle, child_argv: argv).resume_words(target)
+      words = described_class.new(resolver:, session: chronicle, child_argv: argv, display: "main").resume_words(target)
 
       expect(words).to eq(["lain", "chat", "--root", dir, "--cwd", dir, "--approval", "bypass", "--resume", name])
       expect(resolved(words, words[words.index("--root") + 1])).to eq(journal_path)

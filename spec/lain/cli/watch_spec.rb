@@ -915,6 +915,14 @@ RSpec.describe Lain::CLI::Watch do
       expect(reports.map { _1.include?("--") }).to all(be(false))
     end
 
+    it "labels the pane with the child's role and what it waits on, and sends no message" do
+      watch_with(herdr_env)
+
+      metadata = calls.select { _1.first(2) == %w[pane report-metadata] }
+      expect([metadata.map { flag(_1, "--display-agent") }.uniq, metadata.filter_map { flag(_1, "--state-label") },
+              reports.map { flag(_1, "--message") }.uniq]).to eq([%w[dev], ["blocked=approve bash"], [nil]])
+    end
+
     it "releases the pane when the watch ends" do
       watch_with(herdr_env)
 

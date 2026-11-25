@@ -258,7 +258,7 @@ module Lain
           # No `held:` sink: a watch has no chat journal to keep the held-pane record in.
           resolver = Herdr::Target::Resolver.new(env: @env, interactive: true, notes: @notes)
           @reporter = Herdr::Reporter.new(resolver:, session: NO_SESSION, agent: agent_for(record),
-                                          resume: false, notes: @notes)
+                                          display: role_of(record), resume: false, notes: @notes)
           @tracker.on_change { |change| tell(change, record.digest) }
         end
 
@@ -267,10 +267,14 @@ module Lain
           @reporter.call(change.with(rollup: change.agent.state)) if change.agent.id == spawn
         end
 
-        def agent_for(record)
+        def role_of(record)
           payload = record.payload.to_h
+          payload["role"] || payload["prefix"] || FALLBACK_NAME
+        end
+
+        def agent_for(record)
           prefix = record.digest.delete_prefix("blake3:")[0, PREFIX_WIDTH]
-          "#{Herdr::AGENT}-#{payload["role"] || payload["prefix"] || FALLBACK_NAME}-#{prefix}"
+          "#{Herdr::AGENT}-#{role_of(record)}-#{prefix}"
         end
       end
 

@@ -251,7 +251,7 @@ module Lain
                                                 child_argv: ChildArgv.for(root: project.root, cwd: project.cwd,
                                                                           chronicle:, profile:,
                                                                           mode: method(:live_mode)),
-                                                notes: herdr_notes)
+                                                display: "main", notes: herdr_notes)
       end
 
       # The switchboard is built after the reporter, so the live mode is read per command and the

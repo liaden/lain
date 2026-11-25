@@ -94,8 +94,8 @@ RSpec.describe Lain::Herdr::Reporter do
 
   def journal(path) = instance_double(Lain::CLI::Chronicle, journal_path: path)
 
-  def reporter(resolver:, session: journal(File.join(dir, "s.ndjson")), **)
-    described_class.new(resolver:, session:, notes:, **)
+  def reporter(resolver:, session: journal(File.join(dir, "s.ndjson")), display: "main", **)
+    described_class.new(resolver:, session:, notes:, display:, **)
   end
 
   def run(subject, records)
@@ -105,7 +105,21 @@ RSpec.describe Lain::Herdr::Reporter do
     subject.release
   end
 
-  def messages = reports.map { [flag(_1, "--state"), flag(_1, "--message")] }
+  def states = reports.map { flag(_1, "--state") }
+
+  def metadata_calls = calls.select { _1.first(2) == %w[pane report-metadata] }
+
+  def blocked_texts = metadata_calls.filter_map { flag(_1, "--state-label") }
+
+  def parked(tool, input: {}, id: "tu_1")
+    effect = Lain::Effect::ToolCall.new(tool_use_id: id, name: tool, input:)
+    pending = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 })
+    Lain::Telemetry::AwaitingHuman.approval(pending)
+  end
+
+  def asked(kind, ref: "a")
+    Lain::Telemetry::AwaitingHuman.new(kind:, ref: "blake3:#{ref * 64}", summary: "go?", requester: "main")
+  end
 
   describe "state changes" do
     it "reach herdr in order as working, blocked and idle, with rising seq, for lain's pane" do
@@ -118,36 +132,10 @@ RSpec.describe Lain::Herdr::Reporter do
       expect(seqs.each_cons(2).all? { |before, after| after > before }).to be(true)
     end
 
-    it "carries the wait's summary, masked, as the blocked call's message" do
+    it "never sends a message, since herdr shows none" do
       run(reporter(resolver: fixed(target)), blocks_then_done)
 
-      message = flag(reports.find { flag(_1, "--state") == "blocked" }, "--message")
-      expect(message).to start_with("bash: curl -H")
-      expect(message).not_to include(token)
-    end
-
-    it "masks a secret-named environment value the wait's summary carries" do
-      value = "opensesame-plain-words-42"
-      with_env("LAIN_SPEC_REPORTER_TOKEN" => value) do
-        run(reporter(resolver: fixed(target)), [wait_of.call("call_1", nil, "bash: echo #{value}")])
-      end
-
-      message = flag(reports.find { flag(_1, "--state") == "blocked" }, "--message")
-      expect(message).to start_with("bash: echo")
-      expect(message).not_to include(value)
-    end
-
-    it "sends the summary on 1 line, cut to the tmux message limit" do
-      run(reporter(resolver: fixed(target)), [wait_of.call("call_1", nil, "bash: \e[31mred\nnext #{"x" * 300}")])
-
-      message = flag(reports.last, "--message")
-      expect([message.match?(/[[:cntrl:]]/), message.size]).to eq([false, 200])
-    end
-
-    it "drops the message once nothing is blocked" do
-      run(reporter(resolver: fixed(target)), [request, wait_of.call("call_1", nil, "bash"), decided.call("call_1")])
-
-      expect(messages).to eq([["working", nil], %w[blocked bash], ["working", nil]])
+      expect(reports.map { flag(_1, "--message") }).to eq([nil, nil, nil])
     end
 
     it "keeps seq rising across a restart of lain on the same pane" do
@@ -155,7 +143,7 @@ RSpec.describe Lain::Herdr::Reporter do
       run(reporter(resolver: fixed(target)), [request])
 
       seqs = calls.map { Integer(flag(_1, "--seq")) }
-      expect(seqs.size).to eq(4)
+      expect(seqs.size).to eq(6)
       expect(seqs.each_cons(2).all? { |before, after| after > before }).to be(true)
     end
 
@@ -166,7 +154,7 @@ RSpec.describe Lain::Herdr::Reporter do
 
       expect { subject.call(Lain::AgentStates::Tracker::Change.new(rollup: :blocked, agent: blocked, since: 0.0)) }
         .not_to raise_error
-      expect(messages).to eq([["working", nil]])
+      expect(states).to eq(["working"])
     end
 
     it "reports a stopped rollup as idle, and does not raise" do
@@ -176,7 +164,7 @@ RSpec.describe Lain::Herdr::Reporter do
       subject.call(Lain::AgentStates::Tracker::Change.new(rollup: :stopped, agent: stopped, since: 0.0))
       subject.release
 
-      expect([messages, notes.string]).to eq([[["idle", nil]], ""])
+      expect([states, notes.string]).to eq([["idle"], ""])
     end
 
     it "notes a fault of its own rather than swallowing it" do
@@ -301,7 +289,7 @@ RSpec.describe Lain::Herdr::Reporter do
     run(reporter(resolver: fixed(old, old, target(pane: "w2:p1"))),
         [spawn_of.call(child), wait_of.call("call_1", child, "bash"), spawn_of.call(other)])
 
-    pane_calls = calls.map { [*_1.first(3), flag(_1, "--state")] }
+    pane_calls = calls.reject { _1[1] == "report-metadata" }.map { [*_1.first(3), flag(_1, "--state")] }
     expect(pane_calls).to eq([%w[pane report-agent w1:p3 working], %w[pane report-agent w1:p3 blocked],
                               ["pane", "release-agent", "w1:p3", nil], %w[pane report-agent w2:p1 blocked],
                               ["pane", "release-agent", "w2:p1", nil]])
@@ -323,6 +311,117 @@ RSpec.describe Lain::Herdr::Reporter do
     run(reporter(resolver: Lain::Herdr::Target::Resolver.new(env:, interactive: true)), blocks_then_done)
 
     expect(calls.map { _1.first(2) }).to eq([%w[agent get]])
+  end
+
+  describe "the sidebar text" do
+    it "names the agent, and says what a blocked agent waits on" do
+      run(reporter(resolver: fixed(target), display: "m0-spike reviewer"),
+          [request, parked("bash"), decided.call("tu_1")])
+
+      names = ["--display-agent", "--source", "--agent"]
+      shown = metadata_calls.map do |call|
+        [call[2], *names.map { |name| flag(call, name) }]
+      end
+      expect(shown.uniq).to eq([["w1:p7", "m0-spike reviewer", "lain", "lain"]])
+      expect(blocked_texts).to eq(["blocked=approve bash"])
+    end
+
+    it "says a question and a gate by their kind" do
+      run(reporter(resolver: fixed(target)), [asked("question", ref: "a")])
+      run(reporter(resolver: fixed(target)), [asked("gate", ref: "b")])
+
+      expect(blocked_texts).to eq(%w[blocked=question blocked=gate])
+    end
+
+    it "sends only the blocked text, leaving working and idle at herdr's defaults" do
+      run(reporter(resolver: fixed(target)), [request, parked("bash"), decided.call("tu_1"), settled])
+
+      expect(metadata_calls.flat_map { _1.grep(/\A(working|idle|blocked)=/) }).to eq(["blocked=approve bash"])
+    end
+
+    it "masks the tool's name through the chat's mask" do
+      hide = ->(text) { text.gsub("opensesame", "<hidden>") }
+      run(reporter(resolver: fixed(target), mask: hide), [parked("opensesame-tool")])
+
+      expect(blocked_texts).to eq(["blocked=approve <hidden>-tool"])
+    end
+
+    it "cuts the blocked text to at most 25 columns" do
+      run(reporter(resolver: fixed(target)), [parked("mcp__github__create_pull_request_review_comment")])
+
+      expect(blocked_texts.sole).to eq("blocked=approve mcp__github__crea")
+    end
+
+    it "cuts a wide blocked text to at most 25 columns, never inside a character" do
+      run(reporter(resolver: fixed(target)), [parked("ツール" * 10)])
+
+      text = blocked_texts.sole.delete_prefix("blocked=")
+      expect([Lain::Ext::Prompt.width(text), text]).to eq([24, "approve ツールツールツー"])
+    end
+
+    it "cuts a wide display name to at most 25 columns, never inside a character" do
+      run(reporter(resolver: fixed(target), display: "レビュアー" * 6), [request])
+
+      shown = flag(metadata_calls.first, "--display-agent")
+      expect([Lain::Ext::Prompt.width(shown), shown]).to eq([24, "レビュアーレビュアーレビ"])
+    end
+
+    it "sends the text again only when it differs from the last one sent" do
+      run(reporter(resolver: fixed(target)),
+          [request, parked("bash"), decided.call("tu_1"), parked("bash", id: "tu_2"), decided.call("tu_2"),
+           parked("grep", id: "tu_3")])
+
+      expect(blocked_texts).to eq(["blocked=approve bash", "blocked=approve grep"])
+      expect(metadata_calls.size).to eq(3)
+    end
+
+    it "names the agent on the new pane when the resolver moves it" do
+      bin = stub_herdr
+      run(reporter(resolver: fixed(target(pane: "w1:p3", bin:), target(pane: "w2:p1", bin:))), [request, settled])
+
+      expect(metadata_calls.map { [_1[2], flag(_1, "--display-agent")] }).to eq([%w[w1:p3 main], %w[w2:p1 main]])
+    end
+
+    it "names the agent again on the next change when the first attempt failed" do
+      run(reporter(resolver: fixed(target(bin: stub_herdr(failing: [2])))), [request, settled])
+
+      expect(metadata_calls.map { flag(_1, "--display-agent") }).to eq(%w[main main])
+    end
+
+    it "clears the state texts a pane kept from an earlier agent, on the first metadata only" do
+      run(reporter(resolver: fixed(target)),
+          [request, parked("bash"), decided.call("tu_1"), parked("grep", id: "tu_2")])
+
+      expect(metadata_calls.map { _1.include?("--clear-state-labels") }).to eq([true, false, false])
+    end
+
+    it "makes the display name plain, one line without control characters" do
+      run(reporter(resolver: fixed(target), display: "re\e[31mview\ner\tx"), [request])
+
+      expect(flag(metadata_calls.sole, "--display-agent")).to eq("re [31mview er x")
+    end
+
+    it "masks the display name through the chat's mask" do
+      hide = ->(text) { text.gsub("opensesame", "<hidden>") }
+      run(reporter(resolver: fixed(target), display: "opensesame-reviewer", mask: hide), [request])
+
+      expect(flag(metadata_calls.sole, "--display-agent")).to eq("<hidden>-reviewer")
+    end
+
+    it "says the first open wait, the one the agent's own notice names" do
+      run(reporter(resolver: fixed(target)), [parked("bash"), parked("grep", id: "tu_2")])
+
+      expect(blocked_texts).to eq(["blocked=approve bash"])
+    end
+
+    it "sends the texts with a rising seq after each report" do
+      run(reporter(resolver: fixed(target)), [request, parked("bash")])
+
+      sent = calls.select { _1[0] == "pane" && _1[1] != "release-agent" }
+      seqs = sent.map { Integer(flag(_1, "--seq")) }
+      rising = seqs.each_cons(2).all? { |before, after| after > before }
+      expect([sent.map { _1[1] }, rising]).to eq([%w[report-agent report-metadata report-agent report-metadata], true])
+    end
   end
 
   it "reports display metadata to its pane" do
@@ -363,7 +462,8 @@ RSpec.describe Lain::Herdr::Reporter do
 
     expect(calls.map { _1.first(2) }.uniq).to eq([%w[pane report-agent], %w[pane report-metadata],
                                                   %w[pane release-agent]])
-    set, cleared = calls.select { _1[1] == "report-metadata" }
+    expect(metadata_calls.size).to eq(3)
+    set, cleared = metadata_calls.select { _1.intersect?(%w[--token --clear-token]) }
     expect([flag(set, "--token"), flag(set, "--clear-token"), flag(cleared, "--clear-token"),
             flag(cleared, "--token")]).to eq(["lain_parked=waiting on CI", nil, "lain_parked", nil])
   end
@@ -567,7 +667,8 @@ RSpec.describe Lain::Herdr::Reporter do
                                              File.basename(File.read(File.join(dir, "journal_path")))])
       expect(calls.count { _1.first(2) == %w[pane release-agent] }).to eq(1)
       expect(calls.map { _1.first(2) }.uniq).to contain_exactly(%w[agent get], %w[pane report-agent],
-                                                                %w[pane release-agent])
+                                                                %w[pane report-metadata], %w[pane release-agent])
+      expect(metadata_calls.map { flag(_1, "--display-agent") }.uniq).to eq(%w[main])
       expect(calls.flatten.grep(/herdr:|integration|plugin|config|server/)).to be_empty
     end
 
