@@ -40,24 +40,49 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
   # still resolves, and a marker with the exe's name in it would prove nothing.
   let(:chat_marker) { "chatpanemarker" }
   let(:editor_marker) { "editorpanemarker" }
+  # The generated env.sh evals `mise env` for its Ruby, and that lookup from a
+  # spec once reinstalled the SHARED Ruby bare, wiping the bundle every checkout
+  # on this box runs from. So the only mise these scripts can reach is this one.
+  let(:mise_log) { File.join(home, "mise-calls") }
+  let(:toolchain) { File.join(home, "toolchain").tap { |dir| write_fake_mise(dir) } }
 
   around do |example|
     example.run
   ensure
     leaked = pane_tree_pids
     Open3.capture3(env, "tmux", "-L", socket, "kill-server")
+    refused = mise_calls.grep_v(ruby_lookup)
     FileUtils.remove_entry(@home) if @home && File.directory?(@home)
     reap(leaked)
     watched = leaked.select { |_, _, comm| comm == "nvim" } + Array(@stubborn)
     survivors = survivors_of(watched)
     raise "panes left processes behind: #{survivors}" unless survivors.empty?
+    raise "the scripts asked mise for more than a Ruby: #{refused}" unless refused.empty?
   end
 
   # The directory the generated env.sh exports, which the helpers' own tmux calls
   # follow: a server started anywhere else is invisible to them. It sits inside
   # the home the `ensure` removes, so a run leaves nothing in the shared
   # /tmp/tmux-$UID tree and cannot collide with the operator's own tmux.
-  def env = { "TMUX_TMPDIR" => File.join(qa, "tmux") }
+  def env = { "TMUX_TMPDIR" => File.join(qa, "tmux"), "PATH" => "#{toolchain}:#{ENV.fetch("PATH")}" }
+
+  # Answers the one lookup env.sh makes with the Ruby running this spec, and
+  # refuses anything else, so a new mise call fails here instead of installing.
+  def write_fake_mise(dir)
+    FileUtils.mkdir_p(dir)
+    path = File.join(dir, "mise")
+    File.write(path, <<~SH)
+      #!/bin/sh
+      printf '%s\\n' "$*" >> '#{mise_log}'
+      if [ "$#" -eq 4 ] && [ "$1 $2 $3" = "env -s bash" ] && [ "${4#ruby@}" != "$4" ]; then
+        printf 'export PATH="%s:$PATH"\\n' '#{RbConfig::CONFIG["bindir"]}'
+        exit 0
+      fi
+      echo "the spec's stand-in for mise refuses: mise $*" >&2
+      exit 97
+    SH
+    File.chmod(0o755, path)
+  end
 
   def sh!(*argv, env: {})
     out, err, status = Open3.capture3(env, *argv)
@@ -153,10 +178,16 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
     path
   end
 
+  def ruby_lookup = /\Aenv -s bash ruby@\S+\z/
+
+  def mise_calls = File.exist?(mise_log) ? File.readlines(mise_log, chomp: true) : []
+
+  def sandbox = @sandbox ||= sh!("bash", generator, token, repo, env: env.merge("HOME" => home))
+
   # The sandbox and the server it will be asked about, built once per example.
   def panes
     @panes ||= begin
-      sh!("bash", generator, token, repo, env: { "HOME" => home })
+      sandbox
       build_panes(write_stub(File.join(qa, "stub", "lain")), write_stub(File.join(qa, "phantom.rb")))
     end
   end
@@ -231,6 +262,13 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
   end
 
   def tooling? = system("command -v tmux >/dev/null 2>&1") && system("command -v nvim >/dev/null 2>&1")
+
+  it "answers the helpers' Ruby lookup from the spec's own mise, never the shared install" do
+    sandbox
+    helper("peek.sh", "20")
+
+    expect(mise_calls).to include(a_string_matching(ruby_lookup))
+  end
 
   it "counts wrapped chats and editors, keeps the ordinary shapes, and ignores a bare ruby listener" do
     skip "needs tmux and nvim" unless tooling?
