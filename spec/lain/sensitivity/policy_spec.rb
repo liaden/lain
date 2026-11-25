@@ -645,6 +645,37 @@ RSpec.describe Lain::Sensitivity::Policy do
       end
     end
 
+    it "gates the project's own Ruby in a checkout outside the root, by the checkout's spelling", :seam do
+      Dir.mktmpdir("lain-policy-ruby") do |dir|
+        base = File.realpath(dir)
+        home = File.join(base, "home")
+        root = File.join(home, "app")
+        checkout = File.join(home, ".local", "state", "lain", "worktrees", "w1")
+        FileUtils.mkdir_p([root, File.join(checkout, ".lain")])
+        %w[config.rb notes.md].each { File.write(File.join(checkout, ".lain", _1), "x\n") }
+        rooted = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:), home:, root:)
+        judged = ->(path) { rooted.judge(path, cwd: checkout, within: checkout).reason }
+        config = File.join(checkout, ".lain", "config.rb")
+
+        expect([config, config.sub(home, "~"), File.join(checkout, ".lain", "notes.md")].map(&judged))
+          .to eq(%i[protected protected none])
+        expect(rooted.gates?(call("read_file", { "path" => config }), cwd: checkout, within: checkout)).to be(true)
+      end
+    end
+
+    it "leaves a .lain below the root ordinary in a session whose cwd is that subdirectory", :seam do
+      Dir.mktmpdir("lain-policy-subdir") do |dir|
+        root = File.realpath(dir)
+        sub = File.join(root, "packages", "web")
+        FileUtils.mkdir_p(File.join(sub, ".lain"))
+        File.write(File.join(sub, ".lain", "x.rb"), "x\n")
+        rooted = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: sub, root:), home:, root:)
+
+        expect([".lain/x.rb", File.join(sub, ".lain", "x.rb")].map { rooted.judge(_1, cwd: sub, within: sub).reason })
+          .to eq(%i[none none])
+      end
+    end
+
     it "takes a session's checkout as the base, and its cwd when it has none" do
       leased = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/w/co/sub", env: {}, checkout: "/w/co"))
       plain = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/w/app", env: {}))

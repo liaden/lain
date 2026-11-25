@@ -2969,4 +2969,74 @@ RSpec.describe Lain::Approval::Judged do
       expect(prefetch.taken).to be_empty
     end
   end
+
+  describe "the project's own Ruby in a leased checkout", :seam do
+    around do |example|
+      Dir.mktmpdir("lain-judged-lease") do |dir|
+        @base = File.realpath(dir)
+        example.run
+      end
+    end
+
+    let(:home) { File.join(@base, "home") }
+    let(:root) { File.join(home, "project") }
+    let(:checkout) { File.join(home, ".local", "state", "lain", "worktrees", "w1") }
+    let(:config) { File.join(checkout, ".lain", "config.rb") }
+    let(:leased) do
+      context.with(worker_env: Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:), requester: "test_engineer")
+    end
+    let(:asked_human) { [] }
+    let(:replay) { Lain::Approval::RememberedAllow.new(queue:, ledger: Lain::Sensitivity::Ledger.new) }
+    let(:unlooked) { /\Athe judge did not look: .* is not a path it may weigh\z/ }
+
+    before do
+      FileUtils.mkdir_p([root, File.dirname(config)])
+      File.write(config, "approval :auto\n")
+    end
+
+    def answered(subject, effect, approve: false)
+      ruled(subject, effect, within: leased) do |pending|
+        asked_human << pending
+        approve ? pending.approve(surface: "human_spec", authority: :human) : pending.deny(surface: "human_spec")
+      end
+    end
+
+    def gated?(effect)
+      Lain::Sensitivity::Policy.confined_at(policy, leased).gates?(effect, cwd: checkout, within: checkout)
+    end
+
+    # @return [Array] the verdict, how many times the judge and the human were asked, and the record's note
+    def parked(effect)
+      scripted = answering("approve")
+      ruling = answered(rung(scripted), effect)
+      [ruling.verdict, scripted.prompts.size, asked_human.size, escalations.sole["note"]]
+    end
+
+    { "relative" => ".lain/config.rb", "absolute" => :config, "home-relative" => :tilde }.each do |spelling, path|
+      it "parks a read_file of it by its #{spelling} spelling, gated as protected, and never asks the judge" do
+        named = { config:, tilde: config.sub(home, "~") }.fetch(path, path)
+        read = call("read_file", { "path" => named })
+
+        expect(gated?(read)).to be(true)
+        expect(parked(read)).to match([:deny, 0, 1, unlooked])
+      end
+    end
+
+    { "relative" => ".lain/config.rb", "absolute" => :config }.each do |spelling, path|
+      it "parks a bash cat of it by its #{spelling} spelling, as protected, and never asks the judge" do
+        named = path == :config ? config : path
+
+        expect(parked(bash("cat #{named}", "cwd" => checkout))).to match([:deny, 0, 1, unlooked])
+      end
+    end
+
+    it "parks the bash cat after a human approved the read_file" do
+      scripted = answering("approve")
+      answered(rung(scripted, allows: replay), call("read_file", { "path" => ".lain/config.rb" }), approve: true)
+
+      cat = answered(rung(scripted, allows: replay), bash("cat .lain/config.rb", "cwd" => checkout))
+
+      expect([cat.verdict, asked_human.size, scripted.prompts.size]).to eq([:deny, 2, 0])
+    end
+  end
 end

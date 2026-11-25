@@ -114,6 +114,7 @@ module Lain
       # A file a sandbox hides from a call, and the verdict reason that hid it.
       Mask = Data.define(:path, :reason)
       LOCATIONS = %i[outside_project out_of_scope].freeze
+      RUBY = ".rb"
 
       OUTSIDE_PROJECT = Verdict.new(level: :gated, reason: :outside_project)
       TAINTED = Verdict.new(level: :gated, reason: Taint::REASON)
@@ -531,7 +532,7 @@ module Lain
         denied = written.find(&:denied?)
         return denied if denied
 
-        verdict = strictest([*written, *landed(path, cwd, within)])
+        verdict = strictest([*written, *landed(path, cwd, within), *checkout_ruby(path, cwd, within)])
         tainted?(path, cwd) ? verdict | TAINTED : verdict
       end
 
@@ -831,6 +832,25 @@ module Lain
       rescue SystemCallError, ArgumentError, EncodingError
         [MALFORMED]
       end
+
+      # The project's own Ruby is anchored on the root, so a checkout's copy, which a later launch there
+      # evaluates, would read as ordinary by its own spelling; it is judged with the checkout as the root.
+      # A `.lain` below the root is not one the root governs, so a base inside the root adds nothing.
+      def checkout_ruby(path, cwd, within)
+        home = @landing_anchors[:home]
+        return [] unless outside_checkout?(within) && ruby_named?(path, home)
+
+        named = Landing.lexical(File.expand_path(path.sub(Sensitivity::TILDE_SEGMENT) { home }, cwd))
+        anchors = Sensitivity::Anchors.new(home:, root: within)
+        Sensitivity::PROJECT_RUBY.matches?(named, anchors) ? [Sensitivity::PROJECT_RUBY.verdict] : []
+      rescue ArgumentError, EncodingError
+        []
+      end
+
+      def outside_checkout?(within) = !root.nil? && !Landing.under?(within, root)
+
+      # The suffix is read first because a listing judges every row it keeps here.
+      def ruby_named?(path, home) = File.basename(path).end_with?(RUBY) && (!home.nil? || !path.start_with?(TILDE))
 
       def eventually(named, cwd, within)
         Landing.eventual(named, cwd:, **@landing_anchors, facts: @file_facts).map { @sensitivity.classify(_1, within:) }
