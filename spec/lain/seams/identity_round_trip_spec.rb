@@ -19,11 +19,14 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
   let(:context) { Lain::Context.new(model: "claude-haiku-5-5", max_tokens: 64, stream: false) }
   let(:sent) { [] }
 
-  # Not a mktmpdir name, nor a pid: random digits read as a high-entropy
-  # token, and the read masker would hide the home path before any alias
-  # could. One directory per parallel worker.
+  # Not under TMPDIR and not a mktmpdir name: its random segment plus the
+  # path reads as a high-entropy token, and the read masker would hide the
+  # home path before any alias could. The pid is spelled in letters, which the
+  # scanner does not take for a token, so concurrent runs still get their own
+  # directory. One directory per parallel worker.
   around do |example|
-    base = File.join(File.realpath(Dir.tmpdir), "identity-round-trip#{ENV.fetch("TEST_ENV_NUMBER", "")}")
+    name = "identity-round-trip-#{Process.pid.to_s.tr("0-9", "a-j")}#{ENV.fetch("TEST_ENV_NUMBER", "")}"
+    base = File.join(File.realpath("/tmp"), name)
     @home = File.join(base, "alice")
     @root = File.join(@home, "dev", "app")
     FileUtils.mkdir_p(@root)
