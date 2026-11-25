@@ -191,14 +191,26 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
     ours, theirs = UNIXSocket.pair
     fields = { "argv" => argv, "env" => env, "cwd" => cwd, "program" => program, "ruby" => ruby,
                "ruby_version" => version }
-    @pids << fork { ask_as_client(socket, theirs, fields) }
+    client = fork { ask_as_client(socket, theirs, fields) }
+    @pids << client
     theirs.close
     raise "the client never connected" unless ours.wait_readable(patience)
 
-    ours.recv_io(UNIXSocket).tap { ours.close }
+    handed_back(ours, client)
   end
 
+  # A client that died first leaves only an end of file, which recv_io reports as an fd not passed.
+  def handed_back(ours, client)
+    ours.recv_io(UNIXSocket).tap { ours.close }
+  rescue SocketError
+    raise "the pane's client exited #{Process.wait2(client).last.exitstatus} before handing its connection back"
+  end
+
+  # A real client is exec'd with default handlers, but a fork keeps the worker's, and giving up the
+  # terminal sends this process CONT: a CONT handler another spec left behind would end it.
   def ask_as_client(socket, back, fields)
+    status = 1
+    Signal.trap("CONT", "SYSTEM_DEFAULT")
     Process.setsid
     File.open(follower.path, "r+") do |tty|
       Signal.trap("HUP", "IGNORE")
@@ -208,8 +220,9 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
       conn.send_io(tty)
       back.send_io(conn)
     end
+    status = 0
   ensure
-    exit!(0)
+    exit!(status)
   end
 
   # Linux's own ioctl number: the client gives up the terminal the way a pane's session leader does.
@@ -265,6 +278,13 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
   def tty_nr(device)
     stat = File.stat(device)
     (stat.rdev_minor & 0xff) | (stat.rdev_major << 8) | ((stat.rdev_minor & ~0xff) << 12)
+  end
+
+  describe "the example's own pane client" do
+    it "is named as dead when it fails before handing its connection back" do
+      expect { pane(%w[report], socket: File.join(@dir, "absent.sock")) }
+        .to raise_error(RuntimeError, /client exited 1 before handing its connection back/)
+    end
   end
 
   describe "a pane request" do
