@@ -111,7 +111,7 @@ the transcript. A status line shows cache warmth, running subagents and question
 ├─ lain://timeline ───────┤ ● grep "def fetch"      │
 │  user   refactor the... │                         │
 ├─ lain://inbox ──────────┼─ input ─────────────────┤
-│  2m  which Store impl?  │ 🔥 fleet:2 inbox:1      │
+│  2m  which Store impl?  │ 🔥 agents 2 · inbox 1   │
 │                         │ you> _                  │
 └─────────────────────────┴─────────────────────────┘
 ```

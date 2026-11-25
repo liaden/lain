@@ -113,7 +113,7 @@ module Lain
       # (92% full, denied) and `claude-opus-4-8` at 7,500 against a published
       # 1,000,000 (0.75% full, nothing warranted) journal an IDENTICAL
       # `signals: []`. It also names the one place a human-facing surface
-      # disagrees with the record: the HUD clamps and shows `ctx:92%` on that
+      # disagrees with the record: the HUD clamps and shows `ctx 92%` on that
       # same turn while compaction can never fire.
       CompactionDecision = Data.define(:compacted, :signals, :head_bytes,
                                        :summary_hits, :summary_misses, :misses_all_size_declined, :cold,

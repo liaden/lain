@@ -725,7 +725,7 @@ RSpec.describe Lain::CLI::Queue, :seam do
         end
         counts = JSON.parse(File.read(File.join(ENV.fetch("XDG_STATE_HOME"), "lain", "reviews.json")))
 
-        expect(counts).to include("total" => 1, "direct" => 1, "new_direct" => 1, "hud" => "rv 1+1")
+        expect(counts).to include("total" => 1, "direct" => 1, "new_direct" => 1, "hud" => "reviews 1+1")
         expect(File.read(sent).scan("lain-queue|review requested").size).to eq(1)
       end
     end

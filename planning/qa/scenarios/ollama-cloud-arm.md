@@ -93,7 +93,7 @@ as documented (round 22 drove it). Both are recorded follow-ups.
 The 2026-10-08 trial launched `--model glm-5.3` and the journal recorded `"window_tokens":8192,
 "provenance":"guessed"`: every cloud row is keyed with a `:cloud` or `-cloud` tag, and the lookup looked for
 a table key inside the name the user typed. ollama.com accepts both `glm-5.3` and `glm-5.3:cloud`. A guessed
-8,192 window made the HUD read `ctx:~72%` at under 1% of the real use and kept window-pressure compaction off.
+8,192 window made the HUD read `ctx ~72%` at under 1% of the real use and kept window-pressure compaction off.
 
 ```bash
 lain chat --provider ollama-cloud --model glm-5.3          # take one turn, then read the journal

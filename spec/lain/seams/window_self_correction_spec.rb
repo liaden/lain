@@ -476,7 +476,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
     it "marks the HUD's occupancy as measured against a guess" do
       ask.attempt("hello")
 
-      expect(hud).to match(/ ctx:~\d+% /)
+      expect(hud).to match(/ ctx ~\d+% /)
     end
 
     it "makes the book authoritative at the refused window, and /critique is no longer unvouched" do
@@ -499,7 +499,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
 
       ask.settle(ask.attempt("DOES-NOT-FIT"))
 
-      expect(hud).to match(/ ctx:\d+% /)
+      expect(hud).to match(/ ctx \d+% /)
       expect(JSON.parse(File.read(state_path))["window_guessed"]).to be(false)
       expect(a_request(:post, %r{/api/chat})).to have_been_made.times(2)
     end
@@ -510,7 +510,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
 
       ask.attempt("and again")
 
-      expect(hud).to match(/ ctx:\d+% /)
+      expect(hud).to match(/ ctx \d+% /)
     end
   end
 end

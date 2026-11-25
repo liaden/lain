@@ -5,7 +5,7 @@ sources (`PlanRuns`, `LocalChanges`, `PullRequests`, `Checkouts`), `Review::Queu
 socket or a file), `Delivery`, `Pending`, `Log` and `Poll`; lain-daemon's `offer.send` (it routes an offer to the newest
 attended chat in the row's checkout; `daemon.md` section 6 owns the routing), the chat's `QueueOffers` and
 `Frontend::Intake`'s offer; `Herdr::Workspaces`; `Forge::Gh::Account` and `Forge::Gh::Reads` (the configured GitHub account);
-the account's token lent to bash through `Exec::ChildEnv`; and the `rv N+M` segment on the input pane header, the tmux status
+the account's token lent to bash through `Exec::ChildEnv`; and the `reviews N+M` segment on the input pane header, the tmux status
 bar (`plugin/tmux/scripts/lain-status`, `Up::Hud`) and nvim's `require('lain').hud()`.
 
 **Status:** written 2026-11-17 from the code at main (`f6504763`) and `docs/commands.md`; revised 2026-11-18 for lain-daemon,
@@ -369,7 +369,7 @@ export HERDR_BIN_PATH=$QA/shim/herdr           # not HERDR_ENV: the poll needs o
 lain queue poll; cat $XDG_STATE_HOME/lain/reviews.json; cat $QA/herdr.calls $QA/notify.log
 ```
 
-**Happy path.** Expect `reviews.json` to hold `{"total":3,"direct":2,"team":1,"new_direct":2,"polled_at":...,"hud":"rv 3+2",
+**Happy path.** Expect `reviews.json` to hold `{"total":3,"direct":2,"team":1,"new_direct":2,"polled_at":...,"hud":"reviews 3+2",
 "stale":false}`; a herdr call `workspace report-metadata w1 --source lain-queue --token reviews=3 (2 new)`; and 2 lines in
 `notify.log`, each `lain-queue review requested | pr:qa-org/<repo>#<n> <title>`. Poll again at once: the file and the token are
 rewritten and **no new notice** is sent (each request notifies once). A poll needs no chat and no cockpit.
@@ -382,26 +382,26 @@ named by its hash) holds the counts, and the user's `$XDG_STATE_HOME/lain/review
 set by it. With no `github` verb in the project it exits 0, writes nothing and says `<root> sets no github, so it is not
 polled`; untrusted, `<root> is untrusted, so it is not polled; run lain trust there`. A poll with no `--root` is unchanged.
 
-**The cockpit shows its own project's count.** With the user's file at `rv 5` and the project's at `rv 3`, `lain up` in that project
-shows `rv 3` in the input pane header and the tmux bar (the HUD reads the project's counts file); a `lain up` in a project with no
-`github` verb of its own shows `rv 5`. A cockpit showing the user's count while the project polls its own is the finding.
+**The cockpit shows its own project's count.** With the user's file at `reviews 5` and the project's at `reviews 3`, `lain up` in that project
+shows `reviews 3` in the input pane header and the tmux bar (the HUD reads the project's counts file); a `lain up` in a project with no
+`github` verb of its own shows `reviews 5`. A cockpit showing the user's count while the project polls its own is the finding.
 
-**"New" means since you last listed.** `lain queue prs` (a plain listing, not `--json`), then poll: `"hud":"rv 3"` and the token
+**"New" means since you last listed.** `lain queue prs` (a plain listing, not `--json`), then poll: `"hud":"reviews 3"` and the token
 `reviews=3`. `lain queue pick prs` and leaving with Escape counts as listing too.
 
-**The count and the surfaces.** With a cockpit up in `api` and `reviews.json` at `rv 3+2`:
+**The count and the surfaces.** With a cockpit up in `api` and `reviews.json` at `reviews 3+2`:
 
 | surface | check | expect |
 |---|---|---|
-| input pane header | `$QA/peek.sh` on the input pane | the header ends `rv 3+2` |
-| tmux status bar | `plugin/tmux/scripts/lain-status $XDG_STATE_HOME/lain/status/<hash>/state.json`, and the `lain up` session's `status-right` | the HUD line ends `rv 3+2`; the `lain up` bar shows it only after the chat has published its state |
-| nvim | `nvim --server "$S" --remote-expr 'luaeval("require(\"lain\").hud()")'` | the string ends `rv 3+2` |
-| no counts file | `rm reviews.json`, repeat the 3 | each surface is unchanged from before the plan, with no `rv` |
+| input pane header | `$QA/peek.sh` on the input pane | the header ends `reviews 3+2` |
+| tmux status bar | `plugin/tmux/scripts/lain-status $XDG_STATE_HOME/lain/status/<hash>/state.json`, and the `lain up` session's `status-right` | the HUD line ends `reviews 3+2`; the `lain up` bar shows it only after the chat has published its state |
+| nvim | `nvim --server "$S" --remote-expr 'luaeval("require(\"lain\").hud()")'` | the string ends `reviews 3+2` |
+| no counts file | `rm reviews.json`, repeat the 3 | each surface is unchanged from before the plan, with no `reviews` |
 
 **What moves the count.** Only a listing moves `new_direct` (`lain queue prs`, or `pick prs`). Seen marks (Enter at an offer; `x` marks nothing) never change `reviews.json`: its numbers are GitHub's review requests from `poll`, and a `dirty:` or `branch:` row is never among them.
 
 **Stale.** `touch $QA/gh.down`, then `lain queue poll`: `reviews.json` keeps its counts with `"stale":true`, every surface ends
-`rv 3+2?`, no notice is sent, no token is set. With `reviews.json` removed first, a failing poll writes nothing. `rm gh.down` and
+`reviews 3+2?`, no notice is sent, no token is set. With `reviews.json` removed first, a failing poll writes nothing. `rm gh.down` and
 poll: the `?` goes.
 
 **A poll that finds another running does nothing.**
@@ -411,9 +411,9 @@ flock -n $XDG_STATE_HOME/lain/reviews.json.lock sleep 20 &   # run in a second p
 lain queue poll; grep -c 'api graphql' $QA/gh.log            # unchanged
 ```
 
-**Unhappy path, a counts file anyone could write.** Overwrite it with `{"hud":"rv 3\u001b[31m","stale":true}`, with `{"hud":"rv
-#(touch $QA/pwned)"}` and with `{"hud":"rv 99999999999999999999+1"}`. Expect the first 2 to show **no** segment on every
-surface (only `rv <digits>` with an optional `+<digits>` is let through) and `$QA/pwned` never to exist; the third is digits, so
+**Unhappy path, a counts file anyone could write.** Overwrite it with `{"hud":"reviews 3\u001b[31m","stale":true}`, with `{"hud":"reviews
+#(touch $QA/pwned)"}` and with `{"hud":"reviews 99999999999999999999+1"}`. Expect the first 2 to show **no** segment on every
+surface (only `reviews <digits>` with an optional `+<digits>` is let through) and `$QA/pwned` never to exist; the third is digits, so
 it shows. Wrong looks like: an escape byte in any pane, or tmux evaluating the format.
 
 ## 7: The account
@@ -524,12 +524,12 @@ the PR open, `qa-me` as the requested reviewer, and a clone under the configured
 3. Accept the offer. `/review <url>` opens in nvim. With `--critique`, the critique runs after the review opens
    (`changeset-review.md` §10).
 4. Wait 1 timer tick of `lain queue poll`: `reviews.json`, the herdr `reviews` workspace token and the tmux bar all show the
-   count; `rv 1+1` before you list, `rv 1` after.
+   count; `reviews 1+1` before you list, `reviews 1` after.
 5. Close every chat and `lain queue open` the PR from a herdr workspace: a workspace labelled `review <dir>` starts at the clone
    running `lain up --nvim`, and its first `you>` shows the offer once.
 
-6. **Positive control for the count.** With `reviews.json` at `rv 1+1` before any listing, Enter the PR offer (step 3), then
-   `lain queue poll`: `total` is unchanged. Only listing the queue (step 4's `rv 1`) moves `new_direct`; taking an offer does not.
+6. **Positive control for the count.** With `reviews.json` at `reviews 1+1` before any listing, Enter the PR offer (step 3), then
+   `lain queue poll`: `total` is unchanged. Only listing the queue (step 4's `reviews 1`) moves `new_direct`; taking an offer does not.
 
 ## Close-out negatives
 

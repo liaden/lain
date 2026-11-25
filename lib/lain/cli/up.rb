@@ -1122,8 +1122,9 @@ module Lain
 
         # Only a count is let through, so nothing in the reviews file can reach the status bar as an
         # escape or a tmux format; a stale count says so with a trailing `?`.
-        REVIEWS = %q|sed -n -e '/"stale":true/s/.*"hud":"\(rv [0-9][0-9]*\(+[0-9][0-9]*\)\{0,1\}\)".*/\1?/p' -e t| +
-                  %q| -e 's/.*"hud":"\(rv [0-9][0-9]*\(+[0-9][0-9]*\)\{0,1\}\)".*/\1/p'|
+        COUNT_FIELD = %q|"hud":"\(reviews [0-9][0-9]*\(+[0-9][0-9]*\)\{0,1\}\)"|
+        REVIEWS = ["sed -n -e '/\"stale\":true/s/.*#{COUNT_FIELD}.*/· \\1?/p'",
+                   "-e t -e 's/.*#{COUNT_FIELD}.*/· \\1/p'"].join(" ").freeze
 
         # How often tmux re-runs the `#(...)` job. A fact about this renderer --
         # what a redraw costs, how stale its numbers may get -- not about

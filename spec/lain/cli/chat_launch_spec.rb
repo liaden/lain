@@ -785,6 +785,27 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
   end
 
+  describe "the repaint the default state feed carries" do
+    around do |example|
+      Dir.mktmpdir("chat-launch-repaint") do |dir|
+        with_env("TMUX" => "/tmp/tmux-1/default,1,0", "XDG_STATE_HOME" => dir) { example.run }
+      end
+    end
+
+    it "asks tmux to redraw when an approval parks, with TMUX set and the default factory" do
+      ran = []
+      runner = Struct.new(:argv) { def run_command = nil }
+      allow(Lain::Shell::Out).to receive(:new) { |*argv, **| runner.new(argv).tap { ran << _1.argv } }
+      instance = launch({ journal: false, provider: "ollama", model: "qwen3:4b", max_tokens: 64 })
+
+      instance.status_feed << Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "tu_1", summary: "bash",
+                                                                 requester: "agent", tool: "bash",
+                                                                 tool_use_id: "tu_1")
+
+      expect(ran).to eq([%w[tmux refresh-client -S]])
+    end
+  end
+
   # The run's ONE window book, built from what the provider says it is
   # SERVING rather than from {ContextWindow}'s conservative fallback. The
   # launcher is where the capability becomes live -- a book nothing constructs

@@ -89,7 +89,8 @@ module Lain
                      project_factory: Lain::Project::Resolver.public_method(:default_project),
                      gc_schedule_factory: GcSchedule.public_method(:new),
                      status_feed_factory: lambda { |run_clock:, context_window:, agent_states:, cache_profile:|
-                       Lain::StatusFeed.new(run_clock:, context_window:, agent_states:, cache_profile:)
+                       Lain::StatusFeed.new(run_clock:, context_window:, agent_states:, cache_profile:,
+                                            repaint: Lain::CLI::HudRepaint.from_environment)
                      },
                      middleware_reader: Config.public_method(:middleware),
                      paths: Paths.new,

@@ -124,23 +124,23 @@ Checks:
    cloud model name resolves its window **only on the cloud arm**: repeat with
    `--provider ollama --model gpt-oss:20b` and it must stay `guessed`.
    *Wrong looks like:* `window=8192 prov="guessed"` on the cloud arm. That was the trial: the
-   denominator was a guess, so `ctx:~72%` rendered at 0.6% of the real window.
+   denominator was a guess, so `ctx ~72%` rendered at 0.6% of the real window.
 2. **`ctx` in the HUD is `used / published window`.** Compute it from the journal's first turn and
-   compare with the `ctx:` segment. No `~` and no `?` mark on a published window.
+   compare with the `ctx` segment. No `~` and no `?` mark on a published window.
    *Wrong looks like:* a `~` on `ctx`, or a percentage more than an order of magnitude off.
 3. **Idle HUD has no in-flight segment**; during a turn it shows `model:Ns` (seconds climbing in the live reader, the chat's own HUD; the published state file shows a bare `model`), and
-   during a tool call `tool:<name>` (`tool:grep`; several names comma-joined). Take a prompt that makes the model run `grep`
+   during a tool call `tool <name>` (`tool grep`; several names comma-joined). Take a prompt that makes the model run `grep`
    and watch `tmux -L "$QA_SOCK" capture-pane -p` on the HUD row every second. The segment must appear, name the
    tool, and be gone after the result. **Round 23 HUD-1 and HUD-2, fixed:** the names come from the committed turn
    (`in_flight` in `state.json` reads `{"kind":"tool","tools":["grep"]}`, never `"tools":[]`), including a parked call
-   (`tool:bash` while the approval waits). And a run that is interrupted clears the slot: after `/stop` mid model call,
+   (`tool bash` while the approval waits). And a run that is interrupted clears the slot: after `/stop` mid model call,
    after Ctrl-C then `s`, after `s` at a parked `ask_human`, and after a transport failure (point `--api-base` at a
    closed port, with `--provider ollama`: the cloud arm refuses a non-https base at launch, by name) `state.json`'s `in_flight` is null and the idle `you>` carries neither `model:Ns` nor `tool:`.
    *Wrong looks like:* a HUD that reads the same for a 30 second model call as for idle. A redraw
    faster than once a second is a finding too (a redraw per tool call or token would flood the pane).
-4. **Observation, not a check: `fleet:N`.** The trial read `fleet:0` after two subagents ran. Counting
+4. **Observation, not a check: `agents N`.** The trial read `agents 0` after two subagents ran. Counting
    was checked end to end and the trial's reading could not be reproduced. In §6, record
-   what `fleet:` reads while each researcher runs and after, and what the time was. A reading of
+   what `agents` reads while each researcher runs and after, and what the time was. A reading of
    0 while a child is running is a new finding with a timestamp; a reading that matches is
    recorded and closes nothing.
 
@@ -287,7 +287,7 @@ Start a stopwatch and watch three things at once: the HUD row, the session journ
 
 Checks:
 
-1. **The chat stays alive during the search** (run it over `slow/`, which lasts long enough to watch). The HUD shows `tool:grep` and the chat pane keeps
+1. **The chat stays alive during the search** (run it over `slow/`, which lasts long enough to watch). The HUD shows `tool grep` and the chat pane keeps
    repainting; typing at the input pane echoes. The journal keeps growing or at least the
    `ps`-visible process stays responsive: `kill -0` answers inside 2 seconds, and a `/status` typed at the prompt is held at once as the next prompt (it is not answered mid-search).
    *Wrong looks like:* the trial. The whole process stopped answering for 105 seconds on a 40
@@ -307,7 +307,7 @@ Checks:
    `scratch` finds nothing. Add `search include: %w[notes/**]` to `scratch/.lain/config.rb`,
    `lain trust`, restart: `notes/a.md` is found. Delete `scratch` and
    `frugirl/.lain/config.rb` before §6.
-5. **A search can be stopped.** Start the grep over `$QA/parent/slow` and, while `tool:grep` shows,
+5. **A search can be stopped.** Start the grep over `$QA/parent/slow` and, while `tool grep` shows,
    send SIGTERM to the chat process (`kill -TERM <pid>`; this is the primary action). On a warm cache the walk lasts 1 to 12 s, so a SIGTERM inside it needs a larger tree. Watch for the `turn` record carrying the `grep` `tool_use`, not the string `"name":"grep"`, which also matches the tool list in `request_sent`. **One SIGTERM opens the documented 60 second grace**, not an
    instant exit (`closing in 60s`, with `[c] cancel [w] wait longer [r] respond then exit [s] stop this ask` in the input pane); send a second
    SIGTERM, or take `s`, to see the stop. The chat then closes within about 1 second, `pgrep -af 'git .*ls-files'` is empty a few seconds later, and no
@@ -351,7 +351,7 @@ Checks:
    once; if it still finishes, record the iteration count and mark the check not reached.
 4. **The child failed, honestly.** Its lifecycle record says `failed` with the ceiling class, not
    `completed`; the partial report does not change that.
-5. **Observation, not a check: fleet count.** Record `fleet:` per §2.4.
+5. **Observation, not a check: fleet count.** Record `agents` per §2.4.
 6. **Narrowing, if you are on a plan that allows 1.** The first fan-out of 3 researchers may draw a
    concurrency 429. If it does, the journal holds an `admission_narrowed` record
    (`from_width`, `to_width`, `max_concurrent`), requests after it run at the narrowed width, and
@@ -518,9 +518,9 @@ left. Record per section: checks run, checks not reached and why, and every obse
 | search walked build output and ignored files | 5.2, 5.3 |
 | both researchers died at the ceiling with nothing handed back | 6.3 |
 | skill sent the agent into lain's source; `lain epic submit` not on PATH | 7.1, 7.6 |
-| `ctx:~72%` at 0.6%; window guessed | 2.1, 2.2 |
+| `ctx ~72%` at 0.6%; window guessed | 2.1, 2.2 |
 | subagents serialized at width 1, no notice | 1.3, 6.6 |
-| `fleet:0` after two subagents | 2.4, 6.5 (observation) |
+| `agents 0` after two subagents | 2.4, 6.5 (observation) |
 | first `bash` call auto-denied unseen after 300 seconds | 4.1, 4.2 |
 | a deny gave the model no reason | 4.4 |
 | 5 of 5 secret flags false positives | 4.6, 4.7 |

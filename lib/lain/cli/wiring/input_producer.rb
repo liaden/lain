@@ -65,7 +65,8 @@ module Lain
 
         def review_count
           poll = Lain::Review::Queue::Poll
-          poll.hud(paths: @paths, root: poll.counts_root(root: @root, paths: @paths))
+          count = poll.hud(paths: @paths, root: poll.counts_root(root: @root, paths: @paths))
+          count.empty? ? count : "· #{count}"
         end
 
         def stdin_pump(rail, tty)

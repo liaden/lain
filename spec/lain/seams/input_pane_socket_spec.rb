@@ -225,7 +225,7 @@ module InputPaneSocket
     # master's winsize, which the slave reads back by ioctl.
     def resize(rows, cols = 80) = @warm.reader.winsize = [rows, cols]
 
-    def screen = @lock.synchronize { @screen.dup }
+    def screen = @lock.synchronize { @screen.dup.force_encoding(Encoding::UTF_8) }
 
     def heard
       path = File.join(@dir, "heard.ndjson")
@@ -416,7 +416,7 @@ RSpec.describe "a chat fed by an input pane", :seam do
 
     publish(fleet: %w[a b], inbox_count: 1)
 
-    expect(cockpit.settles { cockpit.screen.include?("fleet:2 inbox:1") || nil }).to be(true)
+    expect(cockpit.settles { cockpit.screen.include?("agents 2 · inbox 1") || nil }).to be(true)
   end
 
   # A child starting or ending moves only the fleet count, so the header
@@ -425,11 +425,11 @@ RSpec.describe "a chat fed by an input pane", :seam do
   it "rewrites the header in place when the fleet count moves, never reprinting it whole" do
     cockpit_at("lines")
     publish(fleet: %w[a], inbox_count: 1)
-    cockpit.settles(within: 5) { cockpit.screen.include?("fleet:1 inbox:1") || nil }
+    cockpit.settles(within: 5) { cockpit.screen.include?("agents 1 · inbox 1") || nil }
 
     grown = (2..9).any? do |size|
       publish(fleet: Array.new(size, "a"), inbox_count: 1)
-      cockpit.settles(within: 3) { cockpit.screen.include?("fleet:#{size} inbox:1") || nil }
+      cockpit.settles(within: 3) { cockpit.screen.include?("agents #{size} · inbox 1") || nil }
     end
 
     expect([grown, cockpit.screen]).to match([true, satisfy { |screen| !screen.include?("\e[1A\r\e[J") }])
@@ -441,12 +441,12 @@ RSpec.describe "a chat fed by an input pane", :seam do
     cockpit.type("go\r")
     cockpit.settles { File.exist?(File.join(dir, "asking")) || nil }
     publish(fleet: %w[a], inbox_count: 1)
-    cockpit.settles(within: 5) { cockpit.screen.include?("fleet:1 inbox:1") || nil }
+    cockpit.settles(within: 5) { cockpit.screen.include?("agents 1 · inbox 1") || nil }
     cockpit.type("abc")
     cockpit.settles { cockpit.screen.end_with?("abc") || nil }
 
     publish(fleet: %w[a b], inbox_count: 1)
-    redrawn = cockpit.settles { cockpit.screen.include?("fleet:2 inbox:1") || nil }
+    redrawn = cockpit.settles { cockpit.screen.include?("agents 2 · inbox 1") || nil }
     cockpit.type("\r")
     FileUtils.touch(File.join(dir, "done"))
 
@@ -457,7 +457,7 @@ RSpec.describe "a chat fed by an input pane", :seam do
   it "redraws nothing while only the clock moves under a running fleet" do
     cockpit_at("lines")
     publish(fleet: %w[a])
-    cockpit.settles { cockpit.screen.include?("fleet:1 inbox:0") || nil }
+    cockpit.settles { cockpit.screen.include?("agents 1 · inbox 0") || nil }
     # The count is taken over a quiet window rather than across the change itself.
     prompts = -> { cockpit.screen.scan("you> ").size }
     settled = cockpit.quiet(&prompts)
@@ -476,13 +476,13 @@ RSpec.describe "a chat fed by an input pane", :seam do
   it "draws the HUD again after its own pane is resized, with no keypress" do
     cockpit_at("lines")
     publish(fleet: %w[a])
-    cockpit.settles { cockpit.screen.include?("fleet:1 inbox:0") || nil }
+    cockpit.settles { cockpit.screen.include?("agents 1 · inbox 0") || nil }
     # The count is taken over a quiet window rather than across the change itself.
-    shown = cockpit.quiet { cockpit.screen.scan("fleet:1 inbox:0").size }
+    shown = cockpit.quiet { cockpit.screen.scan("agents 1 · inbox 0").size }
 
     cockpit.resize(6)
 
-    expect(cockpit.settles { cockpit.screen.scan("fleet:1 inbox:0").size > shown || nil }).to be(true)
+    expect(cockpit.settles { cockpit.screen.scan("agents 1 · inbox 0").size > shown || nil }).to be(true)
   end
 
   # A repaint is a fresh read and a fresh read starts from nothing, which is why
@@ -492,15 +492,15 @@ RSpec.describe "a chat fed by an input pane", :seam do
   it "leaves a half-typed line alone when the pane is resized" do
     cockpit_at("lines")
     publish(fleet: %w[a])
-    cockpit.settles { cockpit.screen.include?("fleet:1 inbox:0") || nil }
+    cockpit.settles { cockpit.screen.include?("agents 1 · inbox 0") || nil }
     cockpit.type("half a line")
     cockpit.settles { cockpit.screen.include?("half a line") || nil }
-    shown = cockpit.quiet { cockpit.screen.scan("fleet:1 inbox:0").size }
+    shown = cockpit.quiet { cockpit.screen.scan("agents 1 · inbox 0").size }
 
     cockpit.resize(6)
-    cockpit.quiet(ticks: 8) { cockpit.screen.scan("fleet:1 inbox:0").size }
+    cockpit.quiet(ticks: 8) { cockpit.screen.scan("agents 1 · inbox 0").size }
 
-    expect(cockpit.screen.scan("fleet:1 inbox:0").size).to eq(shown)
+    expect(cockpit.screen.scan("agents 1 · inbox 0").size).to eq(shown)
   end
 
   # And the suppression above is BOUNDED. A human who resizes mid-line and then
@@ -512,16 +512,16 @@ RSpec.describe "a chat fed by an input pane", :seam do
   it "draws the HUD again once a half-typed line is discarded, with no submit" do
     cockpit_at("lines")
     publish(fleet: %w[a])
-    cockpit.settles { cockpit.screen.include?("fleet:1 inbox:0") || nil }
+    cockpit.settles { cockpit.screen.include?("agents 1 · inbox 0") || nil }
     cockpit.type("half a line")
     cockpit.settles { cockpit.screen.include?("half a line") || nil }
-    shown = cockpit.quiet { cockpit.screen.scan("fleet:1 inbox:0").size }
+    shown = cockpit.quiet { cockpit.screen.scan("agents 1 · inbox 0").size }
     cockpit.resize(6)
-    cockpit.quiet { cockpit.screen.scan("fleet:1 inbox:0").size }
+    cockpit.quiet { cockpit.screen.scan("agents 1 · inbox 0").size }
 
     cockpit.type("\x15")
 
-    expect(cockpit.settles { cockpit.screen.scan("fleet:1 inbox:0").size > shown || nil }).to be(true)
+    expect(cockpit.settles { cockpit.screen.scan("agents 1 · inbox 0").size > shown || nil }).to be(true)
   end
 
   # The queue offers a review through the daemon, as `lain queue open` does,

@@ -63,7 +63,7 @@ RSpec.describe Lain::Review::Queue::Poll do
       seed
       poll.call
 
-      expect(counted).to include("total" => 7, "direct" => 3, "team" => 4, "new_direct" => 2, "hud" => "rv 7+2",
+      expect(counted).to include("total" => 7, "direct" => 3, "team" => 4, "new_direct" => 2, "hud" => "reviews 7+2",
                                  "stale" => false)
       expect(Time.iso8601(counted.fetch("polled_at"))).to be_a(Time)
     end
@@ -72,7 +72,7 @@ RSpec.describe Lain::Review::Queue::Poll do
       seed(direct_new: 0)
       poll.call
 
-      expect(counted).to include("new_direct" => 0, "hud" => "rv 7")
+      expect(counted).to include("new_direct" => 0, "hud" => "reviews 7")
     end
   end
 
@@ -142,7 +142,7 @@ RSpec.describe Lain::Review::Queue::Poll do
       seed
       poll.call
 
-      expect(JSON.parse(File.read(counts_file))).to include("hud" => "rv 7+2")
+      expect(JSON.parse(File.read(counts_file))).to include("hud" => "reviews 7+2")
     end
   end
 
@@ -161,7 +161,7 @@ RSpec.describe Lain::Review::Queue::Poll do
       seed
       poll.call
 
-      expect(hud).to eq("rv 7+2")
+      expect(hud).to eq("reviews 7+2")
     end
 
     it "says a stale count is in doubt" do
@@ -170,16 +170,16 @@ RSpec.describe Lain::Review::Queue::Poll do
       allow(reads).to receive(:review_requests).and_raise(Lain::Forge::Gh::Reads::Refused, "down")
       poll.call
 
-      expect(hud).to eq("rv 7+2?")
+      expect(hud).to eq("reviews 7+2?")
     end
 
     it "reads a project's own file when given its root" do
       root = File.join(@dir, "project")
       FileUtils.mkdir_p(File.dirname(paths.review_counts(root)))
-      File.write(paths.review_counts(root), JSON.generate("hud" => "rv 3", "stale" => false))
-      File.write(counts_file, JSON.generate("hud" => "rv 5", "stale" => false))
+      File.write(paths.review_counts(root), JSON.generate("hud" => "reviews 3", "stale" => false))
+      File.write(counts_file, JSON.generate("hud" => "reviews 5", "stale" => false))
 
-      expect([described_class.hud(paths:, root:), hud]).to eq(["rv 3", "rv 5"])
+      expect([described_class.hud(paths:, root:), hud]).to eq(["reviews 3", "reviews 5"])
     end
 
     it "is empty for a file that is not JSON" do
@@ -189,16 +189,16 @@ RSpec.describe Lain::Review::Queue::Poll do
     end
 
     it "is empty for JSON that is not an object" do
-      ["null", "[]", "[1]", "7", "\"rv 7\""].each do |body|
+      ["null", "[]", "[1]", "7", "\"reviews 7\""].each do |body|
         File.write(counts_file, body)
 
         expect(hud).to eq("")
       end
     end
 
-    it "reads a count only when it is rv, digits and an optional +digits" do
-      bad = ["rv 7#[fg=red]", "rv 1\e[31m#(id)\r\n\e]0;x\a", "rv 7\n", "rv +", "rv 7++", "rv 7+", "rv", "",
-             "rv #{"9" * 100_000}a", " rv 7"]
+    it "reads a count only when it is reviews, digits and an optional +digits" do
+      bad = ["reviews 7#[fg=red]", "reviews 1\e[31m#(id)\r\n\e]0;x\a", "reviews 7\n", "reviews +", "reviews 7++",
+             "reviews 7+", "reviews", "", "reviews #{"9" * 100_000}a", " reviews 7", "rv 7"]
       bad.each do |text|
         File.write(counts_file, JSON.generate("hud" => text, "stale" => false))
 
@@ -207,9 +207,9 @@ RSpec.describe Lain::Review::Queue::Poll do
     end
 
     it "reads stale whatever the key order" do
-      File.write(counts_file, '{"stale":true,"hud":"rv 7+2"}')
+      File.write(counts_file, '{"stale":true,"hud":"reviews 7+2"}')
 
-      expect(hud).to eq("rv 7+2?")
+      expect(hud).to eq("reviews 7+2?")
     end
 
     it "creates nothing, and is empty, under a state home it cannot write to" do

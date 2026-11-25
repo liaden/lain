@@ -242,16 +242,15 @@ RSpec.describe Lain::StatusFeed do
 
         hud = Lain::StatusFeed::Reading.new(feed.state).hud(now: Time.now)
 
-        expect(hud).to include("fleet:2 max:63% inbox:0")
-        expect(hud).to match(/ctx:~?\d+%/)
-        expect(hud).not_to include("ctx:63%")
+        expect(hud).to match(/agents 2 · ctx ~?\d+% max 63% · inbox 0/)
+        expect(hud).not_to include("ctx 63%")
       end
 
       it "says nothing when no child reported a fill" do
         feed = described_class.new(path:)
         feed << spawn_event("a")
 
-        expect(Lain::StatusFeed::Reading.new(feed.state).hud(now: Time.now)).to include("fleet:1 inbox:0")
+        expect(Lain::StatusFeed::Reading.new(feed.state).hud(now: Time.now)).to include("agents 1 · inbox 0")
       end
 
       it "stops counting a child once it has ended" do
@@ -261,7 +260,7 @@ RSpec.describe Lain::StatusFeed do
         feed << Lain::Telemetry::ChildProgress.new(spawn: launch.digest, turns: 1, occupancy: 0.9)
         feed << spawn_completion(launch)
 
-        expect(Lain::StatusFeed::Reading.new(feed.state).hud(now: Time.now)).not_to include("max:")
+        expect(Lain::StatusFeed::Reading.new(feed.state).hud(now: Time.now)).not_to include("max ")
       end
     end
 
@@ -730,6 +729,35 @@ RSpec.describe Lain::StatusFeed do
       feed << approval_park(tool_use_id: "tu_1")
 
       expect(published["approvals_pending"]).to eq(1)
+    end
+
+    describe "asking tmux to repaint" do
+      let(:asked) { [] }
+      let(:tmux) { instance_double(Lain::CLI::Up::Tmux).tap { |t| allow(t).to receive(:run) { |*argv, **| asked << argv } } }
+      let(:feed) do
+        described_class.new(path:, repaint: Lain::CLI::HudRepaint.new(tmux:))
+      end
+
+      it "sends exactly 1 refresh-client -S for a parked approval, and none for a publish that keeps the count" do
+        feed << approval_park(tool_use_id: "tu_1")
+        feed << turn_usage(cache_read: 1)
+        feed << turn_usage(cache_read: 2)
+
+        expect(asked).to eq([%w[refresh-client -S]])
+      end
+
+      it "sends another the moment the approval is decided" do
+        feed << approval_park(tool_use_id: "tu_1")
+        feed << approval_decision(tool_use_id: "tu_1")
+
+        expect(asked.size).to eq(2)
+      end
+
+      it "sends nothing when no approval ever parked" do
+        feed << turn_usage(cache_read: 1)
+
+        expect(asked).to be_empty
+      end
     end
 
     it "reports no pending approvals once the parked call is decided" do
@@ -1302,7 +1330,7 @@ RSpec.describe Lain::StatusFeed do
         feed << sized_turn_usage(input_tokens: 4096, model: "qwen3:4b")
 
         expect(published["window_guessed"]).to be(true)
-        expect(Lain::StatusFeed::Reading.new(published).hud(now: Time.now)).to include("ctx:~50%")
+        expect(Lain::StatusFeed::Reading.new(published).hud(now: Time.now)).to include("ctx ~50%")
       end
 
       it "publishes a reading against a vouched window as not guessed" do
@@ -2110,7 +2138,7 @@ RSpec.describe Lain::StatusFeed do
       tee(Lain::Telemetry::AskSettled.new(head: "blake3:#{"f" * 64}", stop_reason: "end_turn", turns: 1,
                                           seconds: 1.0))
 
-      expect(published["hud"]).to end_with(" done:1 ")
+      expect(published["hud"]).to end_with(" done 1 ")
     end
   end
 
@@ -2143,7 +2171,7 @@ RSpec.describe Lain::StatusFeed do
       feed << message_event("q1", to: "human")
 
       # `claude-x` is in no book, so its window is the fallback guess and says so.
-      expect(published["hud"]).to eq("\u{1F525} fleet:1 inbox:1 ctx:~0% run:16 ")
+      expect(published["hud"]).to eq("\u{1F525} agents 1 · ctx ~0% · inbox 1 · tokens 16 ")
     end
 
     it "renders the cold marker into the published line once the deadline has passed" do
@@ -2363,7 +2391,7 @@ RSpec.describe Lain::StatusFeed do
     it "carries a model segment with the seconds elapsed once the agent awaits the model" do
       feed.on_transition(from: :awaiting_user, to: :awaiting_model, event: :dispatch)
 
-      expect(hud(now: at + 12)).to include(" model:12s")
+      expect(hud(now: at + 12)).to include(" model 12s")
     end
 
     it "names the tool once the agent awaits tools for a grep call" do
@@ -2371,14 +2399,14 @@ RSpec.describe Lain::StatusFeed do
       feed << tool_usage("grep")
       feed.on_transition(from: :awaiting_model, to: :awaiting_tools, event: :tool_use)
 
-      expect(hud(now: at)).to include(" tool:grep").and(satisfy { |line| !line.include?("model:") })
+      expect(hud(now: at)).to include(" tool grep").and(satisfy { |line| !line.include?("model ") })
     end
 
     it "names the tools when the turn lands after the transition" do
       feed.on_transition(from: :awaiting_model, to: :awaiting_tools, event: :tool_use)
       feed << tool_usage("grep", "read_file")
 
-      expect(hud(now: at)).to include(" tool:grep,read_file")
+      expect(hud(now: at)).to include(" tool grep,read_file")
     end
 
     it "names the tools of a tool_use turn read from the bound store" do
@@ -2425,7 +2453,7 @@ RSpec.describe Lain::StatusFeed do
       feed.on_transition(from: :awaiting_user, to: :awaiting_model, event: :dispatch)
       feed.on_transition(from: :awaiting_model, to: :done, event: :end_turn)
 
-      expect(hud(now: at + 5)).not_to match(/model:|tool:/)
+      expect(hud(now: at + 5)).not_to match(/model |tool /)
     end
 
     it "forgets the tool names when the agent returns to the model" do
@@ -2433,13 +2461,13 @@ RSpec.describe Lain::StatusFeed do
       feed.on_transition(from: :awaiting_model, to: :awaiting_tools, event: :tool_use)
       feed.on_transition(from: :awaiting_tools, to: :awaiting_model, event: :tools_done)
 
-      expect(hud(now: at)).not_to include("tool:")
+      expect(hud(now: at)).not_to include("tool ")
     end
 
     it "publishes the bare model word to the file, since a stamped string cannot count seconds" do
       feed.on_transition(from: :awaiting_user, to: :awaiting_model, event: :dispatch)
 
-      expect(published["hud"]).to include(" model ").and(satisfy { |line| !line.include?("model:") })
+      expect(published["hud"]).to include(" model ").and(satisfy { |line| !line.match?(/model \d/) })
     end
 
     it "forgets the tool names after a later model round ends in a tool_use stop with no blocks" do
@@ -2448,14 +2476,14 @@ RSpec.describe Lain::StatusFeed do
       feed.on_transition(from: :awaiting_tools, to: :awaiting_model, event: :dispatch)
       feed.on_transition(from: :awaiting_model, to: :awaiting_tools, event: :tool_use)
 
-      expect(hud(now: at)).not_to include("tool:")
+      expect(hud(now: at)).not_to include("tool ")
     end
 
     it "lists a tool asked for twice once" do
       feed << tool_usage("grep", "grep", "read_file")
       feed.on_transition(from: :awaiting_model, to: :awaiting_tools, event: :tool_use)
 
-      expect(hud(now: at)).to include(" tool:grep,read_file ")
+      expect(hud(now: at)).to include(" tool grep,read_file ")
     end
 
     it "does not republish for a transition that changes nothing in flight" do

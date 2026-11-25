@@ -73,6 +73,8 @@ module Lain
 
       GUESS = "~"
 
+      SEPARATOR = " · "
+
       # Floor, so a window 99.5% full never reads as the full one the clamp
       # means; every surface that prints occupancy goes through here.
       #
@@ -117,11 +119,11 @@ module Lain
         deadline > now ? :warm : :cold
       end
 
-      # The whole HUD, in the order the segments have always rendered: marker,
-      # the two counts that are always there, then whatever optional segment the
-      # struct actually carries. A state written before a field existed renders
-      # the line it always did rather than `approve:0 ctx:--`, which is noise
-      # rather than information on every quiet chat.
+      # The whole HUD, every field named in words: marker, the agent and inbox
+      # counts that are always there, then whatever optional segment the struct
+      # actually carries. A state written before a field existed renders the
+      # line it always did rather than `approve 0`, which is noise rather than
+      # information on every quiet chat.
       #
       # @param now [Time] the wall clock the marker is decided against
       # @param timed [Boolean] whether a model call shows its seconds; false for
@@ -129,16 +131,16 @@ module Lain
       # @return [String] ending in exactly one space, so the last segment never
       #   sits hard against the right edge of a bar
       def hud(now:, timed: true)
-        [marker(now:), " fleet:#{fleet_size}#{fullest_child} inbox:#{inbox_count}", *optional_segments(now:, timed:),
-         " "].join
+        segments = [agents, context, inbox, *optional_segments(now:, timed:)].compact
+        "#{marker(now:)} #{segments.join(SEPARATOR)} "
       end
 
       def fleet_size = Array(@state["fleet"]).size
 
-      # The fullest running child's window, beside the count: ctx stays the main chat's.
+      # The fullest running child's window, beside the main chat's own.
       def fullest_child
         fills = Array(@state["fleet_tree"]).filter_map { _1["occupancy"] if _1["state"] == "running" }
-        " max:#{self.class.percent(fills.max)}%" unless fills.empty?
+        "max #{self.class.percent(fills.max)}%" unless fills.empty?
       end
 
       def inbox_count = @state.fetch("inbox_count").to_i
@@ -164,19 +166,28 @@ module Lain
       def marker(now:) = warmth(now:) == :warm ? HUD_WARM : HUD_COLD
 
       def optional_segments(now:, timed:)
-        [approvals, occupancy, run_tokens, mode_lighter, in_flight(now:, timed:), done_agents].compact
+        [approvals, run_tokens, mode_lighter, in_flight(now:, timed:), done_agents]
       end
+
+      def agents = "agents #{fleet_size}"
+
+      def inbox = "inbox #{inbox_count}"
 
       def approvals
         pending = @state["approvals_pending"].to_i
-        " approve:#{pending}" if pending.positive?
+        "approve #{pending}" if pending.positive?
+      end
+
+      def context
+        parts = [occupancy, fullest_child].compact
+        "ctx #{parts.join(" ")}" unless parts.empty?
       end
 
       # A genuinely empty context still renders `ctx:0%`; only ABSENCE is
       # silent, which is what distinguishes a fresh session from a measured one.
       def occupancy
         ratio = @state["occupancy"]
-        ratio && " ctx:#{guess_mark}#{self.class.percent(ratio)}%"
+        ratio && "#{guess_mark}#{self.class.percent(ratio)}%"
       end
 
       # A state published before agents existed carries no rows and renders as it always did.
@@ -184,19 +195,29 @@ module Lain
         agents = @state["agents"]
         rows = agents.is_a?(Hash) ? Array(agents["rows"]).grep(Hash) : []
         finished = rows.select { _1["state"] == "done" }.size
-        " done:#{finished}" if finished.positive?
+        "done #{finished}" if finished.positive?
       end
 
-      # `run:` and both halves are load-bearing. "usage:" would read as the
-      # plan's consumption, but {StatusFeed} sums only what THIS process was
-      # billed on THIS key; "session:" would read as the whole conversation, but
-      # a {Session} survives a `--resume` where this counter does not.
+      # "usage" would read as the plan's consumption, but {StatusFeed} sums only
+      # what THIS process was billed on THIS key; "session" would read as the
+      # whole conversation, but a {Session} survives a `--resume` where this
+      # counter does not. A bar has no room for 20938112, so it is abbreviated.
       def run_tokens
         spent = @state["run_tokens"]
-        spent && " run:#{spent}"
+        spent && "tokens #{abbreviated(spent)}"
       end
 
-      # `tool:` names tools asked for and awaiting results, not ones known to be
+      # The unit is chosen on the ROUNDED value, so 999_950 reads 1M and never 1000k.
+      def abbreviated(count)
+        return count.to_s if count < 1_000
+
+        thousands = (count / 1_000.0).round(1)
+        thousands < 1_000 ? "#{trimmed(thousands)}k" : "#{trimmed((count / 1_000_000.0).round(1))}M"
+      end
+
+      def trimmed(number) = number.to_s.delete_suffix(".0")
+
+      # `tool` names tools asked for and awaiting results, not ones known to be
       # running. Only the model's seconds read a clock, so a live reader's line
       # moves; a clock stepping back clamps to zero.
       def in_flight(now:, timed:)
@@ -210,13 +231,13 @@ module Lain
         names = Array(tools).map do |name|
           name.to_s.gsub(UNRENDERABLE, "").gsub(/[[:cntrl:]]/, "")
         end.reject(&:empty?).uniq
-        " tool:#{names.join(",")}" unless names.empty?
+        "tool #{names.join(",")}" unless names.empty?
       end
 
       def model_call(since, now, timed)
-        return " model" unless timed
+        return "model" unless timed
 
-        " model:#{[(now - Time.iso8601(since)).floor, 0].max}s"
+        "model #{[(now - Time.iso8601(since)).floor, 0].max}s"
       rescue ArgumentError, TypeError
         nil
       end
@@ -227,7 +248,7 @@ module Lain
       # quiet.
       def mode_lighter
         lighter = @state["mode_lighter"].to_s.gsub(UNRENDERABLE, "")
-        " #{lighter}" unless lighter.empty?
+        lighter unless lighter.empty?
       end
     end
   end

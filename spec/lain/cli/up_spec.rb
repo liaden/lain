@@ -137,7 +137,7 @@ RSpec.describe Lain::CLI::Up do
       expect(report.created).to be true
       expect(session_count).to eq(1)
       status_right = tmux("show-options", "-v", "-t", session, "status-right")
-      expect(eval_status_job(status_right)).to eq("🔥 fleet:2 inbox:3")
+      expect(eval_status_job(status_right)).to eq("🔥 agents 2 · inbox 3")
     end
 
     describe "recording the herdr pane" do
@@ -285,7 +285,7 @@ RSpec.describe Lain::CLI::Up do
       up.call
 
       status_right = tmux("show-options", "-v", "-t", session, "status-right")
-      expect(eval_status_job(status_right)).to eq("❄ fleet:0 inbox:0")
+      expect(eval_status_job(status_right)).to eq("❄ agents 0 · inbox 0")
     end
 
     it "never blanks the HUD before StatusFeed's first publish (state.json not written yet)" do
@@ -2961,7 +2961,7 @@ RSpec.describe Lain::CLI::Up do
       feed << Lain::Ext::Event.new(kind: :spawn, payload_digest: "blake3:spawn-a", from: "parent", to: nil)
 
       expect(eval_status_job(job)).to eq(feed.state["hud"].strip)
-      expect(eval_status_job(job)).to eq("\u2744 fleet:1 inbox:0")
+      expect(eval_status_job(job)).to eq("\u2744 agents 1 · inbox 0")
     end
 
     # The never-blank contract, at both of the two ways there is nothing to
@@ -2995,48 +2995,49 @@ RSpec.describe Lain::CLI::Up do
 
     def job = Lain::CLI::Up::Hud.new(state_path:, reviews_path:).status_right
 
-    before { File.write(state_path, JSON.generate("hud" => "❄ fleet:0 inbox:0 ")) }
+    before { File.write(state_path, JSON.generate("hud" => "❄ agents 0 · inbox 0 ")) }
 
     it "shows the segment once, after the state's line" do
-      File.write(reviews_path, JSON.generate("hud" => "rv 7+2", "stale" => false))
+      File.write(reviews_path, JSON.generate("hud" => "reviews 7+2", "stale" => false))
 
-      expect(eval_status_job(job)).to eq("❄ fleet:0 inbox:0 rv 7+2")
+      expect(eval_status_job(job)).to eq("❄ agents 0 · inbox 0 · reviews 7+2")
     end
 
     it "prints what it printed before when there is no reviews file" do
-      expect(eval_status_job(job)).to eq("❄ fleet:0 inbox:0")
+      expect(eval_status_job(job)).to eq("❄ agents 0 · inbox 0")
     end
 
     it "marks a stale count" do
-      File.write(reviews_path, JSON.generate("hud" => "rv 7+2", "stale" => true))
+      File.write(reviews_path, JSON.generate("hud" => "reviews 7+2", "stale" => true))
 
-      expect(eval_status_job(job)).to eq("❄ fleet:0 inbox:0 rv 7+2?")
+      expect(eval_status_job(job)).to eq("❄ agents 0 · inbox 0 · reviews 7+2?")
     end
 
     it "drops a hud that is not a count, and keeps the job free of shell variables" do
-      File.write(reviews_path, JSON.generate("hud" => "rv 1\e[31m#(id)", "stale" => false))
+      File.write(reviews_path, JSON.generate("hud" => "reviews 1\e[31m#(id)", "stale" => false))
 
-      expect(eval_status_job(job)).to eq("❄ fleet:0 inbox:0")
+      expect(eval_status_job(job)).to eq("❄ agents 0 · inbox 0")
       expect(job).not_to include("$")
     end
 
-    it "prints no segment for any hud that is not rv, digits and an optional +digits" do
-      ["rv 7#[fg=red]", "rv 7\n", "rv +", "rv 7++", "rv 7+", "rv", "rv #{"9" * 100_000}a"].each do |text|
+    it "prints no segment for any hud that is not reviews, digits and an optional +digits" do
+      ["reviews 7#[fg=red]", "reviews 7\n", "reviews +", "reviews 7++", "reviews 7+", "reviews", "rv 7",
+       "reviews #{"9" * 100_000}a"].each do |text|
         File.write(reviews_path, JSON.generate("hud" => text, "stale" => false))
 
-        expect(eval_status_job(job)).to eq("❄ fleet:0 inbox:0")
+        expect(eval_status_job(job)).to eq("❄ agents 0 · inbox 0")
       end
     end
 
     it "marks a stale count whatever the key order" do
-      File.write(reviews_path, '{"stale":true,"hud":"rv 7+2"}')
+      File.write(reviews_path, '{"stale":true,"hud":"reviews 7+2"}')
 
-      expect(eval_status_job(job)).to eq("❄ fleet:0 inbox:0 rv 7+2?")
+      expect(eval_status_job(job)).to eq("❄ agents 0 · inbox 0 · reviews 7+2?")
     end
 
     it "still says there is no state when only the reviews file exists" do
       FileUtils.rm_f(state_path)
-      File.write(reviews_path, JSON.generate("hud" => "rv 7", "stale" => false))
+      File.write(reviews_path, JSON.generate("hud" => "reviews 7", "stale" => false))
 
       expect(eval_status_job(job)).to eq("lain: no state yet")
     end
@@ -4100,7 +4101,7 @@ RSpec.describe Lain::CLI::Up, "the review count its HUD reads" do
     skip("tmux not found on PATH") unless system("tmux", "-V", out: File::NULL, err: File::NULL)
     FileUtils.mkdir_p(File.join(project, ".git"))
     File.write(state_path, JSON.generate("hud" => "state "))
-    write_counts(paths.review_counts, "rv 5")
+    write_counts(paths.review_counts, "reviews 5")
   end
 
   after { system("tmux", "-L", socket, "kill-server", out: File::NULL, err: File::NULL) }
@@ -4125,38 +4126,38 @@ RSpec.describe Lain::CLI::Up, "the review count its HUD reads" do
 
   it "is the project's when the project has a poll of its own" do
     write_project_config("github orgs: %w[acme]\n")
-    write_counts(paths.review_counts(project), "rv 3")
+    write_counts(paths.review_counts(project), "reviews 3")
 
-    expect(hud_line).to eq("state rv 3")
+    expect(hud_line).to eq("state · reviews 3")
   end
 
   it "is the user's when the project has none" do
-    expect(hud_line).to eq("state rv 5")
+    expect(hud_line).to eq("state · reviews 5")
   end
 
   it "is the project's that --root names, whatever directory up was run from" do
     write_project_config("github orgs: %w[acme]\n")
-    write_counts(paths.review_counts(project), "rv 3")
+    write_counts(paths.review_counts(project), "reviews 3")
     elsewhere = File.join(@dir, "elsewhere")
     FileUtils.mkdir_p(elsewhere)
 
-    expect(hud_line(cwd: elsewhere, chat_args: ["--root", project])).to eq("state rv 3")
+    expect(hud_line(cwd: elsewhere, chat_args: ["--root", project])).to eq("state · reviews 3")
   end
 
   it "is the project's that --root names, with --cwd inside it" do
     write_project_config("github orgs: %w[acme]\n")
-    write_counts(paths.review_counts(project), "rv 3")
+    write_counts(paths.review_counts(project), "reviews 3")
     inner = File.join(project, "lib")
     FileUtils.mkdir_p(inner)
 
-    expect(hud_line(cwd: @dir, chat_args: ["--root=#{project}", "--cwd", inner])).to eq("state rv 3")
+    expect(hud_line(cwd: @dir, chat_args: ["--root=#{project}", "--cwd", inner])).to eq("state · reviews 3")
   end
 
   it "is the user's when the project's config will not run" do
     write_project_config("github orgs: %w[acme]\n")
-    write_counts(paths.review_counts(project), "rv 3")
+    write_counts(paths.review_counts(project), "reviews 3")
     File.write(File.join(project, ".lain", "config.rb"), "raise 'broken'\n")
 
-    expect(hud_line).to eq("state rv 5")
+    expect(hud_line).to eq("state · reviews 5")
   end
 end

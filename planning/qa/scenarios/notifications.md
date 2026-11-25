@@ -267,10 +267,10 @@ count as attached; if it does not, say so and use the pty. Check the premise fir
 `tmux -L "$QA_SOCK" display-message -p -t <chat pane> '#{window_active} #{session_attached}'` must read `1 1` (or a higher count).
 
 **Happy path, at the window.** Let `main` finish an ask and stay at the window past the delay. Expect no feed record and no
-sequence, and the HUD's `done:1` (§10) gone after the delay, because the notice marked the agent seen instead of sending.
+sequence, and the HUD's `done 1` (§10) gone after the delay, because the notice marked the agent seen instead of sending.
 
 **Unhappy path 1, another window.** `tmux select-window` to a second window of the same session. Finish another ask and wait
-the delay. Expect the record and the sequence, and `done:1` stays until the next ask starts.
+the delay. Expect the record and the sequence, and `done 1` stays until the next ask starts.
 
 **Unhappy path 2, detach.** `tmux detach-client`. `session_attached` reads 0, so the same finish sends. A tmux that cannot be
 asked (move the `tmux` shim aside so it exits 1) must read as not focused, so the notice goes out: the safe side of not
@@ -280,7 +280,7 @@ knowing is ringing.
 tmux and herdr to say focused before a cockpit's notice is skipped.
 
 **Wrong looks like:** a notice sent while the client sits on the chat's window, a silent notice when the client is on another
-window, or a `done:1` that never clears when the human was present.
+window, or a `done 1` that never clears when the human was present.
 
 ## 9: `quiet` silences every out-of-band notice
 

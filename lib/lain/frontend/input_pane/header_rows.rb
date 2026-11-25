@@ -31,7 +31,7 @@ module Lain
         # The cursor is wherever the read this frame replaced left it -- mid-row,
         # after a `you> ` the editor had already drawn -- so the row is taken back
         # before the header goes on it. Without this a redraw printed
-        # `you> ❄ fleet:4 inbox:0` as one line and cost the pane a row of its six.
+        # `you> ❄ agents 4 · inbox 0` as one line and cost the pane a row of its six.
         def over(header)
           return if header.to_s.empty?
 

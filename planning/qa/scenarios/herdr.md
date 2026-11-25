@@ -258,7 +258,7 @@ row. Watch whether `notify-feed` is called after the delay.
 
 | Where the chat runs | tmux says the chat window is active | herdr says focused | Expect |
 |---|---|---|---|
-| cockpit inside herdr | yes (client attached) | true | skipped, `done:1` clears |
+| cockpit inside herdr | yes (client attached) | true | skipped, `done 1` clears |
 | cockpit inside herdr | yes | false | sent |
 | cockpit inside herdr | no | true | sent |
 | plain herdr pane (`TMUX` empty) | not asked | true | skipped |

@@ -8,7 +8,7 @@ the same state feed `Lain::StatusFeed` publishes (`cache_deadline`, `fleet`,
 
 The feed is resolved against the active pane's working directory, so the
 segment describes the project that pane is in. The exactness this implies is
-spelled out below. The context segment reads `ctx:61%`, or `ctx:~61%` when
+spelled out below. The context segment reads `ctx 61%`, or `ctx ~61%` when
 `window_guessed` says nothing has vouched for the window it was divided by yet.
 
 The feed lives at:
@@ -79,7 +79,7 @@ run-shell "'/path/with spaces/lain/plugin/tmux/lain.tmux'"
 
 ## What you get
 
-- `#{lain_status}` renders `🔥 fleet:2 inbox:3`: cache warmth (🔥 if the
+- `#{lain_status}` renders `🔥 agents 2 · inbox 3`: cache warmth (🔥 if the
   provider's cached prefix was inside its sliding TTL at the last publish, ❄
   otherwise), subagent fleet size, and how many questions await you.
   `Lain::StatusFeed` publishes that line already rendered, so the plugin

@@ -502,7 +502,7 @@ summarizer on another model or re-keyed by a sibling command. A session launched
 reload that stopped asking divided by 8,192 for its whole life while ollama served 32,768.
 
 A window that is still a guess is marked on both surfaces that show occupancy: the HUD reads
-`ctx:~61%` and the prompt line `ctx ~61%`, from the state feed's `window_guessed` field.
+`ctx ~61%` and the prompt line `ctx ~61%`, from the state feed's `window_guessed` field.
 
 ## Running the ollama integration specs
 

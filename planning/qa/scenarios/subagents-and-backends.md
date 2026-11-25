@@ -198,11 +198,11 @@ declares none keeps 25), the researcher can `grep` and `glob` as well as `read_f
    outside `agent.ask` (the self-sync path) the error propagates as itself. This is a unit-level property;
    record whether any chat path reaches it.
 5. **The HUD while the child runs.** The `model` segment is present during the child's model calls, and
-   `tool:grep` (or `tool:read_file`) during its tool rounds (`cockpit-surfaces.md` §7 owns the segment; check
+   `tool grep` (or `tool read_file`) during its tool rounds (`cockpit-surfaces.md` §7 owns the segment; check
    here only that it follows the child's loop as well as the parent's, and that it is gone once the child
-   finishes). Round 28 measured the opposite: `state.json` `in_flight` read `{"kind":"tool","tools":["subagent"]}` in all 36 samples across the child's 2 minutes, with no `model` and no `tool:read_file` for the child. `cockpit-surfaces.md` says a child's tool call never reaches the parent's HUD, so expect the parent's `subagent` tool for the whole child and file only a departure from that.
-6. **`fleet:N` is an observation, not a check.** While each researcher runs and after it ends, record what
-   the HUD's `fleet:` reads and the time. The trial read `fleet:0` after 2 had run; the fix investigation
+   finishes). Round 28 measured the opposite: `state.json` `in_flight` read `{"kind":"tool","tools":["subagent"]}` in all 36 samples across the child's 2 minutes, with no `model` and no `tool read_file` for the child. `cockpit-surfaces.md` says a child's tool call never reaches the parent's HUD, so expect the parent's `subagent` tool for the whole child and file only a departure from that.
+6. **`agents N` is an observation, not a check.** While each researcher runs and after it ends, record what
+   the HUD's `agents` reads and the time. The trial read `agents 0` after 2 had run; the fix investigation
    found counting correct end to end and could not reproduce it. A 0 while a child runs is a finding with a
    timestamp. A reading that matches is recorded and closes nothing.
 7. **A child's writes reach the transcript under its role (2026-10-09 trial fixes).** Spawn a `dev` child (or any role with

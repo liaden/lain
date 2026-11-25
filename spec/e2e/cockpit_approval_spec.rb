@@ -94,7 +94,7 @@ RSpec.describe "approving and denying a parked call in a real cockpit", :e2e do
 
       expect(journey.fetch(:input_height)).to be >= Lain::CLI::Up::INPUT_PANE_HEIGHT
       expect(shown.last).to include("you>")
-      expect(shown.first).to match(/fleet:\d+/)
+      expect(shown.first).to match(/agents \d+/)
     end
   end
 

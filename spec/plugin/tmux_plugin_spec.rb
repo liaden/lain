@@ -117,7 +117,7 @@ RSpec.describe "plugin/tmux" do
       out, _err, status = run_status
 
       expect(out.chomp).to eq(feed.state["hud"])
-      expect(out.chomp).to eq("\u2744 fleet:1 inbox:0 ")
+      expect(out.chomp).to eq("\u2744 agents 1 · inbox 0 ")
       expect(status.exitstatus).to eq(0)
     end
 
@@ -137,7 +137,7 @@ RSpec.describe "plugin/tmux" do
 
       out, _err, status = run_status
 
-      expect(out.strip).to eq("🔥 fleet:2 inbox:3")
+      expect(out.strip).to eq("🔥 agents 2 · inbox 3")
       expect(status.exitstatus).to eq(0)
     end
 
@@ -150,7 +150,7 @@ RSpec.describe "plugin/tmux" do
 
       out, _err, status = run_status
 
-      expect(out.strip).to eq("🔥 fleet:2 inbox:3 approve:1 ctx:34%")
+      expect(out.strip).to eq("🔥 agents 2 · ctx 34% · inbox 3 · approve 1")
       expect(status.exitstatus).to eq(0)
     end
 
@@ -159,10 +159,10 @@ RSpec.describe "plugin/tmux" do
     # quiet under the silent default, whose lighter is the empty string.
     it "renders the composed mode lighter, and nothing when it is empty" do
       write_state(cache_deadline: nil, fleet: [], inbox_count: 0, approval: "auto", mode_lighter: "AUTO AA")
-      expect(run_status.first.strip).to eq("❄ fleet:0 inbox:0 AUTO AA")
+      expect(run_status.first.strip).to eq("❄ agents 0 · inbox 0 · AUTO AA")
 
       write_state(cache_deadline: nil, fleet: [], inbox_count: 0, approval: "ask", mode_lighter: "")
-      expect(run_status.first.strip).to eq("❄ fleet:0 inbox:0")
+      expect(run_status.first.strip).to eq("❄ agents 0 · inbox 0")
     end
 
     # The token spend and its pad ship in the shipped script too, for the same
@@ -174,11 +174,11 @@ RSpec.describe "plugin/tmux" do
 
       out, _err, status = run_status
 
-      expect(out.chomp).to eq("❄ fleet:0 inbox:0 ctx:34% run:27997 ")
+      expect(out.chomp).to eq("❄ agents 0 · ctx 34% · inbox 0 · tokens 28k ")
       expect(status.exitstatus).to eq(0)
     end
 
-    # The clamp ships in the script too, or a status bar reads "ctx:244%". A
+    # The clamp ships in the script too, or a status bar reads "ctx 244%". A
     # live chat now divides by the window its provider reports serving
     # (Lain::CLI::Backend#context_window), but a model no book carries and no
     # server reports on still measures against ContextWindow's 8,192-token
@@ -188,7 +188,7 @@ RSpec.describe "plugin/tmux" do
 
       out, _err, status = run_status
 
-      expect(out.strip).to eq("❄ fleet:0 inbox:0 ctx:100%")
+      expect(out.strip).to eq("❄ agents 0 · ctx 100% · inbox 0")
       expect(status.exitstatus).to eq(0)
     end
 
@@ -197,7 +197,7 @@ RSpec.describe "plugin/tmux" do
 
       out, _err, status = run_status
 
-      expect(out.strip).to eq("❄ fleet:0 inbox:0")
+      expect(out.strip).to eq("❄ agents 0 · inbox 0")
       expect(status.exitstatus).to eq(0)
     end
 
@@ -243,7 +243,7 @@ RSpec.describe "plugin/tmux" do
 
       out, _err, status = run_status({}, path: arbitrary)
 
-      expect(out.strip).to eq("❄ fleet:3 inbox:2")
+      expect(out.strip).to eq("❄ agents 3 · inbox 2")
       expect(status.exitstatus).to eq(0)
     end
 
@@ -271,7 +271,7 @@ RSpec.describe "plugin/tmux" do
 
       out, _err, status = run_status({ "PATH" => "" })
 
-      expect(out.strip).to eq("🔥 fleet:1 inbox:1")
+      expect(out.strip).to eq("🔥 agents 1 · inbox 1")
       expect(status.exitstatus).to eq(0)
     end
 
@@ -320,59 +320,60 @@ RSpec.describe "plugin/tmux" do
     before { write_state(cache_deadline: nil, fleet: [], inbox_count: 0) }
 
     it "appends the segment once, and leaves state.json's own hud alone" do
-      write_reviews("hud" => "rv 7+2", "stale" => false)
+      write_reviews("hud" => "reviews 7+2", "stale" => false)
 
       out, = run_status
 
-      expect(out).to eq("❄ fleet:0 inbox:0 rv 7+2\n")
-      expect(JSON.parse(File.read(state_path))["hud"]).not_to include("rv")
+      expect(out).to eq("❄ agents 0 · inbox 0 · reviews 7+2\n")
+      expect(JSON.parse(File.read(state_path))["hud"]).not_to include("reviews")
     end
 
     it "prints exactly what it printed before when there is no reviews file" do
       out, = run_status
 
-      expect(out).to eq("❄ fleet:0 inbox:0 \n")
+      expect(out).to eq("❄ agents 0 · inbox 0 \n")
     end
 
     it "marks a stale count" do
-      write_reviews("hud" => "rv 7+2", "stale" => true)
+      write_reviews("hud" => "reviews 7+2", "stale" => true)
 
       out, = run_status
 
-      expect(out).to eq("❄ fleet:0 inbox:0 rv 7+2?\n")
+      expect(out).to eq("❄ agents 0 · inbox 0 · reviews 7+2?\n")
     end
 
     it "prints no segment for a hud that is not a count" do
-      write_reviews("hud" => "rv 1\e[31m#(id)", "stale" => false)
+      write_reviews("hud" => "reviews 1\e[31m#(id)", "stale" => false)
 
       out, = run_status
 
-      expect(out).to eq("❄ fleet:0 inbox:0 \n")
+      expect(out).to eq("❄ agents 0 · inbox 0 \n")
     end
 
-    it "prints no segment for any hud that is not rv, digits and an optional +digits" do
-      ["rv 7#[fg=red]", "rv 7\n", "rv +", "rv 7++", "rv 7+", "rv", "rv #{"9" * 100_000}a"].each do |text|
+    it "prints no segment for any hud that is not reviews, digits and an optional +digits" do
+      ["reviews 7#[fg=red]", "reviews 7\n", "reviews +", "reviews 7++", "reviews 7+", "reviews", "rv 7",
+       "reviews #{"9" * 100_000}a"].each do |text|
         write_reviews("hud" => text, "stale" => false)
 
-        expect(run_status.first).to eq("❄ fleet:0 inbox:0 \n")
+        expect(run_status.first).to eq("❄ agents 0 · inbox 0 \n")
       end
     end
 
     it "marks a stale count whatever the key order" do
-      write_json(reviews_path, '{"stale":true,"hud":"rv 7+2"}')
+      write_json(reviews_path, '{"stale":true,"hud":"reviews 7+2"}')
 
-      expect(run_status.first).to eq("❄ fleet:0 inbox:0 rv 7+2?\n")
+      expect(run_status.first).to eq("❄ agents 0 · inbox 0 · reviews 7+2?\n")
     end
 
     it "prints the honest sentence, not a bare segment, for a state file with no hud field" do
       write_json(state_path, JSON.generate({ "fleet" => [] }))
-      write_reviews("hud" => "rv 7", "stale" => false)
+      write_reviews("hud" => "reviews 7", "stale" => false)
 
       expect(run_status.first).to eq("lain: no state yet\n")
     end
 
     it "prints no segment when the state is missing, only the honest sentence" do
-      write_reviews("hud" => "rv 7", "stale" => false)
+      write_reviews("hud" => "reviews 7", "stale" => false)
 
       out, = Open3.capture3(plugin_env, status_script, File.join(@dir, "none", "state.json"))
 
@@ -467,7 +468,7 @@ RSpec.describe "plugin/tmux" do
     it "renders the HUD for a directory by resolving it and handing the file over" do
       write_state(cache_deadline: (Time.now + 300).utc.iso8601, fleet: %w[a b], inbox_count: 3)
 
-      expect(render).to eq(["🔥 fleet:2 inbox:3", 0])
+      expect(render).to eq(["🔥 agents 2 · inbox 3", 0])
     end
 
     it "renders the honest sentence for a directory whose project has published nothing" do
@@ -497,7 +498,7 @@ RSpec.describe "plugin/tmux" do
       write_state(cache_deadline: (Time.now + 300).utc.iso8601, fleet: %w[a], inbox_count: 1)
 
       expect(render(env: plugin_env.merge("PATH" => bin_holding("bash", "sha256sum")))).to eq(
-        ["\u{1f525} fleet:1 inbox:1", 0]
+        ["\u{1f525} agents 1 · inbox 1", 0]
       )
     end
 
@@ -698,7 +699,7 @@ RSpec.describe "plugin/tmux" do
       write_state(cache_deadline: (Time.now + 300).utc.iso8601, fleet: %w[a b], inbox_count: 3)
       boot
 
-      expect(eval_status_job("hud")).to eq("🔥 fleet:2 inbox:3")
+      expect(eval_status_job("hud")).to eq("🔥 agents 2 · inbox 3")
     end
 
     it "renders 'lain: no state yet' when the pane's project has no state file" do
@@ -756,7 +757,7 @@ RSpec.describe "plugin/tmux" do
       # pinned. Compared against the pane rather than parsed out of `tmux -V`,
       # because a distro backport makes the version string lie.
       if pane_path("evil") == File.realpath(evil)
-        expect(rendered).to eq("🔥 fleet:1 inbox:1")
+        expect(rendered).to eq("🔥 agents 1 · inbox 1")
       else
         expect(rendered).to eq("lain: no state yet")
       end
@@ -772,7 +773,7 @@ RSpec.describe "plugin/tmux" do
       write_state(cache_deadline: (Time.now + 300).utc.iso8601, fleet: %w[a], inbox_count: 1)
       boot("", entry: File.join(spaced, "lain.tmux"))
 
-      expect(eval_status_job("hud")).to eq("🔥 fleet:1 inbox:1")
+      expect(eval_status_job("hud")).to eq("🔥 agents 1 · inbox 1")
     end
 
     it "ends a pane child that ignores SIGHUP and SIGTERM rather than waiting on it" do

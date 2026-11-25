@@ -92,7 +92,7 @@ Checks:
    and watch the header change under your draft. That is the whole reason for the split: the
    chat pane is a scrolling transcript and cannot hold a live line.
 4. **The header is the HUD line alone (2026-10-31).** Spawn 3 subagents and read the input pane:
-   1 line, the HUD, holding `fleet:3`, and no row naming a child. Let 1 end and another start: the
+   1 line, the HUD, holding `agents 3`, and no row naming a child. Let 1 end and another start: the
    header stays 1 line and is rewritten in place, never reprinted whole. The tree is read in
    [`lain://status`](#1--every-view-is-alive-and-says-what-it-awaits) and `lain watch`. **Wrong looks
    like:** a child row under the HUD, or a header reprinted as a block when a child starts or ends.
@@ -210,7 +210,7 @@ Checks:
     drawn twice, or a child row on screen, is the finding.
 16. **While a child runs and the pane is idle, typing goes into a draft the pane keeps.** Start an ask that runs
     for 20 seconds or more, with no prompt parked. Type `abc` at the input row. The characters stay on the input
-    row, and a fleet change (spawn a child so `fleet:N` moves) leaves `abc` where it was and rewrites
+    row, and a fleet change (spawn a child so `agents N` moves) leaves `abc` where it was and rewrites
     the HUD line above it in place. Then each of these:
     - **Ctrl-C discards the draft.** (Round 25, b25-8, fixed by T16.) Ctrl-C over a draft clears it and sends nothing:
       no signal frame reaches the chat, so no close countdown opens and the ask keeps running. The input row is
@@ -283,7 +283,7 @@ again. That sentence appearing routinely is a finding; the keys silently doing n
 older one.
 
 And the countdown must take back the row it draws on rather than appending to whatever the
-editor left: a header printed after a `you> ` once rendered as `you> ❄ fleet:4 inbox:0` on one
+editor left: a header printed after a `you> ` once rendered as `you> ❄ agents 4 · inbox 0` on one
 line and cost the pane a row of its six. Read the pane, not just the journal.
 
 Either one must leave the prompt at `you>` **in the same session**: the journal gains a
@@ -1203,13 +1203,13 @@ Round 20's C-1: an ask parked on `ask_human` that the human stopped left its row
 `inbox:N` in the HUD for good, because a stop commits no turn and nothing retired the question. Drive it in
 a cockpit: ask the model something it can only answer by calling `ask_human`, wait for the row, then `/stop`
 (or Ctrl-C). **PASS**, all four: the journal holds a `questions_consumed` record naming that question's
-digest, the HUD reads `inbox:0`, `lain://inbox` has no row, and `/inbox` offers nothing. An **answered**
+digest, the HUD reads `inbox 0`, `lain://inbox` has no row, and `/inbox` offers nothing. An **answered**
 question retires exactly **once** for the parent, so count `questions_consumed` records naming it:
 1, not 2. **For a child's question the count is 2 today** (round 22's B-5: `ask_human` and the
 scribe each journal one, one digest); record that as the current shape, not as a pass. **Catches C-1
 returning:** any of the four surfaces still showing the question after the ask ended.
 
-**Automated by** `spec/e2e/stop_while_busy_spec.rb`, "consumes the question when an ask parked on it is stopped": after `/stop` the journal holds a `questions_consumed` with 1 digest, the status feed's `inbox_count` is 0 and `lain://inbox` has no row. **Still needs a human:** that the digest is the parked question's, the HUD's `inbox:0` read off the pane, `/inbox` offering nothing, Ctrl-C as the stop, and the answered question retiring once.
+**Automated by** `spec/e2e/stop_while_busy_spec.rb`, "consumes the question when an ask parked on it is stopped": after `/stop` the journal holds a `questions_consumed` with 1 digest, the status feed's `inbox_count` is 0 and `lain://inbox` has no row. **Still needs a human:** that the digest is the parked question's, the HUD's `inbox 0` read off the pane, `/inbox` offering nothing, Ctrl-C as the stop, and the answered question retiring once.
 
 ### The second queue consumer is gone, and the notifier with it
 
@@ -1353,8 +1353,8 @@ snapshot in scrollback, not a live widget, so a value that does not tick is not 
 
 What is worth checking:
 
-- At `you>` between turns the HUD reads `❄ fleet:N inbox:N ctx:N% run:<tokens>`, plus `ASK`, `model:Ns`,
-  `tool:x`, `approve:N` and, last, `done:N` when they apply (§10a drives `done:N`). It carries no model name and no `idle Ns`: a bullet or sample below that
+- At `you>` between turns the HUD reads `❄ agents N · ctx N% · inbox N · tokens <n>`, plus `ASK`, `model Ns`,
+  `tool x`, `approve N` and, last, `done N` when they apply (§10a drives `done N`). It carries no model name and no `idle Ns`: a bullet or sample below that
   says `<model> ctx N% idle Ns` is stale (round 25).
 - At the prompt of a parked `ask_human` — `human>` in a `--no-nvim` chat, `command>` in a cockpit
   (§5b): the HUD must show no in-flight slot that has ended, and no `idle` (it no longer exists). Driven
@@ -1371,32 +1371,32 @@ What is worth checking:
   not `.lain/state.json` since round 13) and the journal's `compaction_decision`.
 - **A model call or a tool in flight shows in the HUD** (2026-10-08: a 30 second model call read the same as
   idle). The HUD file (`state.json`) and the input pane header carry ` model` while a model call is
-  outstanding (the live reading in the chat adds the seconds, ` model:12s`), and ` tool:grep` (several
+  outstanding (the live reading in the chat adds the seconds, ` model 12s`), and ` tool grep` (several
   names comma-joined) from the moment the model asks for tools until their results are committed. Idle
   at `you>` carries neither. Ask for something that runs `grep` and `read_file` and watch the HUD row once a second
   with `tmux -L "$QA_SOCK" capture-pane -p -t <input>`. The published file does not tick: it is rewritten on a transition, so
   a file that reads ` model` bare and a live reading with seconds are the same state. **Round 23 HUD-1 and
   HUD-2, fixed.** The tool names come from the committed turn, so a parked call reads `"in_flight":{"kind":"tool","tools":["bash"]}`
-  and `tool:bash` (2 calls in one reply: both, comma-joined; a child's tool call never reaches the parent's HUD), where
+  and `tool bash` (2 calls in one reply: both, comma-joined; a child's tool call never reaches the parent's HUD), where
   before `tools` was `[]` on every park and run. A run that is interrupted clears the slot: `/stop` mid model call,
   Ctrl-C then `s`, `s` at a parked `ask_human`, and a transport failure each leave `in_flight` null and the idle `you>`
-  free of `model:Ns` and `tool:`; before, `model:34s` counted up at an idle prompt. **Wrong looks like:**
-  a segment that outlives its call, an empty `tool:` segment, or a header redrawing more than once a second
+  free of `model Ns` and `tool`; before, `model 34s` counted up at an idle prompt. **Wrong looks like:**
+  a segment that outlives its call, an empty `tool` segment, or a header redrawing more than once a second
   during a fast tool loop (measure with the idle-pane byte count from §0 check 2 and a `pipe-pane` over
   the loop; the redraw rate was not measured on the card, so record the number).
 - **Round 23 HUD-3, fixed: the pane redraws the HUD in place, over an empty editor only.** At an idle `you>` a header change
   with the same row count rewrites the header rows where they are: watch `capture-pane -p -S -200` over 5 changes and count 1
   header row, not 5, with the prompt line intact. After an answered line the first idle tick prints the header once below the
-  echo and later changes rewrite it in place, so the in-flight segment and `fleet:N` now move during a typed ask (they froze
+  echo and later changes rewrite it in place, so the in-flight segment and `agents N` now move during a typed ask (they froze
   for 68 s before). At a published prompt (a parked `[y/N]` or `command>`) the HUD holds still while the human has typed anything,
   wrapped draft or not, and catches up at the next prompt. Since 2026-10-31 the header is the HUD line alone, so a
   spawn rewrites it in place rather than changing its row count, and a draft survives it (§0 check 16). A resize
   waits for the next whole draw. **Wrong looks like:**
   stacked header rows, a child row under the HUD, a draft or cursor disturbed by a redraw, or a HUD frozen for a whole ask
   with an empty editor.
-- **`fleet:N` is an observation, not a check.** The trial read `fleet:0` after 2 one-shot subagents ran. The
+- **`agents N` is an observation, not a check.** The trial read `agents 0` after 2 one-shot subagents ran. The
   fix card found the count correct end to end (the spawn is journaled and published in one synchronous call) and
-  could not reproduce it. While a one-shot child runs, record what `fleet:` reads and the clock time, and
+  could not reproduce it. While a one-shot child runs, record what `agents` reads and the clock time, and
   again after it completes. A reading of 0 while a child is running is a new finding with a timestamp;
   a matching reading is recorded and closes nothing.
 - **The layer lighters, all three of which now mean something** (round 17's F104 found them lighters
@@ -1593,7 +1593,7 @@ journal is the only evidence.
 a `.venv` call that is seconds slower than the same call without it; a launch that appears hung beside the
 `.venv` with the HUD never drawn. Restore the tree (`mv .venv.off .venv`) and kill the server when done.
 
-## 10: Agent states: `done:N`, the status rows, the `lain up` hint
+## 10: Agent states: `done N`, the status rows, the `lain up` hint
 
 **Status:** written 2026-11-11 from the code at HEAD (`5100c953`: `agent_states/tracker.rb`,
 `journal/projection/agent_states.rb`, `status_feed.rb` `published_agents`, `status_feed/reading.rb` `done_agents`,
@@ -1607,26 +1607,26 @@ main chat is `working` from its own request to the ask that settles it (the judg
 completion, then `done`. An agent with an open wait on the human is `blocked`, whatever else it was doing. The rollup is the
 most urgent of them, in the order blocked, working, done, idle.
 
-**10a: `done:N` in the HUD.** Read it from the status file, the tmux `status-right` and the input pane header:
+**10a: `done N` in the HUD.** Read it from the status file, the tmux `status-right` and the input pane header:
 `ruby -rjson -e 'puts JSON.parse(File.read(ARGV[0])).slice("hud","agents").to_json' <state.json>` (the path is the
 `HUD state:` line `lain up` prints).
 
-- **Happy path.** Ask a short question. When it settles, the HUD ends with ` done:1 ` (a leading space, a trailing space, and
+- **Happy path.** Ask a short question. When it settles, the HUD ends with ` done 1 ` (a leading space, a trailing space, and
   none of `"`, `\` or `#` anywhere in the string). `state.json` has `agents.rollup` `"done"` and a row with `id` `"main"` and
-  `state` `"done"`. Ask again: while the model works the rollup reads `working` and `done:` is gone; the HUD of a chat with
+  `state` `"done"`. Ask again: while the model works the rollup reads `working` and `done` is gone; the HUD of a chat with
   nothing finished is byte-identical to what it was before agents existed.
-- **Two finished agents.** Run a task that finishes 2 children before the main chat settles: `done:` counts the children that
+- **Two finished agents.** Run a task that finishes 2 children before the main chat settles: `done` counts the children that
   are done and unseen. Record the count at each moment, because the rows move one record at a time.
 - **Clearing.** The count falls only when something marks the agents seen: the human at the window past the delay
-  (`notifications.md` §8), or a new request making `main` work again. Switching panes does not clear it, so a `done:1` that
+  (`notifications.md` §8), or a new request making `main` work again. Switching panes does not clear it, so a `done 1` that
   stays while you read the answer is correct.
 - **Unhappy path 1, a blocked child.** Park an approval from a child (`/mode ask`, a subagent that needs `bash`). Expect
   `agents.rollup` `"blocked"` and a row for the child with `state` `"blocked"` and `what` holding the wait's summary. The HUD
-  keeps its other segments (`approve:1`) and gains no `done:`.
+  keeps its other segments (`approve 1`) and gains no `done`.
 - **Unhappy path 2, an old state file.** Copy a `state.json` written before this change (no `agents` key) over the live one and
-  read the HUD from it: it renders as it always did, with no `done:` and no error, and the tmux status line does not blank.
+  read the HUD from it: it renders as it always did, with no `done` and no error, and the tmux status line does not blank.
 - **Unhappy path 3, a chat with no tracker.** `lain chat --no-journal --no-nvim` has no tee feeding the tracker, so if it
-  publishes a `state.json` at all, `agents.rollup` reads `"idle"` for the whole chat and the HUD never carries `done:`. Record
+  publishes a `state.json` at all, `agents.rollup` reads `"idle"` for the whole chat and the HUD never carries `done`. Record
   whether a file is written; the code builds the feed for every run but nothing steps the tracker.
 
 **10b: the status rows in `lain://status`.** The fleet half is the tree of §1. Predictions for the agent states:
@@ -1635,7 +1635,7 @@ most urgent of them, in the order blocked, working, done, idle.
   column was `running`. When the approval is answered the row returns to the fleet's own state word.
 - **Happy path, the main row.** When `main` is done, a row reading `main` then `done` (columns joined as every fleet row is)
   heads the list, above the children. When `main` is idle there is no `main` row, and a fresh chat shows `(nothing running)`.
-- **Unhappy path 1, a known gap to record.** The human at the window clears `done:1` from the HUD, but the status view folds its
+- **Unhappy path 1, a known gap to record.** The human at the window clears `done 1` from the HUD, but the status view folds its
   own copy of the stream and the seen marker never reaches it, so predict that `main  done` stays in `lain://status` until the
   next request. A mismatch between the HUD and the view here is the finding to write down, with the two readings and the time.
   If the row clears too, say so and delete this bullet.

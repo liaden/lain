@@ -81,7 +81,7 @@ done <"$state"
 # The review count sits at `<state home>/reviews.json`, the ONE sibling of the state file this
 # script derives: three directories above `status/<hash>/state.json`, so cutting `/status/...` off the
 # path we were told reaches it without carrying the XDG rule, which is why it is not told a second
-# path. Only `rv <digits>` with an optional `+<digits>` is printed, so a file anyone could write
+# path. Only `reviews <digits>` with an optional `+<digits>` is printed, so a file anyone could write
 # cannot put an escape or a tmux format into the bar. `stale` is looked for anywhere in the line,
 # so key order does not matter.
 reviews=""
@@ -91,10 +91,10 @@ case "$state" in
     if [ -n "$hud" ] && [ -f "$counts" ] && [ -r "$counts" ]; then
       while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
-          *'"hud":"rv '*)
+          *'"hud":"reviews '*)
             rest=${line#*'"hud":"'}
             candidate=${rest%%'"'*}
-            body=${candidate#rv }
+            body=${candidate#reviews }
             whole=${body%%+*}
             valid=1
             case "$whole" in ''|*[!0-9]*) valid=0 ;; esac
@@ -105,7 +105,7 @@ case "$state" in
                 ;;
             esac
             if [ "$valid" = 1 ]; then
-              reviews=$candidate
+              reviews="· $candidate"
               case "$line" in *'"stale":true'*) reviews="$reviews?" ;; esac
             fi
             ;;

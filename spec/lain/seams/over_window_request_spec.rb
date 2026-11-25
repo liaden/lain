@@ -347,7 +347,7 @@ RSpec.describe "a prompt that does not fit the served context", :seam do
 
       expect(journaled("run_interrupted").last).to include("reason" => "over_window")
       expect(published["window_guessed"]).to be(false)
-      expect(published["hud"]).to match(/ ctx:\d+% /)
+      expect(published["hud"]).to match(/ ctx \d+% /)
       expect(chat_bodies.count { |body| body["tools"].present? }).to eq(2)
     end
   end

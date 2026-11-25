@@ -26,11 +26,11 @@ RSpec.describe Lain::StatusFeed::Publication do
     expect(published).to eq({ "fleet" => [], "elapsed" => 7 })
   end
 
-  it "answers whether bytes actually landed" do
+  it "answers the struct it wrote, and nil when nothing was written" do
     publication = described_class.new(path)
 
-    expect(publication.call("token") { |t| { "t" => t } }).to be true
-    expect(publication.call("token") { |t| { "t" => t } }).to be false
+    expect(publication.call("token") { |t| { "t" => t } }).to eq({ "t" => "token" })
+    expect(publication.call("token") { |t| { "t" => t } }).to be_nil
   end
 
   # The whole point of taking a token rather than the struct: StatusFeed's
@@ -84,7 +84,7 @@ RSpec.describe Lain::StatusFeed::Publication do
 
     allow(File).to receive(:binwrite).and_call_original
 
-    expect(publication.call("t") { { "n" => 1 } }).to be true
+    expect(publication.call("t") { { "n" => 1 } }).to eq({ "n" => 1 })
     expect(published).to eq({ "n" => 1 })
   end
 

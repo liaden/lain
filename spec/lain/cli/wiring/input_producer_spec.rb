@@ -53,20 +53,20 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
                                    registration: nil, status_feed: instance_double(Lain::StatusFeed, state:)).hud_line
 
       expect(header.lines.size).to eq(1)
-      expect(header).to include("fleet:3").and(satisfy { |line| !line.include?("dev") })
+      expect(header).to include("agents 3").and(satisfy { |line| !line.include?("dev") })
     end
 
     it "ends with the review count the poll wrote" do
       Dir.mktmpdir do |home|
         paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => File.join(home, "state") })
         FileUtils.mkdir_p(File.dirname(paths.review_counts))
-        File.write(paths.review_counts, JSON.generate("hud" => "rv 3+1", "stale" => true))
+        File.write(paths.review_counts, JSON.generate("hud" => "reviews 3+1", "stale" => true))
         state = { "fleet" => [], "inbox_count" => 0 }
         header = described_class.new(human: nil, attended: true, cockpit: false, pending: nil, stdin: nil, notes: nil,
                                      paths:, root: "/work", switchboard: nil, commands: -> { [] }, registration: nil,
                                      status_feed: instance_double(Lain::StatusFeed, state:)).hud_line
 
-        expect(header).to end_with(" rv 3+1?")
+        expect(header).to end_with(" · reviews 3+1?")
       end
     end
 
@@ -78,7 +78,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
         FileUtils.mkdir_p(File.join(root, ".lain"))
         File.write(File.join(root, ".lain", "config.rb"), "github orgs: %w[acme]\n")
         Lain::Project::Trust.for(project_dir: Lain::ProjectDir.new(root:, paths:), paths:).grant!
-        [paths.review_counts, paths.review_counts(root)].zip(["rv 5", "rv 3"]).each do |path, hud|
+        [paths.review_counts, paths.review_counts(root)].zip(["reviews 5", "reviews 3"]).each do |path, hud|
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, JSON.generate("hud" => hud, "stale" => false))
         end
@@ -87,7 +87,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
                                      status_feed: instance_double(Lain::StatusFeed, state: { "inbox_count" => 0 }))
                                 .hud_line
 
-        expect(header).to end_with(" rv 3")
+        expect(header).to end_with(" · reviews 3")
       end
     end
   end

@@ -217,28 +217,28 @@ RSpec.describe Lain::CLI::LiveViews do
                            toolset: Lain::Toolset.new([]), sections: SessionSections.complete)
     end
 
-    it "counts a spawned child as fleet:1 while it runs" do
+    it "counts a spawned child as agents 1 while it runs" do
       lineage.spawn(parent, prompt: "go")
 
-      expect(hud).to include("fleet:1")
+      expect(hud).to include("agents 1")
     end
 
     it "drops the count when the child's completion names a failure" do
       spawn = lineage.spawn(parent, prompt: "go")
-      expect(hud).to include("fleet:1")
+      expect(hud).to include("agents 1")
 
       lineage.ended(parent, spawn, child, lifecycle: Lain::StatusFeed::SpawnLifecycle::FAILED, error: "Boom")
 
-      expect(hud).to include("fleet:0")
+      expect(hud).to include("agents 0")
     end
 
     it "drops the count when the child answers" do
       spawn = lineage.spawn(parent, prompt: "go")
-      expect(hud).to include("fleet:1")
+      expect(hud).to include("agents 1")
 
       lineage.message(parent, spawn, child, Data.define(:text).new(text: "done"))
 
-      expect(hud).to include("fleet:0")
+      expect(hud).to include("agents 0")
     end
   end
 
@@ -367,7 +367,7 @@ RSpec.describe Lain::CLI::LiveViews do
       agent.ask("go")
 
       expect(seen.first.fetch("in_flight")).to include("kind" => "tool", "tools" => ["bash"])
-      expect(seen.first.fetch("hud")).to include("tool:bash")
+      expect(seen.first.fetch("hud")).to include("tool bash")
     end
 
     it "names both calls of one reply" do

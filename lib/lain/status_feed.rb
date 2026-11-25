@@ -87,8 +87,8 @@ module Lain
   #   Another client on the same subscription is invisible to it, and no
   #   provider lain talks to publishes a used/remaining pair to reconcile
   #   against (checked for the ollama-cloud arm: the headers carry concurrency
-  #   and queue depth, no bucket over time). The HUD labels it `run:` rather
-  #   than `usage:` so the label cannot be read as the quota.
+  #   and queue depth, no bucket over time). The HUD labels it `tokens` rather
+  #   than `usage` so the label cannot be read as the quota.
   #
   #   SPAWNED CHILDREN'S SPEND IS IN IT, and a tier's is not: it is held to
   #   the tokens `Accounting#spent` holds `--max-tokens` to, and a judge's or a
@@ -182,6 +182,9 @@ module Lain
     # class actually has, which is none. Both spellings are pinned by spec.
     INBOX_RECIPIENT = "human"
 
+    # The default: nothing polls, so nothing needs asking to redraw.
+    NO_REPAINT = ->(_struct) {}
+
     # {SessionRecord::REWOUND_TYPE}, spelled again for {INBOX_RECIPIENT}'s
     # reason, and pinned by spec: the record that moves the head back, and the
     # one a fold's retreat wears too.
@@ -203,13 +206,17 @@ module Lain
     # @param agent_states [AgentStates::Tracker] the run's one fold of agent states, fed from the tee
     #   ahead of this sink so a publish carries the state its record made.
     # @param prices [PriceBook] what `run_dollars` prices each payment under, the book the chat's own accounting reads
+    # @param repaint [#call] told the struct each real publish wrote, so a surface that only polls can be
+    #   asked to redraw; `CLI::HudRepaint` is the one that does. Called after the write, never inside it.
     # @param store [Ext::Store] where a committed turn's causal chain is resolved --
     #   {Inbox}'s collaborator. Defaulted to an EMPTY one rather than required,
     #   because the live chat has none yet at this object's construction point;
     #   see {#bind_store}.
     def initialize(path: default_path, clock: -> { Time.now }, cache_profile: DEFAULT_CACHE_PROFILE,
                    run_clock: RunClock.new, context_window: ContextWindow.default, store: Dag::Factory.store,
-                   agent_states: AgentStates::Tracker.new(clock: run_clock), prices: PriceBook.default)
+                   agent_states: AgentStates::Tracker.new(clock: run_clock), prices: PriceBook.default,
+                   repaint: NO_REPAINT)
+      @repaint = repaint
       @publication = Publication.new(path)
       @prices = prices
       @clock = clock
@@ -670,7 +677,8 @@ module Lain
     # a real publish -- that is what stamps them at write time rather than at
     # compare time.
     def publish_if_changed
-      @publication.call(observed) { |current| rendered(current.merge(measures)) }
+      written = @publication.call(observed) { |current| rendered(current.merge(measures)) }
+      @repaint.call(written) if written
     end
 
     # The HUD, stamped alongside the measures and for their reason: it reads the

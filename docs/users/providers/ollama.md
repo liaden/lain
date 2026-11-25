@@ -171,7 +171,7 @@ re-asks, so a slow or silent host is probed at most `1 + REASK_LIMIT` times per 
 resident" or a refused connection is not charged and is re-asked, because the runner can load on any later turn.
 
 A window that is still a guess is marked on both surfaces that show occupancy: the HUD reads
-`ctx:~61%` and the prompt line `ctx ~61%`, from the state feed's `window_guessed` field.
+`ctx ~61%` and the prompt line `ctx ~61%`, from the state feed's `window_guessed` field.
 
 The measurements and the probe-result types are in
 [`docs/devs/debugging-ollama.md`](../../devs/debugging-ollama.md#window-probe-cost).

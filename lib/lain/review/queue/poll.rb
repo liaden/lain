@@ -15,7 +15,7 @@ module Lain
         TITLE = "review requested"
         UNREACHABLE = [Forge::Gh::Reads::Refused, Forge::Gh::Account::Refused, Shell::Out::Timeout,
                        SystemCallError].freeze
-        COUNT = /\Arv \d+(?:\+\d+)?\z/
+        COUNT = /\Areviews \d+(?:\+\d+)?\z/
         private_constant :SOURCE, :TITLE, :UNREACHABLE, :COUNT
 
         # The segment every HUD appends to its line. The file is any same-uid process's to write, so
@@ -93,8 +93,9 @@ module Lain
 
         def summary(pulls, fresh)
           direct = pulls.count { _1.via == :direct }
+          hud = "reviews #{pulls.size}#{"+#{fresh}" if fresh.positive?}"
           { total: pulls.size, direct:, team: pulls.size - direct, new_direct: fresh,
-            polled_at: @clock.call.utc.iso8601, hud: "rv #{pulls.size}#{"+#{fresh}" if fresh.positive?}", stale: false }
+            polled_at: @clock.call.utc.iso8601, hud:, stale: false }
         end
 
         def token(total, fresh) = fresh.positive? ? "#{total} (#{fresh} new)" : total.to_s

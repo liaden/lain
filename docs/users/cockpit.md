@@ -18,12 +18,12 @@ nvim's own `stack traceback:` or does not arrive at all.
 │  user   refactor the... │   bash(..) -- answer in │
 │  asst   tool_use ×2     │   lain://approval       │
 ├─ lain://inbox ──────────┼─ input ─────────────────┤
-│  2m  which Store impl?  │ 🔥 fleet:2 inbox:1      │
+│  2m  which Store impl?  │ 🔥 agents 2 · inbox 1   │
 ├─ lain://request ────────┤ you> _                  │
 │  system: You are...     │                         │
 │                         │                         │
 └─────────────────────────┴─────────────────────────┘
-  🔥 fleet:2 inbox:1                          14:32
+  🔥 agents 2 · inbox 1                          14:32
 ```
 
 The input pane is where you type. It is a separate pane because the chat pane is a
@@ -32,7 +32,7 @@ refreshed in place. So `lain up` runs `lain input` in a pane beneath the transcr
 the HUD on 1 line above the prompt, refreshes it in place without a keypress, and feeds each
 line back to the chat over a Unix socket.
 
-The HUD's `fleet:N` is the count. The tree itself is
+The HUD's `agents N` is the count. The tree itself is
 read in [`lain://status`](#cockpit) and `lain watch`, so a child starting or ending never
 reprints the pane. The pane has a floor of 6 rows and no fixed height: grow it and
 it stays grown, and only a layout change that drove it under the floor puts it back.
@@ -43,9 +43,9 @@ countdown and its `s` key), and the HUD stays live while an ask runs and while y
 `lain input` is an ordinary command, so a pane that dies can be restarted by hand:
 `lain input --name <tmux session>` derives the same socket `lain up` did.
 
-The HUD is the `🔥 fleet:2 inbox:1` segment, drawn both in the input pane and along the
+The HUD is the `🔥 agents 2 · inbox 1` segment, drawn both in the input pane and along the
 bottom of the window. 🔥 means the provider's cached prefix was inside
-its sliding TTL at the last publish and ❄ means it was not. `fleet` is how many subagents are running,
+its sliding TTL at the last publish and ❄ means it was not. `agents` is how many subagents are running,
 and `inbox` is how many questions are waiting on you.
 
 It reads the state file `Lain::StatusFeed`
@@ -95,7 +95,7 @@ The fleet is a tree in `lain://status`. Each child gets 1 row: its role, whether
 how many turns it has committed, and the first line of the task it was given. The row is indented under the
 parent it was spawned from, so a grandchild reads as one, with the child's age beside it. A drawn
 row is clamped to 80 terminal columns, measured by display width and not by character count, so a
-long task line cannot wrap out of its row. The input pane shows only the HUD's `fleet:N` count.
+long task line cannot wrap out of its row. The input pane shows only the HUD's `agents N` count.
 
 A task line is text a model wrote, so it is scrubbed before any terminal sees it: newlines and
 tabs become spaces, then whole ANSI escape sequences are removed, then the control and format

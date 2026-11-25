@@ -222,7 +222,7 @@ function M.status()
 end
 
 -- The review count `lain queue poll` writes beside every project's state, or "". Only
--- `rv <digits and +>` is let through: the file is any same-uid process's to write and this
+-- `reviews <digits and +>` is let through: the file is any same-uid process's to write and this
 -- string reaches a statusline.
 local function reviews_segment()
   local base = state_home()
@@ -240,10 +240,10 @@ local function reviews_segment()
     return ""
   end
   local count = counts.hud
-  if not (count:match("^rv %d+$") or count:match("^rv %d+%+%d+$")) then
+  if not (count:match("^reviews %d+$") or count:match("^reviews %d+%+%d+$")) then
     return ""
   end
-  return counts.hud .. (counts.stale == true and "?" or "")
+  return "· " .. counts.hud .. (counts.stale == true and "?" or "")
 end
 
 -- The HUD line, already rendered: Lain::StatusFeed::Reading composes it (the

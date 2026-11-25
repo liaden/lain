@@ -54,13 +54,14 @@ module Lain
       # @param token [Object] compared with `==` against the last published
       # @yieldparam token [Object] the same token, for composing the struct
       # @yieldreturn [Object] the JSON-shaped struct to write
-      # @return [Boolean] whether bytes actually landed
+      # @return [Object, nil] the struct written, nil when nothing was
       def call(token)
-        return false if token == @published
+        return if token == @published
 
-        write(yield(token))
+        struct = yield(token)
+        write(struct)
         @published = token
-        true
+        struct
       end
 
       private

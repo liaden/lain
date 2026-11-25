@@ -102,19 +102,32 @@ RSpec.describe Lain::StatusFeed::Reading do
     end
 
     it "opens with the warm marker and names the fleet and the inbox" do
-      expect(hud(**warm)).to eq("🔥 fleet:2 inbox:3 ")
+      expect(hud(**warm)).to eq("🔥 agents 2 · inbox 3 ")
+    end
+
+    it "reads as words, with the fullest child beside the context and the spend abbreviated" do
+      state = warm(cache_deadline: nil, fleet: %w[a], inbox_count: 0, approvals_pending: 1, run_tokens: 20_900_000,
+                   fleet_tree: [{ "state" => "running", "occupancy" => 0.09 }])
+
+      expect(hud(**state)).to eq("❄ agents 1 · ctx max 9% · inbox 0 · approve 1 · tokens 20.9M ")
+    end
+
+    it "shows the main context beside the fullest child" do
+      state = warm(occupancy: 0.5, fleet_tree: [{ "state" => "running", "occupancy" => 0.09 }])
+
+      expect(hud(**state)).to eq("🔥 agents 2 · ctx 50% max 9% · inbox 3 ")
     end
 
     it "opens with the cold marker once the deadline has passed" do
-      expect(hud(**warm(cache_deadline: (now - 300).iso8601))).to eq("❄ fleet:2 inbox:3 ")
+      expect(hud(**warm(cache_deadline: (now - 300).iso8601))).to eq("❄ agents 2 · inbox 3 ")
     end
 
     it "opens with the cold marker when nothing has published a deadline" do
-      expect(hud(**warm(cache_deadline: nil))).to eq("❄ fleet:2 inbox:3 ")
+      expect(hud(**warm(cache_deadline: nil))).to eq("❄ agents 2 · inbox 3 ")
     end
 
     it "names a parked approval and the context occupancy" do
-      expect(hud(**warm(approvals_pending: 1, occupancy: 0.34))).to eq("🔥 fleet:2 inbox:3 approve:1 ctx:34% ")
+      expect(hud(**warm(approvals_pending: 1, occupancy: 0.34))).to eq("🔥 agents 2 · ctx 34% · inbox 3 · approve 1 ")
     end
 
     # A state written before these fields existed (an older `lain`, or the
@@ -122,11 +135,11 @@ RSpec.describe Lain::StatusFeed::Reading do
     # line it always did -- "approve:0 ctx:--" on every quiet chat is noise.
     it "says nothing about a segment whose key the state carries as nil" do
       expect(hud(**warm(approvals_pending: nil, occupancy: nil, run_tokens: nil, mode_lighter: nil)))
-        .to eq("🔥 fleet:2 inbox:3 ")
+        .to eq("🔥 agents 2 · inbox 3 ")
     end
 
     it "says nothing about an approval queue that is empty, and does name an empty context" do
-      expect(hud(**warm(approvals_pending: 0, occupancy: 0.0))).to eq("🔥 fleet:2 inbox:3 ctx:0% ")
+      expect(hud(**warm(approvals_pending: 0, occupancy: 0.0))).to eq("🔥 agents 2 · ctx 0% · inbox 3 ")
     end
 
     # {Lain::ContextWindow.default} answers an unmatched model -- every Ollama
@@ -134,11 +147,11 @@ RSpec.describe Lain::StatusFeed::Reading do
     # The published number stays honest; the bar is where nonsense gets trimmed,
     # because a pegged 100% reads as "full", which a human can act on.
     it "floors 99.5% full to 99 rather than rounding up to a full window" do
-      expect(hud(**warm(occupancy: 0.995))).to eq("🔥 fleet:2 inbox:3 ctx:99% ")
+      expect(hud(**warm(occupancy: 0.995))).to eq("🔥 agents 2 · ctx 99% · inbox 3 ")
     end
 
     it "reads a ratio of 3.7 as 100%" do
-      expect(hud(**warm(occupancy: 3.7))).to eq("🔥 fleet:2 inbox:3 ctx:100% ")
+      expect(hud(**warm(occupancy: 3.7))).to eq("🔥 agents 2 · ctx 100% · inbox 3 ")
     end
 
     describe "agents finished and unseen" do
@@ -148,12 +161,12 @@ RSpec.describe Lain::StatusFeed::Reading do
       end
 
       it "ends with the count of done agents" do
-        expect(hud(**warm(agents: agents("done", "working")))).to end_with(" done:1 ")
+        expect(hud(**warm(agents: agents("done", "working")))).to end_with(" done 1 ")
       end
 
       it "names the count after every other segment" do
         expect(hud(**warm(approvals_pending: 1, occupancy: 0.34, agents: agents("done", "done"))))
-          .to eq("🔥 fleet:2 inbox:3 approve:1 ctx:34% done:2 ")
+          .to eq("🔥 agents 2 · ctx 34% · inbox 3 · approve 1 · done 2 ")
       end
 
       it "carries none of the characters a bar cannot render" do
@@ -169,7 +182,7 @@ RSpec.describe Lain::StatusFeed::Reading do
       end
 
       it "is unchanged for a state published before agents existed" do
-        expect(hud(**warm(agents: nil))).to eq("🔥 fleet:2 inbox:3 ")
+        expect(hud(**warm(agents: nil))).to eq("🔥 agents 2 · inbox 3 ")
       end
     end
 
@@ -180,22 +193,28 @@ RSpec.describe Lain::StatusFeed::Reading do
     end
 
     it "clamps the occupancy percentage at 100" do
-      expect(hud(**warm(occupancy: 2.44))).to eq("🔥 fleet:2 inbox:3 ctx:100% ")
+      expect(hud(**warm(occupancy: 2.44))).to eq("🔥 agents 2 · ctx 100% · inbox 3 ")
     end
 
     # A guessed window is a floor somebody picked, so a percentage divided by
     # it can read 61% on a context 15% full. The number stays; the mark says
     # nobody vouched for its denominator.
     it "marks an occupancy measured against a guessed window" do
-      expect(hud(**warm(occupancy: 0.61, window_guessed: true))).to eq("🔥 fleet:2 inbox:3 ctx:~61% ")
+      expect(hud(**warm(occupancy: 0.61, window_guessed: true))).to eq("🔥 agents 2 · ctx ~61% · inbox 3 ")
     end
 
     it "leaves an occupancy against a vouched window unmarked" do
-      expect(hud(**warm(occupancy: 0.61, window_guessed: false))).to eq("🔥 fleet:2 inbox:3 ctx:61% ")
+      expect(hud(**warm(occupancy: 0.61, window_guessed: false))).to eq("🔥 agents 2 · ctx 61% · inbox 3 ")
     end
 
-    it "names the run's token spend" do
-      expect(hud(**warm(run_tokens: 27_997))).to eq("🔥 fleet:2 inbox:3 run:27997 ")
+    it "picks the unit after rounding, so a spend just under a million reads as 1M and not 1000k" do
+      expect(hud(**warm(run_tokens: 999_950))).to include("tokens 1M ")
+      expect(hud(**warm(run_tokens: 999_949))).to include("tokens 999.9k ")
+      expect(hud(**warm(run_tokens: 999))).to include("tokens 999 ")
+    end
+
+    it "names the run's token spend, abbreviated" do
+      expect(hud(**warm(run_tokens: 27_997))).to eq("🔥 agents 2 · inbox 3 · tokens 28k ")
     end
 
     # A genuinely zero spend is a real reading, not an absence -- the same
@@ -203,20 +222,20 @@ RSpec.describe Lain::StatusFeed::Reading do
     # `positive?` guard here would read as "quiet until the first turn", which
     # is what a nil already says and what a measured zero must not.
     it "renders a zero spend, since only ABSENCE is silent" do
-      expect(hud(**warm(run_tokens: 0))).to eq("🔥 fleet:2 inbox:3 run:0 ")
+      expect(hud(**warm(run_tokens: 0))).to eq("🔥 agents 2 · inbox 3 · tokens 0 ")
     end
 
     # The lighter arrives ALREADY COMPOSED (the posture's plus every active
     # layer's, empty under the silent default posture), so this renderer carries
     # no copy of the mode ladder.
     it "names the composed mode lighter, and nothing when it is empty" do
-      expect(hud(**warm(mode_lighter: "MAN AA"))).to eq("🔥 fleet:2 inbox:3 MAN AA ")
-      expect(hud(**warm(mode_lighter: ""))).to eq("🔥 fleet:2 inbox:3 ")
+      expect(hud(**warm(mode_lighter: "MAN AA"))).to eq("🔥 agents 2 · inbox 3 · MAN AA ")
+      expect(hud(**warm(mode_lighter: ""))).to eq("🔥 agents 2 · inbox 3 ")
     end
 
     it "renders every optional segment in one line, in the published order" do
       expect(hud(**warm(approvals_pending: 2, occupancy: 0.5, run_tokens: 120, mode_lighter: "AUTO")))
-        .to eq("🔥 fleet:2 inbox:3 approve:2 ctx:50% run:120 AUTO ")
+        .to eq("🔥 agents 2 · ctx 50% · inbox 3 · approve 2 · tokens 120 · AUTO ")
     end
 
     # The trailing space is the LAST thing appended, whatever the optional
@@ -235,7 +254,7 @@ RSpec.describe Lain::StatusFeed::Reading do
     # extracts it back out of the JSON. Every other segment is a count or a
     # clamped percentage and can carry none of the three.
     it "strips what a status bar and a shell extract cannot survive out of a free-form lighter" do
-      expect(hud(**warm(mode_lighter: "ODD\"\\#NAME"))).to eq("🔥 fleet:2 inbox:3 ODDNAME ")
+      expect(hud(**warm(mode_lighter: "ODD\"\\#NAME"))).to eq("🔥 agents 2 · inbox 3 · ODDNAME ")
     end
 
     it "composes nothing a multiplexer would read as its own format syntax" do
@@ -249,38 +268,39 @@ RSpec.describe Lain::StatusFeed::Reading do
       end
 
       it "names a model call with the seconds elapsed since it began" do
-        expect(hud(**warm(**flight("model")))).to eq("🔥 fleet:2 inbox:3 model:7s ")
+        expect(hud(**warm(**flight("model")))).to eq("🔥 agents 2 · inbox 3 · model 7s ")
       end
 
       it "names the tools in flight" do
-        expect(hud(**warm(**flight("tool", tools: %w[grep])))).to eq("🔥 fleet:2 inbox:3 tool:grep ")
+        expect(hud(**warm(**flight("tool", tools: %w[grep])))).to eq("🔥 agents 2 · inbox 3 · tool grep ")
       end
 
       it "names the model call without seconds when asked for the form a file carries" do
-        expect(reading(**warm(**flight("model"))).hud(now:, timed: false)).to eq("🔥 fleet:2 inbox:3 model ")
+        expect(reading(**warm(**flight("model"))).hud(now:, timed: false)).to eq("🔥 agents 2 · inbox 3 · model ")
       end
 
       it "strips what would break a status bar out of a tool name, and drops a name left empty" do
         line = hud(**warm(**flight("tool", tools: ["x\"#y", "#", "ok"])))
 
-        expect(line).to eq("🔥 fleet:2 inbox:3 tool:xy,ok ")
+        expect(line).to eq("🔥 agents 2 · inbox 3 · tool xy,ok ")
       end
 
       it "strips control characters from a tool name" do
-        expect(hud(**warm(**flight("tool", tools: ["x\e]0;pwn\a\ny", "\e"])))).to eq("🔥 fleet:2 inbox:3 tool:x]0;pwny ")
+        expect(hud(**warm(**flight("tool",
+                                   tools: ["x\e]0;pwn\a\ny", "\e"])))).to eq("🔥 agents 2 · inbox 3 · tool x]0;pwny ")
       end
 
       it "omits the tool segment when no names remain" do
-        expect(hud(**warm(**flight("tool", tools: ["#"])))).to eq("🔥 fleet:2 inbox:3 ")
+        expect(hud(**warm(**flight("tool", tools: ["#"])))).to eq("🔥 agents 2 · inbox 3 ")
       end
 
       it "never reads a negative duration off a clock that stepped back" do
-        expect(hud(**warm(**flight("model", since: now + 30)))).to include(" model:0s")
+        expect(hud(**warm(**flight("model", since: now + 30)))).to include(" model 0s")
       end
 
       it "says nothing for an idle agent, a nil slot, or a slot it cannot read" do
         [{}, { in_flight: nil }, { in_flight: { "kind" => "model", "since" => "never" } }].each do |idle|
-          expect(hud(**warm(**idle))).to eq("🔥 fleet:2 inbox:3 ")
+          expect(hud(**warm(**idle))).to eq("🔥 agents 2 · inbox 3 ")
         end
       end
     end
