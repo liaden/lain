@@ -24,8 +24,8 @@ Contents:
   [/mode](#mode), [/stop](#stop), [/rewind](#rewind), [/undo](#undo), [/pin](#pin),
   [/unpin](#unpin), [/label](#label), [/park](#park), [/fork](#fork), [/btw](#btw),
   [/keep](#keep), [/inbox](#inbox), [/approve](#approve), [/deny](#deny), [/held](#held),
-  [/clear](#clear), [/resume](#resume), [/release](#release), [/share](#share),
-  [/survey](#survey), [/review](#review), [/review-submit](#review-submit), [/goal](#goal),
+  [/clear](#clear), [/resume](#resume), [/release](#release), [/egress](#egress),
+  [/share](#share), [/survey](#survey), [/review](#review), [/review-submit](#review-submit), [/goal](#goal),
   [/implement-epic](#implement-epic), [/ruby](#ruby), [/meta](#meta), [/quit](#quit)
 
 ---
@@ -1295,6 +1295,18 @@ forgot, or says nothing was declined for that path.
 
 A file under a related directory is refused by name: its regions are masked without ever asking,
 so there is no decline to forget.
+
+### /egress
+
+A model request that carries a shape the secret detector names, or a value Lain knows but does not
+refuse on, is sent and flagged. The HUD shows `flagged N` for the flags you have not looked at.
+`/egress` lists this chat's flags since its last `/egress`, one line each: the endpoint host, the
+message (by its position in the request) or the part outside the messages, and the built-in shape
+names found (`a known value` when only a known value was). A region the detector could not name by
+shape reads `other shape`, and no line holds a value. It then clears the count, so the HUD drops
+`flagged`. Each chat keeps its own tally, so with several chats the HUD shows whichever published
+last; `--no-journal` counts none. With nothing flagged it says `no egress flags`. Any argument is
+refused. It runs while the agent works.
 
 ### /share
 

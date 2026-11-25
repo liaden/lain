@@ -17,6 +17,15 @@ RSpec.describe Lain::CLI::HudRepaint do
     expect(asked.map(&:first)).to eq([%w[refresh-client -S]])
   end
 
+  it "sends 1 refresh-client -S per change of the egress flag count too, and none for an unchanged one" do
+    repaint.call("approvals_pending" => 0, "egress_flagged" => 0)
+    repaint.call("approvals_pending" => 0, "egress_flagged" => 1)
+    repaint.call("approvals_pending" => 0, "egress_flagged" => 1)
+    repaint.call("approvals_pending" => 0, "egress_flagged" => 0)
+
+    expect(asked.map(&:first)).to eq([%w[refresh-client -S]] * 2)
+  end
+
   it "stays quiet for the first publish of a quiet session" do
     publish(0)
 

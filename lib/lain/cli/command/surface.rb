@@ -206,9 +206,9 @@ module Lain
         # command is what drives the ladder over it.
         def plan_commands = [QA.new(root: @root, renderer: @library.renderer)]
 
-        # The commands that change what a read may show: `/release` lifts a decline or a lapse
-        # the ledger holds. Its own group for #builtins' reason.
-        def secret_commands = [Release.new(cwd: @cwd, ledger: @ledger, sensitivity: @sensitivity)]
+        # The commands about the secret boundary: `/release` lifts a decline or a lapse the ledger
+        # holds, and `/egress` lists the flags a model request carried. Its own group for #builtins' reason.
+        def secret_commands = [Release.new(cwd: @cwd, ledger: @ledger, sensitivity: @sensitivity), Egress.new]
 
         # `/clear` restarts the chat pane of a `lain up` cockpit, and refuses by name anywhere else. Its own
         # group for #builtins' reason.

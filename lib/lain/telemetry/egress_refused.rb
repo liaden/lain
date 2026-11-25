@@ -10,11 +10,15 @@ module Lain
         attribute :turn
       end
 
-      # Counts only, never a value; the record coerces them to Integer.
+      # Counts and built-in shape names only, never a value; the record coerces the counts to Integer
+      # and a nil turn is real.
       class EgressFlagged < Declarative::Carrier
         attribute :host, :lain_interned
         attribute :regions
         attribute :values
+        attribute :turn
+        attribute :part, :lain_interned
+        attribute :shapes, :lain_canonical
       end
     end
 
@@ -38,14 +42,17 @@ module Lain
       # One model request sent although what it adds held shapes the region
       # detector names, or values the masker knows but does not refuse on.
       # Either is triage, not a verdict, so it is journaled rather than refused.
-      # Counts only, never a value.
-      Flagged = Data.define(:host, :regions, :values) do
+      # Counts, and where it was: the position of the first message carrying one
+      # (nil when only another part did), that part's name, and the names of the
+      # built-in shapes found. Never a value, and never a name a user chose.
+      Flagged = Data.define(:host, :regions, :values, :turn, :part, :shapes) do
         include Journalable
 
-        def initialize(host:, regions:, values:)
-          settled = Carriers::EgressFlagged.settle!(host:, regions:, values:)
+        def initialize(host:, regions:, values:, turn:, part:, shapes:)
+          settled = Carriers::EgressFlagged.settle!(host:, regions:, values:, turn:, part:, shapes: shapes.map(&:to_s))
 
-          super(**settled, regions: Integer(settled[:regions]), values: Integer(settled[:values]))
+          super(**settled, regions: Integer(settled[:regions]), values: Integer(settled[:values]),
+                           turn: settled[:turn]&.then { Integer(_1) })
         end
 
         # Its own discriminator, since the short name would read `flagged`.

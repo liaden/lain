@@ -118,6 +118,8 @@ module Lain
   #   {Approval::Parked::Queue#record_evidence} before EITHER record is written.
   #   What breaks it is the queue's `degrade` path, which writes a
   #   `journal_error` instead, and the fold counts that record too.
+  # * `egress_flagged` -- how many {Telemetry::EgressRefused::Flagged} records the chat has not yet
+  #   looked at: `/egress` lists them and resets it, so a flag is told once.
   # * `agents` -- each agent's state and the most urgent of them, read off the injected
   #   {AgentStates::Tracker}, the one fold of {Journal::Projection::AgentStates} the chat keeps.
   # * `scope` / `approval` / `layers` / `mode_lighter` -- derived from a
@@ -185,6 +187,8 @@ module Lain
     # The default: nothing polls, so nothing needs asking to redraw.
     NO_REPAINT = ->(_struct) {}
 
+    private_constant :EgressFlags
+
     # {SessionRecord::REWOUND_TYPE}, spelled again for {INBOX_RECIPIENT}'s
     # reason, and pinned by spec: the record that moves the head back, and the
     # one a fold's retreat wears too.
@@ -226,6 +230,7 @@ module Lain
       @store = store
       @inbox = Inbox.new(store:)
       @agent_states = agent_states
+      @egress_flags = EgressFlags.new
       start_empty
     end
 
@@ -311,6 +316,7 @@ module Lain
       @derivation_refusal_streak = event.consecutive if event.is_a?(Compaction::Source::DerivationRefused)
       @derivation_refusal_streak = 0 if event.is_a?(Telemetry::ContextDerived)
       interrupted if event.is_a?(Telemetry::RunInterrupted)
+      @egress_flags.observe(event)
       # Matched by class, for {#turn_usage?}'s reason. It is the one record the
       # fleet reads that is not an {Ext::Event}, and {Telemetry::ChildProgress} says
       # why the facts a tree needs ride beside a spawn rather than in it.
@@ -617,6 +623,17 @@ module Lain
 
     public
 
+    # The egress flags journaled since the human last looked, oldest first, handed over once: the
+    # count the HUD shows drops to nothing and is published at once, since a human who has looked is
+    # not told again.
+    #
+    # @return [Array<Telemetry::EgressRefused::Flagged>]
+    def take_egress_flags
+      taken = @egress_flags.take
+      publish_if_changed
+      taken
+    end
+
     # The whole struct, as published -- exposed so a live in-process reader (the
     # `/status` command) reads the SAME derivation the JSON file carries,
     # without touching the published file, which is absent under --no-journal.
@@ -654,6 +671,7 @@ module Lain
       { "cache_deadline" => @cache_deadline, "fleet" => @fleet.digests, "fleet_tree" => @fleet.tree,
         "inbox_count" => @inbox.pending_size,
         "approvals_pending" => @waits.approvals_pending, "waiting" => @waits.waiting,
+        "egress_flagged" => @egress_flags.to_a.size,
         "occupancy" => @occupancy,
         "window_guessed" => @window_guessed, "unmeasured_turns" => @unmeasured_turns,
         "compactions" => @compactions, "derivation_refusal_streak" => @derivation_refusal_streak,

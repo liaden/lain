@@ -56,6 +56,11 @@ module Lain
         # faraday-retry resends the one env it was handed.
         APPROVED = :lain_egress_approved
 
+        # What a flag says of a region whose reason is not a shipped shape name (an over-mask
+        # names the scanner's own text), so no name outside the table reaches the record.
+        OTHER_SHAPE = "other shape"
+        MESSAGES = "the messages"
+
         # The default hold: it supervises nothing, so a request pays no digest.
         module Unsupervised
           # @return [Boolean] false
@@ -140,9 +145,9 @@ module Lain
         def kept(was, now) = yield(was).zip(yield(now)).all? { |before, after| before.equal?(after) } ? was : now
 
         def admit(env, host, scan, egress)
-          unsent = @sent.unsent(scan.texts)
+          unsent = @sent.unsent(scan.places)
           flagged = @flagged.over(floored(egress.flagged))
-          flag(host, unsent.values.join("\0"), flagged)
+          flag(host, unsent.values, flagged)
           hold(env, scan, flagged) if @hold.supervises?
           @sent.remember(unsent.keys)
         end
@@ -175,12 +180,24 @@ module Lain
 
         # Over what this provider has not sent before only, so a flagged value
         # is told once rather than on every request that resends it.
-        def flag(host, fresh, pattern)
-          regions = Sensitivity::Regions.detect(fresh).size
-          values = carried(fresh, pattern)
-          return if (regions + values).zero?
+        def flag(host, places, pattern)
+          found = places.map { [_1, Sensitivity::Regions.detect(_1.text)] }
+          regions = found.flat_map(&:last)
+          values = carried(places.map(&:text).join("\0"), pattern)
+          return if (regions.size + values).zero?
 
-          @journal << Telemetry::EgressRefused::Flagged.new(host:, regions:, values:)
+          where = located(found, pattern) || places.first
+          @journal << Telemetry::EgressRefused::Flagged.new(host:, regions: regions.size, values:, turn: where.turn,
+                                                            part: where.part, shapes: shapes(regions))
+        end
+
+        def located(found, pattern) = found.find { |place, here| here.any? || pattern.match?(place.text) }&.first
+
+        def shapes(regions) = regions.map { builtin(_1.reason) }.uniq.sort
+
+        def builtin(reason)
+          known = Sensitivity::Regions::CONTENT_SHAPES.key?(reason) || reason == Sensitivity::Regions::ENTROPY_REASON
+          known ? reason : OTHER_SHAPE
         end
 
         def carried(text, pattern) = pattern.match?(text) ? pattern.values.count { text.include?(_1) } : 0
@@ -250,10 +267,10 @@ module Lain
             @lock = Mutex.new
           end
 
-          # @param texts [Array<String>]
-          # @return [Hash{String=>String}] digest to text, for those not yet sent
-          def unsent(texts)
-            keyed = texts.to_h { [Ext.blake3_hex(_1), _1] }
+          # @param places [Array<Place>]
+          # @return [Hash{String=>Place}] digest to the first place holding it, for those not yet sent
+          def unsent(places)
+            keyed = places.each_with_object({}) { |place, found| found[Ext.blake3_hex(place.text)] ||= place }
             @lock.synchronize { keyed.reject { |digest, _| @digests.key?(digest) && touch(digest) } }
           end
 
@@ -280,6 +297,9 @@ module Lain
         # messages in order, and a value outside them is named by its part.
         PARTS = { "the system prompt" => %i[system], "the tool schemas" => %i[tools] }.freeze
         private_constant :PARTS
+
+        Place = Data.define(:turn, :part, :text)
+        private_constant :Place
 
         Scan = Data.define(:messages, :calls, :parts) do
           def self.of(body)
@@ -339,6 +359,12 @@ module Lain
           end
 
           def texts = [*messages, *parts.values]
+
+          # @return [Array<Place>] messages in order, then the other parts
+          def places
+            [*messages.each_with_index.map { |text, at| Place.new(turn: at.succ, part: MESSAGES, text:) },
+             *parts.map { |part, text| Place.new(turn: nil, part:, text:) }]
+          end
         end
         private_constant :Scan
       end

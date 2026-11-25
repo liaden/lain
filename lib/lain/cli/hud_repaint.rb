@@ -2,9 +2,9 @@
 
 module Lain
   module CLI
-    # Tells tmux to redraw the status line when the parked-approval count changes, because
-    # `status-interval` alone leaves a new approval unseen for up to 5 seconds under `lain up`
-    # and 15 under the plugin.
+    # Tells tmux to redraw the status line when the parked-approval count or the unseen egress flag
+    # count changes, because `status-interval` alone leaves a new approval unseen for up to 5 seconds
+    # under `lain up` and 15 under the plugin.
     #
     # Every change sends its own redraw, with no gap between them: a held-back change would sit
     # unseen after the last park of an idle epic, which is the delay this removes, and a redraw
@@ -30,16 +30,16 @@ module Lain
       # @param tmux [Up::Tmux] the tmux the cockpit lives in
       def initialize(tmux:)
         @tmux = tmux
-        @shown = 0
+        @shown = [0, 0]
       end
 
       # @param state [Hash] a published state struct
       # @return [void]
       def call(state)
-        pending = state["approvals_pending"].to_i
-        return if pending == @shown
+        counts = [state["approvals_pending"].to_i, state["egress_flagged"].to_i]
+        return if counts == @shown
 
-        @shown = pending
+        @shown = counts
         @tmux.run("refresh-client", "-S", timeout: REFRESH_TIMEOUT)
       rescue Up::TmuxUnavailable, Shell::Out::Timeout
         nil

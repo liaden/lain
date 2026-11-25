@@ -178,7 +178,66 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
       expect(sent).to have_been_requested.once
       expect(journal.map(&:to_journal)).to eq([{ "type" => "egress_flagged", "host" => "api.anthropic.com",
-                                                 "regions" => 1, "values" => 0 }])
+                                                 "regions" => 1, "values" => 0, "turn" => 1, "part" => "the messages",
+                                                 "shapes" => ["github token"] }])
+    end
+
+    it "names the first message carrying it, and the shape, never the value" do
+      stub_request(:post, url).to_return(ok)
+
+      build_connection.post("/v1/messages", body("hello", "a token nobody listed: #{token}"))
+
+      expect(journal.map(&:to_journal).first).to include("turn" => 2, "shapes" => ["github token"])
+      expect(journal.map(&:to_journal).to_s).not_to include(token)
+    end
+
+    it "lists each built-in shape once, sorted, however many regions and in whatever order they come" do
+      stub_request(:post, url).to_return(ok)
+      other = %w[glpat- Xk3mQ9vR2tY7wP4nL8bZ].join
+
+      build_connection.post("/v1/messages", body("first #{other}, then #{token}, again #{token.sub(/7\z/, "8")}"))
+
+      expect(journal.first.shapes).to eq(["github token", "high-entropy token"])
+    end
+
+    it "names the first message when 2 carry the very same text" do
+      stub_request(:post, url).to_return(ok)
+
+      build_connection.post("/v1/messages", body("token #{token}", "ok", "token #{token}"))
+
+      expect(journal.first.turn).to eq(1)
+    end
+
+    it "detects each fresh text on its own, so a flag never names a place holding nothing" do
+      stub_request(:post, url).to_return(ok)
+      detected = []
+      allow(Lain::Sensitivity::Regions).to receive(:detect).and_wrap_original do |original, text|
+        (detected << text) && original.call(text)
+      end
+
+      build_connection.post("/v1/messages", body("hello", "nothing here").merge(system: "keep #{token} private"))
+
+      expect(detected.size).to eq(5)
+      expect(journal.first).to have_attributes(turn: nil, part: "the system prompt", regions: 1)
+    end
+
+    it "names the part outside the messages when only that carries it" do
+      stub_request(:post, url).to_return(ok)
+
+      build_connection.post("/v1/messages", body("hello").merge(system: "keep #{token} private"))
+
+      expect(journal.map(&:to_journal).first).to include("turn" => nil, "part" => "the system prompt")
+    end
+
+    it "names no shape a user pattern chose, only the built-in ones" do
+      stub_request(:post, url).to_return(ok)
+      region = Lain::Sensitivity::Regions::Region.new(start: 0, bytes: "x".b, reason: "my pattern holds hunter2",
+                                                      detector: :pattern)
+      allow(Lain::Sensitivity::Regions).to receive(:detect).and_return([region])
+
+      build_connection.post("/v1/messages", body("anything at all"))
+
+      expect(journal.first.shapes).to eq(["other shape"])
     end
 
     it "is counted in a supervising hold's summary, which never carries the body" do
@@ -396,7 +455,8 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
       expect(sent).to have_been_requested.once
       expect(journal.map(&:to_journal)).to eq([{ "type" => "egress_flagged", "host" => "api.anthropic.com",
-                                                 "regions" => 0, "values" => 2 }])
+                                                 "regions" => 0, "values" => 2, "turn" => 1, "part" => "the messages",
+                                                 "shapes" => [] }])
     end
   end
 
@@ -448,7 +508,8 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
         expect(sent).to have_been_requested.once
         expect(journal.map(&:to_journal)).to eq([{ "type" => "egress_flagged", "host" => "api.anthropic.com",
-                                                   "regions" => 0, "values" => values }])
+                                                   "regions" => 0, "values" => values, "turn" => 1,
+                                                   "part" => "the messages", "shapes" => [] }])
       end
     end
 

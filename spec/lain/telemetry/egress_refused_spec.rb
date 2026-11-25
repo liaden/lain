@@ -29,21 +29,26 @@ RSpec.describe Lain::Telemetry::EgressRefused do
 
   describe Lain::Telemetry::EgressRefused::Flagged do
     it "journals byte for byte under its own discriminator" do
-      expect(JSON.generate(described_class.new(host: "api.example.com", regions: 1, values: 2).to_journal))
-        .to eq('{"type":"egress_flagged","host":"api.example.com","regions":1,"values":2}')
+      expect(JSON.generate(described_class.new(host: "api.example.com", regions: 1, values: 2, turn: 3,
+                                               part: "the messages", shapes: ["jwt"]).to_journal))
+        .to eq('{"type":"egress_flagged","host":"api.example.com","regions":1,"values":2,"turn":3,' \
+               '"part":"the messages","shapes":["jwt"]}')
     end
 
     it "shares the bytes of the host between 2 equal records and is shareable" do
-      one = described_class.new(host: +"api.example.com", regions: 1, values: 2)
-      other = described_class.new(host: +"api.example.com", regions: 1, values: 2)
+      one = described_class.new(host: +"api.example.com", regions: 1, values: 2, turn: nil, part: "x", shapes: [])
+      other = described_class.new(host: +"api.example.com", regions: 1, values: 2, turn: nil, part: "x", shapes: [])
 
       expect(one.host).to equal(other.host)
       expect(one).to be_deeply_frozen
     end
 
     it "refuses text that is no number, and an unknown keyword, as an ArgumentError" do
-      expect { described_class.new(host: "h", regions: "x", values: 1) }.to raise_error(ArgumentError)
-      expect { described_class.new(host: "h", regions: 1, values: 1, extra: 1) }
+      expect do
+        described_class.new(host: "h", regions: "x", values: 1, turn: nil, part: "p",
+                            shapes: [])
+      end.to raise_error(ArgumentError)
+      expect { described_class.new(host: "h", regions: 1, values: 1, turn: nil, part: "p", shapes: [], extra: 1) }
         .to raise_error(ArgumentError, /extra/)
     end
   end

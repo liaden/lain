@@ -112,6 +112,13 @@ RSpec.describe Lain::StatusFeed::Reading do
       expect(hud(**state)).to eq("❄ agents 1 · ctx max 9% · inbox 0 · approve 1 · tokens 20.9M ")
     end
 
+    it "names the flags not yet looked at, after the approvals, only when there are some" do
+      expect(hud(**warm(approvals_pending: 1,
+                        egress_flagged: 1))).to eq("🔥 agents 2 · inbox 3 · approve 1 · flagged 1 ")
+      expect(hud(**warm(egress_flagged: 0))).to eq("🔥 agents 2 · inbox 3 ")
+      expect(hud(**warm(egress_flagged: nil))).to eq("🔥 agents 2 · inbox 3 ")
+    end
+
     it "shows the main context beside the fullest child" do
       state = warm(occupancy: 0.5, fleet_tree: [{ "state" => "running", "occupancy" => 0.09 }])
 

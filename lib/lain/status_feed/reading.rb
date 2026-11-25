@@ -166,7 +166,7 @@ module Lain
       def marker(now:) = warmth(now:) == :warm ? HUD_WARM : HUD_COLD
 
       def optional_segments(now:, timed:)
-        [approvals, run_tokens, mode_lighter, in_flight(now:, timed:), done_agents]
+        [approvals, flagged, run_tokens, mode_lighter, in_flight(now:, timed:), done_agents]
       end
 
       def agents = "agents #{fleet_size}"
@@ -176,6 +176,11 @@ module Lain
       def approvals
         pending = @state["approvals_pending"].to_i
         "approve #{pending}" if pending.positive?
+      end
+
+      def flagged
+        unseen = @state["egress_flagged"].to_i
+        "flagged #{unseen}" if unseen.positive?
       end
 
       def context

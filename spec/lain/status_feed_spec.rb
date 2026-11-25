@@ -722,6 +722,42 @@ RSpec.describe Lain::StatusFeed do
   # the decision record are written by Approval::Parked::Queue around the same gated
   # call and both ride the tee this sink sits in -- but the decision carries
   # NO tool_use_id, so the pair is counted, never keyed.
+  describe "egress flags" do
+    def flag(turn: 2, shapes: ["jwt"])
+      Lain::Telemetry::EgressRefused::Flagged.new(host: "api.example.com", regions: 1, values: 0, turn:,
+                                                  part: "the messages", shapes:)
+    end
+
+    it "publishes how many flags the chat has not looked at yet" do
+      feed = described_class.new(path:)
+
+      feed << flag
+      feed << flag(turn: 3)
+
+      expect(published["egress_flagged"]).to eq(2)
+    end
+
+    it "publishes none before any flag, and it stays in the HUD only while there are some" do
+      feed = described_class.new(path:)
+      feed << turn_usage
+
+      expect([published["egress_flagged"], published["hud"]]).to match([0, a_string_matching(/\A(?!.*flagged)/)])
+      feed << flag
+      expect(published["hud"]).to include("flagged 1")
+    end
+
+    it "hands the flags over once and resets the count, so the HUD drops it" do
+      feed = described_class.new(path:)
+      feed << flag(turn: 2)
+      feed << flag(turn: 5)
+
+      taken = feed.take_egress_flags
+
+      expect([taken.map(&:turn), feed.take_egress_flags, published["egress_flagged"]]).to eq([[2, 5], [], 0])
+      expect(published["hud"]).not_to include("flagged")
+    end
+  end
+
   describe "approvals_pending" do
     it "reports one pending approval once a tool call parks awaiting a verdict" do
       feed = described_class.new(path:)
@@ -2149,7 +2185,7 @@ RSpec.describe Lain::StatusFeed do
       feed << turn_usage(cache_read: 1)
 
       expect(published.keys).to contain_exactly("cache_deadline", "fleet", "fleet_tree", "inbox_count",
-                                                "approvals_pending", "waiting",
+                                                "approvals_pending", "waiting", "egress_flagged",
                                                 "occupancy", "window_guessed", "unmeasured_turns", "compactions",
                                                 "derivation_refusal_streak",
                                                 "run_tokens", "run_dollars", "in_flight", "scope", "approval", "layers",
