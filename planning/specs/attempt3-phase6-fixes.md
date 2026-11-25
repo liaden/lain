@@ -1854,3 +1854,197 @@ After the last card lands:
 - 14:47 M2 done: 3 pspec runs green, 38668/0/13 pending, walls 162/152/148 s. runtime-census --check 1: up_spec 28.2/26.2/24.8 over 24 (merge touches up.rb), factory_spec 23.0/23.9/25.1 over 22 (already over on main). Ceilings kept (memory profiling-pass-after-round30); handed to the profiling pass. Landing the merge.
 - 15:02 M landing attempt 1 red, log hook-M-1.log
 - 15:10 M landed 5d02dbf6b (merge commit in main; attempt 2; hook passed, log hook-M-2.log)
+
+### Checkpoint 2026-11-24 19:20
+
+Landed (26, plus the merge and I2): F1, A7, U9, M4, A12, E7, I1, U4, A13, E4, F4, E9, P4 (from the P1 worktree), A15, E13, E11, E14, U5, A11, E3, E8, E16, F3, A5, A16, F5.
+
+Cards added during the run, not in the Tasks section above:
+- P5: a run.stop sent right after a run's spawn waited 70 s for the KILL (killpg before the child's setsid). Fixed in the daemon. In review fixes; lands before P2, from P2's worktree.
+- F4: the spec seed template was deleted mid-run, most likely by a forked child running the worker's at_exit hooks. Landed.
+- F5: lain_pane_spec's late-spawner example resets under load. No cause found in about 400 runs; the spec now reports the spawner's status and stderr on a reset. Landed; the flake stays open.
+
+Rulings made by the coordinator are in the run log entries below, each beside its card.
+
+In flight: E5 (round 3, a third review follows), A2 (round 3), E12 (a missed ratchet), E10 (fix round), P5 (nits), U11 (widened), U1 (in review), A9 (in high review), A6 (implementing).
+Waiting on dependencies: A1 (A2), A3 and A4 (A1), A14 (A4), A17 and E6 (E5), E1 and E2 (E10), E15, U2 (U1), U3 (U4, A16, A13: ready once U1 lands, by file), U6, U7, U8, U10, U12, U13, U14, H1 to H4, P3 (P2), F2 (A6), A10 (A9).
+Follow-up cards proposed (not yet in the plan): a run readiness handshake so a stop is not dropped in Ruby's boot window; a narrow path allowlist for the scanner's unhinted entropy arm; cutting write bounds onto the main agent's worker_env.
+
+#### Run log since the plan commit
+- 15:10 Wave 1 cut at 4ce32f08a: P1 P2 A2 A5 A7 A8 A12 A11 E4 E5 E10 E11 E13 U4 U9 M4 I2
+- 15:11 Wave 1 implementers spawned (17; opus for P1 A2 A5 A7 E5). Wave 2 waits on memory: F1 F3 A13 A15 I1 E3 E7 E8 E9 E12 E14 E16 U5.
+- 15:12 U4 handed back (NameError red; 7/0; 74/0 over 4 ratchets). Medium review started. U9 stopped: no record carries the held-pane note; ruling: new telemetry record + 2 ratchet specs join U9, journal injected at ChatLaunch's herdr_notes sink. Continued.
+- 15:12 E5 stopped before code: policy.rb (PATH_FIELDS, READ_TOOLS) and redact_secret_reads.rb (GUARDED_TOOLS) key tools by name. Ruling: both + their specs join E5; git_show path judged by name like read_file. New edges: A14 and A17 wait for E5 (shared files). Continued. U4 reviewer a2dfb5ecf17c600ed.
+- 15:13 A7 stopped: whisper.cpp 329,987 bytes over Scanner::CAP 262,144, so the grep release was never whole-file (trial journal 779, 814); ranges under the cap already replay. Ruling: no lib change, 1 characterisation spec pinning over-cap parks, proved by backing out the cap; A17 proceeds under-cap only. For the user at checkpoint: covering over-cap files safely (scan the whole file at release time, or release by region digest of the range) is a security design call.
+- 15:14 A8 stopped: premise not reproduced on synthetic ELFs (raw head and strings give equal counts). Sent the real 40 MB m0-spike and the park at journal line 1277 (an ls -la, A9's case); if the count is symbol-name entropy, it routes to an allowlist.
+- 15:14 Wave 2 cut at 4ce32f08a: F1 F3 A13 A15 I1 E3 E7 E8 E9 E12 E14 E16 U5
+- 15:15 A8 closed, no change: the real m0-spike scans 100 regions from its own strings (rustc source paths with 40-hex, long CamelCase GL/Vulkan symbols); a strings pass gives 445, so the card's fix cannot help. Folded into A11 as allowlist shapes. A9 (Depends on A8) is now ready.
+- 15:15 A11 partial (blob permalink allowed, 59/0; toolchain listing already 0). Ruling: regions.rb joins for code assignments of type/identifier expressions (whisper.cpp 'using token = std::string;'), plus A8's 2 shapes; stop if the pattern is in ext/lain. Continued.
+- 15:15 Wave 2: F1 F3 A13 A15 I1 spawned; E3 E7 E8 E9 E12 E14 E16 U5 cut but waiting: the harness caps concurrent subagents at 20.
+- 15:15 E16 (opus) spawned in A8's slot. A8 worktree removed.
+- 15:15 U4 medium review APPROVE-WITH-FIXES (1728/0; 4 mutants red): right boundary misses sentence punctuation (account name leaks), no left boundary, blank checkout matches all, home assumed /home (macOS /Users). Fix round sent; 1 second review after.
+- 15:15 A13 stopped: Gate::Unheard words it differently. Ruling: match Gate::Unheard ("The reply \"x\" decides nothing, so nothing was decided.") plus the existing takes-y-or-n line. Continued.
+- Waiting for a subagent slot: E3 E7 E8 E9 E12 E14 U5 A9 (A9 still to cut).
+- 15:15 I2 handed back (20/1 red; 4401/1, the expected digest). Egress guard aliases the name in the provider body (M3's sighting was the local result). Wiring slots_spec digest applied in the worktree (96/0). Low review queued for a slot.
+- 15:16 F1 handed back (1/1 red from a 60+ char cwd; 117/0, 1057/0). I2 low review started. F1 review queued.
+- 15:17 P1 closed, no change: 0 reconnects/s on a private daemon, idle rchar 4.3 KB/10 s in 2 shapes. Side finding: the user's spawner dies every ~2 min on NoMethodError at pane_listener.rb:156 (said nil). New card P4 (P1's agent, P1's worktree): fix the spawner crash, red first, and trace whether a spawner exit drives Daemon.ensure/Launch.current. Card note: P1's default sleeper is SLEEP (Async), not Kernel.sleep.
+- 15:17 E10 stopped: Run at 323/310 ClassLength. Ruling: extract run_summary.rb (+spec), check the ': wrong table' suffix is not a leak. Continued.
+- 15:17 E4 handed back (3/1 red; 364/0; 1701/0 ratchet; 395/0). Base is epic/<slug>...HEAD. P2 handed back (57/1 red; 522/0; Concurrent::Map memo). Medium reviews queued with F1's low review.
+- 15:17 I2 low review APPROVE (1 nit left: the line prints even when no alias applies). Queued to land. A7 handed back (characterisation spec; red with the cap backed out; 1786/0). Low review started. E7 spawned.
+- 15:18 A15 handed back (18/1 red; 2189/0). glm-5.3 think:false refusal unchecked: no recorded probe, live API forbidden by the card; manual pass item. Medium review started. I2 landing started.
+- 15:18 A12 handed back (237/2 red; 237/0; 6597/0). U9 handed back widened (HerdrPaneHeld; 266/16 red; 2719/0). Reviews wait for the I2 landing to release the gate.
+- 15:18 U4 fixes done (14/4 red; 866/0; item 4 had no red of its own). Concern for the second review: a checkout followed by a period renders as '..', which reads as the parent directory.
+- 15:18 I1 handed back (19/2 red; 2032/0; 395/0). Medium review queued.
+- 15:19 A13 coded (132/2 red; 1989/0) but Intake#refused never passes the line. Ruling: intake.rb + intake_spec join A13, end-to-end example red first; side effect on /command and pastes accepted; capitalise. Continued.
+- 15:19 P2 medium review APPROVE (3 mutants; 0 stat collisions in 20000 ext4 rewrites): nits key-by-path, ctime, plus a same-size new-inode spec. Sent; main verifies.
+- 15:20 I2 landing stalled: an orphaned tmux server from target_spec ('Resolver#current inside the cockpit', run in p6-U9) held tmp/suite.lock shared via an inherited fd (sleep 600 panes). Killed by pid 202297. Pre-existing teardown defect on main; sent to U9 as a fix item before its review.
+- 15:21 Second orphan tmux server (pid 202373, p6-U9) stopped by pid; a third (202437) left to expire with its sleep 600. A15 medium review APPROVE-WITH-FIXES: per-call Backend#provider rebuild repeats /api/show; probe asks a different deployment; no lowest-level fallback; rename. Fix round sent; second review after.
+- 15:21 P2 fixes verified by main (memo keyed by path with [stat, digest], ctime added, rename spec added as a guard; 1298/0). Approved; queued after I2.
+- 15:28 E4 medium review REQUEST-CHANGES (read-only: 48 flock waiters starved its probe): clone leases delete every ref so the list is always empty in production; silent failure; no cap, numstat -z. Fix round sent; second review after.
+- 15:31 I2 landed caa4817d0 (attempt 1; hook passed, log hook-I2-1.log)
+- 15:32 F1 low review APPROVE (mutation of cwd_face red; tmpdir cleaned). A7 low review APPROVE (cap backed out reds it; nits need no change). Both queued after P2. E7 E8 E9 E12 spawned (flock -o).
+- 15:32 E13 handed back (115/3 red; 105/0, 10 old refusal examples deleted; 10195/2 then unseen_read fixed). Rulings: delete the dead window code; regenerate approval_replay fixtures in E13's worktree for its commit; unseen_read_spec joins. Continued.
+- 15:33 F3 handed back (red shown by a GVL-holding scratch call; 129/0; 462/0). Ruling: delete the dead lets in the including specs now; traps entries listed for main. Continued.
+- 15:34 A15 fixes done (21/2 red; 35/0; tier.rb + spec joined: Tier#thinking_levels memoized; lowest level when no off). Second review queued after P2.
+- 15:35 E4 fixes done (8/5 red; 2072/0): Changes class resolves the epic sha upstream for clones, unavailable line, cap 50, numstat -z -M. Second review queued after P2.
+- 15:35 E13 follow-up done (dead code deleted, ask/auto fixtures regenerated; 1985/0). Medium review queued after P2. Lock-line correction sent to E7 E8 E9 E12 (E12 ran without the gate check).
+- 15:38 E7 interrupted mid-task by the lock-line note (spec written, red pending). Ruling: Submission stays pure; epic_submit.rb + spec join E7 to supply changed files (reviewed..gate) and reachability. Continued.
+- 15:38 A5 handed back (5/2 red incl. seam exit 126; 4183/0; seam green through real bwrap). High review queued after P2. Open: ComposedTerm's toolchain pin check covers rustc, cargo, rustup only, not rustfmt or cargo-clippy (composed_term.rb): candidate card at checkpoint.
+- 15:38 P2 hook running (log hook-P2-1.log).
+- 15:41 E12 stopped: tool_delivery_spec 'real write_file cannot create the file's directory' relied on a missing dir failing. Ruling: it joins E12, premise moves to a parent that is a regular file. Continued.
+- 15:43 P2 landing attempt 1 red, log hook-P2-1.log
+- 15:47 P2 landing attempt 1 red: ruby-checks 39 failures in 1 worker (30 ENOENT on a seed template under the shared TMPDIR, lain_pane ECONNRESET known flake, registry/local_changes/improve), daemon tier STUCK in daemon_command_spec 'shows the daemon's note that a restart waits on a live run' (stop_runs). Main restored clean. Alone runs on the card and on main started (alone-P2.out).
+- 15:47 Handed back: U9 leak fix (around ensure ran after the outer after removed dir; now an after hook with pid check, sleep 30; 31/0, 352/0). M4 (125/1 red; argv cmp-identical; 3205/0; wrap 2.2 to 0.9 ms reader). A13 widened (269/2 red; 306/0; Intake 310/310). E16 (49/3 red; 3708/0; 2 run_interrupted on /stop). A11 partial (rustc paths, blob permalinks, code assignments; CamelCase needs ext/lain; binaries still ~3200 regions from mangled symbols). Reviews written; they start when the gate frees.
+- 15:47 E7 done (144/7 red on submission_spec; CLI seams no separate red; 4002/0). Medium review written.
+- 15:48 E8 done (179/5 red; 2457/0; liveness from worktree lease lock). Medium review written (check against clone leases).
+- 15:48 P4 done (nil recvmsg at EOF killed the spawner; 2/2 red; 47/0; 1859/0). A spawner exit does not drive Launch.current; the trial spin stays unexplained after P1, P2, P4. Medium review written. F3 cleanup done (591/0); traps wiring applied in its worktree (3 entries to Retired). Low review written.
+- 15:49 E12 done (36/1 red; 6595/0; tool_delivery_spec premise moved to a regular-file parent). Medium review written.
+- 15:58 P2 alone runs (private TMPDIR): card 124/1 (daemon_command_spec:371 'shows the daemon's note that a restart waits on a live run'), main 124/0; the other 38 reds passed alone on the card (seed-template ENOENT, registry, local_changes, improve, lain_pane): shared-TMPDIR deletion during the landing, not the card. Card-caused red sent back to P2. Landings now use a private mktemp TMPDIR (queue.sh).
+- 15:58 E11 done (400/7 red; 3605/0) but /inbox lists no held gates in production: wiring.rb + wiring_spec join E11. Continued.
+- 15:59 14 reviews started (3 second reviews by message; A5 and E16 opus). E9 done (85/1 red; 2101/0). E10 done (RunSummary extracted; 293/0; the appended reason is the journaled deny note). Their reviews queued with P4, F3, E12.
+- 15:59 E5 built (git_show 18/0; 7145/6 in 4 out-of-list specs). Ruling: the 4 specs join E5; the lazy-fetch driver must exercise git_show's git call. offset/limit accepted. Continued.
+- 16:03 F1 landing attempt 1 red, log hook-F1-1.log
+- 16:07 F1 attempt 1 reds: workspace_profile_spec "passes the fence crate's tests", identity_round_trip_spec "journals the session's turns with the real values" and "keeps a file's real contents ..." (F1 is 1 approval_view spec). Alone-run then landing queue F1 A7 E4 U9 M4 (bmm92bhcl).
+- 16:07 Reviews: I1 A12 A13 E7 M4 U9 U4(2nd) A15(2nd) A11 approve-with-fixes; E8 E13 request-changes (E8 clone leases unseen; E13 invalid UTF-8 raises). E4 2nd approve. Fix rounds sent to I1 E8 A12 A13 E7 U9 M4 U4 A15 A11 E13. U9 and M4 rounds done (mechanical), queued to land. A2 done; 2 gaps (copied lends_code?, no switchboard spec) joined its scope before review. E5 done (7146/0), high review pending.
+- Rulings: A13 Gherkin wording superseded by its match-Gate::Unheard clause. A11 tighten CODE_LINKED. E13 cap the line count. U4 bare checkout renders "./". A15 unrecognized thinking list sends no think field.
+- 16:07 A12 fix round done (breaker example red under a replay fall-through mutation; 238/0). Queued after the current landings.
+- 16:07 E7 fix round done (near-miss guard red under substring mutation; dead start_with? arm deleted; --no-renames and --end-of-options red then green; 4005/0). Queued.
+- 16:08 E13 fix round done (UTF-8 count binary; 4 MiB count budget; 1989/0). Second review waits for the landings.
+- 16:12 F1 workspace_profile red is mine: the private landing TMPDIR ($HOME/tmp/lain/land.XXXXXX) made a fence socket path longer than SUN_LEN (red 3 of 3 on main with it). Landings now use $HOME/tmp/l.XXX. identity_round_trip passed alone. Requeued F1 A7 E4 U9 M4 A12 E7.
+- 16:13 I1 U4 A13 fix rounds done; landing files written. A11 E8 rounds done (second reviews wait for landings). A2 gaps closed (high review waits). A5 high review approve-with-fixes, round sent. A15: real thinking lists hold booleans; ollama.rb joins, round sent.
+- 16:14 P2 STOP: daemon_command_spec:371 is a stop-right-after-spawn race the memo exposes (memo on 1 of 3 STUCK in stop_runs; off 6/6; sleep 0.5 before stop 6/6). New card P5 (rust, opus) in P2's worktree: find and fix the race, tests first; lands before P2. Added to the plan at the checkpoint.
+- 16:14 E11 Wiring back under ClassLength by injecting held_gates: at HumanReplies.new (bind_held_gates gone, no .rubocop.yml change; red with the kwarg backed out). Medium review queued.
+- 16:17 F1 landed 420d0935c (attempt 2; hook passed, log hook-F1-2.log)
+- 16:17 E16 high review approve-with-fixes: a main-chat pause folds to failed (bell, desktop note, watch). Ruling: the pause record is marked paused and readers treat it as working; agent_states.rb, run_interrupted.rb, notices.rb join E16. Round sent.
+- 16:20 A7 landing attempt 2 red, log hook-A7-2.log
+- 16:21 A7 attempt 2 red: 72 failures, 69 of them ENOENT on the spec seed template (lease_commit_spec, worktree registry_spec) plus two_cockpits and lain_pane. A repeat of P2 attempt 1's seed-template ENOENT. Cause: spec/support/seed_repo.rb registers at_exit { remove_entry(template) } and a forked child that exits normally runs it, deleting the parent worker's template. New flake card F4 (pid-guard the at_exit, with a fork red). Alone run then requeue.
+- 16:21 F4 cut at 420d0935c and spawned.
+- 16:22 A15 widened: thinking_levels keeps booleans, judge sends think:false when false is listed; 4 real lists pinned plus a trimmed real /api/show fixture; 2614/0. Short third review queued for the widened part.
+- 16:24 A7 alone: the 4 red files pass alone (85 examples, 0 failures)
+- 16:27 A7 landed 3e4c0bf13 (attempt 3; hook passed, log hook-A7-3.log)
+- 16:28 A5 fix round done (per-proxy requests, BuildGrant pin, ~/.cargo/bin directory check red then green, renames; 4214/0). Second review queued.
+- 16:31 E4 landing attempt 2 red, log hook-E4-2.log
+- 16:31 E4 attempt 2 red: checkout_calls_spec 'finds Isolation::Checkout.new in lib only where the allowlist says' (card-caused: subagent.rb adds a Checkout.new; missed ratchet), plus 79 seed-template ENOENT in 1 worker (F4). E4 back to its implementer; queue continues U9 M4 A12 E7 I1 U4 A13.
+- 16:33 E16 round done (pause record paused: true; readers keep main working; 9198/0; 8 mutants killed). Accepted 4 more carriers: telemetry/run_interrupted.rb, agent/quota_wait.rb, cli/chronicle.rb, session_record/scribe.rb.
+- 16:33 U9 landing stopped on 2 pre-existing yard ReferenceTypo offenses in ollama_tier.rb ({Endpoint} at 85 and 303, unresolvable); main session changed them to backticks in U9's worktree.
+- 16:34 E4 ratchet fixed (Checkout.of, allowlist untouched; red with .new back; ratchet list 2105/0). Queued after the current landings.
+- 16:38 U9 landed 31c6c8976 (attempt 3; hook passed, log hook-U9-3.log)
+- 16:42 M4 landed 2c30770fb (attempt 3; hook passed, log hook-M4-3.log)
+- 16:46 A12 landed 31bdb8873 (attempt 3; hook passed, log hook-A12-3.log)
+- 16:51 E7 landed 7ee5a816f (attempt 3; hook passed, log hook-E7-3.log)
+- 16:51 F4 done: owner-pid guard on 19 at_exit removers; lain_pane_spec real_spawner ends with exit!; likely source is the late-spawner example red in both lost-template landings (ECONNRESET). Low review started (waits on the gate).
+- 16:55 I1 landed bc1da89e8 (attempt 3; hook passed, log hook-I1-3.log)
+- 16:59 U4 landed f51b6b00f (attempt 3; hook passed, log hook-U4-3.log)
+- 17:02 A13 landed 8fcf00d39 (attempt 3; hook passed, log hook-A13-3.log)
+- 17:02 F1 worktree and branch removed
+- 17:02 A7 worktree and branch removed
+- 17:02 I2 worktree and branch removed
+- 17:02 U9 worktree and branch removed
+- 17:02 M4 worktree and branch removed
+- 17:02 A12 worktree and branch removed
+- 17:02 E7 worktree and branch removed
+- 17:02 I1 worktree and branch removed
+- 17:02 U4 worktree and branch removed
+- 17:02 A13 worktree and branch removed
+- 17:06 E4 landed df4a9bdb1 (attempt 3; hook passed, log hook-E4-3.log)
+- 17:06 E4 worktree and branch removed
+- 17:07 F4 round done (SpecCleanup.remove_at_exit, 1 home; real_spawner exit! with a warned rescue; likely, not proven, in docs). Landing now. U5 STOP: 3 QA scenarios use the judge echo; ruling: they join U5 and check the journal's rung auto record instead.
+- 17:07 E9 low review APPROVE (3 mutants red; nits optional). Queued after F4. E11 shares epic_queue.rb, so it merges after E9.
+- 17:08 P4 medium review APPROVE (backed-out nil branch reds both new examples). Lands from the P1 worktree (queued as P1).
+- 17:08 E14 done (79/2 red, 79/0; ratchets not run). Medium review started.
+- 17:08 A15 third review APPROVE (each pinned list red when backed out; nit: redundant named.any?). Queued. F3 low review approve-with-fixes: the latch cannot tell mid-call from at-return interrupts; round sent (order-based marker, GapShare if dead).
+- 17:08 E12 medium review approve-with-fixes (fallback bounds narrower than the gate's; mkdir race via planted symlink). Round sent.
+- 17:09 E11 medium review approve-with-fixes (4 mutants red; 2 mechanical nits sent). /inbox re-reads every filing journal per call: deferred to the profiling pass.
+- 17:13 F4 landed 2aa06dd97 (attempt 1; hook passed, log hook-F4-1.log)
+- 17:13 F4 worktree and branch removed
+- 17:13 E13 second review APPROVE (each fix red when backed out; 500 MB file 0.002s). Queued. A11 second review: 3 dotted lowercase names still read as code; round 3 sent (try requiring call/::/->, keep only if corpora stay clean). E10 low review approve-with-fixes; round sent (reread: required, approved-after-run wording).
+- 17:14 E11 nits done (833/0). Queued after E9 (shares epic_queue.rb).
+- 17:18 E9 landed 5f61e639c (attempt 1; hook passed, log hook-E9-1.log)
+- 17:19 U5 done (24/3 red; 503/0; 3 scenarios updated). Low review started.
+- 17:19 E3 done (103/2 red; 875/0). Medium review started.
+- 17:24 A16 done (303/3 red; 6532/0). Medium review started.
+- 17:29 P1 landed d5fc089b6 (attempt 1; hook passed, log hook-P1-1.log)
+- 17:29 E14 round done (82/3 red; 226/0). Queued.
+- 17:29 U5 doc fixes done (231/0). Queued.
+- 17:30 A11 round 3 done: dotted names alone are judged (17/2 red; 2871/0; corpora clean). Queued.
+- 17:32 E3 medium review approve (nit REVIEWER -> REVIEWER_ITERATIONS done by the main session). Queued.
+- 17:35 A15 landed 1c259a016 (attempt 1; hook passed, log hook-A15-1.log)
+- 17:36 E9 worktree and branch removed
+- 17:36 P1 worktree and branch removed
+- 17:36 A15 worktree and branch removed
+- 17:37 E16 second review APPROVE (old session files fold identically; 17 mutants, 2 survivors are nits). 3 mechanical nits sent.
+- 17:37 E12 second review approve-with-fixes: nil-bounds main agent refused in a related directory outside root (fails closed); follow-up card: cut bounds onto the main worker_env. Last guard spec and lstat-before-mkdir sent.
+- 17:38 E5 high review REQUEST-CHANGES: git_show refuses every call in a production Clone lease (alternates); a git_show read erases the working-tree release; 3 unguarded lines. Fix round sent (read against lain's recorded upstream; key ref blobs apart).
+- 17:41 E13 landed 72a2a6052 (attempt 1; hook passed, log hook-E13-1.log)
+- 17:41 E8 last guard done (Checkout::Failed example red under return []; 182/0). Queued.
+- 17:41 E16 nits done (266/0). Queued.
+- 17:42 A2 high review REQUEST-CHANGES: <<- heredoc shows the judge a body bash does not run (hidden command ran in real bash); control chars forge lines; input: line unmasked. Round sent; ruling: mask the judge's input: line for every call (judge.rb joins). Third review after (high risk).
+- 17:43 F3 round done (event-order interrupts; scratch interrupt-at-return binding red 2 of 6; 591/0). Retired entry reworded by the main session. Queued. Note: bm25_spec 'share < 0.3' wall-clock example remains (outside the card).
+- 17:46 E11 landed 5cb1b6c2d (attempt 1; hook passed, log hook-E11-1.log)
+- 17:47 A16 medium review approve-with-fixes (escalation said: line unguarded; note unmasked outside RedactSecretReads' tools). Round sent; ruling: mask the note for every gated tool. Reviewer briefly sed-edited the worktree's gate.rb and restored it byte-identical (cmp clean).
+- 17:47 A5 last round done (symlinked-home example red under both landing mutants; PIN_CHECKED; 497/0). Queued.
+- 17:51 E14 landed b3944b0ae (attempt 1; hook passed, log hook-E14-1.log)
+- 17:56 U5 landing attempt 1 red, log hook-U5-1.log
+- 17:56 U5 attempt 1 red: lain_pane_spec "starts no program when the spawner answers only after the wait ran out, so only the fallback runs" ECONNRESET at answered (conn.gets), 1 of 38759. Repeat (red in A7-2 and E4-2 too): new flake card F5. Alone run then requeue U5 A11 E3 E8 E16 F3 A5.
+- 17:57 A16 round done (2 join examples red with said: deleted; note masked via TextMask for every tool; 671/0). E12 round done (verify_segment and ancestor precheck pinned; 78/0). Both queued.
+- 17:57 F5 cut at b3944b0ae and spawned. Queue after current: A16 E12.
+- 17:58 U5 alone: lain_pane_spec passes alone (14 examples, 0 failures)
+- 18:12 U5 landed f26cb0a0d (attempt 2; hook passed, log hook-U5-2.log)
+- 18:17 A11 landing attempt 1 red, log hook-A11-1.log
+- 18:18 U5 landed f26cb0a0d. A11 attempt 1 stopped on gitleaks: 2 new near-miss literals (a ghp_ token and a 40-hex key). Main session swapped them for allowlisted fake values (same shapes); regions_spec 584/0; gitleaks dir clean. Requeue A11 E3 E8 E16 F3 A5 A16 E12.
+- 18:24 A11 landed c168c8e7d (attempt 2; hook passed, log hook-A11-2.log)
+- 18:25 E5 round done (clone leases read through lain's recorded upstream; ref blobs keyed <path>@{<ref>}; 12 back-outs red; 7320 with 1 fixed after). Second review (high) sent.
+- 18:27 A11 landed c168c8e7d. E3 message lint: subject 73 chars; shortened. Requeue E3 E8 E16 F3 A5 A16 E12.
+- 18:32 E3 landed fff6df26a (attempt 2; hook passed, log hook-E3-2.log)
+- 18:37 E8 landed 25cbb367e (attempt 1; hook passed, log hook-E8-1.log)
+- 18:40 F5: no cause found in ~400 runs; spec now captures spawner status, stderr and pane status on a reset (16-line spec-only diff, read by the main session; 20/20 green). Queued; stays an open flake in the log.
+- 18:42 E3 E8 landed. E16 stopped on 3 staged-only yard references ({SessionClosed...}, {JournalTee}); main session made them backticks; staged yard-lint clean. Requeue E16 F3 A5 A16 E12 F5.
+- 18:42 P5 done: fork-path race fixed in the daemon (killpg before setsid got ESRCH and waited 70s for KILL; signal_run falls back to kill(pid); cargo red then green, 285/0). Exec-path race is in Ruby's boot (a TERM 4 to 7 ms after exec is dropped, 11 of 84); the spec's fake now runs sh. Production exec path still exposed. Coordinator ruling: follow-up card for a readiness handshake (the daemon holds a stop until the child says it is ready, with a boot deadline). Medium review (opus) started.
+- 18:43 E5 second review REQUEST-CHANGES: --git-dir outside walked_checkout (ratchet red), HEAD in a lease means upstream's, ledger key spellable as a file and misjudged by egress. Round 3 sent; a third review follows (failed second, high risk).
+- 18:43 A2 round done (10 items; reds taken by running new specs against the reviewed sources: 528/9; 12 mutants killed; new redirect-after-end hole closed; 3 lone? clauses deleted as never sole rejecters; Judge::Redaction masks every judge input). Second review (high) sent.
+- 18:45 E16 landed 43e43e893 (attempt 2; hook passed, log hook-E16-2.log)
+- 18:46 E16 landed 43e43e893. F3 stopped on a traps-doc merge conflict with F4's Retired entry; main session merged both entries into F3's worktree file. Requeue F3 A5 A16 E12 F5.
+- 18:47 F3's rebased traps doc copied as is (land.sh .rebased list). U1 U11 A9 cut at 43e43e893 and spawned.
+- 18:50 F3 landed 79430fe0a (attempt 3; hook passed, log hook-F3-3.log)
+- 18:54 A5 landed e526c16d2 (attempt 1; hook passed, log hook-A5-1.log)
+- 19:01 A16 landed 820a302b5 (attempt 1; hook passed, log hook-A16-1.log)
+- 19:03 U1 done (855/0; red was a load error only). Medium review started.
+- 19:04 A9 done (127/5 red; 3366/0). High review (opus) started.
+- 19:07 E12 landing attempt 1 red, log hook-E12-1.log
+- 19:08 E12 attempt 1 red: landing_calls_spec 'omits facts: in exactly the allowlisted number of calls per file' (card-caused: write_file.rb's Landing call omits facts:; missed ratchet). Back to the implementer. Queue continues with F5.
+- 19:08 P5 review approve-with-fixes (fork-path fix guarded by a Rust test: 2 mutants red; exec-path window ~3-8 ms measured; follow-up card: hold the first TERM past a short spawn floor or a readiness byte). 4 mechanical nits sent.
+- 19:09 U11 partial (stopped state done; 1262/0). Rulings: waits.rb joins for the blocked and held notices; issue prefix only from an existing record; no regex over provider text, notice says 'quota'. Continued.
+- 19:10 A2 second review approve-with-fixes (deleted clauses sound: 59-tail fuzz vs real bash routed nothing; variation selectors still hide text; full redaction masks 5 of 282 labelled paths). Round 3: printable-ASCII bodies only; keep full scan on input: line (a hinted-only line would leak body secrets); path false positives go to a follow-up allowlist card.
+- 19:14 F5 landed 4a6103905 (attempt 1; hook passed, log hook-F5-1.log)
+- 19:14 E13 worktree and branch removed
+- 19:14 E11 worktree and branch removed
+- 19:14 E14 worktree and branch removed
+- 19:14 U5 worktree and branch removed
+- 19:14 A11 worktree and branch removed
+- 19:14 E3 worktree and branch removed
+- 19:14 E8 worktree and branch removed
+- 19:14 E16 worktree and branch removed
+- 19:14 F3 worktree and branch removed
+- 19:14 A5 worktree and branch removed
+- 19:14 A16 worktree and branch removed
+- 19:14 F5 worktree and branch removed
