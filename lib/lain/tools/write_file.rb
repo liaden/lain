@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "fileutils"
+
 module Lain
   module Tools
     # Structured, direct-Ruby whole-file write, no subprocess -- the same
@@ -90,6 +92,9 @@ module Lain
       def perform(input, invocation)
         path = target(invocation, input.path)
         session = session_of(invocation)
+        refusal = make_parents(path, session)
+        return Tool::Result.error(refusal) if refusal
+
         failing("write", path) do
           session.record_pre_image(path) { File.file?(path) ? File.binread(path) : nil }
           journalled_write(path, input.content, invocation) do
@@ -101,6 +106,71 @@ module Lain
             Tool::Result.ok("wrote #{input.content.bytesize} bytes to #{path}")
           end
         end
+      end
+
+      private
+
+      # Judged where the parent really lands, and made one segment at a time
+      # from there, so a link planted between the check and the mkdir is met
+      # as an existing entry rather than followed out of the roots.
+      def make_parents(path, session)
+        parent = File.dirname(path)
+        return if File.directory?(parent)
+
+        env = session.worker_env
+        return file_refusal(path, nearest_existing(parent)) unless File.directory?(nearest_existing(parent))
+
+        landing = Landing.eventual(parent, cwd: env.cwd, facts: FileFacts::LIVE).first
+        refusal = parents_refusal(path, landing, parent, write_bounds(session, env))
+        refusal || segments_below(landing).lazy.filter_map { make_segment(path, _1, write_bounds(session, env)) }.first
+      rescue SystemCallError, Landing::Dangling
+        "could not write #{path}: its directory #{parent} cannot be resolved"
+      end
+
+      # The project root stands in for the gate's own when no bounds were cut,
+      # since the root is what the gate holds a write to.
+      def write_bounds(session, env)
+        env.bounds || Sensitivity::Bounds.of(writes: [session.project_root, env.cwd])
+      end
+
+      def parents_refusal(path, landing, parent, bounds)
+        existing = nearest_existing(landing)
+        if File.realpath(existing) != existing
+          "could not write #{path}: #{existing} is a link, not the directory it was checked as"
+        elsif !bounds.write?(landing)
+          "could not write #{path}: its directory #{parent} is outside the roots this agent may write"
+        end
+      end
+
+      def file_refusal(path, existing) = "could not write #{path}: #{existing} is a file, not a directory"
+
+      def nearest_existing(landing)
+        landing.then { |dir| File.exist?(dir) ? dir : nearest_existing(File.dirname(dir)) }
+      end
+
+      def segments_below(landing)
+        base = nearest_existing(landing)
+        landing.delete_prefix(base).split(File::SEPARATOR).reject(&:empty?)
+               .each_with_object([base]) { |name, dirs| dirs << File.join(dirs.last, name) }.drop(1)
+      end
+
+      # The directory above is looked at again just before each mkdir, since
+      # one swapped for a link after the check would take the mkdir with it.
+      def make_segment(path, segment, bounds)
+        verify_segment(path, File.dirname(segment), bounds) || create_segment(path, segment, bounds)
+      end
+
+      def create_segment(path, segment, bounds)
+        Dir.mkdir(segment)
+        verify_segment(path, segment, bounds)
+      rescue Errno::EEXIST
+        verify_segment(path, segment, bounds)
+      end
+
+      def verify_segment(path, segment, bounds)
+        return if !File.symlink?(segment) && File.directory?(segment) && bounds.write?(File.realpath(segment))
+
+        "could not write #{path}: #{segment} is a link or lies outside the roots this agent may write"
       end
     end
   end

@@ -173,6 +173,7 @@ RSpec.describe Lain::Agent::ToolDelivery do
 
     it "sends nothing when the real write_file cannot create the file's directory" do
       tool = Lain::Tools::WriteFile.new
+      File.write(File.join(dir, "newdir"), "a file, not a directory")
       handler = Lain::Effect::Handler::Mock.new do |_effect, _|
         invocation = Lain::Tool::Invocation.new(tool_use_id: "tu_1", context: session)
         tool.call({ path: File.join(dir, "newdir", "x.txt"), content: "x" }, invocation)

@@ -327,6 +327,142 @@ RSpec.describe Lain::Tools::WriteFile do
     end
   end
 
+  describe "creating the missing parent directories of a new file" do
+    def session_in(cwd, bounds: nil)
+      Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}, bounds:))
+    end
+
+    let(:root) { File.realpath(tmpdir) }
+
+    it "makes the directories and writes the file, in the same call" do
+      path = File.join(root, ".spike/ws/crates/a/src/lib.rs")
+
+      result = tool.call({ path: ".spike/ws/crates/a/src/lib.rs", content: "x" }, invocation_with(session_in(root)))
+
+      expect(result).to have_attributes(is_error: false)
+      expect(File.read(path)).to eq("x")
+    end
+
+    it "creates nothing when the parent lies outside the bounds' write roots" do
+      outside = Dir.mktmpdir
+      bounds = Lain::Sensitivity::Bounds.of(writes: [root])
+
+      result = tool.call({ path: File.join(outside, "deep/er/f.rb"), content: "x" },
+                         invocation_with(session_in(root, bounds:)))
+
+      expect(result).to have_attributes(is_error: true)
+      expect(Dir.children(outside)).to be_empty
+    ensure
+      FileUtils.remove_entry(outside)
+    end
+
+    it "creates nothing through a symlinked ancestor that leaves the write roots" do
+      outside = Dir.mktmpdir
+      File.symlink(outside, File.join(root, "link"))
+
+      result = tool.call({ path: "link/deep/f.rb", content: "x" }, invocation_with(session_in(root)))
+
+      expect(result).to have_attributes(is_error: true)
+      expect(Dir.children(outside)).to be_empty
+    ensure
+      FileUtils.remove_entry(outside)
+    end
+  end
+
+  describe "which roots a new parent directory may land in" do
+    let(:root) { File.realpath(tmpdir) }
+
+    def session_in(cwd, bounds: nil, project: nil)
+      Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}, bounds:), root: project)
+    end
+
+    it "judges a sibling of a subdirectory cwd by the project root, as the gate does" do
+      FileUtils.mkdir_p(File.join(root, "sub"))
+
+      result = tool.call({ path: "../sib/new/f", content: "x" },
+                         invocation_with(session_in(File.join(root, "sub"), project: root)))
+
+      expect(result).to have_attributes(is_error: false)
+      expect(File.read(File.join(root, "sib/new/f"))).to eq("x")
+    end
+
+    it "lets a related directory in the bounds take new directories" do
+      related = File.realpath(Dir.mktmpdir)
+      bounds = Lain::Sensitivity::Bounds.of(writes: [root, related])
+
+      result = tool.call({ path: File.join(related, "a/b/f"), content: "x" },
+                         invocation_with(session_in(root, bounds:)))
+
+      expect(result).to have_attributes(is_error: false)
+      expect(File.read(File.join(related, "a/b/f"))).to eq("x")
+    ensure
+      FileUtils.remove_entry(related)
+    end
+
+    it "does not follow a link planted after the check, and creates nothing through it" do
+      outside = File.realpath(Dir.mktmpdir)
+      session = session_in(root)
+      real = Lain::Landing.method(:eventual)
+      allow(Lain::Landing).to receive(:eventual) do |*args, **kwargs|
+        real.call(*args, **kwargs).tap { File.symlink(outside, File.join(root, "racelink")) }
+      end
+
+      result = tool.call({ path: "racelink/deep/f", content: "x" }, invocation_with(session))
+
+      expect(result).to have_attributes(is_error: true)
+      expect(Dir.children(outside)).to be_empty
+    ensure
+      FileUtils.remove_entry(outside)
+    end
+
+    it "refuses a link that appears at a deeper segment than the base" do
+      outside = File.realpath(Dir.mktmpdir)
+      real = Dir.method(:mkdir)
+      allow(Dir).to receive(:mkdir) do |dir, *rest|
+        real.call(dir, *rest)
+        File.symlink(outside, File.join(dir, "b")) if dir == File.join(root, "a")
+      end
+
+      result = tool.call({ path: "a/b/f", content: "x" }, invocation_with(session_in(root)))
+
+      expect(result).to have_attributes(is_error: true)
+      expect(Dir.children(outside)).to be_empty
+    ensure
+      FileUtils.remove_entry(outside)
+    end
+
+    it "makes no directory below an ancestor swapped for a link after its own check" do
+      outside = File.realpath(Dir.mktmpdir)
+      swapped = false
+      link = File.join(root, "a")
+      allow(File).to receive(:realpath).and_wrap_original do |real, *args|
+        real.call(*args).tap do
+          if args.first == link && !swapped
+            swapped = true
+            Dir.rmdir(link)
+            File.symlink(outside, link)
+          end
+        end
+      end
+
+      result = tool.call({ path: "a/b/c/f", content: "x" }, invocation_with(session_in(root)))
+
+      expect(result).to have_attributes(is_error: true)
+      expect(Dir.children(outside)).to be_empty
+    ensure
+      FileUtils.remove_entry(outside)
+    end
+
+    it "says the parent is a file when a regular file stands where a directory is needed" do
+      File.write(File.join(root, "afile"), "x")
+
+      result = tool.call({ path: "afile/x/f", content: "y" }, invocation_with(session_in(root)))
+
+      expect(result).to have_attributes(is_error: true)
+      expect(result.content.to_s).to include("is a file")
+    end
+  end
+
   describe "overwriting a file holding a line over read_file's ceiling" do
     let(:ceiling) { Lain::Tool::Bounds::CEILINGS.fetch("read_file") }
 
