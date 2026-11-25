@@ -30,6 +30,11 @@ RSpec.describe Lain::Telemetry::ExecResolution do
       .to eq('{"type":"exec_resolution","tool_use_id":"tu_2","stages":[]}')
   end
 
+  it "journals the leased checkout a call runs in after its stages" do
+    expect(JSON.generate(described_class.new(tool_use_id: "tu_3", stages: [], root: "/lease/w1").to_journal))
+      .to eq('{"type":"exec_resolution","tool_use_id":"tu_3","stages":[],"root":"/lease/w1"}')
+  end
+
   it "shares the bytes of the tool_use_id between 2 equal records" do
     one = described_class.new(tool_use_id: +"tu_1", stages: [])
     other = described_class.new(tool_use_id: +"tu_1", stages: [])

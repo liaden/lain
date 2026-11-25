@@ -122,7 +122,9 @@ module Lain
       # missing grant, one its PATH search saw as not executable is the shell
       # trying a stray file, and one of a file lain hid is lain's own mask;
       # none is probing. A system program is one the profile grants and the
-      # call cannot have planted, so a script running it is not a bypass.
+      # call cannot have planted, so a script running it is not a bypass. A
+      # program under a named target/ with the dep-info cargo leaves beside it
+      # is build output, which a test run is expected to exec.
       #
       # Only a confined trace is one the command cannot write into, so only
       # here can every stage's first exec be trusted as the launcher's own, the
@@ -146,7 +148,8 @@ module Lain
       end
 
       def self.unresolved_excused?(resolution, path)
-        resolution.ran?(path) || resolution.launched_from_toolchain?(path) || system?(path)
+        resolution.ran?(path) || resolution.launched_from_toolchain?(path) || resolution.cargo_built?(path) ||
+          system?(path)
       end
 
       def self.system?(path)

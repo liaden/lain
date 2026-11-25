@@ -7,6 +7,7 @@ module Lain
       class ExecResolution < Declarative::Carrier
         attribute :tool_use_id, :lain_interned
         attribute :stages
+        attribute :root
       end
     end
 
@@ -24,14 +25,22 @@ module Lain
     # Builtins are left out, so a command made only of them, `cd sub`,
     # journals `stages: []`. A command the parse cannot read whole journals
     # the one unresolved entry named by the whole command.
-    ExecResolution = Data.define(:tool_use_id, :stages) do
+    #
+    # `root` is the leased checkout the call runs in, nil for an agent that has none and runs in the project.
+    ExecResolution = Data.define(:tool_use_id, :stages, :root) do
       include Journalable
 
       # @param tool_use_id [String] the `tool_use` block this call answers
       # @param stages [Array<Hash>] one {Shell::Executable#to_journal} per stage
-      def initialize(tool_use_id:, stages:)
-        super(**Carriers::ExecResolution.settle!(tool_use_id:, stages:))
+      # @param root [String, nil] absolute; the checkout the call runs in
+      def initialize(tool_use_id:, stages:, root: nil)
+        super(**Carriers::ExecResolution.settle!(tool_use_id:, stages:, root:))
       end
+
+      # An agent with no checkout journals the record it always has.
+      #
+      # @return [Hash{String=>Object}]
+      def to_journal = root.nil? ? super.except("root") : super
     end
   end
 end

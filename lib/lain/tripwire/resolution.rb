@@ -7,6 +7,11 @@ module Lain
     class Resolution
       # A launcher's own path is only a claim; it names a home that {#launched_from_toolchain?} then checks.
       HOME_OF = %r{\A(.+?)/(?:\.cargo/bin|\.rustup|\.local/share/mise)/}
+      # The build output cargo writes, of the rules `Confine::ExecRules::PROJECT` names.
+      CARGO_OUTPUT = "target"
+      # cargo before the build-dir layout links a build script under this name, beside the dep-info of
+      # `build_script_build-<hash>` that its dir's hash names.
+      BUILD_SCRIPT = "build-script-build"
 
       # Answers every path fresh, so an unwired resolution excuses no exec.
       module AllFresh
@@ -47,6 +52,17 @@ module Lain
       # @return [Boolean] whether the PATH search met it, not executable, before what it resolved
       def skipped?(path) = @programs.any? { Array(_1["skipped"]).include?(path) }
 
+      # cargo leaves a dep-info file beside each binary it links. Any process that can write under target/ can
+      # leave one too, but only where the profile already lets the call run what it wrote.
+      #
+      # @param path [String] a program the call exec'd
+      # @return [Boolean] whether it lands under a named target/ with the dep-info cargo leaves for it
+      def cargo_built?(path)
+        landing = real(path)
+        info = landing && dep_info(landing)
+        !info.nil? && cargo_output?(landing) && File.file?(info)
+      end
+
       # @return [Array<String>]
       def fresh_programs = @programs.select { _1["fresh"] }.map { _1["realpath"] || _1["name"] }
 
@@ -57,6 +73,18 @@ module Lain
       end
 
       private
+
+      def cargo_output?(landing)
+        @execs.dirs.any? { File.basename(_1) == CARGO_OUTPUT && Landing.under?(landing, _1) }
+      end
+
+      def dep_info(landing)
+        return "#{landing}.d" unless File.basename(landing) == BUILD_SCRIPT
+
+        dir = File.dirname(landing)
+        hash = File.basename(dir)[/-(\h+)\z/, 1]
+        File.join(dir, "build_script_build-#{hash}.d") if hash
+      end
 
       # A wrapper runs where its stage does.
       def programs(stage, cwd = stage["cwd"])

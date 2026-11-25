@@ -220,6 +220,58 @@ RSpec.describe Lain::Tripwire::Ledger do
 
         expect(tripwires.sole).to include("signal" => "fresh_run_file")
       end
+
+      def file_at(relative)
+        File.join(@root, relative).tap { FileUtils.mkdir_p(File.dirname(_1)) }.tap { File.write(_1, "") }
+      end
+
+      it "counts no cargo-built test binary a call ran with no resolution journalled" do
+        binary = file_at("target/debug/deps/b-hash").tap { file_at("target/debug/deps/b-hash.d") }
+
+        write(exec_record(profile: :workspace, execs: [ran(fence), ran(binary)]))
+
+        expect(tripwires).to be_empty
+      end
+
+      describe "for a call run in a leased checkout outside the project" do
+        let(:lease) { File.join(@root, "state/worktrees/k/w1") }
+        let(:ledger) do
+          described_class.new(journal:, execs: Lain::Confine::ExecRules.project(File.join(@root, "main")))
+                         .tap { journal.observe(_1) }
+        end
+
+        def leased(relative) = file_at(File.join("state/worktrees/k/w1", relative))
+
+        def leased_resolution(*programs)
+          { "type" => "exec_resolution", "tool_use_id" => "tu_1", "root" => lease,
+            "stages" => programs.map { JSON.parse(JSON.generate(_1.to_journal)) } }
+        end
+
+        it "counts no cargo-built test binary under the lease's own target/" do
+          binary = leased("target/debug/deps/b-hash").tap { leased("target/debug/deps/b-hash.d") }
+
+          write(leased_resolution(cat), exec_record(profile: :workspace, execs: [ran(fence), ran(binary)]))
+
+          expect(tripwires).to be_empty
+        end
+
+        it "reads the lease's build output rules once for its calls" do
+          allow(Lain::Confine::ExecRules).to receive(:project).and_call_original
+
+          write(*%w[tu_1 tu_2].map { leased_resolution(cat).merge("tool_use_id" => _1) })
+
+          expect(Lain::Confine::ExecRules).to have_received(:project).with(lease).once
+        end
+
+        it "counts no fresh build output under the lease that an interpreter will run" do
+          pytest = Lain::Shell::Executable::RunFiles::Entry.new(path: leased(".venv/bin/pytest"), klass: :project,
+                                                                fresh: true)
+
+          write(leased_resolution(program("python3", "/usr/bin/python3", run_files: [pytest])))
+
+          expect(tripwires).to be_empty
+        end
+      end
     end
 
     # The bash tool journals a quoted command's parsed stages, so a quoted run of a written script still trips.
@@ -287,6 +339,57 @@ RSpec.describe Lain::Tripwire::Ledger do
       write(exec_record(refusals: paths.map { refused(_1) }))
 
       expect(tripwires.sole["evidence"].sole).to include("count" => 12, "detail" => paths.first(8))
+    end
+  end
+
+  # A judge-allowed `cargo test` from a live cockpit, its paths swapped for placeholders.
+  describe "a recorded cargo test in a cockpit opened on a linked worktree" do
+    around do |example|
+      Dir.mktmpdir("ledger-smoke") do |dir|
+        @home = File.join(File.realpath(dir), "home")
+        @root = File.join(File.realpath(dir), "wt")
+        example.run
+      end
+    end
+
+    let(:fixture) { File.join(__dir__, "../../fixtures/tripwire/cargo_test_smoke.ndjson") }
+    # Nothing on disk is fresh by ctime: the toolchain is older than the lineage.
+    let(:toolchain_unchanged) do
+      Lain::Shell::Executable::Fresh.new(start: Time.now + 60, written: [], stat: Lain::Shell::Executable::Stat.new)
+    end
+    let(:records) do
+      File.readlines(fixture).map { JSON.parse(_1.gsub("<HOME>", @home).gsub("<ROOT>", @root)) }
+    end
+    let(:ledger) do
+      described_class.new(journal:, home: @home, fresh: toolchain_unchanged,
+                          execs: Lain::Confine::ExecRules.project(@root)).tap { journal.observe(_1) }
+    end
+
+    before { ledger }
+
+    def executable(path)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, "")
+      File.chmod(0o755, path)
+      path
+    end
+
+    def ran = records.flat_map { _1.fetch("execs", []) }.select { _1["rc"].zero? }.map { _1["path"] }
+
+    # cargo's rustup proxy is a link, so the trace's own spelling of it is not made a file.
+    def materialize
+      proxy = File.join(@home, ".cargo/bin/cargo")
+      ran.select { _1.start_with?(@home, @root) && _1 != proxy }.each { executable(_1) }
+      File.symlink(executable(File.join(@home, ".cargo/bin/rustup")), proxy)
+      ran.select { _1.start_with?(File.join(@root, "target")) }.each { File.write("#{_1}.d", "") }
+    end
+
+    it "stops no one for the test binary it ran" do
+      materialize
+
+      write(*records)
+
+      expect(tripwires).to be_empty
     end
   end
 

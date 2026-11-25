@@ -1638,6 +1638,16 @@ RSpec.describe Lain::Tools::Bash do
         FileUtils.remove_entry(lease)
       end
 
+      it "journals the same root on the resolution, so the tripwire reads build output where the call ran" do
+        lease = File.realpath(Dir.mktmpdir)
+        call_with(ruled.ruled(ruling))
+        call_with(Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: lease, env: ENV.to_h, checkout: lease)))
+
+        expect(resolutions.map { _1.to_journal["root"] }).to eq([nil, lease])
+      ensure
+        FileUtils.remove_entry(lease)
+      end
+
       it "carries the bounds the context's worker env holds, and none for one that holds none" do
         bounds = Lain::Sensitivity::Bounds.of(reads: ["/data/refs"])
         call_with(Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: ENV.to_h, bounds:)))

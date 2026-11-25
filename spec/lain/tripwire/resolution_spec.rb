@@ -86,4 +86,35 @@ RSpec.describe Lain::Tripwire::Resolution do
       expect(signals(described_class.new([stage(gone)], execs:))).to eq("fresh_run_file" => [gone])
     end
   end
+
+  describe "#cargo_built?" do
+    let(:resolution) { described_class.new(nil, execs:) }
+
+    def linked(relative, dep_info: "#{relative}.d")
+      written(File.join(root, relative)).tap { written(File.join(root, dep_info)) }
+    end
+
+    it "is true of a binary under target/ with its own dep-info beside it" do
+      expect(resolution.cargo_built?(linked("target/debug/deps/b-9144c772361c226a"))).to be(true)
+    end
+
+    it "is true of a 1.95 build script beside the dep-info its build dir's hash names" do
+      script = linked("target/debug/build/b-94e0f63dfa897306/build-script-build",
+                      dep_info: "target/debug/build/b-94e0f63dfa897306/build_script_build-94e0f63dfa897306.d")
+
+      expect(resolution.cargo_built?(script)).to be(true)
+    end
+
+    it "is false of a build script whose dir names no hash, beside a dep-info named for none" do
+      script = linked("target/debug/build/b/build-script-build", dep_info: "target/debug/build/b/build_script_build-.d")
+
+      expect(resolution.cargo_built?(script)).to be(false)
+    end
+
+    it "is false of one with dep-info under another build output rule, or with no rule named" do
+      planted = linked("node_modules/x/planted")
+
+      expect([resolution.cargo_built?(planted), described_class.new(nil).cargo_built?(planted)]).to eq([false, false])
+    end
+  end
 end

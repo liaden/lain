@@ -470,9 +470,10 @@ module Lain
       # journalled and handed to the confinement as a grant, never as proof:
       # the stages the call is checked against stay what the verdict resolved.
       def journal_resolution(command, decision, invocation, cwd, arm, parsed:)
-        stages = resolve(command, decision, session_of(invocation).worker_env.with(cwd:))
+        worker_env = session_of(invocation).worker_env
+        stages = resolve(command, decision, worker_env.with(cwd:))
         journal_record(Telemetry::ExecResolution.new(tool_use_id: invocation.tool_use_id,
-                                                     stages: recorded(parsed, stages, arm)))
+                                                     stages: recorded(parsed, stages, arm), root: worker_env.checkout))
         stages
       end
 

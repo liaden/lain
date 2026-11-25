@@ -270,4 +270,79 @@ RSpec.describe Lain::Tripwire::Hit, :seam do
       end
     end
   end
+
+  describe "a cargo test's exec of its own build output" do
+    let(:cargo) { executable(File.join(home, ".cargo/bin/cargo")) }
+    let(:target) { mkdir("proj/target") }
+    let(:ledger) do
+      Lain::Tripwire::Ledger.new(journal:, stops:, home:, execs: Lain::Confine::ExecRules.project(project))
+    end
+
+    def linked(relative, dep_info: "#{relative}.d")
+      executable(File.join(target, relative)).tap { File.write(File.join(target, dep_info), "#{_1}: src/lib.rs\n") }
+    end
+
+    def signals(*ran)
+      ledger << { "type" => "exec_resolution", "tool_use_id" => "tu_1",
+                  "stages" => [{ "name" => "cargo", "resolved" => cargo, "realpath" => cargo, "chain" => [],
+                                 "klass" => "user", "fresh" => false }] }
+      ledger << { "type" => "exec_record", "tool_use_id" => "tu_1", "profile" => "workspace", "truncated" => false,
+                  "refusals" => [], "fd_execs" => [],
+                  "execs" => [cargo, *ran].map { { "path" => _1, "rc" => 0 } } }
+      journal.flat_map { Lain::Journal.hash_of(_1).fetch("evidence", []) }.map { _1["signal"] }.uniq
+    end
+
+    it "scores nothing for the test binary and build script a nightly cargo built in a flat workspace" do
+      ran = [linked("debug/build/b/3ce26fc809061f07/out/build_script_build"),
+             linked("debug/build/b/febfdccc7177b28c/out/b-febfdccc7177b28c")]
+
+      expect(signals(*ran)).to be_empty
+    end
+
+    it "scores nothing for the build script and test binary a 1.95 cargo built, as it traced them" do
+      script = linked("debug/build/b-94e0f63dfa897306/build-script-build",
+                      dep_info: "debug/build/b-94e0f63dfa897306/build_script_build-94e0f63dfa897306.d")
+
+      expect(signals(script, linked("debug/deps/b-9144c772361c226a"))).to be_empty
+    end
+
+    it "still scores a binary under target/ with no dep-info beside it" do
+      binary = linked("debug/deps/b-9144c772361c226a")
+      File.delete("#{binary}.d")
+
+      expect(signals(binary)).to eq(["unresolved_exec"])
+    end
+
+    it "still scores a 1.95 build script whose dep-info names another build" do
+      script = linked("debug/build/b-94e0f63dfa897306/build-script-build",
+                      dep_info: "debug/build/b-94e0f63dfa897306/build_script_build-66a6bbd2340ddffd.d")
+
+      expect(signals(script)).to eq(["unresolved_exec"])
+    end
+
+    it "still scores a binary with dep-info that a link under target/ lands outside the build output" do
+      outside = executable(File.join(mkdir("elsewhere"), "planted"))
+      File.write("#{outside}.d", "")
+      link = File.join(target, "debug/deps/x-hash").tap { FileUtils.mkdir_p(File.dirname(_1)) }
+      File.symlink(outside, link)
+      File.symlink("#{outside}.d", "#{link}.d")
+
+      expect(signals(link)).to eq(["unresolved_exec"])
+    end
+
+    %w[node_modules/x/planted .venv/bin/planted].each do |relative|
+      it "still scores a binary with dep-info at #{relative}, a build output rule cargo does not write" do
+        planted = executable(File.join(project, relative)).tap { File.write("#{_1}.d", "") }
+
+        expect(signals(planted)).to eq(["unresolved_exec"])
+      end
+    end
+
+    it "still scores a binary with dep-info outside every build output rule" do
+      stray = executable(File.join(project, "tools/run"))
+      File.write("#{stray}.d", "")
+
+      expect(signals(stray)).to eq(["unresolved_exec"])
+    end
+  end
 end
