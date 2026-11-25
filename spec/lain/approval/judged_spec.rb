@@ -2101,14 +2101,73 @@ RSpec.describe Lain::Approval::Judged do
       expect(prompt.grep(/the user's request/)).to be_empty
     end
 
-    it "parks the heredoc form before any judge call, since its interpreter reads a script lain cannot place" do
-      scripted = answering("approve")
-      heredoc = "python3 - <<'EOF'\nimport json; print(json.load(open('a.json')))\nEOF"
+    describe "a short script an interpreter reads from a quoted heredoc" do
+      let(:body) { "a = 6\nb = 7\nc = a * b\nd = c - 2\ne = d // 4\nprint(a, b, c, d, e)" }
+      let(:heredoc) { "python3 - <<'EOF'\n#{body}\nEOF" }
+      let(:scripts) { Lain::Approval::Judge::Facts::Scripted.new(stages:) }
 
-      ruling = settled(routed(scripted), bash(heredoc))
+      def scripted_rung(scripted, masks: sandboxed) = rung(scripted, script: scripts, masks:)
 
-      expect([ruling.verdict, ruling.rung, scripted.prompts]).to eq([:deny, "surfaces", []])
-      expect(escalations.sole).to include("rung" => "auto", "reason" => "bar", "bar" => ["python3: not resolved"])
+      # Scenario: a short quoted heredoc goes to the judge with its body
+      it "asks the judge with the body under a script fact, though judge facts and the opaque route are off" do
+        scripted = answering("approve")
+
+        ruling = ruled(scripted_rung(scripted), bash(heredoc))
+
+        prompt = scripted.prompts.sole
+        expect(opaque?(heredoc)).to be(true)
+        expect([ruling.verdict, ruling.authority, ruling.rung]).to eq([:allow, :automatic, "auto"])
+        expect(prompt.lines.map(&:chomp))
+          .to include(format(Lain::Approval::Judge::Facts::SCRIPT, interpreter: "python3"))
+        expect(prompt).to include(body.lines.map { "| #{_1}" }.join)
+        expect(escalations).to be_empty
+      end
+
+      it "reads the script off the command once for the whole call" do
+        allow(Lain::Approval::Judge::Facts::Script).to receive(:of).and_call_original
+
+        ruled(scripted_rung(answering("approve")), bash(heredoc))
+
+        expect(Lain::Approval::Judge::Facts::Script).to have_received(:of).once
+      end
+
+      # Scenario: the judge still decides
+      it "parks with the judge's deferral when the judge defers, not because its paths cannot be named" do
+        notes = nil
+
+        ruled(scripted_rung(answering("defer")), bash(heredoc)) do |pending|
+          notes = pending.notes
+          pending.approve(surface: "human_spec")
+        end
+
+        expect(escalations.sole).to include("rung" => "auto", "reason" => "deferred")
+        expect(notes.map(&:to_s)).to include(described_class::DEFERRAL_NOTE)
+        expect(notes.map(&:to_s)).not_to include(unlooked)
+      end
+
+      # Scenario: unquoted, long, or unmasked heredocs still park
+      it "parks an unquoted, a long or an unmasked heredoc before any judge call" do
+        scripted = answering("approve")
+        long = "python3 - <<'EOF'\n#{"x = 1\n" * (Lain::Shell::Parse::MAX_BYTES / 6)}EOF"
+        parked = { "python3 - <<EOF\nprint('$HOME')\nEOF" => sandboxed, long => sandboxed,
+                   heredoc => Lain::Approval::Judgement::Unmasked }
+
+        rulings = parked.map { |command, masks| settled(scripted_rung(scripted, masks:), bash(command)) }
+
+        expect(rulings.map { [_1.verdict, _1.rung] }).to eq([[:deny, "surfaces"]] * 3)
+        expect(scripted.prompts).to be_empty
+        expect(escalations.map { _1.values_at("reason", "note") }).to eq([["unjudgeable", unlooked]] * 3)
+      end
+
+      it "parks an unquoted heredoc on the bar when the opaque route is open, since its body is not read" do
+        scripted = answering("approve")
+
+        ruling = settled(rung(scripted, opaque:, script: scripts, masks: sandboxed),
+                         bash("python3 - <<EOF\nprint(1)\nEOF"))
+
+        expect([ruling.verdict, ruling.rung, scripted.prompts]).to eq([:deny, "surfaces", []])
+        expect(escalations.sole).to include("rung" => "auto", "reason" => "bar", "bar" => ["python3: not resolved"])
+      end
     end
 
     # Scenario: the bar still defers before any model runs
@@ -2651,7 +2710,7 @@ RSpec.describe Lain::Approval::Judged do
       told = Lain::Approval::Escalation::Faults.new(journal)
       live = Lain::Approval::Judge::Facts::Resolving.new(verdict: broken, stages: nil, faults: told)
       silent = Lain::Approval::Judge::Facts::Resolving.new(verdict: broken, stages: nil)
-      preview = described_class::Preview.new(facts: silent, opaque: Lain::Approval::Judge::Facts::Unrouted)
+      preview = described_class::Builders.new(facts: silent, opaque: Lain::Approval::Judge::Facts::Unrouted)
       subject = rung(answering("approve"), facts: live, preview:)
       faults = -> { journal_records(journal_io, "escalation_fault") }
 

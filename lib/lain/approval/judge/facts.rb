@@ -19,6 +19,9 @@ module Lain
                    "A stage that is not [system] is a reason to DEFER."
         MASKED = "hidden from the command by its sandbox: %<paths>s"
         HISTORY = "a value a sensitive file ever held in git history is masked in the command's output"
+        SCRIPT = "script %<interpreter>s reads from its quoted heredoc, each line after the bar, secrets masked:"
+        # Each body line sits after a bar, so a line of the script cannot forge a header line of its own.
+        SCRIPT_LINE = "| "
         PLAIN = %r{\A[\w./+@:,=%~-]+\z}
         UNCHANGED = "unchanged since before session"
         SWAPPABLE = %i[user project].freeze
@@ -27,10 +30,12 @@ module Lain
         # @param executables [Array<Shell::Executable>] one per stage of the call
         # @param masked [Array<String>] absolute; what the call's sandbox hides from it
         # @param history [Boolean] whether its output is masked for what git history held
-        def initialize(executables, masked: [], history: false)
+        # @param script [Script, nil] the code the call's interpreter reads from its heredoc
+        def initialize(executables, masked: [], history: false, script: nil)
           @executables = executables.dup.freeze
           @masked = masked.map(&:-@).freeze
           @history = history
+          @script = script
           freeze
         end
 
@@ -41,9 +46,9 @@ module Lain
         #
         # @return [String]
         def to_s
-          return "" if @executables.empty? && @masked.empty? && !@history
+          return "" if @executables.empty? && @masked.empty? && !@history && @script.nil?
 
-          "\n#{HEADER}\n#{lines.join("\n")}\n\n#{GUIDANCE}\n"
+          "\n#{HEADER}\n#{[*lines, *script_lines].join("\n")}\n\n#{GUIDANCE}\n"
         end
 
         # @return [Array<String>] why no machine may approve it, one reason per stage, run file or anomaly
@@ -52,12 +57,20 @@ module Lain
         # @param masked [Array<String>] absolute; what the call's sandbox hides from it
         # @param history [Boolean] whether its output is masked for what git history held
         # @return [Facts] these, and what the sandbox keeps from the call
-        def masking(masked, history:) = Facts.new(@executables, masked:, history:)
+        def masking(masked, history:) = Facts.new(@executables, masked:, history:, script: @script)
 
         # @return [Array<String>] one per program and run file, each once, then what is masked
         def lines = [*@executables.flat_map { |stage| stage_lines(stage) }, *masked_lines].uniq
 
         private
+
+        # Not deduplicated with the other lines, since a script may repeat a line on purpose.
+        def script_lines
+          return [] unless @script
+
+          body = @script.body.each_line(chomp: true).map { "#{SCRIPT_LINE}#{_1}" }
+          [format(SCRIPT, interpreter: @script.interpreter), *body]
+        end
 
         def masked_lines
           [(format(MASKED, paths: @masked.map { safe(_1) }.join(", ")) unless @masked.empty?),
@@ -92,12 +105,9 @@ module Lain
         # Given a reader of the command's words, it reads them instead, scripts
         # and substitutions included, and names what they cannot as unresolved.
         class Resolving
-          FAULT_RULE = "judge facts"
-          TOOL = "bash"
-          IGNORED = ->(_fault, tool_use_id:) {}
           AS_LENT = ->(lent) { lent }
           GIT_CONFIG = "GIT_CONFIG_GLOBAL"
-          private_constant :FAULT_RULE, :TOOL, :IGNORED, :AS_LENT, :GIT_CONFIG
+          private_constant :AS_LENT, :GIT_CONFIG
 
           # @param verdict [#call] the session's {Shell::Verdict}
           # @param stages [#executables] the ladder's classifier factory, which
@@ -108,7 +118,7 @@ module Lain
           #   `Tools::Bash::ShellRuns` reads them; the verdict alone by default
           # @param received [#call] `lent -> Hash`, the env a child handed the worker's env holds, beside lain's
           #   own lend (`Exec::ChildEnv#received_unlent`); the worker's env as it is by default
-          def initialize(verdict:, stages:, faults: IGNORED, runs: NoReader, received: AS_LENT)
+          def initialize(verdict:, stages:, faults: Faults::IGNORED, runs: NoReader, received: AS_LENT)
             @verdict = verdict
             @stages = stages
             @faults = faults
@@ -134,7 +144,7 @@ module Lain
             decision = parsed ? @verdict.of(parsed) : @verdict.call(command)
             decision.allow? ? Facts.new(@stages.executables(decision.term, cwd)) : unresolved(command)
           rescue StandardError => e
-            faulted(e, tool_use_id)
+            Faults.tell(@faults, e, tool_use_id)
             unresolved(command)
           end
 
@@ -167,14 +177,127 @@ module Lain
           def reading(program, file) = Shell::Executable.new(**program.to_h, run_files: [*program.run_files, file])
 
           def unresolved(command) = Facts.new([Shell::Executable.unresolved(command)])
+        end
+
+        # Where a builder tells why a stage could not be resolved, so a resolver bug reads apart from a doubt.
+        module Faults
+          RULE = "judge facts"
+          TOOL = "bash"
+          IGNORED = ->(_fault, tool_use_id:) {}
 
           # Evidence about the facts must never cost the call.
-          def faulted(error, tool_use_id)
-            fault = Escalation::Faults::Broken.of(Ladder::Fault.for(rung: FAULT_RULE, error:), tool: TOOL)
-            @faults.call(fault, tool_use_id:)
+          #
+          # @param faults [#call] `(fault, tool_use_id:)`
+          # @param error [StandardError]
+          # @param tool_use_id [String, nil]
+          # @return [void]
+          def self.tell(faults, error, tool_use_id)
+            faults.call(Escalation::Faults::Broken.of(Ladder::Fault.for(rung: RULE, error:), tool: TOOL), tool_use_id:)
           rescue StandardError
             nil
           end
+        end
+        private_constant :Faults
+
+        Script = Data.define(:interpreter, :body)
+
+        # The code a lone `INTERP -` stage reads from a heredoc whose delimiter
+        # is quoted, so bash expands nothing in it and the body is the script
+        # exactly. Read off the whole command or not at all: one stage, its
+        # heredoc, nothing after its end line, and no more than the parse reads
+        # (`Shell::Parse::MAX_BYTES`). A `<<-` heredoc is never read, since bash
+        # strips its tabs and runs another script than the one shown; nor is a
+        # body holding anything but printable ASCII, a tab and a line break,
+        # since a human reading the parked row may see nothing where the rest
+        # sits. Its secret-shaped regions are masked as a read's are.
+        #
+        # @!attribute [r] interpreter
+        #   @return [String] the program word, one of {INTERPRETERS}
+        # @!attribute [r] body
+        #   @return [String] the script, its secret-shaped regions masked
+        class Script
+          INTERPRETERS = %w[python3 python ruby node perl sh bash].freeze
+          # The quoted delimiter here only rejects early; `Shell::Named::Walk#literal_heredoc?` is what holds the rule.
+          OPENING = /\A(?<interpreter>\w+)[ \t]+-[ \t]+<<[ \t]*(?:'\w+'|"\w+"|\\\w+)[ \t]*\z/
+          SHOWN = /\A[\x20-\x7E\t\n]*\z/
+          LONE_DASH = ["-"].freeze
+          private_constant :OPENING, :SHOWN, :LONE_DASH
+
+          def initialize(interpreter:, body:)
+            super(interpreter: -interpreter.to_s, body: -body.to_s)
+          end
+
+          # @param command [Object] as the model sent it
+          # @return [Script, nil] nil for any command that is not exactly such a script
+          def self.of(command)
+            return unless command.is_a?(String) && command.valid_encoding?
+
+            interpreter = command.lines.first.to_s.chomp[OPENING, :interpreter]
+            return unless INTERPRETERS.include?(interpreter)
+
+            parse = Shell::Parse.new.call(command)
+            body = lines_before_end(parse)
+            new(interpreter:, body: Redaction.text(body)) if body&.match?(SHOWN) && lone?(parse, interpreter)
+          end
+
+          def self.lines_before_end(parse) = parse.heredocs.first&.then { _1.lines[...-1].join("\n") }
+
+          # The grammar leaves the `-` uncovered, so once that is the only byte
+          # it left, the walk's own heredoc check decides whether the body is literal.
+          def self.lone?(parse, interpreter)
+            parse.stages.map(&:argv) == [[interpreter]] && parse.compounds.empty? && parse.redirects.empty? &&
+              parse.uncovered.map { parse.source.byteslice(_1) } == LONE_DASH &&
+              !Shell::Named.stages(parse.with(uncovered: []), cwd: File::SEPARATOR, home: nil).nil?
+          end
+          private_class_method :lines_before_end, :lone?
+        end
+
+        # The facts of a short script a lone interpreter reads from a quoted
+        # heredoc: the interpreter, resolved where the call runs, and the
+        # script. A session that lends the interpreter a variable that loads
+        # code bars it, as `Tools::Bash::ShellRuns` bars any stage then.
+        class Scripted
+          AS_LENT = ->(lent) { lent }
+          # The resolver leaves an interpreter fed stdin unresolved, since it cannot tell what that runs; here the
+          # script is told as a fact of its own, so the program is resolved as a stage that reads no script.
+          NO_SCRIPT = "--version"
+          private_constant :AS_LENT, :NO_SCRIPT
+
+          # @param stages [#executables, #environment] the ladder's classifier factory
+          # @param faults [#call] `(fault, tool_use_id:)`, as on {Resolving}
+          # @param received [#call] `lent -> Hash`, as on {Resolving}
+          def initialize(stages:, faults: Faults::IGNORED, received: AS_LENT)
+            @stages = stages
+            @faults = faults
+            @received = received
+            freeze
+          end
+
+          # @return [Boolean] true: a short quoted script may be weighed on these facts
+          def routes? = true
+
+          # @param command [String]
+          # @param cwd [String] absolute; where the command runs
+          # @param tool_use_id [String, nil] the call's, so a fault joins its ruling
+          # @param script [Script, nil] the command's, when the caller has already read it
+          # @return [Facts] unresolved for a command that is no such script, or whose interpreter cannot be resolved
+          def call(command, cwd, tool_use_id: nil, script: Script.of(command), **)
+            return unresolved(command) unless script
+
+            Facts.new([*lent, *@stages.executables(Shell::Term.of([script.interpreter, NO_SCRIPT]), cwd)], script:)
+          rescue StandardError => e
+            Faults.tell(@faults, e, tool_use_id)
+            unresolved(command)
+          end
+
+          private
+
+          def lent
+            runs = Tools::Bash::ShellRuns
+            runs.lends_code?(@received.call(@stages.environment)) ? [runs::SESSION_ENV.executable] : []
+          end
+
+          def unresolved(command) = Facts.new([Shell::Executable.unresolved(command)])
         end
 
         # The words of a session that does not read them, so the verdict alone names the stages.

@@ -74,11 +74,14 @@ module Lain
       # @param barred [Boolean] whether the session barred the command from automatic approval
       # @param env [Hash{String=>String}] the environment the call runs with
       # @param opaque [Boolean] whether a call whose paths cannot be named is weighed on the paths it did name
+      # @param script [#call, nil] `Judge::Facts::Script -> Judge::Facts`, asked instead of `facts` for a short
+      #   quoted interpreter heredoc under the workspace masks, with the script read; nil where no route reads one
       # @return [Weighable, Unweighable]
-      def self.of(effect, bounds:, named:, facts:, masks:, verdict:, barred: false, env: {}, opaque: false)
+      def self.of(effect, bounds:, named:, facts:, masks:, verdict:, barred: false, env: {}, opaque: false,
+                  script: nil)
         return Unweighable.new(reason: :barred) if barred
 
-        Weighing.new(bounds:, masks:, verdict:, env:, opaque:).call(effect, named, facts)
+        Weighing.new(bounds:, masks:, verdict:, env:, opaque:).call(effect, named, facts, script)
       end
 
       # Whether a git command prints only history the output mask was read
@@ -243,7 +246,11 @@ module Lain
           @verdicts = Hash.new { |known, path| known[path] = verdict.call(path) }
         end
 
-        def call(effect, named, facts)
+        # A short quoted script stays opaque to the gate and the disclosure, since its body reads files no
+        # word names; only the judge is shown it, and only under the masks.
+        def call(effect, named, facts, script = nil)
+          read = script && script_in(effect)
+          return walked(effect, named, -> { script.call(read) }) if read
           return Unweighable.new(reason: :opaque) if named.opaque? && !@opaque
           return Unweighable.new(reason: :below_top) if named.paths.any? { below_top?(_1) }
 
@@ -262,6 +269,8 @@ module Lain
           resolved = facts.call
           barred(resolved) || weighed(effect, walking.zip(reached), resolved, history: history.any?, own:)
         end
+
+        def script_in(effect) = (Judge::Facts::Script.of(command_of(effect)) if @masks.on?)
 
         def barred(facts) = (Unweighable.new(reason: :barred, details: facts.bar) unless facts.bar.empty?)
 

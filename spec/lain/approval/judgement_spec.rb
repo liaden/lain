@@ -195,6 +195,31 @@ RSpec.describe Lain::Approval::Judgement, :seam do
       expect(judged(opaque, opaque: true, facts: -> { facts })).to eq(described_class::Weighable.new(facts:))
     end
 
+    describe "that is a short script an interpreter reads from a quoted heredoc" do
+      let(:script) { "python3 - <<'EOF'\nprint(1)\nEOF" }
+      let(:told) { Lain::Approval::Judge::Facts.new([], script: Lain::Approval::Judge::Facts::Script.of(script)) }
+
+      it "is weighed on the script's facts under the workspace masks, though the opaque route is closed" do
+        unasked = -> { raise "asked for the call's facts" }
+
+        judgement = judged(script, masks: masking, facts: unasked, script: ->(_script) { told })
+
+        expect(judgement).to eq(described_class::Weighable.new(facts: told))
+      end
+
+      it "is not weighed when no sandbox masks what it runs, or no route reads scripts" do
+        expect([judged(script, script: ->(_script) { told }), judged(script, masks: masking)])
+          .to eq([described_class::Unweighable.new(reason: :opaque)] * 2)
+      end
+
+      it "is not weighed as a script when its delimiter is unquoted" do
+        unasked = ->(_script) { raise "asked for a script" }
+
+        expect(judged("python3 - <<EOF\nprint(1)\nEOF", masks: masking, script: unasked))
+          .to eq(described_class::Unweighable.new(reason: :opaque))
+      end
+    end
+
     it "is still held to every path it did name" do
       expect(judged("cat #{root}/.env $(ls src)", opaque: true))
         .to eq(described_class::Unweighable.new(reason: :protected_target, details: [File.join(root, ".env")]))

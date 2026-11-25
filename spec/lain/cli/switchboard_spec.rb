@@ -158,6 +158,46 @@ RSpec.describe Lain::CLI::Switchboard do
     end
   end
 
+  describe "a short script an interpreter reads from a quoted heredoc, under auto approval", :seam do
+    around do |example|
+      skip "needs /usr/bin/python3" unless File.executable?("/usr/bin/python3")
+      Dir.mktmpdir("lain-switchboard-script") do |dir|
+        @home = File.realpath(dir)
+        FileUtils.mkdir_p(File.join(@home, "project"))
+        example.run
+      end
+    end
+
+    let(:root) { File.join(@home, "project") }
+    let(:env) { Lain::WorkerEnv.new(cwd: root, env: { "PATH" => "/usr/bin" }) }
+    let(:classifiers) do
+      resolver = Lain::Shell::Executable::Resolver.new(root:, fresh: Lain::Shell::Executable::Resolver::NeverFresh,
+                                                       host_env: {})
+      Lain::CLI::Wiring::BoardBuild::Classifiers.new(home: @home, cwd: root, root:, resolver:, worker_env: env)
+    end
+    let(:body) { "a = 6\nb = 7\nprint(a * b)" }
+
+    it "reaches the judge with its body under the script fact, with judge facts and the opaque route off" do
+      told = []
+      policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: root, root:),
+                                             home: @home, root:)
+      masks = Lain::Approval::Judgement::Masking.new(Struct.new(:masks).new([]))
+      board = switchboard(sensitivity: policy, approval: :auto, attended: false, classifiers:, masks:,
+                          arms: Lain::CLI::Arms::DEFAULT,
+                          judge: ->(place:, **) { told.push(place.facts.to_s).then { :approve } })
+      script = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "python3 - <<'EOF'\n#{body}\nEOF" },
+                                                           "tu_1")
+
+      ruling = Sync { board.policy_switch.rule(script, Lain::Session.new(worker_env: env)) }
+
+      expect([Lain::CLI::Arms::DEFAULT.judge_facts?, Lain::CLI::Arms::DEFAULT.judge_opaque?]).to eq([false, false])
+      expect(ruling.verdict).to eq(:allow)
+      expect(told.sole.lines.map(&:chomp))
+        .to include(format(Lain::Approval::Judge::Facts::SCRIPT, interpreter: "python3"),
+                    *body.lines.map { "| #{_1.chomp}" })
+    end
+  end
+
   def layout_run = Lain::Middleware::GuardTestLayout::Run.undeclared
 
   def gated_call = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "ls" }, "tu_1")

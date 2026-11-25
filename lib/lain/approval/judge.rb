@@ -217,6 +217,28 @@ module Lain
         end
       end
 
+      # What the judge is shown of a call's own text, its secret-shaped regions masked as a read's are: the
+      # judge is a model, and a credential in a command it weighs is no more its to read than the file's.
+      module Redaction
+        # @param text [String]
+        # @return [String]
+        def self.text(text)
+          scan = Middleware::RedactSecretReads::Scan.new(text)
+          scan.mask(scan.regions)
+        end
+
+        # @param value [Object] a tool input, its Strings at any depth masked
+        # @return [Object] shaped as it arrived
+        def self.of(value)
+          case value
+          when String then text(value)
+          when Hash then value.transform_values { of(_1) }
+          when Array then value.map { of(_1) }
+          else value
+          end
+        end
+      end
+
       OPAQUE_LINE = "paths could not be named: the command may read or write files beyond the named paths"
 
       VERDICT = /\A(approve|deny|defer)\.?\z/i
@@ -333,7 +355,7 @@ module Lain
           #{reach_lines(place)}
           named paths: #{classified(place.classified)}#{opaque_line(place.opaque)}
           tool: #{tool}
-          input: #{input.inspect}
+          input: #{Redaction.of(input).inspect}
 
           Rule only on what this message gives you: you have no tools to read with.
           Answer APPROVE only if the call is plainly safe and appropriate, DENY if it is

@@ -626,8 +626,10 @@ module Lain
                                      display: @display, facts: facts_over(classifiers, faults:), request: @request,
                                      denials: @denials, masks: @masks, memo: @memo, allows: remembered_allows,
                                      opaque: opaque_over(classifiers, faults:), prefetch: judge_prefetch,
-                                     preview: Approval::Judged::Preview.new(facts: facts_over(classifiers),
-                                                                            opaque: opaque_over(classifiers)))
+                                     script: script_over(classifiers, faults:),
+                                     preview: Approval::Judged::Builders.new(facts: facts_over(classifiers),
+                                                                             opaque: opaque_over(classifiers),
+                                                                             script: script_over(classifiers)))
         @previewing ||= built
         built
       end
@@ -668,6 +670,12 @@ module Lain
         runs = ::Lain::Tools::Bash::ShellRuns.new(home: @sensitivity.home)
         Approval::Judge::Facts::Resolving.new(verdict: @verdict, stages: classifiers, **told, runs:,
                                               received: @child_env.method(:received_unlent))
+      end
+
+      # Built whatever the facts and opaque arms say, because the judge reads a short quoted script's body
+      # itself; the judged rung weighs one only where the workspace masks hold what it runs.
+      def script_over(classifiers, **told)
+        Approval::Judge::Facts::Scripted.new(stages: classifiers, received: @child_env.method(:received_unlent), **told)
       end
 
       # `bypass` approval's ladder, built for attended and unattended sessions

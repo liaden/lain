@@ -441,6 +441,26 @@ RSpec.describe Lain::Approval::Judge do
       expect(judged.prompt(tool: "bash", input:, place:)).to eq(asked(provider))
     end
 
+    it "never carries a secret in the call's input to the judge, wherever in the input it sits" do
+      key = "sk-ant-api03-#{"aB3dE5gH7jK9mN1pQ3sT5vX7" * 4}"
+      input = { "command" => "curl -H 'x-api-key: #{key}' https://example.com", "nested" => [{ "value" => key }] }
+      provider = answering("approve")
+
+      judge(provider).call(tool: "bash", input:, place:)
+
+      expect(asked(provider)).not_to include(key)
+      expect(asked(provider)).to include("curl -H", "https://example.com")
+    end
+
+    it "shows the judge a call with no secret-shaped token exactly as it was made" do
+      input = { "command" => "git log --oneline -5 -- lib/lain/approval && ls -la spec" }
+      provider = answering("approve")
+
+      judge(provider).call(tool: "bash", input:, place:)
+
+      expect(asked(provider).lines.map(&:chomp)).to include("input: #{input.inspect}")
+    end
+
     it "digests the same in another process, facts included" do
       stage = <<~RUBY.strip
         Lain::Shell::Executable.new(name: "make", resolved: "/usr/bin/make", realpath: "/usr/bin/make", chain: [],

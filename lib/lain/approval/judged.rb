@@ -220,8 +220,11 @@ module Lain
         def with(**changes) = changes.empty? ? self : self.class.new(digests: @digests, **to_h, **changes)
       end
 
-      # The fact builders a previewed call is resolved with.
-      Preview = Data.define(:facts, :opaque)
+      # The fact builders a call is resolved with: for a call whose paths were named, for one whose paths cannot
+      # be, and for a short quoted interpreter heredoc.
+      Builders = Data.define(:facts, :opaque, :script) do
+        def initialize(facts:, opaque:, script: Judge::Facts::Unrouted) = super
+      end
 
       # @param judge [#call] answers `:approve`, `:deny`, `:defer` or `:fault` (`Judge`)
       # @param policy [Sensitivity::Policy] what decides whether a call's path may be judged
@@ -239,22 +242,23 @@ module Lain
       #   named, which it is weighed on under the workspace masks; never weighed by default
       # @param prefetch [JudgePrefetch, JudgePrefetch::NONE] where a verdict asked for ahead of the call's turn is
       #   taken from; none by default
-      # @param preview [Preview] the facts for a call previewed ahead of its turn, which must tell no fault of
+      # @param script [Judge::Facts::Scripted, Judge::Facts::Unrouted] the facts of a short quoted interpreter
+      #   heredoc, which it is weighed on under the workspace masks whatever `facts` and `opaque` are; never by default
+      # @param preview [Builders] the facts for a call previewed ahead of its turn, which must tell no fault of
       #   its own, since the call's turn resolves the same facts again and tells it; the live ones by default
       def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
                      masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
                      opaque: Judge::Facts::Unrouted, prefetch: JudgePrefetch::NONE,
-                     preview: Preview.new(facts:, opaque:))
-        @prefetch = prefetch
+                     script: Judge::Facts::Unrouted, preview: Builders.new(facts:, opaque:, script:))
+        @builders = Builders.new(facts:, opaque:, script:)
         @preview = preview
+        @prefetch = prefetch
         @judge = judge
-        @opaque = opaque
         @allows = allows
         @memo = memo
         @masks = masks
         @denials = denials
-        @facts = facts
         @request = request
         @display = display
         @policy = policy
@@ -286,7 +290,7 @@ module Lain
       # @param context [Object, nil] as {#call} reads it
       # @return [JudgePrefetch::Inquiry, nil]
       def inquiry(effect, context)
-        case judgement_of(effect, context, builder: @preview.facts, opaque_builder: @preview.opaque)
+        case judgement_of(effect, context, @preview)
         in Judgement::Weighable(facts:) then inquiry_over(effect, context, facts)
         else nil
         end
@@ -305,13 +309,18 @@ module Lain
                                    ask: -> { asked(effect, place) })
       end
 
-      def judgement_of(effect, context, builder: @facts, opaque_builder: @opaque)
+      def judgement_of(effect, context, builders = @builders)
         named = named_in(effect, context)
         Judgement.of(effect, bounds: held_to(context), named:,
-                             facts: -> { facts_for(effect, context, named.opaque? ? opaque_builder : builder) },
-                             masks: @masks, opaque: opaque_builder.routes? && @masks.on?,
+                             facts: -> { facts_for(effect, context, named.opaque? ? builders.opaque : builders.facts) },
+                             masks: @masks, opaque: builders.opaque.routes? && @masks.on?,
                              verdict: ->(path) { verdict_on(path, context) }, barred: Escalation.barred?(context),
-                             env: ::Lain::Session.worker_env_of(context).env)
+                             env: ::Lain::Session.worker_env_of(context).env,
+                             script: script_of(effect, context, builders))
+      end
+
+      def script_of(effect, context, builders)
+        ->(script) { facts_for(effect, context, builders.script, script:) } if builders.script.routes?
       end
 
       def why(unweighed)
@@ -499,13 +508,13 @@ module Lain
 
       def outside_of?(held, path, writes, cwd) = writes ? held.writes_outside?(path, cwd:) : held.outside?(path, cwd:)
 
-      def facts_for(effect, context, builder = @facts)
+      def facts_for(effect, context, builder = @builders.facts, **read)
         command = command_in(effect.input)
         cwd = command_cwd(effect, context)
         return Judge::Facts::NONE unless effect.name == BASH && command.is_a?(String) && cwd
 
         builder.call(command, cwd, tool_use_id: effect.tool_use_id,
-                                   parsed: ::Lain::Middleware::ParsedCommand.carried(command, context))
+                                   parsed: ::Lain::Middleware::ParsedCommand.carried(command, context), **read)
       end
 
       # @return [Array<Array(String, Boolean)>] each path, and whether the call writes it

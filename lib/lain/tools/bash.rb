@@ -1245,9 +1245,23 @@ module Lain
           shell = ->(argv) { shell_file(yield(argv)) }
           reading = Reading.new(reports_unread: true, shell:, budget: Budget.new(READ_BYTES))
           entries = settled(read(source, DEPTH, reading))
-          entries = [SESSION_ENV, *entries] if lends_code?(env.call)
+          entries = [SESSION_ENV, *entries] if ShellRuns.lends_code?(env.call)
           entries.map { |entry| entry.is_a?(Unread) ? entry.executable : resolved_stage(entry) { yield _1 } }
         end
+
+        # A name past the kept set reached the child on purpose, through a project's pass list, and nothing says
+        # what reads it; a kept one that loads code is barred by name. The kept toolchain names (GEM_*, MISE_*,
+        # CARGO_HOME, RUSTUP_HOME, XDG_*, HOME) pass: they are the user's own environment, fixed at launch, and
+        # the model cannot set them in a call. Lain's own lend is left out before this reads the env.
+        #
+        # @param received [Hash{String=>String, nil}] what the call's commands are lent
+        # @return [Boolean] whether any of it may load code before the command's own words run
+        def self.lends_code?(received)
+          received.any? { |name, value| !Exec::ChildEnv::KEEP.match?(name) || loader?(name, value) }
+        end
+
+        def self.loader?(name, value) = LOADER_ENV.include?(name) && !value.to_s.empty?
+        private_class_method :loader?
 
         private
 
@@ -1258,16 +1272,6 @@ module Lain
           stages = parse.stages.flat_map { stage(_1.argv, depth, reading) }
           [*unread_in(parse, depth, reading), *stages, *(depth.zero? ? [] : substituted(source, depth - 1, reading))]
         end
-
-        # A name past the kept set reached the child on purpose, through a project's pass list, and nothing says
-        # what reads it; a kept one that loads code is barred by name. The kept toolchain names (GEM_*, MISE_*,
-        # CARGO_HOME, RUSTUP_HOME, XDG_*, HOME) pass: they are the user's own environment, fixed at launch, and
-        # the model cannot set them in a call. Lain's own lend is left out before this reads the env.
-        def lends_code?(received)
-          received.any? { |name, value| !Exec::ChildEnv::KEEP.match?(name) || loader?(name, value) }
-        end
-
-        def loader?(name, value) = LOADER_ENV.include?(name) && !value.to_s.empty?
 
         def resolved_stage(run)
           argv = run.argv
