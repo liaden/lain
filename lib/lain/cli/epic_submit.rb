@@ -9,14 +9,14 @@ module Lain
     # gate, and report the verdict.
     #
     # Everything here is assembly: this class picks the epic, reads the artifact,
-    # wires {Epic::Submission}, {Lain::Epic::Gate::Policies},
+    # wires {Epic::Submission}, `Lain::Epic::Gate::Policies`,
     # {Lain::Epic::Gate}, {Lain::Epic::Gate::Policy::Boundary} and
     # {Epic::Scribe} together, and turns what comes back into a String. It prints
     # nothing.
     #
     # == Wiring is resolved before anything is decided
     #
-    # {Lain::Epic::Gate::Policies.for_all} resolves EVERY stage's policy, not just
+    # `Lain::Epic::Gate::Policies.for_all` resolves EVERY stage's policy, not just
     # the one being submitted, which is what makes an unbuildable policy a startup
     # refusal naming the stage, the policy and the seam, rather than a
     # NoMethodError on the first overnight gate with nobody watching.
@@ -452,7 +452,7 @@ module Lain
         #   digest; an adjudicator's evidence note is judge-side text and is not shown
         def reason(digest)
           decision = latest(digest)
-          decision.reason if decision&.answered_by == Prompt::SURFACE || decision&.held?
+          decision.reason if EpicQueue.human?(decision&.answered_by) || decision&.held?
         end
 
         # @param digest [String] the submitted artifact's address
@@ -1153,7 +1153,7 @@ module Lain
       # policy spends no tokens, so a session that adjudicates nothing never
       # constructs a provider and never needs a key, while one that does is
       # refused for a missing key at wiring -- the same moment
-      # {Lain::Epic::Gate::Policies.for_all} refuses everything else.
+      # `Lain::Epic::Gate::Policies.for_all` refuses everything else.
       #
       # Every constant is root-qualified: this sits inside {CLI}, whose own
       # classes shadow several top-level names.

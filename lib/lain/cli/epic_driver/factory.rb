@@ -175,9 +175,7 @@ module Lain
             Lain::Epic::SignoffQueue::Partition.new(epic_slug: @slug, stage: "implementation", issue_id:)
           end
 
-          def address(issue_id, sha)
-            Lain::Epic::Submission.implementation(slug: @slug, issue_id:, digest: sha).digest
-          end
+          def address(issue_id, sha) = Lain::Epic::Submission.implementation_address(slug: @slug, issue_id:, sha:)
         end
 
         # The landing queue, as the run drives it -- and the only thing in the
@@ -668,7 +666,8 @@ module Lain
           IssueActor.new(slug:, supervisor: fleet, subagent: @toolset_build.method(:epic_subagent),
                          tests: issue_tests(layout), renderer: @library.renderer, home: @mount.home,
                          plan: ->(issue_id) { submit.ensure_plan_approved!(issue_id, slug) },
-                         repo_root: @root, lanes: child_lanes, aside: isolation)
+                         repo_root: @root, lanes: child_lanes, aside: isolation,
+                         ruling: IssueActor::LastRuling.new(slug:, journals: method(:signoffs)))
         end
 
         def issue_tests(layout)

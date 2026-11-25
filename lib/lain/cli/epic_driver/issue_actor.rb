@@ -227,13 +227,70 @@ module Lain
           def self.hold_earlier_work(*, **) = []
         end
 
+        # A human's deny or hold on an issue's implementation gate. `ruled_on` is the commit it ruled on
+        # when `anchored`, else the gate's own address, which no earlier attempt's anchor matched.
+        Ruling = Data.define(:word, :stage, :ruled_on, :anchored, :reason) do
+          def ruled_on_label = anchored ? "`#{ruled_on}`" : "gate address `#{ruled_on}`"
+        end
+
+        # The most of a ruling's reason a brief quotes: a note has no bound upstream, and a brief is a prompt.
+        MAX_QUOTE = 2_000
+
+        # A launch with no sign-off record to read.
+        module Unruled
+          def self.call(_issue_id, **) = nil
+        end
+
+        # The human's last ruling on each issue's implementation gate, read through the `Epic::Signoff`
+        # fold the gate itself reads. Folded afresh for every brief, so a ruling made from the CLI while
+        # the run goes on reaches an issue launched after it. Only a human's decision is quoted: Ctrl-C,
+        # a silent window, the unattended asker and the adjudicator journal verdicts too.
+        class LastRuling
+          STAGE = "implementation"
+
+          # The phases a human ruling can leave; a parked draft or an approval asks nothing of the next attempt.
+          RULED = %i[denied held].freeze
+
+          # @param slug [String] the epic
+          # @param journals [#call] answers the project's sign-off records, as lines or parsed records
+          def initialize(slug:, journals:)
+            @slug = slug
+            @journals = journals
+          end
+
+          # @param issue_id [String]
+          # @param shas [Array<String>] the commits earlier attempts anchored
+          # @return [Ruling, nil] the newest human hold or deny while the gate stands denied or held
+          def call(issue_id, shas:)
+            signoff = Lain::Epic::Signoff.from_journal(@journals.call)
+            partition = Lain::Epic::SignoffQueue::Partition.new(epic_slug: @slug, stage: STAGE, issue_id:)
+            return unless RULED.include?(signoff.view(partition, current: nil).phase)
+
+            decided = signoff.newest_decision(partition) { human?(_1) }
+            ruling(issue_id, decided, shas) unless decided.nil? || decided.verdict.approved?
+          end
+
+          private
+
+          def human?(decision) = Lain::CLI::EpicQueue.human?(decision.answered_by)
+
+          def ruling(issue_id, decided, shas)
+            sha = shas.find { |each| address(issue_id, each) == decided.digest }
+            Ruling.new(word: decided.verdict.held? ? "held" : "denied", stage: STAGE, ruled_on: sha || decided.digest,
+                       anchored: !sha.nil?, reason: decided.verdict.note.to_s)
+          end
+
+          def address(issue_id, sha) = Lain::Epic::Submission.implementation_address(slug: @slug, issue_id:, sha:)
+        end
+
         # What the actor is seeded with: the skill that runs a plan, then this
         # issue's own contract -- the issue as it was approved, the failing
         # tests it must turn green, where an earlier attempt's work was kept,
         # and where its work has to end up.
-        Brief = Data.define(:renderer, :slug, :view, :cut, :tests, :earlier) do
+        Brief = Data.define(:renderer, :slug, :view, :cut, :tests, :earlier, :ruling) do
           def to_s
-            [renderer.render(SKILL), carrying, *earlier_work, viewed, tests.briefed(self), settling].join("\n\n")
+            [renderer.render(SKILL), carrying, *ruled, *earlier_work, viewed, tests.briefed(self), settling]
+              .join("\n\n")
           end
 
           def working_branch = Lain::Isolation::WorkingBranch.epic_name(slug)
@@ -278,6 +335,31 @@ module Lain
 
             "Your checkout stands on `#{branch}`, reused as an earlier run left it at `#{cut.stood_at}` rather " \
               "than cut from the tip of `#{working_branch}`."
+          end
+
+          # Quoted, up to a bound, because the reason is the human's instruction to this attempt.
+          def ruled
+            return [] if ruling.nil?
+
+            [<<~SECTION.strip]
+              ## The human's last gate ruling
+
+              A human #{ruling.word} this issue's #{ruling.stage} gate on #{ruling.ruled_on_label}#{ruling_reason}
+
+              This attempt answers that ruling: do what it asks, and say in your last answer how you did.
+            SECTION
+          end
+
+          def ruling_reason
+            reason = ruling.reason.strip
+            return ", and gave no reason." if reason.empty?
+
+            quoted = reason[0, MAX_QUOTE].lines.map { "> #{_1}".rstrip }.join("\n")
+            ", saying:\n\n#{quoted}#{cut_from(reason)}"
+          end
+
+          def cut_from(reason)
+            reason.size > MAX_QUOTE ? "\n\nThe quote is cut at #{MAX_QUOTE} of its #{reason.size} characters." : ""
           end
 
           def earlier_work
@@ -358,9 +440,10 @@ module Lain
         # @param user_home [String] what a `~` in the issue's References names
         # @param aside [#hold_earlier_work] the supervisor's backend, naming the
         #   earlier attempt's checkout it holds for a lease to read
+        # @param ruling [#call] `call(issue_id, shas:) -> Ruling or nil`, the human's last gate ruling
         def initialize(slug:, supervisor:, subagent:, tests:, renderer:, home:, plan:, repo_root:, lanes:,
                        shell_out_factory: Lain::Shell::Out.public_method(:new), user_home: Dir.home,
-                       aside: NothingAside)
+                       aside: NothingAside, ruling: Unruled)
           @slug = slug
           @supervisor = supervisor
           @subagent = subagent
@@ -373,6 +456,7 @@ module Lain
           @shell_out_factory = shell_out_factory
           @user_home = user_home
           @aside = aside
+          @ruling = ruling
         end
 
         # @param issue_id [String] the issue to launch
@@ -424,7 +508,7 @@ module Lain
             step = acceptance.red_step(@tests)
             red = step.call(criteria, worker_env, subject:, level:, since: held.from, lane:, name: view.issue.id)
             launched(worker_env, held, lane, view.issue.id, lent: [*view.lends(home: @user_home), *kept],
-                                                            prompt: brief(view, held, red, kept))
+                                                            prompt: brief(view, held, red, kept, earlier))
           end
           Launch.new(actor:, worker_id: lane, branch: held.branch.name, tests: red)
         end
@@ -500,8 +584,14 @@ module Lain
           @subagent.call(**@lanes.over(worker_env, branch.name), lane:, issue_id:, epic_slug: @slug)
         end
 
-        def brief(view, cut, red, earlier)
-          Brief.new(renderer: @renderer, slug: @slug, view:, cut:, tests: red, earlier:).to_s
+        def brief(view, cut, red, kept, earlier)
+          ruling = @ruling.call(view.issue.id, shas: anchored(earlier))
+          Brief.new(renderer: @renderer, slug: @slug, view:, cut:, tests: red, earlier: kept, ruling:).to_s
+        end
+
+        def anchored(lanes)
+          git = checkout(@repo_root)
+          lanes.filter_map { git.target(Lain::Isolation::Worktree::Handback::Naming.new(_1).ref) }
         end
       end
     end

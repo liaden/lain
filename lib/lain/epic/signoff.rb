@@ -12,22 +12,32 @@ module Lain
     # the order drafts were parked in, so each partition keeps its moves as well as where they
     # leave it, and {#combine} replays the newer half's moves on the older half's ledger.
     class Signoff < Journal::Projection
+      # One decision over one digest: the standing a settle leaves, and the shape {#newest_decision} answers.
+      #
       # @!attribute [r] digest
       #   @return [String] the artifact the verdict was over
       # @!attribute [r] verdict
-      #   @return [Approval::Verdict::Approve, Approval::Verdict::Deny]
-      Standing = Data.define(:digest, :verdict)
+      #   @return [Approval::Verdict::Approve, Approval::Verdict::Deny, Approval::Verdict::Hold]
+      # @!attribute [r] answered_by
+      #   @return [String, nil] the surface that answered; nil for a record that named none
+      Decision = Data.define(:digest, :verdict, :answered_by)
 
       Park = Data.define(:digest) do
         def onto(ledger) = ledger.parked_again(digest)
+
+        def decided = nil
       end
 
-      Settle = Data.define(:digest, :verdict) do
-        def onto(ledger) = ledger.settled(digest, verdict)
+      Settle = Data.define(:digest, :verdict, :answered_by) do
+        def onto(ledger) = ledger.settled(decided)
+
+        def decided = Decision.new(digest:, verdict:, answered_by:)
       end
 
-      Hold = Data.define(:digest) do
+      Hold = Data.define(:digest, :verdict, :answered_by) do
         def onto(ledger) = ledger.held_at(digest)
+
+        def decided = Decision.new(digest:, verdict:, answered_by:)
       end
 
       # One partition: its moves in order, the drafts still parked in park order, the drafts the
@@ -48,17 +58,16 @@ module Lain
           answered ? self : with(held: held | [digest])
         end
 
-        def settled(digest, verdict)
+        def settled(decision)
+          digest = decision.digest
           drafts = with(parked: parked - [digest], superseded: superseded - [digest], held: held - [digest])
-          return drafts.approving(digest, verdict, older_than(digest)) if verdict.approved?
+          return drafts.approving(decision, older_than(digest)) if decision.verdict.approved?
           return drafts if superseded.include?(digest)
 
-          drafts.with(standing: Standing.new(digest:, verdict:))
+          drafts.with(standing: decision)
         end
 
-        def approving(digest, verdict, older)
-          with(superseded: superseded | older, standing: Standing.new(digest:, verdict:))
-        end
+        def approving(decision, older) = with(superseded: superseded | older, standing: decision)
 
         def older_than(digest) = parked.take_while { _1 != digest }
       end
@@ -87,7 +96,7 @@ module Lain
         moved(fields)
       end
 
-      # @return [Array<SignoffQueue::Item>] every digest a human held, read through each partition's {GateView}
+      # @return [Array<SignoffQueue::Item>] every digest a human held, read through each partition's `GateView`
       def held_items
         state.keys.flat_map do |partition|
           view(partition, current: nil).held.map do |digest|
@@ -104,8 +113,19 @@ module Lain
       end
 
       # @param partition [SignoffQueue::Partition]
-      # @return [Standing, nil] nil where no decision has settled the partition
+      # @return [Decision, nil] nil where no decision has settled the partition
       def standing(partition) = state[partition]&.standing
+
+      # In record order, whatever the phase ranks first: a hold of one draft and a later deny of another
+      # both stand in the view, and only the order says which a human spoke last.
+      #
+      # @param partition [SignoffQueue::Partition]
+      # @yieldparam decision [Decision] one hold or settle, newest first
+      # @yieldreturn [Boolean] whether this is the decision asked for
+      # @return [Decision, nil] the newest hold or settle the block accepts
+      def newest_decision(partition, &accepts)
+        state.fetch(partition, Ledger.empty).moves.reverse_each.lazy.filter_map(&:decided).find(&accepts)
+      end
 
       # @param partition [SignoffQueue::Partition]
       # @param current [#to_s, nil] the artifact's digest as it stands now; nil where it is gone
@@ -149,9 +169,10 @@ module Lain
         verdict = GateDecision.verdict_in(fields)
         digest = fields["artifact_digest"].to_s
         SignoffQueue::Contracts::Item.check!(artifact_digest: digest)
-        return Hold.new(digest:) if verdict.held?
+        answered_by = fields["answered_by"]&.then { -_1.to_s }
+        return Hold.new(digest:, verdict:, answered_by:) if verdict.held?
 
-        GateDecision.deferred?(verdict) ? Park.new(digest:) : Settle.new(digest:, verdict:)
+        GateDecision.deferred?(verdict) ? Park.new(digest:) : Settle.new(digest:, verdict:, answered_by:)
       end
 
       def partition(fields)

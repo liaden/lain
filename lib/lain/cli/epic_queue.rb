@@ -57,6 +57,17 @@ module Lain
       # ({Lain::Epic::GateDecision}'s contract), both known here without asking.
       HUMAN = "human"
 
+      # The one answer to "did a person decide this": the desk's surface, and the phone's, which names its
+      # device after a colon. Ctrl-C, a silent window, the end of input and the judges each journal a name
+      # of their own.
+      #
+      # @param answered_by [#to_s, nil] a decision's surface
+      # @return [Boolean]
+      def self.human?(answered_by)
+        phone = Lain::Approval::RemoteSurface::SURFACE
+        [HUMAN, phone].include?(answered_by.to_s) || answered_by.to_s.start_with?("#{phone}:")
+      end
+
       # {Lain::Epic::Gate::Adjudicator::GateEvidence}'s discriminator. A literal
       # because that class ships no constant for it; a spec pins this string
       # against a real record's `#journal_type`, so the two cannot drift.

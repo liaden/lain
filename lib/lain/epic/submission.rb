@@ -370,6 +370,12 @@ module Lain
             changeset: digest, manual_commands:, procedure:, reviewer_reads:, diffstat:, outside_scope:, review_drift:)
       end
 
+      # @param slug [String] the epic
+      # @param issue_id [String]
+      # @param sha [String] the commit the gate is over
+      # @return [String] the address an implementation gate over that commit is decided at
+      def self.implementation_address(slug:, issue_id:, sha:) = implementation(slug:, issue_id:, digest: sha).digest
+
       def self.manual_said(commands)
         return "" if commands.nil?
 

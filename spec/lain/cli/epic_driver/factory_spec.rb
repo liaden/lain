@@ -529,6 +529,48 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       expect(asides).to contain_exactly(equal(factory.isolation))
     end
 
+    # A ruling made from the CLI sits in its own session file, and each brief folds the record afresh, so a
+    # deny made while the run goes on reaches an issue launched after it. It is on an issue the run does not
+    # launch, because the run's own hands-off gate would approve over it.
+    it "hands its issue actors the human's last gate ruling, folded afresh for each brief" do
+      write_epic([issue("a")])
+      approve_plan("a")
+      sha = git(repo, "rev-parse", "HEAD")
+      denied = lambda do |note|
+        File.open(File.join(paths.filing_dir(root: repo), "cli-deny.ndjson"), "a") do |io|
+          Lain::Journal.new(io:, clock: -> { "2026-01-02T00:00:00Z" })
+                       .record(Lain::Epic::GateDecision.new(
+                                 artifact_digest: Lain::Epic::Submission.implementation_address(slug: "demo",
+                                                                                                issue_id: "b", sha:),
+                                 epic_slug: "demo", stage: "implementation",
+                                 verdict: Lain::Approval::Verdict::Deny.new(note:), answered_by: "human",
+                                 policy: "signoff", latency: 0.0, issue_id: "b"
+                               ))
+        end
+      end
+      denied.call("too wide")
+      rulings = []
+      allow(Lain::CLI::EpicDriver::IssueActor).to receive(:new) do |supervisor:, ruling:, **|
+        rulings << ruling
+        FactorySpecActors.new(supervisor, log, repo)
+      end
+
+      factory_over(mount, record: chronicle).run(width: 1)
+      folds = 0
+      allow(Lain::Epic::Signoff).to receive(:from_journal).and_wrap_original do |original, *args|
+        folds += 1
+        original.call(*args)
+      end
+      first = rulings.first.call("b", shas: [sha])
+      denied.call("narrower now")
+      second = rulings.first.call("b", shas: [sha])
+
+      expect(rulings.size).to eq(1)
+      expect([first, second].map { [_1.word, _1.ruled_on, _1.reason] })
+        .to eq([["denied", sha, "too wide"], ["denied", sha, "narrower now"]])
+      expect(folds).to eq(2)
+    end
+
     # The lent ladder reaches the object that climbs it. Asserted over a real run
     # because the gate is wired per run: a derivation checked on its own passes
     # while nothing carries the answer this far.

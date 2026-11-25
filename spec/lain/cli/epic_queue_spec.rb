@@ -90,6 +90,14 @@ RSpec.describe Lain::CLI::EpicQueue do
   def refolded = Lain::Epic::SignoffQueue.from_journal(journal_records)
 
   # Scenario: the overnight queue still finds parked gates
+  describe ".human?" do
+    it "counts the desk and the phone, with or without its device, and nothing that merely starts alike" do
+      surfaces = ["human", "remote", "remote:pixel", "remotely", "timeout", "eof", nil]
+
+      expect(surfaces.map { described_class.human?(_1) }).to eq([true, true, true, false, false, false, false])
+    end
+  end
+
   describe "a gate the deferred policy parked overnight" do
     subject(:queue) { described_class.new(paths:, clock: -> { Time.now.utc + 3600 }, root:) }
 

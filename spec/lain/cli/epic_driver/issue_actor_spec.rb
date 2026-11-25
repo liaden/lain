@@ -1230,4 +1230,190 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       expect(git(repo, "rev-parse", "lain/issue/demo/a")).to eq(held)
     end
   end
+
+  # A relaunch after a human ruled on the gate from the CLI: the ruling sits in a session file of
+  # its own, over the first attempt's anchored commit, and the second attempt is briefed with it.
+  context "when a human ruled on the first attempt's implementation gate from the CLI" do
+    let(:reason) { "keep spike/ on spike/m0; land only docs/m0-findings.md" }
+    let(:verdicts) { Lain::Approval::Verdict }
+    let(:first_sha) { "1" * 40 }
+    let(:second_sha) { "2" * 40 }
+
+    def journals
+      -> { Lain::CLI::SessionJournals.of(paths, repo, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]).to_a }
+    end
+
+    def last_ruling = described_class::LastRuling.new(slug: "demo", journals:)
+
+    def ruled_actor(supervisor)
+      renderer = backend.library.renderer
+      described_class.new(slug: "demo", supervisor:, subagent: build.method(:epic_subagent), renderer:, home:, plan:,
+                          repo_root: repo, tests: red_step(renderer), lanes: child_lanes, ruling: last_ruling)
+    end
+
+    def anchored_first_attempt
+      ref = Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.a.1").ref
+      git(repo, "update-ref", ref, epic_tip)
+      epic_tip
+    end
+
+    def address(sha) = Lain::Epic::Submission.implementation_address(slug: "demo", issue_id: "a", sha:)
+
+    def ruled(verdict, sha, answered_by: "human", policy: "signoff")
+      decision = Lain::Epic::GateDecision.new(artifact_digest: address(sha), epic_slug: "demo", stage: "implementation",
+                                              verdict:, answered_by:, policy:, latency: 0.0, issue_id: "a")
+      File.open(File.join(paths.filing_dir(root: repo), "cli-ruling.ndjson"), "a") do |io|
+        Lain::Journal.new(io:, clock: -> { "2026-01-02T00:00:00Z" }).record(decision)
+      end
+    end
+
+    def relaunched_brief
+      supervising do |supervisor|
+        ruled_actor(supervisor).call("a", subject: "app/models/order.rb", acceptance: tested, attempt: 2)
+                               .actor.settle
+      end
+      first_prompt(provider.requests.last)
+    end
+
+    def ruling_section(brief) = brief[/^## The human's last gate ruling\n.*?(?=^## |\z)/m]
+
+    def ruling_of(shas: [first_sha, second_sha]) = last_ruling.call("a", shas:)
+
+    it "briefs the relaunch with the deny's reason whole, its stage and the sha it ruled on" do
+      sha = anchored_first_attempt
+      ruled(verdicts::Deny.new(note: reason), sha)
+
+      expect(ruling_section(relaunched_brief)).to include(reason, "implementation", "`#{sha}`", "denied")
+    end
+
+    it "briefs the relaunch with a hold's reason" do
+      sha = anchored_first_attempt
+      ruled(verdicts::Hold.new(note: reason), sha)
+
+      expect(ruling_section(relaunched_brief)).to include(reason, "implementation", sha, "held")
+    end
+
+    it "adds no ruling section once the gate is approved" do
+      sha = anchored_first_attempt
+      ruled(verdicts::Deny.new(note: reason), sha)
+      ruled(verdicts::Approve.new, sha)
+
+      expect(relaunched_brief).not_to include("## The human's last gate ruling", reason)
+    end
+
+    it "names the gate address when no earlier attempt's anchor is the commit it ruled on" do
+      ruled(verdicts::Deny.new(note: reason), first_sha)
+
+      expect(ruling_section(relaunched_brief)).to include("gate address `#{address(first_sha)}`")
+    end
+
+    # A blank reply at the gate's prompt denies, credited to the human, with no note.
+    it "says the human gave no reason, rather than quoting nothing" do
+      sha = anchored_first_attempt
+      ruled(verdicts::Deny.new, sha)
+
+      section = ruling_section(relaunched_brief)
+      expect(section).to include("gave no reason")
+      expect(section).not_to include("> ")
+    end
+
+    it "cuts an oversize reason to a bound, and says the quote was cut" do
+      sha = anchored_first_attempt
+      ruled(verdicts::Deny.new(note: "x" * 200_000), sha)
+
+      section = ruling_section(relaunched_brief)
+      expect(section.bytesize).to be < 5_000
+      expect(section).to include("cut")
+    end
+
+    it "quotes a deny a human gave from the phone, which names the device" do
+      ruled(verdicts::Deny.new(note: reason), first_sha, answered_by: "remote:pixel")
+
+      expect(ruling_of.to_h).to include(word: "denied", ruled_on: first_sha, reason:)
+    end
+
+    describe "a decision no human made" do
+      let(:gate) { Lain::Epic::Gate }
+
+      it "quotes no deny the end of input stood for" do
+        ruled(verdicts::Deny.new, first_sha, answered_by: Lain::Epic::GateReply::EOF, policy: gate::DEFAULT_POLICY)
+
+        expect(ruling_of).to be_nil
+      end
+
+      it "quotes no machine's deny of attempt 2 after a human approved attempt 1" do
+        ruled(verdicts::Approve.new, first_sha)
+        ruled(Lain::Approval::Silence::DENY.verdict(30), second_sha, answered_by: gate::TIMEOUT_SURFACE,
+                                                                     policy: gate::DEFAULT_POLICY)
+
+        expect(ruling_of).to be_nil
+      end
+
+      it "quotes no human deny of attempt 1 once a machine approved attempt 2" do
+        ruled(verdicts::Deny.new(note: reason), first_sha)
+        ruled(verdicts::Approve.new, second_sha, answered_by: gate::Adjudicator::SURFACE, policy: "adjudicated")
+
+        expect(ruling_of).to be_nil
+      end
+
+      it "quotes no Ctrl-C that ended the wait" do
+        ruled(verdicts::Deny.new(note: gate::INTERRUPTED_SURFACE), first_sha, answered_by: gate::INTERRUPTED_SURFACE,
+                                                                              policy: gate::DEFAULT_POLICY)
+
+        expect(ruling_of).to be_nil
+      end
+
+      it "quotes no hold a silent window wrote" do
+        ruled(Lain::Approval::Silence::HOLD.verdict(30), first_sha, answered_by: gate::TIMEOUT_SURFACE,
+                                                                    policy: gate::DEFAULT_POLICY)
+
+        expect(ruling_of).to be_nil
+      end
+
+      it "quotes no deny a silent window wrote" do
+        ruled(Lain::Approval::Silence::DENY.verdict(30), first_sha, answered_by: gate::TIMEOUT_SURFACE,
+                                                                    policy: gate::DEFAULT_POLICY)
+
+        expect(ruling_of).to be_nil
+      end
+
+      it "quotes no refusal the unattended asker gave, remedy and all" do
+        ruled(verdicts::Deny.new(note: "nobody is at the keyboard; add `gate :implementation, :hands_off`"), first_sha,
+              answered_by: Lain::Tools::AskHuman::Unattended::SURFACE, policy: gate::DEFAULT_POLICY)
+
+        expect(ruling_of).to be_nil
+      end
+
+      it "quotes no adjudicator's deny" do
+        ruled(verdicts::Deny.new, first_sha, answered_by: gate::Adjudicator::SURFACE, policy: "adjudicated")
+
+        expect(ruling_of).to be_nil
+      end
+    end
+
+    describe "which ruling is the human's last" do
+      it "answers a deny of attempt 2 made after a hold of attempt 1" do
+        ruled(verdicts::Hold.new(note: "wait for the schema"), first_sha)
+        ruled(verdicts::Deny.new(note: "attempt 2 is still too wide"), second_sha)
+
+        expect(ruling_of.to_h).to include(word: "denied", ruled_on: second_sha, reason: "attempt 2 is still too wide")
+      end
+
+      it "answers the newest of 3 holds, a re-hold of the first commit" do
+        ruled(verdicts::Hold.new(note: "first note on 1"), first_sha)
+        ruled(verdicts::Hold.new(note: "note on 2"), second_sha)
+        ruled(verdicts::Hold.new(note: "newest note, on 1"), first_sha)
+
+        expect(ruling_of.to_h).to include(word: "held", ruled_on: first_sha, reason: "newest note, on 1")
+      end
+
+      it "answers nothing while a newer attempt is parked over an older deny" do
+        ruled(verdicts::Deny.new(note: reason), first_sha)
+        ruled(Lain::Epic::GateDecision::Deferred.new, second_sha, answered_by: "policy",
+                                                                  policy: Lain::Epic::SignoffQueue::DEFERRED_POLICY)
+
+        expect(ruling_of).to be_nil
+      end
+    end
+  end
 end

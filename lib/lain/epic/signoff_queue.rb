@@ -52,7 +52,7 @@ module Lain
       DEFERRED_POLICY = "deferred"
 
       # How a human answering from `lain epic queue` reaches a verdict: no
-      # configurable policy, so no {Gate::Policies} row names it.
+      # configurable policy, so no `Gate::Policies` row names it.
       SIGNOFF_POLICY = "signoff"
 
       # The record type the fold reads (Journalable's discriminator for
@@ -61,7 +61,7 @@ module Lain
 
       # The closed set a journaled `policy` is read against: every configurable
       # gate policy, plus the human sign-off this queue is the queue for.
-      # DERIVED from {Gate::Policies}, never restated, so a policy added there
+      # DERIVED from `Gate::Policies`, never restated, so a policy added there
       # is in this set without a second edit that could be missed.
       #
       # @return [Array<String>] every configurable policy, and the human sign-off
@@ -302,7 +302,7 @@ module Lain
       # @param epic_slug [#to_s] the epic asked about
       # @param stage [#to_s] the stage asked about
       # @param issue_id [String, nil] the issue, for an issue-scoped stage
-      # @return [Signoff::Standing, nil] the partition's newest settling verdict
+      # @return [Signoff::Decision, nil] the partition's newest settling verdict
       #   and its digest, or nil where nothing settled it
       def standing(epic_slug, stage, issue_id: nil) = @signoff.standing(Partition.new(epic_slug:, stage:, issue_id:))
 
@@ -342,7 +342,7 @@ module Lain
       # for a live caller, and a journal gets one line naming the record.
       #
       # @param entries [Enumerable<Hash, String>] journal lines or records; foreign
-      #   lines are skipped by {Journal.records}, as every reader here does
+      #   lines are skipped by `Journal.records`, as every reader here does
       # @raise [UnreadableRecord] naming the record and the field it lacks
       def self.from_journal(entries)
         Journal.records(entries, type: JOURNAL_TYPE).each_with_object(new) do |record, queue|

@@ -106,9 +106,22 @@ RSpec.describe Lain::Epic::Signoff do
   it "answers the newest decision of a partition" do
     signoff = described_class.over([decided.call(verdicts::Approve.new), decided.call(verdicts::Deny.new)])
 
-    expect(signoff.standing(issue_a)).to eq(described_class::Standing.new(digest: "blake3:d1",
-                                                                          verdict: verdicts::Deny.new))
+    expect(signoff.standing(issue_a)).to eq(described_class::Decision.new(digest: "blake3:d1",
+                                                                          verdict: verdicts::Deny.new,
+                                                                          answered_by: "signoff"))
     expect(signoff.approved?(issue_a, "blake3:d1")).to be(false)
+  end
+
+  it "answers the newest hold or settle a caller accepts, in record order rather than the phase's rank" do
+    signoff = described_class.over([decided.call(verdicts::Hold.new(note: "wait"), digest: "blake3:v1"),
+                                    decided.call(verdicts::Deny.new(note: "too wide"), digest: "blake3:v2"),
+                                    decided.call(parked, digest: "blake3:v3", policy: deferred),
+                                    decided.call(verdicts::Hold.new, digest: "blake3:v1", policy: Lain::Epic::Gate::DEFAULT_POLICY)])
+
+    newest = signoff.newest_decision(issue_a) { _1.answered_by == "signoff" }
+
+    expect([newest.digest, newest.verdict.note]).to eq(["blake3:v2", "too wide"])
+    expect(signoff.newest_decision(research) { true }).to be_nil
   end
 
   it "keeps a newer approval standing when a draft it superseded is denied" do
@@ -116,8 +129,9 @@ RSpec.describe Lain::Epic::Signoff do
                                     decided.call(verdicts::Approve.new, digest: "blake3:v2"),
                                     decided.call(verdicts::Deny.new, digest: "blake3:v1")])
 
-    expect(signoff.standing(issue_a)).to eq(described_class::Standing.new(digest: "blake3:v2",
-                                                                          verdict: verdicts::Approve.new))
+    expect(signoff.standing(issue_a)).to eq(described_class::Decision.new(digest: "blake3:v2",
+                                                                          verdict: verdicts::Approve.new,
+                                                                          answered_by: "signoff"))
   end
 
   it "withdraws the approval when a superseded draft is deferred again and then denied" do
@@ -194,7 +208,7 @@ RSpec.describe Lain::Epic::Signoff do
       session = [raw.call("deny", digest: "blake3:v1", policy: deferred)]
 
       expect(described_class.from_journal(session).standing(issue_a))
-        .to eq(described_class::Standing.new(digest: "blake3:v1", verdict: verdicts::Deny.new))
+        .to eq(described_class::Decision.new(digest: "blake3:v1", verdict: verdicts::Deny.new, answered_by: deferred))
     end
   end
 

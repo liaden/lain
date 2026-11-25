@@ -1286,6 +1286,11 @@ RSpec.describe Lain::CLI::EpicSubmit do
     it "has the human's reason" do
       expect(reason_after("human")).to eq("judge exploded: stack")
     end
+
+    # Guards a future writer: the phone answers a live gate as "human"; parked-gate answers never reach ReadBack.
+    it "has the reason a human gave from the phone, with or without its device" do
+      expect([reason_after("remote"), reason_after("remote:pixel")]).to eq(["judge exploded: stack"] * 2)
+    end
   end
 
   describe "injected collaborators" do

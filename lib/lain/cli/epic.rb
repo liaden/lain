@@ -282,7 +282,7 @@ module Lain
       # has no artifact in the epic home to re-read, the standing digest.
       #
       # @param partition [Lain::Epic::SignoffQueue::Partition]
-      # @param standing [Lain::Epic::Signoff::Standing, nil] the partition's newest settling verdict
+      # @param standing [Lain::Epic::Signoff::Decision, nil] the partition's newest settling verdict
       # @return [String, nil] nil where the artifact is gone
       def digest_now(partition, standing)
         return standing&.digest if partition.stage == "implementation"

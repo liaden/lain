@@ -9,7 +9,7 @@ module Lain
     # @!attribute [r] partition
     #   @return [SignoffQueue::Partition]
     # @!attribute [r] standing
-    #   @return [Signoff::Standing, nil] the newest settling verdict, nil where none settled it
+    #   @return [Signoff::Decision, nil] the newest settling verdict, nil where none settled it
     # @!attribute [r] drafts
     #   @return [Array<String>] the digests still parked, in park order
     # @!attribute [r] superseded

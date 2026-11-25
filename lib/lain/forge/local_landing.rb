@@ -178,7 +178,7 @@ module Lain
         @signoff.view(partition, current: @signoff.standing(partition)&.digest)
       end
 
-      def address(issue_id, sha) = Epic::Submission.implementation(slug: @epic_slug, issue_id:, digest: sha).digest
+      def address(issue_id, sha) = Epic::Submission.implementation_address(slug: @epic_slug, issue_id:, sha:)
 
       def approved!(issue_id, sha)
         raise Epic::Gate::NotApproved, "#{sha} #{failing_tests(issue_id)}" if @red.only?(sha)

@@ -3,7 +3,7 @@
 RSpec.describe Lain::Epic::GateView do
   verdicts = Lain::Approval::Verdict
   partition = Lain::Epic::SignoffQueue::Partition.new(epic_slug: "alpha", stage: "issue_plan", issue_id: "a")
-  standing = ->(verdict, digest) { Lain::Epic::Signoff::Standing.new(digest:, verdict:) }
+  standing = ->(verdict, digest) { Lain::Epic::Signoff::Decision.new(digest:, verdict:, answered_by: nil) }
 
   def decided(verdict, digest:, stage: "issue_plan", issue_id: "a", slug: "alpha")
     policy = Lain::Epic::GateDecision.deferred?(verdict) ? "deferred" : "signoff"

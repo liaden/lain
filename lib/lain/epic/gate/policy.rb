@@ -54,7 +54,7 @@ module Lain
             # @return [Boolean] whether nothing is parked where the question reaches
             def drained?(epic_slug, stage, issue_id: nil) = @queue.drained?(epic_slug, stage, issue_id:)
 
-            # @return [Signoff::Standing, nil] the partition's newest settling verdict, whatever bytes it was over
+            # @return [Signoff::Decision, nil] the partition's newest settling verdict, whatever bytes it was over
             def standing(epic_slug, stage, issue_id: nil) = @queue.standing(epic_slug, stage, issue_id:)
 
             # @return [Boolean] whether the stage's artifact is gone, so it has no current digest
@@ -291,7 +291,7 @@ module Lain
         # == It does NOT run the inherited #decide
         #
         # {Policy#decide} checks the stage boundary and then calls the gate.
-        # {Adjudicator#call} checks the SAME boundary itself, because it is
+        # `Adjudicator#call` checks the SAME boundary itself, because it is
         # reachable without a Policy at all. So this overrides `#decide`
         # outright: `super` would ask the boundary twice per decision AND open
         # the gate on the inherited path before the spike ever ran. That was
@@ -336,7 +336,7 @@ module Lain
           # @param role_spawn [#call] the `(role, context_mode, prompt) -> Tool::Result`
           #   seam both spawns go through ({Skill::RoleSpawn})
           # @param brief [#call] renders the spike's prompt from the artifact;
-          #   required for {Adjudicator}'s reason -- nothing here maps a digest
+          #   required for `Adjudicator`'s reason -- nothing here maps a digest
           #   to a path, so a default could only send the spike after something
           #   it cannot find
           # @param journal [#record, #each] the one handle above. It must ALSO

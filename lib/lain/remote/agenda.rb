@@ -13,7 +13,7 @@ module Lain
     #
     # Ids are minted here, once per item, because a `tool_use_id` can park twice.
     class Agenda
-      SURFACE = "remote"
+      SURFACE = Lain::Approval::RemoteSurface::SURFACE
 
       # A gate deferred for sign-off has no asking agent of its own.
       GATE_REQUESTER = "epic gate"
