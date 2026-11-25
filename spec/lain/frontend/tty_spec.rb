@@ -1121,6 +1121,107 @@ RSpec.describe Lain::Frontend::TTY do
     end
   end
 
+  describe "a gate's question in the chat pane" do
+    let(:plain) { described_class.new(channel:, output:, pastel: Pastel.new(enabled: false), layers: -> { Lain::Mode::LayerSet.new([:quiet]) }) }
+    let(:grammar) { Lain::Epic::GateReply::INSTRUCTION }
+    let(:wave_grammar) { Lain::Epic::GateReply::WAVE_INSTRUCTION }
+
+    def gate(lines: 3, kind: :gate)
+      reply = kind == :wave ? wave_grammar : grammar
+      body = ["Approve the stage? (fact 1)", *(2..lines).map { |n| "gate fact #{n}" }, reply]
+      Lain::Epic::GateQuestion.new(body.join("\n"), kind:, reply:)
+    end
+
+    def printed_since(mark) = output.string[mark..].lines.reject { _1.strip.empty? }
+
+    it "prints the full reply grammar with the first gate only" do
+      plain.render_asked(gate, from: "epic")
+      plain.render_asked(gate, from: "epic")
+
+      expect(output.string.scan(grammar).size).to eq(1)
+    end
+
+    it "ends a later gate with the short reply line" do
+      plain.render_asked(gate, from: "epic")
+      mark = output.string.size
+      plain.render_asked(gate, from: "epic")
+
+      expect(printed_since(mark).last).to eq("reply y or n, or a reason\n")
+    end
+
+    it "does the same for the lines under an arrival" do
+      plain.render_arrival(gate, from: "epic")
+      plain.render_arrival(gate, from: "epic")
+
+      expect(output.string.scan(grammar).size).to eq(1)
+      expect(output.string).to include("reply y or n, or a reason")
+    end
+
+    it "shows the first 8 lines of a long gate and points at the inbox for the rest" do
+      plain.render_asked(gate(lines: 20), from: "epic")
+
+      expect(output.string).to include("gate fact 9").and include("full text in /inbox")
+      expect(output.string).not_to include("gate fact 10")
+      expect(printed_since(0).last).to include("Reply approved")
+    end
+
+    it "does not count a told grammar until it is printed" do
+      plain.render_asked(gate, from: "epic")
+      plain.render_asked(gate(kind: :wave), from: "epic")
+      mark = output.string.size
+      plain.render_asked(gate, from: "epic")
+
+      expect(output.string[mark..]).to include("reply y or n, or a reason")
+      expect(output.string.scan(grammar).size).to eq(1)
+    end
+
+    it "caps a wave the same way and keeps its per-issue reply whole every time" do
+      2.times { plain.render_asked(gate(lines: 20, kind: :wave), from: "epic") }
+
+      expect(output.string.scan(wave_grammar).size).to eq(2)
+      expect(output.string.scan("full text in /inbox").size).to eq(2)
+      expect(output.string).not_to include("reply y or n")
+    end
+
+    it "keeps a wave's reply whole after a gate told its grammar" do
+      plain.render_asked(gate, from: "epic")
+      mark = output.string.size
+      plain.render_asked(gate(kind: :wave), from: "epic")
+
+      expect(output.string[mark..]).to include(wave_grammar)
+      expect(output.string[mark..]).not_to include("reply y or n")
+    end
+
+    it "leaves a question that merely quotes the grammar whole, and does not tell it" do
+      lines = (1..12).map { "plain line #{_1}" }.tap { _1[3] = "the doc said: #{grammar}" }
+      quoting = announced("db", body: lines.join("\n"))
+      plain.render_asked(quoting, from: "researcher")
+      mark = output.string.size
+      plain.render_asked(gate, from: "epic")
+
+      expect(output.string).to include("plain line 12").and include("the doc said: #{grammar}")
+      expect(output.string).not_to include("full text in /inbox")
+      expect(output.string[mark..]).to include(grammar)
+    end
+
+    it "leaves a plain string quoting the grammar whole too" do
+      plain.render_asked("see #{grammar}\n#{(1..12).map { "line #{_1}" }.join("\n")}", from: "r")
+
+      expect(output.string).to include(grammar)
+      expect(output.string).not_to include("full text in /inbox")
+    end
+
+    it "still lists the gate in the inbox after it was printed, with its whole text" do
+      question = gate(lines: 20)
+      item = Struct.new(:question, :from, :asked_at).new(question, "epic", Time.now)
+      plain.render_asked(question, from: "epic")
+      mark = output.string.size
+      plain.drain_inbox([item], reader: ->(_prompt) { "" })
+
+      expect(output.string[mark..]).to include("Approve the stage? (fact 1)").and include("gate fact 20")
+    end
+  end
+
   # What the input rail says about a prompt that cannot draw at once, or leaves
   # without having drawn: the prompt supplies the words, when it has any.
   describe "the rail's queued and dropped prompts" do

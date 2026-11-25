@@ -417,6 +417,20 @@ RSpec.describe Lain::Epic::Submission do
   end
 
   describe "gate_question" do
+    it "carries its kind and ends with the reply instruction it names" do
+      question = described_class.research(text: "notes", slug: "demo").gate_question
+
+      expect([question.gate_kind, question.reply]).to eq([:gate, Lain::Epic::GateReply::INSTRUCTION])
+      expect(question).to end_with(question.reply)
+    end
+
+    it "is still a gate when it is asked again" do
+      unheard = Lain::Epic::Gate::Unheard.new(words: "lgtm")
+      again = Lain::Epic::GateReply.again(unheard, described_class.research(text: "notes", slug: "demo").gate_question)
+
+      expect(again.gate_kind).to eq(:gate)
+    end
+
     # The question is the only place a human learns which replies decide, so it
     # names both vocabularies and says what becomes of anything else.
     it "says what approves, what denies, and that any other reply is asked again" do
@@ -516,6 +530,11 @@ RSpec.describe Lain::Epic::Submission do
       end
 
       let(:wave) { described_class.wave(slug: "demo", views: wave_views, number: 2) }
+
+      it "carries the wave kind and the per-issue reply instruction" do
+        expect([wave.gate_question.gate_kind, wave.gate_question.reply])
+          .to eq([:wave, Lain::Epic::GateReply::WAVE_INSTRUCTION])
+      end
 
       it "holds one issue_plan submission per issue, each the one a lone issue would submit" do
         expect(wave.submissions).to eq(wave_views.map do |each|

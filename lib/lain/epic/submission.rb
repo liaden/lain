@@ -180,11 +180,12 @@ module Lain
       end
 
       # @param unheard [Gate::Unheard] the reply that decided nothing
-      # @param question [String] the artifact's own question
-      # @return [String] the question asked again, led by why
+      # @param question [String, GateQuestion] the artifact's own question
+      # @return [String, GateQuestion] the question asked again, led by why, and a gate still
       def self.again(unheard, question)
         why = unheard.why || "The reply #{clipped(unheard.words.to_s.strip).inspect} decides nothing"
-        "#{why}, so nothing was decided. #{question}"
+        lead = "#{why}, so nothing was decided."
+        question.respond_to?(:gate_kind) ? question.led(lead) : "#{lead} #{question}"
       end
 
       # A reply cannot pose as a second result line: control bytes are written
@@ -447,14 +448,13 @@ module Lain
         # {Gate::Adjudicator} journal this question straight into NDJSON, so a
         # slug carrying a literal newline must not break the line it lands on.
         #
-        # `-"..."` rather than a plain literal: a shareable Submission must not
-        # be the one thing on it that hands back a mutable String, or a caller
-        # mutating the return value would read as this record's state changing.
+        # A frozen {GateQuestion}: a shareable Submission must not be the one
+        # thing on it that hands back a mutable String, or a caller mutating the
+        # return value would read as this record's state changing.
         head = "Approve the #{stage} stage for #{slug.inspect}? (#{fact})"
         lines = [*procedure_lines, *reviewer_line, *change_lines, *review&.gate_lines([self])]
-        return -"#{head} #{GateReply::INSTRUCTION}" if lines.empty?
-
-        -[head, *lines, GateReply::INSTRUCTION].join("\n")
+        text = lines.empty? ? "#{head} #{GateReply::INSTRUCTION}" : [head, *lines, GateReply::INSTRUCTION].join("\n")
+        GateQuestion.new(text, kind: :gate, reply: GateReply::INSTRUCTION)
       end
 
       def procedure_lines = procedure&.any? ? ["a human runs, in order:", *procedure.map { "- #{_1}" }] : []
@@ -543,10 +543,11 @@ module Lain
 
         def gate_question
           count = Submission.issue_count(submissions.size)
-          -["Approve the #{stage} stage for #{slug.inspect}, wave #{number} (#{count})?",
-            *review&.gate_lines(submissions),
-            *submissions.map { |submission| "  #{submission.fact}#{reopened_mark(submission)}" },
-            *elsewhere, GateReply::WAVE_INSTRUCTION].join("\n")
+          text = ["Approve the #{stage} stage for #{slug.inspect}, wave #{number} (#{count})?",
+                  *review&.gate_lines(submissions),
+                  *submissions.map { |submission| "  #{submission.fact}#{reopened_mark(submission)}" },
+                  *elsewhere, GateReply::WAVE_INSTRUCTION].join("\n")
+          GateQuestion.new(text, kind: :wave, reply: GateReply::WAVE_INSTRUCTION)
         end
 
         # @param said [Gate::Said] what the human wrote

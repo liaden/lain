@@ -815,6 +815,12 @@ module Lain
 
         MAX_HEADLINES = 6
 
+        # The chat pane's share of a gate's lines; the whole text is one /inbox away.
+        GATE_LINES = 8
+
+        # What a later gate says in place of the reply instruction the first one printed.
+        REPLY_AGAIN = "reply y or n, or a reason"
+
         # What a human can do HERE, said once above the prompt. The document
         # below renders the same checkboxes the editor ticks and a terminal
         # has no gesture for them, so prose is the only answer this surface
@@ -871,6 +877,8 @@ module Lain
         # A human answering from the chat should not have to open the inbox to
         # learn what was asked.
         def headlines(question)
+          return print_gate(question, indent: "  ") if gate?(question)
+
           shown = shown_lines(question)
           return if shown.empty?
 
@@ -885,6 +893,7 @@ module Lain
         # back for being too long answers `document` with that whole reply,
         # which the drain shows on request and an arrival must not print.
         def document(question)
+          return print_gate(question) if gate?(question)
           return unless question.is_a?(Tools::AskHuman::Announcement)
 
           @output.puts(@fit.call(@mask.call(document_for(question, gesture: TYPED_GESTURE).join("\n"))))
@@ -954,6 +963,30 @@ module Lain
         end
 
         def list_held(held) = show(held_lines(held))
+
+        def gate?(question) = question.respond_to?(:gate_kind)
+
+        # The lead is already the arrival note, so what prints is the body and
+        # the reply line. The body is capped to what the chat pane can scroll
+        # past; the reply line is not, being what a human cannot answer without.
+        def print_gate(question, indent: "")
+          body = question.preface_lines.drop(1)
+          body = [*body.first(GATE_LINES), "... full text in /inbox"] if body.size > GATE_LINES
+          lines = [*body, reply_line(question)].map { |line| @fit.call(@pastel.yellow(@mask.call("#{indent}#{line}"))) }
+          lines.each { |line| @output.puts(line) }
+          @output.flush
+          tell_grammar(question)
+        end
+
+        def tell_grammar(question)
+          @grammar_told = true if question.gate_kind == :gate
+        end
+
+        # A wave's reply names issues, so it is said whole every time; only a
+        # lone gate's yes-or-no grammar is worth telling once.
+        def reply_line(question) = grammar_told_for?(question) ? REPLY_AGAIN : question.reply
+
+        def grammar_told_for?(question) = @grammar_told && question.gate_kind == :gate
 
         def show(lines)
           @output.puts(@fit.call(lines.join("\n")))
