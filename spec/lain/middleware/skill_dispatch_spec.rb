@@ -357,20 +357,21 @@ RSpec.describe Lain::Middleware::SkillDispatch do
   # session Timeline head does NOT move (the subagent's turns live in the shared
   # Store, never in the parent's rendered conversation).
   describe "the fold renders but never moves the parent head (real seam)" do
-    def with_real_seam(&block)
+    def with_real_seam(roles: Lain::Config::Roles.empty, provider: nil, skill_front_matter: nil, &block)
       Dir.mktmpdir do |root|
-        catalog, renderer = real_catalog_and_renderer(root)
+        catalog, renderer = real_catalog_and_renderer(root, skill_front_matter)
         parent = two_turn_parent
-        seam = real_seam(parent:, slots: Lain::Prompt::Slots.load(root:))
+        seam = real_seam(parent:, slots: Lain::Prompt::Slots.load(root:), roles:, provider:)
         yield(described_class.new(catalog:, renderer:, role_spawn: seam, outbox: SkillDispatchRound.new(nil),
                                   window: served_window, checkouts:, journal:,
                                   slots: Lain::Prompt::Slots.load(root:)), parent)
       end
     end
 
-    def real_catalog_and_renderer(root)
+    def real_catalog_and_renderer(root, front_matter = nil)
       shipped_dir = File.join(root, "shipped")
-      write(File.join(shipped_dir, "create-plan", "skill.md"), "# Create plan\nDo the planning.\n")
+      head = front_matter && "---\n#{front_matter}---\n"
+      write(File.join(shipped_dir, "create-plan", "skill.md"), "#{head}# Create plan\nDo the planning.\n")
       catalog = Lain::Skill::Catalog.load(root:, shipped_dir:)
       [catalog,
        Lain::Skill::Renderer.new(catalog:, slots: Lain::Prompt::Slots.load(root:, skill_shipped_dir: shipped_dir))]
@@ -384,15 +385,36 @@ RSpec.describe Lain::Middleware::SkillDispatch do
 
     # The researcher role attenuates to read_file/list_files/glob/grep/web_fetch/web_search/bash/write_file;
     # the union must hold every one of those or Toolset#only fails loudly.
-    def real_seam(parent:, slots:)
+    def real_seam(parent:, slots:, roles:, provider:)
       union = Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new,
                                  Lain::Tools::Glob.new, Lain::Tools::Grep.new,
                                  Lain::Tools::WebFetch.new, Lain::Tools::WebSearch.new,
                                  Lain::Tools::Bash.new, Lain::Tools::WriteFile.new])
       child_context = Lain::Context.new(model: "child-model", max_tokens: 256)
-      Lain::Skill::RoleSpawn.new(provider: Lain::Provider::Mock.new(responses: [text_response("the plan")]),
+      Lain::Skill::RoleSpawn.new(roles:,
+                                 provider: provider || Lain::Provider::Mock.new(responses: [text_response("the plan")]),
                                  context_factory: -> { child_context }, toolset: union, parent:, slots:,
                                  tool_middleware: ToolRegistry::UNGUARDED)
+    end
+
+    it "runs a role-bound skill on the skill's own model, whatever the roles table names for the role" do
+      roles = Lain::Config::Roles.from({ "researcher" => { "model" => "qwen3:32b" } }, path: nil)
+      provider = Lain::Provider::Mock.new(responses: [text_response("the plan")])
+
+      with_real_seam(roles:, provider:, skill_front_matter: "model: claude-haiku-4\n") do |dispatch, _parent|
+        run(dispatch, "@researcher/create-plan draft it")
+      end
+
+      expect(provider.requests.map(&:model)).to eq(["claude-haiku-4"])
+    end
+
+    it "runs a role-bound skill naming no model on the model the roles table names" do
+      roles = Lain::Config::Roles.from({ "researcher" => { "model" => "qwen3:32b" } }, path: nil)
+      provider = Lain::Provider::Mock.new(responses: [text_response("the plan")])
+
+      with_real_seam(roles:, provider:) { |dispatch, _parent| run(dispatch, "@researcher/create-plan draft it") }
+
+      expect(provider.requests.map(&:model)).to eq(["qwen3:32b"])
     end
 
     it "folds the child's final answer into env[:response] without moving the parent head" do

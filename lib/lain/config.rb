@@ -17,8 +17,8 @@ module Lain
   # crashing three call frames deep.
   #
   # The user's `$XDG_CONFIG_HOME/lain/config.rb` is read by {.middleware},
-  # {.keys}, {.theme}, {.attention} and {.github}, under its own trust, and may declare
-  # nothing but middleware, keys, theme, attention and github.
+  # {.keys}, {.theme}, {.attention}, {.roles} and {.github}, under its own trust, and may declare
+  # nothing but middleware, keys, theme, attention, roles and github.
   class Config
     # The evaluated file, memoised on its path and trusted bytes: a `lain chat`
     # startup asks the readers below for one file, and an edit is new
@@ -94,6 +94,16 @@ module Lain
     # @raise [Project::Trust::Untrusted] as {.load}
     # @raise [Refusal] as {.load}
     def self.review(root:, paths:) = built(root, paths:).review
+
+    # The model each role's children run under: the user's file, then this project's over it.
+    # `root:` is REQUIRED, as {.sensitivity}'s is.
+    #
+    # @param root [String] a project root; `.lain/config.rb` is resolved under it
+    # @param paths [Paths] where the user's config.rb lives and the state home the project's trust is kept in
+    # @return [Roles] naming no model when neither file declares the table
+    # @raise [Project::Trust::Untrusted] as {.load}, for either file
+    # @raise [Refusal] as {.load}, for either file
+    def self.roles(root:, paths:) = user(paths).roles.merge(built(root, paths:).roles)
 
     # How many iterations an ask may run, by skill and role. `root:` is REQUIRED, as {.sensitivity}'s is.
     #

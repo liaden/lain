@@ -72,7 +72,7 @@ Everything else, sampling and summarizer settings included, is a CLI flag, docum
 
 ## Project config
 
-`.lain/config.rb` is Ruby, evaluated once per launch, with 14 verbs. Each verb may appear once, and
+`.lain/config.rb` is Ruby, evaluated once per launch, with 15 verbs. Each verb may appear once, and
 every one is optional. Each is read by its own strict reader: an unknown key is refused by name,
 listing the keys that do exist, because a restricting table has to refuse a typo loudly and
 cannot silently leave the restriction off.
@@ -97,6 +97,7 @@ in this one, naming the user's config.rb.
 | [`think`](#think) | The reasoning level a chat asks for. | project |
 | [`review`](#review) | The model a document review runs under. | project |
 | [`budget`](#budget) | Iteration limits by skill or role. | project |
+| [`roles`](#roles) | The model each role's children run under. | project and user |
 | [`middleware`](#middleware) | Your own code, run around what lain does. | project and user |
 | [`github`](#github) | The GitHub account and the review queue's filters. | project and user |
 
@@ -308,6 +309,21 @@ and an unknown name is refused, listing the known ones.
 A row is a whole number of iterations, above 0, or a hash with a positive `base` and a `per_issue` figure
 for the skills whose work grows with the epic they drive.
 
+### roles
+
+```ruby
+roles reviewer_code: { model: "qwen3:32b" }, test_engineer: { model: "glm-5.3" }
+```
+
+`roles` names the model a role's children run under, so a reviewer can be a different model from the chat
+without a flag. A role takes one key, `model`, a non-blank string; its output cap and reasoning level stay
+the role's own. An unknown role or key is refused at the line, with the roles that exist and the nearest
+match. `auto_approver`, `court_clerk` and `harness_improver` are refused too: they build their own request
+over the run's model, so a configured one would be accepted and then ignored.
+
+The verb is read in the user's file and in the project's. For one role the project's model beats the user's,
+and a skill's own `model:` front matter beats both. The chat's model is never changed.
+
 ### middleware
 
 Your own code, run around what lain already does. The `middleware` verb takes one line per
@@ -447,6 +463,7 @@ mark, as it can for a project today. Any changed byte asks again.
 | [`theme`](#theme) | The styles the terminal paints with. | user |
 | [`attention`](#attention) | How long an agent waits before lain notifies you. | user |
 | [`remote`](#remote) | The phone's approval surface. | user |
+| [`roles`](#roles) | The model each role's children run under. | project and user |
 | [`middleware`](#middleware) | Your own code, run around what lain does. | project and user |
 | [`github`](#github) | The GitHub account and the review queue's filters. | project and user |
 

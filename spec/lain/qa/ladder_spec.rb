@@ -363,7 +363,8 @@ RSpec.describe Lain::QA::Ladder do
     # Provider inside a real spawn, and still reads as a rung that could not
     # answer rather than as a pass that died.
     it "survives the admission gate refusing a real provider mid-pass" do
-      real = Lain::Skill::RoleSpawn.new(provider: LadderBusyProvider.new(responses: []),
+      real = Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty,
+                                        provider: LadderBusyProvider.new(responses: []),
                                         context_factory: -> { child_context }, toolset: union,
                                         parent: Lain::Dag::Factory.timeline(store:), slots: @slots,
                                         tool_middleware: ToolRegistry::UNGUARDED)
@@ -378,7 +379,9 @@ RSpec.describe Lain::QA::Ladder do
 
     it "answers each rung's asks on that rung's own model, and none on the run's" do
       provider = Lain::Provider::Mock.new(responses: Array.new(2) { text_response(passing) })
-      real = Lain::Skill::RoleSpawn.new(provider:, context_factory: -> { child_context },
+      real = Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty, provider:, context_factory: lambda {
+        child_context
+      },
                                         toolset: union, parent: Lain::Dag::Factory.timeline(store:),
                                         slots: @slots, tool_middleware: ToolRegistry::UNGUARDED)
       rungs = [described_class::Rung.spawning(tier: "t1", role_spawn: real, role: :reviewer_code,

@@ -23,6 +23,30 @@ RSpec.describe Lain::Config::Builder do
     end
   end
 
+  describe "the roles verb" do
+    it "builds the model each role names" do
+      roles = build("roles reviewer_code: { model: \"qwen3:32b\" }, dev: { model: \"glm-5.3\" }\n").roles
+
+      expect([roles.choice_for(:reviewer_code).model, roles.choice_for(:dev).model]).to eq(%w[qwen3:32b glm-5.3])
+    end
+
+    it "refuses an unknown role at its line" do
+      expect { build("\nroles reviewr_code: { model: \"x\" }\n") }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2.*reviewr_code/m)
+    end
+
+    it "refuses a key a role does not take at its line" do
+      expect { build("\nroles reviewer_code: { max_tokens: 1 }\n") }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2.*max_tokens/m)
+    end
+
+    it "is allowed in the user's file too" do
+      built = build("roles dev: { model: \"a\" }\n", verbs: described_class::USER_VERBS)
+
+      expect(built.roles.choice_for(:dev).model).to eq("a")
+    end
+  end
+
   describe "the github verb" do
     it "builds the account it names" do
       expect(build("github account: \"liaden\"\n").github.account).to eq("liaden")
@@ -174,6 +198,7 @@ RSpec.describe Lain::Config::Builder do
                                                        attention: Lain::Config::Attention.empty,
                                                        think: nil,
                                                        review: Lain::Config::Review.empty,
+                                                       roles: Lain::Config::Roles.empty,
                                                        github: Lain::Config::Github.empty,
                                                        budget: Lain::Budget::Table.new,
                                                        remote_relay: nil, remote_ntfy: nil)
@@ -470,7 +495,7 @@ RSpec.describe Lain::Config::Builder do
     it "lists only the user's verbs as known" do
       expect { build_user("\nmiddlewear { }\n") }
         .to raise_error(Lain::Config::Refusal,
-                        /:middlewear; known verbs: middleware, keys, theme, attention, github, remote\z/)
+                        /:middlewear; known verbs: middleware, keys, theme, attention, github, remote, roles\z/)
     end
 
     it "builds an attention table" do

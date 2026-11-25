@@ -1191,7 +1191,8 @@ module Lain
 
           built = backend.call
           spawner = new(provider: built.provider(journal:), context_factory: -> { built.context }, slots: built.slots,
-                        tool_middleware:, attachments: Lain::Attachment::Store.for(root:, paths:))
+                        tool_middleware:, attachments: Lain::Attachment::Store.for(root:, paths:),
+                        roles: Lain::Config.roles(root:, paths:))
           Pair.new(role_spawn: spawner.role_spawn, brief: Brief.new(config:, paths:, root:))
         end
 
@@ -1223,7 +1224,10 @@ module Lain
         # `Tool::Result.error`, losing the class and journalling nothing. It is
         # the PROJECT's own directory, the one a chat in the same tree addresses,
         # so a picture a spike made is still there for a later session.
-        def initialize(provider:, context_factory:, slots:, tool_middleware:, attachments:)
+        #
+        # `roles` is REQUIRED for the same reason: the model a role is configured to run on reaches
+        # a child only when it is handed in here.
+        def initialize(provider:, context_factory:, slots:, tool_middleware:, attachments:, roles:)
           # {Tools::Subagent::NoAskers} is NAMED here, not inherited from a
           # default: this command runs out of chat, so there is no queue a
           # child's escalation could reach and no directory an answer could
@@ -1233,10 +1237,11 @@ module Lain
                                                   askers: Lain::Tools::Subagent::NoAskers,
                                                   twins: Lain::Tools::Subagent::Lineage::Twins.new)
           @slots = slots
+          @roles = roles
         end
 
         # @return [Skill::RoleSpawn]
-        def role_spawn = Lain::Skill::RoleSpawn.new(seam: @seam, toolset: union, slots: @slots)
+        def role_spawn = Lain::Skill::RoleSpawn.new(seam: @seam, toolset: union, slots: @slots, roles: @roles)
 
         private
 

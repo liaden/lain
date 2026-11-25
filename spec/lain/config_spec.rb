@@ -131,6 +131,58 @@ RSpec.describe Lain::Config do
     end
   end
 
+  describe ".roles" do
+    around do |example|
+      Dir.mktmpdir("lain-roles") do |tmp|
+        @tmp = tmp
+        example.run
+      end
+    end
+
+    let(:paths) do
+      Lain::Paths.new(env: { "HOME" => @tmp, "XDG_CONFIG_HOME" => File.join(@tmp, "config"),
+                             "XDG_STATE_HOME" => File.join(@tmp, "state") })
+    end
+    let(:root) { File.join(@tmp, "project") }
+
+    def write_user(body)
+      FileUtils.mkdir_p(File.dirname(paths.user_config))
+      File.write(paths.user_config, body)
+      Lain::Project::Trust.for_user(paths:).grant!
+    end
+
+    it "names no model when neither file declares the table" do
+      expect(described_class.roles(root:, paths:).choice_for(:dev))
+        .to be(Lain::Tools::Subagent::ModelChoice::Null)
+    end
+
+    it "takes the user's model for a role the project does not name" do
+      write_user("roles dev: { model: \"user-dev\" }\n")
+      write_config(root, "roles reviewer_code: { model: \"project-rev\" }\n", paths:)
+
+      roles = described_class.roles(root:, paths:)
+
+      expect([roles.choice_for(:dev).model, roles.choice_for(:reviewer_code).model]).to eq(%w[user-dev project-rev])
+    end
+
+    it "lets the project's model beat the user's for the same role, naming the project's file" do
+      write_user("roles dev: { model: \"user-dev\" }\n")
+      write_config(root, "roles dev: { model: \"project-dev\" }\n", paths:)
+
+      choice = described_class.roles(root:, paths:).choice_for(:dev)
+
+      expect([choice.model,
+              choice.declared_by]).to eq(["project-dev", "#{File.join(root, ".lain", "config.rb")}:1 roles dev"])
+    end
+
+    it "refuses an untrusted user file rather than ignoring its roles" do
+      FileUtils.mkdir_p(File.dirname(paths.user_config))
+      File.write(paths.user_config, "roles dev: { model: \"user-dev\" }\n")
+
+      expect { described_class.roles(root:, paths:) }.to raise_error(Lain::Project::Trust::Untrusted)
+    end
+  end
+
   describe ".project_github?" do
     around do |example|
       Dir.mktmpdir("lain-project-github") do |tmp|

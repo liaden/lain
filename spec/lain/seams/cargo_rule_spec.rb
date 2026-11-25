@@ -27,7 +27,8 @@ RSpec.describe "A cargo build the composed_term rule approves", :seam do
   let(:confine) { :workspace }
   let(:journal) { RecordingChannel.new }
   let(:paths) do
-    Lain::Paths.new(env: { "HOME" => Dir.home, "XDG_STATE_HOME" => File.join(@base, "state") })
+    Lain::Paths.new(env: { "HOME" => Dir.home, "XDG_STATE_HOME" => File.join(@base, "state"),
+                           "XDG_CONFIG_HOME" => File.join(@base, "config") })
   end
   let(:project) { Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag) }
   let(:session) { Lain::Session.new(worker_env: Lain::WorkerEnv.default.with(cwd: root)) }

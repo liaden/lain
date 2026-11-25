@@ -46,11 +46,15 @@ RSpec.describe Lain::Skill::RoleSpawn do
 
   attr_reader :slots
 
+  def spawn_of(**members) = described_class.new(roles: Lain::Config::Roles.empty, **members)
+
   def mock(*responses) = Lain::Provider::Mock.new(responses:)
 
-  def seam(provider:, parent: self.parent, tool_middleware: ToolRegistry::UNGUARDED, **extra)
+  def seam(provider:, parent: self.parent, tool_middleware: ToolRegistry::UNGUARDED,
+           roles: Lain::Config::Roles.empty, **extra)
     described_class.new(
-      provider:, context_factory: -> { child_context }, toolset: union, parent:, slots:, tool_middleware:, **extra
+      provider:, context_factory: -> { child_context }, toolset: union, parent:, slots:, tool_middleware:, roles:,
+      **extra
     )
   end
 
@@ -83,8 +87,8 @@ RSpec.describe Lain::Skill::RoleSpawn do
 
   it "refuses loose seam members that name no tool middleware" do
     expect do
-      described_class.new(provider: mock(text_response("unused")), context_factory: -> { child_context },
-                          parent:, toolset: union, slots:)
+      spawn_of(provider: mock(text_response("unused")), context_factory: -> { child_context },
+               parent:, toolset: union, slots:)
     end.to raise_error(ArgumentError, /tool_middleware/)
   end
 
@@ -314,6 +318,72 @@ RSpec.describe Lain::Skill::RoleSpawn do
       expect(bound).to eq("claude-haiku-4")
       expect(provider.last_request.model).to eq("child-model")
       expect(child_context.model).to eq("child-model")
+    end
+
+    describe "a model choice's fallback" do
+      let(:fallback) { choice("qwen3:32b", declared_by: "config roles dev") }
+
+      it "keeps itself when it names a model" do
+        expect(choice("claude-haiku-4").or(fallback)).to eq(choice("claude-haiku-4"))
+      end
+
+      it "gives way to the fallback from the Null, which names none" do
+        expect(Lain::Tools::Subagent::ModelChoice::Null.or(fallback)).to be(fallback)
+      end
+    end
+
+    describe "with a model configured for the role" do
+      let(:roles) do
+        Lain::Config::Roles.from({ "dev" => { "model" => "qwen3:32b" } }, path: nil)
+      end
+
+      it "runs that role's child on the configured model, leaving the factory Context on the run's" do
+        provider = mock(text_response("done"))
+
+        seam(provider:, roles:).call(:dev, :fresh, "go")
+
+        expect([provider.last_request.model, child_context.model]).to eq(%w[qwen3:32b child-model])
+      end
+
+      it "leaves a role it does not name on the run's model" do
+        provider = mock(text_response("done"))
+
+        seam(provider:, roles:).call(:test_engineer, :fresh, "go")
+
+        expect(provider.last_request.model).to eq("child-model")
+      end
+
+      it "yields to a model the caller bound, as the more specific choice" do
+        provider = mock(text_response("done"))
+
+        seam(provider:, roles:).call(:dev, :fresh, "go", model: choice("claude-haiku-4"))
+
+        expect(provider.last_request.model).to eq("claude-haiku-4")
+      end
+
+      it "refuses a spawn built with no roles table, so a missing wire is loud" do
+        factory = -> { child_context }
+
+        expect { described_class.new(provider: mock, context_factory: factory, toolset: union, parent:, slots:) }
+          .to raise_error(ArgumentError, /roles/)
+      end
+
+      it "keeps the configured model through a never-parking copy" do
+        provider = mock(text_response("done"))
+
+        guard = Lain::CLI::ToolGuard.detached(journal: Lain::Channel::Null.instance)
+        Sync { seam(provider:, roles:, tool_middleware: guard).never_parking.call(:dev, :fresh, "go") }
+
+        expect(provider.last_request.model).to eq("qwen3:32b")
+      end
+
+      it "keeps the configured model through a lent copy" do
+        provider = mock(text_response("done"))
+
+        seam(provider:, roles:).within(Lain::WorkerEnv.default).call(:dev, :fresh, "go")
+
+        expect(provider.last_request.model).to eq("qwen3:32b")
+      end
     end
 
     # A blank declaration has not chosen a model, so it must reach the spawn as
@@ -550,7 +620,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
 
     it "spawns over an injected seam, holding no loose collaborators of its own" do
       value = seam_value(provider: mock(text_response("done")))
-      spawn = described_class.new(seam: value, toolset: union, slots:)
+      spawn = spawn_of(seam: value, toolset: union, slots:)
 
       expect(spawn.call(:dev, :fresh, "go")).to be_ok
       expect(spawn.seam).to be(value)
@@ -562,8 +632,8 @@ RSpec.describe Lain::Skill::RoleSpawn do
     it "chooses the role per call and leaves the held seam untouched" do
       seen = []
       provider = mock(text_response("a"), text_response("b"))
-      spawn = described_class.new(seam: seam_value(provider:, observer: seen.method(:push)),
-                                  toolset: union, slots:)
+      spawn = spawn_of(seam: seam_value(provider:, observer: seen.method(:push)),
+                       toolset: union, slots:)
 
       spawn.call(:dev, :fresh, "one")
       dev_tools = provider.last_request.tools.map { |tool| tool["name"] }
@@ -578,23 +648,23 @@ RSpec.describe Lain::Skill::RoleSpawn do
     it "refuses a seam and its loose members together, naming the member" do
       provider = mock(text_response("unused"))
 
-      expect { described_class.new(seam: seam_value(provider:), provider:, toolset: union, slots:) }
+      expect { spawn_of(seam: seam_value(provider:), provider:, toolset: union, slots:) }
         .to raise_error(ArgumentError, "pass seam: or its members [:provider], not both")
     end
 
     it "refuses a loose keyword that is not a seam member" do
       expect do
-        described_class.new(provider: mock(text_response("unused")), context_factory: -> { child_context },
-                            parent:, tool_middleware: ToolRegistry::UNGUARDED, observers: [],
-                            toolset: union, slots:)
+        spawn_of(provider: mock(text_response("unused")), context_factory: -> { child_context },
+                 parent:, tool_middleware: ToolRegistry::UNGUARDED, observers: [],
+                 toolset: union, slots:)
       end.to raise_error(ArgumentError, /unknown keyword: :observers/)
     end
 
     # A typo beside a seam is a typo, not a both-at-once conflict.
     it "calls a misspelled keyword beside a seam a typo, not a conflict" do
       expect do
-        described_class.new(seam: seam_value(provider: mock(text_response("unused"))),
-                            toolset: union, slots:, max_dept: 2)
+        spawn_of(seam: seam_value(provider: mock(text_response("unused"))),
+                 toolset: union, slots:, max_dept: 2)
       end.to raise_error(ArgumentError, "unknown keyword: :max_dept")
     end
   end
@@ -678,9 +748,9 @@ RSpec.describe Lain::Skill::RoleSpawn do
       roles = %i[auto_approver gate_adjudicator evidence_researcher]
 
       roles.each do |role|
-        described_class.new(provider: mock(text_response("done")), context_factory: -> { child_context },
-                            toolset: wide, parent:, slots:, tool_middleware: guard)
-                       .never_parking.call(role, :fresh, "go")
+        spawn_of(provider: mock(text_response("done")), context_factory: -> { child_context },
+                 toolset: wide, parent:, slots:, tool_middleware: guard)
+          .never_parking.call(role, :fresh, "go")
       end
 
       expect(named).to eq(roles.map(&:to_s))

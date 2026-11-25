@@ -44,6 +44,11 @@ RSpec.describe "docs/users/configuration.md examples" do
     expect(areas.uniq).to match_array(Lain::Config::Middleware::AREAS)
   end
 
+  it "counts every project verb and documents roles in its own section" do
+    expect(doc).to include("with #{Lain::Config::Builder::VERBS.size} verbs")
+    expect(doc).to match(/^### roles$/)
+  end
+
   it "names the user-level trust command" do
     expect(section).to include("lain trust --user")
   end

@@ -99,7 +99,9 @@ RSpec.describe "a critique of a held review", :seam do
   def role_spawn(provider)
     union = Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new, Lain::Tools::Glob.new,
                                Lain::Tools::Grep.new])
-    Lain::Skill::RoleSpawn.new(provider:, context_factory: -> { child_context }, toolset: union,
+    Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty, provider:, context_factory: lambda {
+      child_context
+    }, toolset: union,
                                parent: CoreGraph.timeline, slots: library.slots,
                                tool_middleware: ToolRegistry::UNGUARDED)
   end

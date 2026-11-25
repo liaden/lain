@@ -364,7 +364,8 @@ module Lain
                                                            supervisor: seam.supervisor),
                                     policy: backend.spawn_policy(ISSUE_ORCHESTRATOR), budget: orchestrator_budget,
                                     persona: persona(ISSUE_ORCHESTRATOR), mode: :actor,
-                                    announces_as: ISSUE_ORCHESTRATOR.to_s, answer:)
+                                    announces_as: ISSUE_ORCHESTRATOR.to_s, answer:,
+                                    model: roles.choice_for(ISSUE_ORCHESTRATOR))
         end
 
         # Journals what the box lacks and starts the sandbox's mask classification, when there is a
@@ -556,7 +557,8 @@ module Lain
         def role_spawn_seam(base)
           placed = { RESEARCHER => Lain::Skill::RoleSpawn::Placed.new(seam: researcher_seam, kept: research_leases) }
           Lain::Skill::RoleSpawn.new(seam:, toolset: base, slots: library.slots, compaction: @parent_view, placed:,
-                                     worker_env: @session.method(:worker_env), answer:)
+                                     worker_env: @session.method(:worker_env), answer:,
+                                     roles:)
         end
 
         # The chat's held cuts, read by a child at its spawn, over a Source of
@@ -612,7 +614,7 @@ module Lain
           Lain::Tools::Subagent.new(seam: researcher_seam, toolset: base, policy: backend.spawn_policy(RESEARCHER),
                                     persona: persona(RESEARCHER), announces_as: RESEARCHER.to_s,
                                     budget: role_budget(RESEARCHER), kept: research_leases,
-                                    answer:)
+                                    answer:, model: roles.choice_for(RESEARCHER))
         end
 
         # Its kept lease names a checkout, so its own stack holds it there
@@ -663,8 +665,11 @@ module Lain
         def spawner(role, issue, answer: self.answer)
           Lain::Tools::Subagent.new(seam: announcing(role.to_s, over: issue), toolset: @floor,
                                     policy: backend.spawn_policy(role), persona: persona(role), announces_as: role.to_s,
-                                    budget: role_budget(role), answer:)
+                                    budget: role_budget(role), answer:, model: roles.choice_for(role))
         end
+
+        # Read once, so a refusal in either config file stops the launch rather than a later spawn.
+        def roles = @roles ||= Lain::Config.roles(root: @root, paths: @in_chat.fetch(:paths))
 
         # Every spawner keeps an answer that stays over the ceiling in the
         # project's answers dir, which a leased parent's guard lets it read.

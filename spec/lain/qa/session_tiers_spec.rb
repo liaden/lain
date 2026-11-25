@@ -116,7 +116,9 @@ RSpec.describe Lain::QA::SessionTiers do
 
     it "asks the session's own model and comes back owing a manual pass" do
       provider = Lain::Provider::Mock.new(responses: Array.new(3) { text_response(answer(verdict: "pass")) })
-      real = Lain::Skill::RoleSpawn.new(provider:, context_factory: -> { child_context }, toolset: union,
+      real = Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty, provider:, context_factory: lambda {
+        child_context
+      }, toolset: union,
                                         parent:, slots: @slots, tool_middleware: ToolRegistry::UNGUARDED)
 
       climb = Lain::QA::Ladder.new(rungs: described_class.call(real, role: :reviewer_code), brief: "the brief")

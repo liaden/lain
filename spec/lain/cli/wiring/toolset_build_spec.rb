@@ -1022,6 +1022,29 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           expect(Lain::Canonical.dump(provider.last_request.messages)).to include("REVIEW-ME-MARKER")
         end
 
+        it "runs the reviewer on the model the roles table names, and the researcher on its own", :seam do
+          write_config(project_root, "roles reviewer_code: { model: \"qwen3:32b\" }, " \
+                                     "researcher: { model: \"glm-5.3\" }\n", paths:)
+
+          spawn_reviewer
+          Sync do
+            chat_subagent.call({ "prompt" => "look", "role" => "researcher" },
+                               Lain::Tool::Invocation.new(context: Lain::Session::Null.instance))
+          end
+
+          expect(provider.requests.map(&:model)).to eq(%w[qwen3:32b qwen3:32b glm-5.3])
+        end
+
+        it "runs a role spawned by name on the model the roles table names for it", :seam do
+          write_config(project_root, "roles reviewer_code: { model: \"qwen3:32b\" }\n", paths:)
+          wired = build_with(options, switchboard: -> { switchboard }, root: project_root, paths:)
+          wired.build(recorder, ask_human:)
+
+          Sync { wired.role_spawn.call(:reviewer_code, :fresh, "look") }
+
+          expect(provider.requests.map(&:model)).to include("qwen3:32b")
+        end
+
         it "describes the reviewer in the chat's own words" do
           expect(chat_subagent.description).to include("research").and include("review")
         end
@@ -2019,6 +2042,43 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         .and end_with("Working directory: #{Lain::Prompt::Environment.tilde(Dir.pwd, Dir.home)}")
       expect(provider.requests[1].system.last["text"]).to start_with(library.slots.render_role(:dev))
         .and end_with("Working directory: #{Lain::Prompt::Environment.tilde(Dir.pwd, Dir.home)}")
+    end
+
+    context "with a roles table naming a model per role", :seam do
+      let(:project) { File.realpath(Dir.mktmpdir("lain-roles-project")) }
+      let(:state) { File.realpath(Dir.mktmpdir("lain-roles-state")) }
+      let(:paths) { Lain::Paths.new(env: { "HOME" => File.join(project, "h"), "XDG_STATE_HOME" => state }) }
+      let(:toolset_build) { build_with(options, root: project, paths:) }
+
+      before do
+        write_config(project, "roles issue_orchestrator: { model: \"orch-model\" }, dev: { model: \"dev-model\" }, " \
+                              "reviewer_code: { model: \"review-model\" }\n", paths:)
+        toolset_build.build(recorder, ask_human:)
+      end
+
+      after { FileUtils.rm_rf([project, state]) }
+
+      it "runs the orchestrator and its dev child each on the model its role names" do
+        expect(issue_epic.run("run the plan")).to be_ok
+        expect(provider.requests.map(&:model)).to eq(%w[orch-model dev-model orch-model])
+      end
+
+      context "when the orchestrator hands a review to a child" do
+        let(:issue_isolation) { Lain::Isolation::Null.new(root: repo) }
+        let(:repo) { Dir.mktmpdir("lain-reviewed").tap { |dir| committed_repo(dir) } }
+        let(:provider) do
+          Lain::Provider::Mock.new(responses: [tool_response(["o1", "subagent", { "prompt" => "review it",
+                                                                                  "role" => "reviewer_code" }]),
+                                               text_response("looks right"), text_response("plan done")])
+        end
+
+        after { FileUtils.rm_rf(repo) }
+
+        it "runs the reviewer on its own role's model" do
+          expect(issue_epic.run("run the plan")).to be_ok
+          expect(provider.requests.map(&:model)).to eq(%w[orch-model review-model orch-model])
+        end
+      end
     end
 
     context "when the orchestrator hands a review to a child", :seam do

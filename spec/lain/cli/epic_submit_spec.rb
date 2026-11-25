@@ -2491,6 +2491,18 @@ RSpec.describe Lain::CLI::EpicSubmit do
         expect(text_of(result)).to eq("the evidence")
       end
 
+      it "runs a child on the model the roles table names for its role" do
+        write_config(root, "roles evidence_researcher: { model: \"qwen3:32b\" }\n", paths:)
+        wire = Lain::Provider::Mock.new(responses: [text_response("the evidence")])
+        backend = EpicSubmitSpecSupport::FakeBackend.new(
+          wire:, context: Lain::Context.new(model: "judge", max_tokens: 256), slots: Lain::Prompt::Slots.load(root:)
+        )
+
+        pair(backend: -> { backend }).role_spawn.call(:evidence_researcher, :fresh, "gather evidence")
+
+        expect(wire.requests.map(&:model)).to eq(%w[qwen3:32b])
+      end
+
       it "serves the verdict role too, whose tools the same union must hold" do
         result = pair(backend: -> { spike_backend("APPROVE") }).role_spawn.call(:gate_adjudicator, :fresh, "judge it")
 

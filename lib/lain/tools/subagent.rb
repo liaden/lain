@@ -1756,6 +1756,12 @@ module Lain
           context.with_model(model)
         end
 
+        # A choice that names a model is the more specific one, so it keeps itself.
+        #
+        # @param _fallback [#bind] the choice that applies when none was made
+        # @return [ModelChoice] self
+        def or(_fallback) = self
+
         private
 
         def unserved(provider)
@@ -1795,6 +1801,7 @@ module Lain
         # the type test this object exists to prevent.
         Null = Class.new do
           def bind(context, **) = context
+          def or(fallback) = fallback
           def model = ""
           def declared_by = ""
         end.new.freeze
@@ -2140,15 +2147,14 @@ module Lain
         # value here would let a grandchild's question skip straight past its
         # own parent to wherever ITS grandparent's mailbox is.
         #
-        # `model` is not copied either, and for a reason of its own rather than
-        # `parent`'s: a bound model is ONE child's property, not a subtree's.
-        # The copy this builds is the run's own `subagent` tool descending into
-        # a child's union, and what binds a grandchild is whoever spawns it.
+        # `model` IS copied: a spawner built for a role carries that role's
+        # model, so a descended copy keeps it. What binds a grandchild is still
+        # whoever spawns it.
         #
         # `lend` is what the spawner a copy descends into was lent, so the subtree below it is lent the same.
         def config(parent:, escalation:, holder:, bounds:, spend:, lend: NoLend)
           { seam: @seam.with(parent:, escalation:, holder:, bounds:, spend:), toolset: @toolset, policy: @policy,
-            budget: @budget, persona: @persona, lend: }
+            budget: @budget, persona: @persona, model: @model, lend: }
         end
 
         # This builder, its child run under what the spawn was granted once
