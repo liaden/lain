@@ -123,9 +123,23 @@ module Lain
       def self.build_digest_of(binary:, ruby:, lain:, keyed: false)
         return unless File.file?(binary)
 
-        Digest::SHA256.hexdigest([Ext.blake3_hex(File.binread(binary)), ruby, lain, KEEP.source, RUN_ENV.source,
-                                  keyed].inspect)
+        Digest::SHA256.hexdigest([binary_hash(binary), ruby, lain, KEEP.source, RUN_ENV.source, keyed].inspect)
       end
+
+      HASHES = Concurrent::Map.new
+      private_constant :HASHES
+
+      # Every launch check reads the binary otherwise, and it is megabytes. A rebuild or a replacing
+      # copy changes the stat tuple, and ctime catches a replacement that restores the old mtime.
+      def self.binary_hash(binary)
+        stat = File.stat(binary)
+        key = [stat.dev, stat.ino, stat.size, stat.mtime.to_i, stat.mtime.nsec, stat.ctime.to_i, stat.ctime.nsec]
+        known, hash = HASHES[binary]
+        return hash if known == key
+
+        Ext.blake3_hex(File.binread(binary)).tap { |fresh| HASHES[binary] = [key, fresh] }
+      end
+      private_class_method :binary_hash
 
       # 1 short hash per named setting, so a chat can name which differ without the daemon ever
       # reporting a value, the topic least of all.

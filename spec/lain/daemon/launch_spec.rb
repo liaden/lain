@@ -426,6 +426,36 @@ RSpec.describe Lain::Daemon::Launch do
       expect(launch.build_digest).not_to eq(before)
     end
 
+    it "reads an unchanged binary once, however many launches check it" do
+      allow(File).to receive(:binread).and_call_original
+
+      digests = Array.new(20) { launch.build_digest }
+
+      expect(File).to have_received(:binread).with(binary).once
+      expect(digests.uniq.size).to eq(1)
+    end
+
+    it "hashes a rebuilt binary again" do
+      before = launch.build_digest
+      rebuilt = "#{binary}.next"
+      File.write(rebuilt, "a different build")
+      File.rename(rebuilt, binary)
+
+      expect(launch.build_digest).not_to eq(before)
+      expect(launch.build_digest).to eq(launch(binary: built("a different build", name: "other")).build_digest)
+    end
+
+    it "hashes again a same-size binary renamed over the old one with the old mtime" do
+      before = launch.build_digest
+      old = File.stat(binary)
+      swapped = "#{binary}.next"
+      File.write(swapped, "built oncf")
+      File.utime(old.atime, old.mtime, swapped)
+      File.rename(swapped, binary)
+
+      expect(launch.build_digest).not_to eq(before)
+    end
+
     it "hashes the binary's bytes with blake3 rather than streaming them through SHA-256" do
       allow(Digest::SHA256).to receive(:file).and_call_original
       allow(Lain::Ext).to receive(:blake3_hex).and_call_original
