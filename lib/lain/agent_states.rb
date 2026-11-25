@@ -8,7 +8,7 @@ module Lain
     MAIN = "main"
 
     # Most urgent first, which is the order a rollup reads.
-    ORDER = %i[blocked working done idle].freeze
+    ORDER = %i[blocked stopped working done idle].freeze
 
     # The human looked at a finished agent. It is no journal record, since sight is not part of the
     # chat's history; whoever watches the human feeds it to the fold.

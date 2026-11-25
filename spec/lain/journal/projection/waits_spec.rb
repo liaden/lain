@@ -64,11 +64,20 @@ RSpec.describe Lain::Journal::Projection::Waits do
   end
 
   describe "#open" do
+    it "carries a gate's epic, stage and issue" do
+      gate = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:g", summary: "Approve?",
+                                                epic_slug: "m0-spike", stage: "implementation", issue_id: "i1")
+
+      expect(described_class.over([gate]).open)
+        .to eq([wait.new(ref: "blake3:g", kind: "gate", agent: main, summary: "Approve?", epic_slug: "m0-spike",
+                         stage: "implementation", issue_id: "i1")])
+    end
+
     it "names each wait's ref, kind, agent and summary" do
       question = Lain::Telemetry::AwaitingHuman.new(kind: "question", ref: "blake3:q", summary: "Which?", spawn: child)
 
       expect(described_class.over([approval_park.call("tu_1"), question]).open)
-        .to eq([wait.new(ref: "tu_1", kind: "approval", agent: main, summary: "bash"),
+        .to eq([wait.new(ref: "tu_1", kind: "approval", agent: main, summary: "bash", requester: "agent", tool: "bash"),
                 wait.new(ref: "blake3:q", kind: "question", agent: child, summary: "Which?")])
     end
 

@@ -21,8 +21,9 @@ module Lain
       # @param layers [#call] answers the {Mode::LayerSet} in force
       # @param clock [#now] a spec hands in its own
       # @param poll [Numeric] seconds between looks
+      # @param repeat [Numeric] seconds before the same note to the same agent is sent again
       # @param sleeper [#call] waits the given seconds
-      def initialize(tracker:, notifier:, focus:, delay:, layers:, clock: Time, poll: 1, sleeper: SLEEP)
+      def initialize(tracker:, notifier:, focus:, delay:, layers:, clock: Time, poll: 1, sleeper: SLEEP, repeat: 3600)
         @tracker = tracker
         @notifier = notifier
         @focus = focus
@@ -31,7 +32,9 @@ module Lain
         @clock = clock
         @poll = poll
         @sleeper = sleeper
+        @repeat = repeat
         @waiting = {}
+        @told = {}
         tracker.on_change { hear(_1.agent) }
       end
 
@@ -57,7 +60,7 @@ module Lain
       private
 
       def hear(agent)
-        if %i[blocked done].include?(agent.state)
+        if %i[blocked stopped done].include?(agent.state)
           @waiting[agent.id] = [agent, @clock.now + @delay]
         else
           @waiting.delete(agent.id)
@@ -68,14 +71,62 @@ module Lain
         due.each { @waiting.delete(_1.id) }
         return if @layers.call.include?(:quiet)
 
-        @focus.focused? ? due.each { glance(_1) } : due.each { @notifier.notify(note(_1)) }
+        @focus.focused? ? due.each { glance(_1) } : due.each { tell(_1) }
+      end
+
+      # Only a wait is re-parked unchanged, so only a wait is held back; a stop or a finish is news each time.
+      def tell(agent)
+        key = [note(agent), agent.what]
+        last = @told[agent.id]
+        return if agent.state == :blocked && last && last.first == key && last.last + @repeat > @clock.now
+
+        remember(agent, key)
+        @notifier.notify(key.first)
+      end
+
+      def remember(agent, key)
+        if agent.state == :blocked
+          @told[agent.id] = [key, @clock.now]
+        else
+          @told.delete(agent.id)
+        end
       end
 
       def glance(agent) = agent.state == :done ? @tracker.seen(agent.id) : nil
 
       def note(agent)
-        subject = agent.what || agent.id
+        subject = agent.what || named(agent.id)
+        return waiting_note(agent) if agent.state == :blocked && agent.waits.any?
+        return "stopped: #{subject} (#{stop_clause(agent)})" if agent.state == :stopped
+
         agent.failure ? "failed: #{subject} (#{agent.failure})" : "#{agent.state}: #{subject}"
+      end
+
+      def waiting_note(agent)
+        wait = agent.waits.first
+        return "blocked: #{agent.what}" unless wait.kind == "gate" ? wait.epic_slug : wait.requester
+
+        wait.kind == "gate" ? held_note(wait) : approval_note(agent, wait)
+      end
+
+      def held_note(wait)
+        "held: #{[wait.epic_slug, wait.stage].compact.join(" ")} gate (answer with lain epic approve|deny)"
+      end
+
+      def approval_note(agent, wait)
+        tools = agent.waits.map(&:tool).uniq
+        counted = [(tools.first if tools.one?), "#{agent.waits.size} waiting"].compact.join(", ")
+        "blocked: #{wait.requester} waits on approval (#{counted})"
+      end
+
+      # A digest names no one a person knows.
+      def named(id) = id.start_with?("blake3:") ? Requester::UNNAMED.name : id
+
+      def stop_clause(agent)
+        resumes = agent.reset_at && Time.iso8601(agent.reset_at).localtime.strftime("%H:%M")
+        [agent.failure, resumes && "resumes #{resumes}"].compact.join(", ")
+      rescue ArgumentError
+        agent.failure
       end
     end
   end

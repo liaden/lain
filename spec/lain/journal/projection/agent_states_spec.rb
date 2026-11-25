@@ -30,7 +30,8 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
   states = ->(*records) { described_class.over(records).agents.to_h { [_1.id, _1.state] } }
 
   it "starts with main idle" do
-    expect(described_class.unit.agents.map(&:to_h)).to eq([{ id: main, state: :idle, what: nil, failure: nil }])
+    expect(described_class.unit.agents.map(&:to_h)).to eq([{ id: main, state: :idle, what: nil, failure: nil,
+                                                             reset_at: nil, waits: [] }])
   end
 
   it "blocks the child a wait names and not main" do
@@ -38,8 +39,11 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
 
     expect([fold.agents.map(&:to_h), fold.rollup]).to eq(
       [
-        [{ id: main, state: :idle, what: nil, failure: nil },
-         { id: child, state: :blocked, what: "rm -rf build", failure: nil }], :blocked
+        [{ id: main, state: :idle, what: nil, failure: nil, reset_at: nil, waits: [] },
+         { id: child, state: :blocked, what: "rm -rf build", failure: nil, reset_at: nil,
+           waits: [Lain::Journal::Projection::Waits::Wait.new(ref: "call_c1", kind: "approval", agent: child,
+                                                              summary: "rm -rf build", requester: "reviewer",
+                                                              tool: "bash")] }], :blocked
       ]
     )
   end
@@ -78,7 +82,8 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
                                   causal_parents: [], correlation: nil)
     fold = described_class.over([bare, completion.call(child, "stopped")])
 
-    expect(fold.agents.map(&:to_h)).to include({ id: child, state: :done, what: nil, failure: nil })
+    expect(fold.agents.map(&:to_h)).to include({ id: child, state: :done, what: nil, failure: nil, reset_at: nil,
+                                                 waits: [] })
   end
 
   it "rolls up blocked over working and done" do
@@ -141,7 +146,7 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
   end
 
   describe "a child's pause at a usage limit" do
-    pause = telemetry::RunInterrupted.new(head: nil, reason: :quota, spawn: child)
+    pause = telemetry::RunInterrupted.new(head: nil, reason: :quota, spawn: child, paused: true)
     from_file = ->(record) { telemetry.read(JSON.parse(JSON.generate(record.to_journal)), strict: false) }
 
     it "keeps the child working and leaves main as it was" do
@@ -168,6 +173,62 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
       old = from_file.call(telemetry::RunInterrupted.new(head: nil, reason: :quota))
 
       expect(states.call(request.call, spawn_of.call(child), old)).to eq(main => :done, child => :working)
+    end
+  end
+
+  describe "a child's stop at a usage limit" do
+    stop = telemetry::RunInterrupted.new(head: nil, reason: :quota, spawn: child, reset_at: "2026-11-24T11:00:00Z")
+    from_file = ->(record) { telemetry.read(JSON.parse(JSON.generate(record.to_journal)), strict: false) }
+    stopped_child = ->(*records) { described_class.over(records).agents.find { _1.id == child } }
+
+    it "makes the child stopped, with what stopped it and when it resumes, and main as it was" do
+      fold = described_class.over([spawn_of.call(child), stop])
+
+      expect([states.call(spawn_of.call(child), stop), stopped_child.call(spawn_of.call(child), stop).to_h,
+              fold.agents.first.failure])
+        .to eq([{ main => :idle, child => :stopped },
+                { id: child, state: :stopped, what: "reviewer", failure: "quota",
+                  reset_at: "2026-11-24T11:00:00Z", waits: [] }, nil])
+    end
+
+    it "names only the reason when the provider's words name no window" do
+      plain = telemetry::RunInterrupted.new(head: nil, reason: :transport, spawn: child)
+
+      expect(stopped_child.call(spawn_of.call(child), plain).failure).to eq("transport")
+    end
+
+    it "folds alike when read back from a file" do
+      expect(described_class.over([spawn_of.call(child), from_file.call(stop)]).agents)
+        .to eq(described_class.over([spawn_of.call(child), stop]).agents)
+    end
+
+    it "works again on its next progress, and stays done once finished" do
+      expect([states.call(spawn_of.call(child), stop, progress.call(child))[child],
+              states.call(spawn_of.call(child), completion.call(child, "stopped"), stop)[child]])
+        .to eq(%i[working done])
+    end
+
+    it "stays stopped when the failure that follows is told to the parent" do
+      failed = completion.call(child, "failed")
+
+      expect(states.call(spawn_of.call(child), stop, failed)[child]).to eq(:stopped)
+    end
+
+    it "is blocked while it waits on the human, whatever stopped it" do
+      expect(states.call(spawn_of.call(child), stop, wait_of.call("call_c1", child))[child]).to eq(:blocked)
+    end
+
+    it "rolls up below blocked and above working" do
+      expect([described_class.over([request.call, spawn_of.call(child), stop]).rollup,
+              described_class.over([spawn_of.call(child), stop, spawn_of.call(other),
+                                    wait_of.call("call_d1", other)]).rollup])
+        .to eq(%i[stopped blocked])
+    end
+
+    it "is not a stop the human made, which leaves the child working" do
+      human = telemetry::RunInterrupted.new(head: nil, reason: :interrupted, spawn: child)
+
+      expect(states.call(spawn_of.call(child), human)[child]).to eq(:working)
     end
   end
 

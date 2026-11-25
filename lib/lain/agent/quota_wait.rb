@@ -71,12 +71,28 @@ module Lain
       # @raise [StandardError] the last try's error, a usage limit included once it cannot be waited out
       def call(&first)
         outcome = (1..@probe_limit).inject(tried(&first)) { |last, wait| resumed(last, wait) }
-        raise(outcome.tap { |error| error.extend(Waited) if StopReason.quota?(error) }) if outcome.is_a?(Exception)
+        raise(gave_up(outcome)) if outcome.is_a?(Exception)
 
         outcome
       end
 
       private
+
+      # A spawn's own stop is journaled here because nothing else does: the child's failure reaches its parent
+      # as a message, which reads as the child finishing.
+      def gave_up(error)
+        return error unless StopReason.quota?(error)
+
+        stopped(error) if @spawn
+        error.extend(Waited)
+      end
+
+      def stopped(error)
+        @journal << Telemetry::RunInterrupted.new(
+          head: @agent.timeline.head_digest&.to_s, reason: :quota, detail: StopReason.detail(error),
+          reset_at: StopReason.reset_at(error, now: @sleeper.now), spawn: @spawn
+        )
+      end
 
       def resumed(last, wait)
         resume = resume_at(last) if last.is_a?(Exception) && StopReason.quota?(last)

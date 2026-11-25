@@ -16,7 +16,7 @@ module Lain
       TIMEOUT = 2
 
       # herdr 0.9.5 has no done; its idle shows as done until the human focuses the pane.
-      STATES = { blocked: "blocked", working: "working", done: "idle", idle: "idle" }.freeze
+      STATES = { blocked: "blocked", working: "working", done: "idle", idle: "idle", stopped: "idle" }.freeze
 
       # herdr refuses a resume command past these, or with an apostrophe in any word.
       RESUME_BYTES = 8 * 1024

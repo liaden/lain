@@ -521,8 +521,40 @@ RSpec.describe Lain::Tools::Subagent::Actor do
           expect { actor.settle }.to raise_error(Lain::Provider::HTTP::QuotaError)
         end
 
-        expect([clock.waits, sent.size, journal_records(session_io, "run_interrupted")]).to eq([[], 1, []])
+        expect([clock.waits, sent.size]).to eq([[], 1])
+        expect(journal_records(session_io, "run_interrupted").map { _1.values_at("reason", "paused") })
+          .to eq([["quota", nil]])
         expect(lifecycle_text("failed")).to eq("stopped by the provider's usage limit; resets at 2026-11-21T18:00:01Z")
+      end
+    end
+
+    context "with a limit it gives up on, seen by the person" do
+      def told_after_giving_up(**wiring)
+        launched(provider(quota("retry-after" => "21601")), **wiring) do |actor|
+          expect { actor.settle }.to raise_error(Lain::Provider::HTTP::QuotaError)
+        end
+        notes = Class.new(Array) { def notify(note) = push(note) }.new
+        notices_into(notes).tick
+        notes.to_a
+      end
+
+      def notices_into(notes)
+        window = Struct.new(:focused?).new(false)
+        tracker = Lain::AgentStates::Tracker.new(clock: instance_double(Lain::RunClock, elapsed: 0.0))
+        layers = -> { Lain::Mode::LayerSet.new }
+        clock = Struct.new(:now).new(Time.utc(2026, 11, 21, 12))
+        Lain::AgentStates::Notices.new(tracker:, notifier: notes, focus: window, delay: 0, layers:, clock:).tap do
+          journal_records(session_io).each { tracker << Lain::Telemetry.read(_1, strict: false) }
+        end
+      end
+
+      it "is told the child is stopped, not done, with when the limit resets", :seam do
+        expect(told_after_giving_up).to eq(["stopped: subagent (quota, resumes 13:00)"])
+      end
+
+      it "names the child by its role", :seam do
+        expect(told_after_giving_up(announces_as: Lain::Requester.new(name: "test_engineer", role: "test_engineer")))
+          .to eq(["stopped: test_engineer (quota, resumes 13:00)"])
       end
     end
 

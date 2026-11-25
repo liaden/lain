@@ -169,6 +169,16 @@ RSpec.describe Lain::Herdr::Reporter do
       expect(messages).to eq([["working", nil]])
     end
 
+    it "reports a stopped rollup as idle, and does not raise" do
+      subject = reporter(resolver: fixed(target))
+      stopped = Lain::Journal::Projection::AgentStates::Agent.new(id: "c", state: :stopped, what: "reviewer")
+
+      subject.call(Lain::AgentStates::Tracker::Change.new(rollup: :stopped, agent: stopped, since: 0.0))
+      subject.release
+
+      expect([messages, notes.string]).to eq([[["idle", nil]], ""])
+    end
+
     it "notes a fault of its own rather than swallowing it" do
       broken = Object.new.tap { |resolver| resolver.define_singleton_method(:current) { raise "resolver broke" } }
       run(reporter(resolver: broken), [request])

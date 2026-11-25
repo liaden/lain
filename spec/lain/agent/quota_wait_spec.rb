@@ -94,6 +94,26 @@ RSpec.describe Lain::Agent::QuotaWait do
     expect(journal.map { _1.to_h.slice(:reason, :paused) }).to eq([{ reason: :quota, paused: true }])
   end
 
+  describe "giving up on a limit too far off to wait for" do
+    let(:far) { quota("retry-after" => "21601") }
+
+    it "journals the stop, unpaused, naming the spawn, the reason and the reset" do
+      journal = []
+
+      expect { wait(journal:, spawn: "blake3:#{"c" * 64}").call { raise far } }.to raise_error(StandardError)
+      expect(journal.map { _1.to_h.slice(:reason, :reset_at, :spawn, :paused, :detail) })
+        .to eq([{ reason: :quota, reset_at: "2026-11-24T18:00:01Z", spawn: "blake3:#{"c" * 64}", paused: false,
+                  detail: "limit" }])
+    end
+
+    it "journals nothing for a run that belongs to no spawn, whose ask records its own stop" do
+      journal = []
+
+      expect { wait(journal:).call { raise far } }.to raise_error(StandardError)
+      expect(journal).to eq([])
+    end
+  end
+
   describe ".note" do
     around { |example| with_env("TZ" => "America/New_York") { example.run } }
 

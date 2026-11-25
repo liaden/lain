@@ -24,7 +24,22 @@ module Lain
         #   @return [String] {MAIN}, or the digest of the spawn the wait belongs to
         # @!attribute [r] summary
         #   @return [String] what the human is asked
-        Wait = Data.define(:ref, :kind, :agent, :summary)
+        # @!attribute [r] requester
+        #   @return [String, nil] who asked, for an approval; nil in a record from before it was kept
+        # @!attribute [r] tool
+        #   @return [String, nil] the gated tool, for an approval
+        # @!attribute [r] epic_slug
+        #   @return [String, nil] the epic a gate belongs to
+        # @!attribute [r] stage
+        #   @return [String, nil] the stage a gate closes
+        # @!attribute [r] issue_id
+        #   @return [String, nil] the issue a gate belongs to
+        Wait = Data.define(:ref, :kind, :agent, :summary, :requester, :tool, :epic_slug, :stage, :issue_id) do
+          def initialize(ref:, kind:, agent:, summary:, requester: nil, tool: nil, epic_slug: nil, stage: nil,
+                         issue_id: nil)
+            super
+          end
+        end
 
         Ask = Data.define(:wait, :refs, :counted)
         private_constant :Ask
@@ -96,7 +111,8 @@ module Lain
 
         def opened(record)
           wait = Wait.new(ref: record.question_key || record.ref, kind: record.kind, agent: record.spawn || MAIN,
-                          summary: record.summary)
+                          summary: record.summary, requester: record.requester, tool: record.tool,
+                          epic_slug: record.epic_slug, stage: record.stage, issue_id: record.issue_id)
           return asked(record, wait) unless record.kind == "approval"
 
           with(approvals: [*approvals, Parked.new(wait.with(ref: record.ref), record.park)])
