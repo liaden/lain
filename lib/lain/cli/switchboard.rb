@@ -127,6 +127,8 @@ module Lain
       #   whose unread command bars a build every tool stack would otherwise run without its grant; none by default
       # @param granting [Confine::Profiles::Granting, Confine::Profiles::Granting::NONE] what the toolset's sandbox
       #   would grant a build; none by default
+      # @param resolver [#for] the run's one resolver, which a call's disclosure asks whether `ls` is the system's;
+      #   one that trusts no program by default
       # @param child_env [Exec::ChildEnv] what a bash child is handed, whose env the opaque route reads; the
       #   process default by default
       # @param park_ids [#call] what names each park the queue admits; random by default, since a resumed
@@ -148,11 +150,12 @@ module Lain
                    masks: Approval::Judgement::Unmasked, silence: Approval::Silence::DEFAULT,
                    memo: Approval::JudgeMemo.off, containment: Confine::Sandbox::Containment::NONE,
                    fresh: Shell::Executable::Fresh::Unmarked, granting: Confine::Profiles::Granting::NONE,
-                   child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS)
+                   child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS,
+                   resolver: Shell::Executable::Resolver::NULL)
         new(journal: chronicle.record_journal, model:, toolset:, rules:, approving:, sensitivity:, classifiers:,
             verdict:, test_layout:, spike:, middleware:, approval_timeout:, silence:, judge:, display:, arms:,
             request:, secrets:, denied_tools:, stops:, masks:, memo:, containment:, fresh:, granting:, child_env:,
-            park_ids:,
+            park_ids:, resolver:,
             # A resumed session starts at the launch flag's approval, not its last recorded mode.
             attended: !human.ladder_refuses?, approval: options.fetch(:approval, :ask))
       end
@@ -268,6 +271,7 @@ module Lain
       # @param fresh [Shell::Executable::Fresh, Shell::Executable::Fresh::Unmarked] as on {.for}; none by default
       # @param granting [Confine::Profiles::Granting, Confine::Profiles::Granting::NONE] as on {.for}; none by
       #   default
+      # @param resolver [#for] as on {.for}
       # @param child_env [Exec::ChildEnv] as on {.for}; the process default by default
       # @param park_ids [#call] as on {.for}
       def initialize(journal:, model:, toolset:, rules: [], approving: REMEMBERED,
@@ -282,7 +286,7 @@ module Lain
                      silence: Approval::Silence::DEFAULT, memo: Approval::JudgeMemo.off,
                      containment: Confine::Sandbox::Containment::NONE, fresh: Shell::Executable::Fresh::Unmarked,
                      granting: Confine::Profiles::Granting::NONE, child_env: Exec::ChildEnv::DEFAULT,
-                     park_ids: Approval::Parked::Queue::RANDOM_PARKS)
+                     park_ids: Approval::Parked::Queue::RANDOM_PARKS, resolver: Shell::Executable::Resolver::NULL)
         @child_env = child_env
         @attended = attended
         @journal = journal
@@ -300,7 +304,7 @@ module Lain
                                               test_layout:, policy: @policy_switch, policy_for: method(:policy_for),
                                               denial:, bar: Middleware::WithholdAutomaticOutput::Bar.new,
                                               scope: @scoping, middleware:, secrets:, denied_tools:,
-                                              stops:, mode: @mode_switch, fresh:, granting:)
+                                              stops:, mode: @mode_switch, fresh:, granting:, resolver:)
       end
 
       # The main agent's context grafted over the live model slot -- the ONLY
@@ -645,7 +649,8 @@ module Lain
 
       def preview_parse
         @preview_parse ||= Middleware::ParsedCommand.new(home: @sensitivity.home,
-                                                         scan: Approval::Disclosure::Scanner.over(@sensitivity))
+                                                         scan: Approval::Disclosure::Scanner.over(@sensitivity),
+                                                         resolver: @guard_inputs.resolver)
       end
 
       # With no queue no human answered, so nothing stands to be replayed.

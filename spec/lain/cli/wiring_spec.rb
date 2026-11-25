@@ -996,6 +996,27 @@ RSpec.describe Lain::CLI::Wiring do
             .to eq(1)
         end
 
+        it "hands the run's one resolver to every ParsedCommand a chat call reads, so an ls only lists", :seam do
+          offering_every_layer
+          board, wiring = wired_board(workspace_wiring)
+          resolver = wiring.send(:exec_resolver)
+          parsed = Lain::CLI::ToolGuard.stack(chronicle, board).to_a.grep(Lain::Middleware::ParsedCommand)
+
+          expect(board.guard_inputs.resolver).to be(resolver)
+          expect(parsed).not_to be_empty
+          expect(parsed.map { _1.instance_variable_get(:@resolver) }).to all(be(resolver))
+          expect(board.send(:preview_parse).instance_variable_get(:@resolver)).to be(resolver)
+          File.write(File.join(@root, "conf.yml"), "API_TOKEN=ghp_aB3dE5gH7jK9mN1pQ3sT5vX7aB3dE5gH7jK9\n")
+          expect([disclosed(parsed.first, "ls -la conf.yml"), disclosed(parsed.first, "ls conf.yml; cat conf.yml")])
+            .to eq([{}, { "conf.yml" => 1 }])
+        end
+
+        def disclosed(parsed, command)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @root, env: { "PATH" => "/usr/bin:/bin" }))
+          effect = Lain::Effect::ToolCall.new(tool_use_id: "t1", name: "bash", input: { "command" => command })
+          parsed.carry(effect, context).last.disclosure.holdings
+        end
+
         it "grants nothing when the box cannot build the sandbox" do
           allow(Lain::Confine::Probe).to receive(:new).and_wrap_original do |original, **kwargs|
             original.call(**kwargs, runner: ->(_argv) { ["", false] })

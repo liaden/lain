@@ -786,6 +786,13 @@ RSpec.describe Lain::CLI::ToolGuard do
       described_class::Spawned.new(chronicle:, board: -> { board }, requester: "researcher")
     end
 
+    it "gives a leased child's ParsedCommand the resolver built over its own checkout", :seam do
+      parsed = described_class.detached(journal:).call(env).to_a.grep(Lain::Middleware::ParsedCommand)
+
+      expect(parsed.map { _1.instance_variable_get(:@resolver) }).to all(be_a(Lain::Shell::Executable::Resolver))
+      expect(parsed.size).to eq(1)
+    end
+
     it "names the spawn in a leased child's wait, through the lease's own policy" do
       policy = ToolGuardSpecPolicy.new(verdict: true)
       builder = described_class.detached(journal:, policy_for: ->(_worker_env) { policy }).with(requester: "researcher")

@@ -54,9 +54,8 @@ module Lain
         #   `judge_facts` but off tells the judge each stage's resolution
         # @param request [#call] `context -> Approval::Judge::Request or nil`, what a judged call
         #   was made for, on {Switchboard.for}'s terms
-        # @param identity [Hash] `resolver:` and `worker_env:`, on {Classifiers#initialize}'s
-        #   terms: the session's ONE resolver, the instance the bash tool holds,
-        #   and the session's own env, whose PATH the main agent's stages resolve through
+        # @param identity [Hash] `worker_env:`, on {Classifiers#initialize}'s terms: the session's own env,
+        #   whose PATH the main agent's stages resolve through
         # @param child_env [Lain::Exec::ChildEnv] the launch's, one half of the board's secrets source
         # @param stops [Lain::Tripwire::Stops, Lain::Tripwire::Stops::None] who the tripwire stopped
         # @param masks [Approval::Judgement::Masking, Approval::Judgement::Unmasked] the workspace sandbox a call
@@ -66,6 +65,9 @@ module Lain
         #   contained, as {ToolsetBuild#board_inputs} answers; unstated by default
         # @param fresh [Lain::Shell::Executable::Fresh, Lain::Shell::Executable::Fresh::Unmarked] the lineage the
         #   toolset's sandbox reads, whose unread command bars a build; none by default
+        # @param resolver [#for] the session's ONE resolver, the instance the bash tool holds: the classifiers
+        #   resolve each stage through it, and the call's disclosure asks it whether `ls` is the system's; one
+        #   that trusts no program by default
         # @param human [Human] who answers this session, handed on to {Switchboard.for}
         # @option options [String] :approval the session's starting approval level,
         #   read by {Switchboard.for}, never here
@@ -76,19 +78,20 @@ module Lain
                 arms: Lain::CLI::Arms::OFF, request: Lain::Approval::Judge::Unrequested,
                 child_env: Lain::Exec::ChildEnv::DEFAULT, stops: Lain::Tripwire::Stops::None,
                 masks: Lain::Approval::Judgement::Unmasked, containment: Lain::Confine::Sandbox::Containment::NONE,
-                fresh: Lain::Shell::Executable::Fresh::Unmarked, **identity)
+                fresh: Lain::Shell::Executable::Fresh::Unmarked,
+                resolver: Lain::Shell::Executable::Resolver::NULL, **identity)
           # Compiled once: the exemption check stats the disk.
           table = rules(project:, paths:)
           # The SAME factory reaches both the triage rung and the approving
           # rule, so the two rungs cannot disagree about where a relative word
           # in one command's argv lands.
           sensitivity = session_policy(project:, paths:, table:, config:)
-          factory = session_classifiers(project:, paths:, table:, sensitivity:, **identity)
+          factory = session_classifiers(project:, paths:, table:, sensitivity:, resolver:, **identity)
           Switchboard.for(chronicle:, options:, human:, model:, toolset:, verdict:,
                           rules: [Lain::Approval::Remembered.from(config)].reject(&:empty?),
                           approving: approving_under(arms, masks, child_env),
                           sensitivity:, spike: PlanSpike.new(project:, paths:),
-                          classifiers: factory, middleware:, child_env:,
+                          classifiers: factory, middleware:, child_env:, resolver:,
                           test_layout: test_layout(project:, paths:, file_facts: sensitivity.file_facts),
                           approval_timeout: Config.approval_timeout(root: project.root, paths:),
                           silence: Lain::Approval::Silence.from(config), judge:, display:, arms:,

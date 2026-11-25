@@ -13,7 +13,8 @@ module Lain
       #
       # What it does not rebuild, because the session never recorded it: the project's
       # `sensitivity` and `tests` tables (the built-in table and no layout stand in), and the
-      # rule that approves a command by what its programs resolve to on disk.
+      # rule that approves a command by what its programs resolve to on disk. It holds the null resolver, so a
+      # replayed `ls` shows the holdings of the files it names, which a live chat no longer shows.
       class Stack
         MODEL = "approval-replay"
 

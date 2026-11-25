@@ -122,16 +122,18 @@ module Lain
       # run with no tripwire stop stops no one. `fresh` is the lineage the
       # sandbox reads and `granting` what that sandbox would grant a build;
       # a run with neither bars no build. `identity` restores the placeholders
-      # a model was sent: the process's one {Sensitivity::Secrets::Identity.session}.
+      # a model was sent: the process's one {Sensitivity::Secrets::Identity.session}. `resolver` is the run's one,
+      # which the disclosure asks whether `ls` is the system's.
       Inputs = Data.define(:ledger, :approvals, :sensitivity, :test_layout, :policy, :policy_for, :denial, :bar,
                            :scope, :middleware, :secrets, :denied_tools, :stops, :mode, :fresh,
-                           :granting, :identity) do
+                           :granting, :identity, :resolver) do
         def initialize(scope: UNSCOPED, middleware: Config::Middleware.empty,
                        secrets: Lain::Sensitivity::Secrets::Source::DEFAULT, denied_tools: Set[].freeze,
                        stops: Tripwire::Stops::None,
                        mode: Middleware::TripwireStop::NoMode, fresh: Shell::Executable::Fresh::Unmarked,
                        granting: Confine::Profiles::Granting::NONE,
-                       identity: Lain::Sensitivity::Secrets::Identity.session, **)
+                       identity: Lain::Sensitivity::Secrets::Identity.session,
+                       resolver: Shell::Executable::Resolver::NULL, **)
           super
         end
       end
@@ -636,7 +638,7 @@ module Lain
                                   allow: inputs.policy_for.call(worker_env), home: inputs.sensitivity.home,
                                   resolver:, fresh:)
         asking = named(policy, requester, task:, cell:, spawn:)
-        layered(chronicle, held.with(fresh:), inputs.test_layout.roots_for(worker_env), asking,
+        layered(chronicle, held.with(fresh:, resolver:), inputs.test_layout.roots_for(worker_env), asking,
                 requester:, held: held_for(bounded, home: inputs.sensitivity.home))
       end
 
@@ -726,7 +728,7 @@ module Lain
       def configured_then_parsed(inputs, journal)
         parsed = Middleware::ParsedCommand.new(home: inputs.sensitivity.home,
                                                scan: Approval::Disclosure::Scanner.over(inputs.sensitivity),
-                                               identity: inputs.identity)
+                                               identity: inputs.identity, resolver: inputs.resolver)
         [*configured(inputs), Middleware::ValidInput.new(journal:), parsed]
       end
 
@@ -755,6 +757,9 @@ module Lain
       # this run can enforce. It reads no `tests` table either: with no chat
       # no project config is read, so a leased child's writes are held by its
       # lease rather than by a layout.
+      #
+      # Its inputs carry the null resolver, so no call counts as only a listing and each file an `ls` names is
+      # scanned; a child leased a checkout gets a resolver of its own.
       #
       # @param journal [#<<] where a refusal or a mask is recorded
       # @param roots [Array<String>] absolute; the run's own trees, in scope

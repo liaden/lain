@@ -76,6 +76,31 @@ RSpec.describe Lain::Middleware::ParsedCommand do
       expect(scanned).to eq(["/p/.env"])
     end
 
+    context "with the run's resolver" do
+      subject(:middleware) do
+        described_class.new(home: "/home/u", scan: scanner,
+                            resolver: Lain::Shell::Executable::Resolver.new(root: "/p", fresh: never))
+      end
+
+      let(:never) { Lain::Shell::Executable::Resolver::NeverFresh }
+      let(:context) do
+        Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/p", env: { "PATH" => "/usr/bin:/bin" }))
+      end
+
+      it "scans no file a call that only lists names, and every file once a reader joins it" do
+        listed = run(bash({ "command" => "ls -la .env a" }))[:context].disclosure
+        read = run(bash({ "command" => "ls .env; cat .env" }))[:context].disclosure
+
+        expect([listed.holdings, scanned, read.holdings]).to eq([{}, ["/p/.env"], { ".env" => 2 }])
+      end
+    end
+
+    it "scans the file a listing names when the run has no resolver" do
+      disclosure = run(bash({ "command" => "ls .env" }))[:context].disclosure
+
+      expect([disclosure.holdings, scanned]).to eq([{ ".env" => 2 }, ["/p/.env"]])
+    end
+
     it "scans nothing until the disclosure is read" do
       run(bash({ "command" => "cat .env" }))
 

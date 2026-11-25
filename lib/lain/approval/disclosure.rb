@@ -307,9 +307,10 @@ module Lain
       # @param cwd [String] absolute; the session's directory, a file below it named from there
       # @param scan [#call] `path -> Scanner::Count or nil`, nil for a path that names nothing
       # @param identity [#alias] the values that name the account; the process's one session identity by default
+      # @param listing [Boolean] the call is {Shell::PureListing}, so it opens none of the files it names
       # @return [Disclosure]
-      def self.of(named, stages, cwd:, scan:, identity: Sensitivity::Secrets::Identity.session)
-        read = named.paths.reject { _1.written || _1.guess || _1.directory }
+      def self.of(named, stages, cwd:, scan:, identity: Sensitivity::Secrets::Identity.session, listing: false)
+        read = listing ? [] : named.paths.reject { _1.written || _1.guess || _1.directory }
         files, bulk = read.partition { _1.pattern.nil? }
         counts = counted(files, scan)
         new(holdings: held(counts, cwd), sinks: Sinks.of(stages), unnameable: named.opaque?,

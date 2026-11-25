@@ -61,10 +61,14 @@ module Lain
       # @param scan [#call] `path -> Approval::Disclosure::Scanner::Count or nil`, what a file the call
       #   reads holds; required, so no stack reads the live disk by default
       # @param identity [#alias] the values that name the account, which a disclosure looks for in what a call sends
-      def initialize(scan:, home: nil, identity: ::Lain::Sensitivity::Secrets::Identity.session)
+      # @param resolver [#for] the run's one resolver, which says whether `ls` is the system's; with the default
+      #   none is, so no call counts as only a listing
+      def initialize(scan:, home: nil, identity: ::Lain::Sensitivity::Secrets::Identity.session,
+                     resolver: Shell::Executable::Resolver::NULL)
         @home = home
         @scan = scan
         @identity = identity
+        @resolver = resolver
         super()
         freeze
       end
@@ -98,7 +102,12 @@ module Lain
       # Named from the session's directory, the one the row shows beside the call.
       def disclosure(context, parsed, named)
         Approval::Disclosure.of(named, parsed&.stages || [], cwd: ::Lain::Session.cwd_of(context).to_s, scan: @scan,
-                                                             identity: @identity)
+                                                             identity: @identity, listing: listing?(context, parsed))
+      end
+
+      def listing?(context, parsed)
+        trust = Shell::PureListing::Trust.new(resolver: @resolver, worker_env: ::Lain::Session.worker_env_of(context))
+        !parsed.nil? && Shell::PureListing.match?(parsed, trust:)
       end
 
       def parse(effect)
