@@ -707,6 +707,38 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       expect(git(repo, "ls-tree", "-r", "--name-only", "refs/heads/epic/demo")).not_to include("spike/main.rs")
     end
 
+    # Scenario: A spike is gated and lands with only its deliverable
+    it "keeps a spike's whole tip on spike/<slug>/<issue-id>, and gates and lands only its allowed paths" do
+      write_epic([issue("a")])
+      home.issue("a").write("the prose for a\n\n## Kind\n\nspike\n\n## Allowed paths\n\n- a.txt\n- red_a.txt\n")
+      approve_plan("a")
+      epic_branch
+      before = epic_tip
+
+      result = driven(width: 1, files: { "spike/main.rs" => "fn main() {}\n", ".spike-logs/run.log" => "ran\n" })
+
+      anchored = git(repo, "rev-parse", Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.a.1").ref)
+      landed = result.landed.map(&:sha)
+      expect(result.reported).to be_empty
+      expect(git(repo, "rev-parse", "refs/heads/spike/demo/a")).to eq(anchored)
+      expect(landed).not_to include(anchored)
+      expect(git(repo, "diff", "--name-only", "#{before}..#{epic_tip}").lines(chomp: true))
+        .to contain_exactly("a.txt", "red_a.txt")
+      expect(git(repo, "rev-parse", "#{epic_tip}:a.txt")).to eq(git(repo, "rev-parse", "#{anchored}:a.txt"))
+    end
+
+    # Scenario: An issue without a Kind section is submitted as today
+    it "gates and lands the anchored commit itself for an issue without a Kind section" do
+      write_epic([issue("a")])
+      approve_plan("a")
+
+      result = driven(width: 1)
+
+      anchored = git(repo, "rev-parse", Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.a.1").ref)
+      expect(result.landed.map(&:sha)).to eq([anchored])
+      expect(git(repo, "for-each-ref", "refs/heads/spike/")).to eq("")
+    end
+
     # A live landing checkout is lain's to merge in, and the lock is how gc
     # outside this process knows it: judged unlocked, a checkout whose HEAD the
     # queue moved reads as work folded into the epic, and is reaped mid-run.

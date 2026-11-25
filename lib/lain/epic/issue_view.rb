@@ -25,6 +25,8 @@ module Lain
       ALLOWED_HEADING = /\A\#{2,3}[ \t]+allowed paths[ \t]*\z/i
       # A list item's first word, its backticks and a leading `./` dropped.
       ALLOWED_ITEM = %r{\A\s*[-*]\s+`?(?:\./)?(?<path>[^`\s,]+)}
+      KIND_HEADING = /\A\#{2,3}[ \t]+kind[ \t]*\z/i
+      KIND_WORD = /\A\s*`?(?<kind>[A-Za-z][\w-]*)/
       DERIVED_KINDS = [*Document::LINK_FIELDS.keys, *Document::DERIVED_LINKS.keys,
                        *Document::LABEL_LINKS.keys].freeze
       # What parts the words of a References line: markdown's own punctuation as well as space.
@@ -86,9 +88,13 @@ module Lain
       #
       # @return [Array<String>, nil] the paths the authored Allowed paths section lists; nil when it has none
       def allowed_paths
-        shown = @authored.allowed_lines&.join("\n")&.gsub(HTML_COMMENT, " ")
-        shown&.lines&.filter_map { _1[ALLOWED_ITEM, :path] }&.uniq
+        shown_under(ALLOWED_HEADING)&.lines&.filter_map { _1[ALLOWED_ITEM, :path] }&.uniq
       end
+
+      # Read the way {#allowed_paths} is, so an issue without the section renders, and digests, as it always did.
+      #
+      # @return [String, nil] the first word under the authored Kind section, in lower case; nil when it has none
+      def kind = shown_under(KIND_HEADING)&.lines&.filter_map { _1[KIND_WORD, :kind] }&.first&.downcase
 
       # @return [Gherkin::Criteria] epic.md's scenarios, then the authored ones
       def criteria
@@ -118,6 +124,8 @@ module Lain
       private
 
       def section(heading, body) = body.empty? ? "" : "#{heading}\n\n#{body}"
+
+      def shown_under(heading) = @authored.lines_under(heading)&.join("\n")&.gsub(HTML_COMMENT, " ")
 
       def criteria_section = [@issue.criteria.to_s.chomp, @authored.scenarios].reject(&:empty?).join("\n\n")
 
@@ -186,9 +194,9 @@ module Lain
           @lines.reject(&:fenced).select { |line| line.text.start_with?("# ") || heading_text(line) == LINKS_HEADING }
         end
 
-        # @return [Array<String>, nil] the unfenced lines under the Allowed paths heading, up to the next heading
-        def allowed_lines
-          start = @lines.index { |line| !line.fenced && line.text.match?(ALLOWED_HEADING) }
+        # @return [Array<String>, nil] the unfenced lines under the heading, up to the next heading
+        def lines_under(heading)
+          start = @lines.index { |line| !line.fenced && line.text.match?(heading) }
           return if start.nil?
 
           @lines.drop(start + 1).take_while { |line| line.fenced || !line.text.start_with?("#") }

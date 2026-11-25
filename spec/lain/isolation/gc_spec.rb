@@ -112,6 +112,19 @@ RSpec.describe Lain::Isolation::Gc, :seam do
       expect(summary(record_for(records, "refs/lain/worker/w1"))).to eq([:reaped, :anchor, "folded into feat"])
     end
 
+    it "reaps an anchor a spike branch keeps, saying the spike's whole tip is kept there rather than folded" do
+      trunk = run_git(@repo_root, "symbolic-ref", "--short", "HEAD").strip
+      run_git(@repo_root, "switch", "-q", "-c", "spike/demo/m0")
+      tip = commit_in(@repo_root, "scratch.txt", "scratch\n")
+      run_git(@repo_root, "switch", "-q", trunk)
+      run_git(@repo_root, "update-ref", "refs/lain/worker/m0", tip)
+
+      reason = summary(record_for(gc, "refs/lain/worker/m0")).last
+
+      expect(reason).to include("spike/demo/m0")
+      expect(reason).not_to include("folded into")
+    end
+
     it "reaps a worktree landed on master when the probed trunk is passed" do
       run_git(@repo_root, "branch", "-M", "master")
       dir = landed_lease("w1", base: branch("master"))

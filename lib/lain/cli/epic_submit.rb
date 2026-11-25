@@ -263,6 +263,7 @@ module Lain
           id = issue!(stage)
           digest = implemented!(id, stage)
           view = Lain::Epic::IssueView.read(@home, id)
+          split!(view, digest)
           review = newest_review(id)
           scenarios = view.criteria.scenarios
           commands = EpicDriver::Acceptance.of(view.issue.level, scenarios:).manual_commands
@@ -271,6 +272,24 @@ module Lain
                                                 procedure: commands && EpicDriver::Acceptance.procedure(scenarios),
                                                 reviewer_reads: review, review_drift: review_drift(review, digest),
                                                 **changes(digest, view))
+        end
+
+        # Only a spike's split lands, so a gate over the whole tip would approve what can never land.
+        def split!(view, digest)
+          return unless view.kind == Lain::Epic::SpikeSplit::KIND
+
+          splits = Lain::Epic::SpikeSplit.anchored(checkout, slug: @home.slug, issue_id: view.issue.id)
+          return if splits.any? { |sha, _| sha == digest }
+
+          raise Error, "issue #{view.issue.id} is a spike, and #{digest} is not a split of it: only a spike's " \
+                       "allowed paths land, so the epic driver splits its tip into a commit holding only them " \
+                       "before the gate -- #{unsplit_remedy(splits)}"
+        end
+
+        def unsplit_remedy(splits)
+          return "run the issue through the epic driver, which splits it" if splits.empty?
+
+          "submit a split instead: #{splits.map { |sha, ref| "#{ref} at #{sha}" }.join("; ")}"
         end
 
         # Read through the landing's own placement, so the gate lists what the landing will judge.

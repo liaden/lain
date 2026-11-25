@@ -349,6 +349,26 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     expect(prompt).not_to include("plans/")
   end
 
+  it "names no kind in the brief of an issue without a Kind section" do
+    supervising { |supervisor| launch(supervisor, "a").actor.settle }
+
+    expect(first_prompt(provider.requests.last)).not_to include("spike/a")
+  end
+
+  context "when the issue is a spike" do
+    let(:authored_a) do
+      "This issue writes meta.json with the end time.\n\n## Kind\n\nspike\n\n## Allowed paths\n\n- meta.json\n\n" \
+        "## Acceptance criteria\n\n#{added_a}\n"
+    end
+
+    it "tells the implementer only its allowed paths land, and where the rest of its branch is kept" do
+      supervising { |supervisor| launch(supervisor, "a").actor.settle }
+
+      expect(first_prompt(provider.requests.last)[/^## The issue you are carrying\n.*?(?=^## )/m])
+        .to include("spike", "allowed paths", "`refs/heads/spike/demo/a`")
+    end
+  end
+
   it "fences the embedded issue, so its headings are not sections of the brief" do
     supervising { |supervisor| launch(supervisor, "a").actor.settle }
 
@@ -1299,6 +1319,17 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       ruled(verdicts::Approve.new, sha)
 
       expect(relaunched_brief).not_to include("## The human's last gate ruling", reason)
+    end
+
+    it "names the commit a denied spike split stands at, anchored beside the first attempt's tip" do
+      anchored_first_attempt
+      split = git(repo, "rev-parse", "main")
+      git(repo, "update-ref", Lain::Epic::SpikeSplit.anchor("issue.demo.a.1"), split)
+      ruled(verdicts::Deny.new(note: reason), split)
+
+      section = ruling_section(relaunched_brief)
+      expect(section).to include("`#{split}`")
+      expect(section).not_to include("gate address")
     end
 
     it "names the gate address when no earlier attempt's anchor is the commit it ruled on" do

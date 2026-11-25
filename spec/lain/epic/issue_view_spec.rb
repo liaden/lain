@@ -168,6 +168,32 @@ RSpec.describe Lain::Epic::IssueView do
     end
   end
 
+  describe "#kind" do
+    it "reads the first word under the authored Kind section, in lower case and without backticks" do
+      expect(view_of("#{authored}\n## Kind\n\n`Spike`, its scratch work is kept aside\n").kind).to eq("spike")
+    end
+
+    it "reads the heading in any case, at level 2 or 3" do
+      ["## KIND", "### kind"].each do |heading|
+        expect(view_of("#{authored}\n#{heading}\n\nspike\n").kind).to eq("spike"), heading
+      end
+    end
+
+    it "skips a word inside an HTML comment or a fence" do
+      text = "#{authored}\n## Kind\n\n<!-- spike -->\n```text\nspike\n```\nfeature\n"
+
+      expect(view_of(text).kind).to eq("feature")
+    end
+
+    it "is nil for an issue with no such section, or one that names nothing" do
+      expect([view_of.kind, view_of("#{authored}\n## Kind\n\n").kind]).to eq([nil, nil])
+    end
+
+    it "leaves the digest of an issue without the section where it was" do
+      expect(view_of.digest).to eq("blake3:c2e4f19dae5b2dd645ef478b16ce345bc06fc7d150cb6cde538bea900253ada0")
+    end
+  end
+
   describe "#lends" do
     let(:referenced) do
       <<~MARKDOWN

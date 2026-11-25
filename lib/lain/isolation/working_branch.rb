@@ -33,6 +33,9 @@ module Lain
       # The prefix the epic driver cuts each issue's branch under.
       ISSUE = "lain/issue"
 
+      # The prefix a spike issue's whole tip is kept under, apart from what lands.
+      SPIKE = "spike"
+
       # SHA-1 or SHA-256, and nothing else: a name that slipped through here
       # would reach `worktree add` as a branch to check out.
       FULL_SHA = /\A(?:\h{40}|\h{64})\z/

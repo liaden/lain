@@ -1863,6 +1863,55 @@ RSpec.describe Lain::CLI::EpicSubmit do
                                        "outside allowed paths: spike/src/main.rs")
     end
 
+    describe "a spike issue's implementation", :seam do
+      before do
+        session("started.ndjson", *epic_approved, stage_event("issue_plan"))
+        home.issue("a").write("the prose for a\n\n## Kind\n\nspike\n\n## Allowed paths\n\n- docs/m0-findings.md\n")
+        command.submit("issue_plan", issue: "a")
+        commit_sha
+      end
+
+      def committed(message)
+        SeedRepo.git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                     "commit", "-q", "--allow-empty", "-m", message)
+        SeedRepo.git(root, "rev-parse", "HEAD").stdout.strip
+      end
+
+      def split_anchor = Lain::Epic::SpikeSplit.anchor("issue.alpha.a.1")
+
+      it "refuses the spike's own tip, saying the epic driver splits it first" do
+        tip = committed("the whole spike")
+
+        expect { command.submit("implementation", issue: "a", digest: tip) }
+          .to raise_error(Lain::Error, /issue a is a spike.*#{tip}.*epic driver splits/m)
+      end
+
+      it "refuses the spike's own tip, naming the split anchored for it" do
+        split = committed("the split")
+        SeedRepo.git(root, "update-ref", split_anchor, split)
+        tip = committed("the whole spike")
+
+        expect { command.submit("implementation", issue: "a", digest: tip) }
+          .to raise_error(Lain::Error, /#{split_anchor} at #{split}/)
+      end
+
+      it "refuses a split anchored for another issue whose id starts with this one's, and names none of them" do
+        split = committed("issue a.1's split")
+        others = %w[issue.alpha.a.1.1 issue.alpha.a.10.1].map { Lain::Epic::SpikeSplit.anchor(_1) }
+        others.each { SeedRepo.git(root, "update-ref", _1, split) }
+
+        expect { command.submit("implementation", issue: "a", digest: split) }
+          .to raise_error(Lain::Error, /epic driver splits/) { |error| expect(error.message).to not_include(*others) }
+      end
+
+      it "gates the split a spike's anchor holds" do
+        split = committed("the split")
+        SeedRepo.git(root, "update-ref", split_anchor, split)
+
+        expect(command.submit("implementation", issue: "a", digest: split).text).to start_with("approved ")
+      end
+    end
+
     it "says nothing ran for a hand submit given no tests", :seam do
       write_research
       session("started.ndjson", *epic_approved, stage_event("issue_plan"))

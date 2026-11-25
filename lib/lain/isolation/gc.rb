@@ -107,6 +107,8 @@ module Lain
       # The repository, questioned and changed only within the reaper's scope.
       class Repo
         WORKER = Worktree::Handback::Naming::REF_NAMESPACE
+        # A spike's whole tip is kept on its branch by design, so reaching it there is not a fold.
+        SPIKES = "#{WorkingBranch::SPIKE}/".freeze
 
         def initialize(git, trunk:)
           @git = git
@@ -154,7 +156,10 @@ module Lain
         def verdict(names)
           return "landed on #{trunk}" if names.include?(trunk)
 
-          names.empty? ? "" : "folded into #{names.join(", ")}"
+          spikes, others = names.partition { _1.start_with?(SPIKES) }
+          return "folded into #{others.join(", ")}" unless others.empty?
+
+          spikes.empty? ? "" : "kept whole on #{spikes.join(", ")}, apart from the spike's landing"
         end
 
         # Compare-and-swapped against `held`, so a ref that moved while the

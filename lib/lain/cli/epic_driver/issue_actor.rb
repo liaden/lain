@@ -554,8 +554,15 @@ module Lain
             <<~SECTION.strip
               ## The issue you are carrying
 
-              Issue `#{view.issue.id}` of epic `#{slug}`: #{view.issue.title}. #{standing}
+              Issue `#{view.issue.id}` of epic `#{slug}`: #{view.issue.title}. #{standing}#{spike}
             SECTION
+          end
+
+          def spike
+            return "" unless view.kind == Lain::Epic::SpikeSplit::KIND
+
+            " It is a spike: only its allowed paths land, and your whole branch is kept at " \
+              "`#{Lain::Epic::SpikeSplit.branch(slug, view.issue.id)}`."
           end
 
           def standing
@@ -881,7 +888,8 @@ module Lain
 
         def anchored(lanes)
           git = checkout(@repo_root)
-          lanes.filter_map { git.target(Lain::Isolation::Worktree::Handback::Naming.new(_1).ref) }
+          refs = lanes.flat_map { [Lain::Isolation::Worktree::Handback::Naming.new(_1).ref, Lain::Epic::SpikeSplit.anchor(_1)] }
+          refs.filter_map { git.target(_1) }
         end
       end
     end

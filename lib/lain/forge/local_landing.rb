@@ -273,17 +273,22 @@ module Lain
       end
 
       # Only the newest attempt's commits, and none a gate denied: an older
-      # attempt was superseded by the re-run.
+      # attempt was superseded by the re-run. A spike's split supersedes the
+      # tip it was cut from, which no gate may approve.
       def current_shas(issue_id, candidates)
-        stem = anchor_stem(issue_id)
-        pattern = attempt_pattern(stem)
-        anchors = candidates.filter_map do |sha, ref|
-          name = anchor_name(ref)
-          [sha, attempt_of(stem, pattern, name)] if anchored_for?(stem, pattern, name)
-        end
-        newest = anchors.filter_map(&:last).max
+        kinds = { false => Attempts.new(epic_slug: @epic_slug, issue_id:),
+                  true => Attempts.new(epic_slug: @epic_slug, issue_id:, lead: Epic::SpikeSplit::PREFIX) }
+        anchors = candidates.filter_map { |sha, ref| attempt_anchor(kinds, sha, ref) }
+        newest = anchors.filter_map { _1[1] }.max
         current = anchors.select { |_, attempt| newest.nil? || attempt == newest }
-        current.map(&:first).uniq
+        split = current.select(&:last)
+        (split.empty? ? current : split).map(&:first).uniq
+      end
+
+      # @return [Array(String, Integer, Boolean), nil] the commit, its attempt, and whether it is a split
+      def attempt_anchor(kinds, sha, ref)
+        split, attempts = kinds.find { |_, each| each.match?(ref) }
+        [sha, attempts.attempt(ref), split] if attempts
       end
 
       # A denial is not an invitation to approve the same commit again.
@@ -319,32 +324,6 @@ module Lain
         "no anchored commit carries an approved implementation gate for issue #{issue_id}, so nothing landed -- " \
           "#{shas.map { |sha| approve(issue_id, sha) }.join("; or ")}"
       end
-
-      # The driver names an issue's anchors `issue.<slug>.<id>.<attempt>` through
-      # Naming. Asking Naming for a sample ref gets its slugging of an odd id for
-      # free; an epic slug holds no dot and the attempt is digits, so another id
-      # cannot match.
-      def anchored_for?(stem, pattern, name)
-        return name.start_with?(stem) if truncated?(stem)
-
-        name.match?(pattern)
-      end
-
-      # nil when the slug was cut at SLUG_LIMIT: the attempt number went with
-      # it, so such an anchor stays offered whatever the others' attempts are.
-      def attempt_of(stem, pattern, name) = truncated?(stem) ? nil : name[pattern, 1]&.to_i
-
-      def anchor_stem(issue_id)
-        naming = Isolation::Worktree::Handback::Naming
-        sample = naming.new("issue.#{@epic_slug}.#{issue_id}.1").ref.delete_prefix("#{naming::REF_NAMESPACE}/")
-        sample.sub(/-\h+\z/, "")
-      end
-
-      def anchor_name(ref) = ref.to_s.delete_prefix("#{Isolation::Worktree::Handback::Naming::REF_NAMESPACE}/")
-
-      def truncated?(stem) = stem.length >= Isolation::Worktree::Handback::Naming::SLUG_LIMIT
-
-      def attempt_pattern(stem) = /\A#{Regexp.escape(stem.delete_suffix("1"))}(\d+)-\h+\z/
 
       def never_merged(issue_id, sha)
         "#{@base.name} does not hold issue #{issue_id}'s approved commit #{sha}, so there is no merge to resume -- " \
@@ -431,6 +410,40 @@ module Lain
           shell = @git.run("rev-list", @base.ref, "--not", "refs/heads/#{Isolation::WorkingBranch::TRUNK}")
           Shell::Out.ok?(shell) ? shell.stdout.split.map { |sha| [sha, nil] } : []
         end
+      end
+
+      # Which of one issue's anchors a ref is, and its attempt. The driver names
+      # each anchor `<lead>issue.<slug>.<id>.<attempt>` through Naming, and a
+      # spike's split leads with its own word. Asking Naming for a sample ref
+      # gets its slugging of an odd id for free; the attempt is digits right
+      # before the fingerprint, so an id that only starts with this one, such as
+      # `m0.1` against `m0`, cannot match.
+      class Attempts
+        NAMING = Isolation::Worktree::Handback::Naming
+
+        # @param epic_slug [String]
+        # @param issue_id [String]
+        # @param lead [String] what the anchors' worker ids start with before `issue.`
+        def initialize(epic_slug:, issue_id:, lead: "")
+          @stem = name(NAMING.new("#{lead}issue.#{epic_slug}.#{issue_id}.1").ref).sub(/-\h+\z/, "")
+          @pattern = /\A#{Regexp.escape(@stem.delete_suffix("1"))}(\d+)-\h+\z/
+        end
+
+        # A name cut at the slug limit has lost its attempt, so only its cut stem can be compared.
+        # @param ref [String] a ref under the handback namespace
+        # @return [Boolean] whether it is one of this issue's anchors
+        def match?(ref) = cut? ? name(ref).start_with?(@stem) : name(ref).match?(@pattern)
+
+        # @param ref [String] one of this issue's anchors
+        # @return [Integer, nil] its attempt; nil when its name was cut, so it stays offered whatever the others'
+        #   attempts are
+        def attempt(ref) = cut? ? nil : name(ref)[@pattern, 1]&.to_i
+
+        private
+
+        def cut? = @stem.length >= NAMING::SLUG_LIMIT
+
+        def name(ref) = ref.to_s.delete_prefix("#{NAMING::REF_NAMESPACE}/")
       end
 
       # The layout guard over the tests a commit changes, run over that

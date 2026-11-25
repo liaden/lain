@@ -576,8 +576,17 @@ module Lain
                   actors: actors(fleet, layout), supervisor: fleet, gate:, reread: gate.method(:reread),
                   landing: landing(checkout, layout), width:,
                   budget:, attempts:, red_only: RedOnly.new(git: parent, base: working_branch),
-                  interrupt: @optional.fetch(:interrupt), grading: @optional.fetch(:grading) || Run::Ungraded,
-                  qa_gate: qa_gate(checkout), tip_tests: tip_tests(layout), keeping: kept_trees)
+                  interrupt: @optional.fetch(:interrupt), **settling_seams(checkout, layout))
+        end
+
+        def settling_seams(checkout, layout)
+          { grading: @optional.fetch(:grading) || Run::Ungraded, qa_gate: qa_gate(checkout),
+            tip_tests: tip_tests(layout), keeping: kept_trees, split: spike_split }
+        end
+
+        def spike_split
+          splitter = Lain::Epic::SpikeSplit.new(repo_root: @root, slug:, base: working_branch)
+          ->(issue_id, report, lane:) { splitter.call(Lain::Epic::IssueView.read(@mount.home, issue_id), report, lane:) }
         end
 
         # The path is the lease's own origin, the one `hold_earlier_work` names
@@ -1015,6 +1024,11 @@ module Lain
           def self.call(_registration) = []
         end
 
+        # The split hook's Null: every issue is gated and landed at the commit its retirement anchored.
+        module Unsplit
+          def self.call(_issue_id, report, **) = report
+        end
+
         # What a human's stop did to a run: whether it halted one, and the
         # issues it ended. A run halted while it carried no issue names none,
         # yet it did stop, which an empty list alone could not say.
@@ -1141,20 +1155,19 @@ module Lain
         # @param keeping [#call] `call(registration) -> Array<String>`, the
         #   uncommitted trees a retired row's release kept, as the next attempt
         #   will be lent them
+        # @param split [#call] `call(issue_id, report, lane:) -> report`, the commit the tip's tests, the gate and the
+        #   landing see in place of the anchored one (`Lain::Epic::SpikeSplit`)
         def initialize(slug:, progress:, plans:, actors:, supervisor:, gate:, landing:, red_only:, width:, reread:,
                        budget: nil, interrupt: -> { false }, attempts: nil, grading: Ungraded,
-                       qa_gate: QaGate::Unaudited, tip_tests: Untested, keeping: Unkept)
+                       qa_gate: QaGate::Unaudited, tip_tests: Untested, keeping: Unkept, split: Unsplit)
           @slug = slug
-          @keeping = keeping
-          @qa_gate = qa_gate
-          @tip_tests = tip_tests
+          assign_settling_seams(grading:, qa_gate:, tip_tests:, keeping:, split:)
           @progress = progress
           @plans = plans
           @actors = actors
           @supervisor = supervisor
           @landing = landing
           @attempts = attempts || ->(_issue_id) { 1 }
-          @grading = grading
           @red_only = red_only
           @halted = false
           @summary = RunSummary.new(slug:, reread:)
@@ -1205,6 +1218,14 @@ module Lain
         end
 
         private
+
+        def assign_settling_seams(grading:, qa_gate:, tip_tests:, keeping:, split:)
+          @grading = grading
+          @qa_gate = qa_gate
+          @tip_tests = tip_tests
+          @keeping = keeping
+          @split = split
+        end
 
         # What a stop reaches: the bounds the loop reads, and the gate wait that ends when the run is halted.
         def stoppable(gate:, width:, budget:, interrupt:)
@@ -1485,17 +1506,19 @@ module Lain
         # TESTED AFTER RETIREMENT, because retirement rebases: the tree the
         # actor held is not the sha the gate names, and only an issue that
         # reaches its gate has a sha worth testing.
+        # A stop still names the anchored work, which is what the next run carries on from.
         def gated(entry, report, kept)
-          tests = tested(entry, report)
+          landing = @split.call(entry.issue_id, report, lane: entry.launch.worker_id)
+          tests = tested(entry, landing)
           return halted(entry, report, kept) if @halted
           return reported(entry, TESTS_STOPPED) if tests == Asking::STOPPED
 
-          opened = @asking.call(entry.issue_id, sha: report.sha, tests:)
+          opened = @asking.call(entry.issue_id, sha: landing.sha, tests:)
           return reported(entry, abandoned(entry, report, kept)) if @halted
           return reported(entry, UNSETTLED) if opened == Asking::STOPPED
-          return land(entry, report) if opened.phase == :approved
+          return land(entry, landing) if opened.phase == :approved
 
-          reported(entry, @summary.reason(entry.issue_id, report.sha, opened))
+          reported(entry, @summary.reason(entry.issue_id, landing.sha, opened))
         end
 
         def halted(entry, report, kept)

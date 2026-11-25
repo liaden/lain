@@ -248,7 +248,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
 
   def run_over(issues:, statuses:, reports:, landing: nil, gate: RunSpecGate.new, refusals: {}, retiring: [],
                width: 2, budget: nil, attempts: nil, grading: nil, log: [], red_only: nil, subjects: plans,
-               qa_gate: nil, tip_tests: nil, interrupt: nil, causes: {}, reread: nil)
+               qa_gate: nil, tip_tests: nil, interrupt: nil, causes: {}, reread: nil, split: nil)
     live = { now: 0 }
     supervisor = RunSpecSupervisor.new(reports, live, raising: retiring, log:, causes:)
     actors = RunSpecActors.new(supervisor, live, refusals:)
@@ -260,7 +260,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
                               red_only: red_only || described_class::Identical,
                               **(attempts ? { attempts: } : {}), **(grading ? { grading: } : {}),
                               **(qa_gate ? { qa_gate: } : {}), **(tip_tests ? { tip_tests: } : {}),
-                              **(interrupt ? { interrupt: } : {}))
+                              **(interrupt ? { interrupt: } : {}), **(split ? { split: } : {}))
     [run, actors, settled, supervisor]
   end
 
@@ -1992,6 +1992,49 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       run.call
 
       expect([log, landing.landed]).to eq([[[:gated, "a", "sha-a", unrun]], [%w[a sha-a]]])
+    end
+
+    # A spike's anchored tip is split before anything judges it, so the tests, the gate and the landing all
+    # see the commit that lands.
+    it "tests, gates and lands the commit the split answers, never the anchored one" do
+      log = []
+      lanes = []
+      split = lambda do |_issue_id, report, lane:|
+        lanes << lane
+        report.with(sha: "split-#{report.sha}", ref: "refs/lain/worker/split")
+      end
+      run, _actors, landing = run_over(issues: [issue("a")], statuses: { "a" => "in_flight" },
+                                       reports: { "a" => anchored("sha-a") }, split:,
+                                       tip_tests: tested_into(log), gate: gated_into(log))
+
+      result = run.call
+
+      expect(log).to eq([[:tested, "a", "split-sha-a"], [:gated, "a", "split-sha-a", nil]])
+      expect([landing.landed, result.landed.map(&:sha)]).to eq([[%w[a split-sha-a]], ["split-sha-a"]])
+      expect(lanes).to eq(["issue.demo.a.1"])
+    end
+
+    it "names the split commit in the reason a denied split did not land" do
+      split = ->(_issue_id, report, **) { report.with(sha: "split-#{report.sha}", ref: "refs/lain/worker/split") }
+      run, = run_over(issues: [issue("a")], statuses: { "a" => "in_flight" }, reports: { "a" => anchored("sha-a") },
+                      split:, gate: RunSpecGate.new(denied: ["a"]))
+
+      result = run.call
+
+      expect(result.reported.map(&:reason).join).to include("split-sha-a")
+    end
+
+    it "reports a split that refuses, and neither tests, gates nor lands the issue" do
+      log = []
+      split = ->(_issue_id, _report, **) { raise Lain::Epic::SpikeSplit::Refused, "issue a has no ## Allowed paths" }
+      run, _actors, landing = run_over(issues: [issue("a")], statuses: { "a" => "in_flight" },
+                                       reports: { "a" => anchored("sha-a") }, split:,
+                                       tip_tests: tested_into(log), gate: gated_into(log))
+
+      result = run.call
+
+      expect([log, landing.landed]).to eq([[], []])
+      expect(result.reported.map(&:reason).join).to include("issue a has no ## Allowed paths")
     end
 
     it "tests nothing when the actor committed nothing" do
