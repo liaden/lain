@@ -511,6 +511,10 @@ Scenario: git reset --hard reads as destructive at the park
   When the agent runs git reset --hard epic/nyotes
   Then the park reason says it discards the branch's commits or uncommitted changes, and names the ref
   And it is not the object-store read reason
+
+Scenario: Only ordinary git writes replay
+  Then an ordinary git write may be remembered and replayed, and a discard, a rewrite or an opaque git call never replays
+  # Ruled during the run (2026-11-25): this is the replay scope.
 ```
 Spec file: `spec/lain/approval/judged_spec.rb`
 
@@ -614,7 +618,8 @@ Spec file: `spec/lain/approval/remembered_allow_spec.rb`, `spec/lain/middleware/
 Scenario: A bash secrets release covers a following read_file of the same file
   Given the human answered secrets for grep over whisper.cpp, and the file is unchanged
   When the same requester runs read_file whisper.cpp with offset 5190
-  Then it does not park, and nothing in it is masked
+  Then it does not park on a later read of the released file, its masks are kept, and the trailer gives the :released reason
+  # Ruled during the run (2026-11-25): masks stay; the release only stops the park.
 
 Scenario: A changed file or another requester is asked again
   Then read_file parks as today
@@ -660,9 +665,10 @@ Spec file: `spec/lain/approval/disclosure_spec.rb`
 **Acceptance criteria**
 
 ```gherkin
-Scenario: ls, find, stat and file name a file without reading it
-  When the agent runs find target/release -newer Cargo.toml -name 'm0*'; ls -la target/release/m0-spike; stat target/release/m0-spike
+Scenario: ls names a file without reading it
+  When the agent runs ls -la target/release/m0-spike
   Then the disclosure scans none of those paths
+  # Ruled during the run (2026-11-25): only ls (plus echo) is exempt. find, stat and file stay scanned, because file reads bytes and the others were dropped from the exemption.
 
 Scenario: find -exec cat still reads (near miss)
   When the agent runs find . -name x -exec cat {} \;
@@ -914,10 +920,10 @@ Spec file: `spec/lain/cli/epic_driver/issue_actor_spec.rb`
 ### E2: Hand a relaunched role a summary of its stopped attempt          [risk: high]
 
 **Depends on:** E1
-**Files:** `lib/lain/cli/epic_driver/issue_actor.rb`, `lib/lain/cli/epic_driver/tip_tests.rb`, `lib/lain/cli/epic_driver/factory.rb` (pass the fold to `TipTests`, near line 576), `spec/lain/cli/epic_driver/issue_actor_spec.rb`, `spec/lain/cli/epic_driver/tip_tests_spec.rb`
+**Files:** `lib/lain/cli/epic_driver/issue_actor.rb`, `lib/lain/gherkin/test_generation.rb`, `lib/lain/cli/epic_driver/factory.rb` (pass the fold to `IssueTests`, near line 576), `spec/lain/cli/epic_driver/issue_actor_spec.rb`, `spec/lain/gherkin/test_generation_spec.rb`
 **Reuse:** `Brief#standing`, `Brief#earlier_work`, the `RunInterrupted` and child `message` records
 **Shared-file wiring:** none
-**Reachable from:** `Factory#actors` -> `IssueActor#call`, and `Factory` (near line 576) -> the red step's `TipTests` prompt
+**Reachable from:** `Factory#actors` -> `IssueActor#call`, and `Factory` (near line 576) -> the red step's prompt (`TestGeneration#prompt`, reached from `IssueTests`)
 
 **Acceptance criteria**
 
@@ -932,7 +938,7 @@ Scenario: The test engineer learns what its last attempt found
   When the red step relaunches
   Then its prompt carries the previous attempt's last text and its answered questions
 ```
-Spec file: `spec/lain/cli/epic_driver/issue_actor_spec.rb`, `spec/lain/cli/epic_driver/tip_tests_spec.rb`
+Spec file: `spec/lain/cli/epic_driver/issue_actor_spec.rb`, `spec/lain/gherkin/test_generation_spec.rb`
 
 **Stop and report if:**
 - The last text is a child's, and a child's words "stay in its own record" (`Agent::ToolDelivery#report_text`). Reading them for a brief is allowed, but say which record you read.
@@ -1232,12 +1238,12 @@ Spec file: `spec/lain/tool/input_spec.rb`
 ### E15: Split a spike issue's branch before its gate, so only the deliverable lands          [risk: high]
 
 **Depends on:** E2, E6
-**Files:** `lib/lain/epic/issue_view.rb` (`#kind`), `lib/lain/epic/spike_split.rb` (new), `lib/lain/cli/epic_submit.rb` (call the split before the implementation gate), `lib/lain/cli/epic_driver/issue_actor.rb` (1 brief line naming the kind), `spec/lain/epic/issue_view_spec.rb`, `spec/lain/epic/spike_split_spec.rb` (new), `spec/lain/cli/epic_submit_spec.rb`
+**Files:** `lib/lain/epic/issue_view.rb` (`#kind`), `lib/lain/epic/spike_split.rb` (new), `lib/lain/cli/epic_driver/factory.rb` (and `local_landing.rb` if needed; these replace `epic_submit.rb`, and call the split before the implementation gate), `lib/lain/cli/epic_driver/issue_actor.rb` (1 brief line naming the kind), `spec/lain/epic/issue_view_spec.rb`, `spec/lain/epic/spike_split_spec.rb` (new), `spec/lain/cli/epic_driver/factory_spec.rb`
 **Reuse:** `IssueView#allowed_paths`, `Placement#outside_scope`
 **Shared-file wiring:** none
-**Reachable from:** `CLI::EpicSubmit#implementation`, before `Submission#gate_question`
+**Reachable from:** the driver's implementation step in `CLI::EpicDriver::Factory`, before `Submission#gate_question`
 
-The shape is decided here. At submission, a `spike` issue's full tip is kept as `refs/heads/spike/<issue-id>`. The issue branch is then rewritten to 1 commit over its base holding only the allowed paths, at their tip contents. The gate, its diffstat and the landing all see that commit, so nothing lands that the gate did not show.
+The shape is decided here. At submission, a `spike` issue's full tip is kept as `refs/heads/spike/<issue-id>`. The split happens at the driver's retirement anchor (`refs/lain/worker`), not on the issue branch itself. The issue branch is then rewritten to 1 commit over its base holding only the allowed paths, at their tip contents. The gate, its diffstat and the landing all see that commit, so nothing lands that the gate did not show.
 
 **Acceptance criteria**
 
@@ -1251,7 +1257,7 @@ Scenario: A spike is gated and lands with only its deliverable
 Scenario: An issue without a Kind section is submitted as today
   Then its branch, digest and gate are unchanged
 ```
-Spec file: `spec/lain/epic/spike_split_spec.rb`, `spec/lain/cli/epic_submit_spec.rb`
+Spec file: `spec/lain/epic/spike_split_spec.rb`, `spec/lain/cli/epic_driver/factory_spec.rb`
 
 **Stop and report if:**
 - A spike issue has no `## Allowed paths` section. Refuse the split with a message naming the missing section; never land the whole branch.
@@ -1354,7 +1360,8 @@ Spec file: `spec/lain/frontend/decorators/tool_called_spec.rb`, `spec/lain/tools
 ```gherkin
 Scenario: A call that ends before the start delay prints 1 line
   Given an injected clock, and a call whose end event arrives before the start delay passes
-  Then the pane shows only "▸ [7ntz] grep ... ok 0.4s"
+  Then the pane shows only "▸ [7ntz] grep ... ok 400ms"
+  # Ruled during the run: the duration reads "ok 400ms", not "ok 0.4s".
 
 Scenario: A call still open at the start delay shows it is running
   Given the injected clock passes the start delay with the call still open
@@ -1400,7 +1407,7 @@ Spec file: `spec/lain/agent/tool_runner/announcer_spec.rb`
 ```gherkin
 Scenario: A heredoc commit message reads as lines
   Given a parked bash call whose command has a quoted heredoc
-  Then the chat pane shows "m0-spike orchestrator asks to run (bash, in the issue checkout):" then the command's lines indented, with no \n or \" escapes
+  Then the chat pane shows "m0-spike orchestrator asks to run (bash):" when the cwd is the agent's checkout, then the command's lines indented, with no \n or \" escapes
   And cwd is shown only when it differs from the agent's checkout
 
 Scenario: Model text cannot forge a line
@@ -1552,7 +1559,8 @@ Spec file: `spec/lain/agent_states/notices_spec.rb`, `spec/lain/journal/projecti
 Scenario: An agent's pane is not recorded
   Given HERDR_PANE_ID names a pane that herdr reports held by claude
   When lain up runs
-  Then @lain_herdr is not set, and the tmux server's global environment has no HERDR_* variable
+  Then @lain_herdr is not set, and lain's panes have no HERDR_* in their environment; a shared server's global environment is left alone
+  # Ruled during the run: the tmux server's global environment is not touched.
 
 Scenario: The human's own free pane is recorded
   Given the pane is free
@@ -1576,7 +1584,8 @@ Spec file: `spec/lain/cli/up_spec.rb`
 ```gherkin
 Scenario: A watch pane reports its issue and role
   Given a lain watch pane for the m0-spike reviewer
-  Then herdr gets display_agent "m0-spike reviewer", state_labels for blocked, working and idle under 25 columns, and no --message
+  Then herdr gets only the blocked state label (under 25 columns), a display name that is the role only, and no count, and no --message
+  # Ruled during the run: role-only display. The issue id on the spawn record is a follow-up (see Follow-ups).
 ```
 Spec file: `spec/lain/herdr/reporter_spec.rb`
 
@@ -1660,7 +1669,7 @@ end
 ### H2: Build the cockpit as a herdr tab when lain up runs inside herdr          [risk: high]
 
 **Depends on:** H1, U13
-**Files:** `lib/lain/cli/up/herdr_host.rb` (new), `lib/lain/herdr/api.rb` (new: 1 socket client for herdr's JSON API, protocol pinned), `lib/lain/cli/up.rb` (host choice), `exe/lain` (`--host tmux|herdr` beside the `up` options near lines 477-492, and no `Kernel.exec` when the plan's argv is nil, near line 506), `spec/lain/cli/up/herdr_host_spec.rb` (new), `spec/lain/herdr/api_spec.rb` (new)
+**Files:** `lib/lain/cli/up/herdr_host.rb` (new), `lib/lain/herdr/api.rb` (new: 1 socket client for herdr's JSON API, protocol pinned), `lib/lain/cli/up.rb` (host choice), `exe/lain` (`--host tmux|herdr` beside the `up` options near lines 477-492, and no `Kernel.exec` when the plan's argv is nil, near line 506), `spec/lain/cli/up/herdr_host_spec.rb` (new), `spec/lain/herdr/api_spec.rb` (new); also `Report#announcement` (it says "created tmux session"), `Host.for` (forwarding `socket:`) and the `Layout` shell strings (the `sh -c` wrap)
 **Reuse:** `lib/lain/cli/herdr_surface.rb` and `Herdr::Target` (these drive the herdr CLI; `layout.apply` and `set_split_ratio` need the socket, hence `Herdr::Api`); the spike client in `planning/herdr-cockpit-research-2026-11/`
 **Shared-file wiring:** none
 **Reachable from:** `exe/lain` `up` -> `Up.from_options` -> `Up#call` -> `Up::Host.for`, which picks herdr when `HERDR_ENV=1` and `--host tmux` is not given
@@ -1694,6 +1703,7 @@ Spec file: `spec/lain/cli/up/herdr_host_spec.rb`, `spec/lain/herdr/api_spec.rb`
 
 **Depends on:** H2
 **Files:** `lib/lain/cli/up/herdr_host.rb`, `exe/lain-chat-hold` (new), `spec/lain/cli/up/herdr_host_spec.rb`
+**Also closes H2's open risks:** a chat that exits about 0.3 s after `pane.get`; 2 launches racing before either chat listens (both print created and 1 tab is chatless); a reattach message that names the original label after a human rename
 **Reuse:** the hold-on-failure wrapper in `plugin/herdr/herdr-plugin.toml`
 **Shared-file wiring:** none
 **Reachable from:** the chat leaf's argv built by `HerdrHost#build`
@@ -1813,6 +1823,199 @@ Spec file: `spec/support/shared_examples/gvl_releasing_binding.rb`, through its 
 **Stop and report if:**
 - A binding's call is too short for the counter to tick at all. Then loop the call, and say for how many iterations.
 
+### F4: Remove a fixture's temp dir only in the process that made it          [risk: medium]
+
+**Depends on:** M1, M2 and M3 (merged)
+**Files:** `spec/support/spec_cleanup.rb`, and every spec-owned remover under `spec/support/` and `spec/` that now goes through it (`seed_repo.rb`, `isolated_git_config.rb`, `isolated_config_home.rb`, `isolated_state_home.rb`, `isolated_tmux.rb`, `socket_tmpdir.rb`, `spec_home.rb`, `spec/seed_repo_spec.rb`, `spec/lain/lain_pane_spec.rb`)
+**Reuse:** `SpecCleanup.remove_at_exit`
+**Shared-file wiring:** the matching entry in `docs/devs/toolchain-traps.md`
+**Reachable from:** spec only
+
+Two landings lost the shared seed template mid-run in one worker. Most likely cause, not proven: a forked child that leaves any way but `exit!` runs the worker's `at_exit` hooks, and the seed template's hook deleted the directory the parent still used.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: A forked child cannot remove its parent's temp dir
+  Given a directory registered for removal at exit by the parent
+  When a forked child leaves through exit
+  Then the directory still exists, and the parent's own exit removes it
+```
+Spec file: `spec/support/spec_cleanup.rb` (through its including specs)
+
+**Stop and report if:**
+- A remover cannot go through `SpecCleanup`. Name it.
+
+Landed: 2aa06dd97
+
+### F5: Say why the pane spec's spawner hung up when it resets          [risk: low]
+
+**Depends on:** none
+**Files:** `spec/lain/lain_pane_spec.rb`
+**Shared-file wiring:** none
+**Reachable from:** spec only
+
+The late-spawner pane example went red 3 times in landing suites with a bare `ECONNRESET` under load, and 400 runs did not reproduce it. This card makes the next red explain itself; the cause was found by F9.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: A reset names the spawner's side
+  Given the spawner resets the connection
+  Then the failure reports the spawner's exit status, its stderr and the pane client's status
+```
+Spec file: `spec/lain/lain_pane_spec.rb`
+
+**Stop and report if:**
+- The report would need production code to expose the spawner's status.
+
+Landed: 4a6103905
+
+### F6: Keep a stop that lands while an issue's plan is read          [risk: high]
+
+**Depends on:** E10
+**Files:** `lib/lain/cli/epic_driver/factory.rb`, `spec/lain/cli/epic_driver/run_spec.rb`
+**Reuse:** a queue latch in place of the example's 2.5 s poll
+**Shared-file wiring:** the `run_spec` entry moves from the live flake list to the retired list in `docs/devs/toolchain-traps.md`
+**Reachable from:** `CLI::EpicDriver::Run#launched`
+
+A repeat flake that was a real lost stop. `Run#launched` named its launch task only after `async` returned, so a stop that landed at the plan read's first wait found no task and no supervisor row, and ended nothing: the issue ran on.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: A stop during the plan read ends the launch
+  Given an issue whose plan read is still waiting
+  When the human stops the run
+  Then no lease is asked for and the issue does not run on
+```
+Spec file: `spec/lain/cli/epic_driver/run_spec.rb`
+
+**Stop and report if:**
+- The only fix is a looser wait.
+
+Landed: a2625df20
+
+### F7: Wait for the editor to listen before the chat attaches          [risk: high]
+
+**Depends on:** none
+**Files:** `lib/lain/frontend/neovim.rb`, `lib/lain/frontend/neovim/rpc_thread.rb`, `spec/lain/frontend/neovim/rpc_thread_spec.rb`, `spec/support/e2e/cockpit.rb`
+**Shared-file wiring:** the `two cockpits` entry in `docs/devs/toolchain-traps.md`
+**Reachable from:** the chat's attach to nvim's socket in a cockpit
+
+A chat that reached nvim's socket before nvim listened died of `ENOENT`, which hung the two-cockpits journey under load. The earlier `starvable:` fix had not covered it.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: The attach waits for a late listener
+  Given a socket that begins listening after the chat first tries it
+  Then the chat attaches, with an injected clock, and says once that it is waiting
+
+Scenario: The wait ends on a stop, or at once when the socket's directory is missing
+  Then no 30 s wait is spent
+```
+Spec file: `spec/lain/frontend/neovim/rpc_thread_spec.rb`
+
+**Stop and report if:**
+- The retry needs a real-time sleep in a spec.
+
+Landed: 306a3ade2
+
+### F8: Reset the pane client's CONT handler, and say when it dies          [risk: low]
+
+**Depends on:** none
+**Files:** `spec/lain/daemon/spawner/pane_listener_spec.rb`
+**Shared-file wiring:** the `PaneListener` whole-file entry moves to the retired list in `docs/devs/toolchain-traps.md`
+**Reachable from:** spec only
+
+The spec's forked pane client inherited the worker's signal handlers. After the line-editor Ctrl-C examples, Reline's CONT handler called itself, so the client died on giving up its terminal and every pane example failed at `recv_io`.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: A dead client is named
+  Given the forked client exits before it finishes
+  Then the example fails naming the client, not a missing descriptor
+
+Scenario: The client does not inherit a leaked CONT handler
+  Then it resets CONT before setsid, as an exec'd client would
+```
+Spec file: `spec/lain/daemon/spawner/pane_listener_spec.rb`
+
+**Stop and report if:**
+- The leaked handler is a product defect. F9 found its source in the spec tree.
+
+Landed: 51a59fba2
+
+### F9: Stop leaking Reline's signal traps into the worker          [risk: medium]
+
+**Depends on:** none
+**Files:** `spec/lain/frontend/input_pane_spec.rb`, `spec/lain/lain_pane_spec.rb`, `spec/support/signal_trap_hygiene.rb` (new)
+**Shared-file wiring:** the late-spawner entry moves to the retired list in `docs/devs/toolchain-traps.md`
+**Reachable from:** spec only
+
+The drawn-prompt group in the input pane spec killed the pane thread before Reline restored its CONT and WINCH traps, so later examples in the worker inherited them; after 2 leaks the CONT handler called itself and ended forks that were sent CONT.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: No example leaves a signal trap changed
+  Then a support hook fails any example that leaves CONT, WINCH or TSTP changed
+
+Scenario: The lain-pane spec holds its spawner without signals
+  Then it waits on a pipe latch, not STOP and CONT
+```
+Spec file: `spec/lain/frontend/input_pane_spec.rb`, `spec/lain/lain_pane_spec.rb`
+
+**Stop and report if:**
+- Overlapping Reline reads in `InputPane` are the cause. That is the follow-up on `InputPane#redraw` below.
+
+Landed: dbc4c8620
+
+### F10: Give the QA sandbox spec its own mise          [risk: high]
+
+**Depends on:** M1, M2 and M3 (merged)
+**Files:** `spec/lain/seams/qa_sandbox_pane_resolution_spec.rb`
+**Shared-file wiring:** none
+**Reachable from:** spec only
+
+Urgent environment safety, and every landing waited on it. The spec runs the sandbox generator under a temp `HOME`, and the `env.sh` it writes runs `mise env` for ruby 4.0.10. Under that `HOME`, mise reinstalled the shared Ruby bare, wiping the bundle for every run beside it.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: The sandbox spec cannot reach the real mise
+  Given a stand-in mise first on the generator's PATH
+  Then it answers only the env call, with the running Ruby's bin dir
+  And it refuses any other call, and the example fails if anything else asked
+```
+Spec file: `spec/lain/seams/qa_sandbox_pane_resolution_spec.rb`
+
+**Stop and report if:**
+- The generated scripts reset PATH so a stand-in cannot be first. `qa-sandbox.sh` is under `.claude/skills`, which only the user edits, so report the smallest change instead.
+
+Landed: 2d1c2a629
+
+## Follow-ups
+
+Ruled or found during the run and not built here, one card each when planned:
+
+- Add an argv, streaming, reader-confined runner (no 16 KiB cap, no bash records), then move `git_show`'s git onto it to close the scan-to-open symlink race (user ruling 2026-11-25). The residual until then is named in E5's hand-back.
+- Put the issue id on the spawn record, so herdr labels and stopped notices can read "m0-spike reviewer" (U11 and U13 ship role-only).
+- Fix `InputPane#redraw`, which opens a new Reline read before the stopped read restores its CONT and WINCH handlers, leaving them self-calling. A resize after Ctrl-C may crash the input pane.
+- Lease the tripwire spec's socket under `/tmp` too: `spec/lain/tripwire/hit_spec.rb` relies on a short `TMPDIR` for the same SUN_LEN limit.
+- Swap the polling stopper (500 x 5 ms) in the sibling examples of `run_spec` "while an issue launches" for latches.
+- Write one state file per chat, or a merged project view: the HUD state file is per project, so with 2 chats the HUD shows whichever published last (approve count and flagged count).
+- Share one fold between E1's sign-off read and E2's attempt read: each launch folds the project's session files twice, 0.68 s on nyotes, and it blocks the reactor.
+- Read attached-value file options in `Named` as options, not misses: `ag -pign` (Argv's ag letters lack p, W, X, E) and `git grep -fFILE` (Argv letters are per program, not per subcommand). Pre-existing.
+- Make `Walk` read a trap's command string as a command, not plain operands: `trap "cat .env" EXIT; cat a.txt` opens `.env` unnamed. Pre-existing.
+- Make `Judgement`'s `store_of` refuse an empty `.git` dir: with it, `git log -p` is weighed while git answers from a parent repo whose blobs no mask covers. Pre-existing.
+- Move `Named.git_stats_only?` into `Shell::GitReads`.
+- Fold the `Shell::Named::GitDiscard` rules into `GitWrite::READINGS`, so one table says which git calls rewrite.
+- Pass non-ASCII chat flags through `PaneCommand`: they are refused on the herdr host under `LANG=C`.
+- Fix `Placement#segments` in `lib/lain/epic/local_landing.rb` (near line 504), which raises `ArgumentError` on a non-ASCII path under `LC_ALL=C`. Pre-existing.
+- Tell the user a tmux cockpit built before H3 stored its fresh command without `"$@"`, so `/resume` there drops its words until the cockpit is rebuilt.
 
 ## Integration checks
 
