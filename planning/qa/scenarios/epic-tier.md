@@ -1107,8 +1107,11 @@ runs. Expect one `stopped epic issue <id>` line per issue it ended, no further i
 (`/stop` keeps the session). The issue is unsettled and ungated: the run's report says its work is kept on its ref at an
 anchored sha, its checkout is released, and the next run starts a fresh attempt instead of resuming it. An issue stopped after
 its gate was asked reads as abandoned and nothing lands. `/stop` with no run and no fleet answers `no ask is running -- ...`;
-with the run in flight but no issue yet launched it prints `stopped the epic run`. **Wrong looks like:** an issue left
-`in flight` in `lain epic status`, a landed commit from a stopped issue, a second `/stop` that stops something more.
+with the run in flight but no issue yet launched it prints `stopped the epic run`. A stop that lands while the issue's plan is still being read (the first
+model wait of the launch) ends it too: the issue does not run on with no task to stop. After the stop, `lain epic status` counts the
+issue as `stopped (no run holds them)` and lists it under ready, so nothing leaves it reading as in flight forever (§15a).
+**Wrong looks like:** an issue that keeps running after a `/stop` typed during its plan read, an issue left
+`in flight` with no run in `lain epic status`, a landed commit from a stopped issue, a second `/stop` that stops something more.
 
 **14b: a gate nobody answers is held, not denied.** With `gate :research, :interactive` and no `approval silence:` line, set
 `approval timeout: 30`, run `lain trust --yes`, submit `research` and let the window close. Expect the submit to exit 1 with
@@ -1161,3 +1164,79 @@ true and quotes the result. Drive the tool directly in 3 states and read the las
    a root-file subject.
 A manual issue (judged by a human, not by tests) is counted under `manual` and never named as unplaceable. **Wrong looks like:** a
 proposal that places an issue its own preset does not cover, or `ready` with no test layout.
+
+## 15: Phase 6 changes: a stopped issue in status, a spike issue, briefs for a relaunch, held gates, and reviewer budgets *(2026-11-25; predictions, not yet driven)*
+
+**Status:** written from the code at HEAD (`epic/progress.rb`, `epic/spike_split.rb`, `epic/issue_view.rb`, `forge/local_landing.rb`,
+`cli/epic_submit.rb`, `cli/epic_queue.rb`, `config/roles.rb`). A two-issue epic as in §0, a local model, and `isolation worktree` for
+15b to 15d.
+
+**15a: an in-flight issue with no live run reads as stopped.** Start `/implement-epic`, let an issue start, then `kill -9` the chat
+(no `/stop`, so no cleanup runs). From another terminal, `lain epic status`.
+- **Happy path.** The summary line reads `... N done/M ..., K stopped (no run holds them), ...` instead of counting the issue as in
+  flight, and the issue is listed under ready, so the next `/implement-epic` is the obvious step. Start the run again: the issue
+  restarts and the status goes back to `in flight`.
+- **Unhappy path 1, a live run.** While a run is alive, an issue it holds still reads `in flight` and is not listed as stopped.
+- **Unhappy path 2, leases that cannot be listed.** Make the clone lease directory unreadable: the report says liveness was not checked
+  and claims no issue stopped.
+- **Unhappy path 3, no git repository.** Run `status` from a home that is not in a repository: the same "liveness not checked"
+  sentence, and the fold still prints.
+
+**15b: a `spike` issue lands only its deliverable.** Add `## Kind` with the word `spike` (a bare word or backticked, any heading level
+of 2 or 3, case does not matter) and an `## Allowed paths` list naming 1 file, `notes/answer.md`, to an issue; have the worker also
+leave a scratch file `scratch.py` in its checkout.
+- **Happy path.** At the retirement anchor the driver cuts a split commit holding only `notes/answer.md`, anchored beside the
+  attempt's own anchor, and the issue's gate, `lain epic submit` and `lain epic land` all name that split, not the raw tip. `git show
+  --stat <split>` lists only `notes/answer.md`; landing puts only that file on the epic branch. The whole tip is kept at
+  `refs/heads/spike/<slug>/<issue-id>`, with `scratch.py` in it, and the issue branch itself is untouched. Run the split again (a
+  second launch of the same tip): the same split commit and the same gate address come back.
+- **Unhappy path 1, submit a raw tip.** `lain epic submit` for the issue with the raw tip's digest is refused: `issue <id> is a spike,
+  and <sha> is not a split of it: only a spike's allowed paths land, so the epic driver splits its tip into a commit holding only
+  them before the gate -- submit a split instead: <ref> at <sha>` (or `run the issue through the epic driver, which splits it` when
+  none exists).
+- **Unhappy path 2, no allowed paths.** A spike with no `## Allowed paths` section stops with `issue <id> is a spike with no `##
+  Allowed paths` section, so lain cannot ...`, reported against the issue, and lands nothing.
+- **Unhappy path 3, nothing changed in them.** A worker that changed none of the allowed paths: `issue <id>'s spike tip <sha> changed
+  none of its allowed paths`, nothing lands.
+- **Unhappy path 4, a ref that cannot move.** Make `refs/heads/spike/<slug>/<id>` hold a commit the new tip does not descend from:
+  `... already keeps <sha>, and issue <id>'s tip <sha> does not descend from it, so ...`. The ref is never forced.
+- **Unhappy path 5, a sibling issue.** With issues `m0` and `m0.1` both present, landing `m0` reads only `m0`'s anchors, never
+  `m0.1`'s (the matcher is shared between the split and the landing). An issue that is not a spike lands its raw tip as before.
+- **Unhappy path 6, a deleted allowed path.** A spike that deleted an allowed path it had no entry for: `<tip> lists no entry for
+  <path>, which it did not delete, so it was not split`.
+
+**15c: a relaunched issue's brief carries what happened before.** Stop an issue mid-attempt (`/stop` after it committed once and wrote
+todos), then run again.
+- **Happy path.** The orchestrator's brief lists the kept branch's commits and how the last attempt ended: the stop, its open todos
+  and the last paragraph it wrote, with the last paragraph first. A relaunched test engineer's prompt carries its last attempt's words
+  and the questions it had answered. Each quote is masked (plant the sandbox's `OLLAMA_API_KEY` in a todo to see), cut to a stated
+  size, and made legible; the orchestrator's `:spawn` records its role so the reader finds it.
+- **A person's last gate ruling is quoted.** Deny the issue's implementation gate with a reason (`lain epic deny` or from the chat),
+  then relaunch: the next brief quotes the reason, names the stage and the commit ruled on, and says when the quote was cut. Only a
+  ruling a person made counts (CLI, chat or editor reply, the phone). A timeout, an interrupt, the unattended asker and the
+  adjudicator are never quoted. Deny twice: the newest wins, read fresh at each launch.
+- **Unhappy path.** An issue with no earlier attempt has no summary section, and a reply that was never a ruling (the `/stop`) does
+  not appear as a quote.
+
+**15d: the run's end summary rereads the gates.** An unattended run in which a gate settles after its line was first printed
+(approve it from another terminal while the run finishes): the end-of-run summary reports the gate as it reads now. A reread that
+fails (make the journal unreadable) keeps the remembered lines and still prints the run's result.
+
+**15e: a held live gate shows its question.** With a live gate held by its timeout (§14b), `lain epic queue` no longer reads
+`question: none`: the row shows the question from the gate's own wait record, matched by the gate's ref and never by order (hold 2
+gates, answered out of order, and check each row), and says `none (no adjudication ran)` for its evidence. `/inbox` lists it too
+(`repl-commands.md` §12b).
+
+**15f: a submission names the files a review read that changed since.** Review a commit, then add a commit that changes 1 of the
+files the reviewer read and 1 it did not, and gate the later one. The submission says `review read N files at <sha>; the gate is at
+<sha7>, which changes M files the review read`, listing them (a rename on both sides), or `which changes no file the review read`, or
+`<sha> is not reachable` after a force-moved branch. A path inside a command the review ran counts as read.
+
+**15g: reviewers have their own budget.** The 4 reviewer roles run with 40 iterations. A review that ends on its budget records the
+outcome `ceiling`, not `failed`: in the pack's tally it is counted apart and does not read as a broken review. A reviewer's prompt
+lists each file in the change with its added and removed line counts, read against the epic branch (the upstream tip when the
+checkout is a clone lease); when the list cannot be read it says it is unavailable and is not silent, and a long list is capped.
+
+**15h: the `roles` verb.** `roles reviewer_code: { model: "<name>" }` in `.lain/config.rb` (or the user's config) binds a model to a
+role, read once at launch, and project beats user. Run the epic and read each role's `:spawn` record: the bound role runs on that
+model, an unbound one on the default, and a skill's own `model` beats both. See `config-middleware.md` §9 for the refusals.

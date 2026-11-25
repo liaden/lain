@@ -850,10 +850,17 @@ Compare the surfaces:
 Driven against the built binary 2026-09-14 (`main` at `70c0782f`, a `lain up` cockpit over a
 scratch git tree, local `qwen3-coder:30b`), verbatim from the chat pane:
 
-    ! agent asks to run bash({"command" => "ls -la"})  -- answer in lain://approval, or /approve
+    ! agent asks to run (bash):
+        ls -la
+      -- answer in lain://approval, or /approve
     command>
 
-and `b:lain_approval_calls` held `bash({"command" => "ls -la"})`. Then, at that `command>`:
+(2026-11-25: the arrival line used to be one line, `! agent asks to run bash({"command" => "ls -la"})  -- answer in ...`, a Ruby
+hash. A parked bash call now reads as its command: each command line indented 4 spaces under `to run (bash):`, the closing words on
+their own line, `(bash, in <dir>)` when the call's directory is not the checkout's, a secret in the command masked before the
+split, and a control character in it shown escaped (`\e`, `\r`) rather than raw. A command that holds an escape sequence must not
+repaint the pane. The `[y/N]` prompt below still names the call as `bash({"command" => ...})`, and the input pane keeps 1 line.
+A call that is not bash keeps the one-line `to run write_file({...})` form.) `b:lain_approval_calls` held `bash({"command" => "ls -la"})`. Then, at that `command>`:
 
 | typed | pane | journal |
 |---|---|---|
@@ -1709,3 +1716,89 @@ cannot resize; a child holding the spawner's sockets; a forked pane for a progra
 a cockpit that does not come up because the spawner was not there.
 
 **Known gap, record, do not file:** a forked pane's `ps` argv names the spawner, not the program.
+
+## 12: The chat pane after phase 6: tool lines, steps, gate questions, notices, the HUD, and the tmux floor *(2026-11-25; predictions, not yet driven)*
+
+**Needs** a `lain up` cockpit on tmux (and, for the host lines, `herdr.md` §11), a local model that runs tools, and an epic or a
+spawning prompt for the child lines. Read the chat pane with `tmux capture-pane -p` or by eye.
+
+**12a: a tool call prints 1 line, when it finishes.** Ask for a tool call that finishes in under 2 seconds.
+- **Happy path.** 1 line: `▸ [<last 4 chars of the call id>] <tool> <summary>  ok 400ms` (outcome and time at the end), printed
+  when the call ends, and no earlier "started" line. A call still open after 2 seconds (`bash` with `sleep 5`) gets a first line
+  ending `… running` at about 2 seconds, then the finish line when it ends. A `/status` mid-call shows the call open.
+- **Unhappy path 1, a call that fails.** The finish line carries the outcome in words a person would say: a judge's denial
+  shows the ruling's own words, a `read_file` refusal for size names the size against its limit in KB. The model's own
+  `tool_result` text is unchanged (compare the session file against the pane).
+- **Unhappy path 2, a repeating call id.** ollama's fallback ids repeat every turn: 2 calls with the same id in 2 turns each get
+  their own running line and finish line, and a finish line is never lost to the earlier call's key.
+- **Unhappy path 3, no judge echo.** A judge approval prints **nothing** (no `the judge approved ...` line, fresh or not); the
+  approval stays in the journal as an `escalation` at rung `auto`, verdict `allow`. A judge deny and the dim `the judge approved
+  this earlier: ...` line for a memo hit still print. A scenario that reads the pane for an approve line reads the journal.
+
+**12b: a child's lines carry its name.** In a run with a subagent, its tool lines read `m0-review ▸ [7ntz] grep <pattern>  ok
+12ms`, with the agent's name first and a grandchild showing its own innermost name. Main's lines have no prefix. The session file's
+`tool_called` records carry `who` for a child and omit it for main.
+
+**12c: the current step.** Have the model write a todo list and move an item to in progress. The pane shows 1 line for the step
+(`<step>` for main, `<name> · <step>` for a child), once per change and not on every todo write that keeps the same step. The session
+file holds only the todo snapshot, as before: 0 step records.
+
+**12d: a gate's question prints once, compactly.** In an epic run whose gate asks the human (`epic-tier.md` §14):
+- **Happy path.** The first question prints the reply grammar in full; a later question in the same session prints a short reply
+  line instead. A question body over 8 lines stops at 8 with `full text in /inbox`, and `/inbox` shows it whole.
+- **Unhappy path.** A wave (several issue plans in 1 question) keeps its per-issue reply line every time, and a question that only
+  quotes the grammar prints whole.
+
+**12e: a usage limit pauses the chat.** Provoke a usage limit (a stub provider that answers the quota error, `failure-injection.md`
+has one). The main chat no longer fails the ask: it says `paused: <window> quota, checking again every N minutes`, resumes on its
+own when the window clears, and `/stop` ends the wait. The agent state reads working while paused (the bell and desktop notes stay
+quiet), and the pause is journaled once with `paused: true`; a final quota stop that cannot be waited out still reads failed. The
+account name in the provider's `you (<name>) have reached your usage limit` text is replaced by a placeholder in the pane and the
+journal. **Wrong looks like:** a failed ask at the first quota error, a wait that `/stop` cannot end, or the account name on screen.
+
+**12f: a child that gave up on a quota reads `stopped`.** In the agents rows and the status feed, a child that stopped on a quota shows
+`stopped` with its role and the reset time until a resume puts it back to working. Notices say each block and each stop once, in
+words, and say nothing for an unchanged re-park of the same wait.
+
+**12g: the HUD.** The segments read `agents N · ctx max N% · inbox N · approve N · tokens N · reviews N` (and `flagged N` while the
+egress count is above 0, `repl-commands.md` §12), the same in the tmux status line, the nvim plugin and the input pane header.
+- **Repaint.** Park an approval: the tmux status line shows `approve 1` within about a second, with no key pressed, from every chat
+  inside tmux. Answer it: it repaints back. A tmux that cannot be asked (a dead socket) does not stall the chat and raises nothing.
+- **herdr has no status line.** In a herdr-tab cockpit the HUD is only in the input pane's header and the nvim plugin
+  (`herdr.md` §11).
+
+**12h: nvim is waited for.** Start the cockpit on a loaded box (`nice` a CPU hog beside it). The chat pane attaches to nvim's socket
+when nvim listens, retrying a missing or refused socket for up to 30 seconds, and says once that it is waiting. A stop ends the wait,
+and a missing socket directory fails at once, naming it, rather than after 30 seconds. **Wrong looks like:** a chat that dies with
+`ENOENT` at launch.
+
+**12i: tmux older than 3.5 is refused.** With a shim `tmux` whose `-V` answers `tmux 3.4`, the tmux-host `lain up` refuses before it
+builds a pane: `tmux 3.4 is too old: `lain up` needs tmux 3.5 or newer`. Also try `tmux next-3.5` (refused, since the option landed
+partway through that cycle), `tmux next-3.6` (starts), a banner it cannot read such as `tmux master` (`cannot read the tmux version
+from "tmux master"; lain up expects "tmux N.M" or "tmux next-N.M"`), and 3.5 and this box's 3.7b (start). On each refusal no tmux
+session exists afterwards. Each built pane has `allow-set-title off` (`tmux show-options -p -t <pane>`), so a program in a pane
+cannot retitle it.
+
+**12j: the launch is quieter.** A launch against an ollama whose width is the declared default prints no width notice, and a pane
+another agent holds in herdr is journaled rather than printed (`herdr.md` §2).
+
+**12k: tool results and refusals a model reads.** Each of these changed what the model is told, so check them in the session file's
+`tool_result` text and the pane.
+- **`read_file` over the output ceiling.** A whole read of a file over the ceiling used to be refused. It now returns the first
+  window that fits, ending `N of M lines shown; continue with offset: N+1`. For a file too long to count, the line count stops at a 4
+  MiB budget and says `of more than K lines`. A file with invalid UTF-8 past the window does not raise. The old advice to try a
+  narrower window is gone.
+- **`write_file` into a directory that does not exist.** The tool creates the missing parents, 1 segment at a time, when they land inside
+  the roots the agent may write (the project root and cwd for main; a child's cut bounds). A path that would land outside the roots, or
+  that passes through a symlink at any segment, is refused and no directory is made outside the roots (`ls` the target afterwards).
+- **A tool input of the wrong shape.** Send a bare string where an object belongs (have the model call a tool with `"input": "x"`
+  through a stub, or use `/ruby`). The refusal shows an example of the shape, with a short string filling a string first member and a
+  typed placeholder for the others, instead of only `must be an object`.
+- **`git_show`.** A new read tool shows a file window at a ref, a log, or what a ref names. It reads through the checkout's own object
+  store, and refuses a repository whose objects are not its own: a planted `commondir` or `alternates`, a symlinked `.git`, or any link
+  under `objects/`. A declined blob is remembered by path and ref, and `/release` clears both. Known open: a link written under `objects/`
+  between the check and git's open.
+- **Paths for the human.** An approval or notice that names a path shows it relative to the agent's checkout (the checkout itself reads
+  `./`), or with the home placeholder restored and shortened to `~` otherwise.
+- **A subagent's prompt tells it where its files are.** `/ruby` over a reviewer's prompt (or the session file's child `:spawn`) lists
+  the changed files with added and removed counts (`epic-tier.md` §15g).

@@ -1585,3 +1585,45 @@ the records with `jr`. If the box gives no reachable case, say so in the finding
 **What wrong looks like:** any of the three secrets, in any encoding, in the tool result, the journal, a request or the
 pane; a UTF-16 result whose placeholder is UTF-8 inside UTF-16 text (the model reads garbage around the mask); a `.png`
 or gzip result with `<redacted:N>` in it; a `sort_key` line masked; an `over_masked` record carrying text.
+
+## 11: Phase 6: a release covers later reads, the scanner lets build paths through, a provider key file is denied, and an egress flag names no value *(2026-11-25; predictions, not yet driven; a chat with a model at `ask`)*
+
+Work in §0's `$S` with `HOME` redirected as §0 says, and run under `/mode ask`.
+
+**11a: a human's release of a file covers the same requester's later reads.** `printf 'password: hunter2hunter2\n' > conf.yml`. Ask
+the model to `cat conf.yml` through `bash`; it parks. Answer by releasing the secrets in the files it names (the release word of the
+prompt, as §5 drives it).
+- **Happy path.** The release is written at that answer, to the session ledger, keyed by the requester and the file's
+  whole-content digest. Ask the model to `read_file conf.yml`: it is not parked again, the value is still masked in the result, and
+  the result's trailer says a human already released this file's secrets for this requester. A release word is not a reveal: the
+  value stays masked.
+- **Unhappy path 1, another requester.** The same `read_file` from a child agent (have a subagent read it) parks.
+- **Unhappy path 2, changed bytes.** Append 1 byte to `conf.yml` and read it again: it parks, because the digest moved.
+- **Unhappy path 3, a file over the scan cap.** A file larger than the scanner's cap parks again, and a release over it does not cover a
+  range of it.
+- **Unhappy path 4, a deny is not a release.** After a `n`, a later read of the same file is refused as before, not covered.
+
+**11b: the scanner lets toolchain paths and code assignments through, and still finds a dotted passphrase.** Read a build log
+holding a forge permalink (`https://github.com/o/r/blob/0123456789abcdef0123456789abcdef01234567/src/lib.rs#L10`), a rustc source path
+(`/rustc/0123456789abcdef0123456789abcdef01234567/library/core/src/ptr/mod.rs`), and a few code assignments (`token = foo::bar(x)`,
+`secret = self->next`, `key = arr[0]`).
+- **Happy path.** None of them is masked or parks the read. The blob sha segment and the `/rustc/<sha>` segment pass; a value that is
+  a call, a `::` or `->` link, or a short subscript passes.
+- **Unhappy path.** These are still masked or parked: `token = hunter2hunter2` (a bare word), `password = correct.horse.battery.staple`
+  (a dotted chain of names, which is a passphrase), the token that follows the sha in `.../blob/<sha>/AKIA...`, and a real key shape
+  placed in a rustc-like path. **Wrong looks like:** the dotted passphrase reading as clean.
+
+**11c: lain's own provider key file is denied.** In `$HOME/.config/lain/`, create `provider.env` and `provider.env.bak` holding a fake
+key. A `read_file`, `grep`, `glob` or `list_files` over them (and a `bash cat`) is refused or withheld as a protected path, like
+the other `~/.config/lain` secrets in §1, and the listing does not name them. `lain-vm` keeps the VM's provider keys in such a file,
+read by shell line by line and exported without being sourced.
+
+**11d: an egress flag names where and what, never a value.** Provoke a flag with a known value in a prompt (`repl-commands.md` §12).
+The `egress_flagged` record holds `turn`, `part` and `shapes` (built-in shape names only), and 0 hits of the value or a custom
+pattern's name (`jq .shapes` over the record; plant a custom `sensitivity` pattern and confirm its name is absent).
+
+**11e: the placeholder home works as written.** The model sees `/home/<lain:user>/...` in tool results. Ask it to `read_file` a
+path it was shown that way, and a `bash` call that `cd`s into one: both work, and it does not build its path with `$(whoami)` (which
+the shell reading cannot name and parks as `its paths cannot be named`). The system prompt carries 1 sentence saying the spelling
+works in tool input. The account name does not appear in the transcript or the request (a `whoami` the model runs is the one
+place it can: record what the pane shows).

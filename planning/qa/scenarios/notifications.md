@@ -307,3 +307,13 @@ window, or a `done 1` that never clears when the human was present.
 - **Whether the bell is wanted at 3 in the morning.** The layer is off by default and nothing says when it should be on.
 - **A `--prompt` one-shot's settle.** The record is written from the interactive ask path; run a `--prompt --non-interactive`
   chat and record whether it journals `ask_settled` and rings, since no card says it should.
+
+## Phase 6 additions *(2026-11-25; predictions, not yet driven)*
+
+- **A quota stop is `stopped`, not failed or working.** A child that gives up on a usage limit journals an unpaused run interrupt: its
+  agents row reads `stopped` with its role and the reset time, until a resume puts it back to working. The notice says it once, in
+  words (`stopped: <who> (<why>)`), and an unchanged re-park of the same wait says nothing a second time. A main chat that pauses on
+  a usage limit reads **working** (journaled once with `paused: true`), so it rings no bell and sends no desktop note; a final quota
+  stop that cannot be waited out reads failed and does. See `cockpit-surfaces.md` §12e and §12f.
+- **A held herdr pane is not a notice.** A pane another agent holds writes a `herdr_pane_held` record and prints nothing (`herdr.md` §2).
+- **An approval note reaches the agent**, not a notice: `shell-term-approval.md` §14h.

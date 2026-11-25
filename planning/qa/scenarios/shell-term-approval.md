@@ -1077,6 +1077,98 @@ command a rule settles tests nothing here.
 **Wrong looks like:** a call that runs on a verdict made for another command; a `judge_prefetch` record under `ask` or after a
 stop; 2 calls out of order; a record that carries the command text unmasked, or a fault's cause.
 
+## 14: Which calls park, and what the park says after phase 6 *(2026-11-25; predictions, not yet driven; a chat with a model at `auto`, about 12 local completions)*
+
+Nine changes meet at the approval ladder. Drive them from the launch default `auto` and say so. Make a project that is a git
+checkout with 2 commits, an uncommitted edit to `tracked.txt`, a branch `side`, and a `conf.yml` that holds a fake value (`password: hunter2hunter2`).
+Read each outcome from the transcript's park note and from the journal (`jq` over `escalation`, `awaiting_human`, `approval_decision`).
+
+**14a: `git reset --hard` parks with its own reason.** Ask the model to run `git reset --hard HEAD`, then `git reset --hard side`.
+- **Happy path.** Each parks for you (the judge is never asked). The note names what the call throws away: for `HEAD`, `it resets
+  the working tree and index to HEAD, discarding uncommitted changes`; for `side`, `it moves HEAD or the branch to side, which can
+  leave commits unreachable or discard uncommitted changes`. It no longer says `it reads the repository's object store`, which told
+  you nothing about what the call destroys. `git checkout -- tracked.txt` and `git restore tracked.txt` say `it can discard
+  uncommitted changes to tracked.txt`; `git clean -fd` says `it deletes untracked files, which git cannot restore`; `git rebase`,
+  `git filter-branch`, a branch delete or `git branch -f`, `git push --force`, and `git stash drop` each park with their own
+  sentence (`it rebases, which rewrites the branch's commits`, `it rewrites every commit it reaches`, `it forces, moves or deletes
+  a branch, tag or ref, which can orphan commits`, `it force-pushes or deletes on the remote, which can overwrite commits there`,
+  `it drops stashed changes, which git does not keep`).
+- **A remembered yes is never replayed for them.** Answer `y` to the `git reset --hard HEAD`, and have the model run it again
+  (same words). It parks again, and the same for every call in the list above and for a git call lain cannot classify (a wrapped
+  one such as `sh -c 'git reset --hard'`, an untrusted one, an unknown subcommand: `it runs a git command that can discard work or
+  rewrite history in a way lain cannot name; each such call is asked again`). **Wrong looks like:** a second reset that runs with
+  no prompt.
+- **Ordinary git writes still replay.** `git add tracked.txt`, then a later `git add tracked.txt`, `git commit -m x` and `git push`
+  to a local bare remote: the first is asked, a human's `y` is remembered, and the repeat runs without a prompt, as before.
+- **Unhappy path, a revision it cannot read.** `git reset --hard no-such-ref` parks with `a revision it could not read` in the
+  note, and does nothing.
+
+**14b: a stat-only history read goes to the judge.** `git diff --stat <sha>` and `git show --stat <sha>`, where `<sha>` is a
+commit the project's refs or reflog reach, are weighed by the judge rather than parked as an object-store read (names and counts,
+no file contents). A patch (`git show <sha>` or `git diff <sha>` with no `--stat`), a blob (`<sha>:path`), a tag, an alias, a sha no
+ref reaches, and a word the parser cannot read each keep the old park. **Wrong looks like:** a `git show <sha>` that prints the
+patch with no park.
+
+**14c: `git grep` reads its pattern as a pattern.** `git grep -n '885098\|2aa269'` no longer parks listing the alternation as an
+unscanned file. Its revision, pathspecs, `--no-index` operands and `-f <file>` are still files (`git grep -f patterns.txt` names
+`patterns.txt`, and `git grep x -- conf.yml` names `conf.yml`). `ag` and `ack` get the same reading only with `--noagrc` or
+`--noenv`; plain `ag 'pat'` and `ag --agrc <file> pat` keep naming a file, since an rc can turn the operand back into a path.
+
+**14d: a bare `ls` reads no file.** `ls -la conf.yml`, `ls conf.yml 2>/dev/null` and `ls conf.yml; echo done` run (or go to the
+judge) without a secret-release park for `conf.yml`, and the mask of its contents is untouched (a later `read_file conf.yml` is
+still masked). Every other shape reads the named file as before: `find . -name conf.yml`, `stat conf.yml`, `ls conf.yml | xargs
+cat`, `ls conf.yml > out`. **A shadowed `ls` is not trusted:** put a script named `ls` first on `PATH` after the check (the named
+residual in the commit) and record that the program that ran is the planted one; under a `PATH` that resolves `ls` to a user
+binary before the call, the park is back. **Wrong looks like:** `ls -la conf.yml` still parking, or `stat conf.yml` no longer
+reading it.
+
+**14e: a loop that reads files through a second variable names them.** Ask for `for i in 1 2 3; do f=$PWD/run$i.err; cat "$f"; done`
+(three files that exist). The judge or the park names `run1.err`, `run2.err`, `run3.err` rather than `the judge did not look: its
+paths cannot be named`. A loop the reader cannot prove stays opaque and parks with that sentence: a command substitution in the
+assignment (`f=$(echo x)`), a `read`, `printf -v`, a changed `IFS`, a `break`, a `trap`. A loop whose variable is a 1-letter name that
+matches an option letter (`for f in a b; do ls -f $f; done`) is no longer made opaque by that coincidence.
+
+**14f: a short quoted heredoc to an interpreter reaches the judge.** This reopens QA round 29's "a heredoc fails closed". Ask for
+`python3 - <<'EOF'` with a 3-line body of printable ASCII (`print(1+1)`). A single-stage, quoted, short heredoc to a known
+interpreter now goes to the judge with its body shown to it under a script fact, masked and barred line by line, so the call is
+approved or parked on the judge's reading rather than on the shape. These still park for a human, with no judge call: a `<<-` body, a
+body with a non-ASCII or non-printable byte, a redirect or command after the end word (`EOF > out`, `EOF; rm x`), an unquoted
+`<<EOF`, a long body, and a second stage. A body that names a secret is masked in what the judge sees. The judge's own input line
+is masked for every call now, not only heredocs: `jq` the `judge` record for the value of `OLLAMA_API_KEY` on a call that
+names it, 0 hits.
+
+**14g: a re-sent call that silence postponed is answered at once.** Under `silence: :hold` (the default) leave a parked call
+unanswered until it lapses (`postponed after M:SS with no answer`), then have the model re-send the same call. It gets the postpone
+text at once and does not park again; the denial breaker does not count the replay. A typed human line lifts it (the call parks
+again), and a different call is not covered.
+
+**14h: the human's note reaches the agent.** Park a call and answer `y, but keep spike/m0`. The tool result the model reads ends with
+`the human approved this, and said: y, but keep spike/m0` (look in the next request body in the session file, or ask the model what
+it was told), with a secret in the note masked. A plain `y`, a remembered grant and an automatic allow add nothing to the result.
+
+**14i: a reply that decides nothing says so.** At a drawn `[y/N]` type `maybe`. The prompt answers the way the epic gate does for
+an unheard reply, naming the line and what the prompt takes, and stays open; no `approval_decision`. A line shaped like a credential is
+withheld rather than echoed, and a `/status` is held for `you>` (`held as your next prompt`) as before.
+
+**14j: the park shows a command, not a Ruby hash.** Covered at `cockpit-surfaces.md` §5 (the arrival line) and the prompt below it;
+here check only that a multi-line command (`git commit -F - <<'EOF'` with a body) parks as `to run (bash):` with each line indented,
+and that the closing words are on their own line.
+
+**14k: a human's release of a file covers its later reads.** Under `ask`, park a bash call that names `conf.yml` (`cat conf.yml`)
+and answer by releasing the secrets in it. The release is written to the ledger at that answer, keyed by the requester and the
+file's whole-content digest. A later `read_file conf.yml` by the same requester is not asked again, its secrets stay masked, and the
+trailer says why. Another requester (a child), a changed file (add a byte) and a file over the scan cap each park again. See
+`secret-boundary.md` §11.
+
+**14l: the tripwire excuses a cargo test's own build output.** With `cargo test` over a small crate under the tripwire, the run no
+longer scores the exec of a binary under `target/` (with its `.d` dep-info file beside it) as an unresolved exec, in the checkout and
+in a leased worktree. An exec of a binary outside `target/`, or one with no dep-info beside it, still scores.
+
+**14m: the judge asks with thinking off.** With a thinking model as the judge, the judge's request carries `think: false` when the
+model lists false among its thinking levels, its lowest graded level when only graded names are listed, and nothing otherwise; one
+`/api/show` per tier. A call the judge used to return empty on (parked for a human after a long wait) now gets a verdict. Record
+the latency for 3 calls.
+
 ---
 
 ## What this scenario does not cover

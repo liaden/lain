@@ -633,6 +633,19 @@ unconfined while a phone answers, so a call approved this way **can** reach the 
 the command first. Record what you approved, and file nothing for the reach; the finding would be a traced call that **no human**
 approved, which the refusal above is there to stop.
 
+## 12b: A stop in the gap before a run leads its own group, and a client that hangs up early *(2026-11-25; predictions, not yet driven)*
+
+- **A stop at once.** Start a daemon command run and send the stop within the first milliseconds (a loop that starts and stops 20
+  runs of `sleep 60` is enough). Before, a stop in the gap before the forked run called `setsid` signalled a group that did not exist
+  yet and waited the full 70 second grace for a KILL. Now each run ends within a second; none lingers (`pgrep -f 'sleep 60'` finds
+  nothing), and no run took the grace period.
+- **A client that connects and closes.** Connect to the spawner's socket and close it before sending a whole request (`socat - UNIX-CONNECT:<sock>` then
+  EOF, or a pane client killed mid-request). The spawner host keeps running, and the next pane fork still works. A request that was
+  already whole when the client left is still served.
+- **A chat that checks the daemon often.** The daemon binary is hashed once per build, not per launch check: `strace -c -e trace=read -p
+  <chat pid>` over a minute of idle shows no steady read of the binary, and a rebuild (`rake daemon:build`) or a copy over it is
+  hashed again and the next launch sees the new one.
+
 ## 13: Known and deferred, so a round does not file them
 
 - `lain daemon restart --force` leaves live runs unlisted: the new daemon cannot list or stop them (§2). Read it as the cost of

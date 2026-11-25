@@ -4,8 +4,8 @@
 `/pin`, `/unpin`, `/keep`, `/btw`, `/rewind`, `/undo`, `/fork`, `/goal`, `/meta`, `/review-submit`,
 `/introspect`, `/stop`, `/qa`, and, since round 3, `/deny`, `/held` and `/clear` (§10), alongside the commands that other
 scenarios touch only in passing (`/status`, `/sessions`, `/mode`, `/model`, `/approve`, `/quit`, `/ruby`, `/inbox`,
-`/review`, `/survey`, `/implement-epic`, and `/label`, `/release` and `/share`), and, since 2026-11-11, `/park` and `/resume`
-(§11). Both add to the roster, so the 31 below is stale until a round re-derives it from the surface spec. The whole registry is 31 commands as of
+`/review`, `/survey`, `/implement-epic`, and `/label`, `/release` and `/share`), and, since 2026-11-25, `/egress` (§12) and the `/inbox` listing of held gates (§12), and, since 2026-11-11, `/park` and `/resume`
+(§11). Both add to the roster, and `/egress` is one more, so the 31 below is stale until a round re-derives it from the surface spec. The whole registry is 31 commands as of
 2026-11-04 (earlier rounds counted 23, then 25), pinned as a literal roster in
 `spec/lain/cli/command/surface_spec.rb` ("registers the whole shipped command set"). Count `/help`'s
 rows against 31 rather than trusting this number (round 25: `/help` lists 25; re-derive the count from the registry each
@@ -828,6 +828,11 @@ gone) and expect `the restart could not be set up, so this chat stays: ...` with
 `/clear restarts the chat pane of a `lain up` cockpit, and this plain chat has no cockpit pane to restart -- use /rewind 0 to empty
 its context in place`. **Wrong looks like:** a dead pane after `/clear`, the old session file reused, or a lease left held.
 
+**On a herdr-tab cockpit** (`herdr.md` §11) there is no `tmux respawn-pane`, so `list-panes` reads nothing: the chat exits 75 after
+writing a restart file and `exe/lain-chat-hold` starts the fresh chat in the same herdr pane. Expect the same new session file, the
+same pane id and the same untouched panes; `herdr.md` §12 owns the held-pane and failed-chat cases. A chat that is not run by the
+wrapper (a plain `lain chat` inside herdr) keeps the plain-chat refusal above.
+
 ## 11: `/park` and `/resume`: a note for when you come back, and a restart on a session
 
 **Status:** written 2026-11-11 from the code at HEAD (`5100c953`: `cli/command/park.rb`, `cli/command/resume_session.rb`,
@@ -884,9 +889,49 @@ project's directory: S1, closed (`session_closed` present), and S2, whose chat w
   no-op (record which).
 - **`/clear` afterwards starts fresh.** In the resumed chat type `/clear`: the respawn command has no `--resume`, and a NEW
   session file is used.
+- **The words survive the restart (tmux and herdr).** The session words reach the new chat as arguments, not as part of a command
+  string, so `/resume` of a session whose file name holds a space or an apostrophe (`cp S1 "it's S1.ndjson"`) restarts on it. The
+  tmux respawn command used to lose them; on tmux read `list-panes -F '#{pane_start_command}'`, on a herdr tab read
+  `ps -o args= -p <chat pid>`. **Wrong looks like:** a restarted chat that opens a fresh session, or a `--resume` with the name cut
+  at the space.
+- **On herdr** the chat pane restarts in place through `exe/lain-chat-hold`; `herdr.md` §12 has the held and failed cases.
 
 **11d: `/resume` in a plain chat.** In `lain chat` started by hand (no `lain up`), type `/resume S1`. Expect a refusal that says
 `/resume` restarts the chat pane of a `lain up` cockpit, that this plain chat has no cockpit pane to restart, and to run
 `lain chat --resume S1`, ending `, so this chat stays`. The chat stays live. A session with a live writer is refused with the
 process sentence first, before the plain-chat sentence. No `session_closed` is written and no process restarts. **Wrong looks
 like:** a plain chat that quits for a restart nobody will perform, leaving a dead pane.
+
+## 12: `/egress`, and what `/inbox` lists beside the questions *(2026-11-25; predictions, not yet driven)*
+
+**12a: `/egress`.** An egress flag is the guard's refusal or hold of an outbound model request that carried a known secret or a
+built-in secret shape. Provoke one with a chat whose environment holds a value the guard knows (plant `OLLAMA_API_KEY` in the
+sandbox as `secret-boundary.md` §9 does) and a prompt that types that value.
+
+- **Happy path.** The HUD (in tmux, the input pane header, the nvim plugin) shows `flagged 1` after the request that carried it,
+  and the count appears with no other change. `/egress` answers `egress flags since the last /egress:` then 1 line per flag,
+  `<host>: message <n>, <shape>` (or `<host>: <part>, <shape>` when the flag is not in a message; `a known value` when no
+  built-in shape matched). It names the turn, the part of the request and the shape names only: **0 hits of the value** and no
+  custom pattern name in the output, in the session file's `egress_flagged` record, or in the journal. A second `/egress`
+  answers `no egress flags`, and the HUD's `flagged` segment is gone.
+- **Several flags.** Provoke 3: the HUD reads `flagged 3`, `/egress` lists 3 lines and clears the count (record the order).
+- **The tmux HUD repaints.** In a tmux cockpit the HUD changes within about a second of the count changing (the chat asks tmux for
+  a refresh when the count, or the pending approvals count, changes), with no key pressed in the cockpit.
+- **Unhappy path 1, an argument.** `/egress now` answers `/egress takes no argument` and clears nothing.
+- **Unhappy path 2, a cockpit with no reachable tmux.** Break the tmux socket the chat was started with: the chat keeps running,
+  `/egress` still works, and a HUD that cannot be refreshed raises nothing into the status feed. The redraw is best effort with
+  a 2 second limit, so a stuck tmux must not stall the next prompt.
+- **Unhappy path 3, during a run.** `/egress` typed while the agent works answers at once (it is a `:control` command) and does
+  not wait for the run to end.
+
+**12b: `/inbox` and held gates.** Needs a project with an epic whose implementation gate is held (`epic-tier.md` §14 makes one).
+
+- **Happy path, only a held gate.** With no question pending, `/inbox` no longer answers just `(no questions pending)`: it lists 1
+  line per held gate, `held gate <slug> <stage>: lain epic approve|deny <digest>`, read fresh on each `/inbox` (approve it from
+  another terminal with `lain epic approve`, and the next `/inbox` no longer lists it). With nothing held either, it still reads
+  `(no questions pending)`.
+- **Happy path, both.** With a question and a held gate pending, the listing shows the question rows and the held-gate lines under
+  them, and the `human>` prompt names what a typed answer reaches: `human> (answering <sender>: <question, cut at about 40
+  characters and ending ...>) `. Answer the question: the line goes to that question, not to the gate.
+- **Unhappy path.** Make a filing journal unreadable (`chmod 000`) and type `/inbox`. Record what it prints; the questions must
+  still list, and nothing raises into the chat.

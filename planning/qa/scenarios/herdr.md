@@ -3,7 +3,7 @@
 **What it exercises:** `Herdr::Target::Resolver` (which pane lain may report to), `Herdr::Reporter` (`pane report-agent`,
 `pane release-agent`, `pane report-metadata`), `Herdr::Focus`, `Frontend::Focus.for`, `Up#record_herdr_pane` (the tmux
 session option `@lain_herdr`), `CLI::HerdrLink` and `plugin/herdr/herdr-plugin.toml`, `CLI::HerdrSurface` and
-`CLI::WindowSurface` (windows and popups as herdr tabs), and `CLI::Watch`'s own reporter for a watched child.
+`CLI::WindowSurface` (windows and popups as herdr tabs), and `CLI::Watch`'s own reporter for a watched child; and, added 2026-11-25, `CLI::Up::HerdrHost` and `Up::Host.for` (the cockpit as a herdr tab, §11), `exe/lain-chat-hold` (restart in place, §12), `Frontend::InputPane::Reseat` (6 rows, §13) and the reporter's pane labels (§14).
 
 **Status:** written 2026-11-11 from the code at HEAD (`5100c953`: `lib/lain/herdr/*.rb`, `cli/herdr_link.rb`,
 `cli/herdr_surface.rb`, `cli/window_surface.rb`, `cli/up.rb`, `cli/watch.rb`, `cli/wiring/herdr_binding.rb`,
@@ -95,8 +95,11 @@ env -u TMUX -u TMUX_PANE HERDR_ENV=1 HERDR_PANE_ID=w1:p1 HERDR_BIN_PATH=$QA/shim
   HERDR_SOCKET_PATH=$QA/herdr.sock lain chat --provider ollama --model qwen3-coder:30b
 ```
 
-A cockpit (`via :cockpit`) is `lain up` launched the same way (`env -u TMUX -u TMUX_PANE HERDR_ENV=1 ... lain up $QA/proj`, from
-a pane of an outer tmux, with `-L "$QA_SOCK"` for the cockpit's own server). Say in the round which of the two you drove.
+A cockpit (`via :cockpit`) is `lain up --host tmux` launched the same way (`env -u TMUX -u TMUX_PANE HERDR_ENV=1 ... lain up
+--host tmux $QA/proj`, from a pane of an outer tmux, with `-L "$QA_SOCK"` for the cockpit's own server). **`--host tmux` is now
+required for every tmux-cockpit step in this file:** with `HERDR_ENV=1` and no `--host`, `lain up` builds a herdr tab instead (§11),
+and `--socket` or `--nvim-socket` with it is refused. A herdr-tab cockpit (`via :tab`) is §11 to §14. Say in the round which of the
+three you drove.
 
 ## 1: Outside herdr, lain makes no herdr call and starts no herdr process
 
@@ -135,7 +138,7 @@ Stub, `via :env` (a plain herdr pane), `herdr.holder` absent. In 1 chat:
    grows without a state change is a defect.
 6. `/quit`. Expect exactly 1 `pane release-agent w1:p1 --source lain --agent lain --seq N` and nothing after it.
 
-**The cockpit's resume command is different.** Stub, `via :cockpit` (`lain up` launched with the 3 `HERDR_*`, TMUX empty). In the
+**The cockpit's resume command is different.** Stub, `via :cockpit` (`lain up --host tmux` launched with the 3 `HERDR_*`, TMUX empty). In the
 cockpit's chat pane expect the report to end `-- lain up <cwd> --session <the tmux session name> [--socket <name>] [--no-nvim or
 --nvim-socket=<path>] -- <the chat's own arguments> --resume <session file name>`, so a herdr restart puts the whole cockpit back,
 not a bare chat, on the same tmux socket, with the same nvim choice and the same flags. Launch the cockpit with a non-default
@@ -147,11 +150,15 @@ reading the log.
 
 Automated by `spec/lain/seams/herdr_resume_spec.rb`, which feeds the stored words through the resume selector for both a cockpit and a plain chat, and `spec/lain/herdr/reporter_spec.rb` for the refusals.
 
-**Unhappy path 1, a pane another agent holds.** `echo claude > $QA/herdr.holder`, then start the chat. Expect 1 `agent get`, 1
-note on the warning line, `herdr: pane w1:p1 belongs to claude; lain will not report there`, and NO `report-agent`,
-`release-agent` or `report-metadata` call for the whole chat, including at `/quit`. Then `echo lain-dev-3f2a > $QA/herdr.holder`
-and start again: a name starting `lain-` is lain's own, so reporting works. Then a holder `agent get` answers with no name:
-the note reads `belongs to an agent herdr does not name`.
+**Unhappy path 1, a pane another agent holds.** `echo claude > $QA/herdr.holder`, then start the chat. Expect 1 `agent get`,
+**nothing on the screen** (the old warning line `herdr: pane w1:p1 belongs to claude; lain will not report there` is gone: the
+holder is the human's own choice, so a launch does not repeat it), and NO `report-agent`, `release-agent` or `report-metadata`
+call for the whole chat, including at `/quit`. The session file holds 1 `herdr_pane_held` record with `pane` `w1:p1` and `holder`
+`claude` (`grep herdr_pane_held $S`), once however many reports were skipped. Then `echo lain-dev-3f2a > $QA/herdr.holder` and
+start again: a name starting `lain-` is lain's own, so reporting works and no `herdr_pane_held` is written. Then a holder `agent
+get` answers with no name, or herdr does not answer: that one still prints, `herdr did not answer; lain will not report to
+w1:p1 this chat`, once, and writes no `herdr_pane_held`. **Wrong looks like:** the held-pane sentence printed at every launch, or
+a held pane that leaves no record at all.
 
 **Unhappy path 2, a resume lain will not store.** herdr keeps the command in a file and types it into the restored pane's shell, so a
 secret in it would outlive the chat. Each of these sends the state reports with no `-- ...` resume command on any of them, and
@@ -176,7 +183,7 @@ plants one). The `--message` argument holds the masked form and 0 hits of the va
 
 **Unhappy path 5, nothing else.** `grep -E 'herdr:|integration|config|server|plugin' $QA/herdr.calls` over a whole chat that
 reports, blocks, finishes and quits finds nothing. The only verbs are `agent get`, `pane report-agent`, `pane release-agent`
-and, after a `/park`, `pane report-metadata`. A chat that opens a window adds the plugin verbs of §8, and no others.
+and `pane report-metadata` (after a `/park`, and from the first report on for the pane's display name, §14). A chat that opens a window adds the plugin verbs of §8, and no others.
 
 **Unhappy path 6, a kill.** `kill -9` the chat. No `release-agent` is sent. On the isolated herdr (§4), record what herdr keeps
 showing for the pane: lain cannot clean up after a kill, and herdr may drop the agent when the pane's process ends. The record
@@ -190,14 +197,20 @@ resume command in the spike, so do not fail a round for their absence; record wh
 
 ## 3: The cockpit records the pane it was attached from
 
-`lain up` launched with the 3 `HERDR_*` and TMUX empty writes the cockpit's herdr pane into the tmux session option
+`lain up --host tmux` launched with the 3 `HERDR_*` and TMUX empty writes the cockpit's herdr pane into the tmux session option
 `@lain_herdr`, so the chat pane can report to it. Read it with `tmux -L "$QA_SOCK" show-options -t <session> -v @lain_herdr`:
 a JSON object with `bin`, `pane` and `socket`.
 
-- **Happy path.** The option names the pane `lain up` ran in, with the binary and the socket it was given.
-- **Reattach from another herdr pane.** Detach, `lain up` again from pane B with its own `HERDR_PANE_ID`: the option now names B, and a
+- **Happy path.** The option names the pane `lain up --host tmux` ran in, with the binary and the socket it was given. It is
+  written only when herdr says that pane is free (`agent get` answers `agent_not_found`); a pane another agent holds, or a herdr
+  that does not answer, leaves it unset, and a herdr that does not answer adds a line to the launch report saying so.
+- **The tmux server keeps herdr's variables out of lain's session.** A cockpit built on a tmux server that already holds
+  `HERDR_*` has them removed from the cockpit's own session only (`tmux show-environment -t <session>` shows them removed;
+  `tmux show-environment -g` still holds them), so the user's other tmux windows keep reporting to herdr and lain's panes never
+  read a stale pane id. A fresh tmux server starts without them.
+- **Reattach from another herdr pane.** Detach, `lain up --host tmux` again from pane B with its own `HERDR_PANE_ID`: the option now names B, and a
   new state report goes to B, not A.
-- **Reattach from a plain terminal.** `lain up` with no `HERDR_ENV`: the option is unset (`show-options -v` prints nothing), and the
+- **Reattach from a plain terminal.** `lain up` with no `HERDR_ENV` (or `--host tmux`): the option is unset (`show-options -v` prints nothing), and the
   chat stops reporting (`release-agent` for A once, if it still held a report).
 - **Unhappy path, a nested `lain up`.** From a shell inside the cockpit (so `TMUX` is set, and a herdr pane's variables are
   inherited from the OUTER client), run `lain up`. The option is neither written nor cleared. A nested launch inherits the
@@ -217,7 +230,12 @@ on (its default). The plan expects herdr to rerun the resume command it stored f
 
 - **Happy path.** Stop the isolated herdr server by the stop verb `herdr-iso --help` lists (never any other herdr: kill by the
   server that owns `$QA/xdg/...`'s socket), then start it again with `herdr-iso`. Expect the layout back with fresh shells and
-  lain's pane running `lain up <cwd> --session <S> <the socket and nvim flags the cockpit was built with> -- <its chat arguments> --resume <session file name>`. Record the pane's process list, and compare the flags with what you launched (a non-default `--socket` and `--no-nvim` must survive).
+  lain's pane running `lain up --host tmux <cwd> --session <S> <the socket and nvim flags the cockpit was built with> -- <its chat arguments> --resume <session file name>`. Record the pane's process list, and compare the flags with what you launched (a non-default `--socket` and `--no-nvim` must survive).
+- **A tmux cockpit does not store `--host tmux`.** The stored words are `up <cwd> --session <S>` plus the socket and nvim flags,
+  and herdr types them into a pane whose shell has `HERDR_ENV=1`, so the restored `lain up` now chooses the herdr host and builds a
+  herdr tab (§11), or refuses a stored `--socket` with the tmux-only-flag sentence. Record which happened for a cockpit launched
+  with `--host tmux` and a non-default `--socket`; it is a finding for the plan if the restart does not bring back the cockpit
+  that was running.
 - **Which `lain`.** herdr runs the first word through ITS own `PATH`. Record which `lain` that is (`type -a lain` from a shell
   started the way the herdr pane starts), because the cockpit's own panes use the launcher path from `$PROGRAM_NAME` and herdr
   uses the bare name. A different install, or none (`command not found` in the pane), is a finding for the plan's integration
@@ -278,7 +296,7 @@ for Claude: in pane A, `herdr-iso pane report-agent A --source herdr:claude --ag
 `parked` token on A (`herdr-iso pane report-metadata A --token parked=waiting`). If the isolated herdr refuses that source, use
 whatever source the 0.9.5 Claude integration documents, and say which. The stand-in's shell is "Claude's bash".
 
-**7a: Claude and lain side by side.** `lain up` in pane B of the same isolated herdr. Drive an ask, a blocked approval, a finish,
+**7a: Claude and lain side by side.** `lain up` in pane B (the herdr tab of §11, or `--host tmux`; say which) of the same isolated herdr. Drive an ask, a blocked approval, a finish,
 a `/park` and a `/quit` in B.
 
 - **Happy path.** `herdr-iso agent list` shows 2 agents, `claude` on A and `lain` on B, each with its own state. `herdr-iso agent
@@ -382,9 +400,117 @@ and `TMUX` is empty, so the watch is a chat-like reporter for one agent.
 - **Reports to a pane that is gone.** If A closed, ask another question from a second attach of the same session (a plain
   terminal). The chat's report goes to the recorded pane A, which no longer exists. Expect at most 1 note
   `herdr: reporting to pane <A> failed; lain retries on the next change`, no crash and no slowdown.
-- **Reattach from another herdr pane B.** `lain up` from B. The option names B (§3), and the next state change reports to B: the
+- **Reattach from another herdr pane B.** `lain up --host tmux` from B. The option names B (§3), and the next state change reports to B: the
   call log or `agent list` shows `lain` on B. The old pane gets a `release-agent` that may fail quietly.
 - **Unhappy path, a plain-terminal reattach** clears the option, and no further herdr call is made.
+
+
+## 11: `lain up` inside herdr builds a herdr tab *(isolated real herdr; the stub cannot answer `layout.apply`)*
+
+**Status:** written 2026-11-25 from the code at HEAD (`cli/up/host.rb`, `cli/up/herdr_host.rb`, `herdr/api.rb`, `cli/up.rb`,
+`exe/lain-chat-hold`). Nothing here has been driven; every "Expect" is a prediction read off the code. The host is chosen by the
+launching environment: `HERDR_ENV=1` picks herdr, anything else picks tmux, and `--host tmux|herdr` overrides either. Run this in
+a pane of the isolated herdr of §0 with its `HERDR_*` variables, from a project directory under `$QA`.
+
+- **Happy path, build.** `lain up` (no `--host`). Expect no `attach` and no tmux server: the command prints `created herdr tab
+  'lain: <project>'` (`lain: <project> (<session>)` for a `--session` other than the default) after the `HUD state:` line and
+  exits 0, and herdr shows a new tab, focused, with 3 panes: the chat, `lain input` below it, and nvim to the right (2 panes
+  with `--no-nvim`). The input pane has the keyboard focus. `herdr-iso tab list` names the tab by that label. The chat pane
+  reports to herdr from its own pane, so §2's reports come from it, and the herdr sidebar shows no tmux HUD (herdr has no status
+  line; the HUD rows are in the input pane's header).
+- **Happy path, reattach.** Run `lain up` again from the pane you started in, with the tab still open. Expect `reattaching to
+  'lain: <project>'`, the existing tab focused and its input pane focused, no second tab, no second chat. A reattach needs the
+  recorded chat pane and input pane to still run their own terminals; a pane id herdr has reused for another terminal does not
+  count.
+- **`--host tmux` keeps the tmux cockpit.** From the same herdr pane, `lain up --host tmux` builds and attaches the tmux session
+  exactly as before (the §3 steps). Outside herdr, `lain up --host herdr` without `HERDR_SOCKET_PATH` is refused with the herdr
+  API's own sentence and builds nothing.
+- **Unhappy path 1, a tmux-only flag.** `lain up --socket qa-s` and `lain up --nvim-socket /tmp/x` inside herdr are each refused
+  with `--socket is a tmux cockpit flag, and this launch builds a herdr tab -- drop --socket, or pass --host tmux for the tmux
+  cockpit` (and the same for `--nvim-socket`). No tab is built.
+- **Unhappy path 2, a half-alive cockpit.** Close only the chat pane of an open cockpit tab, leaving the input pane running, then
+  `lain up`. Expect a refusal naming the pane that still runs (`the input pane of this cockpit still runs in tab '...' (...) --
+  close that tab, then run lain up again`), no new tab, and nothing killed: lain never closes a herdr tab. Repeat with a chat that
+  is gone but whose input socket is still listened on by a stray `lain input` (`a lain chat for this project and session already
+  listens on ...`), and with another cockpit's nvim on the editor socket (`something already listens on ... --no-nvim`).
+- **Unhappy path 3, the same launch twice at once.** Start 2 `lain up` in 2 panes within the same second. One builds the tab; the
+  other refuses with `another lain up built tab ... for this cockpit while this one was starting -- run lain up again to reattach
+  to it`. There is 1 tab, not 2.
+- **Unhappy path 4, a tab without the editor.** Build with `--no-nvim`, then `lain up` (nvim wanted). Expect the reattach and the
+  warning `tab '...' is already open without the nvim pane -- reattaching as-is (close the tab and re-run `lain up --nvim` for the
+  cockpit)`. No pane is added.
+- **Unhappy path 5, a pane that dies as it starts.** Build with a chat command that cannot run (for example an unreadable
+  project directory, or a provider environment that refuses at launch). herdr removes a pane the moment its command exits, so
+  expect `the <role> pane exited as it started and herdr removed it with its output; tab '...' still holds the rest -- close it,
+  then run lain up again`, and that the next `lain up` refuses beside the survivors rather than building a second tab.
+- **Unhappy path 6, a path that is not UTF-8.** A project directory whose name holds a non-UTF-8 byte (`mkdir "$QA/$(printf
+  'p\377')"`) is refused with `herdr's API carries only UTF-8 ... use the tmux cockpit (`lain up --host tmux`) for this
+  directory`, before any tab exists.
+- **Unhappy path 7, herdr speaks another protocol.** Point `HERDR_SOCKET_PATH` at a socket that answers another protocol version:
+  `lain up` is refused before it builds anything, with the API's refusal.
+
+## 12: `/clear` and `/resume` restart the chat in its own herdr pane
+
+**Why it needs its own section:** tmux has `respawn-pane`; herdr removes a pane the moment its command exits, so the herdr cockpit
+runs the chat under `exe/lain-chat-hold`, which restarts it in place. Read `repl-commands.md` §10c and §11c for the commands.
+
+- **Happy path, `/clear`.** In a herdr-tab cockpit (§11) after one ask, type `/clear` in the input pane. Expect the chat to exit
+  (a `session_closed` record, leases released), the same chat pane to start a fresh chat on a NEW session file within a few
+  seconds, in the same tab, with the same pane id (`herdr-iso pane list` before and after) and the input pane and nvim untouched.
+  No second tab, no leftover shell.
+- **Happy path, `/resume <S1>`.** The chat pane restarts on `S1`: the new chat's first notice names the resumed session, and
+  `ps -o args= -p <new chat pid>` shows `--resume S1` (the words are handed to the restart as arguments, so a session name with
+  spaces or quotes survives). Then `/clear` starts fresh again, with no `--resume`.
+- **Happy path, the tmux restart too.** `/resume S1` in a **tmux** cockpit used to lose its words; expect the same `--resume S1`
+  in `tmux list-panes -F '#{pane_start_command}'`.
+- **Unhappy path 1, a chat that exits 75 for another reason.** The wrapper restarts only when the chat wrote its restart file
+  first. Run `exe/lain-chat-hold <state> <fresh> "sh -c 'exit 75'"` by hand in a herdr pane, with no restart file written. Expect the pane held with `lain chat exited with status 75 -- this pane
+  stays open so the output above can be read; close it when you are done`, and no restart loop (the process list shows 1 chat
+  attempt).
+- **Unhappy path 2, a chat that fails.** Kill the chat with `kill -TERM` or make it crash on start (a bad provider flag at the
+  launch). The pane stays open and shows the status line above, Ctrl-C does not close it, and the pane's terminal is readable
+  (a chat that died in raw mode does not leave the held words garbled). Then `lain up` from another pane refuses with `the chat of
+  this cockpit exited with status <n>, and its pane in tab '...' (...) is held open so its output can be read -- close that tab,
+  then run lain up again`. After the tab is closed, `lain up` builds a new one.
+- **Unhappy path 3, a clean quit.** `/quit` the chat: status 0, the chat pane ends, and nothing is held.
+- **Unhappy path 4, closing the pane.** Close a held pane from herdr: the wrapper process is gone (a pane that is closed hangs the
+  wrapper up; `pgrep -f lain-chat-hold` finds none from this cockpit).
+- **Unhappy path 5, the wrapper's variables stay out of tools.** In the restarted chat, ask the model to run `env` through
+  `bash`. The output holds no `LAIN_UP_HOST` and no `LAIN_CHAT_RESTART`.
+- **Unhappy path 6, at a reply prompt and twice.** The same refusals as `repl-commands.md` §10c: `/clear` at a parked `ask_human`
+  is refused before anything is armed, and 2 quick `/clear` arm at most 1 restart.
+
+## 13: The input pane holds 6 rows when herdr resizes it
+
+**Needs** the herdr-tab cockpit of §11 with the input pane showing its header and `you>` line.
+
+- **Happy path.** Note the input pane's height (6 rows, `tput lines` in a throwaway shell is not it; count the rows drawn or read
+  `herdr-iso pane get` if it reports a size). Resize the herdr window or the terminal around it to a much taller and then a
+  much shorter size, and again to a medium one. Expect the input pane back at 6 rows after each resize, within about a second,
+  with the editor beside the chat and with `--no-nvim`. A split that was already right is not moved.
+- **Typing survives.** Type half a line before the resize: the half line is still there, and the prompt is not redrawn twice.
+- **Unhappy path 1, herdr is down for a moment.** Stop the isolated herdr's server mid-resize or point the pane at a dead socket:
+  the pane keeps running and keeps its prompt, and the next resize tries again. A round that fails is retried, not remembered as
+  done.
+- **Unhappy path 2, outside herdr.** A tmux cockpit makes no herdr call at a resize (tmux's own window hook holds the rows;
+  `cockpit-surfaces.md` §0 reads it), and `herdr.calls` stays empty.
+
+## 14: A lain pane is labelled by its role and by what it waits on
+
+**Stub is enough** (`herdr.calls` records the argv).
+
+- **Happy path.** The first report from a chat is accompanied by 1 `pane report-metadata <pane> ... --clear-state-labels
+  --display-agent <role>` (the chat's role, or `lain`; a watched child's role, §9), so a label an earlier process left on the pane
+  is wiped. Block the chat on an approval for `bash`: expect 1 `report-metadata ... --state-label blocked=approve bash` with no
+  clear flag this time. A question to the human reads `blocked=question`, a gate `blocked=gate`. When the wait ends, no further
+  label call is made beyond what the state reports.
+- **The first open wait names the label.** Park 2 calls: the label reads for the first. A repeat of the same text is not sent
+  again.
+- **Unhappy path 1, a long tool name.** A blocked label longer than 25 columns is cut at a character boundary, never in the middle
+  of an emoji or a wide character, and a name in CJK is cut by width, not by byte count.
+- **Unhappy path 2, a secret in the wait.** A tool name or call text holding a value from the sandbox's `OLLAMA_API_KEY` reaches
+  the stub masked, with no control byte. 0 hits of the value in `herdr.calls`.
+- **Unhappy path 3, a pane another agent holds** still gets no `report-metadata` call at all (§2 unhappy path 1).
 
 ---
 

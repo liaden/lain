@@ -161,6 +161,21 @@ Register `model Mtrace` and `http Wire` (both writing to `$TRACE`) in one `middl
 
 Expected today: the journal holds 3 `request_sent` (the agent's two and the summarizer's, `max_tokens` 1024) and 1 `oracle_answer`; the trace holds 3 `http post /api/chat` lines but only 2 `model` lines. The judge's call (escalation `auto`, allow) does pass through `model` on a fresh instance. So "around every model call" holds for the agent and the judge, not for the summarizer, the handoff or the secret oracle (`Oracle::Model` round trips outside the agent's stack, `cli/wiring.rb:696`, `tools/subagent.rb:1771`). Record the counts; a `model` line per `request_sent` would be the fix.
 
+## 9. `roles`: a model per role, read once at launch *(2026-11-25; predictions, not yet driven)*
+
+Needs no model for the refusals, and 1 local completion per role for the happy path. Use `$XDG_CONFIG_HOME/lain/config.rb` and
+the project's `.lain/config.rb` after `lain trust` of each.
+
+- **Happy path.** `roles reviewer_code: { model: "<a local model name>" }, test_engineer: { model: "<another>" }` in the user
+  file. Launch a chat and spawn a subagent of each role (or run the epic, `epic-tier.md` §15h): the `:spawn` record's model is the bound
+  one. A project file naming the same role wins over the user file. A skill's own `model` beats both.
+- **Read once.** Edit the file while the chat runs: the running chat keeps the old binding, a new launch reads the new one.
+- **Unhappy path 1, a typo.** `roles reviewr_code: { model: "x" }` refuses at the line, in either file, before a session exists, with
+  the roles that exist and the nearest match (did-you-mean `reviewer_code`).
+- **Unhappy path 2, a role lain builds outside its role spawner.** `auto_approver`, `court_clerk` and `harness_improver` are refused
+  the same way, since they build their own request.
+- **Unhappy path 3, an unknown key.** `roles dev: { temperature: 1 }` is refused at the line, naming the keys that exist.
+
 ## Close-out
 
 Run the sandbox negative from `method.md`: the real `~/.config/lain/` and
