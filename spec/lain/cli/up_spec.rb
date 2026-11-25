@@ -3621,7 +3621,7 @@ RSpec.describe LainCLI, "naming a project on the command line" do
       seen = nil
       allow(Lain::CLI::ChatLaunch).to receive(:new) do |_options, **overrides|
         seen = overrides
-        instance_double(Lain::CLI::ChatLaunch, call: nil)
+        instance_double(Lain::CLI::ChatLaunch, call: nil, exit_status: 0)
       end
 
       described_class.start(argv, debug:)
@@ -3969,6 +3969,35 @@ RSpec.describe Lain::CLI::Up, ".respawn_chat" do
   ensure
     $PROGRAM_NAME = original
     reap(second)
+  end
+
+  it "hands the extra words to the chat through the pane client, not only its fallback", :seam do
+    argv_log = File.join(dir, "argv")
+    script = File.join(dir, "fake-lain")
+    File.write(script, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done >> #{Shellwords.escape(argv_log)}\n" \
+                       "echo >> #{Shellwords.escape(argv_log)}\nsleep 30\n")
+    File.chmod(0o755, script)
+    original = $PROGRAM_NAME
+    saved = ENV.to_h.slice("LAIN_DAEMON", "XDG_RUNTIME_DIR")
+    $PROGRAM_NAME = script
+    ENV.delete("LAIN_DAEMON")
+    ENV["XDG_RUNTIME_DIR"] = dir
+    chat_starts = -> { (File.exist?(argv_log) ? File.readlines(argv_log) : []).grep(/\A\[chat\]/) }
+    described_class.new(session: "lain", socket:, state_path: File.join(dir, "state.json"), cwd: dir,
+                        chat_preflight: ->(_args) { [] }).call
+    wait_until(reason: "the first chat start") { chat_starts.call.size == 1 }
+    expect(tmux("show-options", "-v", "-t", "lain", described_class::ChatRestart::FRESH)).to include("lain-pane")
+
+    described_class.respawn_chat(pane: chat_pane, socket:, waiting_on: chat_process, extra: ["--resume", "S 1"])
+    Process.kill("TERM", chat_process)
+    Process.wait(chat_process)
+    wait_until(reason: "the resumed chat start") { chat_starts.call.size == 2 }
+
+    expect(chat_starts.call.last).to end_with("[--resume][S 1]\n")
+  ensure
+    $PROGRAM_NAME = original
+    ENV.update(saved) if saved
+    ENV.delete("LAIN_DAEMON") unless saved&.key?("LAIN_DAEMON")
   end
 
   it "declines a pane that is not the chat pane of a lain cockpit" do

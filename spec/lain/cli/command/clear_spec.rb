@@ -21,6 +21,21 @@ RSpec.describe Lain::CLI::Command::Clear do
     expect(asked).to eq(pane: "%3")
   end
 
+  it "ends the chat with :relaunch, asking tmux nothing, when a herdr hold wrapper restarts it in place" do
+    asked = []
+    in_place = ->(**kwargs) { asked << kwargs and true }
+    tmux = ->(**) { raise "tmux was asked" }
+
+    expect(described_class.new(pane: nil, restart: tmux, in_place:).call("", env)).to eq(:relaunch)
+    expect(asked).to eq([{ extra: [] }])
+  end
+
+  it "schedules the tmux respawn as before when no hold wrapper waits" do
+    command = described_class.new(pane: "%3", restart: ->(**) { true }, in_place: ->(**) { false })
+
+    expect(command.call("", env)).to eq(:restart)
+  end
+
   it "refuses outside a cockpit, naming /rewind 0 as the in-place way to empty the context" do
     command = described_class.new(pane: "%3", restart: ->(**) { false })
 

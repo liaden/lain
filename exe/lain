@@ -309,13 +309,14 @@ class LainCLI < Thor
   # chat, still exit 0 whatever the conversation reached, because a human read
   # the refusal on their own screen and the status is nobody's signal. A
   # scripted one has no such reader, so the status is the only place a torn
-  # turn can still be seen.
+  # turn can still be seen. The restart status is the other exception: the
+  # herdr host's hold wrapper reads it as "start me again in this pane".
   def chat
     Lain::CLI::Exe::ExecFlags.refuse_unusable!(options)
     launch = Lain::CLI::ChatLaunch.new(options, profile: Lain::CLI::Exe::ModelFlags.profile(options),
                                                 **project_override)
     launch.call { |notice| say notice }
-    exit launch.exit_status if options[:non_interactive]
+    exit launch.exit_status if options[:non_interactive] || launch.exit_status == Lain::CLI::Repl::Outcome::RESTART
   rescue Lain::Error => e
     raise Thor::Error, e.message
   end

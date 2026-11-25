@@ -33,6 +33,11 @@ module Lain
         # so a caller with neither -- a script -- can tell the two apart.
         UNFINISHED = 1
 
+        # An attended chat that asked to be started again in its own pane. The herdr host's hold
+        # wrapper waits on this status, since herdr has no server-side respawn as tmux does, and
+        # restarts only when the chat also left its restart file, so any other exit with 75 is held.
+        RESTART = 75
+
         # The stop reasons that mean the ask ended where it was meant to.
         # `stop_sequence` belongs beside `end_turn`: the generation stopped
         # where the CALLER asked it to, a completed answer and not an

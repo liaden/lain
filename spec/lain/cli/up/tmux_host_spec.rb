@@ -148,7 +148,7 @@ RSpec.describe Lain::CLI::Up::TmuxHost do
     [tmux("respawn-pane", "-k", "-t", "%1", "-c", cwd, editor_command),
      tmux("set-option", "-p", "-t", "%2", "remain-on-exit", "on"),
      tmux("set-option", "-t", "=lain:", "@lain_chat_fresh_command",
-          chat_command(*chat_flags, "--provider", "ollama-cloud")),
+          Lain::CLI::PaneCommand.call("chat", *chat_flags, "--provider", "ollama-cloud", forwarding: true)),
      tmux("respawn-pane", "-k", "-t", "%2", "-c", cwd, chat_command(*chat_flags, *chat_args)),
      tmux("select-pane", "-t", "%3")]
   end

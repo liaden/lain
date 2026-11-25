@@ -3,8 +3,9 @@
 module Lain
   module CLI
     module Command
-      # `/resume [SESSION]`: ends this chat through the {Quit} exit while the cockpit's tmux server
-      # respawns the chat pane with `--resume` on the named session, as {Clear} does for a fresh one.
+      # `/resume [SESSION]`: ends this chat through the {Quit} exit while the cockpit's tmux server,
+      # or the herdr hold wrapper, restarts the chat pane with `--resume` on the named session, as
+      # {Clear} does for a fresh one.
       # Named so it cannot shadow {CLI::Resume}.
       class ResumeSession
         USAGE = "/resume [SESSION] -- restart this chat in the same cockpit on a closed or dead session " \
@@ -14,12 +15,14 @@ module Lain
         # @param pane [String, nil] the pane this chat runs in
         # @param restart [#call] schedules the respawn; answers false outside a cockpit
         # @param probe [Liveness::Probe] asks whether the session's writer still runs
+        # @param in_place [#call] leaves the restart to the herdr hold wrapper; answers nil without one
         def initialize(dir:, pane: ENV.fetch("TMUX_PANE", nil), restart: Up.method(:respawn_chat),
-                       probe: Liveness::Probe.new)
+                       probe: Liveness::Probe.new, in_place: Up::HerdrHost.method(:write_restart))
           @selector = Resume::Selector.new(dir:, probe:)
           @probe = probe
           @pane = pane
           @restart = restart
+          @in_place = in_place
           freeze
         end
 
@@ -33,6 +36,7 @@ module Lain
           path = chosen(args.to_s.strip, env)
           session = File.basename(path)
           refuse_live(path, session)
+          return :relaunch if @in_place.call(extra: ["--resume", session])
           raise Error, plain_chat_refusal(session) unless restarting?(session)
 
           :restart

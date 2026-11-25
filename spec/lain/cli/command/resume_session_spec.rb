@@ -38,6 +38,17 @@ RSpec.describe Lain::CLI::Command::ResumeSession do
     expect(asked).to eq([{ pane: "%3", extra: ["--resume", "20260727T090000-111.ndjson"] }])
   end
 
+  it "ends the chat with :relaunch on the named session when a herdr hold wrapper restarts it in place" do
+    open_session("20260727T090000-111.ndjson", writer: dead)
+    in_place = []
+    leave = ->(**kwargs) { in_place << kwargs and true }
+    command = described_class.new(dir: @dir, pane: nil, restart:, in_place: leave)
+
+    expect(command.call("20260727T090000-111.ndjson", env)).to eq(:relaunch)
+    expect(in_place).to eq([{ extra: ["--resume", "20260727T090000-111.ndjson"] }])
+    expect(asked).to be_empty
+  end
+
   it "takes a unique prefix of the session name" do
     open_session("20260727T090000-111.ndjson", writer: dead)
 

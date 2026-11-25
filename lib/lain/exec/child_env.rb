@@ -83,6 +83,10 @@ module Lain
       # refused too, and the refusal names it.
       SECRET = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH_SOCK/i
 
+      # The herdr cockpit's hold wrapper hands these to the chat alone: a child that read them could
+      # make the chat it runs under restart.
+      COCKPIT = %w[LAIN_UP_HOST LAIN_CHAT_RESTART].freeze
+
       SCRUB = Regexp.union(FRAMEWORK_ENV, SHELL_ENV, LOADER_ENV, FUNCTION_ENV)
 
       PASS_VARIABLE = "LAIN_ENV_PASS"
@@ -165,7 +169,7 @@ module Lain
 
       private
 
-      def keep?(name) = (KEEP.match?(name) && !SECRET.match?(name)) || passes?(name)
+      def keep?(name) = (KEEP.match?(name) && !SECRET.match?(name) && !COCKPIT.include?(name)) || passes?(name)
 
       def removed(names) = names.to_h { |name| [name, nil] }
     end

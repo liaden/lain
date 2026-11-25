@@ -18,7 +18,8 @@ module Lain
         # @!attribute [r] chat
         #   @return [#call] the chat pane's command
         # @!attribute [r] fresh_chat
-        #   @return [#call] the chat's command without the flags that pick an existing session
+        #   @return [#call] the chat's command without the flags that pick an existing session, ending in
+        #     the shell's own arguments so a restart can add words
         # @!attribute [r] input
         #   @return [#call] the input pane's command
         # @!attribute [r] resume_words

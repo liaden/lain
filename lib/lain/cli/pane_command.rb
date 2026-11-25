@@ -73,9 +73,13 @@ module Lain
 
       # Composed per call, never a constant, because `$PROGRAM_NAME` must be
       # read when the exe runs -- under rspec it is not the lain binary.
-      def self.call(*argv)
+      #
+      # @param argv [Array<String>] the program's arguments
+      # @param forwarding [Boolean] whether the shell's own arguments follow `argv`, as {.launch} says
+      # @return [String]
+      def self.call(*argv, forwarding: false)
         program = launcher
-        "#{scrubs(program:)}#{gem_exports}#{lain_exports}#{runtime_exports}#{launch(program, argv)}"
+        "#{scrubs(program:)}#{gem_exports}#{lain_exports}#{runtime_exports}#{launch(program, argv, forwarding:)}"
       end
 
       # The pane client, when a spawner could be listening, asks it to fork the program onto the
@@ -88,15 +92,19 @@ module Lain
       # @param env [#[]] the launching process's environment
       # @param host_os [String] the platform; only Linux's spawner listens for panes
       # @param client [String] the pane client
+      # @param forwarding [Boolean] whether both execs end in `"$@"`, so words a restart hands the
+      #   shell (`sh -c LINE sh WORD...`, or `set -- WORD...; LINE`) reach the program whichever runs
       # @return [String] the line's last step
-      def self.launch(program, argv, env: ENV, host_os: RbConfig::CONFIG["host_os"], client: CLIENT)
-        today = "exec #{Shellwords.join([program, *argv])}"
+      def self.launch(program, argv, env: ENV, host_os: RbConfig::CONFIG["host_os"], client: CLIENT,
+                      forwarding: false)
+        forwarded = forwarding ? ' "$@"' : ""
+        today = "exec #{Shellwords.join([program, *argv])}#{forwarded}"
         return today unless forkable?(program, env, host_os)
 
         ruby = Shellwords.escape(RbConfig.ruby)
         socket = Paths.new(env:).spawner_socket
         "test -x #{ruby} && test -f #{Shellwords.escape(client)} && " \
-          "exec #{ruby} #{Shellwords.join([client, socket, "--", program, *argv])}; #{today}"
+          "exec #{ruby} #{Shellwords.join([client, socket, "--", program, *argv])}#{forwarded}; #{today}"
       end
 
       # A spawner forks only the program at its own exe/lain's path, so a bare name never could.

@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
+require "io/console"
 require "json"
+require "pty"
+require "rbconfig"
 require "socket"
+require "timeout"
 require "tmpdir"
 
 load File.expand_path("../../../../exe/lain", __dir__) unless defined?(LainCLI)
@@ -134,6 +138,95 @@ class HerdrHostSpecHerdr
   end
 end
 
+# The chat leaf's hold wrapper, run as herdr would run the leaf: no herdr, tmux, gem, bundle or
+# RUBYOPT variable of this run's reaches it, and it leads its own process group so a spec can stop it whole.
+module HerdrHostSpecHold
+  PATH = File.expand_path("../../../../exe/lain-chat-hold", __dir__)
+  PANE = File.expand_path("../../../../exe/lain-pane", __dir__)
+  SCRUBBED = /\A(HERDR_|GEM_|BUNDLE_|TMUX|RUBYOPT\z)/
+
+  # A spawner as lain-pane meets one: it takes the pane's terminal, forks a program that leads a
+  # session of its own from it, starts that program on the client's word and relays its exit.
+  SPAWNER = <<~RUBY
+    require "json"
+    require "socket"
+    server = UNIXServer.new(ARGV.fetch(0))
+    File.write(ARGV.fetch(1), "ready")
+    conn = server.accept
+    # The request line and the terminal arrive together, so a buffered read would eat the terminal.
+    tty = nil
+    tty = conn.recvmsg(4096, scm_rights: true)[3]&.unix_rights&.first until tty
+    go, gate = IO.pipe
+    pid = fork do
+      gate.close
+      go.read(1)
+      Process.setsid
+      said = begin
+        tty.ioctl(0x540E, 0)
+        "claimed"
+      rescue SystemCallError => e
+        "refused \#{e.class}"
+      end
+      tty.write("spawned program \#{said}\n")
+      exit!(said == "claimed" ? 0 : 1)
+    end
+    go.close
+    tty.close
+    conn.write("\#{JSON.generate(pid: pid)}\n")
+    conn.gets
+    gate.write("g")
+    gate.close
+    _, status = Process.wait2(pid)
+    conn.write("\#{JSON.generate(status: status.exitstatus)}\n")
+  RUBY
+
+  def self.env = ENV.keys.grep(SCRUBBED).to_h { |name| [name, nil] }
+
+  # @return [Array(Integer, IO)] the wrapper's pid, and the read end of its output
+  def self.spawn(argv)
+    reader, writer = IO.pipe
+    pid = Process.spawn(env, *argv, in: File::NULL, out: writer, err: writer, pgroup: true)
+    writer.close
+    [pid, reader]
+  end
+
+  # Runs argv as herdr runs a leaf: leading a session whose terminal is a fresh pty.
+  #
+  # @return [Array(String, Integer)] what the pty showed, and the exit status
+  def self.on_pty(argv)
+    said = +""
+    PTY.spawn(env, *argv) do |reader, _writer, pid|
+      Timeout.timeout(20) do
+        reader.each_line { |line| said << line }
+      rescue Errno::EIO
+        nil
+      end
+      return [said.delete("\r"), Process.wait2(pid).last.exitstatus]
+    ensure
+      reap(pid)
+    end
+  end
+
+  def self.reap(pid)
+    Process.kill("KILL", pid) if Process.waitpid(pid, Process::WNOHANG).nil?
+  rescue Errno::ECHILD, Errno::ESRCH
+    nil
+  end
+
+  # @return [String] what the wrapper wrote before it was stopped
+  def self.stop(pid, reader)
+    end_group(pid)
+    reader.read
+  end
+
+  def self.end_group(pid)
+    Process.kill("TERM", -pid)
+    Process.wait(pid)
+  rescue Errno::ESRCH, Errno::ECHILD
+    nil
+  end
+end
+
 RSpec.describe Lain::CLI::Up::HerdrHost do
   around do |example|
     held = ENV.to_h.slice("XDG_RUNTIME_DIR", "OLLAMA_API_KEY")
@@ -194,12 +287,14 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
       expect(plan.messages.last).to eq("created herdr tab 'lain: project'")
     end
 
-    it "runs each leaf as argv in the project, the pane commands under sh -c" do
+    it "runs each leaf as argv in the project, the chat under the hold wrapper and the input under sh -c" do
       launch.call(env: ENV)
 
       chat, input = leaves(@stand_in.applied.sole["root"])
-      expect([chat, input].map { |leaf| [leaf["cwd"], leaf["command"].first(2)] }).to all(eq([cwd, ["sh", "-c"]]))
+      expect([chat, input].map { |leaf| leaf["cwd"] }).to all(eq(cwd))
+      expect(chat["command"].first(3)).to eq([RbConfig.ruby, "--disable=gems,rubyopt", HerdrHostSpecHold::PATH])
       expect(chat["command"].last).to include("chat", "--input", "--provider ollama-cloud")
+      expect(input["command"].first(2)).to eq(["sh", "-c"])
       expect(input["command"].last).to include("input", "--socket")
     end
 
@@ -208,7 +303,7 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
 
       chat, input = leaves(@stand_in.applied.sole["root"])
       expect(chat["env"]).to eq("OLLAMA_API_KEY" => "spec-key", "TMUX" => "")
-      expect(input["env"]).to eq("TMUX" => "")
+      expect(input["env"]).to eq("TMUX" => "", "LAIN_UP_HOST" => "herdr")
     end
 
     it "opens the tab in the launching pane's workspace when herdr names it" do
@@ -327,6 +422,13 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
         .to eq("editor" => "w1:p20", "chat" => "w1:p21", "input" => "w1:p22")
     end
 
+    it "tells only the input pane it runs on the herdr host" do
+      cockpit_launch.call(env: ENV)
+
+      hosts = leaves(@stand_in.applied.sole["root"]).to_h { |leaf| [leaf["label"], leaf["env"]["LAIN_UP_HOST"]] }
+      expect(hosts).to eq("nvim" => nil, "chat" => nil, "lain input" => "herdr")
+    end
+
     it "reattaches to a full cockpit without a word about the editor" do
       cockpit_launch.call(env: ENV)
 
@@ -385,7 +487,7 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
       plan = relaunch
 
       expect(@stand_in.applied.size).to eq(1)
-      expect(@stand_in.methods_asked.drop(asked_before)).to eq(%w[ping pane.get pane.get tab.focus pane.focus])
+      expect(@stand_in.methods_asked.drop(asked_before)).to eq(%w[ping pane.get pane.get tab.get tab.focus pane.focus])
       expect(@stand_in.requests.last["params"]).to eq("pane_id" => "w1:p21")
       expect(plan.messages.last).to eq("reattaching to 'lain: project'")
     end
@@ -410,6 +512,13 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
         expect(@stand_in.tab_ids).to eq(%w[w1:t2])
         expect(@stand_in.applied.size).to eq(1)
       end
+    end
+
+    it "names the tab's current label when it reattaches after a human renamed it" do
+      launch.call(env: ENV)
+      @stand_in.relabel("w1:t2", "my cockpit")
+
+      expect(relaunch.messages.last).to eq("reattaching to 'my cockpit'")
     end
 
     it "names the tab by the cockpit's own label when herdr will not say what it is called now" do
@@ -621,6 +730,269 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
       expect(@stand_in.applied.size).to eq(1)
     ensure
       nvim&.close
+    end
+  end
+
+  describe "two launches racing" do
+    it "refuses the second, building nothing, when it looked before the first built" do
+      second = described_class.from_env(ENV, session: "lain", cwd:)
+      expect(second.reattach?).to be(false)
+      launch.call(env: ENV)
+      up = Lain::CLI::Up.new(session: "lain", cwd:, nvim: nil, chat_args: [], chat_preflight: ->(_) { [] },
+                             gc_schedule: -> {}, host: second)
+
+      expect { up.call(env: ENV) }
+        .to raise_error(described_class::StillRunning,
+                        "another lain up built tab 'lain: project' (w1:t2) for this cockpit while this one was " \
+                        "starting -- run lain up again to reattach to it")
+      expect(@stand_in.applied.size).to eq(1)
+    end
+
+    it "builds 1 tab when 2 launches run at once" do
+      launches = Array.new(2) do
+        Thread.new do
+          launch.call(env: ENV).created
+        rescue described_class::StillRunning
+          :refused
+        end
+      end
+
+      expect(launches.map(&:value).count(true)).to eq(1)
+      expect(@stand_in.applied.size).to eq(1)
+    end
+  end
+
+  describe "the chat's hold wrapper" do
+    def chat_leaf
+      launch.call(env: ENV)
+      leaves(@stand_in.applied.sole["root"]).find { |leaf| leaf["label"] == "chat" }
+    end
+
+    # The leaf's argv with its chat, and its fresh chat when given, played by a shell line.
+    def wrapper(leaf, chat, fresh: nil)
+      leaf["command"].dup.tap do |argv|
+        argv[-1] = chat
+        argv[-2] = fresh if fresh
+      end
+    end
+
+    def held_path(leaf) = "#{leaf["command"][-3]}.held"
+    def until_held(leaf) = Timeout.timeout(20) { sleep(0.05) until File.exist?(held_path(leaf)) }
+
+    # A wrapper that never finishes is stopped with its group, so a red run leaves no held pane behind.
+    def finished(pid, reader)
+      status = nil
+      Timeout.timeout(20) { status = Process.wait2(pid).last }
+      [status.exitstatus, reader.read]
+    ensure
+      HerdrHostSpecHold.end_group(pid) unless status
+    end
+
+    it "holds a crashed chat's pane open, showing its output and its exit status" do
+      leaf = chat_leaf
+      pid, reader = HerdrHostSpecHold.spawn(wrapper(leaf, "echo boom; exit 3"))
+      until_held(leaf)
+
+      expect(Process.waitpid(pid, Process::WNOHANG)).to be_nil
+      expect(File.read(held_path(leaf))).to eq("3\n")
+      expect(HerdrHostSpecHold.stop(pid, reader)).to match(/boom\n.*lain chat exited with status 3.*stays open/m)
+    ensure
+      HerdrHostSpecHold.stop(pid, reader) if pid
+    end
+
+    it "restarts a chat that exits 75 in the same pane, on the fresh command and the words it left" do
+      leaf = chat_leaf
+      asked = @stand_in.requests.size
+      chat = %(printf '%s' '["--resume","s 1"]' > "$LAIN_CHAT_RESTART"; exit 75)
+
+      fresh = 'echo "fresh on $LAIN_UP_HOST" "$@"'
+
+      status, said = finished(*HerdrHostSpecHold.spawn(wrapper(leaf, chat, fresh:)))
+
+      expect([status, said]).to eq([0, "fresh on herdr --resume s 1\n"])
+      expect(File).not_to exist(held_path(leaf))
+      expect(@stand_in.requests.size).to eq(asked)
+    end
+
+    it "restarts on the fresh command alone when the chat left no words" do
+      leaf = chat_leaf
+      chat = %(printf '[]' > "$LAIN_CHAT_RESTART"; exit 75)
+
+      status, said = finished(*HerdrHostSpecHold.spawn(wrapper(leaf, chat, fresh: 'echo fresh "$@"')))
+
+      expect([status, said]).to eq([0, "fresh\n"])
+    end
+
+    it "restarts as often as each chat asks" do
+      leaf = chat_leaf
+      count = File.join(@dir, "count")
+      fresh = %(n=$(cat #{count} 2>/dev/null || echo 0); n=$((n+1)); echo $n > #{count}; \
+                if [ $n -lt 2 ]; then printf '[]' > "$LAIN_CHAT_RESTART"; exit 75; fi; echo "fresh $n")
+      chat = %(printf '[]' > "$LAIN_CHAT_RESTART"; exit 75)
+
+      status, said = finished(*HerdrHostSpecHold.spawn(wrapper(leaf, chat, fresh:)))
+
+      expect([status, said]).to eq([0, "fresh 2\n"])
+    end
+
+    it "holds a chat that exits 75 without asking for a restart, rather than starting it again" do
+      leaf = chat_leaf
+      pid, reader = HerdrHostSpecHold.spawn(wrapper(leaf, "exit 75", fresh: "echo fresh"))
+      until_held(leaf)
+
+      expect(File.read(held_path(leaf))).to eq("75\n")
+      expect(HerdrHostSpecHold.stop(pid, reader)).not_to include("fresh")
+    ensure
+      HerdrHostSpecHold.stop(pid, reader) if pid
+    end
+
+    it "holds rather than restart again on the words an earlier chat left" do
+      leaf = chat_leaf
+      chat = %(printf '[]' > "$LAIN_CHAT_RESTART"; exit 75)
+      pid, reader = HerdrHostSpecHold.spawn(wrapper(leaf, chat, fresh: "echo fresh; exit 75"))
+      until_held(leaf)
+
+      expect(File.read(held_path(leaf))).to eq("75\n")
+      expect(HerdrHostSpecHold.stop(pid, reader).scan("fresh").size).to eq(1)
+    ensure
+      HerdrHostSpecHold.stop(pid, reader) if pid
+    end
+
+    it "keeps a held pane open through Ctrl-C" do
+      leaf = chat_leaf
+      pid, reader = HerdrHostSpecHold.spawn(wrapper(leaf, "exit 1"))
+      until_held(leaf)
+
+      Process.kill("INT", -pid)
+      sleep(0.5)
+
+      expect(Process.waitpid(pid, Process::WNOHANG)).to be_nil
+    ensure
+      HerdrHostSpecHold.stop(pid, reader) if pid
+    end
+
+    it "puts the terminal back to cooked and echoing before it shows a crashed chat's status", :seam do
+      leaf = chat_leaf
+      master, slave = PTY.open
+      pid = Process.spawn(HerdrHostSpecHold.env, *wrapper(leaf, "stty raw -echo; exit 1"),
+                          in: slave, out: slave, err: slave, pgroup: true)
+      until_held(leaf)
+
+      expect(slave.echo?).to be(true)
+    ensure
+      HerdrHostSpecHold.end_group(pid) if pid
+      [master, slave].compact.each(&:close)
+    end
+
+    it "runs each chat as the leader of its own session, holding the pane's terminal", :seam do
+      leaf = chat_leaf
+      chat = 'set -- $(cat /proc/$$/stat); echo "pid=$$ session=$6 tty=$7"'
+
+      said, status = HerdrHostSpecHold.on_pty(wrapper(leaf, chat))
+      pid, session, tty = said.match(/pid=(\d+) session=(\d+) tty=(\d+)/)&.captures
+
+      expect(status).to eq(0)
+      expect(session).to eq(pid)
+      expect(tty.to_i).not_to eq(0)
+    end
+
+    it "closes with the pane, holding nothing, when the chat was hung up" do
+      leaf = chat_leaf
+
+      status, said = finished(*HerdrHostSpecHold.spawn(wrapper(leaf, "kill -HUP $$")))
+
+      expect([status, said]).to eq([129, ""])
+      expect(File).not_to exist(held_path(leaf))
+    end
+
+    it "lets the program a spawner forks for the chat claim the pane's terminal", :seam do
+      leaf = chat_leaf
+      socket = File.join(@dir, "spawner.sock")
+      ready = File.join(@dir, "spawner.ready")
+      script = File.join(@dir, "spawner.rb").tap { |path| File.write(path, HerdrHostSpecHold::SPAWNER) }
+      spawner = Process.spawn(HerdrHostSpecHold.env, RbConfig.ruby, "--disable=gems", script, socket, ready,
+                              out: File::NULL, err: File::NULL)
+      Timeout.timeout(20) { sleep(0.05) until File.exist?(ready) }
+      pane = Shellwords.join([RbConfig.ruby, HerdrHostSpecHold::PANE, socket, "--", "/bin/echo", "fell back"])
+
+      said, status = HerdrHostSpecHold.on_pty(wrapper(leaf, "exec #{pane}"))
+
+      expect(said).to include("spawned program claimed")
+      expect(status).to eq(0)
+    ensure
+      Process.kill("KILL", spawner) if spawner
+      Process.wait(spawner) if spawner
+    end
+
+    it "hands the words /resume left to the chat through the pane client's forkable command" do
+      script = File.join(@dir, "fake-lain")
+      File.write(script, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done; echo\n")
+      File.chmod(0o755, script)
+      original = $PROGRAM_NAME
+      daemon = ENV.delete("LAIN_DAEMON")
+      $PROGRAM_NAME = script
+      leaf = chat_leaf
+      chat = %(printf '%s' '["--resume","S 1"]' > "$LAIN_CHAT_RESTART"; exit 75)
+
+      status, said = finished(*HerdrHostSpecHold.spawn(wrapper(leaf, chat)))
+
+      expect(leaf["command"][-2]).to include("lain-pane")
+      expect([status, said]).to match([0, end_with("[--resume][S 1]\n")])
+    ensure
+      $PROGRAM_NAME = original
+      ENV["LAIN_DAEMON"] = daemon if daemon
+    end
+
+    it "closes with the pane when the chat exits cleanly" do
+      leaf = chat_leaf
+
+      status, said = finished(*HerdrHostSpecHold.spawn(wrapper(leaf, "echo bye")))
+
+      expect([status, said]).to eq([0, "bye\n"])
+      expect(File).not_to exist(held_path(leaf))
+    end
+
+    it "refuses the next launch beside a crashed chat held open, naming its status and tab" do
+      leaf = chat_leaf
+      pid, reader = HerdrHostSpecHold.spawn(wrapper(leaf, "exit 1"))
+      until_held(leaf)
+
+      expect { launch.launch_plan(nested: false, env: ENV) }
+        .to raise_error(described_class::StillRunning,
+                        "the chat of this cockpit exited with status 1, and its pane in tab 'lain: project' " \
+                        "(w1:t2) is held open so its output can be read -- close that tab, then run lain up again")
+      expect(@stand_in.applied.size).to eq(1)
+    ensure
+      HerdrHostSpecHold.stop(pid, reader) if pid
+    end
+
+    it "builds afresh over a held mark whose tab the human closed, and reattaches after" do
+      leaf = chat_leaf
+      File.write(held_path(leaf), "1\n")
+      @stand_in.close_tabs
+
+      launch.call(env: ENV)
+
+      expect(launch.call(env: ENV).created).to be(false)
+      expect(@stand_in.applied.size).to eq(2)
+    end
+  end
+
+  describe ".write_restart" do
+    let(:restart) { File.join(@dir, "chat.restart") }
+
+    it "leaves the restart words for the hold wrapper as a JSON list, under the herdr host" do
+      env = { "LAIN_UP_HOST" => "herdr", "LAIN_CHAT_RESTART" => restart }
+
+      expect(described_class.write_restart(extra: ["--resume", "a b"], env:)).to eq(restart)
+      expect(JSON.parse(File.read(restart))).to eq(["--resume", "a b"])
+    end
+
+    it "answers nil and writes nothing anywhere else" do
+      [{ "LAIN_CHAT_RESTART" => restart }, { "LAIN_UP_HOST" => "herdr" }, {}].each do |env|
+        expect(described_class.write_restart(extra: [], env:)).to be_nil
+      end
+      expect(File).not_to exist(restart)
     end
   end
 

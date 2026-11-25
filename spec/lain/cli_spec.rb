@@ -659,6 +659,16 @@ RSpec.describe LainCLI do
     end
   end
 
+  describe "an attended chat that asks to restart in place" do
+    it "exits with the restart status the herdr hold wrapper waits for" do
+      launch = instance_double(Lain::CLI::ChatLaunch, call: nil, exit_status: Lain::CLI::Repl::Outcome::RESTART)
+      allow(Lain::CLI::ChatLaunch).to receive(:new).and_return(launch)
+
+      expect { described_class.start(%w[chat], debug: true) }
+        .to raise_error(SystemExit) { |error| expect(error.status).to eq(75) }
+    end
+  end
+
   describe "chat --compact-schedule" do
     it "reaches the launch as a typed schedule" do
       launch = instance_double(Lain::CLI::ChatLaunch, call: nil, exit_status: 0)

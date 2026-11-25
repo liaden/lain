@@ -213,6 +213,18 @@ RSpec.describe Lain::CLI::PaneCommand do
       end
     end
 
+    it "hands the shell's own arguments to both execs when it forwards them" do
+      Dir.mktmpdir("pane launch") do |dir|
+        line = described_class.launch("/bin/echo", %w[chat], env: { "XDG_RUNTIME_DIR" => dir }, host_os: "linux-gnu",
+                                                             forwarding: true)
+        through_client, = Open3.capture2({ "RUBYOPT" => nil }, "/bin/sh", "-c", line, "sh", "--resume", "a b")
+        fallback, = Open3.capture2("/bin/sh", "-c", line.sub(/\A.*?; /, ""), "sh", "--resume", "a b")
+
+        expect([through_client, fallback]).to eq(["chat --resume a b\n"] * 2)
+        expect(line.scan('"$@"').size).to eq(2)
+      end
+    end
+
     it "is the last step of the command .call builds" do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("LAIN_DAEMON").and_return(nil)
@@ -390,9 +402,10 @@ RSpec.describe Lain::CLI::PaneCommand do
       # LAIN_SUITE_LOCK_HELD, which only a verifier sets, on its own child suite.
       # LAIN_OLLAMA_CLOUD_CONCURRENCY is retired: lain only warns about it, never forwards it to a pane.
       # LAIN_RUN_* and LAIN_KEEP_FAILED are the herdr plugin script's own inputs, passed to one pane by `--env`.
+      # LAIN_UP_HOST and LAIN_CHAT_RESTART belong to the one herdr cockpit pane that set them, never a child's.
       let(:excluded) do
         %w[LAIN_INTEGRATION LAIN_LIVE LAIN_NVIM LAIN_START LAIN_PREFLIGHT LAIN_OLLAMA_CLOUD_CONCURRENCY
-           LAIN_SUITE_LOCK_HELD LAIN_RUN_COMMAND LAIN_RUN_STATUS LAIN_KEEP_FAILED LAIN_UP_HOST]
+           LAIN_SUITE_LOCK_HELD LAIN_RUN_COMMAND LAIN_RUN_STATUS LAIN_KEEP_FAILED LAIN_UP_HOST LAIN_CHAT_RESTART]
       end
 
       it "exports the stream stall remedy" do

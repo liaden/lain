@@ -10,7 +10,7 @@ module Lain
     class Repl
       # A restart quits like :quit, but its input pane is not told the chat is
       # done: the next chat in the same window is the one it waits for.
-      EXITS = %i[quit restart].freeze
+      EXITS = %i[quit restart relaunch].freeze
 
       # What a command returns to have the repl run a line it composed, after saying `said`. The line
       # goes through the middleware phase, so it is supervised and a stop reaches it, which a command's
@@ -77,8 +77,9 @@ module Lain
 
       # What this conversation was worth as a process exit status, for the one
       # caller entitled to ask (`lain chat --non-interactive`). An attended chat
-      # says the same words at the terminal and exits 0 regardless.
-      def exit_status = outcome.exit_status
+      # says the same words at the terminal and exits 0 regardless, unless it
+      # ended by asking its pane's hold wrapper to start it again.
+      def exit_status = @ended_by == :relaunch ? Outcome::RESTART : outcome.exit_status
 
       PREPARING = "finishing a compaction summary before your prompt runs"
 
@@ -209,7 +210,7 @@ module Lain
         line
       end
 
-      def restarting? = @restarting == true
+      def restarting? = %i[restart relaunch].include?(@ended_by)
 
       def stop_input(pumping) = pumping.stop(goodbye: !restarting?)
 
@@ -298,7 +299,7 @@ module Lain
       # A command's contract ({Command::Registry}): rendered TEXT (a String,
       # delivered through the same boundary renderer a model turn uses, because
       # commands return text and never print), a {Lain::Renderable}, or a Repl
-      # ACTION (:quit or :restart) for #converse to act on. The middleware
+      # ACTION (:quit, :restart or :relaunch) for #converse to act on. The middleware
       # fallthrough settles its own delivery and returns nil. Anything else is
       # that command's bug; name the breach loudly and RECOVERABLY.
       #
@@ -306,7 +307,7 @@ module Lain
       # private {#outcome} reader for the length of this method -- the same
       # collision {#respond}'s `supervised` local avoids one method down.
       def settle_command(returned, text)
-        @restarting = true if returned == :restart
+        @ended_by = returned if EXITS.include?(returned)
         return returned if returned.nil? || EXITS.include?(returned)
         return follow(returned) if returned.is_a?(Followup)
         return deliver_text(returned) if returned.is_a?(String)

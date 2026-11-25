@@ -62,6 +62,13 @@ RSpec.describe Lain::Exec::ChildEnv do
         .to be_empty
     end
 
+    it "withholds the herdr cockpit's restart names, so a bash child cannot restart lain's chat" do
+      cockpit = { "LAIN_UP_HOST" => "herdr", "LAIN_CHAT_RESTART" => "/run/lain/up/x.chat.restart" }
+
+      expect(described_class.new(env: parent.merge(cockpit)).call(parent.merge(cockpit)))
+        .to include("LAIN_UP_HOST" => nil, "LAIN_CHAT_RESTART" => nil)
+    end
+
     it "withholds a secret the caller omitted, which would otherwise be inherited" do
       expect(child_env.call({})).to include("OLLAMA_API_KEY" => nil, "SSH_AUTH_SOCK" => nil, "GITHUB_TOKEN" => nil)
     end

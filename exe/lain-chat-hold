@@ -1,0 +1,94 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Usage: lain-chat-hold STATE FRESH COMMAND
+# Runs COMMAND, a lain chat written for a shell, in this herdr pane, which herdr would remove with
+# its output the moment the chat exited. A chat that exits 75 having left its words in
+# STATE.restart asked to start again: FRESH runs next, handed those words as its arguments. Any
+# other failure is held on screen and its status written to STATE.held for the next `lain up` to
+# name; a clean exit ends the pane. It requires nothing of lain, so its own start stays cheap.
+
+require "fileutils"
+require "io/console"
+require "json"
+
+RESTART = 75
+HANGUP = 128 + Signal.list.fetch("HUP")
+TIOCSCTTY = 0x540E
+TIOCNOTTY = 0x5422
+
+state, fresh, command = ARGV
+abort "usage: lain-chat-hold STATE FRESH COMMAND" if [state, fresh, command].any? { |word| word.to_s.empty? }
+
+restart_file = "#{state}.restart"
+env = { "LAIN_UP_HOST" => "herdr", "LAIN_CHAT_RESTART" => restart_file }
+
+# Ctrl-C belongs to the chat in the foreground; a handler, unlike an ignore, is not inherited.
+trap("INT") { nil }
+
+# Each chat leads a session of its own from the pane's terminal, so the pane client under it can
+# give the terminal up to a spawner's program, which no member of another session could. This
+# process leads herdr's session, and giving the terminal up hangs up its own group.
+def give_up_terminal
+  previous = trap("HUP", "IGNORE")
+  $stdin.ioctl(TIOCNOTTY)
+rescue SystemCallError, IOError
+  nil
+ensure
+  trap("HUP", previous || "DEFAULT")
+end
+
+def claim_terminal
+  $stdin.ioctl(TIOCSCTTY, 0)
+rescue SystemCallError, IOError
+  nil
+end
+
+# A chat that died in raw mode leaves the terminal unable to show the hold's words as typed.
+def restore_terminal
+  $stdin.cooked!
+rescue SystemCallError, IOError
+  nil
+end
+
+def run(env, argv, restart_file)
+  FileUtils.rm_f(restart_file)
+  chat = fork do
+    Process.setsid
+    claim_terminal
+    exec(env, *argv)
+  end
+  _, status = Process.wait2(chat)
+  status.exitstatus || (128 + status.termsig)
+end
+
+# @return [Array<String>, nil] the words the chat left; nil when it left none to restart on
+def restart_words(path)
+  words = JSON.parse(File.read(path))
+  words if words.is_a?(Array) && words.all?(String)
+rescue SystemCallError, JSON::ParserError
+  nil
+end
+
+give_up_terminal
+status = run(env, ["sh", "-c", command], restart_file)
+while status == RESTART && (words = restart_words(restart_file))
+  status = run(env, ["sh", "-c", fresh, "lain-chat", *words], restart_file)
+end
+exit 0 if status.zero?
+# The pane is gone, so there is nothing left to hold.
+exit status if status == HANGUP
+
+# Taken back, so closing the pane hangs this process up rather than leaving it asleep.
+claim_terminal
+restore_terminal
+begin
+  $stdout.write("\nlain chat exited with status #{status} -- this pane stays open so the output above can be " \
+                "read; close it when you are done\n")
+  $stdout.flush
+rescue SystemCallError, IOError
+  exit status
+end
+File.write("#{state}.held", "#{status}\n", perm: 0o600)
+# A trap ends a bare sleep, and Ctrl-C here must not close what the human is reading.
+loop { sleep }

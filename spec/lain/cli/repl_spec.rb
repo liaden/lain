@@ -1906,6 +1906,31 @@ RSpec.describe Lain::CLI::Repl do
 
         expect(recording_pump.stops).to eq([false])
       end
+
+      it "says no goodbye, and exits with the restart status, when a command ends it with :relaunch" do
+        repl = nil
+        Dir.mktmpdir do |dir|
+          allow(commands).to receive(:dispatch).and_return(:relaunch)
+          allow(conductor).to receive(:read_prompt).and_return("/clear")
+          repl = repl_pumped_by(recording_pump, dir)
+          Timeout.timeout(10) { repl.run(forks: no_forks, nvim: nil, store: nil, session: nil) }
+        end
+
+        expect(recording_pump.stops).to eq([false])
+        expect(repl.exit_status).to eq(75)
+      end
+
+      it "exits 0 after a :restart, which tmux respawns on its own" do
+        repl = nil
+        Dir.mktmpdir do |dir|
+          allow(commands).to receive(:dispatch).and_return(:restart)
+          allow(conductor).to receive(:read_prompt).and_return("/clear")
+          repl = repl_pumped_by(recording_pump, dir)
+          Timeout.timeout(10) { repl.run(forks: no_forks, nvim: nil, store: nil, session: nil) }
+        end
+
+        expect(repl.exit_status).to eq(0)
+      end
     end
 
     # The only example in the file that omits `supervisor:`. A default

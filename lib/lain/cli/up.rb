@@ -579,7 +579,9 @@ module Lain
           command.empty? ? [] : [with_extra(command)]
         end
 
-        def with_extra(command) = [command, *@extra.map { |word| Shellwords.escape(word) }].join(" ")
+        # The fresh command ends in `"$@"` (`PaneCommand.launch`'s forwarding), so words set here reach
+        # the chat through the pane client as well as through its fallback.
+        def with_extra(command) = @extra.empty? ? command : "set -- #{Shellwords.join(@extra)}; #{command}"
 
         # Released after the respawn, which `TmuxHost#run_chat` would otherwise have left holding
         # a dead screen: the human is attached, so the window's own `failed` governs again.
@@ -1375,8 +1377,8 @@ module Lain
       # ONE command for both shapes -- the cockpit's chat differs only by the
       # editor socket in front of the same flags -- so an injected
       # `chat_command:` overrides either.
-      def chat_pane_command(editor_flags, chat_args = @chat_args)
-        @chat_command || PaneCommand.call("chat", *editor_flags, *input_flags, *chat_args)
+      def chat_pane_command(editor_flags, chat_args = @chat_args, forwarding: false)
+        @chat_command || PaneCommand.call("chat", *editor_flags, *input_flags, *chat_args, forwarding:)
       end
 
       # The chat's end of the input rail, written before either process
@@ -1426,10 +1428,12 @@ module Lain
         Host::Layout.new(editor: (-> { @cockpit.nvim_pane_command } if cockpit),
                          editor_socket: (-> { @cockpit.socket } if cockpit),
                          chat: -> { chat_pane_command(flags.call) },
-                         fresh_chat: -> { chat_pane_command(flags.call, ChildArgv.fresh(@chat_args)) },
+                         fresh_chat: -> { chat_pane_command(flags.call, fresh_args, forwarding: true) },
                          input: -> { input_pane_command },
                          resume_words:, provider_keys: provider_keys.select { |name| EnvDefaults.string(name) })
       end
+
+      def fresh_args = ChildArgv.fresh(@chat_args)
 
       def resume_words
         ["up", @cwd, "--session", @session, *@host.up_words, *@cockpit.up_words, "--", *ChildArgv.fresh(@chat_args)]
