@@ -190,7 +190,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     closing = []
     asked.closed { |note| closing << note }
 
-    expect(closing.first).to start_with("-- dev (gherkin-tests) asks to run bash(")
+    expect(closing.first).to start_with("-- dev (gherkin-tests) asks to run (bash")
   end
 
   it "names a skill child by its label in the prompt" do
@@ -229,6 +229,32 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     expect([before, after]).to eq([[], ["decided by editor: denied"]])
   end
 
+  it "gives the input pane one line for a call nobody answered, however many lines the command has" do
+    long = Lain::Effect::ToolCall.new(tool_use_id: "tu_l", name: "bash",
+                                      input: { "command" => "git commit -F - <<E\nmsg\nE" })
+    lapsed = Lain::Approval::Parked::Queue::Pending.new(effect: long, identity: Lain::Requester.main,
+                                                        clock: -> { 0.0 }, timeout: 300)
+    asked = described_class::Asked.new("approve? ", lapsed)
+    lapsed.deny(surface: Lain::Approval::Parked::Queue::TIMEOUT_SURFACE)
+    sentences = []
+    asked.decision { |sentence| sentences << sentence }
+
+    expect(sentences).to eq(["agent asks to run bash git commit -F - <<E msg E: denied after 5:00 with no answer"])
+  end
+
+  it "names a decision nobody answered by its own face in the input pane" do
+    decision = Lain::Approval::Parked::Queue::Decision.new(requester: "egress", kind: "egress",
+                                                           summary: "send 12 bytes", digest: "b3_abc")
+    lapsed = Lain::Approval::Parked::Queue::DecisionPending.new(decision:, identity: Lain::Requester.main,
+                                                                clock: -> { 0.0 }, timeout: 300)
+    asked = described_class::Asked.new("approve? ", lapsed)
+    lapsed.deny(surface: Lain::Approval::Parked::Queue::TIMEOUT_SURFACE)
+    sentences = []
+    asked.decision { |sentence| sentences << sentence }
+
+    expect(sentences).to eq(['agent asks egress: "send 12 bytes": denied after 5:00 with no answer'])
+  end
+
   it "closes a prompt the clock denied with the full window and no mention of a surface" do
     lapsed = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main,
                                                         clock: -> { 0.0 }, timeout: 300)
@@ -237,7 +263,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     closing = []
     asked.closed { |note| closing << note }
 
-    expect(closing).to eq(["-- agent asks to run bash(#{effect.input.inspect}): denied after 5:00 with no answer"])
+    expect(closing).to eq(["-- agent asks to run (bash):\n    rm -rf /tmp/x\n  -- denied after 5:00 with no answer"])
   end
 
   it "closes a prompt whose requester was stopped in words that say so, never as a surface's decision" do
@@ -249,7 +275,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     closing = []
     asked.closed { |note| closing << note }
 
-    expect(closing).to eq(["-- agent asks to run bash(#{effect.input.inspect}): closed: its requester was stopped"])
+    expect(closing).to eq(["-- agent asks to run (bash):\n    rm -rf /tmp/x\n  -- closed: its requester was stopped"])
     expect(closing.join).not_to include("decided by")
   end
 
@@ -683,8 +709,8 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       end
 
       expect(closing_of(asked.dequeue(timeout: 0)))
-        .to contain_exactly(a_string_including("bash(",
-                                               "echo call_1").and(end_with(": denied after 0:01 with no answer")))
+        .to contain_exactly(a_string_including("(bash",
+                                               "echo call_1").and(end_with("-- denied after 0:01 with no answer")))
     end
 
     # A `[y/N]` that waits its turn behind another prompt has no row of its own
@@ -693,11 +719,11 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     def arrival_of(prompt) = [].tap { |notes| prompt.queued { |note| notes << note } }
     def dropping_of(prompt) = [].tap { |notes| prompt.dropped { |note| notes << note } }
 
-    it "announces a prompt queued behind another as one line naming who asks to run what" do
+    it "announces a prompt queued behind another as the command's lines under who asks to run it" do
       first, = prompts_either_side_of(approved_elsewhere)
 
-      expect(arrival_of(first)).to contain_exactly(a_string_including("! agent asks to run bash(", "echo call_1"))
-      expect(arrival_of(first).first).not_to match(/[\r\n]/)
+      expect(arrival_of(first))
+        .to contain_exactly("! agent asks to run (bash):\n    echo call_1\n  -- its y/N is asked next")
     end
 
     it "ends a prompt that never drew with a whole line naming the call and who decided it" do
@@ -710,7 +736,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       end
 
       expect(dropping_of(asked.dequeue(timeout: 0)))
-        .to contain_exactly(a_string_including("bash(", "echo call_1", "denied after 0:01 with no answer"))
+        .to contain_exactly(a_string_including("(bash", "echo call_1", "-- denied after 0:01 with no answer"))
     end
 
     it "has nothing to say on dropping a prompt whose call is still undecided" do
@@ -873,7 +899,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
   # again as the outer task finishes. A closing line that waits for the writer
   # lock yields in between, and the second stop used to land inside it.
   describe "a window that closes while another fiber holds the writer" do
-    let(:note) { ": denied after 0:01 with no answer" }
+    let(:note) { "-- denied after 0:01 with no answer" }
     let(:journal) { Lain::Journal.new(io: StringIO.new) }
     let(:queue) { Lain::Approval::Parked::Queue.new(journal:, timeout: 0.2) }
     let(:channel) { Lain::Channel.new }

@@ -562,7 +562,8 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
       expect(presser.join(5)).to be_truthy
       expect(Timeout.timeout(10) { [settled.pop, settled.pop] }).to eq([true, true])
       expect(prompts.grep(%r{\[y/N\]})).to be_empty
-      expect(chat.string.lines.grep(%r{lain://approval}).join).to include("pwd").and include("whoami")
+      expect(chat.string).to match(%r{asks to run \(bash\):\n    pwd\n  -- answer in lain://approval})
+      expect(chat.string).to match(%r{asks to run \(bash\):\n    whoami\n  -- answer in lain://approval})
     end
 
     def chat_tty(output, dir)

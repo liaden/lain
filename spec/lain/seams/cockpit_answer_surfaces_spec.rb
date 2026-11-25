@@ -216,7 +216,8 @@ RSpec.describe "cockpit answer surfaces", :seam do
       end
 
       expect(verdict).to be(true)
-      expect(lines_of(%r{lain://approval})).to contain_exactly(a_string_including("bash", "pwd", "/approve"))
+      announcement = %r{^\d\d:\d\d:\d\d ! .*asks to run \(bash\):\n    pwd\n  -- answer in lain://approval, or /approve}
+      expect(output.string.scan(announcement).size).to eq(1)
       expect(terminal.approval_prompts).to be_empty
       expect(decisions.map { |decision| decision.fetch("surface") }).to eq([Lain::Frontend::Neovim::ApprovalView::SURFACE])
     end

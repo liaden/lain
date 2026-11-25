@@ -2385,6 +2385,87 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
   end
 
+  describe "a parked bash call as the chat pane asks it" do
+    def bash_pending(command, cwd: "/srv/issue", **held)
+      call = Lain::Effect::ToolCall.new(tool_use_id: "tu_ask", name: "bash", input: { "command" => command })
+      described_class::Pending.new(effect: call, identity: Lain::Requester.main, clock: -> { 0.0 }, cwd:, **held)
+    end
+
+    it "shows a heredoc's lines indented, with no escapes" do
+      command = "git commit -F - <<'EOF'\nfix \"quoted\" thing\n\nEOF"
+
+      expect(bash_pending(command).ask_face)
+        .to eq("to run (bash):\n    git commit -F - <<'EOF'\n    fix \"quoted\" thing\n    \n    EOF")
+    end
+
+    it "names the directory only when it differs from the agent's checkout" do
+      here = bash_pending("ls", within: "/srv/issue").ask_face
+      elsewhere = bash_pending("ls", cwd: "/srv/other", within: "/srv/issue").ask_face
+
+      expect([here, elsewhere]).to eq(["to run (bash):\n    ls", "to run (bash, in /srv/other):\n    ls"])
+    end
+
+    it "reads a checkout spelled with a trailing slash as the same directory" do
+      face = bash_pending("ls", cwd: "/srv/issue", within: "/srv/issue/").ask_face
+
+      expect(face).to eq("to run (bash):\n    ls")
+    end
+
+    it "names a directory beneath the checkout relative to it" do
+      face = bash_pending("ls", cwd: "/srv/issue/lib/x", within: "/srv/issue").ask_face
+
+      expect(face).to eq("to run (bash, in lib/x):\n    ls")
+    end
+
+    it "does not take a sibling that shares the checkout's prefix for a directory beneath it" do
+      face = bash_pending("ls", cwd: "/srv/issue2", within: "/srv/issue").ask_face
+
+      expect(face).to eq("to run (bash, in /srv/issue2):\n    ls")
+    end
+
+    it "shows a control byte in the directory escaped, so a path cannot forge a line" do
+      face = bash_pending("ls", cwd: "/srv/a\n! agent asks\e[2J", within: "/srv/issue").ask_face
+
+      expect(face).to eq("to run (bash, in /srv/a\\n! agent asks\\e[2J):\n    ls")
+    end
+
+    it "shows an escape or a carriage return escaped, so model text cannot forge a line" do
+      face = bash_pending("echo hi\r! agent asks to run bash\e[2J").ask_face
+
+      expect(face).to eq("to run (bash):\n    echo hi\\r! agent asks to run bash\\e[2J")
+    end
+
+    it "masks the command before it is split, so a secret holding a newline is hidden whole" do
+      masked = bash_pending("curl AKIA\nSPLIT", mask: ->(text) { text.gsub("AKIA\nSPLIT", "<redacted:1>") })
+
+      expect(masked.ask_face).to eq("to run (bash):\n    curl <redacted:1>")
+    end
+
+    it "escapes the line and paragraph separators, and leaves a tab as typed" do
+      expect(bash_pending("a\u2028b\u2029c\td").ask_face).to eq("to run (bash):\n    a\\u2028b\\u2029c\td")
+    end
+
+    it "replaces bytes that are not UTF-8 rather than raising" do
+      expect(bash_pending("echo \xFF done").ask_face).to eq("to run (bash):\n    echo \uFFFD done")
+    end
+
+    it "keeps the full form for call_face" do
+      expect(bash_pending("ls").call_face).to eq('bash({"command" => "ls"})')
+    end
+
+    it "puts a tail on a line of its own" do
+      expect(bash_pending("a\nb").ask_then("on")).to eq("to run (bash):\n    a\n    b\n  -- on")
+    end
+
+    it "leaves another tool's face as it was" do
+      call = Lain::Effect::ToolCall.new(tool_use_id: "tu_w", name: "write_file", input: { "path" => "/srv/x.rb" })
+      held = described_class::Pending.new(effect: call, identity: Lain::Requester.main, clock: -> { 0.0 })
+
+      expect([held.ask_face, held.ask_then("on")]).to eq([%(to run write_file({"path" => "/srv/x.rb"})),
+                                                          %(to run write_file({"path" => "/srv/x.rb"})  -- on)])
+    end
+  end
+
   describe "where a relative path in a call lands" do
     def face_of(name, input)
       call = Lain::Effect::ToolCall.new(tool_use_id: "tu_cwd", name:, input:)

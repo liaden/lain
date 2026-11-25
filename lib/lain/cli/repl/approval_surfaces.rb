@@ -100,8 +100,8 @@ module Lain
       end
 
       class ApprovalSurfaces
-        # A parked call announced in a cockpit's chat pane as ONE line naming
-        # where it is answered, and nothing read.
+        # A parked call announced in a cockpit's chat pane as its call, then a
+        # final line naming where it is answered, and nothing read.
         #
         # It OBSERVES the parked set rather than draining the arrival queue,
         # because {Frontend::ApprovalPolicy} is the one consumer that queue may
@@ -120,15 +120,16 @@ module Lain
         class Arrivals
           TICK = 0.05
 
-          # The requester is a wired name, never model text. The CALL is
-          # `inspect`ed, so a newline or an escape in a model-written command
-          # cannot break the line or forge another; the preamble is the
+          # The requester is a wired name, never model text. The CALL shows a
+          # model-written command line by line with its control characters
+          # escaped, so it cannot forge another line, and a shell command's tail gets
+          # a final line of its own; the preamble is the
           # sentence every human surface leads with. The buffer is a format
           # argument rather than interpolated here, so the caller that knows
           # which buffer it is fills it in.
-          NOTE = "! %<preamble>s%<requester>s asks %<call>s  " \
-                 "-- answer in %<buffer>s, or /approve; %<silence>s%<notes>s"
-          LAPSED = "! %<requester>s asks %<call>s  -- %<lapse>s"
+          NOTE = "! %<preamble>s%<requester>s asks %<call>s"
+          LAPSED = "! %<requester>s asks %<call>s"
+          TAIL = "answer in %<buffer>s, or /approve; %<silence>s%<notes>s"
           UNANNOUNCED = "the chat could not announce a parked call (%<failure>s) -- lain://approval still lists it"
 
           def initialize(notice:, lapsed:, wall_clock: -> { Time.now })
@@ -163,10 +164,10 @@ module Lain
           # warning in the chat pane. A call whose note failed is not retried;
           # lain://approval lists it regardless.
           def announce(pending)
+            tail = format(TAIL, buffer: Frontend::Neovim::ApprovalView::BUFFER, silence: pending.silence_face,
+                                notes: said(pending))
             @notice.call(stamp(format(NOTE, preamble: pending.outstanding.preamble, requester: pending.label,
-                                            call: pending.ask_face,
-                                            buffer: Frontend::Neovim::ApprovalView::BUFFER,
-                                            silence: pending.silence_face, notes: said(pending))))
+                                            call: pending.ask_then(tail))))
           rescue StandardError => e
             report(e)
           end
@@ -175,8 +176,8 @@ module Lain
           # clock denies a call, so the denial is said here as well as in the
           # approval list. A call whose [y/N] prompt drew already ended that line with the lapse.
           def lapse(pending)
-            @lapsed.call(stamp(format(LAPSED, requester: pending.label, call: pending.ask_face,
-                                              lapse: pending.closure)))
+            @lapsed.call(stamp(format(LAPSED, requester: pending.label,
+                                              call: pending.ask_then(pending.closure))))
           rescue StandardError => e
             report(e)
           end

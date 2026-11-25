@@ -202,7 +202,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
   # is a second reader for a line typed ahead to land in. What the chat keeps is
   # one line saying where to look.
   describe "--nvim: the editor's own approval list answers, and the chat only announces" do
-    def notes = output.string.lines.grep(%r{lain://approval})
+    def notes = output.string.split(/(?=^\d\d:\d\d:\d\d ! )/).grep(%r{lain://approval})
 
     it "spawns a fiber for it beside the chat's note, so a parked call is drawn where the human is looking" do
       expect(fan_out(attached: editor)[:watched].size).to eq(2)
@@ -222,10 +222,11 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
       expect(result[:verdict]).to be(false)
     end
 
-    it "announces the parked call in the chat as one line naming the call and where to answer it" do
+    it "announces the parked call in the chat as its command's lines, then where to answer it" do
       fan_out(attached: editor)
 
-      expect(notes).to contain_exactly(a_string_including("! agent asks to run bash(", "ls", "/approve"))
+      expect(notes)
+        .to contain_exactly(a_string_matching(%r{! agent asks to run \(bash\):\n    ls\n  -- answer in .*/approve}))
     end
 
     it "announces a decision by its kind and summary, not as a tool it asks to run" do
@@ -247,7 +248,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
       child = Lain::Requester.new(name: "dev", role: "dev", skill: "gherkin-tests")
       fan_out(attached: editor, context: Lain::Approval::Parked::PolicySwitch::Requested.new(nil, child))
 
-      expect(notes).to contain_exactly(a_string_including("! dev (gherkin-tests) asks to run bash("))
+      expect(notes).to contain_exactly(a_string_including("! dev (gherkin-tests) asks to run (bash"))
     end
 
     it "says in the announcement how long the call has before it auto-denies" do
@@ -335,7 +336,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
       end
 
       expect(output.string.scan("denied after 0:01 with no answer").size).to eq(1)
-      expect(output.string.lines.grep(/denied after/).join).to include("bash(")
+      expect(output.string).to include("asks to run (bash)")
     end
 
     it "rings once for a parked call and not again when the clock denies it" do
@@ -370,7 +371,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
         watched.each(&:stop)
       end
 
-      expect(output.string.lines.grep(/denied after/).join).to include("! dev (gherkin-tests) asks to run bash(")
+      expect(output.string).to include("! dev (gherkin-tests) asks to run (bash")
     end
 
     context "when the prompt draws before the clock" do
@@ -407,7 +408,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
         watched.each(&:stop)
       end
 
-      expect(output.string.lines.grep(/denied after/)).to contain_exactly(match(/\A\d\d:\d\d:\d\d ! agent asks/))
+      expect(output.string).to match(/^\d\d:\d\d:\d\d ! agent asks to run \(bash\):\n    .*\n  -- denied after/)
     end
 
     it "says a call closed because its requester was stopped, not that someone decided it" do
@@ -421,8 +422,8 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
         watched.each(&:stop)
       end
 
-      closed = output.string.lines.grep(/requester was stopped/)
-      expect(closed).to contain_exactly(match(/\A\d\d:\d\d:\d\d ! agent asks to run bash\(.*-- closed: its requester/))
+      expect(output.string)
+        .to match(/^\d\d:\d\d:\d\d ! agent asks to run \(bash\):\n    .*\n  -- closed: its requester/)
       expect(output.string).not_to include("abandoned")
     end
 
@@ -497,7 +498,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
       end
 
       expect(output.string.count("\a")).to eq(1)
-      expect(displayed).to contain_exactly(a_string_including("asks to run bash(", "/approve"))
+      expect(displayed).to contain_exactly(a_string_including("asks to run (bash", "/approve"))
     end
 
     it "announces without ringing under quiet" do

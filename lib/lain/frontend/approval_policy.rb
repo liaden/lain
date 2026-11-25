@@ -71,10 +71,10 @@ module Lain
 
       # A prompt waiting behind another has no line yet, so both what it says on
       # arriving and what it says when decided before it drew name the call.
-      # The input is `inspect`ed for {CLI::Repl::ApprovalSurfaces::Arrivals}' reason:
-      # a newline in a model-written command cannot break the line.
-      QUEUED = "! %<call>s  -- its y/N is asked next"
-      DROPPED = "! %<call>s  -- %<outcome>s"
+      # A model-written command is shown line by line with its control characters
+      # escaped, so it cannot forge a line of the pane, and a shell command's tail gets
+      # a final line of its own.
+      QUEUED = "its y/N is asked next"
       CALL = "%<preamble>s%<requester>s asks %<call>s"
 
       # The standalone reader's input when none is handed in: nothing is ever
@@ -119,18 +119,19 @@ module Lain
         end
 
         # Yields the sentence a pane prints in place of the prompt when its call
-        # was decided anywhere else, and nothing while it is undecided.
+        # was decided anywhere else, and nothing while it is undecided. The pane
+        # redraws one row, so a call nobody answered is named by its summary line.
         def decision
-          yield closing if decided_elsewhere?
+          yield pane_closing if decided_elsewhere?
         end
 
         # Yields the one line announcing this prompt while it waits its turn.
-        def queued = yield format(QUEUED, call:)
+        def queued = yield "! #{call(QUEUED)}"
 
         # Yields the line saying how its call was decided when this prompt left
         # the queue without ever drawing, and nothing while it is undecided.
         def dropped
-          yield format(DROPPED, call:, outcome:) if decided_elsewhere?
+          yield "! #{call(outcome)}" if decided_elsewhere?
         end
 
         # Whether `line` is an answer to this prompt at all: a verdict, or an
@@ -191,13 +192,21 @@ module Lain
 
         def decided_elsewhere? = @pending.decided?
 
-        def call
-          format(CALL, preamble: @pending.outstanding.preamble, requester: @pending.label, call: @pending.ask_face)
+        def call(tail, glue: "  -- ")
+          format(CALL, preamble: @pending.outstanding.preamble, requester: @pending.label,
+                       call: @pending.ask_then(tail, glue:))
         end
 
         # A call nobody answered is led by the call, since the line it ends may
         # have scrolled off; a decision names its decider and the call is above it.
-        def closing = @pending.unanswered? ? "#{call}: #{outcome}" : outcome
+        def closing = @pending.unanswered? ? call(outcome, glue: ": ") : outcome
+
+        def pane_closing
+          return outcome unless @pending.unanswered?
+
+          call = @pending.tool_call? ? "to run #{@pending.summary_face}" : @pending.ask_face
+          "#{format(CALL, preamble: @pending.outstanding.preamble, requester: @pending.label, call:)}: #{outcome}"
+        end
 
         def verdict = @pending.verdict_face
 

@@ -460,18 +460,57 @@ module Lain
           #
           # @return [String] the tool and, for a shell call, its command, in one bounded line
           def summary_face
-            command = input["command"] if input.is_a?(Hash)
-            ::Lain::Frontend::TTY::Notifier.plain([tool, (command if command.is_a?(String))].compact.join(" "),
-                                                  mask: @mask)
+            ::Lain::Frontend::TTY::Notifier.plain([tool, command_text].compact.join(" "), mask: @mask)
           end
+
+          def command_text
+            return unless input.is_a?(Hash)
+
+            command = input.transform_keys(&:to_s)["command"]
+            command if command.is_a?(String)
+          end
+          private :command_text
+
+          def shell_command = (command_text if tool == BASH)
+          private :shell_command
+
+          def shell_heading
+            checkout = within.to_s.chomp("/")
+            return "(bash)" if cwd.chomp("/") == checkout
+
+            root = "#{checkout}/"
+            "(bash, in #{inert(cwd.start_with?(root) ? cwd.delete_prefix(root) : cwd)})"
+          end
+          private :shell_heading
+
+          # Masked whole before the split, so a secret that spans lines is hidden, and scrubbed first, so a
+          # byte that is not UTF-8 cannot raise.
+          def shell_lines
+            @mask.call(::Lain::Utf8.legible(shell_command)).split("\n", -1).map { "\n    #{inert(_1)}" }.join
+          end
+          private :shell_lines
+
+          # A tab stays as typed. U+2028 and U+2029 are escaped because a terminal or pager may break a line on them.
+          def inert(text) = ::Lain::Utf8.escaped(text, keep: "\t", also: /[\u2028\u2029]/)
+          private :inert
 
           # Where a relative path in the call lands, so a surface says it beside the call.
           #
           # @return [String, nil] nil when the call names no relative path
           def cwd_face = ("in #{cwd.inspect}" if relative_path?)
 
+          # A shell command reads as the lines the model wrote, indented under its heading, so a heredoc is
+          # legible. Control characters stay escaped so model text cannot forge a line of the pane.
+          #
           # @return [String] the rest of "asks ..." in a surface's sentence
-          def ask_face = "to run #{call_face}"
+          def ask_face = shell_command ? "to run #{shell_heading}:#{shell_lines}" : "to run #{call_face}"
+
+          # @param tail [String] what follows the question
+          # @param glue [String] how a one-line question joins it; a multi-line one always breaks the line first
+          # @return [String] {#ask_face} followed by `tail`, which never reads as part of a command
+          def ask_then(tail, glue: "  -- ")
+            shell_command ? "#{ask_face}\n  -- #{tail}" : "#{ask_face}#{glue}#{tail}"
+          end
 
           # @return [Array<Reason>] why the ladder parked this call, in order
           attr_reader :reasons

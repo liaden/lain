@@ -569,10 +569,12 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         # lands first it ends the prompt's row itself.
         rows = terminal.text.lines
         prompt_row = rows.rindex { |row| row.match?(PlainChatPromptGuards::APPROVAL) }
-        verdict_row = rows.index { |row| row.match?(/: denied after \d+:\d\d with no answer/) }
-        expect(verdict_row).to be > prompt_row
-        expect(rows[(prompt_row + 1)...verdict_row]).to all(match(/\A\s*\z/))
-        expect(rows[verdict_row].lstrip).to match(/\A\d\d:\d\d:\d\d -- .*: denied after/)
+        verdict_row = rows.index { |row| row.match?(/\A\s*-- denied after \d+:\d\d with no answer/) }
+        closing_row = rows.rindex { |row| row.include?("-- agent asks to run (bash):") }
+        expect(closing_row).to be > prompt_row
+        expect(rows[(prompt_row + 1)...closing_row]).to all(match(/\A\s*\z/))
+        expect(rows[closing_row].lstrip).to match(/\A\d\d:\d\d:\d\d -- /)
+        expect(verdict_row).to be > closing_row
         expect(terminal.verdicts).to eq([%w[timeout deny]])
         expect(terminal.dispatched).to eq(["run the tests", "y"])
       end
@@ -590,12 +592,12 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.await(/human> /)
         terminal.wait_for(what: "the call parked") { terminal.parked? }
         sleep(0.3) # a negative window: an arrival printed over a live human> would land in it
-        expect(terminal.screen).not_to include("asks to run bash")
+        expect(terminal.screen).not_to include("asks to run (bash")
 
         terminal.type("postgres\r")
         terminal.await(PlainChatPromptGuards::APPROVAL)
 
-        arrival = terminal.screen.index("agent asks to run bash(")
+        arrival = terminal.screen.index("agent asks to run (bash)")
         expect(arrival).not_to be_nil
         expect(arrival).to be < terminal.screen.rindex("approve bash(")
         terminal.type("n\r")
@@ -614,7 +616,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
           terminal.await(/denied after \d+:\d\d with no answer/)
 
           expect(terminal.verdicts).to eq([%w[timeout deny]])
-          expect(terminal.screen.lines.grep(/denied after \d+:\d\d with no answer/).join).to include("rm -rf build")
+          expect(terminal.screen).to match(/rm -rf build\s*\n\s*-- denied after \d+:\d\d with no answer/)
         end
       end
     end
@@ -733,11 +735,11 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.await(PlainChatPromptGuards::APPROVAL)
 
         expect(terminal.dispatched).to eq(["half a thought"])
-        expect(terminal.screen.index("agent asks to run bash(")).to be < terminal.screen.rindex("approve bash(")
+        expect(terminal.screen.index("agent asks to run (bash)")).to be < terminal.screen.rindex("approve bash(")
       end
     end
 
-    def arrivals = terminal.text.lines.grep(/! agent asks to run bash\(/).grep_v(/decided by/)
+    def arrivals = terminal.text.lines.grep(/! agent asks to run \(bash\)/).grep_v(/decided by/)
 
     # A watcher asks about one parked call at a time, so the second of two calls
     # parked together is asked the moment the first is answered -- which is the
@@ -1024,10 +1026,9 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         human.stop
       end
 
-      expect(output.string.lines).to include(
-        a_string_including("! agent asks to run bash(", "rm -rf build", "its y/N is asked next"),
-        a_string_including("! agent asks to run bash(", "rm -rf build", "-- denied after 0:01 with no answer")
-      )
+      expect(output.string).to match(%r{! agent asks to run \(bash\):\n    rm -rf build\n  -- its y/N is asked next})
+      expect(output.string)
+        .to match(/! agent asks to run \(bash\):\n    rm -rf build\n  -- denied after 0:01 with no answer/)
       expect(Lain::Journal.records(journal_io.string.lines, type: "approval_decision").map { |r| r["surface"] }.to_a)
         .to eq(["timeout"])
     end
