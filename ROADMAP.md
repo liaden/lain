@@ -176,6 +176,24 @@ was worth removing.
     lines unparsed, and a `.wal` emptied once a turn is durable;
   - a turn's bash calls judged at once and run in order;
   - masking decisions, entropy and recurrences in Rust, behind a frozen corpus of today's answers.
+- **`Exec::Docker` and compose isolation (2026-11-26).** `[parked]` An open decision from
+  `planning/trial-retrospective-research-2026-11.md` (decision 3). `--exec docker` runs the model's
+  bash on the user's own daemon with the project mounted read-write, and its only boundary is the
+  approval ladder, which the sandbox-first stages plan to delete. It likely stays for the work
+  environment and `docker compose` services. To decide before the ladder deletions: keep it and give it
+  its own isolation (the options are in `planning/trial-retrospective-research-2026-11/external-r5.md`),
+  or delete it. Until then the ladder stays for Docker calls.
+- **Small local models on mnemosyne (2026-11-26).** `[parked]` Vulkan ollama on the RX 5700, serving
+  a 4B to 8B model for the summarizer, commit messages, compaction, the embedder and a judge
+  pre-screen. Measure with `llama-bench` before wiring a role to it. Evidence:
+  `planning/trial-retrospective-research-2026-11/models-hardware.md`. Later, after the cheaper-reviewer
+  experiment.
+- **Sandbox-first boundary and the local 27b server (2026-11-26).** `[planned]` `planning/specs/sandbox-first-boundary.md`,
+  215 cards and 12 QA gates from `planning/trial-retrospective-research-2026-11.md` and
+  `planning/rdna-boosts-research-2026-11.md`: bugs and guards, call-keyed recording, narrow ladder fixes, one
+  workspace sandbox on today's paths with a host proxy and named grants, then the trial-gated removal of the
+  ladder; beside it, the patched ROCm `llama-server` for `qwen3.8:27b` behind a new provider. Done when the
+  plan's integration checks pass and gates Q5 and Q12 have passed.
 - **M0–M1 — housekeeping + the spine.** `[built]` `Canonical`, content-addressed `Timeline`
   (meet-semilattice property-tested), provider-neutral value objects, `Tool`/`Toolset`,
   `Effect`/`Handler`/`Middleware`, `Provider`, pure `Context#render`,

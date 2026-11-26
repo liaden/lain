@@ -1,0 +1,5136 @@
+[
+ {
+  "id": "T1",
+  "title": "Read versioned interpreters as their interpreter in the run-file tables",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T67"
+  ],
+  "files": [
+   "lib/lain/shell/executable/run_files.rb",
+   "lib/lain/cli/tool_guard.rb",
+   "spec/lain/shell/executable/run_files_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T2",
+  "title": "Store raw bytes in the shadow repository so undo restores what was on disk",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T7"
+  ],
+  "files": [
+   "lib/lain/workspace/snapshot/scope/shadow_git/repository.rb",
+   "lib/lain/workspace/snapshot/scope/shadow_git.rb",
+   "spec/lain/workspace/snapshot/scope/shadow_git_spec.rb",
+   "spec/lain/cli/command/undo_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T3",
+  "title": "Match a typed digest prefix through one helper that refuses a bare scheme",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/digest_prefix.rb",
+   "lib/lain/cli/command/pin.rb",
+   "lib/lain/cli/fork_point.rb",
+   "lib/lain/cli/command/rewind.rb",
+   "lib/lain/cli/watch/lineage_filter.rb",
+   "lib/lain/cli/command/label.rb",
+   "spec/lain/digest_prefix_spec.rb",
+   "spec/lain/cli/command/pin_spec.rb",
+   "spec/lain/cli/fork_point_spec.rb",
+   "spec/lain/cli/command/rewind_spec.rb",
+   "spec/lain/cli/watch/lineage_filter_spec.rb",
+   "spec/lain/cli/command/label_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T4",
+  "title": "Ban the hand-rolled blake3 prefix idiom with a cop",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T3",
+   "T26"
+  ],
+  "files": [
+   ".rubocop/cops/lain/digest_prefix.rb",
+   "spec/rubocop/cops/lain/digest_prefix_spec.rb",
+   "lib/lain/cli/watch.rb",
+   "lib/lain/cli/command/fork.rb",
+   "lib/lain/agent_states/notices.rb",
+   "spec/lain/cli/watch_spec.rb",
+   "spec/lain/cli/command/fork_spec.rb",
+   "spec/lain/agent_states/notices_spec.rb"
+  ],
+  "shared_wiring": [
+   ".rubocop.yml: Lain/DigestPrefix Include lib/**/*.rb",
+   "spec/rubocop/lain_cops_spec.rb: EXEMPTIONS Lain/DigestPrefix => []",
+   "docs/devs/architecture.md: helpers-that-own-a-rule sentence for DigestPrefix"
+  ]
+ },
+ {
+  "id": "T5",
+  "title": "Move the git scrub constants into GitEnv and rename every user",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/git_env.rb",
+   "lib/lain/isolation/worktree.rb",
+   "lib/lain/isolation/checkout.rb",
+   "lib/lain/isolation/worker_id.rb",
+   "lib/lain/isolation/worker_checks.rb",
+   "lib/lain/isolation/verifier/command.rb",
+   "lib/lain/sensitivity/secrets/identity.rb",
+   "lib/lain/workspace/snapshot/scope/shadow_git.rb",
+   "lib/lain/workspace/snapshot/scope/shadow_git/repository.rb",
+   "lib/lain/confine/profile.rb",
+   "lib/lain/confine/profiles.rb",
+   "lib/lain/grader/mutation_reinsertion.rb",
+   "lib/lain/bench/hot_paths.rb",
+   "lib/lain/cli/epic_driver/tip_tests.rb",
+   "lib/lain/session_record/provenance.rb",
+   "lib/lain/shell/out.rb",
+   "bin/hot-path-bench",
+   "docs/devs/toolchain-traps.md",
+   "spec/lain/git_env_spec.rb",
+   "spec/support/seed_repo.rb"
+  ],
+  "shared_wiring": [
+   "docs/devs/architecture.md: rename GIT_CONTEXT_SCRUB/GIT_SPAWN_ENV mentions to GitEnv::SCRUB/SPAWN"
+  ]
+ },
+ {
+  "id": "T6",
+  "title": "Scrub GIT_AUTHOR_* and GIT_COMMITTER_* from every git lain spawns",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5"
+  ],
+  "files": [
+   "lib/lain/git_env.rb",
+   "spec/lain/git_env_spec.rb",
+   "spec/lain/isolation/checkout_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T7",
+  "title": "Make the shadow repository ignore replacement refs",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5"
+  ],
+  "files": [
+   "lib/lain/workspace/snapshot/scope/shadow_git.rb",
+   "spec/lain/workspace/snapshot/scope/shadow_git_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T8",
+  "title": "Give GitEnv the predicates its callers re-implement",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T6"
+  ],
+  "files": [
+   "lib/lain/git_env.rb",
+   "spec/lain/git_env_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T9",
+  "title": "Read GIT_CONFIG_NOSYSTEM and an empty GIT_CONFIG_GLOBAL the way git does",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5",
+   "T8"
+  ],
+  "files": [
+   "lib/lain/confine/profiles.rb",
+   "spec/lain/confine/profiles_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T10",
+  "title": "Route the three blanket GIT_ env filters through GitEnv",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5",
+   "T8",
+   "T51"
+  ],
+  "files": [
+   "lib/lain/approval/judgement.rb",
+   "lib/lain/approval/lease_commit.rb",
+   "lib/lain/approval/composed_term/repository.rb",
+   "spec/lain/approval/judgement_spec.rb",
+   "spec/lain/approval/lease_commit_spec.rb",
+   "spec/lain/approval/composed_term/repository_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T11",
+  "title": "Delete the dead Project::Resolver::GIT_ENV_SCRUB",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/project/resolver.rb",
+   "spec/lain/project/resolver_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T12",
+  "title": "Ban hand-built git scrubs with a cop",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5",
+   "T7",
+   "T10",
+   "T11"
+  ],
+  "files": [
+   ".rubocop/cops/lain/git_env_scrub.rb",
+   "spec/rubocop/cops/lain/git_env_scrub_spec.rb"
+  ],
+  "shared_wiring": [
+   ".rubocop.yml: Lain/GitEnvScrub Include lib/**/*.rb Exclude lib/lain/git_env.rb",
+   "spec/rubocop/lain_cops_spec.rb: EXEMPTIONS Lain/GitEnvScrub => [lib/lain/git_env.rb]",
+   "docs/devs/architecture.md: helpers-that-own-a-rule sentence for GitEnv"
+  ]
+ },
+ {
+  "id": "T13",
+  "title": "Read a `.git` pointer file through Isolation::GitPointer, CRLF included",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/isolation/git_pointer.rb",
+   "lib/lain/project_dir.rb",
+   "lib/lain/isolation/worktree/registry.rb",
+   "spec/lain/isolation/git_pointer_spec.rb",
+   "spec/lain/project_dir_spec.rb",
+   "spec/lain/isolation/worktree/registry_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T14",
+  "title": "Use GitPointer in the run-file linked-worktree read",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T1",
+   "T13"
+  ],
+  "files": [
+   "lib/lain/shell/executable/run_files.rb",
+   "spec/lain/shell/executable/run_files_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T15",
+  "title": "Use GitPointer in the confine profile and the mask list",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5",
+   "T13"
+  ],
+  "files": [
+   "lib/lain/confine/profile.rb",
+   "lib/lain/confine/mask_list.rb",
+   "spec/lain/confine/profile_spec.rb",
+   "spec/lain/confine/mask_list_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T16",
+  "title": "Use GitPointer in the approval repository reads",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T10",
+   "T13"
+  ],
+  "files": [
+   "lib/lain/approval/judgement.rb",
+   "lib/lain/approval/composed_term/repository.rb",
+   "spec/lain/approval/judgement_spec.rb",
+   "spec/lain/approval/composed_term/repository_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T17",
+  "title": "Ban a private gitdir regexp with a cop",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T13",
+   "T14",
+   "T15",
+   "T16"
+  ],
+  "files": [
+   ".rubocop/cops/lain/git_pointer_regexp.rb",
+   "spec/rubocop/cops/lain/git_pointer_regexp_spec.rb"
+  ],
+  "shared_wiring": [
+   ".rubocop.yml: Lain/GitPointerRegexp Include lib/**/*.rb Exclude lib/lain/isolation/git_pointer.rb",
+   "spec/rubocop/lain_cops_spec.rb: EXEMPTIONS Lain/GitPointerRegexp => [lib/lain/isolation/git_pointer.rb]",
+   "docs/devs/architecture.md: helpers-that-own-a-rule sentence for GitPointer"
+  ]
+ },
+ {
+  "id": "T18",
+  "title": "Make AtomicFile keep the target's mode and take create mode, fsync and directory mode",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/atomic_file.rb",
+   "spec/lain/atomic_file_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T19",
+  "title": "Write the landing spool and drainer record through AtomicFile",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T18"
+  ],
+  "files": [
+   "lib/lain/isolation/merge_coordinator/spool.rb",
+   "lib/lain/isolation/merge_coordinator.rb",
+   "spec/lain/isolation/merge_coordinator/spool_spec.rb",
+   "spec/lain/isolation/merge_coordinator_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T20",
+  "title": "Write the review queue's held review and poll counts through AtomicFile",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T18"
+  ],
+  "files": [
+   "lib/lain/review/queue/pending.rb",
+   "lib/lain/review/queue/poll.rb",
+   "spec/lain/review/queue/pending_spec.rb",
+   "spec/lain/review/queue/poll_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T21",
+  "title": "Write the history pointers and the herdr record through AtomicFile",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T18"
+  ],
+  "files": [
+   "lib/lain/sensitivity/history_literals/pointers.rb",
+   "lib/lain/cli/up/herdr_host.rb",
+   "spec/lain/sensitivity/history_literals/pointers_spec.rb",
+   "spec/lain/cli/up/herdr_host_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T22",
+  "title": "Add bin/dup-census and pin the hand-rolled atomic writers it still allows",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T19",
+   "T20",
+   "T21"
+  ],
+  "files": [
+   "bin/dup-census",
+   "spec/lain/dup_census_spec.rb"
+  ],
+  "shared_wiring": [
+   "docs/devs/architecture.md: helpers-that-own-a-rule sentence for AtomicFile and bin/dup-census"
+  ]
+ },
+ {
+  "id": "T23",
+  "title": "Report a process we may not signal as running",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/daemon.rb",
+   "spec/lain/daemon_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T24",
+  "title": "Ask for core.hooksPath at --local scope in the landed flags",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/isolation/merge_coordinator/landed_flags.rb",
+   "spec/lain/isolation/merge_coordinator/landed_flags_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T26",
+  "title": "Retire the arm values no run has changed",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T66"
+  ],
+  "files": [
+   "lib/lain/cli/exe/exec_flags.rb",
+   "lib/lain/cli/wiring.rb",
+   "lib/lain/cli/resume/mismatch_notices.rb",
+   "lib/lain/bench/session/loader.rb",
+   "lib/lain/session_record.rb",
+   "lib/lain/tool/round_budget.rb",
+   "bin/qa-lain",
+   "spec/lain/cli/arms_spec.rb",
+   "spec/lain/cli_spec.rb",
+   "spec/lain/cli/chronicle_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb",
+   "spec/lain/cli/wiring_spec.rb",
+   "spec/lain/cli/command/fork_spec.rb",
+   "spec/lain/cli/resume/mismatch_notices_spec.rb",
+   "spec/lain/bench/arms_command_spec.rb",
+   "spec/lain/bench/session_spec.rb",
+   "spec/lain/bench/cli_spec.rb",
+   "spec/lain/bench/session/loader_spec.rb",
+   "spec/lain/session_record_spec.rb",
+   "spec/lain/tool/round_budget_spec.rb",
+   "spec/lain/agent/tool_runner_spec.rb",
+   "spec/lain/memory/writes_spec.rb",
+   "lib/lain/cli/wiring/observers.rb",
+   "spec/lain/cli/wiring/observers_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb: delete round_budget and round_dedup members, constants, SETS entries, @option lines, #round_budget_policy, #with_dedup, the to_header round_dedup exception, DEFAULT keys",
+   "docs/devs/architecture.md: round-budget paragraph: always window with dedup, flags gone",
+   "planning/qa/scenarios/session-and-window.md",
+   "planning/qa/scenarios/bash-confinement.md",
+   "planning/qa/scenarios/rails-blog.md",
+   "lib/lain/cli/arms.rb: TRIPWIRE = %i[observe stop]; delete #tripwire_off?; OFF gets tripwire: :observe",
+   "docs/devs/architecture.md: tripwire sentence names observe and stop only"
+  ]
+ },
+ {
+  "id": "T28",
+  "title": "Resolve typed flags over a recorded header through CLI::Recorded.over",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T26"
+  ],
+  "files": [
+   "lib/lain/cli/recorded.rb",
+   "lib/lain/cli/chat_launch.rb",
+   "spec/lain/cli/recorded_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb: add def over(recorded) = self.class.from(to_h.compact, recorded)"
+  ]
+ },
+ {
+  "id": "T29",
+  "title": "Read the confine arm only through sandboxed? and workspace?",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T26"
+  ],
+  "files": [
+   "lib/lain/cli/wiring/toolset_build.rb",
+   "lib/lain/bench/cli.rb",
+   "lib/lain/bench/harness/confinement.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/bench/cli_spec.rb",
+   "spec/lain/bench/harness/confinement_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T40",
+  "title": "Read the landing identity once from upstream git",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/isolation/git_identity.rb",
+   "spec/lain/isolation/git_identity_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T41",
+  "title": "Add `WalkedCheckout.landing` with pinned config and a hostile-config spec helper",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T40"
+  ],
+  "files": [
+   "lib/lain/isolation/walked_checkout.rb",
+   "spec/lain/isolation/walked_checkout_spec.rb",
+   "spec/lain/isolation/landing_checkout_spec.rb",
+   "spec/support/isolated_git_config.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T42",
+  "title": "Land LocalFinish and CandidateDesk merges through the landing checkout",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T41"
+  ],
+  "files": [
+   "lib/lain/forge/local_finish.rb",
+   "lib/lain/isolation/candidate_desk.rb",
+   "spec/lain/forge/local_finish_spec.rb",
+   "spec/lain/isolation/candidate_desk_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T43",
+  "title": "Land worker handback and self-sync rebases through the landing checkout",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T41"
+  ],
+  "files": [
+   "lib/lain/isolation/worktree/handback.rb",
+   "lib/lain/isolation/self_sync.rb",
+   "spec/lain/isolation/worktree_handback_spec.rb",
+   "spec/lain/isolation/self_sync_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T44",
+  "title": "Commit the epic driver's red step through the landing checkout",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T41"
+  ],
+  "files": [
+   "lib/lain/cli/epic_driver/factory.rb",
+   "spec/lain/cli/epic_driver/factory_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T45",
+  "title": "Add the `gh` verb table",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/forge/gh/verbs.rb",
+   "spec/lain/forge/gh/verbs_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T46",
+  "title": "Add `Forge::Gh::Runner`, the only spawner of `gh`",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T45"
+  ],
+  "files": [
+   "lib/lain/forge/gh/runner.rb",
+   "spec/lain/forge/gh/runner_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T47",
+  "title": "Route `Forge::Gh` writes and reads through the runner",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T46"
+  ],
+  "files": [
+   "lib/lain/forge/gh.rb",
+   "spec/lain/forge/gh_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T48",
+  "title": "Route `Forge::Gh::Reads` through the runner",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T46"
+  ],
+  "files": [
+   "lib/lain/forge/gh/reads.rb",
+   "spec/lain/forge/gh/reads_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T49",
+  "title": "Route `/share` and the queue's browse offer through the runner",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T46"
+  ],
+  "files": [
+   "lib/lain/cli/command/share.rb",
+   "lib/lain/review/queue/delivery.rb",
+   "spec/lain/cli/command/share_spec.rb",
+   "spec/lain/review/queue/delivery_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T50",
+  "title": "Pin that only the runner spawns `gh`",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T47",
+   "T48",
+   "T49"
+  ],
+  "files": [
+   "spec/lain/forge/gh/spawn_site_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T51",
+  "title": "Delete the lent `GH_TOKEN`",
+  "stage": "0a",
+  "risk": "high",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T26",
+   "T49",
+   "T68"
+  ],
+  "files": [
+   "lib/lain/exec/child_env.rb",
+   "lib/lain/cli/exec_backend.rb",
+   "lib/lain/cli/wiring.rb",
+   "lib/lain/approval/lease_commit.rb",
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/approval/judge/facts.rb",
+   "lib/lain/sensitivity/display.rb",
+   "spec/lain/exec/child_env_spec.rb",
+   "spec/lain/cli/exec_backend_spec.rb",
+   "spec/lain/approval/lease_commit_spec.rb",
+   "spec/lain/sensitivity/display_spec.rb",
+   "spec/lain/sensitivity/literals_spec.rb",
+   "spec/lain/provider/http/egress_guard_spec.rb",
+   "spec/lain/cli/wiring_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/approval/judged_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/review-queue.md",
+   "planning/qa/scenarios/session-tree-and-export.md",
+   "planning/qa/scenarios/secret-boundary.md"
+  ]
+ },
+ {
+  "id": "T52",
+  "title": "Add `Isolation::HostBox`, a tmpfs-home bwrap for host-run agent code",
+  "stage": "0a",
+  "risk": "high",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T135"
+  ],
+  "files": [
+   "lib/lain/isolation/host_box.rb",
+   "spec/lain/isolation/host_box_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T53",
+  "title": "Run the landing verifier inside the host box",
+  "stage": "0a",
+  "risk": "high",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5",
+   "T52"
+  ],
+  "files": [
+   "lib/lain/isolation/verifier/command.rb",
+   "lib/lain/isolation/verifier.rb",
+   "spec/lain/isolation/verifier/command_spec.rb",
+   "spec/lain/isolation/verifier_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T54",
+  "title": "Run tip tests and the grader's suite inside the host box",
+  "stage": "0a",
+  "risk": "high",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T44",
+   "T52"
+  ],
+  "files": [
+   "lib/lain/grader/test_harness.rb",
+   "lib/lain/cli/epic_driver/factory.rb",
+   "spec/lain/grader/test_harness_spec.rb",
+   "spec/lain/cli/epic_driver/tip_tests_spec.rb",
+   "spec/lain/cli/epic_driver/factory_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T55",
+  "title": "Run worker fast checks inside the host box",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5",
+   "T52"
+  ],
+  "files": [
+   "lib/lain/isolation/worker_checks.rb",
+   "spec/lain/isolation/worker_checks_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T56",
+  "title": "Resolve then check in `web_fetch`, and connect to the checked address",
+  "stage": "0a",
+  "risk": "high",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/tools/web_fetch.rb",
+   "spec/lain/tools/web_fetch_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T58",
+  "title": "Add a helper that unsets secret-shaped names from a spawn's env",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/exec/secret_names.rb",
+   "spec/lain/exec/secret_names_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T59",
+  "title": "Spawn git on agent-written repositories and `cargo metadata` without secret-shaped env",
+  "stage": "0a",
+  "risk": "high",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T5",
+   "T6",
+   "T58"
+  ],
+  "files": [
+   "lib/lain/isolation/checkout.rb",
+   "lib/lain/forge/promotion.rb",
+   "lib/lain/grader/test_harness/adapter/cargo.rb",
+   "spec/lain/isolation/checkout_spec.rb",
+   "spec/lain/isolation/checkout_calls_spec.rb",
+   "spec/lain/forge/promotion_spec.rb",
+   "spec/lain/grader/test_harness/adapter/cargo_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T60",
+  "title": "Guard spawns that pass no `environment:` with a named allowlist",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T58",
+   "T59"
+  ],
+  "files": [
+   "spec/lain/shell/spawn_env_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T61",
+  "title": "Add `Limits`, a cgroup scope wrapper behind a probe",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/limits.rb",
+   "lib/lain/limits/scope.rb",
+   "lib/lain/limits/none.rb",
+   "spec/lain/limits/scope_spec.rb",
+   "spec/lain/limits/none_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T62",
+  "title": "Run `rake pspec` inside a `lain.slice` scope",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T61"
+  ],
+  "files": [
+   "Rakefile",
+   "spec/rakefile_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T63",
+  "title": "Measure the scoped suite over 5 runs",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T62"
+  ],
+  "files": [
+   "planning/cgroup-scope-measurement-2026-11.md"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T64",
+  "title": "Delete the seam decision trio",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/plan/seam_decision.rb",
+   "lib/lain/plan/calibration.rb",
+   "lib/lain/telemetry/seam_decision.rb",
+   "spec/lain/plan/seam_decision_spec.rb",
+   "spec/lain/plan/calibration_spec.rb",
+   "spec/lain/telemetry/seam_decision_spec.rb",
+   "spec/lain/telemetry/round_trip_spec.rb",
+   "spec/lain/telemetry_spec.rb",
+   "spec/lain/proxy_bytes_spec.rb",
+   "spec/lain/telemetry/compaction_spec.rb",
+   "lib/lain/plan.rb",
+   "lib/lain/proxy_bytes.rb",
+   "lib/lain/telemetry.rb",
+   "lib/lain/telemetry/handback.rb",
+   "lib/lain/telemetry/compaction.rb"
+  ],
+  "shared_wiring": [
+   "docs/devs/design.md"
+  ]
+ },
+ {
+  "id": "T65",
+  "title": "Move `Prompt::Environment.fixed` to spec/support",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/prompt/environment.rb",
+   "spec/support/fixed_environment.rb",
+   "spec/lain/role_spec.rb",
+   "spec/lain/role_prelude_wiring_spec.rb",
+   "spec/lain/prompt/slots_spec.rb",
+   "spec/lain/cli/backend_spec.rb",
+   "spec/lain/prompt/environment_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T66",
+  "title": "Delete the judge_opaque route and its arm value",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/approval/judge/facts.rb",
+   "lib/lain/approval/judged.rb",
+   "lib/lain/approval/judgement.rb",
+   "lib/lain/approval/judge.rb",
+   "spec/lain/approval/judged_spec.rb",
+   "spec/lain/approval/judgement_spec.rb",
+   "spec/lain/approval/judge_spec.rb",
+   "spec/lain/approval/judge_memo_spec.rb",
+   "spec/lain/cli/wiring/board_build_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "lib/lain/cli/exe/exec_flags.rb",
+   "spec/lain/cli/arms_spec.rb",
+   "spec/lain/cli_spec.rb",
+   "spec/lain/cli/chronicle_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb: delete :judge_opaque member, JUDGE_OPAQUE, its SETS entry, @option line, comment sentence, #judge_opaque?, DEFAULT key"
+  ]
+ },
+ {
+  "id": "T67",
+  "title": "Delete the disclosure `Sinks`, `identifying` and `sent_note`",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T66"
+  ],
+  "files": [
+   "lib/lain/approval/disclosure.rb",
+   "spec/lain/approval/disclosure_spec.rb",
+   "spec/lain/middleware/parsed_command_spec.rb",
+   "spec/lain/approval/remembered_allow_spec.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/escalation/releasing_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/frontend/neovim/runtime/62_approval_spec.rb",
+   "spec/lain/frontend/neovim/approval_view_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/cli/repl/approval_surfaces_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T68",
+  "title": "Stop counting a requester's judge denials",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T26",
+   "T64",
+   "T66",
+   "T67"
+  ],
+  "files": [
+   "lib/lain/approval/denial_breaker.rb",
+   "lib/lain/telemetry/judge_breaker_tripped.rb",
+   "lib/lain/approval/judged.rb",
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/cli/exe/exec_flags.rb",
+   "lib/lain/bench/approval_replay.rb",
+   "spec/lain/approval/denial_breaker_spec.rb",
+   "spec/lain/telemetry/judge_breaker_tripped_spec.rb",
+   "spec/lain/telemetry/round_trip_spec.rb",
+   "spec/lain/approval/judged_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/middleware/remembered_denials_spec.rb",
+   "spec/lain/cli_spec.rb",
+   "spec/lain/cli/arms_spec.rb",
+   "spec/lain/bench/approval_replay_spec.rb",
+   "spec/lain/approval/escalation_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb",
+   "planning/qa/scenarios/shell-term-approval.md",
+   "docs/devs/design.md"
+  ]
+ },
+ {
+  "id": "T69",
+  "title": "Delete `BarUnreadBuild`",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T1",
+   "T67"
+  ],
+  "files": [
+   "lib/lain/middleware/bar_unread_build.rb",
+   "lib/lain/cli/tool_guard.rb",
+   "spec/lain/middleware/bar_unread_build_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/bash-confinement.md"
+  ]
+ },
+ {
+  "id": "T210",
+  "title": "Delete Bench::LandingMetrics",
+  "stage": "0a",
+  "risk": "low",
+  "card_file": "cards-0a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/bench/landing_metrics.rb",
+   "spec/lain/bench/landing_metrics_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q1",
+  "title": "Manual pass over stage 0a",
+  "stage": "0a",
+  "risk": "medium",
+  "card_file": "cards-0a.md",
+  "depends_on": [
+   "T1",
+   "T2",
+   "T3",
+   "T4",
+   "T5",
+   "T6",
+   "T7",
+   "T8",
+   "T9",
+   "T10",
+   "T11",
+   "T12",
+   "T13",
+   "T14",
+   "T15",
+   "T16",
+   "T17",
+   "T18",
+   "T19",
+   "T20",
+   "T21",
+   "T22",
+   "T23",
+   "T24",
+   "T26",
+   "T28",
+   "T29",
+   "T40",
+   "T41",
+   "T42",
+   "T43",
+   "T44",
+   "T45",
+   "T46",
+   "T47",
+   "T48",
+   "T49",
+   "T50",
+   "T51",
+   "T52",
+   "T53",
+   "T54",
+   "T55",
+   "T56",
+   "T58",
+   "T59",
+   "T60",
+   "T61",
+   "T62",
+   "T63",
+   "T64",
+   "T65",
+   "T66",
+   "T67",
+   "T68",
+   "T69",
+   "T210"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "T70",
+  "title": "Add the CallContext value with its Origin, a NONE null object and lawful updates",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/call_context.rb",
+   "lib/lain/call_context/origin.rb",
+   "spec/lain/call_context_spec.rb",
+   "spec/lain/call_context/origin_spec.rb",
+   "spec/support/shared_examples/lawful_update.rb",
+   "spec/support/call_contexts.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T71",
+  "title": "Mint the CallContext at dispatch and carry it in the tool env",
+  "stage": "0b",
+  "risk": "high",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T26",
+   "T70"
+  ],
+  "files": [
+   "lib/lain/agent/tool_runner.rb",
+   "lib/lain/agent.rb",
+   "lib/lain/tools/subagent.rb",
+   "lib/lain/middleware/env.rb",
+   "lib/lain/approval/judge_prefetch.rb",
+   "spec/lain/agent/tool_runner_spec.rb",
+   "spec/lain/agent_spec.rb",
+   "spec/lain/tools/subagent_spec.rb",
+   "spec/lain/middleware/env_spec.rb",
+   "spec/lain/approval/judge_prefetch_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T72",
+  "title": "Stamp the call id and spawn onto every journal record about the call",
+  "stage": "0b",
+  "risk": "high",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T67",
+   "T71",
+   "T78"
+  ],
+  "files": [
+   "lib/lain/journal.rb",
+   "spec/lain/journal_spec.rb",
+   "spec/lain/seams/call_id_stamp_spec.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/approval/parked/secret_surface.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/approval/parked/secret_surface_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T73",
+  "title": "Replace the requester and cell rails with the CallContext origin",
+  "stage": "0b",
+  "risk": "high",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T1",
+   "T51",
+   "T69",
+   "T71",
+   "T72",
+   "T75",
+   "T77",
+   "T78"
+  ],
+  "files": [
+   "lib/lain/approval/parked/policy_switch.rb",
+   "lib/lain/cli/tool_guard.rb",
+   "lib/lain/middleware/gate.rb",
+   "lib/lain/middleware/tripwire_stop.rb",
+   "lib/lain/middleware/redact_secret_reads.rb",
+   "lib/lain/middleware/sensitivity.rb",
+   "lib/lain/middleware/remembered_denials.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/approval/judge.rb",
+   "lib/lain/approval/judged.rb",
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/telemetry/escalation.rb",
+   "lib/lain/sensitivity/policy.rb",
+   "lib/lain/cli/switchboard.rb",
+   "spec/lain/cli/tool_guard_spec.rb",
+   "spec/lain/approval/parked/policy_switch_spec.rb",
+   "spec/lain/middleware/gate_spec.rb",
+   "spec/lain/middleware/tripwire_stop_spec.rb",
+   "spec/lain/middleware/redact_secret_reads_spec.rb",
+   "spec/lain/middleware/sensitivity_spec.rb",
+   "spec/lain/middleware/remembered_denials_spec.rb",
+   "spec/lain/approval/judged_spec.rb",
+   "spec/lain/approval/judge_spec.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/remembered_allow_spec.rb",
+   "spec/lain/approval/escalation/releasing_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/telemetry/escalation_spec.rb",
+   "spec/lain/frontend/neovim/approval_view_spec.rb",
+   "spec/lain/cli/repl/approval_surfaces_spec.rb",
+   "spec/lain/sensitivity/policy_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T74",
+  "title": "Record the project root in the session header",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T26"
+  ],
+  "files": [
+   "lib/lain/session_record.rb",
+   "lib/lain/session_record/scribe.rb",
+   "lib/lain/cli/chronicle.rb",
+   "spec/lain/session_record_spec.rb",
+   "spec/lain/session_record/scribe_spec.rb",
+   "spec/lain/cli/chronicle_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T75",
+  "title": "Record the judge's latency and model on its ruling",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T51",
+   "T71"
+  ],
+  "files": [
+   "lib/lain/approval/judged.rb",
+   "lib/lain/approval/judge.rb",
+   "lib/lain/approval/judge_prefetch.rb",
+   "spec/lain/approval/judged_spec.rb",
+   "spec/lain/approval/judge_spec.rb",
+   "spec/lain/approval/judge_prefetch_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T76",
+  "title": "Record which surface answered every park",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/frontend/approval_policy.rb",
+   "lib/lain/cli/command/approve.rb",
+   "lib/lain/cli/command/deny.rb",
+   "lib/lain/frontend/intake.rb",
+   "lib/lain/epic/gate_decision.rb",
+   "lib/lain/telemetry/question_answered.rb",
+   "spec/lain/frontend/approval_policy_spec.rb",
+   "spec/lain/cli/command/approve_spec.rb",
+   "spec/lain/cli/command/deny_spec.rb",
+   "spec/lain/frontend/intake_spec.rb",
+   "spec/lain/epic/gate_decision_spec.rb",
+   "spec/lain/telemetry/question_answered_spec.rb",
+   "spec/gate_decision_fold_discipline_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T77",
+  "title": "Record which detector arm made every redaction",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/sensitivity/regions.rb",
+   "lib/lain/telemetry/command_redacted.rb",
+   "lib/lain/telemetry/source_masked.rb",
+   "lib/lain/telemetry/search_redacted.rb",
+   "lib/lain/telemetry/over_masked.rb",
+   "lib/lain/telemetry/egress_refused.rb",
+   "lib/lain/middleware/withhold_automatic_output.rb",
+   "lib/lain/journal/projection/redactions.rb",
+   "spec/lain/sensitivity/regions_spec.rb",
+   "spec/lain/telemetry/command_redacted_spec.rb",
+   "spec/lain/telemetry/source_masked_spec.rb",
+   "spec/lain/telemetry/search_redacted_spec.rb",
+   "spec/lain/telemetry/over_masked_spec.rb",
+   "spec/lain/telemetry/egress_refused_spec.rb",
+   "spec/lain/journal/projection/redactions_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T78",
+  "title": "Record the prompt the human saw on every park",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T67"
+  ],
+  "files": [
+   "lib/lain/telemetry/awaiting_human.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/epic/gate.rb",
+   "lib/lain/tools/ask_human.rb",
+   "spec/lain/telemetry/awaiting_human_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/journal/projection/waits_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T79",
+  "title": "Record a child's iterations and ceiling on every progress row",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/tools/subagent/progress.rb",
+   "lib/lain/journal/projection/agent_states.rb",
+   "spec/lain/tools/subagent/progress_spec.rb",
+   "spec/lain/telemetry/child_progress_spec.rb",
+   "spec/lain/journal/projection/agent_states_spec.rb",
+   "spec/lain/status_feed_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T80",
+  "title": "Delete the response WAL at a clean close, and compress any remainder",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T74"
+  ],
+  "files": [
+   "lib/lain/cli/chronicle.rb",
+   "lib/lain/provider/response_wal.rb",
+   "lib/lain/cli/resume/salvager.rb",
+   "lib/lain/paths.rb",
+   "spec/lain/cli/chronicle_spec.rb",
+   "spec/lain/provider/response_wal_spec.rb",
+   "spec/lain/cli/resume/salvager_spec.rb",
+   "spec/lain/paths_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T81",
+  "title": "Fold held gates in one projection stepped by the agenda and the inbox",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/epic/held_gates.rb",
+   "spec/lain/epic/held_gates_spec.rb",
+   "lib/lain/remote/agenda.rb",
+   "lib/lain/cli/epic_queue.rb",
+   "spec/lain/remote/agenda_spec.rb",
+   "spec/lain/cli/epic_queue_spec.rb",
+   "spec/lain/cli/human_replies_spec.rb",
+   "spec/held_gate_fold_discipline_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T82",
+  "title": "Give every spawned role a ceiling row, test_engineer included",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/budget/table.rb",
+   "lib/lain/skill/role_spawn.rb",
+   "spec/lain/budget/table_spec.rb",
+   "spec/lain/skill/role_spawn_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T83",
+  "title": "Give a child one grace turn at its iteration ceiling",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/budget.rb",
+   "lib/lain/middleware/wrap_up.rb",
+   "spec/lain/budget_spec.rb",
+   "spec/lain/middleware/wrap_up_spec.rb",
+   "spec/lain/tools/subagent/stops_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/subagents-and-backends.md"
+  ]
+ },
+ {
+  "id": "T84",
+  "title": "Park the issue when a role child ends at its ceiling",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T44",
+   "T54"
+  ],
+  "files": [
+   "lib/lain/cli/epic_driver/factory.rb",
+   "lib/lain/cli/epic_driver/issue_actor.rb",
+   "spec/lain/cli/epic_driver/issue_tests_spec.rb",
+   "spec/lain/cli/epic_driver/issue_actor_spec.rb",
+   "spec/lain/cli/epic_driver/factory_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/epic-tier.md"
+  ]
+ },
+ {
+  "id": "T85",
+  "title": "Relaunch a parked role with the files its last attempt left",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T5",
+   "T84",
+   "T87"
+  ],
+  "files": [
+   "lib/lain/cli/epic_driver/issue_actor.rb",
+   "lib/lain/gherkin/test_generation.rb",
+   "lib/lain/isolation/worktree.rb",
+   "spec/lain/cli/epic_driver/issue_actor_spec.rb",
+   "spec/lain/gherkin/test_generation_spec.rb",
+   "spec/lain/isolation/worktree_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/epic-tier.md"
+  ]
+ },
+ {
+  "id": "T86",
+  "title": "Hand every role child a toolchain card at launch and relaunch",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T65"
+  ],
+  "files": [
+   "lib/lain/prompt/toolchain.rb",
+   "spec/lain/prompt/toolchain_spec.rb",
+   "lib/lain/role.rb",
+   "spec/lain/role_spec.rb",
+   "spec/lain/prompt/slots_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T87",
+  "title": "Stop epic review once a round finds only nits",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/tools/epic_review.rb",
+   "lib/lain/epic/review_pack.rb",
+   "lib/lain/prompt/templates/skill/create-plan/skill.md",
+   "lib/lain/prompt/templates/skill/execute-plan/skill.md",
+   "lib/lain/prompt/templates/skill/critique/skill.md",
+   "spec/lain/tools/epic_review_spec.rb",
+   "spec/lain/epic/review_pack_spec.rb",
+   "spec/lain/skill/renderer_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/epic-tier.md"
+  ]
+ },
+ {
+  "id": "T88",
+  "title": "Spike: is a request's timeline anchor always a journaled turn",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "T89",
+  "title": "Journal the timeline anchor on every request_sent",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T88"
+  ],
+  "files": [
+   "lib/lain/telemetry/request_sent.rb",
+   "lib/lain/middleware/journal_requests.rb",
+   "spec/lain/telemetry/request_sent_spec.rb",
+   "spec/lain/middleware/journal_requests_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T90",
+  "title": "Split history_edited into render_changed and rewound with the order algebra",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T89",
+   "T93"
+  ],
+  "files": [
+   "lib/lain/friction/break_cause.rb",
+   "lib/lain/friction/cache_waste.rb",
+   "lib/lain/friction/cache_waste/simulated.rb",
+   "lib/lain/friction/report.rb",
+   "lib/lain/cli/friction.rb",
+   "spec/lain/friction/break_cause_spec.rb",
+   "spec/lain/friction/cache_waste_spec.rb",
+   "spec/lain/friction/report_spec.rb",
+   "spec/lain/cli/friction_spec.rb",
+   "spec/lain/seams/break_cause_store_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T91",
+  "title": "Feed causal_meets into FrustrationRepair's caused_by",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T90"
+  ],
+  "files": [
+   "lib/lain/grader/frustration_repair.rb",
+   "lib/lain/grader/tool_call_index.rb",
+   "lib/lain/friction/report.rb",
+   "spec/lain/grader/frustration_repair_spec.rb",
+   "spec/lain/friction/report_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T92",
+  "title": "Say what diverge_at does in the report, the docs and CLAUDE.md",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T90",
+   "T91",
+   "T96",
+   "T99"
+  ],
+  "files": [
+   "lib/lain/friction/report.rb",
+   "lib/lain/cli/improve.rb",
+   "docs/devs/rust-bindings.md",
+   "spec/lain/friction/report_spec.rb",
+   "spec/lain/cli/improve_spec.rb"
+  ],
+  "shared_wiring": [
+   "CLAUDE.md",
+   "docs/devs/architecture.md",
+   "docs/users/commands.md",
+   "docs/devs/design.md"
+  ]
+ },
+ {
+  "id": "T93",
+  "title": "Expose Friction::Report's signals as typed values",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/friction/report.rb",
+   "lib/lain/friction/signal.rb",
+   "spec/lain/friction/signal_spec.rb",
+   "spec/lain/friction/report_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T94",
+  "title": "Parse one config verb line without evaluating Ruby",
+  "stage": "0b",
+  "risk": "high",
+  "card_file": "cards-0b.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/config/verb_line.rb",
+   "spec/lain/config/verb_line_spec.rb",
+   "lib/lain/config/builder.rb",
+   "spec/lain/config/builder_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T95",
+  "title": "Retarget the improvement record and improvement_write at the lain user's config",
+  "stage": "0b",
+  "risk": "high",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T93",
+   "T94"
+  ],
+  "files": [
+   "lib/lain/improvement.rb",
+   "lib/lain/tools/improvement_write.rb",
+   "spec/lain/improvement_spec.rb",
+   "spec/lain/tools/improvement_write_spec.rb",
+   "spec/tool_bounds_discipline_spec.rb",
+   "spec/support/tool_registry.rb",
+   "spec/lain/middleware/refuse_secret_writes_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/secret-boundary.md"
+  ]
+ },
+ {
+  "id": "T96",
+  "title": "Rewrite the harness_improver role and scaffold for the lain user's own setup",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T93",
+   "T95"
+  ],
+  "files": [
+   "lib/lain/prompt/templates/role/harness_improver.md",
+   "lib/lain/cli/improve.rb",
+   "lib/lain/friction.rb",
+   "spec/lain/cli/improve_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/memory-and-dogfood.md"
+  ]
+ },
+ {
+  "id": "T97",
+  "title": "Accept or dismiss an improvement with a diff and a yes",
+  "stage": "0b",
+  "risk": "high",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T26",
+   "T68",
+   "T94",
+   "T95"
+  ],
+  "files": [
+   "lib/lain/cli/improvements.rb",
+   "exe/lain",
+   "lib/lain/cli/trust.rb",
+   "spec/lain/cli/improvements_spec.rb",
+   "spec/lain/cli/trust_spec.rb",
+   "spec/lain/cli_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T98",
+  "title": "Run the improve pass detached at launch when the last session showed friction",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T26",
+   "T28",
+   "T94"
+  ],
+  "files": [
+   "lib/lain/cli/improve_schedule.rb",
+   "spec/lain/cli/improve_schedule_spec.rb",
+   "lib/lain/config/builder.rb",
+   "lib/lain/config.rb",
+   "lib/lain/cli/chat_launch.rb",
+   "lib/lain/cli/up.rb",
+   "spec/lain/config/builder_spec.rb",
+   "spec/lain/config_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb",
+   "spec/lain/cli/up_spec.rb",
+   "spec/docs_config_examples_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T99",
+  "title": "Show the launch line and update the friction agent's docs and QA",
+  "stage": "0b",
+  "risk": "low",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T96",
+   "T97",
+   "T98"
+  ],
+  "files": [
+   "lib/lain/cli/chat_launch.rb",
+   "lib/lain/cli/up.rb",
+   "spec/lain/cli/chat_launch_spec.rb",
+   "spec/lain/cli/up_spec.rb",
+   "spec/docs_config_examples_spec.rb",
+   "spec/e2e/improve_schedule_spec.rb"
+  ],
+  "shared_wiring": [
+   "spec/support/slow_files.rb",
+   "docs/devs/architecture.md",
+   "docs/users/commands.md",
+   "docs/users/configuration.md",
+   "planning/qa/scenarios/memory-and-dogfood.md",
+   "planning/qa/scenarios/config-middleware.md"
+  ]
+ },
+ {
+  "id": "Q4",
+  "title": "Manual pass over stage 0b",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T70",
+   "T71",
+   "T72",
+   "T73",
+   "T74",
+   "T75",
+   "T76",
+   "T77",
+   "T78",
+   "T79",
+   "T80",
+   "T81",
+   "T82",
+   "T83",
+   "T84",
+   "T85",
+   "T86",
+   "T87",
+   "T88",
+   "T89",
+   "T90",
+   "T91",
+   "T92",
+   "T93",
+   "T94",
+   "T95",
+   "T96",
+   "T97",
+   "T98",
+   "T99"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q9",
+  "title": "Run a small lain epic with cheaper reviewers and the friction agent on",
+  "stage": "0b",
+  "risk": "medium",
+  "card_file": "cards-0b.md",
+  "depends_on": [
+   "T82",
+   "T87",
+   "T95",
+   "T96",
+   "T97",
+   "T98",
+   "T125",
+   "Q4"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "T100",
+  "title": "Add a capability order to Confine::Profile and a property spec for the tier law",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T15"
+  ],
+  "files": [
+   "lib/lain/confine/profile.rb",
+   "spec/lain/confine/profile_spec.rb",
+   "spec/lain/confine/profiles_order_law_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T101",
+  "title": "Give a human y at least the tier an unparked allow gets",
+  "stage": "1",
+  "risk": "high",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T9",
+   "T100"
+  ],
+  "files": [
+   "lib/lain/confine/profiles.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/confine/profiles_order_law_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T102",
+  "title": "Never scan a binary as text",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T67"
+  ],
+  "files": [
+   "lib/lain/approval/disclosure.rb",
+   "spec/lain/approval/disclosure_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T103",
+  "title": "Exempt a run of plain path words from the entropy arm",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T77"
+  ],
+  "files": [
+   "lib/lain/sensitivity/entropy.rb",
+   "lib/lain/sensitivity/rust_shapes.rb",
+   "spec/lain/sensitivity/entropy_spec.rb",
+   "spec/lain/sensitivity/regions_spec.rb",
+   "spec/fixtures/sensitivity/public_corpus.yml"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T104",
+  "title": "Exempt identifier runs (C, C++ and Rust names) from the entropy arm",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T103"
+  ],
+  "files": [
+   "lib/lain/sensitivity/entropy.rb",
+   "lib/lain/sensitivity/rust_shapes.rb",
+   "spec/lain/sensitivity/entropy_spec.rb",
+   "spec/lain/sensitivity/regions_spec.rb",
+   "spec/fixtures/sensitivity/public_corpus.yml"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T105",
+  "title": "Pin the release-JSON and license-text cases with near-miss rows",
+  "stage": "1",
+  "risk": "low",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T104",
+   "T106"
+  ],
+  "files": [
+   "spec/fixtures/sensitivity/public_corpus.yml",
+   "spec/lain/sensitivity/regions_spec.rb",
+   "lib/lain/sensitivity/regions.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T106",
+  "title": "Add Slack and JWT issuer prefixes to the credential shapes",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T103",
+   "T104"
+  ],
+  "files": [
+   "lib/lain/credential_patterns.rb",
+   "lib/lain/sensitivity/rust_shapes.rb",
+   "spec/lain/credential_patterns_spec.rb",
+   "spec/lain/sensitivity/regions_spec.rb",
+   "spec/lain/sensitivity/rust_shapes_spec.rb",
+   "ext/lain/corpus/regions.ndjson",
+   "ext/lain/corpus/detect.ndjson",
+   "ext/lain/corpus/MANIFEST.json"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T107",
+  "title": "Extract gitleaks issuer-prefix rules into a counted data table",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [],
+  "files": [
+   "bin/gitleaks-issuers",
+   "lib/lain/credential_patterns/issuer_rules.yml",
+   "spec/lain/credential_patterns/issuer_rules_spec.rb",
+   "spec/fixtures/sensitivity/issuer_corpus.yml"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T108",
+  "title": "Wire the counted issuer rules into the credential shapes",
+  "stage": "1",
+  "risk": "high",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T105",
+   "T106",
+   "T107",
+   "T109"
+  ],
+  "files": [
+   "lib/lain/credential_patterns.rb",
+   "lib/lain/sensitivity/rust_shapes.rb",
+   "lib/lain/sensitivity/regions.rb",
+   "spec/lain/credential_patterns_spec.rb",
+   "spec/lain/sensitivity/regions_spec.rb",
+   "spec/fixtures/sensitivity/issuer_corpus.yml"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T109",
+  "title": "Move Entropy.hinted? into the Rust decider, batched",
+  "stage": "1",
+  "risk": "high",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T51",
+   "T103",
+   "T104",
+   "T106"
+  ],
+  "files": [
+   "ext/lain/src/regions/decide.rs",
+   "lib/lain/sensitivity/entropy.rb",
+   "lib/lain/sensitivity/literals.rb",
+   "lib/lain/sensitivity/rust_shapes.rb",
+   "spec/lain/sensitivity/entropy_spec.rb",
+   "spec/lain/sensitivity/literals_spec.rb",
+   "spec/lain/rust/regions_spec.rb",
+   "spec/lain/rust/binding_coverage_spec.rb",
+   "ext/lain/mutants-baseline.txt",
+   "ext/lain/corpus/entropy.ndjson",
+   "ext/lain/corpus/MANIFEST.json"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T110",
+  "title": "Add AddressClass, one classifier with a row table",
+  "stage": "1",
+  "risk": "low",
+  "card_file": "cards-1.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/address_class.rb",
+   "spec/lain/address_class_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T111",
+  "title": "Make web_fetch refuse by AddressClass",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T56",
+   "T110"
+  ],
+  "files": [
+   "lib/lain/tools/web_fetch.rb",
+   "spec/lain/tools/web_fetch_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T112",
+  "title": "Make Endpoint.local? read AddressClass",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T110"
+  ],
+  "files": [
+   "lib/lain/provider/admission/endpoint.rb",
+   "spec/lain/provider/admission/endpoint_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T113",
+  "title": "Write hud.txt beside state.json on every publish",
+  "stage": "1",
+  "risk": "low",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T79"
+  ],
+  "files": [
+   "lib/lain/status_feed.rb",
+   "lib/lain/status_feed/publication.rb",
+   "spec/lain/status_feed_spec.rb",
+   "spec/lain/status_feed/publication_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T114",
+  "title": "Read the status bar from hud.txt instead of scraping JSON",
+  "stage": "1",
+  "risk": "low",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T98",
+   "T99",
+   "T113",
+   "T116",
+   "T122"
+  ],
+  "files": [
+   "lib/lain/cli/up.rb",
+   "spec/lain/cli/up_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/cockpit-surfaces.md"
+  ]
+ },
+ {
+  "id": "T115",
+  "title": "Make the chat exit when its terminal hangs up",
+  "stage": "1",
+  "risk": "high",
+  "card_file": "cards-1.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/cli/signals.rb",
+   "lib/lain/cli/conductor.rb",
+   "lib/lain/frontend/input_pane.rb",
+   "spec/lain/cli/signals_spec.rb",
+   "spec/e2e/chat_hangup_spec.rb"
+  ],
+  "shared_wiring": [
+   "spec/support/slow_files.rb",
+   "planning/qa/scenarios/failure-injection.md"
+  ]
+ },
+ {
+  "id": "T116",
+  "title": "Install a pane-exited hook as the orphaned-chat fallback",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T98",
+   "T99",
+   "T115",
+   "T122"
+  ],
+  "files": [
+   "lib/lain/cli/up.rb",
+   "lib/lain/cli/up/tmux_host.rb",
+   "spec/lain/cli/up_spec.rb",
+   "spec/e2e/chat_hangup_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T117",
+  "title": "Add the once word and a scope field to the approval grammar and the verdict",
+  "stage": "1",
+  "risk": "high",
+  "card_file": "cards-1.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/approval/reply.rb",
+   "lib/lain/approval/verdict.rb",
+   "spec/lain/approval/reply_spec.rb",
+   "spec/lain/approval/verdict_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T118",
+  "title": "Make y once skip the exact-call memory and journal the scope",
+  "stage": "1",
+  "risk": "high",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T67",
+   "T72",
+   "T73",
+   "T117"
+  ],
+  "files": [
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/approval/remembered_allow.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/approval/remembered_allow_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T119",
+  "title": "Offer once at the prompt and read it through the one parser",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T76",
+   "T117"
+  ],
+  "files": [
+   "lib/lain/frontend/approval_policy.rb",
+   "lib/lain/frontend/input_pane/prompt_fit.rb",
+   "spec/lain/frontend/approval_policy_spec.rb",
+   "spec/lain/frontend/input_pane/prompt_fit_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/shell-term-approval.md",
+   "planning/qa/scenarios/secret-boundary.md"
+  ]
+ },
+ {
+  "id": "T120",
+  "title": "Reword the model-facing answer text and guard every quoted answer word",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T117",
+   "T119"
+  ],
+  "files": [
+   "lib/lain/exec/sandboxed.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/approval/answer_words_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T121",
+  "title": "Slim the nvim approval view to one parse and a static footer",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T67",
+   "T73",
+   "T117",
+   "T119",
+   "T120"
+  ],
+  "files": [
+   "lib/lain/frontend/neovim/approval_view.rb",
+   "spec/lain/frontend/neovim/approval_view_spec.rb",
+   "spec/lain/approval/answer_words_spec.rb",
+   "spec/lain/cli/repl/approval_surfaces_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/shell-term-approval.md",
+   "planning/qa/scenarios/cockpit-surfaces.md",
+   "docs/users/cockpit.md",
+   "docs/users/commands.md"
+  ]
+ },
+ {
+  "id": "T122",
+  "title": "Replace the 3 nvim answer commands with :LainAnswer",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T67",
+   "T98",
+   "T99",
+   "T117"
+  ],
+  "files": [
+   "lib/lain/frontend/neovim/runtime/62_approval.lua",
+   "lib/lain/frontend/neovim/runtime/30_commands.lua",
+   "lib/lain/frontend/neovim/runtime/48_annotate.lua",
+   "lib/lain/frontend/neovim/runtime/65_review.lua",
+   "lib/lain/cli/up.rb",
+   "plugin/nvim/doc/lain.txt",
+   "spec/lain/frontend/neovim/runtime/62_approval_spec.rb",
+   "spec/lain/frontend/neovim/annotate_spec.rb",
+   "spec/lain/frontend/neovim/runtime/65_review_spec.rb",
+   "spec/lain/seams/cockpit_answer_surfaces_spec.rb",
+   "spec/lain/cli/up_spec.rb",
+   "spec/plugin/nvim_plugin_spec.rb",
+   "spec/support/e2e/cockpit.rb",
+   "spec/e2e/cockpit_approval_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/cockpit-surfaces.md",
+   "planning/qa/scenarios/shell-terms.md",
+   "planning/qa/scenarios/rails-blog.md",
+   "planning/qa/scenarios/greenfield-epic.md",
+   "docs/users/cockpit.md",
+   "docs/users/commands.md"
+  ]
+ },
+ {
+  "id": "T123",
+  "title": "Show the old and new text of an edit in the approval buffer",
+  "stage": "1",
+  "risk": "low",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T118",
+   "T121"
+  ],
+  "files": [
+   "lib/lain/frontend/neovim/approval_view.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "spec/lain/frontend/neovim/approval_view_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T124",
+  "title": "Read judge model, thinking level and output cap from the user's config",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T94",
+   "T98"
+  ],
+  "files": [
+   "lib/lain/config/builder.rb",
+   "lib/lain/config.rb",
+   "spec/lain/config/builder_spec.rb",
+   "spec/lain/config_spec.rb"
+  ],
+  "shared_wiring": [
+   "docs/users/configuration.md",
+   "planning/qa/scenarios/config-middleware.md"
+  ]
+ },
+ {
+  "id": "T125",
+  "title": "Pass the judge's configured model, level and cap to the Judge",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T124"
+  ],
+  "files": [
+   "lib/lain/cli/wiring/judge_source.rb",
+   "spec/lain/cli/wiring/judge_source_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q2",
+  "title": "Replay attempt 4 and pass over stage 1",
+  "stage": "1",
+  "risk": "medium",
+  "card_file": "cards-1.md",
+  "depends_on": [
+   "T100",
+   "T101",
+   "T102",
+   "T103",
+   "T104",
+   "T105",
+   "T106",
+   "T107",
+   "T108",
+   "T109",
+   "T110",
+   "T111",
+   "T112",
+   "T113",
+   "T114",
+   "T115",
+   "T116",
+   "T117",
+   "T118",
+   "T119",
+   "T120",
+   "T121",
+   "T122",
+   "T123",
+   "T124",
+   "T125"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "T131",
+  "title": "Add the sandbox inputs to CallContext",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T65",
+   "T70",
+   "T71",
+   "T86"
+  ],
+  "files": [
+   "lib/lain/call_context.rb",
+   "lib/lain/call_context/sources.rb",
+   "lib/lain/role.rb",
+   "lib/lain/role/catalog.rb",
+   "spec/lain/call_context_spec.rb",
+   "spec/lain/call_context/sources_spec.rb",
+   "spec/lain/role_spec.rb",
+   "spec/lain/role/catalog_spec.rb",
+   "spec/value_object_shareability_spec.rb",
+   "lib/lain/agent/tool_runner.rb",
+   "spec/lain/agent/tool_runner_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T132",
+  "title": "Name the closed danger list",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T45"
+  ],
+  "files": [
+   "lib/lain/sandbox.rb",
+   "lib/lain/sandbox/danger.rb",
+   "spec/lain/sandbox/danger_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T133",
+  "title": "Decide a call's sandbox shape in one pure function",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T131",
+   "T132"
+  ],
+  "files": [
+   "lib/lain/sandbox/decision.rb",
+   "lib/lain/sandbox/leave.rb",
+   "spec/lain/sandbox/decision_spec.rb",
+   "spec/lain/sandbox/leave_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T134",
+  "title": "Build the offline boundary comparison",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T26",
+   "T29",
+   "T133"
+  ],
+  "files": [
+   "lib/lain/bench/boundary_compare.rb",
+   "lib/lain/bench/boundary_compare/decider.rb",
+   "lib/lain/bench/boundary_compare/report.rb",
+   "bin/boundary-compare",
+   "lib/lain/bench/cli.rb",
+   "spec/lain/bench/boundary_compare_spec.rb",
+   "spec/lain/bench/boundary_compare/decider_spec.rb",
+   "spec/lain/bench/boundary_compare/report_spec.rb",
+   "spec/lain/bench/cli_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T135",
+  "title": "Build the real-path bwrap argv from named parts",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/sandbox/argv.rb",
+   "lib/lain/sandbox/part.rb",
+   "lib/lain/sandbox/home.rb",
+   "spec/lain/sandbox/argv_spec.rb",
+   "spec/lain/sandbox/home_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T136",
+  "title": "Run bash in the sandbox under the boundary arm",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T5",
+   "T26",
+   "T28",
+   "T29",
+   "T51",
+   "T66",
+   "T68",
+   "T97",
+   "T98",
+   "T99",
+   "T131",
+   "T135"
+  ],
+  "files": [
+   "lib/lain/sandbox/exec.rb",
+   "lib/lain/sandbox/unit.rb",
+   "lib/lain/sandbox/parts.rb",
+   "lib/lain/bench/hot_paths.rb",
+   "bin/hot-path-bench",
+   "spec/lain/sandbox/exec_spec.rb",
+   "spec/lain/sandbox/unit_spec.rb",
+   "spec/lain/bench/hot_paths_spec.rb",
+   "spec/lain/cli/arms_spec.rb",
+   "lib/lain/cli/exe/exec_flags.rb",
+   "spec/lain/cli_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/e2e/sandbox_unit_lifecycle_spec.rb",
+   "lib/lain/confine/sandbox.rb",
+   "spec/lain/confine/sandbox_spec.rb",
+   "lib/lain/sandbox/hidden.rb",
+   "spec/lain/sandbox/hidden_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb",
+   "lib/lain/cli/wiring/toolset_build.rb",
+   "lib/lain/cli/wiring.rb",
+   "lib/lain/cli/chat_launch.rb",
+   "spec/support/slow_files.rb"
+  ]
+ },
+ {
+  "id": "T137",
+  "title": "Bind the pinned toolchains at their real paths",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T135",
+   "T136"
+  ],
+  "files": [
+   "lib/lain/sandbox/toolchains.rb",
+   "spec/lain/sandbox/toolchains_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T138",
+  "title": "Seed a private package cache per project",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T135",
+   "T136",
+   "T137"
+  ],
+  "files": [
+   "lib/lain/sandbox/caches.rb",
+   "lib/lain/sandbox/caches/cargo_seed.rb",
+   "lib/lain/sandbox/caches/pre_commit_seed.rb",
+   "spec/lain/sandbox/caches_spec.rb",
+   "spec/lain/sandbox/caches/cargo_seed_spec.rb",
+   "spec/lain/sandbox/caches/pre_commit_seed_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T139",
+  "title": "Pass the host env into the sandbox only by name",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T135",
+   "T136",
+   "T138"
+  ],
+  "files": [
+   "lib/lain/sandbox/environment.rb",
+   "spec/lain/sandbox/environment_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T140",
+  "title": "Name the files that run later as the human, once",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/sandbox/run_later.rb",
+   "spec/lain/sandbox/run_later_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T141",
+  "title": "Bind the run-later files read-only and report a write as a leave",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T135",
+   "T136",
+   "T139",
+   "T140"
+  ],
+  "files": [
+   "lib/lain/sandbox/run_later_binds.rb",
+   "lib/lain/telemetry/leave_requested.rb",
+   "spec/lain/sandbox/run_later_binds_spec.rb",
+   "spec/lain/telemetry/leave_requested_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T142",
+  "title": "Park lain's own writes to run-later files",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T73",
+   "T140"
+  ],
+  "files": [
+   "lib/lain/sensitivity.rb",
+   "spec/lain/sensitivity_spec.rb",
+   "spec/lain/sensitivity/policy_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/secret-boundary.md"
+  ]
+ },
+ {
+  "id": "T143",
+  "title": "Give sandboxed git the pinned identity file",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T40",
+   "T135",
+   "T136",
+   "T141"
+  ],
+  "files": [
+   "lib/lain/sandbox/git_identity.rb",
+   "spec/lain/sandbox/git_identity_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T144",
+  "title": "Bind the git dir with its hooks and config read-only",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T13",
+   "T135",
+   "T136",
+   "T143"
+  ],
+  "files": [
+   "lib/lain/sandbox/git_dir.rb",
+   "spec/lain/sandbox/git_dir_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T145",
+  "title": "Widen the one profile by a named grant",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T133",
+   "T135",
+   "T136",
+   "T146"
+  ],
+  "files": [
+   "lib/lain/sandbox/granted.rb",
+   "spec/lain/sandbox/granted_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T146",
+  "title": "Keep project grants in an append-only grant store",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T136"
+  ],
+  "files": [
+   "lib/lain/sandbox/grants.rb",
+   "lib/lain/sandbox/grants/entry.rb",
+   "spec/lain/sandbox/grants_spec.rb",
+   "spec/lain/sandbox/grants/entry_spec.rb",
+   "lib/lain/sandbox/unit.rb",
+   "spec/lain/sandbox/unit_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T147",
+  "title": "List and revoke grants with lain grants and /grants",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T146"
+  ],
+  "files": [
+   "lib/lain/cli/grants.rb",
+   "lib/lain/cli/command/grants.rb",
+   "spec/lain/cli/grants_spec.rb",
+   "spec/lain/cli/command/grants_spec.rb"
+  ],
+  "shared_wiring": [
+   "exe/lain",
+   "docs/users/commands.md"
+  ]
+ },
+ {
+  "id": "T148",
+  "title": "Refuse every proxied address but a public one",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T110"
+  ],
+  "files": [
+   "lib/lain/sandbox/proxy/floor.rb",
+   "lib/lain/sandbox/proxy/routes.rb",
+   "spec/lain/sandbox/proxy/floor_spec.rb",
+   "spec/lain/sandbox/proxy/routes_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T149",
+  "title": "Serve CONNECT on a per-call Unix socket",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T146",
+   "T148"
+  ],
+  "files": [
+   "lib/lain/sandbox/proxy.rb",
+   "lib/lain/sandbox/proxy/server.rb",
+   "lib/lain/sandbox/proxy/connect_line.rb",
+   "lib/lain/telemetry/proxy_refused.rb",
+   "spec/lain/sandbox/proxy/server_spec.rb",
+   "spec/lain/sandbox/proxy/connect_line_spec.rb",
+   "spec/lain/telemetry/proxy_refused_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T150",
+  "title": "Own the proxy by the chat or the lease",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T136",
+   "T149",
+   "T151",
+   "T152",
+   "T212"
+  ],
+  "files": [
+   "lib/lain/sandbox/proxy_part.rb",
+   "lib/lain/telemetry/proxy_down.rb",
+   "spec/lain/sandbox/proxy_part_spec.rb",
+   "spec/lain/telemetry/proxy_down_spec.rb",
+   "lib/lain/bench/hot_paths.rb",
+   "bin/hot-path-bench",
+   "spec/lain/bench/hot_paths_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T151",
+  "title": "Forward TCP to the proxy socket inside lain-fence (Rust)",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [],
+  "files": [
+   "crates/lain-fence/src/forward.rs",
+   "crates/lain-fence/src/linux_main.rs",
+   "crates/lain-fence/src/main.rs",
+   "crates/lain-fence/src/status.rs",
+   "crates/lain-fence/tests/forward.rs"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T152",
+  "title": "Refuse new AF_UNIX sockets in the model command (Rust)",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T151"
+  ],
+  "files": [
+   "crates/lain-fence/src/seccomp.rs",
+   "crates/lain-fence/src/linux_main.rs",
+   "crates/lain-fence/src/status.rs",
+   "crates/lain-fence/tests/sockets.rs",
+   "lib/lain/confine/probe.rb",
+   "spec/lain/confine/probe_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T153",
+  "title": "Pre-grant the hosts a project's lockfiles name",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T146"
+  ],
+  "files": [
+   "lib/lain/sandbox/lockfile_hosts.rb",
+   "spec/lain/sandbox/lockfile_hosts_spec.rb",
+   "spec/fixtures/lockfiles/"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T154",
+  "title": "Record which hosts first appeared in tool output",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T26"
+  ],
+  "files": [
+   "lib/lain/sandbox/seen_hosts.rb",
+   "spec/lain/sandbox/seen_hosts_spec.rb",
+   "lib/lain/cli/wiring/observers.rb",
+   "spec/lain/cli/wiring/observers_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T155",
+  "title": "Route first contact with a host through the approval level's rung",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T73",
+   "T149",
+   "T150",
+   "T153",
+   "T154",
+   "T163"
+  ],
+  "files": [
+   "lib/lain/sandbox/first_contact.rb",
+   "lib/lain/telemetry/proxy_admitted.rb",
+   "spec/lain/sandbox/first_contact_spec.rb",
+   "spec/lain/telemetry/proxy_admitted_spec.rb",
+   "spec/lain/seams/first_contact_spec.rb",
+   "lib/lain/sandbox/policy.rb",
+   "spec/lain/sandbox/policy_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb",
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/cli/wiring/toolset_build.rb",
+   "lib/lain/cli/wiring.rb"
+  ]
+ },
+ {
+  "id": "T156",
+  "title": "Send web_fetch through the proxy's admission",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T56",
+   "T111",
+   "T155"
+  ],
+  "files": [
+   "lib/lain/tools/web_fetch.rb",
+   "spec/lain/tools/web_fetch_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/wiring.rb",
+   "lib/lain/cli/epic_submit.rb"
+  ]
+ },
+ {
+  "id": "T157",
+  "title": "Replace the network and secrets answer words with named grants",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T1",
+   "T5",
+   "T9",
+   "T15",
+   "T26",
+   "T29",
+   "T51",
+   "T66",
+   "T67",
+   "T68",
+   "T69",
+   "T73",
+   "T76",
+   "T78",
+   "T100",
+   "T101",
+   "T117",
+   "T118",
+   "T119",
+   "T120",
+   "T121",
+   "T122",
+   "T123",
+   "T142",
+   "T146",
+   "T147",
+   "T160",
+   "T163"
+  ],
+  "files": [
+   "lib/lain/approval/reply.rb",
+   "lib/lain/approval/verdict.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/approval/remembered_allow.rb",
+   "lib/lain/frontend/approval_policy.rb",
+   "lib/lain/frontend/input_pane/prompt_fit.rb",
+   "lib/lain/frontend/neovim/approval_view.rb",
+   "lib/lain/cli/command/approve.rb",
+   "lib/lain/cli/repl/approval_surfaces.rb",
+   "lib/lain/epic/submission.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "lib/lain/confine/sandbox.rb",
+   "lib/lain/confine/profile.rb",
+   "lib/lain/telemetry/sandbox.rb",
+   "spec/lain/approval/reply_spec.rb",
+   "spec/lain/approval/verdict_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/remembered_allow_spec.rb",
+   "spec/lain/frontend/approval_policy_spec.rb",
+   "spec/lain/frontend/neovim/approval_view_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/confine/profile_spec.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/telemetry/sandbox_spec.rb",
+   "spec/lain/seams/contained_approval_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb",
+   "spec/lain/cli/wiring_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/cli/wiring/board_build_spec.rb",
+   "spec/lain/cli/conductor_spec.rb",
+   "spec/lain/remote/agenda/view_spec.rb",
+   "spec/lain/sensitivity_spec.rb",
+   "spec/lain/middleware/redact_secret_reads_spec.rb",
+   "spec/lain/seams/secret_set_cache_spec.rb"
+  ],
+  "shared_wiring": [
+   "docs/users/commands.md",
+   "docs/users/cockpit.md",
+   "planning/qa/scenarios/bash-confinement.md",
+   "planning/qa/scenarios/shell-term-approval.md",
+   "planning/qa/scenarios/shell-terms.md",
+   "planning/qa/scenarios/secret-boundary.md",
+   "planning/qa/scenarios/repl-commands.md",
+   "planning/qa/scenarios/greenfield-epic.md",
+   "planning/qa/scenarios/rails-blog.md"
+  ]
+ },
+ {
+  "id": "T158",
+  "title": "Write one park record and one answer record",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T4",
+   "T68",
+   "T72",
+   "T73",
+   "T76",
+   "T78",
+   "T81",
+   "T113",
+   "T157"
+  ],
+  "files": [
+   "lib/lain/telemetry/park.rb",
+   "lib/lain/telemetry/answer.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/journal/projection/waits.rb",
+   "lib/lain/requester.rb",
+   "lib/lain/tools/ask_human.rb",
+   "lib/lain/frontend/neovim/status_view.rb",
+   "lib/lain/frontend/neovim/planning_view.rb",
+   "lib/lain/cli/epic_queue.rb",
+   "lib/lain/bench/approval_replay/call.rb",
+   "lib/lain/bench/approval_replay/stack.rb",
+   "spec/lain/telemetry/park_spec.rb",
+   "spec/lain/telemetry/answer_spec.rb",
+   "spec/",
+   "spec/e2e/cockpit_approval_spec.rb",
+   "spec/fixtures/sessions/approval_replay/ask.ndjson",
+   "spec/fixtures/sessions/approval_replay/auto.ndjson",
+   "spec/fixtures/waits/agent_states.ndjson",
+   "spec/fixtures/waits/closing_records.ndjson",
+   "spec/gate_decision_fold_discipline_spec.rb",
+   "spec/lain/agent_states/notices_spec.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/parked/policy_switch_spec.rb",
+   "spec/lain/approval/parked/queue_concurrency_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/approval/remote_surface_spec.rb",
+   "spec/lain/bench/approval_replay_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb",
+   "spec/lain/cli/conductor_spec.rb",
+   "spec/lain/cli/epic_queue_spec.rb",
+   "spec/lain/cli/epic_submit_spec.rb",
+   "spec/lain/cli/repl/approval_surfaces_spec.rb",
+   "spec/lain/cli/repl_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb",
+   "spec/lain/cli/watch_spec.rb",
+   "spec/lain/cli/wiring/askers_spec.rb",
+   "spec/lain/cli/wiring/herdr_binding_spec.rb",
+   "spec/lain/cli/wiring_spec.rb",
+   "spec/lain/epic/gate/adjudicator_spec.rb",
+   "spec/lain/epic/gate/policies_spec.rb",
+   "spec/lain/epic/gate/policy_spec.rb",
+   "spec/lain/epic/gate_spec.rb",
+   "spec/lain/epic/reopen_spec.rb",
+   "spec/lain/frontend/approval_policy_spec.rb",
+   "spec/lain/frontend/neovim/approval_view_spec.rb",
+   "spec/lain/frontend/neovim/planning_view_spec.rb",
+   "spec/lain/frontend/neovim/runtime/62_approval_spec.rb",
+   "spec/lain/frontend/neovim/status_view_spec.rb",
+   "spec/lain/herdr/reporter_spec.rb",
+   "spec/lain/journal/projection/agent_states_spec.rb",
+   "spec/lain/journal/projection/waits_spec.rb",
+   "spec/lain/middleware/gate_spec.rb",
+   "spec/lain/middleware/redact_secret_reads_spec.rb",
+   "spec/lain/remote/agenda_spec.rb",
+   "spec/lain/seams/approved_input_spec.rb",
+   "spec/lain/seams/cockpit_answer_surfaces_spec.rb",
+   "spec/lain/seams/contained_approval_spec.rb",
+   "spec/lain/seams/judged_approval_spec.rb",
+   "spec/lain/seams/plain_chat_prompt_guards_spec.rb",
+   "spec/lain/seams/related_read_spec.rb",
+   "spec/lain/seams/research_lease_spec.rb",
+   "spec/lain/seams/symlink_boundary_spec.rb",
+   "spec/lain/session_record/replay_spec.rb",
+   "spec/lain/status_feed_spec.rb",
+   "spec/lain/telemetry/awaiting_human_spec.rb",
+   "spec/lain/telemetry/round_trip_spec.rb",
+   "spec/lain/tools/ask_human_spec.rb",
+   "spec/lain/tools/subagent_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T159",
+  "title": "Merge the 4 exec records into 1",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T26",
+   "T51",
+   "T72",
+   "T134",
+   "T136",
+   "T150",
+   "T154",
+   "T155",
+   "T156",
+   "T157",
+   "T158",
+   "T160",
+   "T172",
+   "T177",
+   "T211"
+  ],
+  "files": [
+   "lib/lain/telemetry/exec.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "lib/lain/tools/bash.rb",
+   "lib/lain/confine/trace.rb",
+   "lib/lain/arm/driver.rb",
+   "lib/lain/file_facts/recorded.rb",
+   "lib/lain/tripwire/resolution.rb",
+   "lib/lain/tripwire/hit.rb",
+   "lib/lain/tripwire/ledger.rb",
+   "lib/lain/bench/approval_replay/call.rb",
+   "lib/lain/cli/wiring.rb",
+   "lib/lain/sandbox/exec.rb",
+   "spec/lain/telemetry/exec_spec.rb",
+   "spec/journal_routing_discipline_spec.rb",
+   "spec/lain/agent_spec.rb",
+   "spec/lain/arm/driver_spec.rb",
+   "spec/lain/bench/approval_replay/call_spec.rb",
+   "spec/lain/bench/approval_replay/tripwire_spec.rb",
+   "spec/lain/bench/cli_spec.rb",
+   "spec/lain/bench/harness/confinement_spec.rb",
+   "spec/lain/bench/hot_paths_spec.rb",
+   "spec/lain/cli/wiring/observers_spec.rb",
+   "spec/lain/cli/wiring_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/confine/sandbox_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/journal_spec.rb",
+   "spec/lain/seams/cargo_rule_spec.rb",
+   "spec/lain/seams/contained_approval_spec.rb",
+   "spec/lain/seams/egress_spec.rb",
+   "spec/lain/seams/epic_home_read_spec.rb",
+   "spec/lain/seams/related_read_spec.rb",
+   "spec/lain/seams/snapshot_gate_spec.rb",
+   "spec/lain/seams/workspace_profile_spec.rb",
+   "spec/lain/telemetry/exec_record_spec.rb",
+   "spec/lain/telemetry/exec_resolution_spec.rb",
+   "spec/lain/telemetry/round_trip_spec.rb",
+   "spec/lain/telemetry/sandbox_spec.rb",
+   "spec/lain/telemetry/shell_arm_spec.rb",
+   "spec/lain/telemetry/stamped_spec.rb",
+   "spec/lain/tools/bash_spec.rb",
+   "spec/lain/tools/parallel_safety_spec.rb",
+   "spec/lain/tripwire/hit_spec.rb",
+   "spec/lain/tripwire/ledger_spec.rb",
+   "spec/lain/tripwire/stops_spec.rb",
+   "spec/support/approval_replay_fixtures.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T160",
+  "title": "Delete the 3 build-work tripwire signals",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T26",
+   "T154"
+  ],
+  "files": [
+   "lib/lain/tripwire/hit.rb",
+   "lib/lain/tripwire/resolution.rb",
+   "lib/lain/tripwire/ledger.rb",
+   "lib/lain/cli/wiring/observers.rb",
+   "spec/lain/tripwire/hit_spec.rb",
+   "spec/lain/tripwire/resolution_spec.rb",
+   "spec/lain/tripwire/ledger_spec.rb",
+   "spec/lain/cli/wiring/observers_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/bench-arms.md",
+   "planning/qa/scenarios/bash-confinement.md"
+  ]
+ },
+ {
+  "id": "T161",
+  "title": "Fold the 4 tripwire marks per lineage",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T141",
+   "T154",
+   "T158"
+  ],
+  "files": [
+   "lib/lain/tripwire/marks.rb",
+   "spec/lain/tripwire/marks_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T162",
+  "title": "Answer the tripwire's response from the marks",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T73",
+   "T161",
+   "T163",
+   "T167",
+   "T211"
+  ],
+  "files": [
+   "lib/lain/tripwire/response.rb",
+   "lib/lain/sandbox/policy.rb",
+   "lib/lain/middleware/tripwire_stop.rb",
+   "spec/lain/tripwire/response_spec.rb",
+   "spec/lain/sandbox/policy_spec.rb",
+   "spec/lain/middleware/tripwire_stop_spec.rb",
+   "spec/lain/seams/call_context_sources_seam_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/shell-term-approval.md",
+   "planning/qa/scenarios/session-and-window.md"
+  ]
+ },
+ {
+  "id": "T163",
+  "title": "Gate bash by the sandbox decision, sending only leave requests on",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T73",
+   "T133",
+   "T136",
+   "T146"
+  ],
+  "files": [
+   "lib/lain/sandbox/policy.rb",
+   "spec/lain/sandbox/policy_spec.rb",
+   "spec/lain/seams/sandbox_gate_spec.rb",
+   "lib/lain/cli/wiring/board_build.rb",
+   "spec/lain/cli/wiring/board_build_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/cli/wiring/toolset_build.rb"
+  ]
+ },
+ {
+  "id": "T164",
+  "title": "Give the judge a trailing history behind its arm",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T66",
+   "T72",
+   "T73",
+   "T75",
+   "T163"
+  ],
+  "files": [
+   "lib/lain/approval/judge/history.rb",
+   "lib/lain/approval/judge.rb",
+   "spec/lain/approval/judge/history_spec.rb",
+   "spec/lain/approval/judge_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb"
+  ]
+ },
+ {
+  "id": "T165",
+  "title": "Run verify, tip tests and the grader in the tests profile",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T5",
+   "T52",
+   "T53",
+   "T54",
+   "T136",
+   "T137",
+   "T138",
+   "T139",
+   "T143",
+   "T144"
+  ],
+  "files": [
+   "lib/lain/sandbox/tests_profile.rb",
+   "lib/lain/isolation/verifier/command.rb",
+   "lib/lain/cli/epic_driver/tip_tests.rb",
+   "lib/lain/grader/test_harness.rb",
+   "spec/lain/sandbox/tests_profile_spec.rb",
+   "spec/lain/isolation/verifier/command_spec.rb",
+   "spec/lain/cli/epic_driver/tip_tests_spec.rb",
+   "spec/lain/grader/test_harness_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/merge-coordinator.md",
+   "planning/qa/scenarios/epic-tier.md",
+   "planning/qa/scenarios/todos-drain.md"
+  ]
+ },
+ {
+  "id": "T166",
+  "title": "Run a sandboxed gh through a shim to the host runner",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T46",
+   "T132",
+   "T136",
+   "T146",
+   "T150"
+  ],
+  "files": [
+   "lib/lain/sandbox/gh_shim.rb",
+   "lib/lain/sandbox/gh_shim/server.rb",
+   "lib/lain/sandbox/gh_shim/stub.sh",
+   "lib/lain/forge/gh/runner.rb",
+   "spec/lain/sandbox/gh_shim_spec.rb",
+   "spec/lain/sandbox/gh_shim/server_spec.rb",
+   "spec/lain/forge/gh/runner_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T167",
+  "title": "Refuse or park a leave in unattended runs by name",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T155",
+   "T163",
+   "T165"
+  ],
+  "files": [
+   "lib/lain/sandbox/policy.rb",
+   "lib/lain/chores/runner.rb",
+   "spec/lain/sandbox/policy_spec.rb",
+   "spec/lain/chores/runner_spec.rb",
+   "spec/lain/seams/unattended_leave_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/switchboard.rb",
+   "planning/qa/scenarios/todos-drain.md",
+   "planning/qa/scenarios/remote-phone.md"
+  ]
+ },
+ {
+  "id": "T168",
+  "title": "Accept pre-declared grants from config",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T98",
+   "T124",
+   "T146"
+  ],
+  "files": [
+   "lib/lain/config/grants.rb",
+   "spec/lain/config/grants_spec.rb",
+   "spec/lain/config_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/config/builder.rb",
+   "lib/lain/config.rb"
+  ]
+ },
+ {
+  "id": "T169",
+  "title": "Alias the account name inside longer words",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T5",
+   "T51"
+  ],
+  "files": [
+   "lib/lain/sensitivity/secrets/identity.rb",
+   "spec/lain/sensitivity/secrets/identity_spec.rb",
+   "spec/lain/provider/http/egress_guard_spec.rb",
+   "spec/lain/seams/identity_round_trip_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T170",
+  "title": "Restore only path-shaped placeholders, and probe the requests",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T5",
+   "T169"
+  ],
+  "files": [
+   "lib/lain/sensitivity/secrets/identity.rb",
+   "lib/lain/middleware/restore_identity.rb",
+   "spec/lain/sensitivity/secrets/identity_spec.rb",
+   "spec/lain/middleware/restore_identity_spec.rb",
+   "spec/lain/seams/request_name_probe_spec.rb",
+   "spec/lain/seams/identity_round_trip_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T171",
+  "title": "Rewrite a copied-back /home/lain/ path and delete the prompt line",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T65",
+   "T157",
+   "T170"
+  ],
+  "files": [
+   "lib/lain/middleware/restore_identity.rb",
+   "lib/lain/prompt/environment.rb",
+   "spec/lain/middleware/restore_identity_spec.rb",
+   "spec/lain/prompt/environment_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/secret-boundary.md"
+  ]
+ },
+ {
+  "id": "T172",
+  "title": "Refuse bash without user namespaces, with a host_ask opt-in",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T136",
+   "T168",
+   "T212"
+  ],
+  "files": [
+   "lib/lain/sandbox/gap.rb",
+   "lib/lain/sandbox/exec.rb",
+   "spec/lain/sandbox/gap_spec.rb",
+   "spec/lain/sandbox/exec_spec.rb",
+   "lib/lain/config/builder.rb",
+   "lib/lain/config.rb",
+   "spec/lain/config/builder_spec.rb",
+   "spec/lain/config_spec.rb"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/failure-injection.md"
+  ]
+ },
+ {
+  "id": "T173",
+  "title": "Add lain doctor",
+  "stage": "2a",
+  "risk": "low",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T138",
+   "T157",
+   "T172"
+  ],
+  "files": [
+   "lib/lain/cli/doctor.rb",
+   "spec/lain/cli/doctor_spec.rb"
+  ],
+  "shared_wiring": [
+   "exe/lain",
+   "docs/users/commands.md"
+  ]
+ },
+ {
+  "id": "T174",
+  "title": "Undo a lease's call with an overlay, probed first",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T136",
+   "T152",
+   "T212"
+  ],
+  "files": [
+   "lib/lain/sandbox/overlay.rb",
+   "lib/lain/confine/probe.rb",
+   "spec/lain/sandbox/overlay_spec.rb",
+   "spec/lain/confine/probe_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T175",
+  "title": "Run model commands in cgroup scopes with role limits",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T61",
+   "T136"
+  ],
+  "files": [
+   "lib/lain/sandbox/scope.rb",
+   "lib/lain/role.rb",
+   "spec/lain/sandbox/scope_spec.rb",
+   "spec/lain/role_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T176",
+  "title": "Classify in-process paths by the sandbox's bind list",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T73",
+   "T135",
+   "T137",
+   "T138",
+   "T141",
+   "T211"
+  ],
+  "files": [
+   "lib/lain/sandbox/readable.rb",
+   "lib/lain/middleware/sensitivity.rb",
+   "spec/lain/sandbox/readable_spec.rb",
+   "spec/lain/middleware/sensitivity_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T177",
+  "title": "Score planted catches on the real kernel",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T26",
+   "T29",
+   "T134",
+   "T136",
+   "T150"
+  ],
+  "files": [
+   "lib/lain/bench/boundary_compare/planted.rb",
+   "lib/lain/bench/cli.rb",
+   "spec/fixtures/boundary_planted/",
+   "spec/lain/bench/boundary_compare/planted_spec.rb",
+   "spec/lain/bench/cli_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T178",
+  "title": "Make sandbox seams fail, not skip, in CI",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T136",
+   "T174"
+  ],
+  "files": [
+   "spec/support/sandbox_gate.rb",
+   "bin/ci/install-spec-binaries",
+   "spec/lain/sandbox/sandbox_gate_spec.rb"
+  ],
+  "shared_wiring": [
+   ".github/workflows/main.yml",
+   ".github/actions/spec-binaries/action.yml"
+  ]
+ },
+ {
+  "id": "T179",
+  "title": "Pin the threat model in seam specs",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T141",
+   "T142",
+   "T144",
+   "T145",
+   "T150",
+   "T152",
+   "T155",
+   "T163",
+   "T166",
+   "T175"
+  ],
+  "files": [
+   "spec/lain/seams/sandbox_threat_model_spec.rb",
+   "spec/lain/seams/sandbox_egress_spec.rb",
+   "spec/lain/seams/sandbox_credentials_spec.rb"
+  ],
+  "shared_wiring": [
+   "spec/support/slow_files.rb"
+  ]
+ },
+ {
+  "id": "T211",
+  "title": "Wire the CallContext's sandbox inputs on the production path",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T131",
+   "T136",
+   "T146",
+   "T155",
+   "T156",
+   "T161",
+   "T163"
+  ],
+  "files": [
+   "lib/lain/agent.rb",
+   "lib/lain/agent/tool_runner.rb",
+   "lib/lain/tools/subagent.rb",
+   "lib/lain/cli/wiring/observers.rb",
+   "lib/lain/cli/wiring.rb",
+   "lib/lain/cli/wiring/toolset_build.rb",
+   "spec/lain/agent_spec.rb",
+   "spec/lain/agent/tool_runner_spec.rb",
+   "spec/lain/tools/subagent_spec.rb",
+   "spec/lain/cli/wiring/observers_spec.rb",
+   "spec/lain/seams/call_context_sources_seam_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T212",
+  "title": "Give each lease its own sandbox unit, found by a leased child's bash",
+  "stage": "2a",
+  "risk": "high",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T136",
+   "T146",
+   "T163"
+  ],
+  "files": [
+   "lib/lain/sandbox/units.rb",
+   "lib/lain/sandbox/unit.rb",
+   "lib/lain/sandbox/exec.rb",
+   "lib/lain/isolation/leases.rb",
+   "spec/lain/sandbox/units_spec.rb",
+   "spec/lain/sandbox/unit_spec.rb",
+   "spec/lain/sandbox/exec_spec.rb",
+   "spec/lain/isolation/leases_spec.rb",
+   "spec/lain/seams/leased_sandbox_spec.rb",
+   "lib/lain/session.rb",
+   "spec/lain/session_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb",
+   "lib/lain/cli/wiring/toolset_build.rb"
+  ]
+ },
+ {
+  "id": "Q3",
+  "title": "Run the stage 2a trial and freeze the ladder baseline",
+  "stage": "2a",
+  "risk": "medium",
+  "card_file": "cards-2a.md",
+  "depends_on": [
+   "T1",
+   "T2",
+   "T3",
+   "T4",
+   "T5",
+   "T6",
+   "T7",
+   "T8",
+   "T9",
+   "T10",
+   "T11",
+   "T12",
+   "T13",
+   "T14",
+   "T15",
+   "T16",
+   "T17",
+   "T18",
+   "T19",
+   "T20",
+   "T21",
+   "T22",
+   "T23",
+   "T24",
+   "T26",
+   "T28",
+   "T29",
+   "T40",
+   "T41",
+   "T42",
+   "T43",
+   "T44",
+   "T45",
+   "T46",
+   "T47",
+   "T48",
+   "T49",
+   "T50",
+   "T51",
+   "T52",
+   "T53",
+   "T54",
+   "T55",
+   "T56",
+   "T58",
+   "T59",
+   "T60",
+   "T61",
+   "T62",
+   "T63",
+   "T64",
+   "T65",
+   "T66",
+   "T67",
+   "T68",
+   "T69",
+   "T70",
+   "T71",
+   "T72",
+   "T73",
+   "T74",
+   "T75",
+   "T76",
+   "T77",
+   "T78",
+   "T79",
+   "T80",
+   "T81",
+   "T82",
+   "T83",
+   "T84",
+   "T85",
+   "T86",
+   "T87",
+   "T88",
+   "T89",
+   "T90",
+   "T91",
+   "T92",
+   "T93",
+   "T94",
+   "T95",
+   "T96",
+   "T97",
+   "T98",
+   "T99",
+   "T100",
+   "T101",
+   "T102",
+   "T103",
+   "T104",
+   "T105",
+   "T106",
+   "T107",
+   "T108",
+   "T109",
+   "T110",
+   "T111",
+   "T112",
+   "T113",
+   "T114",
+   "T115",
+   "T116",
+   "T117",
+   "T118",
+   "T119",
+   "T120",
+   "T121",
+   "T122",
+   "T123",
+   "T124",
+   "T125",
+   "T131",
+   "T132",
+   "T133",
+   "T134",
+   "T135",
+   "T136",
+   "T137",
+   "T138",
+   "T139",
+   "T140",
+   "T141",
+   "T142",
+   "T143",
+   "T144",
+   "T145",
+   "T146",
+   "T147",
+   "T148",
+   "T149",
+   "T150",
+   "T151",
+   "T152",
+   "T153",
+   "T154",
+   "T155",
+   "T156",
+   "T157",
+   "T158",
+   "T159",
+   "T160",
+   "T161",
+   "T162",
+   "T163",
+   "T164",
+   "T165",
+   "T166",
+   "T167",
+   "T168",
+   "T169",
+   "T170",
+   "T171",
+   "T172",
+   "T173",
+   "T174",
+   "T175",
+   "T176",
+   "T177",
+   "T178",
+   "T179",
+   "T210",
+   "T211",
+   "T212",
+   "Q1",
+   "Q2",
+   "Q4"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "T180",
+  "title": "Refresh docs/users/lima.md for bin/lain-vm and the guest-side checkout",
+  "stage": "3",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [],
+  "files": [
+   "spec/lain/lima_template_spec.rb"
+  ],
+  "shared_wiring": [
+   "docs/users/lima.md"
+  ]
+ },
+ {
+  "id": "T181",
+  "title": "Run the sandbox and request probe checks inside the guest from bin/ci/check-vm",
+  "stage": "3",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q3"
+  ],
+  "files": [
+   "bin/ci/check-vm",
+   "spec/lain/check_vm_spec.rb",
+   "bin/ci/test-lain-vm",
+   "spec/lain/lain_vm_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T182",
+  "title": "Pin --exec docker and native macOS to the ladder boundary",
+  "stage": "4a",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q3"
+  ],
+  "files": [
+   "lib/lain/cli/boundary_pin.rb",
+   "lib/lain/cli/chat_launch.rb",
+   "spec/lain/cli/boundary_pin_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T183",
+  "title": "Flip the default boundary arm to :sandbox",
+  "stage": "4a",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T182",
+   "Q3"
+  ],
+  "files": [
+   "spec/lain/cli/arms_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb",
+   "spec/lain/cli/wiring_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/cli/wiring/board_build_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/mode/resolution_spec.rb",
+   "lib/lain/cli/exe/exec_flags.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb"
+  ]
+ },
+ {
+  "id": "T184",
+  "title": "Move the tripwire replay out of Bench::ApprovalReplay",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/bench/tripwire_replay.rb",
+   "lib/lain/bench/tripwire_replay/call.rb",
+   "lib/lain/bench/approval_replay/call.rb",
+   "lib/lain/bench/tripwire_replay/join.rb",
+   "lib/lain/bench/approval_replay/join.rb",
+   "lib/lain/bench/tripwire_replay/capture.rb",
+   "lib/lain/bench/tripwire_replay/place.rb",
+   "lib/lain/bench/approval_replay/tripwire.rb",
+   "lib/lain/bench/approval_replay.rb",
+   "lib/lain/bench/approval_replay/stack.rb",
+   "lib/lain/bench/cli.rb",
+   "bin/qa-lain",
+   "spec/lain/bench/tripwire_replay_spec.rb",
+   "spec/lain/bench/approval_replay/tripwire_spec.rb",
+   "spec/lain/bench/tripwire_replay/call_spec.rb",
+   "spec/lain/bench/cli_spec.rb",
+   "spec/support/approval_replay_fixtures.rb",
+   "spec/support/tripwire_replay_fixtures.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T185",
+  "title": "Point bin/boundary-compare at the frozen ladder baseline",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T184",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/bench/boundary_compare.rb",
+   "lib/lain/bench/boundary_compare/",
+   "bin/boundary-compare",
+   "spec/lain/bench/boundary_compare_spec.rb",
+   "spec/lain/bench/boundary_compare/",
+   "planning/boundary-baseline-ladder.json"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T186",
+  "title": "Delete the ladder half of Bench::ApprovalReplay",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T184",
+   "T185",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/bench/approval_replay.rb",
+   "lib/lain/bench/approval_replay/approver.rb",
+   "lib/lain/bench/approval_replay/recorded_judge.rb",
+   "lib/lain/bench/approval_replay/report.rb",
+   "lib/lain/bench/approval_replay/rerouting.rb",
+   "lib/lain/bench/approval_replay/score.rb",
+   "lib/lain/bench/approval_replay/stack.rb",
+   "lib/lain/bench/cli.rb",
+   "bin/qa-lain",
+   "spec/lain/bench/approval_replay_spec.rb",
+   "spec/lain/bench/approval_replay/approver_spec.rb",
+   "spec/lain/bench/approval_replay/recorded_judge_spec.rb",
+   "spec/lain/bench/approval_replay/score_spec.rb",
+   "spec/lain/bench/cli_spec.rb",
+   "spec/support/approval_replay_fixtures.rb",
+   "docs/devs/toolchain-traps.md"
+  ],
+  "shared_wiring": [
+   ".rubocop.yml"
+  ]
+ },
+ {
+  "id": "T187",
+  "title": "Delete the per-program grant tables",
+  "stage": "4b",
+  "risk": "high",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/confine/profile.rb",
+   "lib/lain/confine/profiles.rb",
+   "lib/lain/confine/sandbox.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "spec/lain/confine/profile_spec.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/confine/sandbox_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/seams/cargo_rule_spec.rb",
+   "spec/lain/seams/contained_approval_spec.rb"
+  ],
+  "shared_wiring": [
+   ".rubocop.yml",
+   "spec/support/slow_files.rb"
+  ]
+ },
+ {
+  "id": "T188",
+  "title": "Delete the reader and contained tiers",
+  "stage": "4b",
+  "risk": "high",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T187",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/confine/profile.rb",
+   "lib/lain/confine/profiles.rb",
+   "lib/lain/confine/sandbox.rb",
+   "lib/lain/confine/bwrap.rb",
+   "lib/lain/approval/remembered_allow.rb",
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/cli/tool_guard.rb",
+   "lib/lain/cli/wiring/board_build.rb",
+   "lib/lain/cli/wiring/toolset_build.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "lib/lain/exec/priming.rb",
+   "lib/lain/tripwire/hit.rb",
+   "lib/lain/bench/harness/confinement.rb",
+   "spec/lain/confine/profile_spec.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/confine/sandbox_spec.rb",
+   "spec/lain/confine/bwrap_spec.rb",
+   "spec/lain/confine/launcher_spec.rb",
+   "spec/lain/confine/mask_list_spec.rb",
+   "spec/lain/approval/remembered_allow_spec.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb",
+   "spec/lain/cli/wiring_spec.rb",
+   "spec/lain/cli/wiring/board_build_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/cli/wiring/observers_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/exec/sandboxed/tier_spec.rb",
+   "spec/lain/exec/priming_spec.rb",
+   "spec/lain/tripwire/hit_spec.rb",
+   "spec/lain/seams/contained_approval_spec.rb",
+   "spec/lain/seams/workspace_profile_spec.rb",
+   "spec/lain/bench/harness/confinement_spec.rb",
+   "spec/lain/prompt/slots_spec.rb",
+   "spec/lain/seams/runtime_socket_spec.rb",
+   "spec/lain/seams/egress_spec.rb",
+   "spec/lain/middleware/bar_unread_build_spec.rb"
+  ],
+  "shared_wiring": [
+   ".rubocop.yml",
+   "spec/support/slow_files.rb"
+  ]
+ },
+ {
+  "id": "T189",
+  "title": "Delete park-before-allow",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T188",
+   "T190",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/confine/sandbox.rb",
+   "lib/lain/confine/profiles.rb",
+   "lib/lain/tools/bash.rb",
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/cli/tool_guard.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/deny_order_spec.rb",
+   "spec/lain/approval/judged_spec.rb",
+   "spec/lain/approval/parked/policy_switch_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/confine/sandbox_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/middleware/bar_unread_build_spec.rb",
+   "spec/lain/mode/resolution_spec.rb",
+   "spec/lain/seams/contained_approval_spec.rb",
+   "spec/lain/tools/bash_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T190",
+  "title": "Delete Tools::Bash::ShellRuns",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/tools/bash.rb",
+   "spec/lain/tools/bash_spec.rb",
+   "spec/lain/approval/judged_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T191",
+  "title": "Move RunFiles::BUILD_FILES out of Shell::Executable",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T1",
+   "T14",
+   "T24"
+  ],
+  "files": [
+   "lib/lain/isolation/merge_coordinator/landed_flags.rb",
+   "lib/lain/shell/executable/run_files.rb",
+   "spec/lain/isolation/merge_coordinator/landed_flags_spec.rb",
+   "spec/lain/shell/executable/run_files_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T192",
+  "title": "Delete the run-file machinery of Shell::Executable (keep what Docker needs)",
+  "stage": "4b",
+  "risk": "high",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T190",
+   "T191",
+   "T193",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/shell/executable.rb",
+   "lib/lain/shell/executable/run_files.rb",
+   "lib/lain/shell/executable/resolver.rb",
+   "lib/lain/shell/executable/fresh.rb",
+   "lib/lain/tools/bash.rb",
+   "lib/lain/approval/lease_commit.rb",
+   "lib/lain/approval/judge/facts.rb",
+   "lib/lain/cli/tool_guard.rb",
+   "lib/lain/cli/wiring/board_build.rb",
+   "lib/lain/cli/wiring/observers.rb",
+   "lib/lain/cli/wiring/toolset_build.rb",
+   "lib/lain/tripwire/resolution.rb",
+   "lib/lain/telemetry/exec_resolution.rb",
+   "spec/lain/shell/executable_spec.rb",
+   "spec/lain/shell/executable/run_files_spec.rb",
+   "spec/lain/shell/executable/resolver_spec.rb",
+   "spec/lain/shell/executable/fresh_spec.rb",
+   "spec/lain/approval/lease_commit_spec.rb",
+   "spec/lain/approval/judge/facts_spec.rb",
+   "spec/lain/cli/tool_guard_spec.rb",
+   "spec/lain/cli/wiring/board_build_spec.rb",
+   "spec/lain/cli/wiring/observers_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/tripwire/ledger_spec.rb",
+   "spec/lain/tripwire/hit_spec.rb",
+   "spec/lain/telemetry/exec_resolution_spec.rb",
+   "spec/lain/tools/bash_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T193",
+  "title": "Delete ComposedTerm and its repository table",
+  "stage": "4b",
+  "risk": "high",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T186",
+   "T189",
+   "Q5",
+   "Q8"
+  ],
+  "files": [
+   "lib/lain/approval/composed_term.rb",
+   "lib/lain/approval/composed_term/repository.rb",
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/approval/lease_commit.rb",
+   "lib/lain/approval/root.rb",
+   "lib/lain/approval/rule.rb",
+   "lib/lain/cli/wiring/board_build.rb",
+   "lib/lain/bench/hot_paths.rb",
+   "lib/lain/isolation/worktree.rb",
+   "lib/lain/sensitivity.rb",
+   "lib/lain/confine/profiles.rb",
+   "lib/lain/telemetry/shell_arm.rb",
+   "spec/lain/approval/composed_term_spec.rb",
+   "spec/lain/approval/composed_term/repository_spec.rb",
+   "spec/lain/approval/rule_spec.rb",
+   "spec/lain/cli/wiring/toolset_build_spec.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/sensitivity/policy_spec.rb",
+   "spec/lain/tripwire/ledger_spec.rb",
+   "spec/git_lazy_fetch_discipline_spec.rb"
+  ],
+  "shared_wiring": [
+   ".rubocop.yml",
+   "spec/support/slow_files.rb"
+  ]
+ },
+ {
+  "id": "T194",
+  "title": "Delete Shell::Named's per-program classification tables",
+  "stage": "4b",
+  "risk": "high",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T193",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/shell/named.rb",
+   "lib/lain/shell/named/operand_roles.rb",
+   "lib/lain/shell/named/loop_reading.rb",
+   "lib/lain/approval/escalation.rb",
+   "lib/lain/approval/judged.rb",
+   "lib/lain/approval/judgement.rb",
+   "lib/lain/middleware/confine_to_scope.rb",
+   "lib/lain/middleware/remembered_denials.rb",
+   "spec/lain/shell/named_spec.rb",
+   "spec/lain/shell/named/operand_roles_spec.rb",
+   "spec/lain/shell/named/loop_reading_spec.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/judged_spec.rb",
+   "spec/lain/approval/judgement_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T195",
+  "title": "Reduce Shell::Named and Shell::Stages to the path lister",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T194",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/shell/named.rb",
+   "lib/lain/shell/stages.rb",
+   "lib/lain/middleware/parsed_command.rb",
+   "lib/lain/approval/parked/queue.rb",
+   "lib/lain/tools/subagent.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "lib/lain/sensitivity/scan_input.rb",
+   "lib/lain/middleware/redact_secret_reads.rb",
+   "spec/lain/shell/named_spec.rb",
+   "spec/lain/shell/stages_spec.rb",
+   "spec/lain/middleware/parsed_command_spec.rb",
+   "spec/lain/middleware/redact_secret_reads_spec.rb",
+   "spec/lain/sensitivity/scan_input_spec.rb",
+   "spec/lain/approval/remembered_allow_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T196",
+  "title": "Delete Disclosure's unnameable field",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T193",
+   "T195",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/approval/disclosure.rb",
+   "spec/lain/approval/disclosure_spec.rb",
+   "spec/lain/approval/escalation_spec.rb",
+   "spec/lain/approval/escalation/releasing_spec.rb",
+   "spec/lain/approval/parked/queue_spec.rb",
+   "spec/lain/approval/remembered_allow_spec.rb",
+   "spec/lain/cli/switchboard_spec.rb",
+   "spec/lain/cli/repl/approval_surfaces_spec.rb",
+   "spec/lain/frontend/neovim/approval_view_spec.rb",
+   "spec/lain/frontend/neovim/runtime/62_approval_spec.rb",
+   "spec/lain/middleware/parsed_command_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T197",
+  "title": "Make Exec::Sandboxed refuse an unrunnable program from a plain path check",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T188",
+   "T192",
+   "T195",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/confine/request.rb",
+   "lib/lain/confine/sandbox.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "lib/lain/tools/bash.rb",
+   "lib/lain/bench/harness.rb",
+   "lib/lain/bench/harness/confinement.rb",
+   "lib/lain/bench/hot_paths.rb",
+   "spec/lain/confine/request_spec.rb",
+   "spec/lain/confine/sandbox_spec.rb",
+   "spec/lain/exec/sandboxed_spec.rb",
+   "spec/lain/tools/bash_spec.rb",
+   "spec/lain/bench/harness_spec.rb",
+   "spec/lain/bench/harness/confinement_spec.rb",
+   "spec/lain/seams/workspace_profile_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T198",
+  "title": "Retire the reader bench rows and re-seed the ceilings",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T188",
+   "T192",
+   "T193",
+   "T197",
+   "Q5"
+  ],
+  "files": [
+   "bin/hot-path-bench",
+   "lib/lain/bench/hot_paths.rb",
+   "spec/lain/bench/hot_paths_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T199",
+  "title": "Retire the confine arm's tier values",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T184",
+   "T186",
+   "T188",
+   "Q5"
+  ],
+  "files": [
+   "lib/lain/cli/exe/exec_flags.rb",
+   "lib/lain/cli/chat_launch.rb",
+   "spec/lain/cli/arms_spec.rb",
+   "spec/lain/cli/chat_launch_spec.rb",
+   "spec/lain/bench/cli_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/cli/arms.rb"
+  ]
+ },
+ {
+  "id": "T200",
+  "title": "Write the shared-doc diffs for the ladder removal (architecture.md and CLAUDE.md)",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T188",
+   "T189",
+   "T192",
+   "T193",
+   "T195",
+   "T196",
+   "T197",
+   "Q5"
+  ],
+  "files": [],
+  "shared_wiring": [
+   "CLAUDE.md",
+   "docs/devs/architecture.md"
+  ]
+ },
+ {
+  "id": "T201",
+  "title": "Update docs/users/commands.md and docs/devs/toolchain-traps.md for the removed ladder",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T186",
+   "T193",
+   "T194",
+   "Q5"
+  ],
+  "files": [
+   "docs/devs/toolchain-traps.md",
+   "docs/devs/qa-lain.md"
+  ],
+  "shared_wiring": [
+   "docs/users/commands.md"
+  ]
+ },
+ {
+  "id": "T202",
+  "title": "Update the shell-terms and shell-term-approval QA scenarios",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T193",
+   "T194",
+   "T195",
+   "Q5"
+  ],
+  "files": [],
+  "shared_wiring": [
+   "planning/qa/scenarios/shell-terms.md",
+   "planning/qa/scenarios/shell-term-approval.md"
+  ]
+ },
+ {
+  "id": "T203",
+  "title": "Update the bash-confinement and secret-boundary QA scenarios",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T187",
+   "T188",
+   "T189",
+   "T192",
+   "T196",
+   "Q5"
+  ],
+  "files": [],
+  "shared_wiring": [
+   "planning/qa/scenarios/bash-confinement.md",
+   "planning/qa/scenarios/secret-boundary.md"
+  ]
+ },
+ {
+  "id": "T204",
+  "title": "Update the bench-arms, subagents-and-backends and session-and-window QA scenarios",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T186",
+   "T199",
+   "Q5"
+  ],
+  "files": [],
+  "shared_wiring": [
+   "planning/qa/scenarios/bench-arms.md",
+   "planning/qa/scenarios/subagents-and-backends.md",
+   "planning/qa/scenarios/session-and-window.md"
+  ]
+ },
+ {
+  "id": "T205",
+  "title": "Update the cockpit-surfaces and repl-commands QA scenarios",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T188",
+   "T196",
+   "Q5"
+  ],
+  "files": [],
+  "shared_wiring": [
+   "planning/qa/scenarios/cockpit-surfaces.md",
+   "planning/qa/scenarios/repl-commands.md"
+  ]
+ },
+ {
+  "id": "T206",
+  "title": "Update the remaining QA scenarios that name removed ladder behavior",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T188",
+   "T193",
+   "Q5"
+  ],
+  "files": [
+   "planning/qa/README.md"
+  ],
+  "shared_wiring": [
+   "planning/qa/scenarios/rails-blog.md",
+   "planning/qa/scenarios/memory-and-dogfood.md",
+   "planning/qa/scenarios/daemon.md",
+   "planning/qa/scenarios/epic-tier.md",
+   "planning/qa/scenarios/greenfield-epic.md",
+   "planning/qa/scenarios/remote-phone.md",
+   "planning/qa/scenarios/todos-drain.md",
+   "planning/qa/scenarios/changeset-review.md",
+   "planning/qa/scenarios/survey.md",
+   "planning/qa/scenarios/failure-injection.md"
+  ]
+ },
+ {
+  "id": "T207",
+  "title": "Add bin/discard-old-sessions",
+  "stage": "4c",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q5"
+  ],
+  "files": [
+   "bin/discard-old-sessions",
+   "spec/lain/discard_old_sessions_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T208",
+  "title": "Delete the readers of the old record shapes",
+  "stage": "4c",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T184",
+   "T188",
+   "T192",
+   "T207",
+   "Q5",
+   "Q6"
+  ],
+  "files": [
+   "lib/lain/tripwire/ledger.rb",
+   "lib/lain/tripwire/hit.rb",
+   "lib/lain/tripwire/resolution.rb",
+   "lib/lain/journal/projection/waits.rb",
+   "lib/lain/telemetry/awaiting_human.rb",
+   "lib/lain/telemetry/exec_record.rb",
+   "lib/lain/telemetry/exec_resolution.rb",
+   "lib/lain/telemetry/sandbox.rb",
+   "lib/lain/bench/tripwire_replay/call.rb",
+   "lib/lain/bench/session/loader.rb",
+   "spec/lain/tripwire/",
+   "spec/lain/journal/projection/",
+   "spec/lain/telemetry/",
+   "spec/lain/bench/session/"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T209",
+  "title": "Lower the census ceilings after the deletions",
+  "stage": "4b",
+  "risk": "low",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T186",
+   "T188",
+   "T192",
+   "T193",
+   "T194",
+   "T196",
+   "T198",
+   "Q5"
+  ],
+  "files": [
+   "bin/runtime-census",
+   "bin/spec-census"
+  ],
+  "shared_wiring": [
+   "CLAUDE.md"
+  ]
+ },
+ {
+  "id": "Q5",
+  "title": "Run the second-project trial under the sandbox default",
+  "stage": "4a",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T182",
+   "T183",
+   "Q3",
+   "Q11"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q6",
+  "title": "Discard old sessions",
+  "stage": "4c",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T207"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q7",
+  "title": "Lima pass on the MacBook",
+  "stage": "3",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T180",
+   "T181",
+   "Q3"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q8",
+  "title": "Decide Exec::Docker",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q10",
+  "title": "Final pass after the deletions",
+  "stage": "4b",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "T184",
+   "T185",
+   "T186",
+   "T187",
+   "T188",
+   "T189",
+   "T190",
+   "T191",
+   "T192",
+   "T193",
+   "T194",
+   "T195",
+   "T196",
+   "T197",
+   "T198",
+   "T199",
+   "T200",
+   "T201",
+   "T202",
+   "T203",
+   "T204",
+   "T205",
+   "T206",
+   "T207",
+   "T208",
+   "T209"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q11",
+  "title": "Measure the tripwire marks on planted injections, after reading the injection papers",
+  "stage": "3",
+  "risk": "medium",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q3"
+  ],
+  "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "T219",
+  "title": "Add the Provider::LlamaServer class shell",
+  "stage": "L",
+  "risk": "low",
+  "card_file": "cards-L.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/provider/llama_server.rb",
+   "spec/lain/provider/llama_server_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T220",
+  "title": "Capture llama-server's real endpoint and chat shapes as fixtures",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [],
+  "files": [
+   "planning/rdna-boosts-research-2026-11/spike-endpoint-shapes.md",
+   "spec/fixtures/llama_server/health_ready.json",
+   "spec/fixtures/llama_server/health_loading.json",
+   "spec/fixtures/llama_server/props.json",
+   "spec/fixtures/llama_server/slots.json",
+   "spec/fixtures/llama_server/models.json",
+   "spec/fixtures/llama_server/chat_sync.json",
+   "spec/fixtures/llama_server/chat_stream.sse",
+   "spec/fixtures/llama_server/chat_tool_sync.json",
+   "spec/fixtures/llama_server/chat_tool_stream.sse",
+   "spec/fixtures/llama_server/chat_reasoning_stream.sse",
+   "spec/fixtures/llama_server/chat_length.json",
+   "spec/fixtures/llama_server/error_window_exceeded.json"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T221",
+  "title": "Measure whether ollama and the container can share the 24 GiB card",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T220"
+  ],
+  "files": [
+   "planning/rdna-boosts-research-2026-11/spike-coexistence.md"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T222",
+  "title": "Encode a Request as an OpenAI-style chat completions body",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T219"
+  ],
+  "files": [
+   "lib/lain/provider/llama_server/encoding.rb",
+   "spec/lain/provider/llama_server/encoding_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T223",
+  "title": "Decode a chat completions body into a Response",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T219",
+   "T220"
+  ],
+  "files": [
+   "lib/lain/provider/llama_server/decoding.rb",
+   "spec/lain/provider/llama_server/decoding_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T224",
+  "title": "Fold a server-sent-event stream into one chat completion body",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T219",
+   "T220"
+  ],
+  "files": [
+   "lib/lain/provider/llama_server/stream_assembler.rb",
+   "spec/lain/provider/llama_server/stream_assembler_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T225",
+  "title": "Open the llama-server transport and its deployment",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T219"
+  ],
+  "files": [
+   "lib/lain/provider/llama_server/transport.rb",
+   "lib/lain/provider/llama_server/deployment.rb",
+   "spec/lain/provider/llama_server/transport_spec.rb",
+   "spec/lain/provider/llama_server/deployment_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T226",
+  "title": "Register llama-server's two wire formats for the response WAL and replay",
+  "stage": "L",
+  "risk": "high",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T80",
+   "T219",
+   "T223",
+   "T224"
+  ],
+  "files": [
+   "lib/lain/provider/response_wal.rb",
+   "lib/lain/provider/reassembly.rb",
+   "lib/lain/provider/llama_server/retry_tap.rb",
+   "spec/lain/provider/response_wal_spec.rb",
+   "spec/lain/provider/reassembly_spec.rb",
+   "spec/lain/provider/llama_server/retry_tap_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T227",
+  "title": "Build Provider::LlamaServer, one round trip, sync and streaming",
+  "stage": "L",
+  "risk": "high",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T219",
+   "T222",
+   "T223",
+   "T224",
+   "T225",
+   "T226"
+  ],
+  "files": [
+   "lib/lain/provider/llama_server.rb",
+   "spec/lain/provider/llama_server_spec.rb",
+   "spec/lain/provider/llama_server_streaming_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T228",
+  "title": "Answer window, model and serving questions from llama-server's probes",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T220",
+   "T227"
+  ],
+  "files": [
+   "lib/lain/provider/llama_server.rb",
+   "spec/lain/provider/llama_server_probes_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T229",
+  "title": "Make --provider llama-server a Backend arm",
+  "stage": "L",
+  "risk": "high",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T65",
+   "T227"
+  ],
+  "files": [
+   "lib/lain/cli/backend.rb",
+   "lib/lain/cli/backend/llama_server_tier.rb",
+   "lib/lain/cli/backend/ollama_tier.rb",
+   "spec/lain/cli/backend_spec.rb",
+   "spec/lain/cli/backend/llama_server_tier_spec.rb",
+   "spec/lain/cli/backend/ollama_tier_spec.rb",
+   "spec/provider_construction_discipline_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T230",
+  "title": "Give a llama-server chat its own sampler, effort and notice rules",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T125",
+   "T228",
+   "T229"
+  ],
+  "files": [
+   "lib/lain/cli/backend.rb",
+   "lib/lain/cli/backend/startup_notices.rb",
+   "lib/lain/cli/exe/model_flags.rb",
+   "spec/lain/cli/backend_spec.rb",
+   "spec/lain/cli/backend/startup_notices_spec.rb",
+   "spec/lain/cli/backend/window_book_spec.rb",
+   "lib/lain/provider/llama_server/encoding.rb",
+   "spec/lain/provider/llama_server/encoding_spec.rb",
+   "spec/lain/cli/backend/thinking_spec.rb",
+   "lib/lain/cli/wiring/judge_source.rb",
+   "spec/lain/cli/wiring/judge_source_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T231",
+  "title": "Pin that the egress guard and identity alias wrap a llama-server request",
+  "stage": "L",
+  "risk": "high",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T229"
+  ],
+  "files": [
+   "spec/lain/cli/backend/llama_server_egress_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T232",
+  "title": "Resolve the model blob and build the podman argv for the patched server",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/llama_rdna.rb",
+   "lib/lain/llama_rdna/container.rb",
+   "lib/lain/llama_rdna/blob.rb",
+   "spec/lain/llama_rdna/container_spec.rb",
+   "spec/lain/llama_rdna/blob_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T233",
+  "title": "Add bin/llama-rdna with start, stop and status",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T220",
+   "T225",
+   "T232",
+   "T239"
+  ],
+  "files": [
+   "bin/llama-rdna",
+   "lib/lain/llama_rdna/container.rb",
+   "lib/lain/llama_rdna/runner.rb",
+   "spec/lain/llama_rdna/runner_spec.rb",
+   "spec/lain/llama_rdna/container_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T234",
+  "title": "Add `bin/llama-rdna switch` to free the card from ollama and start the container",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T221",
+   "T232",
+   "T233"
+  ],
+  "files": [
+   "bin/llama-rdna",
+   "lib/lain/llama_rdna/switch.rb",
+   "spec/lain/llama_rdna/switch_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T235",
+  "title": "Add the :llama_server spec tier and a live provider spec",
+  "stage": "L",
+  "risk": "low",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T227",
+   "T228"
+  ],
+  "files": [
+   "spec/support/llama_server_tag.rb",
+   "spec/integration/provider/llama_server_spec.rb",
+   "spec/lain/vcr_llama_server_posture_spec.rb"
+  ],
+  "shared_wiring": [
+   "spec/support/tags.rb: line 30 comment, three tags become four, add :llama_server in llama_server_tag.rb",
+   "CLAUDE.md: 'Eight tiers are excluded by default' becomes 'Nine', add :llama_server and its gate to the tags.rb sentence"
+  ]
+ },
+ {
+  "id": "T236",
+  "title": "Record cassettes for the llama-server provider",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T230",
+   "T233",
+   "T235"
+  ],
+  "files": [
+   "spec/support/vcr_configuration.rb",
+   "spec/fixtures/vcr_cassettes/llama_server_chat_streaming.yml",
+   "spec/fixtures/vcr_cassettes/llama_server_tool_loop.yml",
+   "spec/fixtures/vcr_cassettes/llama_server_props.yml",
+   "spec/lain/provider/llama_server_recorded_spec.rb",
+   "spec/lain/vcr_llama_server_posture_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T237",
+  "title": "Record the rdna-boosts measurements and the serving recipe in debugging-ollama.md",
+  "stage": "L",
+  "risk": "low",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T233"
+  ],
+  "files": [
+   "docs/devs/debugging-ollama.md"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T238",
+  "title": "Write the user page for the llama-server provider",
+  "stage": "L",
+  "risk": "low",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T230",
+   "T233"
+  ],
+  "files": [
+   "docs/users/providers/llama-server.md",
+   "docs/users/providers/README.md"
+  ],
+  "shared_wiring": [
+   "docs/users/configuration.md: LAIN_PROVIDER accepts llama-server",
+   "docs/users/commands.md: add llama-server to --provider values if listed"
+  ]
+ },
+ {
+  "id": "T239",
+  "title": "Refuse to start the container while the GPU's VRAM is held",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T232"
+  ],
+  "files": [
+   "lib/lain/llama_rdna/vram_gate.rb",
+   "spec/lain/llama_rdna/vram_gate_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "Q12",
+  "title": "Compare the patched 27b with MTP against ollama on lain's bench tasks before daily use",
+  "stage": "L",
+  "risk": "medium",
+  "card_file": "cards-L.md",
+  "depends_on": [
+   "T219",
+   "T220",
+   "T221",
+   "T222",
+   "T223",
+   "T224",
+   "T225",
+   "T226",
+   "T227",
+   "T228",
+   "T229",
+   "T230",
+   "T231",
+   "T232",
+   "T233",
+   "T234",
+   "T235",
+   "T236",
+   "T237",
+   "T238",
+   "T239"
+  ],
+  "files": [],
+  "shared_wiring": []
+ }
+]
