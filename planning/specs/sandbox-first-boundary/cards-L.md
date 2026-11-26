@@ -127,7 +127,7 @@ end
 
 **Depends on:** none
 **Files:** `planning/rdna-boosts-research-2026-11/spike-endpoint-shapes.md` (create), `spec/fixtures/llama_server/health_ready.json`, `spec/fixtures/llama_server/health_loading.json`, `spec/fixtures/llama_server/props.json`, `spec/fixtures/llama_server/slots.json`, `spec/fixtures/llama_server/models.json`, `spec/fixtures/llama_server/chat_sync.json`, `spec/fixtures/llama_server/chat_stream.sse`, `spec/fixtures/llama_server/chat_tool_sync.json`, `spec/fixtures/llama_server/chat_tool_stream.sse`, `spec/fixtures/llama_server/chat_reasoning_stream.sse`, `spec/fixtures/llama_server/chat_length.json`, `spec/fixtures/llama_server/error_window_exceeded.json` (all create)
-**Reuse:** the exact argv in `planning/rdna-boosts-research-2026-11/scripts/rdna_session.sh` (the `C*)` arm) and its `COMMON` flags, with `--spec-type draft-mtp-adaptive` and the 27b blob `sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d`; the request shape `rdna_bench_driver.py` already sends (`/v1/chat/completions` with `chat_template_kwargs.enable_thinking`)
+**Reuse:** the serving argv in T232 (the sweep's best config: `planning/rdna-boosts-research-2026-11/sweep/scripts/rdna_session.sh` `COMMON` flags plus the flags in `sweep/scripts/phase4.sh`) and the 27b blob `sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d`; the request shape `rdna_bench_driver.py` already sends (`/v1/chat/completions` with `chat_template_kwargs.enable_thinking`)
 **Shared-file wiring:** none
 **Reachable from:** deferred: a spike; its fixtures are read by T222 to T228, T235 and T236, and the findings file by the main session
 
@@ -137,7 +137,7 @@ The research confirmed locally only: `GET /health` returns success once loaded; 
 
 ```gherkin
 Scenario: every endpoint the provider will read has a captured response
-  Given the patched container is running with the research's argv and MTP only on port 8099
+  Given the patched container is running with T232's argv (MTP only, no n-gram) on port 8099
   When each endpoint and request in the Files list is issued once and the raw body saved
   Then each fixture file exists, is the server's bytes unedited, and spike-endpoint-shapes.md names for it the field a reader will use
 
@@ -152,7 +152,7 @@ Spec file: none (a spike; the evidence is the fixtures and `spike-endpoint-shape
 - `cat ~/.local/state/lain/locks/suite.lock` names a holder, `bin/box-state --guard` exits 1, or `curl -s localhost:11434/api/ps` lists a resident model: the GPU is not free. Wait or stop; never stop ollama's model yourself.
 - The 27b refuses a `tools` array or returns the tool call as plain text content without `--jinja`: record the flag that fixes it in the findings file, because T233 must add it to the launcher argv.
 - Streaming tool-call deltas arrive with no `id` or with arguments in a shape T224 cannot fold by `index`: record it, do not guess.
-- The container does not start with MTP alone (the research ran 12 of 12 reps clean): report, do not try the combined MTP plus n-gram flags, which hung.
+- The container does not start with MTP alone (the first spike ran 12 of 12 reps clean, and the sweep's 5 fresh starts of this config agreed within 1%): report, do not try the combined MTP plus n-gram flags, which hung on 10.2.
 - Stop and remove the container (`podman stop -t 5 rdnaboost`) before finishing; leave no model resident.
 
 ---
@@ -161,7 +161,7 @@ Spec file: none (a spike; the evidence is the fixtures and `spike-endpoint-shape
 
 **Depends on:** T220
 **Files:** `planning/rdna-boosts-research-2026-11/spike-coexistence.md` (create)
-**Reuse:** `rdna_session.sh` container argv; `/sys/class/drm/card1/device/mem_info_vram_used` and `mem_info_vram_total` (the research used `card1`); `curl localhost:11434/api/ps` and `/api/generate` with `keep_alive`
+**Reuse:** T232's container argv (the sweep's best config, about 18.8 GiB of its own); `/sys/class/drm/card1/device/mem_info_vram_used` and `mem_info_vram_total` (the research used `card1`); `curl localhost:11434/api/ps` and `/api/generate` with `keep_alive`
 **Shared-file wiring:** none
 **Reachable from:** deferred: a spike; its verdict decides whether T234 is built and tells Q12 how to alternate the arms
 
@@ -833,14 +833,22 @@ Spec file: `spec/lain/cli/backend/llama_server_egress_spec.rb`
 
 **Depends on:** none
 **Files:** `lib/lain/llama_rdna.rb` (create), `lib/lain/llama_rdna/container.rb` (create), `lib/lain/llama_rdna/blob.rb` (create), `spec/lain/llama_rdna/container_spec.rb` (create), `spec/lain/llama_rdna/blob_spec.rb` (create)
-**Reuse:** the `C*)` arm and `COMMON` flags of `planning/rdna-boosts-research-2026-11/scripts/rdna_session.sh`; the manifest layout `<models>/manifests/registry.ollama.ai/library/<name>/<tag>` (JSON with `layers[].mediaType` and `digest`, verified read-only for `qwen3.8/27b`: the `application/vnd.ollama.image.model` layer is `sha256:f5f1dd89...`, which is the blob the research mounted)
+**Reuse:** the `COMMON` flags of `planning/rdna-boosts-research-2026-11/sweep/scripts/rdna_session.sh` and the best-config flags in `sweep/scripts/phase4.sh` (measured in `sweep/results-sweep.md`, § Best configs); the manifest layout `<models>/manifests/registry.ollama.ai/library/<name>/<tag>` (JSON with `layers[].mediaType` and `digest`, verified read-only for `qwen3.8/27b`: the `application/vnd.ollama.image.model` layer is `sha256:f5f1dd89...`, which is the blob the research mounted)
 **Shared-file wiring:** none
 **Reachable from:** `bin/llama-rdna` (T233); the class is pure, so no production construction site beyond the script
 
 `Lain::LlamaRdna` has no namespace file today (`ls lib/lain/llama_rdna*` finds nothing), and a directory with no `.rb` beside it becomes an implicit Module, which is the shape `bin/zeitwerk-census` reports. This card creates `lib/lain/llama_rdna.rb` as a docstring module, like `lib/lain/epic.rb`: what the unit is (box tooling that launches the patched llama-server container on this GPU, beside ollama) and that nothing under it is a `Provider`. T233, T234 and T239 write under `lib/lain/llama_rdna/` and depend on this card for that file.
 
-Exact argv, from the research (MTP only; the README's combined `draft-mtp-adaptive,ngram-mod` hung):
-`podman run --rm --name rdnaboost --network=host --device /dev/kfd --device /dev/dri --group-add video -v <models>/blobs:/models:ro ghcr.io/stew675/llama-cpp-rdna-boosts:server-rocm-10.2 -m /models/<blob> -c 32768 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 -np 1 --port 8099 --host 127.0.0.1 --no-webui -b 2048 -ub 512 --spec-type draft-mtp-adaptive`
+Exact argv, the research's recommendation after the 2026-11-26 sweep (MTP only, at draft depth 5):
+`podman run --rm --name rdnaboost --network=host --device /dev/kfd --device /dev/dri --group-add video -v <models>/blobs:/models:ro ghcr.io/stew675/llama-cpp-rdna-boosts:server-rocm-10.2-v18-919794500-r366 -m /models/<blob> -c 32768 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 -np 1 --port 8099 --host 127.0.0.1 --no-webui -b 2048 -ub 2048 --spec-type draft-mtp-adaptive --spec-draft-n-max 5 --spec-draft-mtp-vocab 65536`
+
+Why each flag that differs from the fork's defaults is there:
+- **`-ub 2048`:** adds about 9% to prefill over 512 (1,304 vs 1,193 tok/s at 7.5k). A batch of 8192 was no better and costs 1.2 GiB more.
+- **`--spec-draft-n-max 5`:** ties depth 3 on ordinary decode and wins on repetitive text (119 vs 108). A depth of 1 or 2 also needs `--spec-draft-n-min-adaptive` set to the same value, because its default of 3 sits above the ceiling and drafting stops (39 tok/s, below no MTP at 42). The argv never sets a depth under 3.
+- **`--spec-draft-mtp-vocab 65536`:** lifts repetitive decode to 128. Verification is untouched, so accepted tokens cannot change. A subset of 32768 lowers acceptance (0.54 vs 0.61).
+- **No `ngram-mod`:** the README's `draft-mtp-adaptive,ngram-mod` hung on 10.2. On `rocm-7.14.1` it ran, but cost 15% of ordinary decode (68 vs 80) for 6% on repetitive text.
+
+The tag is the release-pinned form, because `CONTAINERS.md` says the moving tags (`server-rocm-10.2`) are overwritten each release. On 2026-11-26 both tags resolved to the same image config, `sha256:2074100bb502a861fe7d5edc4cdb6a4babaa87e72c4a65dd531bc577551b526f` (the ID `podman image inspect --format '{{.Id}}'` prints), so `IMAGE_ID` holds that and status compares it. The moving tag's manifest digest was `sha256:55f08a93...`, but a manifest digest can differ between tags of one image, so it is not the check. `server-rocm-7.14.1-v18-919794500-r366` (digest `sha256:ba64e21c6d5dea71c0b25101f35bc64cccea276d1d1ba32ae824960d119f711c`) tied 10.2 on every cell, and the maintainer recommends it for speculative decoding. It stays the documented alternative (T237), not a second code path.
 
 **Acceptance criteria**
 
@@ -852,10 +860,14 @@ Scenario: the blob is found through ollama's manifest
 
 Scenario: the argv is the research's, exactly
   When LlamaRdna::Container.for(model: "qwen3.8:27b", models_dir:) builds its run argv
-  Then it equals the argv above as an Array of Strings, with --spec-type draft-mtp-adaptive and no ngram-mod anywhere
+  Then it equals the argv above as an Array of Strings, with -ub 2048, --spec-type draft-mtp-adaptive, --spec-draft-n-max 5, --spec-draft-mtp-vocab 65536, and no ngram-mod anywhere
 
-Scenario: the image is pinned by tag and the digest is stated
-  Then the argv names server-rocm-10.2 and LlamaRdna::Container::IMAGE_DIGEST holds sha256:55f08a939e7800ad1dd5c79b3c99820a6c3b51926f646262f0fadff5401eb58e for the status check to compare
+Scenario: the image is pinned by release and its ID is stated
+  Then the argv names server-rocm-10.2-v18-919794500-r366, never the moving server-rocm-10.2 tag, and LlamaRdna::Container::IMAGE_ID holds sha256:2074100bb502a861fe7d5edc4cdb6a4babaa87e72c4a65dd531bc577551b526f for the status check to compare
+
+Scenario: extra flags cannot lower the draft depth below the adaptive floor
+  When for is called with extra_flags ["--spec-draft-n-max", "2"] and no --spec-draft-n-min-adaptive
+  Then it raises ArgumentError naming both flags, since the sweep measured that depth draft nothing and decode slower than no MTP
 
 Scenario: the model must be a model this recipe was measured on
   When for is called with "qwen3-coder:30b"
@@ -884,8 +896,8 @@ class Lain::LlamaRdna::Blob
 end
 
 class Lain::LlamaRdna::Container
-  IMAGE = "ghcr.io/stew675/llama-cpp-rdna-boosts:server-rocm-10.2"
-  IMAGE_DIGEST = "sha256:55f08a93..." # full digest from results.md
+  IMAGE = "ghcr.io/stew675/llama-cpp-rdna-boosts:server-rocm-10.2-v18-919794500-r366"
+  IMAGE_ID = "sha256:2074100bb502a861fe7d5edc4cdb6a4babaa87e72c4a65dd531bc577551b526f"
   NAME = "rdnaboost"
   PORT = 8099
   SUPPORTED = %w[qwen3.8:27b].freeze
@@ -902,6 +914,7 @@ end
 - `ls <models>/manifests/registry.ollama.ai/library/qwen3.8/27b` is absent at implementation time: the models dir moved; report and take it from `OLLAMA_MODELS` in `/mnt/nvme/opt/ollama-env.sh` (read the file, never print other lines).
 - `bin/zeitwerk-census` reports `Lain::LlamaRdna` as a namespace that is nothing but its index: the docstring module is the fix it asks for, so a report means `llama_rdna.rb` is missing or misnamed.
 - An implementer is tempted to run `podman` to test: do not. The spec injects nothing and executes nothing; a class that shells out is T233's.
+- `podman image inspect --format '{{.Id}}' ghcr.io/stew675/llama-cpp-rdna-boosts:server-rocm-10.2-v18-919794500-r366` (read-only, no pull) prints a different ID, or the tag is absent locally: the release moved or was never pulled. Report; do not repin to a newer release, because every measurement is from r366.
 
 ---
 
@@ -939,7 +952,7 @@ Scenario: stop is idempotent
 
 Scenario: status reports in one line
   Given a container answering health and props
-  Then status prints running, the image digest compared with IMAGE_DIGEST, the served window, and the VRAM used; and prints stopped when nothing answers
+  Then status prints running, the image ID compared with IMAGE_ID, the served window, and the VRAM used; and prints stopped when nothing answers
 
 Scenario: the script boots lain without a model server
   When bin/llama-rdna --help is run in a subprocess
@@ -1077,11 +1090,23 @@ Spec file: `spec/lain/provider/llama_server_recorded_spec.rb`, `spec/lain/vcr_ll
 
 **Depends on:** T233
 **Files:** `docs/devs/debugging-ollama.md`
-**Reuse:** `planning/rdna-boosts-research-2026-11.md` (Comparison table, Spike findings, Recommendation), `results.md` (Setup, Failures and caveats, load time and VRAM), `bin/llama-rdna` (T233), the existing entry shapes (`## 2026-09-26: upgrade to 0.34.4 ...`) and `### How these were measured` for the traps to cite
+**Reuse:** `planning/rdna-boosts-research-2026-11.md` (Comparison table, Spike findings, § Sweep: tuning the 27b, § Follow-up from the thread, Recommendation, Discarded options), `results.md` (Setup, Failures and caveats, load time and VRAM), `sweep/results-sweep.md` (Images, Headline table, Steps, Best configs, Caveats), `sweep/thermal-join.md`, `bin/llama-rdna` (T233), the existing entry shapes (`## 2026-09-26: upgrade to 0.34.4 ...`) and `### How these were measured` for the traps to cite
 **Shared-file wiring:** none
 **Reachable from:** deferred: documentation, read by developers; linked from T238's user page
 
-Add one dated entry, `## 2026-11-26: the patched llama-server on the 27b`, newest at the bottom, in the file's own symptom, diagnosis, fix voice. It follows `~/.claude/reference/writing-style.md`: no em dashes, digits for numbers. It carries: the 3-arm table (A ollama Vulkan, B stock llama-server, C rdna-boosts) with the spread figures; the 27b prefill 5.3x and the 30k crash at about 15k tokens on ollama (`vk::Queue::submit: ErrorDeviceLost`); the MTP-only decision and the README combo that hung (decode 56 tok/s once, then over 340 s on the identical second request); the power-cap reading (C at the 290 W cap) and the thermal result (hotspot 98C of 110C, fan 1,972 of 3,000 RPM); that `-ub 1024` was not measured and why; the serving recipe as the exact `podman run` argv plus `bin/llama-rdna start|stop|status|switch`; what the quality check was and was not (5 greedy prompts, chat path only, no tool calls); and the 3 pinned risks (fork pinned to llama.cpp `919794500`, digest `sha256:55f08a93...`, release `v18-919794500-r366`).
+Add one dated entry, `## 2026-11-26: the patched llama-server on the 27b`, newest at the bottom, in the file's own symptom, diagnosis, fix voice. It follows `~/.claude/reference/writing-style.md`: no em dashes, digits for numbers. It carries:
+- **The 3-arm table** (A ollama Vulkan, B stock llama-server, C rdna-boosts) with the spread figures, plus the sweep's 27b table (`-ub` 512 to 8192, `rocm-7.14.1`, MTP depth, mtp-vocab, and D, llama.cpp-rdna3).
+- **The 27b result:** prefill 5.3x, and ollama's crash at about 15k tokens (`vk::Queue::submit: ErrorDeviceLost`).
+- **The serving recipe:** the exact `podman run` argv from T232, with its 4 tuned flags and why each is there, plus `bin/llama-rdna start|stop|status|switch`. Measured: 1,239 to 1,244 tok/s prefill at 7.5k, 1,097 at 30k, decode 75 to 80, 128 on repetitive text, about 20.5 GiB on the card.
+- **The MTP-only decision:** the README combo hung on 10.2 (56 tok/s once, then over 340 s on the identical second request), and ran on `rocm-7.14.1` at 68 ordinary and 136 repetitive.
+- **The draft-depth trap:** below 3, `--spec-draft-n-min-adaptive` must match `--spec-draft-n-max`.
+- **The ROCm line:** `rocm-7.14.1` ties 10.2 and is the maintainer's pick for speculative decoding. Give its pinned tag and digest.
+- **Restart variance:** the 5 fresh starts agreed within 1%, so this card shows none of issue #368's two-state behaviour.
+- **Issue #373:** a gfx1100 MTP regression since r353, still in r366, so our MTP decode is probably about 3 to 4% low. Watch for the fix release.
+- **Power and heat:** every C arm sits at the 290 W cap, so its gains are what 291 W buys. Hotspot peaked at 98C of 110C in the first spike and at 84 to 96C in the sweep, with no drift from start to end.
+- **The fallback:** D, llama.cpp-rdna3 on Vulkan. It ties C only with a q4_0 KV cache (with q8_0 its prefill drops to 131) and is rebuilt from `sweep/scripts/D-Containerfile`, commit `40e0958e5103369ee67ccec4e23824d191cde761`.
+- **What the quality check was and was not:** only 5 greedy prompts, chat path only, no tool calls, no KL check until Q12.
+- **The pinned risks:** the fork is pinned to llama.cpp `919794500`, release `v18-919794500-r366`, and image ID `sha256:2074100bb502...`.
 
 **Acceptance criteria**
 
@@ -1089,19 +1114,20 @@ Add one dated entry, `## 2026-11-26: the patched llama-server on the 27b`, newes
 Scenario: the entry exists and is complete
   Given docs/devs/debugging-ollama.md
   When it is read
-  Then the new entry has the table, the argv, the 6 caveats named above, and links to planning/rdna-boosts-research-2026-11.md
+  Then the new entry has both tables, the argv with a reason for each tuned flag, every item in the list above, and links to planning/rdna-boosts-research-2026-11.md and its sweep/results-sweep.md
 
 Scenario: the doc linters pass
   When `pre-commit run --files docs/devs/debugging-ollama.md` runs
   Then every hook passes, and the file contains no em dash added by this entry
 
 Scenario: every number matches its source
-  Then each figure in the entry equals the one in results.md
+  Then each figure in the entry equals the one in results.md or sweep/results-sweep.md, and a figure the 2 files give differently takes the sweep's, marked as the sweep's
 ```
 Spec file: none (documentation; `bin/lint-gherkin-docs` and the hook are the checks)
 
 **Stop and report if:**
-- `-ub 1024` rows have been measured by Q12 by the time this card runs: leave them to Q12's findings file and link it; do not invent them.
+- Q12's KL check has run by the time this card runs: link its findings file for the quality result; do not restate or invent its numbers.
+- The research report and `sweep/results-sweep.md` disagree on a figure beyond rounding: report which, do not average.
 - The pre-commit hook rejects a table row width: reflow, do not drop the row.
 
 ---
@@ -1114,7 +1140,7 @@ Spec file: none (documentation; `bin/lint-gherkin-docs` and the hook are the che
 **Shared-file wiring:** `docs/users/configuration.md`: no new variable is introduced, only note under `LAIN_PROVIDER` that `llama-server` is a valid value; `docs/users/commands.md`: if it lists `--provider` values, add `llama-server`
 **Reachable from:** deferred: documentation, linked from the providers README
 
-Covers: what it is for (the 27b, long prompts, MTP decode), when to leave ollama as is; start with `bin/llama-rdna start`, run `lain chat --provider llama-server`, summarizer follows by default; `--api-base`; that one model is served and `--model` is only a label; that `--num-ctx` is fixed by the server's launch flags; that the window is read from the server; that ollama and the container may or may not share the card per T221; what is not supported (`--effort`, `keep_alive`, per-request `num_batch`); the pinned fork risk.
+Covers: what it is for (the 27b, long prompts, MTP decode), when to leave ollama as is; start with `bin/llama-rdna start`, run `lain chat --provider llama-server`, summarizer follows by default; `--api-base`; that one model is served and `--model` is only a label; that `--num-ctx` is fixed by the server's launch flags; that the window is read from the server; that ollama and the container may or may not share the card per T221; what is not supported (`--effort`, `keep_alive`, per-request `num_batch`); that the batch size and the MTP draft settings are fixed in the launcher (linking T237's entry for why), not chat flags; the pinned fork risk.
 
 **Acceptance criteria**
 
@@ -1144,7 +1170,7 @@ Spec file: none (documentation)
 
 Depends on T232 only for `lib/lain/llama_rdna.rb`, the namespace file this class sits under.
 
-Measured baselines the default limit comes from: the desktop holds about 1.8 GiB; the 27b with MTP needs 19.3 GiB of 24. A start with more than the default limit of 4096 MiB already used cannot fit, so the gate refuses rather than letting the container fail mid-load or ollama thrash.
+Measured baselines the default limit comes from (`mem_info_vram_used` reads the whole card, desktop included): the desktop holds about 1.8 GiB, and the card reads 20,278 to 20,657 MiB used with T232's config loaded (`sweep/summary-table.md`, the `C102-best` rows), so the container itself takes about 18.8 GiB of the 24,560 MiB total. With 4096 MiB already used, 20,464 MiB is left, about 1.6 GiB above that need. With more used, the load cannot be trusted to fit, so the gate refuses rather than letting the container fail mid-load or ollama thrash. `-ub 2048` cost 0.8 GiB over the first spike's `-ub 512`, so a later change to `-ub` or the draft depth must recheck this margin.
 
 **Acceptance criteria**
 
@@ -1199,11 +1225,11 @@ end
 
 **Depends on:** every stage L card (`cards-L.md`, T219 to T239); the checks below lean on T221 (how to alternate the servers), T228 (the served window), T230 (the chat's sampler and window), T233 (`bin/llama-rdna start|stop|status`) and T234 (`switch`, or its `dropped per T221` log line)
 **Files:** none; findings go to planning/qa-findings-rdna-boosts.md
-**Reuse:** `bin/qa-lain bench record TASKFILE --out DIR --n N --provider P --api-base URL --temperature 0 --seed 42` (docs/devs/qa-lain.md), `bin/qa-lain bench variance DIRS` (Bench::Variance), `bin/qa-lain bench arms FIXTURE --provider P` with a fixture from `spec/fixtures/arms/tasks.yml` and its graders (`Bench::ArmTasks`, `Lain::Compare`), `bin/llama-rdna start|stop|status|switch`, `bin/box-state --guard`, `bin/bench-ollama-gpu`, the research's `scripts/rdna_session.sh` for the `-ub 1024` rows
+**Reuse:** `bin/qa-lain bench record TASKFILE --out DIR --n N --provider P --api-base URL --temperature 0 --seed 42` (docs/devs/qa-lain.md), `bin/qa-lain bench variance DIRS` (Bench::Variance), `bin/qa-lain bench arms FIXTURE --provider P` with a fixture from `spec/fixtures/arms/tasks.yml` and its graders (`Bench::ArmTasks`, `Lain::Compare`), `bin/llama-rdna start|stop|status|switch`, `bin/box-state --guard`, `bin/bench-ollama-gpu`; for the KL check, `/app/llama perplexity` inside the pinned image (`podman run --entrypoint /app/llama <IMAGE> perplexity --help` lists `--kl-divergence-base` and `--kl-divergence`; verified present 2026-11-26) and the method of llama.cpp-rdna3's README (`llama-perplexity --kl-divergence` against the original build)
 **Shared-file wiring:** none
 **Reachable from:** deferred: a QA gate; its verdict decides whether the main session proposes any daily use of `--provider llama-server`
 
-The brief calls it `lain bench`; the binary is `bin/qa-lain bench`. This gate answers the research's open questions "does C+MTP match A on lain's bench tasks, beyond 5 prompts" and "does `-ub 1024` change B or C". It never switches a default.
+The brief calls it `lain bench`; the binary is `bin/qa-lain bench`. This gate answers the research's 2 quality questions, in this order: "does C match a stock build under `llama-perplexity --kl-divergence`", then "does C+MTP match A on lain's bench tasks, beyond 5 prompts". The `-ub` question is closed: the 2026-11-26 sweep measured 1024 to 8192 on a quiet box, and T232 carries the result. The gate never switches a default.
 
 **Acceptance criteria**
 
@@ -1212,6 +1238,11 @@ Scenario: the box is quiet before any timing
   Given `cat ~/.local/state/lain/locks/suite.lock` is empty, `bin/box-state --guard` exits 0, and ollama has no model resident
   When the gate begins
   Then it proceeds; otherwise it waits and records the wait
+
+Scenario: the patched numerics match a stock build
+  Given a stock upstream llama.cpp at the fork's base commit 919794500, the same 27b blob, -c 32768 -ctk q8_0 -ctv q8_0 -fa on, and a fixed local text of at least 20 chunks (docs/devs/*.md concatenated in sorted order, so nothing is downloaded)
+  When the stock build writes --kl-divergence-base logits and the pinned image's /app/llama perplexity runs --kl-divergence against them with -b 2048 -ub 2048
+  Then findings records the stock build's exact commit and how it was built, the mean and 99th-percentile KL, the same-top-token rate, and both perplexities, and compares the mean KL with llama.cpp-rdna3's published 0.0017 to 0.0023 for a half-float path
 
 Scenario: quality, A against C, on the same tasks
   Given the same task file and the same n, temperature 0 and seed 42
@@ -1226,13 +1257,8 @@ Scenario: tool calling, the research never tested it
 Scenario: speed in lain's own terms
   Then findings records per arm the median time to first token and tokens per second for turns of about 2k, 8k and 20k prompt tokens taken from the journals' turn records, and says whether 20k completed on A (the research saw ollama fail near 15k)
 
-Scenario: the unmeasured rows
-  Given no suite is running at the start and at the end of each session
-  When -ub 1024 is run for B and C on the 27b with the research's drivers
-  Then findings records the rows, or states which attempt a suite load invalidated
-
 Scenario: the verdict
-  Then findings ends with one line per question: quality no worse than A within the grader's resolution, yes or no; tool calls no worse, yes or no; speed gain over A, as a ratio per prompt size; recommendation to the main session (adopt for the 27b, keep as opt-in, or drop)
+  Then findings ends with one line per question: KL against stock, the mean and whether it is under 0.01; quality no worse than A within the grader's resolution, yes or no; tool calls no worse, yes or no; speed gain over A, as a ratio per prompt size; recommendation to the main session (adopt for the 27b, keep as opt-in, or drop)
 ```
 Spec file: none (manual QA; evidence is the findings file, the recorded journals under `$XDG_STATE_HOME/lain/bench/`, and the command lines used)
 
@@ -1241,5 +1267,8 @@ Spec file: none (manual QA; evidence is the findings file, the recorded journals
 - The graders pass fewer than 3 of the tasks on A itself: the task file is too hard to separate the arms; say so, do not report a tie as parity.
 - Tool calls on C come back as text in `content` or unparsed (T223's stop condition): this is a finding, report it before any speed figure.
 - The run needs ollama stopped rather than unloaded (T221's verdict): ask; never stop ollama if a chat session of the human's is attached.
+- No stock build at `919794500` runs without host ROCm: build upstream's Vulkan backend at that commit in a container, as the sweep built D (`sweep/scripts/D-Containerfile` is the pattern: Mesa RADV, `glslc`, cmake, `podman build --memory=5g`). A stock build at another commit is a weaker check; if you use one, record the gap, never call it a match.
+- The mean KL is over 0.01, or the top-token rate is under 99%: that is a quality finding. Stop before the bench rows, report, and do not test llama.cpp-rdna3 in this gate. Its q4_0 KV cache would need its own KL check against q8_0, as a separate follow-up.
+- A new fork release fixes issue #373 (the gfx1100 MTP regression) before this gate runs: still run the pinned r366 image, and note the release, because every T232 figure is from r366.
 
 ---

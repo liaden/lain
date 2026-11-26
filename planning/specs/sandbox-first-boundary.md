@@ -108,7 +108,7 @@ Settled at assembly:
 - After stage 4b a native macOS chat refuses bash with a hint to `bin/lain-vm up` (Lima is a hard dependency, ruling 2026-11-26).
 - T193 removes the composed-read auto-allow that `--exec docker` calls use, so it waits on the Docker decision (Q8).
 - Where cards of 2 boundary stages edit the same file, the earlier stage's card goes first (T72 before T118, T29 and T97 before T136), so a stage's gate never waits on a later stage.
-- Stage L: ollama stays the default local server. The new provider is chosen with `--provider llama-server` (and `--summarizer-provider`), not a config verb, because `roles` takes only a model; `bin/llama-rdna` is a thin script over a specced `Container` class; the container runs MTP alone (the combined MTP and n-gram flags hung); nothing needs root.
+- Stage L: ollama stays the default local server. The new provider is chosen with `--provider llama-server` (and `--summarizer-provider`), not a config verb, because `roles` takes only a model; `bin/llama-rdna` is a thin script over a specced `Container` class; the container runs the sweep's best config (`-ub 2048`, MTP alone at draft depth 5 with `--spec-draft-mtp-vocab 65536`) from the release-pinned `server-rocm-10.2-v18-919794500-r366` tag; the combined MTP and n-gram flags hung on 10.2 and lost 15% of ordinary decode on 7.14.1; nothing needs root.
 
 ## Rejected options
 
@@ -126,7 +126,7 @@ Settled at assembly:
 - A per-call cgroup scope for every bash call in stage 0a: 7 ms each doubles `bash_true_workspace`; 0a scopes only the suite.
 - Migrating `devices.rb`, `token_file.rb` and `frozen_load_path.rb` to `AtomicFile`: each has a reason in T22's allowlist.
 - Migrating old sessions instead of discarding: a reader of the old shape in every projection costs more than the files are worth.
-- For stage L, stock `llama-server` from ollama's bundle (decodes the 27b at 16 tok/s), ollama's ROCm build (30% slower, cannot start the 27b), vllm-radiance, and building the fork from source (needs host ROCm): all measured or ruled out in `planning/rdna-boosts-research-2026-11.md`.
+- For stage L, stock `llama-server` from ollama's bundle (decodes the 27b at 16 tok/s), ollama's ROCm build (30% slower, cannot start the 27b), vllm-radiance, building the fork from source (needs host ROCm), `-ub 8192`, MTP depth 1 or 2, `GGML_CUDA_RMS_NORM_VEC=1`, and llama.cpp-rdna3 as the main server (ties C only with a q4_0 KV cache; kept as the fallback if C fails Q12's KL check): all measured or ruled out in `planning/rdna-boosts-research-2026-11.md` and its `sweep/results-sweep.md`.
 - Capability verbs as the boundary: raw bash is 22.6% of calls and 34% of parks (`verbs-and-scope.md`). A separate census of spawn and network sites: T60's named spawn allowlist and T179's threat-model specs cover it.
 - Deleting `Exec::Docker`, `Shell::Parse`, `Pipeline`, `Shell::Verdict` or `ConfineToScope`'s Reach in stage 4b: Docker, the thin parser and the term arm still need them.
 
@@ -181,7 +181,7 @@ flowchart LR
 | Q6 | `cards-3-4.md` | T207 | old sessions discarded with a date the user names |
 | Q11 | `cards-3-4.md` | Q3 | the 4 tripwire marks' recall on planted injections, after importing and reading CaMeL, AgentDojo and Greshake et al. |
 | Q10 | `cards-3-4.md` | every 4b and 4c card | the rewritten QA scenarios run once |
-| Q12 | `cards-L.md` | every stage L card | the patched 27b with MTP against ollama on lain's bench tasks, tool calls included, before any daily use; `-ub 1024` re-run on a quiet box |
+| Q12 | `cards-L.md` | every stage L card | the patched 27b with MTP against ollama on lain's bench tasks, tool calls included, before any daily use; first a KL-divergence check of the patched build against stock llama.cpp at `919794500` |
 
 The manual passes are light on purpose: each runs `/manual-qa` over only the scenarios its stage edited, plus the named checks.
 
