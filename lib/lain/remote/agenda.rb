@@ -273,14 +273,17 @@ module Lain
 
         # @param paths [Paths]
         # @param root [String] the project root whose session journals hold the gates
-        def initialize(paths:, root:)
+        # @param memo [CLI::SessionJournals::Memo] keeps each closed journal's reading between sweeps
+        def initialize(paths:, root:, memo: CLI::SessionJournals::Memo.new)
           @paths = paths
           @root = root
+          @memo = memo
         end
 
         # @return [Enumerator<Row>] every parked or held gate, oldest first within a partition
         def each(&block)
-          records = CLI::SessionJournals.of(@paths, @root, types: TYPES, damage: CLI::SessionJournals::Tolerate).to_a
+          records = CLI::SessionJournals.of(@paths, @root, types: TYPES, damage: CLI::SessionJournals::Tolerate,
+                                                           memo: @memo).to_a
           waits = waits(records)
           first = first_decided(records)
           queue = Epic::SignoffQueue.from_journal(records)

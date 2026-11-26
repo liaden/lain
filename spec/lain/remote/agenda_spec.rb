@@ -213,6 +213,18 @@ RSpec.describe Lain::Remote::Agenda do
       gates.deny(digest_a, reason: "no")
       expect(gates.each.to_a).to be_empty
     end
+
+    # The phone surface sweeps 4 times a second; reading a project's whole
+    # history on every sweep held a core for the life of an idle chat.
+    it "reads a closed journal once however often the agenda is swept" do
+      defer_wave
+      reads = 0
+      allow(File).to(receive(:foreach).and_wrap_original { |original, *args| (reads += 1) && original.call(*args) })
+      gates.each.to_a
+      first = reads
+
+      expect { 2.times { gates.each.to_a } }.not_to(change { reads }.from(first))
+    end
   end
 
   describe "when a gate was asked" do

@@ -16,7 +16,7 @@ module Lain
     # == The five clauses
     #
     # 1. EVERY `.ndjson` in the directory, ephemeral `.btw` sessions INCLUDED --
-    #    unlike {CLI::Sessions}' default listing. A gate decided during a
+    #    unlike `CLI::Sessions`' default listing. A gate decided during a
     #    `--btw` session is still decided, and dropping a record is unsafe in
     #    BOTH directions: a lost terminal decision leaves an answered item
     #    parked, a lost deferral reads as drained. There is no single-file
@@ -181,12 +181,50 @@ module Lain
       # "could not be parsed" would hunt for torn bytes that are not there.
       Tally = Data.define(:files, :lines, :records, :unreadable, :misfiled)
 
+      # Each file is read afresh: right for a one-shot command, which reads once.
+      module Unmemoized
+        def self.reading(_path, _types) = yield
+
+        def self.keep(_paths) = nil
+      end
+
+      # For a reader that walks the same directory again and again. A closed
+      # journal never changes, so its reading is kept until the file's device,
+      # inode, size or mtime moves. The stamp is taken BEFORE the read, so a
+      # write that lands during it makes the next walk read the file again.
+      class Memo
+        def initialize
+          @kept = {}
+        end
+
+        # @param path [String] the journal
+        # @param types [Array<String>] the reader's kept types, part of the key
+        # @yieldreturn [Object] the file's reading, kept against its stamp
+        def reading(path, types)
+          stamp = stamp_of(path)
+          kept = @kept[[path, types]]
+          return kept.last if kept&.first == stamp
+
+          yield.tap { |read| @kept[[path, types]] = [stamp, read] }
+        end
+
+        # @param paths [Array<String>] the journals the directory holds now
+        def keep(paths) = @kept.select! { |(path, _types), _| paths.include?(path) }
+
+        private
+
+        def stamp_of(path) = File.stat(path).then { [_1.dev, _1.ino, _1.size, _1.mtime.to_r] }
+      end
+
       # @param paths [Paths]
       # @param root [String] the project root
       # @param types [Array<String>] the journal discriminators to keep
       # @param damage [#call] see {#initialize}
+      # @param memo [Unmemoized, Memo] see {#initialize}
       # @return [SessionJournals] over the directory the root's sessions are filed in
-      def self.of(paths, root, types:, damage: Refuse) = new(dirs: paths.filing_dir(root:), types:, damage:)
+      def self.of(paths, root, types:, damage: Refuse, memo: Unmemoized)
+        new(dirs: paths.filing_dir(root:), types:, damage:, memo:)
+      end
 
       # @param dirs [String, Array<String>] the session directory, or every
       #   directory to fold, already resolved -- this object does no `Paths`
@@ -197,10 +235,13 @@ module Lain
       #   materialization above unbounded.
       # @param damage [#call] handed each {Torn} line and {Misfiled} record;
       #   {Refuse} unless this reader only reports
-      def initialize(dirs:, types:, damage: Refuse)
+      # @param memo [Unmemoized, Memo] a {Memo} that outlives this walk, for a
+      #   reader that sweeps; damage in a kept reading was judged when it was read
+      def initialize(dirs:, types:, damage: Refuse, memo: Unmemoized)
         @dirs = Array(dirs)
         @types = types
         @damage = damage
+        @memo = memo
       end
 
       # Public because a report that prints a fold has to say where the fold
@@ -236,7 +277,13 @@ module Lain
       Reading = Data.define(:records, :lines, :unreadable, :misfiled)
       private_constant :Reading
 
-      def readings = @readings ||= files.map { |path| reading_of(path) }
+      def readings = @readings ||= files.map { |path| remembered(path) }.tap { @memo.keep(files) }
+
+      def remembered(path)
+        @memo.reading(path, @types) { reading_of(path) }
+      rescue SystemCallError => e
+        raise Unreadable.io(path, e)
+      end
 
       # Ordered by `ts` ascending with the position in the concatenation
       # breaking ties, because `sort_by` is NOT stable and this walk must be a

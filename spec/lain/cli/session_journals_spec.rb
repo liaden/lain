@@ -488,4 +488,57 @@ RSpec.describe Lain::CLI::SessionJournals do
       expect(journals.tally).to have_attributes(files: 0, lines: 0, records: 0, unreadable: 0)
     end
   end
+
+  # A long-lived reader (the phone agenda sweeps 4 times a second) walks the
+  # same closed journals over and over; the memo keeps each file's reading
+  # until the file itself changes.
+  describe "with a memo" do
+    let(:memo) { described_class::Memo.new }
+
+    def walk = described_class.new(dirs: @dir, types:, memo:).map { |r| r["id"] }
+
+    before do
+      write("20260728T090000-1.ndjson", [record(type: "gate_decision", at: "2026-07-28T09:00:00Z", id: "a")])
+    end
+
+    it "does not read an unchanged journal a second time" do
+      reads = 0
+      allow(File).to(receive(:foreach).and_wrap_original { |original, *args| (reads += 1) && original.call(*args) })
+      walk
+      first = reads
+
+      expect { 2.times { walk } }.not_to(change { reads }.from(first))
+    end
+
+    it "reads a journal again once it has grown" do
+      walk
+      File.write(File.join(@dir, "20260728T090000-1.ndjson"),
+                 "#{record(type: "gate_decision", at: "2026-07-28T09:00:01Z", id: "b")}\n", mode: "a")
+
+      expect(walk).to eq(%w[a b])
+    end
+
+    it "reads a journal again once it has been replaced by another file" do
+      walk
+      path = File.join(@dir, "20260728T090000-1.ndjson")
+      File.rename(path, "#{path}.old")
+      write("20260728T090000-1.ndjson", [record(type: "gate_decision", at: "2026-07-28T09:00:00Z", id: "z")])
+
+      expect(walk).to eq(%w[z])
+    end
+
+    it "drops a journal that has gone" do
+      write("20260728T090000-2.ndjson", [record(type: "gate_decision", at: "2026-07-28T09:00:01Z", id: "b")])
+      walk
+      File.delete(File.join(@dir, "20260728T090000-2.ndjson"))
+
+      expect(walk).to eq(%w[a])
+    end
+
+    it "keeps one reading per type list, so 2 readers cannot hand each other their records" do
+      walk
+
+      expect(described_class.new(dirs: @dir, types: %w[turn], memo:).to_a).to be_empty
+    end
+  end
 end
