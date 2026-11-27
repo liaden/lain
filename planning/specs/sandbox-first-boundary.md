@@ -1,6 +1,7 @@
 # Sandbox-first boundary and the local 27b server: fixes, recording, the sandbox arm, the ladder's removal
 
-status: draft
+status: in-progress
+base: 353d8f913aee71b11b52f1430039cd03ead8eef0
 commit-mode: orchestrator-commits
 language: ruby, rust (cards in `crates/lain-fence` and `ext/lain` say so)
 panel: Linus Torvalds, Jeremy Evans, Sandi Metz, Richard Schneeman, Aaron Patterson; add Raph Levien and Andrew Gallant for a card that touches Rust
