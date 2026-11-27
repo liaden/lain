@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "ipaddr"
 require "uri"
 
 module Lain
@@ -75,10 +74,10 @@ module Lain
         #
         # Loopback in every spelling, because they are all one server: the name
         # `localhost` and RFC 6761's subdomains of it, a trailing-dot FQDN, any
-        # address in 127.0.0.0/8, `::1`, and the IPv4-mapped forms
-        # {IPAddr#loopback?} folds in. Also the UNSPECIFIED address, `0.0.0.0`
-        # and `::`: `#loopback?` answers false for it, but as a destination it
-        # means this host and a bind-all base is a thing operators write.
+        # address in 127.0.0.0/8, `::1`, and the IPv4-mapped forms of those
+        # ({AddressClass} narrows a mapped address first). Also the UNSPECIFIED
+        # address, `0.0.0.0` and `::`: it is not loopback, but as a destination
+        # it means this host and a bind-all base is a thing operators write.
         #
         # A hostname is never RESOLVED to decide this. `myollama` in `/etc/hosts`
         # pointing at 127.0.0.1 reads as hosted, deliberately: a DNS lookup on
@@ -126,15 +125,11 @@ module Lain
         end
         private_class_method :local_host?
 
-        # A hostname that is not an address at all is not loopback BY ADDRESS --
-        # {LOOPBACK_NAMES} has already had its say by the time this is asked.
-        # `to_i.zero?` is the unspecified address in both families, which
-        # {IPAddr#loopback?} does not cover.
+        # Unspecified as a destination means this host, which covers all of 0.0.0.0/8.
         # @return [Boolean]
         def loopback_address?(host)
-          address = IPAddr.new(host)
-          address.loopback? || address.to_i.zero?
-        rescue IPAddr::InvalidAddressError
+          %i[loopback unspecified].include?(AddressClass.of(host))
+        rescue ArgumentError
           false
         end
         private_class_method :loopback_address?
