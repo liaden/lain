@@ -228,11 +228,8 @@ module Lain
         end
 
         def linked(dot, top)
-          pointer = File.read(dot)[/\Agitdir:\s*(.+?)\s*\z/m, 1]
-          return unless pointer
-
-          gitdir = File.absolute_path(pointer, top)
-          return unless @stat.directory?(gitdir)
+          gitdir = Isolation::GitPointer.target(dot)
+          return unless gitdir && @stat.directory?(gitdir)
 
           common = File.join(gitdir, "commondir")
           [gitdir, exist?(common) ? File.absolute_path(File.read(common).strip, gitdir) : gitdir, top]

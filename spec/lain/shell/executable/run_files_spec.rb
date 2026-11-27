@@ -357,6 +357,20 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(git_in(File.join(root, "wt"), "status")).to have_attributes(klass: :unresolved)
     end
 
+    it "reads a CRLF pointer as it reads an LF one" do
+      dir, common = worktree("wt")
+      File.write(File.join(dir, ".git"), "gitdir: #{File.join(common, "worktrees/wt")}\r\n")
+
+      expect(git_in(dir, "status").run_files.map(&:path)).to include(File.join(common, "config"))
+    end
+
+    it "is :unresolved for a pointer spelling git refuses" do
+      dir, common = worktree("wt")
+      File.write(File.join(dir, ".git"), "gitdir:#{File.join(common, "worktrees/wt")}\n")
+
+      expect(git_in(dir, "status")).to have_attributes(klass: :unresolved)
+    end
+
     it "never walks past a .git file into a parent repository" do
       touch(".git/config")
       FileUtils.mkdir_p(File.join(root, "sub"))
