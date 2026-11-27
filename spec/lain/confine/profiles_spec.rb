@@ -1818,6 +1818,41 @@ RSpec.describe Lain::Confine::Profiles do
         expect(granted.flatten).not_to include(ENV.fetch("GIT_CONFIG_GLOBAL"))
       end
 
+      describe "the system config and an empty global, read the way git does" do
+        let(:system_file) { write(File.join(elsewhere, "system.gitconfig"), "") }
+
+        before { ENV["GIT_CONFIG_SYSTEM"] = system_file }
+
+        after { ENV.delete("GIT_CONFIG_SYSTEM") }
+
+        %w[0 false no].each do |value|
+          it "still grants the system config when GIT_CONFIG_NOSYSTEM is #{value}", :seam do
+            with_env("GIT_CONFIG_NOSYSTEM" => value) { expect(granted).to all(include(system_file)) }
+          end
+        end
+
+        it "grants no system config when GIT_CONFIG_NOSYSTEM is 1", :seam do
+          with_env("GIT_CONFIG_NOSYSTEM" => "1") { expect(granted.flatten).not_to include(system_file) }
+        end
+
+        it "watches no file for an empty GIT_CONFIG_GLOBAL, so a change to the cwd does not rebuild", :seam do
+          asks = []
+          allow(Open3).to receive(:capture2).and_wrap_original do |original, *args, **opts|
+            asks << args
+            original.call(*args, **opts)
+          end
+          with_env("GIT_CONFIG_GLOBAL" => "") do
+            Dir.chdir(elsewhere) do
+              workspace.for(request(ruling("auto")))
+              File.utime(Time.at(1), Time.at(1), elsewhere)
+              workspace.for(request(ruling("auto")))
+            end
+          end
+
+          expect(asks.count { _1.include?("rev-parse") }).to eq(1)
+        end
+      end
+
       it "grants nothing for a config file that is not there, nor for a directory", :seam do
         ENV["GIT_CONFIG_GLOBAL"] = File.join(elsewhere, "absent")
         absent = granted.flatten

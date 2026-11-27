@@ -859,9 +859,14 @@ module Lain
 
         # Where git looks for its global and system config, read from the env git is run with.
         def standard_configs(env)
-          system = env["GIT_CONFIG_NOSYSTEM"] ? [] : [env.fetch("GIT_CONFIG_SYSTEM", "/etc/gitconfig")]
-          [*(env["GIT_CONFIG_GLOBAL"] ? [env["GIT_CONFIG_GLOBAL"]] : user_configs(env)), *system]
-            .map { File.expand_path(_1) }
+          system = GitEnv.set?(env["GIT_CONFIG_NOSYSTEM"]) ? [] : [env.fetch("GIT_CONFIG_SYSTEM", "/etc/gitconfig")]
+          [*global_configs(env), *system].map { File.expand_path(_1) }
+        end
+
+        # An empty GIT_CONFIG_GLOBAL is no file, not the cwd that expand_path would make of it.
+        def global_configs(env)
+          global = env["GIT_CONFIG_GLOBAL"]
+          global.nil? ? user_configs(env) : [global].reject(&:empty?)
         end
 
         def user_configs(env)
