@@ -339,7 +339,7 @@ module Lain
 
         def initialize(dir, shell_out_factory:)
           @dir = dir
-          @checkout = WalkedCheckout.of(dir, shell_out_factory:)
+          @checkout = rebase_checkout(dir, shell_out_factory)
         end
 
         def head = run!("rev-parse", "HEAD")
@@ -417,6 +417,10 @@ module Lain
         end
 
         private
+
+        def rebase_checkout(dir, shell_out_factory)
+          WalkedCheckout.landing(dir, identity: GitIdentity.lazy(dir, shell_out_factory:), shell_out_factory:)
+        end
 
         def conflicts_in(shell, tip)
           paths = conflicted

@@ -133,6 +133,56 @@ RSpec.describe Lain::Isolation::SelfSync, :seam do
     end
   end
 
+  describe "a global git config that signs commits and sets rebase and merge behavior" do
+    let(:global_marker) { File.join(@root, "global-hook-ran") }
+
+    before { %w[core.hooksPath commit.gpgsign].each { |key| git(@repo, "config", "--unset", key) } }
+
+    it "rebases as it would with none, the rewritten commit unsigned and under the repository's identity" do
+      commit(tree, "work.txt", "c1\n")
+      tip = commit(@repo, "notes.txt", "tip moved\n")
+
+      result = IsolatedGitConfig.hostile(path_for_marker: global_marker) { synced }
+
+      expect([result.outcome, git(tree, "rev-parse", "HEAD^"), git(tree, "rev-list", "--merges", "HEAD"),
+              git(tree, "log", "-1", "--format=%an|%ae|%cn|%ce|%G?"), File.exist?(global_marker)])
+        .to eq([:synced, tip, "", "Test|test@example.com|Test|test@example.com|N", false])
+    end
+  end
+
+  describe "a worker in a clone lain cut" do
+    let(:global_marker) { File.join(@root, "global-hook-ran") }
+    let(:clone_backend) { Lain::CLI::IsolationBackend.resolve("worktree", root: @repo) }
+    let(:lease) { @lease = clone_backend.acquire("worker-1") }
+    let(:base) { Lain::Isolation::WorkingBranch.checked_out(repo_root: @repo) }
+
+    before do
+      %w[core.hooksPath commit.gpgsign].each { |key| git(@repo, "config", "--unset", key) }
+      git(@repo, "config", "user.name", "Pinned")
+      git(@repo, "config", "user.email", "pinned@example.test")
+    end
+
+    it "rebases under the repository's identity and no signing, whatever the global config says" do
+      commit(tree, "work.txt", "c1\n")
+      commit(@repo, "notes.txt", "tip moved\n")
+
+      result = IsolatedGitConfig.hostile(path_for_marker: global_marker) { synced }
+
+      expect([result.outcome, git(tree, "log", "-1", "--format=%cn|%ce|%G?"), File.exist?(global_marker)])
+        .to eq([:synced, "Pinned|pinned@example.test|N", false])
+    end
+
+    it "refuses a tampered clone with the guard's words" do
+      commit(tree, "work.txt", "c1\n")
+      commit(@repo, "notes.txt", "tip moved\n")
+      FileUtils.mkdir_p(File.join(tree, ".git", "modules"))
+
+      result = synced
+
+      expect([result.outcome, result.detail]).to match([:failed, include(Lain::Isolation::Clone::Tampered.refusal(["modules"]))])
+    end
+  end
+
   describe "a worker with nothing to rebase" do
     it "leaves a worker the tip has not moved under exactly where it is, anchoring nothing" do
       c1 = commit(tree, "work.txt", "c1\n")

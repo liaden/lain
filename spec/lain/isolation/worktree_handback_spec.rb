@@ -1528,4 +1528,34 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
       lease&.release
     end
   end
+
+  describe "#continue under a hostile global git config" do
+    let(:global_marker) { File.join(@root, "global-hook-ran") }
+    let(:project_marker) { File.join(@root, "project-hook-ran") }
+
+    before do
+      %w[core.hooksPath commit.gpgsign].each { |key| run_git(@repo_root, "config", "--unset", key) }
+      hook = File.join(@repo_root, ".git", "hooks", "pre-commit")
+      File.write(hook, "#!/bin/sh\ntouch #{project_marker}\n")
+      FileUtils.chmod(0o755, hook)
+    end
+
+    it "concludes the merge unsigned, as the repository's identity, running only the project hook" do
+      lease = backend.acquire("worker-1")
+      commit_in(lease.worker_env.cwd, "worker's line\n", "worker work")
+      commit_in(@repo_root, "parent's line\n", "parent work")
+      IsolatedGitConfig.hostile(path_for_marker: global_marker) do
+        conflicted = handback.call(lease, worker_id: "worker-1")
+        File.write(File.join(@repo_root, "README"), "reconciled\n")
+
+        outcome = handback.continue(conflicted.ref, worker_id: "worker-1")
+
+        expect([outcome.kind, run_git(@repo_root, "log", "-1", "--format=%an|%ae|%cn|%ce|%G?").strip,
+                File.exist?(global_marker), File.exist?(project_marker)])
+          .to eq([:merged, "Test|test@example.com|Test|test@example.com|N", false, true])
+      end
+    ensure
+      lease&.release
+    end
+  end
 end
