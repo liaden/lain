@@ -1463,7 +1463,12 @@ module Lain
           line = heard("human> ")
           return [unanswered, item] if line.nil?
 
-          typed(legible(line), item)
+          typed(signed(legible(line), line), item)
+        end
+
+        # `legible` returns a plain String, which forgets the producer that typed the line.
+        def signed(text, line)
+          line.respond_to?(:producer) ? Frontend::Intake::Typed.new(text, producer: line.producer) : text
         end
 
         # ONE read, and the one place this class decides a stream is over.
@@ -1628,12 +1633,20 @@ module Lain
         # caller would be the same branch with the reason left out.
         def drained(answering:, ended:)
           answer = ""
-          reading = drain_reader(-> { answer = ended })
+          producer = nil
+          reading = drain_reader(-> { answer = ended }, ->(line) { producer = producer_of(line) })
           @tty.drain_inbox(@inbox, answering:, reader: reading, gesture: drain_gesture, held: @held.call) do |typed|
             answer = typed
           end
-          [answer, answering]
+          [signed_by(answer, producer), answering]
         end
+
+        # The drain renders the line into a document, so the producer is kept beside it and put back on that.
+        def signed_by(answer, producer)
+          producer && answer.respond_to?(:signed_by) ? answer.signed_by(producer) : answer
+        end
+
+        def producer_of(line) = line.respond_to?(:producer) ? line.producer : nil
 
         # Per drain, because the editor binds late and can go away mid-session.
         def drain_gesture
@@ -1657,10 +1670,10 @@ module Lain
         # cost: a mistyped command reaching the model as a considered reply is
         # unrecoverable, where a refusal is one retype. The inline prompt keeps
         # the opposite rule, and {#typed} records why.
-        def drain_reader(on_eof)
+        def drain_reader(on_eof, on_line)
           lambda do |prompt|
             Enumerator.produce { heard(prompt) }
-                      .lazy.filter_map { |line| answerable_or_eof(line, on_eof) }.first
+                      .lazy.filter_map { |line| answerable_or_eof(line, on_eof)&.tap { on_line.call(line) } }.first
           end
         end
 

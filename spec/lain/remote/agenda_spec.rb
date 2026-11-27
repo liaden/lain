@@ -16,9 +16,9 @@ module AgendaSpecSupport
       @before = before
     end
 
-    def deny(digest, reason: nil, answered_by: nil)
+    def deny(digest, reason: nil, answered_by: nil, surface: nil)
       @before.call(digest)
-      __getobj__.deny(digest, reason:, answered_by:)
+      __getobj__.deny(digest, reason:, answered_by:, surface:)
     end
   end
 
@@ -36,8 +36,14 @@ module AgendaSpecSupport
     end
 
     def each(&block) = @rows.each(&block)
-    def approve(digest, reason: nil, answered_by: nil) = @answers << [:approve, digest, reason, answered_by]
-    def deny(digest, reason: nil, answered_by: nil) = @answers << [:deny, digest, reason, answered_by]
+
+    def approve(digest, reason: nil, answered_by: nil, surface: nil)
+      @answers << [:approve, digest, reason, answered_by, surface]
+    end
+
+    def deny(digest, reason: nil, answered_by: nil, surface: nil)
+      @answers << [:deny, digest, reason, answered_by, surface]
+    end
   end
 end
 
@@ -396,6 +402,14 @@ RSpec.describe Lain::Remote::Agenda do
       expect(gate_records.last).to include("issue_id" => "b", "answered_by" => "remote:pixel")
     end
 
+    it "names the remote family on a gate answered from a device, beside the device's own name" do
+      defer_wave
+
+      agenda.answer(listed("GateQuestion").id, { "b" => Lain::Approval::Verdict::Deny.new }, surface: "remote:pixel")
+
+      expect(gate_records.last).to include("answered_by" => "remote:pixel", "surface" => "remote")
+    end
+
     it "approves a parked call as a human on the remote surface" do
       Sync do |task|
         pending = park(task)
@@ -464,6 +478,18 @@ RSpec.describe Lain::Remote::Agenda do
       expect(asked_journal.grep(Lain::Telemetry::QuestionAnswered).map(&:answered_by)).to eq(%w[remote:pixel remote])
     end
 
+    it "names the remote family on a question answered from a device" do
+      agenda.answer(listed("Question").id, "the parser crate", surface: "remote:pixel")
+
+      expect(asked_journal.grep(Lain::Telemetry::QuestionAnswered).map(&:surface)).to eq(%w[remote])
+    end
+
+    it "signs a question's answer with a producer that is deeply frozen" do
+      typed = Lain::Frontend::Intake::Typed.new("x", producer: described_class.family("remote:pixel"))
+
+      expect(Ractor.shareable?(typed)).to be(true)
+    end
+
     it "refuses an id it never minted" do
       expect { agenda.answer("nope", "x") }.to raise_error(ArgumentError, /nope/)
     end
@@ -490,7 +516,7 @@ RSpec.describe Lain::Remote::Agenda do
 
       expect(gated.answer(listed_in(gated, "GateQuestion").id, { "research" => Lain::Approval::Verdict::Approve.new },
                           surface: "remote:pixel")).to be(true)
-      expect(recording.answers).to eq([[:approve, "blake3:research", nil, "remote:pixel"]])
+      expect(recording.answers).to eq([[:approve, "blake3:research", nil, "remote:pixel", "remote"]])
     end
 
     it "approves only the newest revision of the stage, which supersedes the older" do

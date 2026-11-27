@@ -29,6 +29,23 @@ RSpec.describe Lain::Tools::AskHuman::Directory do
 
   # ---- Scenario: an answer reaches the asker that asked ---------------------
 
+  it "carries the very object that was typed to the asker, so a copy anywhere on the way drops its producer" do
+    Sync do
+      journal = []
+      parent = Lain::Dag::Factory.timeline(store:)
+                                 .commit(role: :user, content: [{ "type" => "text", "text" => "hi" }])
+      asker = Lain::Tools::AskHuman.new(parent:, journal:)
+      allow(asker).to receive(:reply).and_call_original
+      _registration, pending = asking(asker, "which file?")
+      typed = Lain::Frontend::Intake::Typed.new("config.rb", producer: "input_pane")
+
+      directory.reply(typed, pending.digest)
+
+      expect(asker).to have_received(:reply).with(equal(typed), pending.digest, answered_by: nil)
+      expect(journal.grep(Lain::Telemetry::QuestionAnswered).map(&:surface)).to eq(["input_pane"])
+    end
+  end
+
   it "routes an answer to the asker that asked it, leaving the other untouched" do
     Sync do
       one = build_asker

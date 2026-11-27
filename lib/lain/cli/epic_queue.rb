@@ -111,17 +111,18 @@ module Lain
       # @param digest [String] the artifact address to sign off
       # @param reason [String, nil] the human's rationale, journaled verbatim
       # @param answered_by [String] the surface the human answered on
+      # @param surface [String, nil] that surface's family, such as `remote` for `remote:pixel`
       # @return [String] the confirmation
       # @raise [UnknownDigest] naming the digest and listing the parked ones
-      def approve(digest, reason: nil, answered_by: HUMAN)
-        drain(digest, Lain::Approval::Verdict::Approve.new(note: reason), answered_by)
+      def approve(digest, reason: nil, answered_by: HUMAN, surface: nil)
+        drain(digest, Lain::Approval::Verdict::Approve.new(note: reason), answered_by, surface)
       end
 
       # A denial is terminal too: a refused artifact awaits nobody's sign-off
       # either, so it drains the partition exactly as an approval does.
       # @see #approve
-      def deny(digest, reason: nil, answered_by: HUMAN)
-        drain(digest, Lain::Approval::Verdict::Deny.new(note: reason), answered_by)
+      def deny(digest, reason: nil, answered_by: HUMAN, surface: nil)
+        drain(digest, Lain::Approval::Verdict::Deny.new(note: reason), answered_by, surface)
       end
 
       # Read afresh from the journals on each call, unlike the memoized fold the verbs use.
@@ -157,12 +158,12 @@ module Lain
         SessionJournals.new(dirs:, types:, damage:)
       end
 
-      def drain(digest, verdict, answered_by)
+      def drain(digest, verdict, answered_by, surface)
         digest = digest.to_s
         rows = review.find(digest)
         raise UnknownDigest, unknown_message(digest, approved: verdict.approved?) if rows.empty?
 
-        decisions = in_stage_order(rows).map { |row| row.terminal(verdict, answered_by:) }
+        decisions = in_stage_order(rows).map { |row| row.terminal(verdict, answered_by:, surface:) }
         advances = Advances.new(decisions) { epics }
         ensure_open!(decisions) if verdict.approved?
         confirmation(digest, decisions, append(decisions, advances))
@@ -316,12 +317,12 @@ module Lain
 
         def address = "#{item.artifact_digest}  (#{item.partition})"
 
-        def terminal(verdict, answered_by:)
+        def terminal(verdict, answered_by:, surface:)
           Lain::Epic::GateDecision.new(artifact_digest: item.artifact_digest, epic_slug: item.epic_slug,
                                        stage: item.stage, verdict:, answered_by:,
                                        policy: Lain::Epic::SignoffQueue::SIGNOFF_POLICY,
                                        latency: waited, evidence_digest: item.evidence_digest,
-                                       issue_id: item.issue_id, criteria_digest: item.criteria_digest)
+                                       issue_id: item.issue_id, criteria_digest: item.criteria_digest, surface:)
         end
 
         # `Lain::Epic`, spelled out: {CLI::Epic} is a sibling of this class, so a

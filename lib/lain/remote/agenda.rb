@@ -70,6 +70,10 @@ module Lain
          settled.reject { added_ids.include?(_1) }.freeze].freeze
       end
 
+      # @param surface [#to_s] who answered, such as `remote:pixel`
+      # @return [String] the family before the device's name, such as `remote`
+      def self.family(surface) = -surface.to_s.partition(":").first
+
       # @param id [String] an id this agenda minted
       # @param answer [Approval::Verdict::Base, Hash{String=>Approval::Verdict::Base}, String]
       #   a verdict for a call; a verdict, or one per issue id, for a gate; text for a question
@@ -201,7 +205,8 @@ module Lain
         # An older revision the desk already decided is nothing left to answer; only the newest must land.
         def settle(row, verdict, surface, required:)
           @gates.public_send(verdict.approved? ? :approve : :deny, row.digest, reason: verdict.note,
-                                                                               answered_by: surface)
+                                                                               answered_by: surface,
+                                                                               surface: Agenda.family(surface))
         rescue CLI::EpicQueue::UnknownDigest
           raise if required
         end
@@ -245,11 +250,16 @@ module Lain
         def sightings
           @replies.waiting.map do |asked|
             Sighting.new(key: [:question, asked.digest], build: ->(id) { item(id, asked) },
-                         route: ->(text, surface) { @replies.answer(text!(text), asked.digest, answered_by: surface) })
+                         route: ->(text, surface) { answer_question(text, asked, surface) })
           end
         end
 
         private
+
+        def answer_question(text, asked, surface)
+          typed = Frontend::Intake::Typed.new(text!(text), producer: Agenda.family(surface))
+          @replies.answer(typed, asked.digest, answered_by: surface)
+        end
 
         def text!(answer)
           return answer if answer.is_a?(String)
@@ -288,12 +298,12 @@ module Lain
         end
 
         # A fresh {CLI::EpicQueue} per answer: it reads its fold once per instance.
-        def approve(digest, reason: nil, answered_by: CLI::EpicQueue::HUMAN)
-          epic_queue.approve(digest, reason:, answered_by:)
+        def approve(digest, reason: nil, answered_by: CLI::EpicQueue::HUMAN, surface: nil)
+          epic_queue.approve(digest, reason:, answered_by:, surface:)
         end
 
-        def deny(digest, reason: nil, answered_by: CLI::EpicQueue::HUMAN)
-          epic_queue.deny(digest, reason:, answered_by:)
+        def deny(digest, reason: nil, answered_by: CLI::EpicQueue::HUMAN, surface: nil)
+          epic_queue.deny(digest, reason:, answered_by:, surface:)
         end
 
         private

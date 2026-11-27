@@ -913,7 +913,8 @@ module Lain
 
         @journal << Telemetry::QuestionAnswered.new(question: withheld(asked_text(pending.announcement)),
                                                     answer: withheld(text), requester: @agent,
-                                                    epic_slug: Lain.live(@epic_slug), answered_by:)
+                                                    epic_slug: Lain.live(@epic_slug), answered_by:,
+                                                    surface: answer.try(:producer))
       rescue StandardError
         nil
       end

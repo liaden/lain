@@ -169,6 +169,15 @@ RSpec.describe Lain::Question::AnswerSet do
       expect(described_class.new(questions: free_text, text: "  deny  ").render.words).to eq("  deny  ")
     end
 
+    it "keeps its words, summary and text when signed with the producer that typed it, and stays shareable" do
+      reply = described_class.new(questions: free_text, text: "deny").render
+      signed = reply.signed_by("input_pane")
+
+      expect([signed.producer, signed.words, signed.summary, signed.to_s, reply.producer])
+        .to eq(["input_pane", reply.words, reply.summary, reply.to_s, nil])
+      expect(Ractor.shareable?(signed)).to be(true)
+    end
+
     it "carries no words for a set nobody answered" do
       expect(described_class.new(questions: free_text).render.words).to eq("")
     end

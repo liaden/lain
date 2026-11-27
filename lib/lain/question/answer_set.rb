@@ -15,7 +15,7 @@ module Lain
     #
     # There is exactly one answer per question, always, in the order they were
     # asked: a question the human never touched is filled in as an explicitly
-    # unanswered {Answer} rather than dropped, because the model has to be able
+    # unanswered `Answer` rather than dropped, because the model has to be able
     # to tell DECLINED from MISSED and an omission says neither.
     #
     # `text` is the second answer shape and not a fallback: a human who types a
@@ -147,7 +147,7 @@ module Lain
           given.to_h { |answer| [answer.question_id, answer] }
         end
 
-        # {Answer#written}'s predicate, for its reason: a whitespace-only reply
+        # {#written}'s predicate, for its reason: a whitespace-only reply
         # typed at the terminal is not an answer, and `strip` would not say so.
         def spoken(text)
           return nil if text.nil? || Blankness.blank?(text)
@@ -210,12 +210,20 @@ module Lain
         # @return [Array<String>] one line per question, for the human's own transcript
         attr_reader :summary
 
-        def initialize(rendering, words:, summary: [].freeze)
+        # @return [String, nil] the entry point that typed it, such as `input_pane`; nil when none is known
+        attr_reader :producer
+
+        def initialize(rendering, words:, summary: [].freeze, producer: nil)
           super(rendering)
           @words = words.dup.freeze
           @summary = summary.map { |line| line.dup.freeze }.freeze
+          @producer = producer&.then { -_1.to_s }
           freeze
         end
+
+        # @param producer [#to_s] the entry point that typed the line this renders
+        # @return [Reply] this reply, signed
+        def signed_by(producer) = self.class.new(to_s, words:, summary:, producer:)
 
         # `String#encode` and friends hand back THIS class with the ivar
         # dropped. Refused by name, for {Tools::AskHuman::Announcement#carried!}'s

@@ -383,6 +383,38 @@ RSpec.describe Lain::CLI::HumanReplies do
       end
     end
 
+    it "hands the asker a line typed at human> still signed with the producer that typed it" do
+      invocation = Lain::Tool::Invocation.new(context: Lain::Session::Null.instance)
+      allow(directory).to receive(:reply).and_call_original
+      allow(conductor).to receive(:read_reply)
+        .and_return(Lain::Frontend::Intake::Typed.new("go left", producer: "input_pane"))
+
+      Sync do |task|
+        surfaces = replies.chat_surfaces(task)
+        ask_human.call({ "question" => "which db?" }, invocation)
+        surfaces.each(&:stop)
+      end
+
+      expect(directory).to have_received(:reply)
+        .with(satisfy { _1.respond_to?(:producer) && _1.producer == "input_pane" }, anything, answered_by: nil)
+    end
+
+    it "hands the asker a drained answer signed with the producer of the line typed, words and all" do
+      Sync do
+        announced(ask_human, "what now?")
+        allow(directory).to receive(:reply).and_call_original
+        allow(conductor).to receive(:read_reply)
+          .and_return(Lain::Frontend::Intake::Typed.new("go left", producer: "input_pane"))
+
+        replies.drain_at_prompt
+
+        expect(directory).to have_received(:reply).with(
+          satisfy { _1.producer == "input_pane" && _1.words == "go left" && _1.include?("> go left") },
+          anything, answered_by: nil
+        )
+      end
+    end
+
     it "lists a held gate with how to answer it, and a typed line never answers it" do
       held = Struct.new(:epic_slug, :stage, :artifact_digest).new("m0-spike", "implementation", "sha256:ab12")
       replies = described_class.new(tty:, conductor:, ask_human: directory, questions:, held_gates: -> { [held] })

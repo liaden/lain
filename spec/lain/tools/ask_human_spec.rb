@@ -1534,6 +1534,13 @@ RSpec.describe Lain::Tools::AskHuman do
         expect(recorded.map(&:answered_by)).to eq(["remote:pixel", nil])
       end
 
+      it "names the entry point that typed an answer, and none for a plain one" do
+        ask_and_answer(Lain::Frontend::Intake::Typed.new("yes", producer: "input_pane"))
+        ask_and_answer("no")
+
+        expect(recorded.map(&:surface)).to eq(["input_pane", nil])
+      end
+
       it "masks a credential in the answer with the table the Intake's history uses" do
         key = "AKIA#{"A" * 16}"
         ask_and_answer("use #{key} for it")

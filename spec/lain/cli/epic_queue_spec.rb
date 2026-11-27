@@ -375,6 +375,19 @@ RSpec.describe Lain::CLI::EpicQueue do
       expect(terminal).not_to have_key("approved")
     end
 
+    it "journals the surface family a caller names, and none otherwise" do
+      queue.approve(digest_a, answered_by: "remote:pixel", surface: "remote")
+
+      terminal = gate_decisions.find { |record| record["policy"] == "signoff" }
+      expect(terminal).to include("answered_by" => "remote:pixel", "surface" => "remote")
+    end
+
+    it "journals no surface when the caller names none" do
+      queue.approve(digest_a)
+
+      expect(gate_decisions.find { |record| record["policy"] == "signoff" }).not_to have_key("surface")
+    end
+
     it "carries the evidence the verdict was reached on into the terminal record" do
       queue.approve(digest_a)
 
