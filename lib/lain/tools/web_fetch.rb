@@ -2,6 +2,7 @@
 
 require "faraday"
 require "ipaddr"
+require "socket"
 require "uri"
 
 module Lain
@@ -15,9 +16,10 @@ module Lain
     # read is aborted once it exceeds an egress byte-cap (a lying or absent
     # Content-Length cannot defeat it), redirects are capped, only http/https
     # egress is allowed, NO auth headers are ever sent, non-routable
-    # destinations are refused unconditionally ({NonRoutable}), an optional
-    # domain allowlist narrows further -- the last two re-checked on every hop
-    # -- and a result over {BOUND} is refused.
+    # destinations are refused unconditionally ({NonRoutable}), by name and by
+    # every address the name resolves to, an optional domain allowlist narrows
+    # further -- all re-checked on every hop, each hop connecting to the address
+    # that was checked -- and a result over {BOUND} is refused.
     # {#requires_approval?} stays false -- a subagent that owns this
     # tool gets no Gate, so a `true` here would be a no-op, and the real safety
     # is the structure, not a gate.
@@ -42,6 +44,9 @@ module Lain
       # response we would return?" is one too many.
       SUCCESSFUL = (200..299)
       USER_AGENT = "lain-web-fetch/1"
+      # The system resolver, so NSS, /etc/hosts and macOS's resolver answer in
+      # the order the box would connect in.
+      SYSTEM_RESOLVER = ->(host) { Addrinfo.getaddrinfo(host, nil, nil, :STREAM).map(&:ip_address).uniq }
 
       # The wire shape: one required URL, and whether an HTML page comes back as
       # markup. Shape only -- Tool::Input never validates safety (see the comment
@@ -117,13 +122,12 @@ module Lain
       # What they share is "not a destination on the public web", which is the
       # question this module actually answers.
       #
-      # The check is LEXICAL, on the host as written, and that is rung one of
-      # two. It stops http://169.254.169.254/ and it does NOT stop a public name
-      # whose A record points there. Closing that needs resolution before the
-      # request AND connecting to the address that was resolved -- resolving
-      # alone reopens the hole as a rebind between the check and the connection
-      # -- so it is a change in what this class does, not a widening of what it
-      # already does.
+      # Two rungs. {.problem} is LEXICAL, on the host as written: it stops
+      # http://169.254.169.254/ but not a public name whose A record points
+      # there. {.resolved_problem} asks the same table of every address the name
+      # resolved to, and the tool then connects to the address that passed --
+      # resolving alone would reopen the hole as a rebind between the check and
+      # the connection.
       module NonRoutable
         # Each range carries the name its refusal quotes. "Not on the allowlist"
         # and "in a blocked range" send a reader to two different places, and
@@ -235,7 +239,24 @@ module Lain
             blocked_name(host, name) || single_label(host, name)
           end
 
+          # nil when every address +host+ resolved to is one the open web can
+          # serve. One blocked answer refuses the name, since the connection
+          # could otherwise be pointed at whichever answer a retry picks.
+          def resolved_problem(host, addresses)
+            return "web_fetch: host #{host.inspect} resolves to no address" if addresses.empty?
+
+            addresses.lazy.filter_map { |address| resolved_range(host, address) }.first
+          end
+
           private
+
+          def resolved_range(host, written)
+            address = address_of(written)
+            return "web_fetch: host #{host.inspect} resolves to #{written.inspect}, not an address" unless address
+
+            _, clause = SUBNETS.find { |subnet, _| subnet.include?(address) }
+            "web_fetch: host #{host.inspect} resolves to #{written}, which #{clause}" if clause
+          end
 
           # An IPv4-mapped literal is the same destination written so that a v4
           # comparison never sees it, so it is narrowed before it is matched.
@@ -548,17 +569,19 @@ module Lain
         end
       end
 
-      # The HTTP client is injected (default a real, credential-free Faraday
-      # connection) so specs substitute a stub and never touch the network. The
+      # +connection+ is a per-hop factory, called with the checked address and
+      # answering a Faraday-shaped client; the default is {#pinned_connection}.
+      # It and +resolver+ are injected so specs never touch the network. The
       # caps and allowlist are constructor config, not model input: the model
       # must not be able to widen its own bounds.
       #
       # A result over {BOUND} is kept whole in `spill` and handed back as its
       # head and where the rest is; the Null keeps nothing, so it is refused.
       def initialize(connection: nil, byte_cap: DEFAULT_BYTE_CAP, redirect_cap: DEFAULT_REDIRECT_CAP, allowlist: nil,
-                     spill: Tool::Spill::Null)
+                     spill: Tool::Spill::Null, resolver: SYSTEM_RESOLVER)
         super()
-        @connection = connection || default_connection
+        @connection = connection || method(:pinned_connection)
+        @resolver = resolver
         @byte_cap = byte_cap
         @redirect_cap = redirect_cap
         @allowlist = allowlist
@@ -579,9 +602,19 @@ module Lain
       # A bare Faraday connection carrying only a User-Agent -- and, pointedly,
       # NO Authorization, Cookie, or other credential header, and no redirect
       # middleware (redirects are followed here, so each hop can be re-checked).
+      # Net::HTTP opens its socket to +address+ while SNI, certificate checks
+      # and Host still use the URL's name. The proxy is cleared because an env
+      # proxy would resolve the name itself and route around the pin.
       # Exposed so the no-auth invariant is directly assertable.
-      def default_connection
-        Faraday.new(headers: { "User-Agent" => USER_AGENT })
+      #
+      # @param address [String] the resolved address the floor passed
+      # @return [Faraday::Connection]
+      def pinned_connection(address)
+        connection = Faraday.new(headers: { "User-Agent" => USER_AGENT }) do |faraday|
+          faraday.adapter(:net_http) { |http| http.ipaddr = address }
+        end
+        connection.proxy = nil
+        connection
       end
 
       protected
@@ -594,14 +627,15 @@ module Lain
 
       private
 
-      # One hop. The egress guard (scheme + allowlist) runs BEFORE the fetch, so
-      # a disallowed host or scheme is never contacted -- and because a redirect
-      # recurses through here, that guard is re-applied to every hop.
+      # One hop. The egress guard (scheme, floor, allowlist, resolved addresses)
+      # runs BEFORE the fetch, so a disallowed destination is never contacted --
+      # and because a redirect recurses through here, it is re-applied to every
+      # hop.
       def follow(url, budget, raw)
-        problem = egress_problem(url)
+        addresses, problem = destination(url)
         return Tool::Result.error(problem) if problem
 
-        status, headers, cap = fetch(url)
+        status, headers, cap = fetch(url, addresses)
         return redirect(url, headers, budget, raw) if redirect?(status, headers)
         return Tool::Result.error("web_fetch: #{status} for #{url}") unless success?(status)
 
@@ -655,14 +689,26 @@ module Lain
         Tool::Result.error("web_fetch: malformed redirect Location #{location_of(headers).inspect}: #{e.message}")
       end
 
+      # Every address has passed the floor, so moving on is safe; a dual-stack
+      # name whose first answer is AAAA on a box with no v6 route needs it.
+      def fetch(url, addresses)
+        address, *fallbacks = addresses
+        fetch_from(url, address)
+      # A mid-body reset is ConnectionFailed too; resending the GET is safe: it changes nothing, all addresses passed.
+      rescue Faraday::ConnectionFailed
+        raise if fallbacks.empty?
+
+        fetch(url, fallbacks)
+      end
+
       # Streams the body through the byte cap. On a normal completion the
       # response carries status and headers; on an aborted read (cap reached)
       # there is no response at all, so both come from what the cap captured off
       # the streaming env -- which is why a capped binary body is still refused
       # by name rather than decoded.
-      def fetch(url)
+      def fetch_from(url, address)
         cap = ByteCap.new(@byte_cap)
-        response = @connection.get(url) { |req| req.options.on_data = stream_into(cap) }
+        response = @connection.call(address).get(url) { |req| req.options.on_data = stream_into(cap) }
         [response.status, response.headers || {}, cap]
       rescue ByteCap::Reached
         [cap.status || 200, cap.headers, cap]
@@ -725,6 +771,19 @@ module Lain
 
       def success?(status)
         SUCCESSFUL.cover?(status)
+      end
+
+      # The name is resolved once per hop, and the addresses handed back are the
+      # ones the connection is pinned to, so no second lookup can rebind it.
+      def destination(url)
+        problem = egress_problem(url)
+        return [nil, problem] if problem
+
+        host = URI.parse(url).hostname
+        addresses = @resolver.call(host).map(&:to_s)
+        [addresses, NonRoutable.resolved_problem(host, addresses)]
+      rescue SocketError => e
+        [nil, "web_fetch: could not resolve the host of #{url}: #{e.message}"]
       end
 
       # The combined egress guard: an unsupported scheme, a non-routable

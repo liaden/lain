@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "async"
+require "socket"
 require "tmpdir"
 
 # A minimal Faraday-response duck: status, headers, body -- what the tool reads
@@ -33,7 +34,15 @@ end
 # and every example here passed over the defect. And the body arrives in SEVERAL
 # chunks, so a multi-byte character can straddle a boundary -- a single-chunk
 # stub reproduces the tagging bug but never the truncation one.
+# A stub is its own per-hop factory and ignores the address it is handed: the
+# one fetch path that is not pinned, because nothing here opens a socket.
+module WebFetchUnpinned
+  def call(_address) = self
+end
+
 class WebFetchStubConnection
+  include WebFetchUnpinned
+
   # Small enough that every body in this file is multi-chunk. The é in
   # "Le café ..." lands across the first boundary at exactly this size.
   DEFAULT_CHUNK_SIZE = 7
@@ -87,6 +96,8 @@ end
 # chunks on demand and counts how many it fed, so a spec can prove the tool STOPS
 # reading past the cap rather than buffering the whole body first.
 class WebFetchStreamingConnection
+  include WebFetchUnpinned
+
   attr_reader :chunks_fed
 
   def initialize(total_chunks:, chunk_size:, status: 200, headers: {}, byte: "x")
@@ -126,6 +137,8 @@ end
 # UTF-8 strings, so a body really can arrive as a mix -- which is what the
 # accumulating buffer has to survive.
 class WebFetchChunkedConnection
+  include WebFetchUnpinned
+
   def initialize(chunks, status: 200, headers: {})
     @chunks = chunks
     @status = status
@@ -152,8 +165,9 @@ class WebFetchChunkedConnection
 end
 
 RSpec.describe Lain::Tools::WebFetch do
-  subject(:tool) { described_class.new(connection:) }
+  subject(:tool) { described_class.new(resolver:, connection:) }
 
+  let(:resolver) { ->(_host) { ["93.184.216.34"] } }
   let(:connection) do
     WebFetchStubConnection.new { |_url| WebFetchStubResponse.new(status: 200, headers: {}, body: "<h1>Example</h1>") }
   end
@@ -172,7 +186,7 @@ RSpec.describe Lain::Tools::WebFetch do
   end
 
   it "builds a default connection that carries no credential header" do
-    keys = described_class.new.default_connection.headers.keys.map(&:downcase)
+    keys = described_class.new.pinned_connection("93.184.216.34").headers.keys.map(&:downcase)
     expect(keys).not_to include("authorization")
     expect(keys).not_to include("cookie")
     expect(keys).not_to include("proxy-authorization")
@@ -185,7 +199,7 @@ RSpec.describe Lain::Tools::WebFetch do
   describe "bytes off the socket become text Canonical accepts" do
     def fetching(body, headers: {}, **options)
       connection = WebFetchStubConnection.new { |_url| WebFetchStubResponse.new(status: 200, headers:, body:) }
-      described_class.new(connection:, **options).call({ url: "https://example.com/page" }, nil)
+      described_class.new(resolver:, connection:, **options).call({ url: "https://example.com/page" }, nil)
     end
 
     it "returns a page containing non-ASCII text as valid UTF-8" do
@@ -328,7 +342,7 @@ RSpec.describe Lain::Tools::WebFetch do
     # raises Encoding::CompatibilityError the moment a later one differs.
     it "accumulates chunks whose encodings disagree" do
       connection = WebFetchChunkedConnection.new(["Le café".b, +" était bon", (+"").force_encoding(Encoding::UTF_8)])
-      result = described_class.new(connection:).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
 
       expect(result).to be_ok
       expect(result.content).to eq("Le café était bon")
@@ -354,7 +368,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new(chunk_size: 4096) do |_url|
         WebFetchStubResponse.new(status: 200, headers:, body:)
       end
-      described_class.new(connection:).call({ url:, **input }, nil)
+      described_class.new(resolver:, connection:).call({ url:, **input }, nil)
     end
 
     it "renders the article's heading and links, and none of the nav or script" do
@@ -396,7 +410,7 @@ RSpec.describe Lain::Tools::WebFetch do
         connection = WebFetchStubConnection.new(chunk_size: 65_536) do |_url|
           WebFetchStubResponse.new(status: 200, headers: html, body:)
         end
-        tool = described_class.new(connection:)
+        tool = described_class.new(resolver:, connection:)
         effect = Lain::Effect::ToolCall.new(tool_use_id: "t1", name: "web_fetch",
                                             input: { "url" => "https://example.com/" })
         Sync { |task| task.async { Lain::Effect::Handler::Live.new.call({ effect:, tool:, context: nil }) }.wait }
@@ -488,7 +502,7 @@ RSpec.describe Lain::Tools::WebFetch do
                "https://example.com/new/" => WebFetchStubResponse.new(status: 200, headers: html,
                                                                       body: '<p><a href="page">next</a></p>') }
       connection = WebFetchStubConnection.new { |url| hops.fetch(url) }
-      result = described_class.new(connection:).call({ url: "https://example.com/old" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com/old" }, nil)
 
       expect(result.content).to eq("next (https://example.com/new/page)")
     end
@@ -504,7 +518,7 @@ RSpec.describe Lain::Tools::WebFetch do
           WebFetchStubResponse.new(status: 301, headers: { "location" => "/doc/" }, body: "")
         end
       end
-      result = described_class.new(connection:).call({ url: "https://example.com/doc#a" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com/doc#a" }, nil)
 
       expect(hops).to eq(["https://example.com/doc#a", "https://example.com/doc/#a"])
       expect(result.content).to eq("## A\n\nkept")
@@ -532,7 +546,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 200, headers: html, body: "<p>abcdefghij</p><p>klmnop</p>")
       end
-      result = described_class.new(connection:, byte_cap: 13).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:, byte_cap: 13).call({ url: "https://example.com" }, nil)
 
       expect(result.content).to eq("abcdefghij\n\n[web_fetch: truncated at 13 bytes]")
     end
@@ -546,7 +560,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new(chunk_size: 65_536) do |_url|
         WebFetchStubResponse.new(status: 200, headers:, body:)
       end
-      described_class.new(connection:).call({ url: "https://example.com/big", **input }, nil)
+      described_class.new(resolver:, connection:).call({ url: "https://example.com/big", **input }, nil)
     end
 
     # Each paragraph renders as 69 bytes of text and a blank line: 71.
@@ -618,7 +632,7 @@ RSpec.describe Lain::Tools::WebFetch do
         connection = WebFetchStubConnection.new(chunk_size: 65_536) do |_url|
           WebFetchStubResponse.new(status: 200, headers:, body:)
         end
-        tool = described_class.new(connection:, spill: Lain::Tool::Spill.new(dir: @answers))
+        tool = described_class.new(resolver:, connection:, spill: Lain::Tool::Spill.new(dir: @answers))
         tool.call({ url:, **input }, nil)
       end
 
@@ -678,7 +692,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 200, headers: {}, body: "0123456789ABCDEF")
       end
-      result = described_class.new(connection:, byte_cap: 10).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:, byte_cap: 10).call({ url: "https://example.com" }, nil)
       expect(result).to be_ok
       expect(result.content).to include("0123456789")
       expect(result.content).not_to include("ABCDEF")
@@ -694,7 +708,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 200, headers: {}, body: "café au lait")
       end
-      result = described_class.new(connection:, byte_cap: 4).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:, byte_cap: 4).call({ url: "https://example.com" }, nil)
 
       expect(result).to be_ok
       expect(result.content).to be_valid_encoding
@@ -708,7 +722,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 200, headers: {}, body: "café au lait")
       end
-      result = described_class.new(connection:, byte_cap: 4).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:, byte_cap: 4).call({ url: "https://example.com" }, nil)
 
       expect(result.content).to include("truncated at 3 bytes")
     end
@@ -717,7 +731,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 200, headers: {}, body: "école")
       end
-      result = described_class.new(connection:, byte_cap: 1).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:, byte_cap: 1).call({ url: "https://example.com" }, nil)
 
       expect(result.content).to eq("[web_fetch: truncated at 0 bytes]")
     end
@@ -728,7 +742,7 @@ RSpec.describe Lain::Tools::WebFetch do
     it "aborts a non-text body on the first chunk instead of streaming it to the cap" do
       connection = WebFetchStreamingConnection.new(total_chunks: 100_000, chunk_size: 8192,
                                                    headers: { "content-type" => "image/png" })
-      result = described_class.new(connection:).call({ url: "https://example.com/big.png" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com/big.png" }, nil)
 
       expect(result).to be_error
       expect(result.content).to include("image/png")
@@ -740,7 +754,7 @@ RSpec.describe Lain::Tools::WebFetch do
     # pulling chunks shortly past the cap -- not merely that the string is short.
     it "stops reading once accumulated bytes exceed the cap" do
       connection = WebFetchStreamingConnection.new(total_chunks: 100_000, chunk_size: 256)
-      result = described_class.new(connection:, byte_cap: 1024).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:, byte_cap: 1024).call({ url: "https://example.com" }, nil)
 
       expect(result).to be_ok
       expect(result.content.bytesize).to be < (1024 + 256)
@@ -757,7 +771,7 @@ RSpec.describe Lain::Tools::WebFetch do
     end
 
     it "refuses once redirects exceed the cap, as a loud error Result" do
-      tool = described_class.new(connection:, redirect_cap: 2)
+      tool = described_class.new(resolver:, connection:, redirect_cap: 2)
       result = tool.call({ url: "https://example.com" }, nil)
       expect(result).to be_error
       expect(result.content).to match(/redirect/i)
@@ -769,7 +783,7 @@ RSpec.describe Lain::Tools::WebFetch do
                                                                  body: ""),
                "https://example.com/final" => WebFetchStubResponse.new(status: 200, headers: {}, body: "landed") }
       connection = WebFetchStubConnection.new { |url| hops.fetch(url) }
-      result = described_class.new(connection:, redirect_cap: 3).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:, redirect_cap: 3).call({ url: "https://example.com" }, nil)
       expect(result).to be_ok
       expect(result.content).to include("landed")
     end
@@ -784,7 +798,7 @@ RSpec.describe Lain::Tools::WebFetch do
         contacted << url
         WebFetchStubResponse.new(status: 302, headers: { "location" => "http://evil.test/latest" }, body: "")
       end
-      tool = described_class.new(connection:, allowlist: ["example.com"])
+      tool = described_class.new(resolver:, connection:, allowlist: ["example.com"])
       result = tool.call({ url: "https://example.com" }, nil)
       expect(result).to be_error
       expect(result.content).to match(/allowlist/i)
@@ -797,7 +811,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 500, headers: {}, body: "boom")
       end
-      result = described_class.new(connection:).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
       expect(result).to be_error
       expect(result.content).to include("500")
     end
@@ -809,7 +823,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 404, headers: { "content-type" => "image/png" }, body: "\x89PNG\r\n\x1a\n")
       end
-      result = described_class.new(connection:).call({ url: "https://example.com/missing.png" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com/missing.png" }, nil)
 
       expect(result).to be_error
       expect(result.content).to include("404")
@@ -817,7 +831,7 @@ RSpec.describe Lain::Tools::WebFetch do
 
     it "reports a raising client as an error Result rather than crashing" do
       connection = WebFetchStubConnection.new { |_url| raise Faraday::ConnectionFailed, "no route to host" }
-      result = described_class.new(connection:).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
       expect(result).to be_error
       expect(result.content).to include("no route to host")
     end
@@ -828,7 +842,7 @@ RSpec.describe Lain::Tools::WebFetch do
       connection = WebFetchStubConnection.new do |_url|
         WebFetchStubResponse.new(status: 302, headers: { "location" => "http:// bad host/" }, body: "")
       end
-      tool = described_class.new(connection:)
+      tool = described_class.new(resolver:, connection:)
       result = nil
       expect { result = tool.call({ url: "https://example.com" }, nil) }.not_to raise_error
       expect(result).to be_error
@@ -838,14 +852,14 @@ RSpec.describe Lain::Tools::WebFetch do
 
   describe "domain allowlist (optional structural bound)" do
     it "refuses a host that is not on the allowlist" do
-      tool = described_class.new(connection:, allowlist: ["example.com"])
+      tool = described_class.new(resolver:, connection:, allowlist: ["example.com"])
       result = tool.call({ url: "https://evil.test/steal" }, nil)
       expect(result).to be_error
       expect(result.content).to match(/allowlist/i)
     end
 
     it "allows a host that is on the allowlist" do
-      tool = described_class.new(connection:, allowlist: ["example.com"])
+      tool = described_class.new(resolver:, connection:, allowlist: ["example.com"])
       result = tool.call({ url: "https://example.com" }, nil)
       expect(result).to be_ok
     end
@@ -857,7 +871,7 @@ RSpec.describe Lain::Tools::WebFetch do
   # that way on purpose, because a floor nobody remembered to wire would pass a
   # spec that injected it.
   describe "egress floor (non-routable destinations, unconditional)" do
-    subject(:tool) { described_class.new(connection: recording) }
+    subject(:tool) { described_class.new(resolver:, connection: recording) }
 
     let(:contacted) { [] }
     let(:recording) do
@@ -926,14 +940,14 @@ RSpec.describe Lain::Tools::WebFetch do
         hops << url
         WebFetchStubResponse.new(status: 302, headers: { "location" => "http://metadata/" }, body: "")
       end
-      result = described_class.new(connection:).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
 
       expect(result).to be_error
       expect(hops).to eq(["https://example.com"])
     end
 
     it "refuses a single-label host that a configured allowlist names" do
-      narrowed = described_class.new(connection: recording, allowlist: %w[metadata])
+      narrowed = described_class.new(resolver:, connection: recording, allowlist: %w[metadata])
 
       expect(narrowed.call({ url: "http://metadata/" }, nil)).to be_error
       expect(contacted).to be_empty
@@ -973,7 +987,7 @@ RSpec.describe Lain::Tools::WebFetch do
         hops << url
         WebFetchStubResponse.new(status: 302, headers: { "location" => "http://:6379/" }, body: "")
       end
-      result = described_class.new(connection:).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
 
       expect(result).to be_error
       expect(result.content).to match(/no host/i)
@@ -1040,7 +1054,7 @@ RSpec.describe Lain::Tools::WebFetch do
         hops << url
         WebFetchStubResponse.new(status: 302, headers: { "location" => "http://169.254.169.254/" }, body: "")
       end
-      result = described_class.new(connection:).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
 
       expect(result).to be_error
       expect(result.content).to include("169.254.0.0/16")
@@ -1050,7 +1064,7 @@ RSpec.describe Lain::Tools::WebFetch do
     # The optional allowlist narrows; it cannot widen. Naming a blocked host in
     # it is the one configuration that must not be able to lift the floor.
     it "refuses a blocked host that a configured allowlist names" do
-      narrowed = described_class.new(connection: recording, allowlist: %w[169.254.169.254 localhost])
+      narrowed = described_class.new(resolver:, connection: recording, allowlist: %w[169.254.169.254 localhost])
 
       expect(narrowed.call({ url: "http://169.254.169.254/latest/meta-data/" }, nil)).to be_error
       expect(narrowed.call({ url: "http://localhost:6379/" }, nil)).to be_error
@@ -1065,7 +1079,7 @@ RSpec.describe Lain::Tools::WebFetch do
         contacted << url
         WebFetchStubResponse.new(status: 200, headers: {}, body: "root:x:0:0")
       end
-      result = described_class.new(connection:).call({ url: "file:///etc/passwd" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "file:///etc/passwd" }, nil)
       expect(result).to be_error
       expect(result.content).to match(/scheme|http/i)
       expect(contacted).to be_empty
@@ -1077,10 +1091,169 @@ RSpec.describe Lain::Tools::WebFetch do
         contacted << url
         WebFetchStubResponse.new(status: 302, headers: { "location" => "file:///etc/passwd" }, body: "")
       end
-      result = described_class.new(connection:).call({ url: "https://example.com" }, nil)
+      result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
       expect(result).to be_error
       expect(result.content).to match(/scheme|http/i)
       expect(contacted).to eq(["https://example.com"])
+    end
+  end
+
+  # The floor above reads the host as written; these read what it resolves to.
+  # A public name can carry a blocked A record, and a second lookup at connect
+  # time can answer differently, so each hop is resolved once, every address is
+  # checked, and the connection is pinned to the address that passed.
+  describe "resolve, check, then connect to the checked address" do
+    let(:opened) { [] }
+    let(:factory) do
+      lambda do |address|
+        opened << address
+        WebFetchStubConnection.new { |_url| WebFetchStubResponse.new(status: 200, headers: {}, body: "public") }
+      end
+    end
+
+    def answering(table) = ->(host) { table.fetch(host) }
+
+    it "refuses a public name whose A record is link-local, through the production resolver and connection" do
+      allow(Addrinfo).to receive(:getaddrinfo).with("metadata.example", nil, nil, :STREAM)
+                                              .and_return([Addrinfo.ip("169.254.169.254")])
+      result = described_class.new.call({ url: "http://metadata.example/latest" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("link-local", "169.254.169.254")
+    end
+
+    it "makes no connection to a name whose A record is link-local" do
+      tool = described_class.new(resolver: answering("metadata.example" => ["169.254.169.254"]), connection: factory)
+
+      tool.call({ url: "http://metadata.example/latest" }, nil)
+      expect(opened).to be_empty
+    end
+
+    it "connects to the address that was checked and never looks the name up again" do
+      answers = [["93.184.216.34"], ["127.0.0.1"]]
+      lookups = []
+      rebinding = lambda do |host|
+        lookups << host
+        answers.shift
+      end
+      result = described_class.new(resolver: rebinding, connection: factory)
+                              .call({ url: "https://rebind.example/" }, nil)
+
+      expect(result).to be_ok
+      expect(opened).to eq(["93.184.216.34"])
+      expect(lookups).to eq(["rebind.example"])
+    end
+
+    it "resolves and checks every redirect hop again" do
+      table = { "public.example" => ["93.184.216.34"], "inner.example" => ["10.0.0.5"] }
+      redirecting = lambda do |address|
+        opened << address
+        WebFetchStubConnection.new do |_url|
+          WebFetchStubResponse.new(status: 302, headers: { "location" => "http://inner.example/" }, body: "")
+        end
+      end
+      result = described_class.new(resolver: answering(table), connection: redirecting)
+                              .call({ url: "https://public.example/" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("inner.example", "private")
+      expect(opened).to eq(["93.184.216.34"])
+    end
+
+    it "refuses a name when any one of its addresses is blocked" do
+      tool = described_class.new(resolver: answering("dual.example" => ["93.184.216.34", "::1"]), connection: factory)
+      result = tool.call({ url: "https://dual.example/" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("loopback", "::1")
+      expect(opened).to be_empty
+    end
+
+    it "moves to the next checked address when one cannot be reached" do
+      dual_stack = lambda do |address|
+        opened << address
+        raise Faraday::ConnectionFailed, "Network is unreachable" if address.include?(":")
+
+        WebFetchStubConnection.new { |_url| WebFetchStubResponse.new(status: 200, headers: {}, body: "public") }
+      end
+      tool = described_class.new(resolver: answering("dual.example" => ["2606:4700:4700::1111", "93.184.216.34"]),
+                                 connection: dual_stack)
+      result = tool.call({ url: "https://dual.example/" }, nil)
+
+      expect(result).to be_ok
+      expect(opened).to eq(["2606:4700:4700::1111", "93.184.216.34"])
+    end
+
+    it "reports the failure when no checked address can be reached" do
+      unreachable = ->(_address) { raise Faraday::ConnectionFailed, "Network is unreachable" }
+      tool = described_class.new(resolver: answering("dual.example" => ["2606:4700:4700::1111", "93.184.216.34"]),
+                                 connection: unreachable)
+      result = tool.call({ url: "https://dual.example/" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("https://dual.example/", "Network is unreachable")
+    end
+
+    it "refuses a name the resolver cannot look up, naming the url" do
+      failing = ->(_host) { raise SocketError, "getaddrinfo(3): Name or service not known" }
+      result = described_class.new(resolver: failing, connection: factory).call({ url: "https://bad.example/x" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("https://bad.example/x", "Name or service not known")
+      expect(opened).to be_empty
+    end
+
+    it "refuses a resolver answer that is not an address" do
+      result = described_class.new(resolver: ->(_host) { ["not-an-address"] }, connection: factory)
+                              .call({ url: "https://odd.example/" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("odd.example", "not an address")
+      expect(opened).to be_empty
+    end
+
+    it "refuses a name that resolves to nothing" do
+      result = described_class.new(resolver: ->(_host) { [] }, connection: factory)
+                              .call({ url: "https://nowhere.example/" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("nowhere.example", "resolves to no address")
+      expect(opened).to be_empty
+    end
+  end
+
+  # A live loopback listener stands in for the web: the URL's name resolves
+  # nowhere, so only a connection pinned to the address can reach it, and an
+  # env proxy pointing at a dead port proves the pin is not routed around.
+  describe "a pinned connection", :seam do
+    around do |example|
+      saved = ENV.values_at("http_proxy", "HTTP_PROXY")
+      ENV["http_proxy"] = ENV["HTTP_PROXY"] = "http://127.0.0.1:9"
+      example.run
+    ensure
+      ENV["http_proxy"], ENV["HTTP_PROXY"] = saved
+    end
+
+    it "reaches the checked address, sends the URL's own Host, and ignores an env proxy" do
+      server = TCPServer.new("127.0.0.1", 0)
+      seen = Thread.new do
+        client = server.accept
+        head = client.each_line.take_while { |line| line != "\r\n" }
+        client.write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\npinned")
+        client.close
+        head
+      end
+      port = server.addr[1]
+      # The loopback allowance matches on the URL's host, and this URL's host is
+      # deliberately a name that resolves nowhere, so only the blunt permit fits.
+      response = NetworkAccess.permit do
+        described_class.new.pinned_connection("127.0.0.1").get("http://pin.invalid:#{port}/")
+      end
+
+      expect(response.body).to eq("pinned")
+      expect(seen.value).to include("Host: pin.invalid:#{port}\r\n")
+    ensure
+      server&.close
     end
   end
 end

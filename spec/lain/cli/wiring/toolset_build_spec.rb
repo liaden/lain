@@ -2439,6 +2439,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     end
 
     it "keeps an oversized web_fetch body in the project's answers dir" do
+      allow(Addrinfo).to receive(:getaddrinfo).with("example.com", nil, nil, :STREAM)
+                                              .and_return([Addrinfo.ip("93.184.216.34")])
       stub_request(:get, "https://example.com/big")
         .to_return(status: 200, headers: { "content-type" => "text/plain" }, body: "y" * 20_000)
       full = toolset_build.build(recorder, ask_human:)
