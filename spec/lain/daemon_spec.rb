@@ -417,7 +417,14 @@ RSpec.describe Lain::Daemon do
   end
 
   describe "with the daemon opted in", :daemon do
-    def fds(pid) = Dir.children("/proc/#{pid}/fd").to_h { |fd| [fd.to_i, File.readlink("/proc/#{pid}/fd/#{fd}")] }
+    # A descriptor the daemon closes between the listing and its readlink is gone, not inherited.
+    def fds(pid)
+      Dir.children("/proc/#{pid}/fd").filter_map do |fd|
+        [fd.to_i, File.readlink("/proc/#{pid}/fd/#{fd}")]
+      rescue Errno::ENOENT
+        nil
+      end.to_h
+    end
 
     it "starts one in its own session at /, its stdio on /dev/null, with only the launch's env" do
       launch = daemon_launch
