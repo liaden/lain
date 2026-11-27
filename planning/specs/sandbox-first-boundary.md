@@ -879,3 +879,59 @@ After each stage's last card lands, and again at close-out:
 12:24 | T106 | note | hook red: herdr reporter plugin-list-once (unrelated); file green 3/3 on main; recorded; requeued
 12:29 | T106 | landed | 3ebe092e4
 12:29 | T106 | landed 3ebe092e4
+
+12:31 | T124 | ruling | Builder ClassLength 327/312 -> extract judge-section collaborator; authorized deny_order/verb_line spec edits + docs row; public reader left to T125
+12:31 | T75 | started | cut bea2e53f7 (critical path)
+12:31 | T10 | started | cut bea2e53f7 (critical path)
+12:31 | T97 | note | r2 reviewer idle since 10:38 with no live process; nudged
+12:32 | T97 | review | r2 APPROVE-WITH-FIXES: 5 unguarded Change lines (specs; drop data_loc), dangling symlink -> refuse, legible U+2028/9, note nested declare; sent
+12:34 | T10 | note | done (refactor, 1212 green); medium review
+12:34 | T75 | ruling | approval_replay fixture stale on latency/model: inject Judged clock, builder pins it, regenerate; widened; no comparison strip
+12:35 | T75 | ruling | revised: Switchboard has no clock seam; follow approval_replay_spec's existing latency/deadline normalization for latency_ms (placeholder keeps the key), widen to that spec, drop unused clock kwarg, regenerate
+12:36 | T10 | review | APPROVE-WITH-FIXES: config_env / lease_commit / @pointed swaps unguarded (specs), send(:environment) nit; sent
+12:38 | T97 | note | r2 fixes in (7 specs, 2 implied guards deleted, dangling link refused, legible U+2028/9; 1519 green); coordinator-approved; queued
+12:39 | T75 | note | done (5207 green); low review
+12:41 | F7 | review | r2 APPROVE-WITH-FIXES: scratch exemption lets a chmod 555 nested repo stay (move audit outside scratch), watch rebase-merge/sequencer, 4 nits; ignored-tree nested repo accepted; sent
+12:44 | T10 | note | review fixes in (config_env spec red on {}.merge; other swaps already pinned); coordinator-approved; queued
+12:46 | T124 | note | JudgeSection extracted (2010 green); implementer applying config-middleware.md scenario, then review
+12:46 | T75 | review | APPROVE-WITH-FIXES: prefetched wait not recorded (add waited_ms + real JudgePrefetch example), drop respond_to?(:model) guard; sent
+12:46 | T124 | note | scenario applied; medium review
+12:49 | T10 | landed | a80e7d9b2
+12:49 | T10 | landed a80e7d9b2
+12:49 | T97 | note | hook red: redactions incremental-fold multi-record law (unrelated, chance draw); file green 3/3 on main; recorded; requeued
+12:51 | T124 | review | APPROVE-WITH-FIXES (3 nits, none taken; judge readers dead until T125, noted); queued
+12:57 | T97 | landed | 049e4d9b1
+12:58 | T97 | landed 049e4d9b1
+12:58 | T101 | started | cut 049e4d9b1 (critical path)
+12:58 | T14 | started | cut 049e4d9b1 (critical path)
+13:01 | T124 | landed | 0bf24e409
+13:01 | T124 | landed 0bf24e409
+13:04 | T14 | note | done (2296 green); low review
+13:06 | T75 | ruling | dropping respond_to?(:model) ripples to 47 examples in shared switchboard + recorded_judge + doubles: keep guard, omit key when nil
+13:06 | T14 | review | APPROVE (2 nits, no fix); queued
+13:06 | T91 | started | cut 0bf24e409 (critical path)
+13:14 | T14 | landed | a4db7c14e
+13:14 | T14 | landed a4db7c14e
+13:14 | T75 | note | waited_ms + real JudgePrefetch example; model key omitted when absent (pinned); coordinator-approved; queued
+13:17 | F7 | note | r2 fixes in (scratch exemption deleted, rebase-merge/sequencer watched, 6 red first, 266 green x3); coordinator-approved; queued
+13:17 | T101 | note | done (workspace? widened for human y on composed builds; law spec pending removed; 2313 green); high review (opus)
+13:20 | T75 | landed | 6a6290447
+13:20 | T75 | landed 6a6290447
+13:21 | T91 | note | coded (799 green); sent back for the 20-session causal_meets sample and the full ratchet run
+13:25 | F7 | landed | d38b2631d
+13:26 | T101 | review | REQUEST-CHANGES: composed human arm unreachable -> revert, law spec generates real human rulings (closes card: no real violation); covers? call-dir slot fix; nit; sent
+13:27 | T91 | note | sample 0 of 363 turns (11/20 sessions Corrupt, logged for close-out); 1853 green; low review
+13:30 | T91 | review | APPROVE-WITH-FIXES: improve.rb builds Report without store (no fan-in) -> share turns_store; sent
+13:30 | T101 | note | closed under stop rule 1 (no real violation): production arm reverted, law spec on real human rulings, covers? call-dir slot; 2313 green; coordinator-approved; queued
+13:33 | T101 | landed | f80a7152d
+13:33 | F7 | landed d38b2631d
+13:33 | T101 | landed f80a7152d
+13:34 | T105 | started | cut f80a7152d (critical path)
+13:34 | T169 | started | cut f80a7152d (critical path)
+13:34 | T169 | ruling | widened to redact_secret_reads (bash mask site) + spec + tool_guard wiring; both halves, no dead Identity alias
+13:35 | T105 | ruling | stop fired: release asset-name shape (2 regions at HEAD; T103/T104 are landed); folded into T105 via its conditional regions.rb file: narrow allowlist + near-miss row, no new card
+13:37 | T169 | ruling | within-words alias floor 4 letters (shorter names keep whole-word alias only); flagged to user as overridable UX call
+13:38 | T91 | note | turns_store shared (improve red-then-green, 1854 green); coordinator-approved; queued
+13:39 | T169 | note | floor in (1486 green); medium review
+13:42 | T91 | landed | 568deb7b5
+13:42 | T91 | landed 568deb7b5
