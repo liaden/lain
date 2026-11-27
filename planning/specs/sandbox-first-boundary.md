@@ -847,3 +847,35 @@ After each stage's last card lands, and again at close-out:
 11:40 | F7 | note | test_harness audited wired (red shown, 507 green); high-depth panel review started (opus)
 11:42 | T72 | landed | dca04ad2e
 11:42 | T72 | landed dca04ad2e
+
+11:45 | T9 | started | cut e06d5559c (critical path)
+11:45 | T160 | started | cut e06d5559c (critical path)
+11:45 | T4 | started | cut e06d5559c (critical path)
+11:48 | T4 | note | done (cop + 3 sites); wiring applied (arch sentence placed after Ext::Store paragraph, named paragraph absent); 9 cop examples green; low review
+11:48 | T51 | review | APPROVE-WITH-FIXES: account-configured spec vacuous, criterion 4 citation, account.rb comment, duplicate lend-keyword test; sent
+11:49 | T9 | note | done (profiles.rb, 1479 green); low review
+11:50 | T4 | review | APPROVE (2 nits; cop message reworded by coordinator); queued
+11:50 | T160 | note | done (1895 green); implementer applying contained_approval_spec + 2 scenario edits, then review
+11:51 | T9 | review | APPROVE (1 optional nit); queued
+11:53 | T51 | note | review fixes in (account-configured spec red on old code, 4043 green); coordinator-approved; queued
+11:58 | T4 | landed | 70501825f
+11:58 | T4 | landed 70501825f
+11:58 | T160 | note | wiring applied; medium review
+11:59 | F7 | review | REQUEST-CHANGES: BLOCKER existing-entry content rewrite (worktrees/*/commondir -> fsmonitor) unaudited; SHOULD: specs for gitdir/new worktrees/objects swap, exclude/.gitignore hide of nested repo, git-init spec; NIT dangling symlink; lain.so recopied by coordinator
+11:59 | T124 | started | cut 70501825f (critical path)
+11:59 | T106 | started | cut 70501825f (critical path)
+12:02 | T9 | landed | 2e45a208b
+12:02 | T9 | landed 2e45a208b
+12:06 | T51 | landed | cfc5e5a89
+12:06 | T51 | landed cfc5e5a89
+12:07 | T106 | ruling | corpus ripple (2 new shapes): widened to corpus_generator, corpus spec counts, regen; hinted slack/jwt rows re-labelling to pattern accepted; stop only on unrelated rows
+12:08 | T160 | review | APPROVE-WITH-FIXES (2 nits): Rules comment fixed by coordinator, .then{[]} nit left; queued
+12:08 | T106 | ruling | ledger_spec shared-JWT-header example: keep the shared-region release property with another vehicle; widened
+12:15 | T160 | landed | 0be592d8d
+12:15 | T160 | landed 0be592d8d
+12:16 | T106 | note | done (1801 green); medium review
+12:18 | T106 | review | APPROVE-WITH-FIXES (1 nit, comment reflowed by coordinator); queued
+12:19 | F7 | note | round 4 in (launch digests, 7/7 escapes REFUSED, 1686 green); .gitignore edit refusal ruled acceptable (HostBox wraps test/verify/grader runs only); round 2 panel review (opus high)
+12:24 | T106 | note | hook red: herdr reporter plugin-list-once (unrelated); file green 3/3 on main; recorded; requeued
+12:29 | T106 | landed | 3ebe092e4
+12:29 | T106 | landed 3ebe092e4
