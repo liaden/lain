@@ -188,17 +188,18 @@ module Lain
 
           where = located(found, pattern) || places.first
           @journal << Telemetry::EgressRefused::Flagged.new(host:, regions: regions.size, values:, turn: where.turn,
-                                                            part: where.part, shapes: shapes(regions))
+                                                            part: where.part, shapes: shapes(regions),
+                                                            arms: Sensitivity::Regions.arms(regions))
         end
 
         def located(found, pattern) = found.find { |place, here| here.any? || pattern.match?(place.text) }&.first
 
-        def shapes(regions) = regions.map { builtin(_1.reason) }.uniq.sort
-
-        def builtin(reason)
-          known = Sensitivity::Regions::CONTENT_SHAPES.key?(reason) || reason == Sensitivity::Regions::ENTROPY_REASON
-          known ? reason : OTHER_SHAPE
+        # Entropy has no shape to name; the arms carry it.
+        def shapes(regions)
+          regions.reject { _1.reason == Sensitivity::Regions::ENTROPY_REASON }.map { builtin(_1.reason) }.uniq.sort
         end
+
+        def builtin(reason) = Sensitivity::Regions::CONTENT_SHAPES.key?(reason) ? reason : OTHER_SHAPE
 
         def carried(text, pattern) = pattern.match?(text) ? pattern.values.count { text.include?(_1) } : 0
 

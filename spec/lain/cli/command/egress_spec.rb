@@ -10,11 +10,17 @@ RSpec.describe Lain::CLI::Command::Egress do
     end
   end
 
-  def flag(turn:, part: "the messages", shapes: [], host: "api.example.com")
-    Lain::Telemetry::EgressRefused::Flagged.new(host:, regions: shapes.size, values: 0, turn:, part:, shapes:)
+  def flag(turn:, part: "the messages", shapes: [], arms: [], host: "api.example.com")
+    Lain::Telemetry::EgressRefused::Flagged.new(host:, regions: shapes.size, values: 0, turn:, part:, shapes:, arms:)
   end
 
   def env = build_command_env(status: @feed)
+
+  it "names an entropy-only flag as a high-entropy token, not as a known value" do
+    @feed << flag(turn: 1, arms: ["entropy"])
+
+    expect(command.call("", env)).to end_with("api.example.com: message 1, high-entropy token")
+  end
 
   it "registers as /egress with a usage that names what it clears" do
     expect([command.name, command.usage]).to match(["egress", a_string_starting_with("/egress").and(include("flag"))])

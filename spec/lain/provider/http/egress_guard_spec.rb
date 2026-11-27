@@ -179,7 +179,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
       expect(sent).to have_been_requested.once
       expect(journal.map(&:to_journal)).to eq([{ "type" => "egress_flagged", "host" => "api.anthropic.com",
                                                  "regions" => 1, "values" => 0, "turn" => 1, "part" => "the messages",
-                                                 "shapes" => ["github token"] }])
+                                                 "shapes" => ["github token"], "arms" => ["prefix"] }])
     end
 
     it "names the first message carrying it, and the shape, never the value" do
@@ -197,7 +197,16 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
       build_connection.post("/v1/messages", body("first #{other}, then #{token}, again #{token.sub(/7\z/, "8")}"))
 
-      expect(journal.first.shapes).to eq(["github token", "high-entropy token"])
+      expect(journal.first).to have_attributes(shapes: ["github token"], arms: %w[entropy prefix])
+    end
+
+    it "names an entropy-only flag as one, with no shape" do
+      stub_request(:post, url).to_return(ok)
+      salt = "Xk3mQ9vR2tY7wP4nL8bZc5dF1gH6jS0a"
+
+      build_connection.post("/v1/messages", body("the salt was #{salt}"))
+
+      expect(journal.first).to have_attributes(regions: 1, shapes: [], arms: ["entropy"])
     end
 
     it "names the first message when 2 carry the very same text" do
@@ -237,7 +246,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
       build_connection.post("/v1/messages", body("anything at all"))
 
-      expect(journal.first.shapes).to eq(["other shape"])
+      expect(journal.first).to have_attributes(shapes: ["other shape"], arms: ["shape"])
     end
 
     it "is counted in a supervising hold's summary, which never carries the body" do
@@ -456,7 +465,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
       expect(sent).to have_been_requested.once
       expect(journal.map(&:to_journal)).to eq([{ "type" => "egress_flagged", "host" => "api.anthropic.com",
                                                  "regions" => 0, "values" => 2, "turn" => 1, "part" => "the messages",
-                                                 "shapes" => [] }])
+                                                 "shapes" => [], "arms" => [] }])
     end
   end
 
@@ -509,7 +518,8 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
         expect(sent).to have_been_requested.once
         expect(journal.map(&:to_journal)).to eq([{ "type" => "egress_flagged", "host" => "api.anthropic.com",
                                                    "regions" => 0, "values" => values, "turn" => 1,
-                                                   "part" => "the messages", "shapes" => [] }])
+                                                   "part" => "the messages", "shapes" => [],
+                                                   "arms" => [] }])
       end
     end
 

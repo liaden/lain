@@ -15,8 +15,13 @@ RSpec.describe Lain::Telemetry::OverMasked do
   end
 
   it "journals as an over_masked record holding names and a count only" do
-    expect(event.to_journal).to eq("type" => "over_masked", "tool" => "bash", "shape" => "github token", "spans" => 2)
+    expect(event.to_journal).to eq("type" => "over_masked", "tool" => "bash", "shape" => "github token", "spans" => 2,
+                                   "arms" => ["over_masked"])
     expect(JSON.parse(JSON.generate(event.to_journal))).to eq(event.to_journal)
+  end
+
+  it "always names the over_masked arm, since that is the only way it is made" do
+    expect(event.arms).to eq(["over_masked"])
   end
 
   it "rejects a count that is not a positive Integer" do

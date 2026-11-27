@@ -10,6 +10,7 @@ module Lain
         attribute :path, :lain_interned
         attribute :regions
         attribute :released
+        attribute :arms, :lain_canonical, default: []
         validates :path, presence: { message: "must name the redacted path, got nil" }
         validates :regions, :released, numericality: { only_integer: true, greater_than_or_equal_to: 0,
                                                        message: "must be a non-negative Integer, got %<value>s" }
@@ -28,12 +29,12 @@ module Lain
     # set, and a search reads no file whole: folded as a mask, one grep
     # would leave every file it matched unwritable after a resume. Replay
     # folds this record into nothing.
-    SearchRedacted = Data.define(:tool_use_id, :path, :regions, :released) do
+    SearchRedacted = Data.define(:tool_use_id, :path, :regions, :released, :arms) do
       include Journalable
 
       # The counts stay untyped so numericality judges what the caller gave before they become Integers.
-      def initialize(tool_use_id:, path:, regions:, released:)
-        settled = Carriers::SearchRedacted.settle!(tool_use_id:, path:, regions:, released:)
+      def initialize(tool_use_id:, path:, regions:, released:, arms: [])
+        settled = Carriers::SearchRedacted.settle!(tool_use_id:, path:, regions:, released:, arms:)
         super(**settled, regions: settled.fetch(:regions).to_i, released: settled.fetch(:released).to_i)
       end
     end

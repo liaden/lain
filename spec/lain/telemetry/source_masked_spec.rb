@@ -26,7 +26,7 @@ RSpec.describe Lain::Telemetry::SourceMasked do
     expect([event, memory].map(&:journal_type).uniq).to eq(["source_masked"])
     expect(JSON.parse(JSON.generate(memory.to_journal))).to eq(
       "type" => "source_masked", "tool_use_id" => "tu_2", "kind" => "memory", "key" => "db-creds",
-      "regions" => 1, "released" => 0
+      "regions" => 1, "released" => 0, "arms" => []
     )
   end
 
@@ -55,6 +55,10 @@ RSpec.describe Lain::Telemetry::SourceMasked do
     end
   end
 
+  it "carries the detector arms that made its regions" do
+    expect(build(arms: %w[shape entropy]).to_journal).to include("arms" => %w[shape entropy])
+  end
+
   it "refuses more released than found" do
     expect { build(regions: 9, released: 10) }.to raise_error(ArgumentError, /released must be <= regions/)
   end
@@ -63,14 +67,15 @@ RSpec.describe Lain::Telemetry::SourceMasked do
     it "journals every field, the kind as a String" do
       expect(JSON.generate(event.to_journal)).to eq(
         '{"type":"source_masked","tool_use_id":"tu_2","kind":"file","key":"/tmp/config.yml","regions":3,' \
-        '"released":1}'
+        '"released":1,"arms":[]}'
       )
     end
 
     it "defaults released to 0 and takes a String kind as the Symbol" do
       record = described_class.new(tool_use_id: "tu_2", kind: "memory", key: "item-1", regions: 2)
       expect(JSON.generate(record.to_journal)).to eq(
-        '{"type":"source_masked","tool_use_id":"tu_2","kind":"memory","key":"item-1","regions":2,"released":0}'
+        '{"type":"source_masked","tool_use_id":"tu_2","kind":"memory","key":"item-1","regions":2,"released":0,' \
+        '"arms":[]}'
       )
       expect(record.kind).to be(:memory)
     end

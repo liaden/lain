@@ -32,7 +32,14 @@ RSpec.describe Lain::Telemetry::EgressRefused do
       expect(JSON.generate(described_class.new(host: "api.example.com", regions: 1, values: 2, turn: 3,
                                                part: "the messages", shapes: ["jwt"]).to_journal))
         .to eq('{"type":"egress_flagged","host":"api.example.com","regions":1,"values":2,"turn":3,' \
-               '"part":"the messages","shapes":["jwt"]}')
+               '"part":"the messages","shapes":["jwt"],"arms":[]}')
+    end
+
+    it "carries the detector arms that flagged the request, apart from the shapes" do
+      flagged = described_class.new(host: "h", regions: 1, values: 0, turn: nil, part: "p", shapes: [],
+                                    arms: ["entropy"])
+
+      expect(flagged.to_journal).to include("shapes" => [], "arms" => ["entropy"])
     end
 
     it "shares the bytes of the host between 2 equal records and is shareable" do

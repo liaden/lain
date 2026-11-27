@@ -31,8 +31,20 @@ RSpec.describe Lain::Journal::Projection::Redactions do
     expect([redactions.over_masked, redactions.masked]).to eq([3, 2])
   end
 
+  it "counts the records that name each detector arm, over every masking record" do
+    named = lambda do |arms|
+      [telemetry::CommandRedacted.new(tool_use_id: "tu_2", regions: 2, arms:),
+       telemetry::SourceMasked.new(tool_use_id: "tu_1", kind: :file, key: ".env", regions: 1, arms: arms.first(1)),
+       telemetry::SearchRedacted.new(tool_use_id: "tu_3", path: "a.rb", regions: 1, released: 0, arms: arms.last(1))]
+    end
+
+    redactions = described_class.over([*named.call(%w[prefix entropy]), over.call(1), command.call(1), turn])
+
+    expect(redactions.arms).to eq("prefix" => 2, "entropy" => 2, "over_masked" => 1)
+  end
+
   it "answers a session with none as no regions" do
-    expect(described_class.over([turn]).value).to eq({ masked: 0, released: 0, over_masked: 0 })
+    expect(described_class.over([turn]).value).to eq({ masked: 0, released: 0, over_masked: 0, arms: {} })
   end
 
   it "names the record types it counts as masked" do

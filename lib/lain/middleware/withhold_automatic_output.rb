@@ -66,10 +66,12 @@ module Lain
 
       # Counts, never bytes: a record that quoted the output would write the
       # credential into the journal this layer keeps it out of.
-      AutomaticOutputWithheld = Data.define(:tool_use_id, :regions) do
+      AutomaticOutputWithheld = Data.define(:tool_use_id, :regions, :arms) do
         include Telemetry::Journalable
 
-        def initialize(tool_use_id:, regions:) = super(tool_use_id: -tool_use_id.to_s, regions: Integer(regions))
+        def initialize(tool_use_id:, regions:, arms: [])
+          super(tool_use_id: -tool_use_id.to_s, regions: Integer(regions), arms: arms.map { -_1.to_s }.freeze)
+        end
       end
 
       # The commands a session no longer approves automatically. One per board,
@@ -183,12 +185,13 @@ module Lain
       def withhold(env, effect, found)
         count = found.size
         regions = "#{count} credential-shaped #{"region".pluralize(count)} (#{shapes(found)})"
-        withheld(env, effect, count, format(WITHHELD, name: effect.name, count: regions))
+        withheld(env, effect, count, format(WITHHELD, name: effect.name, count: regions),
+                 ::Lain::Sensitivity::Regions.arms(found))
       end
 
-      def withheld(env, effect, count, sentence)
+      def withheld(env, effect, count, sentence, arms = [])
         @bar.add(effect.input[COMMAND])
-        record(AutomaticOutputWithheld.new(tool_use_id: effect.tool_use_id, regions: count))
+        record(AutomaticOutputWithheld.new(tool_use_id: effect.tool_use_id, regions: count, arms:))
         env.merge(result: Tool::Result.error(sentence).replacing(env.fetch(:result)))
       end
 

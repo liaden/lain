@@ -9,6 +9,7 @@ module Lain
       class Egress
         NONE = "no egress flags"
         NO_SHAPE = "a known value"
+        ENTROPY = "high-entropy token"
 
         def initialize = freeze
 
@@ -32,7 +33,13 @@ module Lain
 
         def line(flag)
           place = flag.turn ? "message #{flag.turn}" : flag.part
-          "#{flag.host}: #{[place, *(flag.shapes.empty? ? NO_SHAPE : flag.shapes)].join(", ")}"
+          "#{flag.host}: #{[place, *named(flag)].join(", ")}"
+        end
+
+        def named(flag)
+          return flag.shapes unless flag.shapes.empty?
+
+          flag.arms.include?("entropy") ? ENTROPY : NO_SHAPE
         end
       end
     end

@@ -224,6 +224,10 @@ module Lain
       # would otherwise be masked entire along with its password.
       ISSUER_FIXED = CredentialPatterns::ISSUED.values.freeze
 
+      # The issuer table also holds the credential assignment, which is a shape by its form, not a prefix.
+      PREFIX_REASONS = (CredentialPatterns::ISSUED.keys - ["credential assignment"]).freeze
+      ARMS = %w[prefix shape entropy over_masked].freeze
+
       # Issuer-fixed shapes are whole-match secrets; the assignment shapes are
       # gated and contribute only their value. Order is the table's own, so a
       # span both shapes reach is named by the one that says more.
@@ -262,6 +266,19 @@ module Lain
           # mutant can kill it, which is the honest reason there is no spec.
           merge(found.sort_by { [_1[:start], _1[:rank]] }, bytes, view)
         end
+
+        # @param region [Region]
+        # @return [String] the detector arm that made it, one of {ARMS}
+        def arm_of(region)
+          return "over_masked" if region.over_masked_by
+          return "entropy" if region.entropy?
+
+          PREFIX_REASONS.include?(region.reason) ? "prefix" : "shape"
+        end
+
+        # @param regions [Array<Region>]
+        # @return [Array<String>] each arm once, in the order the regions first name it
+        def arms(regions) = regions.map { arm_of(_1) }.uniq
 
         # @param text [String]
         # @return [Integer] how many placeholders it holds, a repeat counted each time

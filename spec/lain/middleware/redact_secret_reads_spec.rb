@@ -623,6 +623,15 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       )
     end
 
+    it "names the detector arms of the regions it masked, in region order" do
+      path = write("notes.txt",
+                   "token: ghp_ZK1mQ8vR3xT5wL9nB2jH7yD4sA6fG0pEqW1z\nsalt Xk3mQ9vR2tY7wP4nL8bZc5dF1gH6jS0a\n")
+
+      read(path)
+
+      expect(redactions).to contain_exactly(have_attributes(arms: %w[prefix entropy]))
+    end
+
     # One line per state transition, not per call -- `Session#record_read`'s own
     # rule, which this seam has to match. A line per read would make a masked
     # file journal ten times over a read/edit loop where an unmasked one
@@ -2109,6 +2118,12 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
         expect(commands).to contain_exactly(have_attributes(tool_use_id: "tu_bash", regions: 2))
       end
 
+      it "names the detector arms of what it masked, in region order, once each" do
+        bash("echo #{aws_key}; echo Xk3mQ9vR2tY7wP4nL8bZc5dF1gH6jS0a; echo #{aws_key.succ}")
+
+        expect(commands).to contain_exactly(have_attributes(arms: %w[prefix entropy]))
+      end
+
       it "writes nothing for a result with nothing to mask" do
         bash("echo hello")
 
@@ -2323,12 +2338,32 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(content.lines.last).to include(described_class::Trailer::REASONS.fetch(:known))
     end
 
+    it "names the detector arms of the regions a search masked" do
+      write("keys.txt", "token: ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5\n")
+
+      grep("token")
+
+      expect(journal.grep(Lain::Telemetry::SearchRedacted)).to contain_exactly(have_attributes(arms: ["prefix"]))
+    end
+
     it "journals a search masked only by a known value once per file" do
       write("deploy.txt", "pw=#{password}\n")
       2.times { grep("pw=") }
 
       expect(journal.grep(Lain::Telemetry::SearchRedacted))
         .to contain_exactly(have_attributes(path: File.join(dir, "deploy.txt"), regions: 1, released: 0))
+    end
+
+    it "names the arms of the regions each searched file showed, released or not" do
+      token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
+      released = write("released.txt", "token: #{token}\npw=#{password} again #{password}\n")
+      held = write("held.txt", "token: #{token}\npw=#{password}\n")
+      ledger.release(released, Lain::Sensitivity::Regions.detect(File.read(released)), authority: :human)
+
+      grep("token|pw=")
+
+      expect(journal.grep(Lain::Telemetry::SearchRedacted).map { [_1.path, _1.arms] })
+        .to contain_exactly([released, ["prefix"]], [held, ["prefix"]])
     end
 
     it "journals a known value's slots beside a released region, and once for a file with unreleased ones" do
@@ -2471,7 +2506,8 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "journals one over_masked record naming the tool, the shape and the span count, and no bytes" do
       run("bash", { "command" => "cat big" })
 
-      expect(over_masked).to contain_exactly(have_attributes(tool: "bash", shape: "github token", spans: 2))
+      expect(over_masked).to contain_exactly(have_attributes(tool: "bash", shape: "github token", spans: 2,
+                                                             arms: ["over_masked"]))
       expect(over_masked.map(&:to_journal).to_json).not_to include("github_pat_")
     end
 
@@ -2546,6 +2582,12 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
         .to eq("1 region was masked in this memory item; a memory item cannot be released.")
       expect(result.content).not_to include("hunter2pass")
       expect(queue.to_a).to be_empty
+    end
+
+    it "names the detector arms of what it masked in the SourceMasked it journals" do
+      recall("deploy token ghp_ZK1mQ8vR3xT5wL9nB2jH7yD4sA6fG0pEqW1z\n")
+
+      expect(source_masks(:memory)).to contain_exactly(have_attributes(key: "note", arms: ["prefix"]))
     end
 
     it "returns a clean body byte for byte" do

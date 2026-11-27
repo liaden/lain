@@ -1852,4 +1852,42 @@ RSpec.describe Lain::Sensitivity::Regions do
       expect(detect("token = hunter2pass\n")).not_to be_empty
     end
   end
+
+  describe ".arm_of" do
+    def region(reason, detector: :pattern, **)
+      described_class::Region.new(start: 0, bytes: "x", reason:, detector:, **)
+    end
+
+    it "names an issuer-prefix shape prefix" do
+      expect(described_class.arm_of(region("github token"))).to eq("prefix")
+    end
+
+    it "names an assignment shape shape, even one the issuer table holds" do
+      expect(described_class.arm_of(region("credential assignment"))).to eq("shape")
+      expect(described_class.arm_of(region("url credentials"))).to eq("shape")
+    end
+
+    it "names a region the entropy detector found entropy, by its detector and not its reason" do
+      expect(described_class.arm_of(region("anything at all", detector: :entropy))).to eq("entropy")
+      expect(described_class.arm_of(region(described_class::ENTROPY_REASON))).to eq("shape")
+    end
+
+    it "names a region masked for an unfinished scan over_masked, whatever its reason" do
+      expect(described_class.arm_of(region("over-masked: x could not be scanned to the end", over_masked_by: "x")))
+        .to eq("over_masked")
+    end
+
+    it "names a reason no table holds shape" do
+      expect(described_class.arm_of(region("my pattern"))).to eq("shape")
+    end
+  end
+
+  describe ".arms" do
+    it "lists each arm once, in region order" do
+      ghp = "ghp_Zq8xV2nL4tR7yW1kP9mB3cJ6hD0sF5gA2eU"
+      regions = detect("#{ghp}7 then #{secret} and #{ghp}8")
+
+      expect(described_class.arms(regions)).to eq(%w[prefix entropy])
+    end
+  end
 end

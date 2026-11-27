@@ -79,7 +79,13 @@ RSpec.describe Lain::Middleware::WithholdAutomaticOutput do
       run(call_of("cat notes.txt", id: "tu_9"), authority: :automatic)
 
       expect(withheld).to contain_exactly(include("tool_use_id" => "tu_9", "regions" => 1))
-      expect(withheld.first.keys).to contain_exactly("ts", "type", "tool_use_id", "regions")
+      expect(withheld.first.keys).to contain_exactly("ts", "type", "tool_use_id", "regions", "arms")
+    end
+
+    it "names the detector arm of what it withheld" do
+      run(call_of("cat notes.txt", id: "tu_9"), authority: :automatic)
+
+      expect(withheld.first).to include("arms" => ["prefix"])
     end
 
     it "journals a record that stays Ractor-shareable over an unfrozen id" do

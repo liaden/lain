@@ -20,7 +20,7 @@ RSpec.describe Lain::Telemetry::CommandRedacted do
 
   it "journals as a command_redacted record holding counts only" do
     expect(event.to_journal).to eq("type" => "command_redacted", "tool_use_id" => "tu_9", "regions" => 2,
-                                   "prior" => 0)
+                                   "prior" => 0, "arms" => [])
     expect(JSON.parse(JSON.generate(event.to_journal))).to eq(event.to_journal)
   end
 
@@ -33,9 +33,17 @@ RSpec.describe Lain::Telemetry::CommandRedacted do
 
   it "prints its journal line, with prior defaulting to 0" do
     expect(JSON.generate(described_class.new(tool_use_id: "tu1", regions: 2, prior: 1).to_journal))
-      .to eq('{"type":"command_redacted","tool_use_id":"tu1","regions":2,"prior":1}')
+      .to eq('{"type":"command_redacted","tool_use_id":"tu1","regions":2,"prior":1,"arms":[]}')
     expect(JSON.generate(event.to_journal))
-      .to eq('{"type":"command_redacted","tool_use_id":"tu_9","regions":2,"prior":0}')
+      .to eq('{"type":"command_redacted","tool_use_id":"tu_9","regions":2,"prior":0,"arms":[]}')
+  end
+
+  it "carries the detector arms that made its regions, deeply frozen" do
+    arms = described_class.new(tool_use_id: +"tu_9", regions: 2, arms: [+"prefix", +"entropy"])
+
+    expect(arms.arms).to eq(%w[prefix entropy])
+    expect(arms).to be_deeply_frozen
+    expect(arms.to_journal).to include("arms" => %w[prefix entropy])
   end
 
   it "interns the tool_use_id" do

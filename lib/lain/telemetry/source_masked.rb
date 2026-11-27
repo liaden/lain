@@ -12,6 +12,7 @@ module Lain
         attribute :key, :lain_interned
         attribute :regions
         attribute :released, default: 0
+        attribute :arms, :lain_canonical, default: []
         validates :kind, inclusion: { in: Session::Withheld::KINDS + Session::Withheld::KINDS.map(&:to_s),
                                       message: "must be one of #{Session::Withheld::KINDS.inspect}, got %<value>s" }
         validates :key, presence: { message: "must name the masked source, got %<value>s" }
@@ -26,12 +27,12 @@ module Lain
     # A file or memory item whose bytes reached the model with regions masked:
     # which source and how many regions, never which bytes. A resumed session
     # refuses to rewrite it.
-    SourceMasked = Data.define(:tool_use_id, :kind, :key, :regions, :released) do
+    SourceMasked = Data.define(:tool_use_id, :kind, :key, :regions, :released, :arms) do
       include Journalable
 
       # The kind and counts stay as given so inclusion and numericality judge them before they are coerced.
-      def initialize(tool_use_id:, kind:, key:, regions:, released: 0)
-        settled = Carriers::SourceMasked.settle!(tool_use_id:, kind:, key:, regions:, released:)
+      def initialize(tool_use_id:, kind:, key:, regions:, released: 0, arms: [])
+        settled = Carriers::SourceMasked.settle!(tool_use_id:, kind:, key:, regions:, released:, arms:)
         super(**settled, kind: settled.fetch(:kind).to_sym, regions: settled.fetch(:regions).to_i,
                          released: settled.fetch(:released).to_i)
       end

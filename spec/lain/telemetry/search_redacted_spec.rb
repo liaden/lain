@@ -15,8 +15,14 @@ RSpec.describe Lain::Telemetry::SearchRedacted do
   it "journals as a search_redacted record, apart from the source_masked a resume folds into a mask" do
     expect(JSON.parse(JSON.generate(event.to_journal))).to eq(
       "type" => "search_redacted", "tool_use_id" => "tu_2", "path" => "/tmp/config.yml", "regions" => 3,
-      "released" => 1
+      "released" => 1, "arms" => []
     )
+  end
+
+  it "carries the detector arms that made its regions" do
+    described = described_class.new(tool_use_id: "tu_2", path: "/tmp/x", regions: 2, released: 0, arms: %w[prefix])
+
+    expect(described.to_journal).to include("arms" => %w[prefix])
   end
 
   it "refuses a record that names no path" do
@@ -39,7 +45,7 @@ RSpec.describe Lain::Telemetry::SearchRedacted do
   describe "journal bytes" do
     it "journals counts as Integers, including ones given as numeric strings" do
       expect(JSON.generate(event.to_journal)).to eq(
-        '{"type":"search_redacted","tool_use_id":"tu_2","path":"/tmp/config.yml","regions":3,"released":1}'
+        '{"type":"search_redacted","tool_use_id":"tu_2","path":"/tmp/config.yml","regions":3,"released":1,"arms":[]}'
       )
       expect(described_class.new(tool_use_id: "tu_2", path: "/tmp/config.yml", regions: "3", released: "1"))
         .to eq(event)

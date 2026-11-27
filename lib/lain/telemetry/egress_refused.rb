@@ -19,6 +19,7 @@ module Lain
         attribute :turn
         attribute :part, :lain_interned
         attribute :shapes, :lain_canonical
+        attribute :arms, :lain_canonical, default: []
       end
     end
 
@@ -43,13 +44,15 @@ module Lain
       # detector names, or values the masker knows but does not refuse on.
       # Either is triage, not a verdict, so it is journaled rather than refused.
       # Counts, and where it was: the position of the first message carrying one
-      # (nil when only another part did), that part's name, and the names of the
-      # built-in shapes found. Never a value, and never a name a user chose.
-      Flagged = Data.define(:host, :regions, :values, :turn, :part, :shapes) do
+      # (nil when only another part did) and that part's name. Then the names of the
+      # built-in shapes found, and the detector arms that made the regions. Never a
+      # value, and never a name a user chose.
+      Flagged = Data.define(:host, :regions, :values, :turn, :part, :shapes, :arms) do
         include Journalable
 
-        def initialize(host:, regions:, values:, turn:, part:, shapes:)
-          settled = Carriers::EgressFlagged.settle!(host:, regions:, values:, turn:, part:, shapes: shapes.map(&:to_s))
+        def initialize(host:, regions:, values:, turn:, part:, shapes:, arms: [])
+          settled = Carriers::EgressFlagged.settle!(host:, regions:, values:, turn:, part:, shapes: shapes.map(&:to_s),
+                                                    arms: arms.map(&:to_s))
 
           super(**settled, regions: Integer(settled[:regions]), values: Integer(settled[:values]),
                            turn: settled[:turn]&.then { Integer(_1) })

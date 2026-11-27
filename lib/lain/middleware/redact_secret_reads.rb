@@ -320,7 +320,8 @@ module Lain
 
       def record_printed(effect, masked, shown)
         record(Telemetry::CommandRedacted) do
-          Telemetry::CommandRedacted.new(tool_use_id: effect.tool_use_id, regions: masked.fresh, prior: masked.prior)
+          Telemetry::CommandRedacted.new(tool_use_id: effect.tool_use_id, regions: masked.fresh, prior: masked.prior,
+                                         arms: ::Lain::Sensitivity::Regions.arms(shown))
         end
         record_over_masked(effect, shown)
       end
@@ -367,11 +368,13 @@ module Lain
 
       def record_recalled(carried, effect, masked, body)
         id = effect.input["id"]
+        found = ::Lain::Sensitivity::Regions.detect(body)
         (carried.fetch(:context) || Session::Null.instance).record_withheld(Session::Withheld::Source.memory(id))
         record(Telemetry::SourceMasked) do
-          Telemetry::SourceMasked.new(tool_use_id: effect.tool_use_id, kind: :memory, key: id, regions: masked.fresh)
+          Telemetry::SourceMasked.new(tool_use_id: effect.tool_use_id, kind: :memory, key: id, regions: masked.fresh,
+                                      arms: ::Lain::Sensitivity::Regions.arms(found))
         end
-        record_over_masked(effect, ::Lain::Sensitivity::Regions.detect(body))
+        record_over_masked(effect, found)
       end
 
       # A lineage digest is the evidence a clerk is asked to cite, and the
@@ -586,7 +589,8 @@ module Lain
           shown = found.fetch(path, []).length
           record(Telemetry::SearchRedacted) do
             Telemetry::SearchRedacted.new(tool_use_id: effect.tool_use_id, path:, regions: shown + count,
-                                          released: shown)
+                                          released: shown,
+                                          arms: ::Lain::Sensitivity::Regions.arms(found.fetch(path, [])))
           end
           @row_masked << [path, :known]
         end
@@ -605,7 +609,8 @@ module Lain
         unreleased.reject { |path, held| row_masked?(path, held) }.each do |path, held|
           record(Telemetry::SearchRedacted) do
             Telemetry::SearchRedacted.new(tool_use_id: effect.tool_use_id, path:, regions: found[path].length,
-                                          released: found[path].length - held.length)
+                                          released: found[path].length - held.length,
+                                          arms: ::Lain::Sensitivity::Regions.arms(found[path]))
           end
           record_over_masked(effect, held)
           held.each { @row_masked << [path, _1.digest] }
@@ -618,7 +623,8 @@ module Lain
 
       def redaction(effect, withheld)
         Telemetry::SourceMasked.new(tool_use_id: effect.tool_use_id, kind: :file, key: withheld.path,
-                                    regions: withheld.found, released: withheld.released)
+                                    regions: withheld.found, released: withheld.released,
+                                    arms: ::Lain::Sensitivity::Regions.arms(withheld.scan.regions))
       end
 
       # Evidence about a turn must never be able to COST the turn: the mask has
