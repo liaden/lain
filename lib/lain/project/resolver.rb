@@ -32,8 +32,7 @@ module Lain
     # **The walk is our own; it never shells to `git rev-parse --show-toplevel`,**
     # because git answers that from `GIT_DIR`/`GIT_WORK_TREE` before it looks at
     # the disk, and a bare dotfiles repo in the ambient environment would then
-    # make `$HOME` every session's root. {GIT_ENV_SCRUB} is what anything that
-    # DOES shell to git must merge into the child's env.
+    # make `$HOME` every session's root.
     #
     # `home:` is a required, injected collaborator and is never read from `ENV`
     # by an INSTANCE ({.default_project} is the one class-level exception, and it
@@ -44,13 +43,6 @@ module Lain
     # `Paths.new` over the real `ENV`, so a caller wanting the refusal set free of
     # ambient environment has to inject `paths:` too.
     class Resolver
-      # The variables git reads to override its own root detection, mapped to
-      # `nil` rather than merely listed: an absent key still leaks from the
-      # parent, and an explicit nil VALUE is the one removal lever that works
-      # in-band (`worker_env.rb:8-20`, and Ruby's own `spawn` env hash).
-      GIT_ENV_SCRUB = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_COMMON_DIR" => nil,
-                        "GIT_CEILING_DIRECTORIES" => nil }.freeze
-
       # The rungs the walk itself can produce, strongest evidence first. Rung 1
       # (`:flag`) is absent because it never walks and rung 5 (`:none`) because
       # it is the fallthrough; a spec pins this against {Project::DETECTED_BY}

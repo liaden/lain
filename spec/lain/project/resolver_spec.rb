@@ -367,31 +367,6 @@ RSpec.describe Lain::Project::Resolver do
       end
     end
 
-    it "scrubs the four git root-override variables from a child", :seam do
-      bare = init_bare(File.join(tmp, "dotfiles.git"))
-      cwd = mkdir("home", "scratch")
-
-      with_env("GIT_DIR" => bare, "GIT_WORK_TREE" => home) do
-        _out, _err, status = Open3.capture3(described_class::GIT_ENV_SCRUB, "git", "rev-parse", "--show-toplevel",
-                                            chdir: cwd)
-
-        expect(status).not_to be_success
-      end
-    end
-
-    it "names every variable git reads to override root detection, each mapped to nil" do
-      # `nil` VALUES, not a list of names: an absent key still leaks from the
-      # parent -- {Lain::WorkerEnv}'s explicit-nil-scrubs rule.
-      expect(described_class::GIT_ENV_SCRUB)
-        .to eq("GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_COMMON_DIR" => nil, "GIT_CEILING_DIRECTORIES" => nil)
-    end
-
-    it "survives a round trip through WorkerEnv as a scrub rather than an omission" do
-      env = Lain::WorkerEnv.new(cwd: tmp, env: { "GIT_DIR" => "/somewhere" }.merge(described_class::GIT_ENV_SCRUB)).env
-
-      expect(env).to include("GIT_DIR" => nil, "GIT_WORK_TREE" => nil)
-    end
-
     def init_bare(path)
       FileUtils.mkdir_p(path)
       git("init", "-q", "--bare", ".", chdir: path)
