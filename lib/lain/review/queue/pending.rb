@@ -55,7 +55,7 @@ module Lain
         def hold(request, mark)
           root = request.repo_root
           replaced = held?(root)
-          File.rename(written(Held.new(request:, mark:)), path_for(root))
+          AtomicFile.write(path_for(root), JSON.generate(Held.new(request:, mark:).to_h), mode: 0o600)
           outcome = herdr_outcome(root)
           return outcome unless replaced
 

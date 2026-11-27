@@ -121,13 +121,7 @@ module Lain
         end
 
         # A rename, so a HUD reading mid-poll sees a whole file.
-        def write(fields)
-          scratch = "#{@counts}.#{Process.pid}"
-          File.write(scratch, JSON.generate(fields))
-          File.rename(scratch, @counts)
-        ensure
-          FileUtils.rm_f(scratch)
-        end
+        def write(fields) = AtomicFile.write(@counts, JSON.generate(fields), mode: 0o600)
       end
     end
   end

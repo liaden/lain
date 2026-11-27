@@ -314,14 +314,32 @@ RSpec.describe Lain::Review::Queue::Poll do
 
     it "is not mistaken for GitHub being unreachable" do
       seed
-      allow(File).to receive(:write).and_call_original
-      allow(File).to receive(:write).with(a_string_matching(/reviews\.json\.\d+/), anything).and_raise(Errno::ENOSPC)
+      allow(File).to receive(:binwrite).and_call_original
+      allow(File).to receive(:binwrite).with(a_string_matching(/reviews\.json\..+\.partial/), anything, any_args)
+                                       .and_raise(Errno::ENOSPC)
 
       expect { poll.call }.to raise_error(Errno::ENOSPC)
     end
   end
 
   describe "replacing the count file" do
+    it "holds 1 whole count when 2 threads write at once, and writes through no pid-named scratch file" do
+      seed
+      scratches = Queue.new
+      allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+        scratches << File.basename(from)
+        original.call(from, to)
+      end
+      other = described_class.new(reads: reads.class.new(pulls.first(1), []), log:, counts: counts_file,
+                                  workspaces:, feed:, orgs:)
+      [poll, other].map { |each| Thread.new { each.call } }.each(&:join)
+      names = Array.new(scratches.size) { scratches.pop }
+
+      expect(counted.fetch("total")).to eq(7).or eq(1)
+      expect(names).to all(match(/\.partial\z/))
+      expect(Dir.children(@dir).grep(/\.(?:\d+|partial)\z/)).to eq([])
+    end
+
     it "is replaced by a rename, so a reader sees the old counts or the new, never half" do
       seed
       File.write(counts_file, '{"total":0}')

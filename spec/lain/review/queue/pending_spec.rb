@@ -78,6 +78,21 @@ RSpec.describe Lain::Review::Queue::Pending do
       expect(held_files.map { File.stat(_1).mode & 0o777 }).to eq([0o600])
     end
 
+    it "writes the held JSON whole and leaves no scratch file beside it" do
+      pending.hold(request, mark)
+
+      expect(held_files.map { File.basename(_1) }).to eq(["#{paths.project_hash(root)}.json"])
+      expect(JSON.parse(File.read(held_files.first)).keys).to contain_exactly("request", "row")
+    end
+
+    it "raises in 1 line, and leaves no scratch file, when the rename is refused" do
+      allow(File).to receive(:rename).and_raise(Errno::EIO)
+
+      expect { pending.hold(request, mark) }
+        .to raise_error(Lain::Error, /\Alain cannot hold the review in [^\n]+\z/)
+      expect(held_files).to eq([])
+    end
+
     it "says the review opens with the next cockpit there, outside herdr" do
       expect([pending.hold(request, mark), workspaces.created]).to eq([:pending, []])
     end
