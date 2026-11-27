@@ -29,13 +29,12 @@ module Lain
     #   FrustrationRepair.new.grade(Journal.records(File.foreach(path)))
     #   #=> Grade(score: 0.0, pass: false, why: "1 frustration signal, 0 repaired: ..." ...)
     #
-    # {ToolCallIndex#lineage} is a single deterministic path, so this floor
-    # cannot itself produce more than one cause. `caused_by` is still an Array:
-    # the causal ancestry order (`Ext::Timeline#causal_meets`) answers the SET
-    # of maximal common ancestors at a criss-cross fan-in, and a journaled
-    # `turn` record carries no `causal_parents` field to reconstruct that
-    # richer walk from -- so a caller must never assume a single element,
-    # because the type does not promise one.
+    # {ToolCallIndex#lineage} is a single deterministic path, so without a
+    # store `caused_by` holds that one cause. Given a store that holds the
+    # turns, a turn that folds several results (its `causal_parents`) is
+    # attributed to the maximal common ancestors of those results
+    # (`Ext::Timeline#causal_meets`), which a criss-cross leaves more than one
+    # of -- so a caller must never assume a single element.
     class FrustrationRepair
       # The fuzzy-signal seam, Null by default: one swappable arm over one
       # interface, decided without a model call until one is wired in.
@@ -54,8 +53,11 @@ module Lain
       Signal = Data.define(:kind, :turn_digest, :caused_by, :repaired, :source, :why)
 
       # @param oracle [#frustrated?] the fuzzy-signal seam; Null by default
-      def initialize(oracle: NullOracle.instance)
+      # @param store [Ext::Store] the turns the entries name; an empty one leaves
+      #   every cause the single lineage one
+      def initialize(oracle: NullOracle.instance, store: Dag::Factory.store)
         @oracle = oracle
+        @store = store
         freeze
       end
 
@@ -115,8 +117,23 @@ module Lain
       # value, never a key. Skipping any of the three leaves
       # `Ractor.shareable?(signal)` false despite the Signal looking frozen.
       def build_signal(digest, call, prior, source:, why:)
-        Signal.new(kind: :rephrase_loop, turn_digest: -digest, caused_by: [-prior.first].freeze,
+        Signal.new(kind: :rephrase_loop, turn_digest: -digest, caused_by: causes(digest, prior.first),
                    repaired: call.is_error == false, source:, why: -why)
+      end
+
+      def causes(digest, lineage_cause)
+        folded = folded_causes(digest)
+        (folded.empty? ? [lineage_cause] : folded).map(&:-@).freeze
+      end
+
+      def folded_causes(digest)
+        return [] unless @store.key?(digest)
+
+        folded = Dag::Factory.timeline(store: @store).checkout(digest).head.causal_parents
+        return [] if folded.size < 2
+
+        timelines = folded.map { |parent| Dag::Factory.timeline(store: @store).checkout(parent) }
+        timelines.combination(2).flat_map { |left, right| left.causal_meets(right) }.uniq.sort
       end
 
       # The nearest ANCESTOR that also called `tool_name` -- never `digest`

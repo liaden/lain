@@ -349,6 +349,44 @@ RSpec.describe Lain::CLI::Improve do
     end
   end
 
+  describe "a session whose retry folds 2 results" do
+    def text(body) = [{ "type" => "text", "text" => body }]
+
+    def say(from, body, causal: [])
+      from.commit(role: :user, content: text(body), causal_parents: causal)
+    end
+
+    def call_turns
+      use = { "type" => "tool_use", "id" => "t1", "name" => "boom", "input" => {} }
+      result = { "type" => "tool_result", "tool_use_id" => "t1", "content" => "no", "is_error" => true }
+      Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store).commit(role: :user, content: text("go"))
+                        .commit(role: :assistant, content: [use]).commit(role: :user, content: [result])
+    end
+
+    def child_turn_line(branch)
+      record = Lain::Telemetry::ChildTurn.from_event(branch.head).to_h
+      JSON.generate(record.merge(type: Lain::SessionRecord::CHILD_TURN_TYPE))
+    end
+
+    def write_fan_in_session(path)
+      base = call_turns
+      x = say(base, "x")
+      y = say(base, "y")
+      tips = [say(x, "tip_x", causal: [y.head_digest]), say(y, "tip_y", causal: [x.head_digest])]
+      retry_use = [{ "type" => "tool_use", "id" => "t2", "name" => "boom", "input" => {} }]
+      folded = base.commit(role: :assistant, content: retry_use, causal_parents: tips.map(&:head_digest))
+      lines = session_lines(folded, context, Lain::Bench::Session::RecordedToolset.new(schema: []))
+      File.write(path, [lines, *[x, y, *tips].map { |branch| child_turn_line(branch) }].join("\n"))
+      [x.head_digest, y.head_digest]
+    end
+
+    it "names both maximal common ancestors as the cause in what the improver is shown" do
+      bounds = write_fan_in_session(session_path("fan"))
+
+      expect(dry("fan").dry_report).to include(bounds.sort.join(", "))
+    end
+  end
+
   # A release put real bytes on the record for THAT session's model. This pass
   # is a second reader, out of chat, with nobody at a surface to release
   # anything to it -- {CLI::ToolGuard::Unreleased}'s posture, applied to the

@@ -73,8 +73,9 @@ module Lain
       def self.worth_a_pass?(path)
         records = Journal.records(File.foreach(path)).to_a
         records.any? { _1["type"] == "session_closed" } &&
-          Lain::Friction::Report.new(records, lineages: Bench::Session::Lineages.read(path)).signals.size >=
-            FRICTION_THRESHOLD
+          Lain::Friction::Report.new(records, lineages: Bench::Session::Lineages.read(path),
+                                              store: Lain::Friction::Report.turns_store(path, records))
+                                .signals.size >= FRICTION_THRESHOLD
       rescue Lain::Error
         false
       end
@@ -94,8 +95,12 @@ module Lain
       #   @return [Array<Bench::Session::Lineages::Lineage>]
       # @!attribute [r] secrets
       #   @return [#to_a] values masked wherever they appear in a turn's text
-      Scaffold = Data.define(:records, :lineages, :secrets) do
-        def initialize(records:, lineages:, secrets: Sensitivity::Secrets::Source::DEFAULT) = super
+      # @!attribute [r] store
+      #   @return [Ext::Store] the turns the session's requests and folded results name
+      Scaffold = Data.define(:records, :lineages, :secrets, :store) do
+        def initialize(records:, lineages:, secrets: Sensitivity::Secrets::Source::DEFAULT, store: Dag::Factory.store)
+          super
+        end
 
         def render
           report = friction
@@ -123,7 +128,7 @@ module Lain
         # Fully qualified: a bare `Friction` resolves in this lexical scope to
         # {CLI::Friction}, the USER-facing report command, not the domain
         # {Lain::Friction::Report} this pass reasons from.
-        def friction = Lain::Friction::Report.new(records, lineages:)
+        def friction = Lain::Friction::Report.new(records, lineages:, store:)
 
         def signal_keys(report)
           keys = report.signals.map(&:key).uniq.join(", ")
@@ -309,7 +314,9 @@ module Lain
       # Rendered here, where the path is still known. {Bench::Session::Lineages.read}
       # names the file in its own refusals; this names it in the graders'.
       def prompt_for(path, lineages)
-        Scaffold.new(records: Journal.records(File.foreach(path)).to_a, lineages:, secrets: @secrets).render
+        records = Journal.records(File.foreach(path)).to_a
+        Scaffold.new(records:, lineages:, secrets: @secrets,
+                     store: Lain::Friction::Report.turns_store(path, records)).render
       rescue Lain::Error => e
         raise Lain::Error, "#{path}: #{e.message}"
       end

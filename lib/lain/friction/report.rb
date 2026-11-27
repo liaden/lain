@@ -100,6 +100,18 @@ module Lain
       ANALYZERS = ["Grader::FrustrationRepair", "Grader::ToolSteering", "Bench::Rewrites",
                    "Friction::CacheWaste"].freeze
 
+      # The turns a session file holds, as the store a report reads anchors and folded results from.
+      # A journal the loader cannot rebuild still gets its report, with nothing to explain a break by.
+      #
+      # @param path [String] the session file, which names where a resumed chain continues
+      # @param records [Array<Hash>] its journal records
+      # @return [Ext::Store]
+      def self.turns_store(path, records)
+        Bench::Session::Loader.new(records, resolve: Bench::Session::Lineages.beside(path)).tap(&:timeline).store
+      rescue Bench::Session::Corrupt
+        Dag::Factory.store
+      end
+
       # @param entries [Enumerable<Hash, String>] the {Journal.records} duck
       # @param oracle [#frustrated?] forwarded to {Grader::FrustrationRepair};
       #   Null by default and never anything else in production use of this
@@ -156,7 +168,7 @@ module Lain
       end
 
       def rephrase_findings
-        Grader::FrustrationRepair.new(oracle: @oracle)
+        Grader::FrustrationRepair.new(oracle: @oracle, store: @store)
                                  .signals(@entries, tool_call_index: call_index)
                                  .map { |signal| rephrase_finding(signal) }
       end

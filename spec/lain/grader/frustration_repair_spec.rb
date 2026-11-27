@@ -219,6 +219,53 @@ RSpec.describe Lain::Grader::FrustrationRepair do
     end
   end
 
+  describe "a fan-in with more than 1 cause" do
+    def say(from, body, causal: [])
+      from.commit(role: :user, content: text(body), causal_parents: causal)
+    end
+
+    def retry_after_failure(store:, fan_in: true)
+      base = Lain::Dag::Factory.timeline(store:)
+                               .commit(role: :user, content: text("go"))
+                               .commit(role: :assistant, content: [tool_use("tu_1", "boom", {})])
+                               .commit(role: :user, content: [tool_result("tu_1", "no", is_error: true)])
+      x = say(base, "x")
+      y = say(base, "y")
+      tip_x = say(x, "tip_x", causal: [y.head_digest])
+      tip_y = say(y, "tip_y", causal: [x.head_digest])
+      causal = fan_in ? [tip_x.head_digest, tip_y.head_digest] : []
+      [base.commit(role: :assistant, content: [tool_use("tu_2", "boom", {})], causal_parents: causal), x, y]
+    end
+
+    it "holds both maximal common ancestors of the folded results" do
+      store = Lain::Dag::Factory.store
+      retry_turn, x, y = retry_after_failure(store:)
+
+      found = described_class.new(store:).signals(journal_turns(retry_turn))
+
+      expect(found.size).to eq(1)
+      expect(found.first.caused_by).to eq([x.head_digest, y.head_digest].sort)
+    end
+
+    it "answers the single lineage cause with the default empty store" do
+      store = Lain::Dag::Factory.store
+      retry_turn, = retry_after_failure(store:)
+
+      found = described_class.new.signals(journal_turns(retry_turn))
+
+      expect(found.first.caused_by.size).to eq(1)
+    end
+
+    it "answers the single lineage cause for a turn that folds nothing" do
+      store = Lain::Dag::Factory.store
+      retry_turn, = retry_after_failure(store:, fan_in: false)
+
+      found = described_class.new(store:).signals(journal_turns(retry_turn))
+
+      expect(found.first.caused_by.size).to eq(1)
+    end
+  end
+
   describe "Signal#caused_by is always an Array (multi-element attribution contract)" do
     it "never answers a bare digest, even when exactly one cause was found" do
       entries = fixture_entries("rephrase_loop")

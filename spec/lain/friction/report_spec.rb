@@ -332,6 +332,40 @@ RSpec.describe Lain::Friction::Report do
     end
   end
 
+  describe "a rephrase loop whose retry folds 2 results" do
+    let(:store) { Lain::Dag::Factory.store }
+    let(:entries) do
+      base = Lain::Dag::Factory.timeline(store:)
+                               .commit(role: :user, content: [{ "type" => "text", "text" => "go" }])
+                               .commit(role: :assistant, content: [{ "type" => "tool_use", "id" => "t1",
+                                                                     "name" => "boom", "input" => {} }])
+                               .commit(role: :user, content: [{ "type" => "tool_result", "tool_use_id" => "t1",
+                                                                "content" => "no", "is_error" => true }])
+      x = say(base, "x")
+      y = say(base, "y")
+      folded = [say(x, "tip_x", causal: [y.head_digest]).head_digest,
+                say(y, "tip_y", causal: [x.head_digest]).head_digest]
+      retry_use = [{ "type" => "tool_use", "id" => "t2", "name" => "boom", "input" => {} }]
+      retry_turn = base.commit(role: :assistant, content: retry_use, causal_parents: folded)
+      @bounds = [x.head_digest, y.head_digest].sort
+      retry_turn.to_a.map { |turn| Lain::SessionRecord.turn(turn) }
+    end
+
+    def say(from, body, causal: [])
+      from.commit(role: :user, content: [{ "type" => "text", "text" => body }], causal_parents: causal)
+    end
+
+    it "names every maximal common ancestor as a cause when given the turns' store" do
+      line = described_class.new(entries, store:).render[/^rephrase_loop.*$/]
+
+      expect(line).to include(@bounds.join(", "))
+    end
+
+    it "names the single lineage cause when no store is given" do
+      expect(described_class.new(entries).render[/^rephrase_loop.*$/]).not_to include(@bounds.first)
+    end
+  end
+
   describe "a session that wrote cache nobody read" do
     subject(:rendered) { described_class.new(entries).render }
 

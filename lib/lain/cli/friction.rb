@@ -36,16 +36,9 @@ module Lain
       # {Bench::Session::Lineages.read} already names the file in its own
       # refusals; this names it in the graders'.
       def render(path, records, lineages)
-        Lain::Friction::Report.new(records, lineages:, store: turns_store(path, records)).render
+        Lain::Friction::Report.new(records, lineages:, store: Lain::Friction::Report.turns_store(path, records)).render
       rescue Lain::Error => e
         raise Lain::Error, "#{path}: #{e.message}"
-      end
-
-      # A journal the loader cannot rebuild still gets its report, with no anchor to explain a break by.
-      def turns_store(path, records)
-        Bench::Session::Loader.new(records, resolve: Bench::Session::Lineages.beside(path)).tap(&:timeline).store
-      rescue Bench::Session::Corrupt
-        Dag::Factory.store
       end
     end
   end
