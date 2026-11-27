@@ -71,8 +71,8 @@ module Lain
           @environment = nil
         end
 
-        # The `GH_TOKEN` a child should carry. A child that inherits the process's environment
-        # already holds an exported one, but a bash child is handed only what is lent to it.
+        # The `GH_TOKEN` a gh child should carry. Only gh's own children are handed it; a bash child
+        # holds no GitHub token, exported or not.
         #
         # @return [Hash{String=>String}] `GH_TOKEN` set to the exported token when one is
         #   exported, else to the account's; resolved once and then memoised

@@ -3739,6 +3739,13 @@ RSpec.describe Lain::CLI::Wiring do
       end
     end
 
+    def bash_env_names(wiring)
+      printed = with_env("GH_TOKEN" => "exported-token", "GITHUB_TOKEN" => "exported-github-token") do
+        wiring.send(:exec_backend).backend.call(command: "env", cwd: Dir.pwd, env: ENV.to_h, timeout: 10).stdout
+      end
+      printed.lines.map { _1.split("=", 2).first }
+    end
+
     def run_wiring(input: "quit\n", options: { grace: 5 }, backend: self.backend)
       Dir.mktmpdir do |dir|
         wiring = new_wiring(options:, chronicle:, status_feed:, stdin: StringIO.new(input),
@@ -4534,14 +4541,17 @@ RSpec.describe Lain::CLI::Wiring do
       expect(Lain::CLI::Command::Surface).to have_received(:new).with(hash_including(gh_account: account))
     end
 
-    it "lends the bash backend the same GitHub account the command surface gets", :seam do
-      account = instance_double(Lain::Forge::Gh::Account)
+    it "lends the bash backend nothing, leaving the account to the command surface", :seam do
+      account = instance_double(Lain::Forge::Gh::Account, environment: { "GH_TOKEN" => "ghp_account0token0value0" })
       allow(Lain::Forge::Gh::Account).to receive(:configured).and_return(account)
       allow(Lain::CLI::ExecBackend).to receive(:launch).and_call_original
+      allow(Lain::CLI::Command::Surface).to receive(:new).and_call_original
 
-      run_wiring
+      wiring = run_wiring
 
-      expect(Lain::CLI::ExecBackend).to have_received(:launch).once.with(anything, hash_including(lend: account))
+      expect(Lain::CLI::ExecBackend).to have_received(:launch).once.with(anything, hash_not_including(:lend))
+      expect(Lain::CLI::Command::Surface).to have_received(:new).with(hash_including(gh_account: account))
+      expect(bash_env_names(wiring)).to include("PATH").and(not_include("GH_TOKEN", "GITHUB_TOKEN"))
     end
 
     it "hands the StatusFeed the run's own Store, the only thing that lets inbox_count retire", :seam do

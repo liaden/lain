@@ -785,7 +785,7 @@ module Lain
       # Memoized: the toolset's exec and the resolver must come from one build.
       def exec_backend
         @exec_backend ||= ExecBackend.launch(options, env_pass: config.env_pass, root:, journal: durable_journal,
-                                                      paths: @paths, notice: @notice, lend: gh_account)
+                                                      paths: @paths, notice: @notice)
       end
 
       # Memoized: the bash tool and the approval ladder must resolve by one instance.

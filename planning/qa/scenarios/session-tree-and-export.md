@@ -167,7 +167,7 @@ pass vacuously: the step is voided, not passed. Then:
 - the footer counts masked reads, commands and searches together (`source_masked`, `command_redacted`, `search_redacted`).
 
 **A known value the journal holds raw is masked in the page.** `source_masked` covers what a read masked. A value lain *knows* but no
-pattern detects (an `env pass` value, the lent token, a Rails credential leaf) can sit raw in the journal in a prompt, an `echo` the
+pattern detects (an `env pass` value, an exported token, a Rails credential leaf) can sit raw in the journal in a prompt, an `echo` the
 model typed or a result written before masking applied. Launch with `env pass: %w[DEPLOY_PW]` and `DEPLOY_PW=hunter2xyz`, have the
 session hold `hunter2xyz` in a turn (the human types it in a prompt is enough), then, **from inside that chat**, `/share` it, and
 from the shell `lain export $S > $QA/k.html`. **Positive control:** `grep -c hunter2xyz $S` is above 0 (the journal holds it raw).

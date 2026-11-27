@@ -665,7 +665,7 @@ module Lain
       # Built whatever the facts arm says, because the judge reads a short quoted script's body
       # itself; the judged rung weighs one only where the workspace masks hold what it runs.
       def script_over(classifiers, **told)
-        Approval::Judge::Facts::Scripted.new(stages: classifiers, received: @child_env.method(:received_unlent), **told)
+        Approval::Judge::Facts::Scripted.new(stages: classifiers, received: @child_env.method(:received), **told)
       end
 
       # `bypass` approval's ladder, built for attended and unattended sessions

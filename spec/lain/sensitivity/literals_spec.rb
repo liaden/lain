@@ -25,14 +25,10 @@ RSpec.describe Lain::Sensitivity::Literals do
     expect(literals({ "API_TOKEN" => "t" * 20 }, lent: { "DB_PASSWORD" => "t" * 20 })).to eq(["t" * 20])
   end
 
-  it "lists a token a lend resolved for a child, and nothing before it was asked" do
-    account = Class.new { define_method(:environment) { { "GH_TOKEN" => "ghp_lent0account0token0value" } } }.new
-    child_env = Lain::Exec::ChildEnv.new(env: {}, lend: Lain::Exec::ChildEnv::Lend.new(account))
-    listed = -> { described_class.new(child_env:).to_a }
+  it "lists an exported GH_TOKEN the process holds, which no lend feeds" do
+    child_env = Lain::Exec::ChildEnv.new(env: { "GH_TOKEN" => "ghp_exported0token0value0" })
 
-    expect(listed.call).to be_empty
-    child_env.call({})
-    expect(listed.call).to eq(["ghp_lent0account0token0value"])
+    expect(described_class.new(child_env:).to_a).to eq(["ghp_exported0token0value0"])
   end
 
   it "returns a frozen list" do

@@ -36,8 +36,7 @@ module Lain
       end
 
       # The masks of one call's 2 streams, built on the first chunk either shows rather than with the
-      # sinks: a value lent to the command, such as an account's token, is resolved only as its child is
-      # built, after the tool has asked for its sinks.
+      # sinks: the secret set is read per call, once the tool has asked for its sinks.
       class Streams
         # @yieldreturn [TextMask] the call's mask, built once
         def initialize(&mask)

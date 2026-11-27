@@ -647,7 +647,7 @@ either. The `tool_use` record holds the command text the model wrote, so it does
 
 ### 4h: a known value is masked on every surface a reader can reach *(a chat with a model at `ask`; one export; two panes)*
 
-The values lain knows (an `env pass` value such as `DEPLOY_PW=hunter2xyz`, the lent GitHub token, a Rails project's decrypted
+The values lain knows (an `env pass` value such as `DEPLOY_PW=hunter2xyz`, an exported GitHub token, a Rails project's decrypted
 credential leaves) are masked by one routine on each surface below. One value, one table; each row ends with `grep -c hunter2xyz` over
 the named place reading 0. Set `env pass: %w[DEPLOY_PW]` and export `DEPLOY_PW=hunter2xyz` before launch, and plant
 `pw=hunter2xyz` in `notes/k1.txt` (no pattern detects a value that shape, so a read masks it only because it is known).
@@ -656,7 +656,6 @@ the named place reading 0. Set `env pass: %w[DEPLOY_PW]` and export `DEPLOY_PW=h
 |---|---|---|
 | `read_file` | ask for `notes/k1.txt` | the result holds `pw=<redacted:N>`; the session file holds 0 hits |
 | `grep` | ask for a grep of `pw=` | the matching row is masked the same way |
-| a lent token | a file holding the token a call's worker env lends | reads masked |
 | a released file | `/release` the file's detected regions | the known value is **still** masked: a release lifts detected regions only, never a known value |
 | `/review` evidence | a changeset whose diff line holds the value; `/review`, place a note on it | the evidence and the docent brief hold a placeholder; `lain review` from the CLI, which has no chat, masks only what it detects |
 | `lain export` HTML and `/share` | export the session; `/share` through a stand-in `gh` | the page holds a placeholder, the footer counts the region (`1 region masked`), the `/share` line ends `(1 region masked)` and the uploaded body has 0 hits. `--format jsonl` stays raw, byte for byte (the record is the record) |

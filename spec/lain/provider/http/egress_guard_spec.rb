@@ -538,17 +538,15 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
     end
   end
 
-  describe "over a child env that lends a token" do
-    let(:token) { "ghp_lent0account0token0value" }
-    let(:account) { Class.new { define_method(:environment) { { "GH_TOKEN" => "ghp_lent0account0token0value" } } }.new }
-    let(:child_env) { Lain::Exec::ChildEnv.new(env: {}, lend: Lain::Exec::ChildEnv::Lend.new(account)) }
+  describe "over a child env holding an exported token" do
+    let(:token) { "ghp_exported0account0token0value" }
+    let(:child_env) { Lain::Exec::ChildEnv.new(env: { "GH_TOKEN" => token }) }
     let(:literals) do
       Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null)
     end
 
-    it "refuses a body carrying the token once a child has been handed it" do
+    it "refuses a body carrying the token" do
       sent = stub_request(:post, url).to_return(ok)
-      child_env.call({})
 
       expect(refusal_of(body("my token is #{token}"))).to be_a(described_class::Refused)
       expect(sent).not_to have_been_requested
