@@ -52,5 +52,43 @@ module Lain
     # secret-shaped name the process holds. Read per call, because the process env changes.
     # @return [Hash{String => String, nil}]
     def self.scrubbed_spawn = SPAWN.merge(Exec::SecretNames.unset)
+
+    TRUE_WORDS = %w[true yes on].freeze
+    FALSE_WORDS = %w[false no off].freeze
+    INT64 = (-(2**63)..((2**63) - 1))
+    UNITS = ["", "k", "m", "g"].freeze
+    private_constant :TRUE_WORDS, :FALSE_WORDS, :INT64, :UNITS
+
+    # git reads a variable such as GIT_CONFIG_NOSYSTEM through git_env_bool: a
+    # word, else an integer with an optional k, m or g suffix, so "2" and "0x10"
+    # are true. A value git refuses dies there; lain reads it as false.
+    # @param value [String, nil]
+    # @return [Boolean]
+    def self.set?(value)
+      word = value.to_s.downcase
+      TRUE_WORDS.include?(word) || (!FALSE_WORDS.include?(word) && nonzero_integer?(value.to_s))
+    end
+
+    # @param name [String]
+    # @return [Boolean]
+    def self.git_variable?(name)
+      name.start_with?("GIT_")
+    end
+
+    # @param except [Array<String>] names to leave alone, such as one set on purpose
+    # @param env [Hash{String=>String}]
+    # @return [Hash{String=>nil}] a nil entry (delete in the child) for each GIT_ variable
+    def self.ambient(except: [], env: ENV)
+      env.keys.select { git_variable?(_1) }.difference(except).to_h { [_1, nil] }
+    end
+
+    # git parses with strtoimax, which skips leading space, reads 0x and 0 prefixes and
+    # dies on overflow.
+    def self.nonzero_integer?(text)
+      match = text.match(/\A\s*([+-]?(?:0[xX]\h+|\d+))([kKmMgG]?)\z/)
+      number = match && Integer(match[1], exception: false)
+      !number.nil? && number != 0 && INT64.cover?(number * (1024**UNITS.index(match[2].downcase)))
+    end
+    private_class_method :nonzero_integer?
   end
 end
