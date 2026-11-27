@@ -30,4 +30,14 @@ RSpec.describe Lain::Exec::SecretNames do
       expect(described_class.unset.keys).not_to include("PATH")
     end
   end
+
+  describe ".ssh_agent_env" do
+    it "names the agent socket the process holds, and nothing when it holds none" do
+      stub_const("ENV", env)
+      expect(described_class.ssh_agent_env).to eq("SSH_AUTH_SOCK" => "/run/agent")
+
+      stub_const("ENV", env.except("SSH_AUTH_SOCK"))
+      expect(described_class.ssh_agent_env).to eq({})
+    end
+  end
 end

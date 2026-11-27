@@ -261,6 +261,14 @@ RSpec.describe Lain::Review::Source::GithubPr, :seam do
     described_class.new(pull_request:, repo_root: @repo, shell_out_factory: factory, reads: unaccounted_reads, since:)
   end
 
+  def with_env(vars)
+    saved = vars.keys.to_h { [_1, ENV.fetch(_1, nil)] }
+    ENV.update(vars)
+    yield
+  ensure
+    ENV.update(saved)
+  end
+
   def gh_calls = calls.select { |argv| argv.first == "gh" }
 
   def git_calls = calls.select { |argv| argv.first == "git" }
@@ -674,6 +682,19 @@ RSpec.describe Lain::Review::Source::GithubPr, :seam do
     it "fetches refs/pull/N/head when it needs the objects" do
       build.commits
       expect(fetch_call).to include("refs/pull/#{number}/head", "origin")
+    end
+
+    it "fetches with the ssh agent kept and the provider tokens unset" do
+      with_env("SSH_AUTH_SOCK" => "/agent", "GH_TOKEN" => "gh-x") do
+        envs = []
+        spy = lambda do |*argv, **options|
+          envs << options[:environment] if argv.include?("fetch")
+          factory.call(*argv, **options)
+        end
+        described_class.new(pull_request: number, repo_root: @repo, shell_out_factory: spy,
+                            reads: unaccounted_reads).commits
+        expect(envs.first).to include("SSH_AUTH_SOCK" => "/agent", "GH_TOKEN" => nil)
+      end
     end
 
     it "answers the same walk the objects support once fetched" do

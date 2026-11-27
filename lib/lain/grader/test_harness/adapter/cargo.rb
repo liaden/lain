@@ -207,7 +207,8 @@ module Lain
           end
 
           def read_metadata(root)
-            shell = Shell::Out.new("cargo", "metadata", "--no-deps", "--format-version", "1", cwd: root)
+            argv = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
+            shell = Shell::Out.new(*argv, cwd: root, environment: Exec::SecretNames.unset)
             shell.run_command
             raise Error, "cargo metadata failed in #{root}: #{shell.stderr}" unless Shell::Out.ok?(shell)
 

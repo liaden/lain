@@ -19,6 +19,31 @@ RSpec.describe Lain::Isolation::Checkout, :seam do
     SeedRepo.git(@dir, *args).stdout.strip
   end
 
+  def with_env(vars)
+    saved = vars.keys.to_h { [_1, ENV.fetch(_1, nil)] }
+    ENV.update(vars)
+    yield
+  ensure
+    ENV.update(saved)
+  end
+
+  describe "a hook git runs" do
+    it "sees no provider key" do
+      hooks = File.join(@dir, ".git", "hooks")
+      hook = File.join(hooks, "post-commit")
+      FileUtils.mkdir_p(hooks)
+      File.write(hook, "#!/bin/sh\nenv > \"#{@dir}/hook-env\"\n")
+      File.chmod(0o755, hook)
+
+      with_env("ANTHROPIC_API_KEY" => "sk-x", "GH_TOKEN" => "gh-x") do
+        pins = ["core.hooksPath=#{hooks}", "user.name=a", "user.email=a@b.c"]
+        checkout.run!("commit", "--allow-empty", "-q", "-m", "x", error: Lain::Isolation::Checkout::Failed, pins:)
+      end
+
+      expect(File.read(File.join(@dir, "hook-env"))).not_to match(/ANTHROPIC_API_KEY|GH_TOKEN/)
+    end
+  end
+
   describe "#symbolic_head" do
     it "names the branch HEAD is on" do
       expect(checkout.symbolic_head).to eq("refs/heads/#{run_git("branch", "--show-current")}")
@@ -315,19 +340,32 @@ RSpec.describe Lain::Isolation::Checkout, :seam do
     it "sends only the git env when no option is given" do
       recorded.run("status")
 
-      expect(calls).to eq([[%w[git -C /repo status], { environment: spawn_env }]])
+      expect(calls.map { [_1.first, _1.last.keys] }).to eq([[%w[git -C /repo status], [:environment]]])
+      expect(calls.first.last.fetch(:environment)).to include(spawn_env)
     end
 
     it "merges env over the git env" do
       recorded.run("status", env: { "GIT_INDEX_FILE" => "/x" })
 
-      expect(calls.first.last).to eq(environment: spawn_env.merge("GIT_INDEX_FILE" => "/x"))
+      expect(calls.first.last.fetch(:environment)).to include(spawn_env.merge("GIT_INDEX_FILE" => "/x"))
     end
 
     it "forwards timeout and input only when given" do
       recorded.run("update-ref", "--stdin", timeout: 5, input: "x\n")
 
-      expect(calls.first.last).to eq(environment: spawn_env, timeout: 5, input: "x\n")
+      expect(calls.first.last).to include(timeout: 5, input: "x\n")
+    end
+
+    it "unsets every secret-shaped name the process holds" do
+      with_env("ANTHROPIC_API_KEY" => "sk-x", "GH_TOKEN" => "gh-x") { recorded.run("status") }
+
+      expect(calls.first.last.fetch(:environment)).to include("ANTHROPIC_API_KEY" => nil, "GH_TOKEN" => nil)
+    end
+
+    it "lets a call's own env give a secret-shaped name back" do
+      with_env("SSH_AUTH_SOCK" => "/agent") { recorded.run("push", env: { "SSH_AUTH_SOCK" => "/agent" }) }
+
+      expect(calls.first.last.fetch(:environment)).to include("SSH_AUTH_SOCK" => "/agent")
     end
 
     it "spells each pin as -c before the subcommand" do

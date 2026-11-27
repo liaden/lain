@@ -164,7 +164,19 @@ RSpec.describe Lain::Forge::Promotion, :seam do
 
       expect(calls).not_to be_empty
       expect(calls.map { |call| call[:kwargs][:environment] })
-        .to all(eq(Lain::GitEnv::SPAWN))
+        .to all(include(Lain::GitEnv::SPAWN))
+    end
+
+    it "keeps the ssh agent for the push" do
+      saved = ENV.fetch("SSH_AUTH_SOCK", nil)
+      ENV["SSH_AUTH_SOCK"] = "/agent.sock"
+      promotion.call(sha: landed)
+
+      pushes = calls.select { |call| call[:args].include?("push") }
+      expect(pushes).not_to be_empty
+      expect(pushes.map { |call| call[:kwargs][:environment] }).to all(include("SSH_AUTH_SOCK" => "/agent.sock"))
+    ensure
+      ENV["SSH_AUTH_SOCK"] = saved
     end
   end
 

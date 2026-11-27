@@ -47,5 +47,10 @@ module Lain
     # repository keeps the user's global config and merges GIT_NO_REPLACE_OBJECTS=1 onto this, so each
     # scrubs to its own rule.
     SPAWN = SCRUB.merge(NO_LAZY_FETCH).freeze
+
+    # {SPAWN} for a git whose hooks, filters and credential helpers a model can influence: it also loses every
+    # secret-shaped name the process holds. Read per call, because the process env changes.
+    # @return [Hash{String => String, nil}]
+    def self.scrubbed_spawn = SPAWN.merge(Exec::SecretNames.unset)
   end
 end

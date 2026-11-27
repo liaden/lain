@@ -63,6 +63,14 @@ RSpec.describe Lain::GitEnv do
     end
   end
 
+  describe ".scrubbed_spawn" do
+    it "is SPAWN with every secret-shaped name the process holds unset" do
+      stub_const("ENV", { "GH_TOKEN" => "t", "PATH" => "/bin" })
+
+      expect(described_class.scrubbed_spawn).to eq(described_class::SPAWN.merge("GH_TOKEN" => nil))
+    end
+  end
+
   it "is not left on Isolation::Worktree" do
     expect(Lain::Isolation::Worktree.constants & %i[GIT_CONTEXT_SCRUB GIT_SPAWN_ENV NO_LAZY_FETCH]).to be_empty
   end

@@ -418,7 +418,8 @@ module Lain
         # business having.
         def fetch!
           shell = @git.run("fetch", "--no-tags", "--quiet", @remote,
-                           "refs/pull/#{number}/head", "refs/heads/#{@base_name}", pins: LocalBranch::PINS)
+                           "refs/pull/#{number}/head", "refs/heads/#{@base_name}", pins: LocalBranch::PINS,
+                                                                                   env: Exec::SecretNames.ssh_agent_env)
           return if Shell::Out.ok?(shell)
 
           raise UnknownRef, "fetching pull request #{number} from #{@remote.inspect} into " \

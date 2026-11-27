@@ -137,19 +137,19 @@ module Lain
         # Every head the remote holds, as `ref => sha`: one round trip for every
         # question a promotion or a delete has.
         def heads
-          shell = @git.run("ls-remote", "--heads", @remote)
+          shell = @git.run("ls-remote", "--heads", @remote, env: Exec::SecretNames.ssh_agent_env)
           raise Denied.new(REMOTE_UNREACHABLE, failure("ls-remote", shell)) unless Shell::Out.ok?(shell)
 
           shell.stdout.lines.filter_map { |line| LISTED.match(line) }.to_h { |line| [line[2], line[1]] }
         end
 
         def push!(refspec)
-          shell = @git.run("push", @remote, refspec)
+          shell = @git.run("push", @remote, refspec, env: Exec::SecretNames.ssh_agent_env)
           raise Denied.new(PUSH_FAILED, failure("push", shell)) unless Shell::Out.ok?(shell)
         end
 
         def delete!(ref)
-          shell = @git.run("push", @remote, "--delete", ref)
+          shell = @git.run("push", @remote, "--delete", ref, env: Exec::SecretNames.ssh_agent_env)
           raise Denied.new(DELETE_FAILED, failure("push --delete", shell)) unless Shell::Out.ok?(shell)
         end
 

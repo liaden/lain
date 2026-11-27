@@ -338,6 +338,26 @@ RSpec.describe Lain::Grader::TestHarness::Adapter::Cargo do
     expect([adapter.lockfile, adapter.build_dir]).to eq(["Cargo.lock", "target/"])
   end
 
+  describe "asking cargo metadata" do
+    it "gives the spawn an environment that unsets a token the process holds" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "Cargo.toml"), "")
+        metadata = %({"packages":[{"name":"scratch","manifest_path":"#{dir}/Cargo.toml"}]})
+        shell = instance_double(Lain::Shell::Out, run_command: nil, exitstatus: 0, stdout: metadata, stderr: "")
+        seen = nil
+        allow(Lain::Shell::Out).to receive(:new) { |*_argv, **options| (seen = options) && shell }
+        saved = ENV.fetch("GH_TOKEN", nil)
+        ENV["GH_TOKEN"] = "gh-x"
+
+        described_class.new(dir).command(paths: ["#{dir}/src/lib.rs"])
+
+        expect(seen.fetch(:environment)).to include("GH_TOKEN" => nil)
+      ensure
+        ENV["GH_TOKEN"] = saved
+      end
+    end
+  end
+
   describe "against real cargo", :seam do
     it "counts the passing and the failing test of a scratch crate" do
       skip "cargo is not on PATH" unless system("cargo", "--version", out: File::NULL, err: File::NULL)
