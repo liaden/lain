@@ -28,8 +28,10 @@ module Lain
       # be judged alone, though: a word keeps one case shape and is short or
       # repetitive, while a generated key mixes case or is a long
       # high-entropy run in one case. A secret split into short lowercase
-      # segments is given up for that.
-      WORD_SEGMENT = /\A(?:[a-z0-9._-]+|[A-Z0-9_]+|[A-Z][a-z]+)\z/
+      # segments is given up for that. An upper-case name may join further
+      # letter-only words by hyphen (`LICENSE-MIT`); a digit after a hyphen
+      # keeps a UUID or a grouped product key out.
+      WORD_SEGMENT = /\A(?:[a-z0-9._-]+|[A-Z0-9_]+(?:-[A-Z]{2,})*|[A-Z][a-z]+)\z/
       # A model id's segment (`SmolLM2-360M-Instruct-GGUF`) joins camel-case
       # pieces with separators. Every word is a capital then 3 or more letters,
       # because random base62 breaks into 2-letter capital-lowercase pairs that

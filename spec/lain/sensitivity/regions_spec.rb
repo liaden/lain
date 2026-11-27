@@ -294,6 +294,14 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
     end
 
+    context "when a config line of path words is read through the bash output mask and the read scan" do
+      let(:line) { "source_roots %w[crates/core/src crates/ports/src crates/capture-linux/src]\n" }
+
+      it "masks it through neither" do
+        expect([Lain::Sensitivity::TextMask.new(secrets: []).call(line).text, detect(line)]).to eq([line, []])
+      end
+    end
+
     context "when a value from the hinted corpus sits bare in a line" do
       corpus = YAML.load_file(File.expand_path("../../fixtures/sensitivity/hinted_corpus.yml", __dir__))
       missed = ["b64 16", "hex 16", "hex 32", "hex 40", "hex 64", "pw Tr0ub4dor", "pw hunter2pass", "pw short",

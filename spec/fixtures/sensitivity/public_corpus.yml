@@ -291,3 +291,33 @@
   text: 'password = hash_pw(cfg.correct_horse_battery_staple)
 
     '
+- label: a config line listing source roots
+  regions: 0
+  text: 'source_roots %w[crates/core/src crates/ports/src crates/capture-linux/src]
+
+    '
+- label: a forge URL path of plain words ending in a licence file
+  regions: 0
+  text: 'https://github.com/rust-lang/rust/blob/master/LICENSE-MIT
+
+    '
+- label: a plain path of words with a random 32 char segment inside it
+  regions: 1
+  text: 'crates/core/Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E/src
+
+    '
+- label: a plain path whose last segment is a random base64 run
+  regions: 1
+  text: 'crates/core/src/Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E7kLm2PqRs4Tu6Vw8Xy0Zab=
+
+    '
+- label: an upper-case UUID in a download path
+  regions: 1
+  text: 'https://cdn.example.com/dl/7C9E6B1A-5F3D-4A28-9B0E-D41F8A2C6E75/setup.exe
+
+    '
+- label: a 5 by 5 product key in a path
+  regions: 1
+  text: 'keys/3F5A9-C2E1D-7B4C5-D8E6F-0A1B2/license
+
+    '

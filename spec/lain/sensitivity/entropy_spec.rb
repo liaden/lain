@@ -199,6 +199,18 @@ RSpec.describe Lain::Sensitivity::Entropy do
       end
     end
 
+    it "is true for a forge URL path whose last segment is a hyphenated upper-case name" do
+      expect(decider.predictable?("com/rust-lang/rust/blob/master/LICENSE-MIT", false)).to be(true)
+    end
+
+    it "is false for an upper-case UUID segment" do
+      expect(decider.predictable?("dl/7C9E6B1A-5F3D-4A28-9B0E-D41F8A2C6E75/setup.exe", false)).to be(false)
+    end
+
+    it "is false for an upper-case segment of hyphen-joined digit groups" do
+      expect(decider.predictable?("keys/3F5A9-C2E1D-7B4C5-D8E6F-0A1B2/license", false)).to be(false)
+    end
+
     it "is false for a name glued to a hex run wider than a build hash" do
       path = "hook/webhook_signing_secret-cf588750bd0289e64e97338301006fdc/run"
 
