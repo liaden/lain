@@ -104,6 +104,10 @@ RSpec.describe Lain::Approval::Judge do
       expect(provider.requests.sole.extra).to eq("num_batch" => 1024)
     end
 
+    it "names the model it asks" do
+      expect(judge(answering("defer")).model).to eq("judge-model")
+    end
+
     it "reads a model given as a callable at each call" do
       provider = answering("defer")
       current = "first"

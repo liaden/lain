@@ -280,6 +280,9 @@ module Lain
         faulted(on_fault, "#{e.class}: #{e.message}")
       end
 
+      # @return [String] the model the next {#call} asks
+      def model = current(@model)
+
       # @param tool [String]
       # @param input [Hash]
       # @param place [Place]
@@ -303,7 +306,7 @@ module Lain
       end
 
       def ask(question)
-        request = ::Lain::Request.new(model: current(@model), system: @system, max_tokens: @max_tokens, stream: false,
+        request = ::Lain::Request.new(model:, system: @system, max_tokens: @max_tokens, stream: false,
                                       extra: current(@extra), messages: [{ "role" => "user", "content" => question }])
         @provider.complete(request)
       end

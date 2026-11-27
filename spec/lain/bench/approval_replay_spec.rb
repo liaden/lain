@@ -29,7 +29,10 @@ RSpec.describe Lain::Bench::ApprovalReplay do
   # the fields that differ between two writes of the same session. The committed deadlines are
   # synthetic, 5 minutes past the fixed epoch the records are stamped at, because Switchboard.for
   # hands its queue no wall clock and a write here reads the real one.
-  def unclocked(path) = File.foreach(path).map { JSON.parse(_1).except("latency", "deadline") }
+  # The judge's latency_ms is read off the same clock, so only that the record carries it is compared.
+  def unclocked(path) = File.foreach(path).map { pinned(JSON.parse(_1).except("latency", "deadline")) }
+
+  def pinned(record) = record.merge(record.slice("latency_ms", "waited_ms").transform_values { 0 })
 
   def tree_digest(dir)
     files = Find.find(dir).select { File.file?(_1) }.sort

@@ -1511,6 +1511,50 @@ RSpec.describe Lain::Approval::Judged do
                                              "request_digest" => digest(wanted.to_s))
     end
 
+    it "records the judge's latency and model on its ruling" do
+      now = -0.04
+      judge = JudgedSpecSupport.judge(answering("approve"), model: "glm-5.3")
+      ladder_journal = Lain::Journal.new(io: ladder_io)
+      rung = described_class.new(judge:, policy:, asking: refusing, journal: ladder_journal, clock: -> { now += 0.04 })
+      ladder = Lain::Approval::Escalation.new([rung], journal: ladder_journal, label: "auto", tools: Lain::Toolset.new([]))
+
+      Sync { ladder.call(bash, context) }
+
+      expect(judged_records.sole).to include("latency_ms" => 40, "model" => "glm-5.3")
+      expect(judged_records.sole).not_to include("prefetched")
+    end
+
+    it "marks a verdict taken from the prefetch, keeping the latency the judge spent" do
+      taken = [:approve, nil, { latency_ms: 40, model: "glm-5.3" }]
+      prefetch = Class.new { define_method(:take) { |*| taken } }.new
+      ladder = laddered(answering("deny"), prefetch:)
+
+      Sync { ladder.call(bash, context) }
+
+      expect(judged_records.sole).to include("verdict" => "allow", "latency_ms" => 40, "model" => "glm-5.3",
+                                             "prefetched" => true)
+      expect(judged_records.sole["waited_ms"]).to be_a(Integer)
+    end
+
+    it "carries the latency and model of a request a real prefetch asked ahead" do
+      ladder_journal = Lain::Journal.new(io: ladder_io)
+      holder = []
+      fetching = Lain::Approval::JudgePrefetch.new(inquire: ->(effect, ctx) { holder.first.inquiry(effect, ctx) },
+                                                   auto: -> { true }, journal: ladder_journal)
+      holder << described_class.new(judge: JudgedSpecSupport.judge(answering("approve")), policy:, asking: refusing,
+                                    journal: ladder_journal, prefetch: fetching)
+      ladder = Lain::Approval::Escalation.new(holder, journal: ladder_journal, label: "auto", tools: Lain::Toolset.new([]))
+      calls = %w[a b].map { Lain::Effect::ToolCall.new(tool_use_id: _1, name: "bash", input: { "command" => "make #{_1}" }) }
+
+      Sync do
+        fetching.start(calls, context:)
+        ladder.call(calls.first, context)
+      end
+
+      expect(judged_records.sole).to include("prefetched" => true, "model" => "judge-model")
+      expect(judged_records.sole["latency_ms"]).to be_a(Integer)
+    end
+
     it "names what the judge read on a deny" do
       scripted = read_by_judge("deny")
 
@@ -1617,6 +1661,19 @@ RSpec.describe Lain::Approval::Judged do
 
       expect(judged_records.sole).to include("verdict" => "allow")
       expect(judged_records.sole.keys).not_to include("prompt_digest")
+    end
+
+    it "writes no model key for a judge that names none, keeping the latency" do
+      judge = ->(**) { :approve }
+      judged = described_class.new(judge:, policy:, asking: Lain::Approval::Judged::Unattended.new,
+                                   journal: Lain::Journal.new(io: ladder_io))
+      ladder = Lain::Approval::Escalation.new([judged], journal: Lain::Journal.new(io: ladder_io), label: "auto",
+                                                        tools: Lain::Toolset.new([]))
+
+      Sync { ladder.call(bash, context) }
+
+      expect(judged_records.sole.keys).to include("latency_ms")
+      expect(judged_records.sole.keys).not_to include("model")
     end
   end
 
@@ -2349,7 +2406,8 @@ RSpec.describe Lain::Approval::Judged do
 
       verdict, cause, read = Sync { inquiry_of(rung(scripted)).ask.call }
 
-      expect([verdict, cause, read.keys]).to eq([:approve, nil, %i[prompt_digest facts_digest request_digest]])
+      expect([verdict, cause,
+              read.keys]).to eq([:approve, nil, %i[prompt_digest facts_digest request_digest latency_ms model]])
       expect(scripted.prompts.size).to eq(1)
     end
 

@@ -261,14 +261,16 @@ module Lain
       #   heredoc, which it is weighed on under the workspace masks whatever `facts` is; never by default
       # @param preview [Builders] the facts for a call previewed ahead of its turn, which must tell no fault of
       #   its own, since the call's turn resolves the same facts again and tells it; the live ones by default
+      # @param clock [#call] `-> Numeric`, monotonic seconds, which times each request to the judge
       def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
                      masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
                      prefetch: JudgePrefetch::NONE, script: Judge::Facts::Unrouted,
-                     preview: Builders.new(facts:, script:))
+                     preview: Builders.new(facts:, script:), clock: ::Lain::RunClock::MONOTONIC)
         @builders = Builders.new(facts:, script:)
         @preview = preview
         @prefetch = prefetch
+        @clock = clock
         @judge = judge
         @allows = allows
         @memo = memo
@@ -385,20 +387,33 @@ module Lain
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
         return remembered(effect) if @memo.approved?(key)
 
-        verdict, cause, read = @prefetch.take(key, effect.tool_use_id) || asked(effect, place)
+        verdict, cause, read = fetched_or_asked(key, effect, place)
         @memo.approve(key) if verdict == :approve
         ruled(verdict, effect, context, cause, read:)
       end
 
-      # @return [Array(Symbol, String, Hash)] the verdict, why it faulted, and the digests of what was read
+      def fetched_or_asked(key, effect, place)
+        begun = @clock.call
+        verdict, cause, read = @prefetch.take(key, effect.tool_use_id)
+        return asked(effect, place) unless verdict
+
+        [verdict, cause, read.merge(prefetched: true, waited_ms: elapsed_ms(begun))]
+      end
+
+      # @return [Array(Symbol, String, Hash)] the verdict, why it faulted, and what was read and spent on it
       def asked(effect, place)
         cause = nil
         prompt = prompt_of(effect, place)
+        begun = @clock.call
         verdict = @judge.call(tool: effect.name, input: effect.input, place:, **{ prompt: }.compact) do |why|
           cause = why
         end
-        [verdict, cause, digests_of(prompt, place)]
+        [verdict, cause, digests_of(prompt, place).merge(spent_by(begun))]
       end
+
+      def spent_by(begun) = { latency_ms: elapsed_ms(begun), model: (@judge.model if @judge.respond_to?(:model)) }
+
+      def elapsed_ms(begun) = ((@clock.call - begun) * 1000).round
 
       def remembered(effect)
         show(effect, "remembered")
