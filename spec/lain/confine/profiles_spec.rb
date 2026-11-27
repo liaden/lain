@@ -1162,6 +1162,15 @@ RSpec.describe Lain::Confine::Profiles do
             .to eq([[:grant, [443], ["/run/systemd/resolve"]]])
         end
 
+        it "traces a human's y on a cargo build, which the phone's y is refused on" do
+          expect(profiles.for(called_by_human)).to eq(Lain::Confine::Profile::TRACED)
+        end
+
+        def called_by_human
+          Lain::Confine::Request.new(ruling: ruling("surfaces", authority: :human), executables: [cargo],
+                                     argv: [%w[cargo build]], cwd: root, root:, tool_use_id: "toolu_1")
+        end
+
         it "never grants a human's approval or a ComposedTerm read" do
           human = Lain::Confine::Request.new(ruling: ruling("auto", authority: :human), executables: [git],
                                              argv: [%w[git fetch]], cwd: root, root:, tool_use_id: "toolu_1")

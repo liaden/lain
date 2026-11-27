@@ -240,19 +240,29 @@ module Lain
       # @param other [Profile]
       # @return [Boolean] whether this profile lets a call do everything the other does and masks nothing the other
       #   shows. Compared: exec_dirs, exec_files, read_dirs, write_dirs, connect_ports, unix_dirs (superset), masks
-      #   (subset), private_net (a profile without it covers one with it), trace (true covers false). Not compared:
-      #   name, call_tmpdir, homes, hidden, sealed, tmpfs_bytes, mise_data, ignored_configs, unread, unmasked.
+      #   (subset), private_net (a profile without it covers one with it), trace (true covers false), and
+      #   call_tmpdir as a slot: one with a dir of its own is covered only by one with a dir of its own, whichever
+      #   dir it is. Not compared:
+      #   name, homes, hidden, sealed, tmpfs_bytes, mise_data, ignored_configs, unread, unmasked.
       def covers?(other)
         return false if other.trace && !trace
 
-        !confined? || (other.confined? && grants_at_least?(other))
+        !confined? || (other.confined? && slot_filled?(other) && grants_at_least?(other))
       end
+
+      CALL_DIR_SLOT = "<call dir>"
+
+      def slot_filled?(other) = call_tmpdir || !other.call_tmpdir
+
+      def slotted(list) = public_send(list).map { _1 == call_tmpdir ? CALL_DIR_SLOT : _1 }
+      private :slot_filled?
+      protected :slotted
 
       GRANT_LISTS = %i[exec_dirs exec_files read_dirs write_dirs connect_ports unix_dirs].freeze
 
       def grants_at_least?(other)
         (other.private_net || !private_net) && masks.difference(other.masks).empty? &&
-          GRANT_LISTS.all? { |list| other.public_send(list).difference(public_send(list)).empty? }
+          GRANT_LISTS.all? { |list| other.slotted(list).difference(slotted(list)).empty? }
       end
       private :grants_at_least?
 

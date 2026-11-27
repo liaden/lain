@@ -22,18 +22,19 @@ RSpec.describe Lain::Confine::Profiles do
     described_class.new(masks:, probe:, home:, root:, workspace:, tmpdir: File.join(@base, "tmp"))
   end
 
-  def request(authority:, rung:, builds:, composed:)
-    ruling = Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", authority:, builds:,
-                                                      rule: composed ? Lain::Approval::ComposedTerm.rule_name : nil)
+  # The human rulings production builds: a parked y is rung surfaces, a remembered one rung auto, neither with a rule.
+  def request(authority:, rung:, builds:, contained:)
+    ruling = Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", authority:, builds:, contained:)
     Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "toolu_1", grants: [])
   end
 
   def self.cases
-    rungs = [Lain::Approval::Judged::NAME, Lain::Approval::Escalation::Rules::NAME,
-             Lain::Approval::Escalation::Bypass::NAME]
     PropCheck::Generators.fixed_hash(
-      rung: PropCheck::Generators.one_of(*rungs.map { PropCheck::Generators.constant(_1) }),
-      builds: PropCheck::Generators.boolean, composed: PropCheck::Generators.boolean,
+      human_rung: PropCheck::Generators.one_of(*%w[surfaces auto].map { PropCheck::Generators.constant(_1) }),
+      rung: PropCheck::Generators.one_of(*[Lain::Approval::Judged::NAME, Lain::Approval::Escalation::Rules::NAME,
+                                           Lain::Approval::Escalation::Bypass::NAME]
+                                             .map { PropCheck::Generators.constant(_1) }),
+      builds: PropCheck::Generators.boolean, contained: PropCheck::Generators.boolean,
       workspace: PropCheck::Generators.boolean
     )
   end
@@ -41,16 +42,14 @@ RSpec.describe Lain::Confine::Profiles do
   generator = cases
 
   it "gives a human's allow a profile covering the automatic allow's, for every rung, build and workspace setting",
-     :seam, aggregate_failures: false,
-            pending: "a human y on a composed build call gets the reader profile, which does not cover the workspace " \
-                     "tier an automatic allow gets" do
+     :seam, aggregate_failures: false do
     forall(call: generator) do |call:|
       profiles = profiles_for(call[:workspace])
-      shape = call.slice(:rung, :builds, :composed)
-      automatic = profiles.for(request(authority: :automatic, **shape))
-      human = profiles.for(request(authority: :human, **shape))
+      shape = call.slice(:builds, :contained)
+      automatic = profiles.for(request(authority: :automatic, rung: call[:rung], **shape))
+      human = profiles.for(request(authority: :human, rung: call[:human_rung], **shape))
 
-      expect(human.covers?(automatic)).to be(true), "#{shape.inspect}: #{human.name} does not cover #{automatic.name}"
+      expect(human.covers?(automatic)).to be(true), "#{call.inspect}: #{human.name} does not cover #{automatic.name}"
     end
   end
 end

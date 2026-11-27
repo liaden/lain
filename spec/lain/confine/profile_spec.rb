@@ -1388,9 +1388,23 @@ RSpec.describe Lain::Confine::Profile do
     end
 
     it "ignores the fields that name or place a call rather than grant it" do
-      other = workspace.with(name: :grant, call_tmpdir: "/t/c", tmpfs_bytes: 1)
+      other = workspace.with(name: :grant, tmpfs_bytes: 1)
 
       expect([workspace.covers?(other), other.covers?(workspace)]).to eq([true, true])
+    end
+
+    it "treats each call's own dir as a slot, so two calls' profiles cover each other" do
+      a = workspace.with(call_tmpdir: "/t/a", write_dirs: %w[/p /tmp /t/a], exec_dirs: %w[/usr /t/a])
+      b = workspace.with(call_tmpdir: "/t/b", write_dirs: %w[/p /tmp /t/b], exec_dirs: %w[/usr /t/b])
+
+      expect([a.covers?(b), b.covers?(a)]).to eq([true, true])
+    end
+
+    it "does not let a profile with no call dir cover one that has one" do
+      own = workspace.with(call_tmpdir: "/t/a", write_dirs: %w[/p /tmp /t/a], exec_dirs: %w[/usr /t/a])
+      bare = workspace
+
+      expect([bare.covers?(own), own.covers?(bare)]).to eq([false, true])
     end
 
     describe "over generated profiles" do
