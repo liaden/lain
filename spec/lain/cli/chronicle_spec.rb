@@ -246,6 +246,60 @@ RSpec.describe Lain::CLI::Chronicle do
     end
   end
 
+  describe "#close retiring the response log" do
+    let(:paths_for) { ->(dir) { Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir })) } }
+
+    def spooled_chronicle(dir)
+      opened = described_class.for(enabled: true, paths: paths_for.call(dir), root: Dir.pwd)
+      opened.start(context:, toolset:, sections: SessionSections.complete)
+      opened
+    end
+
+    def wal_files(dir, pattern) = Dir.glob(File.join(dir, "lain", "sessions", "**", pattern))
+
+    it "leaves no .wal beside the session when every turn landed" do
+      Dir.mktmpdir do |dir|
+        opened = spooled_chronicle(dir)
+        frame = opened.spool.open_frame(request_digest: "blake3:abc", wire: "anthropic-sse")
+        frame.append("hello")
+        frame.close(complete: true)
+        opened.turn_landed
+        opened.sync
+        opened.close(reason: :exit)
+
+        expect(wal_files(dir, "*.wal")).to be_empty
+        expect(wal_files(dir, "*.wal.gz")).to be_empty
+      end
+    end
+
+    it "keeps a frame nobody recorded as a smaller .wal.gz with the same frames" do
+      Dir.mktmpdir do |dir|
+        opened = spooled_chronicle(dir)
+        frame = opened.spool.open_frame(request_digest: "blake3:abc", wire: "anthropic-sse")
+        frame.append("hello" * 1000)
+        frame.close(complete: true)
+        raw_size = File.size(Lain::Paths.wal_for(opened.journal_path))
+        opened.close(reason: :exit)
+
+        gz = Lain::Paths.wal_gz_for(opened.journal_path)
+        expect(wal_files(dir, "*.wal")).to be_empty
+        expect(File.size(gz)).to be < raw_size
+        expect(Zlib::GzipReader.open(gz, &:read).bytesize).to eq(raw_size)
+      end
+    end
+
+    it "keeps the raw .wal when the session ends for any other reason" do
+      Dir.mktmpdir do |dir|
+        opened = spooled_chronicle(dir)
+        opened.spool.open_frame(request_digest: "blake3:abc", wire: "anthropic-sse").close(complete: true)
+        opened.close(reason: :interrupted)
+
+        expect(wal_files(dir, "*.wal").size).to eq(1)
+        expect(wal_files(dir, "*.wal.gz")).to be_empty
+      end
+    end
+  end
+
   # The ephemeral (--btw) lifecycle end-to-end through the
   # Chronicle. `.for(btw: true)` journals to the marked filename; a clean
   # `:exit` close reaps an UNPROMOTED ephemeral (journal + wal); every other

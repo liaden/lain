@@ -441,6 +441,12 @@ RSpec.describe Lain::Paths do
     end
   end
 
+  describe ".wal_gz_for" do
+    it "is the wal's own name with .gz appended, beside the NDJSON" do
+      expect(described_class.wal_gz_for("/x/lain/sessions/proj/a.ndjson")).to eq("/x/lain/sessions/proj/a.wal.gz")
+    end
+  end
+
   # The ephemeral (--btw) session convention. The header is write-once, so
   # ephemerality lives in the FILENAME: <ts>-<pid>.btw.ndjson. Promotion is a
   # File.rename of WAL then journal (same directory), which keeps the owning

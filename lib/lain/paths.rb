@@ -14,9 +14,9 @@ module Lain
 
   # XDG Base Directory resolution, every path suffixed `/lain` so this harness
   # never collides with a sibling tool sharing the same base. Project-scoped
-  # `.lain/` is a separate, non-XDG concern; {ProjectDir} is its locator.
+  # `.lain/` is a separate, non-XDG concern; `ProjectDir` is its locator.
   #
-  # {ProjectDir} sits on BOTH sides of that line and reads this class for the
+  # `ProjectDir` sits on BOTH sides of that line and reads this class for the
   # half that is XDG: the state feed it resolves is rewritten every turn, which
   # makes it machine state rather than a project artifact, so it is composed
   # from {#state_home} and {#project_hash} rather than written into the user's
@@ -65,6 +65,10 @@ module Lain
       stem = File.basename(ndjson_path, ".*")
       File.join(File.dirname(ndjson_path), "#{stem}.wal")
     end
+
+    # What {Provider::ResponseWal#retire} leaves when a clean close finds frames
+    # nobody recorded: the same name, compressed.
+    def self.wal_gz_for(ndjson_path) = "#{wal_for(ndjson_path)}.gz"
 
     # The ephemeral (--btw) session convention. The session header is
     # write-once, so ephemerality cannot be a header field -- it lives in the
@@ -189,7 +193,7 @@ module Lain
     # check, and this class defaults `env: ENV`, so a relative `$HOME` was read
     # twice, failed the first guard, and came back through the fallback
     # unexamined -- making every XDG accessor relative and resolving
-    # {ProjectDir#state_path} against the repository this class exists to keep
+    # `ProjectDir#state_path` against the repository this class exists to keep
     # clean. Refusing beats degrading: there is no home to invent.
     #
     # @return [String]
@@ -261,7 +265,7 @@ module Lain
     # expansion instead of raising. That fallback is hash-UNSTABLE by
     # construction: `link/app` hashes lexically while `app` does not exist and
     # post-resolution once it does, so an answer taken for a path that is not
-    # there yet is provisional. Unreachable for {ProjectDir#state_path}, whose
+    # there yet is provisional. Unreachable for `ProjectDir#state_path`, whose
     # callers pass a checked directory or `Dir.pwd`.
     def project_hash(dir = Dir.pwd)
       Digest::SHA256.hexdigest(self.class.resolved(dir))[0, 12]
@@ -288,7 +292,7 @@ module Lain
     # two methods, once flattening the key into a filename, once taking a digest
     # of a different width. It sits HERE, beside {#state_home} and
     # {#project_hash}, because a composition belongs with its ingredients;
-    # {ProjectDir#container} is the door for a caller that has a project root
+    # `ProjectDir#container` is the door for a caller that has a project root
     # rather than a key, and keys it through {#project_hash}.
     #
     # The key is required, never defaulted: this class knows the recipe, and the

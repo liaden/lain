@@ -14,6 +14,75 @@ RSpec.describe Lain::Provider::ResponseWal do
     described_class.new(File.join(@dir, "#{name}.wal"), **opts)
   end
 
+  describe "#retire" do
+    def spool_one(subject, body)
+      frame = subject.open_frame(request_digest: "sha256:abc", wire: "anthropic-sse")
+      frame.append(body)
+      frame.close(complete: true)
+    end
+
+    it "removes a log that landed empty" do
+      subject = wal
+      spool_one(subject, "x")
+      subject.recorded(Fiber.current)
+      subject.durable(upto: subject.marks)
+      subject.landed
+      subject.retire
+
+      expect(File.exist?(File.join(@dir, "session.wal"))).to be(false)
+      expect(File.exist?(File.join(@dir, "session.wal.gz"))).to be(false)
+    end
+
+    it "gzips a log that still holds a frame, and reads it back through #frames" do
+      subject = wal
+      spool_one(subject, "payload " * 500)
+      raw_size = File.size(File.join(@dir, "session.wal"))
+      subject.retire
+
+      expect(File.exist?(File.join(@dir, "session.wal"))).to be(false)
+      expect(File.size(File.join(@dir, "session.wal.gz"))).to be < raw_size
+      entry = wal.frames.to_a.fetch(0)
+      expect(entry.bytes).to eq("payload " * 500)
+      expect(wal.salvageable_frames.to_a.fetch(0).request_digest).to eq("sha256:abc")
+    end
+
+    it "keeps the retired frames visible when a later frame lands beside the .gz" do
+      subject = wal
+      spool_one(subject, "old")
+      subject.retire
+      spool_one(subject, "new")
+      subject.close
+
+      expect(wal.frames.map(&:bytes)).to eq(%w[old new])
+      expect(wal.salvageable_frames.map(&:bytes)).to eq(%w[old new])
+    end
+
+    it "folds the earlier .gz into the next one when it retires again" do
+      subject = wal
+      spool_one(subject, "old")
+      subject.retire
+      spool_one(subject, "new")
+      subject.retire
+
+      expect(File.exist?(File.join(@dir, "session.wal"))).to be(false)
+      expect(wal.frames.map(&:bytes)).to eq(%w[old new])
+    end
+
+    it "leaves the raw log alone while a frame is still streaming" do
+      subject = wal
+      subject.open_frame(request_digest: "sha256:abc", wire: "anthropic-sse").append("partial")
+      subject.retire
+
+      expect(File.exist?(File.join(@dir, "session.wal"))).to be(true)
+      expect(File.exist?(File.join(@dir, "session.wal.gz"))).to be(false)
+    end
+
+    it "does nothing when the log was never opened" do
+      expect { wal.retire }.not_to raise_error
+      expect(Dir.children(@dir)).to be_empty
+    end
+  end
+
   describe "framing a written response" do
     it "round-trips the exact bytes, keyed by the request digest, marked complete" do
       subject = wal

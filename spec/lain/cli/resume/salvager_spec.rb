@@ -64,6 +64,33 @@ RSpec.describe Lain::CLI::Resume::Salvager do
     end
   end
 
+  describe "#outcome when a clean close compressed the response log" do
+    let(:reply) { Lain::Response.new(content: [{ "type" => "text", "text" => "kept" }], stop_reason: :end_turn) }
+    let(:request) do
+      Lain::Request.new(model: "claude-opus-4-8", max_tokens: 1024, messages: [{ role: "user", content: "q" }])
+    end
+
+    it "reads the same salvageable frames from the .wal.gz" do
+      chronicle = Lain::CLI::Chronicle.for(enabled: true, root: Dir.pwd,
+                                           paths: Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => @dir })))
+      chronicle.start(context:, toolset:, sections: SessionSections.complete)
+      chronicle.durable_journal << Lain::Telemetry::RequestSent.from(request).to_journal
+      chronicle.sync
+      frame = chronicle.spool.open_frame(request_digest: request.digest, wire: "anthropic-sse")
+      frame.append(AnthropicSSE.body(reply))
+      frame.close(complete: true)
+      path = chronicle.journal_path
+      chronicle.spool.retire
+      chronicle.durable_journal.close
+
+      expect(File.exist?(Lain::Paths.wal_for(path))).to be(false)
+      outcome = described_class.new(path:, timeline:).outcome
+
+      expect(outcome).to be_recovered
+      expect(outcome.response.text).to eq("kept")
+    end
+  end
+
   describe "#close!" do
     it "continues the session file's chain from its previous last line" do
       path = session_file

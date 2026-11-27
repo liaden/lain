@@ -603,7 +603,7 @@ RSpec.describe Lain::CLI::Repl do
 
   # The turn lands after the last sync a model turn makes on its own, so the line's own sync is
   # the one that makes it durable and lets its response frame go.
-  it "empties the response log at the sync that ends the line, once the turn it held has landed", :seam do
+  it "leaves no response log, raw or compressed, once the sync that ends the line found the turn landed", :seam do
     Dir.mktmpdir do |dir|
       paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
       chronicle = Lain::CLI::Chronicle.for(enabled: true, paths:, root: Dir.pwd)
@@ -615,7 +615,7 @@ RSpec.describe Lain::CLI::Repl do
       output = run_chat("hello?\n", dir:, chronicle:)
 
       expect(output).to include("hello from the mock")
-      expect(File.size(wal)).to eq(0)
+      expect([File.exist?(wal), File.exist?("#{wal}.gz")]).to eq([false, false])
     end
   end
 

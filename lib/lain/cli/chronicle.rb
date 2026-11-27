@@ -139,6 +139,7 @@ module Lain
         def open_frame(request_digest:, wire:) = @wal.open_frame(request_digest:, wire:)
 
         def close = @wal.close
+        def retire = @wal.retire
 
         def landed = @wal.landed
         def recorded(fiber) = @wal.recorded(fiber)
@@ -509,7 +510,7 @@ module Lain
       ensure
         @spool&.close
         @journal.close
-        reap_ephemeral if reason == :exit
+        settle_spool if reason == :exit
       end
 
       private
@@ -535,13 +536,18 @@ module Lain
         nil
       end
 
+      # One or the other, never both: a reaped pair has no wal left to retire.
+      def settle_spool
+        return reap_ephemeral if @journal_path && Paths.ephemeral?(@journal_path)
+
+        @spool&.retire
+      end
+
       # An UNPROMOTED ephemeral reaps on the one clean close: a promoted
       # session's path no longer wears the mark, so it survives the same test,
       # and every other reason leaves the pair on disk for salvage. Runs after
       # `@journal.close`, so the fd is gone before the unlink.
       def reap_ephemeral
-        return if @journal_path.nil? || !Paths.ephemeral?(@journal_path)
-
         Paths::Ephemeral.new(@journal_path).reap!
       end
 

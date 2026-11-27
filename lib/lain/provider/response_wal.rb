@@ -3,6 +3,7 @@
 require "json"
 require "monitor"
 require "time"
+require "zlib"
 
 module Lain
   class Provider
@@ -193,9 +194,9 @@ module Lain
       #   loudly ({CorruptFrame}) on a mis-slotted record. Entry#bytes is
       #   ASCII-8BIT (binread); callers `force_encoding` before SSE/JSON parsing.
       def frames
-        return [].each unless File.exist?(@path)
+        return [].each unless stored?
 
-        Reader.new(File.binread(@path)).each
+        Reader.new(bytes).each
       end
 
       # @return [Enumerator<Entry, Reader::Corrupt>] like {#frames}, but resyncs
@@ -204,9 +205,9 @@ module Lain
       #   select a clean target frame beyond it (a corrupt region elsewhere must
       #   not abort recovery of a paid-for response).
       def salvageable_frames
-        return [].each unless File.exist?(@path)
+        return [].each unless stored?
 
-        Reader.new(File.binread(@path), tolerant: true).each
+        Reader.new(bytes, tolerant: true).each
       end
 
       def close
@@ -220,6 +221,21 @@ module Lain
           @writer&.close
           @writer = nil
         end
+      end
+
+      # The clean close's last word on the file: gone when empty, gzipped beside
+      # it when a frame nobody recorded remains. A frame still streaming means a
+      # fiber may yet write, so the raw file stays for salvage. The compressed
+      # copy is renamed into place before the raw one goes, so a crash between
+      # the two leaves a readable log either way.
+      #
+      # @return [nil]
+      def retire
+        @monitor.synchronize do
+          close
+          retire_file if @streaming.nil? && File.exist?(@path)
+        end
+        nil
       end
 
       # Empties the file once nothing in it can still be wanted: no frame is
@@ -299,6 +315,27 @@ module Lain
       end
 
       private
+
+      def retire_file
+        return File.delete(@path) if File.empty?(@path)
+
+        Zlib::GzipWriter.open("#{gz_path}.tmp") do |gz|
+          gz.write(retired_bytes)
+          IO.copy_stream(@path, gz)
+        end
+        File.rename("#{gz_path}.tmp", gz_path)
+        File.delete(@path)
+      end
+
+      def stored? = File.exist?(@path) || File.exist?(gz_path)
+
+      def gz_path = "#{@path}.gz"
+
+      # A frame written after a retire lands in a fresh raw file beside the .gz,
+      # so a read takes the compressed frames first, then the raw ones.
+      def bytes = retired_bytes + (File.exist?(@path) ? File.binread(@path) : "".b)
+
+      def retired_bytes = File.exist?(gz_path) ? Zlib::GzipReader.open(gz_path, &:read).b : "".b
 
       # Caller holds the lock. A finished fiber with no recorded turn is let go,
       # so a failed ask cannot hold the file for good, at the price of its
