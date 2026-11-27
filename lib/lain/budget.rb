@@ -55,7 +55,11 @@ module Lain
 
     # What a run may spend against what it has. Iterations are not in {Spent},
     # so their count is handed to {#check_iterations!} by whoever keeps it.
-    Account = Data.define(:ceilings, :spent) do
+    # `grace` is how many iterations may run past the iterations ceiling, so a
+    # stopped agent has a last turn to write down where it got to.
+    Account = Data.define(:ceilings, :spent, :grace) do
+      def initialize(ceilings:, spent:, grace: 0) = super
+
       # @param kind [Symbol] a {Ceilings} member
       # @return [Numeric, nil] the room left, nil where the kind is unlimited
       # @raise [ArgumentError] for iterations, which {Spent} does not hold
@@ -80,9 +84,9 @@ module Lain
       # @raise [Lain::Budget::Exceeded] when `count` has reached the ceiling
       def check_iterations!(count)
         limit = ceilings.iterations
-        return unless limit && count >= limit
+        return unless limit && count >= limit + grace
 
-        raise Exceeded.new("loop ran #{count} iterations, ceiling is #{limit}", kind: :iterations)
+        raise Exceeded.new("loop ran #{count} iterations, ceiling is #{limit}#{grace_note}", kind: :iterations)
       end
 
       # Checked before each call: a ceiling met exactly leaves nothing to pay
@@ -107,6 +111,14 @@ module Lain
       end
 
       private
+
+      def grace_note
+        if grace.zero?
+          ""
+        else
+          " plus #{grace} grace #{grace == 1 ? "turn" : "turns"}"
+        end
+      end
 
       def spent_tokens = "spent #{spent.usage.total_tokens} tokens, ceiling is #{ceilings.tokens}"
 

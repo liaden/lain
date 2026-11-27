@@ -90,6 +90,46 @@ RSpec.describe Lain::Middleware::WrapUp do
     expect(posts.first.fetch(:text)).to match(/files it read.*last text block.*under 16384 bytes/mi)
   end
 
+  context "with a grace turn" do
+    def graced(ceiling)
+      wrap_up(ceiling, grace: 1, final: ->(ceiling:) { "No new work past #{ceiling}. Write the handoff." })
+    end
+
+    it "posts the final note when the grace iteration starts, before the step runs" do
+      warning = graced(3)
+      run(warning, 3)
+      before = posts.size
+
+      during = nil
+      warning.call({ iteration: 3 }) { |env| env.tap { during = posts.size } }
+
+      expect(during).to eq(before + 1)
+      expect(posts.last.fetch(:text)).to eq("No new work past 3. Write the handoff.")
+    end
+
+    it "posts the final note once" do
+      warning = graced(3)
+      run(warning, 4)
+      warning.call({ iteration: 3 }) { |env| env }
+
+      expect(posts.count { |post| post.fetch(:text).start_with?("No new work") }).to eq(1)
+    end
+
+    it "posts it again on the next ask" do
+      warning = graced(3)
+      run(warning, 4)
+      run(warning, 4)
+
+      expect(posts.count { |post| post.fetch(:text).start_with?("No new work") }).to eq(2)
+    end
+  end
+
+  it "posts no final note without a grace turn" do
+    run(wrap_up(3), 4)
+
+    expect(posts.map { |post| post.fetch(:text) }).to all(include("iterations remain"))
+  end
+
   it "hands the env through downstream untouched" do
     env = wrap_up(8).call({ iteration: 0 }) { |inner| inner.merge(settled: true) }
 

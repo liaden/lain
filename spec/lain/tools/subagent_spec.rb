@@ -813,7 +813,7 @@ RSpec.describe Lain::Tools::Subagent do
       expect(result["is_error"]).to be(true)
       body = record.message.body
       expect(body).to include("lifecycle" => failed, "error" => "Lain::Budget::Exceeded",
-                              "message" => a_string_matching(/\Aloop ran 2 iterations/))
+                              "message" => a_string_matching(/\Aloop ran 3 iterations/))
       expect(body).not_to have_key("result")
       child = Lain::Dag::Factory.timeline(head_digest: body.fetch("final"), store:)
       expect(child.to_a.first.content.first["text"]).to eq("go")
@@ -833,15 +833,23 @@ RSpec.describe Lain::Tools::Subagent do
       let(:provider) do
         mock(turn("first note", read("Gemfile"), read("gone.rb"), ["grep", { "pattern" => "TODO", "path" => "lib" }],
                   ["grep", { "pattern" => "TODO", "path" => "lib" }]),
-             turn("last note", read("Rakefile"), ["glob", { "pattern" => "**/*.md" }]))
+             turn("second note", read("Rakefile"), ["glob", { "pattern" => "**/*.md" }]),
+             turn("last note", read("README.md")))
+      end
+
+      it "carries the final note on the grace turn's request only" do
+        dispatched_by_parent(provider:)
+
+        carrying = provider.requests.each_index.select { |i| provider.requests[i].messages.to_s.include?("last turn") }
+        expect(carrying).to eq([2])
       end
 
       it "hands the parent the ceiling message, the files read and the last text block" do
         result = dispatched_by_parent(provider:)
 
         expect(result["is_error"]).to be(true)
-        expect(result["content"]).to start_with("loop ran 2 iterations, ceiling is 2")
-        expect(result["content"]).to include("Gemfile", "Rakefile", "last note")
+        expect(result["content"]).to start_with("loop ran 3 iterations, ceiling is 2 plus 1 grace turn")
+        expect(result["content"]).to include("Gemfile", "Rakefile", "README.md", "last note")
         expect(result["content"]).not_to include("first note")
       end
 
@@ -849,7 +857,7 @@ RSpec.describe Lain::Tools::Subagent do
         dispatched_by_parent(provider:)
         body = record.message.body
 
-        expect(body.fetch("message")).to eq("loop ran 2 iterations, ceiling is 2")
+        expect(body.fetch("message")).to eq("loop ran 3 iterations, ceiling is 2 plus 1 grace turn")
         expect(body.fetch("partial")).to include("Gemfile", "Rakefile", "last note")
         expect(body.fetch("partial")).not_to include("ceiling is 2")
       end
@@ -912,7 +920,7 @@ RSpec.describe Lain::Tools::Subagent do
         content = dispatched_by_parent(provider: mock(turn("n", ["read_file", { "path" => 7 }]),
                                                       turn("last note", read("Rakefile"))))["content"]
 
-        expect(content).to start_with("loop ran 2 iterations, ceiling is 2")
+        expect(content).to start_with("loop ran 3 iterations, ceiling is 2 plus 1 grace turn")
         expect(content).to include("- Rakefile").and(satisfy { |c| !c.include?("- 7") })
       end
 
@@ -923,16 +931,16 @@ RSpec.describe Lain::Tools::Subagent do
 
         content = dispatched_by_parent(provider: odd)["content"]
 
-        expect(content).to start_with("loop ran 2 iterations, ceiling is 2")
+        expect(content).to start_with("loop ran 3 iterations, ceiling is 2 plus 1 grace turn")
         expect(content).to include("Rakefile", "last note")
         expect(content).not_to match(/ $/)
         expect(content).not_to match(/^- (grep|glob|list_files) ?$/)
       end
 
-      it "sends no further model request for the child" do
+      it "sends no model request for the child past its grace turn" do
         dispatched_by_parent(provider:)
 
-        expect(provider.requests.size).to eq(2)
+        expect(provider.requests.size).to eq(3)
       end
 
       it "keeps the report within the answer's byte bound" do
@@ -964,12 +972,12 @@ RSpec.describe Lain::Tools::Subagent do
         provider.requests.each_index.select { |i| provider.requests[i].messages.to_s.include?("<mailbox>") }
       end
 
-      it "carries one note naming the remaining iterations, on the 6th request only" do
+      it "carries a note on the 6th request naming what remains, and a final note on the grace request" do
         provider = mock(*readings)
         warned(provider)
 
-        expect(provider.requests.size).to eq(8)
-        expect(mailbox_requests(provider)).to eq([5])
+        expect(provider.requests.size).to eq(9)
+        expect(mailbox_requests(provider)).to eq([5, 8])
         expect(provider.requests[5].messages.to_s).to include("3 of 8")
       end
 
@@ -1133,7 +1141,8 @@ RSpec.describe Lain::Tools::Subagent do
                          stop_reason: :tool_use)
     end
     let(:provider) do
-      mock(tool_response(["e0", "echo", { "text" => "a" }]), noted, text_response("the license notes, firmed up"))
+      mock(tool_response(["e0", "echo", { "text" => "a" }]), tool_response(["e1", "echo", { "text" => "c" }]), noted,
+           text_response("the license notes, firmed up"))
     end
     let(:tool) do
       build_subagent(provider:, budget: Lain::Budget.ceilings(iterations: 2), announces_as: "researcher")
@@ -1155,7 +1164,7 @@ RSpec.describe Lain::Tools::Subagent do
       error = stopped
 
       expect(error).to be_a(Lain::Budget::Exceeded).and(having_attributes(kind: :iterations))
-      expect(error.message).to start_with("loop ran 2 iterations, ceiling is 2")
+      expect(error.message).to start_with("loop ran 3 iterations, ceiling is 2 plus 1 grace turn")
       expect(error.message).to include('resume: "researcher"', "let me firm up the license notes")
     end
 
@@ -1166,7 +1175,7 @@ RSpec.describe Lain::Tools::Subagent do
       sent = provider.requests.last.messages
       expect(sent.flat_map { |message| texts(message) }.count("go")).to eq(1)
       expect(sent.flat_map { |message| texts(message) }).to include("let me firm up the license notes")
-      expect(sent.size).to eq(provider.requests[1].messages.size + 2)
+      expect(sent.size).to eq(provider.requests[2].messages.size + 2)
     end
 
     def rounds(prefix, count)
@@ -1181,14 +1190,14 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "holds a resume to the role's own ceiling, however many iterations it asks for" do
-      tool = stopped_at(2, mock(*rounds("e", 2), *rounds("r", 3), text_response("done at last")))
+      tool = stopped_at(2, mock(*rounds("e", 3), *rounds("r", 4), text_response("done at last")))
 
       expect { tool.call({ "resume" => "researcher", "iterations" => 30 }, invocation) }
         .to raise_error(Lain::Budget::Exceeded, /ceiling is 2/)
     end
 
     it "runs a resume under fewer iterations than the role's when it asks for fewer" do
-      tool = stopped_at(3, mock(*rounds("e", 3), *rounds("r", 2), text_response("done at last")))
+      tool = stopped_at(3, mock(*rounds("e", 4), *rounds("r", 3), text_response("done at last")))
 
       expect { tool.call({ "resume" => "researcher", "iterations" => 1 }, invocation) }
         .to raise_error(Lain::Budget::Exceeded, /ceiling is 1/)
@@ -2588,7 +2597,8 @@ RSpec.describe Lain::Tools::Subagent do
 
       parent_agent.ask("spawn late")
 
-      expect(spawned_result(parent_agent)["content"]).to start_with("loop ran 25 iterations, ceiling is 25")
+      expect(spawned_result(parent_agent)["content"])
+        .to start_with("loop ran 26 iterations, ceiling is 25 plus 1 grace turn")
     end
 
     it "gives a child whose role asks no token ceiling what the parent has left of its tokens" do
@@ -2779,8 +2789,8 @@ RSpec.describe Lain::Tools::Subagent do
       tool = held_by(-> { parent_agent }, provider: mock(*echoing(50)), budget: Lain::Budget.ceilings(iterations: 2))
       parent_agent = parent_over(tool, [text_response("unused")], tokens: 1000)
 
-      expect { tool.run("go") }.to raise_error(Lain::Budget::Exceeded, /\Aloop ran 2 iterations/)
-      expect(parent_agent.spent.usage.total_tokens).to eq(100)
+      expect { tool.run("go") }.to raise_error(Lain::Budget::Exceeded, /\Aloop ran 3 iterations/)
+      expect(parent_agent.spent.usage.total_tokens).to eq(150)
     end
 
     it "gives back what a finished child did not spend" do
@@ -3428,7 +3438,7 @@ RSpec.describe Lain::Tools::Subagent do
         resumed = restarted_researcher(journal).call({ "resume" => "researcher", "iterations" => 2 }, invocation)
 
         expect(resumed.text).to start_with("done")
-        expect([seen.size, seen.uniq]).to eq([3, [seen.first]])
+        expect([seen.size, seen.uniq]).to eq([4, [seen.first]])
         expect(scopes.last).to be_a(Lain::Session::Confined).and(have_attributes(root: seen.first))
         expect(scopes.last.reminders).to eq([
                                               "Your working directory is #{seen.first}, where you worked before you " \
@@ -3508,7 +3518,7 @@ RSpec.describe Lain::Tools::Subagent do
 
         expect { restarted_researcher(journal).call({ "resume" => "researcher", "iterations" => 2 }, invocation) }
           .to raise_error(Lain::Tool::InvalidInput, /#{Regexp.escape(seen.first)}.*gone/)
-        expect(seen.size).to eq(2)
+        expect(seen.size).to eq(3)
       end
 
       it "resumes a stopped researcher in the directory it stopped in" do
@@ -3536,7 +3546,7 @@ RSpec.describe Lain::Tools::Subagent do
         end
 
         expect(refusals).to all(include("a resume carries on"))
-        expect(seen.size).to eq(2)
+        expect(seen.size).to eq(3)
       end
 
       it "refuses to resume a researcher whose directory is gone, starting no child" do
@@ -3545,7 +3555,7 @@ RSpec.describe Lain::Tools::Subagent do
 
         expect { tool.call({ "resume" => "researcher", "iterations" => 3 }, invocation) }
           .to raise_error(Lain::Tool::InvalidInput, /#{Regexp.escape(seen.first)}.*gone/)
-        expect(seen.size).to eq(2)
+        expect(seen.size).to eq(3)
       end
 
       it "refuses an extends outside the project and its related directories, starting no child" do
@@ -3981,7 +3991,7 @@ RSpec.describe Lain::Tools::Subagent do
                                 isolation: handing, budget: Lain::Budget.ceilings(iterations: 2))
 
           expect { tool.run("go") }.to raise_error(Lain::Budget::Exceeded) do |error|
-            expect(error.message).to start_with("loop ran 2 iterations, ceiling is 2")
+            expect(error.message).to start_with("loop ran 3 iterations, ceiling is 2 plus 1 grace turn")
             expect(error.message).to end_with("[#{report.summary}]")
           end
           expect(handoff.calls).to eq([[:surrender, spawned_id, false]])

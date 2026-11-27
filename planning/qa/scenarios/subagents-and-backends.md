@@ -172,14 +172,16 @@ declares none keeps 25), the researcher can `grep` and `glob` as well as `read_f
    `list_files`, never `glob` or `grep`, and report each name". A local model may finish or give up before 60;
    if it does, say so and use a role you can tighten, rather than recording a pass. When it hits the
    ceiling, the parent's tool result is an **error** that:
-   - starts with `loop ran 60 iterations, ceiling is 60`;
+   - starts with `loop ran 61 iterations, ceiling is 60 plus 1 grace turn` (a child runs one grace turn past its ceiling; the main chat has none and still stops at `loop ran 25 iterations, ceiling is 25`);
    - then lists `Files it read before stopping:` as `- path` lines (only `read_file` calls that
      succeeded, each path once; a read the boundary withheld or that errored is not listed);
    - then `Searches it ran:` as `- grep PATTERN in PATH` lines (grep, glob and list_files, deduplicated);
    - then `Its last text block:` followed by the child's last non-empty assistant text;
    - stays under 16 KiB in all, with a `- and N more` line where a list was cut.
-   The report is built from the child's own timeline: **no further model request is sent for it**, so count
-   the requests after the ceiling and expect 0 for that child.
+   The report is built from the child's own timeline and no request is sent to build it. The one request past the ceiling is
+   the grace turn's: its request carries a `<mailbox>` block from `lain` saying the iterations are used, to start no new work and to write
+   down where it got to, posted once. Count the child's requests after the 60th and expect exactly 1, then none; the grace turn's
+   text is what lands under `Its last text block:`.
    **2026-10-09 trial fixes: the researcher is warned first.** The trial's researchers spent all 60 iterations reading and
    wrote no text, so the report had no last text block. Every one-shot child now gets a note when 5 iterations remain
    (its 56th request at a ceiling of 60; its first request when the ceiling is 5 or less): a `<mailbox>` block reading
@@ -188,12 +190,11 @@ declares none keeps 25), the researcher can `grep` and `glob` as well as `read_f
    `lifecycle`, so `lain watch` shows it for that child and the completion fold ignores it. Count the child's requests carrying the block: 1.
    The researcher's role prompt also says it works to an iteration budget and writes findings as text as it goes. A child that
    answers the warning with a text block and keeps reading is stopped at the ceiling with that block quoted under
-   `Its last text block:`. Still no model request after the ceiling. Actor children are not warned (the note's recipient exists only
+   `Its last text block:`. No model request after the grace turn. Actor children are not warned (the note's recipient exists only
    after launch); record that rather than failing it.
 3. **The lifecycle still records the failure.** The completion `message` carries `lifecycle: failed` and
    `error: Lain::Budget::Exceeded`, and no `result` key (§2's reduction). The fleet count comes back
-   down. *Wrong looks like:* the bare ceiling sentence with nothing after it, `settled`, or a second model
-   request for the stopped child.
+   down. *Wrong looks like:* the bare ceiling sentence with nothing after it, `settled`, or more than the one grace request for the stopped child.
 4. **A ceiling hit in a child that runs the parent's own loop is not rewritten.** If the budget is exceeded
    outside `agent.ask` (the self-sync path) the error propagates as itself. This is a unit-level property;
    record whether any chat path reaches it.

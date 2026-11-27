@@ -28,6 +28,12 @@ RSpec.describe Lain::Tools::Subagent::Stops do
       )])
     end
 
+    it "journals the ceiling the child was given, without its grace turn" do
+      stops.keeping(stopped, ->(**) { held }).call("blake3:head", :iterations)
+
+      expect(journal.first.ceiling).to eq(20)
+    end
+
     it "tells the parent how to resume the child, under its role" do
       sentence = stops.keeping(stopped, ->(**) { held }).call("blake3:head", :transport)
 

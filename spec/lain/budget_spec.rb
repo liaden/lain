@@ -65,6 +65,33 @@ RSpec.describe Lain::Budget do
       expect(account(limited, priced).remaining(:dollars)).to eq(BigDecimal("0.75"))
     end
 
+    describe "#check_iterations!" do
+      def graced(grace) = Lain::Budget::Account.new(ceilings: ceilings(iterations: 3), spent: spent(tokens: 0), grace:)
+
+      it "stops at the ceiling with no grace, naming only the ceiling" do
+        expect { graced(0).check_iterations!(3) }
+          .to raise_error(Lain::Budget::Exceeded, "loop ran 3 iterations, ceiling is 3") { |e| expect(e.kind).to eq(:iterations) }
+      end
+
+      it "defaults to no grace" do
+        expect { account(ceilings(iterations: 3), spent(tokens: 0)).check_iterations!(3) }
+          .to raise_error(Lain::Budget::Exceeded, "loop ran 3 iterations, ceiling is 3")
+      end
+
+      it "lets one iteration past the ceiling under a grace of 1" do
+        expect { graced(1).check_iterations!(3) }.not_to raise_error
+      end
+
+      it "stops after the grace turn, naming both" do
+        expect { graced(1).check_iterations!(4) }
+          .to raise_error(Lain::Budget::Exceeded, "loop ran 4 iterations, ceiling is 3 plus 1 grace turn")
+      end
+
+      it "stops after the grace turn through check_step!" do
+        expect { graced(1).check_step!(4) }.to raise_error(Lain::Budget::Exceeded, /plus 1 grace turn/)
+      end
+    end
+
     describe "#check_step! under a dollar ceiling" do
       def dollars_spent(amount)
         Lain::Budget::Spent.new(usage: Lain::Usage.zero, dollars: Lain::Friction::CacheWaste::Dollars.of(BigDecimal(amount)))

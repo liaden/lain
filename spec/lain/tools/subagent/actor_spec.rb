@@ -160,7 +160,7 @@ RSpec.describe Lain::Tools::Subagent::Actor do
         actor = supervisor.adopt(role: "researcher") { |worker_env| tool.launch_actor("go", worker_env:) }
         expect { actor.settle }.to raise_error(Lain::Budget::Exceeded)
 
-        expect([spend.spent.usage.total_tokens, spend.reserved]).to eq([60, 0])
+        expect([spend.spent.usage.total_tokens, spend.reserved]).to eq([90, 0])
       ensure
         supervisor&.stop
       end
@@ -662,16 +662,16 @@ RSpec.describe Lain::Tools::Subagent::Actor do
     end
 
     context "with an iteration ceiling of 3" do
-      it "counts the iterations used before the pause, so the run sends 3 requests in all" do
+      it "counts the iterations used before the pause, so the run sends 4 requests in all, the last the grace turn" do
         echo = ->(id) { tool_response([id, "echo", { "text" => id }]) }
         provider = scripted(echo.call("c1"), echo.call("c2"), quota("retry-after" => "60"), echo.call("c3"),
-                            text_response("done"))
+                            echo.call("c4"), text_response("done"))
         launched(provider, toolset: Lain::Toolset.new([EchoTool.new]), policy: CoreGraph.spawn_policy(only: %i[echo]),
                            budget: Lain::Budget.ceilings(iterations: 3)) do |actor|
           expect { actor.settle }.to raise_error(Lain::Budget::Exceeded)
         end
 
-        expect(sent.size).to eq(3)
+        expect(sent.size).to eq(4)
       end
     end
 

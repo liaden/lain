@@ -165,7 +165,8 @@ RSpec.describe Lain::Bench::Session::Lineages do
     # The stopped child answered nothing, so its resume is the lineage that finished, and it
     # reads as one child: spawned from the stopped child's parent turn, with the turns of both.
     it "reads a resumed child as the continuation of the one its ceiling stopped" do
-      rounds = Array.new(Lain::Budget::DEFAULT_ITERATIONS) { |i| tool_response(["e#{i}", "echo", { "text" => "r#{i}" }]) }
+      # One past the ceiling: the grace turn must still be calling tools for the child to stop.
+      rounds = Array.new(Lain::Budget::DEFAULT_ITERATIONS + 1) { |i| tool_response(["e#{i}", "echo", { "text" => "r#{i}" }]) }
       session = RecordedSpawnSession.new(
         parent_responses: [tool_response(["tu_1", "subagent", { "prompt" => "survey the licenses" }]),
                            tool_response(["tu_2", "subagent", { "resume" => "subagent", "iterations" => 2 }]),
@@ -186,7 +187,7 @@ RSpec.describe Lain::Bench::Session::Lineages do
 
     # A resume can stop at its own ceiling and be resumed in turn, and the child is still one child.
     it "reads a child resumed twice as one, from its first spawn's parent turn" do
-      rounds = Array.new(Lain::Budget::DEFAULT_ITERATIONS + 2) do |i|
+      rounds = Array.new(Lain::Budget::DEFAULT_ITERATIONS + 3) do |i|
         tool_response(["e#{i}", "echo", { "text" => "r#{i}" }])
       end
       resume = { "resume" => "subagent", "iterations" => 2 }

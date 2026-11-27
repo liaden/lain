@@ -785,6 +785,9 @@ module Lain
       # its own.
       ANSWER_BOUND = Tool::Bounds::Artifact.new(limit: 16 * 1024)
 
+      # The one turn past its ceiling a child gets to write its handoff; the main chat gets none.
+      GRACE_TURNS = 1
+
       # How much of a failure's own message may ride into a refusal sentence and
       # an NDJSON line, its notice included. An exception message is unbounded
       # and is written by whatever raised: a provider error carrying a response
@@ -2320,7 +2323,8 @@ module Lain
             timeline: chain.base, turn_middleware: recorded_turns(chain, mailbox),
             model_middleware: child_budget,
             tool_middleware: child_stack(session.worker_env, allowed, chain, task:, cell:),
-            session:, budget: @budget, accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
+            session:, budget: @budget, grace: Subagent::GRACE_TURNS,
+            accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
             context_window: @seam.context_window, before_effect: @seam.before_effect,
             origin: CallContext::Origin.child(requester: @payer, task:, spawn: chain.spawn),
             display: child_display, display_as: @name
@@ -2424,7 +2428,7 @@ module Lain
         def recorded_turns(chain, mailbox)
           Middleware::Stack.new([*@seam.middleware.members(:turn),
                                  Middleware::WrapUp.new(mailbox:, ceiling: -> { @budget.iterations },
-                                                        note: method(:wrap_up_note)),
+                                                        grace: Subagent::GRACE_TURNS, note: method(:wrap_up_note)),
                                  Middleware::JournalTurns.new(scribe: chain.feed, timeline: chain.timeline)])
         end
 

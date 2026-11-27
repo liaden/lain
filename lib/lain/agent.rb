@@ -164,6 +164,8 @@ module Lain
     #   side effects runs
     # @param judge_prefetch [Approval::JudgePrefetch] starts the judge's requests for a turn's gated calls
     #   together, ahead of the first call's run; none by default
+    # @param grace [Integer] iterations the agent may run past its iteration ceiling, so a child
+    #   stopped by it has one last turn to write its handoff; none by default
     # @param origin [CallContext::Origin] who the calls this agent makes are made by; the chat's own
     #   agent by default, a spawn for a child
     # @param round_budget [Tool::RoundBudget] what a tool round's results may
@@ -221,7 +223,7 @@ module Lain
                    accounting: OMITTED, spend: OMITTED, timeline: nil, workspace: Workspace.empty,
                    session: Session.new, mailbox: Context::Mailbox::Null,
                    budget: Budget.ceilings, progress: Progress::DEFAULT, request_override: RequestOverride::None,
-                   snapshot_slot: SnapshotSlot.new, context_window: ContextWindow.default,
+                   snapshot_slot: SnapshotSlot.new, grace: 0, context_window: ContextWindow.default,
                    display: Channel::Null.instance, display_as: "lain",
                    secrets: Sensitivity::Secrets::Source::DEFAULT, turn_landed: -> {}, **instrumented)
       super() # state_machines sets the initial state through the super chain.
@@ -236,7 +238,7 @@ module Lain
       @turn_landed = turn_landed
       wire_callers(request_override:, instrumentation:, instrumented:, judge_prefetch:, origin:,
                    model_caller:, tool_runner:, accounting:, spend:, provider:, handler:, round_budget:, before_effect:)
-      seed_run_state(session, snapshot_slot, budget, progress, display:, display_as:)
+      seed_run_state(session, snapshot_slot, budget, progress, grace:, display:, display_as:)
     end
 
     # Append a user turn and run until the loop settles.
@@ -648,13 +650,14 @@ module Lain
     # sits with the counter it bounds -- `#step` checks it and increments
     # `@iterations` on the next line. The zero is what an Agent that has never
     # run reports; #run_loop re-seeds it per run, the scope the ceiling bounds.
-    def seed_run_state(session, snapshot_slot, budget, progress, display:, display_as:)
+    def seed_run_state(session, snapshot_slot, budget, progress, grace:, display:, display_as:)
       @transition_listener = @instrumentation.transition_listener
       @session = session
       deliveries = ToolDelivery.new(runner: tool_runner, journal: @instrumentation.journal, snapshots: snapshot_slot,
                                     display:, display_as:)
       @transition = Transition.new(machine: self, deliveries:)
       @budget = budget
+      @grace = grace
       @progress = progress
       @iterations = 0
       @dispatch_lock = Monitor.new
@@ -901,6 +904,6 @@ module Lain
 
     def preparable? = QUIESCENT.include?(state) && !ledger.exceeded?(:tokens)
 
-    def ledger = Budget::Account.new(ceilings: @budget, spent:)
+    def ledger = Budget::Account.new(ceilings: @budget, spent:, grace: @grace)
   end
 end

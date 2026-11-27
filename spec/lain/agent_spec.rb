@@ -1251,6 +1251,23 @@ RSpec.describe Lain::Agent do
         expect(a.budget.iterations).to eq(2)
       end
 
+      it "runs one grace turn past the ceiling when built with a grace, and names both in the stop" do
+        provider = CoreGraph.provider(*calls(5))
+        a = described_class.new(toolset:, context:, provider:, budget: Lain::Budget.ceilings(iterations: 2), grace: 1)
+
+        expect { a.ask("go") }
+          .to raise_error(Lain::Budget::Exceeded, "loop ran 3 iterations, ceiling is 2 plus 1 grace turn")
+        expect(provider.requests.size).to eq(3)
+      end
+
+      it "gives an agent built without a grace no extra turn" do
+        provider = CoreGraph.provider(*calls(5))
+        a = described_class.new(toolset:, context:, provider:, budget: Lain::Budget.ceilings(iterations: 2))
+
+        expect { a.ask("go") }.to raise_error(Lain::Budget::Exceeded, "loop ran 2 iterations, ceiling is 2")
+        expect(provider.requests.size).to eq(2)
+      end
+
       it "keeps the agent's token and dollar ceilings" do
         a = agent([text_response("x")], budget: Lain::Budget.ceilings(iterations: 2, tokens: 100).with(dollars: 1.5))
 

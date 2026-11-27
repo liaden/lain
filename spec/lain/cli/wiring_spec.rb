@@ -2813,7 +2813,7 @@ RSpec.describe Lain::CLI::Wiring do
       # gets the 60 its role asks.
       context "when the chat's child asks for more iterations than the chat has left" do
         let(:mock_provider) do
-          reads = Array.new(60) { |i| tool_response(["c#{i}", "read_file", { "path" => "missing-#{i}.txt" }]) }
+          reads = Array.new(61) { |i| tool_response(["c#{i}", "read_file", { "path" => "missing-#{i}.txt" }]) }
           spawn_call = ["s1", "subagent", { "prompt" => "look around", "role" => "researcher" }]
           Lain::Provider::Mock.new(responses: [tool_response(spawn_call),
                                                *reads, text_response("parent done")])
@@ -2828,7 +2828,7 @@ RSpec.describe Lain::CLI::Wiring do
           spawned = agent.timeline.to_a.flat_map { |event| Array(event.content) }
                          .find { |block| block["type"] == "tool_result" && block["tool_use_id"] == "s1" }
 
-          expect(spawned["content"]).to start_with("loop ran 60 iterations, ceiling is 60")
+          expect(spawned["content"]).to start_with("loop ran 61 iterations, ceiling is 60 plus 1 grace turn")
         end
       end
 
