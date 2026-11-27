@@ -1,0 +1,169 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "pathname"
+require "prism"
+
+# Hand-rolled copies of a rule that one helper owns. Today there is one check:
+# a method that writes a file and then renames it over a target is
+# `AtomicFile.write` done by hand, and each copy chooses its own scratch name,
+# mode and fsync. `--check` is a ratchet against a NAMED allowlist, not a count,
+# so a new copy cannot slip in the moment an old one is fixed.
+#
+#   bin/dup-census            every finding, by check
+#   bin/dup-census --check    non-zero when a finding is not in ALLOWED, naming it
+#   --root DIR                scan DIR/lib instead of this checkout
+#
+# A rename with no write beside it (a claim, a move, a log rotation) is not a
+# finding: the question is whether the method makes the file it publishes.
+# A call through an injected receiver such as `@filesystem.rename` is not seen.
+# Nothing gates on this, like `bin/zeitwerk-census`.
+module DupCensus
+  WRITERS = %i[write binwrite].freeze
+  HELPER = "lib/lain/atomic_file.rb"
+  FILE = /\A(::)?File\z/
+  FILE_UTILS = /\A(::)?FileUtils\z/
+  FILE_OR_IO = /\A(::)?(File|IO)\z/
+  WRITE_FLAGS = /WRONLY|CREAT|APPEND|RDWR/
+  WRITE_MODE = /\A[wa]|\+/
+
+  ALLOWED = {
+    write_then_rename: [
+      "lib/lain/remote/devices.rb:replace", # the relay accepts only `.devices.<hex>` scratch names
+      "lib/lain/gateway/token_file.rb:write", # its scratch prefix is swept by name
+      "lib/lain/boot/frozen_load_path.rb:write_atomically", # runs before any gem or Lain constant exists
+      "lib/lain/review/queue/pending.rb:keep", # a no-clobber publish: the link fails with EEXIST, AtomicFile replaces
+      "lib/lain/provider/response_wal.rb:retire_file" # streams a large log through gzip; AtomicFile takes whole bytes
+    ]
+  }.freeze
+
+  # Collects the calls of one method body, leaving nested defs to their own turn.
+  class Calls < Prism::Visitor
+    attr_reader :calls
+
+    def initialize
+      super
+      @calls = []
+    end
+
+    def visit_call_node(node)
+      @calls << node
+      super
+    end
+
+    def visit_def_node(_node) = nil
+  end
+
+  # Groups the defs of each class or module, nested ones apart from their enclosing one.
+  class Owners < Prism::Visitor
+    attr_reader :groups
+
+    def initialize
+      super
+      @groups = Hash.new { |hash, key| hash[key] = [] }
+      @owner = :top
+    end
+
+    def visit_class_node(node) = within(node) { super }
+
+    def visit_module_node(node) = within(node) { super }
+
+    def visit_def_node(node)
+      @groups[@owner] << node
+      super
+    end
+
+    private
+
+    def within(node)
+      outer = @owner
+      @owner = node
+      yield
+    ensure
+      @owner = outer
+    end
+  end
+
+  # @return [Hash{Symbol => Array<String>}] check name to "<file>:<method>" findings
+  CHECKS = {
+    write_then_rename: lambda do |file, ast|
+      Owners.new.tap { ast.accept(_1) }.groups.values.flat_map { publishers(_1) }.map { "#{file}:#{_1.name}" }
+    end
+  }.freeze
+
+  class << self
+    def findings(root)
+      root = Pathname.new(root)
+      parsed = Dir.glob("lib/**/*.rb", base: root).sort.to_h { [_1, Prism.parse_file((root / _1).to_s).value] }
+      parsed.delete(HELPER)
+      CHECKS.transform_values do |check|
+        parsed.flat_map { |file, ast| instance_exec(file, ast, &check) }
+      end
+    end
+
+    def unexpected(found)
+      found.to_h { |name, list| [name, list - ALLOWED.fetch(name, [])] }.reject { _2.empty? }
+    end
+
+    private
+
+    # A class that writes anywhere and publishes in some method is a hand-rolled
+    # atomic writer, whichever methods the two halves sit in.
+    def publishers(defs)
+      calls = defs.to_h { |definition| [definition, Calls.new.tap { definition.body&.accept(_1) }.calls] }
+      return [] unless calls.values.flatten.any? { writes?(_1) }
+
+      calls.select { |definition, body| body.any? { publishes?(_1, definition) } }.keys
+    end
+
+    # Renaming a path the caller handed in, or an ivar, is a move or a claim; only a path the class
+    # made up itself is a scratch it wrote.
+    def scratch_source?(call, definition)
+      source = call.arguments&.arguments&.first
+      case source
+      when Prism::InstanceVariableReadNode, Prism::SplatNode, Prism::ItLocalVariableReadNode, nil then false
+      when Prism::LocalVariableReadNode then !parameter_names(definition).include?(source.name)
+      else true
+      end
+    end
+
+    def parameter_names(definition)
+      params = definition.parameters
+      if params
+        params.child_nodes.compact.flat_map { _1.respond_to?(:name) ? [_1.name] : [] }
+      else
+        []
+      end
+    end
+
+    def writes?(call)
+      return false unless call.receiver&.slice&.match?(FILE_OR_IO)
+      return WRITERS.include?(call.name) unless %i[open new].include?(call.name)
+
+      mode = call.arguments&.arguments.to_a[1]
+      !mode.nil? && (mode.slice.match?(WRITE_FLAGS) || string_write_mode?(mode))
+    end
+
+    def string_write_mode?(mode) = mode.is_a?(Prism::StringNode) && mode.unescaped.match?(WRITE_MODE)
+
+    def publishes?(call, definition)
+      return false unless scratch_source?(call, definition)
+
+      receiver = call.receiver&.slice.to_s
+      (receiver.match?(FILE) && %i[rename link].include?(call.name)) ||
+        (receiver.match?(FILE_UTILS) && %i[mv move].include?(call.name))
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  args = ARGV.dup
+  root = args.include?("--root") ? args.fetch(args.index("--root") + 1) : File.expand_path("..", __dir__)
+  found = DupCensus.findings(root)
+  found.each { |name, list| puts("#{name}: #{list.size}", list.map { "  #{_1}" }) }
+  if args.include?("--check")
+    bad = DupCensus.unexpected(found)
+    bad.each { |name, list| puts("NOT ALLOWED #{name}:", list.map { "  #{_1}" }) }
+    exit(bad.empty? ? 0 : 1)
+  end
+end
