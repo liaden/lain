@@ -335,8 +335,9 @@ module ToolBoundsRegistry
     ),
     ToolExemption.new(
       tool: "Lain::Tools::ImprovementWrite", grounds: ToolExemption::FIXED_RESULT,
-      reason: "answers with the kind of improvement recorded and the project it was filed under, " \
-              "never the recorded text"
+      reason: "answers with the kind of improvement recorded, its id and the project it was filed under, " \
+              "never the recorded text; a refused change is named by the config reader's own sentence, " \
+              "which quotes at most the one verb line, itself capped by Config::VerbLine::MAX_BYTES"
     ),
     ToolExemption.new(
       tool: "Lain::Tools::SessionUsage", grounds: ToolExemption::FIXED_RESULT,

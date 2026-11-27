@@ -890,6 +890,13 @@ prose, and that regression looks like caution.
 The journaled `write_refused` names **what matched, never the matched bytes**. Confirm the record
 carries a pattern name and that the pattern name is not itself a credential shape.
 
+`improvement_write` carries a second free-text field, `change`, the config verb line a `kind: config`
+note proposes, and `RefuseSecretWrites` scans it like `note`. Drive `lain improve` over a session whose
+transcript invites a config note, or script one `improvement_write` whose `change` is
+`env set: { "ANTHROPIC_API_KEY" => "sk-ant-api03-<93 or more key chars>" }` with a clean `note`: it must
+refuse before the sink, the result names `improvement_write` and not the key, and
+`improvements.ndjson` is untouched (the same file size before and after).
+
 ### 5b: the rung matches the paths it can name, and nothing else
 
 Back to the `bash` arm, and this is the half a driver most easily overstates. A `triage` deny above

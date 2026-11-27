@@ -11,6 +11,10 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
     Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name:, input:)
   end
 
+  def improvement(note, **fields)
+    { "note" => note, "kind" => "slot", "signal" => "cache_rewrites", "evidence_digests" => "deadbeef", **fields }
+  end
+
   # Runs `effect` through the middleware. Returns [resulting_env,
   # downstream_was_called] -- downstream's own env transformation (merging a
   # canned ok Result) is how a refusal's "never called" is told apart from a
@@ -233,7 +237,7 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
     end
 
     it "lets an improvement_write holding a placeholder through" do
-      _, called = run(tool_call(name: "improvement_write", input: { "note" => "saw <redacted:1> in a read" }))
+      _, called = run(tool_call(name: "improvement_write", input: improvement("saw <redacted:1> in a read")))
 
       expect(called).to be(true)
     end
@@ -361,9 +365,18 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
   end
 
   describe "the secret guard covers the second writer and names it" do
+    it "refuses a credential that arrives in a config note's change, not its note" do
+      change = %(env set: { "KEY" => "AKIA#{"A" * 16}" })
+      env, called = run(tool_call(name: "improvement_write",
+                                  input: improvement("a clean note", kind: "config", target: "project", change:)))
+
+      expect(called).to be(false)
+      expect(env.fetch(:result).content).to include("improvement_write refused")
+    end
+
     it "refuses an improvement_write whose note contains an AKIA credential, naming improvement_write" do
       secret = "AKIA#{"A" * 16}"
-      env, called = run(tool_call(name: "improvement_write", input: { "note" => secret, "kind" => "bug" }))
+      env, called = run(tool_call(name: "improvement_write", input: improvement(secret)))
 
       expect(called).to be(false)
       expect(env.fetch(:result).error?).to be(true)
@@ -385,7 +398,7 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
 
       improvement_journal = RecordingChannel.new
       improvement_guard = described_class.new(journal: improvement_journal)
-      run(tool_call(name: "improvement_write", input: { "note" => secret, "kind" => "bug" }),
+      run(tool_call(name: "improvement_write", input: improvement(secret)),
           middleware: improvement_guard)
 
       memory_refusal = memory_journal.events.first
@@ -409,14 +422,14 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
     end
 
     it "names the store an improvement_write refusal wrote nothing to" do
-      env, = run(tool_call(name: "improvement_write", input: { "note" => "AKIA#{"A" * 16}", "kind" => "bug" }))
+      env, = run(tool_call(name: "improvement_write", input: improvement("AKIA#{"A" * 16}")))
 
       expect(env.fetch(:result).content).to end_with("; nothing was written to the improvement notes.")
     end
 
     it "lets a benign improvement_write proceed, with nothing journaled" do
       benign = tool_call(name: "improvement_write",
-                         input: { "note" => "bash timeout is too aggressive", "kind" => "knob" })
+                         input: improvement("bash timeout is too aggressive"))
       env, called = run(benign)
 
       expect(called).to be(true)

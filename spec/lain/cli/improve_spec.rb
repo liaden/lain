@@ -100,8 +100,9 @@ RSpec.describe Lain::CLI::Improve do
   end
 
   # An [id, name, input] triple naming an improvement_write for the mock to emit.
-  def improvement_write(id, note, kind: "knob", evidence: "")
-    ["tu_#{id}", "improvement_write", { "note" => note, "kind" => kind, "evidence_digests" => evidence }]
+  def improvement_write(id, note, kind: "slot", evidence: "d-t1")
+    ["tu_#{id}", "improvement_write",
+     { "note" => note, "kind" => kind, "signal" => "rephrase_loop:bash", "evidence_digests" => evidence }]
   end
 
   def written_improvements
@@ -124,7 +125,7 @@ RSpec.describe Lain::CLI::Improve do
                                             tool_response(improvement_write("k1", "add an approval-queue timeout knob",
                                                                             evidence: "d-t8")),
                                             tool_response(improvement_write("k2", "grep description over-claims",
-                                                                            kind: "doc", evidence: "d-t5")),
+                                                                            kind: "skill", evidence: "d-t5")),
                                             text_response("recorded two improvements")
                                           ])
 
@@ -188,7 +189,7 @@ RSpec.describe Lain::CLI::Improve do
     it "leads with the count of notes stored and follows with the model's text" do
       provider = Lain::Provider::Mock.new(responses: [
                                             tool_response(improvement_write("k1", "first note")),
-                                            tool_response(improvement_write("k2", "second note", kind: "doc")),
+                                            tool_response(improvement_write("k2", "second note", kind: "skill")),
                                             text_response("recorded two improvements")
                                           ])
 
@@ -212,7 +213,7 @@ RSpec.describe Lain::CLI::Improve do
     end
 
     it "does not count a note the sink refused" do
-      provider = Lain::Provider::Mock.new(responses: [tool_response(improvement_write("k1", "", kind: "knob")),
+      provider = Lain::Provider::Mock.new(responses: [tool_response(improvement_write("k1", "")),
                                                       text_response("done")])
 
       expect(improve(provider).report.lines.first).to include("stored nothing")
@@ -222,7 +223,7 @@ RSpec.describe Lain::CLI::Improve do
   describe "a pass that does not finish still says what it stored" do
     it "names the ceiling and the stored count when the loop runs past it" do
       stores = [tool_response(improvement_write("k1", "first note")),
-                tool_response(improvement_write("k2", "second note", kind: "doc"))]
+                tool_response(improvement_write("k2", "second note", kind: "skill"))]
       loops = Array.new(30) { |i| tool_response(improvement_write("r#{i}", "", kind: "knob#{i}")) }
       provider = Lain::Provider::Mock.new(responses: stores + loops)
 
@@ -268,7 +269,7 @@ RSpec.describe Lain::CLI::Improve do
 
     it "names the window, the prompt size and the stored count, not the server body" do
       provider = refusing_class.new(responses: [tool_response(improvement_write("k1", "first")),
-                                                tool_response(improvement_write("k2", "second", kind: "doc"))])
+                                                tool_response(improvement_write("k2", "second", kind: "skill"))])
 
       expect { improve(provider).report }.to raise_error(Lain::Error) do |error|
         expect(error.message.lines.size).to eq(1)

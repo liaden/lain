@@ -11,7 +11,8 @@ RSpec.describe Lain::CLI::Improvements do
 
   def append(project_hash:, session: "sess-1", **overrides)
     sink = Lain::Improvement::Sink.new(paths:, session:, project_hash:)
-    sink.append(note: "a note", kind: "knob", evidence_digests: [], **overrides)
+    sink.append(note: "a note", kind: "config", target: "project", change: "approval judge_timeout: 60",
+                signal: "rephrase_loop:bash", evidence_digests: %w[d-t1], **overrides)
   end
 
   # A record Improvement itself could never build: the sink guards every field,
@@ -39,11 +40,13 @@ RSpec.describe Lain::CLI::Improvements do
 
   describe "notes group across projects" do
     before do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "raise the bash timeout",
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "raise the bash timeout",
              evidence_digests: %w[deadbeef])
-      append(project_hash: "aaaaaaaaaaaa", kind: "bug", note: "friction report double-counts",
+      append(project_hash: "aaaaaaaaaaaa", kind: "slot", note: "friction report double-counts",
              evidence_digests: %w[cafebabe])
-      append(project_hash: "bbbbbbbbbbbb", kind: "doc", note: "no mention of the sink in CLAUDE.md")
+      append_raw(project_hash: "bbbbbbbbbbbb", kind: "skill", note: "no mention of the sink in CLAUDE.md",
+                 signal: "unbacked_claim", session: "sess-1", at: "2026-08-23T00:00:00.000000Z",
+                 evidence_digests: [])
     end
 
     it "renders both projects as sections with their notes and evidence digests" do
@@ -63,7 +66,7 @@ RSpec.describe Lain::CLI::Improvements do
       report = cli.report
       section = report[/project aaaaaaaaaaaa:.*?(?=\nproject|\z)/m]
 
-      expect(section.index("knob:")).to be < section.index("bug:")
+      expect(section.index("config:")).to be < section.index("slot:")
     end
 
     it "omits the other project when filtering by one project hash" do
@@ -76,7 +79,7 @@ RSpec.describe Lain::CLI::Improvements do
 
     it "resolves a --project value that is not a 12-hex-char hash via Paths#project_hash" do
       resolved = paths.project_hash("/some/repo")
-      append(project_hash: resolved, kind: "missing-feature", note: "needs a --project path form")
+      append(project_hash: resolved, kind: "skill", note: "needs a --project path form")
 
       report = cli.report(project: "/some/repo")
 
@@ -85,7 +88,7 @@ RSpec.describe Lain::CLI::Improvements do
     end
 
     it "filters by kind across all projects" do
-      report = cli.report(kind: "doc")
+      report = cli.report(kind: "skill")
 
       expect(report).to include("no mention of the sink in CLAUDE.md")
       expect(report).not_to include("raise the bash timeout")
@@ -93,7 +96,7 @@ RSpec.describe Lain::CLI::Improvements do
     end
 
     it "combines --project and --kind" do
-      report = cli.report(project: "aaaaaaaaaaaa", kind: "bug")
+      report = cli.report(project: "aaaaaaaaaaaa", kind: "slot")
 
       expect(report).to include("friction report double-counts")
       expect(report).not_to include("raise the bash timeout")
@@ -121,9 +124,9 @@ RSpec.describe Lain::CLI::Improvements do
     end
 
     it "names the count within the project scope when --kind matches nothing there, not the empty-store message" do
-      report = cli.report(project: "aaaaaaaaaaaa", kind: "doc")
+      report = cli.report(project: "aaaaaaaaaaaa", kind: "skill")
 
-      expect(report).to eq("no doc improvements among 2 recorded")
+      expect(report).to eq("no skill improvements among 2 recorded")
     end
 
     it "counts records and projects in the header line" do
@@ -131,9 +134,22 @@ RSpec.describe Lain::CLI::Improvements do
     end
   end
 
+  describe "the same note written twice" do
+    it "lists it once, since 2 passes can both append it before either sees the other's line" do
+      append(project_hash: "aaaaaaaaaaaa", note: "raise the judge timeout")
+      FileUtils.cp(improvements_path, "#{improvements_path}.one")
+      File.write(improvements_path, File.read("#{improvements_path}.one"), mode: "a")
+
+      report = cli.report
+
+      expect(report).to start_with("1 improvement(s) across 1 project(s):")
+      expect(report.scan("raise the judge timeout").size).to eq(1)
+    end
+  end
+
   describe "a note with embedded newlines" do
     it "keeps the bullet on one physical line, replacing the newlines rather than breaking the layout" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "line one\nline two\r\nline three")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "line one\nline two\r\nline three")
 
       report = cli.report
       bullet_lines = report.lines.grep(/^    - /)
@@ -154,7 +170,7 @@ RSpec.describe Lain::CLI::Improvements do
     def tear(text) = File.open(improvements_path, "a") { |file| file.write(text) }
 
     it "tolerates an unterminated last line, which is what a crash mid-append leaves" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "an intact note before the tear")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "an intact note before the tear")
       tear(%({"type":"improvement","note":"cut off mid))
 
       report = cli.report
@@ -164,9 +180,9 @@ RSpec.describe Lain::CLI::Improvements do
     end
 
     it "refuses a damaged line a complete record follows, rather than dropping a note in silence" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "an intact note before the tear")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "an intact note before the tear")
       tear(%({"type":"improvement","note":"cut off mid\n))
-      append(project_hash: "aaaaaaaaaaaa", kind: "bug", note: "an intact note after the tear")
+      append(project_hash: "aaaaaaaaaaaa", kind: "slot", note: "an intact note after the tear")
 
       expect { cli.report }
         .to raise_error(Lain::CLI::Improvements::UnreadableRecord, /line 2 .*#{Regexp.escape(improvements_path)}/m)
@@ -175,7 +191,7 @@ RSpec.describe Lain::CLI::Improvements do
     # A complete last line that is not one of our records was not interrupted
     # either: nothing was still being written when the file ended.
     it "refuses a damaged last line that carries its own newline" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "an intact note")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "an intact note")
       tear(%({"type":"improvement","note":"cut off mid\n))
 
       expect { cli.report }.to raise_error(Lain::CLI::Improvements::UnreadableRecord, /line 2/)
@@ -189,15 +205,15 @@ RSpec.describe Lain::CLI::Improvements do
     def raw(text) = File.open(improvements_path, "a") { |file| file.write(text) }
 
     it "skips a blank line, the commonest accidental edit to the file it tells operators to repair" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "a good note")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "a good note")
       raw("\n")
-      append(project_hash: "aaaaaaaaaaaa", kind: "bug", note: "a note after the blank")
+      append(project_hash: "aaaaaaaaaaaa", kind: "slot", note: "a note after the blank")
 
       expect(cli.report).to include("a good note", "a note after the blank")
     end
 
     it "skips a trailing blank line, where the file simply ends in two newlines" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "a good note")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "a good note")
       raw("\n")
 
       expect(cli.report).to include("a good note")
@@ -207,9 +223,9 @@ RSpec.describe Lain::CLI::Improvements do
     # as it does for damage, so the two are told apart by re-parsing. This is
     # the promise every Journal reader makes about a foreign record.
     it "filters a valid-JSON non-object line by type rather than refusing the report" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "a good note")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "a good note")
       raw("[1,2,3]\n")
-      append(project_hash: "aaaaaaaaaaaa", kind: "bug", note: "a note after the array")
+      append(project_hash: "aaaaaaaaaaaa", kind: "slot", note: "a note after the array")
 
       expect(cli.report).to include("a good note", "a note after the array")
     end
@@ -217,18 +233,18 @@ RSpec.describe Lain::CLI::Improvements do
 
   describe "a --kind outside the closed vocabulary" do
     before do
-      append(project_hash: "aaaaaaaaaaaa", kind: "bug", note: "friction report double-counts")
-      append(project_hash: "aaaaaaaaaaaa", kind: "knob", note: "raise the bash timeout")
+      append(project_hash: "aaaaaaaaaaaa", kind: "slot", note: "friction report double-counts")
+      append(project_hash: "aaaaaaaaaaaa", kind: "config", note: "raise the bash timeout")
     end
 
-    it "refuses a mistyped kind, naming the four valid kinds, rather than reporting an empty store" do
+    it "refuses a mistyped kind, naming the valid kinds, rather than reporting an empty store" do
       expect { cli.report(kind: "bugs") }
         .to raise_error(Lain::CLI::Improvements::UnknownKind,
-                        %(--kind must be one of ["knob", "bug", "missing-feature", "doc"], got "bugs"))
+                        %(--kind must be one of ["config", "slot", "skill"], got "bugs"))
     end
 
     it "names the count it passed over for a valid kind that matches nothing, rather than claiming an empty store" do
-      expect(cli.report(kind: "doc")).to eq("no doc improvements among 2 recorded")
+      expect(cli.report(kind: "skill")).to eq("no skill improvements among 2 recorded")
     end
   end
 
@@ -274,7 +290,7 @@ RSpec.describe Lain::CLI::Improvements do
                  session: "sess-badkind", at: "2026-08-23T00:00:01.000000Z", evidence_digests: [])
 
       expect { cli.report }
-        .to raise_error(Lain::CLI::Improvements::UnreadableRecord, /sess-badkind.*"bugs".*knob/m)
+        .to raise_error(Lain::CLI::Improvements::UnreadableRecord, /sess-badkind.*"bugs".*config/m)
     end
 
     it "refuses when the kind is null, which group_by keys as nil and KIND_ORDER silently drops" do
@@ -285,7 +301,7 @@ RSpec.describe Lain::CLI::Improvements do
     end
 
     it "refuses even when a well-formed record beside it would have rendered on its own" do
-      append(project_hash: "aaaaaaaaaaaa", kind: "bug", note: "a real bug")
+      append(project_hash: "aaaaaaaaaaaa", kind: "slot", note: "a real bug")
       append_raw(kind: "bugs", note: "invisible", project_hash: "aaaaaaaaaaaa",
                  session: "sess-badkind", at: "2026-08-23T00:00:03.000000Z", evidence_digests: [])
 
@@ -295,7 +311,7 @@ RSpec.describe Lain::CLI::Improvements do
 
   describe "a record damaged in a way an intact JSON line still parses" do
     let(:damaged) do
-      { kind: "knob", note: "a note", project_hash: "aaaaaaaaaaaa", session: "sess-damaged",
+      { kind: "config", note: "a note", project_hash: "aaaaaaaaaaaa", session: "sess-damaged",
         at: "2026-08-23T00:00:00.000000Z" }
     end
 

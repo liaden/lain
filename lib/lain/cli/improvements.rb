@@ -136,6 +136,9 @@ module Lain
       # damaged by something else, and skipping it drops a dogfood note while
       # the report still reads as complete -- {Bench::Session::Lineages}'
       # torn-line rule, for its reason.
+      #
+      # 2 passes can both find an id absent before either appends it, so a
+      # repeated id is folded to its first line here rather than locked out there.
       def read(path)
         return [] unless File.exist?(path)
 
@@ -143,6 +146,7 @@ module Lain
         lines.each_with_index
              .filter_map { |line, index| record_in(path, line, index + 1, last: index == lines.size - 1) }
              .select { |record| record["type"].to_s == "improvement" }
+             .uniq { |record| record["id"] || record }
       end
 
       def record_in(path, line, number, last:) = Journal.parse(line) || skipped(path, line, number, last:)
