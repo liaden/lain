@@ -1335,4 +1335,113 @@ RSpec.describe Lain::Confine::Profile do
       expect(names).not_to include(nil)
     end
   end
+
+  describe "#covers?" do
+    let(:workspace) do
+      described_class.new(name: :workspace, trace: true, exec_dirs: %w[/usr], read_dirs: %w[/p /usr /etc],
+                          write_dirs: %w[/p /tmp], connect_ports: [443], unix_dirs: %w[/run/a], masks: %w[/p/.env],
+                          exec_files: %w[/opt/tool])
+    end
+
+    it "lets a profile that grants more cover one that grants less, and not the other way" do
+      narrower = workspace.with(read_dirs: %w[/p /usr])
+
+      expect([workspace.covers?(narrower), narrower.covers?(workspace)]).to eq([true, false])
+    end
+
+    it "orders masks the other way, the profile masking less covering the one masking more" do
+      masked = workspace.with(masks: %w[/p/.env /p/.pem])
+
+      expect([workspace.covers?(masked), masked.covers?(workspace)]).to eq([true, false])
+    end
+
+    it "orders a private network below an open one, and a trace below an untraced call" do
+      private_net = workspace.with(private_net: true, connect_ports: [])
+      open_net = workspace.with(connect_ports: [])
+      untraced = workspace.with(trace: false)
+
+      expect([open_net.covers?(private_net), private_net.covers?(open_net),
+              workspace.covers?(untraced), untraced.covers?(workspace)]).to eq([true, false, true, false])
+    end
+
+    {
+      connect_ports: [443, 80],
+      unix_dirs: %w[/run/a /run/b],
+      exec_files: %w[/opt/tool /opt/other]
+    }.each do |field, wider_value|
+      it "orders #{field} by superset, widening only that field" do
+        wider = workspace.with(field => wider_value)
+
+        expect([wider.covers?(workspace), workspace.covers?(wider)]).to eq([true, false])
+      end
+    end
+
+    it "lets an unconfined profile cover a confined one and never the reverse" do
+      expect([described_class::TRACED.covers?(workspace), workspace.covers?(described_class::TRACED)])
+        .to eq([true, false])
+    end
+
+    it "lets an unconfined profile cover a confined one whatever the confined one masks, since it cannot mask" do
+      masked = workspace.with(masks: %w[/p/.env /p/.pem /p/.key])
+
+      expect(described_class::TRACED.covers?(masked)).to be(true)
+    end
+
+    it "ignores the fields that name or place a call rather than grant it" do
+      other = workspace.with(name: :grant, call_tmpdir: "/t/c", tmpfs_bytes: 1)
+
+      expect([workspace.covers?(other), other.covers?(workspace)]).to eq([true, true])
+    end
+
+    describe "over generated profiles" do
+      def self.paths
+        PropCheck::Generators.array(PropCheck::Generators.choose(0..5).map { "/d#{_1}" }, max: 6, uniq: true)
+      end
+
+      def self.ports
+        PropCheck::Generators.array(PropCheck::Generators.choose(0..5).map { 443 + _1 }, max: 4, uniq: true)
+      end
+
+      def self.profiles
+        PropCheck::Generators.fixed_hash(
+          exec_dirs: paths, exec_files: paths, read_dirs: paths, write_dirs: paths, unix_dirs: paths,
+          connect_ports: ports, masks: paths, trace: PropCheck::Generators.boolean,
+          private_net: PropCheck::Generators.boolean
+        ).map do |fields|
+          described_class.new(name: :workspace, **fields,
+                              connect_ports: fields[:private_net] ? [] : fields[:connect_ports])
+        end
+      end
+
+      generator = profiles
+
+      it "is reflexive", aggregate_failures: false do
+        forall(profile: generator) { |profile:| expect(profile.covers?(profile)).to be(true) }
+      end
+
+      # Each step only removes grants and adds a mask, so both premises always hold and the property cannot be vacuous.
+      def self.degraded(profile)
+        trimmed = %i[exec_dirs exec_files read_dirs write_dirs unix_dirs connect_ports]
+                  .to_h { |list| [list, profile.public_send(list).drop(1)] }
+        profile.with(**trimmed, masks: [*profile.masks, "/d9"])
+      end
+
+      it "is transitive over chains of 3", aggregate_failures: false do
+        forall(a: generator) do |a:|
+          b = self.class.degraded(a)
+          c = self.class.degraded(b)
+
+          expect([a.covers?(b), b.covers?(c), a.covers?(c)]).to eq([true, true, true])
+        end
+      end
+
+      it "puts a profile above itself with an extra mask, and never the reverse", aggregate_failures: false do
+        forall(profile: generator) do |profile:|
+          masked = profile.with(masks: [*profile.masks, "/d9"])
+
+          expect([profile.covers?(masked), masked.covers?(profile)]).to eq([true, false])
+        end
+      end
+    end
+  end
 end
