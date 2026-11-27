@@ -3,6 +3,11 @@
 module Lain
   # The one owner of which git variables lain scrubs from a git it spawns.
   module GitEnv
+    # The names a caller sets on purpose to stamp a commit; the spec helper
+    # lets a caller restore only these.
+    IDENTITY_NAMES = %w[GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE
+                        GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE].freeze
+
     # The git-context env vars that change which repository, objects, index,
     # work tree, namespace or history a git command sees. A Lain process
     # launched from a git hook -- pre-commit exports these -- would otherwise
@@ -13,7 +18,10 @@ module Lain
     # follows), leaving `-C <repository>` the sole authority.
     # GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT are how a hook's `-c`
     # settings reach its children; without COUNT, the KEY_n/VALUE_n pairs
-    # are ignored, so scrubbing it is enough. Never a blanket `GIT_*`:
+    # are ignored, so scrubbing it is enough. The author and committer
+    # variables outrank every config file, so an inherited one would stamp
+    # lain's commits with the parent's identity; a caller that wants one
+    # merges it over the scrub. Never a blanket `GIT_*`:
     # GIT_CONFIG_GLOBAL is set on purpose in specs.
     SCRUB = {
       "GIT_DIR" => nil, "GIT_INDEX_FILE" => nil, "GIT_WORK_TREE" => nil,
@@ -23,7 +31,8 @@ module Lain
       "GIT_DISCOVERY_ACROSS_FILESYSTEM" => nil, "GIT_REPLACE_REF_BASE" => nil,
       "GIT_NO_REPLACE_OBJECTS" => nil, "GIT_GRAFT_FILE" => nil, "GIT_SHALLOW_FILE" => nil,
       "GIT_IMPLICIT_WORK_TREE" => nil,
-      "GIT_CONFIG_PARAMETERS" => nil, "GIT_CONFIG_COUNT" => nil
+      "GIT_CONFIG_PARAMETERS" => nil, "GIT_CONFIG_COUNT" => nil,
+      **IDENTITY_NAMES.to_h { [_1, nil] }
     }.freeze
 
     # In a partial clone a read that meets a missing object fetches it through

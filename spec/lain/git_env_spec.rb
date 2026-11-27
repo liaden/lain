@@ -28,8 +28,17 @@ RSpec.describe Lain::GitEnv do
       expect(shell.stdout).not_to match(/^GIT_CONFIG_(PARAMETERS|COUNT)=/)
     end
 
-    it "names 17 variables, all deleting" do
-      expect(described_class::SCRUB.size).to eq(17)
+    it "drops an inherited author and committer identity" do
+      names = described_class::IDENTITY_NAMES
+      shell = with_env(names.to_h { [_1, "x"] }) do
+        Lain::Shell::Out.new("env", environment: described_class::SCRUB).run_command
+      end
+
+      expect(shell.stdout.lines.map { _1.split("=", 2).first } & names).to be_empty
+    end
+
+    it "names 23 variables, all deleting" do
+      expect(described_class::SCRUB.size).to eq(23)
       expect(described_class::SCRUB.values.uniq).to eq([nil])
     end
 

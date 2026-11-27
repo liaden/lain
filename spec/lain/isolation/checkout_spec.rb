@@ -212,6 +212,35 @@ RSpec.describe Lain::Isolation::Checkout, :seam do
     end
   end
 
+  describe "under an exported git identity" do
+    around do |example|
+      exported = Lain::GitEnv::IDENTITY_NAMES.to_h do |name|
+        [name, name.end_with?("DATE") ? "1500000000 +0000" : "exported"]
+      end
+      with_env(exported) { example.run }
+    end
+
+    it "commits with the identity from git config" do
+      run_git("config", "user.name", "Configured")
+      run_git("config", "user.email", "configured@example.com")
+      tree = run_git("rev-parse", "HEAD^{tree}")
+
+      sha = checkout.out("commit-tree", tree, "-m", "probe").strip
+
+      who = "Configured|configured@example.com"
+      expect(run_git("show", "-s", "--format=%an|%ae|%cn|%ce", sha)).to eq("#{who}|#{who}")
+      expect(run_git("show", "-s", "--format=%at", sha)).not_to eq("1500000000")
+    end
+
+    it "lets an identity the caller passes win" do
+      tree = run_git("rev-parse", "HEAD^{tree}")
+
+      sha = checkout.out("commit-tree", tree, "-m", "probe", env: Lain::Isolation::Spike::IDENTITY).strip
+
+      expect(run_git("show", "-s", "--format=%an <%ae>", sha)).to eq("lain <lain@localhost>")
+    end
+  end
+
   # A missing object is fetched through the program the clone's own config names.
   describe "#run in a partial clone, reading a blob it never fetched" do
     let(:marker) { File.join(@dir, "MARKER") }

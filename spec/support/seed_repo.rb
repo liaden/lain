@@ -109,11 +109,13 @@ module SeedRepo
     # @param dir [String] the repository to run in
     # @param args [Array<String>] git's argv after `-C dir`
     # @param input [String, nil] fed on stdin
-    # @param env [Hash{String=>String,nil}] merged beneath {SCRUB}, which wins on a clash
+    # @param env [Hash{String=>String,nil}] merged under {SCRUB}, except the 6 names in
+    #   {Lain::GitEnv::IDENTITY_NAMES}, which a caller sets on purpose
     # @return [Lain::Shell::Out] already run
     # @raise [GitFailed] on any exit other than 0
     def git(dir, *args, input: nil, env: {})
-      shell = Lain::Shell::Out.new("git", "-C", dir, *args, environment: env.merge(SCRUB), input:).run_command
+      environment = env.merge(SCRUB, env.slice(*Lain::GitEnv::IDENTITY_NAMES))
+      shell = Lain::Shell::Out.new("git", "-C", dir, *args, environment:, input:).run_command
       return shell if shell.exitstatus&.zero?
 
       raise GitFailed, "expected exit 0, got #{shell.exitstatus.inspect}: git -C #{dir} #{args.join(" ")}\n" \
