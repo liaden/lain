@@ -49,7 +49,7 @@ module Lain
         end
 
         def hooks_path
-          configured = @git.run("config", "--get", "core.hooksPath")
+          configured = @git.run("config", "--local", "--get", "core.hooksPath")
           Shell::Out.ok?(configured) ? configured.stdout.strip.delete_prefix("./").chomp("/") : ""
         end
 

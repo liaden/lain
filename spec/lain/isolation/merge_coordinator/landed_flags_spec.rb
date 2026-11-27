@@ -57,6 +57,15 @@ RSpec.describe Lain::Isolation::MergeCoordinator::LandedFlags, :seam do
     expect(flags.for(landing({ "tools/hooks/pre-commit" => "x\n" }))).to eq(["hooks tools/hooks/pre-commit"])
   end
 
+  it "does not name a path under a global core.hooksPath as hooks" do
+    global = File.join(@repo, ".git", "global.gitconfig")
+    File.write(global, "[core]\n\thooksPath = tools/hooks\n")
+    git("config", "--unset", "core.hooksPath")
+    checkout = Lain::Isolation::Checkout.new(@repo, env: { "GIT_CONFIG_GLOBAL" => global })
+
+    expect(described_class.new(git: checkout).for(landing({ "tools/hooks/pre-commit" => "x\n" }))).to eq([])
+  end
+
   it "names a symlink the change added" do
     expect(flags.for(landing({}, links: { "docs/link" => "../secrets" }))).to eq(["symlink docs/link"])
   end
