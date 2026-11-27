@@ -132,14 +132,27 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Home, :seam do
 
     it "is only a hint, so a full disk records nothing and leaves no temp file" do
       FileUtils.mkdir_p(started.dir)
-      allow(File).to receive(:write).and_wrap_original do |write, *args|
-        write.call(*args)
-        raise Errno::ENOSPC
-      end
+      allow(File).to receive(:rename).and_raise(Errno::ENOSPC)
 
-      expect { started.drainer_started(4242) }.not_to raise_error
+      expect(started.drainer_started(4242)).to be_nil
       expect(booting?).to be(false)
       expect(Dir.children(started.dir)).to be_empty
+    end
+
+    it "is only a hint, so a read-only directory records nothing and returns nil" do
+      FileUtils.mkdir_p(started.dir)
+      allow(Lain::AtomicFile).to receive(:write).and_raise(Errno::EACCES)
+
+      expect(started.drainer_started(4242)).to be_nil
+    end
+
+    it "keeps one whole pid when two drainers record at once" do
+      threads = [4242, 17].map { |pid| Thread.new { started.drainer_started(pid) } }
+      threads.each(&:join)
+
+      recorded = File.read(File.join(started.dir, "drain.started")).to_i
+      expect(recorded).to eq(4242).or eq(17)
+      expect(Dir.children(started.dir)).to eq(["drain.started"])
     end
   end
 

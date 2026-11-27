@@ -93,6 +93,40 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Spool do
     expect(spool.pending).to be_empty
   end
 
+  describe "a result's write" do
+    it "holds the JSON whole, syncs the file and then its directory, and leaves no partial file" do
+      entry = spool.enqueue(worker("w1"))
+      synced = []
+      allow_any_instance_of(File).to receive(:fsync).and_wrap_original do |original, *args| # rubocop:disable RSpec/AnyInstance
+        synced << File.basename(original.receiver.path)
+        original.call(*args)
+      end
+
+      spool.complete(entry.id, result_for(entry.id))
+
+      expect(JSON.parse(File.read(File.join(@home.results, "#{entry.id}.json")))).to include("batch" => 1)
+      expect(synced.last).to eq("results")
+      expect(synced.size).to eq(2)
+      expect(Dir.children(@home.results)).to eq(["#{entry.id}.json"])
+    end
+
+    it "leaves no partial file in either directory when the rename is refused" do
+      entry = spool.enqueue(worker("w1"))
+      allow(File).to receive(:rename).and_raise(Errno::EACCES)
+
+      expect { spool.complete(entry.id, result_for(entry.id)) }.to raise_error(Errno::EACCES)
+      expect(Dir.glob("*.partial", base: @home.results)).to be_empty
+      expect(Dir.glob("*.partial", base: @home.entries)).to be_empty
+    end
+
+    it "does not count a scratch file as a pending entry" do
+      FileUtils.mkdir_p(@home.entries)
+      File.write(File.join(@home.entries, "x.json.1-ab.partial"), "{")
+
+      expect(spool.pending).to be_empty
+    end
+  end
+
   it "reads back a result equal to the one written, its report and verification rebuilt" do
     entry = spool.enqueue(worker("w1"))
     written = result_for(entry.id)

@@ -74,14 +74,9 @@ module Lain
         # @param pid [Integer] the drainer just started
         # @return [void]
         def drainer_started(pid)
-          partial = "#{started_record}.#{pid}.partial"
-          FileUtils.mkdir_p(dir)
-          File.write(partial, pid.to_s)
-          File.rename(partial, started_record)
+          AtomicFile.write(started_record, pid.to_s)
         rescue SystemCallError
           nil
-        ensure
-          FileUtils.rm_f(partial)
         end
 
         # Called with the lock held, so a later start's record lost to the

@@ -214,15 +214,7 @@ module Lain
 
         # The fsync is what lets a result survive a power loss after the
         # entry's deletion.
-        def write_whole(path, json)
-          FileUtils.mkdir_p(File.dirname(path))
-          partial = "#{path}.#{Process.pid}-#{SecureRandom.hex(8)}.partial"
-          File.open(partial, File::WRONLY | File::CREAT | File::EXCL) do |file|
-            file.write(json)
-            file.fsync
-          end
-          File.rename(partial, path)
-        end
+        def write_whole(path, json) = AtomicFile.write(path, json, fsync: true)
 
         def entry_path(id) = File.join(@home.entries, "#{id}.json")
         def result_path(id) = File.join(@home.results, "#{id}.json")
