@@ -56,6 +56,19 @@ RSpec.describe Lain::Role::Catalog do
     end
   end
 
+  describe "the checkout a role's calls may write" do
+    it "is read-only for every reviewer, whatever tools it holds" do
+      reviewers = described_class.names.select { |name| name.start_with?("reviewer_") }
+
+      expect(reviewers.map { |name| described_class.fetch(name).checkout }.uniq).to eq([:ro])
+      expect(reviewers).to include(:reviewer_sre, :reviewer_security, :reviewer_dba, :reviewer_code)
+    end
+
+    it "is read-write for the roles that implement" do
+      expect(%i[dev test_engineer].map { |name| described_class.fetch(name).checkout }).to eq(%i[rw rw])
+    end
+  end
+
   describe "the researcher" do
     it "searches the tree beside reading and fetching" do
       expect(described_class.fetch(:researcher).only).to include(:grep, :glob, :read_file, :list_files)

@@ -131,6 +131,18 @@ RSpec.describe Lain::Role do
     end
   end
 
+  describe "a role declares whether its calls may write the checkout" do
+    it "defaults to read-write, normalizes a string, and refuses anything else" do
+      expect(described_class.new(name: :probe, only: []).checkout).to eq(:rw)
+      expect(described_class.new(name: :probe, only: [], checkout: "ro").checkout).to eq(:ro)
+      expect { described_class.new(name: :probe, only: [], checkout: :rwx) }.to raise_error(ArgumentError, /rwx/)
+    end
+
+    it "keeps the role deeply frozen" do
+      expect(described_class.new(name: :probe, only: [], checkout: "ro")).to be_deeply_frozen
+    end
+  end
+
   # QA reports and never fixes, and that has to be a fact about what it HOLDS
   # rather than a promise in its prompt: a role that could edit the tree it is
   # judging would need a throwaway checkout to be honest, and one that could run

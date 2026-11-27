@@ -212,6 +212,9 @@ module Lain
       # handed to it errs toward withholding.
       ROOMLESS = ->(usage) { Tool::Room.new(window: 0, usage:, ceiling: 0) }
 
+      # `checkout:` is read once per round, because plan scope can change between rounds.
+      READ_WRITE = -> { :rw }
+
       # A runner with no timeline has no turn to name.
       HEADLESS = -> {}
 
@@ -228,9 +231,13 @@ module Lain
                      head: HEADLESS, journal: Channel::Null.instance, display: Channel::Null.instance,
                      secrets: Sensitivity::Secrets::Source::DEFAULT, clock: RunClock::MONOTONIC,
                      before_effect: BeforeEffect::NONE, judge_prefetch: Approval::JudgePrefetch::NONE,
-                     origin: CallContext::Origin::MAIN)
+                     origin: CallContext::Origin::MAIN, sources: CallContext::Sources::NULL,
+                     intent: Approval::Judge::Unrequested, checkout: READ_WRITE)
         @handler = handler
         @origin = origin
+        @sources = sources
+        @intent = intent
+        @checkout = checkout
         @judge_prefetch = judge_prefetch
         @before_effect = before_effect
         @middleware = middleware
@@ -268,7 +275,7 @@ module Lain
         refuse_foreign_answers(response, answers)
         uses = answers.uses
         names = names_by_id(uses)
-        dispatch_runs(uses, safety_by_name(uses), context, answers, minted(answers.uses))
+        dispatch_runs(uses, safety_by_name(uses), context, answers, minted(answers.uses, context))
         bounded(answers).tap { |blocks| observe_all(names, blocks) }
       end
 
@@ -365,11 +372,25 @@ module Lain
       # about share one value rather than two that agree.
       #
       # @return [Hash{String => CallContext}] by tool_use id, which {#names_by_id} has made unique
-      def minted(uses)
+      def minted(uses, context)
         turn = @head.call
+        inputs = sandbox_inputs(context)
         uses.each_with_index.to_h do |tool_use, index|
-          [tool_use.id, CallContext.mint(turn:, index:, tool_use_id: tool_use.id, origin: @origin)]
+          [tool_use.id, CallContext.mint(turn:, index:, tool_use_id: tool_use.id, origin: @origin).with(**inputs)]
         end
+      end
+
+      def sandbox_inputs(context)
+        { checkout: @checkout.call, grants: @sources.grants_for(@origin), marks: @sources.marks_for(@origin),
+          intent: @intent.call(context), root: root_of(context) }
+      end
+
+      # A context that cannot name its environment still gets its call run; only reading the root fails.
+      def root_of(context)
+        env = Session.worker_env_of(context)
+        env.checkout || env.cwd
+      rescue StandardError => e
+        CallContext::Unrooted.new(cause: e.message)
       end
 
       def bounded(answers)

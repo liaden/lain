@@ -384,6 +384,111 @@ RSpec.describe Lain::Agent::ToolRunner do
       expect(seen.map(&:origin).uniq).to eq([Lain::CallContext::Origin::MAIN])
     end
 
+    describe "the sandbox inputs" do
+      let(:middleware) { Lain::Middleware::Stack.new([probe]) }
+      let(:calls) { seen.uniq }
+
+      def run_with(context: nil, **given)
+        described_class.new(handler: echoing_handler, toolset:, head: -> { turn }, middleware:, **given)
+                       .run(response, context:)
+      end
+
+      def session_at(cwd, checkout: nil)
+        Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: { "HOME" => "/home/me" }, checkout:))
+      end
+
+      it "are the nulls for a chat that wires none" do
+        run_with
+
+        expect(calls.size).to eq(2)
+        expect(seen).to all(have_attributes(checkout: :rw, grants: [], marks: Set[], intent: nil))
+      end
+
+      it "mints the root from the chat's cwd" do
+        run_with(context: session_at("/work/app"))
+
+        expect(seen.map(&:root)).to eq(%w[/work/app /work/app])
+      end
+
+      it "mints the root from a leased child's checkout rather than its cwd" do
+        run_with(context: session_at("/leases/7/app/sub", checkout: "/leases/7/app"))
+
+        expect(seen.map(&:root)).to eq(%w[/leases/7/app /leases/7/app])
+      end
+
+      it "carries the checkout mode read at dispatch, so a reviewer's call is read-only" do
+        mode = Lain::Role::Catalog.fetch(:reviewer_code).checkout
+
+        run_with(checkout: -> { mode })
+
+        expect(seen.map(&:checkout)).to eq(%i[ro ro])
+      end
+
+      it "reads the checkout mode again for each round" do
+        modes = %i[rw ro]
+        runner = described_class.new(handler: echoing_handler, toolset:, head: -> { turn }, middleware:,
+                                     checkout: -> { modes.shift })
+
+        2.times { runner.run(response, context: nil) }
+
+        expect(seen.map(&:checkout)).to eq(%i[rw rw ro ro])
+      end
+
+      it "asks the sources about the origin the runner was built with" do
+        child = Lain::CallContext::Origin.child(requester: "reviewer_code", spawn: "blake3:spawn")
+        sources = Lain::CallContext::Sources.new(grants: ->(who) { who == child ? ["host:crates.io"] : [] },
+                                                 marks: ->(who) { who == child ? Set[:injection] : Set[] })
+
+        run_with(origin: child, sources:)
+
+        expect(seen).to all(have_attributes(grants: ["host:crates.io"], marks: Set[:injection]))
+      end
+
+      it "tells the call what the human last typed" do
+        heard = Lain::Approval::Judge::Heard.new.tap { _1.remember("make the build green") }
+
+        run_with(intent: heard)
+
+        expect(seen.map(&:intent)).to all(eq(Lain::Approval::Judge::Request.new(text: "make the build green",
+                                                                                model_written: false)))
+      end
+
+      it "stays shareable with every field set, as the gate receives it" do
+        sources = Lain::CallContext::Sources.new(grants: ->(_) { [+"host:crates.io"] },
+                                                 marks: ->(_) { Set[:injection] })
+        heard = Lain::Approval::Judge::Heard.new.tap { _1.remember(+"build it") }
+
+        run_with(context: session_at("/work/app"), checkout: -> { :ro }, sources:, intent: heard)
+
+        expect(seen.map { Ractor.shareable?(_1) }).to eq([true, true])
+      end
+
+      it "runs a call whose context cannot name its environment, and raises only when the root is read" do
+        broken = Class.new { def worker_env = raise("no env") }.new
+
+        run_with(context: broken)
+
+        expect(seen.size).to eq(2)
+        expect { seen.first.root }.to raise_error(Lain::Error, /no env/)
+        expect(Ractor.shareable?(seen.first)).to be(true)
+      end
+
+      it "hands the judge prefetch the enriched values too" do
+        prefetch = Class.new do
+          attr_reader :minted
+
+          def start(_calls, call_contexts:, **)
+            @minted = call_contexts
+            Struct.new(:finish, :cancel).new(nil, nil)
+          end
+        end.new
+
+        run_with(context: session_at("/work/app"), judge_prefetch: prefetch)
+
+        expect(prefetch.minted.values.map(&:root)).to eq(%w[/work/app /work/app])
+      end
+    end
+
     it "hands the judge prefetch the very values the gate later sees" do
       prefetch = Class.new do
         attr_reader :minted

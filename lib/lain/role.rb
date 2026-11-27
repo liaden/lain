@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Lain
-  Role = Data.define(:name, :only, :unattended, :max_iterations, :sealed) do
+  Role = Data.define(:name, :only, :unattended, :max_iterations, :sealed, :checkout) do
     # `name` is the catalog key (`:test_engineer`); `only` normalizes to frozen
     # Symbols -- the tool names this role attenuates the spawn's union down to.
     # `unattended` is the guarantee described on the reopened class below. It
@@ -9,11 +9,13 @@ module Lain
     # false: a role CLAIMS the guarantee, it never inherits one. `sealed` is a
     # role that decides or informs an approval, so its prompt never carries the
     # project's slot fills: a project must not write the prompt that judges it.
+    # `checkout` is `:ro` for a role whose calls must not write the checkout it works in, even
+    # when it holds `bash`; it defaults to `:rw`.
     def initialize(name:, only:, unattended: false, max_iterations: Budget::DEFAULT_ITERATIONS,
-                   sealed: false)
+                   sealed: false, checkout: :rw)
       super(name: name.to_sym, only: Array(only).map(&:to_sym).freeze,
             unattended: unattended ? true : false, max_iterations: Integer(max_iterations),
-            sealed: sealed ? true : false)
+            sealed: sealed ? true : false, checkout: CallContext.checkout(checkout))
     end
 
     # The child's capability set: the spawn's union attenuated DOWN to `only`.

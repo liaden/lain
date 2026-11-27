@@ -73,6 +73,77 @@ RSpec.describe Lain::CallContext do
     updates: { call_id: "call-other", tool_use_id: "toolu_7" }
   }
 
+  it_behaves_like "a lawful update", {
+    value: -> { a_call },
+    updates: { checkout: :ro, grants: ["host:crates.io"], marks: Set[:injection], root: "/work/app" }
+  }
+
+  describe "the sandbox inputs" do
+    it "default to the null of each: read-write, no grants, no marks, no intent" do
+      expect(described_class::NONE).to have_attributes(checkout: :rw, grants: [], marks: Set[], intent: nil)
+    end
+
+    it "reaches a minted call with the same defaults" do
+      expect(described_class.mint(turn:, index: 0, tool_use_id: "t"))
+        .to have_attributes(checkout: :rw, grants: [], marks: Set[], intent: nil)
+    end
+
+    it "has no root by default, so a prefix check cannot read every path as inside it" do
+      [described_class::NONE, described_class.mint(turn:, index: 0, tool_use_id: "t"),
+       described_class.new(call_id: "c", tool_use_id: "t")].each do |call|
+        expect { call.root }.to raise_error(Lain::Error, /no root/)
+      end
+    end
+
+    describe "an unrooted call" do
+      let(:call) { a_call(root: described_class::Unrooted.new(cause: "no env")) }
+
+      it "raises from #to_h and from pattern matching on root" do
+        expect { call.to_h }.to raise_error(Lain::Error, /no env/)
+        expect { call.deconstruct_keys([:root]) }.to raise_error(Lain::Error, /no env/)
+      end
+
+      it "still answers the other members to #deconstruct_keys" do
+        expect(call.deconstruct_keys([:checkout])).to eq(checkout: :rw)
+      end
+
+      it "keeps its cause through #with" do
+        expect { call.with(checkout: :ro).root }.to raise_error(Lain::Error, /no env/)
+      end
+
+      it "takes a real root back through #with" do
+        expect(call.with(root: "/w").root).to eq("/w")
+      end
+    end
+
+    it "raises, naming the cause, when an unrooted call's root is read" do
+      call = a_call(root: described_class::Unrooted.new(cause: "no env"))
+
+      expect { call.root }.to raise_error(Lain::Error, /no env/)
+      expect(call.checkout).to eq(:rw)
+    end
+
+    it "refuses a checkout that is neither :rw nor :ro" do
+      expect { a_call(checkout: :rwx) }.to raise_error(ArgumentError, /rwx/)
+    end
+
+    it "freezes what it is given, and takes marks as symbols" do
+      call = a_call(grants: [+"host:a"], marks: %w[injection], root: +"/w")
+
+      expect([call.grants, call.grants.first, call.marks, call.root]).to all(be_frozen)
+      expect(call.marks).to eq(Set[:injection])
+    end
+
+    it "keeps the intent's text and who wrote it, frozen" do
+      intent = Lain::Approval::Judge::Request.new(text: +"fix the build", model_written: false)
+
+      kept = a_call(intent:).intent
+
+      expect(kept).to have_attributes(text: "fix the build", model_written: false)
+      expect([kept, kept.text]).to all(be_frozen)
+    end
+  end
+
   describe "shareability" do
     it "holds for a minted call given an unfrozen tool_use id" do
       expect(Ractor.shareable?(described_class.mint(turn: +"blake3:aa", index: 1, tool_use_id: +"toolu_x"))).to be(true)
@@ -87,6 +158,13 @@ RSpec.describe Lain::CallContext do
 
     it "holds for a value updated with unfrozen strings" do
       call = a_call.with(call_id: +"id", tool_use_id: +"toolu_y")
+
+      expect(Ractor.shareable?(call)).to be(true)
+    end
+
+    it "holds with every sandbox field set from unfrozen values" do
+      intent = Lain::Approval::Judge::Request.new(text: +"build it", model_written: true)
+      call = a_call(checkout: :ro, grants: [+"host:crates.io"], marks: Set[:injection], intent:, root: +"/w")
 
       expect(Ractor.shareable?(call)).to be(true)
     end
