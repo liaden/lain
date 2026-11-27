@@ -85,6 +85,36 @@ RSpec.describe Lain::CLI::Chronicle do
       end
     end
 
+    it "records the resolved project root in the session header, and the Loader still loads the file" do
+      Dir.mktmpdir do |dir|
+        root = File.join(dir, "repo")
+        FileUtils.mkdir_p(root)
+        link = File.join(dir, "link")
+        File.symlink(root, link)
+        paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
+        opened = described_class.for(enabled: true, paths:, root: link)
+        opened.start(context:, toolset:, sections: SessionSections.complete)
+        opened.close
+
+        lines = File.readlines(opened.journal_path)
+        expect(JSON.parse(lines.first)).to include("type" => "session", "root" => File.realpath(root))
+        expect { Lain::Bench::Session::Loader.new(lines).recording }.not_to raise_error
+      end
+    end
+
+    it "still starts when the project root is deleted after the chronicle opened" do
+      Dir.mktmpdir do |dir|
+        root = File.join(dir, "gone")
+        FileUtils.mkdir_p(root)
+        paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
+        opened = described_class.for(enabled: true, paths:, root:)
+        FileUtils.rm_rf(root)
+
+        expect { opened.start(context:, toolset:, sections: SessionSections.complete) }.not_to raise_error
+        opened.close
+      end
+    end
+
     it "carries a listener handed to the Null duck in its instrumentation" do
       listener = Object.new
       null = described_class.for(enabled: false, root: Dir.pwd).listen(listener)

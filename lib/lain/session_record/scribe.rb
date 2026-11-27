@@ -145,9 +145,10 @@ module Lain
       # @param sections [Sections] the run's profile, compaction, arms, middleware and
       #   provenance header fields; an empty optional section writes none
       # @param writer [Liveness::Writer] the process writing this session
+      # @param root [String, nil] the project root the header records; none written when nil
       def initialize(journal:, context:, toolset:, sections:, workspace: Workspace.empty, resumed_from: nil,
                      written: [], message_journal: nil, live: Channel::Null.instance,
-                     writer: Liveness::Writer.current)
+                     writer: Liveness::Writer.current, root: nil)
         @journal = journal
         @message_journal = message_journal || journal
         @live = live
@@ -156,7 +157,7 @@ module Lain
         # is the only question asked of it -- unlike {WrittenChain}, where the
         # ORDER is the claim.
         @spawned = Set.new
-        @journal << SessionRecord.header(context:, toolset:, workspace:, resumed_from:, sections:, writer:)
+        @journal << SessionRecord.header(context:, toolset:, workspace:, resumed_from:, sections:, writer:, root:)
       end
 
       # The {EventLog::ChainWriter} observer duck: journal an off-render-chain

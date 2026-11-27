@@ -243,8 +243,17 @@ module Lain
           # the spool must never be able to name different sessions.
           path = File.join(paths.filing_dir(root:), Journal.stem)
           path = Paths.ephemeral_for(path) if btw
-          new(journal: Journal.open(path, fsync: :on_sync, chain: true), journal_path: path)
+          new(journal: Journal.open(path, fsync: :on_sync, chain: true), journal_path: path, root: resolve(root))
         end
+
+        # The header's record of the root must never abort a session, so a root
+        # that cannot be resolved is recorded as given.
+        def resolve(root)
+          File.realpath(root)
+        rescue SystemCallError
+          File.expand_path(root)
+        end
+        private :resolve
 
         # Where TurnUsage and RequestSent land: the given journal, or nowhere.
         # Class-level so {Null} shares the selection with the real thing.
@@ -263,8 +272,9 @@ module Lain
       # `@tee` starts nil and is set only through {#wrap_tee}: --nvim wraps one
       # over the journal THIS opens, rather than handing in one built over a
       # second, independent journal.
-      def initialize(journal:, journal_path: nil)
+      def initialize(journal:, journal_path: nil, root: nil)
         @journal = journal
+        @root = root
         @tee = nil
         @live = Channel::Null.instance
         @journal_path = journal_path
@@ -333,7 +343,7 @@ module Lain
       # @see SessionRecord::Scribe#initialize
       def start(context:, toolset:, sections:, workspace: Workspace.empty, resumed: nil)
         @scribe = SessionRecord::Scribe.new(journal: @journal, context:, toolset:, workspace:, **resume_fields(resumed),
-                                            message_journal: @tee, live: @live, sections:)
+                                            message_journal: @tee, live: @live, sections:, root: @root)
         self
       end
 

@@ -87,8 +87,8 @@ module Lain
     # `sections.provenance` is {Provenance#to_header}: what produced the run, nested
     # under its own key. `sections` is required, because a header without a
     # profile or provenance is one the Loader refuses.
-    def header(context:, toolset:, writer:, sections:, workspace: Workspace.empty, resumed_from: nil)
-      record = fixed_fields(context, toolset, workspace)
+    def header(context:, toolset:, writer:, sections:, workspace: Workspace.empty, resumed_from: nil, root: nil)
+      record = fixed_fields(context, toolset, workspace, root)
       scheduled_sections = sections.with(compaction: scheduled(sections.compaction))
       record = record.merge(context_pipeline(context), effort(context), scheduled_sections.to_header,
                             writer.to_header)
@@ -98,12 +98,13 @@ module Lain
     # @param context [Context]
     # @param toolset [Toolset]
     # @param workspace [Workspace]
+    # @param root [String, nil] the project root the session is filed under; no key when nil
     # @return [Hash{String=>Object}] the keys every header carries
-    def fixed_fields(context, toolset, workspace)
+    def fixed_fields(context, toolset, workspace, root)
       { "type" => HEADER_TYPE, "format" => FORMAT, "context_class" => context.class.name,
         "model" => context.model, "max_tokens" => context.max_tokens, **context.output_ceiling.to_header,
         "system" => context.system, "stream" => context.stream, "extra" => context.extra,
-        "tools" => toolset.to_schema, "reminders" => workspace.reminders }
+        "tools" => toolset.to_schema, "reminders" => workspace.reminders, **({ "root" => root } if root) }
     end
     private_class_method :fixed_fields
 

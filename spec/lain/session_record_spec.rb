@@ -166,6 +166,26 @@ RSpec.describe Lain::SessionRecord::Scribe do
     expect(of_type("session").first).to include("middleware" => { "project" => "d1" })
   end
 
+  it "writes the project root it was handed into the header" do
+    header = Lain::SessionRecord.header(context:, toolset:, workspace:, sections: SessionSections.complete,
+                                        writer: CoreGraph::NO_WRITER, root: "/work/project")
+
+    expect(header).to include("root" => "/work/project", "format" => Lain::SessionRecord::FORMAT)
+  end
+
+  it "writes no root key when none was handed" do
+    expect(Lain::SessionRecord.header(context:, toolset:, workspace:, sections: SessionSections.complete,
+                                      writer: CoreGraph::NO_WRITER)).not_to have_key("root")
+  end
+
+  it "records the root a scribe was handed, and the Loader still loads the file" do
+    described_class.new(journal:, context:, toolset:, workspace:, sections: SessionSections.complete,
+                        root: "/work/project").close(reason: :exit)
+
+    expect(of_type("session").first).to include("root" => "/work/project")
+    expect { Lain::Bench::Session::Loader.new(journal_io.string.each_line).recording }.not_to raise_error
+  end
+
   it "refuses a header built without sections" do
     expect { Lain::SessionRecord.header(context:, toolset:, workspace:, writer: CoreGraph::NO_WRITER) }
       .to raise_error(ArgumentError, /sections/)
