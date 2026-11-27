@@ -104,6 +104,7 @@ class FactorySpecActors
       red = acceptance(worker_env.cwd, issue_id)
       commit(worker_env.cwd, "work for #{issue_id}", "#{issue_id}.txt" => "work for #{issue_id}\n", **@files) unless
         @idle.include?(issue_id)
+      @log << [:worked, issue_id]
       @actor.new(worker_env)
     end
     Launch.new(actor:, worker_id: "issue.#{@slug}.#{issue_id}.#{attempt}", branch: "lain/issue/#{@slug}/#{issue_id}",
@@ -1576,7 +1577,7 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
 
       result = Sync do |task|
         task.async do
-          1000.times { sleep 0.01 unless log.any? { |row| row.first == :leased } }
+          1000.times { sleep 0.01 unless log.any? { |row| row.first == :worked } }
           sleep 0.2
           named = factory.stop
         end
