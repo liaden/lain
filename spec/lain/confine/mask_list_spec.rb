@@ -203,7 +203,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
         File.chmod(0o755, objects)
       end
 
-      it "masks as a fresh list does once a linked worktree's real HEAD is overwritten in place" do
+      def link_worktree(crlf: false)
         main = File.join(@base, "main")
         SeedRepo.git(@base, "init", "-q", main)
         SeedRepo.git(main, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "a")
@@ -211,6 +211,26 @@ RSpec.describe Lain::Confine::MaskList, :seam do
         File.rename(root, held)
         SeedRepo.git(main, "worktree", "add", "-q", root)
         (Dir.children(held) - [".git"]).each { File.rename(File.join(held, _1), File.join(root, _1)) }
+        crlf_pointer if crlf
+        main
+      end
+
+      def crlf_pointer
+        pointer = File.join(root, ".git")
+        File.binwrite(pointer, File.binread(pointer).gsub("\n", "\r\n"))
+      end
+
+      it "masks as a fresh list does once a linked worktree's real HEAD is overwritten in place" do
+        main = link_worktree
+        expect(kept_paths).to be_empty
+
+        File.write(Dir.glob(File.join(main, ".git", "worktrees", "*", "HEAD")).first, "garbage\n")
+
+        expect(kept_paths).to eq(fresh_paths).and include(File.join(root, "pkg", ".venv", ".env"))
+      end
+
+      it "masks as a fresh list does once the real HEAD behind a CRLF .git file is overwritten in place" do
+        main = link_worktree(crlf: true)
         expect(kept_paths).to be_empty
 
         File.write(Dir.glob(File.join(main, ".git", "worktrees", "*", "HEAD")).first, "garbage\n")

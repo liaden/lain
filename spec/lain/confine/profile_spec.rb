@@ -740,6 +740,24 @@ RSpec.describe Lain::Confine::Profile do
         .to eq([])
     end
 
+    it "takes the admin dir a CRLF .git file names, as git does" do
+      FileUtils.mkdir_p([root, admin = File.join(@dir, "main", ".git", "worktrees", "w")])
+      File.write(File.join(admin, "commondir"), "../..\n")
+      File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
+      File.binwrite(File.join(root, ".git"), "gitdir: #{admin}\r\n")
+
+      expect(described_class::GitPointer.linked_admin(root)).to eq(File.realpath(admin))
+    end
+
+    it "refuses a CRLF .git file whose git dir does not name the checkout back" do
+      FileUtils.mkdir_p([root, admin = File.join(@dir, "main", ".git", "worktrees", "w")])
+      File.write(File.join(admin, "commondir"), "../..\n")
+      File.write(File.join(admin, "gitdir"), "#{File.join(@dir, "else", ".git")}\n")
+      File.binwrite(File.join(root, ".git"), "gitdir: #{admin}\r\n")
+
+      expect(described_class::GitPointer.linked_admin(root)).to be_nil
+    end
+
     it "takes no admin dir that names the checkout back but is laid out as no worktree's" do
       FileUtils.mkdir_p([root, admin = File.join(@dir, "elsewhere", "adm")])
       File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")

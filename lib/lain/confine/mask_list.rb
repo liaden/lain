@@ -695,7 +695,6 @@ module Lain
         # or reconfigures it in place.
         OWN_GIT = %w[HEAD config objects refs].freeze
         OWN_GIT_HEAD = "HEAD"
-        GITFILE = /\Agitdir: (.+)$/
 
         # Kept apart from the stamps because only the listing that follows can say whether each is a leaf.
         Taken = Data.define(:stamps, :repos)
@@ -735,21 +734,15 @@ module Lain
         # @return [Hash{String => Stamp, nil}] the index and the root's own repository, stamped
         def self.own_git(root, index, stat)
           git = File.join(root, Beneath::GIT_DIR)
-          [index, git, *own_git_paths(root, git)].to_h { [_1, Stamp.entry(_1, stat)] }
+          [index, git, *own_git_paths(git)].to_h { [_1, Stamp.entry(_1, stat)] }
         end
 
         # A `.git` file names the real git dir, as a linked worktree's does, and its HEAD is what git judges.
-        def self.own_git_paths(root, git)
+        def self.own_git_paths(git)
           return OWN_GIT.map { File.join(git, _1) } if File.directory?(git)
 
-          gitdir = gitfile_target(root, git)
+          gitdir = ::Lain::Isolation::GitPointer.target(git)
           gitdir ? [File.join(gitdir, OWN_GIT_HEAD)] : []
-        end
-
-        def self.gitfile_target(root, git)
-          File.binread(git)[GITFILE, 1]&.then { File.expand_path(_1.strip, root) }
-        rescue SystemCallError
-          nil
         end
 
         # git lists an untracked nested repo with a trailing separator, and a submodule without one.

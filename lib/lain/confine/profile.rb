@@ -686,8 +686,8 @@ module Lain
         # @param tmpdir [String] the caller's TMPDIR, where a call writes its own dir
         # @return [String, nil] where the git dir lands, nil when `.git` is no pointer or the git dir disowns it
         def self.linked_admin(root, tmpdir: Dir.tmpdir)
-          pointer = File.read(File.join(root, ".git"))[/\Agitdir: (.+)$/, 1]
-          admin = pointer && File.realpath(pointer, root)
+          pointer = ::Lain::Isolation::GitPointer.target(File.join(root, ".git"))
+          admin = pointer && File.realpath(pointer)
           admin if admin && !swappable?(admin, root, tmpdir) && owned_by?(admin, root) && common_of(admin)
         rescue SystemCallError
           nil
