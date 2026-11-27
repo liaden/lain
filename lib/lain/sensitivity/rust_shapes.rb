@@ -116,7 +116,8 @@ module Lain
             "secret naming" => Regions::SECRET_NAMING, "ordinary value" => Regions::ORDINARY_VALUE,
             "substance" => Regions::ALPHANUMERIC_RUN, "call value" => Regions::CALL_VALUE,
             "hex" => Entropy::HEX, "base64" => Entropy::BASE64, "word segment" => Entropy::WORD_SEGMENT,
-            "real word" => Entropy::REAL_WORD, "camel piece" => Entropy::CAMEL_PIECE, "word hex" => Entropy::WORD_HEX,
+            "real word" => Entropy::REAL_WORD, "camel piece" => Entropy::CAMEL_PIECE,
+            "identifier run" => Entropy::IDENTIFIER_RUN, "word hex" => Entropy::WORD_HEX,
             "tmpname" => Entropy::TMPNAME, "digest hex" => Entropy::DIGEST_HEX
           }
           entries = listed.to_a + single.map { |key, regexp| [key, [regexp]] } +
@@ -127,7 +128,9 @@ module Lain
         def bars
           { "hex_entropy" => Entropy::HEX_ENTROPY, "hex_length" => Entropy::HEX_LENGTH,
             "base64_entropy" => Entropy::BASE64_ENTROPY, "base64_length" => Entropy::BASE64_LENGTH,
-            "substance_length" => CredentialPatterns::SUBSTANCE_LENGTH }
+            "substance_length" => CredentialPatterns::SUBSTANCE_LENGTH,
+            "identifier_words" => Entropy::IDENTIFIER_WORDS, "identifier_word_length" => Entropy::IDENTIFIER_WORD_LENGTH,
+            "identifier_digit_share" => Entropy::IDENTIFIER_DIGIT_SHARE }
         end
       end
       private_constant :Decision

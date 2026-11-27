@@ -45,6 +45,9 @@ pub struct Bars {
     pub base64_entropy: f64,
     pub base64_length: usize,
     pub substance_length: usize,
+    pub identifier_words: usize,
+    pub identifier_word_length: usize,
+    pub identifier_digit_share: usize,
 }
 
 /// 1 decided span of the scanned bytes, named by the shape that found it.
@@ -90,6 +93,7 @@ struct Rules {
     word_segment: Regex,
     real_word: Regex,
     camel_piece: Regex,
+    identifier_run: Regex,
     word_hex: Regex,
     tmpname: Regex,
     digest_hex: Regex,
@@ -171,6 +175,7 @@ impl Sources<'_> {
             word_segment: self.one("word segment")?,
             real_word: self.one("real word")?,
             camel_piece: self.one("camel piece")?,
+            identifier_run: self.one("identifier run")?,
             word_hex: self.one("word hex")?,
             tmpname: self.one("tmpname")?,
             digest_hex: self.one("digest hex")?,
@@ -463,8 +468,34 @@ impl Decider {
 
     fn predictable_judged(&self, token: &[u8], hinted: bool) -> Judged {
         Ok(self.predictable_path(token)?
+            || self.identifier(token)?
             || alphabet_run(token)
             || (!hinted && is(&self.rules.digest_hex, token)?))
+    }
+
+    /// A name the identifier rule reads whole: it needs words among its parts, and parts of
+    /// letters and digits that outnumber them mark a random key cut by underscores.
+    fn identifier(&self, token: &[u8]) -> Judged {
+        if !is(&self.rules.identifier_run, token)? {
+            return Ok(false);
+        }
+        let parts = pieces(token, b"_");
+        if parts.len() < 3 {
+            return Ok(true);
+        }
+        let words = parts
+            .iter()
+            .filter(|part| {
+                part.len() >= self.bars.identifier_word_length
+                    && part.iter().all(u8::is_ascii_alphabetic)
+            })
+            .count();
+        let digits = parts
+            .iter()
+            .filter(|part| part.iter().any(u8::is_ascii_digit))
+            .count();
+        Ok(words >= self.bars.identifier_words
+            && digits * 100 <= parts.len() * self.bars.identifier_digit_share)
     }
 
     fn predictable_path(&self, token: &[u8]) -> Judged {
@@ -657,6 +688,9 @@ pub mod ffi {
             base64_entropy: float(ruby, bars, "base64_entropy")?,
             base64_length: length(ruby, bars, "base64_length")?,
             substance_length: length(ruby, bars, "substance_length")?,
+            identifier_words: length(ruby, bars, "identifier_words")?,
+            identifier_word_length: length(ruby, bars, "identifier_word_length")?,
+            identifier_digit_share: length(ruby, bars, "identifier_digit_share")?,
         };
         let role_names = strings(ruby, roles, "a role name per shape")?;
         let entries = rules
@@ -845,6 +879,10 @@ mod tests {
             one("word segment", r"(?m)\A(?:[a-z0-9._-]+|[A-Z0-9_]+|[A-Z][a-z]+)\z"),
             one("real word", "(?m)[A-Z][a-z]{2,}"),
             one("camel piece", r"(?m)\A(?:[A-Z][a-z]{2,}|[A-Z]{2,}|\d+[A-Z]?)+\z"),
+            one(
+                "identifier run",
+                r"(?m)\A(?:(?=[A-Za-z0-9]*[A-Z][a-z]{2,})(?:[A-Z][a-z](?=[A-Z]))?(?:[A-Z][a-z]{2,}|[A-Z]{2,}(?=[A-Z][a-z]|[^A-Za-z]|\z)|\d+)+|(?:[a-z]+|[A-Z]+|\d+|(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{1,12}|(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{1,12}|(?=[A-Za-z0-9]*[A-Z][a-z]{2,})(?:[A-Z][a-z](?=[A-Z]))?(?:[A-Z][a-z]{2,}|[A-Z]{2,}(?=[A-Z][a-z]|[^A-Za-z]|\z)|\d+)+)(?:_(?:[a-z]+|[A-Z]+|\d+|(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{1,12}|(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{1,12}|(?=[A-Za-z0-9]*[A-Z][a-z]{2,})(?:[A-Z][a-z](?=[A-Z]))?(?:[A-Z][a-z]{2,}|[A-Z]{2,}(?=[A-Z][a-z]|[^A-Za-z]|\z)|\d+)+)){2,})\z",
+            ),
             one("word hex", r"(?m)\A[a-z][a-z0-9_]*(?:-[a-z][a-z0-9_]*)*-[0-9a-f]{8,16}\z"),
             one("tmpname", r"(?m)\A(?<prefix>.*?)(?:19|20)\d{6}-\d{1,10}-[0-9a-z]{1,7}\z"),
             one("digest hex", r"(?m)\A(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128})\z"),
@@ -887,6 +925,9 @@ mod tests {
             base64_entropy: 4.2,
             base64_length: 24,
             substance_length: 6,
+            identifier_words: 2,
+            identifier_word_length: 3,
+            identifier_digit_share: 60,
         }
     }
 
@@ -1252,6 +1293,44 @@ mod tests {
                 !decider.predictable(path, true),
                 "{}",
                 String::from_utf8_lossy(path)
+            );
+        }
+    }
+
+    #[test]
+    fn an_identifier_run_is_predictable_without_a_slash() {
+        let decider = decider();
+        let names: [&[u8]; 4] = [
+            b"kai_matmul_clamp_f32_qsi8d32p1x8_qsi4c32p4x8_1x4x32_neon_dotprod",
+            b"ggml_ftype_GGML_FTYPE_MOSTLY_Q4_0",
+            b"VkPhysicalDeviceShaderBfloat16FeaturesKHR",
+            b"SQ4BIT_KERNEL_COMP_1x8x2_4X8X4",
+        ];
+        for name in names {
+            assert!(
+                decider.predictable(name, true),
+                "{}",
+                String::from_utf8_lossy(name)
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_with_a_random_piece_is_not_an_identifier() {
+        let decider = decider();
+        let tokens: [&[u8]; 6] = [
+            b"a8f3k2m9_x1z7q4w2_p0o9i8u7_y6t5r4e3",
+            b"kai_matmul_9x8c7v6_p3o2i1u4_a1s2d3f4_k5j6h7g8",
+            b"YixTuInEiNLBF5AfyaGdwq8Kkd",
+            b"Qm9vT2s3x9_ZpL1aBc7Yw2_RtUv5NhGd8E_kJ4mQ6xP",
+            b"AiNMeWhSal36gt8Sf4y31W79aI4joMeUjxJditW",
+            b"whisper_params_Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E",
+        ];
+        for token in tokens {
+            assert!(
+                !decider.predictable(token, true),
+                "{}",
+                String::from_utf8_lossy(token)
             );
         }
     }

@@ -175,6 +175,34 @@ RSpec.describe Lain::Sensitivity::Entropy do
     end
   end
 
+  describe "the decider's predictable? over an identifier run" do
+    {
+      "a snake name with digit groups" => "kai_matmul_clamp_f32_qsi8d32p1x8_qsi4c32p4x8_1x4x32_neon_dotprod",
+      "a bindgen name" => "ggml_ftype_GGML_FTYPE_MOSTLY_Q4_0",
+      "a Vulkan camel-case name" => "VkPhysicalDeviceShaderBfloat16FeaturesKHR",
+      "an upper-case name with digit groups" => "SQ4BIT_KERNEL_COMP_1x8x2_4X8X4"
+    }.each do |shape, name|
+      it "is true for #{shape}" do
+        expect(decider.predictable?(name, true)).to be(true)
+      end
+    end
+
+    {
+      "base62 cut by underscores" => "Qm9vT2s3x9_ZpL1aBc7Yw2_RtUv5NhGd8E_kJ4mQ6xP",
+      "an unbroken base62 run" => "AiNMeWhSal36gt8Sf4y31W79aI4joMeUjxJditW",
+      "a name glued to a random run" => "whisper_params_Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E",
+      "groups of letters and digits with no 2 words among them" => "a8f3k2m9_x1z7q4w2_p0o9i8u7_y6t5r4e3",
+      "2 words among mostly digit groups" => "kai_matmul_9x8c7v6_p3o2i1u4_a1s2d3f4_k5j6h7g8",
+      "letter pairs with no word among them" => "xk_qz_mw_tr_vb_ph",
+      "two pieces only" => "whisper_params_ctx_Qm9vT2s3x9",
+      "an unbroken random run that breaks into capitals and short lowercase runs" => "YixTuInEiNLBF5AfyaGdwq8Kkd"
+    }.each do |shape, token|
+      it "is false for #{shape}" do
+        expect(decider.predictable?(token, true)).to be(false)
+      end
+    end
+  end
+
   describe "the decider's predictable? over path segments" do
     it "is true for a cargo artifact path, whose crate name carries a hash suffix" do
       expect(decider.predictable?("target/debug/deps/word_count-46e9759e7fd1a230", false)).to be(true)

@@ -321,3 +321,48 @@
   text: 'keys/3F5A9-C2E1D-7B4C5-D8E6F-0A1B2/license
 
     '
+- label: a C kernel name of snake words and digit groups
+  regions: 0
+  text: 'kai_matmul_clamp_f32_qsi8d32p1x8_qsi4c32p4x8_1x4x32_neon_dotprod
+
+    '
+- label: a bindgen constant name
+  regions: 0
+  text: 'ggml_ftype_GGML_FTYPE_MOSTLY_Q4_0
+
+    '
+- label: a Vulkan structure name in camel case
+  regions: 0
+  text: 'VkPhysicalDeviceShaderBfloat16FeaturesKHR
+
+    '
+- label: an upper-case kernel name with digit groups
+  regions: 0
+  text: 'SQ4BIT_KERNEL_COMP_1x8x2_4X8X4
+
+    '
+- label: random base62 cut by underscores
+  regions: 1
+  text: 'Qm9vT2s3x9_ZpL1aBc7Yw2_RtUv5NhGd8E_kJ4mQ6xP
+
+    '
+- label: an unbroken random run beside an identifier
+  regions: 1
+  text: 'whisper_params_ctx AiNMeWhSal36gt8Sf4y31W79aI4joMeUjxJditW
+
+    '
+- label: an identifier glued to a random run
+  regions: 1
+  text: 'whisper_params_Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E
+
+    '
+- label: an identifier around a random 12 character group
+  regions: 0
+  text: 'whisper_k3m9x2q7z4b8_kernel
+
+    '
+- label: an identifier around a random 13 character group
+  regions: 1
+  text: 'whisper_k3m9x2q7z4b8w_kernel
+
+    '

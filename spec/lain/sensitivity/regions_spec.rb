@@ -302,6 +302,45 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
     end
 
+    context "when a random single-case secret is cut by underscores into groups" do
+      # Flagged counts of 300 seeded secrets per row, measured once before identifier runs were exempt. An
+      # exemption passes some random run, so a row may lose up to the allowance of its 300 and no more.
+      baselines = {
+        ["upper", 4..9, 24] => 33, ["upper", 4..9, 32] => 167, ["upper", 4..9, 48] => 296,
+        ["upper", 10..12, 24] => 65, ["upper", 10..12, 32] => 232, ["upper", 10..12, 48] => 299,
+        ["lower", 4..9, 24] => 28, ["lower", 4..9, 32] => 165, ["lower", 4..9, 48] => 296,
+        ["lower", 10..12, 24] => 57, ["lower", 10..12, 32] => 234, ["lower", 10..12, 48] => 300
+      }
+      # A ceiling set by ruling (6 percent of 300), not a re-measured loss.
+      allowed = 18
+      lengths = [24, 32, 48]
+      alphabets = { "upper" => [*"A".."Z", *"0".."9"], "lower" => [*"a".."z", *"0".."9"] }
+      cut = lambda do |rng, alphabet, sizes, total|
+        loop do
+          groups = []
+          left = total
+          until left <= 0
+            size = rng.rand(sizes)
+            size = left if left - size - 1 < sizes.min
+            groups << size
+            left -= size + 1
+          end
+          next unless groups.sum + groups.size - 1 == total && groups.all? { sizes.cover?(_1) }
+
+          break groups.map { |size| Array.new(size) { alphabet.sample(random: rng) }.join }.join("_")
+        end
+      end
+
+      baselines.each do |(name, sizes, length), baseline|
+        it "flags #{name} secrets cut into #{sizes} groups at #{length} characters as often as before" do
+          rng = Random.new((name.sum * 1000) + (sizes.min * 100) + length + lengths.index(length))
+          secrets = Array.new(300) { cut.call(rng, alphabets.fetch(name), sizes, length) }
+
+          expect(secrets.count { detect("#{_1}\n").any? }).to be >= baseline - allowed
+        end
+      end
+    end
+
     context "when a value from the hinted corpus sits bare in a line" do
       corpus = YAML.load_file(File.expand_path("../../fixtures/sensitivity/hinted_corpus.yml", __dir__))
       missed = ["b64 16", "hex 16", "hex 32", "hex 40", "hex 64", "pw Tr0ub4dor", "pw hunter2pass", "pw short",

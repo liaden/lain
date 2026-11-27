@@ -38,6 +38,26 @@ module Lain
       # fit a looser word; a segment still needs 1 such word, not only acronyms.
       REAL_WORD = /[A-Z][a-z]{2,}/
       CAMEL_PIECE = /\A(?:[A-Z][a-z]{2,}|[A-Z]{2,}|\d+[A-Z]?)+\z/
+      # A C, C++ or Rust name joins words and digit groups by `_` or by case. The parts are disjoint
+      # and an acronym ends at a case change, or the nested repeats backtrack past the engine's limit,
+      # which reads as a secret. A random key cut by underscores has few words and mostly digit groups,
+      # so the run also needs 2 words of 3 letters or more and at most 60 percent of its parts holding a digit.
+      IDENTIFIER_WORDS = 2
+      IDENTIFIER_WORD_LENGTH = 3
+      IDENTIFIER_DIGIT_SHARE = 60
+      CAMEL_NAME = [
+        "(?=[A-Za-z0-9]*[A-Z][a-z]{2,})(?:[A-Z][a-z](?=[A-Z]))?",
+        "(?:[A-Z][a-z]{2,}|[A-Z]{2,}(?=[A-Z][a-z]|[^A-Za-z]|\\z)|\\d+)+"
+      ].join
+      IDENTIFIER_PART = [
+        "[a-z]+", "[A-Z]+", "\\d+",
+        "(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\\d)[a-z0-9]{1,12}",
+        "(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\\d)[A-Z0-9]{1,12}",
+        CAMEL_NAME
+      ].join("|")
+      IDENTIFIER_RUN = /\A(?:#{CAMEL_NAME}|(?:#{IDENTIFIER_PART})(?:_(?:#{IDENTIFIER_PART})){2,})\z/
+      private_constant :CAMEL_NAME, :IDENTIFIER_PART
+
       # A name with a build hash after a dash, as cargo names an artifact
       # (`word_count-46e9759e7fd1a230`). The hex is capped at a build hash's
       # width so a longer run behind a word is judged as a word segment.
