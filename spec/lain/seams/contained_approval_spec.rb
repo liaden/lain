@@ -404,7 +404,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
       prompt, result = answered("secrets\n", exec:, containment: box.containment, command: "sha256sum .env")
 
       expect(prompt).to include("secrets runs it cut off from the network, with lain's masks lifted from .env,",
-                                "[y/N/network/secrets]")
+                                Lain::Frontend::ApprovalPolicy.tail(network: true, secrets: true, scope: true).strip)
       expect(result.content).to include(digest,
                                         format(Lain::Exec::Sandboxed::Lifting::CONTAINED_SECRETS, files: ".env"))
       expect(sandbox_records.first).to have_attributes(profile: :workspace, network: false, secrets: true)

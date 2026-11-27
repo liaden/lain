@@ -78,7 +78,7 @@ module CockpitAnswerSurfacesSupport
       @in_flight -= 1
     end
 
-    def approval_prompts = @prompts.grep(%r{\[y/N\]})
+    def approval_prompts = @prompts.grep(/#{Regexp.escape(Lain::Frontend::ApprovalPolicy.tail(scope: true))}/)
 
     # No interrupt countdown runs in these examples, and no `you>` waits.
     def counting_down? = false
@@ -93,7 +93,7 @@ module CockpitAnswerSurfacesSupport
     private
 
     def answer(prompt)
-      queued = @answers.fetch(prompt.include?("[y/N]") ? :approval : :command)
+      queued = @answers.fetch(prompt.include?(Lain::Frontend::ApprovalPolicy.tail(scope: true)) ? :approval : :command)
       queued.empty? ? Async::Task.current.sleep(PARKED) : queued.shift
     end
   end

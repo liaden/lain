@@ -669,10 +669,11 @@ RSpec.describe Lain::CLI::Conductor do
       run_clock = instance_double(Lain::RunClock, record_input: nil)
       conductor = build_with_run_clock(run_clock:)
       human_typing("y")
-      asked = Lain::Frontend::ApprovalPolicy::Asked.new("[y/N] ",
-                                                        instance_double(Lain::Approval::Parked::Queue::Pending,
-                                                                        drawn: nil, decided?: false,
-                                                                        offers_network?: false))
+      asked = Lain::Frontend::ApprovalPolicy::Asked.new(
+        Lain::Frontend::ApprovalPolicy.tail(scope: true),
+        instance_double(Lain::Approval::Parked::Queue::Pending,
+                        drawn: nil, decided?: false, offers_network?: false, tool_call?: true)
+      )
 
       Sync { conductor.read_reply(asked) }
 

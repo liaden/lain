@@ -17,7 +17,7 @@ require "rbconfig"
 # pipe measures a line editor no human ever meets.
 module PlainChatPromptGuards
   LIB = File.expand_path("../../../lib", __dir__)
-  APPROVAL = %r{\[y/N\] }
+  APPROVAL = /#{Regexp.escape(Lain::Frontend::ApprovalPolicy.tail(scope: true))}/
 
   # The chat under test: a real Repl, Conductor, TTY, Intake and the StdinPump
   # feeding it, HumanReplies, approval surfaces and Approval::Parked::Queue, all open for
@@ -795,8 +795,8 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.typed
         terminal.await(PlainChatPromptGuards::APPROVAL)
         terminal.type("please also fix the tests\r")
-        terminal.await(/This prompt takes y or n/)
-        terminal.await_asked_again_after("This prompt takes y or n")
+        terminal.await(/This prompt takes y, y once, n/)
+        terminal.await_asked_again_after("This prompt takes y, y once, n")
 
         expect(terminal.verdicts).to be_empty
         expect(terminal.text).not_to include("held as your next prompt")

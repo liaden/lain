@@ -315,6 +315,8 @@ RSpec.describe "a chat fed by an input pane", :seam do
   after { cockpit.close }
 
   # The chat is up and the pane has drawn its first prompt.
+  def approval_tail = Lain::Frontend::ApprovalPolicy.tail(scope: true).strip
+
   def cockpit_at(shape, prompt: "you> ")
     cockpit.watch_screen
     expect_bound(cockpit.chat(shape))
@@ -648,7 +650,7 @@ RSpec.describe "a chat fed by an input pane", :seam do
   end
 
   it "decides a gated call from the pane, and the pane's surface signs the verdict" do
-    cockpit_at("approval", prompt: "[y/N]")
+    cockpit_at("approval", prompt: approval_tail)
 
     cockpit.type("y\r")
 
@@ -657,17 +659,17 @@ RSpec.describe "a chat fed by an input pane", :seam do
   end
 
   it "retracts a prompt another surface decided and says who" do
-    cockpit_at("decided_elsewhere", prompt: "[y/N]")
+    cockpit_at("decided_elsewhere", prompt: approval_tail)
     File.write(File.join(dir, "decide"), "")
 
-    said = cockpit.settles { cockpit.screen[%r{\[y/N\].*\r\e\[J.*decided by editor: denied}m] }
+    said = cockpit.settles { cockpit.screen[/#{Regexp.escape(approval_tail)}.*\r\e\[J.*decided by editor: denied/m] }
     File.write(File.join(dir, "done"), "")
 
     expect(said).to be_a(String)
   end
 
   it "leaves a prompt answered in the pane as typed" do
-    cockpit_at("approval", prompt: "[y/N]")
+    cockpit_at("approval", prompt: approval_tail)
     cockpit.type("y\r")
     cockpit.settles { cockpit.heard.find { |record| record.key?("approved") } }
 
@@ -676,13 +678,13 @@ RSpec.describe "a chat fed by an input pane", :seam do
 
   it "keeps the y/N and the deadline on the last row of a 2600-character call at 26 rows, and says what is hidden" do
     cockpit.resize(26)
-    cockpit_at("long_approval", prompt: "[y/N]")
+    cockpit_at("long_approval", prompt: approval_tail)
 
     plain = cockpit.screen.gsub(/\e\[[0-9;?<>]*[A-Za-z]|\e[78]/, "").tr("\r", "")
     rows = plain.lines.map(&:chomp)
     note = rows.rindex { |row| row.include?("bytes of the call are hidden") }
 
-    expect([rows[note].include?("lain://approval"), rows[note + 1].include?("[y/N]"),
+    expect([rows[note].include?("lain://approval"), rows[note + 1].include?(approval_tail),
             rows[note + 1].include?("auto-denies in 0:30"), plain.include?("FIRSTWORD"), plain.include?("LASTWORD")])
       .to eq([true, true, true, true, true])
   end

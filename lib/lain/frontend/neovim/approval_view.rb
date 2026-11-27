@@ -385,7 +385,7 @@ module Lain
           return undecided(format(UNSHOWN, generation: generation.inspect)) if resolved.unshown?
           return undecided(format(NO_ROW, line.inspect)) unless resolved.owned?
 
-          answer = read(verdict, **Frontend::ApprovalPolicy.offered(resolved.owner))
+          answer = read(verdict, **Frontend::ApprovalPolicy.offered(resolved.owner).except(:scope))
           return undecided(unknown(verdict)) if answer.is_a?(Approval::Reply::Unrecognised)
 
           settled(resolved.owner, answer, line)
@@ -396,7 +396,7 @@ module Lain
         # grammar accepts, so it falls back to the word and the rest.
         def read(verdict, network:, secrets:)
           line = verdict.to_s.strip
-          whole = Approval::Reply.parse(line, network:, secrets:)
+          whole = Approval::Reply.parse(line, network:, secrets:, scope: false)
           return whole unless whole.is_a?(Approval::Reply::Unrecognised)
 
           word, said = line.split(/\s+/, 2)

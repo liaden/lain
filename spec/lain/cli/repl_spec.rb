@@ -1435,14 +1435,16 @@ RSpec.describe Lain::CLI::Repl do
     context "when the second iteration parks an approval" do
       let(:shape) { "approval" }
 
+      def drawn = /#{Regexp.escape(Lain::Frontend::ApprovalPolicy.tail(scope: true))}/
+
       def goal_off_at_the_drawn_prompt
         terminal.await(/ITERATION 1\b/)
         terminal.finish(1)
         terminal.await(/ITERATION 2\b/)
         terminal.finish(2)
-        terminal.await(%r{\[y/N\] })
+        terminal.await(drawn)
         terminal.type("/goal off\r")
-        terminal.await(%r{held as your next prompt: /goal off(.|\n)*\[y/N\] })
+        terminal.await(%r{held as your next prompt: /goal off(.|\n)*#{drawn.source}})
       end
 
       def answered_n

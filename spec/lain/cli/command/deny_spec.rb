@@ -229,6 +229,6 @@ RSpec.describe Lain::CLI::Command::Deny, "typed at the watcher's own [y/N], thro
 
     expect([results.map(&:error?), results.first.content]).to match([[true, false], include("wrong tree")])
     expect(said.select { _1.first == :queue_prompt }.map(&:last).grep(/bash/)).to eq([])
-    expect(said).not_to include([:render_note, Lain::Frontend::ApprovalPolicy::REFUSED])
+    expect(said).not_to include([:render_note, Lain::Frontend::ApprovalPolicy.refusal(scope: true)])
   end
 end

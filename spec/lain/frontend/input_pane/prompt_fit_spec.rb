@@ -18,6 +18,14 @@ RSpec.describe Lain::Frontend::InputPane::PromptFit do
     expect(fit.call(short, "the whole line")).to eq(["the whole line"])
   end
 
+  it "keeps the longest answers tail whole, and short enough for one row, when the call is cut" do
+    answers = Lain::Frontend::ApprovalPolicy.tail(network: true, secrets: true, scope: true)
+    tail = "auto-denies in 5:00, approve? #{answers}"
+    cut = fit.call(parts.merge("tail" => tail), whole)
+
+    expect([cut.last, tail.length <= 80]).to eq([tail, true])
+  end
+
   it "ends on the tail, which holds the y/N and the deadline" do
     expect(fit.call(parts, whole).last).to eq("auto-denies in 5:00, approve? [y/N] ")
   end

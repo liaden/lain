@@ -164,7 +164,7 @@ RSpec.describe "the approval key in an input pane", :seam do
   end
 
   it "flips auto to ask at once while a call is parked, and the call still waits for its answer" do
-    cockpit("parked", approval: :auto, prompt: "y/N")
+    cockpit("parked", approval: :auto, prompt: Lain::Frontend::ApprovalPolicy.tail(scope: true).strip)
 
     press("BTab")
     wait_for { flips.any? }

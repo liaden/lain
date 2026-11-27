@@ -1237,7 +1237,7 @@ rule or `bypass` allowing the same call leaves the masks on. The masks of relate
 (`~/.bundle/config`, the mise binaries) stay on under it. Use the §8c fixture with `.env` listed as 1 of 7 masked files.
 
 1. **The row names what it lifts.** Park `bin/rails runner 'p Rails.application.credentials.dig(:stripe, :key).present?'`. The
-   prompt ends `[y/N/network/secrets]` and the choice text says `secrets runs it cut off from the network, with lain's masks lifted
+   prompt ends `[y/y once/N/network/secrets]` and the choice text says `secrets runs it cut off from the network, with lain's masks lifted
    from <5 paths>, N more and gates any file it writes that holds a secret` (the first 5 by path, then `and 2 more` for 7). A
    project with nothing masked says `where the project holds no file lain masks`. nvim's approval window and `lain://approval`
    offer the same word beside `network`. The phone does not offer it.

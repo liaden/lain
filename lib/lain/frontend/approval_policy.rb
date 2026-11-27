@@ -50,9 +50,7 @@ module Lain
       HOLD = /\A\s*hold(?![[:alnum:]])/i
       private_constant :HOLD
 
-      REFUSED = "this prompt takes y or n"
-      REFUSED_NETWORK = "this prompt takes y, n or network"
-      REFUSED_SECRETS = "this prompt takes y, n, network or secrets"
+      REFUSED_LEAD = "this prompt takes "
 
       # Must read as {Epic::GateReply.again} reads, so a reply nobody can read is refused in the same words at
       # a gate and at this prompt; the approval_policy spec pins the two together.
@@ -61,10 +59,6 @@ module Lain
       WITHHELD = "(withheld, it looks like a credential)"
       CREDENTIAL_SHAPES = CredentialPatterns.for(:write)
       private_constant :CREDENTIAL_SHAPES
-
-      ANSWERS = "[y/N] "
-      NETWORK_ANSWERS = "[y/N/network] "
-      SECRETS_ANSWERS = "[y/N/network/secrets] "
 
       # How a prompt another surface decided ends its line.
       CLOSED = "decided by %<surface>s: %<verdict>s"
@@ -152,11 +146,7 @@ module Lain
         # Yields what is said when a line is refused, so the human learns the
         # prompt is still waiting and what answers it.
         def refused
-          offered = ApprovalPolicy.offered(@pending)
-          yield(if offered[:secrets] then REFUSED_SECRETS
-                elsif offered[:network] then REFUSED_NETWORK
-                else REFUSED
-                end)
+          yield ApprovalPolicy.refusal(**ApprovalPolicy.offered(@pending))
         end
 
         # Yields {#refused}'s note led by what became of the line, so a word the
@@ -263,20 +253,41 @@ module Lain
       # @param line [String]
       # @param network [Boolean] whether the prompt offers the network answer
       # @param secrets [Boolean] whether the prompt offers the secrets answer
+      # @param scope [Boolean] whether the prompt offers the once answer
       # @return [Approval::Verdict::Approve, Approval::Verdict::Hold, Approval::Verdict::Deny,
       #   Approval::Reply::Unrecognised]
-      def self.read(line, network: false, secrets: false)
-        verdict = Approval::Reply.parse(line, network:, secrets:)
+      def self.read(line, network: false, secrets: false, scope: false)
+        verdict = Approval::Reply.parse(line, network:, secrets:, scope:)
         return verdict unless verdict.is_a?(Approval::Verdict::Hold) && !line.match?(HOLD)
 
         Approval::Reply::Unrecognised.new(text: line.dup.freeze)
+      end
+
+      # The answers a prompt names, in the one order its tail and its refusal both read them.
+      #
+      # @return [Array<String>]
+      def self.words(network:, secrets:, scope:)
+        ["y", ("y once" if scope), "N", ("network" if network), ("secrets" if secrets)].compact
+      end
+
+      # @return [String] what ends the question, e.g. `[y/y once/N] `
+      def self.tail(network: false, secrets: false, scope: false)
+        "[#{words(network:, secrets:, scope:).join("/")}] "
+      end
+
+      # @return [String] the sentence naming what the prompt takes, lowercase as {REFUSED_LEAD} reads it
+      def self.refusal(network: false, secrets: false, scope: false)
+        taken = words(network:, secrets:, scope:).map(&:downcase)
+        return "#{REFUSED_LEAD}#{taken.join(", ")}" if scope && !network
+
+        "#{REFUSED_LEAD}#{taken[0...-1].join(", ")} or #{taken.last}"
       end
 
       # @param pending [Approval::Parked::Queue::Pending]
       # @return [Hash{Symbol => Boolean}] the answers beyond y, n and hold its prompt offers, as {.read} takes them
       def self.offered(pending)
         network = pending.offers_network?
-        { network:, secrets: network && pending.offers_secrets? }
+        { network:, secrets: network && pending.offers_secrets?, scope: pending.tool_call? }
       end
 
       private
@@ -391,16 +402,15 @@ module Lain
       def answers(pending)
         return unconfined_answers(pending) unless pending.offers_network?
 
-        choice = pending.choice_face
-
-        "#{choice} #{ApprovalPolicy.offered(pending)[:secrets] ? SECRETS_ANSWERS : NETWORK_ANSWERS}"
+        "#{pending.choice_face} #{ApprovalPolicy.tail(**ApprovalPolicy.offered(pending))}"
       end
 
       # A bash call that reads no secrets runs unconfined under a plain y, and the row says so.
       def unconfined_answers(pending)
-        return ANSWERS unless pending.tool == Approval::Parked::Queue::BASH && pending.containment.unstated?
+        plain = ApprovalPolicy.tail(**ApprovalPolicy.offered(pending))
+        return plain unless pending.tool == Approval::Parked::Queue::BASH && pending.containment.unstated?
 
-        "#{pending.containment.choice} #{ANSWERS}"
+        "#{pending.containment.choice} #{plain}"
       end
 
       # Why a call does not run contained ends the reasons; the phone never shows it, since it cannot answer network.

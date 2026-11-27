@@ -157,7 +157,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       described_class.new(output:, pastel: Pastel.new(enabled: false),
                           reader: ->(prompt) { (seen = prompt) && "n\n" }).decide(holding)
 
-      expect(seen.parts.tail).to eq("postpones in 5:00, approve? y runs it unconfined, with network [y/N] ")
+      expect(seen.parts.tail).to eq("postpones in 5:00, approve? y runs it unconfined, with network [y/y once/N] ")
     end
   end
 
@@ -177,7 +177,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
 
     expect([seen.parts.to_h, seen.parts.frame.keys, Ractor.shareable?(seen.parts)]).to eq(
       [{ lead: "agent asks:", call: "bash(#{effect.input.inspect})", reasons: [],
-         tail: "auto-denies in 5:00, approve? y runs it unconfined, with network [y/N] " }, ["parts"], true]
+         tail: "auto-denies in 5:00, approve? y runs it unconfined, with network [y/y once/N] " }, ["parts"], true]
     )
   end
 
@@ -1066,7 +1066,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
         choice = "y runs it contained, without network, where files lain masks read as empty or as a decoy; " \
                  "network runs it unconfined, with network; secrets runs it cut off from the network, where the " \
                  "project holds no file lain masks, and gates any file it writes that holds a secret " \
-                 "[y/N/network/secrets] "
+                 "[y/y once/N/network/secrets] "
 
         expect(seen.to_s).to end_with("approve bash(#{effect.input.inspect})? #{choice}")
         expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? #{choice}")
@@ -1090,7 +1090,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
         said = []
         described_class::Asked.new("approve? ", secret).refused { |note| said << note }
 
-        expect(said).to eq(["this prompt takes y, n, network or secrets"])
+        expect(said).to eq(["this prompt takes y, y once, n, network or secrets"])
       end
 
       it "takes the secrets answer, and approves with secrets on it, never with network" do
@@ -1150,8 +1150,15 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
 
         expect(seen.to_s).to include("lain cannot contain it here (the box lacks bwrap)")
         expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? y will not run it; " \
-                                      "network runs it unconfined, with network [y/N/network] ")
+                                      "network runs it unconfined, with network [y/y once/N/network] ")
         expect(seen.to_s).not_to include("y runs it contained")
+      end
+
+      it "names once and network, but not secrets, when it refuses a line" do
+        said = []
+        shown.refused { |note| said << note }
+
+        expect(said).to eq(["this prompt takes y, y once, n or network"])
       end
     end
 
@@ -1162,7 +1169,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
         seen = shown
 
         expect(seen.to_s).to include("it will run unconfined, with network, because confinement is off")
-        expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? [y/N] ")
+        expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? [y/y once/N] ")
       end
     end
   end
@@ -1172,7 +1179,59 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     described_class.new(output:, pastel: Pastel.new(enabled: false),
                         reader: ->(prompt) { (seen = prompt) && "n\n" }).decide(pending)
 
-    expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? y runs it unconfined, with network [y/N] ")
+    expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? y runs it unconfined, with network [y/y once/N] ")
+  end
+
+  describe "the once answer" do
+    def drawn(held)
+      seen = nil
+      described_class.new(output:, pastel: Pastel.new(enabled: false),
+                          reader: ->(prompt) { (seen = prompt) && "n\n" }).decide(held)
+      seen
+    end
+
+    def decision_pending
+      decision = Lain::Approval::Parked::Queue::Decision.new(
+        requester: "egress", kind: "egress", summary: "send 12 bytes to api.example.com", digest: "b3_abc"
+      )
+      Lain::Approval::Parked::Queue::DecisionPending.new(
+        decision:, identity: Lain::Requester.new(name: "egress"), clock: -> { 0.0 }
+      )
+    end
+
+    it "is read from y once as an approval with scope once, and offered at the end of a tool call's tail" do
+      held = pending
+      policy_for("y once\n").decide(held)
+
+      expect(held.decision).to eq(:approve)
+      expect(described_class.read("y once", **described_class.offered(held))).to have_attributes(scope: :once)
+      expect(described_class.offered(decision_pending)).to include(scope: false)
+      expect(drawn(pending).to_s).to end_with("[y/y once/N] ")
+    end
+
+    it "takes the words the tail names and refuses the bare once it never names" do
+      seen = drawn(pending)
+
+      expect([seen.takes?("y once"), seen.takes?("once")]).to eq([true, false])
+    end
+
+    it "does not offer or take it at a question, and refuses in the words the prompt takes" do
+      seen = drawn(decision_pending)
+      said = []
+      seen.refused { |note| said << note }
+
+      expect([seen.takes?("y once"), said]).to eq([false, ["this prompt takes y or n"]])
+      expect(seen.to_s).not_to include("once")
+    end
+
+    it "offers once beside network and secrets on a call that reads secrets" do
+      secret = Lain::Approval::Parked::Queue::Pending.new(
+        effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
+        containment: Lain::Confine::Sandbox::Containment::ABLE
+      )
+
+      expect(drawn(secret).parts.tail).to end_with("[y/y once/N/network/secrets] ")
+    end
   end
 
   it "keeps the bare question on a row that is not a bash call" do
@@ -1182,7 +1241,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     described_class.new(output:, pastel: Pastel.new(enabled: false),
                         reader: ->(prompt) { (seen = prompt) && "n\n" }).decide(held)
 
-    expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? [y/N] ")
+    expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? [y/y once/N] ")
   end
 
   it "neither offers nor takes the network answer on an ordinary call" do
@@ -1190,7 +1249,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     described_class.new(output:, pastel: Pastel.new(enabled: false),
                         reader: ->(prompt) { (seen = prompt) && "n\n" }).decide(pending)
 
-    expect(seen.to_s).not_to include("[y/N/network")
+    expect(seen.to_s).not_to include("[y/y once/N/network")
     expect(seen.takes?("network")).to be(false)
   end
 
@@ -1228,18 +1287,19 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       expect(blocks.map { |block| asked.takes?(block) }).to all(be(false))
     end
 
-    it "says this prompt takes y or n when it refuses a line" do
+    it "says this prompt takes y, y once, n when it refuses a line" do
       said = []
       asked.refused { |note| said << note }
 
-      expect(said).to eq(["this prompt takes y or n"])
+      expect(said).to eq(["this prompt takes y, y once, n"])
     end
 
     it "says the word is not an answer, then what the prompt takes" do
       said = []
       asked.refusing("network") { |note| said << note }
 
-      expect(said).to eq(['The reply "network" decides nothing, so nothing was decided. This prompt takes y or n'])
+      expect(said).to eq(['The reply "network" decides nothing, so nothing was decided. ' \
+                          "This prompt takes y, y once, n"])
     end
 
     it "clips a long refused line to one line" do
@@ -1254,14 +1314,14 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       asked.refusing("sk-#{"a" * 24}") { |note| said << note }
 
       expect(said).to eq(["The reply (withheld, it looks like a credential) decides nothing, so nothing was decided. " \
-                          "This prompt takes y or n"])
+                          "This prompt takes y, y once, n"])
     end
 
-    it "says a /command is held for you>, where the prompt takes y or n" do
+    it "says a /command is held for you>, where the prompt takes y, y once, n" do
       said = []
       asked.refusing("/goal off") { |note| said << note }
 
-      expect(said).to eq(['"/goal off" is held for you>, so nothing was decided. This prompt takes y or n'])
+      expect(said).to eq(['"/goal off" is held for you>, so nothing was decided. This prompt takes y, y once, n'])
     end
 
     it "words an unread reply as Epic::GateReply.again words an unheard one" do
@@ -1334,7 +1394,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     it "renders the ordinary prompt, byte for byte, when the pending discloses nothing" do
       expect(rendered(pending))
         .to eq("agent asks (auto-denies in 5:00): approve bash(#{effect.input.inspect})? " \
-               "y runs it unconfined, with network [y/N] ")
+               "y runs it unconfined, with network [y/y once/N] ")
     end
 
     # A link's name says nothing about what it opens, so the human is shown
@@ -1413,7 +1473,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
         rendering = rendered(disclosing(path: forged))
 
         expect(rendering)
-          .to end_with("approve bash(#{effect.input.inspect})? y runs it unconfined, with network [y/N] ")
+          .to end_with("approve bash(#{effect.input.inspect})? y runs it unconfined, with network [y/y once/N] ")
         expect(rendering.rindex("? y runs")).to be > rendering.index(forged.inspect)
       end
     end
@@ -1506,7 +1566,8 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
 
       expect([answer, rail.held_lines, screen.said])
         .to eq(["n", [],
-                [[:note, 'The reply "network" decides nothing, so nothing was decided. This prompt takes y or n']]])
+                [[:note, 'The reply "network" decides nothing, so nothing was decided. ' \
+                         "This prompt takes y, y once, n"]]])
     end
 
     # Scenario: a slash command still works

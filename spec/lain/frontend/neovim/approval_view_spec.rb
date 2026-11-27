@@ -516,6 +516,16 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect(sent).to eq(Lain::Approval::Verdict::Approve.new(note: "looks fine"))
     end
 
+    it "reads once as the note of a plain approval, since this view offers no once answer" do
+      sent = nil
+      result = gated(await: true) do |queue|
+        allow(queue.first).to(receive(:decide).and_wrap_original { |m, v, **kw| (sent ||= v) && m.call(v, **kw) })
+        view.decide(1, "approve once", generation:)
+      end
+
+      expect([result[:verdicts], sent]).to eq([[true], Lain::Approval::Verdict::Approve.new(note: "once")])
+    end
+
     it "postpones with the words after hold, and the agent is told so" do
       result = gated(await: true) { |_queue| view.decide(1, "hold back soon", generation:) }
 
