@@ -23,7 +23,18 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
   let(:candidate) { Lain::Isolation::Candidate.new(sha:, path: checkout) }
 
   let(:notices) { [] }
+  # The commands outside "inside the host box" write beside the checkout and read the spec's own lock file,
+  # which a real box hides.
+  let(:box) do
+    Class.new do
+      def confined? = true
+
+      def wrap(argv, env:, **) = Lain::Isolation::HostBox::Wrapped.new(argv:, env:)
+    end.new
+  end
   let(:suite_lock) { File.join(paths.state_home, "locks", "suite.lock") }
+
+  before { allow(Lain::Isolation::HostBox).to receive(:detect).and_return(box) }
 
   def verifier(argv, **table)
     settings = { "verify" => argv }.merge(table.transform_keys(&:to_s))
@@ -36,6 +47,20 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
     File.read("/proc/#{pid}/stat").split[2] == "Z"
   rescue Errno::ESRCH, Errno::ENOENT
     true
+  end
+
+  def drainer_script
+    File.join(@dir, "verifying-child.rb").tap do |script|
+      File.write(script, <<~RUBY)
+        require "lain"
+        paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => ARGV[1], "HOME" => ARGV[2] })
+        isolation = Lain::Config::Isolation.from({ "verify" => ["sh", "-c", ARGV[3]] }, path: nil)
+        if ARGV[5] == "unboxed"
+          Lain::Isolation::HostBox.define_singleton_method(:detect) { |**| Lain::Isolation::HostBox::EnvOnly }
+        end
+        Lain::Isolation::Verifier.from(isolation, paths:).call(Lain::Isolation::Candidate.new(sha: ARGV[4], path: ARGV[0]))
+      RUBY
+    end
   end
 
   it "fails with the last 40 lines of what the command printed" do
@@ -171,6 +196,121 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
     expect([verification.outcome, notices]).to match([:passed, [said]])
   end
 
+  describe "inside the host box" do
+    let(:box) { Lain::Isolation::HostBox.detect }
+    let(:probe) { Lain::Liveness::Probe.new }
+    let(:real_home) { Dir.home }
+
+    before do
+      allow(Lain::Isolation::HostBox).to receive(:detect).and_call_original
+      skip "no user namespaces on this box" unless box.confined?
+    end
+
+    it "gives the command a tmpfs home and no network" do
+      secret = File.join(real_home, ".lain-t53-#{Process.pid}")
+      File.write(secret, "real home")
+      script = "ls -A \"$HOME\" > #{checkout}/home.out; exec 2> #{checkout}/net.out 3<>/dev/tcp/1.1.1.1/80"
+
+      verification = verifier(["bash", "-c", script]).call(candidate)
+
+      home = File.readlines(File.join(checkout, "home.out"), chomp: true)
+      expect([verification.outcome, home.grep(/\A\.lain-t53-/), File.read(File.join(checkout, "net.out"))])
+        .to match([:failed, [], /Network is unreachable/])
+    ensure
+      FileUtils.rm_f(secret)
+    end
+
+    it "lets the command hard-link from the checkout into its TMPDIR" do
+      File.write(File.join(checkout, "source"), "bytes\n")
+      script = "ln source \"$TMPDIR/linked\" && cat \"$TMPDIR/linked\" > linked.out"
+
+      verification = verifier(["sh", "-c", script]).call(candidate)
+
+      expect([verification.outcome, File.read(File.join(checkout, "linked.out"))]).to eq([:passed, "bytes\n"])
+    end
+
+    it "passes lain's own fast spec, counting its examples" do
+      lain = File.expand_path("../../../..", __dir__)
+      counted = File.join(lain, "tmp", "verify-box-count-#{Process.pid}.out")
+      script = "bundle exec rspec spec/lain/canonical_spec.rb > #{counted} 2>&1"
+
+      verification = verifier(["sh", "-c", script]).call(Lain::Isolation::Candidate.new(sha:, path: lain))
+
+      expect([verification.outcome, File.read(counted)[/^\d+ examples?, 0 failures/]])
+        .to eq([:passed, "49 examples, 0 failures"])
+    ensure
+      FileUtils.rm_f(counted)
+    end
+
+    def members(pgid)
+      Dir.children("/proc").grep(/\A\d+\z/).select { probe.group_of(_1.to_i) == pgid }
+    end
+
+    def reap(pgid)
+      Process.kill(:KILL, -pgid)
+      Process.wait(pgid)
+    rescue Errno::ESRCH, Errno::ECHILD
+      nil
+    end
+
+    describe "a box whose holder dies" do
+      def boxed_group(tmp)
+        wrapped = box.wrap(%w[sleep 60], cwd: checkout, env: Lain::Exec.child_env("TMPDIR" => tmp))
+        Process.spawn(wrapped.env, *wrapped.argv, pgroup: true, unsetenv_others: false,
+                                                  in: File::NULL, out: File::NULL, err: File::NULL)
+      end
+
+      it "is gone with its holder, and the next verify finds nothing left to stop" do
+        script = "echo started > #{checkout}/started; sleep 60"
+        lib = File.expand_path("../../../../lib", __dir__)
+        drainer = Process.spawn(RbConfig.ruby, "-I", lib, drainer_script, checkout, File.join(@dir, "state"), @dir,
+                                script, sha, "boxed", pgroup: true, out: File::NULL, err: File::NULL)
+        wait_until(timeout: 20, reason: "the boxed verify to name its group") do
+          File.size?(File.join(checkout, "started")) && File.read(suite_lock).include?(" verify_pgid=")
+        end
+        pgid = Integer(File.read(suite_lock)[/verify_pgid=(\d+)/, 1])
+        Process.kill(:KILL, drainer)
+        Process.wait(drainer)
+
+        verification = verifier(%w[true]).call(candidate)
+
+        ended = wait_until(reason: "the boxed group to end") { gone?(pgid) && members(pgid).empty? }
+        expect([verification.outcome, ended]).to eq([:passed, true])
+      ensure
+        reap(pgid) if pgid
+      end
+
+      it "stops the box's whole group, which the lock line names by the host's pgid" do
+        tmp = FileUtils.mkdir_p(File.join(checkout, "tmp", "lain-verify-0123456789ab")).first
+        pgid = boxed_group(tmp)
+        wait_until(reason: "the boxed sleep to start") { members(pgid).size > 1 }
+        FileUtils.mkdir_p(File.dirname(suite_lock))
+        File.write(suite_lock, "pid=999999999 command=x verify_pgid=#{pgid} start=#{probe.start_of(pgid)}\n")
+
+        verification = verifier(%w[true]).call(candidate)
+
+        expect([verification.outcome, wait_until(reason: "the boxed group to stop") { gone?(pgid) }])
+          .to eq([:passed, true])
+        expect(notices).to contain_exactly(a_string_including("stopped", "verify group #{pgid}"))
+      ensure
+        reap(pgid) if pgid
+      end
+    end
+  end
+
+  describe "without user namespaces" do
+    let(:box) { Lain::Isolation::HostBox::EnvOnly }
+
+    it "runs the argv as given and says what is not blocked" do
+      out = File.join(@dir, "argv.out")
+
+      verification = verifier(["sh", "-c", "echo plain > #{out}"]).call(candidate)
+
+      expect([verification.outcome, File.read(out).strip, notices])
+        .to match([:passed, "plain", [/absolute-path reads and network are not blocked/]])
+    end
+  end
+
   describe "a verify group left by a holder that died" do
     let(:probe) { Lain::Liveness::Probe.new }
     let(:member) { File.join(@dir, "member.pid") }
@@ -191,21 +331,10 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       nil
     end
 
-    def drainer_script
-      File.join(@dir, "verifying-child.rb").tap do |script|
-        File.write(script, <<~RUBY)
-          require "lain"
-          paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => ARGV[1], "HOME" => ARGV[2] })
-          isolation = Lain::Config::Isolation.from({ "verify" => ["sh", "-c", ARGV[3]] }, path: nil)
-          Lain::Isolation::Verifier.from(isolation, paths:).call(Lain::Isolation::Candidate.new(sha: ARGV[4], path: ARGV[0]))
-        RUBY
-      end
-    end
-
-    def killed_mid_verify(script)
+    def killed_mid_verify(script, box: "unboxed")
       lib = File.expand_path("../../../../lib", __dir__)
       drainer = Process.spawn(RbConfig.ruby, "-I", lib, drainer_script, checkout, File.join(@dir, "state"), @dir,
-                              script, sha, pgroup: true, out: File::NULL, err: File::NULL)
+                              script, sha, box, pgroup: true, out: File::NULL, err: File::NULL)
       begin
         wait_until(timeout: 20, reason: "the first drainer's verify to name its group") do
           File.size?(member) && File.size?(leader) && File.read(suite_lock).include?(" verify_pgid=")

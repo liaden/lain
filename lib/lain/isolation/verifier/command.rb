@@ -7,7 +7,8 @@ module Lain
   module Isolation
     module Verifier
       # The project's own suite, run in the candidate's checkout behind the
-      # machine-wide suite lock: two suites at once give false reds.
+      # machine-wide suite lock: two suites at once give false reds. It runs
+      # inside a {HostBox}, so a candidate's code sees no home and no network.
       #
       # A holder killed mid-run leaves its verify's group running; {StaleGroup}
       # stops it before the next verify starts.
@@ -20,9 +21,11 @@ module Lain
         # @param shell_out_factory [#call] builds the subprocess runner
         # @param stale_group [StaleGroup] marks this verify's group on the lock
         #   line, and stops one a dead holder left
-        # @param notice [#call] told, in words, who holds the suite lock when the wait for it runs long
+        # @param notice [#call] told, in words, who holds the suite lock when the wait for it runs long, and
+        #   what the box does not block where it cannot be made
+        # @param box [HostBox, HostBox::EnvOnly] wraps the suite's argv and env
         def initialize(argv, timeout:, lock:, shell_out_factory:, stale_group: StaleGroup.new,
-                       notice: ParentLock::Silent)
+                       notice: ParentLock::Silent, box: HostBox.detect)
           @argv = argv
           @spelt = "`#{Shellwords.join(argv)}`"
           @timeout = timeout
@@ -30,6 +33,7 @@ module Lain
           @shell_out_factory = shell_out_factory
           @stale_group = stale_group
           @notice = notice
+          @box = box
         end
 
         # @param candidate [Candidate]
@@ -61,7 +65,9 @@ module Lain
         end
 
         def run(candidate, checkout, tmp, note)
-          shell = @shell_out_factory.call(*@argv, cwd: checkout, environment: environment(tmp), timeout: @timeout)
+          @notice.call(@box.notice.provider) unless @box.confined?
+          wrapped = @box.wrap(@argv, cwd: checkout, env: environment(tmp))
+          shell = @shell_out_factory.call(*wrapped.argv, cwd: checkout, environment: wrapped.env, timeout: @timeout)
           judged(candidate, shell, note)
         end
 

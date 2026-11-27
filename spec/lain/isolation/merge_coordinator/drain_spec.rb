@@ -241,15 +241,20 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
     end
 
     it "builds a batch again only rebuild_cap times while the branch keeps moving" do
-      counter = File.join(@state, "verifies")
-      racing = "echo run >> #{counter}; git -C #{@repo} update-ref refs/heads/main " \
-               "$(git -C #{@repo} commit-tree 'main^{tree}' -p main -m racing)"
-      configure(verify: ["sh", "-c", racing], rebuild_cap: 1)
+      verifies = []
+      racing = lambda do |*argv, **options|
+        if options.fetch(:environment, {}).key?(Lain::Isolation::SuiteLock::HELD_VARIABLE)
+          verifies << argv
+          git("update-ref", "refs/heads/main", git("commit-tree", "main^{tree}", "-p", "main", "-m", "racing"))
+        end
+        Lain::Shell::Out.new(*argv, **options)
+      end
+      configure(verify: passing, rebuild_cap: 1)
       entry = spool.enqueue(worker("w1"))
 
-      drain.call
+      drain(shell_out_factory: racing).call
 
-      expect(File.readlines(counter).size).to eq(2)
+      expect(verifies.size).to eq(2)
       expect(spool.result(entry.id).report).to have_attributes(kind: :declined,
                                                                detail: a_string_including("moved 2 times"))
     end
@@ -560,20 +565,30 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
   end
 
   describe "a drainer killed mid-batch" do
-    let(:marker) { File.join(@state, "verifying.pid") }
+    let(:verify_checkout) do
+      Lain::Isolation::VerifyCheckout.for(repo_root: @repo, branch: "main", paths:, keep: []).path
+    end
+    let(:marker) { File.join(verify_checkout, "verifying") }
+
+    def stop_verify_group
+      lock = Dir.glob(File.join(@state, "**", "suite.lock")).first
+      group = lock && File.read(lock)[/verify_pgid=(\d+)/, 1]
+      Process.kill(:KILL, -Integer(group)) if group
+    rescue Errno::ESRCH
+      nil
+    end
 
     it "leaves work a second drainer finishes, with one result per entry and each commit landed once" do
-      configure(verify: ["sh", "-c", "echo $$ > #{marker}; exec sleep 60"])
+      configure(verify: ["sh", "-c", "echo started > verifying; exec sleep 60"])
       workers = %w[w1 w2].map { |id| worker(id) }
       entries = workers.map { |each| spool.enqueue(each) }
       drainer = spawn_drainer
       await(marker)
-      verifier = Integer(File.read(marker))
       begin
         Process.kill(:KILL, -drainer)
         Process.wait(drainer)
       ensure
-        Process.kill(:KILL, verifier)
+        stop_verify_group
       end
 
       configure(verify: passing)
