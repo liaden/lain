@@ -446,4 +446,33 @@ RSpec.describe Lain::CLI::Wiring::Observers do
       expect(said).to be_empty
     end
   end
+
+  describe "the hosts first shown in tool output" do
+    let(:chronicle) { Lain::CLI::Chronicle.new(journal:) }
+
+    def registered = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
+
+    def output(bytes) = Lain::Telemetry::ToolOutput.new(tool_use_id: "tu_1", stream: :stdout, bytes:)
+
+    it "calls a host a tool_output record names foreign for the main lineage" do
+      observers = registered
+      chronicle.durable_journal << output("see https://paste.example/x")
+
+      expect(observers.seen_hosts.foreign?("paste.example", lineage: Lain::Sandbox::SeenHosts::MAIN)).to be(true)
+    end
+
+    it "answers the host the human typed as not foreign" do
+      observers = registered
+      chronicle.durable_journal << { "type" => "turn", "role" => "user",
+                                     "content" => [{ "type" => "text", "text" => "fetch from paste.example" }] }
+      chronicle.durable_journal << output("see https://paste.example/x")
+
+      expect(observers.seen_hosts.foreign?("paste.example", lineage: Lain::Sandbox::SeenHosts::MAIN)).to be(false)
+    end
+
+    it "answers an empty fold from observers built before the chat registers them" do
+      expect(described_class.new(fresh: Lain::Shell::Executable::Fresh.for_lineage([], journal:)).seen_hosts)
+        .to eq(Lain::Sandbox::SeenHosts.new)
+    end
+  end
 end

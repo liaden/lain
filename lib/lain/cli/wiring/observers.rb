@@ -131,7 +131,8 @@ module Lain
         def self.register(chronicle:, paths:, project:, resumed:, arms:, say: UNSAID, clock: WALL_CLOCK)
           stops = arms.tripwire_stops? ? Tripwire::Stops.new : Tripwire::Stops::None
           new(fresh: lineage_fresh(paths, project, resumed, chronicle.durable_journal),
-              unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say)).tap do |observers|
+              unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say),
+              seen_hosts: Sandbox::SeenHosts::Live.new).tap do |observers|
             observers.register(chronicle)
             ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:, fresh: observers.fresh,
                                           home: paths.home, execs: Confine::ExecRules.project(project.root),
@@ -167,18 +168,23 @@ module Lain
         attr_reader :stops
 
         # @param fresh [Shell::Executable::Fresh]
+        # @param seen_hosts [Sandbox::SeenHosts::Live] the fold of the hostnames tool output showed
         # @param unconfined [Unconfined] hears the sandbox degrade while the toolset is built
         # @param unsealed [#notices] whether the project can run a workspace call
         # @param stops [Tripwire::Stops, Tripwire::Stops::None]
         # @param phone [PhoneSurface] tells the chat when its phone surface goes off
         def initialize(fresh:, unconfined: Unconfined.new, unsealed: Unsealed::Unasked, stops: Tripwire::Stops::None,
-                       phone: PhoneSurface.new(UNSAID))
+                       phone: PhoneSurface.new(UNSAID), seen_hosts: Sandbox::SeenHosts::Live.new)
           @fresh = fresh
+          @seen_hosts = seen_hosts
           @unconfined = unconfined
           @unsealed = unsealed
           @stops = stops
           @phone = phone
         end
+
+        # @return [Sandbox::SeenHosts] the fold up to the last record the chronicle told it
+        def seen_hosts = @seen_hosts.projection
 
         # What the human should be told about the lineage and the sandbox, said once at startup. A sandbox
         # that was never built refuses nothing, so the seal is asked about only when bash is confined.
@@ -195,6 +201,7 @@ module Lain
           chronicle.observe(@fresh)
           chronicle.observe(@unconfined)
           chronicle.observe(@phone)
+          chronicle.observe(@seen_hosts)
           self
         end
       end
