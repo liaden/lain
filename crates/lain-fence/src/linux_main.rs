@@ -4,6 +4,7 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
 
+use crate::forward::{self, Forward, Forwarder};
 use crate::rules::{self, Grants};
 use crate::{netns, reap, seccomp};
 use landlock::RulesetStatus;
@@ -17,6 +18,7 @@ enum Mode {
     Exec {
         argv: Vec<String>,
         status_fd: Option<RawFd>,
+        forwards: Vec<Forward>,
     },
     Reap {
         argv: Vec<String>,
@@ -29,7 +31,11 @@ struct Invocation {
 }
 
 pub(crate) fn main() -> ExitCode {
-    match parse(std::env::args().skip(1)) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = forward::internal(&args) {
+        return code;
+    }
+    match parse(args.into_iter()) {
         Ok(invocation) => run(invocation),
         Err(message) => fail(USAGE_ERROR, &message),
     }
@@ -42,6 +48,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     let mut argv = Vec::new();
     let mut reap = false;
     let mut flags = Vec::new();
+    let mut forwards = Vec::new();
     while let Some(flag) = args.next() {
         if !matches!(flag.as_str(), "--" | "--reap-only") {
             flags.push(flag.clone());
@@ -58,6 +65,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
             "--write-dir" => grants.write_dirs.push(value(&flag, args.next())?),
             "--unix-dir" => grants.unix_dirs.push(value(&flag, args.next())?),
             "--private-net" => grants.private_net = true,
+            "--forward" => forwards.push(forward::parse(&flag, &value(&flag, args.next())?)?),
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
@@ -68,10 +76,16 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
         return Err("--private-net grants every port and takes no --connect-port".into());
     }
     let mode = match (status, status_fd, argv.is_empty()) {
-        (true, None, true) => Mode::Status,
-        (true, _, _) => return Err("--status runs nothing and takes no --status-fd".into()),
+        (true, None, true) if forwards.is_empty() => Mode::Status,
+        (true, _, _) => {
+            return Err("--status runs nothing and takes no --status-fd or --forward".into());
+        }
         (false, _, true) => return Err("no command after --".into()),
-        (false, status_fd, false) => Mode::Exec { argv, status_fd },
+        (false, status_fd, false) => Mode::Exec {
+            argv,
+            status_fd,
+            forwards,
+        },
     };
     Ok(Invocation { grants, mode })
 }
@@ -112,7 +126,11 @@ fn above_stdio(flag: &str, next: Option<String>) -> Result<RawFd, String> {
 fn run(invocation: Invocation) -> ExitCode {
     match invocation.mode {
         Mode::Status => report(&invocation.grants),
-        Mode::Exec { argv, status_fd } => fence(&invocation.grants, &argv, status_fd),
+        Mode::Exec {
+            argv,
+            status_fd,
+            forwards,
+        } => fence(&invocation.grants, &argv, status_fd, &forwards),
         Mode::Reap { argv } => match close_inherited(None) {
             Ok(()) => reap::run(&argv),
             Err(message) => fail(NOT_ENFORCED, &message),
@@ -135,7 +153,12 @@ fn report(grants: &Grants) -> ExitCode {
     }
 }
 
-fn fence(grants: &Grants, argv: &[String], status_fd: Option<RawFd>) -> ExitCode {
+fn fence(
+    grants: &Grants,
+    argv: &[String],
+    status_fd: Option<RawFd>,
+    forwards: &[Forward],
+) -> ExitCode {
     let sink = match status_fd.map(take_fd).transpose() {
         Ok(sink) => sink,
         Err(message) => return fail(USAGE_ERROR, &message),
@@ -146,6 +169,34 @@ fn fence(grants: &Grants, argv: &[String], status_fd: Option<RawFd>) -> ExitCode
     if let Err(message) = close_inherited(sink.as_ref().map(AsRawFd::as_raw_fd)) {
         return fail(NOT_ENFORCED, &message);
     }
+    let forwarders = match start_forwards(forwards) {
+        Ok(forwarders) => forwarders,
+        Err(message) => return fail(USAGE_ERROR, &message),
+    };
+    let code = confine_and_exec(grants, argv, sink);
+    forwarders.into_iter().for_each(Forwarder::stop);
+    code
+}
+
+/// Before `enforce`, so each relay is outside the command's domain and filter.
+/// A relay already started is stopped when a later one fails.
+fn start_forwards(forwards: &[Forward]) -> Result<Vec<Forwarder>, String> {
+    forwards.iter().try_fold(Vec::new(), |mut started, wanted| {
+        match forward::start(wanted.listen, &wanted.target) {
+            Ok(forwarder) => {
+                started.push(forwarder);
+                Ok(started)
+            }
+            Err(message) => {
+                started.into_iter().for_each(Forwarder::stop);
+                Err(message)
+            }
+        }
+    })
+}
+
+/// Returns only when the fence fails; on success the exec replaces it.
+fn confine_and_exec(grants: &Grants, argv: &[String], sink: Option<File>) -> ExitCode {
     let enforcement = match enforce(grants) {
         Ok(enforcement) => enforcement,
         Err(error) => return refused(&error),
@@ -204,7 +255,7 @@ fn take_fd(fd: RawFd) -> Result<File, String> {
 /// Listed through /proc before the domain exists, since close_range(2) has no
 /// safe wrapper. A close error is ignored: the listing's own fd is already gone
 /// by then, and Linux releases the fd even when close reports a failure.
-fn close_inherited(keep: Option<RawFd>) -> Result<(), String> {
+pub(crate) fn close_inherited(keep: Option<RawFd>) -> Result<(), String> {
     let open: Vec<RawFd> = std::fs::read_dir("/proc/self/fd")
         .map_err(|error| format!("listing inherited fds: {error}"))?
         .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())

@@ -10,6 +10,8 @@
 //! - `--unix-dir D`: connect to Unix sockets beneath D
 //! - `--connect-port P`: TCP connect to port P
 //! - `--private-net`: any TCP bind and connect, inside a netns with only lo
+//! - `--forward HOST:PORT=PATH`: listen on HOST:PORT and relay each connection
+//!   to the Unix socket at PATH
 //!
 //! Without `--private-net`, TCP connect and bind are handled, so with no
 //! `--connect-port` the command has no TCP at all, and it can never bind.
@@ -34,11 +36,18 @@
 //! Every inherited fd above stderr is closed before the exec, so the command
 //! cannot write forged lines into a trace or status pipe its caller reads.
 //!
+//! `--forward` binds its listener before the command runs, so the command's
+//! first connect finds it. The relay is a separate process started before the
+//! domain and the filter, so it can reach a socket the command cannot. It is
+//! not the command's child, holds no fd but its listener, and exits once the
+//! fence's own process, which the exec makes the command, is gone.
+//!
 //! `--status` reports what the kernel would enforce for those grants, as one
 //! JSON line on stdout, and runs nothing. `--status-fd N` (3 or above) writes
 //! the same line to fd N just before the exec. `skipped` in that line lists the
 //! granted paths that could not be opened, which therefore granted nothing, and
-//! `"reap": true` says this build takes `--reap-only`. `private_net` says
+//! `"reap": true` says this build takes `--reap-only`, and `"forward": true`
+//! that it takes `--forward`. `private_net` says
 //! whether `--private-net` is in force; its presence says the build takes it.
 //!
 //! `--reap-only -- cmd args...` takes no other flag, applies no domain and no
@@ -50,13 +59,15 @@
 //! exits with `cmd`'s status; an orphan that exits first is reaped meanwhile.
 //! Inherited fds are closed still.
 //!
-//! Exit codes: 125 for a bad invocation, 126 when Landlock enforces nothing,
-//! 127 when the exec itself fails. The command can exit 126 or 127 itself; only
-//! the fence's own failures, and a seccomp filter it could not install, write a
-//! `lain-fence:` line to stderr.
+//! Exit codes: 125 for a bad invocation or a forward that cannot start, 126
+//! when Landlock enforces nothing, 127 when the exec itself fails. The command
+//! can exit 126 or 127 itself; only the fence's own failures, and a seccomp
+//! filter it could not install, write a `lain-fence:` line to stderr.
 #![forbid(unsafe_code)]
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
+#[cfg(target_os = "linux")]
+mod forward;
 #[cfg(target_os = "linux")]
 mod linux_main;
 #[cfg(target_os = "linux")]
