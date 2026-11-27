@@ -1127,6 +1127,64 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       expect(journaled_decisions.map { |decision| decision["stage"] }).not_to include("implementation")
     end
 
+    def with_author_env(name, email)
+      prior = ENV.values_at("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL")
+      ENV["GIT_AUTHOR_NAME"] = name
+      ENV["GIT_AUTHOR_EMAIL"] = email
+      yield
+    ensure
+      ENV["GIT_AUTHOR_NAME"], ENV["GIT_AUTHOR_EMAIL"] = prior
+    end
+
+    # The fixture pins signing off locally; `signing_left_to_global` takes that pin away so a global
+    # `commit.gpgsign` would reach the commit. The author env stands for a caller's own identity.
+    def red_step_under_hostile_config(signing_left_to_global: false)
+      seed_red_fixture(signing_left_to_global:)
+      write_epic([issue("a")])
+      approve_plan("a")
+      git(repo, "switch", "-q", "main")
+
+      with_author_env("Env Author", "env@example.test") do
+        IsolatedGitConfig.hostile(path_for_marker: global_marker) do
+          factory_over(mount, record: chronicle).run(width: 1)
+        end
+      end
+    end
+
+    def seed_red_fixture(signing_left_to_global:)
+      File.write(File.join(repo, "Gemfile"), "source \"https://rubygems.org\"\n")
+      git(repo, "add", "Gemfile")
+      ignore_config
+      git(repo, "config", "--unset", "core.hooksPath")
+      git(repo, "config", "--unset", "commit.gpgsign") if signing_left_to_global
+      git(repo, "config", "user.name", "Pinned Local")
+      git(repo, "config", "user.email", "pinned@example.test")
+      hook = File.join(repo, ".git", "hooks", "post-commit")
+      File.write(hook, "#!/bin/sh\ntouch #{project_marker}\n")
+      FileUtils.chmod(0o755, hook)
+    end
+
+    def global_marker = File.join(@root, "global-hook-ran")
+    def project_marker = File.join(@root, "project-hook-ran")
+
+    def red_commit(format)
+      anchor = Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.a.1").ref
+      git(repo, "show", "-s", "--format=#{format}", anchor)
+    end
+
+    it "commits the red step under the pinned identity, with no global hook and only the project's post-commit" do
+      red_step_under_hostile_config
+
+      expect([red_commit("%an|%ae|%cn|%ce"), File.exist?(global_marker), File.exist?(project_marker)])
+        .to eq(["Pinned Local|pinned@example.test|Pinned Local|pinned@example.test", false, true])
+    end
+
+    it "commits the red step unsigned although the global config signs every commit" do
+      red_step_under_hostile_config(signing_left_to_global: true)
+
+      expect(red_commit("%G?")).to eq("N")
+    end
+
     it "runs the red step with the declared preset when the checkout has no Gemfile" do
       ignore_config
       write_epic([issue("a")])

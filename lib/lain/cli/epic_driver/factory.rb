@@ -1850,12 +1850,17 @@ module Lain
         # commit fails by design: a hook that runs the suite would refuse
         # exactly the state this step exists to record.
         def commit(root, record, registered = [])
-          git = Lain::Isolation::WalkedCheckout.of(root, shell_out_factory: @shell_out_factory)
+          git = landing_checkout(root)
           paths = [record.target, *registered]
           committed!(git.run("add", "--", *paths))
           committed!(git.run("commit", "--no-verify", "-q", "-m", message(record.target, record.criteria_digest),
                              "--", *paths))
           git.head.stdout.strip
+        end
+
+        def landing_checkout(root)
+          identity = Lain::Isolation::GitIdentity.lazy(root, shell_out_factory: @shell_out_factory)
+          Lain::Isolation::WalkedCheckout.landing(root, identity:, shell_out_factory: @shell_out_factory)
         end
 
         def committed!(shell)
