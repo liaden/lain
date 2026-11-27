@@ -339,21 +339,19 @@ RSpec.describe Lain::Isolation::Worktree::Handback::Retirement do
     # Built as the epic driver builds it: the project's `isolation` lint, run
     # in the actor's own checkout before the anchor.
     it "carries the actor's checks onto its retirement record" do
-      Dir.mktmpdir("lain-retire-lint") do |logs|
-        log = File.join(logs, "lint.log")
-        settings = Lain::Config::Isolation.from({ "lint" => ["sh", "-c", "pwd > #{log}"] }, path: nil)
-        checks = Lain::Isolation::Checked.configured(base: backend.base, layout: Lain::TestLayout::None, settings:)
-        checked = described_class.over(isolation: backend, journal:, checks:)
-        lease = backend.acquire("worker-6")
-        commit_in(lease.worker_env.cwd, "worker\n", "worker work")
+      lease = backend.acquire("worker-6")
+      here = File.realpath(lease.worker_env.cwd)
+      lint = ["sh", "-c", 'test "$(pwd -P)" = "$1"', "sh", here]
+      settings = Lain::Config::Isolation.from({ "lint" => lint }, path: nil)
+      checks = Lain::Isolation::Checked.configured(base: backend.base, layout: Lain::TestLayout::None, settings:)
+      checked = described_class.over(isolation: backend, journal:, checks:)
+      commit_in(lease.worker_env.cwd, "worker\n", "worker work")
 
-        checked.settled(lease, worker: Lain::Isolation::SelfSync::Unaskable, worker_id: "worker-6")
+      checked.settled(lease, worker: Lain::Isolation::SelfSync::Unaskable, worker_id: "worker-6")
 
-        expect(journal.grep(Lain::Telemetry::Handback).first.checks).to include("outcome" => "passed")
-        expect(File.read(log).strip).to eq(File.realpath(lease.worker_env.cwd))
-      ensure
-        lease&.release
-      end
+      expect(journal.grep(Lain::Telemetry::Handback).first.checks).to include("outcome" => "passed")
+    ensure
+      lease&.release
     end
   end
 end

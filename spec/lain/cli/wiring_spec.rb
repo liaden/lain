@@ -3616,8 +3616,11 @@ RSpec.describe Lain::CLI::Wiring do
           expect(Lain::Skill::RoleSpawn).to have_received(:new).once
         end
 
-        # The child commits while the branch moves under it, so a lint that
-        # ran after the rebase would have logged a different HEAD.
+        # The box hides any log written outside the checkout, so the lint fails itself unless it sees the
+        # child's commit and not the one that moved the branch: a lint run after the rebase would see both.
+        def lint_before_rebase = "test -f work.txt && ! test -e moved.txt"
+
+        # The child commits while the branch moves under it.
         def committing_provider
           Class.new(Lain::Provider::Mock) do
             def complete(request, on_stream_started: nil)
@@ -3642,16 +3645,13 @@ RSpec.describe Lain::CLI::Wiring do
         end
 
         it "runs the configured lint in the child's checkout before its rebase, and journals the checks" do
-          logged = in_throwaway_repo do |repo, state|
-            log = File.join(state, "lint.log")
-            on_feat(repo, config: %(isolation lint: ["sh", "-c", "pwd > #{log}; git rev-parse HEAD >> #{log}"]\n))
+          in_throwaway_repo do |repo, _state|
+            on_feat(repo, config: %(isolation lint: ["sh", "-c", "#{lint_before_rebase}"]\n))
             spawn_dev(wiring_with("worktree"),
                       backend: offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
                                                          mock: committing_provider, root: repo))
-            File.readlines(log, chomp: true)
           end
 
-          expect(logged).to eq([@worktree, @committed])
           expect(handbacks.map(&:sync)).to eq([:synced])
           expect(handbacks.first.checks).to include("outcome" => "passed")
         end

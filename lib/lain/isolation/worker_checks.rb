@@ -20,6 +20,9 @@ module Lain
     # to `retries` times. Each ask is measured by running the checks again,
     # never by what the worker said.
     #
+    # IN THE HOST BOX. A check is the worker's own code, so each command runs in {HostBox} over the checkout: the
+    # home is hidden, the network is off, and the scratch dir sits inside the bound tree.
+    #
     # NO StandardError ESCAPES, for the reason {SelfSync} gives: this runs
     # between a child's answer and its handback.
     class WorkerChecks
@@ -80,15 +83,17 @@ module Lain
       #   linted; empty lints every changed file
       # @param retries [Integer] how many times a failing worker is asked to fix it
       # @param shell_out_factory [#call] builds the subprocess runner
+      # @param box [#wrap] wraps each command; {HostBox.detect} unless a caller says otherwise
       # @raise [ArgumentError] for a negative retries
       def initialize(base:, layout:, check:, lint:, lint_files:, retries:,
-                     shell_out_factory: Shell::Out.public_method(:new))
+                     shell_out_factory: Shell::Out.public_method(:new), box: HostBox.detect)
         @base = base
         @commands = Commands.new(layout:, check:, lint:, lint_files:)
         @retries = Integer(retries)
         raise ArgumentError, "retries must be 0 or more, got #{@retries}" if @retries.negative?
 
         @shell_out_factory = shell_out_factory
+        @box = box
       end
 
       # The sync duck's `worker_id:` names a ref to anchor under, and nothing
@@ -102,7 +107,7 @@ module Lain
         return Result.new(outcome: :skipped, detail: NOTHING_CONFIGURED) if @commands.none?
         return Result.new(outcome: :skipped, detail: NO_CHECKOUT) if path.nil?
 
-        tree = Tree.new(path, base: @base, shell_out_factory: @shell_out_factory)
+        tree = Tree.new(path, base: @base, shell_out_factory: @shell_out_factory, box: @box)
         Run.new(tree:, commands: @commands, worker:, retries: @retries).call
       end
 
@@ -232,8 +237,9 @@ module Lain
         # @return [Array<String>] the untracked files the checks made, now removed
         attr_reader :dir, :swept
 
-        def initialize(dir, base:, shell_out_factory:)
+        def initialize(dir, base:, shell_out_factory:, box:)
           @dir = dir
+          @box = box
           @base = base
           @shell_out_factory = shell_out_factory
           @git = WalkedCheckout.of(dir, shell_out_factory:)
@@ -258,7 +264,8 @@ module Lain
         # @return [Failure, nil] nil when the command passed
         def run(argv)
           shell = Dir.mktmpdir("lain-checks-", @dir) do |scratch|
-            spawn(*argv, environment: Exec.child_env(GitEnv::SCRUB.merge("TMPDIR" => scratch)))
+            boxed = @box.wrap(argv, cwd: @dir, env: Exec.child_env(GitEnv::SCRUB.merge("TMPDIR" => scratch)))
+            spawn(*boxed.argv, environment: boxed.env)
           end
           sweep(untracked)
           Failure.new(argv:, status: shell.exitstatus, output: tail(shell)) unless Shell::Out.ok?(shell)

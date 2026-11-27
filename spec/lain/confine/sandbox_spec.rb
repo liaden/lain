@@ -845,7 +845,7 @@ RSpec.describe Lain::Confine::Sandbox do
     end
 
     def checked_tree
-      Lain::Isolation::WorkerChecks::Tree.new(clone, base: @backend.base,
+      Lain::Isolation::WorkerChecks::Tree.new(clone, base: @backend.base, box: Lain::Isolation::HostBox::EnvOnly,
                                                      shell_out_factory: Lain::Shell::Out.public_method(:new))
     end
 

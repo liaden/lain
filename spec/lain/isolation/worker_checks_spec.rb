@@ -45,7 +45,7 @@ end
 # spec files it is handed.
 RSpec.describe Lain::Isolation::WorkerChecks, :seam do
   subject(:checks) do
-    described_class.new(base:, layout:, check:, lint:, lint_files:, retries:, shell_out_factory: recorder)
+    described_class.new(base:, layout:, check:, lint:, lint_files:, retries:, shell_out_factory: recorder, box:)
   end
 
   around do |example|
@@ -72,6 +72,7 @@ RSpec.describe Lain::Isolation::WorkerChecks, :seam do
   let(:rubocop) { runner("rubocop", 'echo "inspected $*"') }
 
   let(:recorder) { WorkerChecksSpecRecorder.new }
+  let(:box) { Lain::Isolation::HostBox::EnvOnly }
   let(:base) { Lain::Isolation::WorkingBranch.checked_out(repo_root: @repo) }
   let(:backend) { Lain::Isolation::Worktree.new(repo_root: @repo, root: @root, base:) }
   let(:lease) { @lease = backend.acquire("worker-1") }
@@ -405,6 +406,31 @@ RSpec.describe Lain::Isolation::WorkerChecks, :seam do
       expect(File.exist?(File.join(tree, "cache/lint.txt"))).to be(false)
       expect(result.detail).to include("cache/lint.txt")
       expect(File.read(File.join(tree, "README"))).to eq("seed\nmore\n")
+    end
+  end
+
+  describe "inside the host box" do
+    let(:box) { Lain::Isolation::HostBox.detect }
+    let(:check) do
+      runner("rspec", 'test ! -e "$HOME/.ssh" || { echo "ssh visible"; exit 1; }; echo built > made.txt')
+    end
+
+    around do |example|
+      Dir.mktmpdir("lain-checks-home") do |home|
+        FileUtils.mkdir_p(File.join(home, ".ssh"))
+        with_env("HOME" => File.realpath(home)) { example.run }
+      end
+    end
+
+    it "hides the home, lands the check's file in the worker's tree, and sweeps it as before" do
+      skip "bwrap cannot make a user namespace here" unless box.confined?
+      break_foo
+
+      result = run_checks
+
+      expect(result.outcome).to eq(:passed)
+      expect(result.detail).to include("made.txt")
+      expect(File.exist?(File.join(tree, "made.txt"))).to be(false)
     end
   end
 end

@@ -858,8 +858,9 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
     # The project's lint runs in each actor's own checkout before retirement
     # anchors it, and what it found rides the retirement's handback record.
     describe "with an isolation lint" do
-      let(:lint_log) { File.join(paths.filing_dir(root: repo), "lint.log") }
-      let(:lint) { "echo \"$(git log -1 --format=%s)|$(pwd)\" >> #{lint_log}" }
+      let(:lint) do
+        "case \"$(git log -1 --format=%s)|$(pwd -P)\" in \"work for \"*\"|#{worktree_root}/\"*) ;; *) exit 1;; esac"
+      end
       let(:config) do
         Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg, gates: hands_off),
                          isolation: { "lint" => ["sh", "-c", lint] })
@@ -872,11 +873,7 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
 
         result = driven(width: 1, journal:)
 
-        linted = File.readlines(lint_log, chomp: true).map { |line| line.split("|") }
         expect(result.landed.map(&:issue_id)).to eq(%w[a b])
-        expect(linted.map(&:first)).to eq(["work for a", "work for b"])
-        expect(linted.map(&:last)).to all(start_with("#{worktree_root}/"))
-        expect(linted.map(&:last).uniq.size).to eq(2)
         expect(journal.events.grep(Lain::Telemetry::Handback).map { |record| record.checks["outcome"] })
           .to eq(%w[passed passed])
       end
