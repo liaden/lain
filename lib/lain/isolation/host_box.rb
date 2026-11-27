@@ -102,7 +102,6 @@ module Lain
 
         CARGO_SHARED = %w[registry git].freeze
         DEFAULT_LINE = /^default_toolchain\s*=\s*"([^"]+)"/
-        TOOLCHAIN_FILES = %w[rust-toolchain.toml rust-toolchain].freeze
 
         # @param home [String]
         # @param env [Hash]
@@ -122,7 +121,9 @@ module Lain
         # out wherever the checkout or a dir above it has one.
         # @param cwd [String]
         # @return [Hash{String => String}]
-        def default_for(cwd) = @default && !toolchain_file?(cwd) ? { "RUSTUP_TOOLCHAIN" => @default } : {}
+        def default_for(cwd)
+          @default && !Confine::Profile.toolchain_file?(cwd) ? { "RUSTUP_TOOLCHAIN" => @default } : {}
+        end
 
         # @return [Array<String>]
         def binds(_call) = [*ro(File.join(@mise, "installs")), *rustup, *cargo]
@@ -146,10 +147,6 @@ module Lain
         def read_default
           settings = File.join(@rustup, "settings.toml")
           File.file?(settings) ? File.read(settings)[DEFAULT_LINE, 1] : nil
-        end
-
-        def toolchain_file?(cwd)
-          Pathname(cwd).ascend.any? { |dir| TOOLCHAIN_FILES.any? { (dir + _1).file? } }
         end
 
         def cargo_caches

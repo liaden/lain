@@ -8,7 +8,7 @@ module Lain
   module Confine
     Profile = Data.define(:name, :exec_dirs, :exec_files, :read_dirs, :write_dirs, :masks, :tmpfs_bytes, :trace,
                           :connect_ports, :unix_dirs, :sealed, :call_tmpdir, :homes, :hidden, :private_net, :unmasked,
-                          :ignored_configs, :mise_data, :unread)
+                          :ignored_configs, :mise_data, :unread, :toolchain)
 
     # What one call may do: run beneath `exec_dirs` and exactly `exec_files`,
     # read beneath `read_dirs`, write beneath `write_dirs`, and never see
@@ -26,7 +26,8 @@ module Lain
     # so the stages of one pipeline cannot reach each other over it. `unmasked` says a human let the call
     # read the project's secrets, so what it wrote is scanned for them after. `ignored_configs` are the roots
     # whose mise config a granted mise install reads none of, and `mise_data` the dir it installs to. `unread` names
-    # each related directory the call cannot read, with why, which its result's last line says. Both unconfined
+    # each related directory the call cannot read, with why, which its result's last line says. `toolchain` is the
+    # rustup default the call is told by name, since a box withholds the settings file. Both unconfined
     # profiles still run under lain-fence as a reaper, so a stopped call
     # leaves no descendant behind; that covers a call made through a sandbox,
     # and `--confine off` or a box lacking bwrap or Landlock builds none.
@@ -75,6 +76,15 @@ module Lain
       RESOLV_CONF = "/etc/resolv.conf"
       # A test suite that asks whether Landlock is active reads this, and skips itself in silence when it cannot.
       LSM_LIST = "/sys/kernel/security/lsm"
+
+      # The files rustup reads for a project's toolchain, which outrank the default.
+      TOOLCHAIN_FILES = %w[rust-toolchain.toml rust-toolchain].freeze
+
+      # @param cwd [String] absolute
+      # @return [Boolean] whether it or a directory above it holds one, which outranks rustup's default
+      def self.toolchain_file?(cwd)
+        Pathname(cwd).ascend.any? { |dir| TOOLCHAIN_FILES.any? { (dir + _1).file? } }
+      end
 
       # Relative to the root: files a later shell, hook or toolchain run reads
       # and acts on. The lain dir a later session reads is sealed too, at the
@@ -172,15 +182,15 @@ module Lain
       def initialize(name:, trace:, exec_dirs: [], exec_files: [], read_dirs: [], write_dirs: [], masks: [],
                      connect_ports: [], unix_dirs: [], sealed: [], tmpfs_bytes: TMPFS_BYTES, call_tmpdir: nil,
                      homes: [], hidden: [], private_net: false, unmasked: false, ignored_configs: [],
-                     mise_data: nil, unread: {})
+                     mise_data: nil, unread: {}, toolchain: nil)
         grants = { exec_dirs:, exec_files:, read_dirs:, write_dirs:, masks:, unix_dirs:, hidden:, ignored_configs: }
         absolute([*grants.values.flatten, *sealed.map(&:path), *homes.map(&:path), *mise_data])
         raise ArgumentError, "a private network has no host port to connect to" if private_net && connect_ports.any?
 
         super(name:, trace:, tmpfs_bytes:, connect_ports: valid_ports(connect_ports).freeze, sealed: sealed.dup.freeze,
-              call_tmpdir: call_tmpdir&.then(&:-@), homes: homes.dup.freeze, private_net: private_net == true,
-              unmasked: unmasked == true, mise_data: mise_data&.then(&:-@),
-              unread: Profile.settled_unread(unread),
+              call_tmpdir: call_tmpdir&.-@, homes: homes.dup.freeze, private_net: private_net == true,
+              unmasked: unmasked == true, mise_data: mise_data&.-@,
+              unread: Profile.settled_unread(unread), toolchain:,
               **grants.transform_values { |paths| paths.map(&:-@).freeze })
       end
 
@@ -253,8 +263,12 @@ module Lain
       # @return [Hash{String => String, nil}] what the call's env must say for the profile to hold, nil unsetting a
       #   name; none but for a granted mise install
       def env(session = [])
-        return {} if ignored_configs.empty?
+        ignored_configs.empty? ? rustup_env : rustup_env.merge(mise_env_for(session))
+      end
 
+      def rustup_env = toolchain ? { "RUSTUP_TOOLCHAIN" => toolchain } : {}
+
+      def mise_env_for(session)
         own = File.join(call_tmpdir || "/tmp", "mise")
         Profile.mise_env(ignored_configs, session).merge("MISE_STATE_DIR" => File.join(own, "state"),
                                                          "MISE_CONFIG_DIR" => File.join(own, "config"),
@@ -262,6 +276,7 @@ module Lain
                                                          "XDG_CACHE_HOME" => File.join(own, "xdg-cache"),
                                                          "MISE_DATA_DIR" => mise_data)
       end
+      private :rustup_env, :mise_env_for
 
       # Read by mise wherever it starts, so no hook, `[env]` script or template in a config under `roots` runs,
       # and no backend that builds or runs a plugin is used. Every other MISE_ name is unset, since one can trust

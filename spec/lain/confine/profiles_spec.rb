@@ -65,6 +65,41 @@ RSpec.describe Lain::Confine::Profiles do
       expect(profiles.for(request(ruling("rules", rule: "composed_term"), root: nil)).read_dirs.first).to eq(root)
     end
 
+    describe "the default rustup toolchain the session env names", :seam do
+      def toolchain_of(profiles, call = composed) = profiles.for(call).env["RUSTUP_TOOLCHAIN"]
+
+      def named(env)
+        scratch = File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) }
+        described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, env:)
+      end
+
+      it "reaches a reader and a workspace call, which cannot read the settings file that holds it" do
+        profiles = named("RUSTUP_TOOLCHAIN" => "stable-x")
+
+        expect([toolchain_of(profiles), toolchain_of(profiles, request(ruling("auto")))]).to eq(%w[stable-x] * 2)
+      end
+
+      %w[rust-toolchain.toml rust-toolchain].each do |file|
+        it "is left out where the project or a directory above it holds #{file}, which outranks it" do
+          File.write(File.join(@base, file), "[toolchain]\nchannel = \"1.80\"\n")
+
+          expect(toolchain_of(named("RUSTUP_TOOLCHAIN" => "stable-x"))).to be_nil
+        end
+
+        it "is left out where the directory the call runs in holds #{file}, below the root" do
+          sub = File.join(root, "crates", "x").tap { FileUtils.mkdir_p(_1) }
+          File.write(File.join(sub, file), "[toolchain]\nchannel = \"1.80\"\n")
+          there = request(ruling("rules", rule: "composed_term")).with(cwd: sub)
+
+          expect(toolchain_of(named("RUSTUP_TOOLCHAIN" => "stable-x"), there)).to be_nil
+        end
+      end
+
+      it "is not invented where the session env names none" do
+        expect(toolchain_of(named({}))).to be_nil
+      end
+    end
+
     it "traces an abstention that names the reader rule, since only an allow earns the reader profile" do
       barred = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "barred", rule: "composed_term")
       expect(profiles.for(request(barred))).to eq(Lain::Confine::Profile::TRACED)

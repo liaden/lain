@@ -185,7 +185,9 @@ module Lain
       # @raise [NoTmpdir] when the TMPDIR cannot hold the workspace call's own dir
       # @raise [Profile::HomeTmpdir] when the TMPDIR a workspace call would write is home or holds it
       # @raise [Uncontainable] when a contained call needs a private network this box cannot make
-      def for(request) = chosen(request, making: true) || (traceable? ? Profile::TRACED : Profile::NONE)
+      def for(request)
+        chosen(request, making: true)&.then { toolchained(_1, request) } || (traceable? ? Profile::TRACED : Profile::NONE)
+      end
 
       # @param ruling [Approval::Escalation::Ruling]
       # @return [Boolean] whether {#for} would choose a confined profile for it, so a caller asks {#unrunnable} only
@@ -234,6 +236,13 @@ module Lain
       end
 
       def traceable? = @probe.supports?(:trace)
+
+      # A box shows rustup no settings file, so the default it holds is named in the env instead; a toolchain file
+      # at or above the call's cwd outranks that name, as it does in the box's own launch.
+      def toolchained(profile, request)
+        name = @env["RUSTUP_TOOLCHAIN"]
+        name && !Profile.toolchain_file?(request.cwd || root_of(request)) ? profile.with(toolchain: -name) : profile
+      end
 
       def reader(request)
         root = root_of(request)
