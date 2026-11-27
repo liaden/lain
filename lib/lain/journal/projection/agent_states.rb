@@ -27,20 +27,28 @@ module Lain
         #   @return [String, nil] when a stopped child's usage limit resets, ISO 8601
         # @!attribute [r] waits
         #   @return [Array<Waits::Wait>] every open wait that names the agent, for a blocked one
-        Agent = Data.define(:id, :state, :what, :failure, :reset_at, :waits) do
-          def initialize(id:, state:, what:, failure: nil, reset_at: nil, waits: [].freeze) = super
+        # @!attribute [r] iterations
+        #   @return [Integer, nil] the model calls a child had paid for at its last row that said so
+        # @!attribute [r] ceiling
+        #   @return [Integer, nil] the iterations the child may take
+        Agent = Data.define(:id, :state, :what, :failure, :reset_at, :waits, :iterations, :ceiling) do
+          def initialize(id:, state:, what:, failure: nil, reset_at: nil, waits: [].freeze, iterations: nil,
+                         ceiling: nil)
+            super
+          end
         end
 
         # @return [AgentStates]
         def self.unit
-          new({ waits: Waits.unit, base: { ::Lain::AgentStates::MAIN => :idle }, roles: {}, failure: nil, stops: {} })
+          new({ waits: Waits.unit, base: { ::Lain::AgentStates::MAIN => :idle }, roles: {}, failure: nil, stops: {},
+                reach: {} })
         end
 
         # @param record [Telemetry::Journalable, Telemetry::Untyped, ::Lain::AgentStates::Seen]
         # @return [AgentStates]
         def step(record)
           with(waits: waits.step(record), base: advanced(record), roles: named(record), failure: failure_after(record),
-               stops: stops_after(record))
+               stops: stops_after(record), reach: reached(record))
         end
 
         # A wait naming a spawn with no spawn record is not shown as an agent.
@@ -69,20 +77,34 @@ module Lain
 
         def stops = state.fetch(:stops)
 
+        def reach = state.fetch(:reach)
+
         def with(**changes) = self.class.new(state.merge(changes))
 
         def agent(id, resting)
           asked = waits.open_for(id)
-          return Agent.new(id:, state: :blocked, what: asked.first.summary, waits: asked) if asked.any?
-          return stopped_agent(id) if resting == :stopped
+          iterations, ceiling = reach.fetch(id, [])
+          if asked.any?
+            return Agent.new(id:, state: :blocked, what: asked.first.summary, waits: asked, iterations:,
+                             ceiling:)
+          end
+          return stopped_agent(id, iterations, ceiling) if resting == :stopped
 
-          Agent.new(id:, state: resting, what: resting == :done ? roles[id] : nil,
+          Agent.new(id:, state: resting, what: resting == :done ? roles[id] : nil, iterations:, ceiling:,
                     failure: resting == :done && id == ::Lain::AgentStates::MAIN ? failure : nil)
         end
 
-        def stopped_agent(id)
+        def stopped_agent(id, iterations, ceiling)
           why, reset_at = stops.fetch(id)
-          Agent.new(id:, state: :stopped, what: roles[id], failure: why, reset_at:)
+          Agent.new(id:, state: :stopped, what: roles[id], failure: why, reset_at:, iterations:, ceiling:)
+        end
+
+        # The last count and ceiling a spawn's rows told; a row that knows neither leaves what was told.
+        def reached(record)
+          return reach unless record.is_a?(Telemetry::ChildProgress)
+
+          iterations, ceiling = reach.fetch(record.spawn, [])
+          reach.merge(record.spawn => [record.iterations || iterations, record.ceiling || ceiling])
         end
 
         def named(record)

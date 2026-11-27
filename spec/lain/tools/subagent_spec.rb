@@ -2968,17 +2968,26 @@ RSpec.describe Lain::Tools::Subagent do
     describe "reporting a child's progress to the live views" do
       let(:telemetry) { Lain::Channel.new }
 
-      def accounted(first:, second:)
+      def reported(first:, second:)
         path = write("notes.txt", "hello")
         provider = mock(tool_response(["r1", "read_file", { "path" => path }],
                                       usage: Lain::Usage.new(input_tokens: first, output_tokens: 20)),
                         text_response("read", usage: Lain::Usage.new(input_tokens: second, output_tokens: 20)))
         tool = build_subagent(provider:, budget: Lain::Budget.ceilings.with(iterations: 7), telemetry:)
         tool.call({ "prompt" => "read it" }, invocation)
-        telemetry.drain.grep(Lain::Telemetry::ChildProgress).reject { _1.iterations.nil? }
+        telemetry.drain.grep(Lain::Telemetry::ChildProgress)
       end
 
+      def accounted(first:, second:) = reported(first:, second:).select(&:occupancy)
+
       def fill_of(tokens) = Lain::ContextWindow::DEFAULT.occupancy(tokens, model: child_context.model).ratio
+
+      it "carries the ceiling on the dispatch row and on every row after it" do
+        rows = reported(first: 500, second: 800)
+
+        expect(rows.map(&:ceiling).uniq).to eq([7])
+        expect(rows.first.role).not_to be_nil
+      end
 
       it "counts the child's iterations, not its promoted turns: a tool round and an answer are 2" do
         records = accounted(first: 500, second: 800)

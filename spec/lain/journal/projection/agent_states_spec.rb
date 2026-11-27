@@ -31,7 +31,8 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
 
   it "starts with main idle" do
     expect(described_class.unit.agents.map(&:to_h)).to eq([{ id: main, state: :idle, what: nil, failure: nil,
-                                                             reset_at: nil, waits: [] }])
+                                                             reset_at: nil, waits: [], iterations: nil,
+                                                             ceiling: nil }])
   end
 
   it "blocks the child a wait names and not main" do
@@ -39,11 +40,12 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
 
     expect([fold.agents.map(&:to_h), fold.rollup]).to eq(
       [
-        [{ id: main, state: :idle, what: nil, failure: nil, reset_at: nil, waits: [] },
+        [{ id: main, state: :idle, what: nil, failure: nil, reset_at: nil, waits: [], iterations: nil, ceiling: nil },
          { id: child, state: :blocked, what: "rm -rf build", failure: nil, reset_at: nil,
            waits: [Lain::Journal::Projection::Waits::Wait.new(ref: "call_c1", kind: "approval", agent: child,
                                                               summary: "rm -rf build", requester: "reviewer",
-                                                              tool: "bash")] }], :blocked
+                                                              tool: "bash")],
+           iterations: nil, ceiling: nil }], :blocked
       ]
     )
   end
@@ -83,7 +85,7 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
     fold = described_class.over([bare, completion.call(child, "stopped")])
 
     expect(fold.agents.map(&:to_h)).to include({ id: child, state: :done, what: nil, failure: nil, reset_at: nil,
-                                                 waits: [] })
+                                                 waits: [], iterations: nil, ceiling: nil })
   end
 
   it "rolls up blocked over working and done" do
@@ -188,7 +190,7 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
               fold.agents.first.failure])
         .to eq([{ main => :idle, child => :stopped },
                 { id: child, state: :stopped, what: "reviewer", failure: "quota",
-                  reset_at: "2026-11-24T11:00:00Z", waits: [] }, nil])
+                  reset_at: "2026-11-24T11:00:00Z", waits: [], iterations: nil, ceiling: nil }, nil])
     end
 
     it "names only the reason when the provider's words name no window" do
@@ -342,6 +344,46 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
 
     it "ends with main and the child done" do
       expect(described_class.over([*read.call(t2), *read.call(fixture)]).agents.map(&:state)).to eq(%i[done done])
+    end
+  end
+
+  describe "how far a child got" do
+    reading = ->(*records) { described_class.over(records).agents.find { _1.id == child } }
+    ran = lambda do |iterations, ceiling|
+      telemetry::ChildProgress.new(spawn: child, turns: iterations * 2, iterations:, ceiling:)
+    end
+
+    it "reports the iterations and the ceiling of the last row that knew them" do
+      agent = reading.call(spawn_of.call(child), ran.call(0, 25), progress.call(child), ran.call(7, 25),
+                           telemetry::ChildProgress.new(spawn: child, turns: 15, head: digest.call("1")))
+
+      expect([agent.iterations, agent.ceiling]).to eq([7, 25])
+    end
+
+    it "keeps them on a child that has finished" do
+      agent = reading.call(spawn_of.call(child), ran.call(7, 25), completion.call(child, "stopped"))
+
+      expect([agent.state, agent.iterations, agent.ceiling]).to eq([:done, 7, 25])
+    end
+
+    it "keeps them beside what stopped a child" do
+      stop = telemetry::RunInterrupted.new(head: nil, reason: :ceiling, spawn: child)
+      agent = reading.call(spawn_of.call(child), ran.call(7, 25), stop)
+
+      expect([agent.state, agent.failure, agent.iterations, agent.ceiling]).to eq([:stopped, "ceiling", 7, 25])
+    end
+
+    it "reads nothing where no row has told them, and main never has any" do
+      fold = described_class.over([spawn_of.call(child), progress.call(child)]).agents
+
+      expect(fold.map { [_1.iterations, _1.ceiling] }).to eq([[nil, nil], [nil, nil]])
+    end
+
+    it "folds alike read back from a file" do
+      row = JSON.parse(JSON.generate(ran.call(7, 25).to_journal))
+      from_file = telemetry.read(row, strict: false)
+
+      expect(described_class.over([spawn_of.call(child), from_file]).agents.last.iterations).to eq(7)
     end
   end
 

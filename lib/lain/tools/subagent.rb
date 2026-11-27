@@ -378,7 +378,7 @@ module Lain
       end
 
       def launched_over(spawn, prompt, worker_env, record, builder, sleeper:)
-        progress = reporting(spawn, prompt, nil, @announces_as)
+        progress = reporting(spawn, prompt, nil, @announces_as, builder)
         child = record.built(build_child(record.parent, worker_env, task: prompt, progress:, builder:))
         child.launched do |agent, registration, tools, held|
           Actor.new(agent:, registration:, lineage:, parent: record.parent, journal:, answer: @answer, sleeper:,
@@ -464,7 +464,7 @@ module Lain
                                         origin = Isolation::Leases::NO_CUT|
           leased_to_child(worker_env)
           spawn = record.spawned(prompt, resumed: opening.resumed)
-          progress = reporting(spawn, prompt, worker, announced)
+          progress = reporting(spawn, prompt, worker, announced, builder)
           child = build_child(record.parent, worker_env, scope, progress:, task: prompt, builder:, opening:)
           stopped = Stopped.new(label: announced.label, spawn: spawn.digest, head: nil, prompt:, builder:,
                                 announced:, scope:, lease:, parent: EventLog::ChainWriter.correlation_of(record.parent))
@@ -498,8 +498,8 @@ module Lain
       # The live views' half of the same dispatch. It goes out under the lease
       # and after the :spawn, which is what lets the row name both the worker
       # the child's writes land in and the spawn a watcher addresses it by.
-      def reporting(spawn, prompt, worker, announced)
-        Progress.new(spawn: spawn.digest, tee: telemetry)
+      def reporting(spawn, prompt, worker, announced, builder)
+        Progress.new(spawn: spawn.digest, tee: telemetry, ceiling: builder.budget.iterations)
                 .dispatched(who: announced, task: prompt, worker:)
       end
 
@@ -2186,7 +2186,7 @@ module Lain
           spend = Budget::Shared.new
           worker_env = with_lend(worker_env)
           chain = own_chain(parent, progress, opening) { child.timeline }
-          progress.measuring(ceiling: @budget.iterations) { child }
+          progress.measuring { child }
           view = @compaction.call(base: chain.base, worker_env: scope.env_over(worker_env), scope:,
                                   steps: child_steps)
           # Minted afresh for a resumed child too, so what it leased to its own children before a stop is not read back.

@@ -29,7 +29,7 @@ module Lain
         module Null
           def self.watching(observer) = observer
 
-          def self.measuring(**) = self
+          def self.measuring = self
 
           def self.accounted_by(journal) = journal
 
@@ -38,24 +38,23 @@ module Lain
 
         # @param spawn [String] the `:spawn` digest this dispatch's rows hang on
         # @param tee [#<<] the live-view journal, where a fleet reader folds
-        def initialize(spawn:, tee:)
+        # @param ceiling [Integer] the iterations the child may take, known before it is built
+        def initialize(spawn:, tee:, ceiling:)
           @spawn = spawn
           @tee = tee
           @turns = 0
           @iterations = 0
           @child = -> {}
-          @ceiling = nil
+          @ceiling = ceiling
         end
 
         # Where the row's window fill comes from: the child itself, handed as a block because
         # it is built after this and its progress is told from inside its own build.
         #
-        # @param ceiling [Integer] the iterations the child may take
         # @yieldreturn [#occupancy] the child agent
         # @return [self]
-        def measuring(ceiling:, &child)
+        def measuring(&child)
           @child = child
-          @ceiling = ceiling
           self
         end
 
@@ -69,9 +68,7 @@ module Lain
         # @return [self]
         def paid
           @iterations += 1
-          @tee << Telemetry::ChildProgress.new(spawn: @spawn, turns: @turns, iterations: @iterations,
-                                               occupancy: fill, ceiling: @ceiling)
-          self
+          tell(turns: @turns, occupancy: fill)
         end
 
         # The standing half of the row, written once as the child is
@@ -83,9 +80,7 @@ module Lain
         #   minted
         # @return [self]
         def dispatched(who:, task:, worker:)
-          @tee << Telemetry::ChildProgress.new(spawn: @spawn, label: who.label, role: who.role || who.name,
-                                               skill: who.skill, task_line: task, worker:, turns: @turns)
-          self
+          tell(label: who.label, role: who.role || who.name, skill: who.skill, task_line: task, worker:, turns: @turns)
         end
 
         # The child's turn observer, wrapped: every turn promoted to the record
@@ -97,11 +92,16 @@ module Lain
           lambda do |turn|
             observer.call(turn)
             @turns += 1
-            @tee << Telemetry::ChildProgress.new(spawn: @spawn, turns: @turns, head: turn.digest)
+            tell(turns: @turns, head: turn.digest)
           end
         end
 
         private
+
+        def tell(**fields)
+          @tee << Telemetry::ChildProgress.new(spawn: @spawn, iterations: @iterations, ceiling: @ceiling, **fields)
+          self
+        end
 
         # A window the book cannot size leaves the fill out rather than costing the child its turn.
         def fill
