@@ -123,7 +123,8 @@ RSpec.describe Lain::Memory::Writes do
       let(:uses) { [use, use_of("tu_t")] }
       let(:bounded) do
         calls = %w[tu_s tu_t].map { |id| Lain::Tool::RoundBudget::Call.new(id:, tool:) }
-        Lain::Tool::RoundBudget.dedup_only.for(head: nil).call([journaled, journal("tu_t")], calls)
+        room = Lain::Tool::Room.new(window: 32_768, usage: Lain::Usage.zero, ceiling: 16_384)
+        Lain::Tool::RoundBudget.window.for(head: nil) { room }.call([journaled, journal("tu_t")], calls)
       end
 
       it "yields the written item for both calls" do

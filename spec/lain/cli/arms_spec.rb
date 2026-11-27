@@ -20,19 +20,8 @@ RSpec.describe Lain::CLI::Arms do
       expect(described_class::CONFINE.last).to eq(:workspace)
     end
 
-    it "turns each default-on arm off when its flag says off" do
-      expect(described_class.from({ confine: "off", tripwire: "off", round_budget: "off", round_dedup: "off" }))
-        .to eq(described_class::OFF)
-    end
-
-    it "budgets a tool round by the window unless told otherwise" do
-      expect(described_class.from({}).round_budget).to eq(:window)
-      expect(described_class.from({ round_budget: "static" }).round_budget).to eq(:static)
-    end
-
-    it "refuses a round_budget value outside the set, naming the flag and the allowed values" do
-      expect { described_class.from({ round_budget: "huge" }) }
-        .to raise_error(described_class::Unknown, /--round-budget.*huge.*off, static, window/)
+    it "turns the confine arm off when its flag says off, and the tripwire stays observing" do
+      expect(described_class.from({ confine: "off" })).to eq(described_class::OFF)
     end
 
     it "refuses a confine value outside the set, naming the allowed values" do
@@ -42,7 +31,12 @@ RSpec.describe Lain::CLI::Arms do
 
     it "takes stop as the tripwire arm stronger than observe" do
       expect(described_class.from({ tripwire: "stop" }).tripwire).to eq(:stop)
-      expect(described_class::TRIPWIRE).to eq(%i[off observe stop])
+      expect(described_class::TRIPWIRE).to eq(%i[observe stop])
+    end
+
+    it "refuses a tripwire of off, naming observe and stop" do
+      expect { described_class.from({ tripwire: "off" }) }
+        .to raise_error(described_class::Unknown, /--tripwire.*off.*observe, stop/)
     end
 
     it "refuses an unknown judge_facts and an unknown tripwire" do
@@ -59,61 +53,34 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "takes an unset arm from the arms it is laid over, and a typed one wins" do
-      recorded = described_class.new(confine: :classes, judge_facts: :facts, tripwire: :off, round_budget: :static,
-                                     round_dedup: :on, judge_denials: :breaker)
+      recorded = described_class.new(confine: :classes, judge_facts: :facts, tripwire: :stop, judge_denials: :breaker)
 
       expect(described_class.from({}, recorded)).to eq(recorded)
       expect(described_class.from({ confine: "off" }, recorded))
-        .to eq(described_class.new(confine: :off, judge_facts: :facts, tripwire: :off, round_budget: :static,
-                                   round_dedup: :on, judge_denials: :breaker))
+        .to eq(described_class.new(confine: :off, judge_facts: :facts, tripwire: :stop, judge_denials: :breaker))
     end
   end
 
-  describe "the round_dedup arm" do
-    it "is on by default, off by flag, and refuses a value outside its set" do
-      expect(described_class.from({}).round_dedup).to eq(:on)
-      expect(described_class.from({ round_dedup: "off" }).round_dedup).to eq(:off)
-      expect { described_class.from({ round_dedup: "maybe" }) }.to raise_error(described_class::Unknown, /round.dedup/)
-    end
-
-    it "reads a header without the key as off, whatever the budget" do
-      expect(described_class.from_header({ "arms" => { "round_budget" => "window" } }).round_dedup).to eq(:off)
-      expect(described_class.from_header({ "arms" => { "round_budget" => "window",
-                                                       "round_dedup" => "on" } }).round_dedup)
-        .to eq(:on)
-    end
-
-    it "makes a budget of off a dedup-only policy, and both off the unbounded one" do
-      records = []
-      blocks = [{ "content" => "x" }, { "content" => "x" }]
-      calls = %w[a b].map { |id| Lain::Tool::RoundBudget::Call.new(id:, tool: Lain::Tools::ReadFile.new) }
-      described_class.from({ round_budget: "off" }).round_budget_policy.for(head: "h") { raise "room" }
-                     .call(blocks, calls) { |record| records << record }
-      expect(records.first.deduplicated).to eq(["b"])
-      expect(described_class.from({ round_budget: "off", round_dedup: "off" }).round_budget_policy)
-        .to be(Lain::Tool::RoundBudget::NONE)
-    end
-
-    it "delivers a repeat whole under a budget when dedup is off" do
-      records = []
-      blocks = [{ "content" => "x" }, { "content" => "x" }]
-      calls = %w[a b].map { |id| Lain::Tool::RoundBudget::Call.new(id:, tool: Lain::Tools::ReadFile.new) }
-      room = Lain::Tool::Room.new(window: 32_768, usage: Lain::Usage.zero, ceiling: 16_384)
-      delivered = described_class.from({ round_budget: "window", round_dedup: "off" }).round_budget_policy
-                                 .for(head: "h") { room }.call(blocks, calls) { |record| records << record }
-
-      expect(delivered).to eq(blocks)
-      expect(records).to be_empty
-    end
-
-    it "names a dedup turned off as weaker than the default, and a static budget as different" do
-      expect(described_class.from({ round_dedup: "off", round_budget: "static" }).differs_from_default)
-        .to contain_exactly(:round_dedup, :round_budget)
-      expect(described_class::DEFAULT.differs_from_default).to be_empty
-    end
-
+  describe "differs_from_default" do
     it "names a reader confine as weaker than the workspace default" do
       expect(described_class.from({ confine: "reader" }).differs_from_default).to eq([:confine])
+    end
+  end
+
+  describe "the retired round budget and round dedup arms" do
+    it "are no arm: no member, no set, no flag value, no header key, no policy builder" do
+      expect(described_class.members).not_to include(:round_budget, :round_dedup)
+      expect(described_class::SETS).not_to include(:round_budget, :round_dedup)
+      expect(%i[ROUND_BUDGET ROUND_DEDUP].map { described_class.const_defined?(_1) }).to eq([false, false])
+      expect(described_class.from({}).to_header.keys).not_to include("round_budget", "round_dedup")
+      expect(described_class.from({}).respond_to?(:round_budget_policy)).to be(false)
+    end
+
+    it "are ignored in an old header rather than read back" do
+      header = { "arms" => { "round_budget" => "static", "round_dedup" => "on", "confine" => "reader" } }
+
+      expect(described_class.from_header(header).to_h).to eq(confine: :reader, judge_facts: :off, tripwire: :observe,
+                                                             judge_denials: :off)
     end
   end
 
@@ -132,18 +99,12 @@ RSpec.describe Lain::CLI::Arms do
       header = { "arms" => { "confine" => "reader", "tripwire" => "observe" } }
 
       expect(described_class.from_header(header))
-        .to eq(described_class.new(confine: :reader, judge_facts: :off, tripwire: :observe, round_budget: :off,
-                                   round_dedup: :off, judge_denials: :off))
+        .to eq(described_class.new(confine: :reader, judge_facts: :off, tripwire: :observe, judge_denials: :off))
     end
 
-    it "reads a recorded round budget back" do
-      expect(described_class.from_header({ "arms" => { "round_budget" => "static" } }).round_budget).to eq(:static)
-    end
-
-    it "reads an arm the header left out as off, and a header with no arms as every arm off" do
+    it "reads an arm the header left out as off, and a header with no arms as OFF" do
       expect(described_class.from_header({ "arms" => { "confine" => "classes" } }))
-        .to eq(described_class.new(confine: :classes, judge_facts: :off, tripwire: :off, round_budget: :off,
-                                   round_dedup: :off, judge_denials: :off))
+        .to eq(described_class.new(confine: :classes, judge_facts: :off, tripwire: :observe, judge_denials: :off))
       expect(described_class.from_header({ "model" => "qwen3:4b" })).to eq(described_class::OFF)
     end
 
@@ -158,8 +119,8 @@ RSpec.describe Lain::CLI::Arms do
       arms = described_class::DEFAULT
 
       expect([arms.workspace?, arms.sandboxed?, arms.classes?]).to eq([true, true, true])
-      expect([arms.tripwire_stops?, arms.tripwire_off?, arms.judge_facts?, arms.judge_requests?])
-        .to eq([false, false, false, false])
+      expect([arms.tripwire_stops?, arms.judge_facts?, arms.judge_requests?])
+        .to eq([false, false, false])
     end
 
     it "read an unset arm as off" do
@@ -167,7 +128,6 @@ RSpec.describe Lain::CLI::Arms do
 
       expect([arms.workspace?, arms.sandboxed?, arms.classes?, arms.tripwire_stops?, arms.judge_facts?,
               arms.judge_requests?]).to all(be(false))
-      expect(arms.tripwire_off?).to be(true)
     end
 
     it "tell the stronger values from the weaker ones" do
@@ -180,28 +140,26 @@ RSpec.describe Lain::CLI::Arms do
   end
 
   describe "OFF and UNSET" do
-    it "set every arm named in SETS to off and to nil" do
-      expect(described_class::OFF.to_h.values).to all(eq(:off))
+    it "set every arm named in SETS to its weakest value and to nil" do
+      expect(described_class::OFF.to_h).to eq(described_class::SETS.transform_values(&:first))
       expect(described_class::UNSET.to_h.values).to all(be_nil)
       expect(described_class::OFF.to_h.keys).to eq(described_class::SETS.keys)
     end
   end
 
   describe "#to_header" do
-    it "writes only round_dedup when every arm is off, and nothing when none was set" do
-      expect(described_class::OFF.to_header).to eq("round_dedup" => "off")
+    it "writes only the tripwire when the confine arm is off, and nothing when none was set" do
+      expect(described_class::OFF.to_header).to eq("tripwire" => "observe")
       expect(described_class::UNSET.to_header).to eq({})
     end
 
-    it "records the 4 default-on arms a plain launch runs" do
-      expect(described_class.from({}).to_header)
-        .to eq("confine" => "workspace", "tripwire" => "observe", "round_budget" => "window", "round_dedup" => "on")
+    it "records the 2 default-on arms a plain launch runs" do
+      expect(described_class.from({}).to_header).to eq("confine" => "workspace", "tripwire" => "observe")
     end
 
     it "names only the arms that are on, as strings" do
-      expect(described_class.from({ confine: "reader", tripwire: "off", round_budget: "off",
-                                    round_dedup: "off" }).to_header)
-        .to eq("confine" => "reader", "round_dedup" => "off")
+      expect(described_class.from({ confine: "reader", tripwire: "stop" }).to_header)
+        .to eq("confine" => "reader", "tripwire" => "stop")
     end
   end
 end

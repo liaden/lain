@@ -146,11 +146,11 @@ RSpec.describe Lain::SessionRecord::Scribe do
     expect(of_type("session").first).to include("summarizer" => { "provider" => "ollama", "model" => "qwen3:4b" })
   end
 
-  it "names round_budget and round_dedup in the header of a default launch" do
+  it "names the confine and tripwire arms in the header of a default launch" do
     arms = Lain::CLI::Arms.from({}).to_header
     described_class.new(journal:, context:, toolset:, workspace:, sections: sections(arms:))
 
-    expect(of_type("session").first.fetch("arms")).to include("round_budget" => "window", "round_dedup" => "on")
+    expect(of_type("session").first.fetch("arms")).to eq("confine" => "workspace", "tripwire" => "observe")
   end
 
   it "writes no arms key when every arm is off" do

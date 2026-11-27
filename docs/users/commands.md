@@ -48,8 +48,6 @@ lain --fork 20260725-1a2b@blake3:9f3c  # branch a recorded session at a digest
 | `--provider` | `anthropic` | `anthropic`, `ollama`, or `ollama-cloud`. |
 | `--model` | the provider's own | Model id. Free-form string, not validated against a list. |
 | `--api-base` | Ollama's localhost | Overrides the Ollama base URL, for whichever of the chat and the summarizer is on Ollama (see [Compaction](#compaction-flags)). |
-| `--round-budget` | `window` | What one tool round's results may cost together. `window` holds them to the context window left after the turn that made the calls, its reply and the reserve for the next reply; `static` to a fixed byte cap of 2 results' worth; `off` sets no round limit. The session header records it, and a resume runs under the recorded arm and says so when it is weaker than a fresh chat's. |
-| `--round-dedup` | `on` | Answers a repeated tool result by naming the first call that returned it, whatever the round budget. `off` delivers repeats whole. With `--round-budget off` and this `off`, a round is unbounded. The session header records it. |
 | `--max-tokens` | the model's own | Per model turn. Unset, the ceiling comes from the model; a typed value overrides it and survives a resume. See [Token ceiling](#token-ceiling). |
 | `--secret-oracle` | `off` | `off`, `local` or `cloud`: a model that answers parked reads of gated paths, never shown the contents. `cloud` needs `--gateway`. See [Secret oracle, gateway and egress](#secret-oracle-gateway-and-egress). |
 | `--secret-oracle-model NAME` | `qwen3:4b` for `local`; none for `cloud` | The secret oracle's model. Required with `--secret-oracle cloud`. The local tier refuses a cloud model name, in any case. |

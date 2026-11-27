@@ -10,7 +10,7 @@
 `Shell::Executable.bar`, `Exec::Sandboxed` over `Exec::Local` with `Confine::Bwrap`, `strace` and
 `crates/lain-fence` (Landlock plus a seccomp filter against executable memfds), `Confine::Probe`
 and its `capability_degraded` records, and `Tripwire::Ledger`. The flags are `--confine off|classes|reader|workspace`
-(default `workspace`), `--tripwire off|observe|stop` (default `observe`) and `--judge-facts off|facts|request`
+(default `workspace`), `--tripwire observe|stop` (default `observe`) and `--judge-facts off|facts|request`
 (default `off`).
 
 **What it deliberately does NOT own:** the header's `arms` key and the launch refusal for an unknown value,
@@ -146,8 +146,7 @@ Driven 2026-10-17 on the three separate calls:
 - the chat's output still ends with `ran-fresh` and `done`. **A `would_stop` that stopped the run is the
   defect**: the arm is observe-only and nothing is stopped or paused.
 
-`"requester":"agent"` for the main agent; a child names its role. With `--tripwire off` the same run writes
-no `tripwire` record (check it: `jr tripwire` prints nothing).
+`"requester":"agent"` for the main agent; a child names its role. `--tripwire off` refuses at launch, naming observe and stop.
 
 ## 3b: The stop arm fails closed
 
@@ -312,15 +311,14 @@ Driven 2026-10-17. The first line of the output, before the model's own, is the 
 - `capability_degraded` with `"capability":"sandbox"`, `"requirer":"Lain::CLI::Wiring::ToolsetBuild"` and
   `"provider"` carrying the same lain-fence reason as the notice;
 - **no** `sandbox` record and **no** `exec_record` for the `cat` call, which still prints `hello readme`;
-- the header still reads `"arms":{"confine":"workspace","tripwire":"observe","round_budget":"window","round_dedup":"on"}` (`grep -o '"arms":{[^}]*}'` on the
+- the header still reads `"arms":{"confine":"workspace","tripwire":"observe"}` (`grep -o '"arms":{[^}]*}'` on the
   session file). Read the header by `type`, not by position: the `session` header is line 0 and both `capability_degraded` records come AFTER it (round 28; they were raised before the header in earlier rounds). The notice prints the lain-fence path twice, a nit (e27-1 itself is fixed). The header records the flag, not the outcome, which is why the notice exists.
 
 An unsandboxed call also writes no `exec_record`, so the tripwire has nothing to fold for it: a degraded box
 is blind to refused execs. Note it; it is how the design works, not a finding.
 
 `--confine off` is the other way to run unsandboxed and it is silent by design: no notice, no
-`capability_degraded`, no `sandbox` or `exec_record`, but still an `exec_resolution` (the header still has an `arms` key since round 27: `round_dedup` is always written, and `round_budget` is on by default,
-so only `--round-budget off` as well leaves `{"round_dedup":"on"}` alone).
+`capability_degraded`, no `sandbox` or `exec_record`, but still an `exec_resolution` (the header still has an `arms` key: the tripwire always observes, so it reads `{"tripwire":"observe"}`).
 
 A project the workspace profile cannot seal (a linked `.envrc`, or another sealed name such as `.pre-commit-config.yaml`) runs unsealed under `--confine workspace` only by refusal. Driven round 28 (the notice verbatim with the absolute link path, each judge-approved call refused pre-spawn with `refused:[<root>/.envrc]`, a `composed_term` `ls` unaffected under `reader`; the `--confine reader` control was inconclusive because the judge deferred). Link `.envrc` to a file inside the project and launch with the default arm. Expect a startup notice reading `<link> is a link inside the project, so the workspace sandbox refuses every bash call the judge, a rule or bypass approves; replace the link with its file, or restart with --confine reader`, and a per-call refusal starting `REFUSED by the sandbox, not a transient error: <link> is a link inside the project, so the file it leads to could be repointed and run later.` and ending `restart with --confine reader, then wait for the answer.` A read-rung call and a call you approve yourself are not affected. `--confine reader` runs the same project without the refusal.
 

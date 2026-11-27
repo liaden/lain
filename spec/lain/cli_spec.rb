@@ -293,7 +293,7 @@ RSpec.describe LainCLI do
       end
     end
 
-    %w[off observe].each do |arm|
+    %w[observe stop].each do |arm|
       it "keeps the guarded tool stack under --tripwire #{arm}" do
         expect(wired_tool_stack(arm).map(&:class)).to eq(guarded)
       end
@@ -376,7 +376,7 @@ RSpec.describe LainCLI do
   # docker example means the same thing on a box that HAS docker -- where the
   # unguarded version would resolve, construct a chat, and park on a terminal.
   describe "the arm flags' help text" do
-    %i[confine judge_facts judge_denials tripwire round_budget round_dedup].each do |arm|
+    %i[confine judge_facts judge_denials tripwire].each do |arm|
       it "states --#{arm.to_s.tr("_", "-")}'s default as Arms::DEFAULT holds it" do
         expect(described_class.commands.fetch("chat").options.fetch(arm).description)
           .to include("default #{Lain::CLI::Arms::DEFAULT.public_send(arm)}")
@@ -656,6 +656,27 @@ RSpec.describe LainCLI do
         .to output(/--auto-approve/).to_stderr
         .and raise_error(SystemExit) { |error| expect(error.status).not_to eq(0) }
       expect(Lain::CLI::ChatLaunch).not_to have_received(:new)
+    end
+  end
+
+  describe "the removed --round-budget and --round-dedup flags" do
+    [%w[--round-budget off], %w[--round-dedup off]].each do |argv|
+      it "refuses #{argv.first} by name, and opens no session" do
+        allow(Lain::CLI::ChatLaunch).to receive(:new)
+
+        expect { described_class.start(["chat", *argv]) }
+          .to output(/#{argv.first}/).to_stderr
+          .and raise_error(SystemExit) { |error| expect(error.status).not_to eq(0) }
+        expect(Lain::CLI::ChatLaunch).not_to have_received(:new)
+      end
+    end
+
+    it "refuses --tripwire off, naming observe and stop" do
+      expect(Lain::CLI::ChatLaunch).not_to receive(:new)
+
+      expect { described_class.start(%w[chat --tripwire off]) }
+        .to output(/--tripwire.*off.*observe, stop/).to_stderr
+        .and raise_error(SystemExit) { |error| expect(error.status).not_to eq(0) }
     end
   end
 

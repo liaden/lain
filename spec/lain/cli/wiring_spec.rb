@@ -447,16 +447,14 @@ RSpec.describe Lain::CLI::Wiring do
 
       it "holds the arms that are on" do
         expect(header_of(armed)).to include("arms" => { "confine" => "reader", "judge_facts" => "facts",
-                                                        "tripwire" => "observe", "round_budget" => "window",
-                                                        "round_dedup" => "on" })
+                                                        "tripwire" => "observe" })
       end
 
-      it "holds the 4 default-on arms when no arm flag is typed" do
+      it "holds the 2 default-on arms when no arm flag is typed" do
         plain = new_wiring(options: { grace: 5 }, chronicle:, status_feed:)
 
         expect(header_of(plain))
-          .to include("arms" => { "confine" => "workspace", "tripwire" => "observe", "round_budget" => "window",
-                                  "round_dedup" => "on" })
+          .to include("arms" => { "confine" => "workspace", "tripwire" => "observe" })
       end
 
       describe "its provenance" do
@@ -551,12 +549,10 @@ RSpec.describe Lain::CLI::Wiring do
         end
       end
 
-      it "holds only round_dedup off when every arm is off" do
-        off = new_wiring(options: { grace: 5, confine: "off", tripwire: "off", round_budget: "off",
-                                    round_dedup: "off" },
-                         chronicle:, status_feed:)
+      it "holds only the tripwire when the confine arm is off" do
+        off = new_wiring(options: { grace: 5, confine: "off" }, chronicle:, status_feed:)
 
-        expect(header_of(off)).to include("arms" => { "round_dedup" => "off" })
+        expect(header_of(off)).to include("arms" => { "tripwire" => "observe" })
       end
 
       context "with configured middleware" do
@@ -1135,8 +1131,12 @@ RSpec.describe Lain::CLI::Wiring do
           .to include("requester" => "agent", "signal" => "remembered_reask", "stop" => "none")
       end
 
-      it "keeps no ledger when the arm is off" do
-        expect(remembered_deny_after_wiring(tripwire: "off")).to be_empty
+      it "folds it with no flag typed, as the default arm does" do
+        expect(remembered_deny_after_wiring({}).sole).to include("signal" => "remembered_reask", "stop" => "none")
+      end
+
+      it "folds it under stop too" do
+        expect(remembered_deny_after_wiring(tripwire: "stop").sole).to include("signal" => "remembered_reask")
       end
     end
 
@@ -3774,18 +3774,6 @@ RSpec.describe Lain::CLI::Wiring do
 
     it "gives a plain chat's main agent the window round budget", :seam do
       expect(round_budget_basis(options: {})).to eq(["window"])
-    end
-
-    it "gives the main agent the static round budget when asked", :seam do
-      expect(round_budget_basis(options: { round_budget: "static" })).to eq(["static"])
-    end
-
-    it "gives the main agent only deduplication when the budget is off", :seam do
-      expect(round_budget_basis(options: { round_budget: "off" })).to eq(["dedup"])
-    end
-
-    it "gives the main agent no round budget when both arms are off", :seam do
-      expect(round_budget_basis(options: { round_budget: "off", round_dedup: "off" })).to eq([])
     end
 
     # The quit is the last thing that could give a plan-scope spike back: one

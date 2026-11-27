@@ -123,8 +123,8 @@ module Lain
         # @param paths [Paths] resolves the sessions directory a resume chains through
         # @param project [Project] the chat's own, whose directories hold the sessions
         # @param resumed [Resume::Result, nil] nil for a fresh chat
-        # @param arms [Arms] under `tripwire: :observe` or `:stop` a {Tripwire::Ledger} folds the journal too,
-        #   and under `:stop` it trips the {Tripwire::Stops} the observers hold
+        # @param arms [Arms] a {Tripwire::Ledger} always folds the journal too, and under `tripwire: :stop`
+        #   it trips the {Tripwire::Stops} the observers hold
         # @param say [#call] shows a line in the chat while it runs
         # @param clock [#call] answers the epoch seconds each record reaches the ledger at
         # @return [Observers]
@@ -133,12 +133,10 @@ module Lain
           new(fresh: lineage_fresh(paths, project, resumed, chronicle.durable_journal),
               unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say)).tap do |observers|
             observers.register(chronicle)
-            unless arms.tripwire_off?
-              ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:, fresh: observers.fresh,
-                                            home: paths.home, execs: Confine::ExecRules.project(project.root),
-                                            hidden: Confine::Profile.hidden(paths.home))
-              chronicle.observe(Clocked.new(ledger, clock))
-            end
+            ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:, fresh: observers.fresh,
+                                          home: paths.home, execs: Confine::ExecRules.project(project.root),
+                                          hidden: Confine::Profile.hidden(paths.home))
+            chronicle.observe(Clocked.new(ledger, clock))
           end
         end
 

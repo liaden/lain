@@ -143,8 +143,7 @@ module Lain
             "(pass #{Arms.flag(arm)} #{default} to run it)"
         end
 
-        # A header writes only the arms that are on, so an off arm was never recorded as off,
-        # except round_dedup, which is always written.
+        # A header writes only the arms that are on, so an off arm was never recorded as off.
         def as_recorded(arm, value)
           value == :off ? "without #{Arms.flag(arm)} (off)" : "with #{Arms.flag(arm)} #{value}"
         end

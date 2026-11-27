@@ -374,19 +374,11 @@ RSpec.describe "qa-lain bench arms" do
       expect(kwargs).to include(attempts: 1, subset_of: nil)
     end
 
-    it "records confine off and tripwire off when no arm flag is given" do
+    it "records confine off and tripwire observe when no arm flag is given" do
       run("arms", "suite/tasks.yml")
 
-      expect(kwargs.fetch(:arms)).to have_attributes(confine: :off, tripwire: :off)
-      expect(kwargs.fetch(:arms).to_header).to eq("round_dedup" => "off")
-    end
-
-    it "runs its agents with no round budget, so the run_arms record holds none" do
-      run("arms", "suite/tasks.yml")
-
-      expect(kwargs.fetch(:arms).round_budget).to eq(:off)
-      expect(kwargs.fetch(:arms)).to have_attributes(round_dedup: :off)
-      expect(kwargs.fetch(:arms).to_header).to eq("round_dedup" => "off")
+      expect(kwargs.fetch(:arms)).to have_attributes(confine: :off, tripwire: :observe)
+      expect(kwargs.fetch(:arms).to_header).to eq("tripwire" => "observe")
     end
 
     it "hands the entry point the arms it was started with" do
@@ -408,7 +400,7 @@ RSpec.describe "qa-lain bench arms" do
       expect(calls).to be_empty
     end
 
-    it "accepts --confine off, and hands the entry point every arm off" do
+    it "accepts --confine off, and hands the entry point the weakest arms" do
       run("arms", "suite/tasks.yml", "--confine", "off")
 
       expect(kwargs.fetch(:arms)).to eq(Lain::CLI::Arms::OFF)

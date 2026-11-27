@@ -1026,15 +1026,12 @@ RSpec.describe Lain::Agent::ToolRunner do
                           round_budget:, room:, head:, journal:)
     end
 
-    it "journals the head of the turn that made the calls under every policy, the dedup-only one included" do
-      [Lain::Tool::RoundBudget.window, Lain::Tool::RoundBudget.dedup_only].each do |policy|
-        journal.clear
-        runner = bounded_runner(reader("one", "a" * 40), reader("again", "a" * 40), round_budget: policy)
+    it "journals the head of the turn that made the calls" do
+      runner = bounded_runner(reader("one", "a" * 40), reader("again", "a" * 40))
 
-        runner.run(tool_response(["tu_1", "one", {}], ["tu_2", "again", {}]), context: nil)
+      runner.run(tool_response(["tu_1", "one", {}], ["tu_2", "again", {}]), context: nil)
 
-        expect(journal.map(&:head)).to eq(["blake3:asked"])
-      end
+      expect(journal.map(&:head)).to eq(["blake3:asked"])
     end
 
     it "holds the round's results to the budget the policy builds from the room, and journals it" do
@@ -1067,7 +1064,7 @@ RSpec.describe Lain::Agent::ToolRunner do
 
     it "observes the results the model is sent" do
       observer = ToolRunnerSpecSupport::RecordingObserver.new
-      runner = described_class.new(handler: Lain::Effect::Handler::Live.new, round_budget: Lain::Tool::RoundBudget.static,
+      runner = described_class.new(handler: Lain::Effect::Handler::Live.new, round_budget: Lain::Tool::RoundBudget.window,
                                    toolset: Lain::Toolset.new([reader("one", "a" * 40_000)]), room:, observer:)
 
       runner.run(tool_response(["tu_1", "one", {}]), context: nil)

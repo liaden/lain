@@ -964,7 +964,7 @@ window / 8), window / 2)`, the one figure `Compaction::Need` and `Review::Critiq
 compaction trigger and the round agree on every window. `Agent::ToolRunner` applies it in call order, a torn round included. A repeated result is
 answered "same result as call <id>" when that is shorter, a rerunnable read past the budget is an
 error result (so it does not count as read), and when anything was shortened a `round_bounded`
-record names the turn and what was delivered, deduplicated and withheld.
+record names the turn and what was delivered, deduplicated and withheld. A chat always runs the window policy with dedup on; `--round-budget` and `--round-dedup` no longer exist.
 
 `Tool::Input` (`lib/lain/tool/input.rb`) is ActiveModel: one field declaration yields both the
 JSON Schema the model sees and the local validation, so they cannot diverge, and coercion is
@@ -1210,15 +1210,13 @@ The arms, recorded in the session header's `arms` key when on (`CLI::Arms`):
 | Flag | Values | Default | Switches |
 |---|---|---|---|
 | `--confine` | `off`, `classes`, `reader`, `workspace` | `workspace` | `classes`: the class table. `reader`: the table plus the sandbox. `workspace`: the sandbox with the workspace switch on |
-| `--tripwire` | `off`, `observe`, `stop` | `observe` | the ledger; `stop` adds the stops |
+| `--tripwire` | `observe`, `stop` | `observe` | the ledger, always attached; `stop` adds the stops |
 | `--judge-facts` | `off`, `facts`, `request` | `off` | facts and the bar; `request` adds the human's last line |
-| `--round-budget` | `off`, `static`, `window` | `window` | the per-round budget, fixed or sized from the window |
-| `--round-dedup` | `off`, `on` | `on` | drops a repeated call within a round |
 | `--judge-denials` | `off`, `escalate_only`, `breaker` | `off` | what the judge's denials do; `breaker` trips `Approval::DenialBreaker` |
 
 `Arms::SETS` is the one table of arms and values; `OFF` and `UNSET` derive from it, and callers ask predicates (`workspace?`, `sandboxed?`, `tripwire_stops?`, `judge_requests?`) rather than compare values.
 
-`qa-lain bench arms` defaults `--confine` to `off` (it takes `off`, `reader` or `workspace`) and always runs `--tripwire off`.
+`qa-lain bench arms` defaults `--confine` to `off` (it takes `off`, `reader` or `workspace`) and runs no tripwire: the bench builds no ledger, so its `run_arms` record leaves the key out.
 Resolution and the env scrub are not arms: they run in every session.
 
 **Per-call gates run once per round or once per change, not once per call.** A `Tool` answers `side_effects?` (true unless it says

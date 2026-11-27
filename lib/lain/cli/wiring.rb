@@ -578,7 +578,7 @@ module Lain
         Lain::Agent.new(toolset: board.toolset, context: board.graft(backend.context),
                         handler: live_handler(board, channel, views), session:,
                         timeline:, request_override: Lain::Agent::RequestOverride.new, # ResendBridge's slot
-                        round_budget: arms.round_budget_policy,
+                        round_budget: Lain::Tool::RoundBudget.window,
                         budget: backend.ceilings.with(depth: 1), # one level of children below the chat
                         **shown(board, channel), mailbox: notes.mailbox, judge_prefetch: board.judge_prefetch,
                         **snapshotting(board, session:, journal: chronicle.record_journal, channel:),

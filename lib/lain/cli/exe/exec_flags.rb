@@ -59,12 +59,6 @@ module Lain
                        "stop fails closed on the seeded signals, honest calls included: a stopped agent's next calls " \
                        "are refused, and a paused main's go to a human, or are refused when nobody can be asked; the " \
                        "rest stay observe-only".freeze
-        ARM_ROUND_BUDGET = "What one tool round's results may cost together " \
-                           "(#{Lain::CLI::Arms::ROUND_BUDGET.join(", ")}; default #{Lain::CLI::Arms::DEFAULT.round_budget})".freeze
-
-        ARM_ROUND_DEDUP = "Answer a repeated tool result by naming the first " \
-                          "(#{Lain::CLI::Arms::ROUND_DEDUP.join(", ")}; default #{Lain::CLI::Arms::DEFAULT.round_dedup})".freeze
-
         # @param thor [Class] the Thor class to declare on
         # @return [void]
         def self.declare(thor)
@@ -74,8 +68,6 @@ module Lain
           thor.method_option :judge_facts, type: :string, banner: "ARM", desc: ARM_JUDGE_FACTS
           thor.method_option :judge_denials, type: :string, banner: "ARM", desc: ARM_JUDGE_DENIALS
           thor.method_option :tripwire, type: :string, banner: "ARM", desc: ARM_TRIPWIRE
-          thor.method_option :round_budget, type: :string, banner: "ARM", desc: ARM_ROUND_BUDGET
-          thor.method_option :round_dedup, type: :string, banner: "ARM", desc: ARM_ROUND_DEDUP
         end
 
         # The launch-time half of the flag, in a module method rather than inline in

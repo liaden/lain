@@ -1805,36 +1805,24 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
     end
 
     it "keeps the recorded arms when no arm flag is typed, and notices nothing at or above the defaults" do
-      write_armed("confine" => "workspace", "judge_facts" => "facts", "tripwire" => "observe",
-                  "round_budget" => "window", "round_dedup" => "on")
+      write_armed("confine" => "workspace", "judge_facts" => "facts", "tripwire" => "observe")
 
       chat = armed_launch(resume: "")
 
       expect(chat.wiring.arms)
         .to eq(Lain::CLI::Arms.new(confine: :workspace, judge_facts: :facts, tripwire: :observe,
-                                   round_budget: :window, round_dedup: :on, judge_denials: :off))
+                                   judge_denials: :off))
       expect(resumed_notices(chat)).to be_empty
     end
 
     it "keeps a session recorded under reader in reader, and says what a fresh chat runs" do
-      write_armed("confine" => "reader", "tripwire" => "observe", "round_budget" => "window", "round_dedup" => "on")
+      write_armed("confine" => "reader", "tripwire" => "observe")
 
       chat = armed_launch(resume: "")
 
       expect(chat.wiring.arms.confine).to eq(:reader)
       expect(resumed_notices(chat)).to eq(["running with --confine reader, as recorded; a fresh chat runs " \
                                            "workspace (pass --confine workspace to run it)"])
-    end
-
-    it "keeps a recorded static round budget when no flag is typed, and says what a fresh chat runs" do
-      write_armed("confine" => "workspace", "tripwire" => "observe", "round_budget" => "static",
-                  "round_dedup" => "on")
-
-      chat = armed_launch(resume: "")
-
-      expect(chat.wiring.arms.round_budget).to eq(:static)
-      expect(resumed_notices(chat)).to eq(["running with --round-budget static, as recorded; a fresh chat runs " \
-                                           "window (pass --round-budget window to run it)"])
     end
 
     it "keeps an old header's every-arm-off rather than the launch defaults, and says what a fresh chat runs" do
@@ -1845,27 +1833,26 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
       expect(chat.wiring.arms).to eq(Lain::CLI::Arms::OFF)
       expect(resumed_notices(chat))
         .to eq(["running without --confine (off), as recorded; a fresh chat runs workspace " \
-                "(pass --confine workspace to run it)",
-                "running without --tripwire (off), as recorded; a fresh chat runs observe " \
-                "(pass --tripwire observe to run it)",
-                "running without --round-budget (off), as recorded; a fresh chat runs window " \
-                "(pass --round-budget window to run it)",
-                "running without --round-dedup (off), as recorded; a fresh chat runs on " \
-                "(pass --round-dedup on to run it)"])
+                "(pass --confine workspace to run it)"])
     end
 
-    it "says so for a kept arm weaker than the default, and nothing for one the human typed" do
-      write_armed("confine" => "classes", "round_budget" => "window", "round_dedup" => "on")
+    it "says so for a kept arm weaker than the default" do
+      write_armed("confine" => "classes", "tripwire" => "observe")
 
-      notices = resumed_notices(armed_launch(resume: "", tripwire: "off"))
+      notices = resumed_notices(armed_launch(resume: ""))
 
       expect(notices).to eq(["running with --confine classes, as recorded; a fresh chat runs workspace " \
                              "(pass --confine workspace to run it)"])
     end
 
+    it "says nothing for a weaker arm the human typed over the same recording" do
+      write_armed("confine" => "classes", "tripwire" => "observe")
+
+      expect(resumed_notices(armed_launch(resume: "", confine: "classes"))).to be_empty
+    end
+
     it "runs a typed arm over the recording and names it in a notice" do
-      write_armed("confine" => "reader", "tripwire" => "observe", "round_budget" => "window",
-                  "round_dedup" => "on")
+      write_armed("confine" => "reader", "tripwire" => "observe")
 
       chat = armed_launch(resume: "", confine: "off")
 
@@ -1875,8 +1862,7 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
     end
 
     it "runs a typed arm over a forked recording and names it in a notice" do
-      write_armed("confine" => "reader", "tripwire" => "observe", "round_budget" => "window",
-                  "round_dedup" => "on")
+      write_armed("confine" => "reader", "tripwire" => "observe")
 
       chat = armed_launch(fork: "@#{head_prefix}", confine: "off")
 

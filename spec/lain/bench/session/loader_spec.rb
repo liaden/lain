@@ -130,20 +130,21 @@ RSpec.describe Lain::Bench::Session::Loader do
       expect(described_class.new(lines).recording.arms).to eq("confine" => "reader")
     end
 
-    it "reads a header without round_dedup as dedup off" do
+    it "drops a retired round budget or dedup key rather than pooling it" do
       lines = entries.map do |line|
         record = JSON.parse(line)
-        record.key?("context_class") ? JSON.generate(record.merge("arms" => { "round_budget" => "window" })) : line
+        arms = { "round_budget" => "window", "round_dedup" => "off", "confine" => "reader" }
+        record.key?("context_class") ? JSON.generate(record.merge("arms" => arms)) : line
       end
-      expect(described_class.new(lines).recording.arms).to eq("round_budget" => "window")
+      expect(described_class.new(lines).recording.arms).to eq("confine" => "reader")
     end
 
     it "refuses a header whose arms hold a value outside an arm's set, rather than pooling it" do
       lines = entries.map do |line|
         record = JSON.parse(line)
-        record.key?("context_class") ? JSON.generate(record.merge("arms" => { "round_dedup" => "maybe" })) : line
+        record.key?("context_class") ? JSON.generate(record.merge("arms" => { "confine" => "maybe" })) : line
       end
-      expect { described_class.new(lines).recording }.to raise_error(Lain::CLI::Arms::Unknown, /round_dedup "maybe"/)
+      expect { described_class.new(lines).recording }.to raise_error(Lain::CLI::Arms::Unknown, /confine "maybe"/)
     end
 
     it "answers empty arms for a header whose arms is null" do
@@ -155,8 +156,7 @@ RSpec.describe Lain::Bench::Session::Loader do
     end
 
     it "carries the arms the header recorded" do
-      expect(recording.arms).to eq("confine" => "workspace", "round_budget" => "window", "tripwire" => "observe",
-                                   "round_dedup" => "on")
+      expect(recording.arms).to eq("confine" => "workspace", "tripwire" => "observe")
     end
 
     it "rebuilds compact false from a header recording compaction off" do

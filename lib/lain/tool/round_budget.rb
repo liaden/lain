@@ -51,9 +51,6 @@ module Lain
       # @return [String, nil] the call a deduplicated result stands for
       def self.referenced(content) = content.is_a?(String) ? content[REFERENCE, 1] : nil
 
-      # A budget no round reaches, as a number so the record's budget stays an Integer.
-      UNLIMITED = Limit.new(bytes: 2**62, scope: "unlimited")
-
       # Bytes a round must be able to deliver before compaction is asked to make room.
       STARVED_BELOW = 8_192
 
@@ -83,30 +80,14 @@ module Lain
         end
       end
 
-      # Twice the per-result ceiling, whatever the window.
-      #
-      # @return [RoundBudget]
-      def self.static = new(:static) { |_room| Limit.new(bytes: 2 * Bounds::RESULT_BYTES, scope: "static") }
-
-      # Dedup with no budget: the top of the budget order, short of the unbounded
-      # policy, which also leaves repeats whole.
-      #
-      # @return [RoundBudget]
-      def self.dedup_only = new(:dedup)
-
       # @param basis [Symbol] the name the record gives this policy
-      # @param dedup [Boolean] whether a repeated result is answered by naming the first
       # @yieldparam room [Room]
-      # @yieldreturn [Limit] without a block the budget is {UNLIMITED}
-      def initialize(basis, dedup: true, &limit)
+      # @yieldreturn [Limit]
+      def initialize(basis, &limit)
         @basis = -basis.to_s
-        @dedup = dedup
         @limit = limit
         freeze
       end
-
-      # @return [RoundBudget] the same budget, leaving repeated results whole
-      def without_dedup = self.class.new(@basis, dedup: false, &@limit)
 
       # The room is a block because only a real budget needs it, and working it
       # out can raise (the window of an unnamed model); a policy with no budget
@@ -116,10 +97,8 @@ module Lain
       # @yieldreturn [Room]
       # @return [Round] this round's budget
       def for(head:)
-        return Round.new(@basis, UNLIMITED, head, dedup: @dedup) if @limit.nil?
-
         room = yield
-        Round.new(@basis, @limit.call(room), head, dedup: @dedup)
+        Round.new(@basis, @limit.call(room), head)
       end
 
       # One round's budget.
@@ -127,12 +106,10 @@ module Lain
         # @param basis [String] the policy's name
         # @param limit [Limit]
         # @param head [String, nil] the digest of the turn that made the calls
-        # @param dedup [Boolean]
-        def initialize(basis, limit, head, dedup: true)
+        def initialize(basis, limit, head)
           @basis = basis
           @limit = limit
           @head = head
-          @dedup = dedup
           freeze
         end
 
@@ -145,7 +122,7 @@ module Lain
         #   was withheld or deduplicated
         # @return [Array<Hash>] one block per call, in call order
         def call(blocks, calls)
-          pass = Pass.new(@limit, dedup: @dedup)
+          pass = Pass.new(@limit)
           bounded = blocks.zip(calls).map { |block, call| pass.answer(block, call) }
           yield pass.record(basis: @basis, head: @head) if block_given? && pass.bounded?
           bounded
@@ -155,9 +132,8 @@ module Lain
       # One walk over a round's results. Mutable on purpose, and private to
       # {Round#call}: an accumulator, never shared past the walk.
       class Pass
-        def initialize(limit, dedup:)
+        def initialize(limit)
           @limit = limit
-          @dedup = dedup
           @spent = 0
           @reached = false
           @seen = {}
@@ -186,7 +162,7 @@ module Lain
         private
 
         # A mask numbers its slots per result, so equal masked bytes can hide different secrets.
-        def duplicate?(block, digest) = @dedup && @seen.key?(digest) && !masked?(block["content"])
+        def duplicate?(block, digest) = @seen.key?(digest) && !masked?(block["content"])
 
         def masked?(content)
           Sensitivity::Regions::PLACEHOLDER_SHAPE.match?(content.is_a?(String) ? content : Canonical.dump(content))

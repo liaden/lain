@@ -22,7 +22,7 @@ RSpec.describe Lain::CLI::Resume::MismatchNotices do
   def typed(**values) = Lain::CLI::Arms::UNSET.with(**values)
 
   def at_defaults(**arms)
-    { "confine" => "workspace", "tripwire" => "observe", "round_budget" => "window", "round_dedup" => "on" }.merge(arms)
+    { "confine" => "workspace", "tripwire" => "observe" }.merge(arms)
   end
 
   it "names a typed arm that differs from the recording" do
@@ -44,13 +44,7 @@ RSpec.describe Lain::CLI::Resume::MismatchNotices do
 
     expect(notices(path, typed))
       .to eq(["running with --confine classes, as recorded; a fresh chat runs workspace " \
-              "(pass --confine workspace to run it)",
-              "running without --tripwire (off), as recorded; a fresh chat runs observe " \
-              "(pass --tripwire observe to run it)",
-              "running without --round-budget (off), as recorded; a fresh chat runs window " \
-              "(pass --round-budget window to run it)",
-              "running without --round-dedup (off), as recorded; a fresh chat runs on " \
-              "(pass --round-dedup on to run it)"])
+              "(pass --confine workspace to run it)"])
   end
 
   it "keeps a recorded reader confine on resume and says what a fresh chat runs" do
@@ -63,11 +57,11 @@ RSpec.describe Lain::CLI::Resume::MismatchNotices do
     expect(notices(session_with(arms: at_defaults), typed)).to be_empty
   end
 
-  it "names round_dedup when a session recorded with dedup on is resumed with it off" do
-    path = session_with(arms: at_defaults("round_dedup" => "on"))
+  it "names the tripwire when a session recorded observing is resumed under stop" do
+    path = session_with(arms: at_defaults)
 
-    expect(notices(path, typed(round_dedup: :off)))
-      .to eq(["recorded with --round-dedup on; continuing with off (the current flags win)"])
+    expect(notices(path, typed(tripwire: :stop)))
+      .to eq(["recorded with --tripwire observe; continuing with stop (the current flags win)"])
   end
 
   it "stays silent when a typed arm agrees, or an untyped one keeps a recording at or above the default" do

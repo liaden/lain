@@ -278,11 +278,9 @@ module Lain
 
         def host = Liveness::Writer.from_header(header).host
 
-        # Read through {CLI::Arms} so an unknown value raises, and an off dedup is dropped like
-        # every other off arm, so old and new runs of one setup pool.
-        def arms
-          ::Lain::CLI::Arms.from_header(header).to_header.reject { |arm, value| arm == "round_dedup" && value == "off" }
-        end
+        # Read through {CLI::Arms} so an unknown value raises and a retired key is dropped, but only
+        # the arms the header named come back: a default the reader fills in is not what the run ran.
+        def arms = ::Lain::CLI::Arms.from_header(header).to_header.slice(*(header["arms"] || {}).keys)
 
         def opaque = of_type("run_arms").filter_map { |record| record.dig("arms", "opaque") }.first
 

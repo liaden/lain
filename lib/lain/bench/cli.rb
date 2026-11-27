@@ -659,7 +659,7 @@ module Lain
         Harness::Confinement.new(project: project || Lain::Project::Resolver.default_project,
                                  paths: paths || Lain::Paths.new, journal: run, probe:,
                                  confine: arms.confine)
-                            .tap { run << Telemetry::RunArms.new(arms: arms.to_header.merge(OPAQUE_REFUSED)) }
+                            .tap { run << Telemetry::RunArms.new(arms: arms.to_header.except("tripwire").merge(OPAQUE_REFUSED)) }
       end
 
       def seam_for(backend, memory, confinement, spawn_options)

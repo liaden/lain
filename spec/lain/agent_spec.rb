@@ -3151,7 +3151,7 @@ RSpec.describe Lain::Agent do
         handler: Lain::Effect::Handler::Mock.new,
         tool_middleware: Lain::Middleware::Stack.new,
         tool_observer: Lain::Agent::ToolRunner::Observer::Null.new,
-        round_budget: Lain::Tool::RoundBudget.static,
+        round_budget: Lain::Tool::RoundBudget.window,
         before_effect: Lain::Agent::BeforeEffect::NONE,
         judge_prefetch: Lain::Approval::JudgePrefetch::NONE,
         journal: RecordingChannel.new, spend: Lain::Budget::Shared.new }.fetch(keyword)

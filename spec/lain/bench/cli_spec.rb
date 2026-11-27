@@ -843,7 +843,7 @@ RSpec.describe Lain::Bench::CLI do
       report(reader)
 
       expect(journal.events.grep(Lain::Telemetry::RunArms))
-        .to eq([Lain::Telemetry::RunArms.new(arms: { "confine" => "reader", "round_dedup" => "off",
+        .to eq([Lain::Telemetry::RunArms.new(arms: { "confine" => "reader",
                                                      "opaque" => "refused" })])
     end
 
@@ -929,7 +929,7 @@ RSpec.describe Lain::Bench::CLI do
         expect(switches.uniq).to eq([:workspace])
         expect(text).to match(/^  confine:\s+workspace$/)
         expect(journal.events.grep(Lain::Telemetry::RunArms).map(&:arms))
-          .to eq([{ "confine" => "workspace", "round_dedup" => "off", "opaque" => "refused" }])
+          .to eq([{ "confine" => "workspace", "opaque" => "refused" }])
       end
 
       it "leaves the switch off under --confine reader" do

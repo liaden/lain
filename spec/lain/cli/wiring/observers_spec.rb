@@ -249,8 +249,11 @@ RSpec.describe Lain::CLI::Wiring::Observers do
         .to eq([["/work/planted"]])
     end
 
-    it "registers no ledger when the arm is off" do
-      expect(tripwires_after_a_remembered_deny(Lain::CLI::Arms::OFF)).to be_empty
+    { "no tripwire flag" => Lain::CLI::Arms::DEFAULT, "the weakest arm set" => Lain::CLI::Arms::OFF,
+      "--tripwire stop" => Lain::CLI::Arms::OFF.with(tripwire: :stop) }.each do |label, arms|
+      it "attaches the ledger under #{label}" do
+        expect(tripwires_after_a_remembered_deny(arms).map { _1["signal"] }).to eq(["remembered_reask"])
+      end
     end
 
     describe "under --tripwire stop" do

@@ -65,8 +65,7 @@ module Lain
     # must keep it off; a compacting run writes no such key, so its header stays
     # the one it always was.
     #
-    # `sections.arms` is the bench arms that are on, and round_dedup either way
-    # (`CLI::Arms#to_header`); an empty hash writes no key.
+    # `sections.arms` is the bench arms that are on (`CLI::Arms#to_header`); an empty hash writes no key.
     #
     # `sections.middleware` is whose trust digest admitted the configured middleware
     # (`Config::Middleware#to_header`), nested the same way and on the same

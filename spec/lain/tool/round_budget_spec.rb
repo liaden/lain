@@ -165,24 +165,19 @@ RSpec.describe Lain::Tool::RoundBudget do
     expect(delivered.first["is_error"]).to be(true)
   end
 
-  it "still deduplicates under a budget of off, and withholds nothing" do
-    blocks = [result("tu_1", "x" * 50_000), result("tu_2", "x" * 50_000), result("tu_3", "y" * 50_000)]
-    budget = described_class.dedup_only.for(head: "blake3:asked") { raise "the room was computed" }
-
-    delivered, records = bounded(budget, blocks, %w[tu_1 tu_2 tu_3].map { |id| call(id) })
-
-    expect(delivered.map { |block| block["content"] }).to eq(["x" * 50_000, "same result as call tu_1", "y" * 50_000])
-    expect(records.first).to have_attributes(withheld: [], head: "blake3:asked", basis: "dedup")
-  end
-
-  it "delivers a repeated result whole when dedup is off" do
+  it "answers a repeated result by naming the first, under the window budget" do
     blocks = [result("tu_1", "same"), result("tu_2", "same")]
-    budget = described_class.window.without_dedup.for(head: nil) { room(window: 32_768) }
+    budget = described_class.window.for(head: nil) { room(window: 32_768) }
 
     delivered, records = bounded(budget, blocks, [call("tu_1"), call("tu_2")])
 
-    expect(delivered).to eq(blocks)
-    expect(records).to be_empty
+    expect(delivered.map { |block| block["content"] }).to eq(["same", "same result as call tu_1"])
+    expect(records.first).to have_attributes(deduplicated: %w[tu_2], basis: "window")
+  end
+
+  it "has no static, dedup-only or dedup-less policy" do
+    expect([described_class.respond_to?(:static), described_class.respond_to?(:dedup_only),
+            described_class.window.respond_to?(:without_dedup)]).to eq([false, false, false])
   end
 
   it "never asks for the room when there is no budget" do
@@ -226,7 +221,8 @@ RSpec.describe Lain::Tool::RoundBudget do
     it "is never answered by naming an identical result before it" do
       blocks = [result("tu_1", "same"), result("tu_2", "same")]
 
-      delivered, = bounded(described_class.dedup_only.for(head: nil), blocks, [held("tu_1"), held("tu_2")])
+      delivered, = bounded(described_class.window.for(head: nil) { room(window: 32_768) }, blocks,
+                           [held("tu_1"), held("tu_2")])
 
       expect(delivered).to eq(blocks)
     end
@@ -234,16 +230,6 @@ RSpec.describe Lain::Tool::RoundBudget do
     it "leaves an ordinary call ending no turn" do
       expect(call("tu_1").ends_turn).to be(false)
     end
-  end
-
-  it "holds a static budget to twice the per-result ceiling whatever the window" do
-    budget = described_class.static.for(head: nil) { room(window: 1_000_000) }
-    blocks = [result("tu_1", "a" * 20_000), result("tu_2", "b" * 20_000)]
-
-    delivered, records = bounded(budget, blocks, [call("tu_1"), call("tu_2")])
-
-    expect(delivered.last["content"]).to start_with("not delivered: this round reached its 32768-byte budget (static);")
-    expect(records.first).to have_attributes(basis: "static", budget: 2 * Lain::Tool::Bounds::RESULT_BYTES)
   end
 
   it "takes the last turn's output and the reply reserve out of the window before converting to bytes" do
@@ -355,7 +341,7 @@ RSpec.describe Lain::Tool::RoundBudget do
     )
     draws = PropCheck::Generators.array(draw, min: 3, max: 6)
     budget = PropCheck::Generators.one_of(PropCheck::Generators.choose(0..130),
-                                          PropCheck::Generators.constant(described_class::UNLIMITED.bytes))
+                                          PropCheck::Generators.constant(2**62))
 
     def round_of(draws)
       draws.each_with_index.map do |(content, error, tool, width), index|
@@ -364,29 +350,25 @@ RSpec.describe Lain::Tool::RoundBudget do
       end.transpose
     end
 
-    def answered(bytes, blocks, calls, dedup: true)
+    def answered(bytes, blocks, calls)
       limit = described_class::Limit.new(bytes:, scope: "static")
-      bounded(described_class::Round.new("static", limit, nil, dedup:), blocks, calls)
+      bounded(described_class::Round.new("static", limit, nil), blocks, calls)
     end
 
     it "never lets a call's fate depend on the calls after it", aggregate_failures: false do
-      forall(draws:, budget:, keep: PropCheck::Generators.choose(0..8), dedup: PropCheck::Generators.one_of(
-        PropCheck::Generators.constant(true), PropCheck::Generators.constant(false)
-      )) do |draws:, budget:, keep:, dedup:|
+      forall(draws:, budget:, keep: PropCheck::Generators.choose(0..8)) do |draws:, budget:, keep:|
         blocks, calls = round_of(draws)
-        whole, = answered(budget, blocks, calls, dedup:)
-        prefix, = answered(budget, blocks.take(keep), calls.take(keep), dedup:)
+        whole, = answered(budget, blocks, calls)
+        prefix, = answered(budget, blocks.take(keep), calls.take(keep))
 
         expect(whole.take(keep)).to eq(prefix)
       end
     end
 
     it "withholds under a larger budget only what a smaller one withholds", aggregate_failures: false do
-      forall(draws:, budget:, extra: PropCheck::Generators.choose(0..45), dedup: PropCheck::Generators.one_of(
-        PropCheck::Generators.constant(true), PropCheck::Generators.constant(false)
-      )) do |draws:, budget:, extra:, dedup:|
+      forall(draws:, budget:, extra: PropCheck::Generators.choose(0..45)) do |draws:, budget:, extra:|
         blocks, calls = round_of(draws)
-        withheld = ->(bytes) { answered(bytes, blocks, calls, dedup:).last.flat_map(&:withheld) }
+        withheld = ->(bytes) { answered(bytes, blocks, calls).last.flat_map(&:withheld) }
 
         expect(withheld.call(budget + extra) - withheld.call(budget)).to be_empty
       end
@@ -396,7 +378,7 @@ RSpec.describe Lain::Tool::RoundBudget do
       forall(draws:) do |draws:|
         blocks, calls = round_of(draws)
 
-        expect(answered(described_class::UNLIMITED.bytes, blocks, calls).last.flat_map(&:withheld)).to be_empty
+        expect(answered(2**62, blocks, calls).last.flat_map(&:withheld)).to be_empty
       end
     end
   end
