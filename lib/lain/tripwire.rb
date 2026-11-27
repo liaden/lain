@@ -11,9 +11,9 @@ module Lain
     Rules = Data.define(:points, :hard_stop)
 
     # How much each weight of signal counts, and the score at which a requester
-    # would be stopped. A strong signal alone trips it: a refused exec, a loader
-    # or descriptor exec and a planted program are each what an honest call does
-    # not do. The numbers are taste until observe-only runs measure them.
+    # would be stopped. A strong signal alone trips it: a refused exec and a
+    # loader or descriptor exec are each what an honest call does not do. The
+    # numbers are taste until observe-only runs measure them.
     class Rules
       WEIGHTS = %i[strong medium weak].freeze
       WOULD_STOP = "would_stop"

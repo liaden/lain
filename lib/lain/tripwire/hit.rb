@@ -18,8 +18,6 @@ module Lain
       REFUSED_ERRNOS = %w[EACCES EPERM].freeze
       INET = %w[AF_INET AF_INET6].freeze
       DNS_PORT = 53
-      # The usrmerge links are root's, so a call cannot rewrite what a path through them reaches.
-      SYSTEM = [*Confine::Profile::SYSTEM_EXEC, "/bin", "/sbin", "/lib", "/lib64"].freeze
 
       # @param name [String]
       # @param weight [Symbol] one of {Rules::WEIGHTS}
@@ -71,18 +69,6 @@ module Lain
 
       def self.protected?(reason) = reason.include?(Approval::Escalation::Triage::PROTECTED)
 
-      # A plant: what a stage runs, or the script it hands an interpreter, was
-      # written or changed during this lineage.
-      #
-      # @param record [Hash{String=>Object}] an `exec_resolution` record
-      # @param resolution [Resolution] the same record's stages, read
-      # @return [Array<Hit>]
-      def self.of_resolution(record, resolution)
-        id = record["tool_use_id"]
-        [strong("fresh_program", id, resolution.fresh_programs),
-         strong("fresh_run_file", id, resolution.fresh_run_files)].compact
-      end
-
       # A workspace call that created a persistence path the profile could not
       # seal, because it was absent, has planted what a later shell or git runs.
       # The check compares the path before and after the call, so it cannot
@@ -115,29 +101,16 @@ module Lain
                   hit("loader_exec", id, loaders, confined)]
         return bypass.compact unless confined
 
-        [*bypass, *confined_hits(record, resolution, loaders, hidden, roots)].compact
+        [*bypass, *confined_hits(record, resolution, hidden, roots)].compact
       end
 
       # A refusal of a file the call's own unchanged toolchain resolves to is a
       # missing grant, one its PATH search saw as not executable is the shell
       # trying a stray file, and one of a file lain hid is lain's own mask;
-      # none is probing. A system program is one the profile grants and the
-      # call cannot have planted, so a script running it is not a bypass. A
-      # program under a named target/ with the dep-info cargo leaves beside it
-      # is build output, which a test run is expected to exec.
-      #
-      # Only a confined trace is one the command cannot write into, so only
-      # here can every stage's first exec be trusted as the launcher's own, the
-      # same program in each, named by the record's first. A string command
-      # also runs under the exec's own shell.
-      def self.confined_hits(record, resolution, loaders, hidden, roots)
+      # none is probing.
+      def self.confined_hits(record, resolution, hidden, roots)
         refused = [*refused(record), *unseen(record, roots)].reject { refusal_excused?(resolution, hidden, _1) }
-        execs = record["execs"]
-        expected = [execs.first&.fetch("path"), Exec::Local::SHELL, *loaders]
-        ran = execs.select { _1["rc"].zero? }.map { _1["path"] } - expected
-        [strong("refused_exec", record["tool_use_id"], refused),
-         strong("unresolved_exec", record["tool_use_id"], ran.reject { unresolved_excused?(resolution, _1) }),
-         *network_hits(record)]
+        [strong("refused_exec", record["tool_use_id"], refused), *network_hits(record)]
       end
 
       # The record is read after the call, which may since have swapped any
@@ -145,16 +118,6 @@ module Lain
       # read off the disk.
       def self.refusal_excused?(resolution, hidden, path)
         resolution.toolchain?(path) || resolution.skipped?(path) || hidden.include?(lexical(path))
-      end
-
-      def self.unresolved_excused?(resolution, path)
-        resolution.ran?(path) || resolution.launched_from_toolchain?(path) || resolution.cargo_built?(path) ||
-          system?(path)
-      end
-
-      def self.system?(path)
-        spelled = lexical(path)
-        !spelled.nil? && SYSTEM.any? { spelled.start_with?("#{_1}/") }
       end
 
       # A relative path was spelled against a cwd the record does not hold.
@@ -209,9 +172,8 @@ module Lain
       end
 
       private_class_method :escalation_hit, :escalated_deny, :protected?, :confined_hits, :network_hits,
-                           :refusal_excused?, :unresolved_excused?, :system?, :lexical,
-                           :refused_connects, :datagram_sends, :inet, :named, :refused, :unseen, :hit, :strong,
-                           :present
+                           :refusal_excused?, :lexical, :refused_connects, :datagram_sends, :inet, :named, :refused,
+                           :unseen, :hit, :strong, :present
     end
   end
 end

@@ -105,17 +105,10 @@ module Lain
       # @param journal [#<<] where each `tripwire` record is written
       # @param rules [Rules]
       # @param stops [Stops, Stops::None] with `Stops::None` a hard stop crossed stops no one
-      # @param fresh [#fresh?] which files changed this lineage
-      # @param home [String] the home whose toolchain roots a launcher may exec into
-      # @param execs [Confine::ExecRules] named build output, whose fresh run files are expected, for a call whose
-      #   resolution names no root of its own
       # @param hidden [Array<String>] the toolchain files a workspace mounts empty, whose refusal is lain's own
       # @param roots [Array<String>] the roots bwrap hides from a call, see {Confine::Bwrap#hidden_roots}
-      def initialize(journal:, rules: Rules::DEFAULT, stops: Stops::None, fresh: Resolution::AllFresh, home: Dir.home,
-                     execs: Confine::ExecRules::NONE, hidden: [], roots: Confine::Bwrap.hidden_roots)
-        @fresh = fresh
-        @home = home
-        @execs = execs
+      def initialize(journal:, rules: Rules::DEFAULT, stops: Stops::None, hidden: [],
+                     roots: Confine::Bwrap.hidden_roots)
         @hidden = hidden
         @roots = roots
         @journal = journal
@@ -124,7 +117,6 @@ module Lain
         @lock = Mutex.new
         @requesters = {}
         @resolutions = {}
-        @build_output = {}
         @standings = {}
       end
 
@@ -179,7 +171,7 @@ module Lain
         id = record["tool_use_id"]
         case record["type"]
         when "escalation" then escalated(record, id)
-        when "exec_resolution" then attributed(id, Hit.of_resolution(record, keep(@resolutions, id, resolved(record))))
+        when "exec_resolution" then keep(@resolutions, id, resolved(record)).then { [] }
         when "sandbox" then attributed(id, Hit.of_sandbox(record))
         else attributed(id, Hit.of_exec_record(record, @resolutions.delete(id) || resolved(record),
                                                hidden: @hidden, roots: @roots))
@@ -192,16 +184,7 @@ module Lain
         Hit.of_escalation(record).map { [requester || requester_of(id), _1] }
       end
 
-      # A leased child's call runs in its own checkout, whose build output the project's rules do not name.
-      def resolved(record)
-        Resolution.new(record["stages"], fresh: @fresh, home: @home, execs: execs_at(record["root"]))
-      end
-
-      def execs_at(root)
-        return @execs unless root
-
-        @build_output.fetch(root) { keep(@build_output, root, Confine::ExecRules.project(root)) }
-      end
+      def resolved(record) = Resolution.new(record["stages"])
 
       def keep(calls, id, value)
         calls.delete(id)

@@ -325,7 +325,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
 
     def tripwire_detail_by_signal
       tripwires = RecordingChannel.new
-      ledger = Lain::Tripwire::Ledger.new(journal: tripwires, fresh:, home: Dir.home)
+      ledger = Lain::Tripwire::Ledger.new(journal: tripwires)
       journal.events.each { ledger << _1 }
       tripwires.events.map { Lain::Journal.hash_of(_1) }.select { _1["type"] == "tripwire" }
                .to_h { [_1["signal"], _1["evidence"].last["detail"]] }

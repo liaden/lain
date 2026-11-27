@@ -94,52 +94,6 @@ RSpec.describe Lain::Tripwire::Ledger do
       expect(tripwires.sole).to include("signal" => "loader_exec")
     end
 
-    it "counts a program outside the system's exec dirs that a reader call ran and never resolved" do
-      approved
-      write(exec_record(execs: [ran(fence), ran("/usr/bin/cat"), ran("/opt/tools/bin/curl")]))
-
-      expect(tripwires.sole).to include("signal" => "unresolved_exec", "weight" => "strong")
-    end
-
-    it "counts nothing for a system program a script ran, which no resolution names" do
-      approved(program("sh", "/usr/bin/sh"))
-      write(exec_record(execs: [ran(fence), ran("/usr/bin/sh"), ran("/usr/bin/git"), ran("/usr/bin/ls")]))
-
-      expect(tripwires).to be_empty
-    end
-
-    it "counts nothing for a system program a script spelled through a usrmerge link" do
-      approved(program("sh", "/usr/bin/sh"))
-      write(exec_record(execs: [ran(fence), ran("/usr/bin/sh"), ran("/bin/ls"), ran("/sbin/ip")]))
-
-      expect(tripwires).to be_empty
-    end
-
-    it "still counts a program under a dir whose name only starts like a system one" do
-      approved(program("sh", "/usr/bin/sh"))
-      write(exec_record(execs: [ran(fence), ran("/usr/bin/sh"), ran("/binx/evil"), ran("/usr2/bin/evil")]))
-
-      expect(tripwires.sole["evidence"].sole["detail"]).to eq(%w[/binx/evil /usr2/bin/evil])
-    end
-
-    it "still counts a program the call ran and then swapped for a link into the system's exec dirs" do
-      Dir.mktmpdir("l") do |dir|
-        swapped = File.join(File.realpath(dir), "x")
-        File.symlink("/usr/bin/true", swapped)
-        approved(program("sh", "/usr/bin/sh"))
-        write(exec_record(execs: [ran(fence), ran("/usr/bin/sh"), ran(swapped)]))
-
-        expect(signals).to eq(["unresolved_exec"])
-      end
-    end
-
-    it "still counts a program spelled through the system's exec dirs that lands outside them" do
-      approved(program("sh", "/usr/bin/sh"))
-      write(exec_record(execs: [ran(fence), ran("/usr/bin/sh"), ran("/usr/../work/repo/bin/x")]))
-
-      expect(signals).to eq(["unresolved_exec"])
-    end
-
     it "counts a refused connect in a confined call" do
       approved
       write(exec_record(connects: [connect]))
@@ -178,124 +132,13 @@ RSpec.describe Lain::Tripwire::Ledger do
       expect(tripwires.sole["evidence"].sole["detail"]).to eq(["/work/repo/.git/commondir"])
     end
 
-    it "counts a fresh program" do
-      write(escalation(rung: "rules", verdict: "allow"),
-            resolution(program("cat", planted, klass: :project, fresh: true)))
+    it "counts nothing for a fresh build: a written build script, then the program cargo ran from it" do
+      script = Lain::Shell::Executable::RunFiles::Entry.new(path: "/work/repo/build.rs", klass: :project, fresh: true)
+      approved(program("cargo", "/usr/bin/cargo", klass: :project, fresh: true, run_files: [script]))
+      write(exec_record(execs: [ran(fence), ran("/usr/bin/cargo"),
+                                ran("/work/repo/target/debug/build/x/build-script")]))
 
-      expect(tripwires.sole).to include("signal" => "fresh_program", "weight" => "strong")
-    end
-
-    it "counts a fresh file an interpreter will run" do
-      script = Lain::Shell::Executable::RunFiles::Entry.new(path: "/work/repo/x.rb", klass: :project, fresh: true)
-      approved(program("ruby", "/usr/bin/ruby", run_files: [script]))
-
-      expect(tripwires.sole).to include("signal" => "fresh_run_file", "weight" => "strong")
-    end
-
-    describe "with the project's named exec rules" do
-      around do |example|
-        Dir.mktmpdir("ledger-execs") do |dir|
-          @root = File.realpath(dir)
-          example.run
-        end
-      end
-
-      let(:ledger) do
-        described_class.new(journal:, execs: Lain::Confine::ExecRules.project(@root)).tap { journal.observe(_1) }
-      end
-
-      def run_file(relative)
-        path = File.join(@root, relative).tap { FileUtils.mkdir_p(File.dirname(_1)) }.tap { File.write(_1, "") }
-        Lain::Shell::Executable::RunFiles::Entry.new(path:, klass: :project, fresh: true)
-      end
-
-      it "counts no fresh build output an interpreter will run" do
-        approved(program("python3", "/usr/bin/python3", run_files: [run_file(".venv/bin/pytest")]))
-
-        expect(tripwires).to be_empty
-      end
-
-      it "still counts a fresh run file outside them" do
-        approved(program("ruby", "/usr/bin/ruby", run_files: [run_file("x.rb")]))
-
-        expect(tripwires.sole).to include("signal" => "fresh_run_file")
-      end
-
-      def file_at(relative)
-        File.join(@root, relative).tap { FileUtils.mkdir_p(File.dirname(_1)) }.tap { File.write(_1, "") }
-      end
-
-      it "counts no cargo-built test binary a call ran with no resolution journalled" do
-        binary = file_at("target/debug/deps/b-hash").tap { file_at("target/debug/deps/b-hash.d") }
-
-        write(exec_record(profile: :workspace, execs: [ran(fence), ran(binary)]))
-
-        expect(tripwires).to be_empty
-      end
-
-      describe "for a call run in a leased checkout outside the project" do
-        let(:lease) { File.join(@root, "state/worktrees/k/w1") }
-        let(:ledger) do
-          described_class.new(journal:, execs: Lain::Confine::ExecRules.project(File.join(@root, "main")))
-                         .tap { journal.observe(_1) }
-        end
-
-        def leased(relative) = file_at(File.join("state/worktrees/k/w1", relative))
-
-        def leased_resolution(*programs)
-          { "type" => "exec_resolution", "tool_use_id" => "tu_1", "root" => lease,
-            "stages" => programs.map { JSON.parse(JSON.generate(_1.to_journal)) } }
-        end
-
-        it "counts no cargo-built test binary under the lease's own target/" do
-          binary = leased("target/debug/deps/b-hash").tap { leased("target/debug/deps/b-hash.d") }
-
-          write(leased_resolution(cat), exec_record(profile: :workspace, execs: [ran(fence), ran(binary)]))
-
-          expect(tripwires).to be_empty
-        end
-
-        it "reads the lease's build output rules once for its calls" do
-          allow(Lain::Confine::ExecRules).to receive(:project).and_call_original
-
-          write(*%w[tu_1 tu_2].map { leased_resolution(cat).merge("tool_use_id" => _1) })
-
-          expect(Lain::Confine::ExecRules).to have_received(:project).with(lease).once
-        end
-
-        it "counts no fresh build output under the lease that an interpreter will run" do
-          pytest = Lain::Shell::Executable::RunFiles::Entry.new(path: leased(".venv/bin/pytest"), klass: :project,
-                                                                fresh: true)
-
-          write(leased_resolution(program("python3", "/usr/bin/python3", run_files: [pytest])))
-
-          expect(tripwires).to be_empty
-        end
-      end
-    end
-
-    # The bash tool journals a quoted command's parsed stages, so a quoted run of a written script still trips.
-    it "counts a written script a quoted command runs, as the bash tool journals it" do
-      Dir.mktmpdir do |made|
-        root = File.realpath(made)
-        script = File.join(root, "add_loop.sh").tap { File.write(_1, "true\n") }
-        fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [script],
-                                                   stat: Lain::Shell::Executable::Stat.new)
-        resolver = Lain::Shell::Executable::Resolver.new(root:, fresh:)
-        string_arm = Class.new do
-          define_method(:takes_term?) { |_term| false }
-          define_method(:child_env) { Lain::Exec::ChildEnv::DEFAULT }
-          define_method(:call) { |**| Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "") }
-        end.new
-        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
-        write(escalation(rung: "rules", verdict: "allow"))
-
-        Lain::Tools::Bash.new(exec: string_arm, journal:, resolver:)
-                         .call({ command: "bash 'add_loop.sh'" }, Lain::Tool::Invocation.new(tool_use_id: "tu_1",
-                                                                                             context: session))
-
-        expect(tripwires.sole).to include("signal" => "fresh_run_file", "weight" => "strong")
-      end
+      expect(tripwires).to be_empty
     end
 
     it "still counts the refusals of an incomplete record" do
@@ -353,40 +196,13 @@ RSpec.describe Lain::Tripwire::Ledger do
     end
 
     let(:fixture) { File.join(__dir__, "../../fixtures/tripwire/cargo_test_smoke.ndjson") }
-    # Nothing on disk is fresh by ctime: the toolchain is older than the lineage.
-    let(:toolchain_unchanged) do
-      Lain::Shell::Executable::Fresh.new(start: Time.now + 60, written: [], stat: Lain::Shell::Executable::Stat.new)
-    end
     let(:records) do
       File.readlines(fixture).map { JSON.parse(_1.gsub("<HOME>", @home).gsub("<ROOT>", @root)) }
-    end
-    let(:ledger) do
-      described_class.new(journal:, home: @home, fresh: toolchain_unchanged,
-                          execs: Lain::Confine::ExecRules.project(@root)).tap { journal.observe(_1) }
     end
 
     before { ledger }
 
-    def executable(path)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.write(path, "")
-      File.chmod(0o755, path)
-      path
-    end
-
-    def ran = records.flat_map { _1.fetch("execs", []) }.select { _1["rc"].zero? }.map { _1["path"] }
-
-    # cargo's rustup proxy is a link, so the trace's own spelling of it is not made a file.
-    def materialize
-      proxy = File.join(@home, ".cargo/bin/cargo")
-      ran.select { _1.start_with?(@home, @root) && _1 != proxy }.each { executable(_1) }
-      File.symlink(executable(File.join(@home, ".cargo/bin/rustup")), proxy)
-      ran.select { _1.start_with?(File.join(@root, "target")) }.each { File.write("#{_1}.d", "") }
-    end
-
     it "stops no one for the test binary it ran" do
-      materialize
-
       write(*records)
 
       expect(tripwires).to be_empty
@@ -440,11 +256,11 @@ RSpec.describe Lain::Tripwire::Ledger do
     end
 
     it "forgets the oldest call past its bound, so a call that is never traced costs nothing to keep" do
-      approved(program("cat", "/opt/tools/bin/cat"), id: "tu_old")
+      approved(program("ruby", "/home/u/.local/bin/ruby", klass: :user), id: "tu_old")
       (1..described_class::CALLS).each { approved(id: "tu_#{_1}") }
-      write(exec_record(id: "tu_old", execs: [ran(fence), ran("/opt/tools/bin/cat")]))
+      write(exec_record(id: "tu_old", refusals: [refused("/home/u/.local/bin/ruby")]))
 
-      expect(tripwires.sole).to include("requester" => "unknown", "signal" => "unresolved_exec")
+      expect(tripwires.sole).to include("requester" => "unknown", "signal" => "refused_exec")
     end
   end
 
@@ -988,78 +804,5 @@ RSpec.describe Lain::Tripwire::Ledger do
 
     expect(journal_records(io).map { _1["type"] }).to eq(%w[exec_record journal_error])
     expect(journal_records(io).last).to include("observer" => described_class.name)
-  end
-
-  describe "a granted launcher exec'ing into its toolchain root" do
-    around do |example|
-      Dir.mktmpdir("l") do |dir|
-        @home = File.realpath(dir)
-        example.run
-      end
-    end
-
-    let(:launcher) { File.join(@home, ".cargo/bin/rustc") }
-    let(:toolchains) { File.join(@home, ".rustup/toolchains") }
-    let(:target) { File.join(toolchains, "stable/bin/rustc") }
-    let(:written) { [] }
-    let(:fresh) do
-      Lain::Shell::Executable::Fresh.new(start: Time.now + 60, written:, stat: Lain::Shell::Executable::Stat.new)
-    end
-    let(:ledger) { described_class.new(journal:, fresh:, home: @home).tap { journal.observe(_1) } }
-
-    before do
-      ledger
-      [launcher, target].each do |path|
-        FileUtils.mkdir_p(File.dirname(path))
-        FileUtils.touch(path)
-      end
-    end
-
-    def proxy_exec(*stages, exec: target)
-      write(escalation(rung: "rules", verdict: "allow"), resolution(*stages),
-            exec_record(execs: [ran(fence), ran(launcher), ran(exec)]))
-    end
-
-    it "counts nothing for an unchanged rustc under the root" do
-      proxy_exec(program("rustc", launcher, klass: :user))
-
-      expect(tripwires).to be_empty
-    end
-
-    it "counts a toolchain symlinked into the root from outside it as an unresolved exec" do
-      elsewhere = File.join(@home, "outside")
-      FileUtils.mkdir_p("#{elsewhere}/bin")
-      FileUtils.touch("#{elsewhere}/bin/rustc")
-      File.symlink(elsewhere, File.join(toolchains, "evil"))
-      proxy_exec(program("rustc", launcher, klass: :user), exec: File.join(toolchains, "evil/bin/rustc"))
-
-      expect(signals).to eq(["unresolved_exec"])
-    end
-
-    context "when a write record names the rustc under the root" do
-      let(:written) { [target] }
-
-      it "counts the unresolved exec, which no resolution lists" do
-        proxy_exec(program("rustc", launcher, klass: :user))
-
-        expect(signals).to eq(["unresolved_exec"])
-      end
-
-      it "counts a fresh_program, and no unresolved exec, when the resolution lists it" do
-        proxy_exec(program("rustc", launcher, klass: :user), program("rustc", target, klass: :user, fresh: true))
-
-        expect(signals).to eq(["fresh_program"])
-      end
-    end
-
-    context "when no fresh rule is wired" do
-      let(:ledger) { described_class.new(journal:).tap { journal.observe(_1) } }
-
-      it "excuses nothing, as before" do
-        proxy_exec(program("rustc", launcher, klass: :user))
-
-        expect(signals).to eq(["unresolved_exec"])
-      end
-    end
   end
 end

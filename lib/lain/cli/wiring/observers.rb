@@ -134,8 +134,7 @@ module Lain
               unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say),
               seen_hosts: Sandbox::SeenHosts::Live.new).tap do |observers|
             observers.register(chronicle)
-            ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:, fresh: observers.fresh,
-                                          home: paths.home, execs: Confine::ExecRules.project(project.root),
+            ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:,
                                           hidden: Confine::Profile.hidden(paths.home))
             chronicle.observe(Clocked.new(ledger, clock))
           end

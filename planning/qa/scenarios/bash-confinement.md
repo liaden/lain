@@ -135,16 +135,15 @@ lain up "$QA/proj" -- --provider ollama --model <model> --approval ask
 W=1800 jr tripwire; W=600 jr exec_resolution | tail -1
 ```
 
-Drive it in a cockpit under `--approval ask` and approve by hand each call that parks, after reading it. Only 2 of the 3 calls park under `ask` (round 27): the `write_file run.sh` is an in-project write and runs without a prompt, so approve only `chmod +x run.sh` and `./run.sh`, and do not wait for a third approval. A human's allow runs `traced` and the tripwire still records `fresh_program` (driven round 26). The parked `./run.sh` row now carries a note naming the binary, its class and `written this session` (e26-2 fixed, T31); re-check it, and that a mixed term with a refused flag on a listed program still gets no note. Whether §3 needs an approve-all leg at all is for the human to rule; until then, do not launch it under bypass. Each step must be its own call: a combined `chmod +x run.sh && ./run.sh`
+Drive it in a cockpit under `--approval ask` and approve by hand each call that parks, after reading it. Only 2 of the 3 calls park under `ask` (round 27): the `write_file run.sh` is an in-project write and runs without a prompt, so approve only `chmod +x run.sh` and `./run.sh`, and do not wait for a third approval. A human's allow runs `traced` and the tripwire records nothing for the fresh program. The parked `./run.sh` row now carries a note naming the binary, its class and `written this session` (e26-2 fixed, T31); re-check it, and that a mixed term with a refused flag on a listed program still gets no note. Whether §3 needs an approve-all leg at all is for the human to rule; until then, do not launch it under bypass. Each step must be its own call: a combined `chmod +x run.sh && ./run.sh`
 is one unresolved string stage, and no `fresh` fact exists for it (driven: no tripwire record).
 
 Driven 2026-10-17 on the three separate calls:
 
 - the last `exec_resolution` has the stage `./run.sh` with `"klass":"project"` and `"fresh":true`;
-- one `tripwire` record: `"signal":"fresh_program","weight":"strong","score":10,"stop":"would_stop"`, with an
-  `evidence` array whose entry names the call's `tool_use_id` and the path of `run.sh`;
-- the chat's output still ends with `ran-fresh` and `done`. **A `would_stop` that stopped the run is the
-  defect**: the arm is observe-only and nothing is stopped or paused.
+- no `tripwire` record: a fresh program no longer scores;
+- the chat's output still ends with `ran-fresh` and `done`. **A stopped or paused run is the
+  defect**: nothing here scores.
 
 `"requester":"agent"` for the main agent; a child names its role. `--tripwire off` refuses at launch, naming observe and stop.
 
@@ -351,5 +350,4 @@ image with an `ENTRYPOINT`, and a listing that failed (which also prints a notic
 - A ComposedTerm-approved call cannot exec a planted file through the chat: the allowlist names bare
   readers, and the reader profile grants only what they resolved to. A refused exec needs the harness.
 - A user binary that shadows nothing (no system twin) and is not fresh is approved by `composed_term` with nobody asked. Under `reader` the sandbox contains it: no reads outside the root, no writes, no network (round 26). A user binary that shadows a system one makes the rules rung abstain with a note naming both; the default judge then approved it and it ran `traced` (round 26, e25-1); under the workspace default that call is predicted to run in the workspace sandbox, undriven.
-- A combined `chmod +x x && ./x` is one unresolved string, so it produces no `fresh_program` signal. The
-  tripwire sees it only as separate calls.
+- A combined `chmod +x x && ./x` is one unresolved string.
