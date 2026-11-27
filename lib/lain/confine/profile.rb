@@ -943,6 +943,13 @@ module Lain
           [*in_git(root, *git), ProjectDir.new(root:).dir, *Profile::PROJECT_SEALED.map { File.join(root, _1) }, *also]
         end
 
+        # The git paths a later run reads and a call could plant under, for an already resolved pair.
+        # @param root [String] absolute
+        # @param common [String] the common git dir
+        # @param gitdir [String] this checkout's git dir; the same as `common` in a main checkout
+        # @return [Array<String>] absolute paths, whether or not they exist
+        def self.git_names(root, common, gitdir) = in_git(root, common, gitdir).compact
+
         def self.in_git(root, common = nil, gitdir = nil, hooks = nil)
           dot_git = File.join(root, ".git")
           return File.exist?(dot_git) || File.symlink?(dot_git) ? [dot_git] : [] unless common

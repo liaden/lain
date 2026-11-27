@@ -1307,4 +1307,14 @@ RSpec.describe Lain::Confine::Profile do
         .to eq([:traced, true, false])
     end
   end
+
+  describe "Seal.git_names" do
+    it "names the git paths that steer a later run, for a resolved common dir and git dir" do
+      names = described_class::Seal.git_names("/r", "/c", "/c/worktrees/w")
+
+      expect(names).to include("/c/hooks", "/c/config", "/c/modules", "/c/worktrees/w/config.worktree",
+                               "/c/objects/info/alternates")
+      expect(names).not_to include(nil)
+    end
+  end
 end
