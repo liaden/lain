@@ -273,7 +273,7 @@ RSpec.describe Lain::Agent::ToolRunner do
           @turn = turn
         end
 
-        def start(calls, context:)
+        def start(calls, context:, **)
           @log << "start:#{calls.map(&:tool_use_id).to_a.join(",")}:#{context}"
           @turn
         end
@@ -309,6 +309,95 @@ RSpec.describe Lain::Agent::ToolRunner do
       expect { described_class.new(handler: raising, toolset:, judge_prefetch: prefetch).run(response, context: nil) }
         .to raise_error(Lain::Error)
       expect(log.last).to eq("cancel")
+    end
+  end
+
+  describe "the call context" do
+    let(:turn) { "blake3:turn" }
+    let(:seen) { [] }
+    let(:toolset) { Lain::Toolset.new(%w[bash read_file].map { |name| ToolRegistry.build(name) }) }
+    let(:response) { tool_response(["tu_1", "bash", {}], ["tu_2", "read_file", {}]) }
+    let(:probe) do
+      records = seen
+      Class.new(Lain::Middleware::Base) do
+        define_method(:call) do |env, &app|
+          records << env.call_context
+          downstream(env, &app)
+        end
+      end.new
+    end
+
+    def call_id(index) = Lain::CallContext.mint(turn:, index:, tool_use_id: "").call_id
+
+    it "mints each call from the head turn and its position, and hands it to the middleware and the handler" do
+      handled = []
+      handler = Lain::Effect::Handler::Mock.new do |_effect, _context|
+        handled << Lain::CallContext.current
+        Lain::Tool::Result.ok("ran")
+      end
+
+      described_class.new(handler:, toolset:, head: -> { turn }, middleware: Lain::Middleware::Stack.new([probe]))
+                     .run(response, context: nil)
+
+      expect(seen.map(&:call_id)).to eq([call_id(0), call_id(1)])
+      expect(seen.map(&:tool_use_id)).to eq(%w[tu_1 tu_2])
+      expect(handled).to eq(seen)
+    end
+
+    it "gives each of 2 gathered siblings its own call" do
+      records = seen
+      tools = %w[left right].map do |name|
+        body = lambda do
+          records << Lain::CallContext.current
+          name
+        end
+        ToolRunnerSpecSupport::ProbeTool.new(name:, safe: true, log: [], body:)
+      end
+      runner = described_class.new(handler: Lain::Effect::Handler::Live.new, toolset: Lain::Toolset.new(tools),
+                                   head: -> { turn })
+
+      runner.run(tool_response(["tu_1", "left", {}], ["tu_2", "right", {}]), context: nil)
+
+      expect(seen.map(&:call_id)).to contain_exactly(call_id(0), call_id(1))
+      expect(seen.map(&:tool_use_id)).to contain_exactly("tu_1", "tu_2")
+    end
+
+    it "leaves no call current once the round is over" do
+      described_class.new(handler: echoing_handler, toolset:, head: -> { turn }).run(response, context: nil)
+
+      expect(Lain::CallContext.current).to be(Lain::CallContext::NONE)
+    end
+
+    it "marks a call with the origin the runner was built with" do
+      child = Lain::CallContext::Origin.child(requester: "reviewer_code", spawn: "blake3:spawn")
+
+      described_class.new(handler: echoing_handler, toolset:, head: -> { turn }, origin: child,
+                          middleware: Lain::Middleware::Stack.new([probe])).run(response, context: nil)
+
+      expect(seen.map(&:origin).uniq).to eq([child])
+    end
+
+    it "defaults to the main origin" do
+      described_class.new(handler: echoing_handler, toolset:, middleware: Lain::Middleware::Stack.new([probe]))
+                     .run(response, context: nil)
+
+      expect(seen.map(&:origin).uniq).to eq([Lain::CallContext::Origin::MAIN])
+    end
+
+    it "hands the judge prefetch the very values the gate later sees" do
+      prefetch = Class.new do
+        attr_reader :minted
+
+        def start(_calls, call_contexts:, **)
+          @minted = call_contexts
+          Struct.new(:finish, :cancel).new(nil, nil)
+        end
+      end.new
+
+      described_class.new(handler: echoing_handler, toolset:, head: -> { turn }, judge_prefetch: prefetch,
+                          middleware: Lain::Middleware::Stack.new([probe])).run(response, context: nil)
+
+      expect(prefetch.minted).to eq("tu_1" => seen.first, "tu_2" => seen.last)
     end
   end
 

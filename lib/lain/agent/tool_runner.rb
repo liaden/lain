@@ -227,8 +227,10 @@ module Lain
                      observer: Observer::Null.new, round_budget: Tool::RoundBudget::NONE, room: ROOMLESS,
                      head: HEADLESS, journal: Channel::Null.instance, display: Channel::Null.instance,
                      secrets: Sensitivity::Secrets::Source::DEFAULT, clock: RunClock::MONOTONIC,
-                     before_effect: BeforeEffect::NONE, judge_prefetch: Approval::JudgePrefetch::NONE)
+                     before_effect: BeforeEffect::NONE, judge_prefetch: Approval::JudgePrefetch::NONE,
+                     origin: CallContext::Origin::MAIN)
         @handler = handler
+        @origin = origin
         @judge_prefetch = judge_prefetch
         @before_effect = before_effect
         @middleware = middleware
@@ -266,7 +268,7 @@ module Lain
         refuse_foreign_answers(response, answers)
         uses = answers.uses
         names = names_by_id(uses)
-        dispatch_runs(uses, safety_by_name(uses), context, answers)
+        dispatch_runs(uses, safety_by_name(uses), context, answers, minted(answers.uses))
         bounded(answers).tap { |blocks| observe_all(names, blocks) }
       end
 
@@ -315,12 +317,13 @@ module Lain
       # The judge is asked about the turn's gated calls together, ahead of the first run, because a bash call
       # is a run of its own and nothing else would overlap two judge waits. A stop or a raise cancels what is
       # still asked, so nothing spends or journals once the turn is over.
-      def dispatch_runs(uses, safety, context, answers)
+      def dispatch_runs(uses, safety, context, answers, call_contexts)
         fetched = @judge_prefetch.start(uses.lazy.map { effect_of(_1) }.select { resolved(_1.name).requires_approval? },
-                                        context:)
+                                        context:, call_contexts:)
         begin
           contiguous_runs(uses, safety).each do |run|
-            gatherable?(run, safety) ? gather(run, context, answers) : sequential(run, context, answers)
+            parallel = gatherable?(run, safety)
+            parallel ? gather(run, context, answers, call_contexts) : sequential(run, context, answers, call_contexts)
           end
           fetched.finish
         ensure
@@ -356,6 +359,17 @@ module Lain
       # block would be a dispatcher bug, not a summary to skip.
       def observe_all(names, blocks)
         blocks.each { |block| observe(block, names.fetch(block["tool_use_id"])) }
+      end
+
+      # Minted once per round, before anything runs, so the judge's request and the call it is
+      # about share one value rather than two that agree.
+      #
+      # @return [Hash{String => CallContext}] by tool_use id, which {#names_by_id} has made unique
+      def minted(uses)
+        turn = @head.call
+        uses.each_with_index.to_h do |tool_use, index|
+          [tool_use.id, CallContext.mint(turn:, index:, tool_use_id: tool_use.id, origin: @origin)]
+        end
       end
 
       def bounded(answers)
@@ -444,8 +458,8 @@ module Lain
       # ordering over the RETURNED blocks, and a sequential map trivially honours
       # it. Every run that is not a multi-tool stretch of parallel_safe? tools
       # lands here.
-      def sequential(uses, context, answers)
-        uses.each { |tool_use| answer(tool_use, context, answers) }
+      def sequential(uses, context, answers, call_contexts)
+        uses.each { |tool_use| answer(tool_use, context, answers, call_contexts.fetch(tool_use.id)) }
       end
 
       # Gate 2 is unmoved and sits one level down: {Answers#blocks} restores the
@@ -456,10 +470,12 @@ module Lain
       # it, and the rest are answered as cancelled. `Sync` joins the Agent's
       # reactor when there is one and spins one up otherwise, so a direct caller
       # outside a reactor works too.
-      def gather(uses, context, answers)
+      def gather(uses, context, answers, call_contexts)
         Sync do |task|
-          failures = uses.map { |tool_use| task.async { failing { answer(tool_use, context, answers) } } }
-                         .map(&:wait).grep(Exception)
+          tasks = uses.map do |tool_use|
+            task.async { failing { answer(tool_use, context, answers, call_contexts.fetch(tool_use.id)) } }
+          end
+          failures = tasks.map(&:wait).grep(Exception)
           raise failures.find { |failure| StopReason.quota?(failure) } || failures.first unless failures.empty?
         end
       end
@@ -491,15 +507,20 @@ module Lain
       # anywhere in between finds the call marked-but-unanswered -- exactly the
       # state {Answers#notice} reads to tell "was running" from "waiting for
       # approval" from "never dispatched".
-      def answer(tool_use, context, answers)
-        call = @announcer.begin(tool_use, context)
+      #
+      # The call is current only inside its own fiber, set here per call: a value set before
+      # {#gather} would be the one every sibling inherits.
+      def answer(tool_use, context, answers, call_context)
+        announced = @announcer.begin(tool_use, context)
         answers.awaiting(tool_use)
-        block = Tool::ResultBlock.of(dispatch(tool_use, context, answers), tool_use_id: tool_use.id,
-                                                                           tool: tool_use.name)
+        block = CallContext.within(call_context) do
+          Tool::ResultBlock.of(dispatch(tool_use, context, answers, call_context), tool_use_id: tool_use.id,
+                                                                                   tool: tool_use.name)
+        end
         answers.answered(tool_use, block.to_h, ends_turn: block.ends_turn?)
-        call.finish(block)
+        announced.finish(block)
       ensure
-        call&.abandon
+        announced&.abandon
       end
 
       # The tool is resolved HERE and rides the env as `tool:`, so every layer
@@ -511,9 +532,9 @@ module Lain
       # This is also the one place the stack meets its interpreter -- the
       # innermost app writes the handler's answer to `:result`, which the
       # layers on the way out can observe.
-      def dispatch(tool_use, context, answers)
+      def dispatch(tool_use, context, answers, call_context)
         effect = effect_of(tool_use)
-        @middleware.call({ effect:, context:, tool: resolved(effect.name) }) do |env|
+        @middleware.call({ effect:, context:, tool: resolved(effect.name), call_context: }) do |env|
           answers.dispatching(tool_use)
           env.merge(result: interpreted(effect.name, env, context))
         end.result

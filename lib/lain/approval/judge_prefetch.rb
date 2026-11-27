@@ -55,6 +55,12 @@ module Lain
         def self.cancel = nil
       end
 
+      # The contexts of a caller that minted none: every request asks outside any call.
+      module Unminted
+        # @return [CallContext]
+        def self.fetch(_call_id) = CallContext::NONE
+      end
+
       # The prefetch of a run that never fetches: every {#take} answers nothing.
       module NONE
         # @return [Idle]
@@ -81,12 +87,15 @@ module Lain
       # @param calls [Enumerable<Effect::ToolCall>] the turn's calls that need approval, walked only once the
       #   level and the reactor allow a request, since deciding which need it costs a lookup each
       # @param context [Object, nil] as {Middleware::Gate} threads it through
+      # @param call_contexts [#fetch] by tool_use id; the call each request asks inside, so a request and the
+      #   call it is about read one value. A call it holds none for raises, before any request starts.
       # @return [Turn, Idle] what ends the requests it began
-      def start(calls, context:)
+      def start(calls, context:, call_contexts: Unminted)
         return Idle unless @auto.call && Async::Task.current? && calls.first(MINIMUM).size == MINIMUM
 
         reactor = Async::Task.current
-        Turn.new(method(:settle), inquiries(calls, context).map { |id, inquiry| fetch(id, inquiry, reactor) })
+        asked = inquiries(calls, context).map { |id, inquiry| [id, inquiry, call_contexts.fetch(id)] }
+        Turn.new(method(:settle), asked.map { |id, inquiry, call| fetch(id, inquiry, reactor, call) })
       end
 
       # A call asking for a request that was not fetched makes its own, so the fetch it was given is stopped
@@ -141,8 +150,8 @@ module Lain
         nil
       end
 
-      def fetch(call_id, inquiry, parent)
-        fetch = Fetch.new(inquiry:, task: parent.async { answer(inquiry) }, call_id:)
+      def fetch(call_id, inquiry, parent, call)
+        fetch = Fetch.new(inquiry:, task: parent.async { CallContext.within(call) { answer(inquiry) } }, call_id:)
         @lock.synchronize { @fetches[inquiry.key] = fetch }
         inquiry.key
       end

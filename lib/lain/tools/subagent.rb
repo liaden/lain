@@ -1746,7 +1746,7 @@ module Lain
         # value's.
         #
         # AND THE RUNNER KNOBS ARE NOT REBOUND. `--num-ctx` rides
-        # {Context#extra} verbatim, cleared at launch against the RUN model's
+        # `Lain::Context#extra` verbatim, cleared at launch against the RUN model's
         # trained maximum ({CLI::Backend::NumCtx#refuse_above_trained}), so a
         # child bound to a smaller model carries a number validated for a larger
         # one. Binding a model here changes the model and nothing else.
@@ -2322,6 +2322,7 @@ module Lain
             tool_middleware: child_stack(session.worker_env, allowed, chain, task:, cell:),
             session:, budget: @budget, accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
             context_window: @seam.context_window, before_effect: @seam.before_effect,
+            origin: CallContext::Origin.child(requester: @payer, task:, spawn: chain.spawn),
             display: child_display, display_as: @name
           )
         end

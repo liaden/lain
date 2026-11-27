@@ -54,6 +54,22 @@ RSpec.describe Lain::Middleware::Env do
     end
   end
 
+  describe "#call_context" do
+    it "reads the CallContext the tool phase merged in" do
+      call = Lain::CallContext.mint(turn: "blake3:turn", index: 0, tool_use_id: "tu_1")
+
+      expect(described_class.wrap({ call_context: call }).call_context).to eq(call)
+    end
+
+    it "is the null context for a phase that has none" do
+      expect(described_class.wrap({ request: :r }).call_context).to be(Lain::CallContext::NONE)
+    end
+
+    it "refuses a value that is not a CallContext" do
+      expect { described_class.wrap({ call_context: "tu_1" }).call_context }.to raise_error(TypeError)
+    end
+  end
+
   describe "per-phase reader sugar" do
     it "exposes the model phase's :request and :response" do
       env = described_class.wrap({ request: :req, response: :resp })

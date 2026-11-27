@@ -50,6 +50,9 @@ module Lain
       def response = fetch(:response)
       def effect = fetch(:effect)
       def result = fetch(:result)
+
+      # @return [CallContext] the call this env is for, or {CallContext::NONE} in a phase that has none
+      def call_context = CallContext.of(self[:call_context])
     end
   end
 end

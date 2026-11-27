@@ -52,6 +52,39 @@ RSpec.describe Lain::Approval::JudgePrefetch do
       end
     end
 
+    it "asks each request inside the call context minted for its call" do
+      Sync do
+        seen = {}
+        asking = lambda do |id|
+          described_class::Inquiry.new(key: "k#{id}", call: "bash(#{id})",
+                                       ask: lambda {
+                                         seen[id] = Lain::CallContext.current
+                                         verdict
+                                       })
+        end
+        minted = %w[a b].to_h do |id|
+          [id, Lain::CallContext.mint(turn: "blake3:turn", index: id.ord, tool_use_id: id)]
+        end
+
+        prefetch({ "a" => asking.call("a"), "b" => asking.call("b") })
+          .start(calls("a", "b"), context: nil, call_contexts: minted)
+
+        expect(seen).to eq(minted)
+      end
+    end
+
+    it "refuses contexts that do not name a call it would ask about, before starting any request" do
+      Sync do
+        released = Async::Variable.new
+        subject = prefetch({ "a" => waiting("ka", released), "b" => waiting("kb", released) })
+        minted = { "a" => Lain::CallContext.mint(turn: "blake3:turn", index: 0, tool_use_id: "a") }
+
+        expect { subject.start(calls("a", "b"), context: nil, call_contexts: minted) }.to raise_error(KeyError, /b/)
+        expect(started).to be_empty
+        released.resolve(true)
+      end
+    end
+
     it "begins them for calls handed over as a lazy walk too" do
       Sync do
         released = Async::Variable.new

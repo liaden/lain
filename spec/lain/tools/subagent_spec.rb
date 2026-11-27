@@ -5950,6 +5950,48 @@ RSpec.describe Lain::Tools::Subagent do
       expect(guard.seen).to eq(["read_file"])
     end
 
+    it "marks each call a child makes with its spawn and the requester it was announced as" do
+      guard = Class.new(Lain::Middleware::Base) do
+        attr_reader :calls
+
+        def call(env, &app)
+          (@calls ||= []) << env.call_context
+          downstream(env, &app)
+        end
+      end.new
+      tool = build_subagent(provider: mock(tool_response(["r1", "read_file", { "path" => "/nowhere/at/all" }]),
+                                           text_response("done")),
+                            announces_as: "reviewer_code", tool_middleware: ToolRegistry.guarded_by(guard))
+
+      tool.call({ "prompt" => "go" }, invocation)
+
+      expect(guard.calls.map(&:origin)).to eq(
+        [Lain::CallContext::Origin.child(requester: "reviewer_code", task: "go", spawn: record.spawn.digest)]
+      )
+      expect(guard.calls.first).not_to be_none
+    end
+
+    it "marks a main chat call through the same middleware as the main origin" do
+      guard = Class.new(Lain::Middleware::Base) do
+        attr_reader :calls
+
+        def call(env, &app)
+          (@calls ||= []) << env.call_context
+          downstream(env, &app)
+        end
+      end.new
+      tool = build_subagent(provider: mock(tool_response(["r1", "read_file", { "path" => "/nowhere/at/all" }]),
+                                           text_response("done")),
+                            announces_as: "reviewer_code", tool_middleware: ToolRegistry.guarded_by(guard))
+      tool.call({ "prompt" => "go" }, invocation)
+
+      Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Mock.new, middleware: Lain::Middleware::Stack.new([guard]))
+                             .run(tool_response(["m1", "echo", {}]), context: nil)
+
+      expect(guard.calls.map { |call| call.origin.main? }).to eq([false, true])
+      expect(guard.calls.last.origin).to eq(Lain::CallContext::Origin::MAIN)
+    end
+
     # A THUNK, read when a child is built: a chat's board does not exist yet
     # when the seam does, so the guard over it cannot be built any earlier.
     it "asks the seam for the guard once per child, when that child is built" do

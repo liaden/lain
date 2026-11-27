@@ -19,6 +19,10 @@ RSpec.describe Lain::CallContext::Origin do
       expect(origin.main?).to be(false)
     end
 
+    it "is not main when its spawn was never recorded" do
+      expect(described_class.child(requester: "test_engineer", spawn: nil).main?).to be(false)
+    end
+
     it "is deeply frozen" do
       expect(Ractor.shareable?(origin)).to be(true)
     end

@@ -21,7 +21,8 @@ module Lain
         super(requester: Requester.of(requester), task: task && -task, spawn: spawn && -spawn)
       end
 
-      def main? = spawn.nil?
+      # Identity, not a nil spawn: a child whose spawn was never recorded is still not the chat.
+      def main? = equal?(MAIN)
 
       def name = requester.name
     end

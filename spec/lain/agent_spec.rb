@@ -3154,6 +3154,7 @@ RSpec.describe Lain::Agent do
         round_budget: Lain::Tool::RoundBudget.window,
         before_effect: Lain::Agent::BeforeEffect::NONE,
         judge_prefetch: Lain::Approval::JudgePrefetch::NONE,
+        origin: Lain::CallContext::Origin::MAIN,
         journal: RecordingChannel.new, spend: Lain::Budget::Shared.new }.fetch(keyword)
     end
 
@@ -3231,7 +3232,7 @@ RSpec.describe Lain::Agent do
     it "names the ingredient vocabulary its refusals are keyed on" do
       expect(described_class::KEYWORDS)
         .to contain_exactly(:provider, :model_middleware, :handler, :tool_middleware, :tool_observer, :round_budget,
-                            :before_effect, :judge_prefetch, :journal, :spend)
+                            :before_effect, :judge_prefetch, :origin, :journal, :spend)
       expect(described_class::OMITTED).to be_frozen
     end
 
@@ -3634,6 +3635,69 @@ RSpec.describe Lain::Agent do
       refusal = a.timeline.to_a.reverse.find { |turn| turn.role == "user" }.content.first
       expect(refusal).to include("is_error" => true, "content" => include("was never read"))
       expect(File.read(paths[3])).to start_with("# file 4")
+    end
+  end
+
+  describe "the call context of a round" do
+    let(:seen) { [] }
+    let(:probe) do
+      records = seen
+      Class.new(Lain::Middleware::Base) do
+        define_method(:call) do |env, &app|
+          records << [:middleware, env.call_context]
+          downstream(env, &app)
+        end
+      end.new
+    end
+    let(:handler) do
+      records = seen
+      Lain::Effect::Handler::Mock.new do |_effect, _context|
+        records << [:handler, Lain::CallContext.current]
+        Lain::Tool::Result.ok("ok")
+      end
+    end
+    let(:provider) do
+      Lain::Provider::Mock.new(responses: [tool_response(["tu_1", "echo", {}], ["tu_2", "echo", {}]),
+                                           text_response("done")])
+    end
+
+    def run_round(**options)
+      agent = described_class.new(provider:, toolset: CoreGraph.toolset([EchoTool.new]), context:, handler:,
+                                  tool_middleware: Lain::Middleware::Stack.new([probe]), **options)
+      agent.ask("go")
+      agent
+    end
+
+    it "shows every layer and the handler one value per call, minted from the turn holding the calls" do
+      agent = run_round
+      turn = agent.timeline.to_a.find { |event| event.role == "assistant" }.digest
+
+      expect(seen.map { |where, call| [where, call.call_id] }).to eq(
+        [0, 1].flat_map do |index|
+          call_id = Lain::CallContext.mint(turn:, index:, tool_use_id: "").call_id
+          [[:middleware, call_id], [:handler, call_id]]
+        end
+      )
+      expect(seen.map { |_, call| call.tool_use_id }).to eq(%w[tu_1 tu_1 tu_2 tu_2])
+    end
+
+    it "marks a main chat call as the main origin" do
+      run_round
+
+      expect(seen.map { |_, call| call.origin }.uniq).to eq([Lain::CallContext::Origin::MAIN])
+    end
+
+    it "carries the origin the agent was given" do
+      child = Lain::CallContext::Origin.child(requester: "reviewer_code", spawn: "blake3:spawn")
+      run_round(origin: child)
+
+      expect(seen.map { |_, call| [call.spawn, call.origin.name] }.uniq).to eq([["blake3:spawn", "reviewer_code"]])
+    end
+
+    it "is empty outside a call" do
+      run_round
+
+      expect(Lain::CallContext.current).to be(Lain::CallContext::NONE)
     end
   end
 end
