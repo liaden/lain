@@ -403,6 +403,43 @@ RSpec.describe Lain::Confine::Probe do
       expect([answers.uniq, spawned.size, journal.map(&:capability)]).to eq([[false], 1, [:private_net]])
     end
 
+    context "when asked whether a command can be kept from opening a Unix socket" do
+      let(:asked) { [] }
+      let(:unix_answer) { ['{"abi":9,"rights":{"unix_sockets":"enforced"},"skipped":[]}', true] }
+      let(:runner) do
+        lambda do |argv|
+          asked << argv
+          argv.include?("--no-unix-sockets") ? unix_answer : answers.fetch(File.basename(argv.first))
+        end
+      end
+
+      it "asks the fence's status under the flag and offers the row it enforces" do
+        expect(probe.supports?(:unix_sockets)).to be(true)
+        expect(asked).to include(["/x/lain-fence", "--status", "--no-unix-sockets"])
+        expect(journal).to be_empty
+      end
+
+      it "journals a fence built before the flag as unable to refuse one, with the rebuild hint, once" do
+        unix_answer.replace(["lain-fence: unknown argument --no-unix-sockets\n", false])
+        subject = probe
+
+        expect([subject.supports?(:unix_sockets), subject.supports?(:unix_sockets), subject.supports?(:landlock)])
+          .to eq([false, false, true])
+        expect(journal.map(&:capability)).to eq([:unix_sockets])
+        expect(journal.first).to be_a(Lain::Telemetry::CapabilityDegraded)
+        expect(journal.first.provider).to eq(
+          "/x/lain-fence cannot refuse a new Unix socket: rebuild it with bundle exec rake compile"
+        )
+      end
+
+      it "journals a fence whose filter did not load as unable to refuse one" do
+        unix_answer.replace(['{"abi":9,"rights":{"unix_sockets":"dropped"},"skipped":[]}', true])
+
+        expect(probe.supports?(:unix_sockets)).to be(false)
+        expect(journal.map(&:capability)).to eq([:unix_sockets])
+      end
+    end
+
     it "exposes the ABI the fence reported" do
       expect(probe.abi).to eq(9)
     end

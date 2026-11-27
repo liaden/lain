@@ -31,6 +31,7 @@ module Lain
         @ptrace_scope = ptrace_scope
         @private_net_lock = Mutex.new
         @fence_report_lock = Mutex.new
+        @unix_sockets_lock = Mutex.new
       end
 
       # @return [Integer] the Landlock ABI the fence reported, 0 when none
@@ -48,14 +49,16 @@ module Lain
         fence_report.unstartable
       end
 
-      # `:reap` and `:private_net` are asked apart from the layers, because a fence lacking either still confines.
+      # `:reap`, `:private_net` and `:unix_sockets` are asked apart from the layers, because a fence lacking any
+      # of them still confines.
       #
-      # @param layer [Symbol] one of :bwrap, :landlock, :trace, :reap, :private_net
+      # @param layer [Symbol] one of :bwrap, :landlock, :trace, :reap, :private_net, :unix_sockets
       # @return [Boolean]
       def supports?(layer)
         case layer
         when :reap then reaps?
         when :private_net then private_net?
+        when :unix_sockets then unix_sockets?
         else layers.fetch(layer)
         end
       end
@@ -92,6 +95,26 @@ module Lain
           degrade(:private_net, reason) if reason
           @private_net = reason.nil?
         end
+      end
+
+      # A fence built before the flag rejects it and exits 125, and one whose filter did not load reports the row
+      # dropped, so only an enforced row is an answer. Locked for the same reason as the private network.
+      def unix_sockets?
+        @unix_sockets_lock.synchronize do
+          return @unix_sockets unless @unix_sockets.nil?
+
+          reason = unix_sockets_gap
+          degrade(:unix_sockets, reason) if reason
+          @unix_sockets = reason.nil?
+        end
+      end
+
+      def unix_sockets_gap
+        out, ok = attempt([@fence, "--status", "--no-unix-sockets"])
+        return "#{@fence} cannot refuse a new Unix socket: rebuild it with bundle exec rake compile" unless ok
+
+        rights = parse(out)["rights"]
+        "#{@fence} did not load its socket filter" unless rights.is_a?(Hash) && rights["unix_sockets"] == "enforced"
       end
 
       def private_net_gap

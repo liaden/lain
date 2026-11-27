@@ -1,6 +1,6 @@
 //! The fence's seccomp filter against every socket but Unix, netlink and
-//! plain TCP, against TCP Fast Open, and against io_uring, run for real on
-//! this kernel.
+//! plain TCP, against TCP Fast Open, against io_uring, and under
+//! `--no-unix-sockets` against Unix too, run for real on this kernel.
 //!
 //! Python creates the sockets because it passes family, type and protocol
 //! straight to socket(2), adding `SOCK_CLOEXEC` to the type, which is the flag
@@ -13,8 +13,9 @@ pub mod common;
 use common::skipped;
 use common::{FENCE, cannot_run, refused_with};
 use nix::libc::SYS_sendmmsg;
-use std::io::ErrorKind;
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{TcpListener, UdpSocket};
+use std::os::unix::net::UnixListener;
 use std::process::{Command, Output};
 use std::time::Duration;
 
@@ -338,4 +339,90 @@ fn status_names_the_socket_and_io_uring_verdicts() {
     for name in ["memfd_noexec", "inet_socket_types", "io_uring"] {
         assert_eq!(report["rights"][name], "enforced", "{name} in {report}");
     }
+    assert!(
+        report["rights"].get("unix_sockets").is_none(),
+        "unix_sockets is reported only when asked for: {report}"
+    );
+}
+
+/// The status line goes to stdout through fd 3, and the probe's own output to
+/// stderr.
+#[test]
+fn a_new_unix_socket_is_refused_under_no_unix_sockets() {
+    if cannot_run("no unix sockets") {
+        return;
+    }
+    let sendmmsg = SYS_sendmmsg.to_string();
+    let out = Command::new("timeout")
+        .args(["20", "sh", "-c", "exec \"$@\" 3>&1 1>&2", "sh", FENCE])
+        .args(["--status-fd", "3", "--no-unix-sockets"])
+        .args(GRANTS)
+        .args(["python3", "-I", "-c", PROBE, "unix", "0", &sendmmsg])
+        .env("LC_ALL", "C")
+        .output()
+        .expect("spawn probe");
+
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "refused 1\n",
+        "{out:?}"
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("status is JSON");
+    assert_eq!(report["rights"]["unix_sockets"], "enforced", "{report}");
+}
+
+const THROUGH_THE_RELAY: &str = r#"
+import socket, sys
+try:
+    socket.socket(socket.AF_UNIX)
+    print("unix opened")
+except OSError as e:
+    print("unix refused", e.errno)
+s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=10)
+s.sendall(b"hi\n")
+print(s.makefile().readline().strip())
+"#;
+
+/// The relay starts before the filter, so it still reaches its Unix socket
+/// while the command cannot open one.
+#[test]
+fn the_forwarder_still_reaches_its_socket_under_no_unix_sockets() {
+    if cannot_run("forward with no unix sockets") {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("proxy.sock");
+    let listener = UnixListener::bind(&socket).expect("bind unix socket");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).is_ok() {
+                let _ = (&stream).write_all(line.as_bytes());
+            }
+        }
+    });
+    let port = TcpListener::bind("127.0.0.1:0")
+        .expect("bind")
+        .local_addr()
+        .expect("addr")
+        .port()
+        .to_string();
+    let forward = format!("127.0.0.1:{port}={}", socket.display());
+
+    let out = Command::new("timeout")
+        .args(["20", FENCE, "--no-unix-sockets", "--connect-port", &port])
+        .args(["--forward", &forward])
+        .args(GRANTS)
+        .args(["python3", "-I", "-c", THROUGH_THE_RELAY, &port])
+        .env("LC_ALL", "C")
+        .output()
+        .expect("spawn fence");
+
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "unix refused 1\nhi\n",
+        "{out:?}"
+    );
+    assert!(out.status.success(), "{out:?}");
 }

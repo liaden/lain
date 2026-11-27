@@ -16,6 +16,10 @@
 //! send carrying `MSG_FASTOPEN` is refused, and so is setsockopt(2) of
 //! `TCP_FASTOPEN_CONNECT`, a deferred Fast Open nothing fenced needs. io_uring can open and use sockets
 //! without socket(2), so it is refused outright.
+//!
+//! A model command gets AF_UNIX dropped from that allowlist too, since a path
+//! grant cannot say which host socket a connect reaches. socketpair(2) stays
+//! open: its two ends reach nothing but each other.
 
 use std::collections::BTreeMap;
 
@@ -33,6 +37,7 @@ use seccompiler::{
 pub const MEMFD_NOEXEC: &str = "memfd_noexec";
 pub const INET_SOCKET_TYPES: &str = "inet_socket_types";
 pub const IO_URING: &str = "io_uring";
+pub const UNIX_SOCKETS: &str = "unix_sockets";
 
 /// x32 calls carry this bit and pass the x86_64 arch check, so each refused
 /// number is refused with it set as well.
@@ -54,17 +59,17 @@ type Rules = BTreeMap<i64, Vec<SeccompRule>>;
 /// `MFD_NOEXEC_SEAL` and fails the sealed call itself, so no memfd is usable
 /// there: a tool that needs one fails loudly rather than getting an executable
 /// one, and the filter still counts as enforced.
-pub fn install() -> Result<(), seccompiler::Error> {
-    seccompiler::apply_filter_all_threads(&filter()?)
+pub fn install(refuse_unix: bool) -> Result<(), seccompiler::Error> {
+    seccompiler::apply_filter_all_threads(&filter(refuse_unix)?)
 }
 
 /// seccompiler kills the process on any syscall from a foreign arch, which
 /// closes the i386 `int 0x80` route around every rule here. It also means a
 /// 32-bit tool dies with SIGSYS under the fence, not with a 125, 126 or 127 exit.
-fn filter() -> Result<BpfProgram, seccompiler::Error> {
+fn filter(refuse_unix: bool) -> Result<BpfProgram, seccompiler::Error> {
     let mut rules = Rules::new();
     refuse(&mut rules, SYS_memfd_create, memfd_noexec()?);
-    refuse(&mut rules, SYS_socket, unlisted_sockets()?);
+    refuse(&mut rules, SYS_socket, unlisted_sockets(refuse_unix)?);
     refuse(&mut rules, SYS_sendto, fast_open(3)?);
     refuse(&mut rules, SYS_sendmmsg, fast_open(3)?);
     refuse(&mut rules, SYS_sendmsg, fast_open(2)?);
@@ -123,8 +128,13 @@ fn memfd_noexec() -> Result<Vec<SeccompRule>, seccompiler::Error> {
 
 /// Each rule is an AND of conditions and the rules are ORed, so "not in this
 /// list" is one rule of `Ne` conditions.
-fn unlisted_sockets() -> Result<Vec<SeccompRule>, seccompiler::Error> {
-    let mut rules = vec![none_of(0, &[AF_UNIX, AF_INET, AF_INET6, AF_NETLINK])?];
+fn unlisted_sockets(refuse_unix: bool) -> Result<Vec<SeccompRule>, seccompiler::Error> {
+    let families: &[c_int] = if refuse_unix {
+        &[AF_INET, AF_INET6, AF_NETLINK]
+    } else {
+        &[AF_UNIX, AF_INET, AF_INET6, AF_NETLINK]
+    };
+    let mut rules = vec![none_of(0, families)?];
     let stream_types = [
         SOCK_STREAM,
         SOCK_STREAM | SOCK_NONBLOCK,

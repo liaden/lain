@@ -12,6 +12,8 @@
 //! - `--private-net`: any TCP bind and connect, inside a netns with only lo
 //! - `--forward HOST:PORT=PATH`: listen on HOST:PORT and relay each connection
 //!   to the Unix socket at PATH
+//! - `--no-unix-sockets`: refuse socket(2) for AF_UNIX too, after any
+//!   `--forward` relay is up; socketpair(2) still works
 //!
 //! Without `--private-net`, TCP connect and bind are handled, so with no
 //! `--connect-port` the command has no TCP at all, and it can never bind.
@@ -49,6 +51,9 @@
 //! `"reap": true` says this build takes `--reap-only`, and `"forward": true`
 //! that it takes `--forward`. `private_net` says
 //! whether `--private-net` is in force; its presence says the build takes it.
+//! `rights.unix_sockets` reports the `--no-unix-sockets` filter, and is absent
+//! when the flag is not passed, so a build that predates it, which rejects the
+//! flag, cannot be mistaken for one that refuses nothing.
 //!
 //! `--reap-only -- cmd args...` takes no other flag, applies no domain and no
 //! filter, and runs `cmd` as a child rather than exec'ing it, falling back to

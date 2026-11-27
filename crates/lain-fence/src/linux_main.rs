@@ -27,6 +27,7 @@ enum Mode {
 
 struct Invocation {
     grants: Grants,
+    filter: Filter,
     mode: Mode,
 }
 
@@ -49,6 +50,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     let mut reap = false;
     let mut flags = Vec::new();
     let mut forwards = Vec::new();
+    let mut filter = Filter::default();
     while let Some(flag) = args.next() {
         if !matches!(flag.as_str(), "--" | "--reap-only") {
             flags.push(flag.clone());
@@ -65,12 +67,17 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
             "--write-dir" => grants.write_dirs.push(value(&flag, args.next())?),
             "--unix-dir" => grants.unix_dirs.push(value(&flag, args.next())?),
             "--private-net" => grants.private_net = true,
+            "--no-unix-sockets" => filter.no_unix_sockets = true,
             "--forward" => forwards.push(forward::parse(&flag, &value(&flag, args.next())?)?),
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
     if reap {
-        return reap_only(flags, argv).map(|mode| Invocation { grants, mode });
+        return reap_only(flags, argv).map(|mode| Invocation {
+            grants,
+            filter,
+            mode,
+        });
     }
     if grants.private_net && !grants.connect_ports.is_empty() {
         return Err("--private-net grants every port and takes no --connect-port".into());
@@ -87,7 +94,11 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
             forwards,
         },
     };
-    Ok(Invocation { grants, mode })
+    Ok(Invocation {
+        grants,
+        filter,
+        mode,
+    })
 }
 
 fn reap_only(flags: Vec<String>, argv: Vec<String>) -> Result<Mode, String> {
@@ -124,13 +135,14 @@ fn above_stdio(flag: &str, next: Option<String>) -> Result<RawFd, String> {
 }
 
 fn run(invocation: Invocation) -> ExitCode {
+    let filter = invocation.filter;
     match invocation.mode {
-        Mode::Status => report(&invocation.grants),
+        Mode::Status => report(&invocation.grants, filter),
         Mode::Exec {
             argv,
             status_fd,
             forwards,
-        } => fence(&invocation.grants, &argv, status_fd, &forwards),
+        } => fence(&invocation.grants, filter, &argv, status_fd, &forwards),
         Mode::Reap { argv } => match close_inherited(None) {
             Ok(()) => reap::run(&argv),
             Err(message) => fail(NOT_ENFORCED, &message),
@@ -138,11 +150,11 @@ fn run(invocation: Invocation) -> ExitCode {
     }
 }
 
-fn report(grants: &Grants) -> ExitCode {
+fn report(grants: &Grants, filter: Filter) -> ExitCode {
     if let Err(message) = private_net_holds(grants) {
         return fail(USAGE_ERROR, &message);
     }
-    match enforce(grants) {
+    match enforce(grants, filter) {
         Ok(enforcement) => {
             match std::io::stdout().write_all(enforcement.status.line().as_bytes()) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -155,6 +167,7 @@ fn report(grants: &Grants) -> ExitCode {
 
 fn fence(
     grants: &Grants,
+    filter: Filter,
     argv: &[String],
     status_fd: Option<RawFd>,
     forwards: &[Forward],
@@ -173,7 +186,7 @@ fn fence(
         Ok(forwarders) => forwarders,
         Err(message) => return fail(USAGE_ERROR, &message),
     };
-    let code = confine_and_exec(grants, argv, sink);
+    let code = confine_and_exec(grants, filter, argv, sink);
     forwarders.into_iter().for_each(Forwarder::stop);
     code
 }
@@ -196,8 +209,13 @@ fn start_forwards(forwards: &[Forward]) -> Result<Vec<Forwarder>, String> {
 }
 
 /// Returns only when the fence fails; on success the exec replaces it.
-fn confine_and_exec(grants: &Grants, argv: &[String], sink: Option<File>) -> ExitCode {
-    let enforcement = match enforce(grants) {
+fn confine_and_exec(
+    grants: &Grants,
+    filter: Filter,
+    argv: &[String],
+    sink: Option<File>,
+) -> ExitCode {
+    let enforcement = match enforce(grants, filter) {
         Ok(enforcement) => enforcement,
         Err(error) => return refused(&error),
     };
@@ -220,16 +238,27 @@ fn private_net_holds(grants: &Grants) -> Result<(), String> {
     Ok(())
 }
 
-fn enforce(grants: &Grants) -> Result<rules::Enforcement, rules::Error> {
+/// What the seccomp filter refuses beyond its fixed rules.
+#[derive(Clone, Copy, Default)]
+struct Filter {
+    no_unix_sockets: bool,
+}
+
+/// `unix_sockets` is reported only when asked for, so a caller tells a build
+/// that predates the flag, which rejects it, from one whose filter failed.
+fn enforce(grants: &Grants, filter: Filter) -> Result<rules::Enforcement, rules::Error> {
     let mut enforcement = grants.restrict_self()?;
-    let loaded = seccomp::install()
+    let loaded = seccomp::install(filter.no_unix_sockets)
         .inspect_err(|error| complain(&format!("seccomp filter not installed: {error}")))
         .is_ok();
-    for verdict in [
+    let asked = [
         seccomp::MEMFD_NOEXEC,
         seccomp::INET_SOCKET_TYPES,
         seccomp::IO_URING,
-    ] {
+    ]
+    .into_iter()
+    .chain(filter.no_unix_sockets.then_some(seccomp::UNIX_SOCKETS));
+    for verdict in asked {
         enforcement.status.seccomp_verdict(verdict, loaded);
     }
     Ok(enforcement)
