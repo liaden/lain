@@ -15,7 +15,7 @@ RSpec.describe Lain::Approval::Escalation::Releasing do
   end
 
   def reading(requester: nil)
-    held = Lain::Approval::Disclosure.new(holdings: { "whisper.h" => 7 }, sinks: [], unnameable: false,
+    held = Lain::Approval::Disclosure.new(holdings: { "whisper.h" => 7 }, unnameable: false,
                                           digests: files.to_h)
     session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/srv/p", env: {}))
     asked = requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session

@@ -728,7 +728,7 @@ module Lain
       def configured_then_parsed(inputs, journal)
         parsed = Middleware::ParsedCommand.new(home: inputs.sensitivity.home,
                                                scan: Approval::Disclosure::Scanner.over(inputs.sensitivity),
-                                               identity: inputs.identity, resolver: inputs.resolver)
+                                               resolver: inputs.resolver)
         [*configured(inputs), Middleware::ValidInput.new(journal:), parsed]
       end
 

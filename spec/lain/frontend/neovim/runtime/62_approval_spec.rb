@@ -122,7 +122,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
 
     it "approves with network when the human runs :LainApprove network on a call that reads secrets" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
-      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
 
       frontend.run do |handle|

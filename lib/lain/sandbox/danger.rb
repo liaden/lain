@@ -22,7 +22,7 @@ module Lain
       end
 
       PUBLISHERS = { "cargo" => "publish", "gem" => "push", "npm" => "publish" }.freeze
-      GIT_OPERAND_OPTIONS = [*Approval::Disclosure::Sinks::GIT_VALUED, "--config-env"].freeze
+      GIT_OPERAND_OPTIONS = %w[-C -c --git-dir --work-tree --namespace --config-env].freeze
 
       # @param stages [Array<#argv>] a command's exec'd stages, as {Shell::Stages} reads them
       # @return [Named, NONE] the first stage on the list

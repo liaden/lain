@@ -17,7 +17,7 @@ module Lain
     class ParsedCommand < Base
       # @!attribute parsed_command [Shell::Parse::Result, nil] nil when the call names no command
       # @!attribute named_command [Shell::Named] the paths the gate reads off that parse
-      # @!attribute disclosure [Approval::Disclosure] what the call's files hold and where it sends
+      # @!attribute disclosure [Approval::Disclosure] what the call's files hold
       class Parsed < SimpleDelegator
         attr_reader :parsed_command, :named_command
 
@@ -60,14 +60,11 @@ module Lain
       # @param home [String, nil] for a `~` in the command, as the session's path policy reads it
       # @param scan [#call] `path -> Approval::Disclosure::Scanner::Count or nil`, what a file the call
       #   reads holds; required, so no stack reads the live disk by default
-      # @param identity [#alias] the values that name the account, which a disclosure looks for in what a call sends
       # @param resolver [#for] the run's one resolver, which says whether `ls` is the system's; with the default
       #   none is, so no call counts as only a listing
-      def initialize(scan:, home: nil, identity: ::Lain::Sensitivity::Secrets::Identity.session,
-                     resolver: Shell::Executable::Resolver::NULL)
+      def initialize(scan:, home: nil, resolver: Shell::Executable::Resolver::NULL)
         @home = home
         @scan = scan
-        @identity = identity
         @resolver = resolver
         super()
         freeze
@@ -101,8 +98,8 @@ module Lain
 
       # Named from the session's directory, the one the row shows beside the call.
       def disclosure(context, parsed, named)
-        Approval::Disclosure.of(named, parsed&.stages || [], cwd: ::Lain::Session.cwd_of(context).to_s, scan: @scan,
-                                                             identity: @identity, listing: listing?(context, parsed))
+        Approval::Disclosure.of(named, cwd: ::Lain::Session.cwd_of(context).to_s, scan: @scan,
+                                       listing: listing?(context, parsed))
       end
 
       def listing?(context, parsed)

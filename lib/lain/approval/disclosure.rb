@@ -1,34 +1,26 @@
 # frozen_string_literal: true
 
 require "active_support/core_ext/string/inflections"
-require "concurrent/map"
 
 module Lain
   module Approval
-    Disclosure = Data.define(:holdings, :sinks, :unnameable, :unscanned, :identifying, :binaries, :digests)
+    Disclosure = Data.define(:holdings, :unnameable, :unscanned, :binaries, :digests)
 
     # What a bash call would reach before it runs: how many sensitive regions
-    # each file it reads holds, where it would send, whether lain could name
-    # its files at all, and which reads it did not scan whole. Built by
-    # {Middleware::ParsedCommand} at most once per call, so the parked row and
-    # the judge read the same facts and no file is read twice.
-    #
-    # The sinks are advisory, a list of known senders' argv shapes; nothing
-    # that contains a call may rest on them.
+    # each file it reads holds, whether lain could name its files at all, and
+    # which reads it did not scan whole. Built by {Middleware::ParsedCommand}
+    # at most once per call, so the parked row and the judge read the same
+    # facts and no file is read twice.
     #
     # @!attribute [r] holdings
     #   @return [Hash{String => Integer}] each file the call reads, as the row
     #     names it (relative to the session's directory when below it), and its
     #     count, at most {Scanner::CEILING}
-    # @!attribute [r] sinks
-    #   @return [Array<String>] each network destination the call names
     # @!attribute [r] unnameable
     #   @return [Boolean] whether lain could not name the files the call touches
     # @!attribute [r] unscanned
     #   @return [Array<String>] each read lain did not scan whole, named as in holdings: a glob, a
     #     directory or search root, a file past the cap, or one it could not open as a regular file
-    # @!attribute [r] identifying
-    #   @return [Boolean] whether a stage that sends names one of the account's identity values in its words
     # @!attribute [r] binaries
     #   @return [Array<String>] each executable the call reads whose printable text held no region, named as in
     #     holdings; it counts as scanned and clean, so it is never in unscanned
@@ -37,11 +29,9 @@ module Lain
     #     bytes the scan read; nil for one too large or too binary to scan whole
     class Disclosure
       HOLDS = "%<path>s holds %<count>s sensitive %<noun>s"
-      SENDS = "it names %<sinks>s as %<noun>s"
       UNNAMEABLE = "lain cannot name the files it touches"
       UNSCANNED = "reads files lain did not scan whole: %<paths>s"
       BINARY = "%<path>s is binary; its text held no secret"
-      IDENTIFYING = "it sends the account identity in an outgoing request"
       HERE = "."
       RECURSIVE = "/**"
 
@@ -182,119 +172,6 @@ module Lain
         end
       end
 
-      # The network destinations a stage's known sender names: a curl or wget
-      # URL, the nc, ncat, netcat or socat host, an ssh, scp, rsync or sftp
-      # remote, a git push, fetch or pull remote, and a `/dev/tcp` or `/dev/udp`
-      # path. A URL is named by its host alone, so a credential in it is never shown.
-      module Sinks
-        URL = %r{\A[a-z][a-z0-9+.-]*://(?:[^@/?#]*@)?(\[[^\]]*\]|[^/:?#@]+)}i
-        DEV = %r{\A/dev/(?:tcp|udp)/([^/]+)/}
-        SOCKET = /\A(?:tcp|udp|openssl|ssl|sctp)[46]?:([^:,]+)/i
-        REMOTE = %r{\A(?:[^@/:]+@)?([^/:@]+):}
-        USER = /\A.*@/
-        ASSIGNMENT = /\A\w+=/
-        DEFAULT_REMOTE = "the default remote"
-        URLS = %w[curl wget].freeze
-        NC = %w[nc ncat netcat].freeze
-        SSH = %w[ssh sftp].freeze
-        COPIES = %w[scp rsync].freeze
-        FETCHES = %w[push fetch pull].freeze
-        NC_VALUED = %w[-p -s -w -i -q -x -X -e -c -I -O -T -V -g -G -P -W].freeze
-        SSH_VALUED = %w[-p -i -l -o -F -J -L -R -D -b -c -E -e -I -m -O -Q -S -W -w -B].freeze
-        GIT_VALUED = %w[-C -c --git-dir --work-tree --namespace].freeze
-        SSH_FILES = %w[-i -F -E -S].freeze
-        # Each sender's options whose value is a file on this box, so what they name is never sent.
-        FILE_VALUED = {
-          "curl" => %w[-o --output -T --upload-file -K --config],
-          "wget" => %w[-O --output-document -P --directory-prefix -o --output-file -i --input-file],
-          "git" => %w[-C --git-dir --work-tree], "ssh" => SSH_FILES, "sftp" => SSH_FILES, "scp" => SSH_FILES
-        }.freeze
-        COPY_VALUED = { "scp" => SSH_VALUED, "rsync" => %w[-e] }.freeze
-        CURL_BODIES = %w[-d --data --data-binary --data-urlencode -F --form].freeze
-        # Only these read a `name=@file` or `name=<file` from a file; to `-d` it is literal data.
-        CURL_FIELDS = %w[-F --form --data-urlencode].freeze
-        FIELD_FROM_FILE = /\A[^=]*=[@<]/
-
-        # @param stages [Array<Shell::Parse::Stage>]
-        # @return [Array<String>] each destination once, in the order named
-        def self.of(stages) = stages.flat_map { from(_1) }.uniq
-
-        # Only a known file option's value or a copy's local source is skipped, since the home path such a
-        # file sits under never leaves the box; an option lain does not know may send its value.
-        #
-        # @param stages [Array<Shell::Parse::Stage>]
-        # @param identity [#alias] the values that name the account
-        # @return [Boolean] whether a stage that sends names one of those values in a word it sends
-        def self.identifying?(stages, identity)
-          stages.any? { |stage| from(stage).any? && sent_words(stage).any? { identity.alias(_1) != _1 } }
-        end
-
-        def self.sent_words(stage)
-          words = stage.argv.map { unquoted(_1) }.drop_while { _1.match?(ASSIGNMENT) }
-          program = program(words.first)
-          args = words.drop(1)
-          args.reject.with_index { |word, at| local?(program, word, at.positive? ? args[at - 1] : nil) }
-        end
-
-        def self.local?(program, word, flag)
-          file_option?(program, word, flag) || (program == "curl" && body_file?(word, flag)) ||
-            copied?(program, word, flag)
-        end
-
-        def self.file_option?(program, word, flag)
-          options = FILE_VALUED.fetch(program, [])
-          options.include?(flag) || options.any? { _1.start_with?("--") && word.start_with?("#{_1}=") }
-        end
-
-        def self.body_file?(word, flag)
-          word.start_with?("-d@") || (CURL_BODIES.include?(flag) && word.start_with?("@")) ||
-            (CURL_FIELDS.include?(flag) && word.match?(FIELD_FROM_FILE))
-        end
-
-        # A URL's scheme reads as a remote's host, so one test keeps both sent.
-        def self.copied?(program, word, flag)
-          valued = COPY_VALUED.fetch(program, nil)
-          !valued.nil? && !word.start_with?("-") && !valued.include?(flag) && !word.match?(REMOTE)
-        end
-
-        def self.from(stage)
-          words = stage.argv.map { unquoted(_1) }.drop_while { _1.match?(ASSIGNMENT) }
-          targets = stage.redirects.filter_map { _1.target && unquoted(_1.target) }
-          [*sent(program(words.first), words.drop(1)), *(words + targets).filter_map { _1[DEV, 1] }]
-        end
-
-        def self.sent(program, args)
-          case program
-          when *URLS then args.filter_map { _1[URL, 1] }
-          when *NC then operands(args, NC_VALUED).first(1)
-          when "socat" then args.filter_map { _1[SOCKET, 1] }
-          when *SSH then operands(args, SSH_VALUED).first(1).map { _1[URL, 1] || _1.sub(USER, "") }
-          when *COPIES then operands(args, []).filter_map { _1[URL, 1] || _1[REMOTE, 1] }
-          when "git" then remote(operands(args, GIT_VALUED))
-          else []
-          end
-        end
-
-        # By the string, not File.basename, which raises on a NUL byte a model can write.
-        def self.program(word) = word.to_s.split(File::SEPARATOR).last.to_s
-
-        def self.remote(operands)
-          subcommand, remote = operands
-          return [] unless FETCHES.include?(subcommand)
-
-          [remote.nil? ? DEFAULT_REMOTE : remote[URL, 1] || remote]
-        end
-
-        def self.operands(args, valued)
-          args.each_index.reject { |at| args[at].start_with?("-") || (at.positive? && valued.include?(args[at - 1])) }
-              .map { args[_1] }
-        end
-
-        def self.unquoted(word) = word.delete(%q('"))
-        private_class_method :from, :sent_words, :local?, :file_option?, :body_file?, :copied?, :program, :sent,
-                             :remote, :operands, :unquoted
-      end
-
       # The scan of a session whose files cannot be read: nothing is a file it can count.
       module Unscanned
         # @param _path [String]
@@ -303,18 +180,15 @@ module Lain
       end
 
       # @param named [Shell::Named] the paths the call names
-      # @param stages [Array<Shell::Parse::Stage>] the call's stages, as parsed
       # @param cwd [String] absolute; the session's directory, a file below it named from there
       # @param scan [#call] `path -> Scanner::Count or nil`, nil for a path that names nothing
-      # @param identity [#alias] the values that name the account; the process's one session identity by default
       # @param listing [Boolean] the call is {Shell::PureListing}, so it opens none of the files it names
       # @return [Disclosure]
-      def self.of(named, stages, cwd:, scan:, identity: Sensitivity::Secrets::Identity.session, listing: false)
+      def self.of(named, cwd:, scan:, listing: false)
         read = listing ? [] : named.paths.reject { _1.written || _1.guess || _1.directory }
         files, bulk = read.partition { _1.pattern.nil? }
         counts = counted(files, scan)
-        new(holdings: held(counts, cwd), sinks: Sinks.of(stages), unnameable: named.opaque?,
-            unscanned: unscanned(bulk, counts, cwd), identifying: Sinks.identifying?(stages, identity),
+        new(holdings: held(counts, cwd), unnameable: named.opaque?, unscanned: unscanned(bulk, counts, cwd),
             binaries: binaries(counts, cwd), digests: digests(counts))
       end
 
@@ -355,14 +229,13 @@ module Lain
       def names(list) = Ractor.make_shareable(list.map { -_1.to_s }.uniq)
       private :names
 
-      def initialize(holdings:, sinks:, unnameable:, unscanned: [], identifying: false, binaries: [], digests: {})
+      def initialize(holdings:, unnameable:, unscanned: [], binaries: [], digests: {})
         super(holdings: Ractor.make_shareable(holdings.to_h { |path, count| [-path.to_s, Integer(count)] }),
-              sinks: names(sinks), unnameable: unnameable == true, unscanned: names(unscanned),
-              identifying: identifying == true, binaries: names(binaries),
+              unnameable: unnameable == true, unscanned: names(unscanned), binaries: names(binaries),
               digests: Ractor.make_shareable(digests.to_h { |path, digest| [-path.to_s, digest&.then { -_1.to_s }] }))
       end
 
-      NONE = new(holdings: {}, sinks: [], unnameable: false)
+      NONE = new(holdings: {}, unnameable: false)
 
       # @return [Boolean] whether a file it reads holds a region, or what it reads is not wholly known
       def secret_bearing? = holds_secrets? || unnameable || unscanned.any?
@@ -370,9 +243,6 @@ module Lain
       # @return [Boolean] whether a file it reads holds a region: all an automatic allow is contained for, since
       #   a read lain could not name or scan whole is most of a build or a commit
       def holds_secrets? = holdings.values.any?(&:positive?)
-
-      # @return [Boolean] whether a stage that sends names one of the account's identity values
-      def identifying? = identifying
 
       # All or nothing, so a release built from it never covers a call that read anything lain did not see whole.
       #
@@ -384,12 +254,10 @@ module Lain
         digests.to_a.freeze
       end
 
-      # @return [Array<Parked::Queue::Reason>] lain's own words, each path and host inspected
+      # @return [Array<Parked::Queue::Reason>] lain's own words, each path inspected
       def notes
         [*held_notes,
-         *(Parked::Queue::Reason.own(sent_note) unless sinks.empty?),
          *binary_notes,
-         *(Parked::Queue::Reason.own(IDENTIFYING) if identifying),
          *(Parked::Queue::Reason.own(UNNAMEABLE) if unnameable),
          *(Parked::Queue::Reason.own(format(UNSCANNED, paths: unscanned.map(&:inspect).join(", "))) if unscanned.any?)]
       end
@@ -405,11 +273,6 @@ module Lain
       def held_note(path, count)
         shown = count >= Scanner::CEILING ? "#{count} or more" : count.to_s
         format(HOLDS, path: path.inspect, count: shown, noun: "region".pluralize(count))
-      end
-
-      def sent_note
-        format(SENDS, sinks: sinks.map(&:inspect).join(", "),
-                      noun: sinks.one? ? "a network destination" : "network destinations")
       end
     end
   end

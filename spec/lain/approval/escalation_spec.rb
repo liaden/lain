@@ -461,7 +461,7 @@ RSpec.describe Lain::Approval::Escalation do
   end
 
   describe "a human's approval of a call that reads secrets" do
-    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false) }
+    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
     let(:context) { Struct.new(:disclosure).new(secret) }
     let(:containment) { Lain::Confine::Sandbox::Containment::ABLE }
     let(:queue) { Lain::Approval::Parked::Queue.new(journal:, timeout: 1, containment:) }
@@ -599,7 +599,7 @@ RSpec.describe Lain::Approval::Escalation do
   end
 
   describe "an automatic allow of a call that reads secrets" do
-    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false) }
+    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
     let(:context) { Struct.new(:disclosure).new(secret) }
 
     it "never unmasks the call when the judge, bypass or a rule allows it" do
@@ -745,7 +745,7 @@ RSpec.describe Lain::Approval::Escalation do
   end
 
   describe "an automatic allow whose sandbox cannot run its programs" do
-    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false) }
+    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
     let(:context) { Struct.new(:disclosure).new(secret) }
     let(:plain) { Struct.new(:disclosure).new(Lain::Approval::Disclosure::NONE) }
     let(:asked) { [] }

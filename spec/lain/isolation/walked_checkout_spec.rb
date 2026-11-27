@@ -25,7 +25,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
   end
   # One place builds the pin, so a site cannot drift from it. These 2 files name git's options to read a
   # command's words, never to build one.
-  let(:parses_git_words) { %w[shell/named.rb approval/disclosure.rb] }
+  let(:parses_git_words) { %w[shell/named.rb sandbox/danger.rb] }
 
   before do
     FileUtils.mkdir_p([File.join(root, "pkg"), elsewhere])

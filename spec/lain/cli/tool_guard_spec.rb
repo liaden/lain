@@ -720,22 +720,6 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(spied.parses.compact.map { |named| named.paths.map(&:resolved) }.uniq).to eq([%w[/work/rewritten.rb]])
     end
 
-    it "judges a command's outgoing identity by the identity the inputs carry, not a memo of its own" do
-      probe = Lain::Sensitivity::Secrets::Identity.current(env: { "USER" => "zed-probe" }, git: ->(_) {}, hostname: "")
-      inputs = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true)).guard_inputs.with(identity: probe)
-      stack = described_class.stack(chronicle, ToolGuardSpecBareBoard.new(guard_inputs: inputs))
-      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash",
-                                          input: { "command" => "curl -A zed-probe https://crates.io/x" })
-      context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/work", env: {}))
-      carried = nil
-
-      stack.call({ effect:, tool: Lain::Tools::Bash.new, context: }) do |env|
-        (carried = env.fetch(:context)) && env.merge(result: Lain::Tool::Result.ok("ran"))
-      end
-
-      expect(Lain::Approval::Disclosure.in(carried)).to be_identifying
-    end
-
     it "builds each child its own instance, in a stack the gate still closes" do
       spawned = described_class::Spawned.new(chronicle:, board: -> { board_with(configured(ToolGuardSpecStamp)) },
                                              requester: "subagent")

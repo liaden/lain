@@ -261,7 +261,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       parsed = Lain::Shell::Parse.new.call(command)
       named = Lain::Shell::Named.from(parsed, cwd: dir, home: File.join(dir, "home"))
       scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(dir, "home"), cwd: dir))
-      held = Lain::Approval::Disclosure.of(named, parsed.stages, cwd: dir, scan:)
+      held = Lain::Approval::Disclosure.of(named, cwd: dir, scan:)
       asked = requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
       SimpleDelegator.new(asked).tap { |context| context.define_singleton_method(:disclosure) { held } }
     end

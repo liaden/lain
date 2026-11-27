@@ -771,9 +771,9 @@ RSpec.describe Lain::Approval::Judged do
           pending.deny(surface: "spec", authority: :human)
         end)
       end
-      shown = parked.reasons.last(2).map(&:to_s)
+      shown = parked.reasons.last(1).map(&:to_s)
 
-      expect(shown).to eq(['"deploy.conf" holds 1 sensitive region', 'it names "127.0.0.1" as a network destination'])
+      expect(shown).to eq(['"deploy.conf" holds 1 sensitive region'])
       expect(scripted.prompts.sole).to include(*shown)
     end
 

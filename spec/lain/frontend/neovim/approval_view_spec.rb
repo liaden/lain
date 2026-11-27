@@ -211,7 +211,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
   end
 
   describe "a call that reads secrets" do
-    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false) }
+    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
     let(:containment) { Lain::Confine::Sandbox::Containment::ABLE }
 
     def parked_ask(queue, command, index, disclosure)

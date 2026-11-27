@@ -138,7 +138,7 @@ RSpec.describe Lain::Shell::Named::OperandRoles do
     def unscanned(command)
       parsed = Lain::Shell::Parse.new.call(command)
       named = Lain::Shell::Named.from(parsed, cwd: "/p", home: "/home/u")
-      Lain::Approval::Disclosure.of(named, parsed.stages, cwd: "/p", scan:).unscanned
+      Lain::Approval::Disclosure.of(named, cwd: "/p", scan:).unscanned
     end
 
     it "does not name a git grep alternation, and still names the path it searches" do

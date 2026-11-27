@@ -1273,7 +1273,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
     end
 
-    let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false) }
+    let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
     let(:able) { described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE) }
 
     def runs(command) = tool_call("bash", { "command" => command })
@@ -1460,15 +1460,14 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     it "follows the ladder's notes with the call's disclosure, in lain's words" do
-      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: ["127.0.0.1"], unnameable: false)
+      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       disclosing = Lain::Approval::Escalation::Noted.new(Struct.new(:disclosure).new(disclosure), "a rung's note")
 
-      expect(notes_of(disclosing)).to eq(["a rung's note", '".env" holds 1 sensitive region',
-                                          'it names "127.0.0.1" as a network destination'])
+      expect(notes_of(disclosing)).to eq(["a rung's note", '".env" holds 1 sensitive region'])
     end
 
     it "keeps what a plain approval does on this box out of the reasons, which the phone shows and cannot act on" do
-      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false)
+      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       unable = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment.unable("no bwrap"))
 
       expect(notes_of(Struct.new(:disclosure).new(disclosure),
@@ -1477,7 +1476,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
     it "contains a machine surface's approval of a secret-bearing call, as a person's" do
       contained = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
-      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false)
+      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       pending = Sync do |task|
         run = task.async { contained.adjudicate(tool_call, Struct.new(:disclosure).new(disclosure)) }
         task.with_timeout(1) { contained.dequeue }.tap { _1.approve(surface: "oracle") }.tap { run.wait }
@@ -1487,7 +1486,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     describe "the secrets answer" do
-      let(:disclosure) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false) }
+      let(:disclosure) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
 
       def decided(verdict, containment: Lain::Confine::Sandbox::Containment::ABLE, authority: :human,
                   context: Struct.new(:disclosure).new(disclosure))
@@ -1565,7 +1564,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     describe "the ports a parked call that reads secrets may be granted" do
-      let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false) }
+      let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
       let(:granting) { Lain::Confine::Sandbox::Containment.able(grants: true) }
 
       def ports_of(command, carried: command, queue: described_class.new(journal:, containment: granting))
@@ -1608,7 +1607,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
     it "journals a human's choice of network on the decision" do
       contained = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
-      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false)
+      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       Sync do |task|
         run = task.async { contained.adjudicate(tool_call, Struct.new(:disclosure).new(disclosure)) }
         task.with_timeout(1) { contained.dequeue }

@@ -12,7 +12,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
   def secret_context(inner = nil)
     held = inner || Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {}))
-    secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false)
+    secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
     SimpleDelegator.new(held).tap { |context| context.define_singleton_method(:disclosure) { secret } }
   end
 
@@ -727,7 +727,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
     describe "a human's secrets release of files" do
       let(:whole) do
-        Lain::Approval::Disclosure.new(holdings: { "whisper.h" => 7 }, sinks: [], unnameable: false,
+        Lain::Approval::Disclosure.new(holdings: { "whisper.h" => 7 }, unnameable: false,
                                        digests: { File.join(Dir.pwd, "whisper.h") => "blake3:#{"c" * 64}" })
       end
 

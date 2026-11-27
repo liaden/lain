@@ -264,7 +264,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
       end
 
       it "says in the announcement why the call would not run contained" do
-        reads_env = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, sinks: [], unnameable: false)
+        reads_env = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
         fan_out(attached: editor, context: Struct.new(:identity, :disclosure).new(Lain::Requester.main, reads_env))
 
         expect(notes).to contain_exactly(a_string_including("lain cannot contain it here (no bwrap)"))

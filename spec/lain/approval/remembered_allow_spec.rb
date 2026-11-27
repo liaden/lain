@@ -48,7 +48,7 @@ RSpec.describe Lain::Approval::RememberedAllow do
   end
 
   def reading_secrets(context, holdings: { ".env" => 1 })
-    held = Lain::Approval::Disclosure.new(holdings:, sinks: [], unnameable: false)
+    held = Lain::Approval::Disclosure.new(holdings:, unnameable: false)
     SimpleDelegator.new(context).tap { |reading| reading.define_singleton_method(:disclosure) { held } }
   end
 
@@ -74,7 +74,7 @@ RSpec.describe Lain::Approval::RememberedAllow do
 
   it "answers nothing once the call reads a file lain did not scan whole, which the yes was not shown" do
     approved_by_human(in_dir("/srv/p"))
-    unscanned = Lain::Approval::Disclosure.new(holdings: {}, sinks: [], unnameable: false, unscanned: ["big.log"])
+    unscanned = Lain::Approval::Disclosure.new(holdings: {}, unnameable: false, unscanned: ["big.log"])
     big = SimpleDelegator.new(in_dir("/srv/p")).tap { |held| held.define_singleton_method(:disclosure) { unscanned } }
 
     expect(described_class.new(queue:, ledger:).call(effect, big)).to be_nil
@@ -109,7 +109,7 @@ RSpec.describe Lain::Approval::RememberedAllow do
       parsed = Lain::Shell::Parse.new.call(command)
       named = Lain::Shell::Named.from(parsed, cwd:, home: File.join(@dir, "home"))
       scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(@dir, "home"), cwd:))
-      held = Lain::Approval::Disclosure.of(named, parsed.stages, cwd:, scan:)
+      held = Lain::Approval::Disclosure.of(named, cwd:, scan:)
       SimpleDelegator.new(in_dir(cwd, requester:))
                      .tap { |context| context.define_singleton_method(:disclosure) { held } }
     end
