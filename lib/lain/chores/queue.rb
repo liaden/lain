@@ -141,12 +141,7 @@ module Lain
       end
 
       # The link's target is replaced, so a symlinked chore file stays a link.
-      def land(bytes)
-        return AtomicFile.write(@path, bytes) unless File.exist?(@path)
-
-        target = File.realpath(@path)
-        AtomicFile.write(target, bytes, mode: File.stat(target).mode & 0o777)
-      end
+      def land(bytes) = AtomicFile.write(File.exist?(@path) ? File.realpath(@path) : @path, bytes)
     end
   end
 end
