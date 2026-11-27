@@ -120,6 +120,27 @@ RSpec.describe Lain::Sensitivity::Literals do
       end
     end
 
+    it "judges every token a value holds in 1 call into the decider" do
+      decider = Lain::Sensitivity::RustShapes.decider
+      asked = []
+      spy = Class.new(SimpleDelegator) { define_method(:hinted_each?) { |tokens| asked << tokens and super(tokens) } }
+      allow(Lain::Sensitivity::RustShapes).to receive(:decider).and_return(spy.new(decider))
+      env = { "DATABASE_URL" => "postgres://Qm9vT2s3x9ZpL1aB@db.local/app?k=3f5a9c2e1d7b4086&ts=12345678901234567" }
+
+      expect(literals(env, pass: %w[DATABASE_URL])).to eq(%w[Qm9vT2s3x9ZpL1aB 3f5a9c2e1d7b4086])
+      expect(asked).to eq([%w[Qm9vT2s3x9ZpL1aB 3f5a9c2e1d7b4086 12345678901234567]])
+    end
+
+    it "makes no call into the decider for a spawn that passes no hinted name" do
+      decider = Lain::Sensitivity::RustShapes.decider
+      asked = []
+      spy = Class.new(SimpleDelegator) { define_method(:hinted_each?) { |tokens| asked << tokens and super(tokens) } }
+      allow(Lain::Sensitivity::RustShapes).to receive(:decider).and_return(spy.new(decider))
+
+      expect(literals({ "BUILD_TAG" => "Qm9vT2s3x9ZpL1aB" }, pass: %w[BUILD_TAG])).to be_empty
+      expect(asked).to be_empty
+    end
+
     it "keeps the relaxed bar off a plain name" do
       expect(literals({ "BUILD_TAG" => "Qm9vT2s3x9ZpL1aB" }, pass: %w[BUILD_TAG])).to be_empty
     end

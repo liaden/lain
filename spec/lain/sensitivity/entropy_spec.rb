@@ -56,7 +56,7 @@ RSpec.describe Lain::Sensitivity::Entropy do
 
   it "leaves the entropy measures and the judgements built on them to the extension" do
     expect(described_class.methods + described_class.private_methods)
-      .not_to include(:shannon, :alphabet_run?, :high?, :predictable?)
+      .not_to include(:shannon, :alphabet_run?, :high?, :predictable?, :hinted?)
   end
 
   # A UTF-8 String with a stray byte raised ArgumentError from Ruby's regexps; the decider reads its bytes.
@@ -74,65 +74,59 @@ RSpec.describe Lain::Sensitivity::Entropy do
     end
   end
 
-  describe ".hinted?" do
-    it "accepts a 16-char token mixing lowercase, uppercase and digits" do
-      expect(described_class.hinted?("Qm9vT2s3x9ZpL1aB")).to be(true)
+  # The answers Entropy.hinted? gave in Ruby before the judgement moved into the decider.
+  describe "the decider's hinted_each?" do
+    let(:frozen) do
+      {
+        "Qm9vT2s3x9ZpL1aB" => true,
+        "3f5a9c2e1d7b4086" => true,
+        "Qm9vT2s3x9ZpL1a" => false,
+        "qm9vt2s3x9zpl1ab" => false,
+        "12345678901234567" => false,
+        "7d9f2c1e-3b4a-4c5d-8e6f-0a1b2c3d4e5f" => false,
+        "1.24.3-rc.1+build.20261018" => false,
+        "Qm9vQm9vT2s3T2s3" => false,
+        "aaaa1111bbbb2222" => false,
+        "3f5a9c2e1d7b408" => false,
+        "BLD20261018X7Q9ZK" => false,
+        "3F5A9C2E1D7B4086" => true,
+        "Qm9vT2s3/x9ZpL1aB" => false,
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123" => false,
+        "28e89f0b9fca089cc2c6396a4ccfa0e37f639d263349669a581a6936df935634" => true,
+        "g11nWplHeQ5ZqTY" => false,
+        "fKUvwa021MiW6hn8" => true,
+        "ln0ZM6bf06w1cFmTv" => true,
+        "DP8JpgeiVyqiB86SlmOK" => true,
+        "0jsSXhz3RypParKMXoC4gLnz" => true,
+        "TNDM6fa5orq8A8kHvXj4G5hSzdaQ5DW5" => true,
+        "zdnMSEcdnsawOUz1iy11uyOw8yU8wymIGXV1MyN8" => true,
+        "0e94fdfab79a993b" => true,
+        "61afd03d942f25eba22b" => true,
+        "ebf5e432a401e61c49db28154ce59c05" => true,
+        "17e189d84b264f04030e05445ed7b4e87f32fa0c" => true,
+        "47254A661462BE79C70667E8" => true,
+        "uqa4o554c9ebi3a9whkv" => false,
+        "E9JXV389SSPTA54717RC" => false,
+        "ghp_6Fz9qL2vX8mN4pR7tY1wK3sD5hJ0aB2cE4gI" => true,
+        "kai_matmul_clamp_f32_qsi8d32p1x8_neon" => false,
+        "VkPhysicalDeviceShaderBfloat16FeaturesKHR" => false,
+        "AbAbAbAbAbAbAb12" => false,
+        "a1B2a1B2a1B2a1B2a1B2" => false,
+        "0000000000000000a" => false,
+        "deadbeefdeadbeef" => false,
+        "Aa1Bb2Cc3Dd4Ee5F" => true,
+        "abcdefghijklmnopqrstuvwxyz012345" => false,
+        "sk-proj-Xk9mP2qR7vL4nT8wZ3bY6cH1" => true,
+        "Xk9mP2qR7vL4nT8w+Z3bY6cH1" => true
+      }
     end
 
-    it "accepts a 16-char hex run that holds a letter" do
-      expect(described_class.hinted?("3f5a9c2e1d7b4086")).to be(true)
+    it "answers each token as the Ruby predicate did, in order, in 1 call" do
+      expect(decider.hinted_each?(frozen.keys)).to eq(frozen.values)
     end
 
-    it "rejects a token shorter than 16 chars" do
-      expect(described_class.hinted?("Qm9vT2s3x9ZpL1a")).to be(false)
-    end
-
-    it "rejects a random token missing a letter case" do
-      expect(described_class.hinted?("qm9vt2s3x9zpl1ab")).to be(false)
-    end
-
-    it "rejects a pure-digit token" do
-      expect(described_class.hinted?("12345678901234567")).to be(false)
-    end
-
-    it "rejects a dashed uuid" do
-      expect(described_class.hinted?("7d9f2c1e-3b4a-4c5d-8e6f-0a1b2c3d4e5f")).to be(false)
-    end
-
-    it "rejects a version string of hinted length" do
-      expect(described_class.hinted?("1.24.3-rc.1+build.20261018")).to be(false)
-    end
-
-    it "rejects a 3-class token at 3.0 bits per char" do
-      expect(described_class.hinted?("Qm9vQm9vT2s3T2s3")).to be(false)
-    end
-
-    it "rejects a hex run at 2.0 bits per char" do
-      expect(described_class.hinted?("aaaa1111bbbb2222")).to be(false)
-    end
-
-    it "rejects a 15-char hex run" do
-      expect(described_class.hinted?("3f5a9c2e1d7b408")).to be(false)
-    end
-
-    it "rejects a token with no lowercase letter" do
-      expect(described_class.hinted?("BLD20261018X7Q9ZK")).to be(false)
-    end
-
-    it "accepts an uppercase hex run" do
-      expect(described_class.hinted?("3F5A9C2E1D7B4086")).to be(true)
-    end
-
-    it "rejects a token holding a slash" do
-      expect(described_class.hinted?("Qm9vT2s3/x9ZpL1aB")).to be(false)
-    end
-
-    it "rejects an alphabet run" do
-      expect(described_class.hinted?("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123")).to be(false)
-    end
-
-    it "accepts lowercase hex of a digest's width, since the name is the evidence" do
-      expect(described_class.hinted?("28e89f0b9fca089cc2c6396a4ccfa0e37f639d263349669a581a6936df935634")).to be(true)
+    it "answers an empty batch with an empty list" do
+      expect(decider.hinted_each?([])).to eq([])
     end
   end
 

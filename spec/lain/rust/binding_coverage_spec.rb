@@ -72,7 +72,7 @@ RSpec.describe Lain::Ext::Regions, "binding coverage" do
     expect(described_class::Set.instance_methods(false)).to contain_exactly(:scan)
     expect(described_class::Scan.instance_methods(false)).to contain_exactly(:matches, :matches_of, :over_masked)
     expect(described_class::Decider.instance_methods(false))
-      .to contain_exactly(:decide, :high?, :predictable?, :secret_shaped?)
+      .to contain_exactly(:decide, :high?, :hinted_each?, :predictable?, :secret_shaped?)
   end
 
   it "answers .compile, #scan, #matches and #over_masked as bound" do
@@ -89,7 +89,8 @@ RSpec.describe Lain::Ext::Regions, "binding coverage" do
     expect([decider.class, decider.decide(found, []), found.matches_of([aws])])
       .to eq([described_class::Decider, [[3, 23, aws]], [[aws, 3, 23, {}]]])
     expect([decider.high?("Qm9vT2s3x9ZpL1aBc7Yw2RtUv5NhGd8E"), decider.predictable?("var/lib/app", false),
-            decider.secret_shaped?("'AKIAABCDEFGHABCDEFGH'", false)]).to eq([true, true, true])
+            decider.secret_shaped?("'AKIAABCDEFGHABCDEFGH'", false), decider.hinted_each?(["Qm9vT2s3x9ZpL1aB"])])
+      .to eq([true, true, true, [true]])
   end
 end
 

@@ -9,7 +9,8 @@
 //! assignment, when only a value the rules qualify is kept, unquoted.
 //!
 //! The entropy judgements (`high`, `predictable`, `secret_shaped`) live here
-//! too, since the decision reads them; Ruby asks them of a token directly.
+//! too, since the decision reads them; Ruby asks them of a token directly, and
+//! asks `hinted` of every token a hinting name's value holds in 1 batch.
 //! Every token is read as bytes: the decision only ever sees BINARY slices, and
 //! a token from any other caller reaches a length, an entropy or a path rule
 //! only when it is ASCII, where a byte is a character.
@@ -48,6 +49,9 @@ pub struct Bars {
     pub identifier_words: usize,
     pub identifier_word_length: usize,
     pub identifier_digit_share: usize,
+    pub hinted_length: usize,
+    pub hinted_entropy: f64,
+    pub hinted_hex_entropy: f64,
 }
 
 /// 1 decided span of the scanned bytes, named by the shape that found it.
@@ -64,6 +68,17 @@ pub struct Candidate {
 pub struct Misaligned {
     roles: usize,
     shapes: usize,
+}
+
+/// Which entropy bar a hinted token is held to, by the characters it mixes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mix {
+    /// Hex with a letter: 1 letter case, so it cannot mix the classes.
+    Hex,
+    /// Every hinted class at once.
+    Classes,
+    /// Neither, which no entropy clears.
+    Lacking,
 }
 
 /// A decision regex that could not finish.
@@ -97,6 +112,8 @@ struct Rules {
     word_hex: Regex,
     tmpname: Regex,
     digest_hex: Regex,
+    hinted_hex: Regex,
+    hinted_classes: Vec<Regex>,
     content_addressed: Vec<Vec<Regex>>,
 }
 
@@ -179,6 +196,8 @@ impl Sources<'_> {
             word_hex: self.one("word hex")?,
             tmpname: self.one("tmpname")?,
             digest_hex: self.one("digest hex")?,
+            hinted_hex: self.one("hinted hex")?,
+            hinted_classes: self.list("hinted class")?,
             content_addressed: self.lists("content addressed")?,
         })
     }
@@ -445,6 +464,44 @@ impl Decider {
         self.predictable_judged(token, hinted).unwrap_or(false)
     }
 
+    /// Whether `token`, held by a name that hints at a connection string, is
+    /// random enough to list on a lower bar than an unhinted token's. A token
+    /// with a byte above ASCII, or a `/`, is never one.
+    #[must_use]
+    pub fn hinted_token(&self, token: &[u8]) -> bool {
+        self.hinted_judged(token).unwrap_or(true)
+    }
+
+    fn hinted_judged(&self, token: &[u8]) -> Judged {
+        if !token.is_ascii() || token.contains(&b'/') || token.len() < self.bars.hinted_length {
+            return Ok(false);
+        }
+        if self.predictable_judged(token, true)? {
+            return Ok(false);
+        }
+        Ok(self.clears(self.mix(token)?, shannon(token, byte_width)))
+    }
+
+    fn mix(&self, token: &[u8]) -> Result<Mix, Overrun> {
+        if is(&self.rules.hinted_hex, token)? {
+            return Ok(Mix::Hex);
+        }
+        for class in &self.rules.hinted_classes {
+            if !is(class, token)? {
+                return Ok(Mix::Lacking);
+            }
+        }
+        Ok(Mix::Classes)
+    }
+
+    fn clears(&self, mix: Mix, bits: f64) -> bool {
+        match mix {
+            Mix::Hex => bits >= self.bars.hinted_hex_entropy,
+            Mix::Classes => bits >= self.bars.hinted_entropy,
+            Mix::Lacking => false,
+        }
+    }
+
     fn shaped(&self, value: &[u8], hinted: bool) -> Judged {
         let token = unquote(value);
         for issuer in &self.rules.issuers {
@@ -691,6 +748,9 @@ pub mod ffi {
             identifier_words: length(ruby, bars, "identifier_words")?,
             identifier_word_length: length(ruby, bars, "identifier_word_length")?,
             identifier_digit_share: length(ruby, bars, "identifier_digit_share")?,
+            hinted_length: length(ruby, bars, "hinted_length")?,
+            hinted_entropy: float(ruby, bars, "hinted_entropy")?,
+            hinted_hex_entropy: float(ruby, bars, "hinted_hex_entropy")?,
         };
         let role_names = strings(ruby, roles, "a role name per shape")?;
         let entries = rules
@@ -822,6 +882,25 @@ pub mod ffi {
             Ok(rb_self.inner.predictable(&bytes, hinted))
         }
 
+        /// `#hinted_each?(tokens)` -> 1 frozen answer per token, in order,
+        /// each over the token's bytes. Every token is read before any is judged.
+        fn hinted_each(ruby: &Ruby, rb_self: &Decider, tokens: Value) -> Result<RArray, Error> {
+            let tokens = RArray::from_value(tokens).ok_or_else(|| {
+                Error::new(
+                    ruby.exception_type_error(),
+                    "tokens must be an Array of Strings",
+                )
+            })?;
+            let read = tokens
+                .into_iter()
+                .map(|token| read_bytes(ruby, token, "a token to judge"))
+                .collect::<Result<Vec<_>, Error>>()?;
+            let out =
+                ruby.ary_from_iter(read.iter().map(|bytes| rb_self.inner.hinted_token(bytes)));
+            out.freeze();
+            Ok(out)
+        }
+
         /// `#secret_shaped?(value, hinted)`, over the value's bytes.
         fn secret_shaped(
             ruby: &Ruby,
@@ -841,6 +920,7 @@ pub mod ffi {
         decider.undef_default_alloc_func();
         decider.define_method("decide", method!(Decider::decide, 2))?;
         decider.define_method("high?", method!(Decider::high, 1))?;
+        decider.define_method("hinted_each?", method!(Decider::hinted_each, 1))?;
         decider.define_method("predictable?", method!(Decider::predictable, 2))?;
         decider.define_method("secret_shaped?", method!(Decider::secret_shaped, 2))?;
         Ok(())
@@ -886,6 +966,11 @@ mod tests {
             one("word hex", r"(?m)\A[a-z][a-z0-9_]*(?:-[a-z][a-z0-9_]*)*-[0-9a-f]{8,16}\z"),
             one("tmpname", r"(?m)\A(?<prefix>.*?)(?:19|20)\d{6}-\d{1,10}-[0-9a-z]{1,7}\z"),
             one("digest hex", r"(?m)\A(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128})\z"),
+            one("hinted hex", r"(?mi)\A(?=.*[a-f])[0-9a-f]{16,}\z"),
+            (
+                "hinted class".to_string(),
+                vec!["(?m)[a-z]".to_string(), "(?m)[A-Z]".to_string(), "(?m)[0-9]".to_string()],
+            ),
             (
                 "content addressed".to_string(),
                 vec![
@@ -928,6 +1013,9 @@ mod tests {
             identifier_words: 2,
             identifier_word_length: 3,
             identifier_digit_share: 60,
+            hinted_length: 16,
+            hinted_entropy: 3.5,
+            hinted_hex_entropy: 3.0,
         }
     }
 
@@ -1361,5 +1449,85 @@ mod tests {
         assert!(!decider.secret_shaped(DIGEST.as_bytes(), false));
         assert!(decider.secret_shaped(DIGEST.as_bytes(), true));
         assert!(!decider.secret_shaped(b"hunter2pass", false));
+    }
+
+    /// Answers `Sensitivity::Entropy.hinted?` gave in Ruby.
+    #[test]
+    fn a_hinted_token_mixes_the_classes_or_is_hex_with_a_letter() {
+        let decider = decider();
+        let answers: [(&[u8], bool); 12] = [
+            (b"Qm9vT2s3x9ZpL1aB", true),
+            (b"Qm9vT2s3x9ZpL1a", false),
+            (b"qm9vt2s3x9zpl1ab", false),
+            (b"BLD20261018X7Q9ZK", false),
+            (b"12345678901234567", false),
+            (b"3f5a9c2e1d7b4086", true),
+            (b"3F5A9C2E1D7B4086", true),
+            (b"3f5a9c2e1d7b408", false),
+            (b"aaaa1111bbbb2222", false),
+            (b"Qm9vQm9vT2s3T2s3", false),
+            (b"Qm9vT2s3/x9ZpL1aB", false),
+            (b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123", false),
+        ];
+        for (token, want) in answers {
+            assert_eq!(
+                decider.hinted_token(token),
+                want,
+                "{}",
+                String::from_utf8_lossy(token)
+            );
+        }
+    }
+
+    #[test]
+    fn a_digest_width_hex_run_is_hinted_since_the_name_is_the_evidence() {
+        assert!(decider().hinted_token(DIGEST.as_bytes()));
+    }
+
+    #[test]
+    fn a_hinted_bar_is_met_at_its_value() {
+        let decider = decider();
+        assert!(decider.hinted_token(b"0123456a0123456a"));
+        assert!(decider.hinted_token(b"AAbb11CCdE2fG3hI"));
+    }
+
+    #[test]
+    fn a_byte_above_ascii_is_never_hinted() {
+        assert!(!decider().hinted_token(b"Qm9vT2s3x9ZpL1aB\xff"));
+    }
+
+    fn shared() -> &'static Decider {
+        static DECIDER: std::sync::OnceLock<Decider> = std::sync::OnceLock::new();
+        DECIDER.get_or_init(decider)
+    }
+
+    const TOKEN_BYTES: &str = "[A-Za-z0-9+_/=-]";
+
+    proptest::proptest! {
+        #[test]
+        fn hinted_is_false_for_any_token_with_a_slash(
+            head in proptest::string::string_regex(&format!("{TOKEN_BYTES}{{0,40}}")).expect("regex"),
+            tail in proptest::string::string_regex(&format!("{TOKEN_BYTES}{{0,40}}")).expect("regex"),
+        ) {
+            let token = format!("{head}/{tail}");
+            proptest::prop_assert!(!shared().hinted_token(token.as_bytes()));
+        }
+
+        #[test]
+        fn hinted_is_false_for_any_token_shorter_than_its_length(
+            token in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..16)
+        ) {
+            proptest::prop_assert!(!shared().hinted_token(&token));
+        }
+
+        #[test]
+        fn hinted_is_monotone_in_entropy_for_a_fixed_class_mix(
+            mix in proptest::sample::select(vec![Mix::Hex, Mix::Classes, Mix::Lacking]),
+            low in 0.0f64..8.0,
+            raise in 0.0f64..8.0,
+        ) {
+            let decider = shared();
+            proptest::prop_assert!(!decider.clears(mix, low) || decider.clears(mix, low + raise));
+        }
     }
 }

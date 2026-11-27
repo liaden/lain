@@ -5,7 +5,8 @@
 //! bytes exactly as they sit, in whatever encoding, and its offsets are byte
 //! offsets into the caller's String. `Lain::Ext::Regions::Set#scan` reads a
 //! file's bytes as they came off disk. `Lain::Ext::Regions::Decider#high?`,
-//! `#predictable?` and `#secret_shaped?` read a token's bytes too: a non-ASCII
+//! `#predictable?`, `#secret_shaped?` and `#hinted_each?` (each token of its
+//! batch) read a token's bytes too: a non-ASCII
 //! byte fails every length, entropy and path judgement they make, in any
 //! encoding, so a length or an entropy is reached only for an ASCII token,
 //! where a byte is a character, and the alphabet run was always counted over

@@ -217,6 +217,19 @@ RSpec.describe Lain::Ext::Regions do
     end
   end
 
+  describe "Decider#hinted_each?" do
+    it "answers false for a token holding a byte above ASCII, in any encoding" do
+      token = "Qm9vT2s3x9ZpL1aB\xff"
+
+      expect(shapes.decider.hinted_each?([token.b, token.dup.force_encoding(Encoding::UTF_8)])).to eq([false, false])
+    end
+
+    it "refuses a batch that is not an Array of Strings" do
+      expect { shapes.decider.hinted_each?("Qm9vT2s3x9ZpL1aB") }.to raise_error(TypeError, /Array/)
+      expect { shapes.decider.hinted_each?([:Qm9vT2s3x9ZpL1aB]) }.to raise_error(TypeError, /String/)
+    end
+  end
+
   # Every line is an assignment the decision judges, so the decide reads the stop request all the way through.
   describe "Decider#decide with the lock released" do
     def assignments(count) = Array.new(count) { "API_TOKEN_#{_1}=hunter#{_1}pass\n" }.join

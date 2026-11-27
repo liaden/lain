@@ -1316,7 +1316,7 @@ the values of secret-named variables, plus, for each variable `env pass:` hands 
 `RAILS_ENV=development` lists nothing).
 
 A passed name ending `_URL`, `_URI` or `_DSN`, or holding `DATABASE`, or `CONN` or
-`CONNECTION` followed by `_` or the end of the name, also lists each token `Sensitivity::Entropy.hinted?` accepts: 16 characters or more,
+`CONNECTION` followed by `_` or the end of the name, also lists each token `Sensitivity::RustShapes.decider.hinted_each?` accepts, asked in 1 batch for all the names a spawn passes: 16 characters or more,
 lower, upper and a digit, 3.5 bits per character, or hex at 3.0. Nothing under 8 bytes is listed. Limits: a value the
 detector reads whole (`Password=pw;Database=x`) lists that run, so the password printed alone is not masked, and a
 passed name that is not hinted gets no relaxed bar. Only passed names are scanned, never the kept ones. A masked

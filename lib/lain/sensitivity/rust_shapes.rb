@@ -114,7 +114,8 @@ module Lain
         end
 
         def rules
-          listed = { "assignment" => Regions::ASSIGNMENTS, "issuer" => Regions::ISSUER_FIXED }
+          listed = { "assignment" => Regions::ASSIGNMENTS, "issuer" => Regions::ISSUER_FIXED,
+                     "hinted class" => Entropy::HINTED_CLASSES }
           single = {
             "reference" => Regions::REFERENCE_VALUE, "name hint" => Regions::NAME_HINT,
             "key suffix" => Regions::KEY_SUFFIX, "key value" => Regions::KEY_VALUE,
@@ -123,7 +124,7 @@ module Lain
             "hex" => Entropy::HEX, "base64" => Entropy::BASE64, "word segment" => Entropy::WORD_SEGMENT,
             "real word" => Entropy::REAL_WORD, "camel piece" => Entropy::CAMEL_PIECE,
             "identifier run" => Entropy::IDENTIFIER_RUN, "word hex" => Entropy::WORD_HEX,
-            "tmpname" => Entropy::TMPNAME, "digest hex" => Entropy::DIGEST_HEX
+            "tmpname" => Entropy::TMPNAME, "digest hex" => Entropy::DIGEST_HEX, "hinted hex" => Entropy::HINTED_HEX
           }
           entries = listed.to_a + single.map { |key, regexp| [key, [regexp]] } +
                     Entropy::CONTENT_ADDRESSED.map { ["content addressed", _1] }
@@ -135,7 +136,9 @@ module Lain
             "base64_entropy" => Entropy::BASE64_ENTROPY, "base64_length" => Entropy::BASE64_LENGTH,
             "substance_length" => CredentialPatterns::SUBSTANCE_LENGTH,
             "identifier_words" => Entropy::IDENTIFIER_WORDS, "identifier_word_length" => Entropy::IDENTIFIER_WORD_LENGTH,
-            "identifier_digit_share" => Entropy::IDENTIFIER_DIGIT_SHARE }
+            "identifier_digit_share" => Entropy::IDENTIFIER_DIGIT_SHARE,
+            "hinted_length" => Entropy::HINTED_LENGTH, "hinted_entropy" => Entropy::HINTED_ENTROPY,
+            "hinted_hex_entropy" => Entropy::HINTED_HEX_ENTROPY }
         end
       end
       private_constant :Decision

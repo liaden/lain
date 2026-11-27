@@ -9,8 +9,8 @@ module Lain
     # value, never the value whole: a DSN gives its password, which a pipeline
     # can cut out of the URL where the output detector no longer sees a URL,
     # while `RAILS_ENV=development` lists nothing and "development" stays legible.
-    # A passed name matching {HINTED} also lists each token {Entropy.hinted?}
-    # accepts, a bar the region detector would not lower for every value.
+    # A passed name matching {HINTED} also lists each token the decider's
+    # `hinted_each?` accepts, a bar the region detector would not lower for every value.
     class Literals
       # Higher than the floor {Rows::Row} seeks a recurrence at, because an
       # environment value has no detector behind it: a 6 or 7 byte value such
@@ -57,16 +57,19 @@ module Lain
 
       def passed = variables.select { |name, _| @child_env.passes?(name) }
 
-      def hinted_tokens = passed.flat_map { |name, value| hinted(name, value.to_s) }
+      # Every token crosses into the decider in 1 batch; most spawns pass no hinted name and cross nothing.
+      def hinted_tokens
+        tokens = passed.flat_map { |name, value| HINTED.match?(name) ? value.to_s.b.scan(HINTED_TOKEN) : [] }
+        return [] if tokens.empty?
+
+        answers = RustShapes.decider.hinted_each?(tokens.map { unpadded(_1) })
+        tokens.zip(answers).filter_map { |token, kept| token if kept }
+      end
 
       # Every passed variable is read as hinted, so a digest-width value in one stays a secret.
       def regions(value) = Regions.detect(value, hinted: true).map(&:bytes)
 
-      def hinted(name, value)
-        return [] unless HINTED.match?(name)
-
-        value.b.scan(HINTED_TOKEN).select { Entropy.hinted?(_1.delete_suffix("=").delete_suffix("=")) }
-      end
+      def unpadded(token) = token.delete_suffix("=").delete_suffix("=")
     end
   end
 end

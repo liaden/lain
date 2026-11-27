@@ -5,7 +5,7 @@ module Lain
     # Whether a token is random enough to be a secret, judged by Shannon
     # entropy plus the shapes that are varied but wholly predictable. The
     # rules are stated here; {RustShapes.decider} judges by them (`high?`,
-    # `predictable?`), and {.hinted?} is the one judgement still in Ruby.
+    # `predictable?`, `hinted_each?`).
     module Entropy
       # Hex maxes out at 4.0 bits/char, so it needs its own floor; a random
       # 32-char hex key sits at ~3.9 and a sha1 at ~3.74, so the floor cannot
@@ -105,18 +105,6 @@ module Lain
       # rule keeps a 16-digit number or a 17-digit timestamp out.
       HINTED_HEX = /\A(?=.*[a-f])[0-9a-f]{#{HINTED_LENGTH},}\z/i
       HINTED_HEX_ENTROPY = 3.0
-
-      class << self
-        # @param token [String]
-        # @return [Boolean] whether a token a hinting name holds is random enough to list
-        def hinted?(token)
-          return false if token.include?("/") || RustShapes.decider.predictable?(token, true)
-          return Ext::Entropy.shannon(token) >= HINTED_HEX_ENTROPY if token.match?(HINTED_HEX)
-
-          token.length >= HINTED_LENGTH && HINTED_CLASSES.all? { token.match?(_1) } &&
-            Ext::Entropy.shannon(token) >= HINTED_ENTROPY
-        end
-      end
     end
   end
 end
