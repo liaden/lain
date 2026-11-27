@@ -42,7 +42,7 @@ module Lain
                 "program the call needs, then wait for the answer."
       REFUSED_CONTAINED = "REFUSED by the sandbox, not a transient error: a human approved it contained, " \
                           "so this call may not run %<path>s there. Retrying, or running the same effect " \
-                          "another way, will be refused again. Stop and tell the human they can answer network to " \
+                          "another way, will be refused again. Stop and tell the human they can answer `network` to " \
                           "run it unconfined, then wait for the answer."
       OVERMASKED = "REFUSED by the sandbox, not a transient error: the listed link %<names>s lands on %<path>s, " \
                    "which this call needs to run, so hiding it would leave the call nothing to run on. Retrying " \
@@ -72,7 +72,7 @@ module Lain
                     "TMPDIR elsewhere and restart, then wait for the answer."
       UNCONTAINABLE = "REFUSED by the sandbox, not a transient error: this call was approved, but it reads " \
                       "secrets and this box cannot give it a private network, so it cannot run contained. Retrying " \
-                      "will be refused again. Stop and tell the human that only an approval with network, which runs " \
+                      "will be refused again. Stop and tell the human that only the answer `network`, which runs " \
                       "it unconfined, can run it, then wait for the answer."
       UNCONFINED = "REFUSED by the sandbox, not a transient error: this chat runs under --human remote, where a " \
                    "phone answers its calls, so a bash call runs outside the sandbox only when a human approved it " \

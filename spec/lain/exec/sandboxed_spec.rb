@@ -783,7 +783,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       it "says the human approved it contained, names what cannot run, and offers network" do
         stderr = run(confinement: approved(:human, executables: [executable("x", planted, :project)])).stderr
 
-        expect(stderr).to include("approved it contained", as_shown(planted), "answer network")
+        expect(stderr).to include("approved it contained", as_shown(planted), "answer `network`")
         expect(stderr).not_to include("ask the human to approve it")
       end
 
@@ -791,7 +791,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         writing(refused_exec)
         stderr = run(confinement: approved(:human)).stderr
 
-        expect(stderr).to include("approved it contained", "answer network")
+        expect(stderr).to include("approved it contained", "answer `network`")
         expect(stderr).not_to include("ask the human to approve it")
       end
 
