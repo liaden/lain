@@ -195,6 +195,26 @@ module Lain
                              **tripwire).report
       end
 
+      # The approval ladder and the sandbox's decision over the same journaled calls, offline.
+      #
+      # @param sessions [Array<String>] session files
+      # @param project [ApprovalReplay::Place] where a session that recorded no place is decided
+      # @param labels [String, nil] a call-label sidecar; the arms are then scored against it
+      # @param grants [Array<String>] the sandbox grants held for every call
+      # @return [BoundaryCompare] whose report a caller may print and record
+      # @raise [Refusal] on a missing session or labels file, or a session of another format
+      def boundary_compare(sessions:, project: ApprovalReplay::Place.current, labels: nil, grants: [])
+        sidecar = labels ? ApprovalReplay::Score.labels_from(checked_file(labels, "labels file")) : Labels::NONE
+        BoundaryCompare.asked(sessions: sessions.map { checked_file(_1, "session file") }, project:, grants:,
+                              labels: sidecar)
+      end
+
+      # How often each arm would have asked a person, per class of call.
+      #
+      # @return [String] the report; never printed here
+      # @raise [Refusal] as {#boundary_compare}
+      def boundary_report(**) = boundary_compare(**).report.to_s
+
       # Recorded sessions replayed under each compaction arm with no model call, unless a local
       # summarizer is asked for.
       #

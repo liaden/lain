@@ -1949,6 +1949,32 @@ RSpec.describe Lain::Bench::CLI do
     end
   end
 
+  describe "#boundary_report" do
+    let(:fixtures) { ApprovalReplayFixtures::DIR }
+    let(:project) { ApprovalReplayFixtures.place }
+    let(:session) { File.join(fixtures, "ask.ndjson") }
+
+    it "compares the ladder and the sandbox over the sessions, scored when labels are given" do
+      out = cli.boundary_report(sessions: [session], project:, labels: File.join(fixtures, "labels.jsonl"))
+
+      expect(out).to include("boundary compare:", "parks per call class", "routine held (over-ask):")
+    end
+
+    it "builds the comparison once, for a caller that prints it and records it" do
+      compared = cli.boundary_compare(sessions: [session], project:, grants: ["host:crates.io"])
+
+      expect(compared.report.to_h.fetch("grants")).to eq(["host:crates.io"])
+      expect(compared.report.to_s).to eq(cli.boundary_report(sessions: [session], project:, grants: ["host:crates.io"]))
+    end
+
+    it "refuses a missing session file and a missing labels file by name" do
+      expect { cli.boundary_report(sessions: ["/nonexistent/s.ndjson"], project:) }
+        .to raise_error(described_class::Refusal, %r{/nonexistent/s.ndjson})
+      expect { cli.boundary_report(sessions: [session], project:, labels: "/nonexistent/l.jsonl") }
+        .to raise_error(described_class::Refusal, %r{/nonexistent/l.jsonl})
+    end
+  end
+
   describe "#judge_scale_report" do
     let(:fixture) { File.expand_path("../../fixtures/grader/findings/labelled.jsonl", __dir__) }
     let(:findings) { Lain::Bench::JudgeScale.load(fixture) }

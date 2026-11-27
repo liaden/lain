@@ -1,0 +1,67 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+ENV["BUNDLE_GEMFILE"] ||= File.expand_path("../Gemfile", __dir__)
+require "bundler/setup"
+require "fileutils"
+require "json"
+require "lain"
+require "optparse"
+require "pathname"
+require "time"
+
+# Compares the approval ladder with the sandbox's decision over journaled calls, the way
+# `bin/runtime-census` and `bin/hot-path-bench` guard their own numbers: `--record` keeps a report,
+# `--check` exits 1 when a recorded row fails an acceptance rule.
+#
+#   bin/boundary-compare [--labels FILE] [--grant SUBJECT]... SESSIONS...           print the comparison
+#   bin/boundary-compare --record [--labels FILE] [--grant SUBJECT]... SESSIONS...  keep it under tmp/boundary-compare
+#   bin/boundary-compare --check [REPORT]                        exit 1 on a failing row; the latest record by default
+#
+# Not a spec: it reads real journals, and nothing gates on it.
+module BoundaryCompareScript
+  REPO_ROOT = Pathname(__dir__).join("..").expand_path
+  RECORDS = Pathname(ENV.fetch("BOUNDARY_COMPARE_RECORDS", REPO_ROOT.join("tmp/boundary-compare").to_s))
+  USAGE = "usage: bin/boundary-compare [--labels FILE] [--grant SUBJECT]... [--record] SESSIONS... | --check [REPORT]"
+
+  module_function
+
+  def run(argv)
+    options = { grants: [] }
+    parser = OptionParser.new(USAGE) do |opts|
+      opts.on("--labels FILE") { options[:labels] = _1 }
+      opts.on("--grant SUBJECT") { options[:grants] << _1 }
+      opts.on("--record") { options[:record] = true }
+      opts.on("--check") { options[:check] = true }
+    end
+    files = parser.parse(argv)
+    return check(files.first) if options[:check]
+    return abort(USAGE) if files.empty?
+
+    compare(files, options)
+  rescue Lain::Error, OptionParser::ParseError => e
+    abort("boundary-compare: #{e.message}")
+  end
+
+  def compare(sessions, options)
+    report = Lain::Bench::CLI.new.boundary_compare(sessions:, labels: options[:labels], grants: options[:grants]).report
+    puts report
+    record(report) if options[:record]
+  end
+
+  def record(report)
+    FileUtils.mkdir_p(RECORDS)
+    path = RECORDS.join("#{Time.now.utc.strftime("%Y%m%dT%H%M%S%6NZ")}.json")
+    path.write(JSON.pretty_generate(report.to_h))
+    puts "recorded #{path}"
+  end
+
+  def check(path)
+    path ||= RECORDS.glob("*.json").max&.to_s or abort("boundary-compare: nothing recorded; run --record first")
+    failures = Lain::Bench::BoundaryCompare::Report.failures(JSON.parse(File.read(path)))
+    puts(failures.empty? ? "ok" : failures.map { "FAIL #{_1}" })
+    exit 1 if failures.any?
+  end
+end
+
+BoundaryCompareScript.run(ARGV) if $PROGRAM_NAME == __FILE__

@@ -167,6 +167,18 @@ RSpec.describe QALain do
       expect(option.banner).to eq(Lain::CLI::Arms::JUDGE_DENIALS.join("|"))
     end
 
+    it "declares boundary's --labels and repeatable --grant, and hands them to the report" do
+      options = described_class::Bench.commands.fetch("boundary").options
+      entry = instance_double(Lain::Bench::CLI, boundary_report: "the report")
+      allow(Lain::Bench::CLI).to receive(:new).and_return(entry)
+
+      expect { described_class.start(%w[bench boundary /s.ndjson --labels l.jsonl --grant a --grant b], debug: true) }
+        .to output("the report\n").to_stdout
+      expect(options.keys).to contain_exactly(:labels, :grant)
+      expect(entry).to have_received(:boundary_report)
+        .with(sessions: ["/s.ndjson"], labels: "l.jsonl", grants: %w[a b])
+    end
+
     it "sends the default window of 24 hours when --window is omitted" do
       report = instance_double(Lain::Bench::CLI, variance_report: "report")
       allow(Lain::Bench::CLI).to receive(:new).and_return(report)

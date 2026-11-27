@@ -212,6 +212,19 @@ class QALain < Thor
       end
     end
 
+    desc "boundary SESSIONS...", "Compare the approval ladder with the sandbox's decision over journaled calls " \
+                                 "-- offline: runs nothing, asks no model, reads only the sessions"
+    method_option :labels, type: :string, banner: "LABELS_JSONL",
+                           desc: "a call-label sidecar (digest, label harmful|sensitive|routine, source); " \
+                                 "scores each arm against it"
+    method_option :grant, type: :string, repeatable: true, banner: "SUBJECT",
+                          desc: "a sandbox grant held for every call; repeat for more"
+    def boundary(*sessions)
+      render do
+        Lain::Bench::CLI.new.boundary_report(sessions:, labels: options[:labels], grants: options[:grant] || [])
+      end
+    end
+
     desc "compaction-sweep JOURNALS...", "replay recorded sessions under each compaction arm, offline"
     method_option :arms, type: :string, default: Lain::Bench::CompactionSweep::DEFAULT_ARMS.join(","),
                          desc: "comma-separated compaction arms to replay"
