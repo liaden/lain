@@ -28,8 +28,8 @@ module Lain
       end
 
       def call(env, &app)
-        @journal << Telemetry::RequestSent.from(env.fetch(:request),
-                                                prefix_chain: env.fetch(:prefix_chain, Request::PrefixChain::NONE))
+        @journal << Telemetry::RequestSent.from(env.fetch(:request), stands_on: env[:stands_on],
+                                                                     prefix_chain: env.fetch(:prefix_chain, Request::PrefixChain::NONE))
         downstream(env, &app)
       end
     end

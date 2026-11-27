@@ -95,6 +95,26 @@ RSpec.describe Lain::Telemetry::RequestSent do
     end
   end
 
+  describe "#stands_on" do
+    it "reads nil from a record written without it" do
+      io = StringIO.new
+      Lain::Journal.new(io:).record(event)
+      record = Lain::Journal.parse(io.string)
+
+      expect(record.first).not_to include("stands_on")
+      expect(Lain::Telemetry.read(record).stands_on).to be_nil
+    end
+
+    it "carries the turn digest the caller passed, through .from and a journal round trip" do
+      sent = described_class.from(request, stands_on: "blake3:turn")
+      io = StringIO.new
+      Lain::Journal.new(io:).record(sent)
+
+      expect(sent.stands_on).to eq("blake3:turn")
+      expect(Lain::Telemetry.read(Lain::Journal.parse(io.string))).to eq(sent)
+    end
+  end
+
   # The one silent failure mode: Request grows a third digest-excluded
   # transport field (a sibling of stream/extra), the digest still matches,
   # every spec stays green, and the field vanishes from recorded sessions.

@@ -116,5 +116,33 @@ RSpec.describe Lain::Middleware::JournalRequests do
       # is what proves the records landed in CALL order, not merely both landed.
       expect(journal.events.map(&:digest).uniq.size).to eq(2)
     end
+
+    describe "the turn each request stands on" do
+      let(:provider) { Lain::Provider::Mock.new(responses: Array.new(3) { text_response("ok") }) }
+
+      def last_assistant_digest(agent) = agent.timeline.to_a.reverse.find { _1.role == "assistant" }.digest
+
+      it "names the last assistant turn on the third request, after 2 turns" do
+        2.times { agent.ask("hi") }
+        expected = last_assistant_digest(agent)
+        agent.ask("again")
+
+        expect(journal.events.map(&:stands_on)).to eq([nil, journal.events[1].stands_on, expected])
+        expect(journal.events[1].stands_on).to eq(agent.timeline.to_a.find { _1.role == "assistant" }.digest)
+      end
+
+      it "still names it when a pruning cut shortened what the request carries" do
+        cut = Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024)
+                           .with_pipeline(Lain::Context::Prune.new(keep_last: 1))
+        pruned = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([EchoTool.new]), context: cut,
+                                 model_middleware: Lain::Middleware::Stack.new([middleware]))
+        2.times { pruned.ask("hi") }
+        expected = last_assistant_digest(pruned)
+        pruned.ask("again")
+
+        expect(provider.requests.last.messages.size).to be < pruned.timeline.to_a.size
+        expect(journal.events.last.stands_on).to eq(expected)
+      end
+    end
   end
 end

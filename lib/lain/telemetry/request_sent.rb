@@ -16,6 +16,7 @@ module Lain
         attribute :prefix_digests, default: nil
         attribute :prefix_chain_version, default: nil
         attribute :requester, default: nil
+        attribute :stands_on, default: nil
         # %<value>s echoes the offender un-inspected ("got yes", not 'got "yes"')
         # -- the one diagnostic byte lost versus the hand-rolled guard.
         validates :stream, inclusion: { in: [true, false], message: "must be true or false, got %<value>s" }
@@ -23,7 +24,7 @@ module Lain
     end
 
     RequestSent = Data.define(:digest, :payload, :stream, :extra, :prefix_digests, :prefix_chain_version,
-                              :requester)
+                              :requester, :stands_on)
 
     # One Request as it left for the model, recorded losslessly. The digest
     # deliberately EXCLUDES `stream` and `extra` (transport concerns, not prompt
@@ -50,6 +51,10 @@ module Lain
     # secret_oracle) so readers that pair a request with the agent's own usage
     # can skip the rest; nil is an older record and reads as the agent.
     #
+    # `stands_on` is the turn digest the sender rendered over ({EventLog::Guards.stands_on}),
+    # which joins a request to the timeline even after a cut rewrote its messages; nil is an
+    # older record, or a sender with no timeline, and is left off the line.
+    #
     # `prefix_chain_version` names the chain's FORMAT, and a computed chain
     # must carry it: {Bench::Rewrites} reads one format and refuses the rest,
     # since two formats' digests never agree and a comparison across them
@@ -58,28 +63,29 @@ module Lain
     class RequestSent
       include Journalable
 
-      # The journaling constructor: every field is read off a live {Request},
+      # The journaling constructor: every field is read off a live {Lain::Request},
       # whose members are already canonical, so this path asserts `normalized:`
       # and skips the deep re-walk of the full message history the keyword
       # constructor performs on arbitrary input -- one normalize pass per
       # payload, the only remaining walk being the digest's own.
       #
-      # @param request [Request] the request as it left
+      # @param request [Lain::Request] the request as it left
       # @param requester [#to_s, nil] who sent it
-      # @param prefix_chain [#seed, #entry] the sender's memo of its last walk, see {Request::PrefixChain}
-      def self.from(request, requester: nil, prefix_chain: Request::PrefixChain::NONE)
+      # @param prefix_chain [#seed, #entry] the sender's memo of its last walk, see {Lain::Request::PrefixChain}
+      # @param stands_on [String, nil] the turn digest the request was rendered over
+      def self.from(request, requester: nil, prefix_chain: Request::PrefixChain::NONE, stands_on: nil)
         new(digest: request.digest, payload: request.cache_payload, stream: request.stream,
             extra: request.extra, prefix_digests: request.prefix_digests(chain: prefix_chain),
-            prefix_chain_version: Request::PREFIX_CHAIN_VERSION, requester:, normalized: true)
+            prefix_chain_version: Request::PREFIX_CHAIN_VERSION, requester:, stands_on:, normalized: true)
       end
 
       # A journaled record with no requester predates the field and was the
       # agent's, so nil reads as the agent.
       def self.agent?(record) = record["requester"].nil? || record["requester"] == "agent"
 
-      # An unset requester is left off the line so the agent's own records stay
-      # byte-identical to the journals written before the field existed.
-      def to_journal = requester.nil? ? super.except("requester") : super
+      # An unset requester or anchor is left off the line so the agent's own records stay
+      # byte-identical to the journals written before the fields existed.
+      def to_journal = omitting_defaults(super, Carriers::RequestSent, :requester, :stands_on)
 
       # `normalized: true` is a trust assertion, not an optimization hint: the
       # caller vouches that payload and extra are ALREADY canonical wire form
@@ -88,7 +94,7 @@ module Lain
       # chain is normalized regardless: it arrives as small fresh Arrays that
       # still need freezing, at O(markers) cost.
       def initialize(digest:, payload:, stream:, extra:, prefix_digests: nil, prefix_chain_version: nil,
-                     requester: nil, normalized: false)
+                     requester: nil, stands_on: nil, normalized: false)
         # check! and the hand freeze, not settle!: it runs on every round trip, and settling doubled the
         # cost of .from on a 64 KB request.
         Carriers::RequestSent.check!(stream:)
@@ -101,7 +107,8 @@ module Lain
           extra: normalized ? extra : Canonical.normalize(extra),
           prefix_digests: Canonical.normalize(prefix_digests),
           prefix_chain_version:,
-          requester: requester&.then { -_1.to_s }
+          requester: requester&.then { -_1.to_s },
+          stands_on: stands_on&.then { -_1.to_s }
         )
       end
     end
