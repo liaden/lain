@@ -32,8 +32,6 @@ module Lain
     # only when no human approved the call. {Middleware::RememberedDenials}
     # sits after it, ahead of the gate's two layers, refusing a call on a path
     # a human already denied its requester before the gate can park it again.
-    # {Middleware::BarUnreadBuild} sits after that, holding a build for a
-    # human once the lineage ran a command lain could not read.
     #
     # Then the gate's two layers: {Middleware::Sensitivity} refuses a path no
     # approval can lift, and {Middleware::Gate} asks about what a human may
@@ -693,16 +691,8 @@ module Lain
       def closing(inputs, policy, journal, requester)
         stopping = Middleware::TripwireStop.new(stops: inputs.stops, journal:, mode: inputs.mode,
                                                 attended: !inputs.approvals.nil?, requester:)
-        [stopping, remembered(inputs, requester, journal), unread_build(inputs, journal, requester),
+        [stopping, remembered(inputs, requester, journal),
          *gating(inputs, stopping.over(policy), journal, requester)]
-      end
-
-      # Last before the gate's two layers: a call the tripwire or a remembered denial refuses is no build to hold,
-      # and the gate hands its ruling to this layer's context, which hands it on outward.
-      def unread_build(inputs, journal, requester)
-        Middleware::BarUnreadBuild.new(fresh: inputs.fresh, granting: inputs.granting,
-                                       secrets: inputs.secrets, journal:, mode: inputs.mode,
-                                       attended: !inputs.approvals.nil?, requester:)
       end
 
       def withheld(inputs)

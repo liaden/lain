@@ -98,8 +98,7 @@ RSpec.describe Lain::Bench::Harness do
          Lain::Middleware::RefuseSecretWrites, Lain::Middleware::RedactSecretReads,
          Lain::Middleware::WithholdSecretPaths, Lain::Middleware::GuardTestLayout,
          Lain::Middleware::WithholdAutomaticOutput, Lain::Middleware::TripwireStop,
-         Lain::Middleware::RememberedDenials, Lain::Middleware::BarUnreadBuild,
-         Lain::Middleware::Sensitivity, Lain::Middleware::Gate]
+         Lain::Middleware::RememberedDenials, Lain::Middleware::Sensitivity, Lain::Middleware::Gate]
       )
     end
 

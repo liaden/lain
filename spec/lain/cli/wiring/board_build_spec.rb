@@ -559,7 +559,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
-    describe "the lineage and the build grant the unread build bar asks" do
+    describe "the lineage and the build grant over it" do
       def build_of(root)
         Lain::Confine::Request.new(ruling: Lain::Confine::Request::UNRULED, executables: [cargo(root)],
                                    argv: [%w[cargo build]], cwd: root, root: nil, tool_use_id: "tu_1")

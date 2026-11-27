@@ -933,7 +933,7 @@ RSpec.describe Lain::CLI::Wiring do
           expect(board.approvals.to_a).to be_empty
         end
 
-        it "gives the unread build bar no build grant, since the sandbox never wraps a container" do
+        it "gives the build grant over the lineage nothing, since the sandbox never wraps a container" do
           offering_every_layer
 
           board = outside_a_git_hook { docked_on_path(workspace_wiring(exec: "docker")) { _1 } }
@@ -973,9 +973,9 @@ RSpec.describe Lain::CLI::Wiring do
         end
       end
 
-      # The bar on a build after an unread command asks what the sandbox would grant, so it reads the
-      # sandbox's own lineage, and asks only where the toolset built a workspace sandbox around bash.
-      describe "the build grant the unread build bar asks" do
+      # The build grant reads the sandbox's own lineage, and exists only where the toolset built a workspace
+      # sandbox around bash.
+      describe "the build grant over the lineage" do
         def wired_board(wiring)
           outside_a_git_hook { [board_on_path("/usr/bin", wiring), wiring] }
         end
@@ -988,8 +988,6 @@ RSpec.describe Lain::CLI::Wiring do
           expect(board.guard_inputs.fresh).to be(wiring.send(:observers).fresh)
           expect(sandboxed.instance_variable_get(:@profiling).fetch(:fresh)).to be(board.guard_inputs.fresh)
           expect(board.guard_inputs.granting).not_to be(Lain::Confine::Profiles::Granting::NONE)
-          expect(Lain::CLI::ToolGuard.stack(chronicle, board).to_a.grep(Lain::Middleware::BarUnreadBuild).size)
-            .to eq(1)
         end
 
         it "hands the run's one resolver to every ParsedCommand a chat call reads, so an ls only lists", :seam do
@@ -5981,8 +5979,7 @@ RSpec.describe Lain::CLI::Wiring do
                   Lain::Middleware::ConfineToScope, Lain::Middleware::RefuseSecretWrites,
                   Lain::Middleware::RedactSecretReads, Lain::Middleware::WithholdSecretPaths,
                   Lain::Middleware::GuardTestLayout, Lain::Middleware::WithholdAutomaticOutput, Lain::Middleware::TripwireStop,
-                  Lain::Middleware::RememberedDenials, Lain::Middleware::BarUnreadBuild,
-                  Lain::Middleware::Sensitivity, Lain::Middleware::Gate])
+                  Lain::Middleware::RememberedDenials, Lain::Middleware::Sensitivity, Lain::Middleware::Gate])
       end
     end
 
@@ -6319,8 +6316,7 @@ RSpec.describe Lain::CLI::Wiring do
                     Lain::Middleware::RedactSecretReads,
                     Lain::Middleware::WithholdSecretPaths, Lain::Middleware::GuardTestLayout,
                     Lain::Middleware::WithholdAutomaticOutput, Lain::Middleware::TripwireStop,
-                    Lain::Middleware::RememberedDenials, Lain::Middleware::BarUnreadBuild,
-                    Lain::Middleware::Sensitivity,
+                    Lain::Middleware::RememberedDenials, Lain::Middleware::Sensitivity,
                     Lain::Middleware::Gate])
           expect(listing_guard(board).filter).to be(board.sensitivity.filter)
           expect(listing_guard(board).filter).not_to be(Lain::Sensitivity::Filter::Null.instance)
@@ -6838,8 +6834,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
                 Lain::Middleware::RedactSecretReads,
                 Lain::Middleware::WithholdSecretPaths, Lain::Middleware::GuardTestLayout,
                 Lain::Middleware::WithholdAutomaticOutput, Lain::Middleware::TripwireStop,
-                Lain::Middleware::RememberedDenials, Lain::Middleware::BarUnreadBuild,
-                Lain::Middleware::Sensitivity, Lain::Middleware::Gate])
+                Lain::Middleware::RememberedDenials, Lain::Middleware::Sensitivity, Lain::Middleware::Gate])
     end
 
     # An unattended run leaves {Lain::CLI::Switchboard#approvals} nil, and the
@@ -6929,8 +6924,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
                 Lain::Middleware::RedactSecretReads,
                 Lain::Middleware::WithholdSecretPaths, Lain::Middleware::GuardTestLayout,
                 Lain::Middleware::WithholdAutomaticOutput, Lain::Middleware::TripwireStop,
-                Lain::Middleware::RememberedDenials, Lain::Middleware::BarUnreadBuild,
-                Lain::Middleware::Sensitivity, Lain::Middleware::Gate,
+                Lain::Middleware::RememberedDenials, Lain::Middleware::Sensitivity, Lain::Middleware::Gate,
                 Lain::Effect::Handler::Live])
       expect(gate_asks?(board.policy_switch, runner.middleware,
                         toolset: Lain::Toolset.new([Lain::Tools::Bash.new]))).to be(true)
