@@ -9,7 +9,7 @@ module Lain
     # subject's tests, not a rubric. `#grade` shells the suite out under the
     # subject's WorkerEnv (cwd = the checkout under test), reads the framework's
     # machine-readable result (a file, or stdout for an adapter that says so), and
-    # folds the pass/fail counts into a {Grade}: score is the passing fraction,
+    # folds the pass/fail counts into a {Grader::Grade}: score is the passing fraction,
     # it passes only when nothing failed or errored, and `#why` names the
     # failing cases.
     #
@@ -57,12 +57,15 @@ module Lain
       # @param timeout [Numeric] seconds the child suite may run before {Timeout}
       # @param shell_out_factory [#call] the subprocess runner, injected as a
       #   factory as {Tools::Bash} and the isolation backends do
+      # @param box [#wrap] wraps the suite's command; the env scrub alone unless a caller
+      #   passes {Isolation::HostBox.detect}, so the bench keeps its unboxed default
       def initialize(root, adapter: nil, timeout: DEFAULT_TIMEOUT,
-                     shell_out_factory: Shell::Out.public_method(:new))
+                     shell_out_factory: Shell::Out.public_method(:new), box: Isolation::HostBox::EnvOnly)
         @root = File.expand_path(root.to_s)
         @adapter = adapter || Adapter.detect(@root)
         @timeout = timeout
         @shell_out_factory = shell_out_factory
+        @box = box
         freeze
       end
 
@@ -80,13 +83,14 @@ module Lain
 
       # @param worker_env [#cwd,#env] where and under what env the suite runs
       # @param paths [Array<String>] see {#run}
-      # @return [Grade] score = passing fraction; passes iff nothing failed/errored
+      # @return [Lain::Grader::Grade] score = passing fraction; passes iff nothing failed/errored
       def grade(worker_env, paths: [])
         to_grade(run(worker_env, paths:))
       end
 
       # The result file lives in a fresh tempdir, not the project, so running
-      # leaves the subject's tree untouched.
+      # leaves the subject's tree untouched. A box hides the system tmp, so the
+      # dir is bound writable or the parse would read an empty file.
       #
       # @param worker_env [#cwd,#env] where and under what env the suite runs
       # @param paths [Array<String>] what to run, relative to the worker's cwd
@@ -99,8 +103,8 @@ module Lain
         Dir.mktmpdir("lain-test-harness") do |dir|
           out_path = File.join(dir, "result")
           argv = @adapter.command(out_path:, paths:)
-          options = { cwd: worker_env.cwd, environment: Exec.child_env(worker_env.env), timeout: @timeout }
-          shell = @shell_out_factory.call(*argv, **options)
+          boxed = @box.wrap(argv, cwd: worker_env.cwd, env: Exec.child_env(worker_env.env), writable: [dir])
+          shell = @shell_out_factory.call(*boxed.argv, cwd: worker_env.cwd, environment: boxed.env, timeout: @timeout)
           capture(shell, argv)
           outcome(out_path, shell)
         end

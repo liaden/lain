@@ -1593,7 +1593,7 @@ module Lain
 
           lambda do |root|
             adapter = Lain::Grader::TestHarness::Adapter.for(layout.preset.name).call(root, mapping: layout.mapping)
-            Lain::Grader::TestHarness.new(root, adapter:, timeout: layout.timeout)
+            Lain::Grader::TestHarness.new(root, adapter:, timeout: layout.timeout, box: Lain::Isolation::HostBox.detect)
           end
         end
       end

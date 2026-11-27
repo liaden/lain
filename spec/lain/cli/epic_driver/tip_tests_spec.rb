@@ -78,6 +78,15 @@ RSpec.describe Lain::CLI::EpicDriver::TipTests, :seam do
     expect(tip_tests.call("a", green)).to have_attributes(ran: true, passed: 1, failed: 0, errors: 0)
   end
 
+  it "counts a green tip's examples when the suite runs in the host box" do
+    box = Lain::Isolation::HostBox.detect
+    skip "bwrap cannot make a user namespace here" unless box.confined?
+    boxed = ->(root) { Lain::Grader::TestHarness.new(root, adapter: Lain::Grader::TestHarness::Adapter::Rspec.new, box:) }
+    green = commit("a passing suite", target => passing)
+
+    expect(tip_tests(harness: boxed).call("a", green)).to have_attributes(ran: true, passed: 1, failed: 0, errors: 0)
+  end
+
   it "leaves no worktree behind for the sha it tested" do
     red = commit("break the suite", target => broken)
 

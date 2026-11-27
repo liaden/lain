@@ -1379,6 +1379,17 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
 
     def detached_worktrees = git(repo, "worktree", "list", "--porcelain").split("\n\n").grep(/^detached$/)
 
+    # The suite runs in its own pid namespace, so its own pid names nothing here; its argv does.
+    def slow_suite_sleep = "61.0731"
+
+    def sleeping_suites
+      Dir.glob("/proc/[0-9]*/cmdline").select do |path|
+        File.binread(path).split("\0") == ["sleep", slow_suite_sleep]
+      rescue SystemCallError
+        false
+      end
+    end
+
     it "journals a red tip's run against the anchored sha, before the gate's question, and leaves no worktree" do
       write_epic([issue("a")])
       approve_plan("a")
@@ -1460,19 +1471,19 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
     # A human who closes the session mid-suite is not kept waiting out the
     # harness's bound: the suite's child is killed and its checkout removed.
     it "stops a slow suite when the run is interrupted, leaving no child and no worktree" do
-      started = File.join(@root, "suite-started")
-      slow = "File.write(#{started.inspect}, Process.pid.to_s)\nsleep 60\n"
+      marker = File.join(worktree_root, "tips", "*", "suite-started")
+      slow = "File.write(\"suite-started\", \"\")\nexec(\"sleep\", #{slow_suite_sleep.inspect})\n"
       write_epic([issue("a")])
       approve_plan("a")
       began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
       result = driven(width: 1, files: { "spec/unit/models/order_spec.rb" => slow },
-                      interrupt: -> { File.exist?(started) })
+                      interrupt: -> { Dir.glob(marker).any? })
 
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - began).to be < 30
       expect(result.reported.map(&:issue_id)).to eq(["a"])
       expect(result.reported.first.reason).to eq(Lain::CLI::EpicDriver::Run::TESTS_STOPPED)
-      expect { Process.kill(0, Integer(File.read(started))) }.to raise_error(Errno::ESRCH)
+      expect(sleeping_suites).to be_empty
       expect(detached_worktrees).to be_empty
       expect(Dir.children(File.join(worktree_root, "tips"))).to be_empty
     end
@@ -1486,7 +1497,18 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
 
       Lain::CLI::EpicDriver::DeclaredHarness.for(layout_for.call(1800)).call(repo)
 
-      expect(Lain::Grader::TestHarness).to have_received(:new).with(repo, adapter: anything, timeout: 1800)
+      expect(Lain::Grader::TestHarness).to have_received(:new).with(repo, adapter: anything, timeout: 1800,
+                                                                          box: anything)
+    end
+
+    it "builds the harness over the box HostBox.detect found, not the env scrub by default" do
+      box = Object.new
+      allow(Lain::Isolation::HostBox).to receive(:detect).and_return(box)
+      allow(Lain::Grader::TestHarness).to receive(:new).and_call_original
+
+      Lain::CLI::EpicDriver::DeclaredHarness.for(layout_for.call(1800)).call(repo)
+
+      expect(Lain::Grader::TestHarness).to have_received(:new).with(repo, adapter: anything, timeout: 1800, box:)
     end
 
     it "builds an adapter that names a missing package's manifest by the layout's source roots" do
@@ -1503,7 +1525,8 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
 
       Lain::CLI::EpicDriver::DeclaredHarness.for(Lain::TestLayout.preset("cargo")).call(repo)
 
-      expect(Lain::Grader::TestHarness).to have_received(:new).with(repo, adapter: anything, timeout: 300)
+      expect(Lain::Grader::TestHarness).to have_received(:new).with(repo, adapter: anything, timeout: 300,
+                                                                          box: anything)
     end
   end
 

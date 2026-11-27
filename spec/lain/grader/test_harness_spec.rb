@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "socket"
+
 # Grader::TestHarness runs a project's OWN test suite as a fixture and folds the
 # pass/fail counts into a Grade. Two invariants matter: the machine-readable
 # result is written to a FILE so the child project's stdout noise never corrupts
@@ -88,6 +90,51 @@ RSpec.describe Lain::Grader::TestHarness do
 
         expect(passed).to eq(["unset"])
       end
+    end
+  end
+
+  describe "inside a host box", :seam do
+    let(:box) { Lain::Isolation::HostBox.detect }
+    let(:unboxed) { described_class.new(rspec_mini).run(worker_env_for(rspec_mini, worker_env_class)) }
+
+    before { skip "bwrap cannot make a user namespace here" unless box.confined? }
+
+    it "reads the result file the adapter wrote inside the box, and counts as an unboxed run does" do
+      boxed = described_class.new(rspec_mini, box:).run(worker_env_for(rspec_mini, worker_env_class))
+
+      expect([boxed.passed, boxed.failed, boxed.errors]).to eq([unboxed.passed, unboxed.failed, unboxed.errors])
+      expect(boxed.total).to eq(3)
+    end
+
+    it "fails a test that reads the real home or connects out, and reports both as failed examples" do
+      Dir.mktmpdir("lain-box-secret", "/var/tmp") do |outside|
+        File.write(File.join(outside, "id_ed25519"), "key")
+        server = TCPServer.new("127.0.0.1", 0)
+        Dir.mktmpdir("lain-box-project") do |dir|
+          write_probe_project(dir, File.join(outside, "id_ed25519"), server.addr[1])
+          env = worker_env_for(dir, worker_env_class)
+
+          open = described_class.new(dir).run(env)
+          run = described_class.new(dir, box:).run(env)
+
+          expect([open.failed, run.failed.sort]).to eq([[], ["box connects out", "box reads the host's secret"]])
+        ensure
+          server.close
+        end
+      end
+    end
+
+    def write_probe_project(dir, secret, port)
+      FileUtils.mkdir_p(File.join(dir, "spec"))
+      File.write(File.join(dir, "Gemfile"), "")
+      File.write(File.join(dir, ".rspec"), "--pattern spec/**/*_check.rb\n")
+      File.write(File.join(dir, "spec", "probe_check.rb"), <<~RUBY)
+        require "socket"
+        RSpec.describe "box" do
+          it("reads the host's secret") { expect(File.read(#{secret.dump})).to eq("key") }
+          it("connects out") { expect { TCPSocket.new("127.0.0.1", #{port}).close }.not_to raise_error }
+        end
+      RUBY
     end
   end
 
