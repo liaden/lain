@@ -121,7 +121,7 @@ RSpec.describe Lain::Review::Queue::Delivery, :seam do
   let(:shell_out_factory) do
     lambda do |*argv, **options|
       gh << [argv, options]
-      Struct.new(:run_command).new(Struct.new(:exitstatus, :stdout, :stderr).new(0, "", ""))
+      Struct.new(:exitstatus, :stdout, :stderr) { def run_command = self }.new(0, "", "")
     end
   end
   let(:url) { "https://github.com/fuze/api/pull/12" }
@@ -362,7 +362,16 @@ RSpec.describe Lain::Review::Queue::Delivery, :seam do
     result = delivery.call(row(pull))
 
     expect([result.outcome, gh]).to eq(
-      [:browsed, [[%W[gh pr view --web #{url}], { environment: { "GH_TOKEN" => "gho_account" } }]]]
+      [:browsed, [[%W[gh pr view --web #{url}], { cwd: Dir.pwd, environment: { "GH_TOKEN" => "gho_account" } }]]]
     )
+  end
+
+  it "opens the browse offer through the runner as the :open role" do
+    shell = instance_double(Lain::Shell::Out, exitstatus: 0, stdout: "", stderr: "")
+    runner = instance_double(Lain::Forge::Gh::Runner, run: shell)
+
+    described_class.new(account:, pending:, notes:, daemon:, runner:).call(row(pull))
+
+    expect(runner).to have_received(:run).with(%W[pr view --web #{url}], role: :open)
   end
 end

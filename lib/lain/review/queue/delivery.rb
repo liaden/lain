@@ -25,18 +25,18 @@ module Lain
         UNOFFERED = "cannot offer the review through lain-daemon: %<reason>s"
         private_constant :REPLIES
 
-        # @param account [#environment] the GitHub account `gh` runs as
+        # @param account [#environment] the GitHub account `gh` runs as, lent through {Forge::Gh::Runner}
         # @param pending [Pending] keeps the review for a checkout with no chat
         # @param notes [#puts] told why the daemon could not be asked
         # @param daemon [#call] answers a {Core::Client} or a {Daemon::Absent}; called once per row
-        # @param shell_out_factory [#call] builds the `gh` runner
+        # @param shell_out_factory [#call] builds the not-yet-run {Shell::Out} the default runner spawns
+        # @param runner [Forge::Gh::Runner, nil] spawns gh; defaults to one over the account and factory
         def initialize(account:, pending:, notes:, daemon: -> { Daemon.ensure(paths: Paths.new) },
-                       shell_out_factory: Shell::Out.public_method(:new))
-          @account = account
+                       shell_out_factory: Shell::Out.public_method(:new), runner: nil)
           @pending = pending
           @notes = notes
           @daemon = daemon
-          @shell_out_factory = shell_out_factory
+          @runner = runner || Forge::Gh::Runner.new(account:, cwd: Dir.pwd, shell_out_factory:)
         end
 
         # @param row [Row]
@@ -88,8 +88,7 @@ module Lain
 
         def browsed(request)
           url = request.to_h.fetch("url")
-          shell = @shell_out_factory.call("gh", "pr", "view", "--web", url, environment: @account.environment)
-                                    .run_command
+          shell = @runner.run(["pr", "view", "--web", url], role: :open)
           raise Error, "gh could not open #{url}: #{shell.stderr.to_s.strip}" unless Shell::Out.ok?(shell)
 
           result(:browsed)

@@ -3,7 +3,9 @@
 # `/share` pipes the session's export to `gh gist create` as a secret gist. The gist client is a
 # fake at the `Shell::Out` seam, so nothing here reaches gh or the network.
 RSpec.describe Lain::CLI::Command::Share do
-  subject(:command) { described_class.new(exports: ->(file) { (opened << file) && export }, shell: gh, journal:) }
+  subject(:command) { described_class.new(exports:, shell_out_factory: gh, journal:) }
+
+  let(:exports) { ->(file) { (opened << file) && export } }
 
   let(:html) { "<p>3 regions were masked as &lt;redacted:n&gt;; the session was not re-scanned.</p>" }
   let(:export) { instance_double(Lain::CLI::Export, released: 0, masked: 3) }
@@ -14,10 +16,13 @@ RSpec.describe Lain::CLI::Command::Share do
   let(:gh) do
     spawned = self.spawned
     answer = self.answer
-    Class.new do
-      define_method(:initialize) { |*argv, **options| spawned << [argv, options] }
-      define_method(:run_command) { self }
+    shell = Class.new do
       answer.each { |reader, value| define_method(reader) { value } }
+      define_method(:run_command) { self }
+    end
+    lambda do |*argv, **options|
+      spawned << [argv, options]
+      shell.new
     end
   end
   let(:path) { "/home/u/.local/state/lain/sessions/s-1.ndjson" }
@@ -39,15 +44,25 @@ RSpec.describe Lain::CLI::Command::Share do
     expect(spawned.size).to eq(1)
     argv, options = spawned.first
     expect(argv).to eq(["gh", "gist", "create", "--public=false", "--filename", "s-1.html", "-"])
-    expect(options).to include(input: html)
+    expect(options).to include(input: html, cwd: Dir.pwd)
     expect(reply).to include("https://gist.github.com/u/abc123").and include("3 regions")
+  end
+
+  it "creates the gist through the runner as the :gist role, with the export on stdin" do
+    shell = instance_double(Lain::Shell::Out, exitstatus: 0, stdout: "https://gist.github.com/u/1\n", stderr: "")
+    runner = instance_double(Lain::Forge::Gh::Runner, run: shell)
+
+    described_class.new(exports:, runner:, journal:).call("", env)
+
+    expect(runner).to have_received(:run)
+      .with(["gist", "create", "--public=false", "--filename", "s-1.html", "-"], role: :gist, input: html)
   end
 
   it "pipes an export that names this box's identity as its placeholders" do
     identity = Lain::Sensitivity::Secrets::Identity.new(pairs: [["/home/alice", "/home/<lain:user>"]])
     allow(export).to receive(:call).with(format: :html).and_return("<p>cd /home/alice/dev</p>")
 
-    described_class.new(exports: ->(_file) { export }, shell: gh, journal:, identity:).call("", env)
+    described_class.new(exports: ->(_file) { export }, shell_out_factory: gh, journal:, identity:).call("", env)
 
     expect(spawned.first.last).to include(input: "<p>cd /home/<lain:user>/dev</p>")
   end
@@ -55,7 +70,7 @@ RSpec.describe Lain::CLI::Command::Share do
   it "spawns the gist under the configured account's environment" do
     account = instance_double(Lain::Forge::Gh::Account, environment: { "GH_TOKEN" => "t0k" })
 
-    described_class.new(exports: ->(_file) { export }, shell: gh, journal:, account:).call("", env)
+    described_class.new(exports: ->(_file) { export }, shell_out_factory: gh, journal:, account:).call("", env)
 
     expect(spawned.first.last).to include(environment: { "GH_TOKEN" => "t0k" })
   end
@@ -67,7 +82,7 @@ RSpec.describe Lain::CLI::Command::Share do
     account = Lain::Forge::Gh::Account.for(github, env: {}, shell_out_factory: GhParity::FakeGh.new { absent },
                                                    notes: Lain::Herdr::HeldNotes.new)
 
-    reply = described_class.new(exports: ->(_file) { export }, shell: gh, journal:, account:).call("", env)
+    reply = described_class.new(exports: ->(_file) { export }, shell_out_factory: gh, journal:, account:).call("", env)
 
     expect(reply).to include("gh was not found").and end_with("; `lain export` writes a local copy")
     expect(spawned).to be_empty
@@ -120,7 +135,9 @@ RSpec.describe Lain::CLI::Command::Share do
       }
       chronicle = instance_double(Lain::CLI::Chronicle::Null, journal_path: bare)
 
-      expect { described_class.new(exports: empty, shell: gh, journal:).call("", build_command_env(chronicle:)) }
+      expect do
+        described_class.new(exports: empty, shell_out_factory: gh, journal:).call("", build_command_env(chronicle:))
+      end
         .to raise_error(Lain::Error, /no turns.*nothing was exported or shared/)
     end
     expect(spawned).to be_empty
@@ -139,7 +156,9 @@ RSpec.describe Lain::CLI::Command::Share do
       }
       chronicle = instance_double(Lain::CLI::Chronicle::Null, journal_path: orphan)
 
-      expect { described_class.new(exports: chain, shell: gh, journal:).call("", build_command_env(chronicle:)) }
+      expect do
+        described_class.new(exports: chain, shell_out_factory: gh, journal:).call("", build_command_env(chronicle:))
+      end
         .to raise_error(Lain::Error, /gone\.ndjson.*nothing was exported or shared/m)
     end
     expect(spawned).to be_empty
@@ -158,7 +177,7 @@ RSpec.describe Lain::CLI::Command::Share do
   end
 
   it "refuses plainly when gh is not installed" do
-    allow(gh).to receive(:new).and_raise(Errno::ENOENT)
+    allow(gh).to receive(:call).and_raise(Errno::ENOENT)
 
     reply = command.call("", env)
 
@@ -191,7 +210,7 @@ RSpec.describe Lain::CLI::Command::Share do
       Lain::CLI::Export.new(selector: file, paths: instance_double(Lain::Paths, filing_dir: "/gone"),
                             project: instance_double(Lain::Project, root: "/x"))
     }
-    sharing = described_class.new(exports: gone, shell: gh, journal:)
+    sharing = described_class.new(exports: gone, shell_out_factory: gh, journal:)
 
     expect { sharing.call("", env) }.to raise_error(Lain::CLI::SessionFile::SessionNotFound)
     expect(spawned).to be_empty

@@ -17,16 +17,17 @@ module Lain
 
         # @param exports [#call] given the chat's session file as it is NOW (promotion renames it), answers
         #   the {CLI::Export} over it
-        # @param shell [Class] answers `new(*argv, input:)` and `#run_command`, {Shell::Out}'s shape
+        # @param shell_out_factory [#call] builds the not-yet-run {Shell::Out} the default runner spawns
+        # @param runner [Forge::Gh::Runner, nil] spawns gh; defaults to one over the account and factory
         # @param journal [#record] takes the {Telemetry::SessionShared}
         # @param account [Forge::Gh::Account, Forge::Gh::Account::None] whose token gh creates the gist with
         # @param identity [Sensitivity::Secrets::Identity] the account, home and host values, sent as placeholders
-        def initialize(exports:, journal:, shell: Shell::Out, account: Forge::Gh::Account::None.new,
-                       identity: Sensitivity::Secrets::Identity.session)
+        def initialize(exports:, journal:, shell_out_factory: Shell::Out.public_method(:new),
+                       account: Forge::Gh::Account::None.new, identity: Sensitivity::Secrets::Identity.session,
+                       runner: nil)
           @exports = exports
-          @shell = shell
+          @runner = runner || Forge::Gh::Runner.new(account:, cwd: Dir.pwd, shell_out_factory:)
           @journal = journal
-          @account = account
           @identity = identity
           freeze
         end
@@ -77,9 +78,9 @@ module Lain
         def notice(file) = "shared the model's masked view of #{File.basename(file)} as a secret gist"
 
         def spawn(base, document)
-          argv = ["gh", "gist", "create", "--public=false", "--filename", "#{base}.#{FORMAT}", "-"]
-          @shell.new(*argv, input: document, environment: @account.environment).run_command
-        rescue Errno::ENOENT
+          argv = ["gist", "create", "--public=false", "--filename", "#{base}.#{FORMAT}", "-"]
+          @runner.run(argv, role: :gist, input: document)
+        rescue Forge::Gh::Runner::Missing
           raise GhMissing
         end
 
