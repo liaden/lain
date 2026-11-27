@@ -134,6 +134,12 @@ RSpec.describe Lain::Sensitivity::RustShapes do
       expect(described_class::LITERALS.keys - described_class.names).to be_empty
     end
 
+    it "gives the Slack and JWT shapes a prefilter literal each" do
+      literals = described_class::LITERALS.values_at("slack token", "jwt")
+
+      expect(literals).to eq([%w[xoxa- xoxb- xoxp- xoxo- xoxs- xoxr-], %w[eyJ]])
+    end
+
     it "finds in every match of a shape one of that shape's literals, whatever the case" do
       set = ungated
       checked = texts.flat_map do |text|

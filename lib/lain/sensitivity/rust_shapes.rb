@@ -39,6 +39,8 @@ module Lain
         "pem private key block" => ["-----BEGIN"],
         "github token" => %w[ghp_ gho_ ghu_ ghs_ ghr_ github_pat_],
         "stripe key" => %w[sk_live_ sk_test_ rk_live_ rk_test_ whsec_],
+        "slack token" => %w[xoxa- xoxb- xoxp- xoxo- xoxs- xoxr-],
+        "jwt" => %w[eyJ],
         "credential assignment" => %w[pass secret api_key api-key apikey token],
         "dotenv assignment" => %w[=],
         "toml assignment" => %w[=],

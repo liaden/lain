@@ -283,10 +283,10 @@ RSpec.describe Lain::Sensitivity::Ledger do
   end
 
   describe "keying by path as well as digest" do
-    let(:header) { "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" }
-    let(:mine) { regions("#{header}.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvZWwifQ.dBjftJeZ4CVPmNkYWxyZ0FiQ2RFZg") }
-    let(:theirs) { regions("#{header}.eyJzdWIiOiI5ODc2NTQzMjEwIiwibmFtZSI6IkFubmUifQ.QsvyzHGnPXmZqRt7YnBvUXdFcw") }
-    let(:shared_header) { mine.map(&:digest) & theirs.map(&:digest) }
+    let(:shared) { "ghp_#{"aB3dE5fG7hJ9" * 3}" }
+    let(:mine) { regions("#{shared} #{first}\n") }
+    let(:theirs) { regions("#{shared} #{second}\n") }
+    let(:shared_region) { mine.map(&:digest) & theirs.map(&:digest) }
 
     it "reports a digest released for one file as outstanding for another" do
       ledger.release(path, two)
@@ -294,20 +294,18 @@ RSpec.describe Lain::Sensitivity::Ledger do
       expect(ledger.outstanding(other_path, two)).to eq(two)
     end
 
-    # A BARE JWT is three regions -- `.` is not in the token charset -- and the
-    # header of every HS256 token is the identical byte string, so releasing one
-    # JWT pre-releases that header at that path. Per-path keying is the whole
-    # containment, and this is the example that says so. Bare and not `token:
-    # <jwt>`, which the assignment shape takes as one region, dots and all.
-    it "contains a shared JWT header segment to the path it was released at" do
-      expect(shared_header).to eq([mine.first.digest])
+    # Two values that embed the same token share that region's digest, so
+    # releasing one value pre-releases the shared region at that path. Per-path
+    # keying is the whole containment, and this is the example that says so.
+    it "contains a region shared by 2 values to the path it was released at" do
+      expect(shared_region.size).to eq(1)
 
       ledger.release(path, mine)
 
       expect(ledger.outstanding(other_path, theirs)).to eq(theirs)
     end
 
-    it "still releases the shared header at the path it was released at" do
+    it "still releases the shared region at the path it was released at" do
       ledger.release(path, mine)
 
       expect(ledger.outstanding(path, mine)).to be_empty

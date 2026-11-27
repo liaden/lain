@@ -125,12 +125,16 @@ module Lain
     #
     # A Stripe value is found by its prefix alone, since a short or dull one
     # never reaches the entropy detector; the publishable `pk_` key is public.
+    # Slack and JWT are found the same way: a JWT needs both `eyJ` parts, so the
+    # public header alone is not one.
     ISSUED = unreserved(
       "openai-style api key" => /(?<![\w-])sk-[A-Za-z0-9_-]{16,}/,
       "aws access key id" => /AKIA[0-9A-Z]{16}/,
       "pem private key block" => /-----BEGIN(?: [A-Z]+)? PRIVATE KEY-----(?:.*?-----END [A-Z ]*PRIVATE KEY-----|.*)/m,
       "github token" => /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})(?![\w-])/,
       "stripe key" => /(?<![\w-])(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{8,}/,
+      "slack token" => /(?<![\w-])xox[abposr]-[0-9A-Za-z-]{10,}/,
+      "jwt" => /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/,
       "credential assignment" => /#{ASSIGNED_NAME}#{SEPARATOR}(?:#{QUOTED_LITERAL}|#{BARE_LITERAL})/i
     )
 

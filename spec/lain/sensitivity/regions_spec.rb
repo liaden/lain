@@ -709,6 +709,28 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
     end
 
+    context "when a bare Slack token or JWT stands with no key name" do
+      {
+        "slack token" => %w[xoxb- 64233247356-88832438581-8p7JWeRiA62RVxnYNdDmmpDi],
+        "jwt" => %w[eyJhbGciOiJIUzI1NiJ9. eyJzdWIiOiIxMjM0NSJ9. 2M1gvSBhrQVfK0PPDAa8wImgOI7QU0XDMQrfpX2mPOC]
+      }.each do |shape, parts|
+        it "finds the #{shape} by its prefix" do
+          expect(detect(parts.join)).to contain_exactly(have_attributes(detector: :pattern, reason: shape))
+        end
+      end
+
+      it "finds a bare JWT as 1 region, dots included" do
+        jwt = %w[eyJhbGciOiJIUzI1NiJ9. eyJzdWIiOiIxMjM0NSJ9. 2M1gvSBhrQVfK0PPDAa8wImgOI7QU0XDMQrfpX2mPOC].join
+
+        expect(detect(jwt).map(&:bytes)).to eq([jwt])
+      end
+
+      it "does not find the public JWT header alone, or prose naming the prefixes" do
+        expect(detect("eyJhbGciOiJIUzI1NiJ9")).to be_empty
+        expect(detect("see xoxb-style tokens in the docs")).to be_empty
+      end
+    end
+
     context "when a line only resembles a password shape" do
       {
         "a mkdir flag" => "mkdir -p build",

@@ -13,6 +13,8 @@ RSpec.describe Lain::CredentialPatterns do
       "pem private key block" => /-----BEGIN(?: [A-Z]+)? PRIVATE KEY-----(?:.*?-----END [A-Z ]*PRIVATE KEY-----|.*)/m,
       "github token" => /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})(?![\w-])/,
       "stripe key" => /(?<![\w-])(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{8,}/,
+      "slack token" => /(?<![\w-])xox[abposr]-[0-9A-Za-z-]{10,}/,
+      "jwt" => /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/,
       "credential assignment" => Regexp.new(
         "(?<![A-Za-z0-9])(?:password|passwd|secret|api[_-]?key|token)(?:[_-](?:access[_-])?key(?:[_-]base)?)?" \
         '(?>\s*)(?:=>|:=|[:=])(?>\s*)' \
@@ -53,6 +55,25 @@ RSpec.describe Lain::CredentialPatterns do
     it "is frozen, so a consumer cannot widen the other's set by mutating its own" do
       expect(described_class.for(:write)).to be_frozen
       expect(described_class.for(:content)).to be_frozen
+    end
+  end
+
+  describe "the Slack and JWT issuer prefixes" do
+    let(:slack) { %w[xoxb- 64233247356-88832438581-8p7JWeRiA62RVxnYNdDmmpDi].join }
+    let(:jwt) { %w[eyJhbGciOiJIUzI1NiJ9. eyJzdWIiOiIxMjM0NSJ9. 2M1gvSBhrQVfK0PPDAa8wImgOI7QU0XDMQrfpX2mPOC].join }
+
+    it "names a bare Slack token on the write side" do
+      expect(first_name_matching(:write, "note: #{slack}")).to eq("slack token")
+    end
+
+    it "names a bare three-part JWT on the content side" do
+      expect(first_name_matching(:content, jwt)).to eq("jwt")
+    end
+
+    it "leaves the public header alone, and prose about the prefixes" do
+      prose = "eyJhbGciOiJIUzI1NiJ9 see xoxb-style tokens in the docs a JWT starts with eyJ"
+
+      expect(names_matching(:write, prose)).to be_empty
     end
   end
 
