@@ -937,6 +937,19 @@ RSpec.describe Lain::Bench::CLI do
 
         expect(switches.uniq).to eq([:traced])
       end
+
+      it "tells the harness whether to confine to the worktree, not which arm" do
+        flags = []
+        allow(Lain::Bench::Harness::Confinement).to receive(:new).and_wrap_original do |original, **kwargs|
+          flags << kwargs.fetch(:workspace)
+          original.call(**kwargs)
+        end
+
+        report(workspace)
+        report(reader)
+
+        expect(flags).to eq([true, false])
+      end
     end
   end
 

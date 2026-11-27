@@ -397,7 +397,7 @@ module Lain
         # A container is never wrapped, so it never contains a call. The classes arm names no confinement
         # yet leaves bash unsandboxed, so it is said apart from --confine off.
         def containment
-          return Lain::Confine::Sandbox::Containment.off(UNSANDBOXED) if @arms.confine == :classes
+          return Lain::Confine::Sandbox::Containment.off(UNSANDBOXED) if @arms.classes? && !@arms.sandboxed?
           return Lain::Confine::Sandbox::Containment::OFF unless @arms.sandboxed?
           return Lain::Confine::Sandbox::Containment.unable(UNWRAPPED) unless @sandbox
 

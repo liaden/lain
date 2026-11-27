@@ -658,7 +658,7 @@ module Lain
         run = journal || Channel::Null.instance
         Harness::Confinement.new(project: project || Lain::Project::Resolver.default_project,
                                  paths: paths || Lain::Paths.new, journal: run, probe:,
-                                 confine: arms.confine)
+                                 workspace: arms.workspace?)
                             .tap { run << Telemetry::RunArms.new(arms: arms.to_header.except("tripwire").merge(OPAQUE_REFUSED)) }
       end
 

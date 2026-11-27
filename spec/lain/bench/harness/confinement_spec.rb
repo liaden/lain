@@ -70,7 +70,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
     end
 
     it "runs a judge-approved call in the workspace profile only when the arm is workspace", :seam do
-      workspace = described_class.new(project:, paths:, journal: run_journal, probe:, confine: :workspace)
+      workspace = described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true)
       confined = workspace.tools(Lain::Bench::Harness::TOOLS).call(recorder:, journal: agent_journal)
 
       expect(judged_profile(exec_of(confined), agent_journal)).to eq(:workspace)
@@ -85,7 +85,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
       File.chmod(0o755, File.join(bin, "rake"), File.join(bin, "ruby"))
       # The spec's home sits under TMPDIR, which a workspace call refuses to write.
       allow(Dir).to receive(:tmpdir).and_return(File.join(@base, "tmp").tap { FileUtils.mkdir_p(_1) })
-      workspace = described_class.new(project:, paths:, journal: run_journal, probe:, confine: :workspace)
+      workspace = described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true)
       profiles = exec_of(workspace.tools(Lain::Bench::Harness::TOOLS).call(recorder:, journal: agent_journal))
                  .instance_variable_get(:@profiles)
       rake = Lain::Shell::Executable::Resolver.new(root:, fresh: Lain::Shell::Executable::Resolver::NeverFresh)
@@ -150,7 +150,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
     end
 
     it "names the workspace arm when the switch is on" do
-      expect(described_class.new(project:, paths:, journal: run_journal, probe:, confine: :workspace).state)
+      expect(described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true).state)
         .to eq("workspace")
     end
   end
@@ -241,7 +241,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
     end
 
     context "when the arm is workspace" do
-      let(:confinement) { described_class.new(project:, paths:, journal: run_journal, probe:, confine: :workspace) }
+      let(:confinement) { described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true) }
 
       # The workspace profile refuses a TMPDIR that holds home, and the spec's TMPDIR holds this run's.
       it "runs a command the gate approves in the workspace profile, where it may write the checkout" do
