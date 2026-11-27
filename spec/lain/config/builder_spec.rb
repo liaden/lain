@@ -544,4 +544,60 @@ RSpec.describe Lain::Config::Builder do
         .to raise_error(Lain::Config::Refusal, /config\.rb:1: .*keys belongs in the user's config\.rb/)
     end
   end
+
+  describe ".check" do
+    def call(verb, *args, block: nil, **kwargs) = Lain::Config::VerbLine::Call.new(verb:, args:, kwargs:, block:)
+
+    def check(call, verbs: described_class::VERBS, **over) = described_class.check(call, verbs:, **over)
+
+    it "returns nil for a call its verb's reader accepts" do
+      expect(check(call(:approval, judge_timeout: 60))).to be_nil
+    end
+
+    it "returns the reader's refusal rather than raising it" do
+      expect(check(call(:think, 3)).message).to include("think takes a level name")
+    end
+
+    it "refuses a verb that belongs in the other file" do
+      expect(check(call(:approval, timeout: 5), verbs: described_class::USER_VERBS).message)
+        .to include("approval belongs in a project's")
+    end
+
+    it "refuses an unknown verb, listing the verbs it was given" do
+      expect(check(call(:built), verbs: described_class::USER_VERBS).message)
+        .to include("has no verb :built; known verbs: #{described_class::USER_VERBS.join(", ")}")
+    end
+
+    it "refuses arguments the verb does not take" do
+      expect(check(call(:approval, judge: 5)).message).to include("unknown keyword: :judge")
+    end
+
+    it "replays block calls through the verb's own collector" do
+      rows = [call(:allow, "bash", command: "ls"), call(:system, "ls")]
+
+      expect(check(call(:approval, block: rows)).message)
+        .to include("has no verb :system; known verbs: allow, deny, deny_tool")
+    end
+
+    it "refuses block calls on a verb that takes no block" do
+      expect(check(call(:think, "low", block: [call(:allow, "bash")])).message).to include("think takes no block")
+    end
+
+    it "refuses an empty block on a verb that takes none" do
+      expect(check(call(:think, "low", block: [])).message).to include("think takes no block")
+    end
+
+    it "refuses a value its reader fails on rather than raising" do
+      refusals = [nil, [1]].map { |rows| check(call(:budget, iterations: rows)) }
+
+      expect(refusals).to all(be_a(Lain::Config::Refusal))
+    end
+
+    it "reads no skill catalog when a budget row names an unknown skill" do
+      allow(Lain::Skill::Catalog).to receive(:load)
+
+      expect(check(call(:budget, iterations: { "nope" => 3 })).message).to include("which is no skill, role or default")
+      expect(Lain::Skill::Catalog).not_to have_received(:load)
+    end
+  end
 end

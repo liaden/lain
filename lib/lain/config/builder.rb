@@ -82,6 +82,45 @@ module Lain
       end
       private_constant :Collector
 
+      # Hands a parsed call's literals to the verb's method and its block rows
+      # to that verb's own Collector, so a dry check runs every reader the file
+      # would and nothing else.
+      class DryCall
+        def initialize(call, verbs)
+          @call = call
+          @verbs = verbs
+        end
+
+        # @param builder [Builder] a fresh builder for the target file
+        # @return [Refusal, nil]
+        def refusal(builder)
+          raise Builder.unknown_verb(verb, @verbs, path: nil, line: nil) unless (VERBS | USER_VERBS).include?(verb)
+
+          builder.public_send(verb, *@call.args, **@call.kwargs, &replay)
+          nil
+        rescue Refusal => e
+          e
+        rescue StandardError => e
+          Refusal.new(e.message, key: verb.to_s)
+        end
+
+        private
+
+        def verb = @call.verb
+
+        def replay
+          rows = @call.block
+          return if rows.nil?
+          raise Refusal.new("#{verb} takes no block", key: verb.to_s) unless takes_block?
+
+          # method_missing, never public_send: only it limits a name to the collector's own verbs.
+          proc { rows.each { |row| method_missing(row.verb, *row.args, **row.kwargs) } }
+        end
+
+        def takes_block? = Builder.instance_method(verb).parameters.any? { |type, _| type == :block }
+      end
+      private_constant :DryCall
+
       # @param source [String] the text of a `.lain/config.rb`
       # @param path [String] what backtraces and refusals name
       # @param verbs [Array<Symbol>] the tables this file may declare
@@ -100,6 +139,15 @@ module Lain
       rescue ScriptError, StandardError => e
         raise translated(DslCatalog.refusal_message(e, path, source), path)
       end
+
+      # Validates one already-parsed call through the reader its verb hands to,
+      # without evaluating any source.
+      #
+      # @param call [#verb, #args, #kwargs, #block] literals only; `block` lists the block's calls, nil for none
+      # @param verbs [Array<Symbol>] the tables the target file may declare
+      # @param skills [Array<String>] the skill names a `budget` row may name; never read from disk here
+      # @return [Refusal, nil] nil when the call would build
+      def self.check(call, verbs:, skills: []) = DryCall.new(call, verbs).refusal(new(nil, verbs, skills))
 
       def self.translated(message, path)
         location = message[/\A#{Regexp.escape(path)}(:\d+)?/]
