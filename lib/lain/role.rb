@@ -49,8 +49,11 @@ module Lain
     # because one block gets one mark, after the role tail, so heterogeneous
     # siblings would share no cached prefix. Pure over the session-fixed
     # `slots`, so repeated renders are byte-identical.
-    def prelude_segments(slots:)
-      [slots.render("system", sealed:).freeze, slots.render_role(name).freeze].freeze
+    #
+    # `toolchain` is the project's card, appended to the TAIL only: the bulk
+    # stays role- and project-invariant so siblings keep sharing it.
+    def prelude_segments(slots:, toolchain: Prompt::Toolchain::NONE)
+      [slots.render("system", sealed:).freeze, with_toolchain(slots.render_role(name), toolchain).freeze].freeze
     end
 
     # The segments joined, for display and byte-level comparison only -- as a
@@ -71,23 +74,28 @@ module Lain
     # END of the role tail, after the breakpoint, and its bulk defers to it, so
     # siblings in different places still share the bulk. Without one the render
     # is the plain prelude, for callers that are not a chat's children.
-    def child_context(context, slots:, worker_env: nil)
-      bulk, tail = worker_env ? placed_segments(slots, worker_env) : prelude_segments(slots:)
+    def child_context(context, slots:, worker_env: nil, toolchain: Prompt::Toolchain::NONE)
+      bulk, tail = worker_env ? placed_segments(slots, worker_env, toolchain) : prelude_segments(slots:, toolchain:)
       context.with_system([{ "type" => "text", "text" => bulk, "cache" => true }, { "type" => "text", "text" => tail }])
     end
 
     private
 
-    def placed_segments(slots, worker_env)
+    def placed_segments(slots, worker_env, toolchain)
       home = worker_env.env.fetch("HOME") { Dir.home }
       cwd = Prompt::Environment.tilde(worker_env.cwd, home)
-      [slots.render_child("system", sealed:), placed_tail(slots.render_role(name), cwd)]
+      [slots.render_child("system", sealed:), placed_tail(slots.render_role(name), cwd, toolchain)]
     end
+
+    def with_toolchain(role_text, toolchain) = join_blocks(role_text, toolchain.to_s)
+
+    def join_blocks(*blocks) = blocks.reject(&:empty?).join("\n\n")
 
     # Joined as bytes: under LANG=C a directory name, and the role text too,
     # arrive as bytes, and either cannot join the other while it is UTF-8.
-    def placed_tail(role_text, cwd)
-      String.new("#{role_text.b.chomp}\n\n#{answer_ceiling_line.b}\n\nWorking directory: #{cwd.b}", encoding: Encoding::UTF_8)
+    def placed_tail(role_text, cwd, toolchain)
+      blocks = [role_text.b.chomp, answer_ceiling_line.b, toolchain.to_s.b, "Working directory: #{cwd.b}"]
+      String.new(join_blocks(*blocks), encoding: Encoding::UTF_8)
     end
 
     def answer_ceiling_line
@@ -126,8 +134,10 @@ module Lain
     # holds ONE injected collaborator and asks it `child_context`, never
     # branching on whether a role is present -- {Persona::Null} answers the same
     # message with the factory context untouched.
-    Persona = Data.define(:role, :slots) do
-      def child_context(context, worker_env:) = role.child_context(context, slots:, worker_env:)
+    Persona = Data.define(:role, :slots, :toolchain) do
+      def initialize(role:, slots:, toolchain: Prompt::Toolchain::NONE) = super
+
+      def child_context(context, worker_env:) = role.child_context(context, slots:, worker_env:, toolchain:)
     end
 
     class Persona

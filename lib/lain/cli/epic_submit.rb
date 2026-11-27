@@ -1260,7 +1260,10 @@ module Lain
         end
 
         # @return [Skill::RoleSpawn]
-        def role_spawn = Lain::Skill::RoleSpawn.new(seam: @seam, toolset: union, slots: @slots, roles: @roles)
+        def role_spawn
+          Lain::Skill::RoleSpawn.new(seam: @seam, toolset: union, slots: @slots, roles: @roles,
+                                     toolchain: Lain::Prompt::Toolchain::NONE)
+        end
 
         private
 

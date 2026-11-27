@@ -77,7 +77,7 @@ RSpec.describe "a survey docent reading outside the project", :seam do
                                                                                    root: @project),
                                                 home: "/home/nobody", root: @project)
     Lain::Skill::RoleSpawn.new(
-      roles: Lain::Config::Roles.empty,
+      roles: Lain::Config::Roles.empty, toolchain: Lain::Prompt::Toolchain::NONE,
       provider:, context_factory: -> { Lain::Context.new(model: "docent-model", max_tokens: 256) },
       toolset: Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new, Lain::Tools::Glob.new,
                                   Lain::Tools::Grep.new]),

@@ -74,9 +74,11 @@ module Lain
       # @param answer [Tools::Subagent::Answer] what every child's answer is
       #   bounded by, and kept through when it will not fit
       # @param roles [Config::Roles] the model each role's children run under, beneath a model the caller binds
+      # @param toolchain [#to_s] the project's toolchain card, told to every role child
       # @param spawn_over [Hash] the loose seam members, when no seam is given
-      def initialize(toolset:, slots:, roles:, seam: nil, compaction: Tools::Subagent::ParentView::None,
-                     placed: {}, worker_env: WorkerEnv.method(:default), answer: Tools::Subagent::ANSWER, **spawn_over)
+      def initialize(toolset:, slots:, roles:, toolchain:, seam: nil, compaction: Tools::Subagent::ParentView::None,
+                     placed: {}, worker_env: WorkerEnv.method(:default), answer: Tools::Subagent::ANSWER,
+                     **spawn_over)
         @seam = Tools::Subagent::Seam.resolve(seam, **spawn_over)
         @answer = answer
         @roles = roles
@@ -85,6 +87,7 @@ module Lain
         @toolset = toolset
         @slots = slots
         @compaction = compaction
+        @toolchain = toolchain
       end
 
       # `context_mode` names the prefix strategy directly (`:inherit` -> inherit
@@ -119,7 +122,7 @@ module Lain
       def within(worker_env, lane: nil)
         self.class.new(seam: @seam.with(isolation: lent(worker_env, lane)), toolset: @toolset, slots: @slots,
                        compaction: @compaction, placed: @placed, worker_env: @worker_env, answer: @answer,
-                       roles: @roles)
+                       roles: @roles, toolchain: @toolchain)
       end
 
       # This spawn, its children built through the seam guard's never-parking
@@ -133,7 +136,7 @@ module Lain
       def never_parking
         self.class.new(seam: @seam.with(tool_middleware: @seam.tool_middleware.never_parking, isolation: unleased),
                        toolset: @toolset, slots: @slots, placed: unplaceable,
-                       worker_env: @worker_env, answer: @answer, roles: @roles)
+                       worker_env: @worker_env, answer: @answer, roles: @roles, toolchain: @toolchain)
       end
 
       private
@@ -156,7 +159,8 @@ module Lain
         who = Requester.new(name: role.name.to_s, role: role.name.to_s, skill:)
         Tools::Subagent.new(
           seam: named_for(who, place.seam), toolset: @toolset, policy: role.spawn_policy(prefix: context_mode),
-          persona: Role::Persona.new(role:, slots: @slots), model: model.or(@roles.choice_for(role.name)),
+          persona: Role::Persona.new(role:, slots: @slots, toolchain: @toolchain),
+          model: model.or(@roles.choice_for(role.name)),
           budget: role.budget, name: role.name.to_s, announces_as: who, compaction: @compaction,
           kept: place.kept, answer: @answer
         )

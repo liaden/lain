@@ -169,7 +169,8 @@ RSpec.describe Lain::Review::Critique::Documents, :seam do
       union = Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new, Lain::Tools::Glob.new,
                                  Lain::Tools::Grep.new, Lain::Tools::GitShow.new])
       guard = Lain::CLI::ToolGuard.detached(journal: Lain::Channel::Null.instance, roots: [@project])
-      Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty, provider:, toolset: union, slots: @slots,
+      Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty,
+                                 toolchain: Lain::Prompt::Toolchain::NONE, provider:, toolset: union, slots: @slots,
                                  tool_middleware: guard,
                                  context_factory: -> { Lain::Context.new(model: "critic-model", max_tokens: 256) },
                                  parent: Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store))

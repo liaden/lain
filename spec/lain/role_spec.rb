@@ -256,6 +256,42 @@ RSpec.describe Lain::Role do
       expect(tail).to eq("Recherche \u2014 d\u00e9tail\n\n#{limit_line}\n\nWorking directory: /w/caf\u00e9")
     end
 
+    # A real card over a real file, so the spec cannot drift from what production renders.
+    def toolchain_over(root, file, body)
+      File.write(File.join(root, file), body)
+      Lain::Prompt::Toolchain.new(root:)
+    end
+
+    it "ends a placed child's tail with the toolchain card, before the working directory, and leaves the bulk alone" do
+      Dir.mktmpdir do |root|
+        slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
+        worker_env = Lain::WorkerEnv.new(cwd: "/w/issue-1", env: {})
+        toolchain = toolchain_over(root, ".ruby-version", "4.0.10\n")
+        context = Lain::Context.new(model: "probe", max_tokens: 64)
+        bulk, tail = sre.child_context(context, slots:, worker_env:, toolchain:).system.map { |block| block["text"] }
+
+        expect(bulk).to eq(slots.render_child)
+        expect(tail).to eq(
+          "#{slots.render_role(:reviewer_sre).chomp}\n\n#{limit_line}\n\n#{toolchain}\n\nWorking directory: /w/issue-1"
+        )
+        expect(toolchain.to_s).to include("ruby 4.0.10")
+      end
+    end
+
+    it "appends the card to an unplaced child's tail only, and a persona carries it" do
+      Dir.mktmpdir do |root|
+        slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
+        toolchain = toolchain_over(root, "Cargo.toml", "[package]\n")
+
+        expect(sre.prelude_segments(slots:, toolchain:))
+          .to eq([slots.render("system"), "#{slots.render_role(:reviewer_sre)}\n\n#{toolchain}"])
+        expect(sre.prelude_segments(slots:)).to eq(sre.prelude_segments(slots:, toolchain: Lain::Prompt::Toolchain::NONE))
+        persona = Lain::Role::Persona.new(role: sre, slots:, toolchain:)
+        system = persona.child_context(Lain::Context.new(model: "probe", max_tokens: 64), worker_env: nil).system
+        expect(system.last["text"]).to end_with(toolchain.to_s)
+      end
+    end
+
     it "keeps today's render for a caller that names no worker environment" do
       Dir.mktmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)

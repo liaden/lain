@@ -39,21 +39,26 @@ RSpec.describe Lain::Skill::RoleSpawn do
 
   around do |example|
     Dir.mktmpdir do |root|
+      @slots_root = root
       @slots = Lain::Prompt::Slots.load(root:)
       example.run
     end
   end
 
-  attr_reader :slots
+  attr_reader :slots, :slots_root
 
-  def spawn_of(**members) = described_class.new(roles: Lain::Config::Roles.empty, **members)
+  def spawn_of(**members)
+    described_class.new(roles: Lain::Config::Roles.empty, toolchain: Lain::Prompt::Toolchain::NONE, **members)
+  end
 
   def mock(*responses) = Lain::Provider::Mock.new(responses:)
 
   def seam(provider:, parent: self.parent, tool_middleware: ToolRegistry::UNGUARDED,
-           roles: Lain::Config::Roles.empty, **extra)
+           roles: Lain::Config::Roles.empty, toolchain: Lain::Prompt::Toolchain::NONE, **extra)
     described_class.new(
-      provider:, context_factory: -> { child_context }, toolset: union, parent:, slots:, tool_middleware:, roles:,
+      provider:, context_factory: lambda {
+        child_context
+      }, toolset: union, parent:, slots:, tool_middleware:, roles:, toolchain:,
       **extra
     )
   end
@@ -276,6 +281,29 @@ RSpec.describe Lain::Skill::RoleSpawn do
     expect(request.system.first["text"]).to eq(slots.render_child)
     expect(request.system.first["cache"]).to be(true)
     expect(request.system.last["text"]).to start_with(slots.render_role(:dev))
+  end
+
+  it "keeps the toolchain card through within and never_parking" do
+    File.write(File.join(slots_root, ".ruby-version"), "4.0.10\n")
+    toolchain = Lain::Prompt::Toolchain.new(root: slots_root)
+    within = mock(text_response("done"))
+    judged = mock(text_response("done"))
+    seam(provider: within, toolchain:).within(Lain::WorkerEnv.default).call(:dev, :fresh, "go")
+    Sync { seam(provider: judged, toolchain:).never_parking.call(:dev, :fresh, "go") }
+
+    expect([within, judged].map do |provider|
+      provider.last_request.system.last["text"]
+    end).to all(include(toolchain.to_s))
+  end
+
+  it "hands a role's child the toolchain card at the end of its role tail" do
+    provider = mock(text_response("done"))
+    File.write(File.join(slots_root, ".ruby-version"), "4.0.10\n")
+    toolchain = Lain::Prompt::Toolchain.new(root: slots_root)
+    seam(provider:, toolchain:).call(:dev, :fresh, "go")
+
+    expect(provider.last_request.system.last["text"]).to include("\n\n#{toolchain}\n\nWorking directory: ")
+    expect(provider.last_request.system.first["text"]).to eq(slots.render_child)
   end
 
   # ---- The fresh context mode -- no inherited parent conversation ------------

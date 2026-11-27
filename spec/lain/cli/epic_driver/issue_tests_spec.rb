@@ -110,9 +110,9 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
   end
 
   def role_spawn(provider)
-    Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty, provider:, context_factory: lambda {
-      Lain::Context.new(model: "child", max_tokens: 256)
-    },
+    Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty,
+                               toolchain: Lain::Prompt::Toolchain::NONE, provider:,
+                               context_factory: -> { Lain::Context.new(model: "child", max_tokens: 256) },
                                toolset: union, parent:, slots:, observer: spawned.method(:push),
                                tool_middleware: ToolRegistry::UNGUARDED)
   end
@@ -192,7 +192,8 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
     end
 
     def guarded_spawn
-      Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty, provider: writing(nested, greeting),
+      Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty,
+                                 toolchain: Lain::Prompt::Toolchain::NONE, provider: writing(nested, greeting),
                                  context_factory: -> { Lain::Context.new(model: "child", max_tokens: 256) },
                                  toolset: union, parent: CoreGraph.timeline, slots:,
                                  tool_middleware: ToolRegistry.builder { |env, **| guarded(env) })

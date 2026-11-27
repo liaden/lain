@@ -1227,6 +1227,20 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           expect(subagent.description).to eq(subagent.description)
         end
 
+        it "tells its child the toolchain the project's files declare" do
+          Dir.mktmpdir do |dir|
+            File.write(File.join(dir, ".ruby-version"), "4.0.10\n")
+            kept = File.join(Lain::Paths.new.state_home, "research", "*", "scratch", "research-*")
+            before = Dir.glob(kept)
+            tool = build_with(options, root: dir).build(recorder, ask_human:).fetch("subagent")
+            tool.call({ "prompt" => "go", "role" => "researcher" }, Lain::Tool::Invocation.new(context: Lain::Session::Null.instance))
+            FileUtils.rm_rf(Dir.glob(kept) - before)
+
+            expect(provider.requests.first.system.last["text"]).to include("ruby 4.0.10")
+            expect(provider.requests.first.system.first["text"]).not_to include("4.0.10")
+          end
+        end
+
         it "frames its child with the researcher persona, working in its own kept scratch directory" do
           kept = File.join(Lain::Paths.new.state_home, "research", "*", "scratch", "research-*")
           before = Dir.glob(kept)
@@ -2365,6 +2379,63 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       expect(File.size(kept)).to eq(20_000)
     ensure
       FileUtils.rm_f(kept) if kept
+    end
+
+    describe "the toolchain card a role child is told" do
+      def project_with_toolchain
+        Dir.mktmpdir do |home|
+          paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => File.join(home, "state"),
+                                         "XDG_CONFIG_HOME" => File.join(home, "config") })
+          root = File.join(home, "project")
+          FileUtils.mkdir_p(File.join(root, ".lain"))
+          File.write(File.join(root, ".lain", "config.rb"), "tests preset: :rspec\n")
+          File.write(File.join(root, ".ruby-version"), "4.0.10\n")
+          File.write(File.join(root, "Cargo.toml"), "[package]\nname = \"x\"\n")
+          Lain::Project::Trust.for(project_dir: Lain::ProjectDir.new(root:, paths:), paths:).grant!
+          yield root, paths
+        end
+      end
+
+      # The board's own resolved layout, as the production board holds it, rather than a second read.
+      def board_over(root, paths, sensitivity: SpecNulls::NoSwitchboard.sensitivity)
+        layout = Lain::Config.test_layout(root:, paths:)
+        run = Lain::Middleware::GuardTestLayout::Run.new(layout:, root:, file_facts: Lain::FileFacts::LIVE)
+        inputs = SpecNulls::NoSwitchboard.guard_inputs.with(test_layout: run, sensitivity:)
+        Class.new(SimpleDelegator) do
+          define_method(:guard_inputs) { inputs }
+          define_method(:sensitivity) { sensitivity }
+        end.new(SpecNulls::NoSwitchboard)
+      end
+
+      def engineer_tails(root, paths, board)
+        mock = Lain::Provider::Mock.new(responses: [text_response("one"), text_response("two")])
+        build = build_with(options, root:, paths:, provider: mock, switchboard: -> { board },
+                                    config: Lain::Config.load(paths:, root:))
+        build.build(recorder, ask_human:)
+        2.times { build.role_spawn.call(:test_engineer, :fresh, "go") }
+        mock.requests.map { |request| request.system.last["text"] }
+      end
+
+      it "gives every spawn of a test_engineer the same card, naming ruby, cargo and the preset" do
+        project_with_toolchain do |root, paths|
+          first, second = engineer_tails(root, paths, board_over(root, paths))
+
+          expect(first).to include("ruby 4.0.10", "cargo", "preset rspec")
+          expect(first[/Toolchain.*?\n\n(?=Working)/m]).to eq(second[/Toolchain.*?\n\n(?=Working)/m])
+        end
+      end
+
+      it "leaves a file the sensitivity policy withholds out of the card" do
+        project_with_toolchain do |root, paths|
+          rules = Lain::Sensitivity::Rules.new(gated: [".ruby-version"])
+          sensitivity = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: root, cwd: root, root:,
+                                                                                         rules:))
+          tail = engineer_tails(root, paths, board_over(root, paths, sensitivity:)).first
+
+          expect(tail).to include("cargo")
+          expect(tail).not_to include("4.0.10")
+        end
+      end
     end
 
     it "keeps an oversized web_fetch body in the project's answers dir" do

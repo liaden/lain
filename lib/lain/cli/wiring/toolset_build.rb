@@ -558,7 +558,7 @@ module Lain
           placed = { RESEARCHER => Lain::Skill::RoleSpawn::Placed.new(seam: researcher_seam, kept: research_leases) }
           Lain::Skill::RoleSpawn.new(seam:, toolset: base, slots: library.slots, compaction: @parent_view, placed:,
                                      worker_env: @session.method(:worker_env), answer:,
-                                     roles:)
+                                     roles:, toolchain:)
         end
 
         # The chat's held cuts, read by a child at its spawn, over a Source of
@@ -689,7 +689,14 @@ module Lain
         # What a child is told it is, in its own system prompt: the same role
         # its capabilities were attenuated to, so the two cannot disagree.
         def persona(role)
-          Lain::Role::Persona.new(role: Lain::Role::Catalog.fetch(role), slots: library.slots)
+          Lain::Role::Persona.new(role: Lain::Role::Catalog.fetch(role), slots: library.slots, toolchain:)
+        end
+
+        # Rendered when a child is spawned, once the board exists, so a file
+        # the policy withholds from the model stays out of the card.
+        def toolchain
+          withheld = ->(path) { !@switchboard.call.sensitivity.classify(path).ordinary? }
+          Lain::Prompt::Toolchain.new(root: @root, layout: -> { test_layout.layout }, withheld:)
         end
 
         # One worker sequence per epic Subagent, numbered in the issue's own

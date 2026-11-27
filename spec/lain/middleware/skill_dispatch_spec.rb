@@ -391,7 +391,7 @@ RSpec.describe Lain::Middleware::SkillDispatch do
                                  Lain::Tools::WebFetch.new, Lain::Tools::WebSearch.new,
                                  Lain::Tools::Bash.new, Lain::Tools::WriteFile.new])
       child_context = Lain::Context.new(model: "child-model", max_tokens: 256)
-      Lain::Skill::RoleSpawn.new(roles:,
+      Lain::Skill::RoleSpawn.new(roles:, toolchain: Lain::Prompt::Toolchain::NONE,
                                  provider: provider || Lain::Provider::Mock.new(responses: [text_response("the plan")]),
                                  context_factory: -> { child_context }, toolset: union, parent:, slots:,
                                  tool_middleware: ToolRegistry::UNGUARDED)

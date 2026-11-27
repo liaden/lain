@@ -45,7 +45,9 @@ RSpec.describe "a role skill's child names its role to the judge", :seam do
     provider = Lain::Provider::Mock.new(responses: [tool_response(["b1", "bash", { "command" => "make" }]),
                                                     text_response("done")])
     context_factory = -> { Lain::Context.new(model: "c", max_tokens: 256) }
-    spawn = Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty, provider:, context_factory:, toolset: union,
+    spawn = Lain::Skill::RoleSpawn.new(roles: Lain::Config::Roles.empty,
+                                       toolchain: Lain::Prompt::Toolchain::NONE, provider:, context_factory:,
+                                       toolset: union,
                                        slots: @slots,
                                        parent: CoreGraph.timeline, tool_middleware: builder)
     Sync { spawn.call(:dev, :fresh, "go") }
