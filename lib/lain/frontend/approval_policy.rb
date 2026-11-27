@@ -290,6 +290,12 @@ module Lain
         { network:, secrets: network && pending.offers_secrets?, scope: pending.tool_call? }
       end
 
+      # One rendering for the terminal and the journal, so the record cannot drift from what the human read.
+      #
+      # @param pending [Approval::Parked::Queue::Pending]
+      # @return [String]
+      def self.prompt(pending) = new.__send__(:prompt_for, pending)
+
       private
 
       def producer_of(answer) = answer.respond_to?(:producer) ? answer.producer : SURFACE

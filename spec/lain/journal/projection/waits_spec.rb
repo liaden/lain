@@ -108,6 +108,13 @@ RSpec.describe Lain::Journal::Projection::Waits do
         .to eq([wait.new(ref: "blake3:wave", kind: "gate", agent: main, summary: "Approve the wave?")])
     end
 
+    it "lists an approval that carries the prompt it showed exactly as one that does not" do
+      park = Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "tu_1", summary: "bash", requester: "agent",
+                                                tool: "bash", tool_use_id: "tu_1", prompt: "approve bash? [y/N] ")
+
+      expect(described_class.over([park]).open.map { [_1.ref, _1.summary] }).to eq([%w[tu_1 bash]])
+    end
+
     it "lists an approval by its tool_use_id, never by a question key it carries" do
       park = Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "tu_1", summary: "bash", requester: "agent",
                                                 tool: "bash", tool_use_id: "tu_1", question_key: "blake3:wave")

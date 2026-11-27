@@ -559,6 +559,25 @@ RSpec.describe Lain::Epic::Gate do
 
     def waits = journal_records(journal_io, "awaiting_human")
 
+    it "journals the whole gate question as the wait's prompt, beyond its lead sentence" do
+      issue = Data.define(:digest, :gate_question, :changeset)
+                  .new(digest: "blake3:issue-p", gate_question: "Approve the plan?\nReply approve or reject.",
+                       changeset: nil)
+      answered = []
+      asker = scripted_asker { |promise, _q| answered << promise }
+
+      Sync do |task|
+        deciding = task.async do
+          gate(timeout: 900).call(issue, asker:, stage: "issue_plan", epic_slug: "a", issue_id: "p")
+        end
+        task.yield until answered.any?
+        expect(waits).to contain_exactly(include("prompt" => "Approve the plan?\nReply approve or reject.",
+                                                 "summary" => "Approve the plan?"))
+        answered.first.resolve(described_class::Answer.approve("human"))
+        deciding.wait
+      end
+    end
+
     it "journals an awaiting_human of kind gate with the deadline before the answer" do
       issue = Data.define(:digest, :gate_question, :changeset)
                   .new(digest: "blake3:issue-a", gate_question: "Approve the issue_plan?", changeset: nil)

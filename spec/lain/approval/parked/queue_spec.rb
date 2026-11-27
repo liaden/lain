@@ -2336,6 +2336,25 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(pending.input.fetch("command")).to include(value)
     end
 
+    it "journals the prompt the terminal printed for the park, masking included" do
+      queue = described_class.new(journal:, mask:)
+      output = StringIO.new
+      surface = Lain::Frontend::ApprovalPolicy.new(output:, input: StringIO.new("n\n"),
+                                                   pastel: Pastel.new(enabled: false))
+
+      Sync do |task|
+        run = task.async { queue.adjudicate(call, Object.new) }
+        surface.decide(queue.dequeue)
+        run.wait
+      end
+
+      prompt = pending_records.fetch(0).fetch("prompt")
+      expect(output.string.sub(/\A\d\d:\d\d:\d\d /, "")).to eq(prompt)
+      expect(prompt).to end_with("[y/y once/N] ")
+      expect(prompt).to include("<redacted:1>").and(satisfy { !_1.include?(value) })
+      expect(journal_io.string).not_to include(value)
+    end
+
     it "shows the call as it is when no mask is given" do
       _, shown = parked_by(queue)
 

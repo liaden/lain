@@ -31,6 +31,13 @@ RSpec.describe Lain::Telemetry::AwaitingHuman do
     expect(record.to_journal).to include("park" => "park-1")
   end
 
+  it "journals the prompt the human was shown, and omits it when none was recorded" do
+    shown = described_class.approval(parked, prompt: "the-agent asks: approve bash? [y/N] ")
+
+    expect(shown.to_journal).to include("prompt" => "the-agent asks: approve bash? [y/N] ")
+    expect(described_class.approval(parked).to_journal).not_to have_key("prompt")
+  end
+
   it "omits the park of a wait that is not an approval" do
     expect(described_class.new(kind: "gate", ref: "r", summary: "s").to_journal).not_to have_key("park")
   end

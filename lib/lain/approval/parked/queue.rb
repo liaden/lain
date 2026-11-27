@@ -946,8 +946,11 @@ module Lain
 
         def moor(pending) = pending.bind(park: @park_ids.call, settled: method(:record_decision))
 
+        # Rendered here, before any surface draws it: everything the prompt reads is fixed when the pending is built.
         def park(pending)
-          record_evidence(Telemetry::AwaitingHuman) { Telemetry::AwaitingHuman.approval(pending) }
+          record_evidence(Telemetry::AwaitingHuman) do
+            Telemetry::AwaitingHuman.approval(pending, prompt: ::Lain::Frontend::ApprovalPolicy.prompt(pending))
+          end
           @parked << pending
           @arrivals.enqueue(pending)
           pending

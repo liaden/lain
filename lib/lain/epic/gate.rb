@@ -352,6 +352,7 @@ module Lain
         items.each do |item, id|
           @journal.record(Telemetry::AwaitingHuman.new(kind: "gate", ref: item.digest, deadline:, epic_slug:, stage:,
                                                        summary: Telemetry::AwaitingHuman.lead(item.gate_question),
+                                                       prompt: item.gate_question,
                                                        issue_id: id, question_key:,
                                                        sha: (item.changeset if item.respond_to?(:changeset))))
         end

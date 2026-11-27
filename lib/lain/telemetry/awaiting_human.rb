@@ -32,6 +32,7 @@ module Lain
         attribute :question_key
         attribute :spawn
         attribute :park
+        attribute :prompt
         validates :kind, inclusion: { in: KINDS, message: "must be approval, gate or question, got %<value>s" }
         validates :requester, presence: { message: "must name who the call was asked for, got nil" }, if: :approval?
         validates :tool, presence: { message: "must name the gated tool, got nil" }, if: :approval?
@@ -73,9 +74,11 @@ module Lain
     #   @return [String, nil] an approval's own identity, which its decision names; nil before parks carried one
     # @!attribute [r] spawn
     #   @return [String, nil] the digest of the :spawn a child's wait belongs to; nil for the main chat's
+    # @!attribute [r] prompt
+    #   @return [String, nil] the question as the human was shown it, masked as shown; nil before parks recorded it
     AwaitingHuman = Data.define(:kind, :ref, :deadline, :summary, :requester, :tool, :tool_use_id, :humans_only,
                                 :notes, :input_digest, :deferred, :epic_slug, :stage, :issue_id, :sha,
-                                :question_key, :spawn, :park) do
+                                :question_key, :spawn, :park, :prompt) do
       include Journalable
 
       # The parked call's `input` and its `outstanding` regions are ABSENT and
@@ -88,12 +91,13 @@ module Lain
       # `summary_face`: masked, then cut.
       #
       # @param pending [Approval::Parked::Queue::Pending]
+      # @param prompt [String, nil] the question as the terminal draws it, which is already masked
       # @return [AwaitingHuman]
-      def self.approval(pending)
+      def self.approval(pending, prompt: nil)
         new(kind: "approval", ref: pending.tool_use_id, deadline: pending.deadline, summary: pending.summary_face,
             requester: pending.requester, tool: pending.tool, tool_use_id: pending.tool_use_id,
             humans_only: pending.humans_only?, notes: pending.notes, input_digest: pending.input_digest,
-            spawn: pending.spawn, park: pending.park)
+            spawn: pending.spawn, park: pending.park, prompt:)
       end
 
       # A part second is rounded up, so a deadline never reads earlier than the
@@ -116,9 +120,9 @@ module Lain
 
       def initialize(kind:, ref:, summary:, deadline: nil, requester: nil, tool: nil, tool_use_id: nil,
                      humans_only: false, notes: [], input_digest: nil, deferred: false, epic_slug: nil, stage: nil,
-                     issue_id: nil, sha: nil, question_key: nil, spawn: nil, park: nil)
+                     issue_id: nil, sha: nil, question_key: nil, spawn: nil, park: nil, prompt: nil)
         named = { ref:, deadline:, summary:, requester:, tool:, tool_use_id:, input_digest:, epic_slug:, stage:,
-                  issue_id:, sha:, question_key:, spawn:, park: }
+                  issue_id:, sha:, question_key:, spawn:, park:, prompt: }
                 .transform_values { |value| value.presence && -value.to_s }
         super(**Carriers::AwaitingHuman.settle!(kind:, humans_only: humans_only == true, deferred: deferred == true,
                                                 notes: notes.map { -_1.to_s }, **named))
@@ -126,7 +130,8 @@ module Lain
 
       def to_journal
         omitting_defaults(super, Carriers::AwaitingHuman, :requester, :tool, :tool_use_id, :humans_only, :notes,
-                          :input_digest, :deferred, :epic_slug, :stage, :issue_id, :sha, :question_key, :spawn, :park)
+                          :input_digest, :deferred, :epic_slug, :stage, :issue_id, :sha, :question_key, :spawn, :park,
+                          :prompt)
       end
     end
   end

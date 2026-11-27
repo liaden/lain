@@ -70,6 +70,32 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     expect(output.string).not_to include("approve egress(")
   end
 
+  describe ".prompt" do
+    def drawn(held)
+      policy = described_class.new(output:, input: StringIO.new("n\n"), pastel: Pastel.new(enabled: false))
+      policy.decide(held)
+      output.string.sub(/\A\d\d:\d\d:\d\d /, "")
+    end
+
+    it "is the text the terminal draws for a bash park" do
+      held = pending
+
+      expect(drawn(held)).to eq(described_class.prompt(held))
+      expect(described_class.prompt(held)).to end_with("[y/y once/N] ")
+    end
+
+    it "is the text the terminal draws for a decision's question" do
+      decision = Lain::Approval::Parked::Queue::Decision.new(
+        requester: "egress", kind: "egress", summary: "send 12 bytes to api.example.com", digest: "b3_abc"
+      )
+      held = Lain::Approval::Parked::Queue::DecisionPending.new(
+        decision:, identity: Lain::Requester.new(name: "egress"), clock: -> { 0.0 }
+      )
+
+      expect(drawn(held)).to eq(described_class.prompt(held))
+    end
+  end
+
   # With a fleet running, tool-and-input alone cannot say whether the parent or
   # a researcher subagent is the one asking -- the editor's row already leads
   # with the requester, and in QA reading the spawn's `only`-set out of the

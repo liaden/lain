@@ -1618,6 +1618,17 @@ RSpec.describe Lain::Tools::AskHuman do
       end
     end
 
+    it "journals the text of the question the human is asked as the wait's prompt" do
+      Sync do |task|
+        run = task.async { tool.call({ "question" => "which db?" }, invocation) }
+        task.yield
+
+        expect(waits).to contain_exactly(have_attributes(prompt: "which db?"))
+        answered(tool, "postgres")
+        run.wait
+      end
+    end
+
     it "names the spawn of a child's question, and none for the main chat's" do
       child = described_class.new(parent:, journal:, agent: "reviewer", spawn: "blake3:child")
 
