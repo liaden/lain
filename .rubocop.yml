@@ -208,8 +208,11 @@ Metrics/ParameterLists:
 # the bash backend, so the token is asked for once. 310 on 2026-11-23, for Wiring again: it
 # now hands the chat agent the before-effect hook that primes the round's snapshot, beside
 # the slot itself. Inlining that 3-line helper into `agent_over` trips AbcSize there.
+# 312 on 2026-11-26, for Frontend::Intake: the 2 producer names a typed line carries sit
+# beside the Line they name, and a second class block only to dodge the count is the split
+# this headroom exists to undo.
 Metrics/ClassLength:
-  Max: 310
+  Max: 312
 
 # 15: the default 10 is the limit this codebase paid for hardest, and lib/'s long methods
 # pile up at exactly 10 -- a queue, not a distribution. 15 clears the queue with half
