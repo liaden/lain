@@ -4,7 +4,8 @@
 `Memory::ProjectStore` (the one durable store per project), `Memory::Index`'s content-addressed
 chain, `Memory::JournalMemoryRoot` (the `memory_root` record beside every `turn_usage`),
 `Telemetry::MemoryLoaded` (the store version a session opened on), the memory manifest riding
-every Request through `Workspace`, `lain consolidate`, `lain improve`, `improvement_write`,
+every Request through `Workspace`, `lain consolidate`, `lain improve` (notes on the user's own lain
+setup: its config, roles and skills, never lain's source), `improvement_write`,
 `lain improvements`, and `qa-lain bench sweep` — the offline five-arm retrieval eval.
 
 **Round 18 made memory durable and project-wide, which changes what this scenario expects.**
@@ -225,7 +226,8 @@ Drive both readings rather than trusting exit 0.
 stored nothing read like one that stored notes): its first line ends `stored 2 notes` (or `stored 1 note`)
 when it stored, and `stored nothing` when it did not, with the model's text after it. Drive a pass of each
 and compare the count against `wc -l` of `improvements.ndjson` before and after; a count that disagrees
-with the file is the defect.
+with the file is the defect. A write `improvement_write` refuses is not stored, so it is not counted in
+`stored N notes` either.
 
 Then the outcome: new memory items, written through the recorder, with a new root. **Read them
 back with `memory_read` in a fresh `lain chat` on the same project.** That round trip is the whole

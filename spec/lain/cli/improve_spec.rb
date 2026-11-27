@@ -518,6 +518,14 @@ RSpec.describe Lain::CLI::Improve do
   # A separate METHOD, not `report(dry_run: true)`: a boolean that changes what a
   # method means is the smell, and the dry surface renders a different sentence
   # from a different half of the pass.
+  describe "the shipped harness_improver role template" do
+    it "points the role at the user's own setup and rules out lain bugs" do
+      template = Lain::Prompt::Slots.shipped_role_templates.fetch("harness_improver")
+
+      expect(template).to include("user's own lain setup", "Lain bugs are not your output")
+    end
+  end
+
   describe "#dry_report" do
     it "renders the scaffold the improver would see, building no backend" do
       report = dry.dry_report
@@ -525,6 +533,14 @@ RSpec.describe Lain::CLI::Improve do
       expect(report).to include("would review session s1")
       expect(report).to include("rephrase_loop") # the friction render is present
       expect(written_improvements).to be_empty
+    end
+
+    it "names each signal key, frames notes as changes to the user's own setup, and rules out lain bugs" do
+      report = dry.dry_report
+
+      expect(report).to include("rephrase_loop:bash", "tool_steering:grep")
+      expect(report).to include("the user's own lain setup")
+      expect(report).to include("Lain bugs are not your output")
     end
   end
 

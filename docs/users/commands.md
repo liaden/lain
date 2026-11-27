@@ -502,7 +502,7 @@ A clerk whose prompt outgrows its window is recorded as a failed lineage and the
 
 ### lain improve
 
-Harness-improver pass: record what would make lain itself better into the dogfood queue.
+Harness-improver pass: record notes on your own lain setup (config, slot fills, skills), not ways to make lain itself better.
 
 Same `--dry-run` / `--provider` / `--model` / `--max-tokens` shape as
 [`lain consolidate`](#lain-consolidate).
@@ -515,7 +515,7 @@ The accumulated cross-project dogfood queue, written by the `improvement_write` 
 `$XDG_STATE_HOME/lain/improvements.ndjson`.
 
 `--project` filters to one project (a 12-hex-char hash, or a path resolved the same way).
-`--kind` filters to `knob`, `bug`, `missing-feature`, or `doc`.
+`--kind` filters to `config`, `slot`, or `skill`.
 
 ### lain gateway
 

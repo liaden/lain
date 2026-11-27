@@ -3,9 +3,8 @@
 module Lain
   # The friction-observer's deterministic core, for the lain **user** --
   # offline knob guidance folded over one session Journal, no model call. See
-  # {Friction::Report}. Distinct from the harness-improver: that pass
-  # tells the lain DEV what lain itself should grow; this one tells the lain
-  # USER which existing knob to turn.
+  # {Friction::Report}. The harness-improver refines it with a model: this
+  # one names the existing knob, that pass proposes the change to the user's setup.
   module Friction
   end
 end

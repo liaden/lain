@@ -11,12 +11,12 @@ module Lain
     # land in the cross-project {Improvement::Sink}, NOT in user-facing memory.
     # Returns a String; only the frontend prints.
     #
-    # == Distinct from {CLI::Friction} by AUDIENCE
+    # == Distinct from {CLI::Friction} by DEPTH
     #
-    # {Friction::Report} tells the USER which existing knob to turn; this pass
-    # tells the lain DEV what lain should GROW -- a knob that was missing, a
-    # tool that fought the model, a doc that lied. Same mechanical signals feed
-    # both, framed for a different reader by the role persona.
+    # {Friction::Report} names the existing knob each signal points at; this
+    # pass is the model-written, session-specific refinement of it: notes that
+    # are changes to the user's own lain setup. Same mechanical signals feed
+    # both.
     #
     # == The guard is self-built
     #
@@ -76,19 +76,23 @@ module Lain
         def initialize(records:, lineages:, secrets: Sensitivity::Secrets::Source::DEFAULT) = super
 
         def render
+          report = friction
           <<~PROMPT
-            You are reviewing one completed lain session to find what would make lain ITSELF better.
-            The evidence below is mechanical; your job is to turn it into notes lain's own
-            maintainers can act on -- a missing knob, a tool that fought the model, a doc that lied.
+            You are reviewing one completed lain session to find what would make the user's setup work better.
+            The evidence below is mechanical; turn it into notes. Each note is a change to the user's own lain setup:
+            config, role models, approval rules, slot fills, skills. Lain bugs are not your output.
 
             Friction report (mechanical signals and the knob each already points at):
-            #{friction}
+            #{report.render}
+
+            Signal keys you may cite, one per note:
+            #{signal_keys(report)}
 
             Session digest summary (#{turn_count} turn(s) -- cite these digests as the evidence behind any note):
             #{summary}
 
-            Record one improvement_write per finding, each citing the digests above. Prefer nothing
-            over a vague note: if the session surfaced nothing worth a maintainer's time, write nothing.
+            Record one improvement_write per finding, each citing a signal key and the digests above. Prefer
+            nothing over a vague note: if the evidence does not point at a setting the user owns, write nothing.
           PROMPT
         end
 
@@ -97,7 +101,12 @@ module Lain
         # Fully qualified: a bare `Friction` resolves in this lexical scope to
         # {CLI::Friction}, the USER-facing report command, not the domain
         # {Lain::Friction::Report} this pass reasons from.
-        def friction = Lain::Friction::Report.new(records, lineages:).render
+        def friction = Lain::Friction::Report.new(records, lineages:)
+
+        def signal_keys(report)
+          keys = report.signals.map(&:key).uniq.join(", ")
+          keys.empty? ? "none" : keys
+        end
 
         def turns = records.select { |record| record["type"].to_s == "turn" }
 
