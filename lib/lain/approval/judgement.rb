@@ -75,15 +75,13 @@ module Lain
       # @param verdict [#call] `path -> Sensitivity::Verdict`, as the gate judges the path
       # @param barred [Boolean] whether the session barred the command from automatic approval
       # @param env [Hash{String=>String}] the environment the call runs with
-      # @param opaque [Boolean] whether a call whose paths cannot be named is weighed on the paths it did name
       # @param script [#call, nil] `Judge::Facts::Script -> Judge::Facts`, asked instead of `facts` for a short
       #   quoted interpreter heredoc under the workspace masks, with the script read; nil where no route reads one
       # @return [Weighable, Unweighable]
-      def self.of(effect, bounds:, named:, facts:, masks:, verdict:, barred: false, env: {}, opaque: false,
-                  script: nil)
+      def self.of(effect, bounds:, named:, facts:, masks:, verdict:, barred: false, env: {}, script: nil)
         return Unweighable.new(reason: :barred) if barred
 
-        Weighing.new(bounds:, masks:, verdict:, env:, opaque:).call(effect, named, facts, script)
+        Weighing.new(bounds:, masks:, verdict:, env:).call(effect, named, facts, script)
       end
 
       # Whether a git command prints only history the output mask was read
@@ -306,8 +304,7 @@ module Lain
       class Weighing
         WHOLE_TREE = "**"
 
-        def initialize(bounds:, masks:, verdict:, env:, opaque:)
-          @opaque = opaque
+        def initialize(bounds:, masks:, verdict:, env:)
           @env = env
           @bounds = bounds
           @files = bounds.file_facts
@@ -320,7 +317,7 @@ module Lain
         def call(effect, named, facts, script = nil)
           read = script && script_in(effect)
           return walked(effect, named, -> { script.call(read) }) if read
-          return Unweighable.new(reason: :opaque) if named.opaque? && !@opaque
+          return Unweighable.new(reason: :opaque) if named.opaque?
           return discarded(named.paths.filter_map(&:discard).first) if named.paths.any?(&:discard)
           return Unweighable.new(reason: :below_top) if named.paths.any? { below_top?(_1) }
 

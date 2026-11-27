@@ -20,6 +20,7 @@ module Lain
         MASKED = "hidden from the command by its sandbox: %<paths>s"
         HISTORY = "a value a sensitive file ever held in git history is masked in the command's output"
         SCRIPT = "script %<interpreter>s reads from its quoted heredoc, each line after the bar, secrets masked:"
+        SCRIPT_REACH = "the script may read or write files beyond the named paths"
         # Each body line sits after a bar, so a line of the script cannot forge a header line of its own.
         SCRIPT_LINE = "| "
         PLAIN = %r{\A[\w./+@:,=%~-]+\z}
@@ -69,7 +70,7 @@ module Lain
           return [] unless @script
 
           body = @script.body.each_line(chomp: true).map { "#{SCRIPT_LINE}#{_1}" }
-          [format(SCRIPT, interpreter: @script.interpreter), *body]
+          [SCRIPT_REACH, format(SCRIPT, interpreter: @script.interpreter), *body]
         end
 
         def masked_lines
@@ -102,33 +103,18 @@ module Lain
         # The facts of a session that asks for them: the shell verdict first,
         # because a stage it does not fully understand has no program lain could
         # name, and then the session's one resolver, bound where the call runs.
-        # Given a reader of the command's words, it reads them instead, scripts
-        # and substitutions included, and names what they cannot as unresolved.
         class Resolving
-          AS_LENT = ->(lent) { lent }
-          GIT_CONFIG = "GIT_CONFIG_GLOBAL"
-          private_constant :AS_LENT, :GIT_CONFIG
-
           # @param verdict [#call] the session's {Shell::Verdict}
           # @param stages [#executables] the ladder's classifier factory, which
           #   binds the session's resolver to its worker's env
           # @param faults [#call] `(fault, tool_use_id:)`, told why a stage
           #   could not be resolved ({Escalation::Faults})
-          # @param runs [#executables] what a command's words run, as
-          #   `Tools::Bash::ShellRuns` reads them; the verdict alone by default
-          # @param received [#call] `lent -> Hash`, the env a child handed the worker's env holds, beside lain's
-          #   own lend (`Exec::ChildEnv#received_unlent`); the worker's env as it is by default
-          def initialize(verdict:, stages:, faults: Faults::IGNORED, runs: NoReader, received: AS_LENT)
+          def initialize(verdict:, stages:, faults: Faults::IGNORED)
             @verdict = verdict
             @stages = stages
             @faults = faults
-            @runs = runs
-            @received = received
             freeze
           end
-
-          # @return [Boolean] true: an opaque call may be weighed on these facts
-          def routes? = true
 
           # A fact that cannot be computed is told as unresolved, never dropped.
           #
@@ -138,9 +124,6 @@ module Lain
           # @param parsed [Shell::Parse::Result, nil] the gate's parse of the command, judged rather than parsing again
           # @return [Facts]
           def call(command, cwd, tool_use_id: nil, parsed: nil)
-            read = read(command, cwd)
-            return Facts.new(read) if read
-
             decision = parsed ? @verdict.of(parsed) : @verdict.call(command)
             decision.allow? ? Facts.new(@stages.executables(decision.term, cwd)) : unresolved(command)
           rescue StandardError => e
@@ -149,32 +132,6 @@ module Lain
           end
 
           private
-
-          # Read whatever the verdict says, since a verdict's term never opens a `-c` script. A command whose
-          # words show no program still runs something, so it is one unresolved stage rather than a clear bar.
-          #
-          # @return [Array<Shell::Executable>, nil] nil when nothing reads the command's words
-          def read(command, cwd)
-            env = -> { @received.call(@stages.environment) }
-            programs = @runs.executables(command, env:) do |argv|
-              @stages.executables(Shell::Term.of(argv), cwd).first
-            end
-            programs&.then { _1.empty? ? [Shell::Executable.unresolved(command)] : with_git_config(_1, env.call, cwd) }
-          end
-
-          # A lent global git config is git's to read, so it is held to a run file's freshness rather than barred.
-          def with_git_config(programs, received, cwd)
-            config = received[GIT_CONFIG]
-            return programs if config.to_s.empty?
-
-            programs.map { git?(_1) ? reading(_1, @stages.run_file(config, cwd)) : _1 }
-          end
-
-          # Compared in place rather than held in a constant: the git-spawn scan reads a constant holding git as a
-          # spawn site, and this one only names a file.
-          def git?(program) = File.basename(program.realpath || program.resolved || "") == "git"
-
-          def reading(program, file) = Shell::Executable.new(**program.to_h, run_files: [*program.run_files, file])
 
           def unresolved(command) = Facts.new([Shell::Executable.unresolved(command)])
         end
@@ -300,14 +257,7 @@ module Lain
           def unresolved(command) = Facts.new([Shell::Executable.unresolved(command)])
         end
 
-        # The words of a session that does not read them, so the verdict alone names the stages.
-        module NoReader
-          # @param _command [String]
-          # @return [nil] nothing read
-          def self.executables(_command, **) = nil
-        end
-
-        # The route of an opaque call nobody asked to weigh: none, so it is never weighed.
+        # The route of a call nobody asked to weigh: none, so it is never weighed.
         module Unrouted
           # @return [Boolean] false
           def self.routes? = false

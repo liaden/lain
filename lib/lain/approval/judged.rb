@@ -240,10 +240,10 @@ module Lain
         def with(**changes) = changes.empty? ? self : self.class.new(digests: @digests, **to_h, **changes)
       end
 
-      # The fact builders a call is resolved with: for a call whose paths were named, for one whose paths cannot
-      # be, and for a short quoted interpreter heredoc.
-      Builders = Data.define(:facts, :opaque, :script) do
-        def initialize(facts:, opaque:, script: Judge::Facts::Unrouted) = super
+      # The fact builders a call is resolved with: for a call whose paths were named, and for a short quoted
+      # interpreter heredoc.
+      Builders = Data.define(:facts, :script) do
+        def initialize(facts:, script: Judge::Facts::Unrouted) = super
       end
 
       # @param judge [#call] answers `:approve`, `:deny`, `:defer` or `:fault` (`Judge`)
@@ -258,20 +258,18 @@ module Lain
       # @param masks [Judgement::Masking, Judgement::Unmasked] the sandbox a call the judge approves runs under
       # @param memo [JudgeMemo, JudgeMemo::Off] the approvals an exact repeat is settled by; none by default
       # @param allows [RememberedAllow, RememberedAllow::None] a human's allows an exact repeat is settled by
-      # @param opaque [Judge::Facts::Resolving, Judge::Facts::Unrouted] the facts of a call whose paths cannot be
-      #   named, which it is weighed on under the workspace masks; never weighed by default
       # @param prefetch [JudgePrefetch, JudgePrefetch::NONE] where a verdict asked for ahead of the call's turn is
       #   taken from; none by default
       # @param script [Judge::Facts::Scripted, Judge::Facts::Unrouted] the facts of a short quoted interpreter
-      #   heredoc, which it is weighed on under the workspace masks whatever `facts` and `opaque` are; never by default
+      #   heredoc, which it is weighed on under the workspace masks whatever `facts` is; never by default
       # @param preview [Builders] the facts for a call previewed ahead of its turn, which must tell no fault of
       #   its own, since the call's turn resolves the same facts again and tells it; the live ones by default
       def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
                      masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
-                     opaque: Judge::Facts::Unrouted, prefetch: JudgePrefetch::NONE,
-                     script: Judge::Facts::Unrouted, preview: Builders.new(facts:, opaque:, script:))
-        @builders = Builders.new(facts:, opaque:, script:)
+                     prefetch: JudgePrefetch::NONE, script: Judge::Facts::Unrouted,
+                     preview: Builders.new(facts:, script:))
+        @builders = Builders.new(facts:, script:)
         @preview = preview
         @prefetch = prefetch
         @judge = judge
@@ -332,8 +330,8 @@ module Lain
       def judgement_of(effect, context, builders = @builders)
         named = named_in(effect, context)
         Judgement.of(effect, bounds: held_to(context), named:,
-                             facts: -> { facts_for(effect, context, named.opaque? ? builders.opaque : builders.facts) },
-                             masks: @masks, opaque: builders.opaque.routes? && @masks.on?,
+                             facts: -> { facts_for(effect, context, builders.facts) },
+                             masks: @masks,
                              verdict: ->(path) { verdict_on(path, context) }, barred: Escalation.barred?(context),
                              env: ::Lain::Session.worker_env_of(context).env,
                              script: script_of(effect, context, builders))
@@ -501,14 +499,15 @@ module Lain
       def place_for(effect, context, facts)
         root = own_tree(context) || @policy.root || ::Lain::Sensitivity::Policy.base_of(context)
         cwd = ::Lain::Session.cwd_of(context)
-        opaque = opaque?(effect, context)
-        Judge::Place.new(root:, cwd:, requester: requester_of(context), opaque:,
+        Judge::Place.new(root:, cwd:, requester: requester_of(context),
                          outside: outside(effect, context, cwd),
-                         facts: disclosed(facts, context), request: (@request.call(context) unless opaque),
+                         facts: disclosed(facts, context), request: request_for(effect, context),
                          human_checkout: (@policy.root unless root == @policy.root),
                          read_roots: read_roots(context), related: @policy.related_directories,
                          classified: classified(effect, context, cwd))
       end
+
+      def request_for(effect, context) = (@request.call(context) unless opaque?(effect, context))
 
       def disclosed(facts, context)
         notes = Disclosure.in(context).notes

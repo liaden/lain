@@ -376,7 +376,7 @@ RSpec.describe LainCLI do
   # docker example means the same thing on a box that HAS docker -- where the
   # unguarded version would resolve, construct a chat, and park on a terminal.
   describe "the arm flags' help text" do
-    %i[confine judge_facts judge_denials judge_opaque tripwire round_budget round_dedup].each do |arm|
+    %i[confine judge_facts judge_denials tripwire round_budget round_dedup].each do |arm|
       it "states --#{arm.to_s.tr("_", "-")}'s default as Arms::DEFAULT holds it" do
         expect(described_class.commands.fetch("chat").options.fetch(arm).description)
           .to include("default #{Lain::CLI::Arms::DEFAULT.public_send(arm)}")
@@ -736,6 +736,7 @@ RSpec.describe LainCLI do
     # and still report "0 failures".
     {
       "chat" => %w[chat --nope],
+      "chat --judge-opaque" => %w[chat --judge-opaque on],
       "sessions" => %w[sessions --nope],
       "epic status" => %w[epic status --nope],
       "worktrees gc" => %w[worktrees gc --nope],
@@ -748,7 +749,7 @@ RSpec.describe LainCLI do
     }.each do |command, argv|
       it "refuses an unknown switch on `lain #{command}`, naming it" do
         expect { described_class.start(argv, debug: true) }
-          .to raise_error(Thor::UnknownArgumentError, /--nope/)
+          .to raise_error(Thor::UnknownArgumentError, /--(nope|judge-opaque)/)
       end
     end
 

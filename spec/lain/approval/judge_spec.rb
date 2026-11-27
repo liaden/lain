@@ -310,23 +310,30 @@ RSpec.describe Lain::Approval::Judge do
     asked(provider)
   end
 
-  describe "a call whose paths could not be named" do
-    def prompt_for(**rest)
+  describe "the prompt's named paths" do
+    it "never says paths could not be named, and Place has no opaque member" do
       provider = answering("defer")
-      judge(provider).call(tool: "bash", input: { "command" => "ls" }, place: place(**rest))
+      judge(provider).call(tool: "bash", input: { "command" => "ls" }, place:)
+
+      expect(asked(provider)).not_to include("could not be named")
+      expect(described_class.const_defined?(:OPAQUE_LINE)).to be(false)
+      expect(described_class::Place.members).not_to include(:opaque)
+    end
+  end
+
+  describe "a quoted-heredoc script's reach" do
+    def prompt_with(facts)
+      provider = answering("defer")
+      judge(provider).call(tool: "bash", input: { "command" => "python3 -" }, place: place(facts:))
       asked(provider)
     end
 
-    it "is told so, on its own line after the named paths" do
-      lines = prompt_for(opaque: true).lines.map(&:chomp)
+    it "is told to the judge for a script, and never for a plain named call" do
+      script = Lain::Approval::Judge::Facts::Script.of("python3 - <<'EOF'\nprint(1)\nEOF")
+      told = Lain::Approval::Judge::Facts.new([], script:)
 
-      expect(lines[lines.index("named paths: none") + 1]).to eq(described_class::OPAQUE_LINE)
-      expect(described_class::OPAQUE_LINE).to start_with("paths could not be named")
-    end
-
-    it "keeps the prompt byte for byte for a call whose paths were named" do
-      expect(prompt_for(opaque: false)).to eq(prompt_for)
-      expect(prompt_for).not_to include("could not be named")
+      expect(prompt_with(told).lines.map(&:chomp)).to include(Lain::Approval::Judge::Facts::SCRIPT_REACH)
+      expect(prompt_with(Lain::Approval::Judge::Facts.new([]))).not_to include("beyond the named paths")
     end
   end
 

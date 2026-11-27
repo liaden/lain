@@ -177,7 +177,7 @@ RSpec.describe Lain::CLI::Switchboard do
     end
     let(:body) { "a = 6\nb = 7\nprint(a * b)" }
 
-    it "reaches the judge with its body under the script fact, with judge facts and the opaque route off" do
+    it "reaches the judge with its body under the script fact, with judge facts off" do
       told = []
       policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: root, root:),
                                              home: @home, root:)
@@ -190,7 +190,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
       ruling = Sync { board.policy_switch.rule(script, Lain::Session.new(worker_env: env)) }
 
-      expect([Lain::CLI::Arms::DEFAULT.judge_facts?, Lain::CLI::Arms::DEFAULT.judge_opaque?]).to eq([false, false])
+      expect(Lain::CLI::Arms::DEFAULT.judge_facts?).to be(false)
       expect(ruling.verdict).to eq(:allow)
       expect(told.sole.lines.map(&:chomp))
         .to include(format(Lain::Approval::Judge::Facts::SCRIPT, interpreter: "python3"),

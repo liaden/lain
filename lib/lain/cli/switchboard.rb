@@ -107,8 +107,7 @@ module Lain
       #   would quietly hand every call to a human
       # @param display [#<<] told each call the judge approves; the run's display channel
       # @param arms [Arms] the bench arms; `judge_facts` decides whether the judge is told the facts,
-      #   `judge_denials` what a judge's deny does, and `judge_opaque` whether a call whose paths cannot be
-      #   named may go to the judge
+      #   and `judge_denials` what a judge's deny does
       # @param request [#call] `context -> Approval::Judge::Request or nil`, what a judged call was made
       #   for; read only under `--judge-facts request`
       # @param secrets [Sensitivity::Secrets::Source] the launch's child environment and the history the project's
@@ -129,7 +128,7 @@ module Lain
       #   would grant a build; none by default
       # @param resolver [#for] the run's one resolver, which a call's disclosure asks whether `ls` is the system's;
       #   one that trusts no program by default
-      # @param child_env [Exec::ChildEnv] what a bash child is handed, whose env the opaque route reads; the
+      # @param child_env [Exec::ChildEnv] what a bash child is handed, whose env the script route reads; the
       #   process default by default
       # @param park_ids [#call] what names each park the queue admits; random by default, since a resumed
       #   session shares its file with the last
@@ -482,7 +481,6 @@ module Lain
         @display = display
         @containment = containment
         @judge_facts = arms.judge_facts?
-        @judge_opaque = arms.judge_opaque?
         @denials = Approval::DenialBreaker.for(arms.judge_denials, journal: @journal)
         @request = arms.judge_requests? ? request : Approval::Judge::Unrequested
         @rules = rules.to_a.freeze
@@ -629,10 +627,8 @@ module Lain
         built = Approval::Judged.new(judge: @judge, policy: @sensitivity, asking:, journal: @journal,
                                      display: @display, facts: facts_over(classifiers, faults:), request: @request,
                                      denials: @denials, masks: @masks, memo: @memo, allows: remembered_allows,
-                                     opaque: opaque_over(classifiers, faults:), prefetch: judge_prefetch,
-                                     script: script_over(classifiers, faults:),
+                                     prefetch: judge_prefetch, script: script_over(classifiers, faults:),
                                      preview: Approval::Judged::Builders.new(facts: facts_over(classifiers),
-                                                                             opaque: opaque_over(classifiers),
                                                                              script: script_over(classifiers)))
         @previewing ||= built
         built
@@ -667,17 +663,7 @@ module Lain
         Approval::Judge::Facts::Resolving.new(verdict: @verdict, stages: classifiers, **told)
       end
 
-      # Built whatever the facts arm says, because an opaque call is weighed only on what its programs resolve to;
-      # the judged rung still routes one only where the workspace masks hold it.
-      def opaque_over(classifiers, **told)
-        return Approval::Judge::Facts::Unrouted unless @judge_opaque && @masks.on?
-
-        runs = ::Lain::Tools::Bash::ShellRuns.new(home: @sensitivity.home)
-        Approval::Judge::Facts::Resolving.new(verdict: @verdict, stages: classifiers, **told, runs:,
-                                              received: @child_env.method(:received_unlent))
-      end
-
-      # Built whatever the facts and opaque arms say, because the judge reads a short quoted script's body
+      # Built whatever the facts arm says, because the judge reads a short quoted script's body
       # itself; the judged rung weighs one only where the workspace masks hold what it runs.
       def script_over(classifiers, **told)
         Approval::Judge::Facts::Scripted.new(stages: classifiers, received: @child_env.method(:received_unlent), **told)

@@ -223,11 +223,11 @@ RSpec.describe Lain::Approval::Judgement, :seam do
       expect(asked.flatten).not_to include("rev-list")
     end
 
-    it "walks a stat diff or show whose words the walk cannot read literally, though the opaque route is open" do
+    it "walks a stat diff or show whose words the walk cannot read literally" do
       commands = ["git diff --stat $(echo -p)", "git diff --stat {-p,}", "git diff --stat \"$FLAG\"",
                   "git diff --stat *", "git show --stat $(echo #{shown})"]
 
-      expect(reasons(commands, masks: masking, opaque: true).values).to all(be_a(Symbol))
+      expect(reasons(commands, masks: masking).values).to all(be_a(Symbol))
     end
 
     it "walks a stat show or diff under an alias or a -c config" do
@@ -368,21 +368,15 @@ RSpec.describe Lain::Approval::Judgement, :seam do
   describe "a call whose paths cannot be named" do
     let(:opaque) { "cat $(ls src) | grep x" }
 
-    it "is not weighed unless the opaque route is open" do
+    it "is never weighed on the programs it runs" do
       expect(judged(opaque)).to eq(described_class::Unweighable.new(reason: :opaque))
-    end
-
-    it "is weighed with the facts it is given when the route is open" do
-      facts = Lain::Approval::Judge::Facts::NONE.masking([], history: true)
-
-      expect(judged(opaque, opaque: true, facts: -> { facts })).to eq(described_class::Weighable.new(facts:))
     end
 
     describe "that is a short script an interpreter reads from a quoted heredoc" do
       let(:script) { "python3 - <<'EOF'\nprint(1)\nEOF" }
       let(:told) { Lain::Approval::Judge::Facts.new([], script: Lain::Approval::Judge::Facts::Script.of(script)) }
 
-      it "is weighed on the script's facts under the workspace masks, though the opaque route is closed" do
+      it "is weighed on the script's facts under the workspace masks" do
         unasked = -> { raise "asked for the call's facts" }
 
         judgement = judged(script, masks: masking, facts: unasked, script: ->(_script) { told })
@@ -401,11 +395,6 @@ RSpec.describe Lain::Approval::Judgement, :seam do
         expect(judged("python3 - <<EOF\nprint(1)\nEOF", masks: masking, script: unasked))
           .to eq(described_class::Unweighable.new(reason: :opaque))
       end
-    end
-
-    it "is still held to every path it did name" do
-      expect(judged("cat #{root}/.env $(ls src)", opaque: true))
-        .to eq(described_class::Unweighable.new(reason: :protected_target, details: [File.join(root, ".env")]))
     end
   end
 
