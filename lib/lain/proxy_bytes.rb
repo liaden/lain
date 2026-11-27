@@ -44,10 +44,10 @@ module Lain
   # bytes-per-token ratio. Wrapping the count makes that a raise: `Usage`'s
   # `Integer()` refuses this object, so {#to_tokens} is the ONE crossing.
   #
-  # Top-level, beside {Usage}, because TWO pricing sites consume the proxy --
-  # {Compaction::Scheduler} and {Plan::SeamDecision} -- and neither owns it. A
-  # second constant of the same value in the other subsystem would be a drift
-  # surface: two copies promising to agree do not.
+  # Top-level, beside {Usage}, because pricing sites in more than one subsystem
+  # consume the proxy and none owns it. A second constant of the same value in
+  # another subsystem would be a drift surface: two copies promising to agree
+  # do not.
   class ProxyBytes
     # How many canonical bytes this bench ESTIMATES to one model token -- an
     # estimate, not a measurement, since nothing in this process tokenizes, which

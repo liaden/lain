@@ -5,7 +5,7 @@ module Lain
     module Carriers
       # A closure pointer must name the closure it points at, the step it
       # closed, the plan that step belongs to, and the step's S/M/L size class
-      # (a later sweep calibrates seam placement over size from the Journal alone).
+      # (the Journal is the only place it survives).
       class ClosureRecord < Declarative::Carrier
         attribute :closure_digest
         attribute :step_id
@@ -23,9 +23,8 @@ module Lain
     # The Journal-resident pointer to one {Plan::Closure}: `closure_digest`
     # addresses the frozen record in the Store, `step_id` and `plan_digest` are
     # the join keys a report groups closures by, `size` is the step's S/M/L
-    # class (carried so a sweep calibrates seam placement over size from the Journal
-    # alone -- Plan::Document is never journaled, so this pointer is the only
-    # place size survives), and `chunk_turn_digests` names the elided span the
+    # class (Plan::Document is never journaled, so this pointer is the only place
+    # size survives), and `chunk_turn_digests` names the elided span the
     # closure attests -- the same digests the closure's own `elided_digests`
     # hold, carried here so a Journal reader localizes the chunk without
     # fetching the closure. Deeply frozen (interned digests, frozen array) so
@@ -33,8 +32,8 @@ module Lain
     #
     # Emitted by {Plan::Closure#record}, the same pairing {MemoryRoot} makes: a
     # {Plan::Closure} is put into the in-memory Store by its content address, and
-    # this record journals that address so a later process -- a calibration sweep, a
-    # resumed session -- recovers the closure from the Journal alone, the Store
+    # this record journals that address so a later process, such as a
+    # resumed session, recovers the closure from the Journal alone, the Store
     # having died with its process.
     ClosureRecord = Data.define(:closure_digest, :step_id, :plan_digest, :size, :chunk_turn_digests) do
       include Journalable

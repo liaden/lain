@@ -4,9 +4,8 @@
 # becomes a token count" in the whole of `lib/`. The compaction subsystem's
 # history proxy is `Canonical.dump(messages).bytesize` -- bytes, never tokens
 # -- while every field of {Lain::Usage} and every {Lain::PriceBook} rate is per
-# TOKEN. Two pricing sites consume the proxy ({Lain::Compaction::Scheduler} and
-# {Lain::Plan::SeamDecision}); both cross here, so there is one divisor to
-# correct and no second copy promising to agree with it.
+# TOKEN. Every pricing site crosses here, so there is one divisor to correct and
+# no second copy promising to agree with it.
 RSpec.describe Lain::ProxyBytes do
   it "is a deeply frozen value" do
     expect(described_class.new(count: 4_096)).to be_deeply_frozen

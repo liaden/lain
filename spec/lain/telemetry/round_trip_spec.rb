@@ -105,8 +105,6 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
     Salvaged: { request_digest: d, head_before: d, head_after: d },
     Sandbox: { tool_use_id: "tu_1", profile: :reader, trace: false, refused: [], created_sealed: ["/r/.git/x"],
                kept_tmpdir: "/t", granted: ["/g"] },
-    SeamDecision: { size: "S", estimated_turns: 3, calibrated: true, bytes_removed: 10, bytes_after: 5,
-                    rewrite_cost: BigDecimal("0.1"), payback: BigDecimal("0.2"), verdict: :defer },
     SearchRedacted: { tool_use_id: "tu_1", path: ".env", regions: 2, released: 1 },
     SessionClosed: { head: d, reason: :crashed, error: "RuntimeError" },
     SessionPin: { digest: d, pinned: true },

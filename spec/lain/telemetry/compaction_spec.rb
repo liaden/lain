@@ -11,8 +11,7 @@ require "json"
 #
 # So the proxy fields say bytes, and the ONE crossing between the two units is
 # {Lain::ProxyBytes#to_tokens} -- spec'd at its own mirrored path, and
-# exercised at both pricing sites (`compaction/scheduler_spec.rb`,
-# `plan/seam_decision_spec.rb`).
+# exercised at its pricing site (`compaction/scheduler_spec.rb`).
 RSpec.describe Lain::Telemetry::Compaction do
   # `**unknown` rather than a fixed signature: one example hands this the
   # PRE-CHUNK spelling on purpose, and it has to reach the record's own

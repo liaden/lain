@@ -11,8 +11,7 @@ module Lain
       # coordinator's `queued`, the sync outcomes
       # {Isolation::SelfSync::Result::OUTCOMES} and the checks outcomes
       # {Isolation::WorkerChecks::Result::OUTCOMES}, held verbatim here rather than
-      # referenced, so telemetry depends on the isolation tier for nothing (the
-      # same reason {SeamDecision} holds {Plan::SIZES} verbatim).
+      # referenced, so telemetry depends on the isolation tier for nothing.
       class Handback < Declarative::Carrier
         CHECKS = %w[passed fixed failed skipped dirty].freeze
 

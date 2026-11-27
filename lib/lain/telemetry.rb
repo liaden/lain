@@ -104,9 +104,9 @@ module Lain
     # `false` through too, storing a JSON boolean in a money field.
     #
     # Tolerating nil is NOT permission to journal one. A record whose figures are
-    # not optional says so in its own carrier ({Carriers::SeamDecision} does), so
-    # the loudness lives with the record holding the contract rather than in a
-    # shared formatter that cannot know which caller has a refusal to express.
+    # not optional says so in its own carrier, so the loudness lives with the record holding the contract
+    # rather than in a shared formatter that cannot know which caller has a
+    # refusal to express.
     #
     # @param value [BigDecimal, Numeric, String, nil]
     # @return [String, nil] frozen fixed-point decimal, or nil

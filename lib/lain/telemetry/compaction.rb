@@ -38,7 +38,7 @@ module Lain
 
     # Every compaction's full accounting: WHY it fired (`trigger`,
     # the {Compaction::Need} signals that were live) and WHAT cache state the
-    # scheduler read (`cache_state`), so {Compare} can attribute a cost delta
+    # scheduler read (`cache_state`), so {Lain::Compare} can attribute a cost delta
     # to the scheduling policy rather than to the summarizer itself.
     #
     # `cache_state` is closed over `:warm`/`:cold`/`:forced`, but a compacting
@@ -97,9 +97,8 @@ module Lain
     # `Canonical.normalize` deliberately does not support `BigDecimal` (it has
     # no canonical wire form), and every field here must already be an
     # immutable, JSON-safe value to keep the record `Ractor.shareable?`.
-    # The `:lain_fixed_point` type is the one formatter this record and
-    # {SeamDecision} both quote through, and where the nil-as-refusal is
-    # honoured.
+    # The `:lain_fixed_point` type is the one formatter every priced record
+    # quotes through, and where the nil-as-refusal is honoured.
     #
     # `collapse_strategy` names the POLICY that collapsed the span --
     # `--compact-strategy`'s own value verbatim, or {Compaction::EAGER_CONTROL_ARM}
@@ -136,7 +135,7 @@ module Lain
       # happened", which is less than it sounds.
       def priced? = !cost_saved.nil?
 
-      # The cost delta {Compare} attributes to the scheduling policy:
+      # The cost delta {Lain::Compare} attributes to the scheduling policy:
       # positive means the compaction paid for itself, negative means it cost
       # more than it saved (a forced-warm rewrite on a small delta, say).
       #

@@ -192,16 +192,8 @@ RSpec.describe Lain::Telemetry do
     end
   end
 
-  # One formatter for every priced record. {Compaction} and {SeamDecision} each
-  # carried a private `#decimal`, and the two copies had DRIFTED: Compaction's
-  # returned nil for nil (its documented REFUSAL), SeamDecision's did not, so a
-  # nil figure there died inside `BigDecimal("")` -- an ArgumentError from the
-  # formatter's guts rather than a record refusing its own contract.
-  #
-  # The shared function is nil-tolerant, because nil is a value one of the two
-  # records genuinely journals. Loudness moves to the record that has no refusal
-  # to express: {Carriers::SeamDecision} now requires both figures, so the nil that
-  # used to blow up inside BigDecimal is named at the boundary instead.
+  # One formatter for every priced record, nil-tolerant because an unpriced
+  # {Compaction} genuinely journals nil as its refusal.
   describe ".fixed_point" do
     it "formats fixed-point, never the scientific notation BigDecimal#to_s reaches for" do
       # Lain loads ActiveSupport's BigDecimal#to_s at boot, so every process reads
@@ -231,22 +223,6 @@ RSpec.describe Lain::Telemetry do
                                                 cost_saved: nil, cost_spent: nil, model: "claude-opus-4-8")
       expect(refused).not_to be_priced
       expect(refused.to_journal).to include("cost_saved" => nil, "cost_spent" => nil)
-    end
-
-    # SeamDecision has no refusal reading: #net does BigDecimal(payback)
-    # unconditionally, and Plan::SeamDecision only ever quotes both sides. A nil
-    # here is a bug, and it now says so by name at construction.
-    it "leaves a SeamDecision with an unquoted side failing at its own contract" do
-      expect { seam_decision(rewrite_cost: nil) }
-        .to raise_error(ArgumentError, /rewrite_cost must quote/)
-      expect { seam_decision(payback: nil) }
-        .to raise_error(ArgumentError, /payback must quote/)
-      expect(seam_decision.net).to eq(BigDecimal("1.0"))
-    end
-
-    def seam_decision(rewrite_cost: BigDecimal("0.5"), payback: BigDecimal("1.5"))
-      Lain::Telemetry::SeamDecision.new(size: "M", estimated_turns: 8, calibrated: false, bytes_removed: 900,
-                                        bytes_after: 100, rewrite_cost:, payback:, verdict: :rewrite_now)
     end
   end
 

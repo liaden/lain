@@ -252,7 +252,7 @@ every file to enforce it, because one stray warning interleaved into the stream 
 fail on that line.
 
 The record is typed: `Telemetry` declares roughly 20 event kinds (`TurnUsage`, `RequestSent`,
-`Compaction`, `ContextDerived`, `IsolationLease`, `OracleAnswer`, `GradeRecord`, `SeamDecision`, and
+`Compaction`, `ContextDerived`, `IsolationLease`, `OracleAnswer`, `GradeRecord`, and
 so on), so a reader matches on a kind and never pattern-matches loose hashes.
 
 Cost reporting reads back out of this file and never out of the turns themselves. `Ledger` aggregates

@@ -14,8 +14,8 @@ module Lain
     # it is a fresh claim a replay could not reproduce.
     #
     # * step id/title/status/size/criteria_digest come from the {Plan::Step}.
-    #   The S/M/L `size` is the calibration key, and no journaled record carried
-    #   it before this, so "calibrate from the Journal alone" needs it.
+    #   The S/M/L `size` is journaled with the closure because
+    #   {Plan::Document} never is, so no other record keeps it.
     # * pass/score/why come from the chunk's {Grader::Grade}.
     # * files + blob digests come from the {Workspace::Snapshot} in force at the
     #   seam ({EventLog::Projection#workspace_at}), carried with the snapshot's OWN
@@ -35,8 +35,8 @@ module Lain
     # Store-borne by #digest, so a fork/replay finds it by address. But the Store
     # is in-memory per process, so #record ALSO journals a
     # {Telemetry::ClosureRecord} pointer -- the same Store-pointer-in-the-Journal
-    # move {Telemetry::MemoryRoot} makes -- so calibration and any later session
-    # recover the closure from the Journal alone.
+    # move {Telemetry::MemoryRoot} makes -- so any later session recovers the
+    # closure from the Journal alone.
     Closure = Data.define(:step_id, :title, :status, :size, :criteria_digest,
                           :passed, :score, :why,
                           :files, :snapshot_scope,
