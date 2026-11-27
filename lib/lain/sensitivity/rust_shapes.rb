@@ -18,7 +18,8 @@ module Lain
       class Untranslatable < Lain::Error; end
 
       SHAPES = Regions::CONTENT_SHAPES.merge(
-        %w[TOKEN PEM_PUBLIC OPENSSH_PUBLIC CHECKSUM_FIELD INTEGRITY_FIELD OBJECT_ID_FIELD NODE_ID_FIELD]
+        %w[TOKEN PEM_PUBLIC OPENSSH_PUBLIC CHECKSUM_FIELD INTEGRITY_FIELD OBJECT_ID_FIELD NODE_ID_FIELD
+           ASSET_NAME_FIELD ASSET_URL_FIELD]
           .to_h { [_1, Regions.const_get(_1)] }
       ).freeze
       NAMES = SHAPES.keys.freeze
@@ -60,7 +61,9 @@ module Lain
         "OPENSSH_PUBLIC" => %w[AAAA],
         "INTEGRITY_FIELD" => %w[sha1-],
         "OBJECT_ID_FIELD" => %w[_id $oid],
-        "NODE_ID_FIELD" => %w[id"]
+        "NODE_ID_FIELD" => %w[id"],
+        "ASSET_NAME_FIELD" => %w[name"],
+        "ASSET_URL_FIELD" => %w[url"]
       }.each_value(&:freeze).freeze
 
       # Every detect reads the set, so threads can meet a cold one together; each would compile its own.

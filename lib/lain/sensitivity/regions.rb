@@ -156,6 +156,14 @@ module Lain
       # under these keys is still judged as a token.
       OBJECT_ID_FIELD = /"(?:_id|\$oid)"[ \t]*:[ \t]*"(?<value>[0-9a-f]{24})"/
       NODE_ID_FIELD = %r{"(?:node_id|id)"[ \t]*:[ \t]*"(?<value>[A-Za-z0-9+/_=-]{12,})"}
+      # A release asset as a hosting API prints it: a lowercase file name of short words and build tags
+      # joined by hyphens under `name`, and the same name closing a `/releases/download/` url. The
+      # whole name is at most 40 bytes (the longest real asset seen is 39), which keeps a random run
+      # of 12 letter words from fitting, so such a run stays judged as a token.
+      ASSET_NAME = /(?=[a-z0-9.-]{1,40}")[a-z]{2,12}
+                    (?:-(?:[a-z]{2,12}|[a-z]?\d{1,6}[a-z]{0,2})){1,6}(?:\.[a-z0-9]{1,4}){0,2}/x
+      ASSET_NAME_FIELD = /"name"[ \t]*:[ \t]*"(?<value>(?=[^"]*\d)#{ASSET_NAME})"/
+      ASSET_URL_FIELD = %r{"(?:browser_download_url|url)"[ \t]*:[ \t]*"https://(?<value>github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.-]{1,40}/#{ASSET_NAME})"}
       # Code that reads a secret is not one: a call of a snake_case or a namespaced function whose
       # arguments are all names, each compound or too short to be a value of substance. A bare
       # `word(`, a quoted argument and a plain word argument stay found, since each can be a secret.
@@ -424,7 +432,8 @@ module Lain
 
         def public_id_spans(matches_by_shape)
           node_ids = matches_by_shape["NODE_ID_FIELD"].select { NodeId.public?(_1[:value]) }
-          (matches_by_shape["OBJECT_ID_FIELD"] + node_ids).map { _1.begin(:value)..._1.end(:value) }
+          listed = %w[OBJECT_ID_FIELD ASSET_NAME_FIELD ASSET_URL_FIELD].flat_map { matches_by_shape[_1] }
+          (listed + node_ids).map { _1.begin(:value)..._1.end(:value) }
         end
 
         def outside(candidates, spans)
