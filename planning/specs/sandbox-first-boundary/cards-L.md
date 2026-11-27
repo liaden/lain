@@ -1104,8 +1104,8 @@ Add one dated entry, `## 2026-11-26: the patched llama-server on the 27b`, newes
 - **Restart variance:** the 5 fresh starts agreed within 1%, so this card shows none of issue #368's two-state behaviour.
 - **Issue #373:** a gfx1100 MTP regression since r353, still in r366, so our MTP decode is probably about 3 to 4% low. Watch for the fix release.
 - **Power and heat:** every C arm sits at the 290 W cap, so its gains are what 291 W buys. Hotspot peaked at 98C of 110C in the first spike and at 84 to 96C in the sweep, with no drift from start to end.
-- **The fallback:** D, llama.cpp-rdna3 on Vulkan. It ties C only with a q4_0 KV cache (with q8_0 its prefill drops to 131) and is rebuilt from `sweep/scripts/D-Containerfile`, commit `40e0958e5103369ee67ccec4e23824d191cde761`.
-- **What the quality check was and was not:** only 5 greedy prompts, chat path only, no tool calls, no KL check until Q12.
+- **The fallback:** D, llama.cpp-rdna3 on Vulkan. It ties C only with a q4_0 KV cache (with q8_0 its prefill drops to 131), and the Level1Techs study adds a reason to avoid a 4-bit KV cache on tool-call work. It is rebuilt from `sweep/scripts/D-Containerfile`, commit `40e0958e5103369ee67ccec4e23824d191cde761`.
+- **What the quality check was and was not:** only 5 greedy prompts, chat path only, no tool calls, no KL check until Q12, which runs it on 20k to 32k agent transcripts because the damage the study found grows with context.
 - **The pinned risks:** the fork is pinned to llama.cpp `919794500`, release `v18-919794500-r366`, and image ID `sha256:2074100bb502...`.
 
 **Acceptance criteria**
@@ -1229,7 +1229,7 @@ end
 **Shared-file wiring:** none
 **Reachable from:** deferred: a QA gate; its verdict decides whether the main session proposes any daily use of `--provider llama-server`
 
-The brief calls it `lain bench`; the binary is `bin/qa-lain bench`. This gate answers the research's 2 quality questions, in this order: "does C match a stock build under `llama-perplexity --kl-divergence`", then "does C+MTP match A on lain's bench tasks, beyond 5 prompts". The `-ub` question is closed: the 2026-11-26 sweep measured 1024 to 8192 on a quiet box, and T232 carries the result. The gate never switches a default.
+The brief calls it `lain bench`; the binary is `bin/qa-lain bench`. This gate answers the research's 2 quality questions, in this order: "does C match a stock build under `llama-perplexity --kl-divergence`", then "does C+MTP match A on lain's bench tasks, beyond 5 prompts". The KL runs on long agent transcripts, not on prose chunks or short prompts. The research's fourth read of the HN thread led to a [Level1Techs study](https://forum.level1techs.com/t/why-your-local-llm-feels-dumber-than-it-is/253917) (vLLM on NVIDIA, so not C itself). It teacher-forced a 100k-token tool-call transcript and found attention backends flipping top-1 tokens deterministically, 1 flip turning an interface name into a wrong command, and most damage late in long contexts. `llama-perplexity` scores only the second half of each chunk, so 1 chunk of 32768 scores the late positions that matter. The `-ub` question is closed: the 2026-11-26 sweep measured 1024 to 8192 on a quiet box, and T232 carries the result. The gate never switches a default.
 
 **Acceptance criteria**
 
@@ -1239,10 +1239,12 @@ Scenario: the box is quiet before any timing
   When the gate begins
   Then it proceeds; otherwise it waits and records the wait
 
-Scenario: the patched numerics match a stock build
-  Given a stock upstream llama.cpp at the fork's base commit 919794500, the same 27b blob, -c 32768 -ctk q8_0 -ctv q8_0 -fa on, and a fixed local text of at least 20 chunks (docs/devs/*.md concatenated in sorted order, so nothing is downloaded)
-  When the stock build writes --kl-divergence-base logits and the pinned image's /app/llama perplexity runs --kl-divergence against them with -b 2048 -ub 2048
-  Then findings records the stock build's exact commit and how it was built, the mean and 99th-percentile KL, the same-top-token rate, and both perplexities, and compares the mean KL with llama.cpp-rdna3's published 0.0017 to 0.0023 for a half-float path
+Scenario: the patched numerics match a stock build on long agent context
+  Given a stock upstream llama.cpp at the fork's base commit 919794500, the same 27b blob, -c 32768 -ctk q8_0 -ctv q8_0 -fa on
+  And at least 3 real lain agent transcripts with tool calls, each 20k to 32k tokens, rendered through the 27b's chat template into 1 text file each (the A arm's own bench journals from this gate when they reach 20k, otherwise the longest lain-repo dev sessions in the journal store)
+  When the stock build writes --kl-divergence-base logits for each file as 1 chunk of 32768 and the pinned image's /app/llama perplexity runs --kl-divergence against them with -b 2048 -ub 2048
+  Then findings records the stock build's exact commit and how it was built, and per transcript its token count, the mean and 99th-percentile KL, the top-1 flip rate (100% minus the same-top-token rate), and both perplexities
+  And it compares the mean KL with llama.cpp-rdna3's published 0.0017 to 0.0023 for a half-float path, and says whether the flips cluster at tool-call names or arguments
 
 Scenario: quality, A against C, on the same tasks
   Given the same task file and the same n, temperature 0 and seed 42
@@ -1268,7 +1270,10 @@ Spec file: none (manual QA; evidence is the findings file, the recorded journals
 - Tool calls on C come back as text in `content` or unparsed (T223's stop condition): this is a finding, report it before any speed figure.
 - The run needs ollama stopped rather than unloaded (T221's verdict): ask; never stop ollama if a chat session of the human's is attached.
 - No stock build at `919794500` runs without host ROCm: build upstream's Vulkan backend at that commit in a container, as the sweep built D (`sweep/scripts/D-Containerfile` is the pattern: Mesa RADV, `glslc`, cmake, `podman build --memory=5g`). A stock build at another commit is a weaker check; if you use one, record the gap, never call it a match.
-- The mean KL is over 0.01, or the top-token rate is under 99%: that is a quality finding. Stop before the bench rows, report, and do not test llama.cpp-rdna3 in this gate. Its q4_0 KV cache would need its own KL check against q8_0, as a separate follow-up.
+- The mean KL is over 0.01 on any transcript, or the top-1 flip rate is over 1%: that is a quality finding. Stop before the bench rows, report, and do not test llama.cpp-rdna3 in this gate. Its q4_0 KV cache would need its own long-context KL check against q8_0, as a separate follow-up. The study found int4 KV did not recover from a tool-call error where int8 did.
+- Rendering a journal through the chat template has no ready path: use the container's `POST /apply-template` with the T222 encoding of the transcript's request, if T220's capture shows the endpoint; otherwise report rather than hand-writing the template.
+- Findings record numbers and token positions only, never transcript text: a dev session can hold content from the human's work. The rendered files stay under `$XDG_STATE_HOME/lain/bench/` and are deleted after the run.
+- No transcript reaches 20k tokens: report the longest available and run on it, marked as short; do not pad with prose.
 - A new fork release fixes issue #373 (the gfx1100 MTP regression) before this gate runs: still run the pinned r366 image, and note the release, because every T232 figure is from r366.
 
 ---
