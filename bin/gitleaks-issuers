@@ -1,0 +1,121 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require "lain"
+require "open3"
+require "pathname"
+require "yaml"
+
+# Reads the gitleaks config the pre-commit hook pins and writes the rules that start with a fixed
+# issuer prefix to lib/lain/credential_patterns/issuer_rules.yml, each with the files of this tree it
+# hits. Nothing enables a rule here: the counts are what decide which ones may be enabled.
+#
+#   bin/gitleaks-issuers [path/to/gitleaks.toml]
+module GitleaksIssuers
+  OUTPUT = "lib/lain/credential_patterns/issuer_rules.yml"
+  # Files that hold the rules or their examples as text, so a hit there says nothing about the tree.
+  EXCLUDED = [OUTPUT, "spec/fixtures/sensitivity/issuer_corpus.yml"].freeze
+  # A shorter prefix is a word more often than an issuer's mark.
+  MIN_PREFIX = 4
+  COVERED_SHAPES = ["openai-style api key", "aws access key id", "pem private key block", "github token",
+                    "stripe key"].freeze
+  LITERAL = '(?:[A-Za-z0-9_-]|\\\\[.\-_])+'
+  PREFIX = /\A(?:\\b)?\(?(?:\?:)?(?<run>#{LITERAL})(?=[\[(])/
+  LOOKAROUND = /\(\?(?:=|!|<=|<!)/
+  INLINE_FLAG = /\(\?[imsx-]+[:)]/
+
+  module_function
+
+  # @param toml [String] the gitleaks config
+  # @return [Hash{Symbol => Array<Hash>}] the `:rules` kept and the `:skipped` with a reason each
+  def extract(toml)
+    candidates = Lain::Ext::Toml.parse(toml).fetch("rules").select { prefixed?(_1) }
+    kept, refused = candidates.map { |rule| [rule, refusal(rule)] }.partition { |_, reason| reason.nil? }
+    {
+      rules: kept.map { |rule, _| row(rule) },
+      skipped: refused.map { |rule, reason| { "id" => rule.fetch("id"), "reason" => reason } }
+    }
+  end
+
+  # @param rules [Array<Hash>] kept rows
+  # @param files [Array<String>] paths under root
+  # @param root [Pathname]
+  # @return [Hash{String => Array<String>}] each rule id to the files it hits
+  def scan(rules, files, root:)
+    compiled = rules.map { [_1.fetch("id"), _1.fetch("prefixes"), Regexp.new(_1.fetch("regex"))] }
+    hits = compiled.to_h { |id, _, _| [id, []] }
+    files.each do |path|
+      text = File.binread(root.join(path))
+      compiled.each { |id, prefixes, regexp| hits[id] << path if hit?(text, prefixes, regexp) }
+    end
+    hits
+  end
+
+  def hit?(text, prefixes, regexp) = prefixes.any? { text.include?(_1) } && regexp.match?(text)
+
+  # @return [Array<String>] tracked files plus the fixtures, minus {EXCLUDED}
+  def files(root)
+    listed, = Open3.capture2("git", "-C", root.to_s, "ls-files", "-z")
+    fixtures = Dir.glob("spec/fixtures/**/*", File::FNM_DOTMATCH, base: root.to_s)
+    (listed.split("\0") + fixtures).uniq.reject { EXCLUDED.include?(_1) }.select { root.join(_1).file? }
+  end
+
+  def prefixed?(rule)
+    rule["keywords"]&.any? && !rule.key?("path") && PREFIX.match?(rule.fetch("regex"))
+  end
+
+  def prefix(rule) = PREFIX.match(rule.fetch("regex"))[:run].gsub(/\\(.)/, '\1')
+
+  def refusal(rule)
+    regex = rule.fetch("regex")
+    return "an existing shape already covers it" if covered?(prefix(rule))
+    return "the prefix is shorter than #{MIN_PREFIX} characters" if prefix(rule).length < MIN_PREFIX
+    return "uses lookaround" if regex.match?(LOOKAROUND)
+    return "uses an inline flag group" if regex.match?(INLINE_FLAG)
+
+    untranslatable(rule)
+  end
+
+  def covered?(prefix)
+    Lain::Sensitivity::RustShapes::LITERALS.slice(*COVERED_SHAPES).values.flatten.any? { prefix.start_with?(_1) }
+  end
+
+  def untranslatable(rule)
+    Lain::Sensitivity::RustShapes.compile({ rule.fetch("id") => Regexp.new(rule.fetch("regex")) })
+    nil
+  rescue Lain::Sensitivity::RustShapes::Untranslatable => e
+    "does not translate: #{e.message}"
+  rescue RegexpError
+    "Python-style named group (?P<..>)"
+  end
+
+  def row(rule)
+    { "id" => rule.fetch("id"), "prefixes" => [prefix(rule)], "regex" => rule.fetch("regex"),
+      "entropy" => rule["entropy"] }.compact
+  end
+
+  def cache_config = Dir[File.expand_path("~/.cache/pre-commit/*/config/gitleaks.toml")].first
+
+  def config_path(argv)
+    path = argv.first || cache_config
+    return path if path && File.exist?(path)
+
+    abort "no gitleaks config: run `pre-commit run gitleaks --all-files` once to fill the cache"
+  end
+
+  def summary(rules, skipped)
+    "#{rules.size} rules kept, #{skipped.size} skipped, #{rules.count { _1["repo_hits"].positive? }} hit this tree"
+  end
+
+  def run(argv, root: Pathname.new(File.expand_path("..", __dir__)))
+    path = config_path(argv)
+    found = extract(File.read(path))
+    hits = scan(found.fetch(:rules), files(root), root:)
+    rules = found.fetch(:rules).map { _1.merge("repo_hits" => hits.fetch(_1.fetch("id")).size) }
+    File.write(root.join(OUTPUT), { "rules" => rules, "skipped" => found.fetch(:skipped) }.to_yaml)
+    puts summary(rules, found.fetch(:skipped))
+  end
+end
+
+GitleaksIssuers.run(ARGV) if $PROGRAM_NAME == __FILE__

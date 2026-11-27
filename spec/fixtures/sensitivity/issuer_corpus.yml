@@ -1,0 +1,339 @@
+# Synthetic values only, one positive and one near miss per kept issuer rule. Generated once with a fixed
+# seed and frozen here. A value is written as parts the spec joins, because a push scanner matches the
+# whole token and refuses a push that carries one, fake or not.
+- id: 1password-service-account-token
+  positive:
+  - ops_eyJ
+  - "+WzgolIPMUpqsIvCTP0GPiedOW1B/p62j+xtg2FRzWBX8ColjKBuRvy0/cnV5z47rM8+4fR/EHVRHhHNtu9pOa+UmCj9BulEQ6RPS41gAnExuCh5ZciycYhO5c76V2EKDFpLCwfJqwkRieZXv1BIzAwY6/NK6fegoIJEB5Tu8+JL7Bcbra6bztx8IQghAdMznweJFGDwWrP4BDb7Fl1jZZzhobu8/Piz841zUE5K9oYKjZnb/2CgYHiTiN"
+  near_miss:
+  - ops_eyJ
+  - "+WzgolIPMUpqsIvCTP0GPiedOW1B/p62j+xtg2FRzWBX8ColjKBuRvy0/cnV5z47rM8+4fR/EHVRHhHNtu9pOa+UmCj9BulEQ6RPS41gAnExuCh5ZciycYhO5c76V2EKDFpLCwfJqwkRieZXv1BIzAwY6/NK6fegoIJEB5Tu8+JL7Bcbra6bztx8IQghAdMznweJFGDwWrP4BDb7Fl1jZZzhobu8/Piz841zUE5K9oYKjZnb/2CgYHiTi"
+- id: age-secret-key
+  positive:
+  - AGE-SECRET-KEY-1
+  - 54HCGU9FWKFYPYWXK5WHT7HEF4TM5RNWY3NVFXEZLQ8PHXXG0UEFPQE062
+  near_miss:
+  - AGE-SECRET-KEY-1
+  - 54HCGU9FWKFYPYWXK5WHT7HEF4TM5RNWY3NVFXEZLQ8PHXXG0UEFPQE06
+- id: artifactory-api-key
+  positive:
+  - AKCp
+  - N907IcfEL2RPYN1QP8PZIAW6Oyt04lXdHbTtEaekvdUzg6y2Sp98404mKLp8vSmovopmk
+  near_miss:
+  - AKCp
+  - N907IcfEL2RPYN1QP8PZIAW6Oyt04lXdHbTtEaekvdUzg6y2Sp98404mKLp8vSmovopm
+- id: artifactory-reference-token
+  positive:
+  - cmVmd
+  - 4NdEZEYwHLkp7UYmkdGEo0oaVv7YhDaIAZ1Aw0X0H68vcZkBNwcOofhr5RU
+  near_miss:
+  - cmVmd
+  - 4NdEZEYwHLkp7UYmkdGEo0oaVv7YhDaIAZ1Aw0X0H68vcZkBNwcOofhr5R
+- id: aws-amazon-bedrock-api-key-long-lived
+  positive:
+  - ABSK
+  - qCZh3AlMaGS/Rum9cjtCOYp5FntgLP+KTtMGleF6S6CGZUtXPVQ7udej2gK+tI9Ct03qwMQhq3J2rr6gqlTh7cmgie++25tOE5oqIW7QIF15j
+  near_miss:
+  - ABSK
+  - qCZh3AlMaGS/Rum9cjtCOYp5FntgLP+KTtMGleF6S6CGZUtXPVQ7udej2gK+tI9Ct03qwMQhq3J2rr6gqlTh7cmgie++25tOE5oqIW7QIF15
+- id: clickhouse-cloud-api-secret-key
+  positive:
+  - 4b1d
+  - ySJjsBKFBUMCiQf45LffNgsSoAD92lDv7EWhC4
+  near_miss:
+  - 4b1d
+  - ySJjsBKFBUMCiQf45LffNgsSoAD92lDv7EWhC
+- id: cloudflare-origin-ca-key
+  positive:
+  - v1.0-
+  - c64b4bdf1b0d0f676d3e5e8d-d035b40afdca1cdd19b68c403396e14e7fa3fbb2c2fa85e334d66b61392e62eae993c76ef28924594a8d019101339dc221647fb0fe9346de11ecb987b9a075ac62e1be22e63bc2deb2
+  near_miss:
+  - v1.0-
+  - c64b4bdf1b0d0f676d3e5e8d-d035b40afdca1cdd19b68c403396e14e7fa3fbb2c2fa85e334d66b61392e62eae993c76ef28924594a8d019101339dc221647fb0fe9346de11ecb987b9a075ac62e1be22e63bc2deb
+- id: databricks-api-token
+  positive:
+  - dapi
+  - e055b8627d6b8ad3847550cc9212abae
+  near_miss:
+  - dapi
+  - e055b8627d6b8ad3847550cc9212aba
+- id: digitalocean-access-token
+  positive:
+  - doo_v1_
+  - f34a9afcbe900ec7fbed3f9b707807619fbf4cb791ec7537d30fd14c21410d57
+  near_miss:
+  - doo_v1_
+  - f34a9afcbe900ec7fbed3f9b707807619fbf4cb791ec7537d30fd14c21410d5
+- id: digitalocean-pat
+  positive:
+  - dop_v1_
+  - aa2395809830b6a3e6a33134d5e7a24fd0f31e7ca0f19601b884bd269eb01594
+  near_miss:
+  - dop_v1_
+  - aa2395809830b6a3e6a33134d5e7a24fd0f31e7ca0f19601b884bd269eb0159
+- id: gcp-api-key
+  positive:
+  - AIza
+  - '094fD-efWc5gNH4uKVxDeFkToBM1-LJrlOW'
+  near_miss:
+  - AIza
+  - '094fD-efWc5gNH4uKVxDeFkToBM1-LJrlO'
+- id: gitlab-cicd-job-token
+  positive:
+  - glcbt-
+  - n_TbMn-BgSp1zDkFNZ0C1m
+  near_miss:
+  - glcbt-
+  - n_TbMn-BgSp1zDkFNZ0C1
+- id: gitlab-deploy-token
+  positive:
+  - gldt-
+  - 42wTwfeAYfeg8HqACL_3
+  near_miss:
+  - gldt-
+  - 42wTwfeAYfeg8HqACL_
+- id: gitlab-feature-flag-client-token
+  positive:
+  - glffct-
+  - c22Cek_oSm602HHM9Wo8
+  near_miss:
+  - glffct-
+  - c22Cek_oSm602HHM9Wo
+- id: gitlab-feed-token
+  positive:
+  - glft-
+  - 54RPufWb9T2uuzyxWjAU
+  near_miss:
+  - glft-
+  - 54RPufWb9T2uuzyxWjA
+- id: gitlab-incoming-mail-token
+  positive:
+  - glimt-
+  - 4Mexksql25mCqIPQewN9GFoMD
+  near_miss:
+  - glimt-
+  - 4Mexksql25mCqIPQewN9GFoM
+- id: gitlab-kubernetes-agent-token
+  positive:
+  - glagent-
+  - V996p7VWMRjUgFFQCFCy8oqb7ehiIiQ62ycKEz63ZSGRsY-pex
+  near_miss:
+  - glagent-
+  - V996p7VWMRjUgFFQCFCy8oqb7ehiIiQ62ycKEz63ZSGRsY-pe
+- id: gitlab-oauth-app-secret
+  positive:
+  - gloas-
+  - DWWBXkOMLQUOOOgP58KgApKq0SJlaBceGKXSQjRaAMfF35DmfpZMn_fWPbfGh2PT
+  near_miss:
+  - gloas-
+  - DWWBXkOMLQUOOOgP58KgApKq0SJlaBceGKXSQjRaAMfF35DmfpZMn_fWPbfGh2P
+- id: gitlab-pat
+  positive:
+  - glpat-
+  - "-YXchxVgjXlqeSQCezrC"
+  near_miss:
+  - glpat-
+  - "-YXchxVgjXlqeSQCezr"
+- id: gitlab-pat-routable
+  positive:
+  - glpat-
+  - Bw710td28lYvL32fcxS9yPuFZJD.k7im7fapx
+  near_miss:
+  - glpat-
+  - Bw710td28lYvL32fcxS9yPuFZJD.k7im7fap
+- id: gitlab-ptt
+  positive:
+  - glptt-
+  - fa14ff921f74a3e2b06e227b9b0fa6d8523493c2
+  near_miss:
+  - glptt-
+  - fa14ff921f74a3e2b06e227b9b0fa6d8523493c
+- id: gitlab-rrt
+  positive:
+  - GR1348941
+  - YwcqUroMQlsrKnqhLzj2
+  near_miss:
+  - GR1348941
+  - YwcqUroMQlsrKnqhLzj
+- id: gitlab-runner-authentication-token
+  positive:
+  - glrt-
+  - TZO2CiBM0vEre0Z4uHlH
+  near_miss:
+  - glrt-
+  - TZO2CiBM0vEre0Z4uHl
+- id: gitlab-scim-token
+  positive:
+  - glsoat-
+  - fm_U6k93iRXSA6rGAGHq
+  near_miss:
+  - glsoat-
+  - fm_U6k93iRXSA6rGAGH
+- id: infracost-api-token
+  positive:
+  - ico-
+  - 8ToA2XbI6efffGC9ILMIEDfrHhZDwYBu
+  near_miss:
+  - ico-
+  - 8ToA2XbI6efffGC9ILMIEDfrHhZDwYB
+- id: notion-api-token
+  positive:
+  - ntn_
+  - 74495333885dVIeTGSibhQhl6yC4Qe6VZgmNINoxYuc3lf
+  near_miss:
+  - ntn_
+  - 74495333885dVIeTGSibhQhl6yC4Qe6VZgmNINoxYuc3l
+- id: octopus-deploy-api-key
+  positive:
+  - API-
+  - 6S5U1V791KL9TU1GEKXCVYJ51Z
+  near_miss:
+  - API-
+  - 6S5U1V791KL9TU1GEKXCVYJ51
+- id: perplexity-api-key
+  positive:
+  - pplx-
+  - '09tvXs6TZm2Vb2nLH38Y0H9YJTT0N4aRlMaSYJDaNKDifWKL'
+  near_miss:
+  - pplx-
+  - '09tvXs6TZm2Vb2nLH38Y0H9YJTT0N4aRlMaSYJDaNKDifWK'
+- id: planetscale-oauth-token
+  positive:
+  - pscale_oauth_
+  - wsNV19KkFwWWj9EkNUf20ggS3rVWtntR
+  near_miss:
+  - pscale_oauth_
+  - wsNV19KkFwWWj9EkNUf20ggS3rVWtnt
+- id: prefect-api-token
+  positive:
+  - pnu_
+  - avFV1xl32muVvvvnJmdYLtBdSsD1E9VDdGwf
+  near_miss:
+  - pnu_
+  - avFV1xl32muVvvvnJmdYLtBdSsD1E9VDdGw
+- id: pulumi-api-token
+  positive:
+  - pul-
+  - 39aa310522373340c18465c8731536f70ff7d30a
+  near_miss:
+  - pul-
+  - 39aa310522373340c18465c8731536f70ff7d30
+- id: pypi-upload-token
+  positive:
+  - pypi-AgEIcHlwaS5vcmc
+  - 6Wj3dhSFg3Ur13nltiyAO18_CBCWXL3IQQGn8ptWm8z-F8LRXf
+  near_miss:
+  - pypi-AgEIcHlwaS5vcmc
+  - 6Wj3dhSFg3Ur13nltiyAO18_CBCWXL3IQQGn8ptWm8z-F8LRX
+- id: readme-api-token
+  positive:
+  - rdme_
+  - fqfbl0fns15jnwfy3z9h4rp78nr8odz7ncz7k6lgq6eum2uekcom66xvgl6majyhb1so3q
+  near_miss:
+  - rdme_
+  - fqfbl0fns15jnwfy3z9h4rp78nr8odz7ncz7k6lgq6eum2uekcom66xvgl6majyhb1so3
+- id: rubygems-api-token
+  positive:
+  - rubygems_
+  - 89fc80665229c894f85a2aef603ca10aec5ef434fdf945a8
+  near_miss:
+  - rubygems_
+  - 89fc80665229c894f85a2aef603ca10aec5ef434fdf945a
+- id: scalingo-api-token
+  positive:
+  - tk-us-
+  - iMOHrB32L--EtL6_kSpAMwn3sCTU8LwTynupyCQfUfcV-_Xt
+  near_miss:
+  - tk-us-
+  - iMOHrB32L--EtL6_kSpAMwn3sCTU8LwTynupyCQfUfcV-_X
+- id: sentry-org-token
+  positive:
+  - sntrys_eyJpYXQiO
+  - i46q4F8UPeLCJyZWdpb25fdXJs6/KJxV6i2w_mFWHxIaLkRTdcVbERtniJncWpLTmMavQsInaUOtpUu+
+  near_miss:
+  - sntrys_eyJpYXQiO
+  - i46q4F8UPeLCJyZWdpb25fdXJs6/KJxV6i2w_mFWHxIaLkRTdcVbERtniJncWpLTmMavQsInaUOtpUu
+- id: sentry-user-token
+  positive:
+  - sntryu_
+  - 43c6a4e292e54b26af8abadf5b87c4996c0c7873ddaa30d809000f7c14262ba0
+  near_miss:
+  - sntryu_
+  - 43c6a4e292e54b26af8abadf5b87c4996c0c7873ddaa30d809000f7c14262ba
+- id: settlemint-application-access-token
+  positive:
+  - sm_aat_
+  - 6qaVkscf159Dw7EW
+  near_miss:
+  - sm_aat_
+  - 6qaVkscf159Dw7E
+- id: settlemint-personal-access-token
+  positive:
+  - sm_pat_
+  - ZZ8nElhwi8DfhN9t
+  near_miss:
+  - sm_pat_
+  - ZZ8nElhwi8DfhN9
+- id: settlemint-service-access-token
+  positive:
+  - sm_sat_
+  - rqq9zLdUkDeU7rDi
+  near_miss:
+  - sm_sat_
+  - rqq9zLdUkDeU7rD
+- id: shippo-api-token
+  positive:
+  - shippo_
+  - live_e53Ec5b3172DEDA23d26fe4a2F38085e97bC91DE
+  near_miss:
+  - shippo_
+  - live_e53Ec5b3172DEDA23d26fe4a2F38085e97bC91D
+- id: shopify-access-token
+  positive:
+  - shpat_
+  - fbF9804Eb4AecAB0a5C968c7c44dc5AA
+  near_miss:
+  - shpat_
+  - fbF9804Eb4AecAB0a5C968c7c44dc5A
+- id: shopify-custom-access-token
+  positive:
+  - shpca_
+  - 466bEBaF320E6C2e8a7Ab97F7f32D1E0
+  near_miss:
+  - shpca_
+  - 466bEBaF320E6C2e8a7Ab97F7f32D1E
+- id: shopify-private-app-access-token
+  positive:
+  - shppa_
+  - 95d2fA284708bc0E73FA3b244Ec79e5b
+  near_miss:
+  - shppa_
+  - 95d2fA284708bc0E73FA3b244Ec79e5
+- id: shopify-shared-secret
+  positive:
+  - shpss_
+  - E319bcD5e02dc40aECBdf7b77FA55003
+  near_miss:
+  - shpss_
+  - E319bcD5e02dc40aECBdf7b77FA5500
+- id: slack-bot-token
+  positive:
+  - xoxb-
+  - 9467138806-5127976646
+  near_miss:
+  - xoxb-
+  - 9467138806-512797664
+- id: slack-legacy-bot-token
+  positive:
+  - xoxb-
+  - 34152498-3cpkhJsxokjOnUussn
+  near_miss:
+  - xoxb-
+  - 34152498-3cpkhJsxokjOnUuss
+- id: vault-batch-token
+  positive:
+  - hvb.
+  - FVA3wC16Cx3oME5O_bWak9u48lQJO8ncICl9Ejd3zuYC8AWhZbL32KS-WfKNqoXOQaGY1A61WdgGekI8Xj8hcXImfXSjSL7pQ5IVN7ueF8-t6DS_lGpnZSobUpOui82yCoEPGNzjMH
+  near_miss:
+  - hvb.
+  - FVA3wC16Cx3oME5O_bWak9u48lQJO8ncICl9Ejd3zuYC8AWhZbL32KS-WfKNqoXOQaGY1A61WdgGekI8Xj8hcXImfXSjSL7pQ5IVN7ueF8-t6DS_lGpnZSobUpOui82yCoEPGNzjM

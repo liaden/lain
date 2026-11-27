@@ -1,0 +1,358 @@
+---
+rules:
+- id: 1password-service-account-token
+  prefixes:
+  - ops_eyJ
+  regex: ops_eyJ[a-zA-Z0-9+/]{250,}={0,3}
+  entropy: 4
+  repo_hits: 0
+- id: age-secret-key
+  prefixes:
+  - AGE-SECRET-KEY-1
+  regex: AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}
+  repo_hits: 0
+- id: artifactory-api-key
+  prefixes:
+  - AKCp
+  regex: "\\bAKCp[A-Za-z0-9]{69}\\b"
+  entropy: 4.5
+  repo_hits: 0
+- id: artifactory-reference-token
+  prefixes:
+  - cmVmd
+  regex: "\\bcmVmd[A-Za-z0-9]{59}\\b"
+  entropy: 4.5
+  repo_hits: 0
+- id: aws-amazon-bedrock-api-key-long-lived
+  prefixes:
+  - ABSK
+  regex: \b(ABSK[A-Za-z0-9+/]{109,269}={0,2})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: clickhouse-cloud-api-secret-key
+  prefixes:
+  - 4b1d
+  regex: "\\b(4b1d[A-Za-z0-9]{38})\\b"
+  entropy: 3
+  repo_hits: 0
+- id: cloudflare-origin-ca-key
+  prefixes:
+  - v1.0-
+  regex: \b(v1\.0-[a-f0-9]{24}-[a-f0-9]{146})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 2
+  repo_hits: 0
+- id: databricks-api-token
+  prefixes:
+  - dapi
+  regex: \b(dapi[a-f0-9]{32}(?:-\d)?)(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: digitalocean-access-token
+  prefixes:
+  - doo_v1_
+  regex: \b(doo_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: digitalocean-pat
+  prefixes:
+  - dop_v1_
+  regex: \b(dop_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: gcp-api-key
+  prefixes:
+  - AIza
+  regex: \b(AIza[\w-]{35})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 4
+  repo_hits: 0
+- id: gitlab-cicd-job-token
+  prefixes:
+  - glcbt-
+  regex: glcbt-[0-9a-zA-Z]{1,5}_[0-9a-zA-Z_-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-deploy-token
+  prefixes:
+  - gldt-
+  regex: gldt-[0-9a-zA-Z_\-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-feature-flag-client-token
+  prefixes:
+  - glffct-
+  regex: glffct-[0-9a-zA-Z_\-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-feed-token
+  prefixes:
+  - glft-
+  regex: glft-[0-9a-zA-Z_\-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-incoming-mail-token
+  prefixes:
+  - glimt-
+  regex: glimt-[0-9a-zA-Z_\-]{25}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-kubernetes-agent-token
+  prefixes:
+  - glagent-
+  regex: glagent-[0-9a-zA-Z_\-]{50}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-oauth-app-secret
+  prefixes:
+  - gloas-
+  regex: gloas-[0-9a-zA-Z_\-]{64}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-pat
+  prefixes:
+  - glpat-
+  regex: glpat-[\w-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-pat-routable
+  prefixes:
+  - glpat-
+  regex: "\\bglpat-[0-9a-zA-Z_-]{27,300}\\.[0-9a-z]{2}[0-9a-z]{7}\\b"
+  entropy: 4
+  repo_hits: 0
+- id: gitlab-ptt
+  prefixes:
+  - glptt-
+  regex: glptt-[0-9a-f]{40}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-rrt
+  prefixes:
+  - GR1348941
+  regex: GR1348941[\w-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-runner-authentication-token
+  prefixes:
+  - glrt-
+  regex: glrt-[0-9a-zA-Z_\-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: gitlab-scim-token
+  prefixes:
+  - glsoat-
+  regex: glsoat-[0-9a-zA-Z_\-]{20}
+  entropy: 3
+  repo_hits: 0
+- id: infracost-api-token
+  prefixes:
+  - ico-
+  regex: \b(ico-[a-zA-Z0-9]{32})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: notion-api-token
+  prefixes:
+  - ntn_
+  regex: \b(ntn_[0-9]{11}[A-Za-z0-9]{32}[A-Za-z0-9]{3})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 4
+  repo_hits: 0
+- id: octopus-deploy-api-key
+  prefixes:
+  - API-
+  regex: \b(API-[A-Z0-9]{26})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: perplexity-api-key
+  prefixes:
+  - pplx-
+  regex: \b(pplx-[a-zA-Z0-9]{48})(?:[\x60'"\s;]|\\[nr]|$|\b)
+  entropy: 4
+  repo_hits: 0
+- id: planetscale-oauth-token
+  prefixes:
+  - pscale_oauth_
+  regex: \b(pscale_oauth_[\w=\.-]{32,64})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: prefect-api-token
+  prefixes:
+  - pnu_
+  regex: \b(pnu_[a-zA-Z0-9]{36})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 2
+  repo_hits: 0
+- id: pulumi-api-token
+  prefixes:
+  - pul-
+  regex: \b(pul-[a-f0-9]{40})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 2
+  repo_hits: 0
+- id: pypi-upload-token
+  prefixes:
+  - pypi-AgEIcHlwaS5vcmc
+  regex: pypi-AgEIcHlwaS5vcmc[\w-]{50,1000}
+  entropy: 3
+  repo_hits: 0
+- id: readme-api-token
+  prefixes:
+  - rdme_
+  regex: \b(rdme_[a-z0-9]{70})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 2
+  repo_hits: 0
+- id: rubygems-api-token
+  prefixes:
+  - rubygems_
+  regex: \b(rubygems_[a-f0-9]{48})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 2
+  repo_hits: 0
+- id: scalingo-api-token
+  prefixes:
+  - tk-us-
+  regex: \b(tk-us-[\w-]{48})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 2
+  repo_hits: 0
+- id: sentry-org-token
+  prefixes:
+  - sntrys_eyJpYXQiO
+  regex: "\\bsntrys_eyJpYXQiO[a-zA-Z0-9+/]{10,200}(?:LCJyZWdpb25fdXJs|InJlZ2lvbl91cmwi|cmVnaW9uX3VybCI6)[a-zA-Z0-9+/]{10,200}={0,2}_[a-zA-Z0-9+/]{43}(?:[^a-zA-Z0-9+/]|\\z)"
+  entropy: 4.5
+  repo_hits: 0
+- id: sentry-user-token
+  prefixes:
+  - sntryu_
+  regex: \b(sntryu_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3.5
+  repo_hits: 0
+- id: settlemint-application-access-token
+  prefixes:
+  - sm_aat_
+  regex: \b(sm_aat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: settlemint-personal-access-token
+  prefixes:
+  - sm_pat_
+  regex: \b(sm_pat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: settlemint-service-access-token
+  prefixes:
+  - sm_sat_
+  regex: \b(sm_sat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 3
+  repo_hits: 0
+- id: shippo-api-token
+  prefixes:
+  - shippo_
+  regex: \b(shippo_(?:live|test)_[a-fA-F0-9]{40})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 2
+  repo_hits: 0
+- id: shopify-access-token
+  prefixes:
+  - shpat_
+  regex: shpat_[a-fA-F0-9]{32}
+  entropy: 2
+  repo_hits: 0
+- id: shopify-custom-access-token
+  prefixes:
+  - shpca_
+  regex: shpca_[a-fA-F0-9]{32}
+  entropy: 2
+  repo_hits: 0
+- id: shopify-private-app-access-token
+  prefixes:
+  - shppa_
+  regex: shppa_[a-fA-F0-9]{32}
+  entropy: 2
+  repo_hits: 0
+- id: shopify-shared-secret
+  prefixes:
+  - shpss_
+  regex: shpss_[a-fA-F0-9]{32}
+  entropy: 2
+  repo_hits: 0
+- id: slack-bot-token
+  prefixes:
+  - xoxb-
+  regex: xoxb-[0-9]{10,13}-[0-9]{10,13}[a-zA-Z0-9-]*
+  entropy: 3
+  repo_hits: 0
+- id: slack-legacy-bot-token
+  prefixes:
+  - xoxb-
+  regex: xoxb-[0-9]{8,14}-[a-zA-Z0-9]{18,26}
+  entropy: 2
+  repo_hits: 0
+- id: vault-batch-token
+  prefixes:
+  - hvb.
+  regex: \b(hvb\.[\w-]{138,300})(?:[\x60'"\s;]|\\[nr]|$)
+  entropy: 4
+  repo_hits: 0
+skipped:
+- id: 1password-secret-key
+  reason: the prefix is shorter than 4 characters
+- id: adobe-client-secret
+  reason: uses an inline flag group
+- id: airtable-personnal-access-token
+  reason: the prefix is shorter than 4 characters
+- id: alibaba-access-key-id
+  reason: uses an inline flag group
+- id: anthropic-admin-api-key
+  reason: an existing shape already covers it
+- id: anthropic-api-key
+  reason: an existing shape already covers it
+- id: doppler-api-token
+  reason: uses an inline flag group
+- id: duffel-api-token
+  reason: uses an inline flag group
+- id: dynatrace-api-token
+  reason: uses an inline flag group
+- id: easypost-api-token
+  reason: uses an inline flag group
+- id: easypost-test-api-token
+  reason: uses an inline flag group
+- id: facebook-page-access-token
+  reason: the prefix is shorter than 4 characters
+- id: flutterwave-encryption-key
+  reason: uses an inline flag group
+- id: flutterwave-public-key
+  reason: uses an inline flag group
+- id: flutterwave-secret-key
+  reason: uses an inline flag group
+- id: frameio-api-token
+  reason: uses an inline flag group
+- id: github-oauth
+  reason: an existing shape already covers it
+- id: github-pat
+  reason: an existing shape already covers it
+- id: github-refresh-token
+  reason: an existing shape already covers it
+- id: huggingface-access-token
+  reason: the prefix is shorter than 4 characters
+- id: huggingface-organization-api-token
+  reason: uses an inline flag group
+- id: intra42-client-secret
+  reason: uses an inline flag group
+- id: jwt
+  reason: the prefix is shorter than 4 characters
+- id: jwt-base64
+  reason: Python-style named group (?P<..>)
+- id: linear-api-key
+  reason: uses an inline flag group
+- id: openai-api-key
+  reason: an existing shape already covers it
+- id: planetscale-api-token
+  reason: uses an inline flag group
+- id: postman-api-token
+  reason: uses an inline flag group
+- id: sendgrid-api-token
+  reason: the prefix is shorter than 4 characters
+- id: sendinblue-api-token
+  reason: uses an inline flag group
+- id: slack-legacy-token
+  reason: the prefix is shorter than 4 characters
+- id: slack-legacy-workspace-token
+  reason: the prefix is shorter than 4 characters
+- id: slack-user-token
+  reason: the prefix is shorter than 4 characters
+- id: twilio-api-key
+  reason: the prefix is shorter than 4 characters
