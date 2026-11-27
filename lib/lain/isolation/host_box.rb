@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+require "digest"
+require "fileutils"
 require "open3"
+require "tmpdir"
 require "pathname"
 
 module Lain
@@ -69,6 +72,22 @@ module Lain
                  Writable.new(writable), Inside.new(cwd:, env: inside(env, cwd))]
         Wrapped.new(argv: Sandbox::Argv.for(parts, CALL, term: argv, home: @home, nested_userns: true, bwrap: @bwrap),
                     env:)
+      end
+
+      # @param cwd [String] the checkout the box will run in
+      # @return [Audit] taken now; call {Audit#verify!} once the boxed command has exited
+      def audit(cwd)
+        Audit.launch(cwd, quarantine: File.join(Paths.new(env: @env).state_home, "quarantine"))
+      end
+
+      # Audits around the block, including when it raises, so a crashed run is still checked.
+      # @param cwd [String] the checkout the block runs the box in
+      # @return [Object] what the block returned
+      def audited(cwd)
+        audit = audit(cwd)
+        yield
+      ensure
+        audit&.verify!
       end
 
       # @return [Boolean] always true
@@ -197,11 +216,12 @@ module Lain
       # and a read-only mount refuses that.
       #
       # The boundary: nothing is created on the host to cover a missing entry, because a file the box did not
-      # make is one lain's own clone guard reads as tampering. So a commondir (the main one), config.worktree
-      # or modules the box creates, every other entry of a directory `.git` (info/, gitdir, worktrees/*, HEAD,
-      # objects), and a gitlink or nested repo the box adds (`git update-index --cacheinfo 160000` over a repo
-      # with its own config) are writable, and are left to an audit at box exit that refuses on any `.git`
-      # entry the box created.
+      # make is one lain's own clone guard reads as tampering. So a commondir, config.worktree or modules the
+      # box creates, and an entry it rewrites that git never rewrites, are writable, and a gitlink or nested
+      # repo the box adds (`git update-index --cacheinfo 160000` over a repo with its own config) is too.
+      # {Audit} refuses on each at box exit: config, config.worktree, commondir, hooks, modules, gitdir, info,
+      # worktrees, rebase-merge, sequencer and objects/info/alternates, by content digest, plus the objects dir
+      # and HEAD being replaced. packed-refs and refs are left out, since they name objects and no command.
       class GitDir
         include Sandbox::Part
         include Binds
@@ -209,7 +229,7 @@ module Lain
         LOCKED = %w[config config.worktree commondir hooks modules].freeze
         SUBMODULE_PATH = /^\s*path\s*=\s*(\S.*?)\s*$/
         GITLINK = /\A160000 \h+ \d\t(.+)\z/
-        LS_FILES = ["git", "-c", "core.fsmonitor=false", "ls-files", "-s", "-z"].freeze
+        LS_FILES = ["git", "-c", "core.fsmonitor=false", "ls-files", "-z"].freeze
 
         # @param root [String] the checkout
         def initialize(root:)
@@ -217,6 +237,14 @@ module Lain
           @marker = File.join(root, ".git")
           freeze
         end
+
+        # @return [Array<String>] the gitlink paths in the index, relative to the root
+        def gitlinks = listing("-s").filter_map { _1[GITLINK, 1] }
+
+        # Git does not descend into a nested repo, so each one is a single directory entry, and an ignored tree
+        # is not walked at all.
+        # @return [Array<String>] every tracked path and every untracked, unignored one, relative to the root
+        def files = listing("-c", "-o", "--exclude-standard")
 
         # @return [Array<String>]
         def binds(_call)
@@ -241,17 +269,212 @@ module Lain
           File.file?(list) ? File.read(list).scan(SUBMODULE_PATH).flatten : []
         end
 
-        def gitlinks
+        def listing(*flags)
           refusal = Clone::Guard.refusal(@root)
           raise Error, "git ls-files refused in #{@root}: #{refusal}" unless refusal.empty?
 
-          out, status = Open3.capture2(GitEnv::SPAWN, *LS_FILES, chdir: @root, err: File::NULL)
+          out, status = Open3.capture2(GitEnv::SPAWN, *LS_FILES, *flags, chdir: @root, err: File::NULL)
           raise Error, "git ls-files failed in #{@root} (exit #{status.exitstatus})" unless status.success?
 
-          out.split("\0").filter_map { _1[GITLINK, 1] }
+          out.split("\0")
         end
 
         def locked(dir) = LOCKED.flat_map { ro(File.join(dir, _1)) }
+      end
+
+      # The check at box exit for what the binds cannot stop: the index must stay writable, so a box can still
+      # add a gitlink, and it can create or rewrite any `.git` entry git itself never rewrites. Each of those
+      # makes the human's next git run read a config or a command the box chose. So the audit compares a digest
+      # of those entries against launch without running git until the changed ones are out of the repo, moves
+      # them and any added nested `.git` into a quarantine dir, and then refuses, naming both. A gitlink the box
+      # staged stays in the index, since undoing a staged change is not the audit's call, and only its `.git`
+      # is moved. An ignore file the box changed is refused and left, because it is how a nested repo hides.
+      class Audit
+        Structure = Data.define(:git, :digests, :pinned)
+        Listing = Data.define(:gitlinks, :nested, :ignores)
+
+        # packed-refs and refs stay out: they name objects, never a command git runs. rebase-merge and sequencer
+        # hold a todo list whose `exec` line git runs on the human's next `rebase --continue`.
+        WATCHED = (GitDir::LOCKED + %w[gitdir info worktrees rebase-merge sequencer]).freeze
+        WALKED = %w[info worktrees rebase-merge sequencer].freeze
+        ALTERNATES = File.join("objects", "info", "alternates")
+
+        # Stands in for a box that was never started, whose verify! has nothing to compare.
+        module Null
+          # @return [nil]
+          def self.verify! = nil
+        end
+
+        # @param root [String] the checkout
+        # @param quarantine [String] where moved entries go, one dir per refusal
+        # @return [Audit]
+        def self.launch(root, quarantine:)
+          observer = Observer.new(root)
+          structure = observer.structure
+          new(root, observer:, launched: [structure, observer.listing(structure)], quarantine:)
+        end
+
+        # @param root [String]
+        # @param observer [Observer]
+        # @param launched [Array(Structure, Listing)]
+        # @param quarantine [String]
+        def initialize(root, observer:, launched:, quarantine:)
+          @root = root
+          @observer = observer
+          @launched, @listed = launched
+          @quarantine = Quarantine.new(quarantine)
+        end
+
+        # @return [nil]
+        # @raise [Error] naming what the box added, rewrote or moved, and where the entries were put
+        def verify!
+          now = @observer.structure
+          lost = moved(now)
+          problems = changed(now) + lost
+          problems += listed_changes(now) if lost.empty?
+          return if problems.empty?
+
+          raise Error, "the boxed command changed git state in #{@root}: #{problems.join("; ")}#{@quarantine.summary}"
+        end
+
+        private
+
+        def changed(now)
+          return appeared if @launched.git.nil? && now.git
+
+          fresh, rewritten, removed = differences(now.digests)
+          quarantine_entries(now.git, top(fresh) + rewritten)
+          [[fresh, "created"], [rewritten, "rewritten"], [removed, "removed"]]
+            .flat_map { |names, verb| names.map { ".git/#{_1} was #{verb}" } }
+        end
+
+        def differences(after)
+          before = @launched.digests
+          both = after.keys & before.keys
+          [after.keys - before.keys, both.reject { |name| after[name] == before[name] }, before.keys - after.keys]
+        end
+
+        def appeared
+          @quarantine.take(File.join(@root, ".git"), ".git")
+          [".git appeared"]
+        end
+
+        def top(names) = names.reject { |name| names.any? { |other| name.start_with?("#{other}/") } }
+
+        def quarantine_entries(git, names) = names.each { @quarantine.take(File.join(git, _1), File.join(".git", _1)) }
+
+        def moved(now)
+          @launched.pinned.reject { |name, id| now.pinned[name] == id }.keys.map { ".git/#{_1} was moved" }
+        end
+
+        def listed_changes(now)
+          return [] unless now.git && @launched.git
+
+          after = @observer.listing(now)
+          nested = after.nested - @listed.nested
+          gitlinks = after.gitlinks - @listed.gitlinks
+          (nested + gitlinks).each { @quarantine.take(File.join(@root, _1, ".git"), File.join(_1, ".git")) }
+          nested.map { "nested repo #{_1} was added" } +
+            gitlinks.map { "gitlink #{_1} was added to the index and is left in the index" } +
+            ignores_changed(after)
+        rescue Error => e
+          ["could not list the repo (#{e.message}), so nested repos and gitlinks were not checked"]
+        end
+
+        def ignores_changed(after)
+          before = @listed.ignores
+          (after.ignores.keys | before.keys).reject { after.ignores[_1] == before[_1] }
+                                            .map { "ignore file #{_1} was changed and is left as it is" }
+        end
+
+        # Moves what the box added out of the repo, so the next git run there reads none of it.
+        class Quarantine
+          # @param root [String]
+          def initialize(root)
+            @root = root
+            @moved = []
+            @stuck = []
+          end
+
+          # @param path [String] an entry the box added
+          # @param label [String] its name in the message, with no separator a path would take for a dir
+          def take(path, label)
+            return unless File.symlink?(path) || File.exist?(path)
+
+            @dir ||= FileUtils.mkdir_p(@root) && Dir.mktmpdir("quarantine-", @root)
+            FileUtils.mv(path, File.join(@dir, label.delete_prefix(".").tr("/", "_")))
+            @moved << path
+          rescue SystemCallError => e
+            @stuck << "#{path} (#{Error.reason_of(e)})"
+          end
+
+          # @return [String] empty when nothing was moved or stuck
+          def summary
+            moved = @moved.empty? ? "" : "; quarantined into #{@dir}: #{@moved.join(", ")}"
+            moved + (@stuck.empty? ? "" : "; could not be moved: #{@stuck.join(", ")}")
+          end
+        end
+
+        # Only the listing runs git, which is why verify! asks for it after the quarantine and not before.
+        class Observer
+          IGNORE_FILE = ".gitignore"
+
+          # @param root [String]
+          def initialize(root)
+            @root = root
+            @marker = File.join(root, ".git")
+          end
+
+          # @return [Structure]
+          def structure
+            git = File.directory?(@marker) ? @marker : GitPointer.target(@marker)
+            Structure.new(git:, digests: git ? digest_all(git) : {}, pinned: git ? pinned(git) : {})
+          end
+
+          # @param seen [Structure]
+          # @return [Listing] empty where there is no repo to ask
+          def listing(seen)
+            return Listing.new(gitlinks: [], nested: [], ignores: {}) unless seen.git
+
+            git = GitDir.new(root: @root)
+            files = git.files
+            ignores = files.select { |path| File.basename(path) == IGNORE_FILE }
+            Listing.new(gitlinks: git.gitlinks, nested: files.select { |path| path.end_with?("/") },
+                        ignores: ignores.to_h { |path| [path, digest(File.join(@root, path))] })
+          end
+
+          private
+
+          def digest_all(git)
+            (WATCHED + [ALTERNATES]).each_with_object({}) { |name, found| walk(git, name, found) }
+          end
+
+          def walk(git, name, found)
+            path = File.join(git, name)
+            return unless File.symlink?(path) || File.exist?(path)
+
+            found[name] = digest(path)
+            return unless WALKED.include?(name.split("/").first) && File.directory?(path) && !File.symlink?(path)
+
+            Dir.children(path).each { walk(git, File.join(name, _1), found) }
+          end
+
+          def digest(path)
+            return "link:#{File.readlink(path)}" if File.symlink?(path)
+            return "dir" if File.directory?(path)
+
+            File.file?(path) ? Digest::SHA256.file(path).hexdigest : "other"
+          rescue SystemCallError
+            "unreadable"
+          end
+
+          # HEAD is rewritten by every checkout, so only its presence is pinned; objects is never renamed.
+          def pinned(git)
+            objects = File.join(git, "objects")
+            { "HEAD" => File.file?(File.join(git, "HEAD")),
+              "objects" => (File.stat(objects).ino if File.directory?(objects)) }
+          end
+        end
       end
 
       # The caller's read-write binds, each shown on the host once the command exits.
@@ -301,6 +524,14 @@ module Lain
         # @param env [Hash]
         # @return [Wrapped] the argv unchanged, the env scrubbed
         def self.wrap(argv, env:, **) = Wrapped.new(argv:, env: Exec.child_env(env))
+
+        # @return [Audit::Null] nothing is bound, so there is nothing to audit
+        def self.audit(_cwd) = Audit::Null
+
+        # @return [Object] what the block returned
+        def self.audited(_cwd)
+          yield
+        end
 
         # @return [Boolean] always false
         def self.confined? = false

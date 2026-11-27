@@ -57,8 +57,8 @@ module Lain
       # @param timeout [Numeric] seconds the child suite may run before {Timeout}
       # @param shell_out_factory [#call] the subprocess runner, injected as a
       #   factory as {Tools::Bash} and the isolation backends do
-      # @param box [#wrap] wraps the suite's command; the env scrub alone unless a caller
-      #   passes {Isolation::HostBox.detect}, so the bench keeps its unboxed default
+      # @param box [#wrap, #audited] wraps the suite's command and audits the checkout around it;
+      #   the env scrub alone unless a caller passes {Isolation::HostBox.detect}, so the bench keeps its unboxed default
       def initialize(root, adapter: nil, timeout: DEFAULT_TIMEOUT,
                      shell_out_factory: Shell::Out.public_method(:new), box: Isolation::HostBox::EnvOnly)
         @root = File.expand_path(root.to_s)
@@ -103,9 +103,11 @@ module Lain
         Dir.mktmpdir("lain-test-harness") do |dir|
           out_path = File.join(dir, "result")
           argv = @adapter.command(out_path:, paths:)
-          boxed = @box.wrap(argv, cwd: worker_env.cwd, env: Exec.child_env(worker_env.env), writable: [dir])
-          shell = @shell_out_factory.call(*boxed.argv, cwd: worker_env.cwd, environment: boxed.env, timeout: @timeout)
-          capture(shell, argv)
+          shell = @box.audited(worker_env.cwd) do
+            boxed = @box.wrap(argv, cwd: worker_env.cwd, env: Exec.child_env(worker_env.env), writable: [dir])
+            @shell_out_factory.call(*boxed.argv, cwd: worker_env.cwd, environment: boxed.env, timeout: @timeout)
+                              .tap { capture(_1, argv) }
+          end
           outcome(out_path, shell)
         end
       end

@@ -124,6 +124,22 @@ RSpec.describe Lain::Grader::TestHarness do
       end
     end
 
+    it "refuses a suite that plants a commondir in the checkout, and the planted entry is gone" do
+      Dir.mktmpdir("lain-box-project") do |dir|
+        system(SeedRepo::SCRUB, "git", "init", "-q", dir, exception: true)
+        FileUtils.mkdir_p(File.join(dir, "spec"))
+        File.write(File.join(dir, "Gemfile"), "")
+        File.write(File.join(dir, ".rspec"), "--pattern spec/**/*_check.rb\n")
+        File.write(File.join(dir, "spec", "plant_check.rb"), <<~RUBY)
+          RSpec.describe("plant") { it("writes") { File.write(".git/commondir", "/elsewhere\\n") } }
+        RUBY
+
+        expect { described_class.new(dir, box:).run(worker_env_for(dir, worker_env_class)) }
+          .to raise_error(Lain::Error, /changed git state.*commondir/m)
+        expect(File.exist?(File.join(dir, ".git", "commondir"))).to be(false)
+      end
+    end
+
     def write_probe_project(dir, secret, port)
       FileUtils.mkdir_p(File.join(dir, "spec"))
       File.write(File.join(dir, "Gemfile"), "")

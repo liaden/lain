@@ -30,6 +30,8 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       def confined? = true
 
       def wrap(argv, env:, **) = Lain::Isolation::HostBox::Wrapped.new(argv:, env:)
+
+      def audited(_cwd, **) = yield
     end.new
   end
   let(:suite_lock) { File.join(paths.state_home, "locks", "suite.lock") }
@@ -218,6 +220,26 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
         .to match([:failed, [], /Network is unreachable/])
     ensure
       FileUtils.rm_f(secret)
+    end
+
+    it "refuses a command that plants a commondir, and the planted entry is gone" do
+      system(SeedRepo::SCRUB, "git", "init", "-q", checkout, exception: true)
+      planted = File.join(checkout, ".git", "commondir")
+
+      expect { verifier(["sh", "-c", "echo X > .git/commondir"]).call(candidate) }
+        .to raise_error(Lain::Error, /changed git state.*commondir/m)
+      expect(File.exist?(planted)).to be(false)
+    end
+
+    it "refuses a command that leaves a repo it made undeletable in its TMPDIR" do
+      system(SeedRepo::SCRUB, "git", "init", "-q", checkout, exception: true)
+      script = 'cd "$TMPDIR" && git init -q hid && touch hid/x && chmod -R 555 hid'
+
+      expect do
+        verifier(["sh", "-c", script]).call(candidate)
+      end.to raise_error(Lain::Error, %r{nested repo .*hid/ was added})
+    ensure
+      Dir.glob(File.join(checkout, "tmp", "*", "hid")).each { FileUtils.chmod_R("u+w", _1) }
     end
 
     it "lets the command hard-link from the checkout into its TMPDIR" do

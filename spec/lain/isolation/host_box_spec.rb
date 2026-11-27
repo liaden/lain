@@ -191,6 +191,294 @@ RSpec.describe Lain::Isolation::HostBox do
     end
   end
 
+  describe "#audit" do
+    let(:git_env) do
+      { "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1", "GIT_AUTHOR_NAME" => "a",
+        "GIT_AUTHOR_EMAIL" => "a@b.invalid", "GIT_COMMITTER_NAME" => "a", "GIT_COMMITTER_EMAIL" => "a@b.invalid",
+        "GIT_INDEX_FILE" => nil, "GIT_DIR" => nil, "GIT_WORK_TREE" => nil }
+    end
+    let(:box) do
+      described_class.new(bwrap: "/usr/bin/bwrap", overlay: false, env: { "HOME" => @dir, "PATH" => "/usr/bin" })
+    end
+    let(:plain) do
+      File.join(@dir, "plain").tap do |dir|
+        git("git init -q #{dir} && cd #{dir} && echo x > f && git add f && git commit -qm s")
+      end
+    end
+
+    def git(script, dir = @dir)
+      out, status = Open3.capture2e(git_env, "sh", "-c", script, chdir: dir)
+      raise "#{script}: #{out}" unless status.success?
+    end
+
+    # @return [Array<Boolean, String>] whether the audit refused, and what it said
+    def refusal(dir)
+      audit = box.audit(dir)
+      yield
+      audit.verify!
+      [false, ""]
+    rescue Lain::Error => e
+      [true, e.message]
+    end
+
+    it "accepts a run that only used git" do
+      expect(refusal(plain) { git("echo y > g && git add g && git commit -qm g", plain) }).to eq([false, ""])
+    end
+
+    %w[commondir config.worktree modules hooks].each do |name|
+      it "refuses a #{name} the box created in a plain checkout" do
+        FileUtils.rm_rf(File.join(plain, ".git", name))
+
+        expect(refusal(plain) { FileUtils.touch(File.join(plain, ".git", name)) }).to match([true, /#{name}/])
+      end
+    end
+
+    it "refuses a worktrees entry the box created" do
+      FileUtils.rm_rf(File.join(plain, ".git", "worktrees"))
+
+      expect(refusal(plain) do
+        FileUtils.mkdir_p(File.join(plain, ".git", "worktrees", "x"))
+      end).to match([true, /worktrees/])
+    end
+
+    it "refuses an alternates file the box created" do
+      expect(refusal(plain) { File.write(File.join(plain, ".git", "objects", "info", "alternates"), "/x\n") })
+        .to match([true, /alternates/])
+    end
+
+    it "refuses a new file in info" do
+      expect(refusal(plain) { File.write(File.join(plain, ".git", "info", "attributes"), "* filter=x\n") })
+        .to match([true, /info/])
+    end
+
+    it "refuses a moved HEAD" do
+      expect(refusal(plain) { File.rename(File.join(plain, ".git", "HEAD"), File.join(plain, ".git", "HEAD.old")) })
+        .to match([true, /HEAD/])
+    end
+
+    it "refuses a replaced objects dir" do
+      expect(refusal(plain) do
+        File.rename(File.join(plain, ".git", "objects"), File.join(plain, ".git", "objects.old"))
+      end)
+        .to match([true, /objects/])
+    end
+
+    it "refuses a gitlink the box added to the index" do
+      git("git init -q sub && cd sub && echo x > f && git add f && git commit -qm s", plain)
+
+      expect(refusal(plain) { git("git add sub", plain) }).to match([true, /sub/])
+    end
+
+    it "refuses a nested repo the box added without staging it" do
+      expect(refusal(plain) { git("git init -q nested", plain) }).to match([true, /nested/])
+    end
+
+    it "refuses before running git when the box planted a commondir, so a planted fsmonitor never runs" do
+      marker = File.join(@dir, "ran")
+      other = File.join(@dir, "other").tap { git("git init -q #{_1}") }
+      git("git config core.fsmonitor 'touch #{marker}; echo'", other)
+
+      expect(refusal(plain) { File.write(File.join(plain, ".git", "commondir"), "#{other}/.git\n") })
+        .to match([true, /commondir/])
+      expect(File.exist?(marker)).to be(false)
+    end
+
+    it "refuses a commondir created in a linked worktree's own dir" do
+      git("git worktree add -q #{File.join(@dir, "wt")}", plain)
+      wt = File.join(@dir, "wt")
+      own = File.read(File.join(wt, ".git")).delete_prefix("gitdir: ").strip
+      FileUtils.rm_f(File.join(own, "config.worktree"))
+
+      expect(refusal(wt) { FileUtils.touch(File.join(own, "config.worktree")) }).to match([true, /config.worktree/])
+    end
+
+    describe "an entry that already existed" do
+      let(:wt) { File.join(@dir, "wt") }
+      let(:wt_dir) { File.join(plain, ".git", "worktrees", "wt") }
+
+      before { git("git worktree add -q #{wt}", plain) }
+
+      it "refuses a worktree's commondir the box rewrote, and quarantines it" do
+        planted = File.join(wt_dir, "commondir")
+
+        expect(refusal(plain) do
+          File.write(planted, "#{@dir}/elsewhere\n")
+        end).to match([true, /commondir was rewritten/])
+        expect(File.exist?(planted)).to be(false)
+      end
+
+      it "refuses a new config.worktree inside a worktrees entry that already exists" do
+        expect(refusal(plain) { File.write(File.join(wt_dir, "config.worktree"), "[core]\n") })
+          .to match([true, %r{worktrees/wt/config.worktree was created}])
+      end
+
+      it "refuses an alternates file the box rewrote" do
+        File.write(File.join(plain, ".git", "objects", "info", "alternates"), "/dev/null\n")
+
+        expect(refusal(plain) { File.write(File.join(plain, ".git", "objects", "info", "alternates"), "/evil\n") })
+          .to match([true, /alternates was rewritten/])
+      end
+
+      it "refuses an info/exclude the box rewrote" do
+        expect(refusal(plain) { File.write(File.join(plain, ".git", "info", "exclude"), "hid/\n") })
+          .to match([true, %r{info/exclude was rewritten}])
+      end
+
+      it "refuses a new worktrees entry while worktrees exists" do
+        expect(refusal(plain) { FileUtils.mkdir_p(File.join(plain, ".git", "worktrees", "other")) })
+          .to match([true, %r{worktrees/other was created}])
+      end
+
+      it "refuses a dangling symlink planted as config.worktree, and moves the link itself out" do
+        link = File.join(plain, ".git", "config.worktree")
+
+        expect(refusal(plain) do
+          File.symlink("/nonexistent/cfg", link)
+        end).to match([true, /config.worktree was created/])
+        expect(File.symlink?(link)).to be(false)
+      end
+
+      it "refuses a symlink that was there at launch and now points elsewhere" do
+        link = File.join(plain, ".git", "config.worktree")
+        File.symlink("/nonexistent/a", link)
+
+        expect(refusal(plain) do
+          FileUtils.ln_sf("/nonexistent/b", link)
+        end).to match([true, /config.worktree was rewritten/])
+      end
+
+      it "refuses a config the box created where there was none" do
+        FileUtils.rm_f(File.join(plain, ".git", "config"))
+
+        expect(refusal(plain) { File.write(File.join(plain, ".git", "config"), "[core]\n") })
+          .to match([true, %r{\.git/config was created}])
+      end
+
+      it "refuses a rebase-merge dir the box made, whose todo could carry an exec line" do
+        expect(refusal(plain) do
+          FileUtils.mkdir_p(File.join(plain, ".git", "rebase-merge"))
+          File.write(File.join(plain, ".git", "rebase-merge", "git-rebase-todo"), "exec touch pwned\n")
+        end).to match([true, /rebase-merge was created/])
+      end
+
+      it "refuses a sequencer dir the box made" do
+        expect(refusal(plain) { FileUtils.mkdir_p(File.join(plain, ".git", "sequencer")) })
+          .to match([true, /sequencer was created/])
+      end
+
+      it "still names what it saw when the index is too broken to list" do
+        _, message = refusal(plain) do
+          File.write(File.join(plain, ".git", "commondir"), "#{@dir}/elsewhere\n")
+          File.write(File.join(plain, ".git", "index"), "junk")
+        end
+
+        expect(message).to match(/commondir was created.*could not list/m)
+      end
+
+      it "says so when it cannot move a nested repo's .git out of a dir the box made read-only" do
+        _, message = refusal(plain) { git("git init -q hid && touch hid/x && chmod -R 555 hid", plain) }
+
+        expect(message).to match(%r{nested repo hid/ was added.*could not be moved}m)
+      ensure
+        FileUtils.chmod_R("u+w", File.join(plain, "hid"))
+      end
+    end
+
+    it "refuses a gitdir file the box created" do
+      expect(refusal(plain) do
+        File.write(File.join(plain, ".git", "gitdir"), "/x\n")
+      end).to match([true, /gitdir was created/])
+    end
+
+    it "refuses an objects dir swapped for a new one" do
+      git_dir = File.join(plain, ".git")
+
+      expect(refusal(plain) do
+        File.rename(File.join(git_dir, "objects"), File.join(git_dir, "objects.old"))
+        FileUtils.mkdir(File.join(git_dir, "objects"))
+      end).to match([true, /objects was moved/])
+    end
+
+    it "refuses a nested repo hidden by a .gitignore the box edited" do
+      expect(refusal(plain) { git("echo hid/ >> .gitignore && mkdir hid && git init -q hid", plain) })
+        .to match([true, /\.gitignore/])
+    end
+
+    it "refuses a nested repo hidden by an info/exclude the box edited" do
+      expect(refusal(plain) { git("echo hid/ >> .git/info/exclude && mkdir hid && git init -q hid", plain) })
+        .to match([true, %r{info/exclude was rewritten}])
+    end
+
+    it "quarantines a repo the box made where there was none" do
+      bare = File.join(@dir, "bare").tap { FileUtils.mkdir_p(_1) }
+
+      expect([refusal(bare) { git("git init -q", bare) }, File.exist?(File.join(bare, ".git"))])
+        .to match([[true, /\.git appeared.*quarantined/m], false])
+    end
+
+    describe "leaving the repo safe" do
+      let(:marker) { File.join(@dir, "ran") }
+      let(:other) do
+        File.join(@dir, "other").tap do |dir|
+          git("git init -q #{dir}")
+          git("git config core.fsmonitor 'touch #{marker}; echo'", dir)
+        end
+      end
+
+      it "moves a planted commondir out, names it and its quarantine, and no planted fsmonitor starts" do
+        planted = File.join(plain, ".git", "commondir")
+        _, message = refusal(plain) { File.write(planted, "#{other}/.git\n") }
+        git("git status", plain)
+
+        expect([File.exist?(planted), File.exist?(marker), message]).to match([false, false, /commondir.*quarantine/m])
+        expect(Dir.glob(File.join(@dir, ".local", "state", "lain", "quarantine", "*", "*commondir*"))).not_to be_empty
+      end
+
+      it "moves the .git of a nested repo the box added out of the tree" do
+        refusal(plain) { git("git init -q nested", plain) }
+
+        expect([File.exist?(File.join(plain, "nested", ".git")), File.directory?(File.join(plain, "nested"))])
+          .to eq([false, true])
+      end
+
+      it "leaves an added gitlink in the index and says so" do
+        git("git init -q sub && cd sub && echo x > f && git add f && git commit -qm s", plain)
+        _, message = refusal(plain) { git("git add sub", plain) }
+        listed, = Open3.capture2e(git_env, "sh", "-c", "git ls-files -s", chdir: plain)
+
+        expect([listed, message]).to match([/^160000 .*\tsub$/, /gitlink sub.*left in the index/])
+      end
+
+      it "audits a run that raised" do
+        expect do
+          box.audited(plain) do
+            File.write(File.join(plain, ".git", "commondir"), "#{other}/.git\n")
+            raise "the command crashed"
+          end
+        end.to raise_error(Lain::Error, /commondir/)
+      end
+
+      it "hands back what the block returns when the run was clean" do
+        expect(box.audited(plain) { :ran }).to eq(:ran)
+      end
+    end
+
+    it "does not look inside an ignored tree for nested repos" do
+      File.write(File.join(plain, ".gitignore"), "target/\n")
+      git("git add .gitignore && git commit -qm i", plain)
+
+      expect(refusal(plain) { git("mkdir target && git init -q target/deep", plain) }).to eq([false, ""])
+    end
+
+    it "runs a block unaudited when there is no confined box" do
+      expect(described_class::EnvOnly.audited(plain) { :ran }).to eq(:ran)
+    end
+
+    it "does nothing when there is no confined box" do
+      expect(described_class::EnvOnly.audit(plain).verify!).to be_nil
+    end
+  end
+
   describe "a real box", :seam do
     subject(:box) { described_class.detect }
 

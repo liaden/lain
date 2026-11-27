@@ -23,7 +23,8 @@ module Lain
         #   line, and stops one a dead holder left
         # @param notice [#call] told, in words, who holds the suite lock when the wait for it runs long, and
         #   what the box does not block where it cannot be made
-        # @param box [HostBox, HostBox::EnvOnly] wraps the suite's argv and env
+        # @param box [HostBox, HostBox::EnvOnly] wraps the suite's argv and env, and audits the checkout's git
+        #   state around the run
         def initialize(argv, timeout:, lock:, shell_out_factory:, stale_group: StaleGroup.new,
                        notice: ParentLock::Silent, box: HostBox.detect)
           @argv = argv
@@ -49,7 +50,11 @@ module Lain
         private
 
         def attempted(candidate, checkout, note)
-          within_own_tmp(checkout, candidate.sha) { |tmp| run(candidate, checkout, tmp, note) }
+          @box.audited(checkout) do
+            within_own_tmp(checkout, candidate.sha) do |tmp|
+              run(candidate, checkout, tmp, note)
+            end
+          end
         rescue SystemCallError => e
           verification(candidate, :failed, "#{@spelt} could not run: #{e.message}")
         end

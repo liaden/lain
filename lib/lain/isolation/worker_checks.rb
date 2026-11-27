@@ -83,7 +83,8 @@ module Lain
       #   linted; empty lints every changed file
       # @param retries [Integer] how many times a failing worker is asked to fix it
       # @param shell_out_factory [#call] builds the subprocess runner
-      # @param box [#wrap] wraps each command; {HostBox.detect} unless a caller says otherwise
+      # @param box [#wrap, #audited] wraps each command and audits the checkout's git state around it;
+      #   {HostBox.detect} unless a caller says otherwise
       # @raise [ArgumentError] for a negative retries
       def initialize(base:, layout:, check:, lint:, lint_files:, retries:,
                      shell_out_factory: Shell::Out.public_method(:new), box: HostBox.detect)
@@ -263,9 +264,11 @@ module Lain
         #
         # @return [Failure, nil] nil when the command passed
         def run(argv)
-          shell = Dir.mktmpdir("lain-checks-", @dir) do |scratch|
-            boxed = @box.wrap(argv, cwd: @dir, env: Exec.child_env(GitEnv::SCRUB.merge("TMPDIR" => scratch)))
-            spawn(*boxed.argv, environment: boxed.env)
+          shell = @box.audited(@dir) do
+            Dir.mktmpdir("lain-checks-", @dir) do |scratch|
+              boxed = @box.wrap(argv, cwd: @dir, env: Exec.child_env(GitEnv::SCRUB.merge("TMPDIR" => scratch)))
+              spawn(*boxed.argv, environment: boxed.env)
+            end
           end
           sweep(untracked)
           Failure.new(argv:, status: shell.exitstatus, output: tail(shell)) unless Shell::Out.ok?(shell)

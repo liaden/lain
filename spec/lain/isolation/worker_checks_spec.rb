@@ -432,5 +432,36 @@ RSpec.describe Lain::Isolation::WorkerChecks, :seam do
       expect(result.detail).to include("made.txt")
       expect(File.exist?(File.join(tree, "made.txt"))).to be(false)
     end
+
+    describe "a check that leaves a repo it made undeletable in its scratch dir" do
+      let(:check) { runner("rspec", 'cd "$TMPDIR" && git init -q hid && touch hid/x && chmod -R 555 hid') }
+
+      it "is refused, since the scratch dir is gone before the audit and the repo is not" do
+        skip "bwrap cannot make a user namespace here" unless box.confined?
+        break_foo
+
+        result = run_checks
+
+        expect([result.outcome, result.detail]).to match([:failed, %r{nested repo .*hid/ was added}])
+      ensure
+        Dir.glob(File.join(tree, "lain-checks-*", "hid")).each { FileUtils.chmod_R("u+w", _1) }
+      end
+    end
+
+    describe "a check that plants a git entry" do
+      let(:check) do
+        runner("rspec", "if [ -d .git ]; then echo X > .git/commondir; " \
+                        "else echo X > \"$(sed 's/^gitdir: //' .git)/config.worktree\"; fi")
+      end
+
+      it "is refused, so the planted entry never reaches the human's next git run" do
+        skip "bwrap cannot make a user namespace here" unless box.confined?
+        break_foo
+
+        result = run_checks
+
+        expect([result.outcome, result.detail]).to match([:failed, /changed git state.*(commondir|config\.worktree)/m])
+      end
+    end
   end
 end
