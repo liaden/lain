@@ -133,6 +133,23 @@ RSpec.describe Lain::Approval::Judgement, :seam do
         .to eq([false, false])
     end
 
+    it "is weighed in a worktree whose pointer ends in a CRLF" do
+      worktree = File.join(@base, "wt")
+      SeedRepo.git(root, "worktree", "add", "-q", "--detach", worktree)
+      pointer = File.join(worktree, ".git")
+      File.binwrite(pointer, File.binread(pointer).chomp << "\r\n")
+
+      expect(reasons(["git log -p"], masks: masking, at: worktree).values).to eq([false])
+    end
+
+    it "names the git store in a worktree whose pointer is no pointer" do
+      worktree = File.join(@base, "wt")
+      SeedRepo.git(root, "worktree", "add", "-q", "--detach", worktree)
+      File.write(File.join(worktree, ".git"), "gitdir:#{File.join(root, ".git", "worktrees", "wt")}\n")
+
+      expect(reasons(["git log -p"], masks: masking, at: worktree).values).to eq([:git_store])
+    end
+
     it "names the git store when nothing masks the output" do
       expect(judged("git log")).to eq(described_class::Unweighable.new(reason: :git_store))
     end

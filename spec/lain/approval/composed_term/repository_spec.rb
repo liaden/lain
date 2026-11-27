@@ -113,6 +113,29 @@ RSpec.describe Lain::Approval::ComposedTerm::Repository, :seam do
       end
     end
 
+    it "reads the config a linked worktree shares through a pointer ending in a CRLF" do
+      in_tree do |dir|
+        common = git_repo(File.join(dir, "main"), config: "[core]\n\tfsmonitor = id\n")
+        write(File.join(common, ".git", "worktrees", "wt", "commondir"), "../..\n")
+        root = File.join(dir, "wt")
+        File.binwrite(File.join(root, ".git").tap { FileUtils.mkdir_p(root) },
+                      "gitdir: #{common}/.git/worktrees/wt\r\n")
+
+        expect(described_class.quiet?(root)).to be(false)
+      end
+    end
+
+    it "does not trust a repository whose pointer is no pointer, nor look past it for another" do
+      in_tree do |dir|
+        outer = git_repo(File.join(dir, "outer"))
+        root = File.join(outer, "inner")
+        write(File.join(root, ".git"), "gitdir:#{outer}/.git\n")
+
+        expect(described_class.quiet?(outer)).to be(true)
+        expect(described_class.quiet?(root)).to be(false)
+      end
+    end
+
     # git takes a directory holding a HEAD for a repository itself, before it
     # looks further up; the plain repository above must not answer for it.
     it "reads the config of a directory git takes for a repository, not the plain one above it" do

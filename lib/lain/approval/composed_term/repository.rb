@@ -18,7 +18,8 @@ module Lain
       module Repository
         MARKER = ".git"
         HEAD = "HEAD"
-        POINTER = /\Agitdir: (.+)$/
+        # A `.git` file that names no git dir: not trusted, and no repository above it answers for it.
+        UNREADABLE = :unreadable
         # Sections and keys whose value is a program to run, a file to include,
         # or a working tree elsewhere; matched case-insensitively, as git does.
         # A partial clone fetches a missing object on read, so what a fetch runs
@@ -69,21 +70,23 @@ module Lain
         # @return [Boolean]
         def self.quiet?(directory)
           found = Pathname.new(directory).ascend.lazy.filter_map { |dir| dirs_at(dir) }.first
-          found.nil? || plain?(*found)
+          found.nil? || (found != UNREADABLE && plain?(*found))
         end
 
         # git takes a directory holding a HEAD for a repository itself, with no
         # working tree of its own.
         def self.dirs_at(dir)
           marker = dir.join(MARKER)
-          return [*pointed(marker), dir] if marker.file?
+          return pointed(marker)&.push(dir) || UNREADABLE if marker.file?
           return [marker, marker, dir] if marker.directory?
 
           [dir, dir, nil] if dir.join(HEAD).exist?
         end
 
         def self.pointed(marker)
-          gitdir = marker.dirname.join(File.read(marker)[POINTER, 1].to_s.strip)
+          gitdir = Isolation::GitPointer.target(marker)&.then { Pathname.new(_1) }
+          return unless gitdir
+
           common = gitdir.join("commondir")
           [gitdir, common.file? ? gitdir.join(File.read(common).strip) : gitdir]
         end
@@ -123,6 +126,8 @@ module Lain
           return false if marker.symlink? || !marker.file?
 
           gitdir, = pointed(marker)
+          return false unless gitdir
+
           under?(gitdir, modules) && absorbed?(checkout, modules)
         end
 

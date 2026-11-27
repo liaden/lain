@@ -289,11 +289,10 @@ module Lain
         end
 
         def pointed(marker)
-          gitdir = File.read(marker)[/\Agitdir: (.+)$/, 1]
-          gitdir &&= File.expand_path(gitdir, File.dirname(marker))
-          common = gitdir && File.join(gitdir, "commondir")
+          gitdir = Isolation::GitPointer.target(marker)
           return unless gitdir
 
+          common = File.join(gitdir, "commondir")
           File.realpath(File.file?(common) ? File.expand_path(File.read(common).strip, gitdir) : gitdir)
         end
       end
