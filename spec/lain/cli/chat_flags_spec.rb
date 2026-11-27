@@ -72,7 +72,7 @@ module ChatFlags
                 upstream: %w[gateway], port: %w[gateway], log: %w[gateway],
                 json: [[Lain::CLI::Queue, "here"], [Lain::CLI::Queue, "local"], *QUEUE_PRS],
                 all: QUEUE_PRS, matches: QUEUE_PRS, critique: [[Lain::CLI::Queue, "open"]],
-                force: [[Lain::CLI::DaemonCommand, "restart"]] }.freeze
+                force: [[Lain::CLI::DaemonCommand, "restart"]], if_friction: %w[improve] }.freeze
 
   # Option reads whose key is not a literal, pinned with their reason. A
   # dynamic read is a hole in this guard -- the key cannot be resolved from the

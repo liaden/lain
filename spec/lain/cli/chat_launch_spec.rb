@@ -87,6 +87,27 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
   end
 
+  describe "the launch-time improve pass" do
+    it "asks the schedule for the project's root once, beside the reap" do
+      improve = spy("improve_schedule")
+      roots = []
+      factory = lambda do |root:|
+        roots << root
+        improve
+      end
+      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      allow(wiring).to receive(:run)
+      project = throwaway_project(Dir.tmpdir)
+
+      launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
+                                 gc_schedule_factory: ->(**) { -> {} },
+                                 improve_schedule_factory: factory).call { |_notice| nil }
+
+      expect(roots).to eq([project.root])
+      expect(improve).to have_received(:call).once
+    end
+  end
+
   describe "#chronicle" do
     it "defaults a bare instance to the Null chronicle" do
       expect(launch.chronicle).to be_a(Lain::CLI::Chronicle::Null)

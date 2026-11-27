@@ -9,8 +9,8 @@ require "pathname"
 RSpec.describe "docs/users/configuration.md examples" do
   doc = Pathname.new(File.expand_path("..", __dir__)).join("docs/users/configuration.md").read
   section = doc
-  theme = section[/^### theme\n(.*?)(?=^\#{2,3} |\z)/m, 1].to_s
-  user_blocks = theme.scan(/^```ruby\n(.*?)^```$/m).flatten
+  user_sections = %w[theme improve].map { |name| section[/^### #{name}\n(.*?)(?=^\#{2,3} |\z)/m, 1].to_s }
+  user_blocks = user_sections.flat_map { |text| text.scan(/^```ruby\n(.*?)^```$/m).flatten }
   blocks = section.scan(/^```ruby\n(.*?)^```$/m).flatten - user_blocks
 
   it "finds the section and some examples in it" do
@@ -23,7 +23,7 @@ RSpec.describe "docs/users/configuration.md examples" do
     end
   end
 
-  it "finds an example in the theme subsection" do
+  it "finds an example in the user-only subsections" do
     expect(user_blocks).not_to be_empty
   end
 
@@ -47,6 +47,11 @@ RSpec.describe "docs/users/configuration.md examples" do
   it "counts every project verb and documents roles in its own section" do
     expect(doc).to include("with #{Lain::Config::Builder::VERBS.size} verbs")
     expect(doc).to match(/^### roles$/)
+  end
+
+  it "lists every user verb in the user-config table" do
+    rows = doc.scan(/^\| \[`(\w+)`\]\(#\w+\) \|.*\| (?:user|project and user) \|$/).flatten.map(&:to_sym)
+    expect(rows).to include(*Lain::Config::Builder::USER_VERBS)
   end
 
   it "names the user-level trust command" do

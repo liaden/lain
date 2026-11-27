@@ -465,6 +465,7 @@ mark, as it can for a project today. Any changed byte asks again.
 | [`theme`](#theme) | The styles the terminal paints with. | user |
 | [`attention`](#attention) | How long an agent waits before lain notifies you. | user |
 | [`remote`](#remote) | The phone's approval surface. | user |
+| [`improve`](#improve) | Whether a launch reviews the last session when it showed friction. | user |
 | [`roles`](#roles) | The model each role's children run under. | project and user |
 | [`middleware`](#middleware) | Your own code, run around what lain does. | project and user |
 | [`github`](#github) | The GitHub account and the review queue's filters. | project and user |
@@ -524,6 +525,22 @@ only, after `lain trust --user`: how long to wait before interrupting belongs to
 project's `.lain/config.rb` that says `attention` is refused naming the file, the line and the user's config.rb.
 The value is a number of seconds, 0 or more, and defaults to 30. A negative or non-numeric value, or an unknown
 key, is refused by name.
+
+### improve
+
+`improve auto: false` stops the detached `lain improve` pass that a launch starts. With it left on, a
+`lain chat` or `lain up` launch looks at the project's last closed session and, when it showed 2 or more
+friction signals, starts one pass over it in the background, at most once a day and never twice for one
+session. A session with fewer signals costs nothing but a short-lived process: the daily stamp renews whenever a
+child is started, even one that then skips, so a session with friction that closes later that day waits for the next day. It is a verb of the user's `$XDG_CONFIG_HOME/lain/config.rb`
+only, after `lain trust --user`: whether a model runs in the background is the person's call, so a project's
+`.lain/config.rb` that says `improve` is refused naming the user's config.rb. `auto` is `true` or `false`; any
+other value or key is refused by name.
+
+```ruby
+# ~/.config/lain/config.rb
+improve auto: false
+```
 
 ### remote
 

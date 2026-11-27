@@ -17,8 +17,8 @@ module Lain
   # crashing three call frames deep.
   #
   # The user's `$XDG_CONFIG_HOME/lain/config.rb` is read by {.middleware},
-  # {.keys}, {.theme}, {.attention}, {.roles} and {.github}, under its own trust, and may declare
-  # nothing but middleware, keys, theme, attention, roles and github.
+  # {.keys}, {.theme}, {.attention}, {.roles}, {.github} and {.improve_auto?}, under its own trust, and may
+  # declare nothing but middleware, keys, theme, attention, roles, github and improve.
   class Config
     # The evaluated file, memoised on its path and trusted bytes: a `lain chat`
     # startup asks the readers below for one file, and an edit is new
@@ -148,6 +148,15 @@ module Lain
       built = user(paths)
       { relay: built.remote_relay, ntfy: built.remote_ntfy }
     end
+
+    # Whether a launch may start the detached improve pass over the last session. Only the user's config.rb may
+    # turn it off.
+    #
+    # @param paths [Paths] where the user's config.rb lives
+    # @return [Boolean] true when the file or the verb is absent
+    # @raise [Project::Trust::Untrusted] as {.load}
+    # @raise [Refusal] naming the user's file and line
+    def self.improve_auto?(paths:) = user(paths).improve.auto
 
     # Whether the user's config.rb has a `github` verb that sets any key, even to its default.
     # A bare `github` with no keys reads the same as no verb.

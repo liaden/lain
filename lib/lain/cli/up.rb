@@ -1279,7 +1279,7 @@ module Lain
       # `chat_preflight:` is injected for a reason a spec cannot get around: the
       # real one SPAWNS the launching binary, which under rspec is rspec. A
       # group driving real tmux hands in a no-op so it keeps measuring tmux.
-      # `gc_schedule:` spawns the launching binary too, and declines to when
+      # `gc_schedule:` and `improve_schedule:` spawn the launching binary too, and decline to when
       # that binary is not lain.
       #
       # `host:` defaults to tmux rather than to `Host.for`: only `.from_options`
@@ -1294,6 +1294,7 @@ module Lain
                      chat_preflight: ChatPreflight.new(run: preflight_run, cwd:),
                      binaries: Binaries.new,
                      gc_schedule: GcSchedule.for(cwd:, paths:),
+                     improve_schedule: ImproveSchedule.for(cwd:, paths:),
                      host: TmuxHost.new(session:, socket:, cwd:, shell_out_factory:))
         @session = session
         @host = host
@@ -1307,6 +1308,7 @@ module Lain
         @binaries = binaries
         @chat_preflight = chat_preflight
         @gc_schedule = gc_schedule
+        @improve_schedule = improve_schedule
       end
 
       # @param env [Hash{String=>String}] the launching process's environment
@@ -1319,6 +1321,7 @@ module Lain
         @warnings = []
         @host.require_usable
         @gc_schedule.call
+        @improve_schedule.call
         created = !(@host.reattach? && reattach_session)
         create_session if created
         @warnings.concat(@host.configure(@hud))

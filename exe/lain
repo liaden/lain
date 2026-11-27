@@ -400,8 +400,12 @@ class LainCLI < Thor
 
   desc "improve SESSION", "Harness-improver pass: record what would make lain itself better, into the dogfood queue"
   Lain::CLI::Exe::JournalPassFlags.declare(self, dry_run: "Report what would spawn, no provider, no API key")
+  method_option :if_friction, type: :boolean, desc: "Do nothing unless the session closed with friction signals"
   def improve(selector)
-    render { journal_pass(Lain::CLI::Improve.from_options(options, selector:, profile: Lain::CLI::Exe::ModelFlags.profile(options))) }
+    render(newline: !options[:if_friction]) do
+      journal_pass(Lain::CLI::Improve.from_options(options, selector:,
+                                                            profile: Lain::CLI::Exe::ModelFlags.profile(options)))
+    end
   end
 
   # `lain up`'s chat pre-flight, run in a fork of this already-loaded process

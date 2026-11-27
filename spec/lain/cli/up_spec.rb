@@ -1253,6 +1253,24 @@ RSpec.describe Lain::CLI::Up do
       expect(spawned.map { |argv, _options| argv.last(2) }).to eq([%w[worktrees gc]])
     end
 
+    it "runs its improve schedule on every launch, beside the reap" do
+      improve = instance_spy(Lain::CLI::ImproveSchedule)
+
+      described_class.new(session: "lain", state_path: "/irrelevant/state.json", cwd: @dir,
+                          shell_out_factory: Tmux36[tmux], gc_schedule: schedule, improve_schedule: improve).call
+
+      expect(improve).to have_received(:call).once
+    end
+
+    it "builds its improve schedule for the project its chat pane resolves too" do
+      allow(Lain::CLI::ImproveSchedule).to receive(:for).and_call_original
+
+      described_class.new(session: "lain", state_path: "/irrelevant/state.json", cwd: @dir,
+                          shell_out_factory: Tmux36[tmux])
+
+      expect(Lain::CLI::ImproveSchedule).to have_received(:for).with(cwd: @dir, paths: anything)
+    end
+
     it "builds its schedule for the project its chat pane resolves, not the raw directory" do
       allow(Lain::CLI::GcSchedule).to receive(:for).and_call_original
 

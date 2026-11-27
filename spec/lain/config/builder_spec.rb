@@ -201,7 +201,8 @@ RSpec.describe Lain::Config::Builder do
                                                        roles: Lain::Config::Roles.empty,
                                                        github: Lain::Config::Github.empty,
                                                        budget: Lain::Budget::Table.new,
-                                                       remote_relay: nil, remote_ntfy: nil)
+                                                       remote_relay: nil, remote_ntfy: nil,
+                                                       improve: Lain::Config::Improve.empty)
     end
 
     it "reads the judge's timeout from the approval table" do
@@ -495,7 +496,7 @@ RSpec.describe Lain::Config::Builder do
     it "lists only the user's verbs as known" do
       expect { build_user("\nmiddlewear { }\n") }
         .to raise_error(Lain::Config::Refusal,
-                        /:middlewear; known verbs: middleware, keys, theme, attention, github, remote, roles\z/)
+                        /:middlewear; known verbs: #{described_class::USER_VERBS.join(", ")}\z/)
     end
 
     it "builds an attention table" do
@@ -518,6 +519,32 @@ RSpec.describe Lain::Config::Builder do
     it "names the line of a key it refuses" do
       expect { build_user("\nkeys approval_cycle: \"Hyper-Q\"\n") }
         .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*Hyper-Q/)
+    end
+  end
+
+  describe "the improve verb" do
+    it "is on when the file does not declare it" do
+      expect(build("", verbs: described_class::USER_VERBS).improve.auto).to be(true)
+    end
+
+    it "turns the launch-time pass off with auto: false" do
+      expect(build("improve auto: false\n", verbs: described_class::USER_VERBS).improve.auto).to be(false)
+    end
+
+    it "refuses a value that is neither true nor false, at its line" do
+      expect { build("\nimprove auto: \"no\"\n", verbs: described_class::USER_VERBS) }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*auto must be true or false, got "no"/)
+    end
+
+    it "refuses an unknown key by name" do
+      expect { build("\nimprove autp: true\n", verbs: described_class::USER_VERBS) }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*autp/)
+    end
+
+    it "refuses the verb in a project's file, saying it belongs in the user's" do
+      expect { build("\nimprove auto: false\n", user_config: "/home/me/.config/lain/config.rb") }
+        .to raise_error(Lain::Config::Refusal,
+                        %r{config\.rb:2: .*improve belongs in the user's config\.rb, /home/me/\.config/lain/config\.rb})
     end
   end
 

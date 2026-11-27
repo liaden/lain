@@ -57,6 +57,28 @@ module Lain
       # The segment under `$XDG_STATE_HOME/lain` this pass's journals live in.
       JOURNAL_KIND = "improve"
 
+      # Signals at which a closed session is worth a model pass; one is ordinary.
+      FRICTION_THRESHOLD = 2
+
+      # What `--if-friction` hands back for a session not worth a pass: it spawns nothing and says nothing.
+      Skipped = Class.new do
+        def report = ""
+
+        def dry_report = ""
+      end.new.freeze
+
+      # @param path [String] a resolved session file
+      # @return [Boolean] whether it closed and showed enough friction for a model pass; false for a
+      #   session that cannot be read, since a pass over it would refuse the same way
+      def self.worth_a_pass?(path)
+        records = Journal.records(File.foreach(path)).to_a
+        records.any? { _1["type"] == "session_closed" } &&
+          Lain::Friction::Report.new(records, lineages: Bench::Session::Lineages.read(path)).signals.size >=
+            FRICTION_THRESHOLD
+      rescue Lain::Error
+        false
+      end
+
       # The session's {Friction::Report} beside a per-turn digest summary. A
       # pure function of the session's record -- no provider is touched -- so
       # the dry-run surface and the live spawn render the SAME scaffold, and
@@ -172,12 +194,15 @@ module Lain
       # @option options [String] :provider the model flag band's provider, which
       #   the profile was resolved from
       # @option options [String] :model the model flag band's model id
+      # @option options [Boolean] :if_friction run only for a closed session that showed friction
       # @return [Improve]
       # @raise [SessionFile::SessionNotFound] before anything else is read
       def self.from_options(options, selector:, profile: RunProfile.from_options(options), paths: Paths.new,
                             project: Project::Resolver.default_project,
                             project_dir: ProjectDir.new(root: project.root, paths:))
         path = SessionFile.resolve(selector, paths:, project:)
+        return Skipped if options[:if_friction] && !worth_a_pass?(path)
+
         mismatches = Resume::MismatchNotices.new(path:)
         resolved = profile.over(mismatches.recorded_profile)
         Backend.validated(resolved.provider)

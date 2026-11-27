@@ -1002,6 +1002,22 @@ RSpec.describe LainCLI do
     end
   end
 
+  describe "`lain improve --if-friction`" do
+    it "is a boolean flag of the improve command" do
+      expect(described_class.commands.fetch("improve").options.fetch(:if_friction).type).to eq(:boolean)
+    end
+
+    it "prints nothing at all for a session that did not earn a pass, not even a newline" do
+      Dir.mktmpdir do |dir|
+        open_session = File.join(dir, "open.ndjson")
+        File.write(open_session, %({"type":"session"}\n))
+
+        expect { described_class.start(["improve", "--if-friction", open_session], debug: true) }
+          .not_to output.to_stdout
+      end
+    end
+  end
+
   # One flag band for every command that asks a model, so a knob a chat honours
   # cannot be one another command silently drops.
   describe "the model flag band on every model-calling command" do

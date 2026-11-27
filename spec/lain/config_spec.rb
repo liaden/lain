@@ -1241,6 +1241,16 @@ RSpec.describe Lain::Config do
         .to raise_error(Lain::Config::Refusal, /#{Regexp.escape(paths.user_config)}:2: .*delay.*-1/)
     end
 
+    it "reads improve auto: false from the user's file" do
+      write_user("improve auto: false\n")
+
+      expect(described_class.improve_auto?(paths:)).to be(false)
+    end
+
+    it "has the launch-time improve pass on when the user has no config.rb" do
+      expect(described_class.improve_auto?(paths:)).to be(true)
+    end
+
     it "refuses attention in a project's config.rb" do
       write_config(root, "attention delay: 5\n", paths:)
 

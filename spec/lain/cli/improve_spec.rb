@@ -697,6 +697,43 @@ RSpec.describe Lain::CLI::Improve do
       expect(Lain::CLI::Backend).not_to have_received(:new)
     end
 
+    describe "with --if-friction" do
+      def close(path)
+        head = File.readlines(path).map { JSON.parse(_1) }.reverse.find { _1["type"] == "turn" }.fetch("digest")
+        File.open(path, "a") { _1.puts("", JSON.generate("type" => "session_closed", "head" => head)) }
+      end
+
+      def calm_session
+        header, *turns = File.foreach(fixture_path).map { |line| JSON.parse(line) }
+        toolset = Lain::Bench::Session::RecordedToolset.new(schema: header["tools"])
+        File.write(session_path, session_lines(recommitted(turns.first(2)), recorded_context(header), toolset))
+      end
+
+      it "exits quietly over a session that never closed, whatever it showed" do
+        pass = from_options({ if_friction: true })
+
+        expect([pass.report, pass.dry_report]).to eq(["", ""])
+        expect(Lain::CLI::Backend).not_to have_received(:new)
+      end
+
+      it "exits quietly over a closed session with fewer than 2 signals" do
+        calm_session
+        close(session_path)
+
+        expect(from_options({ if_friction: true }).dry_report).to eq("")
+      end
+
+      it "reviews a closed session with 2 signals" do
+        close(session_path)
+
+        expect(from_options({ if_friction: true }, profile: untyped).dry_report).to include("would review session s1")
+      end
+
+      it "reviews an open session when the flag is not given" do
+        expect(from_options({}, profile: untyped).dry_report).to include("would review session s1")
+      end
+    end
+
     it "reads the scaffold from the file it resolved, not from a second resolution" do
       pass = from_options({ provider: "anthropic" })
       File.write(File.join(@session_dir, "s1"), "a file the selector would now resolve to first\n")
