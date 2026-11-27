@@ -271,7 +271,9 @@ module Lain
 
       # One session for every scope this slot builds, so a rebind keeps
       # staging through the same index in the shared store.
-      def resolve(scope) = Workspace::Snapshot::Scope.resolve(scope, paths: @paths, session: @session)
+      def resolve(scope)
+        Workspace::Snapshot::Scope.resolve(scope, paths: @paths, session: @session, journal: @journal)
+      end
 
       def built = Workspace::Snapshot.new(root: @root, scope: @scope)
     end

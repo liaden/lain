@@ -572,6 +572,168 @@ RSpec.describe Lain::Workspace::Snapshot::Scope::ShadowGit, :seam do
   # Each turn is measured from the tree its OWN prime staged. What a human did
   # between two turns lands in that tree, never in the turn's delta, so an undo
   # cannot take it for the turn's work.
+  describe "raw bytes", :seam do
+    let(:crlf) { "a\r\nb\r\n" }
+    let(:journal) { [] }
+
+    def write_project(name, bytes) = File.binwrite(in_project(name), bytes)
+
+    def under_global_config(body)
+      file = File.join(state, "hostile-gitconfig")
+      File.write(file, body)
+      original = ENV.fetch("GIT_CONFIG_GLOBAL", nil)
+      ENV["GIT_CONFIG_GLOBAL"] = file
+      yield
+    ensure
+      original ? ENV["GIT_CONFIG_GLOBAL"] = original : ENV.delete("GIT_CONFIG_GLOBAL")
+    end
+
+    # The turn: prime, let `edit` rewrite the tree, settle, and hand back what
+    # an undo would apply.
+    def turn(scope: shadow)
+      yield
+      scope.paths(write_set: [], root: project)
+      scope.pair(project).moves
+    end
+
+    def undo(moves)
+      revert = Lain::Workspace::Revert.new(root: project)
+      found = revert.blockers(moves)
+      revert.apply(moves, found)
+      found
+    end
+
+    it "brings CRLF back under text=auto" do
+      write_project(".gitattributes", "* text=auto\n")
+      write_project("f.txt", crlf)
+      moves = turn { write_project("f.txt", "a\nc\n") }
+
+      expect(undo(moves)).to eq([])
+      expect(File.binread(in_project("f.txt"))).to eq(crlf)
+    end
+
+    it "does not refuse a file the turn left in its CRLF form as dirty" do
+      write_project(".gitattributes", "* text=auto\n")
+      write_project("f.txt", crlf)
+      moves = turn { write_project("f.txt", "a\r\nz\r\n") }
+
+      expect(Lain::Workspace::Revert.new(root: project).blockers(moves)).to eq([])
+    end
+
+    it "keeps an ident keyword as it was" do
+      write_project(".gitattributes", "* ident\n")
+      write_project("f.txt", "$Id: keep-me $\n")
+      moves = turn { write_project("f.txt", "changed\n") }
+      undo(moves)
+
+      expect(File.binread(in_project("f.txt"))).to eq("$Id: keep-me $\n")
+    end
+
+    it "is not changed by a hostile global config" do
+      attributes = File.join(state, "hostile-attributes")
+      File.write(attributes, "* text=auto eol=lf\n")
+      under_global_config("[core]\n\tautocrlf = true\n\tattributesFile = #{attributes}\n") do
+        write_project("f.txt", crlf)
+        moves = turn { write_project("f.txt", "a\nc\n") }
+
+        expect(undo(moves)).to eq([])
+        expect(File.binread(in_project("f.txt"))).to eq(crlf)
+      end
+    end
+
+    it "still applies the project's .gitignore and the global excludesFile" do
+      excludes = File.join(state, "hostile-excludes")
+      File.write(excludes, "*.log\n")
+      under_global_config("[core]\n\texcludesFile = #{excludes}\n") do
+        write_project(".gitignore", "build/\n")
+        scope = shadow
+        FileUtils.mkdir_p(in_project("build"))
+        write_project("build/x.o", "o")
+        write_project("run.log", "l")
+        write_project("kept.txt", "k")
+
+        expect(changed(scope)).to contain_exactly(in_project("kept.txt"))
+      end
+    end
+
+    it "stores raw bytes under a global filter, global and XDG attributes and an in-tree .gitattributes" do
+      filter = "[filter \"up\"]\n\tclean = tr a-z A-Z\n\tsmudge = tr A-Z a-z\n"
+      attributes = File.join(state, "global-attributes")
+      File.write(attributes, "* filter=up\n")
+      FileUtils.mkdir_p(File.join(state, "xdg", "git"))
+      File.write(File.join(state, "xdg", "git", "attributes"), "* filter=up\n")
+      write_project(".gitattributes", "* filter=up\n")
+      write_project("f.txt", "hello\n")
+      original = ENV.fetch("XDG_CONFIG_HOME", nil)
+      ENV["XDG_CONFIG_HOME"] = File.join(state, "xdg")
+      under_global_config("#{filter}[core]\n\tattributesFile = #{attributes}\n") do
+        moves = turn { write_project("f.txt", "changed\n") }
+
+        expect(undo(moves)).to eq([])
+        expect(File.binread(in_project("f.txt"))).to eq("hello\n")
+      end
+    ensure
+      original ? ENV["XDG_CONFIG_HOME"] = original : ENV.delete("XDG_CONFIG_HOME")
+    end
+
+    describe "a git older than 2.40" do
+      def old_git(version, status: 0)
+        real = Lain::Shell::Out.method(:new)
+        @calls = []
+        lambda do |*argv, **options|
+          @calls << [argv, options.fetch(:environment, {})]
+          next real.call(*argv, **options) unless argv.include?("--version")
+
+          instance_double(Lain::Shell::Out, run_command: nil, stdout: "git version #{version}\n",
+                                            exitstatus: status, stderr: "")
+        end
+      end
+
+      it "keeps today's undo and journals that raw bytes are not kept" do
+        write_project(".gitattributes", "* text=auto\n")
+        write_project("f.txt", crlf)
+        scope = shadow(journal:, shell_out_factory: old_git("2.39.5"))
+        write_project("f.txt", "a\nc\n")
+        scope.paths(write_set: [], root: project)
+
+        shadow_calls = @calls.reject { |argv, _| argv.include?("--version") }
+        expect(shadow_calls.flat_map(&:first)).not_to include("core.autocrlf=false")
+        expect(shadow_calls.map(&:last)).to all(satisfy { |env| !env.key?("GIT_ATTR_SOURCE") })
+        expect(journal).to contain_exactly(
+          Lain::Telemetry::CapabilityDegraded.new(
+            capability: :raw_bytes_undo, requirer: described_class::Repository.name, provider: "git 2.39"
+          )
+        )
+      end
+
+      it "journals nothing on a git that keeps raw bytes" do
+        shadow(journal:)
+
+        expect(journal).to be_empty
+      end
+
+      it "keeps raw bytes on exactly 2.40.0" do
+        scope = shadow(journal:, shell_out_factory: old_git("2.40.0"))
+        scope.paths(write_set: [], root: project)
+
+        stores = @calls.map(&:last).select { |env| env["GIT_DIR"] }
+        expect(stores).not_to be_empty
+        expect(stores).to all(include("GIT_ATTR_SOURCE"))
+        expect(journal).to be_empty
+      end
+
+      it "keeps today's undo when the version cannot be read, and says so" do
+        shadow(journal:, shell_out_factory: old_git("", status: 1))
+
+        expect(journal).to contain_exactly(
+          Lain::Telemetry::CapabilityDegraded.new(
+            capability: :raw_bytes_undo, requirer: described_class::Repository.name, provider: "git unknown"
+          )
+        )
+      end
+    end
+  end
+
   describe "a turn's tree pair" do
     it "measures a turn from its own prime, so a human edit before it is not in it" do
       File.binwrite(in_project("h.txt"), "original\n")

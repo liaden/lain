@@ -482,6 +482,39 @@ RSpec.describe Lain::Agent::SnapshotSlot do
     end
   end
 
+  describe "on a git older than 2.40", :seam do
+    around do |example|
+      Dir.mktmpdir("lain-slot-bin") do |bin|
+        real = Lain::Shell::Out.new("which", "git").tap(&:run_command).stdout.strip
+        File.write(File.join(bin, "git"), <<~SH)
+          #!/bin/sh
+          [ "$1" = --version ] && { echo 'git version 2.39.1'; exit 0; }
+          exec #{real} "$@"
+        SH
+        File.chmod(0o755, File.join(bin, "git"))
+        original = ENV.fetch("PATH")
+        ENV["PATH"] = "#{bin}:#{original}"
+        example.run
+      ensure
+        ENV["PATH"] = original
+      end
+    end
+
+    it "journals the lost raw bytes once, through the slot's own journal" do
+      journal = []
+      filled = described_class.new(root:, scope: :shadow_git, paths:, journal:)
+
+      filled.arm.prime
+
+      expect(journal).to contain_exactly(
+        Lain::Telemetry::CapabilityDegraded.new(
+          capability: :raw_bytes_undo,
+          requirer: Lain::Workspace::Snapshot::Scope::ShadowGit::Repository.name, provider: "git 2.39"
+        )
+      )
+    end
+  end
+
   # What a board holds before any slot is handed to it: a flip moves nothing,
   # and anything that would read the snapshots refuses by name.
   describe described_class::Unbound do

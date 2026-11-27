@@ -91,11 +91,11 @@ module Lain
         # session, which only a scope keeping a lain-owned store reads; an
         # already-built scope passes through. Unknown names fail loudly, naming
         # the set.
-        def self.fetch(name, paths: Paths.new, session: SecureRandom.hex(6))
+        def self.fetch(name, paths: Paths.new, session: SecureRandom.hex(6), journal: Channel::Null.instance)
           klass = REGISTRY.fetch(name.to_sym) do
             raise Error, "unknown snapshot scope #{name.inspect}, expected one of #{REGISTRY.keys.inspect}"
           end
-          klass.for(paths:, session:)
+          klass.for(paths:, session:, journal:)
         end
 
         def self.resolve(scope, **)

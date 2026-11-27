@@ -152,6 +152,16 @@ RSpec.describe Lain::CLI::Command::Undo do
       expect(exist?("a.rb")).to be(false)
     end
 
+    it "gives a CRLF file its CRLF bytes back under text=auto" do
+      write(".gitattributes", "* text=auto\n")
+      write("f.txt", "a\r\nb\r\n")
+      turn(shell: { "f.txt" => "a\nc\n" })
+
+      undo
+
+      expect(File.binread(in_root("f.txt"))).to eq("a\r\nb\r\n")
+    end
+
     it "gives a file bash edited its earlier bytes back, and leaves one the human made afterwards" do
       turn(shell: { "c.txt" => "c v1\n" })
       turn(tools: { "a.rb" => "a v1\n" })

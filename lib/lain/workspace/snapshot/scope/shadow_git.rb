@@ -87,7 +87,7 @@ module Lain
           # undo reads back from this store.
           GIT_SPAWN_ENV = GitEnv::SPAWN.merge("GIT_NO_REPLACE_OBJECTS" => "1").freeze
 
-          def self.for(paths:, session:) = new(paths:, session:)
+          def self.for(paths:, session:, journal:) = new(paths:, session:, journal:)
 
           # Inert: construction shells no git and touches no filesystem, so a
           # scope resolved from its short name is safe to build anywhere. The
@@ -98,10 +98,12 @@ module Lain
           #   store; a slot hands every scope it builds the same one
           # @param shell_out_factory [#call] builds the subprocess runner,
           #   injected as a factory, as {Isolation::Worktree} does
+          # @param journal [#<<] where a store that cannot keep raw bytes is recorded
           def initialize(paths: Paths.new, session: SecureRandom.hex(6),
-                         shell_out_factory: Shell::Out.method(:new))
+                         shell_out_factory: Shell::Out.method(:new), journal: Channel::Null.instance)
             @paths = paths
             @session = session
+            @journal = journal
             @shell_out_factory = shell_out_factory
             @repositories = {}
             @trees = {}
@@ -163,7 +165,7 @@ module Lain
           def expand(root) = File.expand_path(root.to_s)
 
           def repository(root)
-            @repositories[root] ||= Repository.open(root:, paths: @paths, session: @session,
+            @repositories[root] ||= Repository.open(root:, paths: @paths, session: @session, journal: @journal,
                                                     shell_out_factory: @shell_out_factory)
           end
 

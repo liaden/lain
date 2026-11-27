@@ -34,23 +34,43 @@ module Lain
             INIT_TRIES = 3
             INIT_PAUSE = 0.05
 
+            # Git knows this id without the object existing. As GIT_ATTR_SOURCE
+            # it makes every path read as having no attributes, so no
+            # `.gitattributes` converts a byte on its way into the store.
+            EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+            # GIT_ATTR_SOURCE arrived in 2.40; an older git ignores the variable
+            # without a word, so the floor is checked rather than assumed.
+            RAW_BYTES_FLOOR = [2, 40].freeze
+            CAPABILITY = :raw_bytes_undo
+
+            # Config set per call, because the user's global config is honoured on
+            # purpose for ignore rules and so must be overridden for conversion.
+            RAW_BYTES_CONFIG = %w[-c core.autocrlf=false -c core.safecrlf=false
+                                  -c core.attributesFile=/dev/null].freeze
+
             # @param root [String, Pathname] the project work tree
             # @param paths [Paths] resolves XDG state and the per-project key
             # @param session [String] names this session's own index in the store
             # @param shell_out_factory [#call] builds the subprocess runner
+            # @param journal [#<<] receives a `Telemetry::CapabilityDegraded` when
+            #   git is too old to keep raw bytes
             # @raise [Failed, Paths::Unwritable] when the store cannot be made
-            def self.open(root:, paths:, session: SecureRandom.hex(6),
+            def self.open(root:, paths:, journal: Channel::Null.instance, session: SecureRandom.hex(6),
                           shell_out_factory: Shell::Out.method(:new))
               expanded = File.expand_path(root.to_s)
               dir = ProjectDir.new(root: expanded, paths:).container("workspace")
-              new(root: expanded, dir:, index: File.join(dir, "index-#{session}"), shell_out_factory:).ready
+              new(root: expanded, dir:, index: File.join(dir, "index-#{session}"), shell_out_factory:,
+                  journal:).ready
             end
 
-            def initialize(root:, dir:, index:, shell_out_factory:)
+            def initialize(root:, dir:, index:, shell_out_factory:, journal: Channel::Null.instance)
               @root = root
               @dir = dir
               @index = index
               @shell_out_factory = shell_out_factory
+              @journal = journal
+              @raw_bytes = false
             end
 
             # Always initialises, rather than when the directory is missing: a
@@ -60,6 +80,7 @@ module Lain
             # @return [self]
             def ready
               init
+              @raw_bytes = raw_bytes_capable?
               self
             end
 
@@ -156,8 +177,32 @@ module Lain
             end
 
             def git(*)
-              run("-C", @root, *, environment: GIT_SPAWN_ENV.merge("GIT_DIR" => @dir, "GIT_WORK_TREE" => @root,
-                                                                   "GIT_INDEX_FILE" => @index))
+              run("-C", @root, *(@raw_bytes ? RAW_BYTES_CONFIG : []), *, environment: git_env)
+            end
+
+            def git_env
+              env = GIT_SPAWN_ENV.merge("GIT_DIR" => @dir, "GIT_WORK_TREE" => @root, "GIT_INDEX_FILE" => @index)
+              @raw_bytes ? env.merge("GIT_ATTR_SOURCE" => EMPTY_TREE) : env
+            end
+
+            # A version that cannot be read is a git that cannot be trusted with
+            # the new variable, so it keeps today's behaviour rather than failing undo.
+            def raw_bytes_capable?
+              version = reported_version
+              return true if version && (version <=> RAW_BYTES_FLOOR) >= 0
+
+              provider = version ? "git #{version.join(".")}" : "git unknown"
+              @journal << Telemetry::CapabilityDegraded.new(capability: CAPABILITY, requirer: self.class.name,
+                                                            provider:)
+              false
+            end
+
+            def reported_version
+              shell = run("--version", environment: GIT_SPAWN_ENV)
+              found = shell.stdout.to_s[/(\d+)\.(\d+)/, 0]
+              found&.split(".")&.map(&:to_i) if shell.exitstatus.zero?
+            rescue Errno::ENOENT, Shell::Out::Timeout
+              nil
             end
 
             def run(*, environment:)
