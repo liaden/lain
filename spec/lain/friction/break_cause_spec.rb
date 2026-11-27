@@ -98,4 +98,27 @@ RSpec.describe Lain::Friction::BreakCause do
       expect(described_class::CAUSES).to include(cause(record, record))
     end
   end
+
+  describe ".between over the timeline anchors" do
+    let(:store) { Lain::Dag::Factory.store }
+    let(:anchor) { "blake3:#{"a" * 64}" }
+
+    it "answers history_edited with no anchors" do
+      expect(cause(record, record, store:)).to eq(:history_edited)
+    end
+
+    it "answers history_edited for anchors the default empty store does not hold" do
+      expect(cause(record, record, from: anchor, to: anchor)).to eq(:history_edited)
+    end
+
+    it "answers history_edited for anchors the given store does not hold" do
+      expect(cause(record, record, from: anchor, to: anchor, store:)).to eq(:history_edited)
+    end
+
+    it "names the two new causes and labels the render change" do
+      expect(described_class::CAUSES).to include(:render_changed, :rewound)
+      expect(described_class::LABELS.fetch(:render_changed))
+        .to eq("the render changed (compaction, recall or workspace)")
+    end
+  end
 end

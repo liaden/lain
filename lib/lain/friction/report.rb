@@ -111,11 +111,14 @@ module Lain
       #   ({Bench::Session::Lineages.read}), which is the only way a resumed
       #   session's chain can be followed; by default they are read off the
       #   entries alone.
+      # @param store [Ext::Store] the turns the requests' `stands_on` anchors name; an empty
+      #   one leaves every history break as an unexplained edit
       def initialize(entries, oracle: Grader::FrustrationRepair::NullOracle.instance,
-                     lineages: Bench::Session::Lineages.recorded_in(entries))
+                     lineages: Bench::Session::Lineages.recorded_in(entries), store: Dag::Factory.store)
         @entries = entries.to_a.freeze
         @oracle = oracle
         @lineages = lineages
+        @store = store
       end
 
       # @return [String] the rendered report; never printed here (output
@@ -235,7 +238,7 @@ module Lain
       end
 
       def cache_waste_section
-        @cache_waste_section ||= CacheWasteSection.new(CacheWaste.from_journal(@entries),
+        @cache_waste_section ||= CacheWasteSection.new(CacheWaste.from_journal(@entries, store: @store),
                                                        knob: KNOBS.fetch(:cache_waste),
                                                        switch_note: MODEL_SWITCH_NOTE)
       end
@@ -314,12 +317,15 @@ module Lain
 
         # The 5 minute TTL is assumed because the journal does not record which was used.
         def cause_phrase
-          " (caused by #{@waste.causes.map do |cause, count|
-            "#{BreakCause::LABELS.fetch(cause) do
-              cause.to_s.tr("_", " ")
-            end} #{count}"
-          end.join(", ")})"
+          " (caused by #{@waste.causes.map { |cause, count| cause_item(cause, count) }.join(", ")})"
         end
+
+        def cause_item(cause, count)
+          item = "#{BreakCause::LABELS.fetch(cause) { cause.to_s.tr("_", " ") }} #{count}"
+          cause == :rewound ? "#{item}#{rewind_suffix}" : item
+        end
+
+        def rewind_suffix = @waste.rewinds.empty? ? "" : " (#{@waste.rewinds.join("; ")})"
 
         # Always reported, in both branches: a waste figure alone is an
         # anti-metric (ROADMAP.md:233), and a zero that a model switch or an

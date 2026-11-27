@@ -8,9 +8,13 @@ module Lain
     # differs is the cause and the checks run in that order.
     module BreakCause
       CAUSES = %i[tools_changed tool_order_changed system_changed effort_changed
-                  history_edited ttl_expired unknown].freeze
+                  render_changed rewound history_edited ttl_expired unknown].freeze
 
-      LABELS = { history_edited: "earlier messages edited", ttl_expired: "TTL expired" }.freeze
+      NO_COMMON_TURN = "no common turn found"
+
+      LABELS = { history_edited: "earlier messages edited", ttl_expired: "TTL expired",
+                 render_changed: "the render changed (compaction, recall or workspace)",
+                 rewound: "history rewound" }.freeze
 
       # Names and digests only: a Shape is held per call for a whole session,
       # so it must never keep payload bytes.
@@ -33,14 +37,55 @@ module Lain
 
       # @param before [Shape, nil]
       # @param after [Shape, nil]
+      # @param from [String, nil] the turn digest the earlier request stood on
+      # @param to [String, nil] the turn digest the later request stood on
+      # @param store [Ext::Store] where both anchors live; an anchor it lacks is nothing to go on
       # @param ttl [Numeric] seconds a cache entry lives
       # @param cold [Boolean] whether the later call read nothing from the cache
       # @return [Symbol] one of {CAUSES}
-      def self.between(before, after, ttl: DEFAULT_TTL, cold: true)
+      def self.between(before, after, from: nil, to: nil, store: Dag::Factory.store, ttl: DEFAULT_TTL, cold: true)
         return :unknown if before.nil? || after.nil?
 
-        changed_layer(before, after) || (expired?(before, after, ttl, cold) ? :ttl_expired : :history_edited)
+        changed_layer(before, after) ||
+          (expired?(before, after, ttl, cold) ? :ttl_expired : history_cause(from, to, store))
       end
+
+      # @return [String, nil] where a rewound session went back to, or that the two anchors share no
+      #   turn; nil when the store lacks an anchor
+      def self.rewind_point(from, to, store)
+        earlier, later = anchors(store, from, to)
+        return unless earlier
+
+        common = earlier.diverge_at(later)
+        common ? rewound_to(common, later) : NO_COMMON_TURN
+      end
+
+      def self.rewound_to(common, later)
+        "rewound to #{Canonical.abbreviate(common.digest)}, turn #{later.checkout(common.digest).length}"
+      end
+      private_class_method :rewound_to
+
+      def self.history_cause(from, to, store)
+        earlier, later = anchors(store, from, to)
+        return :history_edited unless earlier
+
+        earlier.ancestor_of?(later) ? :render_changed : :rewound
+      end
+      private_class_method :history_cause
+
+      # Both anchors as timelines over the one store, or nil when it lacks either. `key?` is true
+      # for any object, not only events; an anchor is always an event digest, so holding it means
+      # the checkout will not raise.
+      def self.anchors(store, from, to)
+        return unless held?(store, from) && held?(store, to)
+
+        base = Dag::Factory.timeline(store:)
+        [base.checkout(from), base.checkout(to)]
+      end
+      private_class_method :anchors
+
+      def self.held?(store, digest) = !digest.nil? && store.key?(digest)
+      private_class_method :held?
 
       def self.changed_layer(before, after)
         return tools_cause(before, after) if before.tools_digest != after.tools_digest

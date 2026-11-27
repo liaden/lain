@@ -46,6 +46,52 @@ RSpec.describe Lain::CLI::Friction do
     expect(cli.report("broken")).to include("system changed 1")
   end
 
+  describe "a session whose second request broke the prefix" do
+    let(:fixture) { File.join(__dir__, "..", "..", "fixtures", "sessions", "variance", "one.ndjson") }
+    let(:user_turn) { "blake3:e99b1c7c69cdf4d948a30965dd21599f068a3cb14e12fbd2b9c15fc4e3644165" }
+    let(:first_reply) { "blake3:765203f546d1ff3da23e23276c926b714b97d3c627ffe13ab239e0119cf89f65" }
+    let(:final_reply) { "blake3:43dc5b323e09e9fb7f4c506177dbc22a828f73e2933cdb2d47fd8cedc1c65c41" }
+
+    # The fixture's requests share no chain position, so the copy gives them one that differs and
+    # a second payment that bought cache, which is what makes the break a rebill.
+    def write_session(name, earlier:, later:)
+      records = File.foreach(fixture).map { |line| JSON.parse(line) }
+      anchor_requests(records, [earlier, later])
+      records.reverse.find { |record| record["type"] == "turn_usage" }["usage"]["cache_creation_input_tokens"] = 500
+      File.write(File.join(sessions_dir, "#{name}.ndjson"), records.map { |record| JSON.generate(record) }.join("\n"))
+    end
+
+    def anchor_requests(records, anchors)
+      requests = records.select { |record| record["type"] == "request_sent" }
+      requests.zip(%w[a b], anchors).each do |record, tag, anchor|
+        record.merge!("prefix_digests" => [[0, "blake3:#{tag}"]], "stands_on" => anchor)
+      end
+    end
+
+    it "reads a history that only grew as a changed render" do
+      write_session("grew", earlier: user_turn, later: first_reply)
+
+      expect(cli.report("grew")).to include("the render changed (compaction, recall or workspace) 1")
+    end
+
+    it "names where a rewound session went back to" do
+      write_session("rewound", earlier: final_reply, later: user_turn)
+
+      expect(cli.report("rewound")).to include("rewound to #{Lain::Canonical.abbreviate(user_turn)}, turn 1")
+    end
+
+    it "still reports a session file the loader cannot rebuild, reading the break as an edit" do
+      write_session("damaged", earlier: user_turn, later: first_reply)
+      path = File.join(sessions_dir, "damaged.ndjson")
+      damaged = File.readlines(path).map do |line|
+        line.include?('"type":"turn",') ? line.sub("aspirin dosing", "aspirin dosage") : line
+      end
+      File.write(path, damaged.join)
+
+      expect(cli.report("damaged")).to include("earlier messages edited 1")
+    end
+  end
+
   it "lists a claim the session's calls do not back" do
     claims = File.join(__dir__, "..", "..", "fixtures", "friction", "claims", "false_tests.ndjson")
     FileUtils.cp(claims, File.join(sessions_dir, "claims.ndjson"))

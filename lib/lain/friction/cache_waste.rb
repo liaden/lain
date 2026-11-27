@@ -128,7 +128,7 @@ module Lain
 
       # One model round trip the Journal actually BILLED: the request that went
       # out, paired with the usage that came back.
-      Call = Data.define(:model, :chain, :chain_version, :usage, :at, :shape) do
+      Call = Data.define(:model, :chain, :chain_version, :usage, :at, :shape, :stands_on) do
         # ROADMAP.md:221-225's cache-aware compaction scheduler sensor,
         # verbatim: "run only when the cache is already cold ... confirmed by
         # `cache_read_input_tokens == 0`". Reachable from a single record
@@ -136,20 +136,21 @@ module Lain
         # a journal to ask it.
         def cold? = usage.cache_read_input_tokens.zero?
 
-        def initialize(model:, chain:, chain_version:, usage:, at: nil, shape: nil)
-          super(model: -model.to_s, chain: Canonical.normalize(chain), chain_version:, usage:, at:, shape:)
+        def initialize(model:, chain:, chain_version:, usage:, at: nil, shape: nil, stands_on: nil)
+          super(model: -model.to_s, chain: Canonical.normalize(chain), chain_version:, usage:, at:, shape:,
+                stands_on: stands_on && -stands_on.to_s)
         end
       end
 
       # One attributed re-billing: the prefix broke at `depth`, and the call
       # after the break re-bought `rebilled_tokens` at cache-creation rates.
       # `digests` are the prefix-chain digests the break moved from and to.
-      Rebill = Data.define(:model, :depth, :rebilled_tokens, :cost, :cause, :digests) do
-        def initialize(model:, depth:, rebilled_tokens:, cost:, cause: :unknown, digests: [])
+      Rebill = Data.define(:model, :depth, :rebilled_tokens, :cost, :cause, :digests, :detail) do
+        def initialize(model:, depth:, rebilled_tokens:, cost:, cause: :unknown, digests: [], detail: nil)
           raise ArgumentError, "unknown break cause #{cause.inspect}" unless BreakCause::CAUSES.include?(cause)
 
           super(model: -model.to_s, depth: Integer(depth), rebilled_tokens: Integer(rebilled_tokens), cost:, cause:,
-                digests: digests.map { -_1.to_s }.freeze)
+                digests: digests.map { -_1.to_s }.freeze, detail: detail && -detail.to_s)
         end
       end
 
@@ -158,11 +159,12 @@ module Lain
       #
       # @param entries [Enumerable<Hash, String>]
       # @param price_book [Lain::PriceBook]
+      # @param store [Ext::Store] the turns the journal's `stands_on` anchors name
       # @return [CacheWaste]
-      def self.from_journal(entries, price_book: PriceBook.default)
+      def self.from_journal(entries, price_book: PriceBook.default, store: Dag::Factory.store)
         walk = Pairing.new
         Journal.records(entries).each { |record| walk.observe(record) }
-        new(calls: walk.calls, refused_usages: walk.refused, degraded: walk.degraded, price_book:)
+        new(calls: walk.calls, refused_usages: walk.refused, degraded: walk.degraded, price_book:, store:)
       end
 
       # The cache sensor's own door: one `turn_usage` record in, one cache fact
@@ -267,7 +269,7 @@ module Lain
 
           Call.new(model: CacheWaste.safe_name(requested || entry.model), chain: request["prefix_digests"],
                    chain_version: request["prefix_chain_version"], usage: entry.usage, at: entry.at,
-                   shape: BreakCause.shape_of(request))
+                   shape: BreakCause.shape_of(request), stands_on: request["stands_on"])
         rescue ArgumentError
           nil
         end
@@ -297,14 +299,15 @@ module Lain
       #   never has to decide what a capability name is and the object stays
       #   Ractor-shareable by construction
       # @param price_book [Lain::PriceBook]
+      # @param store [Ext::Store] where the calls' `stands_on` anchors live
       def initialize(calls:, refused_usages: 0, degraded: Capability::DegradedSet.new([]),
-                     price_book: PriceBook.default)
+                     price_book: PriceBook.default, store: Dag::Factory.store)
         @price_book = price_book
         @calls = calls.to_a.freeze
         @refused_usages = refused_usages
         @degraded = degraded
         @model_switches = [consecutive_runs.size - 1, 0].max
-        @rebills = @calls.group_by(&:model).values.flat_map { |arm| rebills_in(arm) }.freeze
+        @rebills = @calls.group_by(&:model).values.flat_map { |arm| rebills_in(arm, store) }.freeze
         @unpriced_models = unpriceable_models.freeze
         @unread_writes = unread_writes.freeze
         freeze
@@ -389,6 +392,9 @@ module Lain
         BreakCause::CAUSES.filter_map { |cause| [cause, tally[cause]] if tally.key?(cause) }.to_h
       end
 
+      # @return [Array<String>] where each rewound break went back to, in journal order
+      def rewinds = @rebills.filter_map(&:detail)
+
       # @return [Array<String>] the prefix-chain digests every re-billed break moved between
       def rebill_digests = @rebills.flat_map(&:digests).uniq
 
@@ -464,23 +470,35 @@ module Lain
       # A call whose chain was never computed is skipped exactly as
       # {Bench::Rewrites} skips it, so its neighbours compare directly and the
       # break localizes on the later one that has a chain.
-      def rebills_in(arm)
+      def rebills_in(arm, store)
         arm.reject { |call| call.chain.nil? }
            .each_cons(2)
-           .filter_map { |before, after| rebill_between(before, after) }
+           .filter_map { |before, after| rebill_between(before, after, store) }
       end
 
       # The rewrite semantics -- shared-position rule, depth, and the
       # format refusal -- stay entirely inside {Bench::Rewrites}: this
       # asks it about one consecutive pair rather than re-deriving any of it.
-      def rebill_between(before, after)
+      def rebill_between(before, after, store)
         rewrite = Bench::Rewrites.new(chains: [[before.chain_version, before.chain],
                                                [after.chain_version, after.chain]]).first
-        rewrite && Rebill.new(model: after.model, depth: rewrite.depth,
-                              rebilled_tokens: after.usage.cache_creation_input_tokens,
-                              cost: rebill_cost(after), digests: [rewrite.from_digest, rewrite.to_digest],
-                              cause: BreakCause.between(before.shape, after.shape,
-                                                        cold: after.cold?))
+        rewrite && rebill_for(rewrite, before, after, store)
+      end
+
+      def rebill_for(rewrite, before, after, store)
+        cause = cause_between(before, after, store)
+        Rebill.new(model: after.model, depth: rewrite.depth, rebilled_tokens: after.usage.cache_creation_input_tokens,
+                   cost: rebill_cost(after), digests: [rewrite.from_digest, rewrite.to_digest], cause:,
+                   detail: rewind_detail(cause, before, after, store))
+      end
+
+      def cause_between(before, after, store)
+        BreakCause.between(before.shape, after.shape, from: before.stands_on, to: after.stands_on,
+                                                      store:, cold: after.cold?)
+      end
+
+      def rewind_detail(cause, before, after, store)
+        BreakCause.rewind_point(before.stands_on, after.stands_on, store) if cause == :rewound
       end
 
       # nil is the REFUSAL, distinct from `Dollars.zero`: the caller turns it

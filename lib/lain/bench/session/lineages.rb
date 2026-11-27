@@ -80,13 +80,15 @@ module Lain
         end
 
         # nil for a basename with no file, which {ResumeChain} refuses by name.
+        #
+        # @param path [String] the session file whose directory holds its resume chain
+        # @return [#call] `basename -> entries or nil`, the resolver {Loader} takes
         def self.beside(path)
           lambda do |basename|
             sibling = File.join(File.dirname(path), basename)
             File.file?(sibling) ? File.foreach(sibling) : nil
           end
         end
-        private_class_method :beside
 
         # The lineages a journal slice records, for a reader handed records
         # rather than a file. Read as {.read} reads a file, but checked only as

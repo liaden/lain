@@ -291,6 +291,47 @@ RSpec.describe Lain::Friction::Report do
     end
   end
 
+  describe "a session whose history was rewound between two requests" do
+    let(:store) { Lain::Dag::Factory.store }
+    let(:first) { Lain::Ext::Timeline.empty(store:).commit(role: :user, content: [{ "type" => "text", "text" => "1" }]) }
+    let(:grown) { first.commit(role: :user, content: [{ "type" => "text", "text" => "2" }]) }
+    let(:branch) { first.commit(role: :user, content: [{ "type" => "text", "text" => "3" }]) }
+
+    def sent(digest, anchor)
+      { "type" => "request_sent", "digest" => "blake3:req", "prefix_chain_version" => Lain::Request::PREFIX_CHAIN_VERSION,
+        "payload" => { "model" => "claude-opus-4-8", "tools" => [], "system" => "s" },
+        "prefix_digests" => [[0, digest]], "stands_on" => anchor.head_digest }
+    end
+
+    def rendered(from, to)
+      entries = [sent("a", from), turn_usage("claude-opus-4-8", create: 1_000),
+                 sent("b", to), turn_usage("claude-opus-4-8", create: 1_000)]
+      described_class.new(entries, store:).render
+    end
+
+    it "labels a render that changed over a history that only grew" do
+      expect(rendered(first, grown)).to include("the render changed (compaction, recall or workspace) 1")
+    end
+
+    it "names the turn a rewind landed on" do
+      grown
+      expect(rendered(grown, branch)).to include("rewound to #{Lain::Canonical.abbreviate(first.head_digest)}, turn 1")
+    end
+
+    it "says no common turn was found when the two anchors share none" do
+      stranger = Lain::Ext::Timeline.empty(store:).commit(role: :user, content: [{ "type" => "text", "text" => "x" }])
+
+      expect(rendered(grown, stranger)).to include("history rewound 1 (no common turn found)")
+    end
+
+    it "reads the anchors as an edit when no store is given" do
+      entries = [sent("a", first), turn_usage("claude-opus-4-8", create: 1_000),
+                 sent("b", grown), turn_usage("claude-opus-4-8", create: 1_000)]
+
+      expect(described_class.new(entries).render).to include("earlier messages edited 1")
+    end
+  end
+
   describe "a session that wrote cache nobody read" do
     subject(:rendered) { described_class.new(entries).render }
 

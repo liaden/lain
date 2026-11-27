@@ -1055,6 +1055,39 @@ RSpec.describe Lain::Friction::CacheWaste do
       expect(causes_of([sent([[0, "blake3:a"]]), sent([[0, "blake3:b"]])])).to eq(%i[history_edited])
     end
 
+    it "reads anchors the store lacks as an earlier-messages edit" do
+      anchored = [sent([[0, "blake3:a"]]).merge("stands_on" => "blake3:#{"a" * 64}"),
+                  sent([[0, "blake3:b"]]).merge("stands_on" => "blake3:#{"b" * 64}")]
+      waste = described_class.from_journal(anchored.flat_map { |request| [request, paid] })
+
+      expect(waste.map(&:cause)).to eq(%i[history_edited])
+    end
+
+    context "with the store the anchors live in" do
+      let(:store) { Lain::Dag::Factory.store }
+      let(:first) { Lain::Ext::Timeline.empty(store:).commit(role: :user, content: [{ "type" => "text", "text" => "1" }]) }
+      let(:grown) { first.commit(role: :user, content: [{ "type" => "text", "text" => "2" }]) }
+      let(:other) { first.commit(role: :user, content: [{ "type" => "text", "text" => "3" }]) }
+
+      def waste_between(from, to)
+        requests = [sent([[0, "blake3:a"]]).merge("stands_on" => from.head_digest),
+                    sent([[0, "blake3:b"]]).merge("stands_on" => to.head_digest)]
+        described_class.from_journal(requests.flat_map { |request| [request, paid] }, store:)
+      end
+
+      it "reads a history that only grew as a changed render" do
+        expect(waste_between(first, grown).causes).to eq(render_changed: 1)
+      end
+
+      it "reads a branch as a rewind and names where to" do
+        grown
+        rebill = waste_between(grown, other).first
+
+        expect(rebill).to have_attributes(cause: :rewound,
+                                          detail: "rewound to #{Lain::Canonical.abbreviate(first.head_digest)}, turn 1")
+      end
+    end
+
     it "reads a six minute gap with a cold cache as expiry" do
       requests = [sent([[0, "blake3:a"]]), sent([[0, "blake3:b"]], stamp: "2026-10-23T10:06:00Z")]
 
