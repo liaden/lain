@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::CLI::Improvements do
-  subject(:cli) { described_class.new(paths:) }
+  subject(:cli) { described_class.new(paths:, root: tmp) }
 
   let(:tmp) { Dir.mktmpdir }
   let(:paths) { Lain::Paths.new(env: { "HOME" => "/home/nobody", "XDG_STATE_HOME" => tmp }) }
@@ -346,6 +346,360 @@ RSpec.describe Lain::CLI::Improvements do
       expect { cli.report }.to raise_error(Lain::CLI::Improvements::UnreadableRecord) do |error|
         expect(error.message).to include(%(carries "deadbeef"))
         expect(error.message).not_to include("carries no")
+      end
+    end
+  end
+
+  describe "the list a human reads" do
+    let(:user_line) { 'roles dev: { model: "qwen3:4b" }' }
+
+    it "shows each note's id, target, change and signal beside its evidence" do
+      note = append(project_hash: "aaaaaaaaaaaa", target: "user", change: user_line, signal: "rephrase_loop:bash")
+
+      report = cli.report
+
+      expect(report).to include(note.id, "user", user_line, "rephrase_loop:bash", "evidence: d-t1")
+    end
+
+    it "lists the newest note of a kind first" do
+      append(project_hash: "aaaaaaaaaaaa", note: "older note", change: "approval judge_timeout: 30",
+             at: "2026-11-01T00:00:00.000000Z")
+      append(project_hash: "aaaaaaaaaaaa", note: "newer note", change: "approval judge_timeout: 90",
+             at: "2026-11-02T00:00:00.000000Z")
+
+      report = cli.report
+
+      expect(report.index("newer note")).to be < report.index("older note")
+    end
+
+    it "hides a note the human has accepted or dismissed" do
+      kept = append(project_hash: "aaaaaaaaaaaa", note: "still open", change: "approval judge_timeout: 30")
+      gone = append(project_hash: "aaaaaaaaaaaa", note: "already settled", change: "approval judge_timeout: 90")
+      FileUtils.mkdir_p(File.dirname(improvements_path))
+      File.write(improvements_path, Lain::Improvement::Status.new(id: gone.id, status: "dismissed").line, mode: "a")
+
+      report = cli.report
+
+      expect(report).to include("still open", kept.id)
+      expect(report).not_to include("already settled")
+    end
+  end
+
+  describe "settling a note" do
+    let(:paths) do
+      Lain::Paths.new(env: { "HOME" => "/home/nobody", "XDG_STATE_HOME" => tmp,
+                             "XDG_CONFIG_HOME" => File.join(tmp, "config") })
+    end
+    let(:root) { File.join(tmp, "project") }
+    let(:output) { StringIO.new }
+    let(:user_config) { paths.user_config }
+    let(:project_config) { File.join(root, ".lain", "config.rb") }
+    let(:user_line) { 'roles dev: { model: "qwen3:4b" }' }
+    let(:allow_line) { 'approval do allow "bash", command: "bundle exec rspec" end' }
+    let(:here) { paths.project_hash(root) }
+
+    before { FileUtils.mkdir_p(File.join(root, ".lain")) }
+
+    def settle(answers) = described_class.new(paths:, input: StringIO.new(answers), output:, root:)
+
+    def statuses
+      File.readlines(improvements_path).map { |line| JSON.parse(line) }
+          .select { |record| record["type"] == "improvement_status" }
+    end
+
+    def user_note(**fields) = append(project_hash: here, target: "user", change: user_line, **fields)
+
+    describe "accepting a config note for the user file" do
+      let!(:note) { user_note }
+
+      before do
+        FileUtils.mkdir_p(File.dirname(user_config))
+        File.write(user_config, "theme name: \"dark\"\n")
+      end
+
+      it "prints a unified diff and says the change loosens access, since a user verb reaches prompts or models" do
+        settle("yes\ny\n").accept(note.id)
+
+        expect(output.string).to include("--- #{user_config}", "+++ #{user_config}", "+#{user_line}", "loosens access")
+      end
+
+      it "writes nothing on a bare y" do
+        expect { settle("y\n").accept(note.id) }.to raise_error(described_class::Declined)
+        expect(File.read(user_config)).to eq("theme name: \"dark\"\n")
+      end
+
+      it "appends the line to the file and records the note as accepted" do
+        settle("yes\ny\n").accept(note.id)
+
+        expect(File.read(user_config)).to eq("theme name: \"dark\"\n#{user_line}\n")
+        expect(statuses).to contain_exactly(include("id" => note.id, "status" => "accepted"))
+      end
+
+      it "follows with the user trust prompt, showing the whole file, and trusts the new bytes" do
+        settle("yes\ny\n").accept(note.id)
+
+        expect(output.string).to include("==> #{user_config} <==", "theme name: \"dark\"", user_line)
+        expect(Lain::Project::Trust.for_user(paths:)).to be_trusted
+      end
+
+      it "keeps the change and the status when the human then declines to trust" do
+        result = settle("yes\nn\n").accept(note.id)
+
+        expect(result).to include("not trusted", "lain trust --user")
+        expect(File.read(user_config)).to end_with("#{user_line}\n")
+        expect(statuses.size).to eq(1)
+      end
+
+      it "hides the note from the list afterwards" do
+        settle("yes\ny\n").accept(note.id)
+
+        expect(described_class.new(paths:, root:).report)
+          .to eq("no improvements recorded yet -- looked for #{improvements_path}")
+      end
+    end
+
+    describe "a change that would loosen the project file" do
+      let!(:note) { append(project_hash: here, target: "project", change: allow_line) }
+
+      it "writes nothing when the human types only y" do
+        expect { settle("y\n").accept(note.id) }.to raise_error(described_class::Declined)
+
+        expect(File.exist?(project_config)).to be(false)
+        expect(File.read(improvements_path)).not_to include("improvement_status")
+        expect(output.string).to include("loosens access")
+      end
+
+      it "applies it on the typed word yes and then offers the project trust prompt" do
+        settle("yes\ny\n").accept(note.id)
+
+        expect(File.read(project_config)).to eq("#{allow_line}\n")
+        expect(statuses).to contain_exactly(include("id" => note.id, "status" => "accepted"))
+        expect(output.string).to include("==> #{project_config} <==")
+      end
+    end
+
+    describe "a change that only tightens the project file" do
+      let!(:note) do
+        append(project_hash: here, target: "project", change: 'approval do deny "bash", command: "rm" end')
+      end
+
+      it "says so and applies on a plain y" do
+        settle("y\ny\n").accept(note.id)
+
+        expect(output.string).to include("this tightens or leaves access unchanged")
+        expect(File.read(project_config)).to eq("approval do deny \"bash\", command: \"rm\" end\n")
+      end
+    end
+
+    describe "a result that would not end in the change" do
+      def project_note(change = "keys a: 1") = append(project_hash: here, target: "project", change:)
+
+      it "refuses a file whose unclosed block would swallow the line, so Prism's refusal is what stops it" do
+        File.write(project_config, "approval do\n")
+        note = append(project_hash: here, target: "project", change: "budget iterations: {}")
+
+        expect { settle("yes\n").accept(note.id) }.to raise_error(described_class::Refused, /does not parse/)
+        expect(File.read(project_config)).to eq("approval do\n")
+      end
+
+      it "refuses a file with a trailing backslash or __END__" do
+        note = append(project_hash: here, target: "project", change: "budget iterations: {}")
+        ["think \"low\" \\\n", "__END__\n"].each do |body|
+          File.write(project_config, body)
+
+          expect { settle("yes\n").accept(note.id) }.to raise_error(described_class::Refused)
+          expect(File.read(project_config)).to eq(body)
+        end
+      end
+    end
+
+    describe "a file that changed while the human answered" do
+      it "writes nothing and says so" do
+        note = user_note
+        FileUtils.mkdir_p(File.dirname(user_config))
+        File.write(user_config, "theme name: \"dark\"\n")
+        racer = Object.new
+        config = user_config
+        racer.define_singleton_method(:gets) do
+          File.write(config, "theme name: \"dark\"\n# edited meanwhile\n")
+          "yes\n"
+        end
+        cli = described_class.new(paths:, input: racer, output:, root:)
+
+        expect { cli.accept(note.id) }.to raise_error(described_class::Refused, /changed/)
+        expect(File.read(user_config)).to eq("theme name: \"dark\"\n# edited meanwhile\n")
+        expect(File.read(improvements_path)).not_to include("improvement_status")
+      end
+    end
+
+    describe "a config file that is a symlink" do
+      it "updates the file it points at and keeps the link" do
+        note = user_note
+        real = File.join(tmp, "dotfiles.rb")
+        File.write(real, "theme name: \"dark\"\n")
+        File.chmod(0o600, real)
+        FileUtils.mkdir_p(File.dirname(user_config))
+        File.symlink(real, user_config)
+
+        settle("yes\nn\n").accept(note.id)
+
+        expect(File.symlink?(user_config)).to be(true)
+        expect(File.read(real)).to eq("theme name: \"dark\"\n#{user_line}\n")
+        expect(File.stat(real).mode & 0o777).to eq(0o600)
+      end
+    end
+
+    describe "a config file that is a dangling symlink" do
+      it "refuses it, leaving the link, since replacing it would sever a dotfiles link" do
+        note = user_note
+        FileUtils.mkdir_p(File.dirname(user_config))
+        File.symlink(File.join(tmp, "missing", "config.rb"), user_config)
+
+        expect { settle("yes\nn\n").accept(note.id) }.to raise_error(described_class::Refused, /dangling/)
+
+        expect(File.symlink?(user_config)).to be(true)
+        expect(File.read(improvements_path)).not_to include("improvement_status")
+      end
+    end
+
+    describe "a note whose target is not a known file" do
+      it "refuses a nil target by name" do
+        note = user_note
+        lines = File.readlines(improvements_path).map { |l| JSON.generate(JSON.parse(l).merge("target" => nil)) }
+        File.write(improvements_path, "#{lines.join("\n")}\n")
+
+        expect { settle("yes\n").accept(note.id) }.to raise_error(described_class::Refused, /target/)
+      end
+    end
+
+    describe "a failure to write" do
+      it "reports a file it cannot write as a refusal and records nothing" do
+        note = user_note
+        FileUtils.mkdir_p(File.dirname(user_config))
+        FileUtils.chmod(0o500, File.dirname(user_config))
+
+        expect { settle("yes\n").accept(note.id) }.to raise_error(described_class::Refused, /could not write/)
+        expect(File.read(improvements_path)).not_to include("improvement_status")
+      ensure
+        FileUtils.chmod(0o700, File.dirname(user_config))
+      end
+
+      it "reports both states when the change landed but the status could not be recorded" do
+        note = user_note
+        File.chmod(0o444, improvements_path)
+
+        expect { settle("yes\nn\n").accept(note.id) }
+          .to raise_error(described_class::Refused, /applied to .*but could not record/m)
+        expect(File.read(user_config)).to eq("#{user_line}\n")
+      end
+    end
+
+    describe "a human who declines" do
+      it "writes neither the config file nor the improvements file" do
+        note = user_note
+        before_bytes = File.read(improvements_path)
+
+        expect { settle("N\n").accept(note.id) }.to raise_error(described_class::Declined)
+
+        expect(File.exist?(user_config)).to be(false)
+        expect(File.read(improvements_path)).to eq(before_bytes)
+      end
+
+      it "treats end of input as a decline" do
+        note = user_note
+
+        expect { settle("").accept(note.id) }.to raise_error(described_class::Declined)
+        expect(File.exist?(user_config)).to be(false)
+      end
+    end
+
+    describe "a note that is advice" do
+      %w[slot skill].each do |kind|
+        it "prints a #{kind} note, writes no file, asks nothing and marks it accepted" do
+          note = append(project_hash: here, kind:, note: "fill the #{kind} like this", signal: "unbacked_claim")
+
+          result = settle("").accept(note.id)
+
+          expect(result).to include("fill the #{kind} like this")
+          expect([File.exist?(user_config), File.exist?(project_config)]).to eq([false, false])
+          expect(statuses).to contain_exactly(include("id" => note.id, "status" => "accepted"))
+        end
+      end
+    end
+
+    describe "a change the file as it is now would refuse" do
+      it "refuses a line whose verb the file already declares, and writes nothing" do
+        note = user_note
+        FileUtils.mkdir_p(File.dirname(user_config))
+        File.write(user_config, "roles dev: { model: \"other\" }\n")
+
+        expect { settle("y\ny\n").accept(note.id) }
+          .to raise_error(described_class::Refused, /already declares roles/)
+
+        expect(File.read(user_config)).to eq("roles dev: { model: \"other\" }\n")
+        expect(File.read(improvements_path)).not_to include("improvement_status")
+      end
+
+      it "refuses a stored line that no longer passes the verb check" do
+        note = append(project_hash: here, target: "project", change: "approval judge_timeout: -1")
+
+        expect { settle("y\n").accept(note.id) }.to raise_error(described_class::Refused, /judge_timeout/)
+        expect(File.exist?(project_config)).to be(false)
+      end
+    end
+
+    describe "a project note and the project it was written in" do
+      it "refuses to edit this project's file with another project's note" do
+        note = append(project_hash: "aaaaaaaaaaaa", target: "project", change: "approval judge_timeout: 60")
+
+        expect { settle("y\n").accept(note.id) }
+          .to raise_error(described_class::WrongProject, /aaaaaaaaaaaa/)
+        expect(File.exist?(project_config)).to be(false)
+      end
+
+      it "edits the project's file when run from that project" do
+        note = append(project_hash: here, target: "project", change: "approval judge_timeout: 60")
+
+        settle("yes\ny\n").accept(note.id)
+
+        expect(File.read(project_config)).to eq("approval judge_timeout: 60\n")
+      end
+    end
+
+    describe "naming a note" do
+      it "refuses an id nothing recorded" do
+        user_note
+
+        expect { settle("y\n").accept("blake3:nope") }.to raise_error(described_class::UnknownNote, /blake3:nope/)
+      end
+
+      it "refuses a note already settled, by the status it carries" do
+        note = append(project_hash: here, kind: "slot", note: "advice")
+        settle("").accept(note.id)
+
+        expect { settle("").accept(note.id) }.to raise_error(described_class::AlreadySettled, /already accepted/)
+      end
+    end
+
+    describe "dismissing" do
+      it "records dismissed, writes no config and hides the note" do
+        note = user_note
+
+        result = settle("").dismiss(note.id)
+
+        expect(result).to include("dismissed")
+        expect(statuses).to contain_exactly(include("id" => note.id, "status" => "dismissed"))
+        expect(File.exist?(user_config)).to be(false)
+        expect(described_class.new(paths:, root:).report).not_to include(note.id)
+      end
+    end
+
+    describe "who can reach it" do
+      it "is named by no tool, so a model never settles a note" do
+        tool_sources = Dir[File.expand_path("../../../lib/lain/tools/**/*.rb", __dir__)]
+
+        expect(tool_sources).not_to be_empty
+        expect(tool_sources.select { |path| File.read(path).include?("Improvements") }).to be_empty
       end
     end
   end

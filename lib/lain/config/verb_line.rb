@@ -27,6 +27,9 @@ module Lain
                     "edit the config file"
       }.freeze
 
+      # NUL, EOT and SUB end or truncate a file for some readers; a tab is ordinary.
+      CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/
+
       NOT_LITERAL = "is not a literal verb call: %s"
 
       # A line this long is not a config change, and a deep enough literal
@@ -52,6 +55,8 @@ module Lain
 
       def self.parsed(line)
         raise Refusal, "is longer than #{MAX_BYTES} bytes" if line.bytesize > MAX_BYTES
+
+        refuse("holds a control character") if line.match?(CONTROL)
 
         result = Prism.parse(line)
         refuse(result.errors.map(&:message).join("; ")) if result.failure?

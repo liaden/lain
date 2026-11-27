@@ -297,6 +297,10 @@ RSpec.describe Lain::Project::Trust do
       expect(described_class.legible("a\u200Bb\u200Ec")).to eq("a\\u200Bb\\u200Ec")
     end
 
+    it "escapes the line and paragraph separators, which a terminal draws as a break" do
+      expect(described_class.legible("a\u2028b\u2029c")).to eq("a\\u2028b\\u2029c")
+    end
+
     it "keeps a newline" do
       expect(described_class.legible("one\ntwo")).to eq("one\ntwo")
     end

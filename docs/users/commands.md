@@ -511,8 +511,15 @@ A pass whose prompt outgrows the model's window ends with one line naming the pr
 
 ### lain improvements
 
-The accumulated cross-project dogfood queue, written by the `improvement_write` tool into
-`$XDG_STATE_HOME/lain/improvements.ndjson`.
+The changes lain suggests for your own setup, newest first, hiding the ones you have settled. Each line
+shows the note's id, the file it targets, the change, the friction signal and its evidence.
+
+`lain improvements accept ID` shows the change as a unified diff and asks. Only an `approval` block of
+`deny` rows takes `y`. Every other change takes the typed word `yes`, because a line that looks harmless
+(`theme`, `keys`, `roles`, `budget`, an `approval` timeout) can hide a prompt, pick a model or lift a limit.
+It then records the note as accepted and shows the whole file for `lain trust`. A project note can only
+be accepted from the project that wrote it. A slot or skill note prints its advice and is marked accepted.
+`lain improvements dismiss ID` marks a note dismissed and writes nothing.
 
 `--project` filters to one project (a 12-hex-char hash, or a path resolved the same way).
 `--kind` filters to `config`, `slot`, or `skill`.

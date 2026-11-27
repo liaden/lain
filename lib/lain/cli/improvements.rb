@@ -1,16 +1,22 @@
 # frozen_string_literal: true
 
 require "json"
+require "prism"
+require "shellwords"
+require "stringio"
 
 module Lain
   module CLI
-    # `lain improvements [--project <hash-or-path>] [--kind knob|bug|missing-feature|doc]`:
-    # reads {Paths#improvements_path} -- the ONE cross-project file every
-    # dogfood session's {Improvement::Sink} appends to -- and renders the
-    # accumulated notes grouped by project then kind, so a later offline pass
-    # (and Joel, today) has a dogfood queue readable from any repo. Returns a
-    # String; only the frontend prints (output discipline, {Bench::CLI}'s
-    # precedent, {CLI::Friction}'s template).
+    # `lain improvements [--project <hash-or-path>] [--kind config|slot|skill]` lists
+    # the changes lain suggests for your own setup, newest first, hiding the ones
+    # you have settled; `accept ID` and `dismiss ID` settle one. It reads
+    # {Paths#improvements_path} -- the ONE cross-project file every session's
+    # {Improvement::Sink} appends to -- so the queue is readable from any repo.
+    # Returns a String; only the frontend prints (output discipline,
+    # {Bench::CLI}'s precedent, {CLI::Friction}'s template).
+    #
+    # This runs only in the human's own process and no tool names it: a model
+    # that could settle a note could write its own config.
     class Improvements
       # A `--kind` outside {Improvement::KINDS}. Refused rather than filtered
       # on, because a filter that matches nothing renders the friendly "no
@@ -33,6 +39,21 @@ module Lain
       # from its sibling: those say "you named the wrong thing", this one says
       # "the file is damaged", and the remedies are nothing alike.
       class UnreadableRecord < Error; end
+
+      # An id no unsettled note carries.
+      class UnknownNote < Error; end
+
+      # A note the human already accepted or dismissed.
+      class AlreadySettled < Error; end
+
+      # A change the stored line or the file as it is now would not take.
+      class Refused < Error; end
+
+      # A project note settled from somewhere other than the project that wrote it.
+      class WrongProject < Error; end
+
+      # The human did not say yes, so nothing was written.
+      class Declined < Error; end
 
       # What a `--project` narrowed the report to, and how to say it back.
       # The operator typed a path or a hash and the message says both, so a
@@ -65,8 +86,13 @@ module Lain
       # {Paths#project_hash} would for a live session in that repo.
       HASH_FORMAT = /\A[0-9a-f]{12}\z/
 
-      def initialize(paths: Paths.new)
+      # @param root [String] the project a project note must have been written in
+      # @param paths [Paths] the improvements file, the user's config and the state home
+      # @param input [#gets] where a settling answer is read
+      # @param output [#write] where a diff and its question are shown
+      def initialize(root:, paths: Paths.new, input: StringIO.new, output: StringIO.new)
         @paths = paths
+        @settlement = Settlement.new(paths:, input:, output:, root:)
       end
 
       # @param project [String, nil] an explicit project hash, or a path
@@ -84,7 +110,26 @@ module Lain
         render(records)
       end
 
+      # @param id [String] an {::Lain::Improvement#id} the list showed
+      # @return [String] what was done, for the caller to print
+      # @raise [UnknownNote, AlreadySettled, Refused, WrongProject, Declined]
+      def accept(id) = @settlement.accept(unsettled(id))
+
+      # @param id [String] an {::Lain::Improvement#id} the list showed
+      # @return [String] what was done, for the caller to print
+      # @raise [UnknownNote, AlreadySettled]
+      def dismiss(id) = @settlement.dismiss(unsettled(id))
+
       private
+
+      def unsettled(id)
+        notes, statuses = entries(@paths.improvements_path)
+        note = notes.find { |record| record["id"] == id }
+        raise UnknownNote, "no improvement has the id #{id.inspect}; `lain improvements` lists them" unless note
+        raise AlreadySettled, "improvement #{id} is already #{statuses.fetch(id)}" if statuses.key?(id)
+
+        note
+      end
 
       # Echoes {Lain::Improvement}'s own write-path wording, so the
       # kind a `improvement_write` refused and the kind this report refuses
@@ -142,11 +187,21 @@ module Lain
       def read(path)
         return [] unless File.exist?(path)
 
+        notes, statuses = entries(path)
+        notes.reject { |record| statuses.key?(record["id"]) }
+      end
+
+      # The latest status per id wins, the file being append-only.
+      def entries(path)
+        return [[], {}] unless File.exist?(path)
+
         lines = File.readlines(path)
-        lines.each_with_index
-             .filter_map { |line, index| record_in(path, line, index + 1, last: index == lines.size - 1) }
-             .select { |record| record["type"].to_s == "improvement" }
-             .uniq { |record| record["id"] || record }
+        records = lines.each_with_index
+                       .filter_map { |line, index| record_in(path, line, index + 1, last: index == lines.size - 1) }
+        by_type = records.group_by { |record| record["type"].to_s }
+        notes = by_type.fetch("improvement", []).uniq { |record| record["id"] || record }
+        statuses = by_type.fetch("improvement_status", []).to_h { |record| [record["id"], record["status"]] }
+        [notes, statuses]
       end
 
       def record_in(path, line, number, last:) = Journal.parse(line) || skipped(path, line, number, last:)
@@ -214,12 +269,17 @@ module Lain
       end
 
       def kind_block(kind, records)
-        (["  #{kind}:"] + records.map { |record| note_line(record) }).join("\n")
+        newest_first = records.sort_by { |record| record["at"].to_s }.reverse
+        (["  #{kind}:"] + newest_first.map { |record| note_line(record) }).join("\n")
       end
 
       def note_line(record)
-        "    - #{one_line(record["note"])} (#{evidence(record)}) " \
-          "[session #{record["session"]}, #{record["at"]}]"
+        "    - #{record["id"]} #{change(record)}#{one_line(record["note"])} " \
+          "(#{record["signal"] || "no signal"}; #{evidence(record)}) [session #{record["session"]}, #{record["at"]}]"
+      end
+
+      def change(record)
+        record["change"] ? "#{record["target"]}: #{one_line(record["change"])} -- " : ""
       end
 
       def evidence(record)
@@ -261,6 +321,144 @@ module Lain
       # record's bullet across several report lines.
       def one_line(note)
         note.to_s.gsub(/\r\n|\r|\n/, " ")
+      end
+
+      # Applies or sets aside one note, always in front of the human: a config
+      # change is shown as the diff it is, and what loosens access needs the
+      # word `yes` rather than a letter.
+      class Settlement
+        TYPED_YES = /\Ayes\z/i
+
+        TIGHTENS = "this tightens or leaves access unchanged"
+        LOOSENS = "this loosens access; it lets through something the file did not"
+        APPLY = "Apply it? [y/N] "
+        APPLY_LOOSER = "Type yes to apply it: "
+        NOT_APPLIED = "not applied; nothing written"
+        NOT_TRUSTED = "applied to %<file>s and recorded as accepted; not trusted yet, so lain will not run it. " \
+                      "Read it, then run: %<command>s"
+
+        def initialize(paths:, input:, output:, root:)
+          @paths = paths
+          @input = input
+          @output = output
+          @root = root
+        end
+
+        # @param note [Hash] an unsettled record
+        # @return [String]
+        def accept(note)
+          return advise(note) unless note["kind"] == "config"
+
+          target = target_of(note)
+          file = file_for(note, target)
+          refuse_dangling(file)
+          before = text(file)
+          change = Change.new(call: checked(note, target), line: note["change"], current: before, file:)
+          change.check!
+          show(change)
+          confirm(change.loosens?)
+          write(file, change, before)
+          settle_after_write(note, file)
+          trusted(file, target)
+        end
+
+        # @param note [Hash] an unsettled record
+        # @return [String]
+        def dismiss(note)
+          settle(note, "dismissed")
+          "dismissed #{note["id"]}"
+        end
+
+        private
+
+        def advise(note)
+          settle(note, "accepted")
+          Project::Trust.legible("#{note["kind"]} advice, for you to act on by hand:\n#{note["note"]}")
+        end
+
+        def target_of(note)
+          target = note["target"]
+          return target.to_sym if Improvement::TARGETS.include?(target)
+
+          raise Refused, "this note names no config file to change (target #{target.inspect}); dismiss it"
+        end
+
+        def file_for(note, target)
+          return @paths.user_config if target == :user
+
+          here = @paths.project_hash(@root)
+          unless here == note["project_hash"]
+            raise WrongProject, "this note was written in project #{note["project_hash"]}, not #{here}; " \
+                                "run `lain improvements accept` from that project"
+          end
+
+          ProjectDir.new(root: @root, paths: @paths).config
+        end
+
+        def checked(note, target)
+          result = Config::VerbLine.check(note["change"].to_s, target:)
+          raise Refused, Project::Trust.legible(result.refusal.message) if result.refusal
+
+          result.call
+        end
+
+        # Writing would replace the link with a regular file, severing the dotfiles it points into.
+        def refuse_dangling(file)
+          return unless File.symlink?(file) && !File.exist?(file)
+
+          raise Refused, "#{file} is a dangling symlink to #{File.readlink(file)}; fix the link first"
+        end
+
+        def text(file)
+          File.file?(file) ? File.read(file) : ""
+        rescue SystemCallError => e
+          raise Refused, "cannot read #{file}: #{e.message}"
+        end
+
+        def show(change) = say(Project::Trust.legible(change.diff))
+
+        def say(text) = @output.write(text.end_with?("\n") ? text : "#{text}\n")
+
+        def confirm(loosening)
+          say(loosening ? LOOSENS : TIGHTENS)
+          @output.write(loosening ? APPLY_LOOSER : APPLY)
+          answer = @input.gets.to_s.strip
+          return if (loosening ? TYPED_YES : Trust::AFFIRMATIVE).match?(answer)
+
+          raise Declined, NOT_APPLIED
+        end
+
+        # Through a symlink to what it names, so a dotfiles link keeps pointing at its target.
+        # The bytes are read again here because the human took as long as they took to answer.
+        def write(file, change, before)
+          raise Refused, "#{file} changed while you answered, so nothing was written" unless text(file) == before
+
+          AtomicFile.write(File.exist?(file) ? File.realpath(file) : file, change.updated)
+        rescue SystemCallError => e
+          raise Refused, "could not write #{file}: #{e.message}; nothing recorded"
+        end
+
+        def settle_after_write(note, file)
+          settle(note, "accepted")
+        rescue Refused => e
+          raise Refused, "applied to #{file}, but #{e.message}"
+        end
+
+        # Opened fresh per append, as {Improvement::Sink} does, for the same concurrent writers.
+        def settle(note, status)
+          File.open(@paths.improvements_path, File::WRONLY | File::CREAT | File::APPEND, 0o644) do |file|
+            file.write(Improvement::Status.new(id: note["id"], status:).line)
+          end
+        rescue SystemCallError => e
+          raise Refused, "could not record the note as #{status}: #{e.message}"
+        end
+
+        def trusted(file, target)
+          user = target == :user
+          Trust.new(root: (@root unless user), input: @input, output: @output, paths: @paths, user:).call
+        rescue Trust::Declined
+          format(NOT_TRUSTED, file:, command: user ? "lain trust --user" : "lain trust #{Shellwords.escape(@root)}")
+        end
       end
     end
   end

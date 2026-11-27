@@ -161,6 +161,13 @@ RSpec.describe LainCLI do
       expect(description).not_to match(/bedrock/i)
     end
 
+    it "offers lain improvements the kinds a note can have and the two ways to settle one" do
+      command = described_class.commands.fetch("improvements")
+
+      expect(command.options.fetch(:kind).description).to include("config, slot, or skill")
+      expect(command.usage).to include("accept", "dismiss")
+    end
+
     it "declares --max-cost DOLLARS as a numeric chat flag" do
       option = described_class.commands.fetch("chat").options.fetch(:max_cost)
 

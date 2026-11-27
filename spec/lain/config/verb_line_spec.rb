@@ -33,6 +33,14 @@ RSpec.describe Lain::Config::VerbLine do
     end
   end
 
+  describe "control bytes" do
+    ["a\0b", "a\x04b", "a\x1ab"].each do |bytes|
+      it "refuses #{bytes.inspect}, which no config line holds" do
+        expect(refusal_of("think \"#{bytes}\"")).to include("control")
+      end
+    end
+  end
+
   describe "nothing executes" do
     let(:dir) { Dir.mktmpdir }
     let(:marker) { File.join(dir, "x") }

@@ -374,11 +374,22 @@ class LainCLI < Thor
     end
   end
 
-  desc "improvements", "Cross-project dogfood notes accumulated via the improvement_write tool"
+  desc "improvements [accept|dismiss ID]", "List the changes lain suggests for your setup, or accept or dismiss one"
   method_option :project, type: :string,
                           desc: "Filter to one project: a 12-hex-char hash, or a path resolved the same way"
-  method_option :kind, type: :string, desc: "Filter to one kind: knob, bug, missing-feature, or doc"
-  def improvements = render { Lain::CLI::Improvements.new.report(project: options[:project], kind: options[:kind]) }
+  method_option :kind, type: :string, desc: "Filter to one kind: config, slot, or skill"
+  def improvements(action = nil, id = nil)
+    render do
+      cli = Lain::CLI::Improvements.new(input: $stdin, output: $stdout,
+                                        root: Lain::Project::Resolver.default_project.root)
+      case action
+      when nil then cli.report(project: options[:project], kind: options[:kind])
+      when "accept" then cli.accept(id || raise(Thor::Error, "accept takes the id of a note"))
+      when "dismiss" then cli.dismiss(id || raise(Thor::Error, "dismiss takes the id of a note"))
+      else raise Thor::Error, "improvements takes accept or dismiss, got #{action.inspect}"
+      end
+    end
+  end
 
   desc "gateway", "Serve one allow-listed model upstream on loopback, asking you before each request leaves"
   method_option :upstream, type: :string, required: true, banner: "URL",

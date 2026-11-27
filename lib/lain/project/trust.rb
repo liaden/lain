@@ -45,7 +45,8 @@ module Lain
       class Unreadable < Error; end
 
       # Every format character but the joiner, which keeps an emoji whole; a zero-width one could pass off a name.
-      INVISIBLE = /[\p{Cf}&&[^\u200D]]/
+      # The line and paragraph separators are not format characters, and a terminal draws them as a break.
+      INVISIBLE = /[\p{Cf}&&[^\u200D]]|[\u2028\u2029]/
 
       # @param text [String] anything headed for a human's terminal
       # @return [String] the text with every control and format character but a newline and the joiner escaped
