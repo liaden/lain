@@ -114,6 +114,38 @@ RSpec.describe Lain::Forge::LocalFinish, :seam do
     end
   end
 
+  describe "under a hostile global config" do
+    let(:pinned_line) { "Test|test@example.com|Test|test@example.com|N" }
+
+    it "merges as the repository's identity, unsigned, and runs no global hook" do
+      marker = File.join(File.dirname(root), "global-hook-ran")
+      before = head
+      epic = head("epic/frugirl-mvp")
+
+      answer = IsolatedGitConfig.hostile(path_for_marker: marker) { finish }
+
+      expect(answer).to be_ok
+      expect(git("rev-list", "--parents", "-n", "1", "main").split.drop(1)).to eq([before, epic])
+      expect(git("log", "-1", "--format=%an|%ae|%cn|%ce|%G?", "main")).to eq(pinned_line)
+      expect(File).not_to exist(marker)
+    end
+  end
+
+  describe "a repository with no identity" do
+    it "refuses in words naming user.name, and nothing moves" do
+      git("config", "--unset", "user.name")
+      git("config", "--unset", "user.email")
+      before = head
+
+      answer = finish
+
+      expect(answer).not_to be_ok
+      expect(answer.detail["message"]).to include("user.name")
+      expect(head).to eq(before)
+      expect(git("status", "--porcelain")).to be_empty
+    end
+  end
+
   describe "a conflicting merge" do
     it "refuses naming the conflicting paths, leaving main's head and working tree as they were" do
       commit("README" => "main moved\n")

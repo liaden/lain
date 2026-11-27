@@ -12,6 +12,13 @@ module Lain
     # letting git find a farther repository whose index then names the directory's own paths.
     class WalkedCheckout < Checkout
       GIT_DIR = ".git"
+      LANDING_ENV = {
+        "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1",
+        "GIT_AUTHOR_NAME" => nil, "GIT_AUTHOR_EMAIL" => nil, "GIT_AUTHOR_DATE" => nil,
+        "GIT_COMMITTER_NAME" => nil, "GIT_COMMITTER_EMAIL" => nil, "GIT_COMMITTER_DATE" => nil, "EMAIL" => nil
+      }.freeze
+      SIGNING_OFF = %w[commit.gpgsign=false tag.gpgsign=false].freeze
+      private_constant :LANDING_ENV, :SIGNING_OFF
 
       # @param dir [String]
       # @param shell_out_factory [#call]
@@ -25,9 +32,13 @@ module Lain
       # @param dir [String]
       # @param identity [#pins] lazily raising {GitIdentity::Missing}
       # @param shell_out_factory [#call]
-      # @return [Landing]
+      # @return [Checkout] a clone lain cut keeps its own pin and its tamper refusal, which come before the
+      #   identity is read; anything else is a {Landing}
       def self.landing(dir, identity:, shell_out_factory: Shell::Out.public_method(:new))
-        Landing.new(dir, identity:, shell_out_factory:)
+        clone = Clone::Guard.enclosing(dir)
+        return Landing.new(dir, identity:, shell_out_factory:) unless clone
+
+        ClonedLanding.new(dir, clone:, identity:, shell_out_factory:)
       end
 
       # @return [String, nil] the nearest directory above this one holding a `.git`, as the pin names it
@@ -56,25 +67,36 @@ module Lain
       # read, and the identity is pinned on the command line with signing off, so a global hook, signing program
       # or merge setting cannot change a landing. The repository's own config and hooks still apply.
       class Landing < WalkedCheckout
-        ENV_OFF = {
-          "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1",
-          "GIT_AUTHOR_NAME" => nil, "GIT_AUTHOR_EMAIL" => nil, "GIT_AUTHOR_DATE" => nil,
-          "GIT_COMMITTER_NAME" => nil, "GIT_COMMITTER_EMAIL" => nil, "GIT_COMMITTER_DATE" => nil, "EMAIL" => nil
-        }.freeze
-        SIGNING_OFF = %w[commit.gpgsign=false tag.gpgsign=false].freeze
-        private_constant :ENV_OFF, :SIGNING_OFF
-
         # @param dir [String]
         # @param identity [#pins]
         # @param shell_out_factory [#call]
         def initialize(dir, identity:, shell_out_factory: Shell::Out.public_method(:new))
-          super(dir, shell_out_factory:, env: ENV_OFF)
+          super(dir, shell_out_factory:, env: LANDING_ENV)
           @identity = identity
         end
 
         private
 
         # Asked at each command, so a missing identity stops it before git is spawned.
+        def spawned(*, pins: [], **)
+          super(*, pins: [*@identity.pins, *SIGNING_OFF, *pins], **)
+        end
+      end
+
+      # {Landing}'s config and identity pins inside a clone lain cut, where {Clone::Guarded} still pins the
+      # clone's own git dir and refuses a tampered clone before the identity is asked for.
+      class ClonedLanding < Clone::Guarded
+        # @param dir [String]
+        # @param clone [String] the clone lain cut
+        # @param identity [#pins]
+        # @param shell_out_factory [#call]
+        def initialize(dir, clone:, identity:, shell_out_factory:)
+          super(dir, clone:, shell_out_factory:, env: LANDING_ENV)
+          @identity = identity
+        end
+
+        private
+
         def spawned(*, pins: [], **)
           super(*, pins: [*@identity.pins, *SIGNING_OFF, *pins], **)
         end

@@ -11,10 +11,11 @@ module Lain
         # @param dir [String] where each command runs, the clone or a directory inside it
         # @param clone [String] the clone lain cut
         # @param shell_out_factory [#call]
-        def initialize(dir, clone:, shell_out_factory:)
+        # @param env [Hash] merged beneath the clone's own pin
+        def initialize(dir, clone:, shell_out_factory:, env: {})
           git = File.join(clone, ".git")
           super(dir, shell_out_factory:, pins: FSMONITOR_OFF,
-                     env: { "GIT_DIR" => git, "GIT_COMMON_DIR" => git, "GIT_WORK_TREE" => clone })
+                     env: env.merge("GIT_DIR" => git, "GIT_COMMON_DIR" => git, "GIT_WORK_TREE" => clone))
           @clone = clone
         end
 

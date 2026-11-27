@@ -346,6 +346,86 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
     end
   end
 
+  describe "a join under a hostile global config" do
+    it "commits the joined tree as the repository's identity, unsigned" do
+      w1 = worker("w1", f: "a\nB1\nc\n")
+      w2 = worker("w2", g: "new\n")
+      probe = queue_class::Probe.new(parent: Lain::Isolation::Checkout.new(@repo),
+                                     strategy: Lain::Isolation::MergeStrategy::DEFAULT)
+      marker = File.join(@state, "global-hook-ran")
+
+      joined = IsolatedGitConfig.hostile(path_for_marker: marker) do
+        desk.ready!
+        desk.merge(w1, probe.call(desk.tip, w1.sha))
+        desk.merge(w2, probe.call(desk.tip, w2.sha))
+      end
+
+      expect([joined.kind, joined.fast_forward]).to eq([:merged, false])
+      line = git("log", "-1", "--format=%an|%ae|%cn|%ce|%G?", joined.sha)
+      expect(line).to eq("Test|test@example.com|Test|test@example.com|N")
+    end
+  end
+
+  describe "every git call that writes history" do
+    let(:spawned) { [] }
+    let(:desk) do
+      recording = lambda do |*argv, **options|
+        spawned << argv
+        Lain::Shell::Out.new(*argv, **options)
+      end
+      described_class.new(
+        repo_root: @repo, base:, journal:, strategy: Lain::Isolation::MergeStrategy::DEFAULT,
+        home: Lain::Isolation::MergeCoordinator::Home.for(repo_root: @repo, branch:),
+        checkout: Lain::Isolation::VerifyCheckout.for(repo_root: @repo, branch:, paths:, keep: []),
+        shell_out_factory: recording
+      )
+    end
+
+    writing = %w[commit-tree merge update-ref].freeze
+
+    define_method(:writes) do
+      spawned.filter_map do |argv|
+        pins = argv.each_cons(2).filter_map { |flag, pin| pin if flag == "-c" }
+        verb = argv.find { |word| writing.include?(word) }
+        [verb, pins] if verb
+      end
+    end
+
+    def land_two
+      queue.call([worker("w1", f: "a\nB1\nc\n"), worker("w2", g: "new\n")])
+      writes.group_by(&:first).transform_values { |calls| calls.map(&:last) }
+    end
+
+    def pinned?(by_verb, verb)
+      wanted = %w[user.name=Test user.email=test@example.com]
+      by_verb.fetch(verb).all? { |pins| (wanted - pins).empty? }
+    end
+
+    it "pins the identity on the join and the fast-forward in the checkout holding the branch" do
+      by_verb = land_two
+
+      expect(by_verb.keys).to include("commit-tree", "merge", "update-ref")
+      expect(by_verb.keys.map { pinned?(by_verb, _1) }).to all(be(true))
+    end
+
+    it "pins the identity on the compare-and-swap of a branch checked out nowhere" do
+      git("branch", "side")
+      swapped = Lain::Isolation::WorkingBranch.new("side", repo_root: @repo, git: Lain::Isolation::Checkout.new(@repo))
+      swapping = described_class.new(
+        repo_root: @repo, base: swapped, journal:, strategy: Lain::Isolation::MergeStrategy::DEFAULT,
+        home: Lain::Isolation::MergeCoordinator::Home.for(repo_root: @repo, branch: "side"),
+        checkout: Lain::Isolation::VerifyCheckout.for(repo_root: @repo, branch: "side", paths:, keep: []),
+        shell_out_factory: ->(*argv, **options) { spawned << argv and Lain::Shell::Out.new(*argv, **options) }
+      )
+
+      queue_class.new(repo_root: @repo, base: swapped, desk: swapping, verify:).call([worker("w1", g: "new\n")])
+
+      swap = spawned.find { |argv| argv.include?("update-ref") && argv.include?("refs/heads/side") }
+      pins = swap.each_cons(2).filter_map { |flag, pin| pin if flag == "-c" }
+      expect(pins).to include("user.name=Test", "user.email=test@example.com")
+    end
+  end
+
   describe "a verdict taken against another tip" do
     it "is refused rather than landing a wrong tree" do
       w1 = worker("w1", f: "a\nB1\nc\n")

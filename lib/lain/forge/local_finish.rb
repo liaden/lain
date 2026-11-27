@@ -23,6 +23,9 @@ module Lain
       # The merge stopped on conflicting paths.
       CONFLICTED = "conflicted"
 
+      # The repository names no author to merge as.
+      NO_IDENTITY = "no_identity"
+
       # The default branch moved while the merge was being made.
       NOT_FAST_FORWARD = "not_fast_forward"
 
@@ -30,7 +33,8 @@ module Lain
       # @param shell_out_factory [#call] every git subprocess
       def initialize(root:, shell_out_factory: Shell::Out.public_method(:new))
         @root = root
-        @checkout = Isolation::WalkedCheckout.of(root, shell_out_factory:)
+        identity = Isolation::GitIdentity.lazy(root, shell_out_factory:)
+        @checkout = Isolation::WalkedCheckout.landing(root, identity:, shell_out_factory:)
       end
 
       # @param slug [String] the epic whose `epic/<slug>` merges
@@ -52,6 +56,9 @@ module Lain
 
         unshadowed!(at, tree)
         forwarded(committed(tree, at, about), about)
+      rescue Isolation::GitIdentity::Missing => e
+        refused(about, NO_IDENTITY,
+                "#{e.message} -- set it with `git config user.name` and `user.email`; nothing merged")
       end
 
       private

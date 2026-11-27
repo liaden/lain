@@ -37,8 +37,9 @@ module Lain
         # The handback outcome has no base member, and only the desk knows the tip a commit landed onto.
         @bases = {}
         root = File.expand_path(repo_root)
-        @git = WalkedCheckout.of(root, shell_out_factory:)
-        @forward = Forward.new(repo_root: root, base:, strategy:, shell_out_factory:)
+        identity = GitIdentity.lazy(root, shell_out_factory:)
+        @git = WalkedCheckout.landing(root, identity:, shell_out_factory:)
+        @forward = Forward.new(repo_root: root, base:, strategy:, shell_out_factory:, identity:)
       end
 
       # @return [String] the candidate's head, the branch's tip until something merges
@@ -186,9 +187,10 @@ module Lain
       class Forward
         Move = Data.define(:outcome, :detail)
 
-        def initialize(repo_root:, base:, strategy:, shell_out_factory:)
+        def initialize(repo_root:, base:, strategy:, shell_out_factory:, identity:)
           @repo_root = repo_root
-          @git = WalkedCheckout.of(repo_root, shell_out_factory:)
+          @identity = identity
+          @git = WalkedCheckout.landing(repo_root, identity:, shell_out_factory:)
           @base = base
           @strategy = strategy
           @shell_out_factory = shell_out_factory
@@ -211,7 +213,8 @@ module Lain
           listed = @git.out("worktree", "list", "--porcelain", "-z", error: Worktree::Registry::Unlisted).split("\0\0")
           held = listed.map { |record| fields(record) }
                        .find { |each| each["branch"] == @base.ref && !each.key?("prunable") }
-          held && WalkedCheckout.of(held.fetch("worktree"), shell_out_factory: @shell_out_factory)
+          held && WalkedCheckout.landing(held.fetch("worktree"), identity: @identity,
+                                                                 shell_out_factory: @shell_out_factory)
         end
 
         # A key with no value, such as `detached` or `prunable` alone, reads as "".

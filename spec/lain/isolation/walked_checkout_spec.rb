@@ -109,6 +109,74 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
     end
   end
 
+  describe ".landing outside a clone" do
+    it "spawns git with the landing environment and signing off" do
+      spawned = []
+      recording = lambda do |*argv, **options|
+        spawned << [argv, options.fetch(:environment)]
+        Lain::Shell::Out.new(*argv, **options)
+      end
+      pinned = Lain::Isolation::GitIdentity.new(name: "Landing Pin", email: "pin@example.test")
+
+      described_class.landing(root, identity: pinned, shell_out_factory: recording).run("status")
+
+      argv, environment = spawned.last
+      expect(environment).to include("GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1")
+      expect(argv.each_cons(2).filter_map { |flag, pin| pin if flag == "-c" })
+        .to include("commit.gpgsign=false", "tag.gpgsign=false", "user.name=Landing Pin")
+    end
+  end
+
+  describe ".landing inside a clone lain cut" do
+    after { Array(@leases).each { _1.release(discard: true) } }
+
+    let(:pinned) { Lain::Isolation::GitIdentity.new(name: "Landing Pin", email: "pin@example.test") }
+    let(:clone) do
+      main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
+      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
+      SeedRepo.git(main, "branch", "-M", "main")
+      lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+      @leases = [lease]
+      lease.origin.path
+    end
+
+    it "commits as the pinned identity, unsigned, pinned to the clone's own git dir" do
+      landing = described_class.landing(clone, identity: pinned)
+      empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+      made = landing.run("commit-tree", empty_tree, "-m", "pinned").stdout.strip
+      line = landing.run("log", "-1", "--format=%an|%ae|%cn|%ce|%G?", made).stdout.strip
+
+      expect([landing, line]).to match([an_instance_of(Lain::Isolation::WalkedCheckout::ClonedLanding),
+                                        "Landing Pin|pin@example.test|Landing Pin|pin@example.test|N"])
+    end
+
+    it "spawns git with the landing environment, the clone's own git dir and signing off" do
+      spawned = []
+      recording = lambda do |*argv, **options|
+        spawned << [argv, options.fetch(:environment)]
+        Lain::Shell::Out.new(*argv, **options)
+      end
+
+      described_class.landing(clone, identity: pinned, shell_out_factory: recording).run("status")
+
+      argv, environment = spawned.last
+      expect(environment).to include("GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1",
+                                     "GIT_DIR" => File.join(clone, ".git"))
+      expect(argv.each_cons(2).filter_map { |flag, pin| pin if flag == "-c" })
+        .to include("commit.gpgsign=false", "tag.gpgsign=false", "user.name=Landing Pin")
+    end
+
+    it "refuses a tampered clone with the guard's words before the identity is read" do
+      FileUtils.mkdir_p(File.join(clone, ".git", "modules"))
+      unread = Lain::Isolation::GitIdentity::Lazy.new { raise "the identity was read" }
+
+      shell = described_class.landing(clone, identity: unread).run("status")
+
+      expect([shell.exitstatus.zero?, shell.stderr]).to eq([false, Lain::Isolation::Clone::Tampered.refusal(["modules"])])
+    end
+  end
+
   it "is the only file in lib that spells a --git-dir or --work-tree option, bar the 2 that parse git's words" do
     lib = File.expand_path("../../../lib/lain", __dir__)
     spelled = Dir.glob(File.join(lib, "**", "*.rb")).select { File.read(_1).match?(/--(?:git-dir|work-tree)\b/) }
