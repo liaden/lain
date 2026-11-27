@@ -120,7 +120,7 @@ module Lain
       end
 
       # A digest names no one a person knows.
-      def named(id) = id.start_with?("blake3:") ? Requester::UNNAMED.name : id
+      def named(id) = DigestPrefix.bare(id) == id ? id : Requester::UNNAMED.name
 
       def stop_clause(agent)
         resumes = agent.reset_at && Time.iso8601(agent.reset_at).localtime.strftime("%H:%M")

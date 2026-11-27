@@ -16,7 +16,8 @@ module LainCops
     "Lain/GitFixtureScrub" => [],
     "Lain/SdkRequire" => ["spec/rubocop/cops/lain/sdk_require_spec.rb"],
     "Lain/ApprovalConsumer" => [],
-    "Lain/MemoryCompactionSeparation" => []
+    "Lain/MemoryCompactionSeparation" => [],
+    "Lain/DigestPrefix" => []
   }.freeze
 
   # An inline directive naming a Lain cop, the whole department, or every cop.

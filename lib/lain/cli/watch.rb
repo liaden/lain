@@ -274,7 +274,7 @@ module Lain
         end
 
         def agent_for(record)
-          prefix = record.digest.delete_prefix("blake3:")[0, PREFIX_WIDTH]
+          prefix = DigestPrefix.bare(record.digest)[0, PREFIX_WIDTH]
           "#{Herdr::AGENT}-#{role_of(record)}-#{prefix}"
         end
       end

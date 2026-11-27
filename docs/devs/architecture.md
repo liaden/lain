@@ -221,7 +221,9 @@ on 2026-10-20; the frozen corpus under `ext/lain/corpus/` holds what they answer
 keyspace: events, each carrying its payload, and every other member (payloads, blobs, canonical
 values). A `Timeline` is only ever a `(head_digest, store)` pair, which is why `#fork` returns
 `self`: under immutability, forking and identity are the same operation. Every Timeline, Store and
-stored event is built by `Dag::Factory`, so no caller binds itself to the extension's constructors.
+stored event is built by `Dag::Factory`, so no caller binds itself to the extension's constructors. A typed
+digest prefix goes through `Lain::DigestPrefix`; `delete_prefix("blake3:")` outside it is a
+`Lain/DigestPrefix` offense.
 
 ### Two parent edges
 

@@ -668,3 +668,8 @@ Lain/MemoryCompactionSeparation:
       # Compaction's namespace, its cut carrier, and the record type a session file
       # carries for one.
       Forbidden: [Compaction, CompactionCut, compaction_cut]
+
+# A typed digest prefix is stripped or tested in one place, so its spelling cannot drift.
+Lain/DigestPrefix:
+  Include:
+    - "lib/**/*.rb"

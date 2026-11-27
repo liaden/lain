@@ -150,7 +150,7 @@ module Lain
 
         def window_name(selector)
           digest = selector.split("@", 2).last
-          "fork-#{digest.delete_prefix("blake3:")[0, NAME_HEX]}"
+          "fork-#{DigestPrefix.bare(digest)[0, NAME_HEX]}"
         end
 
         # A named target is refused either way; the registered-actor case earns
