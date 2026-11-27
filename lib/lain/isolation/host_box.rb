@@ -191,29 +191,42 @@ module Lain
       end
 
       # The git dir a checkout's commands read. A linked worktree's shared dir is read-only whole and its own
-      # dir read-write, so `git add` and `git commit` fail there. In a plain `.git` and in a worktree's own dir,
-      # the hooks, config, config.worktree and submodule git dirs that exist when the box starts are read-only,
-      # since each can name a command (a hook, `core.fsmonitor`) that the human's next git run executes.
-      # That is all it blocks: a read-only bind covers only a path that exists at launch, and the checkout is
-      # read-write, so a boxed command can still repoint a gitfile or replace `.git` with a repo of its own.
+      # dir read-write, so `git add` and `git commit` fail there. The `.git` entry itself is made a mount point
+      # (a gitfile read-only, a directory read-write) and so is the `.git` of every submodule the launch-time
+      # index or `.gitmodules` names, so a boxed command can neither repoint them nor rename `.git` away and put
+      # a repo of its own there. Inside, hooks, config, config.worktree, commondir and modules are read-only
+      # where they exist at launch, since each can name a command (a hook, `core.fsmonitor`) the human's next
+      # git run executes. A directory `.git` stays writable, because git swaps index and ref files in by rename
+      # and a read-only mount refuses that.
+      #
+      # The boundary: nothing is created on the host to cover a missing entry, because a file the box did not
+      # make is one lain's own clone guard reads as tampering. So a commondir (the main one), config.worktree
+      # or modules the box creates, every other entry of a directory `.git` (info/, gitdir, worktrees/*, HEAD,
+      # objects), and a gitlink or nested repo the box adds (`git update-index --cacheinfo 160000` over a repo
+      # with its own config) are writable, and are left to an audit at box exit that refuses on any `.git`
+      # entry the box created.
       class GitDir
         include Sandbox::Part
         include Binds
 
-        LOCKED = %w[hooks config config.worktree modules].freeze
+        LOCKED = %w[config config.worktree commondir hooks modules].freeze
+        SUBMODULE_PATH = /^\s*path\s*=\s*(\S.*?)\s*$/
+        GITLINK = /\A160000 \h+ \d\t(.+)\z/
+        LS_FILES = ["git", "-c", "core.fsmonitor=false", "ls-files", "-s", "-z"].freeze
 
         # @param root [String] the checkout
         def initialize(root:)
+          @root = root
           @marker = File.join(root, ".git")
           freeze
         end
 
         # @return [Array<String>]
         def binds(_call)
-          return locked(@marker) if File.directory?(@marker)
+          return ["--bind", @marker, @marker, *locked(@marker), *submodules] if File.directory?(@marker)
 
           own = GitPointer.target(@marker)
-          own ? linked(own) : []
+          own ? ro(@marker) + linked(own) + submodules : []
         end
 
         private
@@ -222,6 +235,23 @@ module Lain
           pointer = File.join(own, "commondir")
           common = File.file?(pointer) ? File.expand_path(File.read(pointer).strip, own) : own
           [*ro(common), "--bind", own, own, *locked(own)]
+        end
+
+        def submodules = (listed + gitlinks).uniq.flat_map { ro(File.join(@root, _1, ".git")) }
+
+        def listed
+          list = File.join(@root, ".gitmodules")
+          File.file?(list) ? File.read(list).scan(SUBMODULE_PATH).flatten : []
+        end
+
+        def gitlinks
+          refusal = Clone::Guard.refusal(@root)
+          raise Error, "git ls-files refused in #{@root}: #{refusal}" unless refusal.empty?
+
+          out, status = Open3.capture2(GitEnv::SPAWN, *LS_FILES, chdir: @root, err: File::NULL)
+          raise Error, "git ls-files failed in #{@root} (exit #{status.exitstatus})" unless status.success?
+
+          out.split("\0").filter_map { _1[GITLINK, 1] }
         end
 
         def locked(dir) = LOCKED.flat_map { ro(File.join(dir, _1)) }

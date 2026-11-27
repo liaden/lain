@@ -166,6 +166,7 @@ RSpec.describe "git lazy fetch discipline" do
                                        .send(:applied?, Struct.new(:patch_path).new(patch), repo)
     },
     "lain/isolation/checkout.rb" => -> { Lain::Isolation::Checkout.new(repo).run("rev-parse", "HEAD") },
+    "lain/isolation/host_box.rb" => -> { Lain::Isolation::HostBox::GitDir.new(root: repo).send(:gitlinks) },
     "lain/isolation/worker_id.rb" => -> { Lain::Isolation::WorkerId.checked("worker-1") },
     "lain/sensitivity/secrets/identity.rb" => lambda {
       Lain::Sensitivity::Secrets::Identity.send(:git_config, "user.name")

@@ -157,13 +157,33 @@ RSpec.describe Lain::Isolation::HostBox do
       common = File.join(@dir, "repo", ".git")
       own = File.join(common, "worktrees", "wt")
       checkout = File.join(@dir, "wt")
-      FileUtils.mkdir_p([own, checkout])
+      FileUtils.mkdir_p([own, checkout, File.join(common, "objects"), File.join(common, "refs")])
+      File.write(File.join(common, "HEAD"), "ref: refs/heads/main\n")
+      File.write(File.join(own, "HEAD"), "ref: refs/heads/main\n")
       File.write(File.join(own, "commondir"), "../..\n")
       File.write(File.join(checkout, ".git"), "gitdir: #{own}\n")
       words = box.wrap(%w[true], cwd: checkout, env: {}).argv
       shared = words.each_cons(3).find_index(["--ro-bind", common, common])
 
       expect(!shared.nil? && shared < words.each_cons(3).find_index(["--bind", own, own])).to be(true)
+    end
+
+    it "refuses loudly when the checkout's git cannot list its index" do
+      checkout = File.join(@dir, "broken").tap { FileUtils.mkdir_p(File.join(_1, ".git")) }
+
+      expect { box.wrap(%w[true], cwd: checkout, env: {}) }.to raise_error(Lain::Error, /git ls-files failed/)
+    end
+
+    it "refuses a clone lain cut whose git dir holds a name that redirects git", :seam do
+      main = File.join(@dir, "main")
+      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main.tap { FileUtils.mkdir_p(_1) })
+      lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+      clone = lease.origin.path
+      File.write(File.join(clone, ".git", "commondir"), "#{@dir}/elsewhere\n")
+
+      expect { box.wrap(%w[true], cwd: clone, env: {}) }.to raise_error(Lain::Error, /commondir/)
+    ensure
+      lease&.release(discard: true)
     end
 
     it "keeps nested user namespaces, since the suite it runs starts bwrap itself" do
@@ -339,6 +359,117 @@ RSpec.describe Lain::Isolation::HostBox do
             "git -c protocol.file.allow=always submodule -q update --init", superproject)
 
         expect(plant(worktree)).to eq([false, "", true])
+      end
+
+      # @return [Array(Boolean, String)] whether the commands all succeeded inside, and what the entry holds on
+      #   the host afterwards
+      def repoint(dir, entry, script)
+        out, = run("#{script}; echo rc=$?", cwd: dir, env: git_env)
+        [out[/^rc=(\d+)$/, 1] == "0", File.file?(entry) ? File.read(entry) : :not_a_file]
+      end
+
+      it "keeps a plain checkout's .git where it is, so a repo of the box's own cannot take its place" do
+        out, = run("mv .git .git-real; echo rc=$?", cwd: superproject, env: git_env)
+
+        expect([out[/^rc=(\d+)$/, 1] == "0", File.exist?(File.join(superproject, ".git-real"))])
+          .to eq([false, false])
+      end
+
+      it "keeps a linked worktree's .git file pointing where it did" do
+        worktree = linked_worktree
+        gitfile = File.join(worktree, ".git")
+        original = File.read(gitfile)
+
+        expect(repoint(worktree, gitfile, "git init -q planted && echo \"gitdir: $PWD/planted/.git\" > .git"))
+          .to eq([false, original])
+      end
+
+      it "keeps a linked worktree's .git file from being renamed away" do
+        worktree = linked_worktree
+
+        expect(repoint(worktree, File.join(worktree, ".git"), "mv .git .git-real"))
+          .to match([false, /gitdir/])
+      end
+
+      it "keeps a submodule's gitfile pointing where it did, from a plain checkout" do
+        gitfile = File.join(superproject, "s", ".git")
+        original = File.read(gitfile)
+
+        expect(repoint(superproject, gitfile, "git init -q planted && echo \"gitdir: $PWD/planted/.git\" > s/.git"))
+          .to eq([false, original])
+      end
+
+      it "keeps a submodule's gitfile pointing where it did, from a linked worktree" do
+        worktree = File.join(@dir, "wt")
+        git("git worktree add -q #{worktree} && cd #{worktree} && " \
+            "git -c protocol.file.allow=always submodule -q update --init", superproject)
+        gitfile = File.join(worktree, "s", ".git")
+        original = File.read(gitfile)
+
+        expect(repoint(worktree, gitfile, "git init -q planted && echo \"gitdir: $PWD/planted/.git\" > s/.git"))
+          .to eq([false, original])
+      end
+
+      describe "a fresh repo with nothing yet at the locked paths" do
+        let(:plain) { File.join(@dir, "plain").tap { git("git init -q #{_1}") } }
+
+        def listing(dir)
+          Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).sort.to_h do |path|
+            full = File.join(dir, path)
+            [path, [File.stat(full).mode, File.file?(full) ? File.binread(full) : nil]]
+          end
+        end
+
+        it "refuses a write under hooks made after the box started" do
+          out, = run("echo '#!/bin/sh' > .git/hooks/post-checkout; echo rc=$?", cwd: plain, env: git_env)
+
+          expect(out[/^rc=(\d+)$/, 1]).not_to eq("0")
+        end
+
+        it "leaves the host's .git byte for byte as it was, and lain's own guard still accepts the repo" do
+          before = listing(File.join(plain, ".git"))
+          run("git status; true", cwd: plain, env: git_env)
+
+          expect([listing(File.join(plain, ".git")), Lain::Isolation::Clone::Guard.tampered(plain)])
+            .to eq([before, []])
+        end
+      end
+
+      it "keeps the gitfile of a gitlink in the index but not in .gitmodules pointing where it did" do
+        git("git init -q --separate-git-dir=#{File.join(@dir, "evil-git")} evil && cd evil && echo x > f && " \
+            "git add f && git commit -qm e && cd .. && git add evil && git commit -qm l", superproject)
+        gitfile = File.join(superproject, "evil", ".git")
+        original = File.read(gitfile)
+
+        expect(repoint(superproject, gitfile, "git init -q planted && echo \"gitdir: $PWD/planted/.git\" > evil/.git"))
+          .to eq([false, original])
+      end
+
+      it "keeps a linked worktree's commondir pointing where it did" do
+        worktree = linked_worktree
+        own = File.read(File.join(worktree, ".git")).delete_prefix("gitdir: ").strip
+        original = File.read(File.join(own, "commondir"))
+        out, = run("echo \"$PWD/planted/.git\" > #{own}/commondir; echo rc=$?", cwd: worktree, env: git_env)
+
+        expect([out[/^rc=(\d+)$/, 1] == "0", File.read(File.join(own, "commondir"))]).to eq([false, original])
+      end
+
+      it "keeps the gitfile of a path .gitmodules lists but the index does not pointing where it did" do
+        git("git init -q --separate-git-dir=#{File.join(@dir, "ghost-git")} ghost && " \
+            "printf '[submodule \"ghost\"]\\n\\tpath = ghost\\n\\turl = x\\n' >> .gitmodules", superproject)
+        gitfile = File.join(superproject, "ghost", ".git")
+        original = File.read(gitfile)
+
+        expect(repoint(superproject, gitfile, "git init -q planted && echo \"gitdir: $PWD/planted/.git\" > ghost/.git"))
+          .to eq([false, original])
+      end
+
+      # Guards the reason .git is bound read-write: a read-only .git refuses git's lock-and-rename writes.
+      it "still lets git add, commit and status work in a plain checkout" do
+        out, = run("echo y > g && git add g && git -c user.name=a -c user.email=a@b.invalid commit -qm g && " \
+                   "git status --short; echo rc=$?", cwd: superproject, env: git_env)
+
+        expect(out).to match(/rc=0$/)
       end
     end
   end
