@@ -645,3 +645,205 @@ After each stage's last card lands, and again at close-out:
 05:10 | T104 | ruling | review: the identifier rule leaves random single-case _-split secrets unmasked (100% vs under 31% before); tighten with a random-secret property spec at baseline rates, keep card examples exempt, add 12/13-char near-miss rows; whisper residue may grow
 05:20 | T44 | note | fixes in (hook and signing pinned; identity cannot discriminate because local config wins on both paths, accepted); landing queued
 05:21 | T55 | note | 2 lint specs now check inside the box (factory spec keeps per-actor cwd and 2 passed handbacks, loses the 2-distinct-checkouts count, accepted); landing re-queued
+
+05:23 | T71 | note | landing failed on yard-lint: subagent.rb's existing {Context#extra} resolves to CallContext now; root-qualified; re-queued
+05:23 | T68 | note | done; main session applied shared wiring (arms.rb JUDGE_DENIALS, architecture.md, 2 QA scenarios, ledger_spec BROKEN, judge_prefetch comment); verifying specs before review
+05:24 | F4 | note | commondir closed ("." placeholder), boundary stated, listed submodules pinned; landing queued per ruling; F7 ready after it lands
+05:26 | T59 | note | review fixes in (shared ssh_agent_env, GitEnv.scrubbed_spawn); credential helper verified by reviewer's loopback probe; landing queued
+05:29 | T44 | landed | 424eb8d0a
+05:33 | T55 | landed | 3974c587b
+05:33 | T68 | note | wiring verified (326 green); review started (medium)
+05:34 | T78 | note | review APPROVE-WITH-FIXES (gate and question prompt lines unguarded, end_with checks); back to implementer
+05:35 | T71 | note | yard-lint still failed on Lain::Context#extra (undocumented attr_reader); made a code span; re-queued
+05:41 | T59 | landed | 0d3d2174b
+05:42 | F4 | note | landing hook red: wiring_spec:3647, wrap-time git ls-files fails in a linked worktree lease (meets the landed boxed worker checks); main session moved the worktree onto 0d3d2174b; back to implementer
+05:42 | T42 | note | review fixes in (recording-factory pins, SIGNING_OFF kept); landing queued; T43 resumes after it lands
+05:42 | F4 | note | landing hook red: wiring_spec:3647, wrap-time git ls-files fails in a linked worktree lease (meets the landed boxed worker checks); main session moved the worktree onto 0d3d2174b; back to implementer
+05:42 | T42 | note | review fixes in (recording-factory pins, SIGNING_OFF kept); landing queued; T43 resumes after it lands
+05:43 | F4 | ruling | host-side placeholders tripped lain's own git-dir tamper guard (commondir, config.worktree, modules): drop them, bind ro only what exists at launch, leave the host .git byte-identical; a missing entry (commondir first) is left to F7's exit audit
+05:43 | F7 | note | must also refuse on any .git entry created during the box run (commondir, config.worktree, modules absent at launch)
+05:47 | T71 | landed | a7f31f8ad
+05:47 | T83 | note | T71 landed; worktree moved onto a7f31f8ad; resumed for the child wiring (agent.rb, subagent.rb, QA 2b in scope)
+05:55 | T68 | note | review APPROVE-WITH-FIXES (nits); landing queued. Later: DenialBreaker now breaks nothing; a rename to JudgeDenials belongs to a follow-up
+05:56 | T98 | started | cut a7f31f8ad
+05:56 | T131 | started | cut a7f31f8ad
+05:56 | T54 | started | cut a7f31f8ad
+06:08 | T42 | landed | 0e74e607f
+06:08 | T1 | note | done (env-wrapped versioned interpreter refused as unreadable, not LEASED_FRESH); review started (medium)
+06:08 | T78 | note | review fixes in; landing queued; F1 ready after it lands
+06:08 | T43 | note | T42 landed; worktree moved onto 0e74e607f; resumed to drop the clone branch for the guarded landing
+06:12 | T68 | landed | c7e8b300b
+06:20 | T1 | review | APPROVE-WITH-FIXES: interpreted canonical unguarded, guard nit; 2 deviations to record; sent back
+06:25 | T78 | note | landing hook red: approval_replay_spec:73 ask.ndjson stale under new prompt; card-caused, back to implementer (rebase + regenerate)
+06:25 | T1 | note | fixes in; reviewer confirming
+06:25 | F4 | note | no-placeholder rework in; r4 review by r3 reviewer
+06:26 | T1 | review | APPROVE (fix round confirmed); landing queued
+06:26 | T53 | review | APPROVE-WITH-FIXES: writable tmp bind breaks cp -al (EXDEV), home-empty spec fails under $HOME, nested rustup default missing; back to implementer
+06:26 | T78 | note | main session moved worktree onto c7e8b300b; resumed to regenerate fixtures
+06:27 | T131 | note | done (Sources, Role#checkout, root at dispatch; production wiring left to T211 per card); ruled rescue-to-empty-root out, back to implementer
+06:28 | T83 | note | done (grace keyword, child GRACE_TURNS 1); deviation accepted: grace not in INGREDIENTS (Agent builds Budget::Account itself, no collaborator clash); review after T1 lands
+06:28 | T131 | note | lazy Unrooted root in; review after T1 lands
+06:28 | T43 | note | clone branch dropped, always WalkedCheckout.landing; review after T1 lands
+06:28 | F4 | review | r4 APPROVE-WITH-FIXES: Guard.refusal raise in gitlinks unpinned; back to implementer. F7 must refuse on any box-created .git entry, commondir first
+06:29 | T1 | note | landing failed: no commit message file written; written and re-queued
+06:29 | T98 | note | done; stop condition (1.81s launch fold on 133MB session) ruled: count moves into detached child; no ClassLength raise, extract improve section; implementer does doc row + docs spec
+06:29 | T78 | note | fixtures regenerated (ask, auto); landing re-queued behind T1
+06:30 | F4 | note | Guard.refusal pinned (red shown); coordinator-approved; landing queued behind T1, T78. F7 ready after it lands
+06:30 | T53 | note | fixes 1-2 in (EXDEV spec red shown); item 3 stopped out of files; coordinator-approved; landing queued
+06:30 | F8 | added | after T53; files lib/lain/isolation/host_box/toolchains.rb lib/lain/confine/profile.rb lib/lain/confine/profiles.rb and specs (a nested workspace-run inside the verify box finds no rustup default: workspace_profile_spec :100 :175 and cargo_rule_spec :141 red boxed; Toolchains withholds settings.toml on purpose, so carry the default toolchain name, not the file, into the nested profile)
+06:30 | F9 | added | after T53; investigate first, files TBD (lain's own pspec through Verifier::Command fails about 190 examples even unboxed: empty HOME and checkout-local TMPDIR; input_socket_spec sun_path length; composed_term, approval_cycle_key, mask_list causes unknown; T53 reviewer probes under sfb-T53/tmp/probes and $HOME/tmp/lain/s53/tmp/probes)
+06:30 | F9 | note | T53 probes copied to /home/tara/tmp/lain/claude-1000/-home-tara-dev-lain/dcef1cfd-4415-4c9a-84fc-90b9c1ecfc09/scratchpad/t53-probes (worktree goes at cleanup)
+06:35 | T1 | note | landing hook red: factory_spec "a stop by the human mid-issue stops the actor mid-turn" (worker ref rev-parse 128), repeat of the T20 flake; landing re-queued per repeat rule
+06:35 | F10 | added | after Q1; files spec/lain/cli/epic_driver/factory_spec.rb lib/lain/cli/epic_driver (repeat flake by name: a stop by the human mid-issue stops the actor mid-turn; rev-parse of refs/lain/worker/<issue> exits 128 because the ref is not yet written when the spec reads it; find the race between the stop and the anchor write; hook log /home/tara/tmp/lain/claude-1000/-home-tara-dev-lain/dcef1cfd-4415-4c9a-84fc-90b9c1ecfc09/scratchpad/hook-T1-063057.log)
+06:38 | T78 | landed | e9285a90d
+06:38 | T78 | landed | e9285a90d
+06:40 | T97 | started | cut e9285a90d
+06:40 | T72 | started | cut e9285a90d
+06:40 | F1 | started | cut e9285a90d
+06:40 | F10 | started | cut e9285a90d
+06:40 | F5 | started | cut e9285a90d
+06:40 | F6 | started | cut e9285a90d
+06:40 | T8 | note | done 03:32, review never started; review started (low)
+06:40 | T83 | note | review started (medium)
+06:40 | T131 | note | review started (high)
+06:40 | T43 | note | confirm round sent to its reviewer
+06:40 | T104 | note | round 2 in (2 bars in Entropy, property spec allows 15/300 loss); re-review by original reviewer
+06:40 | T51 | note | ready but held: wiring_spec overlaps T83 (unlanded)
+06:43 | T54 | note | done (TestHarness box:, factory tip tests boxed); review started (high); F10 told of factory_spec overlap
+06:43 | F4 | landed | f84ae84bf
+06:47 | T53 | landed | 6d65c8615
+06:47 | F4 | landed | f84ae84bf
+06:47 | T53 | landed | 6d65c8615
+06:47 | F7 | note | ready (F4 landed); held for memory
+06:47 | F8 | note | ready (T53 landed); held for memory
+06:51 | T1 | landed | ba153067a
+06:51 | T1 | landed | ba153067a
+06:52 | T43 | review | APPROVE round 2; landing queued
+06:52 | F5 | note | not reproduced (race in spec helper); ENOENT skipped; main session applied the toolchain-traps retirement in the worktree; coordinator-approved; landing queued
+06:52 | F7 | started | cut ba153067a
+06:52 | F8 | started | cut ba153067a
+06:53 | F10 | note | spec-side race (stop before work commit); red shown with injected delay; coordinator-approved; landing queued
+06:53 | T8 | review | APPROVE-WITH-FIXES: strip accepts padded words git refuses; integer overflow reads true; back to implementer
+06:54 | T98 | ruling | Files widened to cli/improve.rb, exe/lain and specs for lain improve --if-friction; launch does cheap checks only (exe/lain shared with T97: keep hunk local)
+06:58 | T43 | landed | 31e29dbe3
+06:58 | T43 | landed | 31e29dbe3
+06:59 | F6 | note | not reproduced, no cause found; only fix left is a budget (stop). Sent 1 round: inject bind-to-serve delay to test the hypothesis, kill the 10s SPAWN_BOUND wait in the spec fake; files widened to lain-daemon crate and Daemon.started
+06:59 | T131 | review | APPROVE-WITH-FIXES: empty root fails open on prefix check (NONE becomes Unrooted), Unrooted leaks via to_h/deconstruct_keys; back to implementer
+06:59 | T131 | ruling | CallContext checkout default stays :rw; no reader (T133, T163) may treat :rw as wiring evidence or act on checkout before T211 lands; T133/T163/T211 briefs must carry this; intent nil means not told
+07:02 | T131 | note | fixes in (NO_ROOT Unrooted default, to_h/deconstruct_keys raise); reviewer confirming
+07:06 | F10 | landed | 7dea5b98d
+07:11 | F5 | landed | d4544c7a4
+07:12 | T72 | note | done (journal merges call fields for matching tool_use_id; Pending#call_fields); review started (high); hot-path-bench --check on journal path owed at close-out (needs load under 2)
+07:12 | T131 | review | APPROVE fix round; landing queued
+07:12 | F10 | landed | 7dea5b98d
+07:12 | F5 | landed | d4544c7a4
+07:12 | T54 | review | APPROVE (nits optional, skipped); landing queued after T131
+07:13 | T83 | review | APPROVE (nits only); landing queued; T51 ready after it lands
+07:19 | T131 | note | landing hook red: git_show_spec "leaves no descriptor open after a call that read and one that was refused" (28 vs 29 fds, seed 46509); flake procedure running
+07:20 | F1 | note | done (gate and question surfaces journal their surface; producer rides as Intake::Typed); /inbox drain and desk approve/deny still journal no surface; review started (medium)
+07:23 | T54 | landed | 377c4700d
+07:24 | T54 | landed | 377c4700d
+07:29 | T83 | note | landing hook red: lineages_spec "reads a resumed child as the continuation of the one its ceiling stopped" (nil resumed spawn); ceiling-related, card-caused likely; back to implementer
+07:29 | F7 | ruling | audit unwired and refuse-only, full-tree walk: widened to wire every HostBox wrap over a checkout (worker_checks, verifier command, grader harness, factory tip tests) with ensure; quarantine box-created config entries and nested .git before raising; bound the nested-repo scan and measure
+07:29 | T97 | ruling | project note accept keeps the project_hash match (fails closed; accept from the writing project); Prism parse, never evaluate, accepted; main session applied commands.md wiring; review started (high)
+07:29 | T74 | note | brief must say: after landing, T97's improvements accept may resolve a project note's root from the session header instead of requiring the cwd hash match (follow-up, not in T74's scope)
+07:30 | T72 | review | APPROVE-WITH-FIXES: seam covers 2 of 13 records; back to implementer for a real parked bash seam over every record
+07:34 | T131 | note | git_show fd flake: green alone and 3 of 3 seed 46509 on card and main; recorded by name; landing re-queued
+07:34 | F1 | review | REQUEST-CHANGES: /inbox drain answer loses surface (in scope, fix in human_replies); desk approve/deny out of scope (nil = desk); Typed kept with an identity pin spec; back to implementer
+07:37 | F8 | note | done (Profile toolchain member emits RUSTUP_TOOLCHAIN unless a rust-toolchain file pins one); review started (medium)
+07:37 | F9 | note | widen: boxed through Verifier::Command, cargo_rule_spec :120 :128 :135 :151 hang to the 30s watchdog once F8 gives the nested run a toolchain (seen by F8)
+07:40 | T131 | landed | 141f6898e
+07:40 | T131 | landed | 141f6898e
+07:41 | T72 | ruling | real parked-bash seam found tool_called unstamped (announcer outside CallContext.within); Files widened to agent/tool_runner.rb and announcer.rb; main session moved worktree onto 141f6898e
+07:41 | T97 | review | REQUEST-CHANGES: theme hidden conceals the approval prompt under plain y (BLOCKER); neutral list shrinks to no-reach verbs; result parse, lost update, symlink, nil target, settle order, prism spec, classifier extraction; back to implementer, second panel after
+07:42 | T83 | note | lineages fixture scripted 25 rounds, grace turn took the text reply; fixture now 26; not a regression; landing re-queued
+07:42 | T133 | started | cut 141f6898e
+07:42 | T74 | started | cut 141f6898e
+07:42 | T69 | started | cut 141f6898e
+07:42 | T154 | started | cut 141f6898e
+07:42 | F6 | note | cause shown (daemon startup counted against the 2.0s ping; injected bind-to-serve delay reds it); Daemon.started retries a HandshakeTimeout within START_BUDGET; spec fake exits at once as spawner (108.8s to 12.3s); review started (medium)
+07:43 | T98 | ruling | scenario 1 deviation accepted: a closed session spawns 1 short child once (seen mark, daily stamp) instead of none, because launch must not fold; review started
+07:45 | T133 | ruling | stop fired (write-outside needs Named): use Named.for_input + Path#written/resolved (T194's surviving API, no new table); home: keyword default Dir.home; danger :once, write/device/install :session; cache dirs from Confine profiles, install paths from HostBox::Toolchains, device list only if one exists in lib/
+07:45 | T194 | note | brief must carry: Sandbox::Decision (T133) reads Path#written for the write-outside leave; thinning written to redirect targets drops cp/mv destination prediction (box then refuses read-only, fails safe); decide at T194 whether that is accepted
+07:48 | T83 | landed | 4496a59da
+07:49 | T83 | landed | 4496a59da
+07:49 | T133 | ruling | device list: Decision::DEVICES = /dev/dri /dev/kfd /dev/nvidia, prefix match on resolved operand, subject is the family root
+07:49 | T51 | started | cut 4496a59da
+07:49 | T84 | started | cut 4496a59da
+07:50 | F8 | review | APPROVE-WITH-FIXES: toolchain file looked up from root not cwd; duplicate toolchain-file rule with HostBox (shared home in Profile, host_box Toolchains lines only, F7 parallel); spec both names; back to implementer
+07:50 | F9 | note | F8 reviewer: cargo_rule_spec :120 :128 :135 :151 hangs were hidden behind the rustup error, not caused by F8
+07:50 | T72 | note | fixes in (announcer inside CallContext.within; bash and read_file seams); reviewer confirming
+07:51 | F6 | review | APPROVE-WITH-FIXES (2 nits: final try bounded by remaining budget; keep the handshake cause in Unstarted); back for nits, lands after
+07:51 | T154 | note | done (SeenHosts projection plus Live holder; child lineage from tool_called who); review started (medium)
+07:51 | T155 | note | brief must say: Observers#seen_hosts returns the current snapshot (SeenHosts::Live), so read it at each CONNECT, never hold it
+07:52 | F8 | note | fixes in (cwd lookup, shared toolchain_file? in Profile, both names specced); coordinator-approved; landing queued; F7 rebases onto it
+07:53 | F6 | note | nits in (final try bounded, cause kept); coordinator-approved; landing queued
+07:53 | T133 | note | done (Decision.for, Leave; opaque command is Inside; exact-subject grant match); review started (high)
+07:53 | F7 | note | round 2 in (audited with ensure at worker_checks and verifier, quarantine, git ls-files -o scan 5s to 0.05s); test_harness.rb wiring owed after rebase onto F8
+07:53 | T72 | review | APPROVE (confirm round); landing queued
+07:53 | F1 | ruling | /inbox drain answer is an AnswerSet::Reply (words, summary), so Typed would drop them: Reply gains a producer; Files widened to question/answer_set.rb and spec
+07:54 | T98 | review | APPROVE (12 mutations red); 3 nits sent (command private, Skipped prints nothing, daily-stamp doc sentence); lands after
+08:15 | F8 | landed | fc3eda479
+08:15 | T74 | note | done (header root via realpath, optional keyword); review started (low)
+08:19 | T69 | note | done; main session applied the 4-spec wiring patch and the bash-confinement scenario rewrite; review started (medium)
+08:19 | F11 | added | after T69 and T51; files lib/lain/cli/switchboard.rb lib/lain/cli/wiring/board_build.rb lib/lain/shell/executable/fresh.rb and specs (delete what T69 left with no reader: inputs.granting and Fresh#vouch!; grep lib for any other reader first)
+08:19 | F8 | landed | fc3eda479
+08:21 | F6 | landed | a71a4f335
+10:38 | T8 | note | review fixes in (no strip, intmax range); coordinator-approved; landing queued
+10:38 | T98 | note | nits in; landing queued after T8
+10:38 | T69 | review | APPROVE-WITH-FIXES (stale bar names in 2 specs, scenario heading and paragraph); back for nits
+10:38 | T133 | review | APPROVE-WITH-FIXES: Dir.tmpdir impure and dead; glob check; 4 surviving mutants; Inside-is-not-allow docstring; back to implementer
+10:38 | T154 | review | APPROVE-WITH-FIXES: Live race across 2 journals (Mutex); child lineage ruled 'at its first call', no live fallback, unique key; back to implementer
+10:38 | T97 | note | fix round in (no neutral verb left: only deny rows take y; Change unit with result parse); second panel review started (high)
+10:38 | F6 | landed | a71a4f335
+10:38 | T72 | note | landing hook red: replay_spec 6 (session_read rebuild refuses stamped fields) and e2e fork_resume 2; card-caused; back to implementer
+10:39 | T84 | note | test_engineer ceiling parks; orchestrator ceiling arrives as a cause string: in scope, sent back to carry the kind as data; main session applied the epic-tier 15c bullet
+10:39 | T74 | review | APPROVE-WITH-FIXES: realpath of a deleted root raises out of start; back for 1 fix
+10:39 | run | note | user at 10% weekly usage: no new cards; land in-flight only, nits skipped
+10:39 | T69 | note | nits in; landing queued
+10:40 | T72 | ruling | Telemetry.rebuilt sets aside exactly call_id (and spawn when the carrier has none); Files widened to telemetry.rb
+10:40 | F1 | note | drain fix in (AnswerSet::Reply producer); coordinator-approved (usage limit); landing queued
+10:40 | T98 | note | subject 73 chars rejected before the suite; shortened; re-queued
+10:41 | T154 | note | fixes in (Live mutex, first-record snapshot); 2b stop: shared who label can merge 2 children's sets; ruled a follow-up (F12); coordinator-approved; landing queued
+10:41 | F12 | added | after T154 and T72; files lib/lain/sandbox/seen_hosts.rb and spec (key a child's lineage on the spawn T72 stamps on tool_called, not the model-chosen who label, so 2 children sharing a label keep separate seen sets)
+10:41 | T133 | note | fixes in (no Dir.tmpdir, glob noted, 4 mutant specs, Inside-is-not-allow); coordinator-approved; landing queued
+10:42 | run | note | user: once in-flight work lands, resume new cards by critical path (longest chain first) to make the most of the remaining budget
+10:44 | T69 | landed | 76f76fdb8
+10:44 | T69 | landed 76f76fdb8
+10:45 | T74 | note | fix round coordinator-verified (realpath fallback); queued
+10:45 | T104 | note | r2 APPROVE-WITH-FIXES: allowance 18/300, guard or delete words bar, nit; sent to implementer
+10:46 | T8 | note | conflicts resolved, 1414 GitEnv examples green, yard-lint clean; queued
+10:50 | F1 | note | yard-lint ReferenceTypo on 2 pre-existing refs (Answer, Answer#written) in a touched file; coordinator fixed comments; requeued
+10:50 | T98 | note | hook red: chat_flags_spec, improve.rb reads options[:if_friction] undeclared; back to implementer
+10:52 | T154 | landed | fe656d3ad
+10:52 | T154 | landed fe656d3ad
+10:57 | T133 | landed | ac386095f
+10:57 | T133 | landed ac386095f
+11:00 | T74 | landed | f8284d262
+11:01 | T74 | landed f8284d262
+11:04 | T8 | landed | fa47b44b3
+11:04 | T8 | landed fa47b44b3
+11:08 | F1 | landed | 86f55f614
+11:09 | T72 | note | rebuilt sets aside call_id/spawn; 1306 green; queued
+11:09 | T98 | note | if_friction added to chat_flags ELSEWHERE; queued
+11:09 | T104 | note | r2 fixes done (allowance 18, words-bar near-miss red at 0), queued
+11:12 | T84 | note | orchestrator ceiling done; Run ClassLength 313/312 -> ruled extract collaborator, no raise
+11:14 | F1 | landed 86f55f614
+11:15 | T72 | note | hook red: approval_replay committed fixtures stale (call_id stamp); rebase onto F1 then regen
+11:19 | T104 | note | hook red: cargo lain-daemon a_herdr_sync_that_hangs... (syncs never >0 lines); unrelated crate; flake check
+11:22 | T98 | landed | 3904d9e6b
+11:22 | T98 | landed 3904d9e6b
+11:22 | T104 | note | herdr sync flake green 4/4 alone, recorded, not reproduced; requeued
+11:22 | T72 | note | rebased onto 3904d9e6b clean; sent to regen approval_replay fixtures
+11:25 | T84 | note | CeilingPark extracted, 3048 green, coordinator-verified; queued
+11:29 | T104 | landed | e58a7bddb
+11:30 | T104 | landed e58a7bddb
+11:36 | T84 | landed | 52e86fc8e
+11:36 | T84 | landed 52e86fc8e
+11:37 | F7 | note | rebased onto 52e86fc8e clean; sent test_harness audited wiring
+11:37 | T51 | note | implementation done (3997 green); implementer applying its 3 scenario-file edits, then review
+11:37 | T51 | note | wiring applied; high-depth panel review started (opus)
+11:38 | T72 | note | fixtures ask/auto regenerated, 3103 green; requeued
+11:40 | F7 | note | test_harness audited wired (red shown, 507 green); high-depth panel review started (opus)
+11:42 | T72 | landed | dca04ad2e
+11:42 | T72 | landed dca04ad2e
