@@ -52,21 +52,12 @@ module Lain
       end
 
       def resolved(path, prefix)
-        matches = recorded_digests(path).select { |digest| match?(digest, prefix) }
+        matches = recorded_digests(path).select { |digest| DigestPrefix.match?(digest, prefix) }
         return matches.first if matches.size == 1
 
         raise Resume::Refusal, "no turn matching #{prefix.inspect} recorded in #{File.basename(path)}" if matches.empty?
 
         raise Resume::Refusal, "#{prefix.inspect} is ambiguous in #{File.basename(path)}: #{matches.join(", ")}"
-      end
-
-      # Hex-only below a full "blake3:" prefix: a partial scheme spelling
-      # ("b", "bla") would otherwise match EVERY digest through the scheme
-      # string and silently resolve on a one-turn file.
-      def match?(digest, prefix)
-        return digest.start_with?(prefix) if prefix.start_with?("blake3:")
-
-        digest.delete_prefix("blake3:").start_with?(prefix)
       end
 
       # A turn record without a "digest" key (hand-edited, foreign writer)

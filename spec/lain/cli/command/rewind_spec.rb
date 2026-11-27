@@ -223,6 +223,10 @@ RSpec.describe Lain::CLI::Command::Rewind do
       refuses("blake3:#{"f" * 64}", /no turn matching/)
     end
 
+    it "refuses a bare scheme, naming the grammar, and moves nothing" do
+      refuses("blake3:", /no turn matching "blake3:".*recorded turn digest/m)
+    end
+
     it "refuses the head itself -- there is nothing to rewind to" do
       refuses(hex(agent.timeline.head_digest), /already the head/)
     end

@@ -86,11 +86,16 @@ RSpec.describe Lain::CLI::ForkPoint do
         end
     end
 
-    it "refuses an ambiguous digest prefix, naming the candidates" do
+    it "refuses a bare scheme as a digest prefix, naming it" do
       expect { fork_point.call("20260101@blake3:") }
-        .to raise_error(Lain::CLI::Resume::Refusal) do |error|
-          expect(error.message).to include("ambiguous", *three.to_a.map(&:digest))
-        end
+        .to raise_error(Lain::CLI::Resume::Refusal, /no turn matching "blake3:"/)
+    end
+
+    it "does not resolve a bare scheme on a file holding one turn" do
+      write_session("20260505T000000-1.ndjson", chain("alone"))
+
+      expect { fork_point.call("20260505@blake3:") }
+        .to raise_error(Lain::CLI::Resume::Refusal, /no turn matching "blake3:"/)
     end
 
     it "delegates the file part to Resume::Selector, so an unknown file refuses namedly" do

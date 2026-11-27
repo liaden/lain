@@ -47,21 +47,10 @@ module Lain
         # quietly (content addressing makes re-puts idempotent); only a
         # DIFFERENT matching spawn is shadowed.
         def anchors(record)
-          return unless record.kind == :spawn && match?(record.digest.to_s, @selector)
+          return unless record.kind == :spawn && DigestPrefix.match?(record.digest, @selector)
 
           @anchor ||= record.digest
           @on_shadowed.call(record.digest) unless record.digest == @anchor
-        end
-
-        # Hex-only below a full "blake3:" prefix ({CLI::ForkPoint}'s idiom): a
-        # bare hex selector -- what `lain watch` prints back in {View#lines} and
-        # {Watch#shadowed} -- must still match a digest recorded with its
-        # scheme, or every prefix a human copies off the tail's own output
-        # would fail to anchor anything.
-        def match?(digest, selector)
-          return digest.start_with?(selector) if selector.start_with?("blake3:")
-
-          digest.delete_prefix("blake3:").start_with?(selector)
         end
       end
     end

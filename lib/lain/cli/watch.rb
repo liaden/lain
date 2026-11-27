@@ -43,7 +43,8 @@ module Lain
                      project: Project::Resolver.default_project, env: ENV.to_h)
         # A bare selector would anchor on the first spawn in the file -- a guess
         # wearing a match's clothes -- so it is refused before any read happens.
-        raise Error, "selector must be a spawn-digest prefix, got #{selector.inspect}" if selector.to_s.empty?
+        # A bare scheme names no hex, so it is the same empty selector.
+        raise Error, "selector must be a spawn-digest prefix, got #{selector.inspect}" unless DigestPrefix.hex(selector)
 
         @selector = selector
         @noticed = false

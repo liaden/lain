@@ -580,6 +580,11 @@ RSpec.describe Lain::CLI::Watch do
         .to raise_error(Lain::Error, /selector/)
     end
 
+    it "refuses a bare scheme as an empty selector" do
+      expect { described_class.new(selector: "blake3:", path: "anywhere", sink: output) }
+        .to raise_error(Lain::Error, /selector/)
+    end
+
     it "refuses to guess when no session exists" do
       watch = described_class.new(selector:, sink: output, paths:)
       expect { watch.run }.to raise_error(Lain::Error, /no sessions/)

@@ -259,11 +259,22 @@ RSpec.describe Lain::CLI::Command::Pin do
       expect(session.pins).to eq([])
     end
 
-    it "refuses an ambiguous prefix by naming the candidates" do
-      expect { command.call("", env) }.not_to raise_error
-      session.record_unpin(agent.timeline.head_digest)
+    it "refuses a bare scheme, naming the grammar, and pins nothing" do
+      expect { command.call("blake3:", env) }.to raise_error(Lain::Error, /names a turn, not a count/)
+      expect(session.pins).to eq([])
+    end
 
-      expect { command.call("blake3:", env) }.to raise_error(Lain::Error, /ambiguous/)
+    it "counts hex only toward the minimum, so a scheme plus one character is too short" do
+      expect { command.call("blake3:a", env) }.to raise_error(Lain::Error, /too short/)
+      expect(session.pins).to eq([])
+    end
+
+    it "accepts the scheme plus a four-character prefix" do
+      target = agent.timeline.head_digest
+
+      command.call(target[0, 11], env)
+
+      expect(session.pinned?(target)).to be(true)
     end
   end
 end

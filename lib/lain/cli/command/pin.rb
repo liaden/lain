@@ -97,7 +97,7 @@ module Lain
 
           def sole_match(prefix)
             long_enough!(prefix)
-            matches = @timeline.ancestor_digests.select { |digest| match?(digest, prefix) }
+            matches = @timeline.ancestor_digests.select { |digest| DigestPrefix.match?(digest, prefix) }
             return matches.first if matches.size == 1
 
             raise Refusal, "no turn matching #{prefix.inspect} on this session's chain -- #{grammar}" if matches.empty?
@@ -106,7 +106,7 @@ module Lain
           end
 
           def long_enough!(prefix)
-            return if prefix.length >= MIN_PREFIX
+            return if DigestPrefix.bare(prefix).length >= MIN_PREFIX
 
             raise Refusal, "#{prefix.inspect} is too short to name a turn (#{MIN_PREFIX} characters minimum) " \
                            "-- #{grammar}"
@@ -114,12 +114,6 @@ module Lain
 
           def grammar
             "/#{@verb} #{NO_COUNT}: give a turn digest, or bare /#{@verb} for the last assistant turn"
-          end
-
-          def match?(digest, prefix)
-            return digest.start_with?(prefix) if prefix.start_with?("blake3:")
-
-            digest.delete_prefix("blake3:").start_with?(prefix)
           end
         end
 

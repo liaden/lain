@@ -181,7 +181,7 @@ module Lain
         end
 
         def sole_match(digests, prefix, timeline)
-          matches = digests.select { |digest| match?(digest, prefix) }
+          matches = digests.select { |digest| DigestPrefix.match?(digest, prefix) }
           return matches.first if matches.size == 1
 
           if matches.empty?
@@ -220,15 +220,6 @@ module Lain
         def nearest_valid(count, heads)
           settled = ->(candidate) { !EventLog::Guards.pending_tool_use?(heads[candidate]) }
           [(count - 1).downto(1).find(&settled), ((count + 1)..heads.length).find(&settled)].compact
-        end
-
-        # The ForkPoint rule, restated over the live chain: hex-only below a
-        # full "blake3:" prefix, so a partial scheme spelling ("b", "bla")
-        # cannot match every digest through the scheme string.
-        def match?(digest, prefix)
-          return digest.start_with?(prefix) if prefix.start_with?("blake3:")
-
-          digest.delete_prefix("blake3:").start_with?(prefix)
         end
 
         def rendered(count, from:, to:)

@@ -13,7 +13,7 @@ module Lain
       # prefix is refused exactly as `/pin` refuses it. Text left empty clears
       # the label.
       class Label
-        DIGEST_SHAPE = /\A(?:blake3:\h*|\h{4,})\z/
+        DIGEST_SHAPE = /\A(?:#{DigestPrefix::SCHEME})?\h{4,}\z/
 
         def initialize = freeze
 
@@ -42,8 +42,7 @@ module Lain
         def names_a_turn?(word, timeline)
           return false unless word&.match?(DIGEST_SHAPE)
 
-          bare = word.delete_prefix("blake3:")
-          timeline.ancestor_digests.any? { |digest| digest.delete_prefix("blake3:").start_with?(bare) }
+          timeline.ancestor_digests.any? { |digest| DigestPrefix.match?(digest, word) }
         end
 
         def reply(digest, text)

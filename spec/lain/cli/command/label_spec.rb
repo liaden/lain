@@ -51,9 +51,10 @@ RSpec.describe Lain::CLI::Command::Label do
     expect(session.labels).to eq(agent.timeline.head_digest => "deadbeef is the bug")
   end
 
-  it "refuses a prefix more than one turn matches, and labels nothing" do
-    expect { command.call("blake3: before refactor", env) }.to raise_error(Lain::Error, /ambiguous/)
-    expect(session.labels).to eq({})
+  it "keeps a bare scheme as part of the text and labels the head" do
+    command.call("blake3: dead end", env)
+
+    expect(session.labels).to eq(agent.timeline.head_digest => "blake3: dead end")
   end
 
   # Scenario: an empty label clears

@@ -96,6 +96,12 @@ RSpec.describe Lain::CLI::Watch::LineageFilter do
     expect(filter("5555").admit?(spawn.call(spawn_s))).to be(true)
   end
 
+  it "matches nothing for a bare scheme, so no spawn anchors" do
+    watched = filter("blake3:")
+
+    expect([watched.admit?(spawn.call(spawn_s)), watched.anchored?]).to eq([false, false])
+  end
+
   it "is anchored only once a spawn matched" do
     watched = filter("5")
     anchored = [watched.anchored?, watched.tap { _1.admit?(spawn.call(spawn_s)) }.anchored?]
