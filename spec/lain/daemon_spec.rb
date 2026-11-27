@@ -23,6 +23,25 @@ RSpec.describe Lain::Daemon do
     end
   end
 
+  describe ".running?" do
+    it "is true for a live process this user may not signal" do
+      skip "root may signal pid 1, so kill 0 never raises EPERM" if Process.uid.zero?
+
+      expect(described_class.send(:running?, 1)).to be(true)
+    end
+
+    it "is false for a process that has exited and been reaped" do
+      pid = Process.spawn("true")
+      Process.wait(pid)
+
+      expect(described_class.send(:running?, pid)).to be(false)
+    end
+
+    it "is true for this process" do
+      expect(described_class.send(:running?, Process.pid)).to be(true)
+    end
+  end
+
   describe "an unbuilt binary" do
     it "answers Absent, telling the notes how to build it, and Absent registers nothing" do
       Dir.mktmpdir("unbuilt-daemon") do |dir|
