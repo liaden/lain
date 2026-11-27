@@ -887,10 +887,30 @@ RSpec.describe Lain::Tools::WebFetch do
       result = tool.call({ url: "http://169.254.169.254/latest/meta-data/" }, nil)
 
       expect(result).to be_error
-      expect(result.content).to include("169.254.0.0/16")
-      expect(result.content).to match(/link-local/i)
+      expect(result.content).to include("169.254.169.254", "blocked #{Lain::AddressClass.row("169.254.169.254").label}")
       expect(result.content).not_to match(/allowlist/i)
       expect(contacted).to be_empty
+    end
+
+    it "refuses the 2 metadata addresses that are not link-local" do
+      urls = ["http://100.100.100.200/", "http://168.63.129.16/"]
+
+      results = urls.map { |url| tool.call({ url: }, nil) }
+
+      expect(results).to all(be_error)
+      expect(results.map(&:content)).to all(include("blocked cloud metadata address"))
+      expect(contacted).to be_empty
+    end
+
+    it "keeps the sentence for a range row and for a single-address row" do
+      expect(described_class::NonRoutable.problem("127.0.0.1"))
+        .to eq('web_fetch: host "127.0.0.1" is in the blocked loopback range 127.0.0.0/8')
+      expect(described_class::NonRoutable.problem("::1"))
+        .to eq('web_fetch: host "::1" is the blocked loopback address ::1')
+    end
+
+    it "no longer carries its own range table" do
+      expect(described_class::NonRoutable.constants).not_to include(:RANGES, :SUBNETS)
     end
 
     it "refuses loopback, the private ranges and internal-only names without connecting" do
@@ -908,7 +928,7 @@ RSpec.describe Lain::Tools::WebFetch do
       result = tool.call({ url: "http://[::ffff:169.254.169.254]/latest/" }, nil)
 
       expect(result).to be_error
-      expect(result.content).to include("169.254.0.0/16")
+      expect(result.content).to include("blocked #{Lain::AddressClass.row("169.254.169.254").label}")
       expect(contacted).to be_empty
     end
 
@@ -1000,8 +1020,10 @@ RSpec.describe Lain::Tools::WebFetch do
       alibaba = tool.call({ url: "http://100.100.100.200/latest/meta-data/" }, nil)
       oracle = tool.call({ url: "http://192.0.0.192/latest/" }, nil)
 
-      expect(alibaba.content).to include("100.64.0.0/10")
-      expect(oracle.content).to include("192.0.0.0/24")
+      label = Lain::AddressClass.row("100.100.100.200").label
+      expect([alibaba, oracle].map(&:content)).to all(include("blocked #{label} address"))
+      expect(alibaba.content).to include("100.100.100.200")
+      expect(oracle.content).to include("192.0.0.192")
       expect(contacted).to be_empty
     end
 
@@ -1057,7 +1079,7 @@ RSpec.describe Lain::Tools::WebFetch do
       result = described_class.new(resolver:, connection:).call({ url: "https://example.com" }, nil)
 
       expect(result).to be_error
-      expect(result.content).to include("169.254.0.0/16")
+      expect(result.content).to include("blocked #{Lain::AddressClass.row("169.254.169.254").label}")
       expect(hops).to eq(["https://example.com"])
     end
 
@@ -1119,7 +1141,7 @@ RSpec.describe Lain::Tools::WebFetch do
       result = described_class.new.call({ url: "http://metadata.example/latest" }, nil)
 
       expect(result).to be_error
-      expect(result.content).to include("link-local", "169.254.169.254")
+      expect(result.content).to include(Lain::AddressClass.row("169.254.169.254").label, "169.254.169.254")
     end
 
     it "makes no connection to a name whose A record is link-local" do

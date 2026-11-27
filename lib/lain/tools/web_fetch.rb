@@ -129,74 +129,6 @@ module Lain
       # resolving alone would reopen the hole as a rebind between the check and
       # the connection.
       module NonRoutable
-        # Each range carries the name its refusal quotes. "Not on the allowlist"
-        # and "in a blocked range" send a reader to two different places, and
-        # only one of them is configuration they can change. Order decides which
-        # name a nested entry is refused under, so the specific ones come first.
-        RANGES = { "127.0.0.0/8" => "loopback",
-                   "::1" => "loopback",
-                   "169.254.0.0/16" => "link-local",
-                   "fe80::/10" => "link-local",
-                   "10.0.0.0/8" => "private",
-                   "172.16.0.0/12" => "private",
-                   "192.168.0.0/16" => "private",
-                   "fc00::/7" => "unique-local",
-                   "0.0.0.0/8" => "unspecified",
-                   "::" => "unspecified",
-                   # Two more instance-metadata services, neither of which is in
-                   # a range the previous rows cover: Alibaba Cloud serves
-                   # credentials from 100.100.100.200 inside carrier-grade NAT,
-                   # and Oracle Cloud Classic from 192.0.0.192 inside the IETF
-                   # protocol block.
-                   "100.64.0.0/10" => "carrier-grade NAT",
-                   "192.0.0.0/24" => "IETF protocol assignment",
-                   # Not a destination the open web serves: a multicast group
-                   # and the broadcast address are not hosts at all, 240.0.0.0/4
-                   # is IANA's own "reserved for future use" (no allocation has
-                   # ever routed there), and 198.18.0.0/15 is set aside for
-                   # benchmark rigs.
-                   "224.0.0.0/4" => "multicast",
-                   "240.0.0.0/4" => "reserved",
-                   "255.255.255.255" => "broadcast",
-                   "198.18.0.0/15" => "benchmarking",
-                   # Two different things. Four are IPv6 transition prefixes,
-                   # each of which embeds a v4 address -- measured, all four
-                   # carry 169.254.169.254 -- so each is one more spelling of a
-                   # destination the rows above already refuse, and 64:ff9b::/96
-                   # is the NAT64 well-known prefix, which on a NAT64 network
-                   # really does reach the metadata service. fec0::/10 embeds
-                   # nothing: it is deprecated site-local unicast, the v6
-                   # counterpart of the private rows. The four go whole rather
-                   # than only their blocked embeddings, because all four are
-                   # deprecated or resolver-generated and a model writing one as
-                   # a literal is not making an ordinary fetch.
-                   "::/96" => "IPv4-compatible IPv6",
-                   "::ffff:0:0:0/96" => "IPv4-translated",
-                   "64:ff9b::/96" => "NAT64",
-                   "fec0::/10" => "site-local",
-                   "2002::/16" => "6to4",
-                   # Reserved for examples, relays and tunnels, never a public
-                   # host: three RFC 5737 documentation blocks, the deprecated
-                   # 6to4 relay anycast, the v6 documentation prefix, Teredo
-                   # (which embeds a v4 address), the v6 discard prefix, and the
-                   # whole v6 multicast block.
-                   "192.0.2.0/24" => "documentation",
-                   "198.51.100.0/24" => "documentation",
-                   "203.0.113.0/24" => "documentation",
-                   "192.88.99.0/24" => "6to4 relay",
-                   "2001:db8::/32" => "documentation",
-                   "ff00::/8" => "multicast",
-                   "2001::/32" => "Teredo",
-                   "100::/64" => "discard" }.freeze
-
-        # Parsed once, each carrying the exact clause its refusal uses. An entry
-        # with no prefix length is a single address, and calling ::1 a "range"
-        # would be a small lie in the one sentence explaining the refusal.
-        SUBNETS = RANGES.map do |cidr, label|
-          shape = cidr.include?("/") ? "is in the blocked #{label} range" : "is the blocked #{label} address"
-          [IPAddr.new(cidr).freeze, "#{shape} #{cidr}"]
-        end.freeze
-
         # getaddrinfo("") is 0.0.0.0, which on Linux is this machine: measured
         # against a live listener, a production-shaped tool asked for
         # `http://:PORT/` and got the body back. An absent host is not "no
@@ -254,7 +186,7 @@ module Lain
             address = address_of(written)
             return "web_fetch: host #{host.inspect} resolves to #{written.inspect}, not an address" unless address
 
-            _, clause = SUBNETS.find { |subnet, _| subnet.include?(address) }
+            clause = clause_for(address)
             "web_fetch: host #{host.inspect} resolves to #{written}, which #{clause}" if clause
           end
 
@@ -268,8 +200,18 @@ module Lain
           end
 
           def blocked_range(host, address)
-            _, clause = SUBNETS.find { |subnet, _| subnet.include?(address) }
+            clause = clause_for(address)
             "web_fetch: host #{host.inspect} #{clause}" if clause
+          end
+
+          # An entry with no prefix length is a single address, and calling ::1 a "range"
+          # would be a small lie in the one sentence explaining the refusal.
+          def clause_for(address)
+            row = AddressClass.row(address)
+            return unless row
+
+            shape = row.cidr.include?("/") ? "in the blocked #{row.label} range" : "the blocked #{row.label} address"
+            "is #{shape} #{row.cidr}"
           end
 
           def blocked_name(host, name)

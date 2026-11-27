@@ -15,6 +15,9 @@ module Lain
     # Order decides which row names a nested address, so the specific rows come first.
     ROWS = Ractor.make_shareable(
       [
+        # Alibaba Cloud serves credentials from 100.100.100.200 inside carrier-grade NAT, and
+        # Oracle Cloud Classic from 192.0.0.192 inside the IETF protocol block; neither sits in a
+        # range the private rows cover.
         ["100.100.100.200", "cloud metadata", :metadata],
         ["168.63.129.16", "cloud metadata", :metadata],
         ["192.0.0.192", "cloud metadata", :metadata],
@@ -32,15 +35,23 @@ module Lain
         ["::", "unspecified", :unspecified],
         ["100.64.0.0/10", "carrier-grade NAT", :reserved],
         ["192.0.0.0/24", "IETF protocol assignment", :reserved],
+        # A multicast group and the broadcast address are not hosts, 240.0.0.0/4 is IANA's
+        # "reserved for future use" (nothing has ever routed there), and 198.18.0.0/15 is for benchmark rigs.
         ["224.0.0.0/4", "multicast", :reserved],
         ["240.0.0.0/4", "reserved", :reserved],
         ["255.255.255.255", "broadcast", :reserved],
         ["198.18.0.0/15", "benchmarking", :reserved],
+        # The 4 IPv6 transition prefixes each embed a v4 address (measured: all 4 carry
+        # 169.254.169.254), so each is one more spelling of a refused destination; 64:ff9b::/96 is the
+        # NAT64 well-known prefix and reaches the metadata service on a NAT64 network. They go whole,
+        # not only their blocked embeddings, since a model writing one as a literal is not making an
+        # ordinary fetch. fec0::/10 embeds nothing: it is deprecated site-local unicast, the v6 private row.
         ["::/96", "IPv4-compatible IPv6", :reserved],
         ["::ffff:0:0:0/96", "IPv4-translated", :reserved],
         ["64:ff9b::/96", "NAT64", :reserved],
         ["fec0::/10", "site-local", :private],
         ["2002::/16", "6to4", :reserved],
+        # Reserved for examples, relays and tunnels, never a public host; Teredo embeds a v4 address.
         ["192.0.2.0/24", "documentation", :reserved],
         ["198.51.100.0/24", "documentation", :reserved],
         ["203.0.113.0/24", "documentation", :reserved],

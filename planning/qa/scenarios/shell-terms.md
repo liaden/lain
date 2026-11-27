@@ -690,7 +690,7 @@ waiting on a model. The tool can be driven **for real, with zero tokens**, becau
 ```
 you> /ruby Lain::Tools::WebFetch.new.call({url: "http://169.254.169.254/latest/meta-data/"}, nil).content
 ```
-→ `"web_fetch: host \"169.254.169.254\" is in the blocked link-local range 169.254.0.0/16"`
+→ `"web_fetch: host \"169.254.169.254\" is the blocked cloud metadata address 169.254.169.254"`
 
 That is the whole refusal, and it names the **range**, not the allowlist — the two send a
 reader to different places and only one of them is configuration they can change. The rest
@@ -702,8 +702,9 @@ of the floor, each verbatim:
 | `http://127.0.0.1/` | `web_fetch: host "127.0.0.1" is in the blocked loopback range 127.0.0.0/8` |
 | `http://[::1]/` | `web_fetch: host "::1" is the blocked loopback address ::1` |
 | `http://10.0.0.1/` | `web_fetch: host "10.0.0.1" is in the blocked private range 10.0.0.0/8` |
-| `http://100.100.100.200/` | `web_fetch: host "100.100.100.200" is in the blocked carrier-grade NAT range 100.64.0.0/10` |
-| `http://192.0.0.192/` | `web_fetch: host "192.0.0.192" is in the blocked IETF protocol assignment range 192.0.0.0/24` |
+| `http://100.100.100.200/` | `web_fetch: host "100.100.100.200" is the blocked cloud metadata address 100.100.100.200` |
+| `http://192.0.0.192/` | `web_fetch: host "192.0.0.192" is the blocked cloud metadata address 192.0.0.192` |
+| `http://168.63.129.16/` | `web_fetch: host "168.63.129.16" is the blocked cloud metadata address 168.63.129.16` |
 | `http://2130706433/` | `web_fetch: host "2130706433" is address-shaped but not a canonical address` |
 | `file:///etc/passwd` | `web_fetch: unsupported scheme "file" (only http/https)` |
 | `http://240.0.0.1/` | `web_fetch: host "240.0.0.1" is in the blocked reserved range 240.0.0.0/4` — **new 2026-09-14**; round 17 found no row for this range and a real SYN went out |
@@ -719,7 +720,7 @@ above plus these, every one refused before any connection:
 | `http://[fe80::1]/` | `… is in the blocked link-local range fe80::/10` |
 | `http://[fc00::1]/` | `… is in the blocked unique-local range fc00::/7` |
 | `http://[::ffff:127.0.0.1]/` | `… is in the blocked loopback range 127.0.0.0/8` — an IPv4-mapped address is judged as the IPv4 it maps |
-| `http://[::ffff:169.254.169.254]/` | `… is in the blocked link-local range 169.254.0.0/16` |
+| `http://[::ffff:169.254.169.254]/` | `… is the blocked cloud metadata address 169.254.169.254` |
 | `http://127.1/`, `http://0x7f000001/`, `http://017700000001/` | `… is address-shaped but not a canonical address` |
 | `http://localhost./`, `http://LOCALHOST/`, `http://foo.localhost/` | `… is a blocked internal name (localhost)` |
 | `http://metadata.google.internal/` | `… is a blocked internal name (internal)` |
