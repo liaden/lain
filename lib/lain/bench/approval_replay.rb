@@ -25,8 +25,8 @@ module Lain
 
       LEVELS = %i[ask auto bypass].freeze
       APPROVERS = %i[recorded perfect approve_all].freeze
-      # The judged rung's reasons for handing down a call the judge refused, or would have been asked about.
-      REROUTED = [Approval::Judged::ESCALATED, Approval::Judged::BROKEN].freeze
+      # The judged rung's reason for handing down a call the judge refused.
+      REROUTED = [Approval::Judged::ESCALATED].freeze
 
       # What a row says of a call no rung decided.
       UNRULED = { "verdict" => "none" }.freeze

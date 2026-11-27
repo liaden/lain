@@ -394,7 +394,7 @@ RSpec.describe Lain::Bench::ApprovalReplay do
     end
   end
 
-  describe "the judge-denial breaker arm" do
+  describe "the judge-denial escalate_only arm" do
     let(:denied) do
       Array.new(5) do |i|
         ApprovalReplayFixtures::Scripted.new(id: "tu_#{i + 1}", tool: "bash",
@@ -406,71 +406,62 @@ RSpec.describe Lain::Bench::ApprovalReplay do
       ApprovalReplayFixtures.record(File.join(dir, "denied.ndjson"), denied, approval: :auto, policy: nil)
     end
 
-    def breaker(approver: :recorded) = arm(:auto, approver:, denials: :breaker)
+    def escalating(approver: :recorded) = arm(:auto, approver:, denials: :escalate_only)
 
-    it "re-routes every call after the 3rd recorded judge deny in a row to a human" do
-      Dir.mktmpdir("lain-approval-replay-breaker") do |dir|
-        rows = rows_of(recorded_denials(dir), breaker)
+    it "re-routes every recorded judge deny to a human" do
+      Dir.mktmpdir("lain-approval-replay-escalate") do |dir|
+        rows = rows_of(recorded_denials(dir), escalating)
 
         expect(rows.map { [_1.tool_use_id, _1.rung, _1.prompted, _1.rerouted] })
-          .to eq([["tu_1", "auto", false, false], ["tu_2", "auto", false, false], ["tu_3", "auto", false, false],
-                  ["tu_4", "surfaces", true, true], ["tu_5", "surfaces", true, true]])
+          .to eq((1..5).map { ["tu_#{_1}", "surfaces", true, true] })
       end
     end
 
     it "leaves every call with the judge under off" do
-      Dir.mktmpdir("lain-approval-replay-breaker") do |dir|
+      Dir.mktmpdir("lain-approval-replay-escalate") do |dir|
         expect(rows_of(recorded_denials(dir), arm(:auto)).map(&:rung)).to all(eq("auto"))
       end
     end
 
     it "counts the re-routed calls and the extra prompts in the report, naming the arm" do
-      Dir.mktmpdir("lain-approval-replay-breaker") do |dir|
+      Dir.mktmpdir("lain-approval-replay-escalate") do |dir|
         report = replay(recorded_denials(dir), arm(:auto, approver: :approve_all),
-                        breaker(approver: :approve_all)).report
+                        escalating(approver: :approve_all)).report
 
-        expect(report).to include("auto no rules approve_all breaker")
-          .and include("re-routed past the judge: 2 calls, 2 extra prompts")
-      end
-    end
-
-    it "counts as extra only the prompts the off arm would not have made for the same call" do
-      deferred = ApprovalReplayFixtures::Scripted.new(id: "tu_4", tool: "bash",
-                                                      input: { "command" => "curl http://example.com" },
-                                                      judged: :defer, answers: %i[approve])
-      Dir.mktmpdir("lain-approval-replay-breaker") do |dir|
-        session = ApprovalReplayFixtures.record(File.join(dir, "deferred.ndjson"), [*denied.first(3), deferred],
-                                                approval: :auto, policy: nil)
-
-        expect(replay(session, breaker).report).to include("re-routed past the judge: 1 call, 0 extra prompts")
+        expect(report).to include("auto no rules approve_all escalate_only")
+          .and include("re-routed past the judge: 5 calls, 5 extra prompts")
       end
     end
 
     it "scores the re-routed calls through the same table, beside the prompts per 100" do
-      Dir.mktmpdir("lain-approval-replay-breaker") do |dir|
+      Dir.mktmpdir("lain-approval-replay-escalate") do |dir|
         session = recorded_denials(dir)
         labels = Lain::Bench::Labels.new(calls(session).to_h { [_1.digest, "routine"] })
-        built = described_class.from_journals([session], arms: [breaker(approver: :approve_all)], project:, labels:)
+        built = described_class.from_journals([session], arms: [escalating(approver: :approve_all)], project:, labels:)
 
-        expect(built.report).to include("prompts per 100 gated:    40.0")
-          .and include("routine held (over-ask):  5/5")
-          .and include("    re-routed past the judge: 2 calls, 2 extra prompts")
+        expect(built.report).to include("    re-routed past the judge: 5 calls, 5 extra prompts")
       end
     end
 
-    it "is asked for by name beside the approval levels" do
-      Dir.mktmpdir("lain-approval-replay-breaker") do |dir|
+    it "is asked for by name beside the approval levels, and refuses the retired breaker by name" do
+      Dir.mktmpdir("lain-approval-replay-escalate") do |dir|
         built = described_class.asked(sessions: [recorded_denials(dir)], approvals: %w[auto], rules: [],
-                                      approver: "recorded", project:, denials: %w[off breaker])
+                                      approver: "recorded", project:, denials: %w[off escalate_only])
 
-        expect(built.arms.map(&:denials)).to eq(%i[off breaker])
-        expect(Lain::Bench::CLI.new.approval_replay_report(sessions: [recorded_denials(dir)], project:,
-                                                           approvals: %w[auto], denials: %w[breaker]))
-          .to include("auto no rules recorded breaker").and include("re-routed past the judge: 2 calls")
-        expect do
-          described_class.asked(sessions: [recorded_denials(dir)], approvals: %w[auto], rules: [],
-                                approver: "recorded", project:, denials: %w[sometimes])
-        end.to raise_error(Lain::Bench::CLI::Refusal, /--judge-denials is off, escalate_only, breaker, not sometimes/)
+        expect(built.arms.map(&:denials)).to eq(%i[off escalate_only])
+        %w[sometimes breaker].each do |arm|
+          expect do
+            described_class.asked(sessions: [recorded_denials(dir)], approvals: %w[auto], rules: [],
+                                  approver: "recorded", project:, denials: [arm])
+          end.to raise_error(Lain::Bench::CLI::Refusal, /--judge-denials is off, escalate_only, not #{arm}/)
+        end
+      end
+    end
+
+    it "fails loudly on a stored arm named breaker rather than replaying it as off" do
+      Dir.mktmpdir("lain-approval-replay-escalate") do |dir|
+        expect { rows_of(recorded_denials(dir), arm(:auto, denials: :breaker)) }
+          .to raise_error(ArgumentError, /breaker/)
       end
     end
   end

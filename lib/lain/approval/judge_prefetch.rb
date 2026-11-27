@@ -10,9 +10,8 @@ module Lain
     # request that was started. A call whose facts moved since (an earlier call changed the tree) makes another
     # request, and asks again.
     #
-    # Nothing a verdict implies happens when it is fetched. The memo, the denial breaker and the journal read
-    # it when the call's turn takes it, so a breaker that tripped first, or a rule that settled the call,
-    # leaves it unused.
+    # Nothing a verdict implies happens when it is fetched. The memo and the journal read it when the
+    # call's turn takes it, so a rule that settled the call first leaves it unused.
     class JudgePrefetch
       MINIMUM = 2
 

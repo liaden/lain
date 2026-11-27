@@ -48,10 +48,8 @@ module Lain
                         "workspace. A command whose paths cannot be read is refused in a lease".freeze
         ARM_JUDGE_FACTS = "Bench arm: what the auto judge is told about a command " \
                           "(#{Lain::CLI::Arms::JUDGE_FACTS.join(", ")}; default #{Lain::CLI::Arms::DEFAULT.judge_facts})".freeze
-        ARM_JUDGE_DENIALS = "Bench arm: what a judge's refusal does under auto approval: applied, handed to a human " \
-                            "(escalate_only), or counted until #{Lain::Approval::DenialBreaker::IN_A_ROW} in a row " \
-                            "or #{Lain::Approval::DenialBreaker::PER_SESSION} in a session stop the judge " \
-                            "being asked about that requester (breaker) " \
+        ARM_JUDGE_DENIALS = "Bench arm: what a judge's refusal does under auto approval: applied, or handed to a " \
+                            "human (escalate_only) " \
                             "(#{Lain::CLI::Arms::JUDGE_DENIALS.join(", ")}; " \
                             "default #{Lain::CLI::Arms::DEFAULT.judge_denials})".freeze
         ARM_TRIPWIRE = "Binary identity tripwire (#{Lain::CLI::Arms::TRIPWIRE.join(", ")}; " \

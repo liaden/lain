@@ -1057,11 +1057,8 @@ module Lain
         attr_reader :queue
 
         # @param queue [Parked::Queue]
-        # @param denials [DenialBreaker, DenialBreaker::Unbroken] counts a postpone as a
-        #   denial, so a call the human keeps putting off stops reaching the judge
-        def initialize(queue, denials: DenialBreaker::Off)
+        def initialize(queue)
           @queue = queue
-          @denials = denials
           freeze
         end
 
@@ -1075,7 +1072,7 @@ module Lain
           authority = pending.authority
           surface = pending.surface
           return approved(pending) if pending.approved?
-          return postponed(pending) if pending.postponed?
+          return waiting(pending) if pending.postponed?
           return waiting(pending) if pending.timed_out?
 
           Ruling.deny(rung: NAME, because: "#{REFUSED} (#{surface})", authority:, said: pending.reason)
@@ -1097,11 +1094,6 @@ module Lain
           Ruling.deny(rung: NAME, because: "#{UNCONTAINED} (#{pending.surface}): #{because}",
                       authority: pending.authority, final: true, liftable: true,
                       told: format(UNCONTAINED_TOLD, because:))
-        end
-
-        def postponed(pending)
-          @denials.denied(pending.requester)
-          waiting(pending)
         end
 
         # Final so the model is not told a retry now could help, and liftable

@@ -21,7 +21,7 @@ module Lain
       SANDBOXED = %i[reader workspace].freeze
       JUDGE_FACTS = %i[off facts request].freeze
       TRIPWIRE = %i[observe stop].freeze
-      JUDGE_DENIALS = %i[off escalate_only breaker].freeze
+      JUDGE_DENIALS = %i[off escalate_only].freeze
       # Each arm's values, weakest first.
       SETS = { confine: CONFINE, judge_facts: JUDGE_FACTS, tripwire: TRIPWIRE, judge_denials: JUDGE_DENIALS }.freeze
 

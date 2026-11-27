@@ -391,13 +391,6 @@ RSpec.describe LainCLI do
 
       expect(parsed).to eq(Lain::CLI::Arms::SETS.transform_values { _1.last.to_s })
     end
-
-    it "states the denial breaker's thresholds from DenialBreaker in --judge-denials' help" do
-      breaker = Lain::Approval::DenialBreaker
-      said = "#{breaker::IN_A_ROW} in a row or #{breaker::PER_SESSION} in a session"
-
-      expect(described_class.commands.fetch("chat").options.fetch(:judge_denials).description).to include(said)
-    end
   end
 
   describe "chat's --exec flag" do

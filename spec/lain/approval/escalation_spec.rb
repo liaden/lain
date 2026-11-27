@@ -423,6 +423,13 @@ RSpec.describe Lain::Approval::Escalation do
       expect(ruling.told).to eq("postponed by the human: after lunch; #{waits}")
     end
 
+    it "takes no counting hook, so a postpone is recorded and nothing else observes it" do
+      expect do
+        described_class::Surfaces.new(queue, denials: Object.new)
+      end.to raise_error(ArgumentError, /wrong number of arguments/)
+      expect(held("after lunch")).to have_attributes(verdict: :deny, final: true, liftable: true)
+    end
+
     it "tells the model it was postponed when the human gave no words" do
       expect(held(nil).told).to eq("postponed by the human; #{waits}")
     end

@@ -604,7 +604,7 @@ regression; a refusal for the second is too.
 ### 9c: the bench arm flags
 
 Four flags select bench arms: `--confine off|classes|reader|workspace`, `--judge-facts off|facts|request`,
-`--tripwire observe|stop` and `--judge-denials off|escalate_only|breaker`. The defaults are `workspace`, `off`, `observe` and `off`: a plain launch runs the workspace sandbox and the
+`--tripwire observe|stop` and `--judge-denials off|escalate_only`. The defaults are `workspace`, `off`, `observe` and `off`: a plain launch runs the workspace sandbox and the
 observe-only tripwire, and every chat runs the window round budget with dedup (there is no flag for either). An unknown value refuses at launch, exit 1, with no session file and no tmux session
 (`unknown --confine value "bogus", expected one of off, classes, reader, workspace`); so does `--tripwire off`, `--round-budget` and `--round-dedup` (unknown option). The header (the `session` record)
 records only the arms that are on, as `"arms":{"confine":"workspace","tripwire":"observe"}` for a plain launch. A launch with `--confine off` writes only `{"tripwire":"observe"}`; a header older than the arms has no `arms` key at all. The arms act: `--confine` and `--tripwire` change what

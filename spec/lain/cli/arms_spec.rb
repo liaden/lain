@@ -45,19 +45,20 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "parses the judge-denial arm, off unless typed, and refuses a value outside its set" do
-      expect(described_class::JUDGE_DENIALS).to eq(%i[off escalate_only breaker])
+      expect(described_class::JUDGE_DENIALS).to eq(%i[off escalate_only])
       expect(described_class.from({}).judge_denials).to eq(:off)
-      expect(described_class.from({ judge_denials: "breaker" }).judge_denials).to eq(:breaker)
-      expect { described_class.from({ judge_denials: "always" }) }
-        .to raise_error(described_class::Unknown, /--judge-denials.*off, escalate_only, breaker/)
+      expect(described_class.from({ judge_denials: "escalate_only" }).judge_denials).to eq(:escalate_only)
+      expect { described_class.from({ judge_denials: "breaker" }) }
+        .to raise_error(described_class::Unknown, /--judge-denials.*off, escalate_only/)
     end
 
     it "takes an unset arm from the arms it is laid over, and a typed one wins" do
-      recorded = described_class.new(confine: :classes, judge_facts: :facts, tripwire: :stop, judge_denials: :breaker)
+      recorded = described_class.new(confine: :classes, judge_facts: :facts, tripwire: :stop,
+                                     judge_denials: :escalate_only)
 
       expect(described_class.from({}, recorded)).to eq(recorded)
       expect(described_class.from({ confine: "off" }, recorded))
-        .to eq(described_class.new(confine: :off, judge_facts: :facts, tripwire: :stop, judge_denials: :breaker))
+        .to eq(described_class.new(confine: :off, judge_facts: :facts, tripwire: :stop, judge_denials: :escalate_only))
     end
   end
 

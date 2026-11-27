@@ -26,9 +26,8 @@ module Lain
     # of its own saying why, so a reader can tell a call the judge deferred
     # from one it never saw or one it faulted on.
     #
-    # Its {DenialBreaker} decides what a judge's deny does: applied, handed to
-    # the asking rung (`escalate_only`), or counted until the judge is no
-    # longer asked about that requester's calls (`breaker`).
+    # Its {DenialBreaker} decides what a judge's deny does: applied, or handed to
+    # the asking rung (`escalate_only`).
     class Judged
       NAME = "auto"
       APPROVED = "the judge approved this call"
@@ -63,8 +62,6 @@ module Lain
       DEFERRAL_NOTE = "the judge deferred this"
       ESCALATED = "the judge refused this call, and a judge's refusal goes to a human"
       WOULD_DENY_NOTE = "the judge would have refused this"
-      BROKEN = "the judge refused too many of this requester's calls to be asked again"
-      BROKEN_NOTE = "the judge is no longer asked about this requester: it refused too many of its calls"
       BAR = "bar"
       RESOLVED_BAR = "what lain resolved the command to bars an automatic approval, so the judge was not asked"
       FAULT = "fault"
@@ -254,7 +251,7 @@ module Lain
       # @param display [#<<] told a `Telemetry::JudgeRuled` for each call the judge approves or denies
       # @param facts [#call] `(command, cwd, tool_use_id:, parsed:) -> Judge::Facts` for a bash call; none by default
       # @param request [#call] `context -> Judge::Request or nil`, what the call was made for; none by default
-      # @param denials [DenialBreaker, DenialBreaker::Unbroken] what a judge's deny does; applied by default
+      # @param denials [DenialBreaker::Unbroken] what a judge's deny does; applied by default
       # @param masks [Judgement::Masking, Judgement::Unmasked] the sandbox a call the judge approves runs under
       # @param memo [JudgeMemo, JudgeMemo::Off] the approvals an exact repeat is settled by; none by default
       # @param allows [RememberedAllow, RememberedAllow::None] a human's allows an exact repeat is settled by
@@ -302,7 +299,7 @@ module Lain
 
       # The request this rung would make for a call as things stand, so it can be asked ahead of the call's turn.
       # Nothing here parks, journals or counts: a call the judge would not be asked about, or already approved,
-      # or whose requester the breaker stopped asking about, has none.
+      # has none.
       #
       # @param effect [Effect::ToolCall]
       # @param context [Object, nil] as {#call} reads it
@@ -317,8 +314,6 @@ module Lain
       private
 
       def inquiry_over(effect, context, facts)
-        return if @denials.tripped?(requester_of(context))
-
         place = place_for(effect, context, facts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
         return if key.nil? || @memo.approved?(key)
@@ -386,11 +381,9 @@ module Lain
       end
 
       def judged(effect, context, facts)
-        return noted(effect, context, BROKEN, BROKEN_NOTE) if @denials.tripped?(requester_of(context))
-
         place = place_for(effect, context, facts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
-        return remembered(effect, context) if @memo.approved?(key)
+        return remembered(effect) if @memo.approved?(key)
 
         verdict, cause, read = @prefetch.take(key, effect.tool_use_id) || asked(effect, place)
         @memo.approve(key) if verdict == :approve
@@ -407,25 +400,18 @@ module Lain
         [verdict, cause, digests_of(prompt, place)]
       end
 
-      def remembered(effect, context)
-        counted(:approve, context)
+      def remembered(effect)
         show(effect, "remembered")
         Escalation::Ruling.allow(rung: NAME, because: REMEMBERED)
       end
 
       def ruled(verdict, effect, context, cause, read:)
-        counted(verdict, context)
         case verdict
         when :approve then approved(effect, read)
         when :deny then @denials.maps_deny? ? escalated(effect, context, read) : denied(effect, read)
         when :defer then handed_down(effect, Deferred.new(context), abstain(DEFERRED), read:)
         else faulted(effect, context, cause, read)
         end
-      end
-
-      def counted(verdict, context)
-        @denials.approved(requester_of(context)) if verdict == :approve
-        @denials.denied(requester_of(context)) if verdict == :deny
       end
 
       def requester_of(context) = Parked::Queue.identity_for(context).name

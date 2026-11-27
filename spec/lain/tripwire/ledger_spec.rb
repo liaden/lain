@@ -558,7 +558,7 @@ RSpec.describe Lain::Tripwire::Ledger do
     end
 
     it "does not count a judged rung's other abstentions" do
-      [Lain::Approval::Judged::DEFERRED, Lain::Approval::Judged::BROKEN].each do |reason|
+      [Lain::Approval::Judged::DEFERRED].each do |reason|
         write(escalation(rung: "auto", verdict: "abstain", reason:))
       end
 

@@ -473,15 +473,14 @@ module Lain
       # What every ladder is built from, held before the seed builds them. The
       # judge and the policy among them are why: every judged rung, the leased
       # workers' included, is built over these two, so `auto` judges alike
-      # wherever a call is asked. One breaker for them all, so a requester's
-      # count does not restart when its call is asked through another ladder.
+      # wherever a call is asked, and a judge's deny is handled alike in each.
       def hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
                             masks:, display:, containment:)
         @masks = masks
         @display = display
         @containment = containment
         @judge_facts = arms.judge_facts?
-        @denials = Approval::DenialBreaker.for(arms.judge_denials, journal: @journal)
+        @denials = Approval::DenialBreaker.for(arms.judge_denials)
         @request = arms.judge_requests? ? request : Approval::Judge::Unrequested
         @rules = rules.to_a.freeze
         @approving = approving
@@ -678,12 +677,12 @@ module Lain
       end
 
       def attended_asking
-        @approvals && (@attended_asking ||= releasing(surfaces(denials: @denials)))
+        @approvals && (@attended_asking ||= releasing(surfaces))
       end
 
       def releasing(asking) = Approval::Escalation::Releasing.new(asking, ledger: @ledger)
 
-      def surfaces(denials: Approval::DenialBreaker::Off) = Approval::Escalation::Surfaces.new(@approvals, denials:)
+      def surfaces = Approval::Escalation::Surfaces.new(@approvals)
 
       def uncontained_asking = attended_asking || Approval::Escalation::Uncontained.new(@containment)
 

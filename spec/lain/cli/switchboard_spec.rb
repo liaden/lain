@@ -832,20 +832,6 @@ RSpec.describe Lain::CLI::Switchboard do
                             arms: Lain::CLI::Arms.from({ judge_denials: denials }, Lain::CLI::Arms::OFF))
       end
 
-      def scripted(*verdicts, asked)
-        script = verdicts.each
-        ->(tool:, **) { asked.push(tool).then { script.next } }
-      end
-
-      # A parked call a human refuses, so its verdict is a person's and never the judge's.
-      def human_denied(board)
-        Sync do |task|
-          call = task.async { board.policy_switch.call(gated_call, nil) }
-          task.with_timeout(1) { board.approvals.dequeue }.deny(surface: "tty", authority: :human)
-          call.wait
-        end
-      end
-
       it "applies a judge deny under off, parking nothing" do
         expect(board_with("off", judge_answering(:deny)).policy_switch.call(gated_call, nil)).to be(false)
         expect(journal_records(journal_io, "escalation").last).to include("rung" => "auto", "verdict" => "deny")
@@ -856,43 +842,13 @@ RSpec.describe Lain::CLI::Switchboard do
           .to eq([Lain::Approval::Judged::WOULD_DENY_NOTE])
       end
 
-      it "stops asking the judge after 3 denies in a row under breaker, and journals the trip" do
+      it "asks the judge about every call however many it denied, under off" do
         asked = []
-        board = board_with("breaker", judge_answering(:deny, asked))
-        3.times { board.policy_switch.call(gated_call, nil) }
+        board = board_with("off", judge_answering(:deny, asked))
+        4.times { board.policy_switch.call(gated_call, nil) }
 
-        expect(parked_under(board).notes).to eq([Lain::Approval::Judged::BROKEN_NOTE])
-        expect(asked.size).to eq(3)
-        expect(journal_records(journal_io, "judge_breaker_tripped").sole)
-          .to include("requester" => "agent", "count" => 3, "because" => "3 in a row")
-      end
-
-      it "never counts a human's deny toward the breaker" do
-        asked = []
-        board = board_with("breaker", scripted(*Array.new(5, :defer), :approve, asked))
-        5.times { human_denied(board) }
-
-        expect(board.policy_switch.call(gated_call, nil)).to be(true)
-        expect(asked.size).to eq(6)
+        expect(asked.size).to eq(4)
         expect(journal_records(journal_io, "judge_breaker_tripped")).to be_empty
-      end
-
-      # Scenario: postponing in a loop trips the breaker
-      it "counts a human's postpone toward the breaker, so the 4th call reaches the human unjudged" do
-        asked = []
-        board = board_with("breaker", judge_answering(:defer, asked))
-        3.times do
-          Sync do |task|
-            call = task.async { board.policy_switch.call(gated_call, nil) }
-            task.with_timeout(1) { board.approvals.dequeue }
-                .decide(Lain::Approval::Verdict::Hold.new(note: "after lunch"), surface: "tty", authority: :human)
-            call.wait
-          end
-        end
-
-        expect(parked_under(board).notes).to eq([Lain::Approval::Judged::BROKEN_NOTE])
-        expect(asked.size).to eq(3)
-        expect(journal_records(journal_io, "judge_breaker_tripped").sole).to include("count" => 3)
       end
     end
 
@@ -2250,53 +2206,6 @@ RSpec.describe Lain::CLI::Switchboard do
         end
 
         expect(seen).to eq([["plan ask", true], ["plan auto", true], ["plan bypass", true]])
-      end
-
-      it "keeps a requester the breaker tripped in the checkout from the judge under plan auto" do
-        asked = []
-        board(judge: judge_answering(:deny, asked), arms: Lain::CLI::Arms::OFF.with(judge_denials: :breaker))
-        board.mode_switch.switch(Lain::Mode.new(approval: :auto), surface: "tty")
-        write = Struct.new(:name, :input, :tool_use_id).new("write_file", { "path" => "a.rb", "content" => "" },
-                                                            "tu_2")
-        3.times { board.policy_switch.call(write, session) }
-        plan!(:auto)
-
-        pending_call = Sync do |task|
-          call = task.async { board.policy_switch.call(write, session) }
-          task.with_timeout(1) { board.approvals.dequeue }
-        ensure
-          call&.stop
-        end
-
-        expect(pending_call.notes).to eq([Lain::Approval::Judged::BROKEN_NOTE])
-        expect(asked.size).to eq(3)
-      end
-
-      # Scenario: postponing in a loop trips the breaker
-      it "counts a postpone of an unconfined command under plan auto, so the judge is not asked after 3" do
-        asked = []
-        board(judge: judge_answering(:approve, asked), arms: Lain::CLI::Arms::OFF.with(judge_denials: :breaker))
-        plan!(:auto)
-        3.times do
-          Sync do |task|
-            call = task.async { board.policy_switch.call(gated_call, session) }
-            task.with_timeout(1) { board.approvals.dequeue }
-                .decide(Lain::Approval::Verdict::Hold.new(note: "after lunch"), surface: "tty", authority: :human)
-            call.wait
-          end
-        end
-        write = Struct.new(:name, :input, :tool_use_id).new("write_file", { "path" => "a.rb", "content" => "" },
-                                                            "tu_2")
-
-        pending_call = Sync do |task|
-          call = task.async { board.policy_switch.call(write, session) }
-          task.with_timeout(1) { board.approvals.dequeue }
-        ensure
-          call&.stop
-        end
-
-        expect(pending_call.notes).to eq([Lain::Approval::Judged::BROKEN_NOTE])
-        expect(asked).to eq([])
       end
 
       it "hands a call that is no command under plan auto to the judge" do

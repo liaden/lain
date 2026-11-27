@@ -1037,8 +1037,8 @@ A turn used to wait one judge round trip per gated call, in turn. Under `auto`, 
 `ToolRunner#run` starts every judge request together, and each call then takes its own verdict when its turn to run comes. Calls still
 run in order, and a verdict is taken only if it answers the request the call would make now: it is looked up by the digest of that
 request, so a call whose facts moved asks again. Only the session's own judged rung does this; a leased worker's does not. Nothing
-a verdict implies (the memo, the denial breaker, the journal) happens when it is fetched, only when it is taken, so a verdict that
-a rung or the breaker settled first is left unused and journaled as such. A `judge_prefetch` record has a `call` (named as
+a verdict implies (the memo, the journal) happens when it is fetched, only when it is taken, so a verdict that
+a rung settled first is left unused and journaled as such. A `judge_prefetch` record has a `call` (named as
 `judge_ruled` names it) and `used`, and nothing else. A model that is slow to judge shows the gain best: a turn of 2 bash calls went
 from 2.11 s to 1.03 s with a judge that takes 1 s a request.
 
@@ -1139,7 +1139,7 @@ names it, 0 hits.
 
 **14g: a re-sent call that silence postponed is answered at once.** Under `silence: :hold` (the default) leave a parked call
 unanswered until it lapses (`postponed after M:SS with no answer`), then have the model re-send the same call. It gets the postpone
-text at once and does not park again; the denial breaker does not count the replay. A typed human line lifts it (the call parks
+text at once and does not park again. A typed human line lifts it (the call parks
 again), and a different call is not covered.
 
 **14h: the human's note reaches the agent.** Park a call and answer `y, but keep spike/m0`. The tool result the model reads ends with

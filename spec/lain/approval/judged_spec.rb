@@ -66,7 +66,7 @@ RSpec.describe Lain::Approval::Judged do
 
   def escalations = journal_records(journal_io, "escalation")
 
-  def under(arm) = Lain::Approval::DenialBreaker.for(arm, journal:)
+  def under(arm) = Lain::Approval::DenialBreaker.for(arm)
 
   # Runs the rung in a reactor; a parked call is answered by the human the
   # block plays, and an unparked one finishes on its own.
@@ -1346,8 +1346,6 @@ RSpec.describe Lain::Approval::Judged do
   end
 
   describe "the judge-denial arms" do
-    def as(requester) = context.with(requester:)
-
     it "applies a judge deny under off, exactly as with no arm given" do
       ruling = ruled(rung(answering("deny"), denials: under(:off)), bash)
 
@@ -1393,52 +1391,12 @@ RSpec.describe Lain::Approval::Judged do
       end
     end
 
-    describe "breaker" do
-      let(:breaker) { under(:breaker) }
+    it "asks the judge about every call of a requester it denied 25 times, and writes no breaker record" do
+      scripted = answering("deny")
+      rulings = Array.new(25) { ruled(rung(scripted, denials: under(:off)), bash) }
 
-      it "stops asking the judge for a requester it denied 3 times in a row, and parks the 4th call" do
-        scripted = answering("deny")
-        3.times { ruled(rung(scripted, denials: breaker), bash) }
-
-        ruling = ruled(rung(scripted, denials: breaker), bash) do |pending|
-          expect(pending.reasons.map(&:to_s)).to eq([described_class::BROKEN_NOTE])
-          pending.deny(surface: "human_spec", authority: :human)
-        end
-
-        expect([scripted.prompts.size, ruling.rung]).to eq([3, "surfaces"])
-        expect(escalations.last).to include("rung" => "auto", "verdict" => "abstain",
-                                            "reason" => described_class::BROKEN)
-        expect(journal_records(journal_io, "judge_breaker_tripped").sole)
-          .to include("requester" => "main", "count" => 3, "because" => "3 in a row")
-      end
-
-      it "keeps the reason the judge did not look on a tripped requester's call it would never have judged" do
-        3.times { ruled(rung(answering("deny"), denials: breaker), bash) }
-
-        ruled(rung(answering("deny"), denials: breaker), call("read_file", { "path" => ".env" })) do |pending|
-          expect(pending.reasons.map(&:to_s)).not_to include(described_class::BROKEN_NOTE)
-          pending.deny(surface: "human_spec")
-        end
-
-        expect(escalations.last).to include("rung" => "auto", "verdict" => "abstain", "reason" => "unjudgeable")
-      end
-
-      it "still asks the judge for another requester" do
-        scripted = answering("deny")
-        3.times { ruled(rung(scripted, denials: breaker), bash) }
-
-        ruling = ruled(rung(scripted, denials: breaker), bash, within: as("researcher"))
-
-        expect([scripted.prompts.size, ruling.rung]).to eq([4, "auto"])
-      end
-
-      it "counts a judge approve as breaking the run" do
-        verdicts = %w[deny deny approve deny deny approve].each
-        scripted = answering { verdicts.next }
-        6.times { ruled(rung(scripted, denials: breaker), bash) }
-
-        expect(breaker.tripped?("main")).to be(false)
-      end
+      expect([scripted.prompts.size, rulings.map(&:rung).uniq]).to eq([25, ["auto"]])
+      expect(journal_records(journal_io, "judge_breaker_tripped")).to be_empty
     end
   end
 
@@ -1862,38 +1820,11 @@ RSpec.describe Lain::Approval::Judged do
       expect(failing.prompts.size).to eq(2)
     end
 
-    it "asks no judge and remembers nothing for a requester the breaker stopped, even for an approved call" do
-      breaker = Lain::Approval::DenialBreaker.for(:breaker, journal:)
-      verdicts = %w[approve deny deny deny].each
-      scripted = answering { verdicts.next }
-      ruled(remembering(scripted, denials: breaker), bash)
-      %w[lint docs site].each { ruled(remembering(scripted, denials: breaker), bash("make #{_1}")) }
-
-      ruled(remembering(scripted, denials: breaker), bash) { |pending| pending.deny(surface: "human_spec") }
-
-      expect(scripted.prompts.size).to eq(4)
-      expect(escalations.last).to include("rung" => "auto", "reason" => described_class::BROKEN)
-      expect(escalations.map { _1["reason"] }).not_to include(described_class::REMEMBERED)
-    end
-
     it "remembers nothing when it is off" do
       scripted = answering("approve")
       2.times { ruled(rung(scripted, memo: Lain::Approval::JudgeMemo.off), bash) }
 
       expect(scripted.prompts.size).to eq(2)
-    end
-
-    it "counts a remembered approval as an approval to the breaker" do
-      breaker = Lain::Approval::DenialBreaker.for(:breaker, journal:)
-      verdicts = %w[approve deny deny deny].each
-      scripted = answering { verdicts.next }
-      make = bash
-      ruled(remembering(scripted, denials: breaker), make)
-      2.times { ruled(remembering(scripted, denials: breaker), bash("make lint")) }
-      ruled(remembering(scripted, denials: breaker), make)
-      ruled(remembering(scripted, denials: breaker), bash("make docs"))
-
-      expect(breaker.tripped?("main")).to be(false)
     end
 
     it "still holds a barred call from the judge, remembered or not" do
@@ -2456,14 +2387,6 @@ RSpec.describe Lain::Approval::Judged do
       expect(inquiry_of(subject)).to be_nil
     end
 
-    it "describes nothing for a requester the breaker stopped asking about" do
-      scripted = answering("deny")
-      breaker = under(:breaker)
-      3.times { ruled(rung(scripted, denials: breaker), bash) }
-
-      expect(inquiry_of(rung(scripted, denials: breaker))).to be_nil
-    end
-
     it "settles the call on the verdict it was handed under the request's key, asking nobody" do
       scripted = answering("deny")
       subject = rung(scripted, prefetch:)
@@ -2491,17 +2414,6 @@ RSpec.describe Lain::Approval::Judged do
       2.times { ruled(subject, bash) }
 
       expect(prefetch.taken.size).to eq(1)
-    end
-
-    it "takes no verdict for a call a tripped breaker hands down, so its fetch goes unused" do
-      scripted = answering("deny")
-      breaker = under(:breaker)
-      3.times { ruled(rung(scripted, denials: breaker), bash) }
-      subject = rung(scripted, prefetch:, denials: breaker)
-
-      ruled(subject, bash) { |pending| pending.deny(surface: "human_spec", authority: :human) }
-
-      expect(prefetch.taken).to be_empty
     end
   end
 

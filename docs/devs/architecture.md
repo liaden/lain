@@ -795,7 +795,7 @@ the `Switchboard`'s `Approval::JudgePrefetch` to start one request per such call
 judged rung would make (a bash call is previewed through its own `ParsedCommand`, so its disclosure matches the gate's). The calls
 still run in order, and each reaches the judged rung as before, which takes the fetched verdict only if it is keyed by the digest of
 the request it would make now; a call whose facts moved asks again, and the unmatched fetch is stopped. Nothing a verdict implies
-(the memo, the denial breaker, the journal) happens at fetch, so a call a rule settled first or a breaker that tripped leaves its
+(the memo, the journal) happens at fetch, so a call a rule settled first leaves its
 verdict unused. Every unused or failed fetch is journaled as `judge_prefetch` (`call`, `used: false`), a used one after it is
 awaited, and a stop cancels what is in flight and writes nothing. Only the session's own judged rung prefetches; a leased worker's
 resolves programs through another `PATH`, and a child gets `JudgePrefetch::NONE`. A command rewritten before `ParsedCommand`,
@@ -1212,7 +1212,7 @@ The arms, recorded in the session header's `arms` key when on (`CLI::Arms`):
 | `--confine` | `off`, `classes`, `reader`, `workspace` | `workspace` | `classes`: the class table. `reader`: the table plus the sandbox. `workspace`: the sandbox with the workspace switch on |
 | `--tripwire` | `observe`, `stop` | `observe` | the ledger, always attached; `stop` adds the stops |
 | `--judge-facts` | `off`, `facts`, `request` | `off` | facts and the bar; `request` adds the human's last line |
-| `--judge-denials` | `off`, `escalate_only`, `breaker` | `off` | what the judge's denials do; `breaker` trips `Approval::DenialBreaker` |
+| `--judge-denials` | `off`, `escalate_only` | `off` | what the judge's denials do |
 
 `Arms::SETS` is the one table of arms and values; `OFF` and `UNSET` derive from it, and callers ask predicates (`workspace?`, `sandboxed?`, `tripwire_stops?`, `judge_requests?`) rather than compare values.
 
