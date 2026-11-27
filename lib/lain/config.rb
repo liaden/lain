@@ -193,6 +193,17 @@ module Lain
     # @raise [Refusal] naming the user's file and line
     def self.theme(paths:) = user(paths).theme
 
+    # The `auto` approval judge's model, thinking level and output cap. Only the user's config.rb may declare them.
+    #
+    # @param paths [Paths] where the user's config.rb lives
+    # @return [JudgeKeys] every field nil when the file or the keys are absent
+    # @raise [Project::Trust::Untrusted] as {.load}
+    # @raise [Refusal] naming the user's file and line
+    def self.judge(paths:)
+      built = user(paths)
+      JudgeKeys.new(model: built.judge_model, think: built.judge_think, max_tokens: built.judge_max_tokens)
+    end
+
     # How long a blocked or finished chat waits before it asks for the person. Only the user's config.rb may declare it.
     #
     # @param paths [Paths] where the user's config.rb lives
@@ -295,6 +306,14 @@ module Lain
       nil
     end
 
+    # @!attribute [r] model
+    #   @return [String, nil] the model the judge runs on; nil follows the chat's
+    # @!attribute [r] think
+    #   @return [String, nil] the thinking level the judge asks for; nil lets the model decide
+    # @!attribute [r] max_tokens
+    #   @return [Integer, nil] the judge's output cap; nil is {Approval::Judge::MAX_TOKENS}
+    JudgeKeys = Data.define(:model, :think, :max_tokens)
+
     NOT_A_FILE = "%<path>s is not a regular file, so %<whose>s config cannot be read"
     private_constant :NOT_A_FILE
 
@@ -338,15 +357,6 @@ module Lain
     # @return [Boolean] whether the `auto` approval judge's approvals settle an exact repeat this session
     attr_reader :judge_memo
 
-    # @return [String, nil] the model the `auto` approval judge runs on; nil follows the chat's
-    attr_reader :judge_model
-
-    # @return [String, nil] the thinking level the judge asks for; nil lets the model decide
-    attr_reader :judge_think
-
-    # @return [Integer, nil] the judge's output cap; nil is {Approval::Judge::MAX_TOKENS}
-    attr_reader :judge_max_tokens
-
     # @return [Review] the model a document review runs under
     attr_reader :review
 
@@ -356,8 +366,7 @@ module Lain
     def initialize(epics:, approval: Answers.empty, isolation: Isolation.empty, env_pass: [], todos: Todos.empty,
                    approval_timeout: DEFAULT_APPROVAL_TIMEOUT, approval_silence: DEFAULT_APPROVAL_SILENCE,
                    judge_timeout: DEFAULT_JUDGE_TIMEOUT, judge_memo: DEFAULT_JUDGE_MEMO,
-                   judge_model: nil, judge_think: nil, judge_max_tokens: nil, review: Review.empty,
-                   budget: Budget::Table.new)
+                   review: Review.empty, budget: Budget::Table.new)
       @epics = epics
       @approval = Answers.coerce(approval)
       @isolation = Isolation.coerce(isolation)
@@ -367,9 +376,6 @@ module Lain
       @approval_silence = approval_silence
       @judge_timeout = judge_timeout
       @judge_memo = judge_memo
-      @judge_model = judge_model&.-@
-      @judge_think = judge_think&.-@
-      @judge_max_tokens = judge_max_tokens
       @review = review
       @budget = budget
       freeze
@@ -395,7 +401,7 @@ module Lain
 
     def state
       [epics, approval, isolation, env_pass, todos, approval_timeout, approval_silence, judge_timeout, judge_memo,
-       judge_model, judge_think, judge_max_tokens, review, budget]
+       review, budget]
     end
 
     # The default `gates` table must stay EMPTY. {Epics::Gates.check!} reads

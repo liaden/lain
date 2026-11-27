@@ -11,6 +11,10 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
   let(:journal) { [] }
   let(:provider) { Lain::Provider::Mock.new(responses: [text_response("APPROVE")]) }
 
+  def judge_config = instance_double(Lain::Config, judge_timeout: 30)
+
+  def judge_keys(**keys) = Lain::Config::JudgeKeys.new(model: nil, think: nil, max_tokens: nil, **keys)
+
   def source(provider: -> { self.provider }, timeout: 30)
     described_class.new(provider:, model: "judge-model", slots:, timeout:)
   end
@@ -28,7 +32,7 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
     source(timeout: 90).call(**question)
 
     expect(Lain::Approval::Judge).to have_received(:new)
-      .with(provider:, model: "judge-model", extra: {}, slots:, timeout: 90)
+      .with(provider:, model: "judge-model", extra: {}, slots:, timeout: 90, max_tokens: 4096)
   end
 
   it "builds the judge once across two judged calls, and answers its verdict" do
@@ -78,9 +82,8 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
             .new(Struct.new(:secrets).new(Class.new { define_method(:egress) { |**| egress } }.new), nil,
                  Lain::Sensitivity::Ledger.new, Lain::Sensitivity::Policy::Null.instance, model_switch)
     end
-    let(:built) do
-      described_class.for(backend, config: instance_double(Lain::Config, judge_timeout: 30))
-    end
+    let(:judged) { {} }
+    let(:built) { described_class.for(backend, config: judge_config, keys: -> { judge_keys(**judged) }) }
 
     it "sends the chat's num_batch and num_ctx" do
       built.call(**question)
@@ -192,6 +195,104 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
         .to eq([%w[request_sent auto_approver], %w[turn_usage auto_approver]])
     end
 
+    describe "with the judge keys configured" do
+      def levelled(levels) = provider.define_singleton_method(:thinking_levels) { |_model| levels }
+
+      it "asks the configured model instead of the chat's" do
+        judged[:model] = "qwen3:4b-judge"
+        built.call(**question)
+
+        expect(provider.requests.sole.model).to eq("qwen3:4b-judge")
+      end
+
+      it "sends the configured level though the model lists false" do
+        judged[:think] = "low"
+        levelled([false, "low", "high"])
+        built.call(**question)
+
+        expect(provider.requests.sole.extra).to include("think" => "low")
+      end
+
+      it "refuses a level the model does not list, naming the ones it lists" do
+        judged[:think] = "extreme"
+        levelled([false, "low", "high"])
+        faults = []
+
+        verdict = built.call(**question) { |why| faults << why }
+
+        expect([verdict, provider.requests.size, faults.sole])
+          .to match([:fault, 0, /extreme.*accepts false, low, high/])
+      end
+
+      it "refuses a level when the model lists none" do
+        judged[:think] = "low"
+        faults = []
+        built.call(**question) { |why| faults << why }
+
+        expect(faults.sole).to include("cannot be checked")
+      end
+
+      it "sends the configured output cap" do
+        judged[:max_tokens] = 8192
+        built.call(**question)
+
+        expect(provider.requests.sole.max_tokens).to eq(8192)
+      end
+
+      it "sends 4096 when no cap is configured" do
+        built.call(**question)
+
+        expect(provider.requests.sole.max_tokens).to eq(4096)
+      end
+    end
+
+    describe "with a Config built from the user's config.rb" do
+      around do |example|
+        Dir.mktmpdir("lain-judge-source") { |tmp| (@tmp = tmp) && example.run }
+      end
+
+      let(:paths) do
+        Lain::Paths.new(env: { "HOME" => @tmp, "XDG_CONFIG_HOME" => File.join(@tmp, "config"),
+                               "XDG_STATE_HOME" => File.join(@tmp, "state") })
+      end
+      let(:built) do
+        FileUtils.mkdir_p(File.dirname(paths.user_config))
+        File.write(paths.user_config,
+                   "approval judge_model: \"qwen3:4b-judge\", judge_think: \"low\", judge_max_tokens: 8192\n")
+        Lain::Project::Trust.for_user(paths:).grant!
+        described_class.for(backend, config: Lain::Config.load(root: @tmp, paths:),
+                                     keys: -> { Lain::Config.judge(paths:) })
+      end
+
+      it "reaches the request as model, level and cap" do
+        provider.define_singleton_method(:thinking_levels) { |_model| [false, "low"] }
+        built.call(**question)
+
+        request = provider.requests.sole
+        expect([request.model, request.extra["think"], request.max_tokens]).to eq(["qwen3:4b-judge", "low", 8192])
+      end
+
+      context "when the file's bytes are not trusted" do
+        let(:built) do
+          FileUtils.mkdir_p(File.dirname(paths.user_config))
+          File.write(paths.user_config, "approval judge_model: \"qwen3:4b-judge\"\n")
+          described_class.for(backend, config: Lain::Config.load(root: @tmp, paths:),
+                                       keys: -> { Lain::Config.judge(paths:) })
+        end
+
+        it "builds without raising, so a launch that never judges is not refused" do
+          expect { built }.not_to raise_error
+        end
+
+        it "faults at the first judged call, naming the untrusted config, with no request sent" do
+          faults = []
+          verdict = built.call(**question) { |why| faults << why }
+
+          expect([verdict, provider.requests.size, faults.sole]).to match([:fault, 0, /lain trust --user/])
+        end
+      end
+    end
+
     it "asks the model /model switched to, after the judge was first built" do
       backend.attach(board, [])
       built.call(**question)
@@ -209,8 +310,7 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
     def judge_model(backend)
       model = nil
       allow(Lain::Approval::Judge).to receive(:new) { |**built| (model = built[:model].call) && judge }
-      described_class.for(backend, config: instance_double(Lain::Config, judge_timeout: 30))
-                     .call(**question)
+      described_class.for(backend, config: judge_config, keys: -> { judge_keys }).call(**question)
       model
     end
 

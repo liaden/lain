@@ -840,6 +840,8 @@ module Lain
 
       def isolation_settings = config.isolation
 
+      def judge_source(backend) = JudgeSource.for(backend, config:, keys: -> { Config.judge(paths: @paths) })
+
       # `.lain/config.rb`, evaluated once per chat start, so the epic mount, the
       # gate submitter, the board and the isolation settings read the same file.
       def config = @config ||= Config.load(root:, paths: @paths)
@@ -911,7 +913,7 @@ module Lain
       # {Lain::Sensitivity::Policy::Null} default, so `gates?` answered false for
       # every path in every real chat and the whole axis was dark.
       def switchboard(backend, toolset)
-        @switchboard ||= BoardBuild.for(chronicle:, judge: JudgeSource.for(backend, config:),
+        @switchboard ||= BoardBuild.for(chronicle:, judge: judge_source(backend),
                                         model: backend.model, middleware: backend.middleware, display: @channel,
                                         options:, human: @human, resolver: exec_resolver, worker_env: chat_env,
                                         stops: observers.stops, toolset:, project:, verdict:, config:, paths: @paths,

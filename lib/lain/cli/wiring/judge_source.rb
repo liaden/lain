@@ -8,16 +8,57 @@ module Lain
       class JudgeSource
         # @param backend [Backend]
         # @param config [Config] whose judge timeout bounds the judge
+        # @param keys [#call] reads the {Config::JudgeKeys} the user configured, at the first judged call, so a
+        #   launch that never judges never reads the user's file
         # @return [JudgeSource] whose judge asks through a Tier, which journals and pays for it
-        def self.for(backend, config:)
-          tier = Backend::Tier.new(role: Approval::Judge::ROLE, backend:, model: :follow, queue: true)
-          new(provider: -> { tier.provider }, model: -> { tier.model }, extra: -> { thinking_off(tier) },
-              slots: backend.slots, timeout: config.judge_timeout)
+        def self.for(backend, config:, keys:)
+          lazy = Configured.new(backend, keys)
+          new(provider: -> { lazy.tier.provider }, model: -> { lazy.tier.model },
+              extra: -> { thinking(lazy.tier, lazy.keys.think) }, slots: backend.slots,
+              timeout: config.judge_timeout, max_tokens: -> { lazy.keys.max_tokens || Approval::Judge::MAX_TOKENS })
         end
+
+        # The user's judge keys and the Tier they pick, each read once and only when first asked.
+        class Configured
+          def initialize(backend, reader)
+            @backend = backend
+            @reader = reader
+          end
+
+          def keys = @keys ||= @reader.call
+
+          def tier
+            @tier ||= Backend::Tier.new(role: Approval::Judge::ROLE, backend: @backend,
+                                        model: keys.model || :follow, queue: true)
+          end
+        end
+        private_constant :Configured
 
         # The graded names ollama's `/api/show` lists under `thinking.values` for
         # a model that reasons in steps (gpt-oss: low, medium, high), lowest first.
         GRADED_LEVELS = %w[minimal low medium high].freeze
+
+        def self.thinking(tier, level)
+          level ? configured(tier, level) : thinking_off(tier)
+        end
+        private_class_method :thinking
+
+        # The model's levels are only known from its `/api/show`, which is not asked until
+        # the first judged call, so an unlisted level faults there and parks to a human.
+        def self.configured(tier, level)
+          accepted = tier.thinking_levels
+          raise Backend::Thinking::Invalid, unlisted(level, tier.model, accepted) unless accepted&.include?(level)
+
+          tier.extra.merge(Provider::Ollama::Encoding::THINK_KEY => level)
+        end
+        private_class_method :configured
+
+        def self.unlisted(level, model, accepted)
+          return "judge_think #{level.inspect} cannot be checked: no thinking metadata from #{model}" unless accepted
+
+          "judge_think #{level.inspect} is not accepted by #{model}; it accepts #{accepted.join(", ")}"
+        end
+        private_class_method :unlisted
 
         # A thinking model can spend the judge's whole output budget reasoning
         # before it names a verdict, which parks the call as unaskable. Only a
@@ -39,9 +80,12 @@ module Lain
         # @param extra [Hash, #call] the runner options its request carries, read at each judged call
         # @param slots [Prompt::Slots] what the judge's sealed prompt renders from
         # @param timeout [Numeric] seconds the judge may take
-        def initialize(provider:, model:, slots:, extra: {}, timeout: Config::DEFAULT_JUDGE_TIMEOUT)
+        # @param max_tokens [Integer, #call] the judge's output cap, read when the judge is built
+        def initialize(provider:, model:, slots:, extra: {}, timeout: Config::DEFAULT_JUDGE_TIMEOUT,
+                       max_tokens: Approval::Judge::MAX_TOKENS)
           @provider = provider
           @built = { model:, extra:, slots:, timeout: }
+          @max_tokens = max_tokens
         end
 
         # A judge that cannot be built is a fault like any other the judge has,
@@ -51,12 +95,16 @@ module Lain
         # @yieldparam why [String] what went wrong, when the judge faults
         # @return [Symbol] the judge's verdict, or `:fault`
         def call(**question, &on_fault)
-          @judge ||= Approval::Judge.new(provider: @provider.call, **@built)
+          @judge ||= Approval::Judge.new(provider: @provider.call, max_tokens: current(@max_tokens), **@built)
           @judge.call(**question, &on_fault)
         rescue StandardError => e
           on_fault&.call("#{e.class}: #{e.message}")
           :fault
         end
+
+        private
+
+        def current(value) = value.respond_to?(:call) ? value.call : value
       end
     end
   end
