@@ -14,9 +14,16 @@ class FactorySpecActor
   def stopped? = false
   def dead? = false
   def cause = nil
+  def exceeded = nil
   def stop = self
   def worker = self
   def address = "factory-spec"
+end
+
+# An actor whose turn ended at its iteration ceiling, as the issue orchestrator's does.
+class FactorySpecCeilingActor < FactorySpecActor
+  def cause = "Lain::Budget::Exceeded: loop ran 25 iterations, ceiling is 25"
+  def exceeded = Lain::Budget::Exceeded.new("loop ran 25 iterations, ceiling is 25", kind: :iterations)
 end
 
 # An actor still mid-turn: its turn settles only once something stops it.
@@ -143,6 +150,33 @@ class FactorySpecActors
   end
 
   def git(dir, *) = SeedRepo.git(dir, *).stdout.strip
+end
+
+# Scripted actors whose first launch of each issue named ends at a role child's ceiling, as the red step's
+# test_engineer does; every later launch is the scripted actor's own.
+class FactorySpecCeilingActors
+  def initialize(inner, ceilinged:)
+    @inner = inner
+    @ceilinged = ceilinged
+  end
+
+  def call(issue_id, **)
+    return @inner.call(issue_id, **) unless @ceilinged.delete(issue_id)
+
+    raise Lain::CLI::EpicDriver::IssueActor::Ceiling.new(role: :test_engineer, kind: :iterations,
+                                                         detail: "loop ran 61 iterations, ceiling is 60")
+  end
+end
+
+# Scripted actors: the first launch of each issue named is the ceilinged `first`, every later one the `later`.
+class FactorySpecCeilingOrchestrators
+  def initialize(first:, later:, ceilinged:)
+    @first = first
+    @later = later
+    @ceilinged = ceilinged
+  end
+
+  def call(issue_id, **) = (@ceilinged.delete(issue_id) ? @first : @later).call(issue_id, **)
 end
 
 # What a chat seated in an epic can drive, built from the ONE mount the seat
@@ -1087,6 +1121,115 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
   # The production launch: the real IssueActor, whose red step's test_engineer
   # and whose actor share one scripted provider. The actor answers once and
   # commits nothing, so the red step's commit is all its retirement anchors.
+  # A role child that ends at its ceiling leaves its issue parked on a question rather than reported, while the
+  # run goes on with the issues that are ready.
+  describe "a role child that ends at its ceiling" do
+    def ceilinged(*ids) = ->(fleet) { FactorySpecCeilingActors.new(scripted.call(fleet), ceilinged: ids) }
+
+    def two_ready_issues
+      write_epic([issue("a"), issue("b")])
+      %w[a b].each { |id| approve_plan(id) }
+      git(repo, "switch", "-q", "main")
+    end
+
+    def ceilinged_run(asker)
+      two_ready_issues
+      factory_over(mount, actors: ceilinged("a"), record: chronicle, asker:).run(width: 2)
+    end
+
+    def launched = log.select { |row| row.first == :launched }.map { |row| row[1] }
+
+    it "launches the other ready issue, asks relaunch or stop naming the role and the ceiling, then relaunches" do
+      asker = FactorySpecAsker.new("relaunch")
+
+      result = ceilinged_run(asker)
+
+      expect(asker.asked.size).to eq(1)
+      expect(asker.asked.first).to include("a", "test_engineer", "iterations", "relaunch", "stop")
+      expect(launched).to eq(%w[b a])
+      expect(result.landed.map(&:issue_id)).to contain_exactly("a", "b")
+      expect(result.reported).to be_empty
+      expect(result.to_s).to end_with("2 landed, 0 left for you")
+    end
+
+    it "leaves the issue reported as stopped on stop, and lands the other" do
+      asker = FactorySpecAsker.new("stop")
+
+      result = ceilinged_run(asker)
+
+      expect(asker.asked.size).to eq(1)
+      expect(launched).to eq(%w[b])
+      expect(result.landed.map(&:issue_id)).to eq(%w[b])
+      expect(result.reported.map(&:issue_id)).to eq(%w[a])
+      expect(result.reported.first.reason).to include("test_engineer", "iterations")
+    end
+
+    it "keeps today's end when nobody can be asked: the issue is reported at once, never relaunched" do
+      asker = FactorySpecAsker.new(Lain::Tools::AskHuman::Unattended::REFUSAL)
+
+      result = ceilinged_run(asker)
+
+      expect(launched).to eq(%w[b])
+      expect(result.landed.map(&:issue_id)).to eq(%w[b])
+      expect(result.reported.map(&:issue_id)).to eq(%w[a])
+      expect(result.reported.first.reason).to include("test_engineer", "iterations")
+    end
+
+    # The orchestrator's own ceiling reaches the driver on its row as data, not in the words of its cause.
+    describe "when the issue orchestrator itself ends at its ceiling" do
+      def orchestrators(idle:)
+        lambda do |fleet|
+          FactorySpecCeilingOrchestrators.new(
+            first: FactorySpecActors.new(fleet, log, repo, idle:, actor: FactorySpecCeilingActor),
+            later: FactorySpecActors.new(fleet, log, repo), ceilinged: %w[a]
+          )
+        end
+      end
+
+      def orchestrated(asker, idle:)
+        two_ready_issues
+        factory_over(mount, actors: orchestrators(idle:), record: chronicle, asker:).run(width: 2)
+      end
+
+      it "parks an issue that committed nothing past its red step, and relaunches it on relaunch" do
+        asker = FactorySpecAsker.new("relaunch")
+
+        result = orchestrated(asker, idle: %w[a])
+
+        expect(asker.asked.size).to eq(1)
+        expect(asker.asked.first).to include("a", "issue_orchestrator", "iterations", "relaunch", "stop")
+        expect(result.landed.map(&:issue_id)).to contain_exactly("a", "b")
+        expect(result.reported).to be_empty
+      end
+
+      it "reports it with the ceiling sentence on stop, and lands the other" do
+        result = orchestrated(FactorySpecAsker.new("stop"), idle: %w[a])
+
+        expect(result.landed.map(&:issue_id)).to eq(%w[b])
+        expect(result.reported.map(&:issue_id)).to eq(%w[a])
+        expect(result.reported.first.reason).to include("issue_orchestrator", "iterations")
+      end
+
+      it "keeps today's end when nobody can be asked" do
+        result = orchestrated(FactorySpecAsker.new(Lain::Tools::AskHuman::Unattended::REFUSAL), idle: %w[a])
+
+        expect(result.landed.map(&:issue_id)).to eq(%w[b])
+        expect(result.reported.map(&:issue_id)).to eq(%w[a])
+      end
+
+      it "parks nothing and gates the commits of one that got work in before its ceiling" do
+        asker = FactorySpecAsker.new("relaunch")
+
+        result = orchestrated(asker, idle: [])
+
+        expect(asker.asked).to be_empty
+        expect(result.landed.map(&:issue_id)).to contain_exactly("a", "b")
+        expect(result.landed.find { |entry| entry.issue_id == "a" }.note).to include("ceiling is 25")
+        expect(launched).to eq(%w[a b])
+      end
+    end
+  end
+
   describe "the red step, over a gitignored project config" do
     let(:target) { "spec/unit/models/order_spec.rb" }
     let(:red) do

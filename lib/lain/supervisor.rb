@@ -478,6 +478,9 @@ module Lain
       # @return [String, nil] why the actor's turn failed, for a report to word
       def cause = actor.cause
 
+      # @return [Budget::Exceeded, nil] the ceiling the actor's turn ended at
+      def exceeded = actor.exceeded
+
       # A no-op on the shared-process {Isolation::Null} lease, so releasing one
       # worker's lease never tears down state a still-running sibling shares; a
       # Worktree lease removes exactly this worker's own checkout.

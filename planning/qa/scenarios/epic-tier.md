@@ -1217,6 +1217,7 @@ todos), then run again.
   adjudicator are never quoted. Deny twice: the newest wins, read fresh at each launch.
 - **Unhappy path.** An issue with no earlier attempt has no summary section, and a reply that was never a ruling (the `/stop`) does
   not appear as a quote.
+- **A role child at its ceiling parks the issue.** Script the test engineer past its iteration ceiling (60) on issue `a` while `b` is ready. `b` launches at once; the chat then asks `Issue a: its test_engineer ended at its iterations ceiling ... Reply relaunch ... or stop`. Answer `relaunch`: the test engineer runs again on `a` (its prompt carries how the last one ended) and the run reads `2 landed, 0 left for you`. Answer `stop` (or anything but `relaunch`): `a` is reported with the ceiling sentence and nothing is committed on it. With no human to ask (`--non-interactive`) the question is refused at once and `a` is reported, as before. `/stop` while it waits reports `a` as stopped before an answer.
 
 **15d: the run's end summary rereads the gates.** An unattended run in which a gate settles after its line was first printed
 (approve it from another terminal while the run finishes): the end-of-run summary reports the gate as it reads now. A reread that

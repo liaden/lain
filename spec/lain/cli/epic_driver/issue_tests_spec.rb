@@ -228,6 +228,19 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
     expect(digests.uniq.size).to eq(2)
   end
 
+  # The child's own ceiling stop reaches the driver as a typed stop naming the role and the ceiling, so the
+  # run can offer a relaunch where it would otherwise only report the issue.
+  it "stops with the role and the ceiling when the test_engineer child runs out of iterations, committing nothing" do
+    head = git(held, "rev-parse", "HEAD")
+    reads = Array.new(70) { |i| tool_response(["r#{i}", "read_file", { "path" => "/nowhere/at/all#{i}" }]) }
+
+    expect { step(mock(*reads, text_response("finished"))) }
+      .to raise_error(Lain::CLI::EpicDriver::IssueActor::Ceiling) { |error|
+        expect(error).to have_attributes(role: :test_engineer, kind: :iterations, message: /ceiling is 60/)
+      }
+    expect(git(held, "rev-parse", "HEAD")).to eq(head)
+  end
+
   it "refuses tests that pass before any work is done, and commits nothing" do
     head = git(held, "rev-parse", "HEAD")
 

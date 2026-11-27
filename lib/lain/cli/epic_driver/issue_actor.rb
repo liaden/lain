@@ -37,6 +37,101 @@ module Lain
           def reused? = stood_at != from
         end
 
+        # One question put to the human through the chat's asker, read as the single word they spoke: how a
+        # reply is spoken rather than what it says, so a closing full stop or exclamation mark is dropped.
+        # A `?` makes it a question back. A human who never answers leaves the empty word.
+        class Reply
+          SPOKEN = /[.!]+\z/
+
+          # @param asker [#ask, #withdraw] the chat's own, whose promise resolves with what the human wrote
+          # @param journal [#record] where an asked question is retired, which must be one the chat's inbox
+          #   readers fold
+          # @param timeout [Numeric] seconds an unanswered question waits before it reads as no word
+          def initialize(asker:, journal:, timeout:)
+            @asker = asker
+            @journal = journal
+            @timeout = timeout
+          end
+
+          # PRECONDITION: runs under an Async reactor, where the chat's answering surfaces are sibling fibers.
+          #
+          # @param question [String]
+          # @return [String] the reply, stripped and downcased
+          def word(question) = answered(@asker.ask(question))
+
+          private
+
+          def answered(asked)
+            reply(heard(asked)).strip.downcase.sub(SPOKEN, "")
+          ensure
+            settled(asked)
+          end
+
+          def heard(asked)
+            Async::Task.current.with_timeout(@timeout) { asked.await }
+          rescue Async::TimeoutError
+            ""
+          end
+
+          def reply(resolved) = resolved.respond_to?(:words) ? resolved.words.to_s : resolved.to_s
+
+          # For {Lain::Epic::Gate#withdrawn}'s and {Lain::Epic::Gate#retired}'s
+          # reasons: an asker admits one outstanding question, and an inbox
+          # lists a question until something in the record retires it.
+          def settled(asked)
+            @asker.withdraw(asked)
+            return unless asked.respond_to?(:digest)
+
+            @journal.record(Lain::Telemetry::QuestionsConsumed.new(turn: nil, digests: [asked.digest]))
+          end
+        end
+
+        # A role child that ended at one of its ceilings with nothing for the issue's gate to judge. The run parks the
+        # issue on it rather than ending it, since a relaunch is the one thing that can lift a ceiling.
+        class Ceiling < Lain::Error
+          attr_reader :role, :kind
+
+          # @param role [Symbol] the role whose child stopped
+          # @param kind [Symbol, nil] which ceiling, as {Lain::Budget::Exceeded#kind} names it
+          # @param detail [String] the ceiling's own message; only its first line is kept
+          def initialize(role:, kind:, detail:)
+            @role = role
+            @kind = kind
+            super("its #{role} ended at its #{limit} ceiling (#{detail.to_s.lines.first.to_s.strip}), so no " \
+                  "implementation was submitted")
+          end
+
+          def limit = (kind || :budget).to_s
+        end
+
+        # The question an issue parked on a {Ceiling} waits on: relaunch the role, or stop. Only the word
+        # `relaunch` relaunches, so a refusal, a silence and every other reply leave the issue stopped.
+        class Relaunch
+          WORD = "relaunch"
+
+          # @param asker [#ask, #withdraw] the chat's own; an unattended session's refuses at once
+          # @param journal [#record] where the asked question is retired
+          # @param timeout [Numeric] seconds an unanswered question waits before it stops the issue
+          def initialize(asker:, journal:, timeout: Lain::Epic::Gate::DEFAULT_TIMEOUT)
+            @reply = Reply.new(asker:, journal:, timeout:)
+          end
+
+          # PRECONDITION: runs under an Async reactor.
+          #
+          # @param issue_id [String]
+          # @param ceiling [Ceiling]
+          # @return [Boolean] whether the human said to relaunch the role
+          def call(issue_id, ceiling) = @reply.word(question(issue_id, ceiling)) == WORD
+
+          private
+
+          def question(issue_id, ceiling)
+            "Issue #{issue_id}: its #{ceiling.role} ended at its #{ceiling.limit} ceiling. Reply #{WORD} to run " \
+              "the #{ceiling.role} again on #{issue_id}, told where the last run got to, or stop to leave the " \
+              "issue as it stands. Any other reply stops it."
+          end
+        end
+
         # The issue branches an earlier run of this epic left standing, settled
         # ONCE, before a re-run leases anything. Kept, each is reused where it
         # stands and the red step carries its commit forward; deleted, each tip
@@ -55,10 +150,6 @@ module Lain
         # refusal then names each branch already gone and where its tip went.
         class Earlier
           DELETE = "delete"
-
-          # How a reply is spoken rather than what it says: a closing full stop
-          # or exclamation mark. A `?` makes it a question back, not a delete.
-          SPOKEN = /[.!]+\z/
 
           UNFINISHED = " (a delete lain left unfinished)"
 
@@ -90,9 +181,7 @@ module Lain
                          shell_out_factory: Lain::Shell::Out.public_method(:new))
             @slug = slug
             @repo_root = repo_root
-            @asker = asker
-            @journal = journal
-            @timeout = timeout
+            @reply = Reply.new(asker:, journal:, timeout:)
             @shell_out_factory = shell_out_factory
           end
 
@@ -140,31 +229,7 @@ module Lain
             raise Lain::Isolation::WorkingBranch::Refused, "#{gone.join("; ")}; then #{e.message}"
           end
 
-          def delete?(standing) = answered(@asker.ask(question(standing)))
-
-          def answered(asked)
-            reply(heard(asked)).strip.downcase.sub(SPOKEN, "") == DELETE
-          ensure
-            settled(asked)
-          end
-
-          def heard(asked)
-            Async::Task.current.with_timeout(@timeout) { asked.await }
-          rescue Async::TimeoutError
-            ""
-          end
-
-          def reply(resolved) = resolved.respond_to?(:words) ? resolved.words.to_s : resolved.to_s
-
-          # For {Lain::Epic::Gate#withdrawn}'s and {Lain::Epic::Gate#retired}'s
-          # reasons: an asker admits one outstanding question, and an inbox
-          # lists a question until something in the record retires it.
-          def settled(asked)
-            @asker.withdraw(asked)
-            return unless asked.respond_to?(:digest)
-
-            @journal.record(Lain::Telemetry::QuestionsConsumed.new(turn: nil, digests: [asked.digest]))
-          end
+          def delete?(standing) = @reply.word(question(standing)) == DELETE
 
           def question(standing)
             listed = standing.map { |branch| "#{branch.name} at #{branch.tip}#{UNFINISHED if branch.unfinished?}" }

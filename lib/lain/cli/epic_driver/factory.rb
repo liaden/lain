@@ -576,7 +576,12 @@ module Lain
                   actors: actors(fleet, layout), supervisor: fleet, gate:, reread: gate.method(:reread),
                   landing: landing(checkout, layout), width:,
                   budget:, attempts:, red_only: RedOnly.new(git: parent, base: working_branch),
-                  interrupt: @optional.fetch(:interrupt), **settling_seams(checkout, layout))
+                  interrupt: @optional.fetch(:interrupt), relaunch:, **settling_seams(checkout, layout))
+        end
+
+        def relaunch
+          IssueActor::Relaunch.new(asker: @optional.fetch(:asker) || IssueActor::Earlier::Unasked, journal: record,
+                                   timeout: config.approval_timeout)
         end
 
         def settling_seams(checkout, layout)
@@ -1029,6 +1034,11 @@ module Lain
           def self.call(_issue_id, report, **) = report
         end
 
+        # The relaunch hook's Null: nobody is asked, so a ceiling ends its issue.
+        module Unrelaunched
+          def self.call(_issue_id, _ceiling) = false
+        end
+
         # What a human's stop did to a run: whether it halted one, and the
         # issues it ended. A run halted while it carried no issue names none,
         # yet it did stop, which an empty list alone could not say.
@@ -1157,8 +1167,11 @@ module Lain
         #   will be lent them
         # @param split [#call] `call(issue_id, report, lane:) -> report`, the commit the tip's tests, the gate and the
         #   landing see in place of the anchored one (`Lain::Epic::SpikeSplit`)
+        # @param relaunch [#call] `call(issue_id, ceiling) -> Boolean`, asked once the other ready issues are
+        #   launched, of an issue whose role child ended at its ceiling. The Null answers false, so a run with
+        #   nobody to ask ends the issue as it always did.
         def initialize(slug:, progress:, plans:, actors:, supervisor:, gate:, landing:, red_only:, width:, reread:,
-                       budget: nil, interrupt: -> { false }, attempts: nil, grading: Ungraded,
+                       budget: nil, interrupt: -> { false }, attempts: nil, grading: Ungraded, relaunch: Unrelaunched,
                        qa_gate: QaGate::Unaudited, tip_tests: Untested, keeping: Unkept, split: Unsplit)
           @slug = slug
           assign_settling_seams(grading:, qa_gate:, tip_tests:, keeping:, split:)
@@ -1172,6 +1185,7 @@ module Lain
           @halted = false
           @summary = RunSummary.new(slug:, reread:)
           stoppable(gate:, width:, budget:, interrupt:)
+          @parking = CeilingPark.new(relaunch:, asking: @asking, interrupted: -> { @halted })
         end
 
         # A session journal that cannot be read ends the whole run, wherever it
@@ -1253,7 +1267,8 @@ module Lain
 
           unplanned(folded).each { |issue| @reported << Reported.new(issue_id: issue.id, reason: UNPLANNED) }
           fill(folded)
-          return drive if @halted
+          return drive if @halted || answer_parked.positive?
+
           return if @live.empty?
 
           settle_one
@@ -1299,9 +1314,10 @@ module Lain
         # turn while the width has any. Iterating one pass rather than
         # re-entering per refusal keeps an epic of many broken plans at one
         # frame.
-        def fill(folded)
-          startable(folded).each { |issue| launch(issue) if room? && !@halted }
-        end
+        def fill(folded) = startable(folded).each { |issue| launch(issue) if room? && !@halted }
+
+        # Parked issues are asked about after the fill, so the ready ones are launched while a human decides.
+        def answer_parked = @parking.answer(@reported, room: room?) { |issue| launch(issue) }
 
         def room? = @live.size < @bounds.width
 
@@ -1394,7 +1410,7 @@ module Lain
         # offered again: the fold is re-read every turn and would otherwise
         # answer the same issue forever.
         def untouched?(id)
-          [@live, @landed, @reported, @audited].none? { |seen| seen.any? { |entry| entry.issue_id == id } }
+          [@live, @parking, @landed, @reported, @audited].none? { |seen| seen.any? { |entry| entry.issue_id == id } }
         end
 
         # A refusal stops THIS issue and nothing else: the plan is not approved,
@@ -1414,7 +1430,7 @@ module Lain
         rescue JournalUnreadable
           raise
         rescue StandardError => e
-          @reported << Reported.new(issue_id: issue.id, reason: e.message)
+          @reported.concat(@parking.refused(issue, e))
         ensure
           @launching = nil
         end
@@ -1477,7 +1493,7 @@ module Lain
           @grading.call(entry.issue_id, row)
           report = @supervisor.retire(row)
           @causes[entry.issue_id] = row.cause
-          judge(entry, report, @keeping.call(row))
+          judge(entry, report, @keeping.call(row), row)
         rescue StandardError => e
           reported(entry, "#{UNCARRIED}: #{e.class}: #{e.message}") if untouched?(entry.issue_id)
           raise if e.is_a?(JournalUnreadable)
@@ -1487,6 +1503,8 @@ module Lain
 
         def row_of(entry) = @supervisor.find { |row| row.actor.equal?(entry.launch.actor) }
 
+        # An actor that ended at a ceiling with nothing to gate is parked for a relaunch rather than reported.
+        #
         # JUDGED BY THE SHA, NEVER BY THE KIND. An actor that committed nothing
         # retires as `nothing_to_do` and a refused anchor as `failed`, and both
         # carry a nil SHA -- so the one question worth asking is whether there is
@@ -1494,10 +1512,10 @@ module Lain
         # an address nobody can land in front of a human, and so would
         # submitting the red step's own commit: failing tests are not an
         # implementation.
-        def judge(entry, report, kept)
+        def judge(entry, report, kept, row)
           return halted(entry, report, kept) if @halted
-          return reported(entry, unkept(entry, report)) if report.sha.nil?
-          return reported(entry, format(NO_WORK, sha: report.sha)) if
+          return @parking.park(entry.issue_id, row) || reported(entry, unkept(entry, report)) if report.sha.nil?
+          return @parking.park(entry.issue_id, row) || reported(entry, format(NO_WORK, sha: report.sha)) if
             entry.launch.tests.unworked?(report.sha, judge: @red_only)
 
           gated(entry, report, kept)
@@ -1572,8 +1590,8 @@ module Lain
         end
 
         def result
-          Result.new(landed: @landed, reported: @summary.refreshed(@reported, @causes), stopped: @stopped,
-                     audited: @audited)
+          Result.new(landed: @landed, reported: @summary.refreshed([*@reported, *@parking.release], @causes),
+                     stopped: @stopped, audited: @audited)
         end
       end
 
@@ -1754,6 +1772,8 @@ module Lain
           return record if record.generated?
 
           raise Error, "the test_engineer child #{ungenerated(record)}, so nothing was committed"
+        rescue Lain::Budget::Exceeded => e
+          raise IssueActor::Ceiling.new(role: Lain::Gherkin::TestGeneration::ROLE, kind: e.kind, detail: e.message)
         end
 
         def ungenerated(record)

@@ -171,6 +171,10 @@ module Lain
         #   an actor whose turn did not raise
         def cause = @worded
 
+        # @return [Budget::Exceeded, nil] the ceiling the turn ended at, kept whole so a reader never has to
+        #   match {#cause}'s words; nil for an actor whose turn did not end at one
+        attr_reader :exceeded
+
         # Land a final attributed :message, unless a failed turn already told
         # the parent one, then cancel the fiber.
         # `Async::Task#stop` raises `Async::Stop` at the fiber's parked await,
@@ -243,6 +247,7 @@ module Lain
           @reservation.note_message!
           reply(@answer.bounded(@agent, answer, journal: @journal).text, lifecycle: StatusFeed::SpawnLifecycle::SETTLED)
         rescue Response::Failed, Budget::Exceeded => e
+          @exceeded = e if e.is_a?(Budget::Exceeded)
           @farewell = reply(e.message, lifecycle: StatusFeed::SpawnLifecycle::FAILED)
           raise
         rescue StandardError => e

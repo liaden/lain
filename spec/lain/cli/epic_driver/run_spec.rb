@@ -14,6 +14,8 @@ end
 class RunSpecSupervisor
   Row = Data.define(:actor, :cause) do
     def initialize(actor:, cause: nil) = super
+
+    def exceeded = nil
   end
 
   # `live` is shared with the actors fake: an actor is live from its launch

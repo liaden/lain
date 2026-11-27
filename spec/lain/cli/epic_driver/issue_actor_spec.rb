@@ -2100,3 +2100,56 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor::EarlierAttempts do
     end
   end
 end
+
+# What the run asks when a role child ends at its ceiling: relaunch it, or stop. Only the word
+# `relaunch` relaunches, so a silent human, a refusal and any other reply all leave the issue stopped.
+RSpec.describe Lain::CLI::EpicDriver::IssueActor::Relaunch do
+  let(:ceiling) { Lain::CLI::EpicDriver::IssueActor::Ceiling.new(role: :test_engineer, kind: :iterations, detail: "loop ran 61 iterations, ceiling is 60") }
+
+  def relaunch(asker, journal: IssueActorSpecJournal.new, **)
+    described_class.new(asker:, journal:, **)
+  end
+
+  def relaunches?(words) = Sync { relaunch(IssueActorSpecAsker.new(words)).call("a", ceiling) }
+
+  it "names the issue, the role, the ceiling and both answers" do
+    asker = IssueActorSpecAsker.new("stop")
+
+    Sync { relaunch(asker).call("a", ceiling) }
+
+    expect(asker.asked.size).to eq(1)
+    expect(asker.asked.first).to include("a", "test_engineer", "iterations", "relaunch", "stop")
+  end
+
+  it "relaunches on relaunch in any case with trailing punctuation, and on no other reply" do
+    relaunching = ["relaunch", "Relaunch", " RELAUNCH!\n", "relaunch."].map { |words| relaunches?(words) }
+    replies = ["stop", "relaunch it", "relaunch?", "no", "yes", "", nil]
+
+    expect(relaunching).to all(be(true))
+    expect(replies.map { |words| relaunches?(words) }).to all(be(false))
+  end
+
+  it "stops on the refusal an unattended session's asker answers with" do
+    expect(relaunches?(Lain::Tools::AskHuman::Unattended::REFUSAL)).to be(false)
+  end
+
+  it "stops once the question goes unanswered past its timeout, withdrawing it" do
+    asker = IssueActorSpecAsker.new(nil, answers: false)
+
+    stopped = Sync { relaunch(asker, timeout: 0.2).call("a", ceiling) }
+
+    expect([stopped, asker.withdrawn.size]).to eq([false, 1])
+  end
+
+  it "retires the question in the record once answered" do
+    journal = IssueActorSpecJournal.new
+
+    Sync { relaunch(IssueActorSpecAsker.new("stop", named: true), journal:).call("a", ceiling) }
+
+    expect(journal.records.map(&:class)).to eq([Lain::Telemetry::QuestionsConsumed])
+  end
+
+  it "words the stop the issue is reported under with the role and the ceiling" do
+    expect(ceiling.message).to include("test_engineer", "iterations", "ceiling is 60")
+  end
+end
