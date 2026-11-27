@@ -2,6 +2,7 @@
 
 require "bundler/gem_tasks"
 require "rspec/core/rake_task"
+require "shellwords"
 
 RSpec::Core::RakeTask.new(:spec)
 
@@ -32,9 +33,25 @@ task :pspec do
             "'--format progress --format ParallelTests::RSpec::RuntimeLogger --out #{runtime_log}'"
   # Two suites at once share TMPDIR and give false reds, so a second run waits for the first.
   require "lain"
+  command = scoped_to_suite_slice(command)
   Lain::Isolation::SuiteLock.holding(paths: Lain::Paths.new, notice: ->(text) { warn text }) do
     sh({ "LAIN_SLOW" => "1" }, command)
   end
+end
+
+# One cgroup scope around the whole run, so a runaway worker cannot take the desktop down with it.
+# MemoryMax counts page cache, so the cap is a base for the parent and git children plus a share per worker
+# (measured peak 7.65 GiB across 12 workers, about 640MB each with their subprocesses, so suite growth is what
+# pushes the cap). The command stays one shell string for `sh`.
+def suite_memory_max
+  "#{2048 + (768 * spec_workers)}M"
+end
+
+def scoped_to_suite_slice(command)
+  limits = Lain::Limits.detect
+  return command if limits.equal?(Lain::Limits::None)
+
+  Shellwords.join(Lain::Limits::Scope.new(memory_max: suite_memory_max).wrap(["sh", "-c", command], env: ENV).argv)
 end
 
 # A deliberately CONSERVATIVE default, and not the fastest count -- which is the

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rake"
+require "shellwords"
 require "rb_sys/extensiontask"
 require "tmpdir"
 
@@ -28,21 +29,53 @@ RSpec.describe "Rakefile", :seam do
     reader.read.tap { Process.wait(pid) } == "free"
   end
 
-  it "runs the parallel suite while another process cannot take the suite lock" do
+  def pspec_commands(limits:, workers: "4")
     recorded = []
-    app = Rake::Application.new
     # Building the extension task shells out to cargo, which this spec has no business needing.
     allow(RbSys::ExtensionTask).to receive(:new)
+    allow(Lain::Limits).to receive_messages(detect: limits)
     allow(TOPLEVEL_BINDING.receiver).to receive(:sh) { |*args| recorded << [args.last, lock_free_elsewhere?] }
 
-    with_env("XDG_STATE_HOME" => @state_home, "LAIN_SUITE_LOCK_HELD" => nil) do
-      Rake.with_application(app) do
-        load File.join(root, "Rakefile")
-        Rake::Task[:pspec].invoke
-      end
+    with_env("XDG_STATE_HOME" => @state_home, "LAIN_SUITE_LOCK_HELD" => nil, "LAIN_SPEC_WORKERS" => workers) do
+      invoke_pspec
     end
+    recorded
+  end
+
+  def invoke_pspec
+    Rake.with_application(Rake::Application.new) do
+      load File.join(root, "Rakefile")
+      Rake::Task[:pspec].invoke
+    end
+  end
+
+  it "runs the parallel suite while another process cannot take the suite lock" do
+    recorded = pspec_commands(limits: Lain::Limits::None)
 
     expect(recorded.map { |command, free| [command.include?("parallel_rspec"), free] }).to eq([[true, false]])
+  end
+
+  it "runs the parallel command unchanged where there is no user bus" do
+    command, = pspec_commands(limits: Lain::Limits::None).first
+    group_by = File.exist?("tmp/parallel_runtime_rspec.log") ? "--group-by runtime --allowed-missing 100 " : ""
+
+    expect(command).to eq("bundle exec parallel_rspec spec -n 4 #{group_by}--test-options " \
+                          "'--format progress --format ParallelTests::RSpec::RuntimeLogger " \
+                          "--out tmp/parallel_runtime_rspec.log'")
+  end
+
+  it "runs the parallel command inside one lain.slice scope sized for its workers, lock still held" do
+    command, free = pspec_commands(limits: Lain::Limits::Scope.new, workers: "4").first
+    argv = Shellwords.split(command)
+
+    expect([argv.first(7), argv[7..].first(2), argv.last.include?("parallel_rspec spec -n 4"), free])
+      .to eq([%w[systemd-run --user --scope --quiet --slice=lain.slice -p MemoryMax=5120M], %w[-- sh], true, false])
+  end
+
+  it "sizes the cap by the worker count" do
+    command, = pspec_commands(limits: Lain::Limits::Scope.new, workers: "12").first
+
+    expect(Shellwords.split(command)).to include("MemoryMax=11264M")
   end
 
   describe "the compile task" do
