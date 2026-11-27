@@ -21,16 +21,16 @@ RSpec.describe Lain::StatusFeed::Publication do
   it "writes the struct the block composed, not the token it compared" do
     publication = described_class.new(path)
 
-    publication.call({ "fleet" => [] }) { |token| token.merge("elapsed" => 7) }
+    publication.call({ "fleet" => [] }) { |token| token.merge("elapsed" => 7, "hud" => "") }
 
-    expect(published).to eq({ "fleet" => [], "elapsed" => 7 })
+    expect(published).to eq({ "fleet" => [], "elapsed" => 7, "hud" => "" })
   end
 
   it "answers the struct it wrote, and nil when nothing was written" do
     publication = described_class.new(path)
 
-    expect(publication.call("token") { |t| { "t" => t } }).to eq({ "t" => "token" })
-    expect(publication.call("token") { |t| { "t" => t } }).to be_nil
+    expect(publication.call("token") { |t| { "t" => t, "hud" => "" } }).to eq({ "t" => "token", "hud" => "" })
+    expect(publication.call("token") { |t| { "t" => t, "hud" => "" } }).to be_nil
   end
 
   # The whole point of taking a token rather than the struct: StatusFeed's
@@ -39,7 +39,7 @@ RSpec.describe Lain::StatusFeed::Publication do
   it "never calls the block for an unchanged token, so a caller pays nothing to skip" do
     publication = described_class.new(path)
     composed = 0
-    compose = ->(token) { composed += 1 and token }
+    compose = ->(_token) { composed += 1 and { "hud" => "" } }
 
     3.times { publication.call("same") { |token| compose.call(token) } }
 
@@ -49,15 +49,54 @@ RSpec.describe Lain::StatusFeed::Publication do
   it "creates the destination directory on demand" do
     nested = File.join(@dir, ".lain", "state.json")
 
-    described_class.new(nested).call("t") { { "ok" => true } }
+    described_class.new(nested).call("t") { { "ok" => true, "hud" => "" } }
 
-    expect(JSON.parse(File.read(nested))).to eq({ "ok" => true })
+    expect(JSON.parse(File.read(nested))).to eq({ "ok" => true, "hud" => "" })
   end
 
   it "leaves no tmp file behind after a successful publish" do
-    described_class.new(path).call("t") { { "ok" => true } }
+    described_class.new(path).call("t") { { "ok" => true, "hud" => "x" } }
 
-    expect(Dir.children(@dir)).to eq(["state.json"])
+    expect(Dir.children(@dir)).to contain_exactly("state.json", "hud.txt")
+  end
+
+  it "writes the hud field to hud.txt beside the state file" do
+    described_class.new(path).call("t") { { "hud" => "agents 1 " } }
+
+    expect(File.read(File.join(@dir, "hud.txt"))).to eq("agents 1 ")
+  end
+
+  it "lands hud.txt by rename, never a partial write onto the published path" do
+    renames = []
+    allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+      renames << to
+      original.call(from, to)
+    end
+
+    described_class.new(path).call("t") { { "hud" => "h" } }
+
+    expect(renames).to include(File.join(@dir, "hud.txt"))
+  end
+
+  it "writes neither file again for an unchanged token" do
+    publication = described_class.new(path)
+    publication.call("t") { { "hud" => "h" } }
+    allow(Lain::AtomicFile).to receive(:write).and_call_original
+
+    publication.call("t") { { "hud" => "h" } }
+
+    expect(Lain::AtomicFile).not_to have_received(:write)
+  end
+
+  it "raises Unpublishable naming the path when the directory is read-only" do
+    FileUtils.mkdir_p(File.join(@dir, "ro"))
+    FileUtils.chmod(0o500, File.join(@dir, "ro"))
+    target = File.join(@dir, "ro", "state.json")
+
+    expect { described_class.new(target).call("t") { { "hud" => "h" } } }
+      .to raise_error(described_class::Unpublishable, /#{Regexp.escape(target)}/)
+  ensure
+    FileUtils.chmod(0o700, File.join(@dir, "ro"))
   end
 
   # A failed write must leave the LAST GOOD state in place rather than a
@@ -65,12 +104,12 @@ RSpec.describe Lain::StatusFeed::Publication do
   # raise, because a feed that cannot write should not pretend it did.
   it "leaves the previous good bytes intact when the write fails mid-flight" do
     publication = described_class.new(path)
-    publication.call("first") { { "n" => 1 } }
+    publication.call("first") { { "n" => 1, "hud" => "" } }
     good = File.read(path)
 
     allow(File).to receive(:binwrite).and_raise(Errno::ENOSPC)
 
-    expect { publication.call("second") { { "n" => 2 } } }.to raise_error(described_class::Unpublishable)
+    expect { publication.call("second") { { "n" => 2, "hud" => "" } } }.to raise_error(described_class::Unpublishable)
     expect(File.read(path)).to eq(good)
   end
 
@@ -80,12 +119,12 @@ RSpec.describe Lain::StatusFeed::Publication do
   it "does not remember a token whose write failed, so the next attempt still publishes" do
     publication = described_class.new(path)
     allow(File).to receive(:binwrite).and_raise(Errno::ENOSPC)
-    expect { publication.call("t") { { "n" => 1 } } }.to raise_error(described_class::Unpublishable)
+    expect { publication.call("t") { { "n" => 1, "hud" => "" } } }.to raise_error(described_class::Unpublishable)
 
     allow(File).to receive(:binwrite).and_call_original
 
-    expect(publication.call("t") { { "n" => 1 } }).to eq({ "n" => 1 })
-    expect(published).to eq({ "n" => 1 })
+    expect(publication.call("t") { { "n" => 1, "hud" => "" } }).to eq({ "n" => 1, "hud" => "" })
+    expect(published).to eq({ "n" => 1, "hud" => "" })
   end
 
   # This file moved from `<project>/.lain/`, which is essentially always
@@ -103,7 +142,7 @@ RSpec.describe Lain::StatusFeed::Publication do
 
       publication = described_class.new(File.join(readonly, "status", "abc", "state.json"))
 
-      expect { publication.call("t") { { "n" => 1 } } }
+      expect { publication.call("t") { { "n" => 1, "hud" => "" } } }
         .to raise_error(described_class::Unpublishable, /state feed/)
     ensure
       FileUtils.chmod(0o700, readonly)
@@ -116,14 +155,14 @@ RSpec.describe Lain::StatusFeed::Publication do
 
       publication = described_class.new(File.join(@dir, "occupied", "state.json"))
 
-      expect { publication.call("t") { { "n" => 1 } } }
+      expect { publication.call("t") { { "n" => 1, "hud" => "" } } }
         .to raise_error(described_class::Unpublishable)
     end
 
     it "names the path, the cause, and the variable that moves it" do
       allow(File).to receive(:write).and_raise(Errno::EACCES)
 
-      described_class.new(path).call("t") { { "n" => 1 } }
+      described_class.new(path).call("t") { { "n" => 1, "hud" => "" } }
     rescue described_class::Unpublishable => e
       expect(e.message).to include(path, "Permission denied", "XDG_STATE_HOME")
     end
@@ -134,7 +173,7 @@ RSpec.describe Lain::StatusFeed::Publication do
     it "keeps the original errno as the cause" do
       allow(File).to receive(:write).and_raise(Errno::ENOSPC)
 
-      described_class.new(path).call("t") { { "n" => 1 } }
+      described_class.new(path).call("t") { { "n" => 1, "hud" => "" } }
     rescue described_class::Unpublishable => e
       expect(e.cause).to be_a(Errno::ENOSPC)
     end

@@ -20,6 +20,11 @@ module Lain
     # because a state feed that cannot write is not a state feed that should
     # pretend it did.
     #
+    # There are TWO files, each landed by that rename: state.json first, then
+    # hud.txt (the same `hud` string, for tmux to read without a JSON parser).
+    # A refusal on the second leaves a new state.json beside the old hud.txt
+    # and does not remember the token, so the next call republishes both.
+    #
     # The change token is the caller's, not this object's: {StatusFeed} knows
     # which of its fields are events and which are clock readings, and this
     # object only has to remember the last token it was given and compare.
@@ -37,7 +42,10 @@ module Lain
         end
       end
 
-      # @param path [String] the published file
+      # Plain text for tmux to read with no JSON parser in the way.
+      HUD_FILE = "hud.txt"
+
+      # @param path [String] the state file; hud.txt is written beside it
       def initialize(path)
         @path = path
         @published = nil
@@ -53,7 +61,7 @@ module Lain
       #
       # @param token [Object] compared with `==` against the last published
       # @yieldparam token [Object] the same token, for composing the struct
-      # @yieldreturn [Object] the JSON-shaped struct to write
+      # @yieldreturn [Hash] the JSON-shaped struct to write; must hold "hud" (a String)
       # @return [Object, nil] the struct written, nil when nothing was
       def call(token)
         return if token == @published
@@ -74,8 +82,12 @@ module Lain
       # plain file where the per-project directory belongs, and the raw errno
       # names a path the operator never typed, with no mention of lain. That
       # reads as a crash; it is a misconfiguration, and it has a lever.
+      #
+      # state.json lands before hud.txt, so a failure between them leaves the
+      # two out of step until the retry the unremembered token earns.
       def write(struct)
         AtomicFile.write(@path, JSON.generate(struct))
+        AtomicFile.write(File.join(File.dirname(@path), HUD_FILE), struct.fetch("hud"))
       rescue SystemCallError => e
         raise Unpublishable.new(@path, e)
       end

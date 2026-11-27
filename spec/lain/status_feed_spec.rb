@@ -1873,7 +1873,7 @@ RSpec.describe Lain::StatusFeed do
 
       feed << mode_switch(to_approval: :bypass, to_layers: %i[vi])
 
-      expect(File).to have_received(:binwrite).once
+      expect(File).to have_received(:binwrite).twice
     end
 
     # `/mode +notify` moves neither axis. A guard comparing the axes ALONE
@@ -1886,7 +1886,7 @@ RSpec.describe Lain::StatusFeed do
 
       feed << mode_switch(to_layers: %i[notify vi])
 
-      expect(File).to have_received(:binwrite).once
+      expect(File).to have_received(:binwrite).twice
       expect(published["mode_lighter"]).to eq("ASK BELL VI")
     end
 
@@ -2210,6 +2210,32 @@ RSpec.describe Lain::StatusFeed do
       expect(published["hud"]).to eq("\u{1F525} agents 1 · ctx ~0% · inbox 1 · tokens 16 ")
     end
 
+    it "writes hud.txt beside state.json holding exactly the published hud field" do
+      now = Time.utc(2026, 9, 13, 12, 0, 0)
+      feed = described_class.new(path:, clock: -> { now })
+
+      feed << turn_usage(cache_read: 1)
+
+      expect(File.read(File.join(@dir, "hud.txt"))).to eq(published["hud"])
+    end
+
+    it "keeps tmux format characters out of hud.txt while the tool name still reaches the line" do
+      store = CoreGraph.store
+      feed = described_class.new(path:, clock: -> { Time.utc(2026, 9, 13, 12, 0, 0) })
+      feed.bind_store(store)
+      content = [{ "type" => "tool_use", "id" => "tu_1", "name" => "#[fg=red]##", "input" => {} }]
+      digest = CoreGraph.timeline(store:).commit(role: :assistant, content:).head_digest
+      feed.on_transition(from: :awaiting_model, to: :awaiting_tools, event: :tool_use)
+
+      feed << Lain::Telemetry::TurnUsage.new(digest:, model: "claude-x", stop_reason: :tool_use,
+                                             usage: { "input_tokens" => 1, "output_tokens" => 1 })
+
+      hud = File.read(File.join(@dir, "hud.txt"))
+      expect(hud).not_to include("#")
+      expect(hud).to include("fg=red")
+      expect(hud).to eq(published["hud"])
+    end
+
     it "renders the cold marker into the published line once the deadline has passed" do
       now = Time.utc(2026, 9, 13, 12, 0, 0)
       feed = described_class.new(path:, clock: -> { now })
@@ -2290,7 +2316,7 @@ RSpec.describe Lain::StatusFeed do
 
       feed << turn_usage
 
-      expect(Dir.children(@dir)).to eq(["state.json"])
+      expect(Dir.children(@dir)).to contain_exactly("state.json", "hud.txt")
     end
 
     # Publishing unconditionally was part of the O(n^2)
