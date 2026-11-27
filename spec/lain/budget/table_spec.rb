@@ -26,6 +26,20 @@ RSpec.describe Lain::Budget::Table do
       expect(roles.map { |role| table.iterations(role:) }).to eq([40] * 4)
     end
 
+    it "gives test_engineer the researcher's 60 iterations" do
+      expect(table.iterations(role: :test_engineer)).to eq(table.iterations(role: :researcher))
+    end
+
+    it "has a row for every catalog role a skill or the epic driver spawns" do
+      # dev's catalog ceiling already equals the default, and a named row would override max_iterations.
+      at_the_default = %i[dev]
+      judges_and_utilities = %i[auto_approver gate_adjudicator court_clerk harness_improver meta_harness
+                                meta_summarizer merge_resolver diff_docent diff_critic qa]
+      spawned = Lain::Role::Catalog::BUILT_INS.values.map(&:name) - at_the_default - judges_and_utilities
+
+      expect(spawned.reject { |role| table.named?(role) }).to be_empty
+    end
+
     it "falls to the default for a name it has no row for, and for no name at all" do
       expect([table.iterations(skill: "greet"), table.iterations]).to eq([25, 25])
     end

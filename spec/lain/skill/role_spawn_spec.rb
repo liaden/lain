@@ -254,6 +254,38 @@ RSpec.describe Lain::Skill::RoleSpawn do
       expect(result.content).to include("no spawn depth left")
     end
 
+    it "gives test_engineer 60 iterations by default" do
+      expect { spawn_over(:test_engineer, 70) }.to raise_error(Lain::Budget::Exceeded, /ceiling is 60/)
+    end
+
+    it "gives a child the ceiling a configured budget row names" do
+      table = Lain::Budget::Table.new(rows: { "test_engineer" => 80 })
+      provider = mock(*reads(70), text_response("finished"))
+
+      result = seam(provider:, toolset: search_union, budget: table,
+                    holder: Lain::Budget.ceilings(iterations: 100).with(depth: 1)).call(:test_engineer, :fresh, "go")
+
+      expect(result.content).to eq("finished")
+    end
+
+    describe "a configured row carried to the copies a spawn makes" do
+      let(:table) { Lain::Budget::Table.new(rows: { "test_engineer" => 80 }) }
+      let(:room) { Lain::Budget.ceilings(iterations: 100).with(depth: 1) }
+
+      def copied(&block)
+        provider = mock(*reads(70), text_response("finished"))
+        yield(seam(provider:, toolset: search_union, budget: table, holder: room)).call(:test_engineer, :fresh, "go")
+      end
+
+      it "keeps it through within" do
+        expect(copied { |spawn| spawn.within(Lain::WorkerEnv.default) }.content).to eq("finished")
+      end
+
+      it "keeps it through never_parking" do
+        expect(copied { |spawn| Sync { spawn.never_parking } }.content).to eq("finished")
+      end
+    end
+
     it "stops a role that declares no ceiling at 25 iterations" do
       expect { spawn_over(:dev, 30) }.to raise_error(Lain::Budget::Exceeded, /ceiling is 25/)
     end

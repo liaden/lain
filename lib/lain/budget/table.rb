@@ -19,6 +19,8 @@ module Lain
       ROWS = {
         DEFAULT => DEFAULT_ITERATIONS,
         "researcher" => 60,
+        "evidence_researcher" => 60,
+        "test_engineer" => 60,
         "issue_orchestrator" => 200,
         "reviewer_code" => REVIEWER_ITERATIONS,
         "reviewer_sre" => REVIEWER_ITERATIONS,

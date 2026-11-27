@@ -302,6 +302,8 @@ and an unknown name is refused, listing the known ones.
 |---|---|
 | `default` | 25 |
 | `researcher` | 60 |
+| `evidence_researcher` | 60 |
+| `test_engineer` | 60 |
 | `issue_orchestrator` | 200 |
 | `plan-epic` | 60 |
 | `create-epic-issues`, `iterate-epic`, `implement-epic` | `{ base: 25, per_issue: 3 }` |

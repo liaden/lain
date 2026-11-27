@@ -616,6 +616,19 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       expect(renderer.instance_variable_get(:@slots)).to be(library.slots)
     end
 
+    it "runs a role child under the ceiling the configured budget names", :seam do
+      table = Lain::Budget::Table.new(rows: { "test_engineer" => 80 })
+      config = Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg), budget: table)
+      reads = Array.new(70) { |i| tool_response(["r#{i}", "read_file", { "path" => "nowhere#{i}.txt" }]) }
+      scripted = Lain::Provider::Mock.new(responses: reads + [text_response("finished")])
+      configured = build_with(options, config:, provider: scripted)
+      configured.build(recorder, ask_human:)
+
+      result = Sync { configured.role_spawn.call(:test_engineer, :fresh, "go") }
+
+      expect(result.content).to eq("finished")
+    end
+
     it "frames the role_spawn seam against that same library's slots" do
       toolset_build.build(recorder, ask_human:)
 

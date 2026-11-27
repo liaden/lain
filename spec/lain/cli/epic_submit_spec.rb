@@ -2557,6 +2557,21 @@ RSpec.describe Lain::CLI::EpicSubmit do
         expect(wire.requests.map(&:model)).to eq(%w[qwen3:32b])
       end
 
+      it "runs a child under the ceiling the configured budget names for its role" do
+        table = Lain::Budget::Table.new(rows: { "evidence_researcher" => 80 })
+        reads = Array.new(70) { |i| tool_response(["r#{i}", "read_file", { "path" => "/nowhere/at/all#{i}" }]) }
+        backend = EpicSubmitSpecSupport::FakeBackend.new(
+          wire: Lain::Provider::Mock.new(responses: reads + [text_response("the evidence")]),
+          context: Lain::Context.new(model: "judge", max_tokens: 256), slots: Lain::Prompt::Slots.load(root:)
+        )
+        configured = Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg, gates: adjudicating), budget: table)
+
+        spawn = described_class.pair(config: configured, paths:, root:, backend: -> { backend },
+                                     tool_middleware: ToolRegistry::UNGUARDED).role_spawn
+
+        expect(text_of(spawn.call(:evidence_researcher, :fresh, "gather evidence"))).to eq("the evidence")
+      end
+
       it "serves the verdict role too, whose tools the same union must hold" do
         result = pair(backend: -> { spike_backend("APPROVE") }).role_spawn.call(:gate_adjudicator, :fresh, "judge it")
 

@@ -1211,7 +1211,7 @@ module Lain
           built = backend.call
           spawner = new(provider: built.provider(journal:), context_factory: -> { built.context }, slots: built.slots,
                         tool_middleware:, attachments: Lain::Attachment::Store.for(root:, paths:),
-                        roles: Lain::Config.roles(root:, paths:))
+                        roles: Lain::Config.roles(root:, paths:), budget: config.budget)
           Pair.new(role_spawn: spawner.role_spawn, brief: Brief.new(config:, paths:, root:))
         end
 
@@ -1245,8 +1245,8 @@ module Lain
         # so a picture a spike made is still there for a later session.
         #
         # `roles` is REQUIRED for the same reason: the model a role is configured to run on reaches
-        # a child only when it is handed in here.
-        def initialize(provider:, context_factory:, slots:, tool_middleware:, attachments:, roles:)
+        # a child only when it is handed in here; `budget` likewise, for the ceilings.
+        def initialize(provider:, context_factory:, slots:, tool_middleware:, attachments:, roles:, budget:)
           # {Tools::Subagent::NoAskers} is NAMED here, not inherited from a
           # default: this command runs out of chat, so there is no queue a
           # child's escalation could reach and no directory an answer could
@@ -1257,12 +1257,13 @@ module Lain
                                                   twins: Lain::Tools::Subagent::Lineage::Twins.new)
           @slots = slots
           @roles = roles
+          @budget = budget
         end
 
         # @return [Skill::RoleSpawn]
         def role_spawn
           Lain::Skill::RoleSpawn.new(seam: @seam, toolset: union, slots: @slots, roles: @roles,
-                                     toolchain: Lain::Prompt::Toolchain::NONE)
+                                     toolchain: Lain::Prompt::Toolchain::NONE, budget: @budget)
         end
 
         private

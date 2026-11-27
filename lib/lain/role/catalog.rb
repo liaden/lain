@@ -40,7 +40,7 @@ module Lain
         # read-only set, unattended because the gate waits on its answer and
         # nobody could answer a parked call.
         Role.new(name: :evidence_researcher, only: %i[read_file list_files glob grep web_fetch web_search],
-                 max_iterations: 60, unattended: true, sealed: true),
+                 max_iterations: Budget::Table::ROWS.fetch("evidence_researcher"), unattended: true, sealed: true),
         Role.new(name: :court_clerk, only: %i[read_file list_files memory_read memory_write]),
         # {Approval::Judge}'s role, asked in one request with no tools: lain
         # puts what it needs in the question, so it spends no round trip on a

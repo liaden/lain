@@ -558,7 +558,7 @@ module Lain
           placed = { RESEARCHER => Lain::Skill::RoleSpawn::Placed.new(seam: researcher_seam, kept: research_leases) }
           Lain::Skill::RoleSpawn.new(seam:, toolset: base, slots: library.slots, compaction: @parent_view, placed:,
                                      worker_env: @session.method(:worker_env), answer:,
-                                     roles:, toolchain:)
+                                     roles:, toolchain:, budget: @in_chat.fetch(:config).budget)
         end
 
         # The chat's held cuts, read by a child at its spawn, over a Source of
