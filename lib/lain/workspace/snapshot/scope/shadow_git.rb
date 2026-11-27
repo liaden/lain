@@ -80,25 +80,12 @@ module Lain
                  "A recorded path outside the root this snapshot names is dropped rather than keyed " \
                  "by a ../ form no undo could act on. The project's own repository is never read or written."
 
-          # The git-context env that redirects where git finds its repository,
-          # index and objects. Mapping each to `nil` DELETES it in the
-          # child, as {Shell::Out} honours it, which keeps a
-          # lain running under a git hook from staging into the hooked
-          # repository's index or spilling objects into its store.
-          #
-          # `GIT_CONFIG_COUNT`/`GIT_CONFIG_PARAMETERS` go too: they are an
-          # invoking git's `-c` overrides passed down transiently, the same
-          # inheritance class as `GIT_DIR`, and can set `core.worktree` or
-          # `core.bare` under us. `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM`
-          # deliberately DO NOT -- honouring the user's real global config is
-          # what makes their `core.excludesFile` apply to what we capture.
-          GIT_SPAWN_ENV = {
-            "GIT_DIR" => nil, "GIT_INDEX_FILE" => nil, "GIT_WORK_TREE" => nil,
-            "GIT_PREFIX" => nil, "GIT_COMMON_DIR" => nil, "GIT_NAMESPACE" => nil,
-            "GIT_OBJECT_DIRECTORY" => nil, "GIT_ALTERNATE_OBJECT_DIRECTORIES" => nil,
-            "GIT_CONFIG_COUNT" => nil, "GIT_CONFIG_PARAMETERS" => nil,
-            **GitEnv::NO_LAZY_FETCH
-          }.freeze
+          # `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` stay out of the scrub on
+          # purpose: honouring the user's real global config is what makes their
+          # `core.excludesFile` apply to what we capture. Replacement refs are
+          # switched off outright, since a planted one would change the bytes an
+          # undo reads back from this store.
+          GIT_SPAWN_ENV = GitEnv::SPAWN.merge("GIT_NO_REPLACE_OBJECTS" => "1").freeze
 
           def self.for(paths:, session:) = new(paths:, session:)
 

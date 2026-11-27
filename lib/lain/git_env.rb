@@ -35,7 +35,8 @@ module Lain
 
     # The env every git lain spawns runs under, but for the sites that merge only {NO_LAZY_FETCH}: an approval
     # asks git what a model's command would see (ComposedTerm::Repository, LeaseCommit), and the shadow
-    # repository keeps the user's global config, so each scrubs to its own rule rather than this one.
+    # repository keeps the user's global config and merges GIT_NO_REPLACE_OBJECTS=1 onto this, so each
+    # scrubs to its own rule.
     SPAWN = SCRUB.merge(NO_LAZY_FETCH).freeze
   end
 end

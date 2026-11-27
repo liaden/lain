@@ -417,6 +417,44 @@ RSpec.describe Lain::Workspace::Snapshot::Scope::ShadowGit, :seam do
     end
   end
 
+  describe "a replacement ref planted in the store" do
+    let(:repository) { Lain::Workspace::Snapshot::Scope::ShadowGit::Repository.open(root: project, paths:) }
+    let(:store) { Lain::ProjectDir.new(root: project, paths:).container("workspace") }
+
+    def store_git(*argv, input: nil)
+      shell = Lain::Shell::Out.new("git", "--git-dir", store, *argv, input:,
+                                                                     environment: Lain::GitEnv::SPAWN).tap(&:run_command)
+      raise "git #{argv.join(" ")} failed: #{shell.stderr}" unless shell.exitstatus.zero?
+
+      shell.stdout.strip
+    end
+
+    def blob_id(content) = store_git("hash-object", "-w", "--stdin", input: content)
+
+    it "does not change what undo reads" do
+      repository
+      real = blob_id("real")
+      store_git("update-ref", "refs/replace/#{real}", blob_id("planted"))
+
+      expect(repository.blob(real)).to eq("real".b)
+    end
+
+    it "is not honoured under an inherited replace ref base either" do
+      repository
+      real = blob_id("real")
+      store_git("update-ref", "refs/alt/#{real}", blob_id("planted"))
+
+      with_env("GIT_REPLACE_REF_BASE" => "refs/alt/") { expect(repository.blob(real)).to eq("real".b) }
+    end
+  end
+
+  describe "the env every shadow git runs under" do
+    it "is the full scrub plus the replace stop, whose final value is 1" do
+      expect(described_class::GIT_SPAWN_ENV)
+        .to eq(Lain::GitEnv::SPAWN.merge("GIT_NO_REPLACE_OBJECTS" => "1"))
+    end
+  end
+
   # Every one of these four exits raises rather than degrading to "nothing
   # changed" -- the silence that would leave a turn unsnapshotted and undo
   # unable to restore it.
