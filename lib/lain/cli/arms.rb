@@ -75,6 +75,10 @@ module Lain
             .to_h { |arm, value| [arm.to_s, value.to_s] }
       end
 
+      # @param recorded [Arms] the arms a session recorded
+      # @return [Arms] these typed arms, each unset one taken from the recording
+      def over(recorded) = self.class.from(to_h.compact, recorded)
+
       # @return [Array<Symbol>] the arms set weaker than the launch default
       def differs_from_default
         SETS.select { |arm, set| set.index(public_send(arm)) < set.index(DEFAULT.public_send(arm)) }.keys

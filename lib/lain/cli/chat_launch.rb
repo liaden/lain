@@ -290,17 +290,14 @@ module Lain
       # before the backend, and so before every refusal the backend raises,
       # because each is judged against the fields this resolves.
       def profile
-        @profile ||= if recorded_header.empty?
-                       @typed_profile
-                     else
-                       @typed_profile.over(recorded_profile)
-                     end
+        @profile ||= Recorded.over(typed: @typed_profile, header: recorded_header,
+                                   from_header: method(:recorded_profile))
       end
 
       # A recording whose header lacks the profile refuses as the door that read
       # it does, naming the file, rather than escaping as a raw Corrupt.
-      def recorded_profile
-        RunProfile.from_header(recorded_header)
+      def recorded_profile(header)
+        RunProfile.from_header(header)
       rescue Bench::Session::Corrupt => e
         forking = @options[:fork]
         raise Resume::Door.new(verb: forking ? "fork" : "resume", path: forking ? fork_point.path : resumed_path)
@@ -310,14 +307,20 @@ module Lain
       # The compaction arm, resolved the way {#profile} is: what was typed over
       # what the resumed or forked header recorded, so a resume renders under
       # the arm its recording ran with unless a flag says otherwise.
-      def compaction = @compaction ||= @typed_compaction.over(CompactionProfile.from_header(recorded_header))
+      def compaction
+        @compaction ||= Recorded.over(typed: @typed_compaction, header: recorded_header,
+                                      from_header: CompactionProfile.method(:from_header))
+      end
 
       # The bench arms, resolved the way {#compaction} is: what was typed over
       # what the resumed or forked header recorded, and over the launch
       # defaults for a fresh chat, which has no recording to keep.
       #
       # @return [Arms]
-      def arms = @arms ||= Arms.from(@options, recorded_arms)
+      def arms
+        @arms ||= Recorded.over(typed: typed_arms, header: recorded_header, from_header: Arms.method(:from_header),
+                                fresh: Arms::DEFAULT)
+      end
 
       def environment
         related = Config.sensitivity(root: project.root, paths: @paths).related
@@ -623,8 +626,6 @@ module Lain
       end
 
       def typed_arms = Arms.from(@options, Arms::UNSET)
-
-      def recorded_arms = @options[:fork] || @options[:resume] ? Arms.from_header(recorded_header) : Arms::DEFAULT
 
       # A pre-flight leaves a selector's refusal -- nothing to resume, an
       # ambiguous or unmatched name -- to the pane that reports it, as it always
