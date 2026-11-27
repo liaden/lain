@@ -125,7 +125,7 @@ RSpec.describe "a spawned role's persona" do
     provider.last_request.system.map { |b| b["text"] }
   end
 
-  def placed_slots(root) = Lain::Prompt::Slots.load(root:, environment: Lain::Prompt::Environment.fixed)
+  def placed_slots(root) = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
 
   it "tells a researcher its lease, and not the launch directory" do
     Dir.mktmpdir do |root|

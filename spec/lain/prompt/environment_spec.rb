@@ -40,7 +40,7 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "shows paths under the home from ~" do
-      text = described_class.fixed.with(home: "/home/ada", root: "/home/ada/dev/app",
+      text = FixedEnvironment.call.with(home: "/home/ada", root: "/home/ada/dev/app",
                                         cwd: "/home/ada/dev/app/lib", related: ["/home/ada/notes"]).to_s
 
       expect(text).to include("Project root: ~/dev/app", "Working directory: ~/dev/app/lib",
@@ -49,7 +49,7 @@ RSpec.describe Lain::Prompt::Environment do
 
     it "shows paths from ~ whatever trailing slashes the home carries" do
       ["/home/ada/", "/home/ada//"].each do |home|
-        text = described_class.fixed.with(home:, root: "/home/ada/app", cwd: "/home/ada/app/lib", related: []).to_s
+        text = FixedEnvironment.call.with(home:, root: "/home/ada/app", cwd: "/home/ada/app/lib", related: []).to_s
 
         expect(text).to include("Project root: ~/app", "Working directory: ~/app/lib")
         expect(text).not_to include("/home/ada")
@@ -57,7 +57,7 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "leaves a sibling directory that merely shares the home's prefix alone" do
-      text = described_class.fixed.with(home: "/home/al", root: "/home/alice/app", cwd: "/home/alice/app").to_s
+      text = FixedEnvironment.call.with(home: "/home/al", root: "/home/alice/app", cwd: "/home/alice/app").to_s
 
       expect(text).to include("Project root: /home/alice/app")
     end
@@ -115,7 +115,7 @@ RSpec.describe Lain::Prompt::Environment do
 
   describe "#to_s placeholders" do
     it "says /home/<lain:user>/... works as written and not to rebuild it with $(whoami) or $HOME" do
-      text = described_class.fixed.to_s
+      text = FixedEnvironment.call.to_s
 
       expect(text).to include("/home/<lain:user>/", "as written in tool input", "$(whoami)", "$HOME")
     end
@@ -127,7 +127,7 @@ RSpec.describe Lain::Prompt::Environment do
 
   describe "#for_child" do
     it "defers the working directory to the role instructions, keeping every other fact" do
-      text = described_class.fixed.for_child.to_s
+      text = FixedEnvironment.call.for_child.to_s
 
       expect(text).to include("- Working directory: stated after your role instructions", "/work/project",
                               "/work/related")
@@ -135,15 +135,15 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "renders the same bytes whatever the working directory was" do
-      elsewhere = described_class.fixed.with(cwd: "/elsewhere")
+      elsewhere = FixedEnvironment.call.with(cwd: "/elsewhere")
 
-      expect(elsewhere.for_child.to_s).to eq(described_class.fixed.for_child.to_s)
+      expect(elsewhere.for_child.to_s).to eq(FixedEnvironment.call.for_child.to_s)
     end
   end
 
   describe "#for_child with a home-rooted project" do
     it "holds no home path and is the same bytes for every child" do
-      home = described_class.fixed.with(root: "/home/user/app", cwd: "/home/user/app/a")
+      home = FixedEnvironment.call.with(root: "/home/user/app", cwd: "/home/user/app/a")
       other = home.with(cwd: "/home/user/app/b")
 
       expect(home.for_child.to_s).to eq(other.for_child.to_s)
@@ -161,9 +161,13 @@ RSpec.describe Lain::Prompt::Environment do
     end
   end
 
-  describe ".fixed" do
-    it "renders constant text that names every field" do
-      expect(described_class.fixed.to_s).to include("Linux", "/bin/bash", "/work/project", "2026-01-02")
+  describe "a spec-only constructor" do
+    it "is not defined on the class" do
+      expect(described_class).not_to respond_to(:fixed)
+    end
+
+    it "is built by FixedEnvironment with constant text that names every field" do
+      expect(FixedEnvironment.call.to_s).to include("Linux", "/bin/bash", "/work/project", "2026-01-02")
     end
   end
 end

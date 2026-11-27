@@ -1551,7 +1551,7 @@ RSpec.describe Lain::CLI::Backend do
     end
 
     it "renders the given environment into the system prompt" do
-      environment = Lain::Prompt::Environment.fixed
+      environment = FixedEnvironment.call
       backend = described_class.new({ provider: "ollama", max_tokens: 1024 }, root: Dir.pwd, environment:)
 
       expect(backend.context.system).to include(environment.to_s)
@@ -1562,7 +1562,7 @@ RSpec.describe Lain::CLI::Backend do
     end
 
     it "hands the chat's researcher child the same environment block" do
-      environment = Lain::Prompt::Environment.fixed
+      environment = FixedEnvironment.call
       backend = described_class.new({ provider: "ollama", max_tokens: 1024 }, root: Dir.pwd, environment:)
 
       expect(researcher_system(backend)).to include(environment.to_s)

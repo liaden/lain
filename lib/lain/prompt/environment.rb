@@ -24,12 +24,6 @@ module Lain
             git: File.exist?(File.join(project.root, ".git")), date: clock.now.strftime("%F"))
       end
 
-      # @return [Environment] constant values and no filesystem, for specs
-      def self.fixed
-        new(home: "/home/user", os: "Linux 1.0", shell: "/bin/bash", root: "/work/project",
-            cwd: "/work/project/src", related: ["/work/related"], git: true, date: "2026-01-02")
-      end
-
       # @return [Environment] renders nothing, for callers with no project
       def self.none
         new(home: nil, os: nil, shell: nil, root: nil, cwd: nil, related: [], git: nil, date: nil)

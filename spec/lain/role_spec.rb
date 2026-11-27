@@ -208,7 +208,7 @@ RSpec.describe Lain::Role do
 
     it "places a child: the bulk defers its working directory and the role tail ends by naming it" do
       Dir.mktmpdir do |root|
-        slots = Lain::Prompt::Slots.load(root:, environment: Lain::Prompt::Environment.fixed)
+        slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/w/issue-1", env: {})
         bulk, tail = sre.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:, worker_env:)
                         .system.map { _1["text"] }
@@ -221,7 +221,7 @@ RSpec.describe Lain::Role do
 
     it "names a working directory under the home from ~" do
       Dir.mktmpdir do |root|
-        slots = Lain::Prompt::Slots.load(root:, environment: Lain::Prompt::Environment.fixed)
+        slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/home/ada/w/issue-1", env: { "HOME" => "/home/ada/" })
         tail = sre.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:, worker_env:)
                   .system.last["text"]
@@ -235,7 +235,7 @@ RSpec.describe Lain::Role do
     # text it joins is UTF-8.
     it "names a non-ASCII working directory read as bytes" do
       Dir.mktmpdir do |root|
-        slots = Lain::Prompt::Slots.load(root:, environment: Lain::Prompt::Environment.fixed)
+        slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/w/caf\u00e9".b, env: {})
         tail = researcher.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:, worker_env:)
                          .system.last["text"]
@@ -258,7 +258,7 @@ RSpec.describe Lain::Role do
 
     it "keeps today's render for a caller that names no worker environment" do
       Dir.mktmpdir do |root|
-        slots = Lain::Prompt::Slots.load(root:, environment: Lain::Prompt::Environment.fixed)
+        slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         system = sre.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:).system
 
         expect(system.map { _1["text"] }).to eq(sre.prelude_segments(slots:))
@@ -331,7 +331,7 @@ RSpec.describe Lain::Role do
       Dir.mktmpdir do |root|
         FileUtils.mkdir_p(File.join(root, ".lain", "slots"))
         File.write(File.join(root, ".lain", "slots", "system.md"), planted)
-        slots = Lain::Prompt::Slots.load(root:, environment: Lain::Prompt::Environment.fixed)
+        slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/w/judge", env: {})
         bulk, tail = judge.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:, worker_env:)
                           .system.map { _1["text"] }
