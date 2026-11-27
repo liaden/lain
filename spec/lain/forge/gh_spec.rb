@@ -222,6 +222,57 @@ RSpec.describe Lain::Forge::Gh do
     end
   end
 
+  describe "the spawn site" do
+    let(:origins) { [] }
+    let(:account) { instance_double(Lain::Forge::Gh::Account, environment: { "GH_TOKEN" => "t0k" }) }
+    let(:recording) do
+      inner = GhParity.factory
+      lambda do |*argv, **options|
+        origins << caller_locations(1, 1).first.path
+        inner.call(*argv, **options)
+      end
+    end
+    let(:gh) { described_class.new(shell_out_factory: recording, account:, cwd: "/tmp/checkout") }
+
+    it "spawns gh from the runner, for a read and for a write" do
+      gh.pr_view(ref: "7", fields: %w[number])
+      gh.pr_merge(number: 7)
+
+      expect(origins.map { |path| File.basename(path) }).to eq(%w[runner.rb runner.rb])
+    end
+
+    it "runs each verb under the role its argv needs" do
+      roles = {}
+      allow(Lain::Forge::Gh::Runner).to receive(:new).and_wrap_original do |original, **kwargs|
+        original.call(**kwargs).tap do |runner|
+          allow(runner).to receive(:run).and_wrap_original do |run, argv, role:, **rest|
+            roles[argv.first(2).join(" ")] = role
+            run.call(argv, role:, **rest)
+          end
+        end
+      end
+
+      verbs = described_class.new(shell_out_factory: GhParity.factory)
+      verbs.pr_create(base: "main", head: "h", title: "t", body: "b")
+      verbs.pr_merge(number: 7)
+      verbs.submit_review(number: 7, review: {})
+      verbs.pr_list(head: "h")
+      verbs.pr_view(ref: "7", fields: %w[number])
+
+      expect(roles).to eq("pr create" => :write, "pr merge" => :write, "api --method" => :write,
+                          "pr list" => :read, "pr view" => :read)
+    end
+
+    it "lends the account's environment to a write" do
+      seen = nil
+      factory = ->(*argv, **options) { (seen = options) && GhParity.factory.call(*argv, **options) }
+
+      described_class.new(shell_out_factory: factory, account:).pr_merge(number: 7)
+
+      expect(seen).to include(environment: { "GH_TOKEN" => "t0k" }, timeout: described_class::DEFAULT_TIMEOUT)
+    end
+  end
+
   # gh refuses a second pull request for a head ref that already has one and
   # names the existing one. That refusal is the world reporting the effect
   # ALREADY IN PLACE, which is an observed success -- never a force, never a

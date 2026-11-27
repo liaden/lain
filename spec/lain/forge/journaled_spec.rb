@@ -69,12 +69,12 @@ RSpec.describe Lain::Forge::Journaled do
       exploding = Lain::Forge::Gh.new(shell_out_factory: GhParity::FakeGh.new { raise Errno::ENOENT, "gh" })
       wrapped = described_class.new(exploding, journal:, epic_slug: "demo", issue_id: "a1")
 
-      expect { wrapped.pr_merge(number: 7) }.to raise_error(Errno::ENOENT)
+      expect { wrapped.pr_merge(number: 7) }.to raise_error(Lain::Forge::Gh::Runner::Missing)
 
       intent, outcome = records
       expect(intent["type"]).to eq("forge_intent")
       expect(outcome).to include("type" => "forge_outcome", "ok" => false)
-      expect(outcome["detail"]["error"]).to include("Errno::ENOENT")
+      expect(outcome["detail"]["error"]).to include("Runner::Missing", "gh could not be started")
     end
 
     it "journals the intent even when the executor cannot answer the verb at all" do

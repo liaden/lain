@@ -7,7 +7,8 @@ module Lain
       # added, so no caller can start gh as an account the config did not name.
       #
       # A refusal to run, a missing gh and a timeout are the caller's to word: each caller keeps
-      # its own reading of them, so this raises and does not translate.
+      # its own reading of them. The one translation is a gh that cannot be started, raised as
+      # {Missing} so no caller has to know it arrives as an `Errno::ENOENT`.
       class Runner
         # The role asked for a verb it may not run. Raised before any process exists.
         class Refused < Error; end

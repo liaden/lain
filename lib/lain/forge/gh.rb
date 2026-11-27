@@ -21,10 +21,11 @@ module Lain
     # refusal has to be a value the fold can carry; an exception would be a
     # second control path the journal never sees.
     #
-    # A subprocess that cannot run AT ALL (no `gh` on PATH) still raises, and
-    # that is the honest difference: gh answering "no" is data, gh not existing
-    # is a broken machine. {Journaled} records the attempt as not-ok and lets it
-    # through.
+    # A subprocess that cannot run AT ALL still raises, and that is the honest
+    # difference: gh answering "no" is data, gh not existing is a broken machine.
+    # {Runner::Missing} names a gh that is not installed (or a cwd that is gone),
+    # and {Account::Refused} escapes when the account has no token to lend.
+    # {Journaled} records the attempt as not-ok and lets either through.
     #
     # == Observed, never forced
     #
@@ -229,11 +230,8 @@ module Lain
       #   exactly as {Isolation::Worktree} and {Tools::Bash} do
       def initialize(cwd: Dir.pwd, account: Account::None.new, timeout: DEFAULT_TIMEOUT, poll: Poll.new,
                      shell_out_factory: Shell::Out.public_method(:new))
-        @cwd = cwd.to_s
-        @account = account
-        @timeout = timeout
         @poll = poll
-        @shell_out_factory = shell_out_factory
+        @runner = Runner.new(account:, cwd: cwd.to_s, shell_out_factory:, timeout:)
         freeze
       end
 
@@ -241,13 +239,13 @@ module Lain
       def pr_create(base:, head:, title:, body:)
         argv = ["pr", "create", "--base", base.to_s, "--head", head.to_s,
                 "--title", title.to_s, "--body", body.to_s]
-        invoke(argv, on_refusal: method(:already_open)) { |shell| created(argv, shell) }
+        invoke(argv, role: :write, on_refusal: method(:already_open)) { |shell| created(argv, shell) }
       end
 
       # @return [Answer] `value` is the number merged
       def pr_merge(number:, auto: false)
         argv = ["pr", "merge", number.to_s, MERGE_METHOD, *(auto ? ["--auto"] : [])]
-        invoke(argv) { |_shell| Answer.new(ok: true, detail: { "value" => number, "argv" => argv }) }
+        invoke(argv, role: :write) { |_shell| Answer.new(ok: true, detail: { "value" => number, "argv" => argv }) }
       end
 
       # @return [Answer] `value` is every OPEN pull request from `head`
@@ -267,7 +265,7 @@ module Lain
       # pr create` from a head with no commits ahead of base refuses loudly.
       def pr_list(head:)
         argv = ["pr", "list", "--head", head.to_s, "--state", "open", "--json", "number"]
-        invoke(argv) { |shell| parsed(argv, shell) }
+        invoke(argv, role: :read) { |shell| parsed(argv, shell) }
       end
 
       # @param ref [String, Integer] whatever `gh pr view` takes positionally --
@@ -279,7 +277,7 @@ module Lain
         raise ArgumentError, "pr_view needs at least one --json field, got #{fields.inspect}" if names.empty?
 
         argv = ["pr", "view", ref.to_s, "--json", names.join(",")]
-        invoke(argv) { |shell| parsed(argv, shell) }
+        invoke(argv, role: :read) { |shell| parsed(argv, shell) }
       end
 
       # Post ONE batched pull request review: the body, the event, and every
@@ -312,7 +310,7 @@ module Lain
       #   simply a number ({Endpoint::NUMBER_ONLY})
       def submit_review(number:, review:)
         argv = ["api", "--method", "POST", Endpoint.reviews(number), "--input", "-"]
-        invoke(argv, input: Canonical.dump(review.to_h)) { |shell| parsed(argv, shell) }
+        invoke(argv, role: :write, input: Canonical.dump(review.to_h)) { |shell| parsed(argv, shell) }
       end
 
       # @return [Answer] `value` is GitHub's own state string, {UNKNOWN}
@@ -329,20 +327,12 @@ module Lain
       # when it can read more out of the failure than "it failed". An account gh
       # cannot lend a token for raises, like a missing gh: no call runs as
       # whichever account gh would pick instead.
-      def invoke(argv, input: nil, on_refusal: method(:refusal))
-        shell = @shell_out_factory.call("gh", *argv, cwd: @cwd, timeout: @timeout,
-                                                     environment: @account.environment, **stdin(input))
-        shell.run_command
+      def invoke(argv, role:, input: nil, on_refusal: method(:refusal))
+        shell = @runner.run(argv, role:, input:)
         Shell::Out.ok?(shell) ? yield(shell) : on_refusal.call(argv, shell)
       rescue Shell::Out::Timeout => e
         failure(argv, "timeout", e.message)
       end
-
-      # A verb with something to send says so, and the four that have nothing
-      # never acquire a stdin pipe: `input:` makes the runner open one, write and
-      # close it, and a subprocess whose stdin behaviour changed is not the
-      # subprocess the other verbs were verified against.
-      def stdin(input) = input.nil? ? {} : { input: }
 
       # gh answers the new pull request's URL on stdout, so the number is the
       # URL's last segment. Output with no number in it is a gh whose shape this
