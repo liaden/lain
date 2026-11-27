@@ -38,6 +38,12 @@ module Lain
         [word.to_sym, /\A\s*(?:(?:approved|approve)\s+)?#{word}(?:(?:#{GRAMMAR.dig(Verdict::Approve, :tail)})\s*\z|
                        (?:#{GRAMMAR.dig(Verdict::Approve, :separator)})(?<note>\S.*))/mix]
       end.freeze
+      # The approval words then once, under an approval's strict tail, so a note can never widen or narrow a scope.
+      ONCE_WORD = "once"
+      ONCE = WORDS.fetch(Verdict::Approve).join("|").then do |words|
+        /\A\s*(?:#{words})\s+#{ONCE_WORD}(?:(?:#{GRAMMAR.dig(Verdict::Approve, :tail)})\s*\z|
+         (?:#{GRAMMAR.dig(Verdict::Approve, :separator)})(?<note>\S.*))/mix
+      end
       NETWORK_WORD = "network"
       SECRETS_WORD = "secrets"
       # An approval that names both words asks for what no answer gives, so it is asked again.
@@ -47,10 +53,11 @@ module Lain
       # @param network [Boolean] whether the asker offers the network answer; where it does not, as at an
       #   epic gate, that answer is unrecognised
       # @param secrets [Boolean] whether the asker offers the secrets answer, likewise
+      # @param scope [Boolean] whether the asker offers the once answer; where it does not, "y once" is unrecognised
       # @return [Verdict::Approve, Verdict::Hold, Verdict::Deny, Unrecognised]
-      def self.parse(line, network: false, secrets: false)
+      def self.parse(line, network: false, secrets: false, scope: false)
         text = line.to_s
-        verdict = chosen(text, network:, secrets:) || plain(text)
+        verdict = chosen(text, network:, secrets:) || (scope && once(text)) || plain(text)
         return Unrecognised.new(text: text.dup.freeze) if verdict.nil? || ((network || secrets) && both?(verdict, text))
 
         verdict
@@ -66,6 +73,7 @@ module Lain
       def self.render(verdict)
         word = if Verdict.coerce(verdict).network? then NETWORK_WORD
                elsif verdict.secrets? then SECRETS_WORD
+               elsif verdict.once? then "#{WORDS.fetch(Verdict::Approve).first} #{ONCE_WORD}"
                else WORDS.fetch(verdict.class).first
                end
         verdict.note ? "#{word}, #{verdict.note}" : word
@@ -77,11 +85,15 @@ module Lain
         end.first
       end
 
+      def self.once(text)
+        ONCE.match(text)&.then { Verdict::Approve.new(note: _1[:note], scope: :once) }
+      end
+
       def self.plain(text)
         kind, match = PATTERNS.lazy.map { |k, pattern| [k, pattern.match(text)] }.find { _2 }
         kind&.new(note: match[:note])
       end
-      private_class_method :chosen, :plain
+      private_class_method :chosen, :once, :plain
     end
   end
 end

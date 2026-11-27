@@ -95,4 +95,40 @@ RSpec.describe Lain::Approval::Verdict do
         .to raise_error(ArgumentError, /secrets.*network|network.*secrets/)
     end
   end
+
+  describe "the scope of an approval" do
+    it "is the project by default, on every variant" do
+      expect(variants.map { [_1.new.scope, _1.new.once?] }).to all(eq([:project, false]))
+    end
+
+    it "is once only when asked for, and differs from a plain approval" do
+      chosen = described_class::Approve.new(note: "x", scope: :once)
+
+      expect([chosen.scope, chosen.once?]).to eq([:once, true])
+      expect(chosen).not_to eq(described_class::Approve.new(note: "x"))
+    end
+
+    it "is refused as once on a hold or a deny" do
+      [described_class::Hold, described_class::Deny].each do |kind|
+        expect { kind.new(scope: :once) }.to raise_error(ArgumentError, /only an approval can choose the :once scope/)
+      end
+    end
+
+    it "refuses a scope that is neither project nor once" do
+      [:forever, "once", nil].each do |scope|
+        expect { described_class::Approve.new(scope:) }.to raise_error(ArgumentError, /scope/)
+      end
+    end
+
+    it "cannot be once together with network or secrets" do
+      [{ network: true }, { secrets: true }].each do |chosen|
+        expect { described_class::Approve.new(**chosen, scope: :once) }
+          .to raise_error(ArgumentError, /an approval cannot choose once with network or secrets/)
+      end
+    end
+
+    it "keeps a once approval shareable across ractors" do
+      expect(Ractor.shareable?(described_class::Approve.new(note: +"n", scope: :once))).to be(true)
+    end
+  end
 end

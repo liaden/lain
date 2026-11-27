@@ -186,4 +186,45 @@ RSpec.describe Lain::Approval::Reply do
       end
     end
   end
+
+  describe "the once answer" do
+    def offered(line) = described_class.parse(line, scope: true)
+
+    it "reads every approval word with once as an approval with the once scope" do
+      lines = %w[approved approve yes y Y].flat_map { ["#{_1} once", "#{_1} once.", "#{_1} ONCE!"] }
+
+      expect(lines.map { offered(_1) }).to all(eq(verdict::Approve.new(scope: :once)))
+    end
+
+    it "takes a note only after a comma, colon or dash" do
+      expect(["approve once, because it is the build", "y once: because it is the build",
+              "yes once - because it is the build"].map { offered(_1) })
+        .to all(eq(verdict::Approve.new(note: "because it is the build", scope: :once)))
+      expect(["y once please", "y once?", "y once..."].map { offered(_1) })
+        .to all(be_a(described_class::Unrecognised))
+    end
+
+    it "leaves a plain approval with the project scope" do
+      expect(["y", "yes, ship it"].map { offered(_1).scope }).to eq(%i[project project])
+    end
+
+    it "never reads a note as the once scope" do
+      expect(offered("y, once")).to eq(verdict::Approve.new(note: "once"))
+    end
+
+    it "is unrecognised where it is not offered, as at an epic gate" do
+      expect(["y once", "approve once", "y once."].map { parsed(_1) }).to all(be_a(described_class::Unrecognised))
+    end
+
+    it "never attaches to a deny or a hold, where the word is a note" do
+      expect([offered("n once"), offered("hold once")])
+        .to eq([verdict::Deny.new(note: "once"), verdict::Hold.new(note: "once")])
+    end
+
+    it "renders a form that reads back where it is offered" do
+      [verdict::Approve.new(scope: :once), verdict::Approve.new(note: "a, b", scope: :once)].each do |chosen|
+        expect(offered(described_class.render(chosen))).to eq(chosen)
+      end
+    end
+  end
 end
