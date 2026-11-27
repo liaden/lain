@@ -76,7 +76,7 @@ RSpec.describe Lain::Shell::Out do
       expect(shell.stdout).to eq("set/#{ENV.fetch("PATH")}")
     end
 
-    # The semantics GIT_CONTEXT_SCRUB is built on: a nil value DELETES.
+    # The semantics GitEnv::SCRUB is built on: a nil value DELETES.
     it "deletes an inherited variable mapped to nil" do
       with_env("LAIN_OUT_SPEC" => "inherited") do
         shell = described_class.new("sh", "-c", 'printf "[$LAIN_OUT_SPEC]"',
@@ -89,7 +89,7 @@ RSpec.describe Lain::Shell::Out do
     it "scrubs the git context the isolation callers hand it" do
       with_env("GIT_DIR" => "/nowhere/.git") do
         shell = described_class.new("sh", "-c", 'printf "[$GIT_DIR]"',
-                                    environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+                                    environment: Lain::GitEnv::SCRUB).run_command
 
         expect(shell.stdout).to eq("[]")
       end

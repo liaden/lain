@@ -114,7 +114,7 @@ RSpec.describe Lain::Isolation::Checkout, :seam do
     # the call rather than a failure of the example.
     def attempt(*args, **environment)
       Lain::Shell::Out.new("git", "-C", @dir, *args,
-                           environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB.merge(environment)).run_command
+                           environment: Lain::GitEnv::SCRUB.merge(environment)).run_command
     end
 
     it "answers false for a checkout git has finished with" do
@@ -281,7 +281,7 @@ RSpec.describe Lain::Isolation::Checkout, :seam do
       end
     end
     let(:recorded) { described_class.new("/repo", shell_out_factory: factory) }
-    let(:spawn_env) { Lain::Isolation::Worktree::GIT_SPAWN_ENV }
+    let(:spawn_env) { Lain::GitEnv::SPAWN }
 
     it "sends only the git env when no option is given" do
       recorded.run("status")

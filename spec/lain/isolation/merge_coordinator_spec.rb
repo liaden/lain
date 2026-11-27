@@ -172,7 +172,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator, ".main_root", :seam do
   it "refuses a bare repository, which has no main worktree to verify in, naming it" do
     bare = File.join(File.dirname(@repo), "bare.git")
     Lain::Shell::Out.new("git", "clone", "-q", "--bare", @repo, bare,
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+                         environment: Lain::GitEnv::SCRUB).run_command
 
     expect { main_root(bare) }.to raise_error(Lain::Error, /#{Regexp.escape(bare)}.*bare/)
   end

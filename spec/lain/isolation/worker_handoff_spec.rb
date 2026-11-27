@@ -87,7 +87,7 @@ RSpec.describe Lain::Isolation::WorkerHandoff, :seam do
   # conflict, so the parent sits mid-merge from someone other than the subject.
   def try_git(dir, *args)
     Lain::Shell::Out.new("git", "-C", dir, *args,
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+                         environment: Lain::GitEnv::SCRUB).run_command
   end
 
   # Copied, not rebuilt: five git subprocesses per example for a directory that

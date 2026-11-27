@@ -1840,7 +1840,7 @@ Three backends answer it directly:
 | Backend | What a lease is |
 |---|---|
 | `Isolation::Null` | the shared process. The control arm still acquires and releases, so it honors the same lifecycle a fan-out arm uses |
-| `Isolation::Worktree` | an isolated `git worktree` checkout per worker, with `GIT_CONTEXT_SCRUB` applied; what epic and plan leases use |
+| `Isolation::Worktree` | an isolated `git worktree` checkout per worker, with `GitEnv::SCRUB` applied; what epic and plan leases use |
 | `Isolation::Clone` | a shared clone (`git clone --shared`) per worker, what chat and bench lease under `--isolation worktree` |
 
 Three decorators wrap any backend. They are decorators rather than `worker_env_for`

@@ -55,7 +55,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Batch, :seam do
 
   def on_branch?(sha)
     Lain::Shell::Out.new("git", "-C", @repo, "merge-base", "--is-ancestor", sha, "refs/heads/main",
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command.exitstatus.zero?
+                         environment: Lain::GitEnv::SCRUB).run_command.exitstatus.zero?
   end
 
   def worker(id, from: tip, files: { id => "#{id}\n" })

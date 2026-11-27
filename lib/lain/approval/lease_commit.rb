@@ -215,7 +215,7 @@ module Lain
       end
 
       # Set only on lain's own asks, after the env lent to the commit was judged free of `GIT_*`.
-      def asking(env) = env.merge(Isolation::Worktree::NO_LAZY_FETCH)
+      def asking(env) = env.merge(GitEnv::NO_LAZY_FETCH)
 
       def git_env_free?(env)
         env.none? do |name, value|

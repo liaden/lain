@@ -168,7 +168,7 @@ module HotPathBench
     files.each do |path, text|
       FileUtils.mkdir_p(File.dirname(File.join(root, path))) && File.write(File.join(root, path), text)
     end
-    git = ->(*args) { system(Lain::Isolation::Worktree::GIT_SPAWN_ENV, "git", "-C", root, *args, exception: true) }
+    git = ->(*args) { system(Lain::GitEnv::SPAWN, "git", "-C", root, *args, exception: true) }
     git.call("init", "-q")
     git.call("add", "config/credentials.yml.enc", "app.rb")
     git.call("-c", "user.name=bench", "-c", "user.email=bench@x", "commit", "-qm", "seed")

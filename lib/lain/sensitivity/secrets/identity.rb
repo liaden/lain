@@ -33,7 +33,7 @@ module Lain
         end
 
         def self.git_config(key)
-          out, status = Open3.capture2(Isolation::Worktree::GIT_SPAWN_ENV, "git", "config", "--get", key, err: File::NULL)
+          out, status = Open3.capture2(GitEnv::SPAWN, "git", "config", "--get", key, err: File::NULL)
           out if status.success?
         end
 

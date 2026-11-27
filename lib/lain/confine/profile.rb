@@ -1020,7 +1020,7 @@ module Lain
           return laid_out if laid_out
           return [] if forged_layout?(root, tmpdir)
 
-          out, status = Open3.capture2(Isolation::Worktree::GIT_SPAWN_ENV, "git", "-C", root, *GIT_ASKS,
+          out, status = Open3.capture2(GitEnv::SPAWN, "git", "-C", root, *GIT_ASKS,
                                        err: File::NULL)
           hooks, *dirs = out.lines(chomp: true)
           status.success? && dirs.size == 2 && one_repository?(*dirs) ? [*dirs, spelled_under(root, hooks)] : []
@@ -1060,7 +1060,7 @@ module Lain
         end
 
         def self.hooks_scope(root)
-          out, status = Open3.capture2(Isolation::Worktree::GIT_SPAWN_ENV, "git", "-C", root, "config", "--show-scope",
+          out, status = Open3.capture2(GitEnv::SPAWN, "git", "-C", root, "config", "--show-scope",
                                        "--get", "core.hooksPath", err: File::NULL)
           out.split("\t").first if status.success?
         rescue SystemCallError

@@ -240,7 +240,7 @@ module Lain
       end
 
       def spawned(*, env: {}, timeout: nil, input: nil, pins: [])
-        options = { environment: Worktree::GIT_SPAWN_ENV.merge(@env, env), timeout:, input: }.compact
+        options = { environment: GitEnv::SPAWN.merge(@env, env), timeout:, input: }.compact
         shell = @shell_out_factory.call("git", "-C", @dir, *[*@pins, *pins].flat_map { |pin| ["-c", pin] }, *,
                                         **options)
         shell.run_command

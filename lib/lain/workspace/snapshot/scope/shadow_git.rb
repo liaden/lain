@@ -97,7 +97,7 @@ module Lain
             "GIT_PREFIX" => nil, "GIT_COMMON_DIR" => nil, "GIT_NAMESPACE" => nil,
             "GIT_OBJECT_DIRECTORY" => nil, "GIT_ALTERNATE_OBJECT_DIRECTORIES" => nil,
             "GIT_CONFIG_COUNT" => nil, "GIT_CONFIG_PARAMETERS" => nil,
-            **Isolation::Worktree::NO_LAZY_FETCH
+            **GitEnv::NO_LAZY_FETCH
           }.freeze
 
           def self.for(paths:, session:) = new(paths:, session:)

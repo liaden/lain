@@ -55,7 +55,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
 
   # Scrubbed as the subject scrubs, and answering a nonzero exit rather than raising.
   def asked?(*args)
-    Lain::Shell::Out.new("git", "-C", @repo, *args, environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB)
+    Lain::Shell::Out.new("git", "-C", @repo, *args, environment: Lain::GitEnv::SCRUB)
                     .run_command.exitstatus.zero?
   end
 

@@ -160,7 +160,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
   # for the hook's GIT_INDEX_FILE reason.
   def shell(dir, *args)
     Lain::Shell::Out.new("git", "-C", inside_fixture(dir), *args,
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+                         environment: Lain::GitEnv::SCRUB).run_command
   end
 
   def git(dir, *) = SeedRepo.git(inside_fixture(dir), *).stdout.strip

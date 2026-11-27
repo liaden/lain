@@ -26,7 +26,7 @@ module GithubPrFixture
 
   # The same scrub the subject uses, so building the template is hermetic under
   # an ambient GIT_*-polluted env exactly as it is.
-  SCRUB = Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB
+  SCRUB = Lain::GitEnv::SCRUB
 
   # The template's directory and the four constants an example used to re-derive
   # from its own copy: three oids and the diff oracle. They are properties of the
@@ -170,7 +170,7 @@ RSpec.describe Lain::Review::Source::GithubPr, :seam do
   # `commit.gpgsign` out of the fixture.
   def run_git(dir, *args)
     shell = Lain::Shell::Out.new("git", "-C", dir, *args,
-                                 environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB)
+                                 environment: Lain::GitEnv::SCRUB)
     shell.run_command
     raise "git #{shell.stderr}" unless shell.exitstatus.zero?
 

@@ -490,7 +490,7 @@ RSpec.describe Lain::Survey::Walk do
     # repository, and an unscrubbed fixture would build against it.
     def git(*argv)
       shell = Lain::Shell::Out.new("git", "-C", root, *argv,
-                                   environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB)
+                                   environment: Lain::GitEnv::SCRUB)
       shell.run_command
       raise "git #{argv.join(" ")} failed: #{shell.stderr}" unless shell.exitstatus.zero?
 
@@ -548,7 +548,7 @@ RSpec.describe Lain::Survey::Walk do
       described_class.new(root:, sensitivity:, shell_out_factory: factory)
 
       expect(spawned.size).to eq(1)
-      expect(spawned.first.last).to eq(environment: Lain::Isolation::Worktree::GIT_SPAWN_ENV,
+      expect(spawned.first.last).to eq(environment: Lain::GitEnv::SPAWN,
                                        timeout: described_class::GIT_TIMEOUT)
       expect(spawned.first.first.first(3)).to eq(["git", "-C", root])
     end

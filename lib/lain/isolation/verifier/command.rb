@@ -66,7 +66,7 @@ module Lain
         end
 
         def environment(tmp)
-          Exec.child_env(Worktree::GIT_CONTEXT_SCRUB.merge("TMPDIR" => tmp, SuiteLock::HELD_VARIABLE => "1"))
+          Exec.child_env(GitEnv::SCRUB.merge("TMPDIR" => tmp, SuiteLock::HELD_VARIABLE => "1"))
         end
 
         def judged(candidate, shell, note)

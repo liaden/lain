@@ -248,7 +248,7 @@ module Lain
       # @param environment [Hash{String=>String,nil}] merged over the parent's
       #   environment in the child, where a nil value DELETES the variable --
       #   `Process.spawn`'s `env` semantics, which
-      #   {Isolation::Worktree::GIT_CONTEXT_SCRUB} depends on
+      #   {GitEnv::SCRUB} depends on
       # @param cwd [String, nil] the child's working directory; nil keeps the
       #   parent's
       # @param input [String, nil] written to the child's stdin, which then

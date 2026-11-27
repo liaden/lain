@@ -72,7 +72,7 @@ RSpec.describe Lain::Forge::Promotion, :seam do
   # Scrubbed exactly as the subject scrubs, so a hook's GIT_* never leaks in.
   def try_git(dir, *args)
     Lain::Shell::Out.new("git", "-C", dir, *args,
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+                         environment: Lain::GitEnv::SCRUB).run_command
   end
 
   def run_git(dir, *args) = SeedRepo.git(dir, *args).stdout
@@ -164,7 +164,7 @@ RSpec.describe Lain::Forge::Promotion, :seam do
 
       expect(calls).not_to be_empty
       expect(calls.map { |call| call[:kwargs][:environment] })
-        .to all(eq(Lain::Isolation::Worktree::GIT_SPAWN_ENV))
+        .to all(eq(Lain::GitEnv::SPAWN))
     end
   end
 

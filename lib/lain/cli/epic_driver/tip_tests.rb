@@ -49,7 +49,7 @@ module Lain
         # The caller's git context (a commit hook's GIT_INDEX_FILE) names
         # another repository than the one under test.
         def suite(root)
-          env = Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB
+          env = Lain::GitEnv::SCRUB
           @harness.call(root).run(Lain::WorkerEnv.new(cwd: root, env:, checkout: root))
         end
 

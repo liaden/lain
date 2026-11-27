@@ -26,7 +26,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
   def git(dir, *) = SeedRepo.git(dir, *).stdout.strip
 
   def try_git(dir, *)
-    Lain::Shell::Out.new("git", "-C", dir, *, environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+    Lain::Shell::Out.new("git", "-C", dir, *, environment: Lain::GitEnv::SCRUB).run_command
   end
 
   def commit_in(dir, body = "work\n")

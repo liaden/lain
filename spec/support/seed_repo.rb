@@ -27,7 +27,7 @@ require_relative "spec_cleanup"
 module SeedRepo
   # The same scrub the subjects use, so building the template is hermetic under
   # an ambient GIT_*-polluted env (a pre-commit hook) exactly as they are.
-  SCRUB = Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB
+  SCRUB = Lain::GitEnv::SCRUB
 
   SEED = { "README" => "seed\n" }.freeze
 

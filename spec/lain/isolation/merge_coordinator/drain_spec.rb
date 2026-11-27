@@ -39,7 +39,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
 
   def on_branch?(sha)
     Lain::Shell::Out.new("git", "-C", @repo, "merge-base", "--is-ancestor", sha, "refs/heads/main",
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command.exitstatus.zero?
+                         environment: Lain::GitEnv::SCRUB).run_command.exitstatus.zero?
   end
 
   # Each worker writes a file of its own, so a second landing of the same

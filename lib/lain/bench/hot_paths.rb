@@ -101,7 +101,7 @@ module Lain
 
       # The workspace row's root is a repository, so its call pays the git seals a chat's call in one pays.
       def git_init(dir)
-        _, status = Open3.capture2e(Isolation::Worktree::GIT_SPAWN_ENV, "git", "init", "-q", dir)
+        _, status = Open3.capture2e(GitEnv::SPAWN, "git", "init", "-q", dir)
         raise Error, "git init failed in #{dir}" unless status.success?
       end
 
@@ -290,7 +290,7 @@ module Lain
         #
         # @return [Confine::MaskList]
         def mask_list(root)
-          Open3.capture2e(Isolation::Worktree::GIT_SPAWN_ENV, "git", "init", "-q", root).last.success? or
+          Open3.capture2e(GitEnv::SPAWN, "git", "init", "-q", root).last.success? or
             raise Error, "git init failed in #{root}"
           File.write(File.join(root, ".gitignore"), ".env\n")
           100.times do |i|
@@ -346,7 +346,7 @@ module Lain
             FileUtils.mkdir_p(File.join(root, "svc#{i}"))
             File.write(File.join(root, "svc#{i}", ".env"), "DB_PASSWORD=#{Digest::SHA256.hexdigest("pw#{i}")[0, 24]}\n")
           end
-          git = ->(*args) { system(Isolation::Worktree::GIT_SPAWN_ENV, "git", "-C", root, *args, exception: true) }
+          git = ->(*args) { system(GitEnv::SPAWN, "git", "-C", root, *args, exception: true) }
           git.call("init", "-q")
           git.call("add", "-A")
           git.call("-c", "user.name=bench", "-c", "user.email=bench@x", "commit", "-qm", "seed")

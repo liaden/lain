@@ -172,7 +172,7 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
   let(:config) { Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg, gates: hands_off)) }
   let(:paths) { Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@root, "state"), "HOME" => @root }) }
   let(:log) { [] }
-  let(:scrub) { Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB }
+  let(:scrub) { Lain::GitEnv::SCRUB }
   let(:provider) { Lain::Provider::Mock.new(responses: []) }
 
   def repo = File.join(@root, "repo")

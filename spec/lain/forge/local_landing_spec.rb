@@ -59,7 +59,7 @@ RSpec.describe Lain::Forge::LocalLanding, :seam do
   # GIT_INDEX_FILE never points these calls at lain's own index.
   def shell(*args)
     Lain::Shell::Out.new("git", "-C", @repo, *args,
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+                         environment: Lain::GitEnv::SCRUB).run_command
   end
 
   def git(*) = SeedRepo.git(@repo, *).stdout.strip

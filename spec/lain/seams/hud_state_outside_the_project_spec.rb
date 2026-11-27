@@ -36,7 +36,7 @@ RSpec.describe "a session does not dirty the project it runs in", :seam do
   # time.
   def git(root, *argv)
     shell = Lain::Shell::Out.new("git", "-C", root, *argv,
-                                 environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB)
+                                 environment: Lain::GitEnv::SCRUB)
     shell.run_command
     raise "git #{argv.join(" ")} failed: #{shell.stderr}" unless shell.exitstatus.zero?
 

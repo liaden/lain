@@ -36,7 +36,7 @@ RSpec.describe Lain::Epic::SpikeSplit, :seam do
   def git(*, env: {}) = SeedRepo.git(root, *, env:).stdout.strip.dup.force_encoding(Encoding::UTF_8)
 
   def shell(*args)
-    Lain::Shell::Out.new("git", "-C", root, *args, environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB)
+    Lain::Shell::Out.new("git", "-C", root, *args, environment: Lain::GitEnv::SCRUB)
                     .run_command
   end
 

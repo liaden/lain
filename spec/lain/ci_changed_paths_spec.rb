@@ -14,11 +14,11 @@ RSpec.describe "bin/ci/changed-paths", :seam do
     end
   end
 
-  def scrubbed_env = Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB.merge("GITHUB_OUTPUT" => nil)
+  def scrubbed_env = Lain::GitEnv::SCRUB.merge("GITHUB_OUTPUT" => nil)
 
   def git(*args)
     config = %w[-c user.email=a@b.c -c user.name=t -c commit.gpgsign=false]
-    out, status = Open3.capture2e(Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB, "git", "-C", @repo, *config, *args)
+    out, status = Open3.capture2e(Lain::GitEnv::SCRUB, "git", "-C", @repo, *config, *args)
     raise "git #{args.join(" ")}: #{out}" unless status.success?
 
     out.strip

@@ -79,7 +79,7 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
 
   def try_git(dir, *args)
     shell = Lain::Shell::Out.new("git", "-C", dir, *args,
-                                 environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB)
+                                 environment: Lain::GitEnv::SCRUB)
     shell.run_command
     shell
   end

@@ -81,7 +81,7 @@ RSpec.describe Lain::Isolation::SelfSync, :seam do
   # GIT_INDEX_FILE never points these calls at lain's own index.
   def shell(dir, *args, env: {})
     Lain::Shell::Out.new("git", "-C", dir, *args,
-                         environment: env.merge(Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB)).run_command
+                         environment: env.merge(Lain::GitEnv::SCRUB)).run_command
   end
 
   def git(dir, *args, env: {}) = SeedRepo.git(dir, *args, env:).stdout.strip

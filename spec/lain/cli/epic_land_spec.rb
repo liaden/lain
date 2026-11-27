@@ -55,7 +55,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
 
   def shell(*args)
     Lain::Shell::Out.new("git", "-C", root, *args,
-                         environment: Lain::Isolation::Worktree::GIT_CONTEXT_SCRUB).run_command
+                         environment: Lain::GitEnv::SCRUB).run_command
   end
 
   def git(*) = SeedRepo.git(root, *).stdout.strip
