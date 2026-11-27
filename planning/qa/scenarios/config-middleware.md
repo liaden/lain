@@ -176,6 +176,18 @@ the project's `.lain/config.rb` after `lain trust` of each.
   the same way, since they build their own request.
 - **Unhappy path 3, an unknown key.** `roles dev: { temperature: 1 }` is refused at the line, naming the keys that exist.
 
+## 10. `approval`'s judge keys: the user's file only *(predictions, not yet driven)*
+
+Needs no model. Use `$XDG_CONFIG_HOME/lain/config.rb` and the project's `.lain/config.rb` after `lain trust` of each.
+
+- **Happy path.** `approval judge_model: "qwen3:4b", judge_think: "low", judge_max_tokens: 8192` in the user file is accepted and
+  changes nothing about any project's rules.
+- **Unhappy path 1.** The same line in a project's `.lain/config.rb` is refused at its line, saying `judge_model belongs in the user's config.rb`.
+- **Unhappy path 2.** `approval { allow "bash", command: "ls" }` in the user file is refused, saying rules belong in a project's config.
+- **Unhappy path 3.** `judge_max_tokens: 0`, `judge_think: ""` and `judge_model: 5` each refuse at their line, naming the key.
+
+**Automated by** `spec/lain/config/judge_section_spec.rb`, `spec/lain/config/builder_spec.rb` and `spec/lain/config_spec.rb`.
+
 ## Close-out
 
 Run the sandbox negative from `method.md`: the real `~/.config/lain/` and

@@ -338,6 +338,15 @@ module Lain
     # @return [Boolean] whether the `auto` approval judge's approvals settle an exact repeat this session
     attr_reader :judge_memo
 
+    # @return [String, nil] the model the `auto` approval judge runs on; nil follows the chat's
+    attr_reader :judge_model
+
+    # @return [String, nil] the thinking level the judge asks for; nil lets the model decide
+    attr_reader :judge_think
+
+    # @return [Integer, nil] the judge's output cap; nil is {Approval::Judge::MAX_TOKENS}
+    attr_reader :judge_max_tokens
+
     # @return [Review] the model a document review runs under
     attr_reader :review
 
@@ -346,7 +355,8 @@ module Lain
 
     def initialize(epics:, approval: Answers.empty, isolation: Isolation.empty, env_pass: [], todos: Todos.empty,
                    approval_timeout: DEFAULT_APPROVAL_TIMEOUT, approval_silence: DEFAULT_APPROVAL_SILENCE,
-                   judge_timeout: DEFAULT_JUDGE_TIMEOUT, judge_memo: DEFAULT_JUDGE_MEMO, review: Review.empty,
+                   judge_timeout: DEFAULT_JUDGE_TIMEOUT, judge_memo: DEFAULT_JUDGE_MEMO,
+                   judge_model: nil, judge_think: nil, judge_max_tokens: nil, review: Review.empty,
                    budget: Budget::Table.new)
       @epics = epics
       @approval = Answers.coerce(approval)
@@ -357,6 +367,9 @@ module Lain
       @approval_silence = approval_silence
       @judge_timeout = judge_timeout
       @judge_memo = judge_memo
+      @judge_model = judge_model&.-@
+      @judge_think = judge_think&.-@
+      @judge_max_tokens = judge_max_tokens
       @review = review
       @budget = budget
       freeze
@@ -382,7 +395,7 @@ module Lain
 
     def state
       [epics, approval, isolation, env_pass, todos, approval_timeout, approval_silence, judge_timeout, judge_memo,
-       review, budget]
+       judge_model, judge_think, judge_max_tokens, review, budget]
     end
 
     # The default `gates` table must stay EMPTY. {Epics::Gates.check!} reads

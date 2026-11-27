@@ -193,6 +193,7 @@ RSpec.describe Lain::Config::Builder do
                                                        approval_silence: :hold,
                                                        judge_timeout: 30,
                                                        judge_memo: true,
+                                                       judge_model: nil, judge_think: nil, judge_max_tokens: nil,
                                                        todos: Lain::Config::Todos.empty,
                                                        theme: Lain::Config::Theme.empty,
                                                        attention: Lain::Config::Attention.empty,
@@ -203,6 +204,11 @@ RSpec.describe Lain::Config::Builder do
                                                        budget: Lain::Budget::Table.new,
                                                        remote_relay: nil, remote_ntfy: nil,
                                                        improve: Lain::Config::Improve.empty)
+    end
+
+    it "refuses a judge key in a project file, saying it belongs in the user's config.rb" do
+      expect { build("\napproval judge_model: \"x\"\n") }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*judge_model belongs in the user's config\.rb/)
     end
 
     it "reads the judge's timeout from the approval table" do
@@ -490,7 +496,42 @@ RSpec.describe Lain::Config::Builder do
 
     it "refuses a block-taking project table before running its block" do
       expect { build_user("approval do\n  raise \"ran\"\nend\n") }
-        .to raise_error(Lain::Config::Refusal, /config\.rb:1: .*approval belongs in a project's/)
+        .to raise_error(Lain::Config::Refusal, /config\.rb:1: .*rules belong in a project's/)
+    end
+
+    it "builds the three judge keys the approval verb carries" do
+      built = build_user("approval judge_model: \"qwen3:4b\", judge_think: \"low\", judge_max_tokens: 8192\n")
+
+      expect([built.judge_model, built.judge_think, built.judge_max_tokens]).to eq(["qwen3:4b", "low", 8192])
+    end
+
+    it "leaves the judge keys nil when approval is not declared" do
+      built = build_user("")
+
+      expect([built.judge_model, built.judge_think, built.judge_max_tokens]).to eq([nil, nil, nil])
+    end
+
+    it "keeps the project's approval table empty when the user file carries judge keys" do
+      expect(build_user("approval judge_model: \"qwen3:4b\"\n").approval).to eq(Lain::Config::Answers.empty)
+    end
+
+    it "refuses a rule block, saying rules belong in a project's config" do
+      expect { build_user("approval { allow \"bash\", command: \"ls\" }\n") }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:1: .*rules belong in a project's/)
+    end
+
+    it "refuses a project approval key, naming it" do
+      expect { build_user("\napproval judge_timeout: 9\n") }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*judge_timeout belongs in a project's/)
+    end
+
+    [["judge_max_tokens: 0", "judge_max_tokens"], ["judge_max_tokens: 1.5", "judge_max_tokens"],
+     ["judge_think: \"\"", "judge_think"], ["judge_think: 3", "judge_think"],
+     ["judge_model: 5", "judge_model"], ["judge_model: \" \"", "judge_model"]].each do |keyword, key|
+      it "refuses #{keyword} at its line, naming #{key}" do
+        expect { build_user("\napproval #{keyword}\n") }
+          .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*#{key}/)
+      end
     end
 
     it "lists only the user's verbs as known" do
@@ -586,8 +627,8 @@ RSpec.describe Lain::Config::Builder do
     end
 
     it "refuses a verb that belongs in the other file" do
-      expect(check(call(:approval, timeout: 5), verbs: described_class::USER_VERBS).message)
-        .to include("approval belongs in a project's")
+      expect(check(call(:shell, exclude: ["rm"]), verbs: described_class::USER_VERBS).message)
+        .to include("shell belongs in a project's")
     end
 
     it "refuses an unknown verb, listing the verbs it was given" do

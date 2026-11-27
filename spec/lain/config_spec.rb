@@ -367,6 +367,42 @@ RSpec.describe Lain::Config do
     end
   end
 
+  describe "the judge model keys" do
+    around do |example|
+      Dir.mktmpdir("lain-user-judge") { |tmp| (@tmp = tmp) && example.run }
+    end
+
+    let(:paths) do
+      Lain::Paths.new(env: { "HOME" => @tmp, "XDG_CONFIG_HOME" => File.join(@tmp, "config"),
+                             "XDG_STATE_HOME" => File.join(@tmp, "state") })
+    end
+
+    it "default to nil on an empty config" do
+      config = described_class.empty
+
+      expect([config.judge_model, config.judge_think, config.judge_max_tokens]).to eq([nil, nil, nil])
+    end
+
+    it "are read from the user's file" do
+      FileUtils.mkdir_p(File.dirname(paths.user_config))
+      File.write(paths.user_config,
+                 "approval judge_model: \"qwen3:4b\", judge_think: \"low\", judge_max_tokens: 8192\n")
+      Lain::Project::Trust.for_user(paths:).grant!
+      built = described_class.send(:user, paths)
+
+      expect([built.judge_model, built.judge_think, built.judge_max_tokens]).to eq(["qwen3:4b", "low", 8192])
+    end
+
+    it "make configs differing only in one unequal, with different hashes" do
+      epics = Lain::Config::Epics.new(home: :xdg)
+      plain = described_class.new(epics:)
+      others = [{ judge_model: "m" }, { judge_think: "low" }, { judge_max_tokens: 1 }]
+               .map { |over| described_class.new(epics:, **over) }
+
+      expect(others.map { |other| [plain == other, plain.hash == other.hash] }).to all(eq([false, false]))
+    end
+  end
+
   describe "the env table" do
     it "is read by .load" do
       Dir.mktmpdir do |root|

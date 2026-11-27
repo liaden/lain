@@ -25,7 +25,7 @@ RSpec.describe Lain::Config::VerbLine do
 
   describe "placement" do
     it "refuses a project verb in the user's file" do
-      expect(refusal_of("approval judge_timeout: 60", target: :user)).to include("approval belongs in a project's")
+      expect(refusal_of("approval judge_timeout: 60", target: :user)).to include("judge_timeout belongs in a project's")
     end
 
     it "refuses a user verb in the project's file" do

@@ -86,7 +86,7 @@ in this one, naming the user's config.rb.
 | Verb | What it sets | File |
 |---|---|---|
 | [`epics`](#epics) | Where epics live, how many run at once, and each stage's gate. | project |
-| [`approval`](#approval) | Allow and deny rules, wait timeouts and the judge memo. | project |
+| [`approval`](#approval) | Allow and deny rules, wait timeouts and the judge memo; in the user's file, the judge's model, thinking level and output cap. | project and user |
 | [`isolation`](#isolation) | How a worker's checkout is kept, brought current and merged. | project |
 | [`sensitivity`](#sensitivity) | Path rules and related directories for secrets. | project |
 | [`shell`](#shell) | Programs the shell tool refuses. | project |
@@ -129,6 +129,10 @@ input; `deny_tool "tool"` refuses a whole tool and takes no fields.
 * `timeout:` is how many seconds a parked call waits for an answer before it is denied (300 by
   default). It must be a finite number above 0, and the prompt, `lain://approval` and the chat
   show the time left. It also bounds how long an interactive epic gate waits for a sign-off.
+* `judge_model:`, `judge_think:` and `judge_max_tokens:` choose the `auto` judge's model, thinking level and
+  output cap. Only the user's `config.rb` may set them, and it may set nothing else on `approval`; a project's
+  file refuses them. Left out, the judge follows the chat's model, lets the model pick its thinking, and caps
+  its output at 4096 tokens.
 * `silence:` is what a wait nobody answered settles as, for a parked call and an epic gate alike:
   `:hold` (the default) or `:deny`. Anything else is refused by name.
   * Under `:hold` a parked call is postponed, leaving the queue until the agent issues it again.

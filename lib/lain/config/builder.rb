@@ -12,9 +12,9 @@ module Lain
     # the detected-framework fallback survives, without every caller comparing
     # against {TestLayout::None}.
     Built = Data.define(:epics, :approval, :isolation, :sensitivity, :shell, :search, :tests, :middleware,
-                        :env_pass, :approval_timeout, :approval_silence, :judge_timeout, :judge_memo, :keys, :todos,
-                        :theme, :attention, :think, :review, :roles, :budget, :remote_relay, :remote_ntfy, :github,
-                        :improve) do
+                        :env_pass, :approval_timeout, :approval_silence, :judge_timeout, :judge_memo, :judge_model,
+                        :judge_think, :judge_max_tokens, :keys, :todos, :theme, :attention, :think, :review, :roles,
+                        :budget, :remote_relay, :remote_ntfy, :github, :improve) do
       # @param framework [String, nil] a detected test framework
       # @return [TestLayout] the declared layout, else what the framework implies
       def test_layout(framework: nil) = tests || TestLayout.from(nil, path: nil, framework:)
@@ -52,7 +52,7 @@ module Lain
 
       # The user's config.rb runs in every project, so the tables that rule
       # one project stay in that project's file.
-      USER_VERBS = %i[middleware keys theme attention github remote roles improve].freeze
+      USER_VERBS = %i[middleware keys theme attention github remote roles improve approval].freeze
 
       # Records the calls a block makes, so the verb that owns the block can
       # validate them at the line each was written on.
@@ -181,6 +181,7 @@ module Lain
         @approval_silence = Config::DEFAULT_APPROVAL_SILENCE
         @judge_timeout = Config::DEFAULT_JUDGE_TIMEOUT
         @judge_memo = Config::DEFAULT_JUDGE_MEMO
+        @judge = JudgeSection::NONE
         @remote = {}
       end
 
@@ -197,6 +198,7 @@ module Lain
                   env_pass: @tables.fetch(:env, []),
                   approval_timeout: @approval_timeout, approval_silence: @approval_silence,
                   judge_timeout: @judge_timeout, judge_memo: @judge_memo,
+                  **@judge,
                   think: @tables[:think], remote_relay: @remote[:relay], remote_ntfy: @remote[:ntfy],
                   **small_tables)
       end
@@ -208,16 +210,24 @@ module Lain
         end
       end
 
-      def approval(timeout: nil, judge_timeout: nil, silence: nil, judge_memo: nil, &block)
+      # In a project's file the verb carries the rules and the timing; in the user's file it carries only the
+      # judge's model, thinking level and output cap, which a project must not choose for its own calls.
+      def approval(timeout: nil, judge_timeout: nil, silence: nil, judge_memo: nil, judge_model: nil, judge_think: nil,
+                   judge_max_tokens: nil, &block)
+        judge = JudgeSection.new({ judge_model:, judge_think:, judge_max_tokens: },
+                                 { timeout:, judge_timeout:, silence:, judge_memo: }, !block.nil?)
         declare(:approval, Answers::TABLE) do |at|
-          @approval_timeout = timeout_from(timeout, at)
-          @approval_silence = silence_from(silence, at)
-          @judge_timeout = timeout_from(judge_timeout, at, key: "judge_timeout", current: @judge_timeout)
-          @judge_memo = memo_from(judge_memo, at)
-          calls = collect(block, %i[allow deny deny_tool])
-          calls.each { |call| Answers.from({ call.verb.to_s => [entry(call)] }, path: located_at(call.line)) }
-          Answers.from(calls.group_by(&:verb).to_h { |verb, group| [verb.to_s, group.map { |call| entry(call) }] },
-                       path: at)
+          if @verbs.include?(:epics)
+            judge.refuse_in_project(at, user_file)
+            @approval_timeout = judge.timeout(:timeout, at, @approval_timeout)
+            @approval_silence = judge.silence(at, @approval_silence)
+            @judge_timeout = judge.timeout(:judge_timeout, at, @judge_timeout)
+            @judge_memo = judge.memo(at, @judge_memo)
+            rules_from(collect(block, %i[allow deny deny_tool]), at)
+          else
+            @judge = judge.checked(at)
+            Answers.empty
+          end
         end
       end
 
@@ -335,6 +345,12 @@ module Lain
         raise Refusal.new("#{table} belongs in #{owner}", path: at, key: table.to_s)
       end
 
+      def rules_from(calls, at)
+        calls.each { |call| Answers.from({ call.verb.to_s => [entry(call)] }, path: located_at(call.line)) }
+        Answers.from(calls.group_by(&:verb).to_h { |verb, group| [verb.to_s, group.map { |call| entry(call) }] },
+                     path: at)
+      end
+
       def user_file = ["the user's config.rb", @user_config].compact.join(", ")
 
       def refuse_repeated_keys(keywords, at, label)
@@ -390,30 +406,6 @@ module Lain
       def names_list?(names) = names.is_a?(Array) && names.all?(String)
 
       def refuse_env(detail, at) = raise(Refusal.new(detail, path: at, table: ENV_TABLE, key: "pass"))
-
-      def timeout_from(timeout, at, key: "timeout", current: @approval_timeout)
-        return current if timeout.nil?
-        return timeout if timeout.is_a?(Numeric) && timeout.finite? && timeout.positive?
-
-        detail = "#{key} must be above 0 seconds, got #{timeout.inspect}"
-        raise Refusal.new(detail, path: at, table: Answers::TABLE, key:)
-      end
-
-      def silence_from(silence, at)
-        return @approval_silence if silence.nil?
-        return silence if Approval::Silence.named?(silence)
-
-        raise Refusal.new("silence must be :hold or :deny, got #{silence.inspect}", path: at, table: Answers::TABLE,
-                                                                                    key: "silence")
-      end
-
-      def memo_from(memo, at)
-        return @judge_memo if memo.nil?
-        return memo if [true, false].include?(memo)
-
-        detail = "judge_memo must be true or false, got #{memo.inspect}"
-        raise Refusal.new(detail, path: at, table: Answers::TABLE, key: "judge_memo")
-      end
 
       def relay_from(relay, at)
         return if relay.nil?

@@ -79,7 +79,7 @@ RSpec.describe "deny order" do
 
     it "cannot declare approval rules" do
       expect { user(%(approval do\n  deny_tool "bash"\nend\n)) }
-        .to raise_error(Lain::Config::Refusal, /approval belongs in a project's/)
+        .to raise_error(Lain::Config::Refusal, /rules belong in a project's/)
     end
 
     it "cannot declare deny_tool on its own" do
