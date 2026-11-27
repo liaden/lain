@@ -63,6 +63,18 @@ RSpec.describe Lain::Isolation::Worktree::Registry, :seam do
     expect(@finished_while_held).to be(false)
   end
 
+  it "finds the admin directory through a CRLF pointer without scanning for it" do
+    checkout = File.join(@dir, "elsewhere", "w")
+    admin = File.join(@dir, "elsewhere", "admin")
+    FileUtils.mkdir_p([checkout, admin])
+    File.write(File.join(admin, "gitdir"), File.join(checkout, ".git"))
+    File.binwrite(File.join(checkout, ".git"), "gitdir: #{admin}\r\n")
+    entry = described_class::Entry.new(path: checkout, head: "", branch: "",
+                                       lock: Lain::Isolation::LeaseLock::UNLOCKED, seal: "")
+
+    expect(registry.claim(entry)).to be(true)
+  end
+
   it "answers a read without the lock" do
     waits_while_repo_is_held { registry.entries }
 

@@ -8,7 +8,7 @@ module Lain
   # reads back and may well commit, so they belong beside the code.
   #
   # **The state feed is the opposite, and that is the defect this closed.**
-  # {StatusFeed} rewrites it every turn, nothing in `lib/` writes a `.gitignore`,
+  # {Lain::StatusFeed} rewrites it every turn, nothing in `lib/` writes a `.gitignore`,
   # and lain's own repository gitignores the file -- so the people who hit it
   # fixed it only for themselves: every session left permanent `git status`
   # noise in a user's repository, and `git add -A` committed the file. Machine
@@ -181,9 +181,7 @@ module Lain
     def main_worktree
       return Isolation::Clone::Guard.upstream(@root) if Isolation::Clone::Guard.cut?(@root)
 
-      pointer = File.join(@root, ".git")
-      named = File.file?(pointer) && File.read(pointer)[/\Agitdir: (.+)$/, 1]
-      admin = named && File.expand_path(named, @root)
+      admin = Isolation::GitPointer.target(File.join(@root, ".git"))
       common = admin && File.join(admin, "commondir")
       return unless common && File.file?(common)
 

@@ -545,6 +545,16 @@ RSpec.describe Lain::ProjectDir do
       end
     end
 
+    it "follows a pointer written with CRLF line endings" do
+      Dir.mktmpdir("lain-project-dir") do |base|
+        main, lease = linked(base)
+        File.write(File.join(main, ".lain", "config.rb"), "")
+        File.binwrite(File.join(lease, ".git"), "gitdir: ../main/.git/worktrees/wt\r\n")
+
+        expect(described_class.new(root: lease).dir).to eq(File.join(main, ".lain"))
+      end
+    end
+
     it "stays at its own .lain when the main worktree has no config either" do
       Dir.mktmpdir("lain-project-dir") do |base|
         _main, lease = linked(base)

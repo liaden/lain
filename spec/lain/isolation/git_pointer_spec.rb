@@ -1,0 +1,78 @@
+# frozen_string_literal: true
+
+require "tmpdir"
+
+RSpec.describe Lain::Isolation::GitPointer do
+  around do |example|
+    Dir.mktmpdir("lain-git-pointer") do |dir|
+      @dir = File.realpath(dir)
+      example.run
+    end
+  end
+
+  def marker(content)
+    File.join(@dir, ".git").tap { |path| File.binwrite(path, content) }
+  end
+
+  describe ".read" do
+    it "strips a trailing CRLF" do
+      expect(described_class.read(marker("gitdir: ../main/.git/worktrees/w\r\n"))).to eq("../main/.git/worktrees/w")
+    end
+
+    it "strips a trailing LF" do
+      expect(described_class.read(marker("gitdir: ../x\n"))).to eq("../x")
+    end
+
+    it "accepts a file with no trailing newline" do
+      expect(described_class.read(marker("gitdir: ../x"))).to eq("../x")
+    end
+
+    it "keeps a path that has spaces inside it" do
+      expect(described_class.read(marker("gitdir: ../a b/x\n"))).to eq("../a b/x")
+    end
+
+    it "is nil for a missing file" do
+      expect(described_class.read(File.join(@dir, "absent"))).to be_nil
+    end
+
+    it "is nil for a directory" do
+      FileUtils.mkdir_p(File.join(@dir, ".git"))
+
+      expect(described_class.read(File.join(@dir, ".git"))).to be_nil
+    end
+
+    it "keeps the extra space as part of the path, as git does (git then finds no such directory)" do
+      expect(described_class.read(marker("gitdir:  P\n"))).to eq(" P")
+    end
+
+    it "is nil, not an error, for a file that is not UTF-8" do
+      expect(described_class.read(marker("gitdir: \xFF\xFE\n".b))).to be_nil
+    end
+
+    it "is nil when the path is empty" do
+      expect(described_class.read(marker("gitdir: \n"))).to be_nil
+    end
+
+    ["gitdir:P\n", "gitdir:\tP\n", "﻿gitdir: P\n", "GITDIR: P\n"].each do |content|
+      it "is nil for #{content.inspect}, which git refuses" do
+        expect(described_class.read(marker(content))).to be_nil
+      end
+    end
+  end
+
+  describe ".target" do
+    it "expands a relative path against the marker's directory, not the process cwd" do
+      path = marker("gitdir: ../x")
+
+      expect(Dir.chdir(Dir.tmpdir) { described_class.target(path) }).to eq(File.expand_path("../x", @dir))
+    end
+
+    it "keeps an absolute path" do
+      expect(described_class.target(marker("gitdir: /abs/admin\r\n"))).to eq("/abs/admin")
+    end
+
+    it "is nil when the file is no pointer" do
+      expect(described_class.target(marker("gitdir:P\n"))).to be_nil
+    end
+  end
+end

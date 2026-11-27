@@ -117,8 +117,7 @@ module Lain
         end
 
         def pointed(pointer)
-          target = File.file?(pointer) && File.read(pointer)[/\Agitdir: (.+)$/, 1]
-          target ? File.expand_path(target, File.dirname(pointer)) : ""
+          GitPointer.target(pointer).to_s
         end
 
         def scanned(pointer)
