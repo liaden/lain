@@ -1074,6 +1074,15 @@ RSpec.describe Lain::Friction::CacheWaste do
       expect(causes_of(bare)).to eq(%i[unknown])
     end
 
+    it "carries the digests each break moved between" do
+      waste = described_class.from_journal(
+        [request_sent([[0, "blake3:a"]]), paid, request_sent([[0, "blake3:b"]]), paid]
+      )
+
+      expect(waste.map(&:digests)).to eq([%w[blake3:a blake3:b]])
+      expect(waste.rebill_digests).to eq(%w[blake3:a blake3:b])
+    end
+
     it "refuses a rebill whose cause is not a named one" do
       expect { described_class::Rebill.new(model: "m", depth: 0, rebilled_tokens: 1, cost: nil, cause: :bogus) }
         .to raise_error(ArgumentError, /bogus/)

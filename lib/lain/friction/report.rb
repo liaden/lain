@@ -121,10 +121,13 @@ module Lain
       # @return [String] the rendered report; never printed here (output
       #   discipline -- the frontend prints)
       def render
-        lines = signal_lines
+        lines = findings.map(&:line)
         body = lines.empty? ? clean_render : (["#{lines.size} friction signal(s):"] + lines).join("\n")
         ([body] + cache_waste_notes + claims_notes).join("\n")
       end
+
+      # @return [Array<Signal>] in render order
+      def signals = findings.map(&:signal)
 
       private
 
@@ -132,8 +135,14 @@ module Lain
         "no friction found -- analyzers run: #{ANALYZERS.join(", ")}"
       end
 
-      def signal_lines
-        rephrase_lines + steering_lines + rewrite_lines + cache_waste_lines + claim_lines
+      Finding = Data.define(:signal, :line)
+      private_constant :Finding
+
+      # Each finding is its Signal paired with the prose line the render shows
+      # for it, so the two cannot be computed from different reads.
+      def findings
+        @findings ||= (rephrase_findings + steering_findings + rewrite_findings +
+                       cache_waste_findings + claim_findings).freeze
       end
 
       # ONE projection over the entries, injected into both graders that read
@@ -143,16 +152,19 @@ module Lain
         @call_index ||= Grader::ToolCallIndex.new(@entries, lineages: @lineages)
       end
 
-      def rephrase_lines
+      def rephrase_findings
         Grader::FrustrationRepair.new(oracle: @oracle)
                                  .signals(@entries, tool_call_index: call_index)
-                                 .map { |signal| rephrase_line(signal) }
+                                 .map { |signal| rephrase_finding(signal) }
       end
 
-      def rephrase_line(signal)
+      def rephrase_finding(signal)
         name = retried_tool_name(signal)
         knob = TIER_3_TOOL_NAMES.include?(name) ? KNOBS.fetch(:rephrase_loop_tier3) : KNOBS.fetch(:rephrase_loop)
-        "rephrase_loop at #{signal.turn_digest} (#{name}, caused by #{signal.caused_by.join(", ")}): #{knob}"
+        evidence = [signal.turn_digest, *signal.caused_by]
+        Finding.new(Signal.new(kind: :rephrase_loop, subject: name, evidence:),
+                    "rephrase_loop at #{signal.turn_digest} (#{name}, caused by #{signal.caused_by.join(", ")}): " \
+                    "#{knob}")
       end
 
       # {Grader::FrustrationRepair::Signal} carries no tool name of its own --
@@ -175,15 +187,20 @@ module Lain
         (call_index.calls[digest] || []).select(&:is_error).map(&:name)
       end
 
-      def steering_lines
-        Grader::ToolSteering.new(@entries, tool_call_index: call_index).flags.map { |flag| steering_line(flag) }
+      def steering_findings
+        Grader::ToolSteering.new(@entries, tool_call_index: call_index).flags.map { |flag| steering_finding(flag) }
       rescue Grader::ToolSteering::NoDeclaredTools
         []
       end
 
-      def steering_line(flag)
-        "tool_steering: #{flag.name} selected #{format("%.2f", flag.ratio)}x its declared share: " \
-          "#{KNOBS.fetch(:tool_steering)}"
+      def steering_finding(flag)
+        Finding.new(Signal.new(kind: :tool_steering, subject: flag.name, evidence: digests_calling(flag.name)),
+                    "tool_steering: #{flag.name} selected #{format("%.2f", flag.ratio)}x its declared share: " \
+                    "#{KNOBS.fetch(:tool_steering)}")
+      end
+
+      def digests_calling(name)
+        call_index.calls.select { |_digest, calls| calls.any? { |call| call.name == name } }.keys
       end
 
       # A session with no claim leaves this line out because the improve cassette replays the
@@ -197,18 +214,24 @@ module Lain
         ["claims: #{checked} checked, none unbacked (Friction::Claims)"]
       end
 
-      def claim_lines
+      def claim_findings
         claims.unbacked.map do |unbacked|
-          "unbacked_claim at #{unbacked.turn_digest}: #{unbacked.claim} (#{unbacked.reason})"
+          Finding.new(Signal.new(kind: :unbacked_claim, subject: nil, evidence: [unbacked.turn_digest]),
+                      "unbacked_claim at #{unbacked.turn_digest}: #{unbacked.claim} (#{unbacked.reason})")
         end
       end
 
-      def rewrite_lines
-        count = Bench::Rewrites.from_journal(@entries).count
+      def rewrites = @rewrites ||= Bench::Rewrites.from_journal(@entries)
+
+      def rewrite_digests = rewrites.flat_map { |rewrite| [rewrite.from_digest, rewrite.to_digest] }.uniq
+
+      def rewrite_findings
+        count = rewrites.count
         return [] if count <= CACHE_REWRITE_THRESHOLD
 
-        ["cache_rewrites: #{count} prefix rewrites detected (#{REWRITE_MEASURE}): " \
-         "#{KNOBS.fetch(:cache_rewrites)}"]
+        [Finding.new(Signal.new(kind: :cache_rewrites, subject: nil, evidence: rewrite_digests),
+                     "cache_rewrites: #{count} prefix rewrites detected (#{REWRITE_MEASURE}): " \
+                     "#{KNOBS.fetch(:cache_rewrites)}")]
       end
 
       def cache_waste_section
@@ -217,7 +240,13 @@ module Lain
                                                        switch_note: MODEL_SWITCH_NOTE)
       end
 
-      def cache_waste_lines = cache_waste_section.signal_lines
+      def waste_digests = cache_waste_section.rebill_digests
+
+      def cache_waste_findings
+        cache_waste_section.signal_lines.map do |line|
+          Finding.new(Signal.new(kind: :cache_waste, subject: nil, evidence: waste_digests), line)
+        end
+      end
 
       def cache_waste_notes = cache_waste_section.notes
 
@@ -238,6 +267,9 @@ module Lain
           @knob = knob
           @switch_note = switch_note
         end
+
+        # @return [Array<String>] the digests of the breaks that were re-billed
+        def rebill_digests = @waste.rebill_digests
 
         # A numbered friction signal, and only when something was re-billed.
         # @return [Array<String>]

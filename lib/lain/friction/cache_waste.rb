@@ -143,11 +143,13 @@ module Lain
 
       # One attributed re-billing: the prefix broke at `depth`, and the call
       # after the break re-bought `rebilled_tokens` at cache-creation rates.
-      Rebill = Data.define(:model, :depth, :rebilled_tokens, :cost, :cause) do
-        def initialize(model:, depth:, rebilled_tokens:, cost:, cause: :unknown)
+      # `digests` are the prefix-chain digests the break moved from and to.
+      Rebill = Data.define(:model, :depth, :rebilled_tokens, :cost, :cause, :digests) do
+        def initialize(model:, depth:, rebilled_tokens:, cost:, cause: :unknown, digests: [])
           raise ArgumentError, "unknown break cause #{cause.inspect}" unless BreakCause::CAUSES.include?(cause)
 
-          super(model: -model.to_s, depth: Integer(depth), rebilled_tokens: Integer(rebilled_tokens), cost:, cause:)
+          super(model: -model.to_s, depth: Integer(depth), rebilled_tokens: Integer(rebilled_tokens), cost:, cause:,
+                digests: digests.map { -_1.to_s }.freeze)
         end
       end
 
@@ -387,6 +389,9 @@ module Lain
         BreakCause::CAUSES.filter_map { |cause| [cause, tally[cause]] if tally.key?(cause) }.to_h
       end
 
+      # @return [Array<String>] the prefix-chain digests every re-billed break moved between
+      def rebill_digests = @rebills.flat_map(&:digests).uniq
+
       # @return [Integer] tokens re-bought because a prefix broke
       def rebilled_tokens = @rebills.sum(&:rebilled_tokens)
 
@@ -473,8 +478,9 @@ module Lain
                                                [after.chain_version, after.chain]]).first
         rewrite && Rebill.new(model: after.model, depth: rewrite.depth,
                               rebilled_tokens: after.usage.cache_creation_input_tokens,
-                              cost: rebill_cost(after), cause: BreakCause.between(before.shape, after.shape,
-                                                                                  cold: after.cold?))
+                              cost: rebill_cost(after), digests: [rewrite.from_digest, rewrite.to_digest],
+                              cause: BreakCause.between(before.shape, after.shape,
+                                                        cold: after.cold?))
       end
 
       # nil is the REFUSAL, distinct from `Dollars.zero`: the caller turns it

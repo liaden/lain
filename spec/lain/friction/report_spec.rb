@@ -56,6 +56,12 @@ RSpec.describe Lain::Friction::Report do
       expect(rendered).not_to include("tool_steering: read_file")
     end
 
+    it "exposes its signals as typed values in render order, each with its evidence digests" do
+      expect(report.signals.map(&:key)).to eq(%w[rephrase_loop:bash tool_steering:grep])
+      expect(report.signals.first.evidence).to include("d-t8", "d-t4")
+      expect(report.signals.last.evidence).not_to be_empty
+    end
+
     it "counts exactly two signals" do
       expect(report.render).to start_with("2 friction signal(s):")
     end
@@ -160,6 +166,13 @@ RSpec.describe Lain::Friction::Report do
       expect(rendered).to include("cache_rewrites: 4 prefix rewrites detected")
       expect(rendered).to include("compaction scheduling knobs")
     end
+
+    it "exposes the rewrites as a subjectless signal carrying the digests that broke" do
+      signals = described_class.new(request_sent_chain(%w[a b c d e])).signals
+
+      expect(signals).to match([have_attributes(kind: :cache_rewrites, subject: nil, key: "cache_rewrites",
+                                                evidence: %w[a b c d e])])
+    end
   end
 
   # The round-8 ollama report printed `4 prefix rewrites detected` and,
@@ -240,6 +253,19 @@ RSpec.describe Lain::Friction::Report do
       expect(rendered).not_to include("$")
     end
 
+    it "exposes the re-billed break as a cache_waste signal evidenced by the digests it moved between" do
+      signals = described_class.new(entries).signals
+
+      expect(signals).to match([have_attributes(kind: :cache_waste, subject: nil, key: "cache_waste",
+                                                evidence: %w[a b])])
+    end
+
+    it "leaves a model switch's digests out of the evidence, since that break is not re-billed" do
+      switched = entries + [request_sent("c", "qwen3:8b"), turn_usage("qwen3:8b", create: 900)]
+
+      expect(described_class.new(switched).signals.find { _1.kind == :cache_waste }.evidence).to eq(%w[a b])
+    end
+
     it "says which model the withheld figures exclude" do
       expect(rendered).to include("dollar figures exclude qwen3:4b -- no price recorded")
     end
@@ -305,6 +331,10 @@ RSpec.describe Lain::Friction::Report do
 
     it "counts it as a friction signal" do
       expect(report.render).to start_with("1 friction signal(s):")
+    end
+
+    it "exposes it as an unbacked_claim signal evidenced by the turn that made it" do
+      expect(report.signals).to match([have_attributes(kind: :unbacked_claim, subject: nil, evidence: ["d-claim"])])
     end
   end
 
