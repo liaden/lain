@@ -205,3 +205,443 @@ After each stage's last card lands, and again at close-out:
 - **Round 4 (no blocker):** Docker keeps today's ladder under `--boundary sandbox` (keyed on `boundary_local?`); the CallContext carries the checkout root; `SeenHosts` built beside the marks; the proxy's socket dir slot; `judged_leave?`; `human:` threaded through the switchboard; the judge's thinking level for the new provider; the `::Lain::Exec` shadowing trap named.
 
 ## Execution log
+
+- Run started 2026-11-26. Base main at 353d8f913aee71b11b52f1430039cd03ead8eef0 (3 plan commits over the Grounding base 142467d9d; no lib, spec, crates, ext, bin or exe change between them, so Grounding holds).
+- Start state: worktree nyotes/implement-readiness at ~/w/ir left alone. Snapshots in the session scratchpad (start-status.txt, start-worktrees.txt, start-branches.txt, start-submodules.txt).
+- Pre-staged user work unstaged for the run (`git reset -- .gitmodules references/repos/cliffcompaction references/repos/pi`). Re-stage at close-out: `git add .gitmodules && git update-index --add --cacheinfo 160000,b48d660ae3c1f6037094d6cfc6b5d9f5938a7957,references/repos/cliffcompaction --cacheinfo 160000,36be9c612e64082a4f0d4d0a94706c38ecbc20a1,references/repos/pi`.
+- Hook (unchanged since the attempt 3 run): hygiene hooks, gitleaks, lychee and vale (docs), shellcheck, cargo fmt/clippy/test (rust files), cargo deny (Cargo/deny files), `bundle exec rake compile daemon:build check` (rubocop whole repo + pspec, about 2 to 3 min), daemon-tier (`rspec --tag core --tag daemon`, for crates/lain-(rpc|daemon|wire), lib/lain/(core|daemon), remote_surface), yard-lint --staged, bin/lint-gherkin-docs (planning/specs), bin/lint-commit-msg (commit-msg), bin/lint-price-freshness. Example count: the hook log's first pass or tmp/parallel_runtime_rspec.log. The suite cannot run beside other tests.
+- Agent checks on own paths: bundle exec rubocop <paths>; bundle exec yard-lint <ruby paths>; bin/comment-census --check-tickets; gitleaks on new spec fixtures; Rust cards: cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test, with CARGO_TARGET_DIR=<worktree>/target.
+- Ratchet specs: spec/*_spec.rb (top-level scanners), spec/lain/rust/binding_coverage_spec.rb, spec/lain/telemetry/round_trip_spec.rb, spec/lain/review/journal_discriminators_spec.rb, spec/lain/sensitivity_spec.rb, spec/lain/comment_census_spec.rb, spec/lain/zeitwerk_census_spec.rb, spec/lain/cli_spec.rb, spec/lain/project/root_defaults_spec.rb, spec/lain/cli/pane_command_spec.rb, spec/lain/landing_calls_spec.rb, spec/lain/isolation/checkout_calls_spec.rb, spec/lain/test_layout/guard_spec.rb, spec/lain/event_log/guards_spec.rb, spec/lain/review/deletability_spec.rb.
+- Build outputs a worktree needs: lib/lain/lain.so (Nov 26 17:32), target/release/lain-fence, target/release/lain-daemon, tmp/parallel_runtime_rspec.log.
+- Locks: tmp/gate.lock and tmp/suite.lock. Test-runner pattern for wait-quiet: 'rspec|parallel_rspec|cargo (test|build|clippy)|rake (pspec|check|compile|daemon)|tmp/probes/'.
+- Landings run with KITTY_* and TERM_PROGRAM unset and LAIN_SPEC_WORKERS=12.
+- Worktree prefix: tmp/worktrees/sfb-T<id>, branch card/sfb-T<id>. Each worktree TMPDIR=$HOME/tmp/lain/sfb-T<id>.
+- Memory 15 GB (10 available, swap full), load 0.5 on 16 cores: at most 6 agents at once, landing counted as 1.
+- No path needs user approval. Q8 (Exec::Docker) is the user's ruling.
+
+### Events
+19:08 | T66 | started | cut at 4743d1208
+19:08 | T45 | started | cut at 4743d1208
+19:08 | T94 | started | cut at 4743d1208
+19:08 | T93 | started | cut at 4743d1208
+19:08 | T64 | started | cut at 4743d1208
+19:08 | T70 | started | cut at 4743d1208
+19:08 | T65 | started | cut at 4743d1208
+19:08 | T5 | started | cut at 4743d1208
+19:08 | T135 | started | cut at 4743d1208
+19:08 | T76 | started | cut at 4743d1208
+19:08 | T117 | started | cut at 4743d1208
+19:08 | T77 | started | cut at 4743d1208
+19:08 | T13 | started | cut at 4743d1208
+19:08 | T110 | started | cut at 4743d1208
+19:14 | Q8 | passed | user ruled keep-and-isolate later: follow-up plan for rootless Docker or Podman behind DOCKER_HOST; T193 still runs, Docker calls go to the judge or the human until it lands. ROADMAP edit owed by the main session
+19:14 | T77 | ruling | scope adds egress_guard.rb, redact_secret_reads.rb and their specs; T73 and T195 wait for T77 (file overlap)
+19:14 | T94 | ruling | skills: keyword for budget; github and middleware refused on the one-line path; approval allow rows via a literal Prism walk of the Collector block
+19:16 | T5 | note | also edits judgement.rb (T66 in flight): the later of the 2 lands by 3-way patch
+19:17 | T151 | started | cut at 4743d1208
+19:17 | T140 | started | cut at 4743d1208
+19:17 | T40 | started | cut at 4743d1208
+19:17 | T3 | started | cut at 4743d1208
+19:17 | T79 | started | cut at 4743d1208
+19:17 | T88 | started | cut at 4743d1208
+19:17 | T56 | started | cut at 4743d1208
+19:17 | T81 | started | cut at 4743d1208
+19:18 | T140 | ruling | CLAUDE.md stays; git: is a pre-resolved (common, gitdir) pair, no parser in RunLater
+19:18 | T81 | ruling | scope adds session_journals.rb; memo keeps per-file record counts, step new records when they sort after the last folded ts else refold; HeldGates holds item details frozen
+19:23 | T65 | landed | 750abe22a
+19:25 | T64 | note | ClosureRecord size and chunk_turn_digests, Closure size have no reader left in lib; kept; candidate deletion at close-out
+19:29 | T45 | landed | a1baf4dca
+19:32 | T119 | ruling | the prompt tail spells the answer `y once` (ruling 9), not a bare once; T117's grammar keeps bare once Unrecognised. Put this in T119's brief
+19:39 | T66 | ruling | a quoted-heredoc script's judge prompt keeps 1 Scripted line warning the script may reach unnamed files
+19:42 | T88 | landed | spike, no commit: every request joined by content resolves its stands_on in the Loader store (3/3, 30/36, 36/141 matched); 106 unmatched are post-compaction renders a content join cannot reach, not failed anchors; every turn and child_turn digest is in the store; child agents write no request_sent. T89 proceeds as written (record stands_on at send, which removes the join), and should add 1 example after a compaction cut
+20:41 | T76 | ruling | split: T76 keeps the 3 terminal surfaces plus input_socket.rb; gate and question surface writing becomes F1 after T81 and T78 land
+20:41 | F1 | added | after Q4; files lib/lain/epic/gate.rb lib/lain/cli/epic_queue.rb lib/lain/remote/agenda.rb lib/lain/tools/ask_human.rb lib/lain/cli/human_replies.rb (start only after T81 and T78 land; scenario 2 of T76)
+20:44 | T70 | landed | 6e7537a5f
+20:55 | T110 | landed | 4d5084bc4
+21:05 | T13 | landed | e4e30bba7
+21:08 | T90 | note | T93 extended into lib/lain/friction/cache_waste.rb; T90 starts only after T93 lands
+21:11 | T79 | ruling | scope adds tools/subagent.rb and its spec; dispatch row carries the ceiling
+21:13 | T136 | note | after T135's review, Home.new takes root: only and Argv.for takes home:; T136's Parts.standard passes home: to Argv.for. Put in T136's brief
+21:16 | T93 | landed | c0e83bbed
+21:20 | T5 | landed | d82af2b3a
+21:24 | T131 | note | same interface change: HostBox#wrap passes home: to Argv.for, not to Home
+21:35 | T3 | landed | edbca1c71
+21:43 | T66 | landed | 3d146f213
+21:46 | T135 | landed | 542e0c66b
+21:46 | T117 | flaky | hook red at 21:05: 12 examples in 9 unrelated files (wiring_spec:7028, redact_secret_reads_spec:1471/1438, runtime_socket_spec:563, up_spec:502/529, decoys_spec:106, github_pr_spec:917, pane_listener_spec:396/467, consolidate_spec:452, typed_during_ask_spec:182) at load 16; all 12 green alone on base; 2 more base runs queued, then re-land
+21:49 | T40 | landed | 8a5ace28d
+21:50 | T76 | note | .rubocop.yml ClassLength 312 landed as its own commit cf4f4a63b
+21:51 | T97 | note | VerbLine.check starts from a fresh builder, so it cannot see a duplicate approval block in the existing file; T97's re-check must load the file as it is now plus the line. Put in T97's brief
+21:57 | T64 | landed | 1064dbc70
+22:01 | T79 | landed | 2a2f2872c
+22:01 | T26 | started | cut at 2a2f2872c
+22:01 | T67 | started | cut at 2a2f2872c
+22:01 | T46 | started | cut at 2a2f2872c
+22:01 | T86 | started | cut at 2a2f2872c
+22:01 | T6 | started | cut at 2a2f2872c
+22:01 | T132 | started | cut at 2a2f2872c
+22:01 | T148 | started | cut at 2a2f2872c
+22:01 | T89 | started | cut at 2a2f2872c
+22:05 | T41 | started | cut at 2a2f2872c
+22:05 | T52 | started | cut at 2a2f2872c
+22:05 | T113 | started | cut at 2a2f2872c
+22:05 | T18 | started | cut at 2a2f2872c
+22:05 | T115 | started | cut at 2a2f2872c
+22:05 | T58 | started | cut at 2a2f2872c
+22:05 | T61 | started | cut at 2a2f2872c
+22:05 | T107 | started | cut at 2a2f2872c
+22:05 | T86 | ruling | no invented test command (card names the tests verb's preset, roots, timeout); scope adds skill/role_spawn.rb and cli/wiring/toolset_build.rb; T82 waits for T86 (role_spawn.rb)
+22:06 | T67 | ruling | scope adds middleware/parsed_command.rb: dead stages and identity: params go with their caller
+22:12 | T117 | landed | deea1b4dc
+22:13 | T76 | note | hook red: switchboard_spec tty-signing drain prompt, surface line_editor vs tty; red alone in worktree; back to implementer
+22:13 | T77 | note | hook red: approval_replay committed fixtures stale (ask.ndjson); red alone; back to implementer to regenerate
+22:13 | T107 | note | worktree cut, implementer not spawned: 20-agent cap; spawn when a slot frees
+22:14 | T140 | note | second review APPROVE; landing queued after T77
+22:14 | T77 | note | fixtures regenerated (ask.ndjson, auto.ndjson); re-landing
+22:14 | T46 | note | done; review started
+22:14 | T81 | note | fixes in; second review started
+22:15 | T107 | ruling | keep entropy-gated prefix rules (literal prefix >= 4 chars, shorter skipped as weak), entropy: carried per row; gitleaks regex verbatim, no lookaround wrapper (Rust regex has none; card's interface sample wrong); sk- covered rules skipped with reason
+22:15 | T58 | note | done; review started
+22:16 | T132 | note | done; review queued for a free slot
+22:16 | T56 | note | round 2 fixes in; second review started
+22:16 | T151 | note | round 2 fixes in; second review started
+22:17 | T89 | ruling | scope adds spec/fixtures/compaction/planted/ (regenerate, gitleaks); qualify the yard ref at request_sent.rb:76
+22:18 | T86 | note | done; review queued; T132 review started
+22:20 | T76 | note | spec expectation follows the card's tty->line_editor rename (cards-0b); awaiting? warning is pre-existing in human_replies_spec, not a failure; re-landing
+22:23 | T77 | landed | a8de464eb
+22:24 | T94 | note | round 2 fixes in; second review started
+22:35 | T76 | landed | e34fc4a30
+22:35 | T81 | note | second review APPROVE; landing queued
+22:35 | T148 | note | done; review started
+22:39 | T140 | landed | 264103ad7
+22:40 | T115 | ruling | idle scenario green on HEAD: orphan is in the spawner path, split to F2; card goes on with scenarios 2-4 (HUP gets its own closing input), scenario 1 kept as guard
+22:40 | F2 | added | after Q2; files lib/lain/daemon/spawner/pane_listener.rb (trace the tmux kill-server orphan: PaneListener holds the pty fd or its waiter dies first; the T115 e2e spec is the harness)
+22:40 | T132 | ruling | review APPROVE-WITH-FIXES; peel wrappers through Shell::Executable::Resolver::Peel, delete Danger's env parser, name what Peel misses; NONE becomes a frozen value; -S dropped; 5 mutant-killing specs
+22:40 | T94 | note | second review APPROVE; landing queued
+22:40 | T151 | note | second review APPROVE; landing queued
+22:40 | T58 | note | review APPROVE, nit fixed by main session (stubbed ENV example); landing queued
+22:40 | T6 | note | done; main session applied spec/support/seed_repo.rb wiring (SCRUB.merge(env)); review started
+22:41 | T46 | note | review REQUEST-CHANGES: nil timeout overrides Shell::Out default (TypeError on a real run); ENOENT from cwd mislabelled; back to implementer. T49 must pass cwd on purpose
+22:41 | T119 | started | brief written; cut waits for a hook-free moment
+22:41 | T15 | started | brief written; cut waits for a hook-free moment
+22:41 | T103 | started | brief written; cut waits for a hook-free moment
+22:41 | T87 | started | brief written; cut waits for a hook-free moment
+22:41 | T61 | note | done; review started
+22:44 | T87 | ruling | decouple: ATTEMPTS = 4 pinned by its own spec, ROUNDS = 4 per card; brief card paths fixed for T87 T119 T15 T103
+22:45 | T81 | landed | 4b016ed88
+22:46 | T103 | ruling | config line already clean on HEAD; code change narrowed to the URL plain-word path (PATH_RUN via Decision.rules, rust_shapes.rb joins Files); scenarios 1, 3, 4 kept as guards; the trial's .lain/config.rb mask is the protected-file path, out of scope
+22:46 | T113 | note | done; review started
+22:47 | T148 | note | review APPROVE-WITH-FIXES, back to implementer. Briefs of T149 and T156 must say the caller tries Public#addresses in order, not the one checked address
+22:47 | T41 | note | done; review started
+22:48 | T18 | ruling | scope adds chores/queue.rb: drop the redundant mode:; review after the rerun. Note T113 also edits status_feed/publication (binwrite count): land order matters
+22:48 | T86 | ruling | review APPROVE-WITH-FIXES; toolchain: required on RoleSpawn; epic_submit.rb:1263 passes Toolchain::NONE explicitly (no policy out of chat), scope adds that line; a real card there is follow-up work
+22:50 | T67 | note | done (tool_guard.rb 1 line and 3 spec call sites outside Files, consequence of the ruling); review started
+22:53 | T94 | landed | e4f4def06
+22:54 | T26 | note | done; main session applied arms.rb and 2 outside-spec patches; implementer regenerates fixtures (approval_replay, variance, compaction/planted) and makes doc and QA scenario edits; T89 also regenerates compaction/planted, so the second of T26 and T89 to land re-runs bin/regenerate-session-fixtures
+22:55 | T18 | note | queue.rb mode: dropped; review started
+22:56 | T52 | ruling | no ~/.rustup/settings.toml bind (names project paths): pass the resolved toolchain as RUSTUP_TOOLCHAIN or bind only its dir; cp -al cross-device and linked-worktree git commit stay reported for the reviewer. The resolver-dir bind in confine/profile.rb is deliberate (grant profile only, network on), not the same hole
+22:58 | T113 | note | review APPROVE-WITH-FIXES: vacuous hud escape spec, 2-file doc; back to implementer
+23:02 | T151 | landed | 771af576a
+23:03 | T46 | note | fixes in; second review started
+23:03 | T103 | note | done: WORD_SEGMENT upper-case alternative admits '-' instead of a new PATH_RUN rule (no Rust change); review started at high depth
+23:05 | T132 | note | fixes in; second review started
+23:05 | T86 | note | fixes in; second review started
+23:09 | T95 | started | brief written; cut waits for a hook-free moment; implementer waits for a free agent slot
+23:09 | T152 | started | brief written; cut waits for a hook-free moment; implementer waits for a free agent slot
+23:09 | T58 | landed | 376896f24
+23:10 | T113 | note | mechanical fixes verified by the main session (red shown, specs green); landing
+23:10 | T107 | note | done: 48 kept, 34 skipped, 0 repo hits; review started
+23:10 | T46 | note | second review APPROVE-WITH-FIXES, 4 doc/spec nits back to implementer
+23:10 | T46 | note | nits in; landing queued
+23:11 | T132 | note | second review APPROVE-WITH-FIXES: git option-skipping regressed (--no-pager, -P, --git-dir), env -C miss undocumented, gh --repo= form; back to implementer
+23:11 | T41 | note | review APPROVE-WITH-FIXES: repo-local identity and gpgsign examples, quote marker path, tracked dirty file, restore prior GIT_CONFIG_GLOBAL; back to implementer
+23:11 | T61 | note | review REQUEST-CHANGES: Scope#wrap drops the caller's env (T62 would lose LAIN_SLOW); None and Scope answer different messages; back to implementer
+23:11 | T6 | note | review REQUEST-CHANGES: the main session's seed_repo wiring (SCRUB.merge(env)) let GIT_INDEX_FILE/GIT_DIR beat the scrub under the hook; fix is caller wins only on a named GitEnv identity list
+23:11 | T6 | ruling | T42, T43 and T44 wait for T6 to land (they pin identity with -c user.*, which an inherited GIT_AUTHOR_* would beat); graph.json lacks the edge, enforce by hand
+23:11 | T115 | note | done (HUP maps to :sigquit; pane keeps its own map); main session applied slow_files and failure-injection.md wiring; review started
+23:11 | T26 | note | wiring done; review started
+23:11 | T89 | note | fixtures regenerated, yard fixed; review started
+23:12 | T148 | note | fixes in (Routes#cover? deleted, floor reads web_fetch ADDRESS_SHAPED; T156 moves the constant); second review started
+23:14 | T95 | ruling | Files widen to improvements_spec.rb and improve_spec.rb for fixture shape only (new kinds, signal, target, kinds list in the refusal text); signal check uses the Friction::Signal::KINDS prefix fallback
+23:18 | T113 | landed | b9bbecb33
+23:19 | T15 | note | done; review started
+23:19 | T119 | ruling | scope adds neovim/approval_view.rb (scope: false on read, scope: passed to Reply.parse) and intake_spec.rb:402 refusal text
+23:19 | T118 | note | brief must say: Frontend Pending drops the verdict's scope, so y once approves without recording once; T118 journals the scope and must carry it through Pending
+23:19 | T52 | note | settings.toml bind replaced by RUSTUP_TOOLCHAIN from default_toolchain; review started. T53 and T55 note: a spec that clears its env inside the box loses RUSTUP_TOOLCHAIN
+23:19 | T18 | note | review APPROVE-WITH-FIXES (umask so dir_mode chmod is pinned, 3 mechanical); back to implementer
+23:19 | T19 | note | brief for T19, T20 and T21: AtomicFile fsyncs only the immediate parent dir, not dirs it created above; say whether a durable entry above the leaf matters. Deferred: AtomicFile write path is shaped by publication_spec's File.binwrite stub (2 opens), a profiling-pass candidate
+23:20 | T107 | note | review APPROVE-WITH-FIXES: near misses must probe the length bound and class; dead POSSESSIVE branch; jwt skip reason; back to implementer
+23:21 | T87 | ruling | scope adds epic_mount_spec.rb (human verdict between rounds); nits-only round 1 stops round 2; implementer applies epic-tier.md paragraph
+23:24 | T46 | note | hook red: root_defaults_spec ratchet (Runner cwd: Dir.pwd default); card caused (ratchet skipped by implementer); back to make cwd: required
+23:24 | T89 | note | review APPROVE; landing queued
+23:24 | T18 | note | fixes in (dir_mode red shown); landing queued after T89
+23:24 | T26 | note | T89 lands its planted fixtures first: T26 must rerun bin/regenerate-session-fixtures on top before it lands
+23:25 | T148 | note | second review APPROVE; landing queued
+23:25 | T15 | note | review APPROVE; landing queued
+23:25 | T41 | note | fixes in, reds shown; landing queued
+23:25 | T156 | note | brief must move web_fetch's ADDRESS_SHAPED into AddressClass and have the sandbox floor and web_fetch both read it there
+23:25 | T86 | note | second review APPROVE; landing queued after batch 3. T82 may start once it lands
+23:25 | T103 | ruling | review REQUEST-CHANGES: widening hid hyphen-joined upper-case secrets (UUID 197->0); use [A-Z0-9_]+(?:-[A-Z]{2,})*; add UUID-in-URL and product-key near misses; re-record conformance corpus (conformance_corpus_spec red). Lain session paths stay flagged; a TMPNAME-style rule for them is a separate decision
+23:25 | T67 | note | review APPROVE-WITH-FIXES: stale QA scenario lines (shell-term-approval.md), 1 doc, 1 dead require; back to implementer
+23:27 | T46 | note | cwd: required, root_defaults_spec green, ratchet list run; re-landing after T86
+23:27 | T132 | note | second-review fixes in (red shown); git --config-env now named, not a miss (more cautious, accepted); landing after T46
+23:27 | T87 | note | wiring and epic_mount_spec done; review started
+23:27 | T26 | ruling | review APPROVE-WITH-FIXES; bench run_arms record omits tripwire (no ledger runs); delete dead RoundBudget dedup/UNLIMITED; keep Arms::OFF name; refresh planted fixtures on top of T89's
+23:27 | T115 | note | review APPROVE-WITH-FIXES (vacuous lease line, map: unit, MAP note); back to implementer
+23:27 | F3 | added | after Q2; files lib/lain/frontend/tty.rb (the TTY writer treats EIO/EPIPE on its own terminal as terminal gone and stops drawing: a chat whose pty master closes exits 1 with an EIO trace after session_closed; probe sfb-T115/tmp/probes/attended_spawn_hup.rb)
+23:28 | T119 | note | done; QA scenario edits being applied; review next
+23:28 | T119 | note | review started. T67 and T119 both edit planning/qa/scenarios/shell-term-approval.md (different sections); the second to land relies on apply -3
+23:30 | T6 | note | IDENTITY constant, caller wins only on it; probe red then green; second review started
+23:33 | T61 | note | fixes in; second review started
+23:33 | T107 | note | fixes in (near miss red shown); landing queued last
+23:33 | T7 | started | brief written; cut waits for a hook-free moment
+23:33 | T11 | started | brief written; cut waits for a hook-free moment
+23:33 | T23 | started | brief written; cut waits for a hook-free moment
+23:33 | T24 | started | brief written; cut waits for a hook-free moment
+23:33 | T210 | started | brief written; cut waits for a hook-free moment
+23:33 | T112 | started | brief written; cut waits for a hook-free moment
+23:34 | T67 | note | fixes in; landing queued after T107
+23:34 | T52 | note | review REQUEST-CHANGES: submodule config fsmonitor escape (bind modules ro), cargo home credentials under ro-bind /, 2 specs that cannot fail, PWD in argv; back to implementer. T55 note: commit in the box also lacks GIT_AUTHOR_* and ~/.gitconfig
+23:38 | T18 | landed | 56632c6be
+23:39 | T115 | note | fixes in (map: red shown); landing queued
+23:41 | T24 | note | done; review started (review template now requires the ratchet list run)
+23:51 | T6 | note | nits done; landing queued
+23:51 | T152 | note | done; review started (high)
+23:51 | T210 | note | done; review started (light)
+23:51 | T89 | note | landing hook red: variance_fixture_spec byte-identity (request_sent shape); back to implementer
+23:51 | T148 | note | landing hook red: 4 examples in daemon_command, approval_cycle_key x2, epic_driver factory; alone-runs queued
+23:51 | T87 | note | review APPROVE-WITH-FIXES (ATTEMPTS comment, per-id nits listing, round-4 nits example, abandon option); back to implementer
+23:51 | T56 | note | review r2 APPROVE-WITH-FIXES, 2 comment nits; back to implementer
+23:51 | T26 | note | items 1-5 done; fixture refresh waits on T89
+23:55 | T15 | landed | 9141fb49a
+23:55 | T56 | note | nits done; landing queued
+23:56 | T95 | note | done; wiring applied; review started (high)
+23:57 | T210 | note | review APPROVE; landing queued (deletion only: the next landing's hook suite covers it)
+23:57 | T24 | note | review APPROVE-WITH-FIXES (spec tmpdir nit); back to implementer
+23:57 | T24 | note | nit done; landing queued
+23:58 | T119 | note | review APPROVE-WITH-FIXES (blocker: tail advertises bare once that is refused; tail from offered; prompt_fit example cannot fail; 2 surviving mutants); back to implementer
+23:58 | T119 | note | stale y/N wording for later cards: greenfield-epic.md:234-239 and docs/users/commands.md:1225,1232,1243 go to the 2a wiring card; cockpit-surfaces.md:885,1102,1120 to T205
+00:02 | T41 | landed | 5d43515a9
+00:03 | T52 | note | 7 fixes in (plus config.worktree ro, rustup home tmpfs); second review sent to the first reviewer
+00:03 | T100 | started | cut 5d43515a9
+00:03 | T19 | started | cut 5d43515a9
+00:03 | T20 | started | cut 5d43515a9
+00:03 | T21 | started | cut 5d43515a9
+00:04 | T11 | note | done; review started (light)
+00:05 | T89 | note | variance fixtures regenerated; landing re-queued
+00:06 | T7 | note | done; review started (light)
+00:06 | T112 | note | dead require and stale doc removed; review started (medium)
+00:06 | T148 | note | alone-runs: 4 of 4 green alone; hook log holds 9 failures across 7 files (timeouts under load); base runs next
+00:06 | T103 | note | fixes in, corpus re-recorded (+24 detect vectors); second review sent
+00:08 | T11 | note | review APPROVE-WITH-FIXES (drop the absence example); back to implementer
+00:10 | T23 | note | done (stop condition: halt rescues only ESRCH, reported); review started (light)
+00:14 | T86 | note | landing hook red: factory_spec:847 and wiring_spec:5727 count an extra Config.test_layout read; back to implementer
+00:14 | T11 | note | nit done; landing queued
+00:16 | T112 | ruling | AddressClass widening to 0.0.0.0/8 and mapped forms accepted as local (unreachable as a remote destination); pinned in endpoint_spec
+00:16 | T112 | note | review APPROVE-WITH-FIXES; back to implementer
+00:17 | T52 | note | second review REQUEST-CHANGES: 3 gitfile/.git repoint routes still run a planted fsmonitor on the host; 2 unpinned GitDir entries
+00:17 | T52 | ruling | T52 narrows its comment to what it blocks (existing hooks/config/modules/config.worktree), pins or drops config.worktree, drops the redundant SHARED re-lock; the pointer routes become F4; third panel review after the fix
+00:17 | F4 | added | after Q1; files lib/lain/isolation/host_box.rb spec/lain/isolation/host_box_spec.rb (start only after T52 lands: ro-bind the checkout's .git entry itself, file or dir, and every submodule gitfile, binding back rw only what git writes, so a boxed command cannot repoint a gitfile or replace .git; also cover modules and config.worktree created after launch; seam spec per route from sfb-T52/tmp/probes/t52_gitfile_bypass.rb)
+00:18 | T86 | note | test_layout reread fixed (lazy layout thunk from the board); focused re-review sent
+00:31 | T148 | note | flaky procedure: 9 of 9 green alone; all 7 files green 3 of 3 with seed on base 5d43515a9; implementer reproducing on the card tree
+00:35 | T119 | note | 5 fixes in; second review sent
+00:35 | T95 | note | review APPROVE-WITH-FIXES; rulings: project_hash in id for target project, reader folds by id (no flock), rename signal_kind_known, empty-subject refused; back to implementer
+00:36 | T21 | note | done; review started (medium)
+00:36 | T152 | note | review APPROVE-WITH-FIXES (main.rs doc in scope, Filter built once, redundant test); back to implementer
+00:37 | T20 | note | done; review started (light)
+00:44 | T19 | note | done; review started (medium)
+00:44 | T132 | note | landing hook red: walked_checkout_spec ratchet (a 3rd lib file spells --git-dir); back to implementer
+00:44 | T46 | note | landing hook red: contained_approval_spec:283 (prompt includes 443); alone and seed runs queued
+00:45 | T152 | note | fixes in; landing queued (rebuild main's release fence after it lands)
+00:47 | T23 | note | review APPROVE; landing queued
+00:47 | T7 | note | review APPROVE-WITH-FIXES (git_env.rb SPAWN comment taken into scope); back to implementer
+00:47 | T86 | note | re-review APPROVE (thunk seam fine; board_over nit noted); landing re-queued
+00:47 | T103 | note | second review APPROVE-WITH-FIXES (drop entropy_spec:214); back to implementer
+00:47 | T20 | note | review APPROVE; landing queued
+00:51 | T119 | note | second review APPROVE; landing queued
+00:54 | T107 | landed | df5965689
+00:54 | T103 | note | nit done; landing queued
+00:54 | T112 | note | fixes done; landing queued
+00:54 | T52 | note | round-2 fixes in; third review started (fresh reviewer, high)
+00:56 | T46 | flaky | contained_approval_spec "An approval of a call that reads secrets says a git fetch runs without network, which it does: git never runs as argv, so it earns no grant" red in hook (prompt includes 443); green alone and 3 of 3 on T46 with seed 57075; red 1 of 3 on main HEAD with the same seed: pre-existing, record in toolchain-traps at checkpoint; landing re-queued
+01:00 | T89 | landed | 9dddaf7e0
+01:09 | T67 | note | landing hook red: approval_replay_spec :73 and :366 (fixtures stale under the new prompt); back to implementer
+01:09 | T26 | note | T89 landed; fixture refresh sent
+01:09 | T7 | note | fixes done; landing queued (shares git_env.rb with T6; apply -3)
+01:10 | T19 | note | review APPROVE-WITH-FIXES (nits optional); landing queued
+01:10 | T95 | note | 5 fixes in (signal check is a format validator, block-length); landing queued
+01:10 | T26 | note | main session moved the worktree onto 9dddaf7e0 (approval_replay fixtures reset to main); refresh continues
+01:10 | T67 | note | main session moved the worktree onto 9dddaf7e0 cleanly
+01:10 | T52 | note | third review APPROVE-WITH-FIXES (spec hooks and config entries, ro common argv); back to implementer
+01:10 | T100 | note | stop condition: law spec red on a real violation (human y on composed build gets reader, below workspace)
+01:10 | T100 | ruling | land the law example pending with the reason in words; the tier fix card removes the pending (RSpec fails a passing pending)
+01:11 | T132 | note | ratchet fixed (danger.rb reuses Disclosure::Sinks::GIT_VALUED); landing re-queued. Stage 4b note: Sandbox now reads that constant, so thinning the ladder must move it
+01:14 | T11 | landed | a94ba2a3d
+01:17 | T86 | landed | 99b72fdb4
+01:23 | T21 | note | review APPROVE-WITH-FIXES (dead require, umask-proof dir spec); back to implementer
+01:32 | T103 | landed | efa31865e
+01:36 | T112 | landed | 25ddea1df
+01:39 | T46 | landed | 807cdfef7
+01:42 | T24 | landed | ad9976f62
+01:44 | T115 | note | landing failed on yard-lint: signals.rb's existing {Frontend::Intake} refs unresolved; main session root-qualified both; re-queued
+01:48 | T82 | started | cut ad9976f62
+01:48 | T49 | started | cut ad9976f62
+01:48 | T104 | started | cut ad9976f62
+01:48 | T90 | started | cut ad9976f62
+01:48 | T47 | started | cut ad9976f62
+01:48 | T48 | started | cut ad9976f62
+01:48 | T152 | note | landing hook red: daemon_spec:421 inherits no descriptor (fds read raced a vanished /proc entry); flaky procedure queued
+01:49 | T48 | ruling | verbs.rb joins scope: api graphql with only -f/-F fields and no mutation or subscription keyword in query= counts as a read; everything else stays a write
+01:49 | T104 | note | implementer misread PATH_RUN as T103's; told it the card defines it over WORD_SEGMENT
+01:50 | T104 | ruling | Files widen to ext/lain/src/regions/decide.rs, lib/lain/sensitivity/rust_shapes.rb and the conformance corpus (the Rust decider reads a fixed rule set); T106 and T109 touch those files, so they wait for T104 (enforce by hand)
+01:52 | T56 | landed | 440064972
+01:55 | T90 | ruling | stop condition (checkout raises MissingObject): guard with Ext::Store#key? before checkout, no rescue
+01:57 | T23 | landed | 984ef1351
+02:00 | T100 | note | pending applied; review started (medium)
+02:03 | T7 | landed | e8ea73ad1
+02:06 | T95 | landed | 7f928add9
+02:09 | T19 | landed | b2a28bbc9
+02:13 | T132 | landed | 43d71fae8
+02:15 | T152 | flaky | daemon_spec "inherits no descriptor from the lain that started it" red in hook; green alone; 3 of 3 green with seed 18405 on T152 and on main: a repeat (toolchain-traps lists it from 2026-11-20); landing re-queued
+02:15 | F5 | added | after Q1; files spec/lain/daemon_spec.rb (repeat flake: the descriptor helper lists /proc/<pid>/fd then readlinks each, and an fd closed between the 2 raises ENOENT; read the links tolerant of a vanished entry, and move the toolchain-traps entry to retired)
+02:15 | T21 | note | fixes done; landing queued
+02:16 | T61 | note | second review APPROVE-WITH-FIXES (unsupported fails open on a failed probe status); back to implementer
+02:18 | T47 | ruling | keep Runner::Missing for a missing gh; journaled_spec joins scope
+02:18 | T26 | note | fixtures refreshed on 9dddaf7e0; landing queued (T67 regenerates approval_replay on top after this lands)
+02:19 | T82 | ruling | wiring joins scope (toolset_build.rb, epic_submit.rb, docs/users/configuration.md); the row spec derives from the role catalog, dev and evidence_researcher get rows
+02:22 | T152 | landed | 69d9df485
+02:24 | T6 | note | landing failed on rubocop ArrayAlignment (IDENTITY_NAMES wrap); main session aligned it; re-queued
+02:24 | T210 | note | landing failed on land.sh's conflict-marker check (deletion-only commit, xargs exit 0); script fixed; re-queued
+02:24 | T119 | note | landing hook red: 36 specs pin the old bash-park prompt text; back to implementer
+02:24 | T20 | note | landing hook red: factory_spec:1514 (stop mid-issue); flaky procedure queued
+02:27 | T21 | landed | 509f1b722
+02:27 | T49 | note | done; review started (light)
+02:28 | T52 | note | third-review specs in (each mutant red); landing queued; F4 starts once it lands
+02:28 | T100 | note | review APPROVE-WITH-FIXES (2 surviving GRANT_LISTS mutants, vacuous transitivity guard, unconfined-masks doc); back to implementer
+02:29 | T119 | note | 8 specs now read the tail from ApprovalPolicy; landing re-queued
+02:30 | T148 | flaky | 9 hook-red examples in 7 files, all green alone, 3 of 3 on base and 3 of 3 on the card with the hook seeds: record by name (approval_cycle_key flips auto to ask / sends a line typed into an idle pane whole; epic_driver factory calls a revert of the red commit; runtime_socket runs ruby, bundler, cargo and git; workspace_run writes a private cargo home; input_pane_socket decides a gated call from the pane; lain_vm passes group 3 and 4 of 6); landing re-queued
+02:30 | F6 | added | after Q1; files spec/lain/cli/daemon_command_spec.rb spec/support (repeat flake by name: daemon_command_spec starts a chores run for the current project, now a HandshakeTimeout at the 2.0s ping budget under a loaded hook; find why the handshake waits that long under load before touching the budget; a looser budget alone goes to the user)
+02:30 | T47 | note | done (journaled_spec in scope); review started (medium)
+02:30 | T48 | ruling | Reads raises Runner::Missing like Gh; github_pr.rb rescue moves to it (joins scope)
+02:30 | T67 | note | collision: T67 deletes Disclosure::Sinks, and landed T132's sandbox/danger.rb reads Sinks::GIT_VALUED; T67 must rebase after T26 lands, move GIT_VALUED to danger.rb and fix walked_checkout_spec's parses_git_words list
+02:34 | T26 | note | landing hook red: variance_spec :366 :377 (arms label now names tripwire=observe); back to implementer
+02:35 | T210 | landed | c7d013e46
+02:37 | T20 | flaky | factory_spec stop-mid-issue: green alone, 3 of 3 on the card and on main with seed 17223; recorded by name; landing re-queued
+02:42 | T6 | landed | c32870e12
+02:42 | T61 | note | fail-open fix in (red shown); landing queued
+02:43 | T42 | started | cut c32870e12
+02:43 | T43 | started | cut c32870e12
+02:43 | T44 | started | cut c32870e12
+02:44 | T49 | note | review APPROVE-WITH-FIXES; ruling: inject the Runner (runner: kwarg) so specs pin the role; back to implementer
+02:51 | T148 | note | second landing hook red: up_spec respawn_chat hands the extra words (read a pane-client line before its newline); not on the known list; procedure queued
+02:54 | T52 | landed | 7ecc82a39
+02:55 | T96 | started | cut 7ecc82a39
+02:55 | T8 | started | cut 7ecc82a39
+02:55 | T53 | started | cut 7ecc82a39
+02:55 | T111 | started | cut 7ecc82a39
+02:55 | T55 | started | cut 7ecc82a39
+02:55 | F4 | started | cut 7ecc82a39
+02:55 | T111 | ruling | web_fetch refusals take AddressClass's row labels (cloud metadata for 169.254.169.254 and peers); the old CIDR sentences in web_fetch_spec are updated; QA/doc quotes come back as diffs
+02:56 | T96 | ruling | stop condition (scaffold change stales the session_passes cassette): re-record in this card against the running local ollama; cassette joins scope; card's B2 ruling path is planning/trial-retrospective-research-2026-11/rulings-diverge-friction.md
+02:58 | T20 | landed | 689efc4f3
+03:01 | T119 | landed | 1f609995f
+03:02 | T100 | note | review fixes in (mutants red); landing queued
+03:02 | T90 | note | done (key? guard); ruling: make Lineages.beside public, drop the copy in cli/friction.rb; review after
+03:04 | T48 | note | Runner::Missing through Reads and GithubPr; review started (medium)
+03:05 | T26 | note | loader returns only the arms the header named; landing re-queued
+03:06 | T82 | note | wiring done; no dev row accepted (named row would override dev's own ceiling); review started (medium)
+03:09 | T61 | landed | 928f523db
+03:12 | T148 | flaky | up_spec respawn_chat extra words: green alone, 3 of 3 on card and main (seed 12630); recorded by name; landing re-queued
+03:13 | F4 | note | done (dir .git bound rw onto itself, placeholders for missing paths); review started (high)
+03:14 | T49 | note | runner injected, role specs red then green; landing queued
+03:14 | T90 | note | done; review started (medium)
+03:18 | T100 | landed | fdfad9825
+03:19 | T120 | started | cut fdfad9825
+03:19 | T59 | started | cut fdfad9825
+03:19 | T62 | started | cut fdfad9825
+03:19 | T83 | started | cut fdfad9825
+03:22 | T26 | landed | d22776e89
+03:23 | T26 | landed-note | landed d22776e89; T67 moved onto it (auto.ndjson reset to main), regen and GIT_VALUED move sent
+03:23 | T47 | note | review APPROVE-WITH-FIXES (role spy spec, runner comment, Gh doc); back to implementer
+03:24 | T42 | ruling | WalkedCheckout.landing keeps the clone guard inside a clone lain cut (mirror .of); tamper refusal before identity; walked_checkout.rb joins scope
+03:28 | T8 | ruling | git_env_bool follows git's full rule (probe in hand-back); GitEnv.inherited renamed GitEnv.ambient (Class#inherited hook name); T9 and T10 briefs must use ambient
+03:28 | T148 | landed | 678637e15
+03:28 | T149 | note | ready, waiting for an agent slot (brief: callers try Public#addresses in order)
+03:28 | T156 | note | ready after T111 (shares web_fetch.rb); brief: move ADDRESS_SHAPED into AddressClass
+03:29 | T28 | started | cut 678637e15
+03:32 | T49 | landed | dfc1311ca
+03:33 | T47 | note | review fixes in (role spy red then green); landing queued
+03:33 | T71 | started | cut dfc1311ca
+03:33 | T55 | ruling | worktree_handback_retirement_spec joins scope: its lint asserts cwd inside the box, not a log outside the tree
+03:33 | T82 | note | review APPROVE-WITH-FIXES (within/never_parking forwarding untested, ivar spec, dev exemption WHY, catalog figure 1 home); back to implementer
+03:33 | F4 | note | review REQUEST-CHANGES: gitlink route (box adds a nested repo as a 160000 index entry; host status runs its fsmonitor), 0444 placeholders left on host, one example covers 3 paths, HEAD/objects mv DoS
+03:33 | F4 | ruling | F4 enumerates launch-time gitlinks from the index too, creates placeholders host-side as ordinary 0644 file and 0755 dir, splits the example, and states the gitlink and DoS routes as open; a third review follows (F4 is a security card)
+03:33 | F7 | added | after Q1; files lib/lain/isolation/host_box.rb spec/lain/isolation/host_box_spec.rb (start only after F4 lands: an exit-time audit for a boxed run over a checkout; compare gitlinks in the index and nested .git entries against launch, and refuse loudly, restoring or journaling, when the box added one, since the index must stay writable and binds cannot stop it; also detect a moved .git/HEAD or objects)
+03:34 | T83 | ruling | budget and WrapUp grace done; child wiring (agent.rb, tools/subagent.rb) waits for T71, which holds those files; resume T83 after T71 lands
+03:34 | T90 | note | review APPROVE-WITH-FIXES (behavioural CLI store spec, no-common-turn label, anchors helper); back to implementer
+03:34 | T111 | note | done; QA wiring applied; review started (medium)
+03:35 | T29 | started | cut dfc1311ca
+03:35 | T48 | note | review REQUEST-CHANGES: duplicate query= and -F query=@file read as reads, CR-only comment hides a mutation, Runner::Missing escapes Poll (poll.rb joins scope); back to implementer
+03:35 | T67 | note | moved onto main, danger.rb owns its git-operand list, fixtures regenerated; landing re-queued
+03:36 | T28 | note | done; Arms#over wiring applied and linted; review started (medium)
+03:39 | T47 | landed | e47621c3f
+03:40 | T71 | ruling | stop condition (Agent.new refuses origin:): add origin to INGREDIENTS[:tool_runner], the signature and wire_callers; refuse_unknown stays closed otherwise
+03:40 | T43 | note | done; review started (medium); SelfSync in a cut clone gets the pinned identity only after T42's guarded landing
+03:42 | T44 | note | done; review started (medium; checks whether the red commit runs in a cut clone)
+03:43 | T53 | ruling | drain_spec joins scope: verify commands write where the real box allows, no EnvOnly stub; hand-back must state the in-box pspec failure picture
+03:46 | T67 | landed | 7913fde35
+03:47 | T149 | started | cut 7913fde35
+03:47 | T55 | note | retirement spec fixed; review started (medium)
+03:47 | T62 | note | done (pspec in lain.slice scope, MemoryMax 2048M+768M/worker); review started (high, real scoped pspec with example count)
+03:48 | T149 | blocked | started by mistake: depends on T146 (and T136), not landed; worktree removed, re-cut when T146 lands
+03:48 | T96 | note | done; cassette re-recorded; QA wiring applied; review started (medium)
+03:48 | T111 | note | WHYs moved to AddressClass rows; landing queued (T156 ready after it lands)
+03:50 | T90 | note | review fixes in; landing queued
+03:50 | T42 | note | done (ClonedLanding keeps the guard); review started (high)
+03:50 | T29 | note | done; review started (light); shares toolset_build.rb with T82 (in fix), second to land relies on apply -3
+03:50 | T53 | note | drain_spec fixed through the real box; review started (high, real boxed pspec)
+03:52 | T96 | note | review APPROVE-WITH-FIXES (commands.md joins scope, role-template spec, signal_keys local); back to implementer
+03:52 | T28 | note | review APPROVE-WITH-FIXES (structural source spec, Recorded refusal unit example); back to implementer
+03:52 | T82 | note | review fixes in; landing queued
+03:56 | T111 | landed | ea1232297
+03:56 | T68 | started | cut ea1232297
+03:56 | T78 | started | cut ea1232297
+04:02 | T90 | landed | b7e458bc5
+04:07 | T71 | note | done (origin registered); review started (high)
+04:07 | T55 | note | sandbox_spec joins scope; box: required on Tree
+04:07 | T44 | note | review APPROVE-WITH-FIXES (identity and signing unguarded by the spec); back to implementer
+04:07 | T62 | note | review APPROVE-WITH-FIXES: scoped pspec 40100 examples, 0 OOM, peak 7.65 GiB of 11264M; eq spec and measured comment; back to implementer
+04:07 | T43 | note | review APPROVE; held to land after T42, then SelfSync drops its clone branch for the guarded landing
+04:07 | T104 | ruling | land at 572 to 201 whisper regions; residue goes to the QA gate by class; no wider rule
+04:07 | T59 | ruling | walk_spec and epic_spec join scope; expect the exact scrubbed env, not include
+04:08 | T120 | note | done; review started (light)
+04:09 | T82 | landed | 41b1be3c0
+04:09 | T28 | note | review fixes in; landing queued (includes main-session Arms#over wiring)
+04:10 | T62 | note | fixes in; landing queued
+04:10 | T55 | note | Tree box required; landing queued
+04:10 | T104 | note | done; residue of 201 regions by class in the hand-back for the QA gate; review started (high)
+04:10 | T96 | note | review fixes in; landing queued
+04:10 | T78 | ruling | approval_policy.rb joins scope: add public ApprovalPolicy.prompt(pending), prompt_for stays private
+04:10 | F4 | note | round-2 fixes in, discipline spec wiring applied (14 examples green); third review started (fresh reviewer)
+04:11 | T29 | note | review APPROVE; landing queued (shares toolset_build.rb with T82, landed; apply -3)
+04:11 | T48 | note | second review APPROVE-WITH-FIXES (nit only); landing queued
+04:13 | T59 | note | exact-env specs fixed; review started (high, credential.helper probe)
+04:24 | T120 | note | review APPROVE; main session reworded a work-tracking comment in answer_words_spec; landing queued
+04:30 | T28 | landed | 5bfd0b320
+04:32 | T71 | ruling | review APPROVE-WITH-FIXES; a child origin is never main, nil spawn included; prefetch fetch is loud on the real path
+04:32 | T1 | started | cut 5bfd0b320
+04:38 | T62 | landed | 9c34af363
+04:42 | T96 | landed | 44eebab73
+04:46 | T55 | note | landing hook red: wiring_spec:3644 and factory_spec:868 lint logs outside the tree (hidden by the box); both join scope; back to implementer
+04:50 | T29 | landed | 015dddfca
+04:53 | T48 | landed | a981fd4fe
+04:57 | T120 | landed | 00a9cd32f
+05:08 | T59 | note | review APPROVE-WITH-FIXES: GithubPr fetch loses SSH_AUTH_SOCK (github_pr.rb joins scope, shared ssh agent helper); back to implementer
+05:08 | T78 | note | done (ApprovalPolicy.prompt); review started (medium)
+05:08 | F4 | note | third review REQUEST-CHANGES: .git/commondir rewrite runs a planted fsmonitor on the host; listed submodules unpinned
+05:08 | F4 | ruling | close commondir like config, pin listed submodules, then land: per-entry chasing stops here; F7's exit audit becomes the converging guard over every config-bearing .git entry (snapshot at launch, refuse on change at exit), and host_box.rb states which entries stay writable
+05:08 | F7 | note | scope widened by F4's ruling: audit at box exit every .git entry git does not write (config, commondir, info/*, gitdir, worktrees/*, hooks, modules) plus new gitlinks and nested .git dirs; refuse loudly and restore
+05:10 | T71 | note | review fixes in; landing queued (T83 resumes after it lands)
+05:10 | T104 | ruling | review: the identifier rule leaves random single-case _-split secrets unmasked (100% vs under 31% before); tighten with a random-secret property spec at baseline rates, keep card examples exempt, add 12/13-char near-miss rows; whisper residue may grow
+05:20 | T44 | note | fixes in (hook and signing pinned; identity cannot discriminate because local config wins on both paths, accepted); landing queued
+05:21 | T55 | note | 2 lint specs now check inside the box (factory spec keeps per-actor cwd and 2 passed handbacks, loses the 2-distinct-checkouts count, accepted); landing re-queued
