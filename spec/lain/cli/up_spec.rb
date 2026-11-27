@@ -1262,6 +1262,16 @@ RSpec.describe Lain::CLI::Up do
       expect(improve).to have_received(:call).once
     end
 
+    it "says the improve line in its warnings, never in the inbox count" do
+      line = "improve: 2 new suggestions for your lain setup (lain improvements)"
+
+      report = described_class.new(session: "lain", state_path: "/irrelevant/state.json", cwd: @dir,
+                                   shell_out_factory: Tmux36[tmux], gc_schedule: schedule,
+                                   improve_notice: -> { line }).call
+
+      expect(report.warnings).to include(line)
+    end
+
     it "builds its improve schedule for the project its chat pane resolves too" do
       allow(Lain::CLI::ImproveSchedule).to receive(:for).and_call_original
 
@@ -1396,7 +1406,8 @@ RSpec.describe Lain::CLI::Up do
         FakeShellOut.new(args[1] == "has-session" ? 1 : 0, "")
       end
 
-      described_class.new(session: "lain", shell_out_factory: Tmux36[spy]).call
+      described_class.new(session: "lain", shell_out_factory: Tmux36[spy],
+                          improve_notice: Lain::CLI::ImproveNotice::NONE).call
 
       expect(calls.find { |args| args.include?("status-right") }.last).to include(elsewhere)
     end
@@ -3071,7 +3082,7 @@ RSpec.describe Lain::CLI::Up do
         paths = Lain::Paths.new(env: { "HOME" => dir, "XDG_STATE_HOME" => File.join(dir, "state") })
 
         described_class.new(state_path: File.join(dir, "state.json"), shell_out_factory: Tmux36[spy],
-                            paths:).call
+                            paths:, improve_notice: Lain::CLI::ImproveNotice::NONE).call
 
         expect(calls.find { |args| args.include?("status-right") }.last)
           .to include(File.join(dir, "state", "lain", "reviews.json"))

@@ -65,8 +65,9 @@ module Lain
       # @param gc_schedule_factory [#call] builds the daily reap's {GcSchedule}
       #   for the project's root; the real one spawns with the real process
       #   spawner
-      # @param improve_schedule_factory [#call] builds the {ImproveSchedule} for the project's root, the
+      # @param improve_schedule_factory [#call] builds the `ImproveSchedule` for the project's root, the
       #   same way
+      # @param improve_notice_factory [#call] builds the notice of new improvements for the project's root
       # @param middleware_reader [#call] reads the configured middleware for a
       #   `root:` under `paths:`; called once per launch, ahead of the record
       # @param paths [Paths] names the runtime dir the daemon the chat registers with listens in
@@ -91,6 +92,7 @@ module Lain
                      project_factory: Lain::Project::Resolver.public_method(:default_project),
                      gc_schedule_factory: GcSchedule.public_method(:new),
                      improve_schedule_factory: ImproveSchedule.public_method(:new),
+                     improve_notice_factory: ImproveNotice.public_method(:new),
                      status_feed_factory: lambda { |run_clock:, context_window:, agent_states:, cache_profile:|
                        Lain::StatusFeed.new(run_clock:, context_window:, agent_states:, cache_profile:,
                                             repaint: Lain::CLI::HudRepaint.from_environment)
@@ -111,7 +113,7 @@ module Lain
         @run_clock_factory = run_clock_factory
         @project_factory = project_factory
         @status_feed_factory = status_feed_factory
-        @schedule_factories = [gc_schedule_factory, improve_schedule_factory]
+        @housekeeping = { schedules: [gc_schedule_factory, improve_schedule_factory], notice: improve_notice_factory }
         @middleware_reader = middleware_reader
         @paths = paths
         @env = env
@@ -137,7 +139,7 @@ module Lain
         refuse_isolation!
         refuse_unanswerable!
         resumed = resumed_run(backend)
-        schedule_housekeeping
+        schedule_housekeeping(&notice)
         open_chronicle
         converse(backend:, resumed:, &notice)
       rescue StandardError => e
@@ -652,7 +654,11 @@ module Lain
 
       # Keyed on the project's root, so it waits for the resolution. A
       # pre-flight never reaches it: that process only checks the flags.
-      def schedule_housekeeping = @schedule_factories.each { _1.call(root: project.root).call }
+      def schedule_housekeeping(&notice)
+        @housekeeping.fetch(:schedules).each { _1.call(root: project.root).call }
+        line = @housekeeping.fetch(:notice).call(root: project.root).call
+        notice&.call(line) if line
+      end
 
       # Instance state, because the ensure in #call closes the wiring's
       # conductor.

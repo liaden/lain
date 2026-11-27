@@ -343,6 +343,8 @@ lain improvements --kind nonsense                   # must refuse, naming the fo
 
 **Automated by** `spec/e2e/session_passes_spec.rb`, "runs #{pass} on the model and num_batch the session header recorded" (run once for improve): with no flags typed, `lain improve` over a recorded session exits 0 and sends every model call on the header's model and `num_batch`. **Still needs a human:** `--dry-run`, the `stored N notes` count against the file (round 26: a `lain improve` that hits its ceiling exits 1 with `stopped at the ceiling, stored N notes`, 27 notes, matching `wc -l`), every `lain improvements` filter, the cross-project read, the honest-empty path, and whether the notes are any good.
 
+**The launch line.** `spec/lain/cli/improve_notice_spec.rb` pins the count, the once-per-batch rule and the project scope; the end-to-end journey has no automated cover yet. **Needs a human:** with 2 unsettled notes for the project, `lain chat` shows `improve: 2 new suggestions for your lain setup (lain improvements)` once and a second launch shows nothing; `lain up` shows it among its warnings, and the HUD `inbox` count does not move; after `lain improvements accept <id>` a new note brings the line back with a count of 1.
+
 The four kinds are `knob`, `bug`, `missing-feature`, `doc`. **Check the two `--project` spellings
 resolve to the same set** — a hash and a path that disagree means one of them is not being resolved
 "the same way", and the failure is silent because both produce a plausible listing.

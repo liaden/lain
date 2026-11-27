@@ -120,6 +120,13 @@ module Lain
       # @raise [UnknownNote, AlreadySettled]
       def dismiss(id) = @settlement.dismiss(unsettled(id))
 
+      # @param project_hash [String] the project whose notes are wanted
+      # @return [Array<String>] the ids of its notes no one has accepted or dismissed
+      def unsettled_ids(project_hash:)
+        read(@paths.improvements_path).select { |record| record["project_hash"] == project_hash }
+                                      .map { |record| record["id"] }
+      end
+
       private
 
       def unsettled(id)

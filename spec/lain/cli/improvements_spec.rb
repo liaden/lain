@@ -703,4 +703,19 @@ RSpec.describe Lain::CLI::Improvements do
       end
     end
   end
+
+  describe "#unsettled_ids" do
+    it "lists the ids of one project's unsettled notes, not another project's or a settled one's" do
+      mine = append(project_hash: "aaaaaaaaaaaa")
+      done = append(project_hash: "aaaaaaaaaaaa", change: "approval judge_timeout: 90")
+      append(project_hash: "bbbbbbbbbbbb", change: "approval judge_timeout: 70")
+      cli.dismiss(done.id)
+
+      expect(cli.unsettled_ids(project_hash: "aaaaaaaaaaaa")).to eq([mine.id])
+    end
+
+    it "is empty before any file exists" do
+      expect(cli.unsettled_ids(project_hash: "aaaaaaaaaaaa")).to eq([])
+    end
+  end
 end

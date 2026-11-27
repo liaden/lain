@@ -48,7 +48,7 @@ project. There is nothing to fall back to, so lain says so and stops.
 | Path | What it holds |
 |---|---|
 | `$XDG_STATE_HOME/lain/sessions/<project-hash>/` | Session NDJSON and its `.wal`. One directory per project. |
-| `$XDG_STATE_HOME/lain/improvements.ndjson` | The cross-project dogfood queue. |
+| `$XDG_STATE_HOME/lain/improvements.ndjson` | The setup suggestions for the lain user, settled by `lain improvements accept`. |
 | `$XDG_STATE_HOME/lain/history` | The TTY prompt's history. |
 | `$XDG_STATE_HOME/lain/status/<project-hash>/state.json` | The status HUD's state, read by the tmux and nvim plugins. Rewritten every turn, which makes it machine state and not a project artifact. |
 

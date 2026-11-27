@@ -108,6 +108,50 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
   end
 
+  describe "the launch line for new improvements" do
+    it "is handed to the notice block once, ahead of the conversation" do
+      notices = []
+      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      allow(wiring).to receive(:run)
+      project = throwaway_project(Dir.tmpdir)
+      line = "improve: 3 new suggestions for your lain setup (lain improvements)"
+      factory = ->(root:) { root == project.root ? -> { line } : -> {} }
+
+      launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
+                                 gc_schedule_factory: ->(**) { -> {} }, improve_schedule_factory: ->(**) { -> {} },
+                                 improve_notice_factory: factory).call { |text| notices << text }
+
+      expect(notices).to eq(["improve: 3 new suggestions for your lain setup (lain improvements)"])
+    end
+
+    it "never reads a schedule's String answer as a notice" do
+      notices = []
+      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      allow(wiring).to receive(:run)
+      project = throwaway_project(Dir.tmpdir)
+
+      launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
+                                 gc_schedule_factory: ->(**) { -> { "spawned" } },
+                                 improve_schedule_factory: ->(**) { -> {} },
+                                 improve_notice_factory: ->(**) { -> {} }).call { |text| notices << text }
+
+      expect(notices).to be_empty
+    end
+
+    it "says nothing when the notice has nothing new" do
+      notices = []
+      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      allow(wiring).to receive(:run)
+      project = throwaway_project(Dir.tmpdir)
+
+      launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
+                                 gc_schedule_factory: ->(**) { -> {} }, improve_schedule_factory: ->(**) { -> {} },
+                                 improve_notice_factory: ->(**) { -> {} }).call { |text| notices << text }
+
+      expect(notices).to be_empty
+    end
+  end
+
   describe "#chronicle" do
     it "defaults a bare instance to the Null chronicle" do
       expect(launch.chronicle).to be_a(Lain::CLI::Chronicle::Null)

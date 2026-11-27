@@ -1295,6 +1295,7 @@ module Lain
                      binaries: Binaries.new,
                      gc_schedule: GcSchedule.for(cwd:, paths:),
                      improve_schedule: ImproveSchedule.for(cwd:, paths:),
+                     improve_notice: ImproveNotice.for(cwd:, paths:),
                      host: TmuxHost.new(session:, socket:, cwd:, shell_out_factory:))
         @session = session
         @host = host
@@ -1309,6 +1310,7 @@ module Lain
         @chat_preflight = chat_preflight
         @gc_schedule = gc_schedule
         @improve_schedule = improve_schedule
+        @improve_notice = improve_notice
       end
 
       # @param env [Hash{String=>String}] the launching process's environment
@@ -1322,6 +1324,8 @@ module Lain
         @host.require_usable
         @gc_schedule.call
         @improve_schedule.call
+        line = @improve_notice.call
+        @warnings << line if line
         created = !(@host.reattach? && reattach_session)
         create_session if created
         @warnings.concat(@host.configure(@hud))

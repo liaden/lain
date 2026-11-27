@@ -521,6 +521,8 @@ It then records the note as accepted and shows the whole file for `lain trust`. 
 be accepted from the project that wrote it. A slot or skill note prints its advice and is marked accepted.
 `lain improvements dismiss ID` marks a note dismissed and writes nothing.
 
+A launch of `lain chat` or `lain up` says `improve: N new suggestions for your lain setup (lain improvements)` once for each batch of notes it has not told you about, and says nothing when none are new.
+
 `--project` filters to one project (a 12-hex-char hash, or a path resolved the same way).
 `--kind` filters to `config`, `slot`, or `skill`.
 
