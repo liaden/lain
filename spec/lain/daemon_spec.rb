@@ -416,6 +416,61 @@ RSpec.describe Lain::Daemon do
     end
   end
 
+  describe "a binary that binds its socket long before it serves" do
+    it "waits out the start budget rather than the ping budget" do
+      socket_tmpdir("slow-daemon") do |dir|
+        paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
+        binary = File.join(dir, "slow-to-serve")
+        File.write(binary, <<~RUBY)
+          #!#{RbConfig.ruby}
+          require "socket"
+          require "msgpack"
+          server = UNIXServer.new(ARGV.fetch(ARGV.index("--socket") + 1))
+          sleep #{Lain::Core::Client::HANDSHAKE_BUDGET + 0.5}
+          loop do
+            connection = server.accept
+            MessagePack::Unpacker.new(connection).each do |_, msgid, _, _|
+              connection.write(MessagePack.pack([1, msgid, nil, { "version" => #{Lain::Core::Client::PROTOCOL_VERSION.inspect}, "pid" => $$ }]))
+            end
+          rescue Errno::EPIPE, Errno::ECONNRESET
+            next
+          end
+        RUBY
+        File.chmod(0o755, binary)
+        launch = Lain::Daemon::Launch.current(paths:).with(binary:)
+
+        client = Sync { described_class.ensure(paths:, launch:, env: {}).tap(&:stop) }
+
+        expect(client).to be_a(Lain::Core::Client)
+      end
+    end
+  end
+
+  describe "a binary that accepts connections and never serves" do
+    it "refuses in words, saying it never answered the ping" do
+      socket_tmpdir("wedged-daemon") do |dir|
+        paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
+        binary = File.join(dir, "wedged")
+        File.write(binary, <<~RUBY)
+          #!#{RbConfig.ruby}
+          require "socket"
+          server = UNIXServer.new(ARGV.fetch(ARGV.index("--socket") + 1))
+          File.write(#{File.join(dir, "pid").inspect}, $$)
+          held = []
+          loop { held << server.accept }
+        RUBY
+        File.chmod(0o755, binary)
+        launch = Lain::Daemon::Launch.current(paths:).with(binary:)
+
+        expect { Sync { described_class.ensure(paths:, launch:, env: {}) } }
+          .to raise_error(Lain::Daemon::Unstarted, /never answered the ping/)
+      ensure
+        pidfile = File.join(dir, "pid")
+        Process.kill("KILL", File.read(pidfile).to_i) if File.exist?(pidfile)
+      end
+    end
+  end
+
   describe "with the daemon opted in", :daemon do
     # A descriptor the daemon closes between the listing and its readlink is gone, not inherited.
     def fds(pid)

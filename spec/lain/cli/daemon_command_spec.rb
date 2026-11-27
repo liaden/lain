@@ -175,9 +175,11 @@ RSpec.describe Lain::CLI::DaemonCommand do
           FileUtils.touch(@lain)
           # The run's interpreter is sh, not Ruby: Ruby drops a TERM that lands a few ms into its
           # boot, and an after hook stops a run that soon after it started. A lost TERM costs the
-          # daemon's 70 s grace before its KILL, past the 30 s watchdog.
+          # daemon's 70 s grace before its KILL, past the 30 s watchdog. As the spawner it exits at
+          # once: a silent one holds every run start for the daemon's whole spawn bound.
           @ruby = File.join(state, "fake-ruby")
-          File.write(@ruby, "#!/bin/sh\ntrap 'exit 0' TERM\nwhile :; do sleep 1; done\n")
+          File.write(@ruby,
+                     "#!/bin/sh\n[ \"$3\" = spawner ] && exit 0\ntrap 'exit 0' TERM\nwhile :; do sleep 1; done\n")
           File.chmod(0o700, @ruby)
           with_env("XDG_RUNTIME_DIR" => daemon_env.fetch("XDG_RUNTIME_DIR"), "XDG_STATE_HOME" => state) { example.run }
         end

@@ -97,9 +97,18 @@ module Lain
       Absent.new(reason:)
     end
 
-    def self.attach(socket, pushes = nil)
-      Core::Client.start(transport: Core::Transport::Unix.new(socket), pushes:)
+    def self.attach(socket, pushes = nil, **budget)
+      Core::Client.start(transport: Core::Transport::Unix.new(socket), pushes:, **budget)
     rescue Core::Transport::Unix::Unreachable
+      nil
+    end
+
+    # A starting daemon binds its socket before it serves, so a connect that is accepted can still wait
+    # on a ping; that wait belongs to the start budget, not the handshake's.
+    def self.attach_when_serving(socket, pushes, remaining)
+      attach(socket, pushes, handshake_budget: remaining.clamp(0.01, Core::Client::HANDSHAKE_BUDGET))
+    rescue Core::Client::HandshakeTimeout => e
+      yield e
       nil
     end
 
@@ -179,9 +188,14 @@ module Lain
 
     def self.started(launch, pushes)
       waiter = Process.detach(spawned(launch))
+      begun = RunClock::MONOTONIC.call
       client = nil
-      WAIT.succeeded?(UNTOLD, deadline: START_BUDGET) { !waiter.alive? || (client = attach(launch.socket, pushes)) }
-      client || raise(Unstarted, unstarted(launch, waiter))
+      silent = nil
+      WAIT.succeeded?(UNTOLD, deadline: START_BUDGET) do
+        remaining = START_BUDGET - (RunClock::MONOTONIC.call - begun)
+        !waiter.alive? || (client = attach_when_serving(launch.socket, pushes, remaining) { silent = _1 })
+      end
+      client || raise(Unstarted, [unstarted(launch, waiter), silent&.message].compact.join("; "))
     end
 
     # Its own session, so neither a Ctrl-C nor a closed terminal that ends the
@@ -203,7 +217,8 @@ module Lain
       "lain-daemon #{how}; its trace is #{launch.trace}"
     end
 
-    private_class_method :built?, :absent, :attach, :closing_on_error, :usable?, :kept?, :pending, :keyless?, :settled?,
-                         :kept_unread?, :halt, :running?, :started, :spawned, :unstarted
+    private_class_method :built?, :absent, :attach, :attach_when_serving, :closing_on_error, :usable?, :kept?,
+                         :pending, :keyless?, :settled?, :kept_unread?, :halt, :running?, :started, :spawned,
+                         :unstarted
   end
 end
