@@ -16,16 +16,15 @@ module Lain
         end
 
         # `busybox` takes an applet first.
-        INTERPRETERS = (Programs::SHELLS - %w[busybox] + %w[perl python python2 python3 ruby node php lua]).freeze
+        INTERPRETERS = (Programs::SHELLS - %w[busybox] + %w[perl python ruby node php lua]).freeze
 
-        PYTHONS = %w[python python2 python3].freeze
+        PYTHONS = %w[python].freeze
 
         SHELL_VALUED = %w[-o -O +o +O --rcfile --init-file].freeze
 
         # Without these the next word would be taken for the script.
         VALUED = {
-          "ruby" => %w[-I -r], "perl" => %w[-I -M], "python" => %w[-W -X], "python2" => %w[-W -X],
-          "python3" => %w[-W -X], "node" => %w[-r --require --import]
+          "ruby" => %w[-I -r], "perl" => %w[-I -M], "python" => %w[-W -X], "node" => %w[-r --require --import]
         }.freeze
 
         # Options that move the directory or the search a script is found by.
@@ -72,7 +71,7 @@ module Lain
         # @param argv [Array<String>] one stage, wrappers not yet peeled
         # @return [Array<String>, nil] absolute paths; nil when they cannot be told from the words
         def of(argv)
-          program = File.basename(argv.first.to_s)
+          program = Programs.canonical(File.basename(argv.first.to_s))
           args = argv.drop(1)
           return script(program, args) if INTERPRETERS.include?(program)
           return makefile(args) if program == "make"

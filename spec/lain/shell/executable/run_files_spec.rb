@@ -68,6 +68,26 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     end
   end
 
+  describe "a versioned interpreter" do
+    subject(:files) { described_class.new(cwd: "/work", stat: Lain::Shell::Executable::Stat.new) }
+
+    it "reads the script it is handed, as its unversioned name does" do
+      [%w[python3.12 fresh.py], %w[python3.14 fresh.py], %w[ruby3.4 fresh.rb], %w[perl5.40 fresh.pl]].each do |argv|
+        expect(files.of(argv)).to eq([File.join("/work", argv.last)]), argv.join(" ")
+      end
+    end
+
+    it "keeps its valued options and its inline forms" do
+      expect(files.of(%w[python3.12 -W ignore fresh.py])).to eq(["/work/fresh.py"])
+      expect(files.of(["python3.12", "-c", "print(1)"])).to eq([])
+    end
+
+    it "leaves a program that is not an interpreter alone" do
+      expect(files.of(%w[sqlite3 db.sqlite])).to eq([])
+      expect(files.of(%w[busybox sh])).to eq([])
+    end
+  end
+
   describe "an interpreter that reads its program from stdin" do
     it "makes the stage :unresolved for a pipe" do
       expect(stage(%w[cat], %w[ruby])).to have_attributes(klass: :unresolved)

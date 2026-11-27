@@ -438,7 +438,8 @@ module Lain
 
           # The words after the interpreter a stage runs once its wrappers are peeled, as the resolver peels them.
           def interpreted(argv)
-            return argv.drop(1) if INTERPRETERS.include?(File.basename(argv.first.to_s))
+            program = ::Lain::Shell::Programs.canonical(File.basename(argv.first.to_s))
+            return argv.drop(1) if INTERPRETERS.include?(program)
 
             peel = PEEL.of(argv, {})
             interpreted(peel.command) if peel&.command&.any?

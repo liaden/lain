@@ -1808,6 +1808,23 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
       end
 
+      it "refuses a written script a versioned interpreter runs" do
+        written = file("fresh.py", "print(1)\n")
+
+        ["python3.12 fresh.py", "python3.14 fresh.py", "bundle exec python3.12 fresh.py"].each do |command|
+          expect(refused_as_written?(policy_over([written]).rule(bash_call(command), leased_context), written))
+            .to be(true), command
+        end
+      end
+
+      it "refuses a written file a versioned interpreter is handed as an operand" do
+        file("bin/check.py", "print(1)\n")
+        operand = file("fresh.py", "print(1)\n")
+
+        expect(refused_as_written?(policy_over([operand]).rule(bash_call("python3.12 bin/check.py fresh.py"),
+                                                               leased_context), operand)).to be(true)
+      end
+
       it "refuses a written script a quoted interpreter runs" do
         written = file("evil.rb")
 
