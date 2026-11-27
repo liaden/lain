@@ -278,18 +278,13 @@ module Lain
           @paths = paths
           @root = root
           @memo = memo
+          @fold = Epic::HeldGates.unit
+          @lock = Mutex.new
         end
 
         # @return [Enumerator<Row>] every parked or held gate, oldest first within a partition
         def each(&block)
-          records = CLI::SessionJournals.of(@paths, @root, types: TYPES, damage: CLI::SessionJournals::Tolerate,
-                                                           memo: @memo).to_a
-          waits = waits(records)
-          first = first_decided(records)
-          queue = Epic::SignoffQueue.from_journal(records)
-          [*queue.to_a, *Epic::Signoff.from_journal(records).held_items].map do |item|
-            row(item, waits[address_of(item)], first.fetch(address_of(item)))
-          end.each(&block)
+          @lock.synchronize { swept.map { row(_1) } }.each(&block)
         end
 
         # A fresh {CLI::EpicQueue} per answer: it reads its fold once per instance.
@@ -305,28 +300,22 @@ module Lain
 
         def epic_queue = CLI::EpicQueue.new(paths: @paths, root: @root)
 
-        def waits(records)
-          Journal.records(records, type: CLI::EpicQueue::PARKED_TYPE)
-                 .select { _1["kind"] == "gate" && _1["deferred"] == true }.to_h { [address(_1, "ref"), _1] }
+        # Steps the fold over what the journals gained since the last sweep, or refolds it when they did not
+        # only grow.
+        def swept
+          journals.fresh do |sweep|
+            @fold = (sweep.whole ? Epic::HeldGates.unit : @fold).over(sweep.records)
+          end.value
         end
 
-        # A gate parked with no wait journaled is dated by its own first decision.
-        def first_decided(records)
-          Journal.records(records, type: Epic::SignoffQueue::JOURNAL_TYPE).each_with_object({}) do |record, first|
-            key = address(record, "artifact_digest")
-            first[key] = [first[key], Time.iso8601(record["ts"])].compact.min
-          end
+        def journals
+          CLI::SessionJournals.of(@paths, @root, types: TYPES, damage: CLI::SessionJournals::Tolerate, memo: @memo)
         end
 
-        def row(item, wait, decided)
-          Row.new(digest: item.artifact_digest, epic: item.epic_slug, stage: item.stage, issue: item.issue_id,
-                  question: item.question || wait&.dig("summary"),
-                  asked_at: wait ? Time.iso8601(wait["ts"]) : decided)
+        def row(gate)
+          Row.new(digest: gate.artifact_digest, epic: gate.epic_slug, stage: gate.stage, issue: gate.issue_id,
+                  question: gate.question, asked_at: gate.asked_at)
         end
-
-        def address(record, digest) = [record[digest].to_s, record["epic_slug"].to_s, record["stage"].to_s]
-
-        def address_of(item) = [item.artifact_digest, item.epic_slug, item.stage]
       end
     end
   end

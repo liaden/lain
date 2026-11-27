@@ -252,6 +252,12 @@ RSpec.describe Lain::CLI::EpicQueue do
       expect(row).to include("held", "after lunch", "lain epic approve #{digest_a}", "lain epic deny #{digest_a}")
     end
 
+    it "names the same held digests the phone's agenda lists" do
+      agenda = Lain::Remote::Agenda::Gates.new(paths:, root:)
+
+      expect(queue.held_gates.map(&:artifact_digest)).to eq(agenda.each.map(&:digest))
+    end
+
     it "counts it in the headline" do
       expect(queue.listing.lines.first).to eq("1 gate waiting for sign-off (1 held), ready-to-review first\n")
     end

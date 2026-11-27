@@ -489,6 +489,90 @@ RSpec.describe Lain::CLI::SessionJournals do
     end
   end
 
+  # What the phone's sweep reads: only the records written since it last looked, while the journals
+  # only grow past what it folded.
+  describe "#fresh" do
+    let(:memo) { described_class::Memo.new }
+
+    def sweep(&fold) = described_class.new(dirs: @dir, types:, memo:).fresh(&fold)
+
+    def append(name, *lines) = File.write(File.join(@dir, name), "#{lines.join("\n")}\n", mode: "a")
+
+    def gate(id, at) = record(type: "gate_decision", at:, id:)
+
+    before { write("20260728T090000-1.ndjson", [gate("a", "2026-07-28T09:00:00Z")]) }
+
+    it "answers every record as the whole walk the first time" do
+      got = sweep { _1 }
+
+      expect([got.records.map { |r| r["id"] }, got.whole]).to eq([%w[a], true])
+    end
+
+    it "answers no record once a sweep has folded them all" do
+      sweep { _1 }
+
+      expect(sweep { [_1.records, _1.whole] }).to eq([[], false])
+    end
+
+    it "answers only the records appended since, in ts order across files" do
+      sweep { _1 }
+      append("20260728T090000-1.ndjson", gate("c", "2026-07-28T09:00:03Z"))
+      write("20260728T090000-2.ndjson", [gate("b", "2026-07-28T09:00:02Z")])
+
+      expect(sweep { [_1.records.map { |r| r["id"] }, _1.whole] }).to eq([%w[b c], false])
+    end
+
+    it "answers the whole walk when a new record sorts before one already folded" do
+      sweep { _1 }
+      write("20260728T090000-2.ndjson", [gate("early", "2026-07-28T08:00:00Z")])
+
+      expect(sweep { [_1.records.map { |r| r["id"] }, _1.whole] }).to eq([%w[early a], true])
+    end
+
+    it "answers the whole walk when a new record ties the newest folded ts in another file" do
+      sweep { _1 }
+      write("20260728T090000-0.ndjson", [gate("tie", "2026-07-28T09:00:00Z")])
+
+      expect(sweep { [_1.records.map { |r| r["id"] }, _1.whole] }).to eq([%w[tie a], true])
+    end
+
+    it "answers the whole walk when a folded journal has gone" do
+      write("20260728T090000-2.ndjson", [gate("b", "2026-07-28T09:00:01Z")])
+      sweep { _1 }
+      File.delete(File.join(@dir, "20260728T090000-2.ndjson"))
+
+      expect(sweep { [_1.records.map { |r| r["id"] }, _1.whole] }).to eq([%w[a], true])
+    end
+
+    it "answers the whole walk when a journal was replaced by one the folded records are not a prefix of" do
+      sweep { _1 }
+      path = File.join(@dir, "20260728T090000-1.ndjson")
+      File.rename(path, "#{path}.old")
+      write("20260728T090000-1.ndjson", [gate("z", "2026-07-28T09:00:05Z"), gate("y", "2026-07-28T09:00:06Z")])
+
+      expect(sweep { [_1.records.map { |r| r["id"] }, _1.whole] }).to eq([%w[z y], true])
+    end
+
+    it "counts a sweep as folded only once the fold returned, so a refusal is not lost" do
+      expect { sweep { raise "unreadable" } }.to raise_error("unreadable")
+
+      expect(sweep { [_1.records.map { |r| r["id"] }, _1.whole] }).to eq([%w[a], true])
+    end
+
+    it "answers the whole walk every time without a memo" do
+      walk = -> { described_class.new(dirs: @dir, types:).fresh { [_1.records.size, _1.whole] } }
+
+      expect([walk.call, walk.call]).to eq([[1, true], [1, true]])
+    end
+
+    it "keeps what each reader folded apart, per type list" do
+      sweep { _1 }
+      other = described_class.new(dirs: @dir, types: %w[gate_evidence], memo:).fresh(&:whole)
+
+      expect(other).to be(true)
+    end
+  end
+
   # A long-lived reader (the phone agenda sweeps 4 times a second) walks the
   # same closed journals over and over; the memo keeps each file's reading
   # until the file itself changes.

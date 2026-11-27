@@ -181,20 +181,35 @@ module Lain
       # "could not be parsed" would hunt for torn bytes that are not there.
       Tally = Data.define(:files, :lines, :records, :unreadable, :misfiled)
 
+      # What a sweep folded, kept in a {Memo}: per file how many records and the last of them, so a later
+      # reading can be told to extend them rather than replace them, and the newest `ts` among them.
+      Delivered = Data.define(:counts, :frontier)
+
+      # The records a reader still has to fold, and whether they are the whole walk (a refold from the
+      # first record) rather than only what was appended since its last sweep.
+      Sweep = Data.define(:records, :whole)
+
       # Each file is read afresh: right for a one-shot command, which reads once.
       module Unmemoized
         def self.reading(_path, _types) = yield
 
         def self.keep(_paths) = nil
+
+        def self.delivered(_types) = nil
+
+        def self.deliver(_types, _taken) = nil
       end
 
-      # For a reader that walks the same directory again and again. A closed
+      # For a reader that walks the same directory again and again. One Memo serves one consumer: what
+      # {#delivered} keeps is that consumer's frontier, so a second reader sharing it would be told its
+      # records were folded when only the first folded them. A closed
       # journal never changes, so its reading is kept until the file's device,
       # inode, size or mtime moves. The stamp is taken BEFORE the read, so a
       # write that lands during it makes the next walk read the file again.
       class Memo
         def initialize
           @kept = {}
+          @delivered = {}
         end
 
         # @param path [String] the journal
@@ -210,6 +225,16 @@ module Lain
 
         # @param paths [Array<String>] the journals the directory holds now
         def keep(paths) = @kept.select! { |(path, _types), _| paths.include?(path) }
+
+        # @param types [Array<String>] the reader's kept types
+        # @return [Delivered, nil] what the reader's last {SessionJournals#fresh} sweep folded; nil before the first
+        def delivered(types) = @delivered[types]
+
+        # @param types [Array<String>]
+        # @param taken [Delivered] what a sweep folded: the count of each file's records and the newest ts
+        def deliver(types, taken)
+          @delivered[types] = taken
+        end
 
         private
 
@@ -264,6 +289,22 @@ module Lain
         end
       end
 
+      # The records written since the reader's last sweep, for a reader that keeps its fold between
+      # sweeps. They are the appended tail when every folded file still begins with what was folded and every
+      # new record sorts strictly after the newest folded `ts`; anything else (a file replaced, shrunk or gone,
+      # a record that sorts into the past or ties it) is the whole walk, which the reader folds from its unit.
+      # A tie is refolded because the whole walk may order it before the folded record.
+      #
+      # The sweep counts as folded only once the block returns, so a fold that refuses sees the same
+      # records again.
+      #
+      # @yieldparam sweep [Sweep]
+      # @return [Object] the block's value
+      def fresh
+        sweep = sweep_after(@memo.delivered(@types))
+        yield(sweep).tap { @memo.deliver(@types, delivered_now) }
+      end
+
       # Sorted, so the concatenation order below -- and therefore the tiebreak
       # in {#ordered} -- is a function of the directory rather than of readdir
       # order.
@@ -276,6 +317,39 @@ module Lain
       # The records we keep, and the counts that say what it cost to find them.
       Reading = Data.define(:records, :lines, :unreadable, :misfiled)
       private_constant :Reading
+
+      def records_by_path = files.zip(readings.map(&:records)).to_h
+
+      def delivered_now
+        counts = records_by_path.transform_values { |records| [records.size, records.last] }
+        Delivered.new(counts:, frontier: ordered.last&.fetch("ts", nil))
+      end
+
+      def sweep_after(before)
+        appended = before && appended_since(before)
+        return Sweep.new(records: ordered, whole: true) unless appended && after_frontier?(appended, before.frontier)
+
+        Sweep.new(records: appended, whole: false)
+      end
+
+      # The records past what `before` folded, ordered as the walk orders them; nil where a file no
+      # longer extends what was folded of it.
+      def appended_since(before)
+        by_path = records_by_path
+        return unless (before.counts.keys - by_path.keys).empty?
+        return unless by_path.all? { |path, records| extends?(before.counts[path], records) }
+
+        sorted(by_path.flat_map { |path, records| records.drop(before.counts.fetch(path, [0]).first) })
+      end
+
+      def extends?(counted, records)
+        return true if counted.nil?
+
+        size, last = counted
+        size <= records.size && (size.zero? || records[size - 1] == last)
+      end
+
+      def after_frontier?(records, frontier) = frontier.nil? || records.all? { _1["ts"].to_s > frontier.to_s }
 
       def readings = @readings ||= files.map { |path| remembered(path) }.tap { @memo.keep(files) }
 
@@ -308,11 +382,9 @@ module Lain
       # stable, so that is a fact about this interpreter rather than a promise
       # of the language, and a projection that reorders itself on an upgrade is
       # the silent drift this walk exists to prevent.
-      def ordered
-        @ordered ||= readings.flat_map(&:records)
-                             .each_with_index.sort_by { |record, index| [record["ts"].to_s, index] }
-                             .map(&:first)
-      end
+      def ordered = @ordered ||= sorted(readings.flat_map(&:records))
+
+      def sorted(records) = records.each_with_index.sort_by { |record, index| [record["ts"].to_s, index] }.map(&:first)
 
       # One pass: the counts are taken as the lines go by rather than from a
       # materialized parse, so peak memory is what we keep and not what we read.

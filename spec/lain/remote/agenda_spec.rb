@@ -227,6 +227,38 @@ RSpec.describe Lain::Remote::Agenda do
     end
   end
 
+  describe "the gates' fold across sweeps" do
+    it "steps only the records a sweep has not seen, and refolds none when nothing is new" do
+      defer_wave
+      steps = 0
+      counting = Module.new { define_method(:step) { |record| (steps += 1) && super(record) } }
+      stub_const("Lain::Epic::HeldGates", Class.new(Lain::Epic::HeldGates) { prepend counting })
+      gates.each.to_a
+      first = steps
+
+      expect(first).to be_positive
+      expect { 2.times { gates.each.to_a } }.not_to(change { steps }.from(first))
+    end
+
+    it "refolds when a folded journal goes, so no stale row stays" do
+      defer_wave
+      expect(gates.each.map(&:digest)).to contain_exactly(digest_a, digest_b)
+
+      FileUtils.rm_f(Dir[File.join(paths.filing_dir(root:), "*.ndjson")])
+
+      expect(gates.each.to_a).to be_empty
+    end
+
+    it "lists a gate answered after a sweep without a stale row" do
+      defer_wave
+      expect(gates.each.map(&:digest)).to contain_exactly(digest_a, digest_b)
+
+      gates.deny(digest_a, reason: "no")
+
+      expect(gates.each.map(&:digest)).to eq([digest_b])
+    end
+  end
+
   describe "when a gate was asked" do
     def gate_waits
       Dir[File.join(paths.filing_dir(root:), "*")].flat_map { journal_records(Pathname(_1), "awaiting_human") }

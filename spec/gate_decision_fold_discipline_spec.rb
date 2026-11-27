@@ -63,7 +63,9 @@ module GateDecisionFoldDiscipline
     "lain/cli/epic_submit.rb" => "collects records for the sign-off queue; ReadBack answers this command's " \
                                  "own latest decision, a readback of its own write and not a second fold of " \
                                  "gate state, so a hold over a digest already parked still reads held",
-    "lain/remote/agenda.rb" => "dates a parked item by its first decision's timestamp",
+    "lain/remote/agenda.rb" => "names the gate_decision records its sweep keeps; HeldGates folds them",
+    "lain/epic/held_gates.rb" => "dates a parked item by its first decision's timestamp, and steps Signoff over " \
+                                 "the records for which items wait",
     "lain/bench/epic_metrics.rb" => "counts decisions per partition",
     "lain/journal/projection/waits.rb" => "closes a waiting item on a decision event, live or read back",
     "lain/cli/epic_mount.rb" => "collects records for the review pack's count of rounds since a verdict",
