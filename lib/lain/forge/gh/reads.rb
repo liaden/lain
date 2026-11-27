@@ -63,17 +63,16 @@ module Lain
         # @param timeout [Numeric] seconds one gh call may take
         # @param shell_out_factory [#call] builds the subprocess runner
         def initialize(cwd:, account:, timeout: DEFAULT_TIMEOUT, shell_out_factory: Shell::Out.public_method(:new))
-          @cwd = cwd.to_s
           @account = account
-          @timeout = timeout
-          @shell_out_factory = shell_out_factory
+          @runner = Runner.new(account:, cwd: cwd.to_s, shell_out_factory:, timeout:)
           freeze
         end
 
         # @param ref [String] a number, URL or branch, as the human wrote it
         # @return [#stdout, #stderr, #exitstatus] the finished `gh pr view`
         # @raise [Account::Refused] when gh has no token for the configured account
-        # @raise [Shell::Out::Timeout, Errno::ENOENT]
+        # @raise [Runner::Missing] when gh is not installed
+        # @raise [Shell::Out::Timeout]
         def pr_refs(ref:) = run("pr", "view", ref, "--json", PR_FIELDS.join(","))
 
         # @param ref [String] as for {#pr_refs}
@@ -144,12 +143,7 @@ module Lain
           end.to_set
         end
 
-        def run(*argv)
-          shell = @shell_out_factory.call("gh", *argv, cwd: @cwd, timeout: @timeout,
-                                                       environment: @account.environment)
-          shell.run_command
-          shell
-        end
+        def run(*argv) = @runner.run(argv, role: :read)
       end
     end
   end

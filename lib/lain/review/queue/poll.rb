@@ -14,7 +14,7 @@ module Lain
         SOURCE = "lain-queue"
         TITLE = "review requested"
         UNREACHABLE = [Forge::Gh::Reads::Refused, Forge::Gh::Account::Refused, Shell::Out::Timeout,
-                       SystemCallError].freeze
+                       Forge::Gh::Runner::Missing, SystemCallError].freeze
         COUNT = /\Areviews \d+(?:\+\d+)?\z/
         private_constant :SOURCE, :TITLE, :UNREACHABLE, :COUNT
 

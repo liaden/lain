@@ -829,7 +829,7 @@ RSpec.describe Lain::Review::Source::GithubPr, :seam do
   describe "a machine with no gh on it" do
     it "names gh, and what it is needed for, rather than leaking ENOENT" do
       local_repo_with_head
-      replies[:view] = raising(Errno::ENOENT.new("gh"))
+      replies[:view] = raising(Lain::Forge::Gh::Runner::Missing.new("gh"))
       expect { build }.to raise_error(described_class::NoGh, /gh/)
     end
 
@@ -842,7 +842,7 @@ RSpec.describe Lain::Review::Source::GithubPr, :seam do
     # still has {Lain::Error}, which both descend from.
     it "stands beside the port's refusal rather than beneath it" do
       local_repo_with_head
-      replies[:view] = raising(Errno::ENOENT.new("gh"))
+      replies[:view] = raising(Lain::Forge::Gh::Runner::Missing.new("gh"))
       expect { build }.to raise_error(described_class::NoGh) { |error|
         expect(error).to be_a(Lain::Error)
         expect(error).not_to be_a(Lain::Review::Source::UnknownRef)
@@ -852,7 +852,7 @@ RSpec.describe Lain::Review::Source::GithubPr, :seam do
     it "names gh at the diff call too, rather than leaking ENOENT from there" do
       local_repo_without_head
       source = build
-      replies[:diff] = raising(Errno::ENOENT.new("gh"))
+      replies[:diff] = raising(Lain::Forge::Gh::Runner::Missing.new("gh"))
       expect { source.diff }.to raise_error(described_class::NoGh)
     end
   end

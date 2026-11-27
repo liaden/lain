@@ -156,6 +156,34 @@ RSpec.describe Lain::Forge::Gh::Reads do
     expect(calls.first.last).to include(environment: {}, timeout: Lain::Forge::Gh::DEFAULT_TIMEOUT)
   end
 
+  it "refuses a search whose text holds a mutation, spawning nothing" do
+    expect { reads.send(:search, "mutation { addStar(input: {}) { clientMutationId } }", "q") { nil } }
+      .to raise_error(Lain::Forge::Gh::Runner::Refused)
+    expect(calls).to be_empty
+  end
+
+  it "refuses a search whose mutation follows a carriage return comment, spawning nothing" do
+    expect { reads.send(:search, "query { a } #x\rmutation { b }", "q") { nil } }
+      .to raise_error(Lain::Forge::Gh::Runner::Refused)
+    expect(calls).to be_empty
+  end
+
+  it "refuses a write verb handed to its private run, spawning nothing" do
+    expect { reads.send(:run, "pr", "merge", "1") }.to raise_error(Lain::Forge::Gh::Runner::Refused)
+    expect(calls).to be_empty
+  end
+
+  it "runs every read through a Runner as role read" do
+    runner = instance_double(Lain::Forge::Gh::Runner, run: answer)
+    allow(Lain::Forge::Gh::Runner).to receive(:new).and_return(runner)
+
+    reads.pr_diff(ref: "1")
+    reads.pr_refs(ref: "2")
+
+    expect(runner).to have_received(:run).with(%w[pr diff 1], role: :read)
+    expect(runner).to have_received(:run).with(include("pr", "view", "2"), role: :read)
+  end
+
   it "lets an account gh cannot lend a token for raise, spawning nothing" do
     allow(account).to receive(:environment).and_raise(Lain::Forge::Gh::Account::Refused, "no token for nobody")
 

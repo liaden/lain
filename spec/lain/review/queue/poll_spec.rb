@@ -118,6 +118,12 @@ RSpec.describe Lain::Review::Queue::Poll do
       expect(notices).to be_empty
     end
 
+    it "treats a missing gh as unreachable rather than raising" do
+      allow(reads).to receive(:review_requests).and_raise(Lain::Forge::Gh::Runner::Missing, "gh could not be started")
+
+      expect { poll.call }.not_to raise_error
+    end
+
     it "raises when the stale marker cannot be written" do
       seed
       poll.call

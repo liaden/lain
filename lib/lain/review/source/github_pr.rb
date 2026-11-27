@@ -55,7 +55,7 @@ module Lain
         SINCE = /\A\h{4,40}\z/
 
         # gh is not on this machine. Named rather than left as
-        # `Errno::ENOENT - gh`, which tells a newcomer nothing.
+        # `Forge::Gh::Runner::Missing`, which tells a newcomer nothing of what to install.
         #
         # BESIDE {UnknownRef} rather than beneath it, on {Forge::Gh}'s doctrine:
         # "gh answering 'no' is data, gh not existing is a broken machine". One is
@@ -225,7 +225,7 @@ module Lain
 
           def naming_a_missing_gh
             yield
-          rescue Errno::ENOENT
+          rescue Forge::Gh::Runner::Missing
             raise NoGh.for(@ref)
           end
         end
