@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "json"
-require "securerandom"
 require "fileutils"
 
 module Lain
@@ -150,21 +149,17 @@ module Lain
           Kept::NONE
         end
 
-        # Through a temp file renamed into place, since 2 launches can race.
+        # Through a scratch file renamed into place, since 2 launches can race.
         # A failed write keeps nothing, which only costs the next launch a full scan.
         #
         # @param policy [#digest]
         # @param kept [Kept]
         # @return [Kept] the one given
         def write(policy, kept)
-          FileUtils.mkdir_p(@dir, mode: 0o700)
-          temp = File.join(@dir, ".#{SecureRandom.hex(8)}")
-          File.open(temp, File::WRONLY | File::CREAT | File::EXCL, 0o600) { _1.write(serialized(policy, kept)) }
-          File.rename(temp, file(policy))
+          AtomicFile.write(file(policy), serialized(policy, kept), mode: 0o600, dir_mode: 0o700)
           prune(file(policy))
           kept
         rescue SystemCallError
-          FileUtils.rm_f(temp) if temp
           kept
         end
 
@@ -174,12 +169,12 @@ module Lain
           File.join(@dir, "pointers-#{policy.digest.delete_prefix("#{Canonical::DIGEST_ALGORITHM}:")[0, 16]}.json")
         end
 
-        # Another launch may be reading a pruned file; it then only rescans. A temp file older than
+        # Another launch may be reading a pruned file; it then only rescans. A scratch file older than
         # {ABANDONED} seconds belongs to a write that crashed before its rename.
         def prune(written)
           others = Dir.glob(File.join(@dir, "pointers-*.json")) - [written]
           stale = others.sort_by { File.mtime(_1) }.reverse.drop(KEEP - 1)
-          abandoned = Dir.glob(File.join(@dir, ".*"), File::FNM_DOTMATCH).select { abandoned?(_1) }
+          abandoned = Dir.glob(File.join(@dir, "*.partial")).select { abandoned?(_1) }
           FileUtils.rm_f(stale + abandoned)
         rescue SystemCallError
           nil

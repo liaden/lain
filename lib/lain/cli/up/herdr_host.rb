@@ -351,10 +351,7 @@ module Lain
         end
 
         def write_record(tab, panes)
-          FileUtils.mkdir_p(File.dirname(@record))
-          staged = "#{@record}.#{Process.pid}"
-          File.write(staged, JSON.generate({ "tab" => tab, "label" => label, "panes" => panes }), perm: 0o600)
-          File.rename(staged, @record)
+          AtomicFile.write(@record, JSON.generate({ "tab" => tab, "label" => label, "panes" => panes }), mode: 0o600)
         end
 
         def recorded = @recorded ||= read_record

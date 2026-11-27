@@ -371,6 +371,16 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
       expect(File.stat(record_path).mode & 0o777).to eq(0o600)
     end
 
+    it "narrows a record it replaces that was readable wider" do
+      launch.call(env: ENV)
+      File.chmod(0o644, record_path)
+
+      host = described_class.from_env(ENV, session: "lain", cwd:)
+      host.send(:write_record, "w1:t2", {})
+
+      expect(File.stat(record_path).mode & 0o777).to eq(0o600)
+    end
+
     it "focuses the input pane" do
       launch.call(env: ENV)
 

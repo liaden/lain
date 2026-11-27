@@ -92,16 +92,44 @@ RSpec.describe Lain::Sensitivity::HistoryLiterals::Pointers do
     expect(described_class.new(dir).read(Struct.new(:digest).new("#{shared}#{"c" * 48}"))).to eq(described_class::Kept::NONE)
   end
 
-  it "removes a temp file a crashed write left more than a minute ago, and keeps a fresh one" do
+  it "removes a scratch file a crashed write left more than a minute ago, and keeps a fresh one" do
     FileUtils.mkdir_p(dir)
-    stale = File.join(dir, ".0123456789abcdef")
-    fresh = File.join(dir, ".fedcba9876543210")
+    stale = File.join(dir, "pointers-0123456789abcdef.json.1-0123456789abcdef.partial")
+    fresh = File.join(dir, "pointers-fedcba9876543210.json.2-fedcba9876543210.partial")
     [stale, fresh].each { File.write(_1, "partial") }
     File.utime(Time.now - 120, Time.now - 120, stale)
 
     described_class.new(dir).write(policy, kept)
 
     expect([File.exist?(stale), File.exist?(fresh)]).to eq([false, true])
+  end
+
+  it "keeps the directory owner-only whatever the umask" do
+    old = File.umask(0o022)
+    described_class.new(dir).write(policy, kept)
+
+    expect(File.stat(dir).mode & 0o777).to eq(0o700)
+  ensure
+    File.umask(old)
+  end
+
+  it "narrows a file it replaces that was wider" do
+    described_class.new(dir).write(policy, kept)
+    file = Dir.glob(File.join(dir, "pointers-*.json")).sole
+    File.chmod(0o644, file)
+
+    described_class.new(dir).write(policy, kept)
+
+    expect(File.stat(file).mode & 0o777).to eq(0o600)
+  end
+
+  it "keeps nothing and raises nothing when the directory cannot be written" do
+    FileUtils.mkdir_p(dir)
+    File.chmod(0o500, dir)
+
+    expect(described_class.new(dir).write(policy, kept)).to eq(kept)
+  ensure
+    File.chmod(0o700, dir)
   end
 
   it "keeps only the newest few files, so a digest the taint moved does not leave a trail" do
