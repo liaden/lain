@@ -151,6 +151,21 @@ RSpec.describe Lain::Approval::Parked::SecretSurface do
       expect(described_class::AUDIT_RULE).to eq("audit sample")
     end
 
+    it "stamps the parked call's id on the deferral written from the surface's fiber" do
+      call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_read_file")
+      queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 0.05)
+
+      Sync do |task|
+        gated = task.async { Lain::CallContext.within(call) { queue.adjudicate(effect, nil, outstanding:) } }
+        task.with_timeout(1) { queue.dequeue }
+        described_class.new(oracle: oracle(verdict: "approve", confidence: 0.99), threshold: 0.8, journal: journaled,
+                            path_gate:, audit_rate: 1.0).sweep(queue)
+        task.with_timeout(2) { gated.wait }
+      end
+
+      expect(journaled.last).to include("type" => described_class::DEFERRED_TYPE, "call_id" => call.call_id)
+    end
+
     it "never samples a confident deny" do
       settled = audited("deny", 1.0)
 

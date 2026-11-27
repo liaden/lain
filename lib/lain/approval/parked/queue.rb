@@ -276,6 +276,7 @@ module Lain
             @promise = Promise.new
             @decided = false
             @park = nil
+            @call = ::Lain::CallContext::NONE
             @offered = nil
             @network = false
             @unmasked = false
@@ -300,8 +301,15 @@ module Lain
           def bind(park:, settled: NOT_SETTLED)
             @park = park
             @settled = settled
+            @call = ::Lain::CallContext.current
             self
           end
+
+          # Captured at {#bind}, which runs in the requester's fiber: the surface that answers writes from its
+          # own, where the ambient call is gone.
+          #
+          # @return [Hash{String => String}] the call id and spawn of the call this park belongs to, if any
+          def call_fields = @call.none? ? {} : @call.journal_fields
 
           # @return [String] the asking identity's name
           def requester = identity.name
@@ -657,7 +665,7 @@ module Lain
               "latency" => latency }.merge(reason ? { "reason" => reason } : {}, park_entry, digest_entry, kind_entry,
                                            network? ? { "network" => true } : {},
                                            unmasked? ? { "secrets" => true } : {},
-                                           @approval_note ? { "note" => @approval_note } : {})
+                                           @approval_note ? { "note" => @approval_note } : {}, call_fields)
           end
 
           private

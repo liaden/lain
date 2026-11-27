@@ -84,6 +84,14 @@ RSpec.describe Lain::SessionRecord::Replay do
     end
   end
 
+  it "rebuilds a recorded read the journal stamped with its call" do
+    read = { "type" => "session_read", "path" => "/a.rb", "lines" => [1, nil], "tool_use_id" => "tu_1", "head" => nil,
+             "identity" => { "device" => 1, "inode" => 2, "mtime" => 3, "size" => 4 },
+             "call_id" => "blake3:c" }
+
+    expect { described_class.new([JSON.generate(read)]) }.not_to raise_error
+  end
+
   describe "a committed compaction cut" do
     it "renders the recorded replacement on resume without asking the summarizer again" do
       line = timeline(6)

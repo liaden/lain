@@ -621,6 +621,42 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(approval_types).to eq(%w[awaiting_human approval_decision])
     end
 
+    it "stamps the parked call's id on a decision answered from another fiber" do
+      call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1")
+
+      Sync do |task|
+        run = task.async { Lain::CallContext.within(call) { queue.call(tool_call, nil) } }
+        task.async { queue.dequeue.approve(surface: "tty") }.wait
+        run.wait
+      end
+
+      expect(decision_records).to contain_exactly(a_hash_including("tool_use_id" => "tu_1", "call_id" => call.call_id))
+    end
+
+    it "stamps the spawn of a child's call on its decision" do
+      origin = Lain::CallContext::Origin.child(requester: "kid", spawn: "spawn-digest")
+      call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1", origin:)
+
+      Sync do |task|
+        run = task.async { Lain::CallContext.within(call) { queue.call(tool_call, nil) } }
+        task.async { queue.dequeue.deny(surface: "tty") }.wait
+        run.wait
+      end
+
+      expect(decision_records).to contain_exactly(a_hash_including("call_id" => call.call_id,
+                                                                   "spawn" => "spawn-digest"))
+    end
+
+    it "stamps nothing on a decision parked outside any call" do
+      Sync do |task|
+        run = task.async { queue.call(tool_call, nil) }
+        queue.dequeue.approve(surface: "tty")
+        run.wait
+      end
+
+      expect(decision_records.first).not_to have_key("call_id")
+    end
+
     it "leaves the decision record exactly as it was" do
       now = 100.0
       queue = described_class.new(journal:, requester: "the-agent", clock: -> { now })

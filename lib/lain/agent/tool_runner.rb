@@ -532,12 +532,15 @@ module Lain
       # The call is current only inside its own fiber, set here per call: a value set before
       # {#gather} would be the one every sibling inherits.
       def answer(tool_use, context, answers, call_context)
+        CallContext.within(call_context) { announced_answer(tool_use, context, answers, call_context) }
+      end
+
+      # The announcements are inside the call too, so the records they write name it.
+      def announced_answer(tool_use, context, answers, call_context)
         announced = @announcer.begin(tool_use, context)
         answers.awaiting(tool_use)
-        block = CallContext.within(call_context) do
-          Tool::ResultBlock.of(dispatch(tool_use, context, answers, call_context), tool_use_id: tool_use.id,
-                                                                                   tool: tool_use.name)
-        end
+        block = Tool::ResultBlock.of(dispatch(tool_use, context, answers, call_context),
+                                     tool_use_id: tool_use.id, tool: tool_use.name)
         answers.answered(tool_use, block.to_h, ends_turn: block.ends_turn?)
         announced.finish(block)
       ensure

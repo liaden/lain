@@ -82,6 +82,7 @@ module Lain
     end
 
     def self.rebuilt(klass, payload, strict)
+      payload = unstamped(klass, payload)
       return klass.from_journal(payload) if klass.respond_to?(:from_journal)
 
       klass.new(**payload.except("type").transform_keys(&:to_sym))
@@ -91,6 +92,14 @@ module Lain
       Untyped.new(fields: payload)
     end
     private_class_method :rebuilt
+
+    # The journal stamps the call a record is about onto records whose carriers do not declare it; only
+    # those two keys are set aside, so any other unknown key still fails the rebuild.
+    def self.unstamped(klass, payload)
+      declared = klass.respond_to?(:members) ? klass.members.map(&:to_s) : []
+      payload.except("call_id", *("spawn" unless declared.include?("spawn")))
+    end
+    private_class_method :unstamped
 
     # A money figure as a fixed-point ("F") decimal String, the form every priced
     # record journals: `BigDecimal`'s default `to_s` emits scientific notation

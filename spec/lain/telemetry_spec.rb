@@ -297,6 +297,15 @@ RSpec.describe Lain::Telemetry do
         .and have_attributes(type: "ask_settled")
     end
 
+    it "rebuilds a record the journal stamped with its call, and still refuses any other unknown key" do
+      line = { "type" => "tool_called", "tool_use_id" => "tu_1", "tool" => "bash", "summary" => "ls",
+               "phase" => "start", "outcome" => nil, "seconds" => nil }
+      stamped = line.merge("call_id" => "blake3:c", "spawn" => "blake3:s")
+
+      expect(described_class.read(stamped)).to eq(described_class.read(line))
+      expect { described_class.read(line.merge("bogus" => 1)) }.to raise_error(Lain::Telemetry::Unreadable, /bogus/)
+    end
+
     it "gives a chained line's own link back under its name, and drops the Journal's" do
       line = written({ "type" => "rewound", "prev" => "blake3:own" }, chain: Lain::Journal::Line::ORIGIN)
 

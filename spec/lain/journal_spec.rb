@@ -13,6 +13,72 @@ RSpec.describe Lain::Journal do
     io.string.each_line.map(&:chomp)
   end
 
+  describe "stamping the call a record is about" do
+    let(:call) { Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1") }
+    let(:child) do
+      origin = Lain::CallContext::Origin.child(requester: "r", task: "t", spawn: "spawn-digest")
+      Lain::CallContext.mint(turn: "d2", index: 0, tool_use_id: "tu_1", origin:)
+    end
+
+    def written = JSON.parse(lines.last)
+
+    it "adds the call id to a record naming the current call's tool_use_id" do
+      Lain::CallContext.within(call) { journal.record("type" => "tool_called", "tool_use_id" => "tu_1") }
+
+      expect(written).to include("call_id" => call.call_id)
+      expect(written).not_to have_key("spawn")
+    end
+
+    it "adds the spawn too inside a child's call" do
+      Lain::CallContext.within(child) { journal.record("type" => "tool_called", "tool_use_id" => "tu_1") }
+
+      expect(written).to include("call_id" => child.call_id, "spawn" => "spawn-digest")
+    end
+
+    it "gives a parent and a child sharing a tool_use_id different call ids" do
+      Lain::CallContext.within(call) { journal.record("type" => "tool_called", "tool_use_id" => "tu_1") }
+      Lain::CallContext.within(child) { journal.record("type" => "tool_called", "tool_use_id" => "tu_1") }
+      parent_record, child_record = lines.map { JSON.parse(_1) }
+
+      expect(parent_record["call_id"]).not_to eq(child_record["call_id"])
+      expect(parent_record).not_to have_key("spawn")
+      expect(child_record).to include("spawn" => "spawn-digest")
+    end
+
+    it "never overwrites a call id the record set" do
+      Lain::CallContext.within(call) do
+        journal.record("type" => "approval_decision", "tool_use_id" => "tu_1", "call_id" => "explicit")
+      end
+
+      expect(written).to include("call_id" => "explicit")
+    end
+
+    it "leaves a record about another tool_use_id alone" do
+      Lain::CallContext.within(call) { journal.record("type" => "tool_called", "tool_use_id" => "tu_other") }
+
+      expect(written).not_to have_key("call_id")
+    end
+
+    it "leaves a record inside a call that names no tool_use_id alone" do
+      Lain::CallContext.within(call) { journal.record("type" => "turn_usage", "input_tokens" => 1) }
+
+      expect(written).not_to have_key("call_id")
+    end
+
+    it "leaves a session header and a turn_usage outside any call untouched" do
+      journal.record("type" => "session", "model" => "m")
+      journal.record("type" => "turn_usage", "input_tokens" => 1)
+
+      expect(lines.map { JSON.parse(_1) }).to all(satisfy { |record| !record.key?("call_id") })
+    end
+
+    it "leaves a record with an empty tool_use_id outside any call untouched" do
+      journal.record("type" => "tool_called", "tool_use_id" => "")
+
+      expect(written).not_to have_key("call_id")
+    end
+  end
+
   describe "#record" do
     it "writes one complete JSON object per line" do
       journal.record("type" => "turn", "digest" => "abc")

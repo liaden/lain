@@ -188,7 +188,8 @@ module Lain
         def journal_deferred(pending, rule)
           @journal << { "type" => DEFERRED_TYPE, "surface" => SURFACE, "tool" => pending.tool,
                         "tool_use_id" => pending.tool_use_id, "requester" => pending.requester,
-                        "path" => path_of(pending), "verdict" => "approve", "because" => rule }
+                        "path" => path_of(pending), "verdict" => "approve", "because" => rule,
+                        **pending.call_fields }
         rescue StandardError
           nil
         end

@@ -457,8 +457,17 @@ module Lain
     end
 
     def record_hash(entry)
-      hash = { "ts" => timestamp }.merge(string_keyed(self.class.hash_of(entry)))
+      hash = call_stamped({ "ts" => timestamp }.merge(string_keyed(self.class.hash_of(entry))))
       @chained && hash.key?(LINK) ? unforged(hash) : hash
+    end
+
+    # Matched on the tool_use_id because a record about the call names it, while a header or a usage line
+    # written inside the call's fiber does not; a field the record set itself, even nil, is kept.
+    def call_stamped(hash)
+      call = CallContext.current
+      return hash if call.none? || hash["tool_use_id"] != call.tool_use_id
+
+      hash.merge(call.journal_fields) { |_, kept, stamped| kept.nil? ? stamped : kept }
     end
 
     def string_keyed(hash)
