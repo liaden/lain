@@ -248,7 +248,7 @@ RSpec.describe "cockpit answer surfaces", :seam do
   # `[y/N]`: in the chat they take turns on the input rail, which this fake
   # terminal does not model, so what is asserted is the verdict and who gave it.
   describe "/approve in a cockpit" do
-    it "approves an actor's parked call at the tty surface" do
+    it "approves an actor's parked call as a slash command" do
       terminal = CockpitAnswerSurfacesSupport::Terminal.new(approval: ["y"])
       scope, _replies, registry = cockpit(terminal)
 
@@ -262,7 +262,7 @@ RSpec.describe "cockpit answer surfaces", :seam do
       end
 
       expect(verdict).to be(true)
-      expect(decisions.last.fetch("surface")).to eq(Lain::Frontend::ApprovalPolicy::SURFACE)
+      expect(decisions.last.fetch("surface")).to eq(Lain::CLI::Command::Approve::SURFACE)
       expect(terminal.approval_prompts.size).to eq(1)
     end
   end
@@ -278,7 +278,7 @@ RSpec.describe "cockpit answer surfaces", :seam do
 
       expect(continued).to eq("continued after true")
       expect(output.string).to include("bash: approved")
-      expect(decisions.last.fetch("surface")).to eq(Lain::Frontend::ApprovalPolicy::SURFACE)
+      expect(decisions.last.fetch("surface")).to eq(Lain::CLI::Command::Approve::SURFACE)
       expect(terminal.peak).to eq(1)
     end
   end
@@ -336,7 +336,7 @@ RSpec.describe "cockpit answer surfaces", :seam do
       end
 
       expect(verdict).to be(true)
-      expect(decisions.last.fetch("surface")).to eq(Lain::Frontend::ApprovalPolicy::SURFACE)
+      expect(decisions.last.fetch("surface")).to eq(Lain::CLI::Command::Approve::SURFACE)
       expect(elapsed).to be < 5
     end
   end

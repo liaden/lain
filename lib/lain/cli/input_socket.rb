@@ -390,7 +390,10 @@ module Lain
         end
       end
 
-      def line_in(frame) = Frontend::Intake::Line.new(text: frame["text"].to_s, generation: frame["generation"].to_i)
+      def line_in(frame)
+        Frontend::Intake::Line.new(text: frame["text"].to_s, generation: frame["generation"].to_i,
+                                   producer: Frontend::Intake::INPUT_PANE)
+      end
 
       # The rail's nudge says the prompt changed; the tick says the header may
       # have. One loop serves both, so a pane's header is live while it waits

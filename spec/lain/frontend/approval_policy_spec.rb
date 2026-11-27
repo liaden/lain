@@ -296,7 +296,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       approval = pending
       policy_for("#{answer}\n").decide(approval)
 
-      expect(approval).to have_attributes(decision: :approve, surface: "tty")
+      expect(approval).to have_attributes(decision: :approve, surface: "line_editor")
     end
   end
 
@@ -305,7 +305,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       approval = pending
       policy_for("#{answer}\n").decide(approval)
 
-      expect(approval).to have_attributes(decision: :deny, surface: "tty")
+      expect(approval).to have_attributes(decision: :deny, surface: "line_editor")
     end
   end
 
@@ -316,7 +316,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       approval = pending
       policy_for("#{answer}\n").decide(approval)
 
-      expect(approval).to have_attributes(decision: :deny, surface: "tty", reason: "stay inside ~/dev/frugirl")
+      expect(approval).to have_attributes(decision: :deny, surface: "line_editor", reason: "stay inside ~/dev/frugirl")
     end
   end
 
@@ -326,7 +326,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       approval = pending
       policy_for("#{answer}\n").decide(approval)
 
-      expect(approval).to have_attributes(decision: :postpone, surface: "tty", authority: :human,
+      expect(approval).to have_attributes(decision: :postpone, surface: "line_editor", authority: :human,
                                           reason: "after lunch")
     end
   end
@@ -574,14 +574,14 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       _, verdicts = turn_of_two_gated_calls(answer: "y\n")
 
       expect(verdicts).to eq([true, true])
-      expect(decisions.map { |record| record.fetch("surface") }).to eq(%w[tty tty])
+      expect(decisions.map { |record| record.fetch("surface") }).to eq(%w[line_editor line_editor])
     end
 
     it "refuses a denied second call at once rather than wedging on the clock" do
       _, verdicts = turn_of_two_gated_calls(answer: "n\n")
 
       expect(verdicts).to eq([false, false])
-      expect(decisions.last).to include("surface" => "tty", "verdict" => "deny", "timed_out" => false)
+      expect(decisions.last).to include("surface" => "line_editor", "verdict" => "deny", "timed_out" => false)
     end
   end
 
@@ -768,8 +768,8 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       described_class.new(output:, reader: ->(prompt) { (prompts << prompt) && "y\n" }).decide(approval)
       other = Lain::Frontend::ApprovalPolicy::Asked.new("[y/N] ", approval)
 
-      expect(closing_of(other)).to eq(["-- decided by tty: approved"])
-      expect(dropping_of(other)).to contain_exactly(a_string_including("decided by tty: approved"))
+      expect(closing_of(other)).to eq(["-- decided by line_editor: approved"])
+      expect(dropping_of(other)).to contain_exactly(a_string_including("decided by line_editor: approved"))
     end
 
     # `/approve` asks through {#decide}, not {#watch}: its read too is let go
@@ -781,7 +781,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       won = Sync do |task|
         asking = task.async { absent_human.decide(approval) }
         eventually_asked(task, 2)
-        approval.approve(surface: "tty")
+        approval.approve(surface: "line_editor")
         task.with_timeout(2) { asking.wait }
       end
 
@@ -854,7 +854,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
 
     expect(Async::Task.current?).to be_nil
     expect(policy_for("y\n").decide(approval)).to be(true)
-    expect(approval).to have_attributes(decision: :approve, surface: "tty")
+    expect(approval).to have_attributes(decision: :approve, surface: "line_editor")
   end
 
   # The conductor seam: the exe injects `-> (prompt) { conductor.read_reply(...) }`
@@ -983,6 +983,58 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       window_closed_under_a_held_writer
 
       expect(screen.string).to include(note)
+    end
+  end
+
+  # The line's producer, not the prompt, says which terminal entry point answered.
+  describe "signing the producer of the line that answered" do
+    let(:rail) { Lain::Frontend::Intake.new }
+
+    def answered_by(producer)
+      call = pending
+      Sync do |task|
+        task.async do
+          task.sleep(0.01) until rail.published.generation == 1
+          rail << Lain::Frontend::Intake::Line.new(text: "y", generation: 1, producer:)
+        end
+        described_class.new(reader: ->(prompt) { rail.read(:approval, prompt) }).decide(call)
+      end
+      call.surface
+    end
+
+    it "signs a line typed in the lain input pane input_pane" do
+      expect(answered_by(Lain::Frontend::Intake::INPUT_PANE)).to eq("input_pane")
+    end
+
+    it "signs a line typed at the in-process editor line_editor" do
+      expect(answered_by(Lain::Frontend::Intake::LINE_EDITOR)).to eq("line_editor")
+    end
+
+    it "signs a line that names no producer line_editor, as the editor is the one that does not say" do
+      call = pending
+      Sync do |task|
+        task.async do
+          task.sleep(0.01) until rail.published.generation == 1
+          rail << Lain::Frontend::Intake::Line.new(text: "y", generation: 1)
+        end
+        described_class.new(reader: ->(prompt) { rail.read(:approval, prompt) }).decide(call)
+      end
+
+      expect(call.surface).to eq("line_editor")
+    end
+
+    it "signs a bare String from a reader that is no Intake line_editor" do
+      call = pending
+      described_class.new(reader: ->(_prompt) { "y" }).decide(call)
+
+      expect(call.surface).to eq("line_editor")
+    end
+
+    it "lets a caller name the surface, which wins over the line's producer" do
+      call = pending
+      described_class.new(input: StringIO.new("y\n"), output:).decide(call, surface: "slash_command")
+
+      expect(call.surface).to eq("slash_command")
     end
   end
 
@@ -1324,7 +1376,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       approval = disclosing
       policy_for("y\n").decide(approval)
 
-      expect(approval).to have_attributes(decision: :approve, surface: "tty")
+      expect(approval).to have_attributes(decision: :approve, surface: "line_editor")
     end
 
     # The path is model-influenced: it is the file the model asked to read, and

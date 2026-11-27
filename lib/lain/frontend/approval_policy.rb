@@ -24,8 +24,8 @@ module Lain
     # the queue renders (or declines to render) an outstanding release on its
     # own; agreement between THOSE is a property of the pending they all read.
     class ApprovalPolicy
-      # The name this surface signs its decisions with in the journal record.
-      SURFACE = "tty"
+      # The name a decision is signed with when the line that answered names no producer.
+      SURFACE = Intake::LINE_EDITOR
 
       # And the name it signs a denial NOBODY answered with. A distinct name
       # because the Journal is the experiment record: signed {SURFACE}, that
@@ -223,6 +223,9 @@ module Lain
       # queue's fail-closed timer can still fire). The standalone reader asks
       # `input:`, which is no terminal unless one is handed in -- stdin is the
       # pump's to read -- so a policy nobody wired denies.
+      #
+      # A reader that returns an {Intake::Typed} (what the {Intake} hands back) is signed with the producer that
+      # typed it; a bare String, from any other reader, is signed {SURFACE}, the in-process line editor.
       def initialize(output: $stdout, input: NoTerminal, pastel: Pastel.new, reader: nil, wall_clock: -> { Time.now })
         @wall_clock = wall_clock
         @output = output
@@ -242,14 +245,16 @@ module Lain
       # first-answer-wins contract); an already-decided pending is a no-op.
       #
       # @param pending [Lain::Approval::Parked::Queue::Pending]
+      # @param surface [String, nil] what to sign the decision with, for a caller that is itself the entry point;
+      #   by default the producer of the line that answered
       # @return [Boolean]
-      def decide(pending)
+      def decide(pending, surface: nil)
         return false if pending.decided?
 
         answer = read_until_decided(pending)
         return pending.deny(surface: FAULT_SURFACE) if answer.nil?
 
-        pending.decide(verdict_in(answer, pending), surface: SURFACE, authority: :human)
+        pending.decide(verdict_in(answer, pending), surface: surface || producer_of(answer), authority: :human)
       end
 
       # {Approval::Reply}'s reading of a line typed at this prompt, where a hold
@@ -275,6 +280,8 @@ module Lain
       end
 
       private
+
+      def producer_of(answer) = answer.respond_to?(:producer) ? answer.producer : SURFACE
 
       # The read is let go the moment the call is decided by anyone.
       #

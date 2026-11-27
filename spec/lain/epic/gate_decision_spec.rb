@@ -63,6 +63,26 @@ RSpec.describe Lain::Epic::GateDecision do
     end
   end
 
+  describe "the surface that answered" do
+    def phoned(surface)
+      described_class.new(artifact_digest: "blake3:plan", epic_slug: "alpha", stage: "epic_plan",
+                          verdict: Lain::Approval::Verdict::Approve.new, answered_by: "remote:pixel",
+                          policy: "deferred", latency: 0.1, surface:)
+    end
+
+    it "journals the surface a decision names, beside the answerer's own name" do
+      expect(phoned("remote").to_journal).to include("surface" => "remote", "answered_by" => "remote:pixel")
+    end
+
+    it "leaves the field out of a decision that names none, so every older record keeps its shape" do
+      expect(decision(verdicts::Approve.new).to_journal).not_to have_key("surface")
+    end
+
+    it "is deeply frozen, built from a mutable surface" do
+      expect(phoned(+"remote")).to be_deeply_frozen
+    end
+  end
+
   # Scenario: landing refuses a change outside scope unless the gate admitted it
   describe "#admitted" do
     def approved(note) = decision(Lain::Approval::Verdict::Approve.new(note:))

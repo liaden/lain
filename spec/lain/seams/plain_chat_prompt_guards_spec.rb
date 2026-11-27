@@ -352,11 +352,11 @@ RSpec.describe "a plain chat's inline prompts", :seam do
     end
 
     # The answer that proves nothing earlier was one: it is the only verdict.
-    def expect_denied_by_the_next_n
+    def expect_denied_by_the_next_n(surface: "line_editor")
       terminal.await_asked_again_after("held as your next prompt:")
       terminal.type("n\r")
       terminal.await(/SETTLED/)
-      expect(terminal.verdicts).to eq([%w[tty deny]])
+      expect(terminal.verdicts).to eq([[surface, "deny"]])
     end
 
     # Type ahead while the first line dispatches, then let it park its call.
@@ -378,7 +378,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.await(/SETTLED/)
         terminal.await(/you> /)
 
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
         expect(terminal.dispatched).to eq(["run the tests", "yes please"])
       end
     end
@@ -415,7 +415,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
 
         split_line_answered_by("n")
 
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
         expect(terminal.dispatched).to eq(["run the tests", "Say yes"])
       end
 
@@ -430,7 +430,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
 
         split_line_answered_by("n")
 
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
         expect(terminal.dispatched).to eq(["run the tests", "Say yes"])
       end
     end
@@ -515,7 +515,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
           terminal.await(/held as your next prompt: yes/)
 
           expect(terminal.verdicts).to be_empty
-          expect_denied_by_the_next_n
+          expect_denied_by_the_next_n(surface: "slash_command")
         end
       end
     end
@@ -548,7 +548,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.type("n\r")
         terminal.await(/SETTLED/)
 
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
         expect(terminal.screen).not_to include("held as your next prompt")
       end
     end
@@ -602,7 +602,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         expect(arrival).to be < terminal.screen.rindex("approve bash(")
         terminal.type("n\r")
         terminal.await(/SETTLED/)
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
       end
 
       context "when its queue timeout expires while human> is still open" do
@@ -716,10 +716,10 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.await(PlainChatPromptGuards::APPROVAL)
 
         terminal.type("n\r")
-        terminal.wait_for(what: "the denial") { terminal.verdicts == [%w[tty deny]] }
+        terminal.wait_for(what: "the denial") { terminal.verdicts == [%w[line_editor deny]] }
         terminal.wait_for(what: "you> after the answer") { terminal.text.split("approve bash(").last.include?("you> ") }
 
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
         expect(terminal.dispatched).to be_empty
       end
 
@@ -759,7 +759,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
           terminal.text[terminal.text.rindex("rm -rf build2")..].include?("you> ")
         end
 
-        expect(terminal.verdicts).to eq([%w[tty deny], %w[tty approve]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny], %w[line_editor approve]])
         expect(terminal.dispatched).to be_empty
       end
     end
@@ -802,10 +802,10 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         expect(terminal.text).not_to include("held as your next prompt")
 
         terminal.type("n\r")
-        terminal.wait_for(what: "the denial") { terminal.verdicts == [%w[tty deny]] }
+        terminal.wait_for(what: "the denial") { terminal.verdicts == [%w[line_editor deny]] }
         terminal.await(/you> /)
 
-        expect([terminal.verdicts, terminal.dispatched]).to eq([[%w[tty deny]], []])
+        expect([terminal.verdicts, terminal.dispatched]).to eq([[%w[line_editor deny]], []])
       end
     end
 
@@ -828,9 +828,9 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.type("n\r")
         terminal.wait_for(what: "the n dispatched as a line") { terminal.dispatched.size == 2 }
 
-        expect(terminal.verdicts).to eq([%w[tty approve]])
+        expect(terminal.verdicts).to eq([%w[line_editor approve]])
         expect(arrivals.size).to eq(1)
-        expect(terminal.text).to include("-- decided by tty: approved")
+        expect(terminal.text).to include("-- decided by line_editor: approved")
         expect(terminal.text).not_to include("bash: denied")
         expect(terminal.dispatched).to eq(["/approve", "n"])
       end
@@ -854,10 +854,10 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         end
         after_cancel = terminal.text[terminal.text.rindex("closing in")..]
         terminal.type("n\r")
-        terminal.wait_for(what: "the denial") { terminal.verdicts == [%w[tty deny]] }
+        terminal.wait_for(what: "the denial") { terminal.verdicts == [%w[line_editor deny]] }
 
         expect(after_cancel).to include("approve bash(")
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
         expect(terminal.exited?).to be(false)
       end
 
@@ -981,7 +981,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.type("y\r")
         terminal.await(/SETTLED/)
 
-        expect(terminal.verdicts).to eq([%w[tty approve]])
+        expect(terminal.verdicts).to eq([%w[slash_command approve]])
         expect(terminal.screen).not_to include("held as your next prompt: /approve")
       end
 
@@ -994,7 +994,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.type("n\r")
         terminal.await(/SETTLED/)
 
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[slash_command deny]])
       end
     end
   end

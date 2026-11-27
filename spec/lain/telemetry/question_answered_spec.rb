@@ -23,9 +23,16 @@ RSpec.describe Lain::Telemetry::QuestionAnswered do
     expect(record.to_journal).not_to have_key("answered_by")
   end
 
+  it "journals the surface that answered by its family name, and leaves it out when none was named" do
+    typed = described_class.new(question: "q?", answer: "a", answered_by: "human", surface: "input_pane")
+
+    expect(typed.to_journal).to include("surface" => "input_pane")
+    expect(record.to_journal).not_to have_key("surface")
+  end
+
   it "is deeply frozen, built from mutable strings" do
     mutable = described_class.new(question: +"q?", answer: +"a", requester: +"r", epic_slug: +"s",
-                                  answered_by: +"remote:pixel")
+                                  answered_by: +"remote:pixel", surface: +"remote")
 
     expect(mutable).to be_deeply_frozen
   end

@@ -189,6 +189,30 @@ RSpec.describe Lain::Frontend::Intake do
       expect(rail.take_held).to eq("yes please")
     end
 
+    it "hands the answer back carrying the producer of the line that gave it" do
+      answer = Sync do |task|
+        task.async do
+          pumped_until(task) { rail.published.generation == 1 }
+          rail << described_class::Line.new(text: "n", generation: 1, producer: described_class::INPUT_PANE)
+        end
+        rail.read(:approval, "[y/N] ")
+      end
+
+      expect([answer, answer.producer]).to eq(%w[n input_pane])
+    end
+
+    it "names the in-process line editor for a line that came from nowhere in particular" do
+      answer = Sync do |task|
+        task.async do
+          pumped_until(task) { rail.published.generation == 1 }
+          rail << line("n", 1)
+        end
+        rail.read(:approval, "[y/N] ")
+      end
+
+      expect(answer.producer).to eq("line_editor")
+    end
+
     it "asks again at once for a word typed at an answer's prompt, holding nothing to drop" do
       asked = Class.new(String) { def takes?(line) = line == "n" }.new("[y/N] ")
       Sync do |task|

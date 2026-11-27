@@ -12,12 +12,15 @@ module Lain
     #   @return [String, nil] the epic the asker works under
     # @!attribute [r] answered_by
     #   @return [String, nil] the surface that answered, named as a gate decision names it; nil for the desk's own
-    QuestionAnswered = Data.define(:question, :answer, :requester, :epic_slug, :answered_by) do
+    # @!attribute [r] surface
+    #   @return [String, nil] the entry point that answered by its family name, such as `input_pane` or `remote`
+    QuestionAnswered = Data.define(:question, :answer, :requester, :epic_slug, :answered_by, :surface) do
       include Journalable
 
-      def initialize(question:, answer:, requester: nil, epic_slug: nil, answered_by: nil)
+      def initialize(question:, answer:, requester: nil, epic_slug: nil, answered_by: nil, surface: nil)
         super(question: -question.to_s, answer: -answer.to_s, requester: requester&.then { -_1.to_s },
-              epic_slug: epic_slug&.then { -_1.to_s }, answered_by: answered_by&.then { -_1.to_s })
+              epic_slug: epic_slug&.then { -_1.to_s }, answered_by: answered_by&.then { -_1.to_s },
+              surface: surface&.then { -_1.to_s })
       end
 
       def to_journal = super.compact

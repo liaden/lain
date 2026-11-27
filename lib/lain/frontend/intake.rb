@@ -81,7 +81,11 @@ module Lain
       module NoParts
         def self.frame = {}
       end
-      Line = Data.define(:text, :generation)
+      # The names a line's producer signs an approval with, so a journal tells the pane from the editor.
+      LINE_EDITOR = "line_editor"
+      INPUT_PANE = "input_pane"
+
+      Line = Data.define(:text, :generation, :producer)
       Signal = Data.define(:name)
       Eof = Data.define
 
@@ -529,7 +533,7 @@ module Lain
         return text.is_a?(Offer) ? Heard.new(text: OFFER_ENDED) : STILL_DRAWN if value.equal?(OFFER_ENDED)
         return Heard.new(text: nil) if value.is_a?(Eof)
         return value.generation == prompt.generation ? STEPPED_ASIDE : STILL_DRAWN if value.is_a?(Preempt)
-        return Heard.new(text: value.text) if answers?(prompt, text, value)
+        return Heard.new(text: value.answer) if answers?(prompt, text, value)
 
         unless placed?(value.text, CLI::HumanNotes::Null)
           refused(text, value.text, answering: prompt.answer? && value.generation == prompt.generation)
@@ -673,9 +677,24 @@ module Lain
         end
       end
 
-      # What was typed, and the generation of the prompt drawn when typing began.
+      # What was typed, the generation of the prompt drawn when typing began, and which producer sent it.
       class Line
-        def initialize(text:, generation:) = super(text: String.new(text).freeze, generation:)
+        def initialize(text:, generation:, producer: LINE_EDITOR)
+          super(text: String.new(text).freeze, generation:, producer:)
+        end
+
+        def answer = Typed.new(text, producer:)
+      end
+
+      # An answer that remembers which producer typed it, so a reader that signs a decision need not be told twice.
+      class Typed < String
+        attr_reader :producer
+
+        def initialize(text, producer:)
+          super(text)
+          @producer = producer
+          freeze
+        end
       end
 
       # A {CLI::Shutdown} input, by name.

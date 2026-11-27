@@ -14,7 +14,7 @@ RSpec.describe Lain::CLI::Command::Approve do
   let(:asked) { [] }
   # The drain UX is Frontend::ApprovalPolicy's own prompt loop, its reader
   # scripted the way the Repl scripts it over the conductor -- so decisions are
-  # signed with its "tty" surface, not a name this command invents.
+  # signed with the surface this command names, not the reader's own.
   let(:prompt) do
     Lain::Frontend::ApprovalPolicy.new(reader: lambda { |question|
       asked << question
@@ -47,7 +47,7 @@ RSpec.describe Lain::CLI::Command::Approve do
 
     it "refuses when every pending is already decided" do
       done = pending
-      done.approve(surface: "tty")
+      done.approve(surface: "slash_command")
 
       expect(approve.refusal(env_over([done]))).to eq("no pending approvals")
     end
@@ -69,11 +69,11 @@ RSpec.describe Lain::CLI::Command::Approve do
       expect(asked[1]).to include("edit_file")
     end
 
-    it "decides each pending as answered, signed tty" do
+    it "decides each pending as answered, signed slash_command whoever typed the line" do
       approve.call("", env_over(parked))
 
       expect(parked.map(&:decision)).to eq(%i[approve deny approve])
-      expect(parked.map(&:surface)).to eq(%w[tty tty tty])
+      expect(parked.map(&:surface)).to eq(%w[slash_command slash_command slash_command])
     end
 
     it "returns the decisions as rendered text, never printing" do
@@ -111,6 +111,23 @@ RSpec.describe Lain::CLI::Command::Approve do
     text = described_class.new(prompt: race_prompt).call("", env_over([racy]))
 
     expect(text).to include("bash: denied (timeout)")
+  end
+
+  describe "the line for a call" do
+    def outcome_for(surface)
+      decided = pending("bash")
+      decided.approve(surface:)
+      described_class.outcome_line(decided)
+    end
+
+    it "names a watch prompt's surface, since that is not this command's answer" do
+      expect([outcome_for("line_editor"), outcome_for("input_pane")])
+        .to eq(["bash: approved (line_editor)", "bash: approved (input_pane)"])
+    end
+
+    it "leaves out slash_command, which is this command's own" do
+      expect(outcome_for("slash_command")).to eq("bash: approved")
+    end
   end
 
   it "renders an honest empty drain when nothing is parked" do

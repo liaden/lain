@@ -1456,7 +1456,7 @@ RSpec.describe Lain::CLI::Repl do
         goal_off_at_the_drawn_prompt
 
         expect(answered_n).to be_empty
-        expect(terminal.verdicts).to eq([%w[tty deny]])
+        expect(terminal.verdicts).to eq([%w[line_editor deny]])
         expect(terminal.iterations).to eq(2)
         expect(terminal.dispatched.last).to eq("/goal off")
       end
@@ -1468,7 +1468,7 @@ RSpec.describe Lain::CLI::Repl do
           goal_off_at_the_drawn_prompt
 
           expect(answered_n).to be_empty
-          expect(terminal.verdicts).to eq([%w[tty deny]])
+          expect(terminal.verdicts).to eq([%w[line_editor deny]])
           expect(terminal.iterations).to eq(2)
         end
       end

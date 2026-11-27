@@ -35,7 +35,7 @@ RSpec.describe Lain::CLI::Command::Deny do
 
     it "refuses with nothing undecided, and has no refusal while a call is parked" do
       done = pending
-      done.approve(surface: "tty")
+      done.approve(surface: "slash_command")
 
       expect([deny.refusal(env_over([done])), deny.refusal(env_over([pending]))]).to eq(["no pending approvals", nil])
     end
@@ -48,7 +48,7 @@ RSpec.describe Lain::CLI::Command::Deny do
       said = deny.call("use lain epic status", env_over([parked]))
 
       expect([parked.decision, parked.reason, parked.surface, parked.human?, asked, said])
-        .to eq([:deny, "use lain epic status", "tty", true, [], 'bash({"command" => "ls"}): denied'])
+        .to eq([:deny, "use lain epic status", "slash_command", true, [], 'bash({"command" => "ls"}): denied'])
     end
 
     # It denies whichever call is undecided as it runs, which fails closed; the line says which one that was.
@@ -116,6 +116,14 @@ RSpec.describe Lain::CLI::Command::Deny do
 
       expect([said, parked.map(&:reason)])
         .to eq([%(bash({"command" => "ls"}): denied (timeout)\nedit_file({}): denied (tty_fault)), [nil, nil, nil]])
+    end
+
+    it "signs a call it asked about slash_command, as it signs one it denied outright" do
+      answers.push("y", "n")
+
+      deny.call("wrong tree", env_over(parked))
+
+      expect(parked.first(2).map(&:surface)).to eq(%w[slash_command slash_command])
     end
 
     it "keeps a reason the human typed at the prompt over the one /deny was given" do

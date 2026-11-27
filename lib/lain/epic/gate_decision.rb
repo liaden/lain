@@ -3,13 +3,14 @@
 module Lain
   module Epic
     GateDecision = Data.define(:artifact_digest, :epic_slug, :stage, :verdict, :answered_by, :policy,
-                               :latency, :evidence_digest, :issue_id, :criteria_digest, :admitted) do
+                               :latency, :evidence_digest, :issue_id, :criteria_digest, :admitted, :surface) do
       include Telemetry::Journalable
 
       # `reason` fills in a note the verdict does not carry: a policy's
       # rationale, forwarded by a caller that is not the one answering.
       def initialize(artifact_digest:, epic_slug:, stage:, verdict:, answered_by:, policy:, latency:,
-                     evidence_digest: nil, reason: nil, issue_id: nil, criteria_digest: nil, admitted: nil)
+                     evidence_digest: nil, reason: nil, issue_id: nil, criteria_digest: nil, admitted: nil,
+                     surface: nil)
         # Stringified BEFORE the guard, so `presence:` judges the bytes that
         # actually get journaled: a stage object whose `#to_s` is blank passes a
         # presence check on the raw object and then writes an empty partition
@@ -27,7 +28,8 @@ module Lain
         super(artifact_digest: artifact_digest.dup.freeze, epic_slug:, stage:, verdict:, answered_by:, policy:,
               latency: latency.to_f, evidence_digest: frozen(evidence_digest),
               issue_id:, criteria_digest: frozen(criteria_digest),
-              admitted: (admitted || GateDecision.admitted_in(verdict)).map { -_1.to_s }.freeze)
+              admitted: (admitted || GateDecision.admitted_in(verdict)).map { -_1.to_s }.freeze,
+              surface: surface&.then { interned(_1) })
       end
 
       # @return [String, nil] the verdict's note
@@ -40,11 +42,12 @@ module Lain
       def deferred? = GateDecision.deferred?(verdict)
 
       # @return [Hash{String=>Object}] the verdict as its word, its note as `reason`
-      # `admitted` only when it admits something: absent and empty read alike, and every other decision keeps
-      # the shape it always had.
+      # `admitted` only when it admits something and `surface` only when named: absent and empty read alike, and
+      # every other decision keeps the shape it always had.
       def to_journal
         journal = super.merge("verdict" => GateDecision.word(verdict), "reason" => reason)
-        admitted.empty? ? journal.except("admitted") : journal
+        journal = journal.except("admitted") if admitted.empty?
+        surface ? journal : journal.except("surface")
       end
 
       private

@@ -48,14 +48,16 @@ module Lain
         def undecided(env) = env.approvals.each.reject(&:decided?)
 
         def denied(pending, verdict)
-          pending.decide(verdict, surface: Frontend::ApprovalPolicy::SURFACE, authority: :human)
+          pending.decide(verdict, surface: Approve::SURFACE, authority: :human)
           [pending]
         end
 
         # Only a deny this walk's own prompt made ends it: a call another
         # surface decided meanwhile is not the one the human chose.
         def chosen(undecided, reason)
-          asked = undecided.lazy.map { |pending| [pending, pending.offering(reason) { @prompt.decide(pending) }] }
+          asked = undecided.lazy.map do |pending|
+            [pending, pending.offering(reason) { @prompt.decide(pending, surface: Approve::SURFACE) }]
+          end
           asked.slice_after { |pending, won| won && pending.decision == :deny }.first.map(&:first)
         end
 

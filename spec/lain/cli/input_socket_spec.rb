@@ -278,6 +278,24 @@ RSpec.describe Lain::CLI::InputSocket do
 
       expect(outcome).to eq([true, []])
     end
+
+    it "signs a call the pane's y answers at the watch prompt input_pane" do
+      policy = Lain::Frontend::ApprovalPolicy.new(output: StringIO.new, reader: lambda { |asked|
+        rail.read(:approval, asked)
+      })
+      Sync do |task|
+        socket.bind.start(task)
+        client = connect
+        deciding = task.async { policy.decide(pending) }
+        pumped_until(task, reason: "the approval asked") { rail.published.kind == :approval }
+        send_frame(client, { "v" => "line", "text" => "y", "generation" => rail.published.generation })
+        deciding.wait
+      ensure
+        socket.stop
+      end
+
+      expect(pending).to have_attributes(decision: :approve, surface: "input_pane")
+    end
   end
 
   describe "a pane that attaches after the prompt is set" do

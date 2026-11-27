@@ -1663,7 +1663,7 @@ RSpec.describe Lain::CLI::Switchboard do
     expect(switchboard(sensitivity: policy).sensitivity).to be(policy)
   end
 
-  it "hands /approve a tty-signing drain prompt whose reads route through the conductor" do
+  it "hands /approve a line_editor-signing drain prompt whose reads route through the conductor" do
     conductor = instance_double(Lain::CLI::Conductor)
     prompt = switchboard.surface_kwargs(conductor:).fetch(:approval_prompt)
     pending = Lain::Approval::Parked::Queue::Pending.new(
@@ -1674,7 +1674,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
     prompt.decide(pending)
 
-    expect(pending.surface).to eq("tty")
+    expect(pending.surface).to eq("line_editor")
     expect(pending).to be_approved
   end
 

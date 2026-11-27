@@ -6,12 +6,16 @@ module Lain
       # `/approve`: drains the parked approval queue inline -- each undecided
       # {Approval::Parked::Queue::Pending} is rendered for y/N in turn through the
       # injected prompt ({Frontend::ApprovalPolicy}, the SAME prompt loop the
-      # watch surface uses, so decisions are signed "tty" and fail closed on
+      # watch surface uses, so decisions are signed {SURFACE} and fail closed on
       # anything but an explicit yes). The prompt collaborator owns the
       # terminal question (its reader routes through the conductor); this
       # command only walks the queue and RETURNS the outcome as text.
       class Approve
         NOTHING_PENDING = "no pending approvals"
+
+        # The surface this command signs with, whichever terminal the line came from, since typing the command is
+        # what chose to answer.
+        SURFACE = "slash_command"
 
         # @param prompt [#decide] answers one pending y/N; injected so the
         #   wiring's conductor-routed reader -- not a bare gets -- owns stdin
@@ -41,7 +45,7 @@ module Lain
           undecided = undecided(env)
           return NOTHING_PENDING if undecided.empty?
 
-          undecided.each { |pending| @prompt.decide(pending) }
+          undecided.each { |pending| @prompt.decide(pending, surface: SURFACE) }
           undecided.map { |pending| Approve.outcome_line(pending) }.join("\n")
         end
 
@@ -53,8 +57,7 @@ module Lain
         # @param subject [String] how the line names the call
         # @return [String]
         def self.outcome_line(pending, subject = pending.tool)
-          surface = Frontend::ApprovalPolicy::SURFACE
-          "#{subject}: #{pending.verdict_face}#{" (#{pending.surface})" unless pending.surface == surface}"
+          "#{subject}: #{pending.verdict_face}#{" (#{pending.surface})" unless pending.surface == SURFACE}"
         end
 
         private
