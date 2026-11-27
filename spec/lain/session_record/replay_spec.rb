@@ -325,7 +325,8 @@ RSpec.describe Lain::SessionRecord::Replay do
       before { File.write(path, "line 1\nline 2\ntoken: #{token}\n") }
 
       def guard(queue)
-        Lain::Middleware::RedactSecretReads.new(ledger: Lain::Sensitivity::Ledger.new, queue:, journal:)
+        Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                                ledger: Lain::Sensitivity::Ledger.new, queue:, journal:)
       end
 
       def through(guard, name, input, tool, session)

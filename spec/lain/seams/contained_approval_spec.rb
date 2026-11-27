@@ -413,7 +413,8 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
 
     it "masks the value it read before the model sees it" do
       box, exec = contained_where_possible(workspace: true)
-      redact = Lain::Middleware::RedactSecretReads.new(ledger: Lain::Sensitivity::Ledger.new, related: policy,
+      redact = Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                                       ledger: Lain::Sensitivity::Ledger.new, related: policy,
                                                        queue: Lain::Middleware::RedactSecretReads::Unqueued)
 
       _, result = answered("secrets\n", exec:, containment: box.containment, command: "cat .env", outer: [redact])

@@ -193,8 +193,9 @@ module Lain
       #   {Sensitivity::Secrets::Source#for_reads} set
       # @param file_facts [FileFacts::Live, FileFacts::Recorded] what tells a searched directory from a
       #   file, from {Sensitivity::Policy#file_facts}
+      # @param identity [Sensitivity::Secrets::Identity] whose account name is aliased inside a command's output
       # @raise [ArgumentError] on a nil ledger or queue
-      def initialize(ledger:, queue:, journal: Channel::Null.instance, requester: nil, related: Unrelated,
+      def initialize(ledger:, queue:, identity:, journal: Channel::Null.instance, requester: nil, related: Unrelated,
                      secrets: ::Lain::Sensitivity::Secrets::Source::DEFAULT, file_facts: FileFacts::LIVE)
         # A missing KEYWORD is Ruby's error; a nil VALUE is not, and nil is
         # exactly what `Switchboard#approvals` carries in an unattended run -- so
@@ -210,6 +211,7 @@ module Lain
         @related = related
         @secrets = secrets
         @file_facts = file_facts
+        @identity = identity
         # Kept apart from the ledger's declines because a row mask is not a ruling: a
         # file masked in a search must still park on its next `read_file`. Two
         # parallel searches can both journal the same mask, the race
@@ -256,10 +258,20 @@ module Lain
         carried = downstream(scan ? env.merge(output_scan: scan) : env, &app)
         return carried unless SCANNED_TOOLS.any? { _1.include?(effect.name) }
 
-        holding(guarded(carried, effect, scan), carried)
+        named_within_words(effect, holding(guarded(carried, effect, scan), carried))
       end
 
       private
+
+      # Command output is never edited back into a file, so the account name can be hidden inside a longer word
+      # here; a file read keeps whole-word matching and only the egress guard aliases it.
+      def named_within_words(effect, carried)
+        result = carried.fetch(:result)
+        return carried unless COMMAND_TOOLS.include?(effect.name) && result.content.is_a?(String)
+
+        aliased = @identity.alias_within_words(result.content)
+        aliased.equal?(result.content) ? carried : carried.merge(result: result.with(content: aliased))
+      end
 
       # `Async::Stop` is deliberately NOT rescued: it is not a StandardError, and
       # a stopped requester must keep unwinding. {#settle}'s `ensure` is what

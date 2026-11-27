@@ -311,7 +311,8 @@ RSpec.describe Lain::Middleware::WithholdAutomaticOutput do
                                              history: Lain::Sensitivity::HistoryLiterals::Null)
     end
     let(:redact) do
-      Lain::Middleware::RedactSecretReads.new(ledger: Lain::Sensitivity::Ledger.new, related: policy, secrets:,
+      Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                              ledger: Lain::Sensitivity::Ledger.new, related: policy, secrets:,
                                               queue: Lain::Middleware::RedactSecretReads::Unqueued)
     end
     let(:session) { Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @tmp, env: {})) }

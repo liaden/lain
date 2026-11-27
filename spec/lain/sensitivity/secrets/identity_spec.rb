@@ -26,6 +26,54 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
     expect(identity.alias("Palace and alicex")).to eq("Palace and alicex")
   end
 
+  describe "#alias_within_words" do
+    it "aliases the account name inside a longer word" do
+      expect(identity.alias_within_words("svc-alice-7 and malice")).to eq("svc-<lain:user>-7 and m<lain:user>")
+    end
+
+    it "returns the same object for text without the name" do
+      text = +"nothing to hide"
+
+      expect(identity.alias_within_words(text)).to equal(text)
+    end
+
+    it "leaves the host, the git author and a placeholder alone" do
+      text = "Alice Liddell wonderland <lain:user>"
+
+      expect(identity.alias_within_words(text)).to eq(text)
+    end
+
+    it "does not break a placeholder a short name spells part of" do
+      clash = described_class.current(env: { "HOME" => "/h", "USER" => "lain" }, git: ->(_) {}, hostname: "x")
+
+      expect(clash.alias_within_words("<lain:user> and plain")).to eq("<lain:user> and p<lain:user>")
+    end
+
+    it "leaves a short name inside an ordinary word alone" do
+      tom = described_class.current(env: { "HOME" => "/h", "USER" => "tom" }, git: ->(_) {}, hostname: "x")
+
+      expect(tom.alias_within_words("atomic")).to eq("atomic")
+    end
+
+    it "still aliases a short name as a whole word" do
+      tom = described_class.current(env: { "HOME" => "/h", "USER" => "tom" }, git: ->(_) {}, hostname: "x")
+
+      expect(tom.alias("hi tom, atomic")).to eq("hi <lain:user>, atomic")
+    end
+
+    it "aliases a name of exactly the floor inside a word" do
+      mary = described_class.current(env: { "HOME" => "/h", "USER" => "mary" }, git: ->(_) {}, hostname: "x")
+
+      expect(mary.alias_within_words("xmaryx")).to eq("x<lain:user>x")
+    end
+
+    it "does nothing without an account name" do
+      bare = described_class.current(env: { "HOME" => "", "USER" => "" }, git: ->(_) {}, hostname: "")
+
+      expect(bare.alias_within_words("alice")).to eq("alice")
+    end
+  end
+
   it "skips a value the box does not have" do
     bare = described_class.current(env: { "HOME" => " ", "USER" => "" }, git: ->(_) { "" }, hostname: "")
 

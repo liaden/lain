@@ -811,7 +811,7 @@ module Lain
         { ledger: inputs.ledger,
           queue: inputs.approvals || Middleware::RedactSecretReads::Unqueued,
           journal: chronicle.instrumentation.journal, related: inputs.sensitivity,
-          secrets: inputs.secrets, file_facts: inputs.sensitivity.file_facts }
+          secrets: inputs.secrets, file_facts: inputs.sensitivity.file_facts, identity: inputs.identity }
       end
 
       # The journal is READ off the chronicle's {Agent::Instrumentation}, whose

@@ -984,7 +984,8 @@ RSpec.describe Lain::SessionRecord::Replay do
         index = Lain::Memory::Index.empty.write(
           Lain::Memory::Item.new(id: "db-creds", description: "d", body: "DB_PASSWORD=hunter2pass\n")
         )
-        reader = Lain::Middleware::RedactSecretReads.new(ledger: Lain::Sensitivity::Ledger.new, journal:,
+        reader = Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                                         ledger: Lain::Sensitivity::Ledger.new, journal:,
                                                          queue: Lain::Middleware::RedactSecretReads::Unqueued.instance)
         read = Lain::Effect::ToolCall.new(tool_use_id: "tu_r", name: "memory_read", input: { "id" => "db-creds" })
         reader.call({ effect: read, context: Lain::Session.new(journal:) }) do |inner|

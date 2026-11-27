@@ -159,7 +159,8 @@ RSpec.describe "the call id on a call's journal records", :seam do
     end
 
     it "stamps the deferral, written from the surface's fiber, with the read's call id" do
-      boundary = Lain::Middleware::RedactSecretReads.new(ledger: Lain::Sensitivity::Ledger.new, queue:, journal:)
+      boundary = Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                                         ledger: Lain::Sensitivity::Ledger.new, queue:, journal:)
       toolset = Lain::Toolset.new([Lain::Tools::ReadFile.new])
       runner = Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Live.new, toolset:, display: journal,
                                            middleware: Lain::Middleware::Stack.new([boundary]))

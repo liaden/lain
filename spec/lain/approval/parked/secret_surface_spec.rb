@@ -654,7 +654,8 @@ RSpec.describe Lain::Approval::Parked::SecretSurface do
     let(:released) { [] }
     let(:queue) { Lain::Approval::Parked::Queue.new(journal:, timeout: 0.2) }
     let(:boundary) do
-      Lain::Middleware::RedactSecretReads.new(ledger: Lain::Sensitivity::Ledger.new, queue:, journal: released)
+      Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                              ledger: Lain::Sensitivity::Ledger.new, queue:, journal: released)
     end
     let(:session) { Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @dir, env: {})) }
 

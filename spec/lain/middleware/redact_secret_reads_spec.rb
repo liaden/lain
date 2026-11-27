@@ -58,7 +58,9 @@ end
 # it would go green while production stayed broken, which is exactly the shape
 # this chunk keeps finding.
 RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
-  subject(:middleware) { described_class.new(ledger:, queue:, journal:) }
+  subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:) }
+
+  let(:identity) { Lain::Sensitivity::Secrets::Identity.new(pairs: []) }
 
   # Literal, never sliced from the detector's own tables: a fixture built out of
   # the constant it is meant to pin cannot fail when that constant is wrong.
@@ -289,7 +291,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     def child_stack(requester)
-      Lain::Middleware::Stack.new([described_class.new(ledger:, queue:, journal:, requester:)])
+      Lain::Middleware::Stack.new([described_class.new(identity:, ledger:, queue:, journal:, requester:)])
     end
 
     def read_as(requester)
@@ -407,7 +409,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     context "when a value lain knows is all it holds" do
-      subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:) }
+      subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, secrets:) }
 
       let(:secrets) do
         Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null)
@@ -710,7 +712,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "returns the released file and records the failure when the journal refuses the release" do
       path = write("notes.txt", one_secret)
       refusing = RedactSpecSupport::RefusingJournal.new(journal, refuses: Lain::Telemetry::ReadReleased)
-      subject_stack = Lain::Middleware::Stack.new([described_class.new(ledger:, queue:, journal: refusing)])
+      subject_stack = Lain::Middleware::Stack.new([described_class.new(identity:, ledger:, queue:, journal: refusing)])
 
       carried = Sync do |task|
         run = task.async { dispatch(effect(path), subject_stack:) }
@@ -781,7 +783,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   # the context, exactly as a child's gate does. A read guard that never named
   # the child left every child's release reading as the parent's own.
   describe "a release asked for a child" do
-    subject(:middleware) { described_class.new(ledger:, queue:, journal:, requester: "researcher") }
+    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, requester: "researcher") }
 
     it "names the child on the park, the decision and the release" do
       read(write("notes.txt", one_secret)) { |q| approve(q) }
@@ -964,7 +966,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
     it "records the mask when the surface raises out of the await" do
       path = write("notes.txt", "x = 1\n#{one_secret}")
-      raising = described_class.new(ledger:, queue: raising_queue, journal:)
+      raising = described_class.new(identity:, ledger:, queue: raising_queue, journal:)
 
       Sync { dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([raising])) }
 
@@ -998,7 +1000,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     # back -- passes every other example in this group and fails open here.
     it "records the mask when the call returns but the verdict cannot be read" do
       path = write("notes.txt", "x = 1\n#{one_secret}")
-      broken = described_class.new(ledger:, queue: RedactSpecSupport::BrokenVerdict.new, journal:)
+      broken = described_class.new(identity:, ledger:, queue: RedactSpecSupport::BrokenVerdict.new, journal:)
 
       Sync { dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([broken])) }
 
@@ -1009,7 +1011,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
     it "answers an error result rather than escaping into the ToolRunner" do
       path = write("notes.txt", one_secret)
-      raising = described_class.new(ledger:, queue: raising_queue, journal:)
+      raising = described_class.new(identity:, ledger:, queue: raising_queue, journal:)
 
       carried = Sync { dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([raising])) }
 
@@ -1023,7 +1025,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     # whose secrets it cannot vouch for.
     it "never hands back the unchecked bytes when it fails" do
       path = write("notes.txt", one_secret)
-      raising = described_class.new(ledger:, queue: raising_queue, journal:)
+      raising = described_class.new(identity:, ledger:, queue: raising_queue, journal:)
 
       carried = Sync { dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([raising])) }
 
@@ -1067,7 +1069,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "masks a child stack's read of the same file without a new prompt" do
       path = write("notes.txt", one_secret)
       read(path) { |q| q.dequeue.deny(surface: "spec") }
-      child = described_class.new(ledger:, queue:, journal:, requester: "kid")
+      child = described_class.new(identity:, ledger:, queue:, journal:, requester: "kid")
 
       content = dispatch(effect(path, tool_use_id: "tu_2"), subject_stack: Lain::Middleware::Stack.new([child]))
                 .fetch(:result).content
@@ -1164,7 +1166,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
         FileUtils.mkdir_p(File.dirname(made))
         File.write(made, one_secret)
       end
-      related = described_class.new(ledger:, queue:, journal:, related: classifier)
+      related = described_class.new(identity:, ledger:, queue:, journal:, related: classifier)
 
       content = dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([related])).fetch(:result).content
 
@@ -1190,7 +1192,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   # A real classifier over a real `sensitivity related:` table, with the
   # tmpdir as home, so the entry is written the way a config writes it.
   describe "a read under a related directory" do
-    subject(:middleware) { described_class.new(ledger:, queue:, journal:, related: classifier) }
+    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, related: classifier) }
 
     let(:classifier) do
       Lain::Sensitivity.new(home: dir, cwd: dir,
@@ -1274,7 +1276,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   # The policy the board wires, over a real classifier, so the checksums category
   # reaches the mask the way it does in a chat.
   describe "a lockfile the policy calls checksums" do
-    subject(:middleware) { described_class.new(ledger:, queue:, journal:, related: policy) }
+    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, related: policy) }
 
     let(:policy) { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: dir, cwd: dir)) }
     let(:aws_key) { "AKIAZ7QW3RT5YU8IOP2L" }
@@ -1519,11 +1521,11 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
   describe "its collaborators" do
     it "refuses to be built without a ledger, because a second ledger releases in silence" do
-      expect { described_class.new(queue:, journal:) }.to raise_error(ArgumentError, /ledger/)
+      expect { described_class.new(identity:, queue:, journal:) }.to raise_error(ArgumentError, /ledger/)
     end
 
     it "refuses to be built without a queue, so a forgotten one cannot become silent approval" do
-      expect { described_class.new(ledger:, journal:) }.to raise_error(ArgumentError, /queue/)
+      expect { described_class.new(identity:, ledger:, journal:) }.to raise_error(ArgumentError, /queue/)
     end
 
     # `nil` is not a missing keyword, and nil is exactly what
@@ -1531,18 +1533,18 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     # "no default means no silent approval" argument rests on nobody ever
     # passing the value the wiring actually holds.
     it "refuses a nil ledger, which a missing-keyword check never sees" do
-      expect { described_class.new(ledger: nil, queue:, journal:) }.to raise_error(ArgumentError, /ledger/)
+      expect { described_class.new(identity:, ledger: nil, queue:, journal:) }.to raise_error(ArgumentError, /ledger/)
     end
 
     it "refuses a nil queue for the same reason" do
-      expect { described_class.new(ledger:, queue: nil, journal:) }.to raise_error(ArgumentError, /queue/)
+      expect { described_class.new(identity:, ledger:, queue: nil, journal:) }.to raise_error(ArgumentError, /queue/)
     end
 
     # An unattended run wires no queue at all (Switchboard#approvals is nil), so
     # nobody can release a region, and the gate of the same run denies.
     it "masks the file under the unqueued stand-in an unattended run wires" do
       path = write("notes.txt", one_secret)
-      unqueued = described_class.new(ledger:, queue: described_class::Unqueued.instance, journal:)
+      unqueued = described_class.new(identity:, ledger:, queue: described_class::Unqueued.instance, journal:)
 
       content = Sync { dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([unqueued])) }
                 .fetch(:result).content
@@ -1554,7 +1556,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
     it "masks a second read under the stand-in for the same reason" do
       path = write("notes.txt", one_secret)
-      unqueued = described_class.new(ledger:, queue: described_class::Unqueued.instance, journal:)
+      unqueued = described_class.new(identity:, ledger:, queue: described_class::Unqueued.instance, journal:)
       read = -> { Sync { dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([unqueued])) } }
 
       read.call
@@ -1589,7 +1591,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
     describe "the file facts it tells a searched directory from a file by" do
       def masked_under(facts)
-        masking = described_class.new(ledger:, queue:, journal:, file_facts: facts)
+        masking = described_class.new(identity:, ledger:, queue:, journal:, file_facts: facts)
         context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/p", env: {}))
         effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_grep", name: "grep",
                                             input: { "pattern" => "ghp_", "path" => "config" })
@@ -1609,7 +1611,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
         allow(File).to receive(:file?).and_raise("live File.file?")
         facts = Lain::FileFacts::Recorded.new(places: ["/p", "/p/config"],
                                               landings: { "/p/config/odd:1/x.yml" => "/p/config/odd:1/x.yml" })
-        masking = described_class.new(ledger:, queue:, journal:, file_facts: facts)
+        masking = described_class.new(identity:, ledger:, queue:, journal:, file_facts: facts)
         context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/p", env: {}))
         effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_grep", name: "grep",
                                             input: { "pattern" => "ghp_", "path" => "config" })
@@ -1858,7 +1860,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     describe "under a related directory" do
-      subject(:middleware) { described_class.new(ledger:, queue:, journal:, related: classifier) }
+      subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, related: classifier) }
 
       let(:classifier) do
         Lain::Sensitivity.new(home: dir, cwd: dir,
@@ -1880,7 +1882,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   # A command's output has no file to key a release on, so its regions are
   # masked on every call, whoever approved it, and nothing parks.
   describe "a bash result" do
-    subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:) }
+    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, secrets:) }
 
     let(:secrets) { Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null) }
     let(:token) { "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5" }
@@ -1897,6 +1899,29 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       expect(result.content).to include("--- stdout ---\n<redacted:1>\n--- stderr ---\noops\n")
       expect(result.content).not_to include(token)
+    end
+
+    context "with an identity" do
+      subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:, identity:) }
+
+      let(:identity) do
+        Lain::Sensitivity::Secrets::Identity.current(env: { "HOME" => "/h", "USER" => "alice" }, git: ->(_) {},
+                                                     hostname: "wonder")
+      end
+
+      it "aliases the account name inside a longer word in the output" do
+        content = bash("echo svc_alice_7").content
+
+        expect(content).to include("svc_<lain:user>_7")
+        expect(content).not_to include("svc_alice_7")
+      end
+
+      it "leaves a read_file result's longer word intact" do
+        tool = ->(_input, _invocation) { Lain::Tool::Result.ok("svc_alice_7") }
+        call = Lain::Effect::ToolCall.new(tool_use_id: "tu_rf", name: "read_file", input: { "path" => "/x/a.txt" })
+
+        expect(Sync { dispatch(call, tool:) }.fetch(:result).content).to include("svc_alice_7")
+      end
     end
 
     # Scenario: the trailer names the release route
@@ -1966,7 +1991,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     describe "a value a gitignored sensitive file holds" do
-      subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:) }
+      subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, secrets:) }
 
       let(:secrets) { Lain::Sensitivity::Secrets::Source.new(child_env:, history:) }
 
@@ -2139,7 +2164,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   end
 
   describe "a value lain knows as a secret, read by read_file or grep" do
-    subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:) }
+    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, secrets:) }
 
     let(:secrets) { Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null) }
     let(:password) { "hunter2xyz" }
@@ -2487,7 +2512,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   end
 
   describe "a result a scan could not finish" do
-    subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:) }
+    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, secrets:) }
 
     let(:secrets) { Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null) }
     let(:child_env) { Lain::Exec::ChildEnv.new(env: {}) }
@@ -2553,7 +2578,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
     it "still returns the masked result when the journal refuses the record" do
       refusing = RedactSpecSupport::RefusingJournal.new(journal, refuses: Lain::Telemetry::OverMasked)
-      middleware = described_class.new(ledger:, queue:, journal: refusing, secrets:)
+      middleware = described_class.new(identity:, ledger:, queue:, journal: refusing, secrets:)
       call = Lain::Effect::ToolCall.new(tool_use_id: "tu_over", name: "bash", input: { "command" => "cat big" })
 
       result = Sync { dispatch(call, subject_stack: Lain::Middleware::Stack.new([middleware]), tool:) }.fetch(:result)
@@ -2740,7 +2765,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   end
 
   describe "a bash read the gate ruled on" do
-    subject(:middleware) { described_class.new(ledger:, queue:, journal:, file_facts:) }
+    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, file_facts:) }
 
     let(:file_facts) { Lain::FileFacts::LIVE }
     let(:config) { File.join(dir, ".lain", "config.rb") }

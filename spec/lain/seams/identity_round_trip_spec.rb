@@ -140,6 +140,16 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
     expect(File.read(path)).to eq("notes live in #{@home}/notes\nlevel 2\n")
   end
 
+  it "sends a read file's account name inside a longer word intact" do
+    path = File.join(@root, "svc.txt")
+    File.write(path, "svc_alice_7\n")
+    replies
+
+    send_text(dispatch("read_file", { "path" => path }).content, requester: :agent)
+
+    expect(JSON.parse(sent.sole).fetch("messages").first.fetch("content")).to include("svc_alice_7")
+  end
+
   # Ordinary text holds bare tags like these, which must never turn into the box's values.
   it "writes a file holding bare <host> and <user> tags back unchanged" do
     path = File.join(@root, "site.xml")

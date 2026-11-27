@@ -724,6 +724,7 @@ RSpec.describe Lain::Tools::Bash do
         queue = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new), timeout: 0.1)
         stack = Lain::Middleware::Stack.new([
                                               Lain::Middleware::RedactSecretReads.new(
+                                                identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
                                                 ledger: Lain::Sensitivity::Ledger.new, queue:, journal: []
                                               )
                                             ])

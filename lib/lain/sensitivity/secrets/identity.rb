@@ -6,14 +6,14 @@ require "socket"
 module Lain
   class Sensitivity
     module Secrets
-      Identity = Data.define(:pairs, :aliasing, :restoring) do
+      Identity = Data.define(:pairs, :aliasing, :restoring, :within) do
         # @param env [#[]] where HOME and USER are read
         # @param git [#call] answers a `git config` key with its value or nil
         # @param hostname [String]
         # @return [Identity]
         def self.current(env: ENV, git: method(:git_config), hostname: Socket.gethostname)
           git_keys = { "user.name" => "<lain:git-author>", "user.email" => "<lain:git-email>" }
-          known = [[env["HOME"], "/home/<lain:user>"], [env["USER"], "<lain:user>"], [hostname, "<lain:host>"]]
+          known = [[env["HOME"], "/home/<lain:user>"], [env["USER"], Identity::ACCOUNT], [hostname, "<lain:host>"]]
           known += git_keys.map { |key, placeholder| [asked(git, key), placeholder] }
           new(pairs: ordered(known.map { |real, placeholder| [real.to_s.strip, placeholder] }))
         end
@@ -42,6 +42,19 @@ module Lain
                .map(&:first).uniq(&:first)
         end
 
+        # The account name alone, matched anywhere. Every placeholder maps to
+        # itself in the same pass, so a name a placeholder spells part of (an
+        # account called `lain`) never rescans one.
+        def self.within(pairs)
+          account = pairs.find { _1.last == Identity::ACCOUNT }&.first
+          return Identity::Swap.over({}, boundary: false) unless account && account.length >= Identity::WITHIN_FLOOR
+
+          held = pairs.flat_map { _1.last.scan(/<lain:[\w-]+>/) }.uniq.to_h { [_1, _1] }
+          table = Ractor.make_shareable({ account => Identity::ACCOUNT }.merge(held))
+          names = table.keys.sort_by { -_1.length }.map { Regexp.escape(_1) }.join("|")
+          Identity::Swap.new(pattern: Ractor.make_shareable(/#{names}/), table:)
+        end
+
         private_class_method :asked, :git_config, :ordered
 
         # Both patterns are compiled here, once: building one per string cost
@@ -49,7 +62,8 @@ module Lain
         def initialize(pairs:, **)
           shared = Ractor.make_shareable(pairs.map { |pair| pair.map(&:-@) })
           super(pairs: shared, aliasing: Identity::Swap.over(shared.to_h, boundary: true),
-                restoring: Identity::Swap.over(shared.to_h(&:reverse), boundary: false))
+                restoring: Identity::Swap.over(shared.to_h(&:reverse), boundary: false),
+                within: Identity.within(shared))
         end
 
         # @param text [String]
@@ -59,6 +73,13 @@ module Lain
         # @param text [String]
         # @return [String] placeholders as the real values
         def restore(text) = restoring.call(text)
+
+        # For command output and logs only: a file the model may edit must keep
+        # whole-word matching, or an edit would write the placeholder into it.
+        #
+        # @param text [String]
+        # @return [String] the account name as its placeholder wherever it occurs, inside a longer word too
+        def alias_within_words(text) = within.call(text)
       end
 
       # The values that name the person and the box, each paired with a
@@ -76,8 +97,13 @@ module Lain
       #   @return [Identity::Swap] real values to placeholders, whole words only
       # @!attribute [r] restoring
       #   @return [Identity::Swap] placeholders to real values
+      # @!attribute [r] within
+      #   @return [Identity::Swap] the account name anywhere in a string
       class Identity
         SESSION = Concurrent::Map.new
+        ACCOUNT = "<lain:user>"
+        # A short name inside a longer word is noise, not identity.
+        WITHIN_FLOOR = 4
 
         # A word boundary, or a literal escape sequence such as `\n` written
         # out inside a string leaf holding JSON or source text, whose letter

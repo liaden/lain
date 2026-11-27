@@ -412,7 +412,8 @@ RSpec.describe Lain::Tools::GitShow, :seam do
       ledger = Lain::Sensitivity::Ledger.new
       working = Lain::Sensitivity::Regions.detect(File.read(path), checksums: false)
       ledger.release(path, working, authority: :human)
-      redact = Lain::Middleware::RedactSecretReads.new(ledger:, queue: Lain::Middleware::RedactSecretReads::Unqueued)
+      redact = Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                                       ledger:, queue: Lain::Middleware::RedactSecretReads::Unqueued)
 
       older = call("git_show", { "ref" => "main", "path" => "settings.txt" })
       shown = through(Lain::Middleware::Stack.new([redact]), older, with: tool)
@@ -428,7 +429,8 @@ RSpec.describe Lain::Tools::GitShow, :seam do
       File.write(near, "API_KEY=#{api_key}\n")
       ledger = Lain::Sensitivity::Ledger.new
       ledger.release(near, Lain::Sensitivity::Regions.detect(File.read(near), checksums: false), authority: :human)
-      redact = Lain::Middleware::RedactSecretReads.new(ledger:, queue: Lain::Middleware::RedactSecretReads::Unqueued)
+      redact = Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                                       ledger:, queue: Lain::Middleware::RedactSecretReads::Unqueued)
 
       shown = through(Lain::Middleware::Stack.new([redact]),
                       call("git_show", { "ref" => "main", "path" => "settings.txt" }), with: tool)
@@ -442,7 +444,8 @@ RSpec.describe Lain::Tools::GitShow, :seam do
       git("rm", "-q", "settings.txt")
       git("commit", "-q", "-m", "drop settings")
       File.write(File.join(repo, "copy.txt"), secret)
-      redact = Lain::Middleware::RedactSecretReads.new(ledger: Lain::Sensitivity::Ledger.new,
+      redact = Lain::Middleware::RedactSecretReads.new(identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []),
+                                                       ledger: Lain::Sensitivity::Ledger.new,
                                                        queue: Lain::Middleware::RedactSecretReads::Unqueued)
       stack = Lain::Middleware::Stack.new([redact])
 
