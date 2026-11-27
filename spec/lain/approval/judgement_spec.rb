@@ -285,6 +285,28 @@ RSpec.describe Lain::Approval::Judgement, :seam do
       expect(judged("git log -p", masks: masking, env: { "GIT_TRACE_SETUP" => "1" }).reason).to eq(:git_store)
     end
 
+    it "asks git with lain's own git variables deleted and the call's config pair kept" do
+      seen = []
+      allow(Lain::Isolation::WalkedCheckout).to receive(:of).and_wrap_original do |original, *args|
+        original.call(*args).tap do |checkout|
+          allow(checkout).to receive(:run).and_wrap_original do |run, *argv, **options|
+            seen << options[:env]
+            run.call(*argv, **options)
+          end
+        end
+      end
+      held = { "GIT_DIR" => File.join(@base, "x"), "GIT_INDEX_FILE" => File.join(@base, "i") }
+      held.each { |name, value| ENV[name] = value }
+      begin
+        judged("git log -p", masks: masking, env: { "GIT_CONFIG_GLOBAL" => "/dev/null" })
+      ensure
+        held.each_key { ENV.delete(_1) }
+      end
+
+      expect(seen).not_to be_empty
+      expect(seen).to all(include("GIT_DIR" => nil, "GIT_INDEX_FILE" => nil, "GIT_CONFIG_GLOBAL" => "/dev/null"))
+    end
+
     it "still weighs a read whose environment names only an editor, a pager, an identity or the config pair" do
       harmless = { "GIT_EDITOR" => "true", "GIT_PAGER" => "cat", "GIT_AUTHOR_NAME" => "x", "GIT_OPTIONAL_LOCKS" => "0",
                    "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1" }

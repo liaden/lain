@@ -108,7 +108,6 @@ module Lain
                           GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE
                           GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE
                           GIT_OPTIONAL_LOCKS GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM].freeze
-        GIT_ENV = /\AGIT_/
         # A bare hex run of 4 or more is what git takes as an abbreviated object id.
         OBJECT = /(?<![[:alnum:]])\h{4,}(?![[:alnum:]])|\w_HEAD\b/
         SHA = /\A\h{4,64}\z/
@@ -136,7 +135,7 @@ module Lain
           @root = root
           @files = files
           @env = env
-          @pointed = env.keys.any? { _1.match?(GIT_ENV) && !HARMLESS_ENV.include?(_1) }
+          @pointed = env.keys.any? { GitEnv.git_variable?(_1) && !HARMLESS_ENV.include?(_1) }
         end
 
         # @param path [Shell::Named::Path] a git read's whole tree
@@ -262,8 +261,7 @@ module Lain
 
         # This process's own git variables are dropped, so the answer is the call's.
         def config_env
-          ENV.keys.grep(GIT_ENV).to_h { [_1, nil] }.merge(CONFIG_ENV.to_h { [_1, @env[_1]] },
-                                                          GitEnv::NO_LAZY_FETCH)
+          GitEnv.ambient.merge(CONFIG_ENV.to_h { [_1, @env[_1]] }, GitEnv::NO_LAZY_FETCH)
         end
 
         def own?(directory)

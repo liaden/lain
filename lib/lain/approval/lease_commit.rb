@@ -40,7 +40,6 @@ module Lain
       OWN_CONFIG = File.join(OWN_GIT_DIR, "config")
       STORE = %w[HEAD objects packed-refs index].freeze
       REFS = "refs"
-      GIT_ENV = /\AGIT_/
       USER_CONFIG_ENV = %w[GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM].freeze
       CONFIG_ASKS = %w[config --global --includes --list --show-origin -z].freeze
       FILTER_ASKS = ["-c", "core.fsmonitor=false", "config", "--get-regexp",
@@ -218,7 +217,8 @@ module Lain
 
       def git_env_free?(env)
         env.none? do |name, value|
-          name.match?(GIT_ENV) && !USER_CONFIG_ENV.include?(name) && Isolation::SelfSync::EDITORLESS[name] != value
+          GitEnv.git_variable?(name) && !USER_CONFIG_ENV.include?(name) &&
+            Isolation::SelfSync::EDITORLESS[name] != value
         end
       end
 

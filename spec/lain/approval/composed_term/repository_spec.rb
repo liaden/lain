@@ -269,6 +269,15 @@ RSpec.describe Lain::Approval::ComposedTerm::Repository, :seam do
       end
     end
 
+    it "keeps lain's global and system config in the env it runs git under and deletes its other git variables" do
+      held = { "GIT_CONFIG_GLOBAL" => "/g", "GIT_CONFIG_NOSYSTEM" => "1", "GIT_DIR" => "/d" }
+      # The env is private and git's own reads hide what it was given, so the spec asks the method.
+      env = with_env(held) { described_class.send(:environment) }
+
+      expect(env).to include("GIT_DIR" => nil, "GIT_OPTIONAL_LOCKS" => "0")
+      expect(env.keys).not_to include("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+    end
+
     def with_env(variables)
       kept = variables.keys.to_h { [_1, ENV.fetch(_1, nil)] }
       variables.each { |name, value| ENV[name] = value }

@@ -47,7 +47,6 @@ module Lain
         QUIET = %w[core.fsmonitor=false core.untrackedCache=false core.pager=cat].flat_map { ["-c", _1] }.freeze
         SETTINGS = [*QUIET, "-c", "core.hooksPath=/dev/null"].freeze
         KEPT_ENV = %w[GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM].freeze
-        GIT_ENV = /\AGIT_/
         TIMEOUT = 10
 
         # @param arguments [Array<String>] git's argv after the settings
@@ -63,8 +62,7 @@ module Lain
         end
 
         def self.environment
-          dropped = ENV.keys.grep(GIT_ENV).reject { KEPT_ENV.include?(_1) }
-          dropped.to_h { [_1, nil] }.merge("GIT_OPTIONAL_LOCKS" => "0", **GitEnv::NO_LAZY_FETCH)
+          GitEnv.ambient(except: KEPT_ENV).merge("GIT_OPTIONAL_LOCKS" => "0", **GitEnv::NO_LAZY_FETCH)
         end
 
         # @param directory [String] absolute, where the git stage runs
