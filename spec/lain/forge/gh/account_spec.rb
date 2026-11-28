@@ -32,6 +32,29 @@ RSpec.describe Lain::Forge::Gh::Account do
     end
   end
 
+  describe "an injected token reader" do
+    it "is asked for the named account instead of gh being spawned here" do
+      asked = []
+      reader = lambda do |name|
+        asked << name
+        GhParity::FakeGhShellOut.new(0, "from-reader\n", "")
+      end
+      account = described_class.for(github("joel-fuze"), env: {}, shell_out_factory: factory, notes:,
+                                                         token_reader: reader)
+
+      expect(account.environment).to eq("GH_TOKEN" => "from-reader")
+      expect([asked, factory.argvs]).to eq([["joel-fuze"], []])
+    end
+
+    it "words a reader that cannot start gh as a refusal" do
+      reader = ->(_name) { raise Errno::ENOENT, "gh" }
+      account = described_class.for(github("joel-fuze"), env: {}, shell_out_factory: factory, notes:,
+                                                         token_reader: reader)
+
+      expect { account.environment }.to raise_error(described_class::Refused, /gh was not found/)
+    end
+  end
+
   describe "an exported token" do
     it "wins over the account, and the chat is told once, by account name" do
       account = account_for("joel-fuze", env: { "GH_TOKEN" => "exported-secret" })

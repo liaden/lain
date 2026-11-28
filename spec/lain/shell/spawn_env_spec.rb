@@ -18,7 +18,7 @@ module SpawnEnvScan
     "lain/cli/herdr_link.rb#herdr" => "human-step",
     "lain/cli/tmux_surface.rb#run" => "lain-tmux-no-env",
     "lain/cli/up.rb#run" => "lain-tmux-no-env",
-    "lain/forge/gh/account.rb#asked" => "human-step",
+    "lain/forge/gh/runner.rb#token_reader" => "human-step",
     "lain/isolation/checkout.rb#spawned" => "scrub-splat",
     "lain/review/source/local_branch.rb#at_head?" => "scrub-from-WalkedCheckout",
     "lain/review/source/local_branch.rb#clean?" => "scrub-from-WalkedCheckout",

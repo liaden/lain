@@ -17,6 +17,14 @@ module Lain
 
         ROLES = %i[write read gist open].freeze
 
+        # The one spawn that runs before an account has a token, so it carries no account's environment.
+        #
+        # @param shell_out_factory [#call] builds the not-yet-run {Shell::Out}
+        # @return [#call] given an account name, runs `gh auth token` for it and answers the {Shell::Out}
+        def self.token_reader(shell_out_factory:)
+          ->(name) { shell_out_factory.call("gh", "auth", "token", "--user", name).run_command }
+        end
+
         # @param account [Account, Account::None] lends the child's environment
         # @param shell_out_factory [#call] builds the not-yet-run {Shell::Out}
         # @param cwd [String] where gh runs

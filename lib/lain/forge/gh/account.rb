@@ -40,11 +40,13 @@ module Lain
         # @param env [#[]] the process environment, read for an exported token
         # @param shell_out_factory [#call] builds the `gh auth token` runner
         # @param notes [#puts] where the exported-token warning goes
+        # @param token_reader [#call] asked for an account name, answers the run `gh auth token` shell
         # @return [Account, None] None when no account is configured
-        def self.for(github_config, shell_out_factory:, notes:, env: ENV)
+        def self.for(github_config, shell_out_factory:, notes:, env: ENV,
+                     token_reader: Runner.token_reader(shell_out_factory:))
           return None.new if github_config.account.nil?
 
-          new(github_config.account, env:, shell_out_factory:, notes:)
+          new(github_config.account, env:, token_reader:, notes:)
         end
 
         # The account the config names for a project, or for no project with a nil root.
@@ -60,12 +62,12 @@ module Lain
 
         # @param name [String] the account gh is asked for a token of
         # @param env [#[]] the process environment
-        # @param shell_out_factory [#call]
+        # @param token_reader [#call] asked for the account name, answers the run `gh auth token` shell
         # @param notes [#puts]
-        def initialize(name, env:, shell_out_factory:, notes:)
+        def initialize(name, env:, token_reader:, notes:)
           @name = name
           @env = env
-          @shell_out_factory = shell_out_factory
+          @token_reader = token_reader
           @notes = notes
           @guard = Mutex.new
           @environment = nil
@@ -104,7 +106,7 @@ module Lain
         end
 
         def asked
-          @shell_out_factory.call("gh", "auth", "token", "--user", @name).run_command
+          @token_reader.call(@name)
         rescue Errno::ENOENT
           raise Refused, format(ABSENT, account: @name)
         rescue SystemCallError => e

@@ -96,4 +96,14 @@ RSpec.describe Lain::Forge::Gh::Runner do
       end
     end
   end
+
+  describe ".token_reader" do
+    it "asks gh for the named user's token, with no environment added" do
+      allow(shell).to receive(:run_command).and_return(shell)
+      read = described_class.token_reader(shell_out_factory: factory)
+
+      expect(read.call("joel-fuze")).to be(shell)
+      expect(spawned).to eq([[%w[gh auth token --user joel-fuze], {}]])
+    end
+  end
 end
