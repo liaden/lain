@@ -935,3 +935,132 @@ After each stage's last card lands, and again at close-out:
 13:39 | T169 | note | floor in (1486 green); medium review
 13:42 | T91 | landed | 568deb7b5
 13:42 | T91 | landed 568deb7b5
+
+13:44 | T105 | note | asset-name allowlists + rows (1679 green, corpus +28 vectors); medium review
+13:44 | T99 | started | cut bf2bfcefb (critical path)
+13:44 | T73 | started | cut bf2bfcefb (critical path)
+13:45 | T99 | ruling | widened: ImproveNotice collaborator in ChatLaunch+Up, public unsettled count in improvements.rb, reuse improve_schedule seen mark; no e2e re-record (stop if needed)
+13:45 | T73 | ruling | cell is per-agent: constructor-inject the agent's live Cell into confined_at callers at stack build (no CallContext member, no Fiber key), deleting Celled; trace identity_for readers, widen remembered_allow/releasing, stop on any outside a call fiber
+13:46 | T169 | review | APPROVE-WITH-FIXES: identity wiring unpinned (make identity: required), hand-back floor text, shared literal nit; sent
+13:46 | T73 | ruling | identity_for readers all in call fibers (B clear); A: re-seat per-stack ladder at Gate construction via holding(cell), board ladder untouched, rule(effect, context) unchanged
+13:47 | T105 | review | REQUEST-CHANGES: ASSET_NAME admits many random 12-letter segments (hides a token); bound total length + <=4 segments, near-miss rows in name and url tail; re-review after
+13:50 | F13 | added | after T99; files spec/e2e/<improve notice journey>_spec.rb, spec/support/slow_files.rb, its cassette (record the launch-line e2e journey T99 deferred: the detached improve pass needs a new cassette against loopback ollama)
+13:50 | T99 | ruling | e2e journey deferred to F13 (needs new cassette); implementer applies docs/QA edits with a manual launch-line step
+13:50 | T99 | note | docs applied; architecture.md edit moot (no matching text); low review
+13:50 | T169 | note | identity: required (130 reds without wiring), literal shared; 2410 green; coordinator-approved; queued
+13:52 | T105 | note | 40-byte cap (6 segments kept: a real 39-byte asset has 6), 2 near-miss rows red-then-green, corpus +8; round 2 review
+13:53 | T99 | review | APPROVE-WITH-FIXES: notice factory own ivar, WHY on mark order, prune .noticed; vale/lychee left to the hook; sent
+13:56 | T169 | landed | 042c51dec
+13:56 | T169 | landed 042c51dec
+13:56 | T16 | started | cut 042c51dec (critical path)
+13:57 | T99 | note | review fixes in (2 red-first examples, 828 green); coordinator-approved; queued
+13:58 | T105 | review | r2 APPROVE-WITH-FIXES: pin accepted under-40 residue with a near-miss row; trace url-form region; sent
+14:00 | T105 | note | residue row pinned; ASSET_URL_FIELD span fixed (dotless repo row red-then-green); 1683 green; coordinator-approved; queued
+14:02 | T99 | note | yard-lint --staged ReferenceTypo on {ImproveSchedule} (unstaged file); coordinator switched to a code span; requeued
+14:02 | T16 | note | done (5530 green; unparsable pointer -> nil deliberately, per card); low review
+14:06 | T105 | note | hook red: 5 unrelated failures (chores runner Stuck, snapshot_gate, qa_sandbox_pane, daemon spawner x2) at load 29 with Steam running; waiting for load < 8 to re-run alone
+14:09 | T16 | review | APPROVE (2 nits, no fix); queued (behind T99; T105 waits on load)
+14:12 | T99 | landed | 62f1df5ff
+14:12 | T99 | landed 62f1df5ff
+14:24 | T16 | landed | f9dd23d15
+14:25 | T16 | landed f9dd23d15
+14:25 | T105 | flake check green on main (4 files); requeued
+14:30 | T105 | landed | e8f2cb2ee
+14:30 | T134 | started
+14:30 | T109 | started
+14:39 | T134 | handed back; review
+14:39 | T125 | started
+14:43 | T134 | review APPROVE-WITH-FIXES (grant option, single report, qa-lain wiring authorized); fix round sent
+14:43 | T73 | handed back; Opus review high
+14:50 | T134 | fixes verified (233 examples green); queued
+14:51 | T125 | handed back; stop 1 fired, ruled: card's own fallback (check at first judged call, :fault parks) accepted; review
+14:52 | T80 | started
+14:52 | T2 | started
+14:52 | T2 | stop: no journal reaches Repository.open; ruled: widen Files to scope.rb + snapshot_slot.rb + specs, thread journal: through Scope.fetch/.for
+14:56 | T134 | hook red: input_socket_spec 'routes a signal the pane sends where an OS signal would go' STARVED at load 24.5; flake check
+14:59 | T125 | review APPROVE-WITH-FIXES; ruled: read judge keys lazily (untrusted config faults at first judged call, no launch refusal), comment moves, rename JudgeKeys; fix round sent
+15:00 | T2 | handed back; review
+15:03 | T109 | handed back; mutants stop ruled: no baseline update, full sweep owed at close-out; wiring applied; Opus review high
+15:04 | T125 | fixes verified by coordinator; queued
+15:04 | T2 | review APPROVE-WITH-FIXES (nits); fix round: floor boundary, git unknown, slot-level old-git and filter probes made permanent
+15:09 | T125 | landed | 6ddf702de
+15:10 | T134 | flake green 3/3 on main; recorded; requeued
+15:13 | T134 | landed | 54ba6656b
+15:14 | T102 | started
+15:14 | T73 | review REQUEST-CHANGES (cell specs vacuous, prefetch outside CallContext, 6 unguarded lines); fix round sent; third review to follow
+15:14 | T80 | repl_spec edit authorized (wal and wal.gz both absent)
+15:14 | T80 | handed back; review
+15:14 | T2 | fix round verified (4 examples, each red under mutation); queued
+15:20 | T2 | landed | 1e6de8b05
+15:21 | T60 | started
+15:23 | T60 | handed back; review
+15:23 | T80 | review APPROVE-WITH-FIXES (pin or delete stored?, read gz then raw); fix round sent
+15:24 | T60 | review APPROVE-WITH-FIXES (widen matcher, fix allowlist reasons); fix round sent
+15:24 | F14 | added | after T60; spawns outside Shell::Out with no environment: confine/probe.rb:209 Open3.capture2e, limits.rb:22, isolation/host_box.rb:35, cli/queue/picker.rb:62, cli/gc_schedule.rb:29, merge_coordinator/spawner.rb:17, chores/runner.rb:302; decide scrub or allowlist each, extend spawn_env_spec to Open3 and Process.spawn
+15:24 | T80 | fixes verified by coordinator; queued
+15:25 | T60 | fix round verified (12 allowlist entries, planted red shown); queued
+15:25 | T102 | handed back; review
+15:25 | T22 | started
+15:25 | T12 | started
+15:33 | T80 | pre-lint ReferenceTypo on existing {ProjectDir} refs in paths.rb (staged-only lint); coordinator switched to code spans; requeued
+15:36 | T60 | landed | 92cee720d
+15:36 | T73 | fix round done (7 items, 10875 examples green); second Opus review
+15:42 | T80 | landed | 612096257
+15:43 | T102 | review APPROVE-WITH-FIXES; coordinator overruled the approach per standing ruling (entropy arm stays; narrow allowlists with near-miss specs): revert pattern-only, exempt symbol/path shapes; fix round sent
+15:45 | T22 | handed back; wiring applied (architecture.md paragraph); review
+15:46 | T109 | Opus review APPROVE-WITH-FIXES; fix round (spy on empty guard, delete proptest regression, read_bytes doc); coordinator reworded architecture.md
+15:48 | T109 | fix round verified; ext/lain/CLAUDE.md read_bytes users line edited by coordinator; queued
+15:48 | T22 | review APPROVE-WITH-FIXES; ruled: widen to File.link + class-level fold, pending.rb as 4th allowed writer; coordinator moves doc paragraph; fix round sent
+15:49 | T22 | coordinator moved doc text to Everything else table row (4 writers), vale clean
+15:49 | T102 | fix round done (entropy arm on, Scanner::Mangled exemption); second review against real binaries
+15:53 | T109 | hook red: lain-daemon periodic::tests::a_bad_root_that_leaves_and_registers_again_is_warned_of_again (0 trace matches, wanted 2); ruby checks passed; flake check
+15:54 | T109 | flake not reproduced (alone + 3/3 on main); recorded; requeued
+15:55 | T22 | fix round done without reds; sent back for mutation reds + helper-returned scratch example
+15:58 | T109 | landed | 199f61d4b
+15:59 | T22 | mutation reds shown (4 mutants, 13 examples); queued
+15:59 | T73 | second Opus review APPROVE-WITH-FIXES (2 nits: take_builders name, unused _context in answer); sent
+16:03 | T22 | hook red: census found T80's response_wal retire_file (landed after cut); ruled allow (streams up to 100s of MB, AtomicFile takes whole bytes); allowlist, spec, doc updated; rebased onto 199f61d4b; 13 green; requeued
+16:03 | F15 | added | after T22; give AtomicFile a streaming block form (yields the scratch IO, then fsync and rename) and move response_wal.rb retire_file onto it, removing its dup-census allowlist entry
+16:13 | T73 | nits fixed (584 + 10718 green); rubocop to verify after T22's hook
+16:17 | T22 | hook red on my own LineLength in bin/dup-census; fixed; requeued
+16:17 | T73 | rubocop (56) and yard-lint clean; queued
+16:20 | T22 | landed | 47746d15d
+16:59 | T12 | stop: 3 offenders set GIT_DIR to a repo on purpose; ruled: narrow cop to the scrub shape (nil-valued or removed GIT_* keys), no Exclude
+20:42 | T73 | landing 16:20 failed on rebase conflict with 042c51dec (redact_secret_reads); watcher exited silently, missed for 2.5 h; sent to implementer to rebase and resolve; nudged T12 and T102 reviewer
+20:43 | T12 | narrowed cop done (8 examples, red shown); wiring applied by coordinator; review
+20:43 | F16 | added | after T12; lib/lain/isolation/walked_checkout.rb:17-18 nils the 6 GIT_AUTHOR/COMMITTER names plus EMAIL by hand, duplicating GitEnv::IDENTITY_NAMES; use GitEnv and widen Lain/GitEnvScrub to the identity names
+20:43 | T50 | started
+20:44 | T50 | stop: Account#asked spawns gh outside Files; ruled: widen to account.rb + runner.rb, Runner owns the token spawn, Account takes it injected (no cycle)
+20:44 | T102 | first second-reviewer hung on background work with no output; replaced with fresh reviewer a466add96352e2686
+20:44 | T12 | review REQUEST-CHANGES (any GIT_ nil key, start_with/^ regexp, delete on any receiver, except of 1); F16 folded in (walked_checkout.rb); fresh implementer for fix round (original hung)
+20:44 | F16 | folded into T12
+20:47 | T50 | handed back (Runner.token_reader, Account injected); review
+07:49 | T73 | rebased onto 47746d15d, conflict resolved; main's lain.so copied; 258 green; queued
+07:49 | T12 | second review APPROVE; queued
+07:49 | T102 | user ruling: patterns only for binaries, said plainly in park text; detect binary over cap; delete Mangled; sent to implementer
+07:51 | T73 | landing failed on yard-lint --staged (empty trailing doc line, 2 {Tool#} refs); coordinator fixed; requeued
+07:51 | T50 | fix round verified (7 examples, 4 red shown); queued
+07:55 | T12 | hook red: repo_as_fixture_spec scan STUCK at load 26; retrying in queue (T73 T12 T50)
+07:59 | T73 | landed | a169fb760
+08:07 | T12 | landed | 7bd879371
+08:17 | budget | user at 5% weekly; critical path only, 1-2 agents, lean reviews
+08:18 | T102 | patterns-only round done (82 green, 5 red shown); coordinator verified diff; queued after T50
+08:21 | T73 | landed a169fb760
+08:21 | T12 | landed 7bd879371
+08:21 | T50 | hook red: spawn_env_spec saw the moved gh site (allowlist renamed to runner.rb#token_reader) + 2 unrelated flakes; rebased; 165 green; requeued after T102
+08:22 | queue | killed self-matching wait loops (and stuck reviewer shells with inline pgrep loops); queued T102 T50
+08:25 | T102 | landed | 0724c5eb2
+08:25 | T102 landed 0724c5eb2
+08:30 | T50 hook red: profiles_spec mise hooks example + tmux_surface clean window example (load ~10); flake check
+08:35 | T50 flakes not reproduced (main 3/3, T50 tree 3/3); recorded; requeued
+08:35 | F17 owed: repeat tmux_surface flake
+08:43 | T50 hook 2 red under load 21 (Steam); wire_contract green 2/2 both trees; F18 owed; requeued
+08:45 | land.sh workers 12 -> 8 (user: reduce concurrency); takes effect next landing
+08:50 | T50 hook 3 red (4 load flakes, 2 repeats -> F19, F20); requeued at 8 workers
+09:04 | T50 hook 4 at 8 workers: 1 tmux flake (up_spec dead pane); requeued
+09:09 | T50 | landed | c30d0d909
+09:09 | T50 landed c30d0d909 (5th attempt; 8 workers)
+09:09 | user: pause implementation; checkpoint
+09:10 | T102 | landed | 0724c5eb2
+09:10 | T50 | landed | c30d0d909
+09:10 | checkpoint | implementation paused by the user. No agents in flight; HEAD c30d0d909. Landed this session through T50 (120 cards). Ready next: T63, T219, T220, T232, T191, T180, F9, F11, F12. F2, F3 wait on Q2. New F-cards owed at plan end: F13 launch-line e2e, F14 bare spawns, F15 streaming AtomicFile, F17 tmux_surface repeat flake, F18 repo_as_fixture repeat flake, F19 runtime_socket repeat flake, F20 profiles mise-hooks repeat flake. Landing suite now runs at 8 workers (12 flaked under Steam load). Close-out owed list: scratchpad closeout-owed.md and flakes-to-record.md.
