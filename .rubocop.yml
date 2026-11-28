@@ -617,6 +617,13 @@ Lain/GitFixtureScrub:
   Include:
     - "spec/**/*.rb"
 
+# A git lain spawns takes its env from GitEnv; a second hand-built scrub list drifts from it.
+Lain/GitEnvScrub:
+  Include:
+    - "lib/**/*.rb"
+  Exclude:
+    - "lib/lain/git_env.rb"
+
 # A spec naming an anthropic SDK constant requires the gem itself, because it loads lazily.
 Lain/SdkRequire:
   Include:

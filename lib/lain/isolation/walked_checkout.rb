@@ -13,9 +13,8 @@ module Lain
     class WalkedCheckout < Checkout
       GIT_DIR = ".git"
       LANDING_ENV = {
-        "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1",
-        "GIT_AUTHOR_NAME" => nil, "GIT_AUTHOR_EMAIL" => nil, "GIT_AUTHOR_DATE" => nil,
-        "GIT_COMMITTER_NAME" => nil, "GIT_COMMITTER_EMAIL" => nil, "GIT_COMMITTER_DATE" => nil, "EMAIL" => nil
+        "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1", "EMAIL" => nil,
+        **GitEnv::SCRUB.slice(*GitEnv::IDENTITY_NAMES)
       }.freeze
       SIGNING_OFF = %w[commit.gpgsign=false tag.gpgsign=false].freeze
       private_constant :LANDING_ENV, :SIGNING_OFF

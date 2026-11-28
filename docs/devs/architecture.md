@@ -1843,6 +1843,9 @@ Three backends answer it directly:
 | `Isolation::Worktree` | an isolated `git worktree` checkout per worker, with `GitEnv::SCRUB` applied; what epic and plan leases use |
 | `Isolation::Clone` | a shared clone (`git clone --shared`) per worker, what chat and bench lease under `--isolation worktree` |
 
+Every git lain spawns takes its env from `GitEnv`. A hash setting any `GIT_` name to nil, a `delete` or `except` of one, or a `GIT_` prefix filter (`start_with?` or a `\AGIT_` or `^GIT_` regexp) is a
+`Lain/GitEnvScrub` offense; setting one to a path points git at a repository and is allowed.
+
 Three decorators wrap any backend. They are decorators rather than `worker_env_for`
 overrides because each owns a `release` that must compose with the inner backend's own release:
 
