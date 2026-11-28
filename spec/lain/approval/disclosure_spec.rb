@@ -312,7 +312,81 @@ RSpec.describe Lain::Approval::Disclosure do
 
       expect(disclosure).to have_attributes(holdings: { "m0-spike" => 0 }, binaries: ["m0-spike"], unscanned: [],
                                             secret_bearing?: false)
-      expect(said(disclosure)).to eq(["\"m0-spike\" is binary; its text held no secret"])
+      expect(said(disclosure)).to eq(["\"m0-spike\" is binary; checked for known key formats only, " \
+                                      "random-looking tokens were not checked"])
+    end
+
+    describe "a cargo-built test binary" do
+      let(:fragments) do
+        ["/rustc/90b35a6239c3d8bdabc530a6a0816f7ff89a0aaf/library/core/src/fmt/mod.rs",
+         "glFramebufferTexture2D", "glDebugMessageCallbackKHR",
+         "_ZN4core3fmt9Formatter9write_str17h3f2a9c1d5e7b8a60E",
+         "_RNvNtCs1234abcd_4core3fmt9write_strCs5678efgh_4core"]
+      end
+      let(:random) { SecureRandom.alphanumeric(40) }
+      let(:key) { "AKIA#{SecureRandom.alphanumeric(16).upcase}" }
+      let(:limit) { "is binary; checked for known key formats only, random-looking tokens were not checked" }
+
+      def built(*runs, size: 0)
+        padding = "\x00\xff\x80\x01".b * [(size - body.bytesize) / 4, 0].max
+        (["\x7fELF\x02\x01\x01".b, body] + [*fragments, *runs].map { "\x00\x01#{_1}\x00\xff".b } + [padding]).join
+      end
+
+      it "reports no region, so the park text names the file as binary and states what was checked" do
+        write("probe-test", built)
+
+        disclosure = disclosed("./probe-test")
+
+        expect(disclosure).to have_attributes(holdings: { "probe-test" => 0 }, binaries: ["probe-test"],
+                                              secret_bearing?: false)
+        expect(said(disclosure)).to eq(["\"probe-test\" #{limit}"])
+      end
+
+      it "judges a binary past the cap as binary, with the same park text" do
+        write("probe-test", built(size: cap + 4096))
+
+        disclosure = disclosed("./probe-test")
+
+        expect(disclosure).to have_attributes(holdings: { "probe-test" => 0 }, binaries: ["probe-test"],
+                                              unscanned: [])
+        expect(said(disclosure)).to eq(["\"probe-test\" #{limit}"])
+      end
+
+      it "reports an issuer-format key in a printable run of a binary past the cap" do
+        write("probe-test", built("AWS_ACCESS_KEY_ID=#{key}", size: cap + 4096))
+
+        expect(disclosed("./probe-test")).to have_attributes(holdings: { "probe-test" => 1 }, binaries: [])
+      end
+
+      it "does not report a bare random token in a binary, and its park text says it was not checked" do
+        write("probe-test", built(random))
+
+        disclosure = disclosed("./probe-test")
+
+        expect(disclosure).to have_attributes(holdings: { "probe-test" => 0 }, binaries: ["probe-test"])
+        expect(said(disclosure).first).to include("random-looking tokens were not checked")
+      end
+
+      it "reports the same bare random token in a text file" do
+        write("notes.txt", "x = #{random}\n")
+
+        expect(disclosed("cat notes.txt")).to have_attributes(holdings: { "notes.txt" => 1 }, binaries: [])
+      end
+
+      it "counts a key id in text that follows the same bytes and does not judge the file binary" do
+        text = "line one\n" * 20_000
+        write("without", "#{built}\n#{text}")
+        write("with", "#{built}\n#{text}AWS_ACCESS_KEY_ID=#{key}\n")
+
+        expect(disclosed("./with").holdings["with"]).to eq(disclosed("./without").holdings["without"] + 1)
+        expect(disclosed("./with").binaries).to eq([])
+      end
+    end
+
+    it "scans a shell script as text, a high-entropy literal included" do
+      write("run.sh", "#!/bin/sh\nPASS=\"#{SecureRandom.alphanumeric(40)}\"\n")
+
+      expect(disclosed("cat run.sh")).to have_attributes(holdings: { "run.sh" => 1 }, binaries: [])
     end
 
     it "leaves a binary out of the secrets a human's yes remembers" do
@@ -398,12 +472,6 @@ RSpec.describe Lain::Approval::Disclosure do
       write("ascii", "\x7fELF".b + ("\x00\x01\x02\x03".b * 4096))
 
       expect(disclosed("cat ascii")).to have_attributes(binaries: [])
-    end
-
-    it "does not class a binary past the cap, which stays a read not scanned whole" do
-      write("huge", "\x7fELF".b + ("\x00\xff".b * cap))
-
-      expect(disclosed("cat huge")).to have_attributes(binaries: [], unscanned: ["huge"], secret_bearing?: true)
     end
   end
 

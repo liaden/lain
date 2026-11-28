@@ -22,8 +22,8 @@ module Lain
     #   @return [Array<String>] each read lain did not scan whole, named as in holdings: a glob, a
     #     directory or search root, a file past the cap, or one it could not open as a regular file
     # @!attribute [r] binaries
-    #   @return [Array<String>] each executable the call reads whose printable text held no region, named as in
-    #     holdings; it counts as scanned and clean, so it is never in unscanned
+    #   @return [Array<String>] each executable the call reads whose printable text held no known-format
+    #     region, named as in holdings; it counts as scanned and clean, so it is never in unscanned
     # @!attribute [r] digests
     #   @return [Hash{String => String, nil}] each file the call reads, by its absolute path, and the digest of the
     #     bytes the scan read; nil for one too large or too binary to scan whole
@@ -31,7 +31,7 @@ module Lain
       HOLDS = "%<path>s holds %<count>s sensitive %<noun>s"
       UNNAMEABLE = "lain cannot name the files it touches"
       UNSCANNED = "reads files lain did not scan whole: %<paths>s"
-      BINARY = "%<path>s is binary; its text held no secret"
+      BINARY = "%<path>s is binary; checked for known key formats only, random-looking tokens were not checked"
       HERE = "."
       RECURSIVE = "/**"
 
@@ -143,26 +143,32 @@ module Lain
           return UNREAD unless stat.file?
 
           bytes = Scanner.leading(file)
-          return Count.new(regions: regions(path, bytes.byteslice(0, CAP)), whole: false) if bytes.bytesize > CAP
           return executable(path, bytes) if Binary.of?(bytes)
+          return Count.new(regions: regions(path, bytes.byteslice(0, CAP)), whole: false) if bytes.bytesize > CAP
 
           Count.new(regions: regions(path, bytes), whole: true, digest: Scanner.digest_of(bytes))
         end
 
-        # No digest, since what was scanned is the printable runs and not the file.
+        # No digest, since what was scanned is the printable runs and not the file. Patterns only: symbol names and
+        # string tables are high-entropy by construction, so the entropy arm flags a build's own text, and the park
+        # text states that random-looking tokens in a binary were not checked.
         def executable(path, bytes)
-          found = regions(path, Binary.strings(bytes))
+          found = regions(path, Binary.strings(bytes), detector: :pattern)
           Count.new(regions: found, whole: true, binary: found.zero?)
         end
 
-        def regions(path, text)
+        def regions(path, text, detector: nil)
           checksums = @classifier.checksums?(path, within: File.dirname(path))
           total = 0
-          pieces(text).find { |piece| (total += found(piece, checksums)) >= CEILING }
+          pieces(text).find { |piece| (total += found(piece, checksums, detector)) >= CEILING }
           [total, CEILING].min
         end
 
-        def found(piece, checksums) = Middleware::RedactSecretReads::Scan.new(piece, checksums:).regions.length
+        def found(piece, checksums, detector)
+          Middleware::RedactSecretReads::Scan.new(piece, checksums:).regions.count do |region|
+            detector.nil? || region.detector == detector
+          end
+        end
 
         # Whole lines, so no region is cut unless one line outgrows a piece.
         def pieces(text)
