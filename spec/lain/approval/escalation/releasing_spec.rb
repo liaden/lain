@@ -14,12 +14,11 @@ RSpec.describe Lain::Approval::Escalation::Releasing do
     end.new(ruling, queue)
   end
 
-  def reading(requester: nil)
+  def reading
     held = Lain::Approval::Disclosure.new(holdings: { "whisper.h" => 7 }, unnameable: false,
                                           digests: files.to_h)
     session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/srv/p", env: {}))
-    asked = requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
-    SimpleDelegator.new(asked).tap { |context| context.define_singleton_method(:disclosure) { held } }
+    SimpleDelegator.new(session).tap { |context| context.define_singleton_method(:disclosure) { held } }
   end
 
   def unmasked = ruling_class.allow(rung: "surfaces", because: "x", authority: :human, contained: true, unmasked: true)
@@ -27,7 +26,9 @@ RSpec.describe Lain::Approval::Escalation::Releasing do
   it "writes a human's secrets answer into the ledger under the requester, and returns the ruling unchanged" do
     answer = unmasked
 
-    ruled = described_class.new(asking(answer), ledger:).call(effect, reading(requester: "researcher"))
+    ruled = Lain::CallContext.within(a_child_call(requester: "researcher")) do
+      described_class.new(asking(answer), ledger:).call(effect, reading)
+    end
 
     expect(ruled).to be(answer)
     expect([ledger.released_files?(files, requester: "researcher"), ledger.released_files?(files, requester: "agent")])

@@ -27,12 +27,6 @@ module Lain
       # run, because they are things the build DISCOVERS rather than things it
       # is told.
       class ToolsetBuild
-        # What a child announces itself as at the approval gate when the spawn
-        # bound no more specific name -- the tool's own default `name`, so a
-        # park is at least separable from the human's own agent
-        # ({Approval::Parked::Queue}'s `requester:`) without claiming an identity the
-        # spawn never took.
-        SPAWN_REQUESTER = Requester::UNNAMED
         UNWRAPPED = "bash runs in a container lain does not confine"
         UNSANDBOXED = "bash is not sandboxed"
 
@@ -359,7 +353,7 @@ module Lain
             @floor.nil?
 
           issue = seam.with(isolation: issue_leases(isolation, handoff, lane), holder: EPIC_ROOM)
-          Lain::Tools::Subagent.new(seam: announcing(ISSUE_ORCHESTRATOR.to_s, over: issue),
+          Lain::Tools::Subagent.new(seam: issue,
                                     toolset: orchestrating(issue, isolation, reviewed_as(epic_slug, issue_id),
                                                            supervisor: seam.supervisor),
                                     policy: backend.spawn_policy(ISSUE_ORCHESTRATOR), budget: orchestrator_budget,
@@ -546,7 +540,7 @@ module Lain
         # do. It cannot be, because the child's gate comes from the builder that
         # makes the parent's, over the same board.
         def guard(chronicle, switchboard)
-          ToolGuard::Spawned.new(chronicle:, board: switchboard, requester: SPAWN_REQUESTER)
+          ToolGuard::Spawned.new(chronicle:, board: switchboard)
         end
 
         # One seam serves every role: role, policy and persona are chosen PER
@@ -555,7 +549,7 @@ module Lain
         # chat's `subagent` tool places it, so a role skill cannot reach past
         # its kept lease either.
         def role_spawn_seam(base)
-          placed = { RESEARCHER => Lain::Skill::RoleSpawn::Placed.new(seam: researcher_seam, kept: research_leases) }
+          placed = { RESEARCHER => Lain::Skill::RoleSpawn::Placed.new(seam:, kept: research_leases) }
           Lain::Skill::RoleSpawn.new(seam:, toolset: base, slots: library.slots, compaction: @parent_view, placed:,
                                      worker_env: @session.method(:worker_env), answer:,
                                      roles:, toolchain:, budget: @in_chat.fetch(:config).budget)
@@ -611,7 +605,7 @@ module Lain
         # the same name -- the tool stays "subagent" because that is what the
         # model calls, so an arrival note says "researcher" instead.
         def research_subagent(base)
-          Lain::Tools::Subagent.new(seam: researcher_seam, toolset: base, policy: backend.spawn_policy(RESEARCHER),
+          Lain::Tools::Subagent.new(seam:, toolset: base, policy: backend.spawn_policy(RESEARCHER),
                                     persona: persona(RESEARCHER), announces_as: RESEARCHER.to_s,
                                     budget: role_budget(RESEARCHER), kept: research_leases,
                                     answer:, model: roles.choice_for(RESEARCHER))
@@ -619,8 +613,6 @@ module Lain
 
         # Its kept lease names a checkout, so its own stack holds it there
         # ({ToolGuard.child_stack}): outside plan the board confines nothing.
-        def researcher_seam = announcing(RESEARCHER.to_s)
-
         # Related directories are read off the board when a child is spawned,
         # since the board is built after this toolset.
         def research_leases
@@ -663,7 +655,7 @@ module Lain
         # spawner. Over the issue's seam, so it leases where the orchestrator's
         # children must.
         def spawner(role, issue, answer: self.answer)
-          Lain::Tools::Subagent.new(seam: announcing(role.to_s, over: issue), toolset: @floor,
+          Lain::Tools::Subagent.new(seam: issue, toolset: @floor,
                                     policy: backend.spawn_policy(role), persona: persona(role), announces_as: role.to_s,
                                     budget: role_budget(role), answer:, model: roles.choice_for(role))
         end
@@ -706,16 +698,6 @@ module Lain
           Lain::Isolation::Leases.new(backend: isolation, handoff:,
                                       sync: Lain::Isolation::SelfSync.new(base: isolation.base),
                                       lane: Lain::Isolation::Leases::Lane.named(lane))
-        end
-
-        # The same name one rail over: an approval asks the same "who is
-        # asking" a question does, so both halves are read off the one word
-        # rather than two literals that could drift. Only the name the tool
-        # stack asks under is rebound -- every other member of the run's ONE
-        # seam is shared, which is the identity the privilege-inversion guard
-        # rests on.
-        def announcing(requester, over: seam)
-          over.with(tool_middleware: over.tool_middleware.with(requester:))
         end
 
         # Named with its role, so its spawn record carries one: the next attempt's brief finds the

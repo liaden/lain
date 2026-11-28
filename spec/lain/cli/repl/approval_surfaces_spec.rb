@@ -246,7 +246,7 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
 
     it "names a skill child by its label in the announcement" do
       child = Lain::Requester.new(name: "dev", role: "dev", skill: "gherkin-tests")
-      fan_out(attached: editor, context: Lain::Approval::Parked::PolicySwitch::Requested.new(nil, child))
+      Lain::CallContext.within(a_child_call(requester: child)) { fan_out(attached: editor) }
 
       expect(notes).to contain_exactly(a_string_including("! dev (gherkin-tests) asks to run (bash"))
     end
@@ -365,8 +365,8 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
       child = Lain::Requester.new(name: "dev", role: "dev", skill: "gherkin-tests")
       Sync do |task|
         watched = surfaces(attached: editor).watch(task)
-        asked = Lain::Approval::Parked::PolicySwitch::Requested.new(nil, child)
-        task.with_timeout(2) { task.async { queue.call(effect, asked) }.wait }
+        asked = a_child_call(requester: child)
+        task.with_timeout(2) { task.async { Lain::CallContext.within(asked) { queue.call(effect, nil) } }.wait }
         pumped_until(task, reason: "the lapse was said") { output.string.include?("denied after") }
         watched.each(&:stop)
       end

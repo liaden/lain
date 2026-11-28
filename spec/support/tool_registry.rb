@@ -18,18 +18,15 @@
 # these properties are declarations on the CLASS actually wired into the
 # toolset, not on a name assumed to exist.
 module ToolRegistry
-  # A spec's child-stack builder, answering every message a production one
-  # does. A role spawn renames each builder it holds, and a spec guard has
-  # nobody to tell who is asking and no approval to refuse.
-  Builder = Data.define(:build, :requester) do
-    def initialize(build:, requester: nil) = super
-
+  # A spec's child-stack builder, answering every message a production one does. A spec guard has no
+  # approval to refuse.
+  Builder = Data.define(:build) do
     def call(worker_env, **) = build.call(worker_env, **)
 
     def never_parking = self
   end
 
-  # @return [Builder] over `build`, `(worker_env, task:) -> Lain::Middleware::Stack`
+  # @return [Builder] over `build`, `(worker_env) -> Lain::Middleware::Stack`
   def self.builder(&build) = Builder.new(build: build.freeze)
 
   # What a spawn a spec builds says when its children run behind no tool

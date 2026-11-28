@@ -532,31 +532,17 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       end
     end
 
-    # The six collaborators BOTH child seams attenuate over are one value,
-    # built once. The identity is what makes "adding a seam member is a one-place
-    # change" checkable -- two seams cannot drift when there is only one object.
-    #
-    # The chat's own subagent became a `with` COPY differing in exactly one
-    # member: its tool stack's gate names the actor a human is TOLD is asking,
-    # and the researcher is not every role. The no-drift property the object identity
-    # stood in for is unharmed -- `with` copies rather than constructs, so a new
-    # member added to the one `#spawn_seam` still reaches both -- so the claim is
-    # stated per member instead, which is what a second Seam.new would fail.
-    it "hands the subagent tool and the role_spawn seam one spawn seam, bar the actor its gate names" do
+    # The six collaborators BOTH child seams attenuate over are one value, built once. The identity is
+    # what makes "adding a seam member is a one-place change" checkable.
+    it "hands the subagent tool and the role_spawn seam one spawn seam" do
       full = toolset_build.build(recorder, ask_human:)
       child = full.fetch("subagent").seam
       role = toolset_build.role_spawn.seam
-      shared = Lain::Tools::Subagent::Seam.members - [:tool_middleware]
 
-      expect(shared.reject { |member| child.public_send(member).equal?(role.public_send(member)) }).to be_empty
+      expect(Lain::Tools::Subagent::Seam.members.reject { |m| child.public_send(m).equal?(role.public_send(m)) })
+        .to be_empty
       expect(child.tool_middleware.board).to be(role.tool_middleware.board)
       expect(child.tool_middleware.chronicle).to be(role.tool_middleware.chronicle)
-      expect(child.tool_middleware.requester).to eq("researcher")
-      # The SEPARATION half, and the reason it is asserted rather than assumed:
-      # an edit that rebound the one `@seam` in place instead of copying would
-      # label every role spawn "researcher", and the line above would still be
-      # green. This is the line that catches it.
-      expect(role.tool_middleware.requester).to eq(described_class::SPAWN_REQUESTER)
     end
 
     # Where a child that did not answer names its parked question consumed: the
@@ -2222,13 +2208,12 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       expect(shown(provider.requests[1])).to eq(granted(dev))
     end
 
-    # Every member but three is the run's own: who the gate is told is asking,
-    # the issue's lane in place of the chat's, and the epic's own room.
+    # Every member but two is the run's own: the issue's lane in place of the chat's, and the epic's own room.
     it "spawns over the run's one seam, so its children run behind the chat's own guard", :seam do
       toolset_build.build(recorder, ask_human:)
       epic = issue_epic
       run = toolset_build.role_spawn.seam
-      shared = Lain::Tools::Subagent::Seam.members - %i[tool_middleware isolation holder]
+      shared = Lain::Tools::Subagent::Seam.members - %i[isolation holder]
 
       expect(epic.seam.holder).to be(Lain::CLI::Wiring::ToolsetBuild::EPIC_ROOM)
 
@@ -2239,7 +2224,6 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         expect(shared.reject { |member| seam.public_send(member).equal?(run.public_send(member)) }).to be_empty
       end
       expect(epic.seam.tool_middleware.board).to be(run.tool_middleware.board)
-      expect(epic.seam.tool_middleware.requester).to eq("issue_orchestrator")
     end
 
     context "when the chat is built by CLI::Wiring", :seam do

@@ -70,9 +70,8 @@ module Lain
     # answering `automatic_approval_barred?`. A barred command's automatic
     # allow is read as an abstention, so it reaches a human or nobody. The
     # settled ruling reaches that layer through {Middleware::Gate}, which
-    # hands back whatever any policy settled on. Duck-typed, on
-    # {Parked::PolicySwitch::Requested}'s terms: every other context is judged as
-    # before.
+    # hands back whatever any policy settled on. Duck-typed: every other
+    # context is judged as before.
     class Escalation
       # A name, not a nil, so journal readers never guard.
       LADDER = "ladder"
@@ -338,7 +337,15 @@ module Lain
             climbed(ruling, name)
           end
         end
-        answer(Ladder::Poisoning.new(Ladder.new(steps), exempt: :human).call, effect, context)
+        answer(Ladder::Poisoning.new(Ladder.new(steps), exempt: :human).call, effect)
+      end
+
+      # @param cell [Sensitivity::Bounds::Cell] one agent's bounds
+      # @return [Escalation] this ladder with every rung that judges by an agent's bounds asking by that cell
+      def holding(cell)
+        seated = @rungs.map { |rung| rung.respond_to?(:holding) ? rung.holding(cell) : rung }
+        self.class.new(seated, journal: @journal, tools: @tools, label: @label, containment: @containment,
+                               asking: @asking)
       end
 
       # @return [Boolean] whether the call may be performed
@@ -363,12 +370,12 @@ module Lain
       # decision included, faulted if it carries a fault.
       def consult(rung, name, effect, context)
         answer = ask(rung, name, effect, context)
-        record(shown(answer), effect, context)
+        record(shown(answer), effect)
         answer
       rescue Async::Stop
         # Stopped while parked: the queue journals the abandonment, but the
         # ladder's own stream would otherwise show a call that never settled.
-        record(Ruling.deny(rung: name, because: ABANDONED, authority: :automatic), effect, context)
+        record(Ruling.deny(rung: name, because: ABANDONED, authority: :automatic), effect)
         raise
       end
 
@@ -439,7 +446,7 @@ module Lain
 
       # The rung's allow is journaled before the park, so the stream still says which rung would have run it.
       def parked(ruling, held, effect, noted)
-        record(Ruling.abstain(rung: ruling.rung, because: held, rule: ruling.rule), effect, noted)
+        record(Ruling.abstain(rung: ruling.rung, because: held, rule: ruling.rule), effect)
         @asking.call(effect, noted)
       end
 
@@ -480,13 +487,13 @@ module Lain
 
       # The edge has already suppressed an automatic allow over a fault; a
       # human's allow over one stands and is re-recorded saying so.
-      def answer(outcome, effect, context)
+      def answer(outcome, effect)
         faulted = outcome.faults.first
-        return record(synthesized(outcome, faulted), effect, context) unless outcome.decided?
+        return record(synthesized(outcome, faulted), effect) unless outcome.decided?
         return outcome.decision.with(fault: true) if faulted && !outcome.allow?
         return outcome.decision unless faulted
 
-        record(honoured(outcome.decision, faulted), effect, context)
+        record(honoured(outcome.decision, faulted), effect)
       end
 
       # The three rulings nobody made as such: a human's allow restated so the
@@ -510,8 +517,8 @@ module Lain
       end
 
       # Never costs the turn: see {Telemetry::Escalation.write}.
-      def record(ruling, effect, context)
-        ::Lain::Telemetry::Escalation.write(@journal, ruling, effect, context)
+      def record(ruling, effect)
+        ::Lain::Telemetry::Escalation.write(@journal, ruling, effect)
         ruling
       end
 
@@ -822,9 +829,12 @@ module Lain
         #   a named path lands, since only it spells a landing under the
         #   configured home and root as well as the real ones; resolves `~`; and
         #   says what lies outside the project
+        # @param cell [Sensitivity::Bounds::Cell, nil] the asking agent's, which holds the leases it has handed its
+        #   children; nil judges by the worker's own bounds
         def initialize(verdict: Shell::Verdict.new, tools: COMMAND_TOOLS, field: FIELD, sensitivity: AnyPath.new,
-                       policy: Sensitivity::Policy::Null.instance)
+                       policy: Sensitivity::Policy::Null.instance, cell: nil)
           @verdict = verdict
+          @cell = cell
           @tools = tools.to_a.map { |name| -name.to_s }.freeze
           @field = -field.to_s
           @sensitivity = sensitivity
@@ -833,6 +843,13 @@ module Lain
         end
 
         def name = NAME
+
+        # @param cell [Sensitivity::Bounds::Cell] one agent's bounds, which its spawner grows as it leases
+        # @return [Triage] this rung asking by that cell, the board's own left as it is
+        def holding(cell)
+          self.class.new(verdict: @verdict, tools: @tools, field: @field, sensitivity: @sensitivity,
+                         policy: @policy, cell:)
+        end
 
         def call(effect, context)
           return Ruling.abstain(rung: NAME, because: NOT_JUDGED) unless @tools.include?(effect.name)
@@ -902,7 +919,7 @@ module Lain
         def vouched(named, allowed) = named.opaque? && !allowed ? named.paths.select(&:absolute?) : named.paths
 
         # The bounds of the worker or spike this call runs in, whose own files share the names a project's do.
-        def project(context) = Sensitivity::Policy.confined_at(@policy, context)
+        def project(context) = Sensitivity::Policy.confined_at(@policy, context, @cell)
 
         # The landing first: a link named `.netrc` that opens `/etc/shadow` is
         # refused for the file it opens, not left as a bare protected name.

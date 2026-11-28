@@ -47,7 +47,7 @@ RSpec.describe "deny order" do
     let(:context) { Lain::Session.new(worker_env:) }
     let(:effect) { call_of("bash", { "command" => "echo hi" }) }
     let(:stack) do
-      Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env, requester: "researcher")
+      Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env)
     end
 
     it_behaves_like "a deny is never loosened"

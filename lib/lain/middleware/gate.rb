@@ -8,7 +8,7 @@ module Lain
     #
     # What gets gated is TIER, not effect kind. The axis that predicts danger
     # is not read-versus-write, it is whether the model controls the command
-    # string. A tool reports this about itself via {Tool#requires_approval?},
+    # string. A tool reports this about itself via `Tool#requires_approval?`,
     # so "what needs a human" stays a property of the tool rather than a list
     # here that could drift out of sync with it. An explicit {Effect::Approval}
     # wrapper is gated regardless of the tool's own tier: wrapping is how
@@ -143,16 +143,16 @@ module Lain
       #   outright with `deny_tool`. Asked here, ahead of the tier, because a
       #   tool that asks no approval never reaches the policy at all.
       # @param journal [#<<] where a whole-tool refusal lands as an `escalation` record
-      # @param requester [Requester, nil] who a child's stack asks for; nil reads
-      #   it off the context, as the queue does
+      # @param cell [Sensitivity::Bounds::Cell, nil] the asking agent's bounds, which a write is judged outside of;
+      #   nil judges by the worker's own
       def initialize(policy: DenyAll.new, sensitivity: ::Lain::Sensitivity::Policy::Null.instance, denial: DENIAL,
-                     denied_tools: Set[].freeze, journal: Channel::Null.instance, requester: nil)
+                     denied_tools: Set[].freeze, journal: Channel::Null.instance, cell: nil)
         @policy = Callable.of(policy)
         @sensitivity = sensitivity
         @denial = denial
         @denied_tools = denied_tools.to_set { |name| -name.to_s }.freeze
         @journal = journal
-        @requester = requester
+        @cell = cell
         super()
         freeze
       end
@@ -197,7 +197,8 @@ module Lain
       def refused_by_config(env, effect)
         ruling = Approval::Escalation::Ruling.deny(rung: CONFIG_RUNG, because: format(TOOL_REFUSED, effect.name),
                                                    final: true)
-        Telemetry::Escalation.write(@journal, ruling, effect, env[:context], requester: @requester)
+        requester = Telemetry::Escalation.requester_of(env.call_context)
+        Telemetry::Escalation.write(@journal, ruling, effect, requester:)
         env.merge(result: Tool::Result.error(refusal(ruling, effect.name.inspect)))
       end
 
@@ -240,7 +241,7 @@ module Lain
         written = written(effect, context)
         return false if written.empty? || @sensitivity.root.nil?
 
-        project = ::Lain::Sensitivity::Policy.confined_at(@sensitivity, context)
+        project = ::Lain::Sensitivity::Policy.confined_at(@sensitivity, context, @cell)
         cwd = ::Lain::Session.cwd_of(context)
         written.any? { project.writes_outside?(_1, cwd:) }
       end

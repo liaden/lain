@@ -63,7 +63,7 @@ RSpec.describe Lain::Bench::ApprovalReplay::Call do
     [Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "a person allowed the path"),
      Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "no rule had an opinion"),
      Lain::Approval::Escalation::Ruling.deny(rung: "remembered", because: "a person refused the release")]
-      .each { Lain::Telemetry::Escalation.write(journal, _1, read, nil) }
+      .each { Lain::Telemetry::Escalation.write(journal, _1, read) }
     turn = { "type" => "turn", "role" => "assistant",
              "content" => [{ "type" => "tool_use", "id" => "tu_1", "name" => "read_file", "input" => read.input }] }
 

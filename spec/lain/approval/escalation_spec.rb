@@ -223,7 +223,7 @@ module EscalationSpecSupport
 end
 
 RSpec.describe Lain::Approval::Escalation do
-  def asked_as(name) = Lain::Approval::Parked::PolicySwitch::Requested.new(nil, name)
+  def asked_as(name, &) = Lain::CallContext.within(a_child_call(requester: name), &)
 
   let(:journal_io) { StringIO.new }
   let(:journal) { Lain::Journal.new(io: journal_io) }
@@ -232,6 +232,51 @@ RSpec.describe Lain::Approval::Escalation do
   let(:effect) { Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "ls" }) }
 
   def ladder(*rungs) = described_class.new(rungs, journal:, tools:)
+
+  describe "#holding" do
+    let(:seatable) do
+      Class.new do
+        attr_reader :cell
+
+        def name = "seatable"
+        def call(*) = cell
+
+        def holding(cell) = dup.tap { _1.instance_variable_set(:@cell, cell) }
+      end.new
+    end
+
+    it "seats every rung that judges by an agent's bounds, and keeps the board's ladder as it was" do
+      board = ladder(seatable, EscalationSpecSupport::Silent.new)
+      mine = board.holding(:cell)
+
+      expect([mine.each.map(&:class), mine.first.call, board.first.call])
+        .to eq([[seatable.class, EscalationSpecSupport::Silent], :cell, nil])
+    end
+
+    it "seats the triage rung over the same path policy and verdict" do
+      triage = described_class::Triage.new
+      seated = triage.holding(:cell)
+
+      expect([seated.class, seated.equal?(triage), seated.name]).to eq([described_class::Triage, false, triage.name])
+    end
+
+    it "judges the paths of a command by the cell the triage rung was seated on" do
+      policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: "/srv/p",
+                                                                                root: "/srv/p"),
+                                             home: "/home/tester", root: "/srv/p")
+      cell = Lain::Sensitivity::Bounds::Cell.new(Lain::Sensitivity::Bounds::NONE)
+      spy = Class.new(SimpleDelegator) do
+        def bounds_held = @bounds_held ||= []
+        def confined(bounds) = __getobj__.confined(bounds).tap { bounds_held << bounds }
+      end.new(policy)
+      session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/srv/p", env: {}))
+      cat = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "cat /srv/q/a.txt" })
+
+      described_class::Triage.new(policy: spy).holding(cell).call(cat, session)
+
+      expect(spy.bounds_held).to include(be(cell))
+    end
+  end
 
   def rulings = journal_records(journal_io, "escalation")
 
@@ -1051,10 +1096,10 @@ RSpec.describe Lain::Approval::Escalation do
     end
 
     it "names the requester a child's context carries, on a rung's final deny and on the bottom" do
-      child = asked_as("researcher")
-
-      ladder(EscalationSpecSupport::Fixed.new("triage", :deny)).call(effect, child)
-      ladder(EscalationSpecSupport::Silent.new).call(effect, child)
+      asked_as("researcher") do
+        ladder(EscalationSpecSupport::Fixed.new("triage", :deny)).call(effect, nil)
+        ladder(EscalationSpecSupport::Silent.new).call(effect, nil)
+      end
 
       expect(rulings.map { |record| record["requester"] }).to all(eq("researcher"))
     end
@@ -1179,12 +1224,14 @@ RSpec.describe Lain::Approval::Escalation do
   # rung. A human is not a later rule -- they are the authority the whole ladder
   # exists to escalate to, and suppressing their answer inverts it.
   describe "a fault, and who is entitled to answer over one" do
-    def settled_by(rung, surface:, approve: true, context: nil, **authority)
+    def settled_by(rung, surface:, approve: true, context: nil, requester: nil, **authority)
       queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 1)
       built = ladder(rung, described_class::Surfaces.new(queue))
       answer = nil
       Sync do |task|
-        asked = task.async { answer = built.call(effect, context) }
+        asked = task.async do
+          Lain::CallContext.within(requester ? a_child_call(requester:) : a_call) { answer = built.call(effect, context) }
+        end
         pending = task.with_timeout(1) { queue.dequeue }
         approve ? pending.approve(surface:, **authority) : pending.deny(surface:, **authority)
         task.with_timeout(1) { asked.wait }
@@ -1206,14 +1253,13 @@ RSpec.describe Lain::Approval::Escalation do
     end
 
     it "names the requester on the human allow it honours over a fault" do
-      settled_by(faulting, surface: "tty", authority: :human, context: asked_as("researcher"))
+      settled_by(faulting, surface: "tty", authority: :human, requester: "researcher")
 
       expect(rulings.last).to include("verdict" => "allow", "faulted" => true, "requester" => "researcher")
     end
 
     it "names the requester on the automatic allow a fault suppresses" do
-      ladder(faulting, EscalationSpecSupport::Fixed.new("auto", :allow))
-        .call(effect, asked_as("researcher"))
+      asked_as("researcher") { ladder(faulting, EscalationSpecSupport::Fixed.new("auto", :allow)).call(effect, nil) }
 
       expect(rulings.last).to include("rung" => "rules", "verdict" => "deny", "requester" => "researcher")
     end

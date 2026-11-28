@@ -84,6 +84,9 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   let(:queue) { Lain::Approval::Parked::Queue.new(journal: queue_journal, timeout: 0.1) }
   let(:journal) { [] }
   let(:session) { Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env: {})) }
+  # The downstream app IS the real tool, so its `record_read` lands below this
+  # middleware exactly as it does in a live dispatch.
+  let(:asked_call) { a_call }
 
   around do |example|
     Dir.mktmpdir { |made| @dir = made and example.run }
@@ -101,13 +104,13 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   # rather than a bare Hash that happens to answer the same messages.
   def stack = Lain::Middleware::Stack.new([middleware])
 
-  # The downstream app IS the real tool, so its `record_read` lands below this
-  # middleware exactly as it does in a live dispatch.
-  def dispatch(effect, subject_stack: stack, tool: Lain::Tools::ReadFile.new)
-    subject_stack.call({ effect:, context: session }) do |inner|
-      invocation = Lain::Tool::Invocation.new(tool_use_id: inner.fetch(:effect).tool_use_id,
-                                              context: inner.fetch(:context))
-      inner.merge(result: tool.call(inner.fetch(:effect).input, invocation))
+  def dispatch(effect, subject_stack: stack, tool: Lain::Tools::ReadFile.new, call: asked_call)
+    Lain::CallContext.within(call) do
+      subject_stack.call({ effect:, context: session, call_context: call }) do |inner|
+        invocation = Lain::Tool::Invocation.new(tool_use_id: inner.fetch(:effect).tool_use_id,
+                                                context: inner.fetch(:context))
+        inner.merge(result: tool.call(inner.fetch(:effect).input, invocation))
+      end
     end
   end
 
@@ -259,13 +262,12 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
                                         containment: Lain::Confine::Sandbox::Containment::ABLE)
     end
 
-    def grep_context(command, requester)
+    def grep_context(command)
       parsed = Lain::Shell::Parse.new.call(command)
       named = Lain::Shell::Named.from(parsed, cwd: dir, home: File.join(dir, "home"))
       scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(dir, "home"), cwd: dir))
       held = Lain::Approval::Disclosure.of(named, cwd: dir, scan:)
-      asked = requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
-      SimpleDelegator.new(asked).tap { |context| context.define_singleton_method(:disclosure) { held } }
+      SimpleDelegator.new(session).tap { |context| context.define_singleton_method(:disclosure) { held } }
     end
 
     # Through the board's asking rung, which writes the release into the ledger as the human answers.
@@ -273,7 +275,11 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       asking = Lain::Approval::Escalation::Releasing.new(Lain::Approval::Escalation::Surfaces.new(queue), ledger:)
       call = Lain::Effect::ToolCall.new(tool_use_id: "tu_g", name: "bash", input: { "command" => command })
       Sync do |task|
-        run = task.async { asking.call(call, grep_context(command, requester)) }
+        run = task.async do
+          Lain::CallContext.within(requester ? a_child_call(requester:) : a_call) do
+            asking.call(call, grep_context(command))
+          end
+        end
         task.with_timeout(1) { queue.dequeue }
             .decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
         run.wait
@@ -290,12 +296,8 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(content).to include("<redacted:1>", described_class::Trailer::REASONS.fetch(:released))
     end
 
-    def child_stack(requester)
-      Lain::Middleware::Stack.new([described_class.new(identity:, ledger:, queue:, journal:, requester:)])
-    end
-
     def read_as(requester)
-      Sync { dispatch(effect(file), subject_stack: child_stack(requester)) }.fetch(:result).content
+      Sync { dispatch(effect(file), call: a_child_call(requester:)) }.fetch(:result).content
     end
 
     it "is checked under the reading child's name, not the main chat's" do
@@ -783,7 +785,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   # the context, exactly as a child's gate does. A read guard that never named
   # the child left every child's release reading as the parent's own.
   describe "a release asked for a child" do
-    subject(:middleware) { described_class.new(identity:, ledger:, queue:, journal:, requester: "researcher") }
+    let(:asked_call) { a_child_call(requester: "researcher") }
 
     it "names the child on the park, the decision and the release" do
       read(write("notes.txt", one_secret)) { |q| approve(q) }
@@ -1069,9 +1071,10 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "masks a child stack's read of the same file without a new prompt" do
       path = write("notes.txt", one_secret)
       read(path) { |q| q.dequeue.deny(surface: "spec") }
-      child = described_class.new(identity:, ledger:, queue:, journal:, requester: "kid")
+      child = described_class.new(identity:, ledger:, queue:, journal:)
 
-      content = dispatch(effect(path, tool_use_id: "tu_2"), subject_stack: Lain::Middleware::Stack.new([child]))
+      content = dispatch(effect(path, tool_use_id: "tu_2"), subject_stack: Lain::Middleware::Stack.new([child]),
+                                                            call: a_child_call(requester: "kid"))
                 .fetch(:result).content
 
       expect([decisions.length, content]).to match([1, include("<redacted:1>")])

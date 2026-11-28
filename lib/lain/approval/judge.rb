@@ -107,17 +107,18 @@ module Lain
           @line = -line.to_s
         end
 
-        # @param context [Object] as {Middleware::Gate} threads it through
-        # @return [Request, nil]
-        def call(context)
-          return task_of(context) if context.respond_to?(:task)
+        # @param _context [Object] as {Middleware::Gate} threads it through
+        # @return [Request, nil] the task of the child the call is inside, else the human's last line
+        def call(_context)
+          origin = CallContext.current.origin
+          return task_of(origin) unless origin.main?
 
           @line && Request.new(text: @line, model_written: false)
         end
 
         private
 
-        def task_of(context) = context.task && Request.new(text: context.task, model_written: true)
+        def task_of(origin) = origin.task && Request.new(text: origin.task, model_written: true)
       end
 
       # Stops the judge's clock while its request queues for a provider slot, so

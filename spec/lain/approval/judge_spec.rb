@@ -396,15 +396,16 @@ RSpec.describe Lain::Approval::Judge do
 
     it "answers a child's task as model-written, never the human's line" do
       heard.remember("summarize the README")
-      child = Lain::Approval::Parked::PolicySwitch::Requested.new(session, "researcher", task: "find the flaky spec")
+      child = a_child_call(requester: "researcher", task: "find the flaky spec")
 
-      expect(heard.call(child)).to eq(request("find the flaky spec", model_written: true))
+      expect(Lain::CallContext.within(child) { heard.call(session) })
+        .to eq(request("find the flaky spec", model_written: true))
     end
 
     it "answers nothing for a child spawned with no task" do
       heard.remember("summarize the README")
 
-      expect(heard.call(Lain::Approval::Parked::PolicySwitch::Requested.new(session, "researcher"))).to be_nil
+      expect(Lain::CallContext.within(a_child_call(requester: "researcher")) { heard.call(session) }).to be_nil
     end
   end
 

@@ -69,7 +69,7 @@ RSpec.describe "a role skill's child names its role to the judge", :seam do
   it "names the role under a chat's builder, not the run's subagent" do
     board = Struct.new(:guard_inputs).new(inputs)
     dev_child(Lain::CLI::ToolGuard::Spawned.new(chronicle: Lain::CLI::ToolGuard::Journaled.new(journal:),
-                                                board: -> { board }, requester: "subagent"))
+                                                board: -> { board }))
 
     expect(judged_requesters).to eq(["dev"])
     expect(escalation_requesters).to eq(["dev"])

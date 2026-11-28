@@ -46,21 +46,43 @@ end
 # It answers `#rule` as every production policy does, so the gate holds it
 # as it is rather than through the adapter a bare callable gets.
 class ToolGuardSpecPolicy
-  attr_reader :contexts
+  attr_reader :contexts, :calls, :judged_by
 
   def initialize(verdict: false, ruling: nil)
     @ruling = ruling || fixed(verdict ? :allow : :deny)
     @contexts = []
+    @calls = []
+    @judged_by = []
   end
 
   def fixed(verdict) = Lain::Approval::Escalation::Ruling.public_send(verdict, rung: "spec", because: "a fixed answer")
 
   def rule(_effect, context)
     @contexts << context
+    @calls << Lain::CallContext.current
+    @judged_by << nil
     @ruling
   end
 
   def call(effect, context) = rule(effect, context).allow?
+
+  # Answers whether the path a bash call names is outside the bounds of the cell it was seated on, as a ladder
+  # reads them through {Lain::Sensitivity::Policy.confined_at}, and records which cell judged it.
+  def holding(cell) = @sensitivity ? Seated.new(cell:, sensitivity: @sensitivity, log: @judged_by) : self
+
+  def seat_over(sensitivity) = tap { @sensitivity = sensitivity }
+
+  Seated = Data.define(:cell, :sensitivity, :log) do
+    def rule(effect, context)
+      log << cell
+      held = Lain::Sensitivity::Policy.confined_at(sensitivity, context, cell)
+      path = effect.input.fetch("command").split.last
+      Lain::Approval::Escalation::Ruling.public_send(held.outside?(path, cwd: "/") ? :deny : :allow,
+                                                     rung: "seated", because: "judged against the seated cell")
+    end
+
+    def call(effect, context) = rule(effect, context).allow?
+  end
 end
 
 # A chronicle that is actually JOURNALING. `Chronicle::Null`'s
@@ -413,18 +435,119 @@ RSpec.describe Lain::CLI::ToolGuard do
   # this example is where that asymmetry is pinned rather than remembered.
   # A human's no reaches a child's next call through the board's one queue, so
   # the call is refused where it would have parked.
+
+  describe "a child's park" do
+    def lists(path) = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "list_files", input: { "path" => path })
+
+    def through(stack, effect, call)
+      Lain::CallContext.within(call) do
+        stack.call({ effect:, tool: Lain::Tools::ListFiles.new, context: Lain::Session.new,
+                     call_context: call }) do |inner|
+          inner.merge(result: Lain::Tool::Result.ok("listed"))
+        end
+      end
+    end
+
+    it "names the child and its spawn on the park and on the escalation records, with no wrapper", :seam do
+      board = ToolGuardSpecBoard.new(approvals: queue, policy: asking_ladder(queue, journal:))
+      child = described_class.child_stack(chronicle, board, Lain::WorkerEnv.default)
+      call = a_child_call(requester: "test_engineer", task: "write the red test", spawn: "blake3:spawn-s")
+
+      Sync do |task|
+        parked = task.async { through(child, lists("/home"), call) }
+        queue.dequeue.deny(surface: "tty", authority: :human, reason: "no")
+        parked.wait
+      end
+
+      awaiting = Lain::Journal.records(journal_io.string.lines, type: "awaiting_human").to_a
+      expect(awaiting).to include(a_hash_including("requester" => "test_engineer", "spawn" => "blake3:spawn-s"))
+      expect(journal_records(journal_io, "escalation").map { _1["requester"] }.uniq).to eq(["test_engineer"])
+    end
+
+    it "defines no rail for who is asking or whose bounds hold" do
+      defined = %w[Lain::Approval::Parked::PolicySwitch::Requested Lain::CLI::ToolGuard::Celled
+                   Lain::CLI::ToolGuard::Celling].select { Object.const_defined?(_1) }
+
+      expect(defined).to be_empty
+    end
+  end
+
+  describe "whose bounds a path is judged against", :seam do
+    around do |example|
+      Dir.mktmpdir("lain-tool-guard-cells") do |dir|
+        @base = File.realpath(dir)
+        @root = File.join(@base, "project").tap { FileUtils.mkdir_p(_1) }
+        @lease = File.join(@base, "children", "a").tap { FileUtils.mkdir_p(_1) }
+        @sibling = File.join(@base, "children", "b").tap { FileUtils.mkdir_p(_1) }
+        example.run
+      end
+    end
+
+    let(:leased) { Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease) }
+    let(:sensitivity) do
+      home = File.join(@base, "home")
+      Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: @root, root: @root), home:,
+                                    root: @root)
+    end
+    let(:board) { ToolGuardSpecBoard.new(sensitivity:, policy: ToolGuardSpecPolicy.new.seat_over(sensitivity)) }
+    let(:none) { Lain::Sensitivity::Bounds::NONE }
+
+    # A bash call is asked of the ladder whatever the path policy says, so only the ladder decides it.
+    def judged(stack, path)
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_9", name: "bash", input: { "command" => "ls #{path}" })
+      stack.call({ effect:, tool: Lain::Tools::Bash.new, context: Lain::Session.new(worker_env: leased) }) do |inner|
+        inner.merge(result: Lain::Tool::Result.ok("ran"))
+      end.fetch(:result)
+    end
+
+    it "keeps 2 stacks on 1 board to their own cells" do
+      mine = Lain::Sensitivity::Bounds::Cell.new(none)
+      theirs = Lain::Sensitivity::Bounds::Cell.new(none)
+      a = described_class.child_stack(chronicle, board, leased, cell: mine)
+      b = described_class.child_stack(chronicle, board, leased, cell: theirs)
+      mine.swap { _1.with_child(@sibling) }
+
+      verdicts = [judged(a, @sibling).is_error, judged(b, @sibling).is_error]
+
+      expect([verdicts, board.policy.judged_by]).to eq([[false, true], [mine, theirs]])
+    end
+
+    it "seats a Detached builder's ladder on its own cell, leased or not" do
+      policy = ToolGuardSpecPolicy.new.seat_over(sensitivity)
+      cell = Lain::Sensitivity::Bounds::Cell.new(none)
+      builder = described_class.detached(journal:, policy_for: ->(_worker_env) { policy }).holding(cell)
+
+      [Lain::WorkerEnv.new(cwd: @lease, env: {}), leased].each { |worker_env| judged(builder.call(worker_env), @lease) }
+
+      expect(policy.judged_by).to eq([cell, cell])
+    end
+
+    it "sees a lease swapped into the cell after the stack was built, by a later sibling read" do
+      cell = Lain::Sensitivity::Bounds::Cell.new(none)
+      stack = described_class.child_stack(chronicle, board, leased, cell:)
+      before = judged(stack, @sibling).is_error
+      cell.swap { _1.with_child(@sibling) }
+
+      expect([before, judged(stack, @sibling).is_error, board.policy.judged_by]).to eq([true, false, [cell, cell]])
+    end
+  end
+
   describe "a denial the human gave a child" do
     def lists(path) = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "list_files", input: { "path" => path })
 
     def listed(stack, path)
-      stack.call({ effect: lists(path), tool: Lain::Tools::ListFiles.new, context: Lain::Session.new }) do |inner|
-        inner.merge(result: Lain::Tool::Result.ok("listed"))
-      end.fetch(:result)
+      call = a_child_call(requester: "researcher")
+      Lain::CallContext.within(call) do
+        stack.call({ effect: lists(path), tool: Lain::Tools::ListFiles.new, context: Lain::Session.new,
+                     call_context: call }) do |inner|
+          inner.merge(result: Lain::Tool::Result.ok("listed"))
+        end.fetch(:result)
+      end
     end
 
     it "refuses the child's later call under the denied path without parking it", :seam do
       board = ToolGuardSpecBoard.new(approvals: queue, policy: asking_ladder(queue))
-      child = described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher")
+      child = described_class.child_stack(chronicle, board, Lain::WorkerEnv.default)
 
       later = Sync do |task|
         first = task.async { listed(child, "/home") }
@@ -451,18 +574,22 @@ RSpec.describe Lain::CLI::ToolGuard do
     # A real session, since a command's result is masked against its worker's environment.
     let(:the_session) { Lain::Session.new }
 
-    def dispatched(stack, name = "bash", context: the_session)
-      env = stack.call({ effect: Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name:, input: { "command" => "true" }),
-                         tool: Lain::Tools::Bash.new, context: }) do |passed|
-        passed.merge(result: Lain::Tool::Result.ok("the interpreter ran"))
+    def dispatched(stack, name = "bash", context: the_session, call: a_call)
+      env = Lain::CallContext.within(call) do
+        stack.call({ effect: Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name:, input: { "command" => "true" }),
+                     tool: Lain::Tools::Bash.new, context:, call_context: call }) do |passed|
+          passed.merge(result: Lain::Tool::Result.ok("the interpreter ran"))
+        end
       end
       env.fetch(:result)
     end
 
+    def researcher_call = a_child_call(requester: "researcher")
+
     it "ends the chat's stack, a child's and a run's with no chat alike in the gate" do
       board = ToolGuardSpecBoard.new
       built = [described_class.stack(chronicle, board),
-               described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher"),
+               described_class.child_stack(chronicle, board, Lain::WorkerEnv.default),
                described_class.detached(journal:).call(Lain::WorkerEnv.default)]
 
       expect(built.map { |stack| stack.to_a.last(2).map(&:class) })
@@ -511,7 +638,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       refused = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "read_file",
                                            input: { "path" => "/home/tester/.ssh/id_rsa" })
 
-      described_class.child_stack(chronicle, ToolGuardSpecBoard.new, Lain::WorkerEnv.default, requester: "researcher")
+      described_class.child_stack(chronicle, ToolGuardSpecBoard.new, Lain::WorkerEnv.default)
                      .call({ effect: refused, tool: Lain::Tools::ReadFile.new, context: nil }) { |passed| passed }
 
       expect(journal_records(journal_io, "read_refused").size).to eq(1)
@@ -521,8 +648,9 @@ RSpec.describe Lain::CLI::ToolGuard do
       refused = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "read_file",
                                            input: { "path" => "/home/tester/.ssh/id_rsa" })
 
-      described_class.child_stack(chronicle, ToolGuardSpecBoard.new, Lain::WorkerEnv.default, requester: "researcher")
-                     .call({ effect: refused, tool: Lain::Tools::ReadFile.new, context: nil }) { |passed| passed }
+      described_class.child_stack(chronicle, ToolGuardSpecBoard.new, Lain::WorkerEnv.default)
+                     .call({ effect: refused, tool: Lain::Tools::ReadFile.new, context: nil,
+                             call_context: a_child_call(requester: "researcher") }) { |passed| passed }
 
       expect(Lain::Journal.records(journal_io.string.lines, type: "read_refused").map { |r| r["requester"] }.to_a)
         .to eq(["researcher"])
@@ -535,7 +663,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       board = ToolGuardSpecBoard.new
 
       described_class.stack(chronicle, board)
-      described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher")
+      described_class.child_stack(chronicle, board, Lain::WorkerEnv.default)
       described_class.detached(journal:).call(Lain::WorkerEnv.default)
 
       expect(Lain::Middleware::Gate).to have_received(:closes!).exactly(3).times
@@ -551,18 +679,14 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(board.policy.contexts).to eq([the_session])
     end
 
-    # A child asks the SAME policy, through a context naming the child, so a
-    # park says which of a fleet is asking while the verdict stays the board's.
-    # A `bash` call is judged over the automatic output guard's context, so the
-    # session sits two delegators further down, the other carrying the parse.
-    it "asks a child's policy through a context naming the child" do
+    # A child asks the SAME policy, inside a call naming the child, so a park says which of a fleet is
+    # asking while the verdict stays the board's.
+    it "asks a child's policy inside a call naming the child" do
       board = ToolGuardSpecBoard.new
 
-      dispatched(described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher"))
+      dispatched(described_class.child_stack(chronicle, board, Lain::WorkerEnv.default), call: researcher_call)
 
-      expect(board.policy.contexts.map(&:requester)).to eq(%w[researcher])
-      expect(board.policy.contexts.first.__getobj__).to be_a(Lain::Middleware::WithholdAutomaticOutput::Carried)
-      expect(board.policy.contexts.first.__getobj__.__getobj__.__getobj__).to be(the_session)
+      expect(board.policy.calls.map { _1.origin.name }).to eq(%w[researcher])
     end
 
     # The read guard parks on the board's one queue too, so its release has to
@@ -572,11 +696,14 @@ RSpec.describe Lain::CLI::ToolGuard do
       board = ToolGuardSpecBoard.new(approvals: queue, sensitivity: Lain::Sensitivity::Policy::Null.instance)
 
       read = lambda do |path|
-        stack = described_class.child_stack(chronicle, board, Lain::WorkerEnv.default.with(cwd: File.dirname(path)),
-                                            requester: "researcher")
-        stack.call({ effect: read_call(path), tool: Lain::Tools::ReadFile.new, context: Lain::Session.new }) do |inner|
-          inner.merge(result: Lain::Tools::ReadFile.new.call(inner.fetch(:effect).input,
-                                                             Lain::Tool::Invocation.new(tool_use_id: "tu_1")))
+        stack = described_class.child_stack(chronicle, board, Lain::WorkerEnv.default.with(cwd: File.dirname(path)))
+        call = researcher_call
+        Lain::CallContext.within(call) do
+          stack.call({ effect: read_call(path), tool: Lain::Tools::ReadFile.new, context: Lain::Session.new,
+                       call_context: call }) do |inner|
+            inner.merge(result: Lain::Tools::ReadFile.new.call(inner.fetch(:effect).input,
+                                                               Lain::Tool::Invocation.new(tool_use_id: "tu_1")))
+          end
         end
       end
 
@@ -597,7 +724,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     it "asks the board's policy from the chat's stack and from a child's" do
       board = ToolGuardSpecBoard.new
       stacks = [described_class.stack(chronicle, board),
-                described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher")]
+                described_class.child_stack(chronicle, board, Lain::WorkerEnv.default)]
 
       expect(stacks.map { |stack| gate_asks?(board.policy, stack, toolset: bash_toolset) }).to all(be(true))
     end
@@ -608,44 +735,28 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(dispatched(stack).is_error).to be(false)
     end
 
-    it "forwards a child's ruling from the board's policy, asked in a context naming the child" do
+    it "forwards a child's ruling from the board's policy" do
       denied = Lain::Approval::Escalation::Ruling.deny(rung: "triage", because: "excluded", final: true)
       board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(ruling: denied))
-      asking = described_class::Asking.new(policy: board.policy, requester: "researcher")
 
-      expect(asking.rule(:effect, :the_session)).to be(denied)
-      expect(board.policy.contexts.map(&:requester)).to eq(%w[researcher])
-    end
-
-    it "asks in a context naming the spawn the child was started by" do
-      board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true))
-      asking = described_class::Asking.new(policy: board.policy, requester: "researcher", spawn: "blake3:child")
-
-      asking.rule(:effect, :the_session)
-
-      expect(board.policy.contexts.map(&:spawn)).to eq(%w[blake3:child])
+      expect(described_class::Asking.new(policy: board.policy).rule(:effect, :the_session)).to be(denied)
     end
 
     it "names the spawn in a chat child's wait through the Spawned builder" do
       board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true))
-      builder = described_class::Spawned.new(chronicle:, board: -> { board }, requester: "researcher")
+      builder = described_class::Spawned.new(chronicle:, board: -> { board })
+      call = a_child_call(requester: "researcher", spawn: "blake3:child")
 
-      dispatched(builder.call(Lain::WorkerEnv.default, spawn: "blake3:child"))
+      dispatched(builder.call(Lain::WorkerEnv.default), call:)
 
-      expect(board.policy.contexts.map(&:spawn)).to eq(%w[blake3:child])
+      expect(board.policy.calls.map(&:spawn)).to eq(%w[blake3:child])
     end
 
     it "rules for a child through a bare callable it wraps, rather than raising out of the turn" do
-      asked = []
-      refusing = lambda do |_effect, context|
-        asked << context.requester
-        false
-      end
-      asking = described_class::Asking.new(policy: refusing, requester: "researcher")
+      asking = described_class::Asking.new(policy: ->(_effect, _context) { false })
 
       expect(asking.rule(:effect, :the_session)).to be_deny
       expect(asking.call(:effect, :the_session)).to be(false)
-      expect(asked).to eq(%w[researcher researcher])
     end
 
     it "tells a child why a refusal no approval lifts was made, as it tells the parent" do
@@ -653,7 +764,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(ruling: denied))
 
       told = [described_class.stack(chronicle, board),
-              described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher")]
+              described_class.child_stack(chronicle, board, Lain::WorkerEnv.default)]
              .map { |stack| dispatched(stack).content }
 
       expect(told).to all(include("the argv names a key", "no approval will lift this"))
@@ -716,8 +827,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     it "builds each child its own instance, in a stack the gate still closes" do
-      spawned = described_class::Spawned.new(chronicle:, board: -> { board_with(configured(ToolGuardSpecStamp)) },
-                                             requester: "subagent")
+      spawned = described_class::Spawned.new(chronicle:, board: -> { board_with(configured(ToolGuardSpecStamp)) })
 
       stacks = Array.new(2) { spawned.call(Lain::WorkerEnv.default).to_a }
 
@@ -730,7 +840,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
     it "runs first in an approval judge's children too, which copy the board's inputs" do
       board = board_with(configured(ToolGuardSpecStamp))
-      judged = described_class::Spawned.new(chronicle:, board: -> { board }, requester: "subagent").never_parking
+      judged = described_class::Spawned.new(chronicle:, board: -> { board }).never_parking
 
       expect(judged.call(Lain::WorkerEnv.default).to_a.first(2).map(&:class))
         .to eq([Lain::Middleware::RestoreIdentity, ToolGuardSpecStamp])
@@ -762,7 +872,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     def held(board)
-      described_class::Spawned.new(chronicle:, board: -> { board }, requester: "researcher")
+      described_class::Spawned.new(chronicle:, board: -> { board })
     end
 
     it "gives a leased child's ParsedCommand the resolver built over its own checkout", :seam do
@@ -774,12 +884,13 @@ RSpec.describe Lain::CLI::ToolGuard do
 
     it "names the spawn in a leased child's wait, through the lease's own policy" do
       policy = ToolGuardSpecPolicy.new(verdict: true)
-      builder = described_class.detached(journal:, policy_for: ->(_worker_env) { policy }).with(requester: "researcher")
+      builder = described_class.detached(journal:, policy_for: ->(_worker_env) { policy })
 
-      acted(->(worker_env) { builder.call(worker_env, spawn: "blake3:child") }, Lain::Tools::Bash.new,
-            { "command" => "echo hi" })
+      Lain::CallContext.within(a_child_call(requester: "researcher", spawn: "blake3:child")) do
+        acted(builder, Lain::Tools::Bash.new, { "command" => "echo hi" })
+      end
 
-      expect(policy.contexts.map(&:spawn)).to eq(%w[blake3:child])
+      expect(policy.calls.map(&:spawn)).to eq(%w[blake3:child])
     end
 
     it "refuses a write outside it by name, before any approval is asked" do
@@ -810,7 +921,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: @lease), home: "/home/tester"
       )
       board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true), sensitivity:)
-      stack = ->(worker_env) { described_class.child_stack(chronicle, board, worker_env, requester: "subagent") }
+      stack = ->(worker_env) { described_class.child_stack(chronicle, board, worker_env) }
 
       expect(board.sensitivity.home).to eq("/home/tester")
       expect(acted(stack, Lain::Tools::Bash.new, { "command" => "cd ~ && ls" }))
@@ -822,7 +933,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         ToolGuardSpecBoard.new(approvals: queue, policy: ToolGuardSpecPolicy.new(verdict: true))
       end
       let(:stack) do
-        ->(worker_env) { described_class.child_stack(chronicle, board, worker_env, requester: "subagent") }
+        ->(worker_env) { described_class.child_stack(chronicle, board, worker_env) }
       end
 
       def parses_during
@@ -877,7 +988,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
     it "holds no child whose environment names no checkout" do
       board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true))
-      loose = described_class::Spawned.new(chronicle:, board: -> { board }, requester: "researcher")
+      loose = described_class::Spawned.new(chronicle:, board: -> { board })
 
       expect(written(loose, "/home/tester/project/a.rb", worker_env: Lain::WorkerEnv.new(cwd: @lease, env: {})))
         .to have_attributes(is_error: false)
@@ -910,7 +1021,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     def grepped(path)
       tool = Lain::Tools::Grep.new
       effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: tool.name, input: { "pattern" => "hello", path: })
-      stack = described_class.child_stack(chronicle, board, leased, requester: "reviewer")
+      stack = described_class.child_stack(chronicle, board, leased)
       stack.call({ effect:, tool:, context: Lain::Session.new(worker_env: leased) }) do |inner|
         inner.merge(result: Lain::Tool::Result.ok("ran"))
       end.fetch(:result)
@@ -933,7 +1044,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
     describe "that spawned a child into a lease of its own" do
       let(:cell) { Lain::Sensitivity::Bounds::Cell.new(Lain::Sensitivity::Bounds::NONE) }
-      let(:stack) { described_class.child_stack(chronicle, board, leased, requester: "orchestrator", cell:) }
+      let(:stack) { described_class.child_stack(chronicle, board, leased, cell:) }
 
       def grepped_through(stack, path)
         tool = Lain::Tools::Grep.new
@@ -965,38 +1076,17 @@ RSpec.describe Lain::CLI::ToolGuard do
         expect(grepped_through(stack, File.join(@sibling, "README.md"))).to have_attributes(is_error: true)
       end
 
-      it "is judged by the ladder where the gate holds it, through the context the stack asks it in" do
-        stack
-        cell.swap { _1.with_child(@sibling) }
-        grepped_through(stack, File.join(@base, "children", "stray", "README.md"))
-        place = Lain::Sensitivity::Policy.confined_at(board.sensitivity, gate.contexts.last)
-        landed = File.join(@sibling, "README.md")
-
-        expect([place.outside?(landed, cwd: @lease), place.writes_outside?(landed, cwd: @lease)]).to eq([false, true])
-      end
-
-      it "tells a ladder asked for nobody in particular whose bounds hold the path" do
-        cell.swap { _1.with_child(@sibling) }
-        tool = Lain::Tools::Grep.new
-        effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_4", name: tool.name,
-                                            input: { "pattern" => "hello", "path" => @sibling })
-        described_class.named(gate, nil, cell:).rule(effect, Lain::Session.new(worker_env: leased))
-        place = Lain::Sensitivity::Policy.confined_at(board.sensitivity, gate.contexts.last)
-
-        expect(place.outside?(File.join(@sibling, "README.md"), cwd: @lease)).to be(false)
-      end
-
       it "keeps the leases a cell already holds when a second stack is cut into it" do
         stack
         cell.swap { _1.with_child(@sibling) }
-        described_class.child_stack(chronicle, board, leased, requester: "resolver", cell:)
+        described_class.child_stack(chronicle, board, leased, cell:)
 
         expect(cell.current.read?(File.join(@sibling, "README.md"))).to be(true)
       end
 
       it "keeps the cell of each stack built over the one environment" do
         resolver_cell = Lain::Sensitivity::Bounds::Cell.new(Lain::Sensitivity::Bounds::NONE)
-        resolver = described_class.child_stack(chronicle, board, leased, requester: "resolver", cell: resolver_cell)
+        resolver = described_class.child_stack(chronicle, board, leased, cell: resolver_cell)
         stack
         cell.swap { _1.with_child(@sibling) }
 
@@ -1005,7 +1095,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       end
 
       it "is built over the cell its Spawned builder is told to hold" do
-        spawned = described_class::Spawned.new(chronicle:, board: -> { board }, requester: "orchestrator")
+        spawned = described_class::Spawned.new(chronicle:, board: -> { board })
         held = spawned.holding(cell).call(leased)
         expect(spawned.holding(cell).cell).to be(cell)
         cell.swap { _1.with_child(@sibling) }
@@ -1027,7 +1117,7 @@ RSpec.describe Lain::CLI::ToolGuard do
                                           input: { "path" => File.join(@root, "a.rb"), "content" => "x" })
       held = described_class.child_stack(chronicle, board, leased.with(bounds: Lain::Sensitivity::Bounds.of(
         writes: [@root]
-      )), requester: "reviewer")
+      )))
       told = held.call({ effect:, tool: write, context: Lain::Session.new(worker_env: leased) }) do |inner|
         inner.merge(result: Lain::Tool::Result.ok("ran"))
       end.fetch(:result)
@@ -1039,7 +1129,7 @@ RSpec.describe Lain::CLI::ToolGuard do
   # What a chat's spawn seam carries: the builder over a board that does not
   # exist yet when the seam does, and the name its children are asked for.
   describe Lain::CLI::ToolGuard::Spawned do
-    subject(:spawned) { described_class.new(chronicle:, board: -> { board }, requester: "subagent") }
+    subject(:spawned) { described_class.new(chronicle:, board: -> { board }) }
 
     let(:board) { ToolGuardSpecBoard.new }
 
@@ -1047,31 +1137,17 @@ RSpec.describe Lain::CLI::ToolGuard do
       stack = spawned.call(Lain::WorkerEnv.default)
 
       expect(stack.to_a.grep(Lain::Middleware::RedactSecretReads).first.ledger).to be(board.ledger)
-      expect(gate_contexts(board.policy, stack, toolset: bash_toolset).map(&:requester)).to eq(%w[subagent])
-    end
-
-    # Rebinding who is asking is a copy differing in that one member, so the
-    # run's one seam is never relabelled in place.
-    it "names a different child in a copy, leaving itself as it was" do
-      renamed = spawned.with(requester: "researcher")
-
-      asked = gate_contexts(board.policy, renamed.call(Lain::WorkerEnv.default), toolset: bash_toolset)
-
-      expect(asked.map(&:requester)).to eq(%w[researcher])
-      expect(spawned.requester).to eq("subagent")
+      expect(gate_contexts(board.policy, stack, toolset: bash_toolset)).not_to be_empty
     end
 
     it "asks the board's policy with the task the child was spawned with beside its name" do
       board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true))
-      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "make" })
-      stack = described_class.new(chronicle:, board: -> { board }, requester: "researcher")
-                             .call(Lain::WorkerEnv.default, task: "find the flaky spec")
+      stack = described_class.new(chronicle:, board: -> { board }).call(Lain::WorkerEnv.default)
+      origin = Lain::CallContext::Origin.child(requester: "researcher", task: "find the flaky spec")
 
-      stack.call({ effect:, tool: Lain::Tools::Bash.new, context: Lain::Session.new }) do |inner|
-        inner.merge(result: Lain::Tool::Result.ok("ran"))
-      end
+      asked = gate_calls(board.policy, stack, toolset: bash_toolset, origin:)
 
-      expect(board.policy.contexts.map { [_1.requester, _1.task] }).to eq([["researcher", "find the flaky spec"]])
+      expect(asked.map { [_1.origin.name, _1.origin.task] }).to eq([["researcher", "find the flaky spec"]])
     end
 
     it "builds a fresh stack per child, so a layer one child's builder inserts reaches no other" do
@@ -1081,7 +1157,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     # A board still nil when a child is built is a spawn that beat the chat's
     # assembly: refused loudly, never a child built over nothing.
     it "refuses to build a child over a board that does not exist yet" do
-      unbuilt = described_class.new(chronicle:, board: -> {}, requester: "subagent")
+      unbuilt = described_class.new(chronicle:, board: -> {})
 
       expect { unbuilt.call(Lain::WorkerEnv.default) }.to raise_error(NoMethodError, /guard_inputs/)
     end
@@ -1104,7 +1180,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       end
     end
 
-    def spawned(board) = described_class::Spawned.new(chronicle:, board: -> { board }, requester: "subagent")
+    def spawned(board) = described_class::Spawned.new(chronicle:, board: -> { board })
 
     def env_file = File.join("/home/tester/project", ".env")
 
@@ -1113,10 +1189,12 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     # The child works in the tree its files are in, so only their names gate them.
-    def read_through(builder, path)
+    def read_through(builder, path, origin: Lain::CallContext::Origin::MAIN)
       layers = builder.call(Lain::WorkerEnv.default.with(cwd: @dir)).to_a
-      dispatch_call("read_file", { "path" => path }, toolset:, layers:, context: Lain::Session.new)
+      dispatch_call("read_file", { "path" => path }, toolset:, layers:, context: Lain::Session.new, origin:)
     end
+
+    def judge_origin = Lain::CallContext::Origin.child(requester: Lain::Approval::Judge::ROLE.to_s)
 
     it "refuses a gated read in words, and parks nothing on the board's queue" do
       told = Sync { |task| task.with_timeout(5) { read_through(spawned(parking).never_parking, env_file) } }
@@ -1145,8 +1223,8 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(rulings.first["reason"]).not_to include("attached to this session")
     end
 
-    it "names the judge as the requester on the refusal, whatever the seam's own requester is" do
-      Sync { read_through(spawned(parking).never_parking, env_file) }
+    it "names the judge as the requester on the refusal, as the call's origin does" do
+      Sync { read_through(spawned(parking).never_parking, env_file, origin: judge_origin) }
 
       expect(journal_records(journal_io, "escalation").map { |ruling| ruling["requester"] }).to eq(%w[auto_approver])
     end
@@ -1154,7 +1232,10 @@ RSpec.describe Lain::CLI::ToolGuard do
     it "names the judge on a refusal from a run with no chat too" do
       stack = described_class.detached(journal:).never_parking.call(Lain::WorkerEnv.default)
       bash = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "ls" })
-      stack.call({ effect: bash, tool: Lain::Tools::Bash.new, context: nil }) { |passed| passed }
+      call = a_child_call(requester: Lain::Approval::Judge::ROLE.to_s)
+      Lain::CallContext.within(call) do
+        stack.call({ effect: bash, tool: Lain::Tools::Bash.new, context: nil, call_context: call }) { |passed| passed }
+      end
 
       expect(journal_records(journal_io, "escalation").map { |ruling| ruling["requester"] }).to eq(%w[auto_approver])
     end
@@ -1182,7 +1263,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     it "reads the board only when a child is built, as the seam's own builder does" do
-      unbuilt = described_class::Spawned.new(chronicle:, board: -> {}, requester: "subagent").never_parking
+      unbuilt = described_class::Spawned.new(chronicle:, board: -> {}).never_parking
 
       expect { unbuilt.call(Lain::WorkerEnv.default) }.to raise_error(NoMethodError, /guard_inputs/)
     end
@@ -1323,7 +1404,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     let(:run) { Lain::Middleware::GuardTestLayout::Run.new(layout: Lain::TestLayout::None, root: @project) }
     let(:board) { ToolGuardSpecBoard.new(test_layout: run) }
 
-    def child_stack(worker_env) = described_class.child_stack(chronicle, board, worker_env, requester: "subagent")
+    def child_stack(worker_env) = described_class.child_stack(chronicle, board, worker_env)
 
     it "is the parent's stack, guard for guard, with a leased child also held to its checkout" do
       expect(child_stack(env_at(@checkout)).to_a.map(&:class)).to eq(guards(board).map(&:class))
@@ -1358,14 +1439,16 @@ RSpec.describe Lain::CLI::ToolGuard do
       leased = env_at(@checkout, checkout: @checkout)
       effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "ls" })
 
-      described_class.child_stack(chronicle, board, leased, requester: "subagent")
-                     .call({ effect:, tool: Lain::Tools::Bash.new,
-                             context: Lain::Session.new(worker_env: leased) }) do |passed|
-                       passed.merge(result: Lain::Tool::Result.ok("the interpreter ran"))
-                     end
+      Lain::CallContext.within(a_child_call(requester: "subagent")) do
+        described_class.child_stack(chronicle, board, leased)
+                       .call({ effect:, tool: Lain::Tools::Bash.new,
+                               context: Lain::Session.new(worker_env: leased) }) do |passed|
+                         passed.merge(result: Lain::Tool::Result.ok("the interpreter ran"))
+                       end
+      end
 
       expect(asked_for).to eq([leased])
-      expect(leased_policy.contexts.map(&:requester)).to eq(%w[subagent])
+      expect(leased_policy.calls.map { _1.origin.name }).to eq(%w[subagent])
       expect(board.policy.contexts).to be_empty
     end
 
@@ -1409,7 +1492,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         reading = Lain::Sensitivity::Policy.new(sensitivity: classifier, root: @project, read_roots: [ours])
         lending = ToolGuardSpecBoard.new(test_layout: run, sensitivity: reading)
         children = [env_at(@checkout, checkout: @checkout), env_at(@project)].map do |worker_env|
-          described_class.child_stack(chronicle, lending, worker_env, requester: "subagent")
+          described_class.child_stack(chronicle, lending, worker_env)
         end
 
         children.each { |child| [ours, theirs].each { read_through(child, File.join(_1, "a.md")) } }
@@ -1509,20 +1592,23 @@ RSpec.describe Lain::CLI::ToolGuard do
           def initialize(asked) = @asked = asked
           def call(effect, context) = rule(effect, context).allow?
 
-          def rule(effect, context)
-            @asked << [effect.name, Lain::Approval::Parked::Queue.identity_for(context).name]
+          def rule(effect, _context)
+            @asked << [effect.name, Lain::Approval::Parked::Queue.identity_for.name]
             Lain::Approval::Escalation::Ruling.deny(rung: "spec", because: "no", final: true)
           end
         end.new(asked)
       end
       let(:builder) { described_class.detached(journal:, policy_for: ->(_worker_env) { policy }) }
 
-      def bash_gate(worker_env, builder: self.builder)
+      def bash_gate(worker_env, builder: self.builder, call: a_call)
         stack = builder.call(worker_env)
         effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "ls" })
-        stack.call({ effect:, tool: Lain::Tools::Bash.new, context: Lain::Session.new(worker_env:) }) do |passed|
-          passed.merge(result: Lain::Tool::Result.ok("ran"))
-        end.fetch(:result)
+        Lain::CallContext.within(call) do
+          stack.call({ effect:, tool: Lain::Tools::Bash.new, context: Lain::Session.new(worker_env:),
+                       call_context: call }) do |passed|
+            passed.merge(result: Lain::Tool::Result.ok("ran"))
+          end.fetch(:result)
+        end
       end
 
       it "asks it for a worker with no checkout, as the run's own agent" do
@@ -1539,12 +1625,11 @@ RSpec.describe Lain::CLI::ToolGuard do
         expect(asked).to eq([%w[bash agent]])
       end
 
-      it "asks it in the name a renamed copy was given, leased or not" do
-        renamed = builder.with(requester: "qa")
+      it "asks it in the name of the call's origin, leased or not" do
+        qa = a_child_call(requester: "qa")
         Dir.mktmpdir do |dir|
-          bash_gate(Lain::WorkerEnv.default, builder: renamed)
-          bash_gate(Lain::WorkerEnv.default.with(cwd: File.realpath(dir), checkout: File.realpath(dir)),
-                    builder: renamed)
+          bash_gate(Lain::WorkerEnv.default, call: qa)
+          bash_gate(Lain::WorkerEnv.default.with(cwd: File.realpath(dir), checkout: File.realpath(dir)), call: qa)
         end
 
         expect(asked).to eq([%w[bash qa], %w[bash qa]])
@@ -1597,22 +1682,6 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     def detached_guards(thunk) = thunk.call(Lain::WorkerEnv.default).to_a
-
-    # A role spawn renames whichever builder its seam holds, so a run with no
-    # chat names its children as a chat's builder does.
-    it "names a different child in a copy, leaving itself as it was" do
-      detached = described_class.detached(journal:)
-      renamed = detached.with(requester: "qa")
-      named = Dir.mktmpdir do |dir|
-        leased = Lain::WorkerEnv.default.with(cwd: File.realpath(dir), checkout: File.realpath(dir))
-        [Lain::WorkerEnv.default, leased].map do |worker_env|
-          renamed.call(worker_env).to_a.grep(Lain::Middleware::Sensitivity).first.instance_variable_get(:@requester).name
-        end
-      end
-
-      expect(named).to eq(%w[qa qa])
-      expect(detached.requester).to be_nil
-    end
 
     it "answers a thunk building the chat's layers, in the chat's order" do
       expect(detached_guards(described_class.detached(journal:)).map(&:class))
@@ -2034,7 +2103,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     it "composes the withholding guard on the parent's, a child's and a detached run's stack" do
       board = ToolGuardSpecBoard.new
       built = [described_class.stack(chronicle, board),
-               described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher"),
+               described_class.child_stack(chronicle, board, Lain::WorkerEnv.default),
                described_class.detached(journal:).call(Lain::WorkerEnv.default)]
 
       expect(built.map { |stack| stack.to_a.grep(Lain::Middleware::WithholdAutomaticOutput).size }).to all(eq(1))
@@ -2059,7 +2128,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     it "bars a command for the parent and its children alike, through the board's one bar" do
       board = ToolGuardSpecBoard.new
       parent, child = [described_class.stack(chronicle, board),
-                       described_class.child_stack(chronicle, board, Lain::WorkerEnv.default, requester: "researcher")]
+                       described_class.child_stack(chronicle, board, Lain::WorkerEnv.default)]
                       .map { |stack| stack.to_a.grep(Lain::Middleware::WithholdAutomaticOutput).first }
 
       expect(parent.bar).to be(child.bar)
@@ -2233,19 +2302,20 @@ RSpec.describe Lain::CLI::ToolGuard do
       Lain::CLI::Switchboard.new(journal:, model: "m", toolset:, stops:, approval:, judge:, attended:)
     end
 
-    def read_through(stack)
+    def read_through(stack, origin: Lain::CallContext::Origin::MAIN)
       dispatch_call("read_file", { "path" => __FILE__, "limit" => 1 }, toolset:, layers: stack.to_a,
-                                                                       context: Lain::Session.new)
+                                                                       context: Lain::Session.new, origin:)
     end
 
-    def run_through(stack)
+    def run_through(stack, origin: Lain::CallContext::Origin::MAIN)
       dispatch_call("bash", { "command" => "true" }, toolset:, layers: stack.to_a,
-                                                     context: Lain::Session.new)
+                                                     context: Lain::Session.new, origin:)
     end
+
+    def researcher_origin = Lain::CallContext::Origin.child(requester: "researcher")
 
     def researcher(held)
-      described_class.child_stack(chronicle, held, Lain::WorkerEnv.default,
-                                  requester: "researcher")
+      described_class.child_stack(chronicle, held, Lain::WorkerEnv.default)
     end
 
     def tripwire_denials = journal_records(journal_io, "escalation").select { _1["rung"] == "tripwire" }
@@ -2267,7 +2337,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       before { stops.trip("researcher") }
 
       it "refuses a stopped child's next call with a final deny on the tripwire rung" do
-        told = read_through(researcher(board(:auto)))
+        told = read_through(researcher(board(:auto)), origin: researcher_origin)
 
         expect(told.content).to include("the tripwire stopped researcher")
         expect(tripwire_denials.sole).to include("requester" => "researcher", "verdict" => "deny", "final" => true)
@@ -2301,11 +2371,13 @@ RSpec.describe Lain::CLI::ToolGuard do
       it "still delivers a human's inbox answer to another subagent's question while main is paused" do
         asker = Lain::Tools::AskHuman.new(parent: Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store)
                                                                     .commit(role: :user, content: []))
-        child = described_class.child_stack(chronicle, board(:bypass), Lain::WorkerEnv.default, requester: "writer")
+        child = described_class.child_stack(chronicle, board(:bypass), Lain::WorkerEnv.default)
+        origin = Lain::CallContext::Origin.child(requester: "subagent")
         told = Sync do |task|
           ran = task.async do
             dispatch_call("ask_human", { "question" => "which file?" }, toolset: Lain::Toolset.new([asker]),
-                                                                        layers: child.to_a, context: Lain::Session.new)
+                                                                        layers: child.to_a, context: Lain::Session.new,
+                                                                        origin:)
           end
           task.with_timeout(5) { task.yield until asker.pending? }
           asker.reply("config.rb", asker.last_question.digest)
@@ -2320,7 +2392,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       held = board(:ask)
       define_singleton_method(:yield_to_trip) { |_parked| stops.trip("researcher") }
 
-      _, told = answered_by_human(held) { run_through(researcher(held)) }
+      _, told = answered_by_human(held) { run_through(researcher(held), origin: researcher_origin) }
 
       expect(told.content).to include("the tripwire stopped researcher")
       expect(tripwire_denials.sole).to include("requester" => "researcher", "verdict" => "deny")
@@ -2332,7 +2404,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         :approve
       end
 
-      told = Sync { run_through(researcher(board(:auto, judge:))) }
+      told = Sync { run_through(researcher(board(:auto, judge:)), origin: researcher_origin) }
 
       expect(told.content).to include("the tripwire stopped researcher")
     end

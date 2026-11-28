@@ -15,15 +15,14 @@ module Lain
       # @param journal [#<<] where the record goes
       # @param ruling [Approval::Escalation::Ruling]
       # @param effect [Effect::ToolCall]
-      # @param context [Object, nil] names the requester unless one is given
-      # @param requester [String, nil]
+      # @param requester [String] who the record names; the call being made names it by default
       # @param extra [Hash] further fields; nil values are left off. Any
       #   `input_digest` given is replaced by the digest of the effect's input,
       #   so a replay can tell which bytes were ruled on.
       # @return [void]
-      def self.write(journal, ruling, effect, context, requester: nil, **extra)
+      def self.write(journal, ruling, effect, requester: requester_of, **extra)
         record = new(tool: effect.name, tool_use_id: effect.tool_use_id,
-                     requester: requester_of(context, requester), rule: ruling.rule, ruling:)
+                     requester:, rule: ruling.rule, ruling:)
         extra = { **extra, input_digest: Effect.input_digest(effect.input) }
         journal << record.to_journal.merge(extra.compact.transform_keys(&:to_s)).merge(ruling.record)
         nil
@@ -31,12 +30,9 @@ module Lain
         nil
       end
 
-      # @param context [Object, nil]
-      # @param given [Requester, String, nil] who the stack was built for
-      # @return [String] the name, because a record keeps a String and not the value
-      def self.requester_of(context, given = nil)
-        (given ? Requester.of(given) : Approval::Parked::Queue.identity_for(context)).name
-      end
+      # @param call [CallContext] the call asked about; the one the tool runner is inside by default
+      # @return [String] the name of the call's origin, because a record keeps a String and not the value
+      def self.requester_of(call = CallContext.current) = call.origin.name
 
       # `tool_use_id` rides beside the name because parallel calls of one tool are in flight together.
       def to_journal

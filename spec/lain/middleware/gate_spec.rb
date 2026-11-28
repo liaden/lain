@@ -70,13 +70,34 @@ RSpec.describe Lain::Middleware::Gate do
 
   # One pass through the gate over a downstream that records what reached it.
   # Answers the result and the effects that got past.
-  def through(gate, effect, tool: held(effect.approval? ? effect.effect.name : effect.name), context: nil)
+  def through(gate, effect, tool: held(effect.approval? ? effect.effect.name : effect.name), context: nil,
+              call: a_call)
     reached = []
-    env = gate.call({ effect:, tool:, context: }) do |inner|
+    env = Lain::Middleware::Stack.new([gate]).call({ effect:, tool:, context:, call_context: call }) do |inner|
       reached << inner.fetch(:effect)
       inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
     end
     [env.fetch(:result), reached]
+  end
+
+  describe "where a write lands, for an agent that holds a cell" do
+    it "is judged by that cell's bounds" do
+      home = "/home/tester"
+      policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: "/srv/p", root: "/srv/p"),
+                                             home:, root: "/srv/p")
+      cell = Lain::Sensitivity::Bounds::Cell.new(Lain::Sensitivity::Bounds::NONE)
+      spy = Class.new(SimpleDelegator) do
+        def judged_by = @judged_by ||= []
+        def confined(bounds) = __getobj__.confined(bounds).tap { judged_by << bounds }
+      end.new(policy)
+      gate = described_class.new(policy: Lain::Middleware::Gate::ApproveAll.new, sensitivity: spy, cell:)
+      write = tool_call("write_file", { "path" => "/elsewhere/a.txt", "content" => "x" })
+      session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/srv/p", env: {}))
+
+      through(gate, write, tool: Lain::Tools::WriteFile.new, context: session)
+
+      expect(spy.judged_by).to include(be(cell))
+    end
   end
 
   describe "ungated tools" do
@@ -134,11 +155,11 @@ RSpec.describe Lain::Middleware::Gate do
 
     # No rung of the ladder is asked, so the gate is the only place the bench
     # can count the refusal from.
-    it "journals the refusal as an escalation at the config rung, for the requester it was built for" do
+    it "journals the refusal as an escalation at the config rung, for the requester the call names" do
       journal = []
-      gate = described_class.new(denied_tools: Set["safe"], journal:, requester: "researcher")
+      gate = described_class.new(denied_tools: Set["safe"], journal:)
 
-      through(gate, tool_call("safe", id: "tu_9"))
+      through(gate, tool_call("safe", id: "tu_9"), call: a_child_call(requester: "researcher"))
 
       expect(journal).to contain_exactly(
         hash_including("type" => "escalation", "tool" => "safe", "tool_use_id" => "tu_9",
@@ -159,15 +180,6 @@ RSpec.describe Lain::Middleware::Gate do
       expect(result).to have_attributes(is_error: true, content: include("`deny_tool`"))
       expect(reached).to be_empty
     end
-
-    it "journals the requester the context names when the gate was built for none" do
-      journal = []
-      context = Lain::Approval::Parked::PolicySwitch::Requested.new(nil, "researcher")
-
-      through(described_class.new(denied_tools: Set["safe"], journal:), tool_call("safe"), context:)
-
-      expect(journal.sole).to include("requester" => "researcher")
-    end
   end
 
   describe "a configured deny_tool through a chat's guard stack" do
@@ -177,7 +189,7 @@ RSpec.describe Lain::Middleware::Gate do
       Lain::CLI::ToolGuard.layered(detached.chronicle, inputs, [], inputs.policy).to_a
     end
 
-    def refused(context: nil) = dispatch_call("safe", {}, toolset:, layers:, context:)
+    def refused(origin: Lain::CallContext::Origin::MAIN) = dispatch_call("safe", {}, toolset:, layers:, origin:)
 
     context "when the journal is closed" do
       let(:journal) { Class.new { def <<(_entry) = raise(IOError, "the journal is gone") }.new }
@@ -187,11 +199,11 @@ RSpec.describe Lain::Middleware::Gate do
       end
     end
 
-    context "when the context names a requester" do
+    context "when the call's origin names a requester" do
       let(:journal) { [] }
 
       it "journals that name on the escalation record" do
-        refused(context: Lain::Approval::Parked::PolicySwitch::Requested.new(nil, "researcher"))
+        refused(origin: Lain::CallContext::Origin.child(requester: "researcher"))
 
         expect(journal).to include(a_hash_including("type" => "escalation", "rung" => "config",
                                                     "requester" => "researcher"))

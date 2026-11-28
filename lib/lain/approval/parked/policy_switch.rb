@@ -22,45 +22,6 @@ module Lain
       # with no yield point, so the command's write and the Gate's read can never
       # tear.
       class PolicySwitch
-        # WHO a gated call is asked on behalf of, riding the `context` every
-        # policy on this seam already threads unexamined.
-        #
-        # A RAIL and not a parameter, because the alternative is widening the
-        # `rule(effect, context)` seam every gate policy implements -- each
-        # forwarding an identity none of them reads, for the one that does.
-        #
-        # A DELEGATOR: it answers every message the wrapped `context` answers, so
-        # a rung reading the run's {Session} still gets one. It is NOT `is_a?` the
-        # wrapped class, and `case`/`===`/`==` do not see through it either -- a
-        # rung must DUCK-TYPE on the context and never type-test it. A context
-        # nobody wrapped names nobody, which is the parent's own turn.
-        class Requested < SimpleDelegator
-          # @return [Requester] who is asking, with the label and skill a surface shows
-          attr_reader :identity
-
-          # @return [String, nil] the task the asking child was spawned with, in its parent model's words
-          attr_reader :task
-
-          # @return [String, nil] the digest of the :spawn that started the asking child; nil for the main chat
-          attr_reader :spawn
-
-          # @param context [Object] the context the policy seam already threads
-          # @param requester [Requester, String] who is asking; anything but a bare word is refused here by
-          #   {Requester}'s rule, at the one place it cannot be degraded away
-          # @param task [String, nil] the task the asking child was spawned with
-          # @param spawn [String, nil] the digest of the :spawn that started it
-          def initialize(context, requester, task: nil, spawn: nil)
-            @identity = Requester.of(requester)
-            super(context)
-            @task = task && -task.to_s
-            @spawn = spawn && -spawn.to_s
-          end
-
-          # @return [String] the asking requester's name, the key a remembered denial is held under and the
-          #   journal edge
-          def requester = identity.name
-        end
-
         attr_reader :current
 
         # @param initial [#rule, #call] the starting mode's resolved gate policy.
@@ -73,6 +34,10 @@ module Lain
         end
 
         def call(effect, context) = rule(effect, context).allow?
+
+        # @param cell [Sensitivity::Bounds::Cell] one agent's bounds, which its spawner grows as it leases
+        # @return [Held] this slot as that agent asks through it, flips included
+        def holding(cell) = Held.new(self, cell)
 
         # The ruling the current policy settles on, which is what the Gate asks.
         def rule(effect, context) = @ruling.rule(effect, context)

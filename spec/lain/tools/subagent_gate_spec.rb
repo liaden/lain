@@ -349,8 +349,7 @@ RSpec.describe "Subagent gating" do
         factory:, args: [], kwargs: {}, block: nil, at: "/spec/config.rb:1"
       )])
       board = Lain::CLI::Switchboard.new(journal:, model: "m", toolset: union, sensitivity: path_policy, middleware:)
-      guard = Lain::CLI::ToolGuard::Spawned.new(chronicle: Lain::CLI::Chronicle::Null.new, board: -> { board },
-                                                requester: "merge_resolver")
+      guard = Lain::CLI::ToolGuard::Spawned.new(chronicle: Lain::CLI::Chronicle::Null.new, board: -> { board })
       Lain::Tools::Subagent::ChildBuilder.new(
         seam: seam(provider: mock).with(tool_middleware: guard), toolset: union,
         policy: Lain::Role::Catalog[:merge_resolver].spawn_policy(posture: :handler_union),
@@ -600,8 +599,24 @@ RSpec.describe "Subagent gating" do
       expect(child_layers.last.instance_variable_get(:@sensitivity).policy).to be(board.sensitivity)
       [parent_layers, child_layers].each do |layers|
         expect(layers.grep(Lain::Middleware::RedactSecretReads).first.ledger).to be(board.ledger)
-        expect(gate_asks?(board.policy_switch, layers, toolset: board.toolset)).to be(true)
       end
+      expect(gate_asks?(board.policy_switch, parent_layers, toolset: board.toolset)).to be(true)
+      expect(child_asks_the_slot_in_force?(child_layers)).to be(true)
+    end
+
+    # A child asks a copy of the ladder in force, seated on its own cell, so the board's own slot is read
+    # for which ladder that is rather than asked.
+    def child_asks_the_slot_in_force?(layers)
+      asked = []
+      in_force = Class.new do
+        define_method(:rule) do |*|
+          asked << :asked
+          Lain::Approval::Escalation::Ruling.allow(rung: "spec", because: "stubbed to see who is asked")
+        end
+      end.new
+      allow(board.policy_switch).to receive(:current).and_return(in_force)
+      Sync { dispatch_call("bash", { "command" => "true" }, toolset: board.toolset, layers:, context: Lain::Session.new) }
+      asked.any?
     end
   end
 

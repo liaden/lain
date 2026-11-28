@@ -262,13 +262,15 @@ module Lain
       # @param preview [Builders] the facts for a call previewed ahead of its turn, which must tell no fault of
       #   its own, since the call's turn resolves the same facts again and tells it; the live ones by default
       # @param clock [#call] `-> Numeric`, monotonic seconds, which times each request to the judge
+      # @param cell [Sensitivity::Bounds::Cell, nil] the asking agent's bounds, which paths are judged by; nil judges
+      #   by the worker's own
       def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
                      masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
                      prefetch: JudgePrefetch::NONE, script: Judge::Facts::Unrouted,
-                     preview: Builders.new(facts:, script:), clock: ::Lain::RunClock::MONOTONIC)
-        @builders = Builders.new(facts:, script:)
-        @preview = preview
+                     preview: Builders.new(facts:, script:), clock: ::Lain::RunClock::MONOTONIC, cell: nil)
+        @cell = cell
+        build_fact_builders(facts, script, preview)
         @prefetch = prefetch
         @clock = clock
         @judge = judge
@@ -285,6 +287,16 @@ module Lain
       end
 
       def name = NAME
+
+      # @param cell [Sensitivity::Bounds::Cell] one agent's bounds, which its spawner grows as it leases
+      # @return [Judged] this rung judging paths by that cell, sharing every collaborator; the board's own is
+      #   left as it is
+      def holding(cell)
+        self.class.new(judge: @judge, policy: @policy, asking: @asking, journal: @journal, display: @display,
+                       facts: @builders.facts, request: @request, denials: @denials, masks: @masks, memo: @memo,
+                       allows: @allows, prefetch: @prefetch, script: @builders.script, preview: @preview,
+                       clock: @clock, cell:)
+      end
 
       # @param effect [Effect::ToolCall]
       # @param context [Object, nil] as {Middleware::Gate} threads it through
@@ -314,6 +326,11 @@ module Lain
       end
 
       private
+
+      def build_fact_builders(facts, script, preview)
+        @builders = Builders.new(facts:, script:)
+        @preview = preview
+      end
 
       def inquiry_over(effect, context, facts)
         place = place_for(effect, context, facts)
@@ -429,7 +446,7 @@ module Lain
         end
       end
 
-      def requester_of(context) = Parked::Queue.identity_for(context).name
+      def requester_of = Parked::Queue.identity_for.name
 
       def escalated(effect, context, read)
         show(effect, "denied")
@@ -500,7 +517,7 @@ module Lain
       def place_for(effect, context, facts)
         root = own_tree(context) || @policy.root || ::Lain::Sensitivity::Policy.base_of(context)
         cwd = ::Lain::Session.cwd_of(context)
-        Judge::Place.new(root:, cwd:, requester: requester_of(context),
+        Judge::Place.new(root:, cwd:, requester: requester_of,
                          outside: outside(effect, context, cwd),
                          facts: disclosed(facts, context), request: request_for(effect, context),
                          human_checkout: (@policy.root unless root == @policy.root),
@@ -534,7 +551,7 @@ module Lain
                                          .map(&:first).uniq
       end
 
-      def held_to(context) = ::Lain::Sensitivity::Policy.confined_at(@policy, context)
+      def held_to(context) = ::Lain::Sensitivity::Policy.confined_at(@policy, context, @cell)
 
       def outside_of?(held, path, writes, cwd) = writes ? held.writes_outside?(path, cwd:) : held.outside?(path, cwd:)
 
@@ -595,12 +612,12 @@ module Lain
       end
 
       def handed_down(effect, context, why, error: nil, bar: nil, read: {})
-        record(why, effect, context, { error:, bar: }.merge(read))
+        record(why, effect, { error:, bar: }.merge(read))
         @asking.call(effect, context)
       end
 
-      def record(ruling, effect, context, extra)
-        ::Lain::Telemetry::Escalation.write(@journal, ruling, effect, context, **extra)
+      def record(ruling, effect, extra)
+        ::Lain::Telemetry::Escalation.write(@journal, ruling, effect, **extra)
       end
     end
   end

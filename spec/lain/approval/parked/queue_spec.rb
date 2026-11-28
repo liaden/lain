@@ -583,11 +583,12 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
     it "names the child's spawn when the asking context carries one, and no spawn key otherwise" do
       queue = described_class.new(journal:)
-      child = Lain::Approval::Parked::PolicySwitch::Requested.new(Lain::Session.new, "researcher",
-                                                                  spawn: "blake3:child")
+      child = a_child_call(requester: "researcher", spawn: "blake3:child")
 
       Sync do |task|
-        runs = [child, nil].map { |context| task.async { queue.call(tool_call, context) } }
+        runs = [child, a_call].map do |call|
+          task.async { Lain::CallContext.within(call) { queue.call(tool_call, Lain::Session.new) } }
+        end
         2.times { queue.dequeue.approve(surface: "tty") }
         runs.each(&:wait)
       end
@@ -741,18 +742,14 @@ RSpec.describe Lain::Approval::Parked::Queue do
   # journal. `ask_human` has long named its actor; this is the same
   # identity one rail over.
   #
-  # It rides the `context` the policy seam already threads untouched
-  # ({Approval::Parked::PolicySwitch::Requested}), which is why nothing between a
-  # child's gate and this queue had to widen its `call(effect, context)` duck.
-  # That value's OWN behaviour -- its delegation, and the names it refuses --
-  # is spec'd at its mirrored path, `spec/lain/approval/parked/policy_switch_spec.rb`;
-  # what belongs here is what the QUEUE does with it.
+  # It rides the call the tool runner is inside ({Lain::CallContext.current}), which is why nothing
+  # between a child's gate and this queue had to widen its `call(effect, context)` duck.
   describe "who a parked call is asked on behalf of" do
-    def asked_by(requester) = Lain::Approval::Parked::PolicySwitch::Requested.new(nil, requester)
+    def asked_by(requester) = a_child_call(requester:)
 
-    def parked(context)
+    def parked(call)
       Sync do |task|
-        run = task.async { queue.call(tool_call, context) }
+        run = task.async { Lain::CallContext.within(call) { queue.call(tool_call, nil) } }
         queue.dequeue.approve(surface: "spec")
         run.wait
       end
@@ -770,7 +767,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     # child that parked a moment earlier.
     it "does not name the child when the parent's own turn parks in the same queue" do
       parked(asked_by("researcher"))
-      parked(nil)
+      parked(a_call)
 
       expect(pending_records.map { |record| record.fetch("requester") }).to eq(%w[researcher agent])
     end
@@ -778,7 +775,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     it "keeps the key on the record and the label a surface shows on the pending" do
       child = Lain::Requester.new(name: "dev", role: "dev", skill: "gherkin-tests")
       Sync do |task|
-        run = task.async { queue.call(tool_call, asked_by(child)) }
+        run = task.async { Lain::CallContext.within(asked_by(child)) { queue.call(tool_call, nil) } }
         @pending = queue.dequeue
         @pending.approve(surface: "spec")
         run.wait
@@ -789,11 +786,11 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(pending_records).to contain_exactly(a_hash_including("requester" => "dev"))
     end
 
-    it "resolves a context to the identity it carries, and to the fallback when it names nobody" do
+    it "resolves the call to the identity it carries, and to the fallback when it names nobody" do
       child = Lain::Requester.new(name: "dev", role: "dev", skill: "gherkin-tests")
+      named = Lain::CallContext.within(asked_by(child)) { described_class.identity_for }
 
-      expect([described_class.identity_for(asked_by(child)), described_class.identity_for(nil)])
-        .to eq([child, Lain::Requester.main])
+      expect([named, described_class.identity_for]).to eq([child, Lain::Requester.main])
     end
 
     it "labels a context that names nobody as the queue's own requester" do
@@ -819,41 +816,39 @@ RSpec.describe Lain::Approval::Parked::Queue do
   describe "a human's deny on a path is remembered" do
     def lists(path) = tool_call("list_files", { "path" => path })
 
-    def in_dir(cwd, requester: nil)
-      session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
-      requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
-    end
+    def in_dir(cwd) = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
 
-    def settled(effect, context = nil)
+    def settled(effect, context = nil, requester: nil)
+      call = requester ? a_child_call(requester:) : a_call
       Sync do |task|
-        run = task.async { queue.adjudicate(effect, context) }
+        run = task.async { Lain::CallContext.within(call) { queue.adjudicate(effect, context) } }
         yield queue.dequeue
         run.wait
       end
     end
 
-    def denied_by_human(effect, context = nil, reason: "not your business")
-      settled(effect, context) do |pending|
+    def denied_by_human(effect, context = nil, reason: "not your business", requester: nil)
+      settled(effect, context, requester:) do |pending|
         yield pending if block_given?
         pending.deny(surface: "spec", authority: :human, reason:)
       end
     end
 
     it "answers the human's reason for the denied path and anything under it, for the same requester" do
-      denied_by_human(lists("/home"), in_dir("/", requester: "researcher"))
+      denied_by_human(lists("/home"), in_dir("/"), requester: "researcher")
 
       expect(%w[/home /home/joel /home/joel/a.md].map { |path| queue.denied(requester: "researcher", path:) })
         .to all(eq("not your business"))
     end
 
     it "does not treat a sibling name as under the denied path" do
-      denied_by_human(lists("/home/jo"), in_dir("/", requester: "researcher"))
+      denied_by_human(lists("/home/jo"), in_dir("/"), requester: "researcher")
 
       expect(queue.denied(requester: "researcher", path: "/home/joel")).to be_nil
     end
 
     it "does not answer for another requester" do
-      denied_by_human(lists("/home"), in_dir("/", requester: "researcher"))
+      denied_by_human(lists("/home"), in_dir("/"), requester: "researcher")
 
       expect(queue.denied(requester: "agent", path: "/home")).to be_nil
     end
@@ -865,16 +860,16 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     it "holds a denial for a requester that asks again under a role, keyed by its name" do
-      denied_by_human(lists("/home"), in_dir("/", requester: "researcher"))
+      denied_by_human(lists("/home"), in_dir("/"), requester: "researcher")
       again = Lain::Requester.new(name: "researcher", role: "researcher", skill: "gherkin-tests")
-      context = in_dir("/", requester: again)
+      named = Lain::CallContext.within(a_child_call(requester: again)) { described_class.identity_for.name }
 
-      expect(queue.denied(requester: described_class.identity_for(context).name, path: "/home"))
+      expect(queue.denied(requester: named, path: "/home"))
         .to eq("not your business")
     end
 
     it "journals a requester with a role under its name, a String" do
-      denied_by_human(lists("/home"), in_dir("/", requester: Lain::Requester.new(name: "dev-2", role: "dev")))
+      denied_by_human(lists("/home"), in_dir("/"), requester: Lain::Requester.new(name: "dev-2", role: "dev"))
 
       expect(decision_records).to contain_exactly(a_hash_including("requester" => "dev-2"))
     end
@@ -1304,10 +1299,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
   end
 
   describe "the exact call a human allowed" do
-    def in_dir(cwd, requester: nil)
-      session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
-      requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
-    end
+    def in_dir(cwd) = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
 
     let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
     let(:able) { described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE) }

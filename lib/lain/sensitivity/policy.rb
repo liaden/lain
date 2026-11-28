@@ -50,7 +50,7 @@ module Lain
     # whole three-place boundary, and the measured detector behind it, is in
     # docs/devs/architecture.md's "The secret boundary".
     #
-    # The gate already turns on {Tool#requires_approval?}, which is the TIER
+    # The gate already turns on `Tool#requires_approval?`, which is the TIER
     # axis: whether the model controls the command string. This is the second
     # axis, and it is a property of the ARGUMENT rather than of the tool, so it
     # cannot live on the tool -- `read_file` is tier 1 for `README.md` and worth
@@ -583,17 +583,13 @@ module Lain
       # @return [Bounds] this worker's, cut from these
       def bounds_at(worker_env) = Policy.cut(self, worker_env)
 
-      # The cell of the agent a stack asks through, which holds the leases it
-      # has handed its children; a context that is no stack's names none.
-      def self.held_cell_of(context) = context.respond_to?(:bounds_cell) ? context.bounds_cell : nil
-      private_class_method :held_cell_of
-
       # @param policy [Policy, Confined, Null]
       # @param context [Session, #worker_env, nil] as a middleware env carries it
-      # @return [Confined] the policy held to the bounds of the worker the context runs in
-      def self.confined_at(policy, context)
+      # @param cell [Bounds::Cell, nil] the asking agent's, which holds the leases it has handed its children
+      # @return [Confined] the policy held to the bounds of the agent, else of the worker the context runs in
+      def self.confined_at(policy, context, cell = nil)
         worker_env = ::Lain::Session.worker_env_of(context)
-        policy.confined(held_cell_of(context) || worker_env.bounds || policy.bounds_at(worker_env))
+        policy.confined(cell || worker_env.bounds || policy.bounds_at(worker_env))
       end
 
       # The path a call names, read off {PATH_FIELDS}, and nil for a call that

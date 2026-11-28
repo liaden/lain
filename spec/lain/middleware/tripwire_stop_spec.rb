@@ -8,16 +8,21 @@ RSpec.describe Lain::Middleware::TripwireStop do
   def at(level) = Struct.new(:approval).new(Lain::Mode::Approval.for(level))
 
   def layer(level = :ask, requester: nil, attended: true, over: stops)
-    described_class.new(stops: over, journal:, mode: at(level), attended:, requester:)
+    @call = requester ? a_child_call(requester:) : a_call
+    described_class.new(stops: over, journal:, mode: at(level), attended:)
   end
 
   def call = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "read_file", input: { "path" => "README.md" })
 
   def through(via)
     reached = []
-    env = via.call({ effect: call, tool: Lain::Toolset::Unheld.new("unused"), context: session }) do |inner|
-      reached << inner
-      inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
+    asked = @call || a_call
+    env = Lain::CallContext.within(asked) do
+      Lain::Middleware::Stack.new([via]).call({ effect: call, tool: Lain::Toolset::Unheld.new("unused"),
+                                                context: session, call_context: asked }) do |inner|
+        reached << inner
+        inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
+      end
     end
     [env, reached]
   end
@@ -134,7 +139,7 @@ RSpec.describe Lain::Middleware::TripwireStop do
   it "passes every call on while nobody tripped" do
     _, reached = through(layer(:ask))
 
-    expect(reached.sole).to include(context: session)
+    expect(reached.sole.fetch(:context)).to be(session)
     expect(reached.sole.fetch(:effect).approval?).to be(false)
   end
 
@@ -144,7 +149,9 @@ RSpec.describe Lain::Middleware::TripwireStop do
       ->(_effect, _context) { ruling }
     end
 
-    def ruled(policy, via: layer(:ask)) = via.over(policy).rule(call, session)
+    def ruled(policy, via: layer(:ask))
+      Lain::CallContext.within(@call) { via.over(policy).rule(call, session) }
+    end
 
     it "refuses an approve when the requester was stopped while its call was judged or parked" do
       stopping = lambda do |_effect, _context|

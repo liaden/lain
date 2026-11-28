@@ -30,10 +30,12 @@ module JudgedSpecSupport
   end
 
   # A context the way {Middleware::WithholdAutomaticOutput} hands one over: a
-  # worker environment, a requester, and the bar on automatic approval.
-  Context = Data.define(:worker_env, :requester, :automatic_approval_barred) do
+  # worker environment, and the bar on automatic approval. `requester` and `task` name the call the rung is
+  # asked inside, which the examples enter as the tool runner does.
+  Context = Data.define(:worker_env, :requester, :automatic_approval_barred, :task) do
+    def initialize(task: nil, **) = super
+
     def automatic_approval_barred? = automatic_approval_barred
-    def identity = Lain::Requester.of(requester)
   end
 end
 
@@ -60,11 +62,26 @@ RSpec.describe Lain::Approval::Judged do
                         journal:, **rest)
   end
 
+  def as_asked(within, &)
+    named = within.respond_to?(:requester) ? within.requester : "main"
+    asked = named == "main" ? a_call : a_child_call(requester: named, task: within.task)
+    Lain::CallContext.within(asked, &)
+  end
+
   def call(name, input) = Lain::Effect::ToolCall.new(tool_use_id: "tu_#{name}", name:, input:)
 
   def bash(command = "make test", **rest) = call("bash", { "command" => command, **rest })
 
   def escalations = journal_records(journal_io, "escalation")
+
+  it "answers a copy judging by an agent's cell, sharing every collaborator and leaving the board's rung alone" do
+    board = rung(answering("approve"))
+    mine = board.holding(:cell)
+
+    expect([mine.equal?(board), mine.frozen?, mine.name, board.instance_variable_get(:@cell)])
+      .to eq([false, true, board.name, nil])
+    expect(mine.instance_variable_get(:@cell)).to eq(:cell)
+  end
 
   def under(arm) = Lain::Approval::DenialBreaker.for(arm)
 
@@ -72,7 +89,7 @@ RSpec.describe Lain::Approval::Judged do
   # block plays, and an unparked one finishes on its own.
   def ruled(subject, effect, within: context, &human)
     Sync do |task|
-      ruling = task.async { subject.call(effect, within) }
+      ruling = task.async { as_asked(within) { subject.call(effect, within) } }
       human&.call(task.with_timeout(1) { queue.dequeue })
       ruling.wait
     end
@@ -82,7 +99,7 @@ RSpec.describe Lain::Approval::Judged do
   def settled(subject, effect, within: context)
     Sync do |task|
       human = task.async { queue.dequeue.deny(surface: "human_spec") }
-      subject.call(effect, within).tap { human.stop }
+      as_asked(within) { subject.call(effect, within) }.tap { human.stop }
     end
   end
 
@@ -150,7 +167,7 @@ RSpec.describe Lain::Approval::Judged do
     it "tells the judge a child's task as model-written, never the human's line" do
       heard = Lain::Approval::Judge::Heard.new
       heard.remember("summarize the README")
-      child = Lain::Approval::Parked::PolicySwitch::Requested.new(context, "researcher", task: "find the flaky spec")
+      child = context.with(requester: "researcher", task: "find the flaky spec")
 
       prompt = prompt_under(heard, within: child)
 
@@ -321,7 +338,7 @@ RSpec.describe Lain::Approval::Judged do
 
     it "keeps the requester and directory of the call it marks" do
       ruled(rung(answering("defer")), bash) do |pending|
-        expect([pending.requester, pending.cwd]).to eq(["main", root])
+        expect([pending.requester, pending.cwd]).to eq(["agent", root])
         pending.approve(surface: "human_spec")
       end
     end

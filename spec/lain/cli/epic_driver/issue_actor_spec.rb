@@ -494,7 +494,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
                                                 model: "m", toolset:, project:, paths:)
       Lain::CLI::ToolGuard.leased(chronicle, board.guard_inputs, Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:),
                                   fresh: Lain::Shell::Executable::Resolver::NeverFresh,
-                                  resolver: Lain::Shell::Executable::Resolver::NULL, requester: "issue_orchestrator")
+                                  resolver: Lain::Shell::Executable::Resolver::NULL)
     end
 
     def through(stack, checkout, name, input)

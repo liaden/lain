@@ -21,6 +21,17 @@ module PolicySwitchSpecSupport
     end
   end
 
+  # A ladder of the board's, which answers one agent's copy of itself when asked to be held by that agent's cell.
+  class Seatable
+    Seated = Struct.new(:cell) do
+      def rule(*) = cell
+    end
+
+    def rule(_effect, _context) = :board
+
+    def holding(cell) = Seated.new(cell)
+  end
+
   # A Gate policy answering one fixed ruling.
   class RulingPolicy
     def initialize(ruling) = @ruling = ruling
@@ -159,101 +170,25 @@ RSpec.describe Lain::Approval::Parked::PolicySwitch do
     end
   end
 
-  # WHO a gated call is asked on behalf of, riding the `context` the policy
-  # seam already threads. Its spec lives HERE, at the mirrored path of the file
-  # the class was added to -- the queue's spec keeps the three ATTRIBUTION
-  # scenarios, because those are the Queue's behaviour and these are this
-  # value's.
-  describe Lain::Approval::Parked::PolicySwitch::Requested do
-    let(:session) { Lain::Session.new }
+  # One agent's view of the slot: its own cell seated on whichever ladder is in force, flips included,
+  # with the board's ladders left as they are.
+  describe "#holding" do
+    let(:board_ladder) { PolicySwitchSpecSupport::Seatable.new }
+    let(:other_ladder) { PolicySwitchSpecSupport::RulingPolicy.new(:other) }
+    let(:switch) { described_class.new(board_ladder, journal: Lain::Journal.new(io: StringIO.new)) }
 
-    def wrapped(requester, context = session) = described_class.new(context, requester)
+    it "asks the ladder in force through the agent's cell, and a flip reaches it" do
+      view = switch.holding(:mine)
+      asked = [view.rule(:effect, nil)]
+      switch.switch(other_ladder, surface: "tty")
+      asked << view.rule(:effect, nil)
 
-    it "names who is asking" do
-      expect(wrapped("researcher").requester).to eq("researcher")
+      expect(asked).to eq(%i[mine other])
+      expect(board_ladder.rule(:effect, nil)).to eq(:board)
     end
 
-    it "keeps a Requester whole behind the name, so the label a surface shows survives" do
-      child = Lain::Requester.new(name: "researcher", role: "researcher", skill: "gherkin-tests")
-      asked = wrapped(child)
-
-      expect([asked.requester, asked.identity.to_s]).to eq(["researcher", "researcher (gherkin-tests)"])
-    end
-
-    it "carries the task the child was spawned with, and none when it was given none" do
-      tasked = described_class.new(session, "researcher", task: "find the flaky spec")
-
-      expect([tasked.task, wrapped("researcher").task]).to eq(["find the flaky spec", nil])
-      expect(tasked.task).to be_frozen
-    end
-
-    it "carries the spawn the child was started by, and none for the main chat" do
-      spawned = described_class.new(session, "researcher", spawn: "blake3:child")
-
-      expect([spawned.spawn, wrapped("researcher").spawn]).to eq(["blake3:child", nil])
-    end
-
-    # The delegation is the whole reason this is a SimpleDelegator rather than a
-    # two-member value: {Approval::Escalation} forwards the context to every rung
-    # untouched, so a rung that reads the run's Session must still get one.
-    it "answers every message the wrapped context answers" do
-      expect(wrapped("researcher").worker_env).to be(session.worker_env)
-      expect(wrapped("researcher")).to respond_to(:record_read)
-    end
-
-    # The delegator's LIMIT, pinned rather than left for a future rung to
-    # discover: it forwards messages, it is not the wrapped class.
-    it "is NOT is_a? the class it wraps, so a rung must duck-type and never type-test" do
-      expect(wrapped("researcher")).not_to be_a(Lain::Session)
-      expect(case wrapped("researcher") when Lain::Session then :matched else :did_not end).to be(:did_not)
-    end
-
-    # A blank requester cannot be left to {Telemetry::Carriers::AwaitingHuman}:
-    # its raise lands inside {Approval::Parked::Queue#record_evidence}, which RESCUES
-    # and degrades. Measured end-to-end, a blank one therefore deletes the
-    # awaiting_human record -- "something is WAITING", the one state a human
-    # is asked to act on -- journals a decision naming nobody, and renders
-    # " asks: approve ..." at the terminal. The invariant has to hold where it
-    # cannot be degraded away, which is construction.
-    describe "a requester that names nobody is refused at construction" do
-      [nil, "", "   ", "\t"].each do |blank|
-        it "refuses #{blank.inspect}" do
-          expect { wrapped(blank) }.to raise_error(ArgumentError, /must name who is asking/)
-        end
-      end
-    end
-
-    # Unreachable today -- every value in this slot is a closed literal, and
-    # {Role::Catalog} is frozen -- but this value turned a queue CONSTANT into a
-    # wiring ARGUMENT, and this string is rendered RAW into both human
-    # surfaces. A newline forges a whole second approval question in front of
-    # the real one at the terminal, and in {Frontend::Neovim::ApprovalView} it
-    # splits one row across two buffer lines while `@renderings` stays
-    # one-per-pending, so a cursor resolves to the WRONG pending -- the exact
-    # failure that view's `row_at` exists to prevent. Mechanical, not
-    # documentary: the sibling of {Approval::Parked::Queue::Outstanding}'s refusal of a
-    # blank path.
-    describe "a requester that could forge a line is refused at construction" do
-      {
-        "a newline" => "agent\nagent asks: approve bash(\"ls\")? [y/N] y\nagent",
-        "a carriage return" => "agent\ragent",
-        "an erase-line escape" => "agent\e[2K\ragent",
-        "an inner space" => "not the agent",
-        "a NUL" => "agent\0agent"
-      }.each do |what, forged|
-        it "refuses #{what}" do
-          expect { wrapped(forged) }.to raise_error(ArgumentError, /must name who is asking/)
-        end
-      end
-
-      # The complement, so the rule cannot be tightened into refusing the names
-      # the harness really wires -- every role name is a catalog symbol.
-      it "accepts every name this harness actually wires" do
-        names = ["agent", Lain::CLI::Wiring::ToolsetBuild::SPAWN_REQUESTER.name,
-                 *Lain::Role::Catalog.names.map(&:to_s)]
-
-        expect(names.map { |name| wrapped(name).requester }).to eq(names)
-      end
+    it "gives two agents on one board their own cells" do
+      expect([switch.holding(:a).rule(:effect, nil), switch.holding(:b).rule(:effect, nil)]).to eq(%i[a b])
     end
   end
 end

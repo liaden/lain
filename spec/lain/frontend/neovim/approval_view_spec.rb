@@ -81,11 +81,10 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
   # `with_timeout` bounds the whole thing, so a view that resolves nothing
   # fails in words instead of hanging: under parallel_rspec a hung worker
   # reports as "fewer examples, zero failures".
-  # Who a call is asked on behalf of, riding the context the gate's policy seam
-  # threads -- one per call, because separating a fleet's rows is exactly
-  # the claim, and a fixture that could only name them all at once could not
-  # state it.
-  def asked_by(requester) = Lain::Approval::Parked::PolicySwitch::Requested.new(nil, requester)
+  # Who a call is asked on behalf of, riding the call the tool runner is inside -- one per call, because
+  # separating a fleet's rows is exactly the claim, and a fixture that could only name them all at once could
+  # not state it.
+  def asked_by(requester) = requester == "agent" ? a_call : a_child_call(requester:)
 
   def gated(timeout: 0.4, await: false, calls: [effect], requesters: nil, clock: Lain::RunClock::MONOTONIC,
             outstanding: Lain::Approval::Parked::Queue::Outstanding::NONE, wall: Time.method(:now),
@@ -94,7 +93,9 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       queue = Lain::Approval::Parked::Queue.new(journal:, timeout:, clock:, wall:, silence:)
       asking = requesters || calls.map { "agent" }
       parked = calls.zip(asking).map do |call, requester|
-        task.async { queue.adjudicate(call, asked_by(requester), outstanding:).approved? }
+        task.async do
+          Lain::CallContext.within(asked_by(requester)) { queue.adjudicate(call, nil, outstanding:).approved? }
+        end
       end
       task.with_timeout(10) { answered(queue, parked, await, &block) }
     ensure
@@ -841,12 +842,12 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     describe "a call the judge deferred" do
       let(:marked) { Lain::Approval::Judged::Deferred.new(nil) }
 
-      def deferred = Lain::Approval::Parked::PolicySwitch::Requested.new(marked, "researcher")
+      def deferred = marked
 
-      def row_of(context)
+      def row_of(context, requester: "researcher")
         Sync do |task|
           queue = Lain::Approval::Parked::Queue.new(journal:, timeout: window)
-          parked = task.async { queue.adjudicate(effect, context) }
+          parked = task.async { Lain::CallContext.within(asked_by(requester)) { queue.adjudicate(effect, context) } }
           spun_until { queue.one? }
           view.sweep(queue)
           parked.stop
@@ -859,25 +860,23 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
 
       it "shows a path reason first and the deferral after it, only the path quoted" do
-        both = Lain::Approval::Parked::PolicySwitch::Requested.new(
-          Lain::Approval::Judged::Deferred.new(Lain::Approval::Escalation::Noted.new(nil, "cat is /x/")), "researcher"
-        )
+        both = Lain::Approval::Judged::Deferred.new(Lain::Approval::Escalation::Noted.new(nil, "cat is /x/"))
 
         expect(row_of(both)).to include('("cat is /x/"; the judge deferred this) bash(')
       end
 
       it "leaves a call parked at ask unmarked" do
-        expect(row_of(asked_by("researcher"))).not_to include("judge")
+        expect(row_of(nil)).not_to include("judge")
       end
     end
 
     describe "a call the ladder left a note on" do
-      let(:noted) { Lain::Approval::Escalation::Noted.new(asked_by("researcher"), "cat is /x/\e[2K\nforged") }
+      let(:noted) { Lain::Approval::Escalation::Noted.new(nil, "cat is /x/\e[2K\nforged") }
 
-      def row_of(context)
+      def row_of(context, requester: "researcher")
         Sync do |task|
           queue = Lain::Approval::Parked::Queue.new(journal:, timeout: window)
-          parked = task.async { queue.adjudicate(effect, context) }
+          parked = task.async { Lain::CallContext.within(asked_by(requester)) { queue.adjudicate(effect, context) } }
           spun_until { queue.one? }
           view.sweep(queue)
           parked.stop
@@ -892,11 +891,11 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       it "names a skill child by its label on its row" do
         child = Lain::Requester.new(name: "dev", role: "dev", skill: "gherkin-tests")
 
-        expect(row_of(asked_by(child))).to include("dev (gherkin-tests)")
+        expect(row_of(nil, requester: child)).to include("dev (gherkin-tests)")
       end
 
       it "leaves a call with no note unmarked" do
-        expect(row_of(asked_by("researcher"))).not_to include('("')
+        expect(row_of(nil)).not_to include('("')
       end
     end
 

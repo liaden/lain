@@ -15,9 +15,10 @@ RSpec.describe Lain::Middleware::Sensitivity do
 
   # One pass over a downstream that records what got past the refusal.
   # Answers the result and the effects that reached downstream.
-  def through(layer, effect)
+  def through(layer, effect, call: a_call)
     reached = []
-    env = layer.call({ effect:, tool: Lain::Toolset::Unheld.new("unused"), context: nil }) do |inner|
+    env = Lain::Middleware::Stack.new([layer]).call({ effect:, tool: Lain::Toolset::Unheld.new("unused"), context: nil,
+                                                      call_context: call }) do |inner|
       reached << inner.fetch(:effect)
       inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
     end
@@ -97,10 +98,8 @@ RSpec.describe Lain::Middleware::Sensitivity do
                                                reason: "protected")
     end
 
-    it "names the requester the layer was built for" do
-      named = described_class.new(sensitivity: policy, journal:, requester: "researcher")
-
-      through(named, reads("#{home}/.ssh/id_ed25519"))
+    it "names the requester the call's origin names" do
+      through(layer, reads("#{home}/.ssh/id_ed25519"), call: a_child_call(requester: "researcher"))
 
       expect(journal.first).to have_attributes(requester: "researcher")
     end
@@ -299,7 +298,8 @@ RSpec.describe Lain::Middleware::Sensitivity do
     def in_session(cwd) = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
 
     def refused(context)
-      layer.call({ effect: reads("notes.txt"), tool: Lain::Toolset::Unheld.new("unused"), context: }) do |inner|
+      Lain::Middleware::Stack.new([layer]).call({ effect: reads("notes.txt"),
+                                                  tool: Lain::Toolset::Unheld.new("unused"), context: }) do |inner|
         inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
       end.fetch(:result)
     end
@@ -347,7 +347,8 @@ RSpec.describe Lain::Middleware::Sensitivity do
   describe "a relative path from a worker standing in /etc" do
     def from_etc(path)
       context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/etc", env: {}))
-      layer.call({ effect: reads(path), tool: Lain::Toolset::Unheld.new("unused"), context: }) do |inner|
+      Lain::Middleware::Stack.new([layer]).call({ effect: reads(path), tool: Lain::Toolset::Unheld.new("unused"),
+                                                  context: }) do |inner|
         inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
       end.fetch(:result)
     end

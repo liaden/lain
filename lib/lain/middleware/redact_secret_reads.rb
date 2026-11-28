@@ -181,8 +181,6 @@ module Lain
       #   {Unqueued} when a run wires none, which masks without asking. Required for the same reason.
       # @param journal [#<<] where {Telemetry::SourceMasked},
       #   {Telemetry::SearchRedacted} and {Telemetry::ReadReleased} land
-      # @param requester [Requester, nil] the child a read is asked for, as its
-      #   gate names it; nil for the parent, whose context names nobody
       # @param related [#related?, #checksums?] answers whether an absolute path lies under
       #   a `sensitivity related:` directory, whose regions mask without asking,
       #   and whether it is a lockfile whose checksums the entropy arm skips.
@@ -195,7 +193,7 @@ module Lain
       #   file, from {Sensitivity::Policy#file_facts}
       # @param identity [Sensitivity::Secrets::Identity] whose account name is aliased inside a command's output
       # @raise [ArgumentError] on a nil ledger or queue
-      def initialize(ledger:, queue:, identity:, journal: Channel::Null.instance, requester: nil, related: Unrelated,
+      def initialize(ledger:, queue:, identity:, journal: Channel::Null.instance, related: Unrelated,
                      secrets: ::Lain::Sensitivity::Secrets::Source::DEFAULT, file_facts: FileFacts::LIVE)
         # A missing KEYWORD is Ruby's error; a nil VALUE is not, and nil is
         # exactly what `Switchboard#approvals` carries in an unattended run -- so
@@ -207,7 +205,6 @@ module Lain
         @ledger = ledger
         @queue = queue
         @journal = journal
-        @requester = requester
         @related = related
         @secrets = secrets
         @file_facts = file_facts
@@ -313,7 +310,7 @@ module Lain
         withheld = withheld_in(carried, path, ledger_key(effect, path), scan)
         return carried unless withheld.masks?
 
-        why = remembered(withheld) || (:released if released_whole?(carried, withheld))
+        why = remembered(withheld) || (:released if released_whole?(withheld))
         return mask(carried, effect, withheld, why) if why
 
         settle(carried, effect, withheld)
@@ -489,11 +486,11 @@ module Lain
 
       # A human's secrets answer on a command that read this file whole, unchanged since. A ref's blob is
       # keyed apart from the file and is never covered, and a file past the disclosure cap was never digested.
-      def released_whole?(carried, withheld)
+      def released_whole?(withheld)
         digest = Approval::Disclosure::Scanner.whole_digest(withheld.path) if withheld.key == withheld.path
         return false unless digest
 
-        requester = Approval::Parked::Queue.identity_for(asked(carried.fetch(:context))).name
+        requester = Approval::Parked::Queue.identity_for.name
         @ledger.released_files?([[withheld.path, digest]], requester:)
       end
 
@@ -516,7 +513,7 @@ module Lain
       def settle(carried, effect, withheld)
         outstanding = Approval::Parked::Queue::Outstanding.new(path: withheld.path, regions: withheld.unreleased)
         decided = false
-        settled = @queue.adjudicate(effect, asked(carried.fetch(:context)), outstanding:)
+        settled = @queue.adjudicate(effect, carried.fetch(:context), outstanding:)
         approved = settled.approved?
         decided = true
         return release(carried, effect, withheld, settled) if approved
@@ -530,10 +527,6 @@ module Lain
       ensure
         withheld.session.record_withheld(Session::Withheld::Source.file(withheld.path)) unless decided
       end
-
-      # One queue serves the whole fleet, so a child's read names the child
-      # through the context, as the child's gate does.
-      def asked(context) = @requester ? Approval::Parked::PolicySwitch::Requested.new(context, @requester) : context
 
       # Nothing was withheld, so no mask is recorded. What is journaled is that
       # a secret was sent: the decision record names no file and no count, and a

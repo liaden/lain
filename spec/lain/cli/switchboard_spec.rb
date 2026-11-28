@@ -2438,4 +2438,21 @@ RSpec.describe Lain::CLI::Switchboard do
       expect(seen).to eq([[:move], [:abandon]])
     end
   end
+
+  describe Lain::CLI::Switchboard::Unconfinable do
+    let(:bottom) do
+      Class.new do
+        def call(*) = :board
+
+        def holding(cell) = Struct.new(:cell) { def call(*) = cell }.new(cell)
+      end.new
+    end
+    let(:read) { Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "read_file", input: {}) }
+
+    it "answers the level's bottom as an agent's cell sees it, and leaves its own as it was" do
+      rung = described_class.new(asking: nil, otherwise: bottom, root: "/p")
+
+      expect([rung.holding(:cell).call(read, nil), rung.call(read, nil)]).to eq(%i[cell board])
+    end
+  end
 end

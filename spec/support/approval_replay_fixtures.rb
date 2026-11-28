@@ -178,12 +178,14 @@ module ApprovalReplayFixtures
     resolution(call).each { kept.record(_1) }
     worker_env = Lain::WorkerEnv.new(cwd: at.cwd, env: {})
     layers = if call.child?
-               Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env, requester: call.requester)
+               Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env)
              else
                Lain::CLI::ToolGuard.stack(chronicle, board)
              end
+    origin = call.child? ? Lain::CallContext::Origin.child(requester: call.requester) : Lain::CallContext::Origin::MAIN
     runner = Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Mock.new { |*| call.output },
-                                         middleware: layers, toolset: board.toolset)
+                                         middleware: layers, toolset: board.toolset,
+                                         origin:)
     runner.run(Lain::Response.new(content: [block(call)], stop_reason: :tool_use),
                context: Lain::Session.new(worker_env:, root: at.root))
   end

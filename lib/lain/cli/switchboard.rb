@@ -404,6 +404,10 @@ module Lain
 
         def rule(effect, context) = current.rule(effect, context)
 
+        # @param cell [Sensitivity::Bounds::Cell] one agent's bounds, which its spawner grows as it leases
+        # @return [Approval::Held] these ladders as that agent asks through them
+        def holding(cell) = Approval::Held.new(self, cell)
+
         # @return [Approval::Escalation] the ladder in force, on
         #   {Approval::Parked::PolicySwitch#current}'s terms
         def current
@@ -968,11 +972,20 @@ module Lain
         def initialize(asking:, otherwise:, root:)
           @asking = asking
           @otherwise = otherwise
+          @root = root
           @because = format(UNCONFINED, root:)
           freeze
         end
 
         def name = NAME
+
+        # @param cell [Sensitivity::Bounds::Cell] one agent's bounds, which its spawner grows as it leases
+        # @return [Unconfinable] this rung over the level's bottom as that agent judges it
+        def holding(cell)
+          return self unless @otherwise.respond_to?(:holding)
+
+          self.class.new(asking: @asking, otherwise: @otherwise.holding(cell), root: @root)
+        end
 
         def call(effect, context)
           return @otherwise.call(effect, context) unless COMMANDS.include?(effect.name)

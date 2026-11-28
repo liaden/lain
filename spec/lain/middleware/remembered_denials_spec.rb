@@ -15,11 +15,13 @@ RSpec.describe Lain::Middleware::RememberedDenials do
   def lists(path) = call("list_files", { "path" => path })
   def in_project = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: project, env: {}))
 
-  def through(effect, context: in_project, via: layer)
+  def through(effect, context: in_project, via: layer, call: a_call)
     reached = []
-    env = via.call({ effect:, tool: Lain::Toolset::Unheld.new("unused"), context: }) do |inner|
-      reached << inner.fetch(:effect)
-      inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
+    env = Lain::CallContext.within(call) do
+      via.call({ effect:, tool: Lain::Toolset::Unheld.new("unused"), context:, call_context: call }) do |inner|
+        reached << inner.fetch(:effect)
+        inner.merge(result: Lain::Tool::Result.ok("downstream ran"))
+      end
     end
     [env.fetch(:result), reached]
   end
@@ -124,21 +126,10 @@ RSpec.describe Lain::Middleware::RememberedDenials do
     expect(through(write).last).to eq([write])
   end
 
-  it "asks for the requester its stack was built for" do
+  it "asks for the requester the call's origin names" do
     remembering("researcher", "/home/joel")
 
-    for_researcher = described_class.new(queue:, sensitivity: policy, denial:, requester: "researcher")
-
-    result, = through(lists("/home/joel"), via: for_researcher)
-
-    expect(result).to have_attributes(is_error: true)
-  end
-
-  it "asks for the requester the context names when the stack names none" do
-    remembering("researcher", "/home/joel")
-
-    result, = through(lists("/home/joel"),
-                      context: Lain::Approval::Parked::PolicySwitch::Requested.new(in_project, "researcher"))
+    result, = through(lists("/home/joel"), call: a_child_call(requester: "researcher"))
 
     expect(result).to have_attributes(is_error: true)
   end
@@ -243,9 +234,9 @@ RSpec.describe Lain::Middleware::RememberedDenials do
     end
 
     it "passes the same call for another requester" do
-      for_child = described_class.new(queue:, sensitivity: policy, denial:, requester: "researcher")
+      passed = through(runs("make deploy"), call: a_child_call(requester: "researcher")).last
 
-      expect(through(runs("make deploy"), via: for_child).last).to eq([runs("make deploy")])
+      expect(passed).to eq([runs("make deploy")])
     end
   end
 

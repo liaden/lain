@@ -93,7 +93,7 @@ module Lain
         return Idle unless @auto.call && Async::Task.current? && calls.first(MINIMUM).size == MINIMUM
 
         reactor = Async::Task.current
-        asked = inquiries(calls, context).map { |id, inquiry| [id, inquiry, call_contexts.fetch(id)] }
+        asked = inquiries(calls, context, call_contexts).map { |id, inquiry| [id, inquiry, call_contexts.fetch(id)] }
         Turn.new(method(:settle), asked.map { |id, inquiry, call| fetch(id, inquiry, reactor, call) })
       end
 
@@ -138,13 +138,17 @@ module Lain
       end
 
       # Evidence about a call must never cost it, so a request that cannot be described is not made.
-      def inquiries(calls, context)
-        calls.to_a.filter_map { |call| described(call, context)&.then { |inquiry| [call.tool_use_id, inquiry] } }
-             .uniq { |_, inquiry| inquiry.key }
+      def inquiries(calls, context, call_contexts)
+        asked = calls.to_a.filter_map do |call|
+          described(call, context, call_contexts.fetch(call.tool_use_id))&.then do |inquiry|
+            [call.tool_use_id, inquiry]
+          end
+        end
+        asked.uniq { |_, inquiry| inquiry.key }
       end
 
-      def described(call, context)
-        @inquire.call(call, context)
+      def described(call, context, asked_in)
+        CallContext.within(asked_in) { @inquire.call(call, context) }
       rescue StandardError
         nil
       end

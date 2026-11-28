@@ -76,7 +76,7 @@ RSpec.describe "A leased child's shell calls are judged in its own worktree", :s
     File.symlink("key.txt", File.join(checkout, "keylink"))
   end
 
-  def child = Lain::CLI::ToolGuard.child_stack(chronicle, board, lease.worker_env, requester: "subagent")
+  def child = @child ||= Lain::CLI::ToolGuard.child_stack(chronicle, board, lease.worker_env)
   def parent = Lain::CLI::ToolGuard.stack(chronicle, board)
   def parent_env = Lain::WorkerEnv.new(cwd: @repo, env: {})
 
@@ -86,8 +86,9 @@ RSpec.describe "A leased child's shell calls are judged in its own worktree", :s
   def input(command, cwd) = cwd ? { "command" => command, "cwd" => cwd } : { "command" => command }
 
   def run(stack, command, cwd: nil, worker_env: lease.worker_env, answer: "the command ran")
+    origin = stack.equal?(@child) ? Lain::CallContext::Origin.child(requester: "subagent") : Lain::CallContext::Origin::MAIN
     dispatch_call("bash", input(command, cwd), toolset:, layers: stack.to_a,
-                                               context: Lain::Session.new(worker_env:),
+                                               context: Lain::Session.new(worker_env:), origin:,
                                                handler: Lain::Effect::Handler::Mock.new(default: answer))
   end
 

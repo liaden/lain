@@ -4,7 +4,6 @@ RSpec.describe Lain::Telemetry::Escalation do
   let(:effect) { Lain::Effect::ToolCall.new(name: "bash", input: {}, tool_use_id: "tu_1") }
   let(:ruling) { Lain::Approval::Escalation::Ruling }
   let(:journal) { [] }
-  let(:role_context) { Lain::Approval::Parked::PolicySwitch::Requested.new(nil, "researcher") }
 
   def written = journal.sole
 
@@ -23,7 +22,7 @@ RSpec.describe Lain::Telemetry::Escalation do
     it "gives the ruling from #{source} one shape" do
       given = build.call(ruling)
 
-      described_class.write(journal, given, effect, nil)
+      described_class.write(journal, given, effect)
 
       expect(written).to include("type" => "escalation", "tool" => "bash", "tool_use_id" => "tu_1",
                                  "requester" => Lain::Approval::Parked::Queue::REQUESTER.name, "rung" => given.rung,
@@ -32,31 +31,35 @@ RSpec.describe Lain::Telemetry::Escalation do
   end
 
   it "keeps the authority a remembered denial was given" do
-    described_class.write(journal, ruling.deny(rung: "remembered", because: "b", authority: :human), effect, nil)
+    described_class.write(journal, ruling.deny(rung: "remembered", because: "b", authority: :human), effect)
 
     expect(written).to include("authority" => "human")
   end
 
-  it "names the requester the context names" do
-    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect, role_context)
+  it "names the requester the call being made names" do
+    Lain::CallContext.within(a_child_call(requester: "researcher")) do
+      described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect)
+    end
 
     expect(written).to include("requester" => "researcher")
   end
 
-  it "prefers a requester it was given over the context's" do
-    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect, role_context, requester: "fixed")
+  it "prefers a requester it was given over the call's" do
+    Lain::CallContext.within(a_child_call(requester: "researcher")) do
+      described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect, requester: "fixed")
+    end
 
     expect(written).to include("requester" => "fixed")
   end
 
   it "carries the rule the ruling names and leaves the key off when none" do
-    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect, nil)
+    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect)
 
     expect(written).not_to have_key("rule")
   end
 
   it "carries extra fields, dropping the nil ones" do
-    described_class.write(journal, ruling.deny(rung: "judge", because: "b"), effect, nil, error: "boom", bar: nil)
+    described_class.write(journal, ruling.deny(rung: "judge", because: "b"), effect, error: "boom", bar: nil)
 
     expect(written).to include("error" => "boom").and(satisfy { !_1.key?("bar") })
   end
@@ -64,14 +67,14 @@ RSpec.describe Lain::Telemetry::Escalation do
   it "names the digest of the call's input, and never the input" do
     asked = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "rm -rf build" }, tool_use_id: "tu_1")
 
-    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), asked, nil)
+    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), asked)
 
     expect(written).to include("input_digest" => Lain::Canonical.digest(asked.input))
     expect(written.to_json).not_to include("rm -rf build")
   end
 
   it "names the digest it computed, whatever input_digest a caller passes" do
-    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect, nil, input_digest: "blake3:forged")
+    described_class.write(journal, ruling.deny(rung: "gate", because: "b"), effect, input_digest: "blake3:forged")
 
     expect(written).to include("input_digest" => Lain::Canonical.digest(effect.input))
   end
@@ -79,7 +82,7 @@ RSpec.describe Lain::Telemetry::Escalation do
   it "writes to a Journal as one parseable record" do
     io = StringIO.new
 
-    described_class.write(Lain::Journal.new(io:), ruling.deny(rung: "gate", because: "b"), effect, nil)
+    described_class.write(Lain::Journal.new(io:), ruling.deny(rung: "gate", because: "b"), effect)
 
     expect(Lain::Journal.records(io.string.lines, type: "escalation").sole).to include("tool" => "bash")
   end
@@ -87,20 +90,22 @@ RSpec.describe Lain::Telemetry::Escalation do
   it "never raises when the journal does" do
     dead = Class.new { def <<(_entry) = raise(IOError, "the journal is gone") }.new
 
-    expect { described_class.write(dead, ruling.deny(rung: "gate", because: "b"), effect, nil) }.not_to raise_error
+    expect { described_class.write(dead, ruling.deny(rung: "gate", because: "b"), effect) }.not_to raise_error
   end
 
   describe ".requester_of" do
-    it "answers the given name, else the context's, else the default" do
-      expect([described_class.requester_of(role_context, "fixed"), described_class.requester_of(role_context),
-              described_class.requester_of(nil)])
-        .to eq(["fixed", "researcher", Lain::Approval::Parked::Queue::REQUESTER.name])
+    it "answers the name of the call's origin, else the main agent's" do
+      child = a_child_call(requester: "researcher")
+
+      expect([described_class.requester_of(child), described_class.requester_of,
+              Lain::CallContext.within(child) { described_class.requester_of }])
+        .to eq(["researcher", Lain::Approval::Parked::Queue::REQUESTER.name, "researcher"])
     end
 
     it "journals the name of a Requester value, never the value" do
       given = Lain::Requester.new(name: "dev", role: "dev", skill: "gherkin-tests")
 
-      expect(described_class.requester_of(role_context, given)).to eq("dev")
+      expect(described_class.requester_of(a_child_call(requester: given))).to eq("dev")
     end
   end
 end

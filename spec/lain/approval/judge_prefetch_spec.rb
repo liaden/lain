@@ -138,6 +138,60 @@ RSpec.describe Lain::Approval::JudgePrefetch do
       end
     end
 
+    it "describes each call inside the call it will be asked in" do
+      seen = []
+      subject = described_class.new(inquire: lambda { |_effect, _context|
+        seen << Lain::CallContext.current.origin.name
+        nil
+      }, auto: -> { auto }, journal:)
+      children = calls("a", "b").to_h { [_1.tool_use_id, a_child_call(requester: "test_engineer")] }
+
+      Sync { subject.start(calls("a", "b"), context: nil, call_contexts: children) }
+
+      expect(seen).to eq(%w[test_engineer test_engineer])
+    end
+
+    # Through a real Judged, so the request the prefetch builds is the one the call's turn is asked for.
+    describe "a child's prefetched request, through a real judge", :seam do
+      let(:provider) do
+        Class.new do
+          attr_reader :prompts
+
+          def initialize = @prompts = []
+
+          def complete(request, **)
+            @prompts << request.messages.sole.fetch("content")
+            Lain::Response.new(content: [{ "type" => "text", "text" => "approve" }], stop_reason: :end_turn)
+          end
+        end.new
+      end
+      let(:root) { "/home/tester/project" }
+      let(:context) do
+        Data.define(:worker_env) { def automatic_approval_barred? = false }
+            .new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
+      end
+
+      it "names the child, so the turn takes the prefetch and asks the judge nothing more" do
+        policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: root,
+                                                                                  root:),
+                                               home: "/home/tester", root:)
+        holder = []
+        fetching = described_class.new(inquire: ->(effect, ctx) { holder.first.inquiry(effect, ctx) },
+                                       auto: -> { true }, journal:)
+        judge = Lain::Approval::Judge.new(provider:, model: "m", slots: Lain::Prompt::Slots.new(fills: {}))
+        holder << Lain::Approval::Judged.new(judge:, policy:, asking: ->(*) { false }, journal:, prefetch: fetching)
+        children = calls("a", "b").to_h { [_1.tool_use_id, a_child_call(requester: "test_engineer")] }
+
+        Sync do
+          fetching.start(calls("a", "b"), context:, call_contexts: children)
+          Lain::CallContext.within(children.fetch("a")) { holder.first.call(calls("a").first, context) }
+        end
+
+        expect(provider.prompts.size).to eq(2)
+        expect(provider.prompts).to all(include('requester: "test_engineer"'))
+      end
+    end
+
     it "keeps a call whose request cannot be computed from costing the turn" do
       Sync do
         subject = described_class.new(inquire: ->(_effect, _context) { raise "facts broke" }, auto: -> { auto },

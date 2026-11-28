@@ -151,7 +151,7 @@ module Lain
           response = Response.new(content: [{ "type" => "tool_use", "id" => call.tool_use_id, "name" => call.tool,
                                               "input" => call.input }], stop_reason: :tool_use)
           runner = Agent::ToolRunner.new(handler: Effect::Handler::Mock.new(default: ""), middleware: stack_for(call),
-                                         toolset: @toolset)
+                                         toolset: @toolset, origin: origin_of(call))
           guessed = @facts.observing(call.landings) { runner.run(response, context: session_context) }
           Dispatched.new(records: @journal.records.drop(start), guessed:)
         end
@@ -160,8 +160,11 @@ module Lain
         def stack_for(call)
           return @stacks[nil] ||= ::Lain::CLI::ToolGuard.stack(@chronicle, @board) unless call.child
 
-          @stacks[call.requester] ||= ::Lain::CLI::ToolGuard.child_stack(@chronicle, @board, worker_env,
-                                                                         requester: call.requester)
+          @stacks[call.requester] ||= ::Lain::CLI::ToolGuard.child_stack(@chronicle, @board, worker_env)
+        end
+
+        def origin_of(call)
+          call.child ? CallContext::Origin.child(requester: call.requester) : CallContext::Origin::MAIN
         end
 
         def session_context = ::Lain::Session.new(worker_env:, root: @place.root)

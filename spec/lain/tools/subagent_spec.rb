@@ -337,14 +337,25 @@ RSpec.describe Lain::Tools::Subagent do
   # exactly what production reads. One per example unless an example builds
   # two tools and must tell their records apart.
   let(:record) { SpawnRecord.new }
+  # `**seam` forwards the loose seam members a spawn is adopted over -- the
+  # gating pair, in practice -- so an example can wire one without restating the
+  # six collaborators every other example shares.
+  # Keeps the origin of each call the child makes, which is who a human is told is asking.
+  let(:origins) { [] }
+  let(:watcher) do
+    seen = origins
+    Class.new(Lain::Middleware::Base) do
+      define_method(:call) do |env, &app|
+        seen << env.call_context.origin
+        downstream(env, &app)
+      end
+    end.new
+  end
 
   def spawn_policy(prefix: :fresh, posture: :schema, only: %i[read_file], unattended: false)
     Lain::Tool::SpawnPolicy.new(prefix:, posture:, only:, unattended:)
   end
 
-  # `**seam` forwards the loose seam members a spawn is adopted over -- the
-  # gating pair, in practice -- so an example can wire one without restating the
-  # six collaborators every other example shares.
   def build_subagent(provider:, policy: spawn_policy, parent: self.parent,
                      journal: Lain::Channel::Null.instance, depth: 3, holder: Lain::Tools::Subagent::Holder.at(depth),
                      toolset: union, budget: Lain::Budget.ceilings, tool_middleware: ToolRegistry::UNGUARDED,
@@ -537,20 +548,10 @@ RSpec.describe Lain::Tools::Subagent do
   # Retiring an actor rebases its work first, and a conflict is put to the
   # actor itself -- which only an actor holding a shell could act on.
   describe "a name the model gives its child" do
-    # Answers `with(requester:)` as a chat's guard builder does, and keeps who each child was named for.
-    let(:namer) do
-      Class.new do
-        attr_reader :named
-
-        def initialize = @named = []
-        def call(worker_env, **) = ToolRegistry::UNGUARDED.call(worker_env)
-        def never_parking = self
-
-        def with(requester:)
-          @named << requester
-          self
-        end
-      end.new
+    def child_call(name: nil)
+      input = { "prompt" => "go", "name" => name }.compact
+      echoing = mock(tool_response(["e1", "echo", { "text" => "hi" }]), text_response("done"))
+      build_subagent(provider: echoing, tool_middleware: ToolRegistry.guarded_by(watcher)).call(input, invocation)
     end
 
     it "offers an optional name no longer than 24 characters, in the schema the model sees" do
@@ -560,21 +561,17 @@ RSpec.describe Lain::Tools::Subagent do
       expect(Array(schema["required"])).not_to include("name")
     end
 
-    it "names the child's requester by it, keeping the wired name as the denial key" do
-      tool = build_subagent(provider: mock(text_response("done")), tool_middleware: namer)
+    it "names the child's requester by it, keeping the wired name as the key a denial is held under" do
+      child_call(name: "parser-check")
 
-      tool.call({ "prompt" => "go", "name" => "parser-check" }, invocation)
-
-      expect(namer.named.map { |who| [who.name, who.label, who.to_s] })
+      expect(origins.map { |origin| [origin.name, origin.requester.label, origin.requester.to_s] })
         .to eq([["subagent", "parser-check", "parser-check (subagent)"]])
     end
 
     it "leaves the requester as wired when the model names none" do
-      tool = build_subagent(provider: mock(text_response("done")), tool_middleware: namer)
+      child_call
 
-      tool.call({ "prompt" => "go" }, invocation)
-
-      expect(namer.named).to be_empty
+      expect(origins.map { _1.requester.to_s }).to eq(["subagent"])
     end
 
     it "refuses a name on an actor-mode call rather than dropping it" do
@@ -587,12 +584,11 @@ RSpec.describe Lain::Tools::Subagent do
     ["x\n! agent asks", "two words", "", "a" * 25, "run(rm)"].each do |name|
       it "refuses the name #{name.inspect} before any child is spawned" do
         provider = mock(text_response("done"))
-        tool = build_subagent(provider:, tool_middleware: namer)
+        tool = build_subagent(provider:)
 
         expect { tool.call({ "prompt" => "go", "name" => name }, invocation) }
           .to raise_error(Lain::Tool::InvalidInput, /Name/)
         expect(provider.requests).to be_empty
-        expect(namer.named).to be_empty
       end
     end
   end
@@ -1793,9 +1789,22 @@ RSpec.describe Lain::Tools::Subagent do
   describe "an actor's spawn" do
     def ends_of(spawn) = record.messages.select { |message| message.causal_parents.include?(spawn.digest) }
 
+    it "gives the calls of a background actor the task it was launched with" do
+      echoing = mock(tool_response(["e1", "echo", { "text" => "hi" }]), text_response("done"))
+      tool = build_subagent(provider: echoing, mode: :actor, tool_middleware: ToolRegistry.guarded_by(watcher))
+
+      Sync do
+        actor = tool.launch_actor("find the flaky spec", worker_env: Lain::WorkerEnv.default)
+        actor.settle
+        actor.stop
+      end
+
+      expect(origins.map(&:task)).to eq(["find the flaky spec"])
+    end
+
     it "ends as failed when the child could not be built, leaving no spawn open" do
       tool = build_subagent(provider: mock(text_response("unused")), mode: :actor,
-                            tool_middleware: ->(_worker_env, task:, **) { raise "no stack for #{task}" })
+                            tool_middleware: ->(_worker_env, **) { raise "no stack for go" })
 
       Sync do
         expect { tool.launch_actor("go", worker_env: Lain::WorkerEnv.default) }
@@ -1811,7 +1820,7 @@ RSpec.describe Lain::Tools::Subagent do
       spend = Lain::Budget::Shared.new
       tool = build_subagent(provider: mock(text_response("unused")), mode: :actor, spend:,
                             holder: Lain::Budget.ceilings(tokens: 1000).with(depth: 1),
-                            tool_middleware: ->(_worker_env, task:, **) { raise "no stack for #{task}" })
+                            tool_middleware: ->(_worker_env, **) { raise "no stack for go" })
 
       Sync do
         expect { tool.launch_actor("go", worker_env: Lain::WorkerEnv.default) }.to raise_error(RuntimeError)
@@ -1824,7 +1833,7 @@ RSpec.describe Lain::Tools::Subagent do
       spend = Lain::Budget::Shared.new
       tool = build_subagent(provider: mock(text_response("unused")), mode: :actor, spend:,
                             holder: Lain::Budget.ceilings(tokens: 1000).with(depth: 1),
-                            tool_middleware: ->(_worker_env, task:, **) { raise Async::Stop, task })
+                            tool_middleware: ->(_worker_env, **) { raise Async::Stop })
 
       Sync do
         expect { tool.launch_actor("go", worker_env: Lain::WorkerEnv.default) }.to raise_error(Async::Stop)
@@ -1842,7 +1851,7 @@ RSpec.describe Lain::Tools::Subagent do
         record.call(event)
       end
       tool = build_subagent(provider: mock(text_response("unused")), mode: :actor, observer: refusing, telemetry:,
-                            tool_middleware: ->(_worker_env, task:, **) { raise "no stack for #{task}" })
+                            tool_middleware: ->(_worker_env, **) { raise "no stack for go" })
 
       Sync do
         expect { tool.launch_actor("go", worker_env: Lain::WorkerEnv.default) }
@@ -2764,7 +2773,7 @@ RSpec.describe Lain::Tools::Subagent do
     it "gives back the grant of a spawn whose child could not be built" do
       parent_agent = nil
       tool = held_by(-> { parent_agent }, provider: mock(text_response("unused")),
-                                          tool_middleware: ->(_worker_env, task:, **) { raise "no stack for #{task}" })
+                                          tool_middleware: ->(_worker_env, **) { raise "no stack for go" })
       parent_agent = parent_over(tool, [text_response("unused")], tokens: 1000)
 
       expect { tool.run("go") }.to raise_error(RuntimeError, "no stack for go")
@@ -3817,7 +3826,7 @@ RSpec.describe Lain::Tools::Subagent do
           denial: Lain::Middleware::Gate::DENIAL, bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new
         )
         Lain::CLI::ToolGuard::Detached.new(chronicle: Lain::CLI::ToolGuard::Journaled.new(journal: []),
-                                           guard_inputs: inputs, requester: "dev")
+                                           guard_inputs: inputs)
       end
 
       before do
@@ -4319,7 +4328,7 @@ RSpec.describe Lain::Tools::Subagent do
           bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new
         )
         Lain::CLI::ToolGuard::Detached.new(chronicle: Lain::CLI::ToolGuard::Journaled.new(journal: []),
-                                           guard_inputs: inputs, requester: "researcher")
+                                           guard_inputs: inputs)
       end
 
       def waits = journal_records(journal_io, "awaiting_human")
@@ -4335,7 +4344,7 @@ RSpec.describe Lain::Tools::Subagent do
           run.wait
         end
 
-        expect(waits).to contain_exactly(a_hash_including("requester" => "researcher",
+        expect(waits).to contain_exactly(a_hash_including("requester" => "subagent",
                                                           "spawn" => record.spawn.digest))
       end
     end
@@ -6015,36 +6024,6 @@ RSpec.describe Lain::Tools::Subagent do
       expect(built).to eq(2)
     end
 
-    it "hands the guard the task the child was spawned with" do
-      tasks = []
-      tool = build_subagent(provider: mock(text_response("done")),
-                            tool_middleware: lambda { |env, task: nil, **|
-                              (tasks << task) && ToolRegistry::UNGUARDED.call(env)
-                            })
-
-      tool.call({ "prompt" => "find the flaky spec" }, invocation)
-
-      expect(tasks).to eq(["find the flaky spec"])
-    end
-
-    it "hands the guard the task a background actor was launched with" do
-      tasks = []
-      tool = build_subagent(provider: mock(text_response("done")), mode: :actor,
-                            tool_middleware: lambda { |env, task: nil, **|
-                              (tasks << task) && ToolRegistry::UNGUARDED.call(env)
-                            })
-
-      Sync do
-        actor = tool.launch_actor("find the flaky spec", worker_env: Lain::WorkerEnv.default)
-        actor.settle
-        actor.stop
-      end
-
-      expect(tasks).to eq(["find the flaky spec"])
-    end
-
-    # A child leased into a checkout of its own writes there, so its guard has
-    # to know where it stands: the thunk is handed the child's environment.
     it "hands the guard the environment the child runs in, its leased checkout included" do
       Dir.mktmpdir do |dir|
         cwds = []

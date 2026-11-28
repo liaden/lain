@@ -149,61 +149,23 @@ module Lain
         def current = board.call.guard_inputs.scope.current
       end
 
-      # The gate policy a child is asked through: the board's own, handed a
-      # context that names the child, so a park says which of a fleet is asking
-      # while the verdict is still the one policy the parent asks. The name
-      # rides the context ({Approval::Parked::PolicySwitch::Requested}) rather than a
-      # new parameter, because `rule(effect, context)` is what every policy on
-      # this seam already answers. What it wraps is adapted the way the Gate
-      # adapts what it is handed, since the Gate only ever sees this wrapper.
-      #
-      # Given the agent's cell, the context also says whose bounds a path is
-      # judged against: the ladder reads the board's one policy, which holds
+      # The gate policy a child is asked through: the board's own, adapted the way the Gate adapts what it
+      # is handed, since the Gate only ever sees this wrapper. Who is asking rides the call the tool runner is
+      # inside ({Lain::CallContext}), and whose bounds a path is judged against rides the policy, seated on the
+      # agent's cell as the stack is built ({.seated}), because the ladder the board holds is shared and holds
       # nobody's leases ({Sensitivity::Policy.confined_at}).
-      Asking = Data.define(:policy, :requester, :task, :cell, :spawn) do
-        def initialize(policy:, requester:, task: nil, cell: nil, spawn: nil)
-          super(policy: Middleware::Gate::Callable.of(policy), requester:, task:, cell:, spawn:)
-        end
+      Asking = Data.define(:policy) do
+        def initialize(policy:) = super(policy: Middleware::Gate::Callable.of(policy))
 
         def call(effect, context) = rule(effect, context).allow?
 
         # What the Gate asks, so a child is told why a refusal was made in the
         # same words its parent is.
-        def rule(effect, context) = policy.rule(effect, requested(context))
-
-        private
-
-        def requested(context)
-          asked = cell ? Celled.new(context, cell) : context
-          Approval::Parked::PolicySwitch::Requested.new(asked, requester, task:, spawn:)
-        end
-      end
-
-      # The gate policy of an agent nobody named: the policy's own, asked
-      # through a context that says whose bounds a path is judged against.
-      Celling = Data.define(:policy, :cell) do
-        def call(effect, context) = rule(effect, context).allow?
-
-        def rule(effect, context) = policy.rule(effect, Celled.new(context, cell))
-      end
-
-      # A context that also answers the cell holding its agent's bounds.
-      # A delegator, as {Approval::Parked::PolicySwitch::Requested} is, so a
-      # rung reading the session still gets one.
-      class Celled < SimpleDelegator
-        # @return [Sensitivity::Bounds::Cell]
-        attr_reader :bounds_cell
-
-        # @param context [Object] what the gate threads
-        # @param bounds_cell [Sensitivity::Bounds::Cell]
-        def initialize(context, bounds_cell)
-          super(context)
-          @bounds_cell = bounds_cell
-        end
+        def rule(effect, context) = policy.rule(effect, context)
       end
 
       # What a chat's spawn seam carries as its tool middleware: a builder over
-      # the board, for the children of whoever `requester` names.
+      # the board, for the children of whoever the spawn names.
       #
       # The board arrives as a THUNK, because the seam is built while the toolset
       # is, and the board requires that toolset. It is read when a child is
@@ -212,25 +174,17 @@ module Lain
       # it, and a board still nil then raises rather than gating a child over
       # nothing.
       #
-      # A value rather than a lambda so the name can be rebound: a spawn that
-      # announces a role copies the run's one seam with a different
-      # `requester` and every other member shared.
-      #
       # A child whose lease cut a checkout is held inside it ({.child_stack}):
       # outside plan the board's scope confines nothing.
       #
       # `cell` is where the next stack it builds is cut into, nil until a
       # spawn tells it ({#holding}), so a cell is per child and never per builder.
-      Spawned = Data.define(:chronicle, :board, :requester, :cell) do
-        def initialize(chronicle:, board:, requester:, cell: nil) = super
+      Spawned = Data.define(:chronicle, :board, :cell) do
+        def initialize(chronicle:, board:, cell: nil) = super
 
         # @param worker_env [WorkerEnv] the environment the child runs in
-        # @param task [String, nil] what the child was spawned to do, asked about beside its name
-        # @param spawn [String, nil] the digest of the :spawn that started the child
         # @return [Middleware::Stack] a fresh one per child
-        def call(worker_env, task: nil, spawn: nil)
-          ToolGuard.child_stack(chronicle, board.call, worker_env, requester:, task:, cell:, spawn:)
-        end
+        def call(worker_env) = ToolGuard.child_stack(chronicle, board.call, worker_env, cell:)
 
         # @param cell [Sensitivity::Bounds::Cell] where the child's bounds are held, for its spawner to grow
         # @return [Spawned] this builder, cutting its next stack into that cell
@@ -240,47 +194,38 @@ module Lain
         def guard_inputs = board.call.guard_inputs
 
         # @return [NeverParking]
-        def never_parking = NeverParking.new(guard: self, requester: Approval::Judge::ROLE.to_s)
+        def never_parking = NeverParking.new(guard: self)
       end
 
       # What {.detached} answers: a builder over the inputs a run with no chat
       # built for itself, once. A child whose lease cut a checkout is held
       # inside it ({.leased}).
-      #
-      # It answers `with(requester:)` as {Spawned} does, so a role spawn names
-      # its children to the gate and the journal whichever builder its seam
-      # holds. Until then its gate asks as the run's own agent. No current
-      # caller spawns a role over it except through {#never_parking}, whose
-      # copy names the child's role the same way.
-      Detached = Data.define(:chronicle, :guard_inputs, :requester, :cell) do
-        def initialize(chronicle:, guard_inputs:, requester: nil, cell: nil) = super
+      Detached = Data.define(:chronicle, :guard_inputs, :cell) do
+        def initialize(chronicle:, guard_inputs:, cell: nil) = super
 
         # @param cell [Sensitivity::Bounds::Cell] as {Spawned#holding}
         # @return [Detached]
         def holding(cell) = with(cell:)
 
         # @param worker_env [WorkerEnv] the environment the child runs in
-        # @param task [String, nil] what the child was spawned to do, asked about beside its name
-        # @param spawn [String, nil] the digest of the :spawn that started the child
         # @return [Middleware::Stack] a fresh one per child, over the one board
-        def call(worker_env, task: nil, spawn: nil)
-          return leased(worker_env, task, spawn) if worker_env.checkout
+        def call(worker_env)
+          return leased(worker_env) if worker_env.checkout
 
           ToolGuard.working(chronicle, guard_inputs, worker_env,
-                            ToolGuard.named(guard_inputs.policy_for.call(worker_env), requester, task:, cell:, spawn:),
-                            requester:, cell:)
+                            ToolGuard.seated(guard_inputs.policy_for.call(worker_env), cell), cell:)
         end
 
         # @return [NeverParking]
-        def never_parking = NeverParking.new(guard: self, requester: Approval::Judge::ROLE.to_s)
+        def never_parking = NeverParking.new(guard: self)
 
         private
 
-        def leased(worker_env, task, spawn)
+        def leased(worker_env)
           fresh = LEASES.for(worker_env)
           # A run with no project root classes a program by the lease, which is a copy of the project.
           resolver = ::Lain::Shell::Executable::Resolver.new(root: worker_env.checkout, fresh:)
-          ToolGuard.leased(chronicle, guard_inputs, worker_env, requester:, task:, fresh:, resolver:, cell:, spawn:)
+          ToolGuard.leased(chronicle, guard_inputs, worker_env, fresh:, resolver:, cell:)
         end
       end
 
@@ -295,14 +240,12 @@ module Lain
       # This is a property of the spawn site, not of the role: a docent is
       # unattended too, and its read still parks, because nothing that could
       # answer that park is waiting on the docent.
-      NeverParking = Data.define(:guard, :requester) do
+      NeverParking = Data.define(:guard) do
         # @param worker_env [WorkerEnv] the environment the child runs in
         # @return [Middleware::Stack] a fresh one per child
-        def call(worker_env, **) = ToolGuard.working(chronicle, refused, worker_env, asking, requester:)
+        def call(worker_env) = ToolGuard.working(chronicle, refused, worker_env, asking)
 
-        # The child's own role names the refusal it records: the seam's requester
-        # is whoever spawned the child, and a refusal is not that spawner's doing.
-        def asking = Asking.new(policy: refused.policy, requester:)
+        def asking = Asking.new(policy: refused.policy)
 
         def refused = ToolGuard.refusing(chronicle, guard.guard_inputs)
 
@@ -554,7 +497,7 @@ module Lain
       # layout guard holds that checkout's root beside the project's, and its
       # gate asks the policy the board answers for its environment -- whose
       # rungs read a command's words in that checkout -- on behalf of the child
-      # `requester` names, as its read guard asks a release. The ledger and
+      # the child's origin names, as its read guard asks a release. The ledger and
       # listing filter stay the board's one, and the path policy is the board's
       # confined to the child's bounds ({.bounded}). A child whose environment
       # names a checkout is held inside it, as plan scope holds one inside the
@@ -563,18 +506,23 @@ module Lain
       # @param chronicle [CLI::Chronicle] as on {.stack}
       # @param board [CLI::Switchboard] as on {.stack}
       # @param worker_env [WorkerEnv] the environment the child runs in
-      # @param requester [Requester, String] who a human is told is asking
-      # @param task [String, nil] what the child was spawned to do
       # @param cell [Sensitivity::Bounds::Cell, nil] where its bounds are held, so its spawner can grow them
-      # @param spawn [String, nil] the digest of the :spawn that started the child, named in the waits it parks
       # @return [Middleware::Stack]
-      def child_stack(chronicle, board, worker_env, requester:, task: nil, cell: nil, spawn: nil)
+      def child_stack(chronicle, board, worker_env, cell: nil)
         inputs = board.guard_inputs
-        asking = Asking.new(policy: inputs.policy_for.call(worker_env), requester:, task:, cell:, spawn:)
+        asking = Asking.new(policy: seated(inputs.policy_for.call(worker_env), cell))
         bounded = bounded(inputs, worker_env)
         layered(chronicle, confined(inputs, bounded, cell), inputs.test_layout.roots_for(worker_env), asking,
-                requester:, held: held_for(bounded, home: inputs.sensitivity.home))
+                held: held_for(bounded, home: inputs.sensitivity.home), cell:)
       end
+
+      # The board's ladder is shared by every agent and holds nobody's leases, so a child's stack asks a copy
+      # of it judging paths by the child's own cell, which its spawner keeps growing.
+      #
+      # @param policy [#rule, #call] the board's policy for the child's environment
+      # @param cell [Sensitivity::Bounds::Cell, nil] nil leaves the policy as it is
+      # @return [#rule, #call]
+      def seated(policy, cell) = cell && policy.respond_to?(:holding) ? policy.holding(cell) : policy
 
       # Cut once, as the child is built, so its path policy and its hold read one value.
       #
@@ -605,14 +553,14 @@ module Lain
 
       # A worker's stack, over the inputs it is guarded by, the checkout its
       # environment names if its lease cut one, the policy its gate asks, and
-      # the child a release is asked for -- nil for a worker nobody named.
+      # the cell its bounds are held in.
       #
       # Its path policy is confined to the worker's bounds and its related
       # directories, so a read anywhere else asks first. The main agent's stack
       # is built by {.stack} and reads where it likes.
-      def working(chronicle, inputs, worker_env, policy = inputs.policy, requester: nil, held: [], cell: nil)
+      def working(chronicle, inputs, worker_env, policy = inputs.policy, held: [], cell: nil)
         layered(chronicle, confined(inputs, bounded(inputs, worker_env), cell),
-                inputs.test_layout.roots_for(worker_env), policy, requester:, held:)
+                inputs.test_layout.roots_for(worker_env), policy, held:, cell:)
       end
 
       # A child of a run with no chat, leased a checkout: held inside it as a
@@ -622,41 +570,19 @@ module Lain
       # @param chronicle [CLI::Chronicle] as on {.stack}
       # @param inputs [Inputs] the guard's own
       # @param worker_env [WorkerEnv] the leased child's, naming its checkout
-      # @param requester [Requester, String, nil] who the gate is asked for
-      # @param task [String, nil] what the child was spawned to do
       # @param fresh [Shell::Executable::Fresh] the lease's lineage: whether a path was written during the lease,
       #   and the build bar's unread mark, which no journal sets on a lease
       # @param resolver [#for] what a command's programs resolve to, over `fresh`
       # @param cell [Sensitivity::Bounds::Cell, nil] as on {.child_stack}
-      # @param spawn [String, nil] as on {.child_stack}
       # @return [Middleware::Stack]
-      def leased(chronicle, inputs, worker_env, fresh:, resolver:, requester: nil, task: nil, cell: nil, spawn: nil)
+      def leased(chronicle, inputs, worker_env, fresh:, resolver:, cell: nil)
         bounded = bounded(inputs, worker_env)
         held = confined(inputs, bounded, cell)
-        policy = LeasedPolicy.new(sensitivity: held.sensitivity, lease: worker_env.checkout,
-                                  allow: inputs.policy_for.call(worker_env), home: inputs.sensitivity.home,
-                                  resolver:, fresh:)
-        asking = named(policy, requester, task:, cell:, spawn:)
-        layered(chronicle, held.with(fresh:, resolver:), inputs.test_layout.roots_for(worker_env), asking,
-                requester:, held: held_for(bounded, home: inputs.sensitivity.home))
-      end
-
-      # A gate policy asked in `requester`'s name, or as it is when nobody is
-      # named: {Asking} refuses a nil name, and the approval queue reads a bare
-      # context as the run's own agent ({Approval::Parked::Queue::REQUESTER}).
-      #
-      # @param policy [#rule]
-      # @param requester [Requester, String, nil]
-      # @param task [String, nil] what the child was spawned to do
-      # @param cell [Sensitivity::Bounds::Cell, nil] the asking agent's bounds, for a ladder to judge paths by
-      # A guard with no requester has no identity for a wait to name, and a chat's guard always names one.
-      #
-      # @param spawn [String, nil] as on {.child_stack}
-      # @return [#rule]
-      def named(policy, requester, task: nil, cell: nil, spawn: nil)
-        return Asking.new(policy:, requester:, task:, cell:, spawn:) if requester
-
-        cell ? Celling.new(policy: Middleware::Gate::Callable.of(policy), cell:) : policy
+        allow = seated(inputs.policy_for.call(worker_env), cell)
+        policy = LeasedPolicy.new(sensitivity: held.sensitivity, lease: worker_env.checkout, allow:,
+                                  home: inputs.sensitivity.home, resolver:, fresh:)
+        layered(chronicle, held.with(fresh:, resolver:), inputs.test_layout.roots_for(worker_env),
+                policy, held: held_for(bounded, home: inputs.sensitivity.home), cell:)
       end
 
       # The worker's bounds are cut into the cell its spawner was given, so the leases that
@@ -671,28 +597,26 @@ module Lain
       # the layout held at `roots`, and the gate's two layers asking `policy`
       # -- checked closed as it is built, the one check a child's stack from
       # any builder is also held to.
-      def layered(chronicle, inputs, roots, policy, requester: nil, held: [])
+      def layered(chronicle, inputs, roots, policy, held: [], cell: nil)
         journal = chronicle.instrumentation.journal
-        requester &&= Requester.of(requester)
         Middleware::Gate.closes!(
           Middleware::Stack.new([Middleware::RestoreIdentity.new(identity: inputs.identity),
                                  *configured_then_parsed(inputs, journal),
                                  Middleware::ConfineToScope.new(scope: inputs.scope), *held,
                                  Middleware::RefuseSecretWrites.new(**kwargs(chronicle)),
-                                 Middleware::RedactSecretReads.new(**read_kwargs(chronicle, inputs), requester:),
+                                 Middleware::RedactSecretReads.new(**read_kwargs(chronicle, inputs)),
                                  withheld(inputs),
                                  Middleware::GuardTestLayout.new(run: inputs.test_layout, roots:, journal:),
                                  Middleware::WithholdAutomaticOutput.new(bar: inputs.bar, journal:),
-                                 *closing(inputs, policy, journal, requester)])
+                                 *closing(inputs, policy, journal, cell)])
         )
       end
 
       # Built over {Tripwire::Stops::None} too, so the stack's shape does not depend on the tripwire arm.
-      def closing(inputs, policy, journal, requester)
+      def closing(inputs, policy, journal, cell)
         stopping = Middleware::TripwireStop.new(stops: inputs.stops, journal:, mode: inputs.mode,
-                                                attended: !inputs.approvals.nil?, requester:)
-        [stopping, remembered(inputs, requester, journal),
-         *gating(inputs, stopping.over(policy), journal, requester)]
+                                                attended: !inputs.approvals.nil?)
+        [stopping, remembered(inputs, journal), *gating(inputs, stopping.over(policy), journal, cell)]
       end
 
       def withheld(inputs)
@@ -701,16 +625,15 @@ module Lain
 
       # Over the board's one queue, so a deny given through any stack is held
       # by every stack asking for the same requester.
-      def remembered(inputs, requester, journal)
+      def remembered(inputs, journal)
         Middleware::RememberedDenials.new(queue: inputs.approvals || Middleware::RememberedDenials::Unattended,
-                                          sensitivity: inputs.sensitivity, denial: inputs.denial, journal:,
-                                          requester:)
+                                          sensitivity: inputs.sensitivity, denial: inputs.denial, journal:)
       end
 
-      def gating(inputs, policy, journal, requester)
-        [Middleware::Sensitivity.new(sensitivity: inputs.sensitivity, journal:, requester:),
+      def gating(inputs, policy, journal, cell)
+        [Middleware::Sensitivity.new(sensitivity: inputs.sensitivity, journal:),
          Middleware::Gate.new(policy:, sensitivity: inputs.sensitivity, denial: inputs.denial,
-                              denied_tools: inputs.denied_tools, journal:, requester:)]
+                              denied_tools: inputs.denied_tools, journal:, cell:)]
       end
 
       # The parse follows the configured members, which may rewrite the command, so every

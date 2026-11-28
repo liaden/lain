@@ -58,8 +58,7 @@ module Lain
       # Subagent's own, so omitting them is byte-identical to spawning the tool
       # directly; the loose pre-Seam keywords still work through `**spawn_over`,
       # and passing a seam AND its members raises. The tool guard is the one
-      # member with no default, on the loose path as on the seam, and it answers
-      # `with(requester:)` beside `call`, so each child is named by its role.
+      # member with no default, on the loose path as on the seam.
       #
       # @param toolset [Toolset] the union a role attenuates from
       # @param slots [Prompt::Slots] where a role's persona is read from
@@ -161,17 +160,13 @@ module Lain
         place = placed(role)
         who = Requester.new(name: role.name.to_s, role: role.name.to_s, skill:)
         Tools::Subagent.new(
-          seam: named_for(who, place.seam), toolset: @toolset, policy: role.spawn_policy(prefix: context_mode),
+          seam: place.seam, toolset: @toolset, policy: role.spawn_policy(prefix: context_mode),
           persona: Role::Persona.new(role:, slots: @slots, toolchain: @toolchain),
           model: model.or(@roles.choice_for(role.name)),
           budget: role.budget(table: @budget), name: role.name.to_s, announces_as: who, compaction: @compaction,
           kept: place.kept, answer: @answer
         )
       end
-
-      # The judge and the journal are told the child's own role, not whoever
-      # spawned it.
-      def named_for(who, seam) = seam.with(tool_middleware: seam.tool_middleware.with(requester: who))
 
       def unplaceable = @placed.to_h { |name, _| [name, Unplaceable.new(name)] }
 

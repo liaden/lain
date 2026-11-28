@@ -61,7 +61,7 @@ module Lain
       private
 
       def exact(effect, context)
-        remembered = @queue.allowed_call(requester: Parked::Queue.identity_for(context).name, tool: effect.name,
+        remembered = @queue.allowed_call(requester: Parked::Queue.identity_for.name, tool: effect.name,
                                          input: effect.input, cwd: ::Lain::Session.cwd_of(context))
         return unless remembered && shown?(remembered, context)
 
@@ -74,7 +74,7 @@ module Lain
 
         Escalation::Ruling.allow(rung: Judged::NAME, because: RELEASED, authority: :human) \
           if @ledger.released_files?(Disclosure.in(context).whole_files,
-                                     requester: Parked::Queue.identity_for(context).name)
+                                     requester: Parked::Queue.identity_for.name)
       end
 
       # Read as a shell would only where {Shell::Reading} is certain, which refuses every redirect that writes.

@@ -52,7 +52,7 @@ module Lain
 
         def rule(effect, context)
           ruling = @policy.rule(effect, context)
-          ruling.allow? ? @layer.rechecked(ruling, effect, context) : ruling
+          ruling.allow? ? @layer.rechecked(ruling, effect) : ruling
         end
 
         def call(effect, context) = rule(effect, context).allow?
@@ -62,14 +62,11 @@ module Lain
       # @param journal [#<<] where each refusal lands as an `escalation` record
       # @param mode [#approval] the session's mode, read at each call because `/mode` flips it
       # @param attended [Boolean] whether a human is there to be asked at all
-      # @param requester [Requester, nil] who a child's stack asks for; nil reads
-      #   it off the context, as the queue does
-      def initialize(stops:, journal:, mode: NoMode, attended: true, requester: nil)
+      def initialize(stops:, journal:, mode: NoMode, attended: true)
         @stops = stops
         @journal = journal
         @mode = mode
         @attended = attended
-        @requester = requester
         super()
         freeze
       end
@@ -78,7 +75,7 @@ module Lain
         effect = ::Lain::Sensitivity::Policy.unwrapped(env.fetch(:effect))
         return downstream(env, &app) unless effect.tool_call?
 
-        requester = Telemetry::Escalation.requester_of(env[:context], @requester)
+        requester = Telemetry::Escalation.requester_of(env.call_context)
         standing = @stops.standing(requester)
         return downstream(env, &app) if standing == Tripwire::Stops::FREE
         return downstream(paused(env), &app).merge(context: env[:context]) if held?(standing)
@@ -92,11 +89,10 @@ module Lain
 
       # @param ruling [Approval::Escalation::Ruling] the ladder's approve
       # @param effect [Effect::ToolCall] the call it approved
-      # @param context [Object, nil] the context it was judged in
       # @return [Approval::Escalation::Ruling] it, or a refusal if the requester stands stopped,
       #   or paused with no human behind the approve
-      def rechecked(ruling, effect, context)
-        requester = Telemetry::Escalation.requester_of(context, @requester)
+      def rechecked(ruling, effect)
+        requester = Telemetry::Escalation.requester_of
         standing = @stops.standing(requester)
         return ruling if standing == Tripwire::Stops::FREE || (standing == Tripwire::Stops::PAUSED && ruling.human?)
 
@@ -120,7 +116,7 @@ module Lain
                   end
         liftable = @attended && standing == Tripwire::Stops::PAUSED
         Approval::Escalation::Ruling.deny(rung: RUNG, because:, final: true, liftable:).tap do |ruling|
-          Telemetry::Escalation.write(@journal, ruling, effect, nil, requester:)
+          Telemetry::Escalation.write(@journal, ruling, effect, requester:)
         end
       end
 

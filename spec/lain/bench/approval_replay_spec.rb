@@ -113,6 +113,16 @@ RSpec.describe Lain::Bench::ApprovalReplay do
     it "replays a child's call as that child" do
       expect(rows.find { _1.tool_use_id == "tu_5" }).to have_attributes(requester: "researcher", verdict: "allow")
     end
+
+    it "journals what a replayed child's call causes under the child's name" do
+      stack = described_class::Stack.new(place: project, arm: arm(:bypass), judge: described_class::RecordedJudge.new,
+                                         rules: [], denied_tools: Set[].freeze)
+      child = call("tu_c", "bash", { "command" => "ls" }, requester: "researcher", child: true)
+
+      records = stack.session(approver: nil) { |dispatch| dispatch.call(child).records }
+
+      expect(records.filter_map { _1["requester"] }.uniq).to eq(["researcher"])
+    end
   end
 
   describe "the disk" do

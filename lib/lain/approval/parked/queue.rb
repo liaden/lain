@@ -815,18 +815,18 @@ module Lain
         # ONE queue serves the whole fleet, so a queue-level constant journals and
         # renders every pending identically -- which is how a researcher
         # subagent's `bash` prompt came to be indistinguishable from the human's
-        # own agent's. The CALL says so instead, through the context the policy
-        # seam already threads.
+        # own agent's. The CALL says so instead: the origin of the call the tool
+        # runner is inside.
         #
-        # `fallback` is the SESSION's answer for contexts that name nobody, so
+        # `fallback` is the SESSION's answer for the chat's own call, so
         # nothing asking here journals a blank. Public, because a read guard with
         # no queue to park on still has to say whom its release was for.
         #
-        # @param context [Object, nil] the context a call is judged in
-        # @param fallback [Requester] who is asking when the context names nobody
+        # @param fallback [Requester] who is asking when the call is the chat's own
         # @return [Requester]
-        def self.identity_for(context, fallback = REQUESTER)
-          context.respond_to?(:identity) ? context.identity : fallback
+        def self.identity_for(fallback = REQUESTER)
+          origin = ::Lain::CallContext.current.origin
+          origin.main? ? fallback : origin.requester
         end
 
         # The reason a human gave when they denied this requester a call on
@@ -909,7 +909,7 @@ module Lain
         def admit(effect, context, outstanding)
           disclosure = Disclosure.in(context)
           containment = containment_for(effect, context, disclosure)
-          pending = Pending.new(effect:, identity: Queue.identity_for(context, @requester), clock: @clock,
+          pending = Pending.new(effect:, identity: Queue.identity_for(@requester), clock: @clock,
                                 timeout: @timeout, wall: @wall, outstanding:,
                                 humans_only: context.respond_to?(:automatic_approval_barred?) &&
                                              context.automatic_approval_barred?,
@@ -917,7 +917,7 @@ module Lain
                                 cwd: ::Lain::Session.cwd_of(context),
                                 within: ::Lain::Sensitivity::Policy.base_of(context),
                                 file_facts: @file_facts, silence: @silence,
-                                spawn: context.respond_to?(:spawn) ? context.spawn : nil, containment:,
+                                spawn: ::Lain::CallContext.current.spawn, containment:,
                                 secrets: Queue.secrets_of(disclosure),
                                 mask: ->(text) { @mask.call(text, context) })
           park(moor(pending))

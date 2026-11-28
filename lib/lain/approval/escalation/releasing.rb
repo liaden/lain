@@ -32,7 +32,7 @@ module Lain
 
         def released(ruling, context)
           @ledger.release_files(Disclosure.in(context).whole_files, authority: ruling.authority,
-                                                                    requester: Parked::Queue.identity_for(context).name)
+                                                                    requester: Parked::Queue.identity_for.name)
         end
       end
     end

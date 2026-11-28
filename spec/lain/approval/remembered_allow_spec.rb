@@ -11,10 +11,9 @@ RSpec.describe Lain::Approval::RememberedAllow do
   let(:ledger) { Lain::Sensitivity::Ledger.new }
   let(:effect) { Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "cargo test" }) }
 
-  def in_dir(cwd, requester: nil)
-    session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
-    requester ? Lain::Approval::Parked::PolicySwitch::Requested.new(session, requester) : session
-  end
+  def in_dir(cwd) = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
+
+  def as(requester, &) = Lain::CallContext.within(requester ? a_child_call(requester:) : a_call, &)
 
   def approved_by_human(context)
     Sync do |task|
@@ -36,7 +35,9 @@ RSpec.describe Lain::Approval::RememberedAllow do
   it "answers nothing for the same call from another requester" do
     approved_by_human(in_dir("/srv/p"))
 
-    expect(described_class.new(queue:, ledger:).call(effect, in_dir("/srv/p", requester: "researcher"))).to be_nil
+    answered = as("researcher") { described_class.new(queue:, ledger:).call(effect, in_dir("/srv/p")) }
+
+    expect(answered).to be_nil
   end
 
   it "answers nothing in another directory, or for a call nobody allowed" do
@@ -105,12 +106,12 @@ RSpec.describe Lain::Approval::RememberedAllow do
     def bash(command) = Lain::Effect::ToolCall.new(tool_use_id: "tu_r", name: "bash", input: { "command" => command })
 
     # Scanned for real, as the call's stack scans it, so the digest is of the bytes on disk at that moment.
-    def reading(command, cwd: @dir, requester: nil)
+    def reading(command, cwd: @dir)
       parsed = Lain::Shell::Parse.new.call(command)
       named = Lain::Shell::Named.from(parsed, cwd:, home: File.join(@dir, "home"))
       scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(@dir, "home"), cwd:))
       held = Lain::Approval::Disclosure.of(named, cwd:, scan:)
-      SimpleDelegator.new(in_dir(cwd, requester:))
+      SimpleDelegator.new(in_dir(cwd))
                      .tap { |context| context.define_singleton_method(:disclosure) { held } }
     end
 
@@ -118,7 +119,7 @@ RSpec.describe Lain::Approval::RememberedAllow do
     def released_by_human(command, requester: nil)
       asking = Lain::Approval::Escalation::Releasing.new(Lain::Approval::Escalation::Surfaces.new(queue), ledger:)
       Sync do |task|
-        run = task.async { asking.call(bash(command), reading(command, requester:)) }
+        run = task.async { as(requester) { asking.call(bash(command), reading(command)) } }
         task.with_timeout(1) { queue.dequeue }
             .decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
         run.wait
@@ -169,9 +170,11 @@ RSpec.describe Lain::Approval::RememberedAllow do
       released_by_human("grep -n x whisper.h")
       released_by_human("grep -n y whisper.h", requester: "researcher")
 
-      expect([replay.call(bash("cat whisper.h"), reading("cat whisper.h", requester: "researcher")),
-              replay.call(bash("cat whisper.h"), reading("cat whisper.h", requester: "reviewer"))].map(&:nil?))
-        .to eq([false, true])
+      replayed = %w[researcher reviewer].map do |requester|
+        as(requester) { replay.call(bash("cat whisper.h"), reading("cat whisper.h")) }
+      end
+
+      expect(replayed.map(&:nil?)).to eq([false, true])
     end
 
     it "answers nothing once the file changed after the release" do

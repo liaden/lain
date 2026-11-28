@@ -37,9 +37,8 @@ module Lain
 
     class Subagent < Tool # rubocop:disable Style/Documentation -- doc lives on the reopen below; see .rubocop.yml's note
       # What the model calls a spawner, whatever roles it offers. NOT the same
-      # word as {CLI::Wiring::ToolsetBuild::SPAWN_REQUESTER} or
-      # {CLI::FleetWindows::FALLBACK_ROLE}, which happen to spell it the same:
-      # those name who a HUMAN is told is asking, the axis `announces_as` keeps
+      # word as {CLI::FleetWindows::FALLBACK_ROLE}, which happens to spell it the same:
+      # that names who a HUMAN is told is asking, the axis `announces_as` keeps
       # separate from this one on purpose.
       NAME = "subagent"
 
@@ -1870,16 +1869,15 @@ module Lain
         # and a defaulted one is how a production spawn would run ungated while
         # nothing said so. So it is refused unless it can build one at all.
         #
-        # It is a builder, `call(worker_env, task:, spawn:)`, called once per child as
+        # It is a builder, `call(worker_env)`, called once per child as
         # that child is built, because a chat's stack reads a board that does
         # not exist yet when this seam does ({CLI::ToolGuard::Spawned}), and
         # because a stack is mutable, so one shared between children would let
         # a `#use` on one reach them all. The environment is what tells a guard
-        # where a child leased into a checkout of its own writes; the task is
-        # what the child was spawned to do, which a judged approval is weighed
-        # against. A builder that has no use for the task or the spawn still takes them. It
-        # also answers `with(requester:)`, the same builder naming another
-        # child: {Skill::RoleSpawn} tells the judge each child's role that way.
+        # where a child leased into a checkout of its own writes. Who the child
+        # is, what it was spawned to do and its spawn ride the origin of each
+        # call it makes ({CallContext::Origin}), not the builder. It may also answer
+        # `holding(cell)`, the builder over the cell its spawner grows as it leases.
         #
         # `askers` wants the same treatment and does not yet have it: its
         # default is {NoAskers}, so a chat seam assembled with no askers takes
@@ -2122,11 +2120,11 @@ module Lain
           @reservation = reservation
         end
 
-        # This builder, its children's approvals asked as `requester`.
+        # This builder, its children asked about as `requester`.
         def named(requester)
-          self.class.new(seam: @seam.with(tool_middleware: @seam.tool_middleware.with(requester:)), toolset: @toolset,
-                         policy: @policy, budget: @budget, persona: @persona, model: @model, name: @name,
-                         compaction: @compaction, payer: @payer, lend: @lend)
+          self.class.new(seam: @seam, toolset: @toolset, policy: @policy, budget: @budget, persona: @persona,
+                         model: @model, name: @name, compaction: @compaction, payer: Requester.of(requester),
+                         lend: @lend)
         end
 
         # This builder, lending `lend` to each child and to the spawners its union holds.
@@ -2322,7 +2320,7 @@ module Lain
             toolset: @policy.posture.rendered_toolset(union:, allowed:), handler: Effect::Handler::Live.new,
             timeline: chain.base, turn_middleware: recorded_turns(chain, mailbox),
             model_middleware: child_budget,
-            tool_middleware: child_stack(session.worker_env, allowed, chain, task:, cell:),
+            tool_middleware: child_stack(session.worker_env, allowed, cell:),
             session:, budget: @budget, grace: Subagent::GRACE_TURNS,
             accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
             context_window: @seam.context_window, before_effect: @seam.before_effect,
@@ -2402,10 +2400,10 @@ module Lain
         # first: the builder is the only place a child's gate comes from, so a
         # stack it does not end in the gate is refused here, as the child is
         # built and before any of its tools can run.
-        def child_stack(worker_env, allowed, chain, task:, cell:)
+        def child_stack(worker_env, allowed, cell:)
           guard = @seam.tool_middleware
           guard = guard.holding(cell) if guard.respond_to?(:holding)
-          built = guard.call(worker_env, task:, spawn: chain.spawn)
+          built = guard.call(worker_env)
           stack = Middleware::Gate.closes!(Middleware::Stack.new(built.to_a))
           return stack unless @policy.posture.refuses_over_union?
 

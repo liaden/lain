@@ -41,14 +41,11 @@ module Lain
       #   the gate asks
       # @param denial [String] the gate's refusal, `%<name>s` standing for the tool
       # @param journal [#<<] where each refusal lands as an `escalation` record
-      # @param requester [Requester, nil] who a child's stack asks for; nil reads
-      #   it off the context, as the queue does
-      def initialize(queue:, sensitivity:, denial:, journal: Channel::Null.instance, requester: nil)
+      def initialize(queue:, sensitivity:, denial:, journal: Channel::Null.instance)
         @queue = queue
         @sensitivity = sensitivity
         @denial = denial
         @journal = journal
-        @requester = requester
         super()
         freeze
       end
@@ -58,7 +55,7 @@ module Lain
         reason, because, authority = effect.tool_call? && remembered(effect, env[:context], env[:named])
         return downstream(env, &app) unless reason
 
-        record(effect, reason, because, authority, Telemetry::Escalation.requester_of(env[:context], @requester))
+        record(effect, reason, because, authority, Telemetry::Escalation.requester_of)
         said = reason.presence || "#{because} this session"
         env.merge(result: Tool::Result.error("#{format(@denial, name: effect.name.inspect)}: #{said}"))
       end
@@ -72,7 +69,7 @@ module Lain
         return [on_path, PATH_DENIED, :human] if on_path
         return if refused
 
-        repeated = @queue.denied_call(requester: Telemetry::Escalation.requester_of(context, @requester),
+        repeated = @queue.denied_call(requester: Telemetry::Escalation.requester_of,
                                       tool: effect.name, input: effect.input, cwd:)
         repeated && [repeated.reason, repeated.authority == :human ? CALL_DENIED : CALL_LAPSED, repeated.authority]
       end
@@ -90,7 +87,7 @@ module Lain
       def remembered_at(effect, context, cwd, refused)
         path = ::Lain::Sensitivity::Policy.path_in(effect)
         resolved = path && Shell::Named.resolved(path, cwd, home: @sensitivity.home)
-        reason = resolved && denied_at(resolved, context)
+        reason = resolved && denied_at(resolved)
         if reason && !refused && @sensitivity.gates?(effect, cwd:, within: ::Lain::Sensitivity::Policy.base_of(context))
           reason
         end
@@ -101,12 +98,12 @@ module Lain
       def remembered_in_command(effect, context, cwd, parsed)
         within = ::Lain::Sensitivity::Policy.base_of(context)
         named = (parsed || Shell::Named.for_input(effect.input, cwd:, home: @sensitivity.home)).paths
-        named.lazy.map { [_1, denied_at(_1.resolved, context)] }
+        named.lazy.map { [_1, denied_at(_1.resolved)] }
              .find { |path, reason| reason && asked_at?(path, cwd, within) }&.last
       end
 
-      def denied_at(path, context)
-        @queue.denied(requester: Telemetry::Escalation.requester_of(context, @requester), path:)
+      def denied_at(path)
+        @queue.denied(requester: Telemetry::Escalation.requester_of, path:)
       end
 
       # A protected name spelled bare is only flagged by the triage, so the
@@ -119,7 +116,7 @@ module Lain
 
       def record(effect, reason, because, authority, requester)
         ruling = Approval::Escalation::Ruling.deny(rung: RUNG, because:, authority:, said: reason)
-        Telemetry::Escalation.write(@journal, ruling, effect, nil, requester:)
+        Telemetry::Escalation.write(@journal, ruling, effect, requester:)
       end
     end
   end

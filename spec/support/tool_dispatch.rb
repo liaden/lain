@@ -13,13 +13,14 @@ module ToolDispatch
   # @param handler [Lain::Effect::Handler] the interpreter at the end
   # @param context [Object, nil] threaded to the tool's invocation
   # @param id [String] the tool_use id
+  # @param origin [Lain::CallContext::Origin] who makes the call
   # @return [Lain::Tool::Result] rebuilt from the tool_result block the runner
   #   committed, so an assertion reads what the model is told
   def dispatch_call(name, input = {}, toolset:, layers: [], handler: Lain::Effect::Handler::Live.new,
-                    context: nil, id: "tu_1")
+                    context: nil, id: "tu_1", origin: Lain::CallContext::Origin::MAIN)
     response = Lain::Response.new(content: [{ "type" => "tool_use", "id" => id, "name" => name, "input" => input }],
                                   stop_reason: :tool_use)
-    runner = Lain::Agent::ToolRunner.new(handler:, middleware: Lain::Middleware::Stack.new(layers), toolset:)
+    runner = Lain::Agent::ToolRunner.new(handler:, middleware: Lain::Middleware::Stack.new(layers), toolset:, origin:)
     block = runner.run(response, context:).first
     block["is_error"] ? Lain::Tool::Result.error(block["content"]) : Lain::Tool::Result.ok(block["content"])
   end

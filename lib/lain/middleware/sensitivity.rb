@@ -56,13 +56,9 @@ module Lain
       #   ROOT-QUALIFIED, because inside this class body a bare `Sensitivity`
       #   is THIS CLASS.
       # @param journal [#<<] where {Telemetry::ReadRefused} lands
-      # @param requester [Requester, nil] the child this stack is built for; nil
-      #   reads the name off the call's context, as {RememberedDenials} does
-      def initialize(sensitivity: ::Lain::Sensitivity::Policy::Null.instance, journal: Channel::Null.instance,
-                     requester: nil)
+      def initialize(sensitivity: ::Lain::Sensitivity::Policy::Null.instance, journal: Channel::Null.instance)
         @sensitivity = sensitivity
         @journal = journal
-        @requester = requester
         super()
         freeze
       end
@@ -75,7 +71,7 @@ module Lain
                                                          named: env[:named])
         return downstream(env, &app) if denial.nil?
 
-        env.merge(result: refuse(denial, Telemetry::Escalation.requester_of(env[:context], @requester)))
+        env.merge(result: refuse(denial, Telemetry::Escalation.requester_of(env.call_context)))
       end
 
       private
