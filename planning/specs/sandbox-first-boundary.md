@@ -1064,3 +1064,132 @@ After each stage's last card lands, and again at close-out:
 09:10 | T102 | landed | 0724c5eb2
 09:10 | T50 | landed | c30d0d909
 09:10 | checkpoint | implementation paused by the user. No agents in flight; HEAD c30d0d909. Landed this session through T50 (120 cards). Ready next: T63, T219, T220, T232, T191, T180, F9, F11, F12. F2, F3 wait on Q2. New F-cards owed at plan end: F13 launch-line e2e, F14 bare spawns, F15 streaming AtomicFile, F17 tmux_surface repeat flake, F18 repo_as_fixture repeat flake, F19 runtime_socket repeat flake, F20 profiles mise-hooks repeat flake. Landing suite now runs at 8 workers (12 flaked under Steam load). Close-out owed list: scratchpad closeout-owed.md and flakes-to-record.md.
+
+18:56 | correction | T50 hooks failed 2, 10, 4, 1 (not 4 to 8); 'nothing T50 touched' was checked only after landing (6 files: forge/gh, shell/spawn_env_spec; true). Alone runs were skipped in hooks 2-4. 12 vs 8 workers is confounded with load and Steam, so no claim that 8 fixed it. Box has rebooted since.
+18:56 | T136 | started | cut at 4bc56ba97
+18:56 | T118 | started | cut at 4bc56ba97
+18:56 | T121 | started | cut at 4bc56ba97
+18:56 | T142 | started | cut at 4bc56ba97
+18:56 | budget | user: full weekly budget is back; go wide, critical path first. Next slots: T122, T108, T170
+18:57 | T121 | ruling | Files widened to cli/repl.rb, cli/wiring.rb, repl_spec, 30_commands_spec: the editor mode switch's plumbing goes with it; :LainMode refused in words until T122
+18:58 | T142 | ruling | stop 1 fired (gated rule hides reads); Files widened to policy.rb, gate.rb, gate_spec: 1 write-only verdict joined by gates? and path_verdict, not oracle-approvable; judge, masks, digest unchanged; CLAUDE.md and .lain/ writes park per RunLater
+19:08 | T121 | note | code in (134/11 red, 2244 green but 62_approval_spec:108); lands with T122 as 1 commit, same worktree and agent, because the footer names :LainAnswer
+19:08 | T122 | started | stacked in sfb-T121's worktree
+19:09 | T122 | ruling | the static footer lost what y, network and secrets do (unconfined bash, ports, unmasked files); each row states it with the terminal's own sentences, footer stays static; sandbox.rb and parked/queue.rb untouched (T136, T118 in flight)
+19:09 | T108 | started | cut at 4bc56ba97
+19:09 | T170 | started | cut at 4bc56ba97
+19:10 | T118 | note | done (250/7 red, 248 and 13796 green); review starting
+19:10 | F21 | added | after T118; lib/lain/middleware/redact_secret_reads.rb, lib/lain/approval/parked/queue.rb and specs (a secret-release park offers y once, but the release goes into the run's ledger and outlasts the call; a park that cannot honor once does not offer it)
+19:10 | T118 | ruling | a once answer leaves an earlier plain y standing: that grant was given and is not retracted
+19:11 | T142 | ruling | real run: an auto judge approved and wrote mise.toml, ci.yml, CLAUDE.md; judged.rb joins write_verdict in this card. Unattended leased run: final deny stays with true words (tool_guard.rb). Files widened to both, their specs and the policy shared example
+19:11 | T170 | ruling | as written it silently writes placeholders into files (probe). In-process local file tools restore everything, every other tool (default closed) restores home path tokens only; bash heredoc and sed edits still write placeholders, flagged to user
+19:18 | T118 | review | APPROVE-WITH-FIXES: 2 comment fixes (applied by main session), F21 confirmed by a pty run, replay gap to F22; queued
+19:18 | F22 | added | after T118; lib/lain/bench/approval_replay/call.rb, approver.rb and specs (a recorded y once replays as a plain y and is remembered, so the bench undercounts prompts; carry scope through decisions into Approve)
+19:18 | F23 | added | after T136 and T118; lib/lain/approval/parked/queue.rb and spec (a bash row that reads no secrets gets Containment::NONE, so under --boundary sandbox it says y runs it unconfined, with network, which is false)
+19:18 | T136 | note | coded (30 red, 577 and 969 green in a patched copy); deviations accepted: Deferred off:, parts keywords, Hidden counts every absolute bind word, part failures journaled, pwd > where, @unit in bash_inputs; bash_true_sandbox ceiling owed at load under 2
+19:18 | T118 | note | landing queued (8 workers)
+19:21 | T122 | note | done with T121 (2665 green); shared docs applied; 1 review for both, brief review-T121.md
+19:25 | T118 | landed | 7424f7168
+19:25 | T122 | note | review started (opus, with T121)
+19:25 | T17 | started | cut at 7424f7168
+19:25 | T92 | started | cut at 7424f7168
+19:25 | T50 | note | late flake runs complete: 17 examples, 68 runs, 0 red (main with T50)
+19:26 | T136 | note | wiring applied, 22 spec files 1404 green 0 pending in the worktree, 1 blank-line offense fixed; review started (opus, high)
+19:27 | T17 | note | done; red was made after the code (cop moved aside); wired; review started
+19:28 | T170 | ruling | token rule: no restore in a word holding ://, ~user only before a slash at a word head, 1-letter flags and globs restore; 9 more local tools by reading each; unquoted redirect must be seen by the gate or stop
+19:28 | T92 | note | code done (90/2 red, 474 and 125 green); fired: cards-3-4.md:1059 also rewrites CLAUDE.md's diverge_at sentence; T92 writes it, the later card keeps it
+19:28 | T92 | note | wiring applied (CLAUDE.md, architecture.md, design.md); review started
+19:29 | T108 | ruling | the issuer table under credential_patterns/ is masked in lain's own box, so it moves to lib/lain/issuer_rules.yml (no classifier exemption); widened to the conformance corpus, gitleaks-issuers, issuer_rules_spec, egress_guard_spec; 46 of 48 rules, no entropy bar accepted
+19:30 | T17 | review | APPROVE (1221 green, 2 of 3 red on back-out); queued
+19:31 | T92 | review | APPROVE-WITH-FIXES: strict majority for the render knob plus a tie spec, misplaced describe; back to implementer. docs/users/commands.md edit dropped: the card gives no text and commands.md has no cache waste sentence
+19:35 | T17 | landed | 1856ff98b
+19:36 | T92 | note | fixes in (46/2 red, 290 green), verified; landing queued
+19:36 | F21 | note | fix belongs in ApprovalPolicy.offered (T121 has the file open); start after T121 lands
+19:43 | T92 | landed | cbb84c09f
+19:45 | T142 | note | built (judged hole closed, lease sentence); switchboard_spec and scenario wiring applied; review next
+19:45 | budget | user: 6 to 8 concurrent implementers
+19:45 | T219 | started | cut at cbb84c09f
+19:45 | T191 | started | cut at cbb84c09f
+19:45 | T232 | started | cut at cbb84c09f
+19:45 | F22 | started | cut at cbb84c09f
+19:45 | T220 | note | held: loads the 27b on the GPU; waits for the user
+19:48 | T121 | review REQUEST-CHANGES (closed rows of secret reads look alike); fix round sent
+19:48 | T191 | built; review low
+19:48 | T219 | built; review low
+19:48 | T180 | started
+19:48 | F15 | started
+19:48 | F12 | started
+19:48 | F16 | landed inside T12
+19:49 | T232 | built; stop condition 4: the release tag server-rocm-10.2-v18-919794500-r366 is absent locally, the moving tag has the same ID 2074100bb502; user asked with T220, code unaffected; review medium
+19:49 | F22 | built; review medium
+19:49 | F12 | ruling | option 2: ToolCalled gains an optional spawn set by the announcer; unstamped child counts for every lineage; unknown lineage reads main's set (files widened: telemetry/tool_called.rb, tool_runner/announcer.rb, specs). T155 and T161 pass the spawn as lineage, not the who label
+19:50 | F12 | ruling | tool_runner.rb widened (1 line: the call context passed to Announcer#begin)
+19:50 | F15 | built; review medium
+19:50 | T180 | built, doc patch applied; review low
+19:51 | F11 | started
+19:51 | F14 | started
+19:52 | T191 | review | APPROVE-WITH-FIXES (1 nit, fixed); queued
+19:52 | T219 | review | APPROVE; queued
+19:52 | F24 | added | none; files lib/lain/bench/memory_sweep/fixture.rb or where the missing require belongs (ZEITWERK_CENSUS_SEED=258505 bin/zeitwerk-census reports Lain::Bench::MemorySweep::Fixture: uninitialized constant ActiveSupport::Autoload in the shuffled pass; red on base cbb84c09f, green at seeds 1 to 3)
+19:52 | T232 | review | APPROVE-WITH-FIXES (depth check misses = form, no-layer manifest); fix round sent
+19:52 | F11 | ruling | whole dead chain deleted; tool_guard.rb and profiles.rb widened
+19:54 | T136 | review | REQUEST-CHANGES (hidden cwd falls to /, output lost beside notes, unit teardown, linked home); fix round sent, second review owed
+19:54 | T180 | review | APPROVE-WITH-FIXES; fix round sent
+19:55 | T137 | started | stacked on T136's reviewed snapshot (wip 1c1e79727 on cbb84c09f)
+19:56 | F12 | built; review high
+19:59 | T219 | landed | 1c0d3d2d5
+20:00 | F22 | review | APPROVE-WITH-FIXES (3 nits, fixed); queued
+20:08 | T191 | landed | 8c7995580
+20:11 | F22 | review | requeued after yard-lint: 2 unresolved references, also on base, now qualified; queued
+20:11 | F15 | review | APPROVE-WITH-FIXES (nits); fix round sent
+20:13 | T232 | review | fixes verified by reading, 1242 green; queued
+20:13 | T180 | review | fixes verified against bin/lain-vm, 1235 green; queued
+20:15 | F11 | built; review medium
+20:19 | F22 | landed | 753f0e178
+20:20 | T108 | ruling | round 3: reversed pairs, close the terminator gap on all rows; crafted 1 MB costs accepted if linear
+20:20 | T121 | ruling | approval_view/row.rb extracted (SRP, 515 lines against 480); second review after
+20:20 | T142 | review | REQUEST-CHANGES (leased refusal unreachable, related dirs and the common git dir not bases); fix round sent, second review owed
+20:21 | F14 | built; review high
+20:26 | T232 | landed | 42f788306
+20:31 | T180 | landed | dbab72c70
+20:31 | F15 | review | nits fixed; 83 green, red by back-out; queued
+20:31 | T222 | started
+20:31 | T225 | started
+20:32 | T170 | round 2 built (48 of 48 mutants red); review high
+20:32 | T225 | ruling | the mid-stream failure scenario split: non-2xx body here through Ollama::StreamedFailure; an error frame on a 200 is T224's (its assembler raises Provider::HTTP::Error with the frame's message)
+20:32 | F11 | review | APPROVE-WITH-FIXES (1 lost pin); fix round sent
+20:38 | F15 | landed | 3b4e5d133
+20:39 | T222 | built; review medium
+20:39 | T222 | ruling | structured_output encoded as response_format, images refused by name (both were dropped); then review
+20:39 | T121 | fix round done, Row extracted; second review
+20:40 | T137 | built, wired in its worktree; ruling: Caches goes before Toolchains in Parts.standard (T138 binds ~/.cargo, Toolchains re-binds bin over it); a part's PATH wins over the host's (T139); missing pinned toolchain refuses the launch; review high
+20:40 | T222 | fix round done; review medium
+20:40 | F11 | fixes done; wide check running
+20:40 | F12 | review | REQUEST-CHANGES (ChildTurn never folded, live or from a file; grandchild lax; reused ids lax; wiring unguarded); fix round to a fresh Opus implementer, second review owed
+20:40 | F25 | added | after F12; lib/lain/cli/wiring/observers.rb and specs (on resume or fork SeenHosts::Live starts empty while Fresh walks the chain, so hosts shown before a resume are not foreign; land before T155 reads the fold)
+20:41 | T225 | built; review medium
+20:41 | T239 | started
+20:41 | F24 | started
+20:41 | F14 | review | REQUEST-CHANGES (a scrubbed drain lands unverified work, gc dies quietly; scan gaps); ruling: drain and gc inherit, probes stay scrubbed; fix round sent, second review owed
+20:41 | T239 | built; review medium
+20:43 | T222 | review | APPROVE-WITH-FIXES; fix round sent
+20:43 | T170 | review | REQUEST-CHANGES (git email sent after a home path with a literal escape); ruling: allowlisted tail, user only, web tools restore nothing, todo and memory leave the local list; round 3 sent, second review owed
+20:44 | F11 | review | APPROVE-WITH-FIXES fixed; wide check run by the coordinator; queued
+20:44 | T225 | review | APPROVE-WITH-FIXES (unpinned guards); spec round sent
+20:45 | T222 | review | fixes verified by reading, 1268 green; queued
+20:46 | F11 | review | requeued after yard-lint: 1 stale @param tag; queued
+20:51 | T239 | review | REQUEST-CHANGES (a tie or a zero total passes a held card); fix round sent
+20:54 | T239 | fix round done (13 mutants red); second review
+20:59 | T222 | landed | d92395396
+20:59 | F24 | review | coordinator verified: red at the seed on cbb84c09f, green patched; read_file.rb added; queued
+20:59 | T239 | review | second check by the coordinator: 17-case matrix correct (reviewer's reply could not be delivered); queued
+21:02 | T137 | review | REQUEST-CHANGES (a bind under the checkout can be swapped between calls; a postgres pin shows its data dir); rulings sent, second review owed
+21:02 | T121 | review 2 | REQUEST-CHANGES (8 more shapes draw the same closed row); round 3 sent, third review owed; UX question to the user: y on a closed fold opens it first
+21:06 | F11 | landed | 3f587aeae
+21:10 | F14 | fix round done; second review
+21:11 | T136 | fix round done (40 of 40 mutants, argv.rb widened: env -i, --chdir, linked home); rulings: an Interrupt from a part yields to a crash already unwinding; 33 bytes kept for a socket name; second review
+21:11 | F26 | added | after T136, before T138; lib/lain/approval/judgement.rb, lib/lain/sandbox/hidden.rb and specs (Weighing#listed? reads the whole hidden list per judged path, 330 to 410 ms at 250k entries; ask masks.covers?(landed) instead: Hidden by the ancestors of 1 path, Masking its present comparison memoized per Weighing, Unmasked false)
+21:14 | F24 | landed | c3f46d521
+21:18 | T239 | landed | 0ea0e257b
+21:19 | T225 | review | spec fixes done, each back-out red; queued
+21:29 | T225 | landed | a1723ce80
