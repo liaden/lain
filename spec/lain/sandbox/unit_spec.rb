@@ -47,8 +47,24 @@ RSpec.describe Lain::Sandbox::Unit do
   def parts(*given) = allow(Lain::Sandbox::Parts).to receive(:standard).and_return(given)
 
   it "holds the standard parts over itself, built once" do
-    expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Home), an_instance_of(Lain::Sandbox::Toolchains)])
+    expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Scope), an_instance_of(Lain::Sandbox::Home),
+                                 an_instance_of(Lain::Sandbox::Toolchains)])
     expect(unit.parts).to equal(unit.parts)
+  end
+
+  it "holds a Scope made from a probe of the env the commands are started with, not the process's" do
+    found = Lain::Limits::None
+    allow(Lain::Limits).to receive(:detect).and_return(found)
+    allow(Lain::Sandbox::Scope).to receive(:for).and_call_original
+
+    with_env("XDG_RUNTIME_DIR" => "/run/user/9", "DBUS_SESSION_BUS_ADDRESS" => "unix:path=/x") do
+      Lain::Sandbox::Parts.standard(unit:, root: "/srv/app", home: "/home/tester")
+    end
+
+    no_bus = satisfy { |env| !env.key?("DBUS_SESSION_BUS_ADDRESS") }
+    reached = a_hash_including("XDG_RUNTIME_DIR" => "/run/user/9").and(no_bus)
+    expect(Lain::Limits).to have_received(:detect).with(env: reached)
+    expect(Lain::Sandbox::Scope).to have_received(:for).with(limits: found, journal:)
   end
 
   it "hands the parts itself, its root and every keyword it was given" do

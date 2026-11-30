@@ -11,8 +11,6 @@ module Lain
 
       # @return [String] what a caller journals when it falls back
       def self.note = NOTE
-
-      def self.unsupported(**) = []
     end
   end
 end

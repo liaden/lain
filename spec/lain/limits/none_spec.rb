@@ -11,10 +11,6 @@ RSpec.describe Lain::Limits::None do
     expect(described_class.note).to eq("no user bus: running unlimited")
   end
 
-  it "reports nothing unsupported, like a scope with nothing asked" do
-    expect(described_class.unsupported(env: {})).to eq([])
-  end
-
   describe "Lain::Limits.detect" do
     it "answers None when systemd-run is missing" do
       runner = ->(*) { raise Errno::ENOENT, "systemd-run" }

@@ -68,8 +68,9 @@ RSpec.describe "Rakefile", :seam do
     command, free = pspec_commands(limits: Lain::Limits::Scope.new, workers: "4").first
     argv = Shellwords.split(command)
 
-    expect([argv.first(7), argv[7..].first(2), argv.last.include?("parallel_rspec spec -n 4"), free])
-      .to eq([%w[systemd-run --user --scope --quiet --slice=lain.slice -p MemoryMax=5120M], %w[-- sh], true, false])
+    expect([argv.first(9), argv[9..].first(2), argv.last.include?("parallel_rspec spec -n 4"), free])
+      .to eq([%w[/usr/bin/systemd-run --user --scope --quiet --collect --description=lain --slice=lain.slice
+                 -p MemoryMax=5120M], %w[-- sh], true, false])
   end
 
   it "sizes the cap by the worker count" do

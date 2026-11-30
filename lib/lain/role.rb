@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Lain
-  Role = Data.define(:name, :only, :unattended, :max_iterations, :sealed, :checkout) do
+  Role = Data.define(:name, :only, :unattended, :max_iterations, :sealed, :checkout, :limits) do
     # `name` is the catalog key (`:test_engineer`); `only` normalizes to frozen
     # Symbols -- the tool names this role attenuates the spawn's union down to.
     # `unattended` is the guarantee described on the reopened class below. It
@@ -12,10 +12,11 @@ module Lain
     # `checkout` is `:ro` for a role whose calls must not write the checkout it works in, even
     # when it holds `bash`; it defaults to `:rw`.
     def initialize(name:, only:, unattended: false, max_iterations: Budget::DEFAULT_ITERATIONS,
-                   sealed: false, checkout: :rw)
+                   sealed: false, checkout: :rw, limits: {})
       super(name: name.to_sym, only: Array(only).map(&:to_sym).freeze,
             unattended: unattended ? true : false, max_iterations: Integer(max_iterations),
-            sealed: sealed ? true : false, checkout: CallContext.checkout(checkout))
+            sealed: sealed ? true : false, checkout: CallContext.checkout(checkout),
+            limits: self.class.limit_set(limits))
     end
 
     # The child's capability set: the spawn's union attenuated DOWN to `only`.
@@ -125,6 +126,46 @@ module Lain
   # may park on the approval gate is not the role's to say: the spawn site
   # decides that ({Skill::RoleSpawn#never_parking}).
   class Role
+    SIZE = /\A(?<count>[1-9]\d*)(?<unit>[KMGT]?)\z/
+    # The cgroup files hold 64-bit figures, and a size past this is a typo, not a limit.
+    MOST = 2**60
+    LIMITS = {
+      memory_max: ->(value) { size(value) },
+      cpu_weight: ->(value) { count(value, 1..10_000) },
+      tasks_max: ->(value) { count(value, 1..MOST) }
+    }.freeze
+    REFUSED = "limits must be a Hash naming memory_max, cpu_weight or tasks_max once each, every figure a whole " \
+              "number above 0 (a size may end in K, M, G or T): got %<limits>s"
+
+    # @api private
+    # @param raw [Hash{Symbol, String => Integer, String}]
+    # @return [Hash{Symbol => Integer}] frozen, with a size in bytes
+    # @raise [ArgumentError] on anything but names this knows, each once, with figures in range
+    def self.limit_set(raw)
+      pairs = raw.is_a?(Hash) ? raw.map { |name, value| [name.to_s.to_sym, value, name] } : []
+      raise ArgumentError, format(REFUSED, limits: raw.inspect) unless raw.is_a?(Hash) && sound?(pairs)
+
+      pairs.to_h { |name, value,| [name, LIMITS.fetch(name).call(value)] }.freeze
+    end
+
+    def self.sound?(pairs) = pairs.map(&:first).uniq.size == pairs.size && pairs.all? { limit?(_1) }
+
+    def self.limit?((name, value, spelled))
+      (spelled.is_a?(Symbol) || spelled.is_a?(String)) && LIMITS.key?(name) && !LIMITS.fetch(name).call(value).nil?
+    end
+
+    def self.size(value)
+      match = value.is_a?(String) ? SIZE.match(value) : nil
+      bytes = match ? Integer(match[:count], 10) * (1024**"BKMGT".index(match[:unit].presence || "B")) : value
+      bytes if bytes.is_a?(Integer) && bytes.positive? && bytes <= MOST
+    end
+
+    def self.count(value, range)
+      value if value.is_a?(Integer) && range.cover?(value)
+    end
+
+    private_class_method :size, :count, :limit?, :sound?
+
     # Reopened rather than defined in the `Data.define ... do` block above: a
     # constant declared inside that block scopes to the enclosing module, not the
     # Data class (the trap {Request::SYSTEM_PREFIX} documents), so `Persona` would

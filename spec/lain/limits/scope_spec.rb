@@ -28,53 +28,33 @@ RSpec.describe Lain::Limits::Scope do
     it "names the slice and each requested property, and ends in the argv" do
       argv = described_class.new(cpu_weight: 50, memory_max: "8G").wrap(%w[echo hi], env: {}).argv
 
-      expect(argv).to eq(%w[systemd-run --user --scope --quiet --slice=lain.slice -p CPUWeight=50 -p MemoryMax=8G --
-                            echo hi])
+      expect(argv).to eq(%w[/usr/bin/systemd-run --user --scope --quiet --collect --description=lain
+                            --slice=lain.slice -p CPUWeight=50 -p MemoryMax=8G -- echo hi])
     end
 
     it "omits properties left nil" do
       argv = described_class.new.wrap(%w[true], env: {}).argv
 
-      expect(argv).to eq(%w[systemd-run --user --scope --quiet --slice=lain.slice -- true])
+      expect(argv).to eq(%w[/usr/bin/systemd-run --user --scope --quiet --collect --description=lain
+                            --slice=lain.slice -- true])
     end
   end
 
-  describe "#unsupported with a runner" do
-    def status(success) = instance_double(Process::Status, success?: success)
+  describe "#settings" do
+    it "names each requested property as systemctl set-property takes it" do
+      scope = described_class.new(cpu_weight: 50, memory_max: 1024, tasks_max: 9)
 
-    it "names the properties whose file the probe scope did not find, in one run" do
-      calls = []
-      runner = lambda do |*argv|
-        calls << argv
-        ["io_weight\n", status(true)]
-      end
-      scope = described_class.new(cpu_weight: 50, io_weight: 50, runner:)
-
-      expect([scope.unsupported(env: {}), calls.size]).to eq([[:io_weight], 1])
+      expect(scope.settings).to eq(%w[CPUWeight=50 MemoryMax=1024 TasksMax=9])
     end
 
-    it "reports every requested property when the probe scope cannot start" do
-      runner = ->(*) { ["", status(false)] }
-      scope = described_class.new(cpu_weight: 50, memory_max: "1G", runner:)
-
-      expect(scope.unsupported(env: {})).to eq(%i[cpu_weight memory_max])
-    end
-
-    it "checks one file per requested property inside the probe" do
-      script = nil
-      runner = lambda do |*argv|
-        script = argv.last
-        ["", status(true)]
-      end
-      described_class.new(cpu_weight: 50, memory_max: "1G", runner:).unsupported(env: {})
-
-      expect(script.scan("test -e").size).to eq(2)
+    it "is empty when nothing is requested" do
+      expect(described_class.new.settings).to eq([])
     end
   end
 
   describe "on a box with a user bus", :seam do
     before do
-      _out, status = Open3.capture2e(parent_env, "systemd-run", "--user", "--scope", "true")
+      _out, status = Open3.capture2e(parent_env, Lain::Limits::SYSTEMD_RUN, "--user", "--scope", Lain::Limits::TRUE_PROGRAM)
       skip "no systemd user bus (systemd-run --user --scope true fails)" unless status.success?
     end
 
@@ -98,31 +78,6 @@ RSpec.describe Lain::Limits::Scope do
       out, = run_in_scope(described_class.new(cpu_weight: 50), "cut -d: -f3 /proc/self/cgroup")
 
       expect(out.strip).to include("/user@#{Process.uid}.service/")
-    end
-
-    it "reports io_weight as unsupported exactly when the cgroup has no io.weight" do
-      scope = described_class.new(cpu_weight: 50, io_weight: 50)
-      out, status = run_in_scope(scope, "#{own_cgroup}; test -e /sys/fs/cgroup$p/io.weight && echo has || echo none")
-
-      expect([status.success?,
-              scope.unsupported(env: parent_env).include?(:io_weight)]).to eq([true, out.strip == "none"])
-    end
-
-    it "reports nothing unsupported when every property exists" do
-      expect(described_class.new(cpu_weight: 50, memory_max: "1G").unsupported(env: parent_env)).to eq([])
-    end
-  end
-
-  it "starts systemd-run without a secret-shaped name, and with HOME and PATH" do
-    Dir.mktmpdir("scope-stub") do |dir|
-      names = stub_printing_names("systemd-run", dir)
-
-      with_env("LAIN_PLANTED_API_KEY" => "x") do
-        described_class.new(cpu_weight: 50).unsupported(env: { "PATH" => "#{dir}:#{ENV.fetch("PATH")}" })
-      end
-
-      expect(File.read(names).split).to include("HOME", "PATH")
-      expect(File.read(names).split).not_to include("LAIN_PLANTED_API_KEY")
     end
   end
 end

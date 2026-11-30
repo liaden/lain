@@ -143,6 +143,53 @@ RSpec.describe Lain::Role do
     end
   end
 
+  describe "a role declares the limits its commands run under" do
+    def limited(limits) = described_class.new(name: :probe, only: [], limits:)
+
+    it "defaults to none and reads a size as bytes" do
+      expect(described_class.new(name: :probe, only: []).limits).to eq({})
+      expect(limited(memory_max: "4G", cpu_weight: 50, tasks_max: 512).limits)
+        .to eq(memory_max: 4 * (1024**3), cpu_weight: 50, tasks_max: 512)
+    end
+
+    it "takes a size as a positive Integer of bytes, or digits and a unit, and a name as a String too" do
+      expect(limited("memory_max" => 4096).limits).to eq(memory_max: 4096)
+      expect(limited(memory_max: "100").limits).to eq(memory_max: 100)
+      expect(limited(memory_max: "1T").limits).to eq(memory_max: 1024**4)
+    end
+
+    it "reads digits in base 10 and refuses what only looked like a figure" do
+      bad = [{ memory_max: "010" }, { memory_max: "08G" }, { memory_max: "0" }, { memory_max: 0 },
+             { memory_max: -1 }, { memory_max: "4g" }, { memory_max: 4.0 }, { memory_max: "4G\n" },
+             { memory_max: nil }, { memory_max: "lots" }, { memory_max: (2**60) + 1 }, { memory_max: "1048577T" },
+             { tasks_max: 5.9 }, { tasks_max: "5" }, { tasks_max: "0x10" }, { tasks_max: 0 }, { tasks_max: -1 },
+             { tasks_max: nil }, { tasks_max: Float::NAN }, { tasks_max: 10**30 }, { cpu_weight: 0 },
+             { cpu_weight: 10_001 }, { cpu_weight: "50" }]
+
+      bad.each { |limits| expect { limited(limits) }.to raise_error(ArgumentError, /limits/), limits.inspect }
+    end
+
+    it "keeps the largest size the cgroup takes" do
+      expect(limited(memory_max: 2**60).limits).to eq(memory_max: 2**60)
+    end
+
+    it "refuses a limit it does not name, a name spelled twice, and anything but a Hash, with one message" do
+      bad = [{ io_weight: 5 }, { 3 => 4 }, { nil => 1 }, { memory_max: 1, "memory_max" => 2 }, nil, [], "1G"]
+      messages = bad.map do |limits|
+        limited(limits)
+      rescue ArgumentError => e
+        e.message
+      end
+
+      expect(messages).to all(be_a(String))
+      expect(messages.map { _1[/\A[^:]*:/] }.uniq.size).to eq(1)
+    end
+
+    it "keeps the role deeply frozen" do
+      expect(limited(memory_max: "1G")).to be_deeply_frozen
+    end
+  end
+
   # QA reports and never fixes, and that has to be a fact about what it HOLDS
   # rather than a promise in its prompt: a role that could edit the tree it is
   # judging would need a throwaway checkout to be honest, and one that could run
