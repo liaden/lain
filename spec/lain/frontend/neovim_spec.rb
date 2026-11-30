@@ -89,6 +89,51 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     result
   end
 
+  describe "a hangup while the attach waits" do
+    # Only the attach is listened to: what it hands the listener is what ends it.
+    let(:hangups) do
+      Class.new do
+        attr_reader :listener
+
+        def listening(listener)
+          @listener = listener
+          yield
+        end
+      end.new
+    end
+
+    it "is listened for by the frontend itself, around the attach and nothing else" do
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket, hangups:)
+
+      frontend.run { nil }
+
+      expect(hangups.listener).to be(frontend)
+    end
+
+    it "is what ends an attach parked on a stopped editor, once the frontend is told", :nvim do
+      home = Dir.mktmpdir("lain-frontend-stopped-home")
+      socket = HeadlessEditor.socket_path("lain-frontend-stopped")
+      pid = spawn({ "HOME" => home }, HeadlessEditor.binary, *HeadlessEditor::FLAGS, "-u", "NONE", "--listen", socket,
+                  out: File::NULL, err: File::NULL)
+      editor = HeadlessEditor::Session.new(socket, pid)
+      Timeout.timeout(HeadlessEditor::WAIT) { sleep 0.02 until File.exist?(socket) }
+      HeadlessEditor.until_accepting(HeadlessEditor::WAIT) { Socket.unix(socket).close }
+      Process.kill("STOP", pid)
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: socket)
+      ran = Thread::Queue.new
+      running = Thread.new { frontend.run { ran << :ran } }
+
+      frontend.hangup
+
+      expect(Timeout.timeout(20) { ran.pop }).to eq(:ran)
+      running.join
+    ensure
+      Process.kill("CONT", pid) if pid
+      editor&.reap
+      FileUtils.remove_entry(home) if home
+    end
+  end
+
   describe "journal events render into a buffer" do
     it "renders a pushed Telemetry event into the lain:// buffer, agent-free" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)

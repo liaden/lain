@@ -83,6 +83,11 @@ module Lain
         def self.wrote_close = UNOPENED
       end
 
+      # No signals to listen to: a frontend built outside a chat attaches without being told of a hangup.
+      module NoHangups
+        def self.listening(_listener) = yield
+      end
+
       # @param channel [Lain::Channel] drained by {#run}'s background thread
       # @param socket_path [String] a listening nvim's unix socket
       # @param version [String] the gem version, surfaced by :LainVersion
@@ -122,12 +127,14 @@ module Lain
       # @param epic_docs [#for] the chat's epic homes, which a written document is
       #   read back through for its `lain://epic/...` buffer
       # @param forks [#call] the scan of the project's session files lain://tree draws fork lines from
+      # @param hangups [#listening] told of a hangup while the attach waits, see {CLI::Signals#listening}
       def initialize(channel:, socket_path:, forks:, version: Lain::VERSION, protocol: nil,
                      store: Buffers::DetachedStore.instance, session: Session::Null.instance,
                      journal: Channel::Null.instance, resend_bridge: Unbridged, epic: StatusView::Unmounted,
                      epic_docs: EpicDocView::NoHomes,
                      compose_notify: SILENT, question_notify: SILENT,
-                     render_capacity: RenderQueue::DEFAULT_CAPACITY)
+                     render_capacity: RenderQueue::DEFAULT_CAPACITY, hangups: NoHangups)
+        @hangups = hangups
         @channel = channel
         # Bound long after this returns (see {#bind_changeset_review}), so it
         # has to hold its Null from the start: {FrontendListener} resolves it
@@ -258,7 +265,7 @@ module Lain
       def run(&block)
         drainer = resender = nil
         begin
-          @rpc.start
+          @hangups.listening(self) { @rpc.start }
           drainer = Thread.new { drain }
           resender = Thread.new { resend_loop }
           yield(self)
@@ -267,6 +274,10 @@ module Lain
         end
         reraise_recorded_failure
       end
+
+      # Gives up an attach still waiting on an editor, so a closed terminal is acted on
+      # rather than held behind it. Trap-safe, being {RpcThread#hangup}.
+      def hangup = @rpc.hangup
 
       private
 

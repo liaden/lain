@@ -414,6 +414,158 @@ RSpec.describe Lain::Frontend::Neovim::RpcThread, "attaching to an editor that i
   end
 end
 
+# An editor that accepts the connection and never answers: the chat's attach is parked in its first
+# request, so only a hangup or a stop can end it. Healthy nvim is never waited on by a clock here --
+# the timeout only turns a hang into a failure.
+RSpec.describe Lain::Frontend::Neovim::RpcThread, "attaching to an editor that never answers" do
+  def ends_by_itself(seconds = 20, &) = Timeout.timeout(seconds, &)
+
+  def stopped_editor
+    home = Dir.mktmpdir("lain-rpc-stopped-home")
+    @homes << home
+    socket = HeadlessEditor.socket_path("lain-rpc-stopped")
+    pid = spawn({ "HOME" => home }, HeadlessEditor.binary, *HeadlessEditor::FLAGS, "-u", "NONE", "--listen", socket,
+                out: File::NULL, err: File::NULL)
+    @editor = HeadlessEditor::Session.new(socket, pid)
+    Timeout.timeout(HeadlessEditor::WAIT) { sleep 0.02 until File.exist?(socket) }
+    HeadlessEditor.until_accepting(HeadlessEditor::WAIT) { Socket.unix(socket).close }
+    Process.kill("STOP", pid)
+    socket
+  end
+
+  before { @homes = [] }
+
+  # The attach is parked once its first request sits in the gem waiting on an editor that will not answer.
+  def parked? = Thread.list.any? { |thread| thread.backtrace&.any? { |line| line.include?("Neovim::Session#request") } }
+
+  def await_parked = ends_by_itself { sleep 0.01 until parked? }
+
+  after do
+    Process.kill("CONT", @editor.pid) if @editor
+    @editor&.reap
+    @homes.each { |home| FileUtils.remove_entry(home) }
+  end
+
+  # The editor's socket channels other than the observer's own: what is left of an attach once it has let go.
+  def attached_clients
+    @watcher ||= HeadlessEditor.connect(@editor.socket_path)
+    @watcher.exec_lua("return #vim.tbl_filter(function(chan) return chan.stream == 'socket' end, " \
+                      "vim.api.nvim_list_chans())", []) - 1
+  end
+
+  it "lets a hangup end the start by itself, returning with no failure and the attach let go", :nvim do
+    rpc = described_class.new(socket_path: stopped_editor)
+    attaching = Thread.new { rpc.start }
+    await_parked
+
+    rpc.hangup
+
+    expect(ends_by_itself { attaching.value }).to be(rpc)
+    Process.kill("CONT", @editor.pid)
+    ends_by_itself { sleep 0.02 until attached_clients.zero? }
+    expect(rpc.failure).to be_nil
+  ensure
+    ends_by_itself { rpc&.stop }
+  end
+
+  it "lets go of a socket it only now connected when the hangup came first", :nvim do
+    reached = Thread::Queue.new
+    proceed = Thread::Queue.new
+    held = false
+    rpc = described_class.new(socket_path: stopped_editor)
+    allow(Socket).to receive(:unix).and_wrap_original do |original, *args|
+      original.call(*args).tap do
+        gated = !held
+        held = true
+        (reached << :connected) && proceed.pop if gated
+      end
+    end
+    attaching = Thread.new { rpc.start }
+    ends_by_itself { reached.pop }
+
+    rpc.hangup
+    expect(ends_by_itself { attaching.value }).to be(rpc)
+    proceed << :go
+
+    Process.kill("CONT", @editor.pid)
+    ends_by_itself { sleep 0.02 until attached_clients.zero? }
+  ensure
+    proceed << :go
+    ends_by_itself { rpc&.stop }
+  end
+
+  it "ends a stop, with no hangup, that finds the attach parked, recording no failure", :nvim do
+    rpc = described_class.new(socket_path: stopped_editor)
+    attaching = Thread.new { rpc.start }
+    await_parked
+
+    stopping = Thread.new { rpc.stop }
+
+    expect(ends_by_itself { stopping.value }).not_to be_nil
+    expect { ends_by_itself { attaching.value } }.to raise_error(Neovim::Session::Disconnected)
+    expect(rpc.failure).to be_nil
+  end
+end
+
+# What a stop leaves alone and what a death reports, against an editor that DID answer.
+RSpec.describe Lain::Frontend::Neovim::RpcThread, "attached to a live editor" do
+  let(:deaths) { Thread::Queue.new }
+  let(:listener) do
+    deaths = self.deaths
+    Class.new(Lain::Frontend::Neovim::RpcThread::Listener::Null) { define_method(:died) { deaths << :died } }.new
+  end
+  let(:sockets) { [] }
+
+  before { @editor = HeadlessEditor.start("lain-rpc-attached") }
+
+  after { @editor&.reap }
+
+  def journal
+    @editor.connect.exec_lua('return vim.api.nvim_buf_get_lines(vim.fn.bufnr("lain://journal"), 0, -1, false)', [])
+  end
+
+  def rpc
+    @rpc ||= begin
+      allow(Socket).to receive(:unix).and_wrap_original do |original, *args|
+        original.call(*args).tap do |socket|
+          sockets << socket
+          allow(socket).to receive(:shutdown).and_call_original
+        end
+      end
+      described_class.new(socket_path: @editor.socket_path, listener:).start
+    end
+  end
+
+  it "sends what was queued before a stop, never ending the stream under it, and reports no death", :nvim do
+    rpc.post_render(["queued before the stop"])
+    Timeout.timeout(20) { sleep 0.02 until journal.include?("queued before the stop") }
+
+    rpc.stop
+    expect(sockets).to all(have_received(:shutdown).exactly(0).times)
+
+    expect(rpc.failure).to be_nil
+    expect(deaths).to be_empty
+  end
+
+  it "keeps a fault met while stopping an editor that had answered", :nvim do
+    rpc.stop
+    rpc.send(:record_death, IOError.new("late"))
+
+    expect(rpc.failure).to have_attributes(message: "late")
+  end
+
+  it "still reports the editor exiting after the attach, whatever hangup came after it", :nvim do
+    rpc.hangup
+
+    @editor.reap
+
+    expect(Timeout.timeout(20) { deaths.pop }).to eq(:died)
+    expect(rpc.failure).not_to be_nil
+  ensure
+    rpc.stop
+  end
+end
+
 RSpec.describe Lain::Frontend::Neovim::RenderQueue do
   # The lua-side `checked_lines` (47_diff, 51_thread) is the
   # convention this matches: `nvim_buf_set_lines` refuses an item containing a

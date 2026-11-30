@@ -270,6 +270,72 @@ RSpec.describe Lain::CLI::Signals do
     end
   end
 
+  describe "a listener for hangups" do
+    let(:signals) { described_class.new }
+    let(:heard) { [] }
+    let(:listener) do
+      into = heard
+      Class.new { define_method(:hangup) { into << :hup } }.new
+    end
+
+    before { signals.install }
+    after { signals.uninstall }
+
+    def each_step(method)
+      steps = 0
+      TracePoint.new(:line, :call, :c_call, :c_return, :return) do |point|
+        yield(steps += 1) if point.path.end_with?("lain/cli/signals.rb")
+      end.enable(target_thread: Thread.current, &method)
+      steps
+    end
+
+    it "is told of a hangup beside the sink, which still hears it" do
+      signals.route(sink)
+      signals.listening(listener) { Process.kill("HUP", Process.pid) }
+
+      expect(heard).to eq([:hup])
+      expect(sink.received).to eq([:sigquit])
+    end
+
+    it "is told of no other signal" do
+      signals.route(sink)
+      signals.listening(listener) { Process.kill("INT", Process.pid) }
+
+      expect(heard).to be_empty
+    end
+
+    it "is told at once of a hangup kept before it, which the next sink is still given exactly once" do
+      Process.kill("HUP", Process.pid)
+
+      signals.listening(listener) { expect(heard).to eq([:hup]) }
+      signals.route(sink)
+
+      expect(sink.received).to eq([:sigquit])
+    end
+
+    it "leaves the sink its one hearing of a hangup landing at any step of the listening" do
+      steps = each_step(-> { signals.listening(listener) { nil } }) { nil }
+      expect(steps).to be > 2
+
+      deliveries = (1..steps).map do |at|
+        signals.route(described_class::NULL)
+        sink.received.clear
+        each_step(-> { signals.listening(listener) { nil } }) { |step| Process.kill("HUP", Process.pid) if step == at }
+        signals.route(sink)
+        sink.received.dup
+      end
+
+      expect(deliveries).to all(eq([:sigquit]))
+    end
+
+    it "hears nothing once its block has ended, however it ended" do
+      expect { signals.listening(listener) { raise "boom" } }.to raise_error("boom")
+      Process.kill("HUP", Process.pid)
+
+      expect(heard).to be_empty
+    end
+  end
+
   describe "the default sink" do
     it "drops signals silently when nothing is routed (between asks, no coordinator)" do
       signals = described_class.new.install

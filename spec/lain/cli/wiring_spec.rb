@@ -3696,6 +3696,31 @@ RSpec.describe Lain::CLI::Wiring do
       end
     end
 
+    it "hands the editor the very Signals the conductor's guard yields, whatever else it routes", :seam do
+      Dir.mktmpdir do |dir|
+        yielded = []
+        built = []
+        opener = lambda do |**kwargs|
+          conductor_opener.call(**kwargs).tap do |conductor|
+            allow(conductor).to receive(:guard).and_wrap_original do |original, &block|
+              original.call { |signals| block.call(yielded.push(signals).last) }
+            end
+          end
+        end
+        allow(Lain::Frontend::Neovim).to receive(:new) { |**kwargs| raise "built" if built.push(kwargs) }
+        wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
+                            tty_factory: tty_factory(dir), conductor_opener: opener)
+
+        expect { wiring.run(backend:, resumed: nil, nvim: { channel: Lain::Channel.new, socket_path: File.join(dir, "n.sock") }) }
+          .to raise_error("built")
+        opened.each { |conductor| conductor.close(reason: :exit) }
+
+        expect(yielded.size).to eq(1)
+        expect(built.first[:hangups]).to be(yielded.first)
+        expect(yielded.first).to be_a(Lain::CLI::Signals)
+      end
+    end
+
     it "lists a gate held in the session journals at /inbox, read afresh each time", :seam do
       socket_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => File.join(dir, "state") }))

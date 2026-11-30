@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require "open3"
 require "pty"
@@ -198,6 +199,85 @@ RSpec.describe "a plain chat whose terminal hangs up", :e2e do
     ensure
       %w[chat editor].each { |server| tmux(server, "kill-server") }
       @upstream&.stop
+    end
+
+    # An editor of this example's own, by pid: a bare `-u NONE` over a made HOME, listening and then stopped, so its
+    # connection is accepted by the kernel and never answered.
+    def stopped_editor
+      FileUtils.mkdir_p(File.dirname(editor_socket))
+      @editor = spawn(sandbox.env, "nvim", "--headless", "-u", "NONE", "-n", "--listen", editor_socket,
+                      out: File::NULL, err: File::NULL, unsetenv_others: true)
+      wait_until(timeout: 20, reason: "the editor listening") { File.socket?(editor_socket) }
+      Process.kill("STOP", @editor)
+    end
+
+    def editor_state = stat(@editor)&.first
+
+    def release_editor
+      return unless @editor
+
+      Process.kill("CONT", @editor)
+      Process.kill("TERM", @editor)
+      Process.wait(@editor)
+    rescue Errno::ESRCH, Errno::ECHILD
+      nil
+    end
+
+    def hung_up_chat_ends(chat)
+      terminal_killed(chat)
+      wait_until(timeout: exit_bound, reason: "the chat gone") { gone?(chat) }
+      closed_cleanly
+    end
+
+    def nothing_left
+      release_editor
+      tmux("chat", "kill-server")
+      wait_until(timeout: exit_bound, reason: "every process gone") { left.empty? }
+    end
+
+    def waiting_for_editor?
+      tmux("chat", "capture-pane", "-p").include?("waiting for nvim to listen")
+    end
+
+    context "with an editor that accepts and never answers" do
+      before { @upstream = E2E::Upstream.start(E2E::Scripted.new([])) }
+
+      after do
+        release_editor
+        %w[chat editor].each { |server| tmux(server, "kill-server") }
+        wait_until(timeout: exit_bound, reason: "the chat gone") { gone?(@chat) } if @chat
+        @upstream&.stop
+      end
+
+      it "ends on a closed terminal while the attach is parked, its editor still stopped", budget: 60 do
+        stopped_editor
+        hung_up_chat_ends(@chat = chat_behind_it)
+
+        expect(editor_state).to eq("T")
+        nothing_left
+      end
+
+      it "ends on a closed terminal while no editor has yet listened", budget: 60 do
+        started("chat", E2E::PlainChat::EXE, "chat", "--api-base", @upstream.url, "--provider", "ollama",
+                "--model", "qwen3:4b", "--nvim", editor_socket, "--input", "socket:hangup")
+        wait_until(timeout: E2E::PlainChat::BOOT_SECONDS, reason: "the chat waiting for the editor") do
+          waiting_for_editor?
+        end
+        hung_up_chat_ends(@chat = tmux("chat", "display-message", "-p", "\#{pane_pid}").to_i)
+        nothing_left
+      end
+
+      it "still attaches to an editor that is only slow, stopped for 5 seconds and then continued", budget: 90 do
+        stopped_editor
+        @chat = chat_behind_it
+        sleep 5
+        Process.kill("CONT", @editor)
+
+        wait_until(timeout: 30, reason: "the runtime injected") do
+          HeadlessEditor.connect(editor_socket).exec_lua("return type(_G.__lain) == 'table'", [])
+        end
+        expect(gone?(@chat)).to be(false)
+      end
     end
   end
 end

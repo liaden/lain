@@ -298,9 +298,9 @@ module Lain
         @rail = IntakeBuild.rail(tty:, human: human_input, notes:, on_cycle: approval_key,
                                  surface: -> { @command_surface })
         @conductor = open_conductor(tty, @rail)
-        @conductor.guard do
+        @conductor.guard do |signals|
           build_repl(tty:, agent:, backend:, input: input_for(@rail, tty))
-            .run(**editor_seams(nvim, agent, session), first_prompt: @options[:prompt])
+            .run(**editor_seams(nvim, agent, session, signals), first_prompt: @options[:prompt])
         end
       end
 
@@ -458,8 +458,8 @@ module Lain
         [*bound&.registry&.map { |command| command.name.to_s }, *@skill_catalog&.names&.map(&:to_s)]
       end
 
-      def editor_seams(nvim, agent, session)
-        EditorSeams.new(nvim:, agent:, session:, epic: epic_status, mount: epic_mount, feed: @status_feed,
+      def editor_seams(nvim, agent, session, hangups)
+        EditorSeams.new(nvim:, agent:, session:, hangups:, epic: epic_status, mount: epic_mount, feed: @status_feed,
                         forks: Sessions::Forks.source(chronicle, paths: @paths, project:)).to_h
       end
 

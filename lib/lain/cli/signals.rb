@@ -41,6 +41,11 @@ module Lain
 
       NULL = Null.new
 
+      # The absent hangup listener, for the same reason {Null} is the absent sink.
+      module NoHangup
+        def self.hangup = self
+      end
+
       # The convenience form, for a caller with no Signals instance of its own
       # yet. A caller that already holds one ({CLI::Conductor} must keep
       # routing ITS instance for the ask's duration) calls {#guarding} directly.
@@ -57,6 +62,21 @@ module Lain
         @map = map
         @previous = {}
         @kept = nil
+        @hangup = NoHangup
+      end
+
+      # Tell `listener` of every hangup, beside whatever sink is routed, for the block only.
+      # A hangup kept before this began is told at once without being taken: the sink
+      # still owes it its own hearing. Told twice when one lands between the two steps,
+      # so the listener's `hangup` must be idempotent and trap-safe.
+      #
+      # @param listener [#hangup]
+      def listening(listener)
+        @hangup = listener
+        listener.hangup unless @kept.nil?
+        yield
+      ensure
+        @hangup = NoHangup
       end
 
       # Point the traps at a new sink. It is set before the kept hangup is read:
@@ -121,6 +141,7 @@ module Lain
       def hung_up(symbol)
         sink = @sink
         @kept = symbol if sink.equal?(NULL)
+        @hangup.hangup
         sink.signal(symbol)
       end
 

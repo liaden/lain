@@ -15,8 +15,10 @@ module Lain
         # @param mount [EpicMount, EpicMount::NoEpic] whose homes a written document is read back through
         # @param feed [StatusFeed] the HUD's feed, given the Store at the first line the run has one
         # @param forks [#call] the scan of the project's session files
-        def initialize(nvim:, agent:, session:, epic:, mount:, feed:, forks:)
+        # @param hangups [#listening] told of a hangup while the editor's attach waits
+        def initialize(nvim:, agent:, session:, epic:, mount:, feed:, forks:, hangups:)
           @nvim = nvim
+          @hangups = hangups
           @agent = agent
           @session = session
           @epic = epic
@@ -30,7 +32,8 @@ module Lain
         #
         # @return [Hash{Symbol=>Object}] keywords for {Repl#run}
         def to_h
-          { nvim: @nvim, store: bound_store, session: @session, epic: @epic, epic_docs: @mount.homes, forks: @forks }
+          { nvim: @nvim&.merge(hangups: @hangups), store: bound_store, session: @session, epic: @epic,
+            epic_docs: @mount.homes, forks: @forks }
         end
 
         private

@@ -1171,7 +1171,17 @@ module Lain
           outcome = @ready.pop
           raise outcome if outcome.is_a?(Exception)
 
+          halt_attach if outcome == :abandoned
           self
+        end
+
+        # End a start still waiting on an editor that has not answered, so the
+        # caller gets back to what a hangup has to do. Trap-safe: one ivar write
+        # and one queue push, the socket being closed by {#start}'s own thread.
+        # Once the attach has finished it changes nothing.
+        # @return [void]
+        def hangup
+          @ready.push(:abandoned)
         end
 
         # Every way IN to the editor, delegated whole to the object that owns
@@ -1186,7 +1196,7 @@ module Lain
         # thread owns. Idempotent enough for a defensive double call.
         # @return [void]
         def stop
-          @stopped = true
+          halt_attach
           wake
           @thread&.join
           @inlet.close
@@ -1194,6 +1204,23 @@ module Lain
         end
 
         private
+
+        # A shutdown, not a close: the gem's event loop swallows an IOError and
+        # reads again forever, while an end of stream is the one thing it stops
+        # on. It is what ends a request an editor never answers, since nothing
+        # else wakes a read waiting on a peer that is stopped. A stop leaves the
+        # socket alone once the editor has answered, so what the loop still
+        # sends goes out.
+        def end_stream
+          @socket.shutdown unless @socket.nil? || @socket.closed?
+        rescue SystemCallError, IOError
+          nil
+        end
+
+        def halt_attach
+          @stopped = true
+          end_stream unless @announced
+        end
 
         # The wake pipe is a SIGNAL, not a queue: one unread byte already means
         # "work pending", so a full pipe needs no further write -- and MUST not
@@ -1226,9 +1253,11 @@ module Lain
         # already dodges: once this loop is dead, nobody will ever {RenderQueue#drain}
         # again, so a producer mid-post against a full queue would block
         # forever without this (see {RenderQueue#close}).
+        #
+        # An attach stopped before the editor answered ends in an error that is the stop arriving, not a death.
         def record_death(error)
-          @failure = error
           @inlet.close
+          @failure = error unless @stopped && !@announced
           @announced ? @listener.died : @ready.push(error)
         end
 
@@ -1246,6 +1275,7 @@ module Lain
         # what it would race is a second lain doing the same.
         def attach
           @socket = listening_socket
+          end_stream if @stopped
           @connection = ::Neovim::Connection.new(@socket, @socket)
           @client = ::Neovim::Client.from_event_loop(::Neovim::EventLoop.new(@connection))
           source = RUNTIME.source
