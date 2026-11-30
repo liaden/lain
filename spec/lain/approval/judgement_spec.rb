@@ -516,6 +516,82 @@ RSpec.describe Lain::Approval::Judgement, :seam do
     end
   end
 
+  describe "the sandbox as one call asks it" do
+    it "covers what the list masks and what lies under it, and no other path" do
+      File.write(File.join(root, ".env"), "TOKEN=1\n")
+      listing = masking.listing
+
+      expect([listing.covers?(File.join(root, ".env")), listing.covers?(File.join(root, ".env", "x")),
+              listing.covers?(File.join(root, "src", "a.rb")), listing.covers?(root)])
+        .to eq([true, true, false, false])
+    end
+
+    it "lists the masks once for every path it is asked" do
+      File.write(File.join(root, ".env"), "TOKEN=1\n")
+      allow(mask_list).to receive(:masks).and_call_original
+      listing = masking.listing
+
+      3.times { listing.covers?(File.join(root, ".env")) }
+
+      expect(mask_list).to have_received(:masks).once
+    end
+
+    it "lists the masks once for a call that names 2 trees holding a secret" do
+      FileUtils.mkdir_p([File.join(root, "one"), File.join(root, "two")])
+      %w[one two].each { File.write(File.join(root, _1, ".env"), "TOKEN=1\n") }
+      allow(mask_list).to receive(:masks).and_call_original
+
+      expect(judged("grep -rn needle one two", masks: masking)).to be_a(described_class::Weighable)
+      expect(mask_list).to have_received(:masks).once
+    end
+
+    it "covers nothing when no sandbox wraps the call" do
+      expect(described_class::Unmasked.listing.covers?(File.join(root, ".env"))).to be(false)
+    end
+  end
+
+  describe "a recursive grep under a sandbox's own hidden entries" do
+    let(:tree) { File.join(root, "tree") }
+    let(:shown) { File.join(tree, "shown") }
+    let(:sandbox) do
+      part = Class.new do
+        include Lain::Sandbox::Part
+
+        def initialize(dir) = @dir = dir
+        def binds(_call) = ["--bind", @dir, @dir]
+      end.new(shown)
+      Lain::Sandbox::Hidden.new(parts: [part], roots: [tree])
+    end
+
+    around do |example|
+      kept = Dir.home
+      ENV["HOME"] = home
+      example.run
+    ensure
+      ENV["HOME"] = kept
+    end
+
+    before do
+      FileUtils.mkdir_p(shown)
+      File.write(File.join(tree, "a.rb"), "1\n")
+    end
+
+    it "lists the secret the sandbox hides" do
+      expect(Dir.home).to eq(home)
+      File.write(File.join(tree, ".env"), "TOKEN=1\n")
+
+      expect(judged("grep -rn needle tree", masks: sandbox).facts.to_s)
+        .to include(format(Lain::Approval::Judge::Facts::MASKED, paths: File.join(tree, ".env")))
+    end
+
+    it "does not list the secret it shows" do
+      File.write(File.join(shown, ".env"), "TOKEN=1\n")
+
+      expect(judged("grep -rn needle tree", masks: sandbox))
+        .to eq(described_class::Unweighable.new(reason: :protected_target, details: [File.join(shown, ".env")]))
+    end
+  end
+
   describe "a grep over a secret in a project that is not a repository" do
     let(:plain) { File.join(@base, "plain") }
     let(:unlisted) do

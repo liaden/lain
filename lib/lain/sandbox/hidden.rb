@@ -35,12 +35,44 @@ module Lain
         # @param roots [Array<String>]
         # @return [Array<String>] in no order, each once
         def absent(roots)
-          opened, whole = roots.uniq.reject { shown?(key(_1)) }.partition { @above.include?(key(_1)) }
+          opened, whole = split(roots)
           @whole = whole.to_set
           opened.each_with_object(whole) { |root, found| list(root, found) }
         end
 
+        # What {#absent} would name, answered from the path's own ancestors, so no directory is listed.
+        #
+        # @param roots [Array<String>]
+        # @param path [String] absolute
+        # @return [Boolean] whether the path is an absent entry or lies under one
+        def covers?(roots, path)
+          @roots = roots.to_set { key(_1) }
+          @whole = split(roots).last.to_set { key(_1) }
+          [key(path), *ancestors(key(path))].any? { absent?(_1) }
+        end
+
         private
+
+        def split(roots) = roots.uniq.reject { shown?(key(_1)) }.partition { @above.include?(key(_1)) }
+
+        def absent?(entry)
+          return @whole.include?(entry) if @roots.include?(entry) && !@above.include?(entry)
+
+          !@above.include?(entry) && !@shown.include?(entry) && !@whole.include?(entry) &&
+            entry != File::SEPARATOR && opened?(File.dirname(entry))
+        end
+
+        def opened?(dir)
+          @above.include?(dir) && !@shown.include?(dir) && listable?(dir) &&
+            ((@roots.include?(dir) && !shown?(dir)) || (dir != File::SEPARATOR && opened?(File.dirname(dir))))
+        end
+
+        def listable?(dir)
+          Dir.open(dir, &:itself)
+          true
+        rescue SystemCallError
+          false
+        end
 
         # A trailing slash is only a spelling, as it is to {Landing.under?}.
         def key(path) = path == File::SEPARATOR ? path : path.delete_suffix(File::SEPARATOR)
@@ -91,6 +123,17 @@ module Lain
       def hidden
         Walk.new(shown_in(words)).absent(@roots)
       end
+
+      # A missing entry under a directory the sandbox starts empty answers true where {#hidden} would not name it, the
+      # strict side for the judge.
+      #
+      # @param path [String] absolute, where a file lands
+      # @return [Boolean] whether the path is one {#hidden} names or lies under one
+      # @raise [Error] as {#hides?}
+      def covers?(path) = Walk.new(shown_in(words)).covers?(@roots, path)
+
+      # @return [Hidden] itself: what it answers is read afresh for the call this fiber is inside
+      def listing = self
 
       # A directory under an overlay is shown, a `--tmp-overlay` too: a command runs there over the host's files, and
       # what it writes is in the layer, which a `--tmp-overlay` drops when the call ends.

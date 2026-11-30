@@ -54,8 +54,24 @@ module Lain
         # @return [Boolean] true: the call runs under the profile's masks
         def on? = true
 
-        # @return [Array<String>] absolute; each path the sandbox hides
-        def hidden = @list.masks.map(&:path)
+        # The masks as 1 listing left them.
+        class Listing
+          # @param paths [Set<String>] absolute; each path masked
+          def initialize(paths)
+            @paths = paths
+            freeze
+          end
+
+          # @param landed [String] absolute, where a file lands
+          # @return [Boolean] whether the path is masked or lies under a masked one
+          def covers?(landed)
+            up = Enumerator.produce(landed) { File.dirname(_1) }.take_while { _1 != File.dirname(_1) }
+            [*up, File::SEPARATOR].any? { @paths.include?(_1) }
+          end
+        end
+
+        # @return [Listing] what the list masks as of now, to be asked of any number of paths
+        def listing = Listing.new(@list.masks.to_set(&:path))
       end
 
       # A call no workspace sandbox wraps.
@@ -63,15 +79,18 @@ module Lain
         # @return [Boolean] false
         def self.on? = false
 
-        # @return [Array<String>] none
-        def self.hidden = [].freeze
+        # @return [Unmasked] itself
+        def self.listing = self
+
+        # @return [Boolean] false
+        def self.covers?(_landed) = false
       end
 
       # @param effect [Effect::ToolCall]
       # @param bounds [Sensitivity::Policy::Confined] the requester's, as {Sensitivity::Policy.confined_at} answers
       # @param named [Shell::Named] every path the command names
       # @param facts [#call] `-> Judge::Facts`, asked only for a call whose paths were named and walked
-      # @param masks [Masking, Unmasked] the sandbox a call the judge approves runs under
+      # @param masks [Masking, Unmasked, Sandbox::Hidden] the sandbox a call the judge approves runs under
       # @param verdict [#call] `path -> Sensitivity::Verdict`, as the gate judges the path
       # @param barred [Boolean] whether the session barred the command from automatic approval
       # @param env [Hash{String=>String}] the environment the call runs with
@@ -306,6 +325,7 @@ module Lain
           @bounds = bounds
           @files = bounds.file_facts
           @masks = masks
+          @listing = nil
           @verdicts = Hash.new { |known, path| known[path] = verdict.call(path) }
         end
 
@@ -373,7 +393,7 @@ module Lain
 
         def listed?(entry)
           landed = @files.realpath(entry)
-          (@hidden ||= @masks.hidden).any? { landed == _1 || landed.start_with?("#{_1}#{File::SEPARATOR}") }
+          (@listing ||= @masks.listing).covers?(landed)
         rescue SystemCallError
           false
         end

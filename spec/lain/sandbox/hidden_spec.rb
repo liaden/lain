@@ -121,6 +121,73 @@ RSpec.describe Lain::Sandbox::Hidden do
     expect(hidden(home_part, binding_part { |_call| ["--perms", "0700", "--dir", "/opt/x"] })).not_to be_empty
   end
 
+  describe "#covers?" do
+    def covers?(path, *parts, roots: [@home]) = described_class.new(parts:, roots:).covers?(path)
+
+    it "answers as the hidden list does, for a path in each place" do
+      lib = File.join(checkout, "lib")
+      paths = [File.join(@home, ".ssh"), File.join(@home, ".ssh", "id_ed25519"), File.join(@home, "dev", "other"),
+               checkout, File.join(checkout, ".env"), lib, @home, File.dirname(@home)]
+      [[home_part], [home_part, binding_part { |_call| ["--bind", lib, lib] }], []].each do |parts|
+        entries = hidden(*parts)
+        expect(paths.map { covers?(_1, *parts) }).to eq(paths.map { covered?(_1, entries) })
+      end
+    end
+
+    it "reads a root spelled with a trailing slash as the directory it names" do
+      expect(covers?(File.join(@home, ".ssh", "id_ed25519"), roots: ["#{@home}/"])).to be(true)
+    end
+
+    # The 2 answers are 2 copies of 1 rule, so a seeded tree of links, shut and shown directories holds them together.
+    it "answers as the hidden list does for every path of a seeded tree" do
+      random = Random.new(7)
+      tree = File.join(@home, "prop")
+      nodes = [tree]
+      FileUtils.mkdir_p(tree)
+      60.times do
+        parent = nodes.select { File.directory?(_1) }.sample(random:)
+        path = File.join(parent, %w[a b c .env x].sample(random:))
+        next if File.exist?(path) || File.symlink?(path)
+
+        random.rand(5).zero? ? File.symlink(nodes.sample(random:), path) : FileUtils.mkdir_p(path)
+        nodes << path
+      end
+      shut = File.join(tree, "shut")
+      kept = File.join(shut, "deep", "kept")
+      FileUtils.mkdir_p([kept, File.join(shut, "inner")])
+      nodes.push(shut, kept, File.join(shut, "inner"))
+      shown = [kept, *nodes.select { File.directory?(_1) && !File.symlink?(_1) }.sample(3, random:)]
+      part = binding_part { |_call| shown.flat_map { ["--bind", _1, _1] } }
+      File.chmod(0o111, shut)
+      roots = [@home, tree, *nodes.sample(3, random:)]
+      subject = described_class.new(parts: [part], roots:)
+      entries = subject.hidden
+      paths = nodes.flat_map { [_1, File.join(_1, "leaf")] } + [@home, File.dirname(@home)]
+      existing = paths.select { File.exist?(_1) || File.symlink?(_1) }
+
+      expect(existing.size).to be > 40
+      expect(existing.map { subject.covers?(_1) }).to eq(existing.map { covered?(_1, entries) })
+    ensure
+      File.chmod(0o755, shut) if shut
+    end
+
+    it "lists no directory to answer" do
+      allow(Dir).to receive(:each_child).and_call_original
+
+      expect(covers?(File.join(@home, ".ssh", "id_ed25519"), home_part)).to be(true)
+      expect(Dir).not_to have_received(:each_child)
+    end
+
+    it "covers nothing in a directory it cannot list" do
+      shut = File.join(@home, "dev")
+      File.chmod(0o000, shut)
+
+      expect(covers?(File.join(shut, "other"), home_part)).to be(false)
+    ensure
+      File.chmod(0o755, shut)
+    end
+  end
+
   describe "#hides?" do
     let(:other) { File.join(@home, "dev", "other") }
 
