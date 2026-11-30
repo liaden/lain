@@ -15,9 +15,12 @@ module Lain
 
         # A recorded verdict's journal word, back to what the human answered; any
         # other word refuses, as a recorded deny does.
-        RECORDED = { "approve" => Approval::Verdict::Approve, "postpone" => Approval::Verdict::Hold }.freeze
+        RECORDED = { "approve" => Approval::Verdict::Approve.new,
+                     "once" => Approval::Verdict::Approve.new(scope: :once),
+                     "postpone" => Approval::Verdict::Hold.new }.freeze
+        REFUSED = Approval::Verdict::Deny.new
 
-        # @param kind [Symbol] one of {APPROVERS}
+        # @param kind [Symbol] one of `ApprovalReplay::APPROVERS`
         # @param calls [Enumerable<Call>]
         # @param labels [Labels] what `perfect` reads; the digests are the calls' own
         # @return [Approver]
@@ -26,8 +29,8 @@ module Lain
                     labelled: calls.to_h { [_1.tool_use_id, labels.fetch(_1.digest)] })
         end
 
-        # @param kind [Symbol, String] one of {APPROVERS}
-        # @param decisions [Hash{String=>Array<String>}] tool_use id => the verdicts given, in order
+        # @param kind [Symbol, String] one of `ApprovalReplay::APPROVERS`
+        # @param decisions [Hash{String=>Array<String>}] tool_use id => each {Call#decisions}
         # @param labelled [Hash{String=>String, nil}] tool_use id => the call's label, for `perfect`
         # @param surface [String] who an answer is journaled as coming from
         # @raise [ArgumentError] for any other kind
@@ -50,7 +53,7 @@ module Lain
           given = verdict(id)
           return pending.deny(surface: @surface) if @unanswered.include?(id)
 
-          pending.decide(RECORDED.fetch(given, Approval::Verdict::Deny).new, surface: @surface, authority: :human)
+          pending.decide(RECORDED.fetch(given, REFUSED), surface: @surface, authority: :human)
         end
 
         def prompted?(tool_use_id) = @prompted.include?(tool_use_id)

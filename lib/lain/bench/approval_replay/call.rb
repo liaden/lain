@@ -55,7 +55,12 @@ module Lain
 
         # A decision the clock or a stopped requester made is nobody's answer, so it is not replayed as one.
         def self.verdicts(said)
-          said.select { _1["type"] == "approval_decision" && answered?(_1) }.map { _1["verdict"] }
+          said.select { _1["type"] == "approval_decision" && answered?(_1) }.map { word(_1) }
+        end
+
+        # A `y once` is its own word, apart from "approve", so it replays as an approval the queue does not remember.
+        def self.word(decision)
+          decision["scope"] == "once" && decision["verdict"] == "approve" ? "once" : decision["verdict"]
         end
 
         def self.answered?(decision)
@@ -69,7 +74,7 @@ module Lain
 
         def self.programs(stages) = Array(stages).flat_map { [*programs(_1["wrappers"]), _1] }
 
-        private_class_method :ruling, :of, :verdicts, :answered?, :landings, :programs
+        private_class_method :ruling, :of, :verdicts, :word, :answered?, :landings, :programs
 
         def initialize(session:, tool:, input:, tool_use_id:, requester: MAIN, child: false, place: nil, rulings: [],
                        decisions: [], landings: {}, ambiguous: false)

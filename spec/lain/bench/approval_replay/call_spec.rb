@@ -120,4 +120,30 @@ RSpec.describe Lain::Bench::ApprovalReplay::Call do
 
     expect(call.digest).to eq(Lain::Canonical.digest(["bash", { "command" => "pwd" }, "/home/user/project"]))
   end
+
+  describe "the scope a human's approval carried" do
+    def decided(*extra)
+      call = { "type" => "escalation", "tool_use_id" => "x", "tool" => "bash", "rung" => "surfaces",
+               "verdict" => "ask" }
+      plain = { "type" => "approval_decision", "tool_use_id" => "x", "verdict" => "approve" }
+      decisions = extra.map { plain.merge(_1) }
+      described_class.joined([call, *decisions], session: "s").first.decisions
+    end
+
+    it "reads a once approval as once, apart from a plain yes" do
+      expect(decided({ "scope" => "once" }, {})).to eq(%w[once approve])
+    end
+
+    it "reads a record with no scope key as a plain yes" do
+      expect(decided({})).to eq(["approve"])
+    end
+
+    it "leaves network and secrets answers as approvals" do
+      expect(decided({ "network" => true }, { "secrets" => true })).to eq(%w[approve approve])
+    end
+
+    it "leaves a denial a denial whatever scope the record names" do
+      expect(decided({ "verdict" => "deny", "scope" => "once" })).to eq(["deny"])
+    end
+  end
 end

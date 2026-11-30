@@ -30,4 +30,24 @@ RSpec.describe Lain::Bench::ApprovalReplay::Approver do
     expect([replayed("approve"), replayed("deny")].map { [_1.decision, _1.authority] })
       .to eq([%i[approve human], %i[deny human]])
   end
+
+  describe "an approval's scope" do
+    def remembered?(*given)
+      replayed(*given)
+      !queue.allowed_call(requester: Lain::Approval::Parked::Queue.identity_for.name, tool: "list_files",
+                          input: { "path" => "/home" }, cwd: Dir.pwd).nil?
+    end
+
+    it "replays a recorded once as a once" do
+      expect(replayed("once")).to have_attributes(decision: :approve, authority: :human, scope: :once)
+    end
+
+    it "does not remember a replayed once, so an identical call is asked again" do
+      expect(remembered?("once")).to be(false)
+    end
+
+    it "remembers a replayed plain approval, so the same call is not asked again" do
+      expect(remembered?("approve")).to be(true)
+    end
+  end
 end
