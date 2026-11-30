@@ -426,6 +426,7 @@ RSpec.describe Lain::Daemon do
           require "socket"
           require "msgpack"
           server = UNIXServer.new(ARGV.fetch(ARGV.index("--socket") + 1))
+          File.write(#{File.join(dir, "pid").inspect}, $$)
           sleep #{Lain::Core::Client::HANDSHAKE_BUDGET + 0.5}
           loop do
             connection = server.accept
@@ -442,6 +443,9 @@ RSpec.describe Lain::Daemon do
         client = Sync { described_class.ensure(paths:, launch:, env: {}).tap(&:stop) }
 
         expect(client).to be_a(Lain::Core::Client)
+      ensure
+        pidfile = File.join(dir, "pid")
+        Process.kill("KILL", File.read(pidfile).to_i) if File.exist?(pidfile)
       end
     end
   end
