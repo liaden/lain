@@ -163,8 +163,8 @@ module Lain
       def self.open(tty:, chronicle:, rail:, grace: Shutdown::GRACE_DEFAULT, supervisor: Supervisor::Null,
                     run_clock: RunClock.new, countdown: RailCountdown::Unoffered, stops: NoStops,
                     attended: true)
-        new(tty:, chronicle:, signals: Signals.new, rail:, grace:, supervisor:, run_clock:, countdown:, stops:,
-            attended:)
+        new(tty:, chronicle:, signals: Signals.new(map: Hangup::MAP), rail:, grace:, supervisor:, run_clock:,
+            countdown:, stops:, attended:)
       end
 
       # `supervisor:` answers `#drain(within:)` with an Enumerable of
@@ -269,6 +269,9 @@ module Lain
       # starts, and whatever was half typed at it is gone, and it is published
       # again, empty, once the countdown is cancelled or the run drains. An
       # expiry never gives it back: the run is interrupted instead.
+      #
+      # Between asks no coordinator hears a hangup, so it ends this read as the
+      # stream ending does, and the next `you>` or ask closes the session.
       #
       # The prompt is an ANSWER on the rail: what the human typed before it was
       # drawn is held, never taken as the answer to it.
@@ -434,6 +437,7 @@ module Lain
         @stopped = nil
         @supervising = false
         @shutdown = Unsupervised
+        @hangup = Hangup.new(@signals)
       end
 
       def aside_of_countdown(kind, text)
@@ -448,9 +452,11 @@ module Lain
       # putting a `[y/N]` back on a screen the chat has finished with.
       def read_unless_counting_down(kind, text)
         park_while { counting_down? || closed? }
+        return if @hangup.between_asks?
+
         @ticker.stop
         reading = Async::Task.current.async(finished: false) { @rail.read(kind, text) }
-        watching = Async::Task.current.async { stepped_aside_for_countdown(reading) }
+        watching = Async::Task.current.async { withdrawn_when_due(reading) }
         heard = reading.wait
         reading.stopped? ? STEPPED_ASIDE : heard
       ensure
@@ -458,8 +464,8 @@ module Lain
         reading&.stop
       end
 
-      def stepped_aside_for_countdown(reading)
-        park_while { !counting_down? }
+      def withdrawn_when_due(reading)
+        park_while { !counting_down? && !@hangup.between_asks? }
         reading.stop
       end
 
@@ -571,7 +577,7 @@ module Lain
       # The rail was routed at THIS object's routing once, in {#initialize}, so
       # there is one place a signal's destination changes rather than two that
       # can disagree about it.
-      def route(sink) = @signals.route(sink)
+      def route(sink) = @hangup.route(sink)
 
       # A prompt names its own kind when it has one ({Frontend::ApprovalPolicy::Asked});
       # otherwise it is a question's `human>`.
@@ -640,6 +646,53 @@ module Lain
     class Conductor
       # Reopened rather than nested, the shutdown.rb idiom: the split keeps each
       # body within Metrics/ClassLength instead of loosening it.
+
+      # The HUP a closed terminal sends once, kept until the session closes on
+      # it. A coordinator can retire with it unread in its pipe, so every sink
+      # routed after it arrived is told it again. Only a HUP: a human can press
+      # any other signal again, and {MAP} is what tells it from a QUIT.
+      class Hangup
+        INPUT = :sighup
+        MAP = Signals::MAP.merge("HUP" => INPUT).freeze
+
+        # @param signals [Signals] the traps, whose HUP sends {INPUT}
+        def initialize(signals)
+          @signals = signals
+          @sink = Signals::NULL
+          @told = nil
+        end
+
+        # Who was told is read after the sink is set, or a HUP landing between
+        # the 2 would reach only the old sink.
+        def route(sink)
+          @sink = sink
+          @signals.route(self)
+          tell(sink) unless resting? || @told.nil? || @told.equal?(sink)
+        end
+
+        # Trap context: ivar reads and writes, and the sink's own signal.
+        def signal(name) = name == INPUT ? tell(@sink) : @sink.signal(name)
+
+        def ask_in_flight? = @sink.ask_in_flight?
+
+        # Whether a hangup is waiting with no coordinator to hear it. Routing
+        # this takes one {Signals} kept from before anything was routed.
+        def between_asks?
+          return false unless resting?
+
+          @signals.route(self)
+          !@told.nil?
+        end
+
+        private
+
+        def resting? = @sink.equal?(Signals::NULL)
+
+        def tell(sink)
+          @told = sink
+          sink.signal(Signals::MAP.fetch("HUP"))
+        end
+      end
 
       # The grace window as a PROMPT on the {Frontend::Intake}, for a chat
       # whose human is not at its terminal. {Frontend::TTY::Countdown} owns the

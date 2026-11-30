@@ -1683,6 +1683,56 @@ RSpec.describe Lain::CLI::HumanReplies do
       expect(ask_human.last_unanswered).to be_nil
     end
 
+    describe "what it says of the human" do
+      let(:lapses) { instance_double(Lain::Approval::Parked::Queue, forget_lapsed: nil) }
+
+      before { replies.bind_lapses(lapses) }
+
+      def said = [ask_human.last_answer&.from, output.string.include?("answered the agent's questions")]
+
+      it "lifts no denial of the clock's and echoes no answer when the stream ends" do
+        allow(conductor).to receive(:read_reply).and_return(nil)
+
+        dispatched
+
+        expect(said).to eq([nil, false])
+        expect(output.string).not_to include("no answer will ever come back")
+        expect(lapses).not_to have_received(:forget_lapsed)
+      end
+
+      ["postgres", ""].each do |line|
+        it "lifts them and echoes the answer when a human typed #{line.inspect}" do
+          allow(conductor).to receive(:read_reply).and_return(line)
+
+          dispatched
+
+          expect(said).to eq(["human", true])
+          expect(lapses).to have_received(:forget_lapsed).once
+        end
+      end
+
+      describe "when the terminal hangs up on an open read" do
+        let(:conductor) { Lain::CLI::Conductor.open(tty:, chronicle: Lain::CLI::Chronicle::Null.new, rail:) }
+
+        def hang_up_at_the_read(task)
+          pumped_until(task, reason: "human> published") { rail.published.kind == :human }
+          Process.kill("HUP", Process.pid)
+        end
+
+        it "lifts and echoes nothing either" do
+          result = conductor.guard do
+            Sync do |task|
+              task.async { hang_up_at_the_read(task) }
+              dispatched
+            end
+          end
+
+          expect([result.error?, *said]).to eq([true, nil, false])
+          expect(lapses).not_to have_received(:forget_lapsed)
+        end
+      end
+    end
+
     # Ctrl-D on an empty line at a live Reline prompt returns the
     # SAME nil a vanished stdin does, and the human is still sitting there --
     # so a refusal claiming the session is unattended is false in its commonest

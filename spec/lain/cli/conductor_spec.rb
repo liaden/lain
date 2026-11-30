@@ -1468,6 +1468,290 @@ RSpec.describe Lain::CLI::Conductor do
       expect([noted, conductor.take_held]).to eq([["no pending approvals"], nil])
     end
   end
+
+  # A closed terminal sends its 1 HUP at whatever moment it goes. Process.kill on this process runs
+  # the trap before it returns, so a signal has arrived by the next line.
+  describe "a signal no coordinator reads" do
+    let(:conductor) { described_class.open(tty:, chronicle:, rail:) }
+    let(:timeline) { instance_double(Lain::Ext::Timeline, head_digest: "head") }
+
+    def arrive(name) = Process.kill(name, Process.pid)
+
+    def guarded
+      conductor.guard { Sync { |task| task.with_timeout(20) { yield task } } }
+    end
+
+    def asked(task, &) = conductor.supervise(task, -> { timeline }, &)
+
+    def prompted(task, text = "hello")
+      typing = task.async { typed_at(task, :you, text) }
+      conductor.read_prompt("you> ")
+    ensure
+      typing.stop
+    end
+
+    def settled(what, task) = what == "an ask" ? asked(task) { :answered } : prompted(task)
+
+    # Once, beside the first coordinator's retiring: while its pipe still holds
+    # the signal unread, or once the pipe is closed.
+    def arriving_at_dispose(name, moment)
+      pending = [name]
+      once = -> { pending.shift&.then { |signal| arrive(signal) } }
+      allow(Lain::CLI::Shutdown).to receive(:new).and_wrap_original do |build, **parts|
+        build.call(**parts).tap do |shutdown|
+          shutdown.define_singleton_method(:dispose) do
+            once.call if moment == "unread"
+            super().tap { once.call if moment == "closed" }
+          end
+        end
+      end
+    end
+
+    sent_again = %w[INT TERM QUIT]
+
+    ["an ask", "a you>"].product(%w[unread closed]).each do |what, moment|
+      it "is a HUP that ends the chat at the next you> (#{what} settling, pipe #{moment})" do
+        arriving_at_dispose("HUP", moment)
+        line = guarded do |task|
+          settled(what, task)
+          prompted(task)
+        end
+
+        expect([line, chronicle.events]).to eq([nil, [*(:catch_up if what == "an ask"), %i[close exit]]])
+      end
+
+      sent_again.each do |name|
+        it "is a dropped #{name}, which a human can send again (#{what} settling, pipe #{moment})" do
+          arriving_at_dispose(name, moment)
+          line = guarded do |task|
+            settled(what, task)
+            prompted(task)
+          end
+
+          expect([line, chronicle.events]).to eq(["hello", []])
+        end
+      end
+    end
+
+    it "is a HUP that interrupts the next ask when no you> comes first" do
+      arriving_at_dispose("HUP", "closed")
+      outcome = guarded do |task|
+        asked(task) { :answered }
+        asked(task) { task.sleep(10) }
+      end
+
+      expect([outcome.closed?, chronicle.events.last]).to eq([true, %i[close interrupted]])
+    end
+
+    it "is a HUP that ends the read opened next, when its pipe was closed as an ask settled" do
+      arriving_at_dispose("HUP", "closed")
+      heard = guarded do |task|
+        asked(task) { :answered }
+        conductor.read_reply("[y/N] ")
+      end
+
+      expect([heard, conductor.closed?]).to eq([nil, false])
+    end
+
+    # Sends HUP at the nth step of the conductor's own code, any of which a trap can land between.
+    # A Break can climb past the caller, so whether it was sent is kept rather than returned.
+    def hang_up_at(step, &)
+      @steps = 0
+      trace = TracePoint.new(:line, :c_return, :return) do |point|
+        arrive("HUP") if point.path.end_with?("lain/cli/conductor.rb") && (@steps += 1) == step
+      end
+      trace.enable(target_thread: Thread.current, &)
+    end
+
+    def hung_up_run(what, step)
+      rail = Lain::Frontend::Intake.new
+      chat = described_class.open(tty:, chronicle:, rail:)
+      chat.guard { Sync { |task| hung_up_chat(what, chat, rail, task, step) } }
+      [@steps >= step, chat.closed?]
+    end
+
+    def hung_up_chat(what, chat, rail, task, step)
+      task.with_timeout(2) do
+        hang_up_at(step) { run_once(what, chat, rail, task) }
+        chat.read_prompt("you> ") if @steps >= step && !chat.closed?
+      end
+    rescue Async::TimeoutError
+      nil
+    end
+
+    def run_once(what, chat, rail, task)
+      return chat.supervise(task, -> { timeline }) { :answered } if what == "an ask"
+
+      typing = task.async do
+        pumped_until(task, reason: "you> published") { rail.published.kind == :you }
+        rail << typed("hello", rail.published)
+      end
+      chat.read_prompt("you> ")
+    ensure
+      typing&.stop
+    end
+
+    ["an ask", "a you>"].each do |what|
+      it "is a HUP that ends the chat, whichever step of #{what} it lands on", budget: 120 do
+        ended = (1..).lazy.map { |step| hung_up_run(what, step) }.take_while(&:all?).count
+
+        expect(ended).to be > 20
+        expect(hung_up_run(what, ended + 1)).to eq([false, false])
+      end
+    end
+  end
+
+  # A slash command asks with no ask supervised and no `you>` drawn, so no coordinator hears a signal.
+  describe "a read a slash command opens between asks" do
+    let(:conductor) { described_class.open(tty:, chronicle:, rail:) }
+
+    def arrive(name) = Process.kill(name, Process.pid)
+
+    def published?(kind) = rail.published.kind == kind
+
+    def between_asks(read, signal)
+      heard = after = nil
+      conductor.guard do
+        Sync do |task|
+          task.with_timeout(20) do
+            heard = reading(task, read, signal)
+            heard.nil? ? after = conductor.read_prompt("you> ") : typed_after(task)
+          end
+        end
+      end
+      [heard, after, chronicle.events]
+    end
+
+    def typed_after(task)
+      you = task.async { conductor.read_prompt("you> ") }
+      typed_at(task, :you, "hello")
+      you.wait
+    end
+
+    def reading(task, read, signal)
+      kind = { read_reply: :human, read_command: :command }.fetch(read)
+      open = task.async { conductor.public_send(read, "#{kind}> ") }
+      pumped_until(task, reason: "#{kind}> published") { published?(kind) }
+      arrive(signal)
+      settle_for(task, 0.2)
+      typed_at(task, kind, "yes") if published?(kind) && signal != "HUP"
+      task.with_timeout(3) { open.wait }
+    ensure
+      open&.stop
+    end
+
+    sent_again = %w[INT TERM QUIT]
+
+    %i[read_reply read_command].each do |read|
+      it "ends as its stream ending does on a HUP, and the chat closes at the next you> (#{read})" do
+        expect(between_asks(read, "HUP")).to eq([nil, nil, [%i[close exit]]])
+      end
+
+      it "ends on a HUP kept from before it opened (#{read})" do
+        heard = conductor.guard do
+          arrive("HUP")
+          Sync { |task| task.with_timeout(3) { conductor.public_send(read, "[y/N] ") } }
+        end
+
+        expect([heard, rail.published.kind]).to eq([nil, nil])
+      end
+
+      sent_again.each do |name|
+        it "drops a #{name} and goes on reading (#{read})" do
+          expect(between_asks(read, name)).to eq(["yes", nil, []])
+        end
+      end
+    end
+
+    it "ends on a HUP once an ask before it has settled" do
+      heard = conductor.guard do
+        Sync do |task|
+          conductor.supervise(task, -> { instance_double(Lain::Ext::Timeline, head_digest: "head") }) { :answered }
+          reading(task, :read_reply, "HUP")
+        end
+      end
+
+      expect([heard, conductor.closed?]).to eq([nil, false])
+    end
+
+    # A surface's own read, which its owner stops: ended instead, it would answer a call with the terminal's nil.
+    it "leaves a HUP to the ask in flight, and an open read to be stopped with its surface" do
+      outcome = nil
+      heard = { in_flight: :unanswered, closed: :unanswered }
+      conductor.guard do
+        Sync do |task|
+          answer = :unanswered
+          reply = task.async { answer = conductor.read_reply("human> ") }
+          outcome = conductor.supervise(task, -> { instance_double(Lain::Ext::Timeline, head_digest: "head") }) do
+            arrive("HUP")
+            task.sleep(10)
+          ensure
+            settle_for(task, 0.2)
+            heard[:in_flight] = answer
+          end
+          settle_for(task, 0.2)
+          heard[:closed] = answer
+          reply.stop
+        end
+      end
+
+      expect([outcome.closed?, heard, chronicle.events.last])
+        .to eq([true, { in_flight: :unanswered, closed: :unanswered }, %i[close interrupted]])
+    end
+  end
+
+  describe "the hangup" do
+    let(:signals) { Lain::CLI::Signals.new(map: described_class::Hangup::MAP) }
+
+    def sink(heard) = Struct.new(:heard) { def signal(name) = heard << name }.new(heard)
+
+    def each_step(action)
+      steps = 0
+      trace = TracePoint.new(:line, :call, :c_call, :c_return, :return) do |point|
+        yield(steps += 1) if point.path.match?(%r{lain/cli/(conductor|signals)\.rb\z})
+      end
+      trace.enable(target_thread: Thread.current, &action)
+      steps
+    end
+
+    around { |example| signals.guarding { example.run } }
+
+    it "is told once to each sink routed in turn, until the chat closes on it" do
+      hangup = described_class::Hangup.new(signals)
+      heard = Array.new(3) { [] }
+      Process.kill("HUP", Process.pid)
+      heard.each do |received|
+        hangup.route(sink(received))
+        hangup.route(Lain::CLI::Signals::NULL)
+      end
+
+      expect(heard).to eq([[:sigquit]] * 3)
+    end
+
+    # What the next sink hears of 1 HUP sent at each step of routing `to`, over every step there is.
+    def heard_at_each_step(to)
+      (1..).lazy.map { |at| heard_at(at, to) }.take_while { |sent, _| sent }.map(&:last).to_a
+    end
+
+    def heard_at(step, to)
+      received = []
+      hangup = described_class::Hangup.new(signals).tap { |fresh| fresh.route(sink([])) }
+      routing = -> { hangup.route(to || sink(received)) }
+      steps = each_step(routing) { |at| Process.kill("HUP", Process.pid) if at == step }
+      hangup.route(sink(received)) if to
+      hangup.route(Lain::CLI::Signals::NULL)
+      [steps >= step, received]
+    end
+
+    { "the next sink" => nil, "nothing" => Lain::CLI::Signals::NULL }.each do |what, to|
+      it "is told once to the sink routed next, at whichever step of routing #{what} it lands" do
+        heard = heard_at_each_step(to)
+
+        expect(heard.size).to be > 4
+        expect(heard).to all(eq([:sigquit]))
+      end
+    end
+  end
 end
 
 RSpec.describe Lain::CLI::Conductor::Stops do

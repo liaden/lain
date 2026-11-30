@@ -426,14 +426,18 @@ module Lain
       # the read's close a stopped ask. The claim ends in `ensure`, so no raise
       # can strand it: an answer handed on settles them, and one that was not,
       # a refusal or an unwind, answered nothing and lets them go.
+      #
+      # An answer nobody gave says nothing of a human, so it lifts no denial of
+      # the clock's and is not echoed as theirs.
       def deliver(answer, digest, answered_by: nil)
-        @lapses.forget_lapsed
+        said = !answer.is_a?(Lain::Tools::AskHuman::Unanswered)
+        @lapses.forget_lapsed if said
         open = @reads.on(digest).each(&:claim)
         queued = @queued.on(digest)
         delivered = handed_on(answer, digest, answered_by)
         handed = true
         settled(digest, open, queued)
-        echo(answer) if delivered
+        echo(answer) if delivered && said
         !delivered.nil?
       ensure
         open&.each { |read| handed ? read.settle : read.release }
