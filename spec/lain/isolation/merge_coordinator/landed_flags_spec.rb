@@ -104,4 +104,11 @@ RSpec.describe Lain::Isolation::MergeCoordinator::LandedFlags, :seam do
   it "answers nothing for every report when it is NONE" do
     expect(described_class::NONE.for(landing({ ".github/x.yml" => "x\n" }))).to eq([])
   end
+
+  it "flags the same build inputs as before the table moved" do
+    expect(described_class::BUILD_INPUT).to match_array(
+      %w[Rakefile rakefile Rakefile.rb rakefile.rb Gemfile Gemfile.lock package.json
+         Cargo.toml build.rs Cargo.lock .cargo/config.toml .envrc]
+    )
+  end
 end

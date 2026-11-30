@@ -13,7 +13,10 @@ module Lain
         CI_CONFIG = %r{\A(?:\.github/|\.gitlab-ci\.yml\z|\.pre-commit-config\.yaml\z)}
         HOOKS = %r{\A\.(?:husky|githooks)/}
         AGENT_CONFIG = %r{\A(?:\.lain/|\.envrc\z|CLAUDE\.md\z)}
-        BUILD_INPUT = Shell::Executable::RunFiles::BUILD_FILES.values.flatten.uniq.freeze
+        BUILD_INPUT = %w[
+          Rakefile rakefile Rakefile.rb rakefile.rb Gemfile Gemfile.lock package.json
+          Cargo.toml build.rs Cargo.lock .cargo/config.toml .envrc
+        ].freeze
         SYMLINK_MODE = "120000"
 
         # @param git [Checkout] the repository the landed commits are in
