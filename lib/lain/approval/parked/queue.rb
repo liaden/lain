@@ -950,10 +950,18 @@ module Lain
         # Under the root a bash call runs under, as the sandbox reads it, so the row names the files the run would
         # lift.
         def containment_for(effect, context, disclosure)
-          return Confine::Sandbox::Containment::NONE unless disclosure.secret_bearing?
+          return ambient_containment(effect) unless disclosure.secret_bearing?
 
           checkout = context.worker_env.checkout if context.respond_to?(:worker_env)
           @containment.over(term_argvs(effect, context), root: checkout)
+        end
+
+        # Only bash runs in the sandbox a session may hold every call in, so a row for any other tool says nothing
+        # of it. `off?` goes first because a deferred containment answers it unasked, and a park should not spawn
+        # the probe that `sandboxed?` would.
+        def ambient_containment(effect)
+          sandboxed = effect.name == BASH && @containment.off? && @containment.sandboxed?
+          sandboxed ? @containment : Confine::Sandbox::Containment::NONE
         end
 
         # Bash runs argv only for a term the session's verdict allows, and a build grant needs argv, so this

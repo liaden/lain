@@ -1689,6 +1689,44 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(notes_of(Struct.new(:disclosure).new(Lain::Approval::Disclosure::NONE), queue: contained)).to eq([])
     end
 
+    describe "a call under the sandbox boundary" do
+      let(:sandbox) { Lain::Confine::Sandbox::Containment }
+      let(:none) { Struct.new(:disclosure).new(Lain::Approval::Disclosure::NONE) }
+
+      def parked(containment, name, context)
+        within = described_class.new(journal:, containment:)
+        Sync do |task|
+          run = task.async { within.adjudicate(tool_call(name, { "command" => "ls", "path" => "x" }), context) }
+          task.with_timeout(1) { within.dequeue }.tap { _1.approve(surface: "tty") }.tap { run.wait }
+        end
+      end
+
+      def boundary = sandbox::Deferred.new(off: true) { sandbox.sandboxed("the workspace sandbox") }
+
+      it "says a plain y runs a bash call that reads no secret in the sandbox" do
+        expect(parked(boundary, "bash", none).containment).to have_attributes(
+          short_choice: "y runs it in the sandbox", note: "it runs in the workspace sandbox"
+        )
+      end
+
+      it "says nothing of the sandbox on a tool that does not run in it" do
+        faces = %w[write_file edit_file web_fetch].map do |name|
+          c = parked(boundary, name, none).containment
+          [c.note, c.short_choice]
+        end
+
+        expect(faces.uniq).to eq([[nil, sandbox::NONE.short_choice]])
+      end
+
+      it "never resolves a containment the ladder defers while the call reads no secret" do
+        resolved = false
+        deferred = sandbox::Deferred.new { resolved = sandbox::ABLE }
+        parked(deferred, "bash", none)
+
+        expect(resolved).to be(false)
+      end
+    end
+
     it "journals a human's choice of network on the decision" do
       contained = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
       disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
