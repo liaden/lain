@@ -13,7 +13,10 @@ RSpec.describe "the answer words the sentences name" do
 
   def refusal_words(**offered) = policy.refusal(**offered).delete_prefix(policy::REFUSED_LEAD).split(/, | or /)
 
-  # The nvim footer entry is reserved: the footer sentence it will check is not written yet.
+  def footer_words
+    Lain::Frontend::Neovim::ApprovalView::FOOTER[/answers: (.*?)  \(/, 1].split(", ").map { _1.delete_suffix(" [note]") }
+  end
+
   def table
     all = { network: true, secrets: true, scope: true }
     {
@@ -22,7 +25,7 @@ RSpec.describe "the answer words the sentences name" do
       "ApprovalPolicy.tail (plain)" => prompt_words,
       "ApprovalPolicy.refusal (scope only)" => refusal_words(scope: true),
       "Command::Approve#usage" => approve_usage_words,
-      "nvim footer" => []
+      "nvim footer" => footer_words
     }.merge(quoted(model_facing))
   end
 
@@ -56,9 +59,13 @@ RSpec.describe "the answer words the sentences name" do
     )
   end
 
-  it "names the prompt's tails and refusals, the approve usage and the reserved nvim footer" do
+  it "names the prompt's tails and refusals, the approve usage and the nvim footer" do
     expect(table.keys).to include("ApprovalPolicy.tail", "ApprovalPolicy.refusal", "Command::Approve#usage",
                                   "nvim footer")
+  end
+
+  it "reads the four words the nvim footer names" do
+    expect(footer_words).to eq(["y", "y once", "n", "hold"])
   end
 
   it "reads y, once and N in the tail with every answer offered" do

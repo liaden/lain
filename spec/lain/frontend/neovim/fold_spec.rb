@@ -47,6 +47,109 @@ RSpec.describe Lain::Frontend::Neovim::Fold do
     end
   end
 
+  describe ".middle" do
+    let(:mark) { /\[\+(\d+)\]/ }
+
+    it "answers the text itself when it fits" do
+      expect(described_class.middle("short", 9)).to eq("short")
+    end
+
+    it "keeps both ends, says in the middle how many characters it hid, and counts exactly" do
+      text = (("a".."z").to_a * 40).join
+      shown = described_class.middle(text, 30)
+
+      expect(shown.length).to be <= 30
+      expect(shown).to start_with(text[0, 5]).and end_with(text[-5..])
+      expect(shown.sub(mark, "").length + shown[mark, 1].to_i).to eq(text.length)
+    end
+
+    it "weights the end when it is told to, for a path read from its end" do
+      text = "lib/lain/frontend/neovim/approval_view/row.rb"
+
+      expect(described_class.middle(text, 32, tail: 0.75)).to end_with("approval_view/row.rb")
+    end
+
+    it "holds the width, to a digit, over many lengths and widths" do
+      random = Random.new(5)
+      overs = Array.new(1000) do
+        length = random.rand(10..3000)
+        width = random.rand(9..110)
+        described_class.middle("a" * length, width).length - width
+      end
+
+      expect(overs.max).to be <= 1
+    end
+
+    it "never splits a span it was told is whole, and counts what it dropped with it" do
+      text = "#{"x" * 14}<redacted:1>#{"y" * 14}"
+
+      (9..30).each do |width|
+        shown = described_class.middle(text, width, whole: /<redacted:\d+>/)
+
+        expect(shown.gsub(/<redacted:\d+>/, "").sub(mark, "")).not_to match(/[<>]|redacted/)
+        next unless shown.match?(mark)
+
+        expect(shown.sub(/<redacted:\d+>/, "").sub(mark,
+                                                   "").length + shown[mark,
+                                                                      1].to_i).to be >= text.length - 12
+      end
+    end
+
+    it "looks only at a window around each cut, so a megabyte costs what a line does" do
+      scanned = []
+      allow(described_class).to receive(:window).and_wrap_original do |original, *args|
+        original.call(*args).tap { |slice, _| scanned << slice.length }
+      end
+
+      described_class.middle("\\n" * 500_000, 40, whole: /\\n/)
+
+      expect(scanned).not_to be_empty
+      expect(scanned.max).to be <= described_class::SPAN * 2
+      expect(scanned.sum).to be <= described_class::SPAN * 4
+    end
+
+    it "agrees with a reading of the whole text, wherever the cut falls" do
+      reference = lambda do |text, width, whole, tail|
+        keep = width - "[+#{text.length - width}]".length
+        keep = width - "[+#{text.length - keep}]".length
+        left = (keep * (1 - tail)).round
+        spans = text.to_enum(:scan, whole).map { Regexp.last_match }
+        head_end = spans.find { _1.begin(0) < left && left < _1.end(0) }&.begin(0) || left
+        start = text.length - (keep - left)
+        tail_start = spans.find { _1.begin(0) < start && start < _1.end(0) }&.end(0) || start
+        "#{text[0, head_end]}[+#{tail_start - head_end}]#{text[tail_start..]}"
+      end
+      whole = /<redacted:\d+>|\\[n"\\]/
+      random = Random.new(11)
+      atoms = ["x", "yy", "<redacted:1>", "\\n", "\\\"", "\\\\", "ab"]
+
+      mismatches = Array.new(600) do
+        text = Array.new(random.rand(10..400)) { atoms.sample(random:) }.join
+        width = random.rand(9..60)
+        tail = [0.5, 0.75].sample(random:)
+        [text, width, tail] if text.length > width && described_class.middle(text, width, whole:,
+                                                                                          tail:) != reference.call(
+                                                                                            text, width, whole, tail
+                                                                                          )
+      end.compact
+
+      expect(mismatches).to eq([])
+    end
+
+    it "refuses a width one short of the least, and works at the least" do
+      expect { described_class.middle("x" * 40, 8) }.to raise_error(ArgumentError)
+      expect(described_class.middle("x" * 40, 9).length).to be <= 10
+    end
+
+    it "takes ASCII and refuses anything else, since a caller escapes first" do
+      expect { described_class.middle("caf\u00e9 #{"x" * 40}", 20) }.to raise_error(ArgumentError, /ASCII/)
+    end
+
+    it "refuses a width with no room for a mark rather than dropping it" do
+      expect { described_class.middle("x" * 40, described_class::MIDDLE - 1) }.to raise_error(ArgumentError, /room/)
+    end
+  end
+
   describe ".prose_wrap" do
     it "wraps at word boundaries and indents every row" do
       text = "id. #{"word " * 40}".strip

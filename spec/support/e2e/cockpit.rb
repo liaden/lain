@@ -89,9 +89,9 @@ module E2E
       @editor ||= HeadlessEditor.connect(editor_socket)
     end
 
-    def approve(line = 1) = answer("LainApprove", line)
+    def approve(line = 1) = answer("LainAnswer y", line)
 
-    def deny(line = 1) = answer("LainDeny", line)
+    def deny(line = 1) = answer("LainAnswer n", line)
 
     # The question is named by its row in the listing, because :LainReply answers the set under the cursor.
     def reply(text, question = 1)

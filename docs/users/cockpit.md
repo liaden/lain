@@ -159,7 +159,7 @@ a note may be left:
 | `lain://tree` | `<CR>` / `L` | `:LainTreeRewind`: move the head to the turn under the cursor (the typed `/rewind`; a turn on an abandoned branch is refused). `:LainTreeLabel`: prompt for a label on that turn, an empty one retracts it |
 | `lain://planning` | `<CR>` | open the issue document of the row under the cursor in the planning tab's main window |
 | `lain://timeline` | `p` | `:LainPin`: pin the turn under the cursor so compaction may not elide it |
-| `lain://approval` | `y` / `n` | `:LainApprove [note]` / `:LainDeny [reason]` / `:LainHold [note]` for the call under the cursor. The `y` and `n` keys answer without words; `:LainDeny` takes the words after it as the reason, and the model reads them in the tool result; `:LainHold` postpones the call and tells the agent a human will answer later. At the `[y/N]` prompt in a plain chat, `n <why>` does the same |
+| `lain://approval` | `y` / `n` | `:LainAnswer {words}` for the call under the cursor, in the words a terminal prompt takes: `y`, `y once`, `n [note]`, `hold [note]`, and `network` or `secrets` where the row offers them. The `y` and `n` keys run `:LainAnswer y` and `:LainAnswer n`; the model reads the words after `n` in the tool result; `hold` postpones the call and tells the agent a human will answer later. At the `[y/N]` prompt in a plain chat, `n <why>` does the same |
 | `lain://review` (the sidebar) | `<CR>` | `:LainReviewOpen`: open the file under the cursor at its first hunk |
 | `lain://review` (the sidebar) | `x` / `u` | `:LainReviewMark reviewed` / `unreviewed`. There are 2 keys and no toggle, because a toggle would have to be computed from rows that may already have moved |
 | a review thread | `:w` | send what you typed under the conversation to the docent as a question |
@@ -175,7 +175,6 @@ about, so none acts on whatever sits on that line somewhere else:
 |---|---|
 | `:LainResend` | send `lain://request` as you edited it, in place of the rendered bytes |
 | `:LainReply {answer}` | answer a question set as a one-liner: the set under the cursor in `lain://inbox`, or the oldest listed one from any other buffer |
-| `:LainMode {level}` | set the approval level to `ask`, `auto` or `bypass` from any buffer |
 | `:LainGoalOff` | stop the chat's standing goal before its next iteration, as `/goal off` does in the chat pane |
 | `:LainTreeRefresh` | in `lain://tree`, rescan the session directory for forks of this session |
 | `:LainReviewClose` | let the open changeset review or survey go without a verdict |

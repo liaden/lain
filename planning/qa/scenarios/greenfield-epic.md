@@ -228,7 +228,7 @@ Checks:
 4. **A reason typed after `n` reaches the model.** Make another `bash` call, answer
    `n stay inside the project`. The tool result the model sees reads
    `approval denied for tool "bash": stay inside the project`, and the journal's approval record
-   has `"reason"`. In nvim, `:LainDeny stay inside the project` does the same, and the `n` key
+   has `"reason"`. In nvim, `:LainAnswer n stay inside the project` does the same, and the `n` key
    with no text sends a bare deny with no reason field.
    *Wrong looks like:* a bare `denied` that gives the model nothing, so it retries the same call.
 5. **Prose at a `[y/N]` is asked again in place, not held and not answered (round 23 B23-11; plain chat).** On a

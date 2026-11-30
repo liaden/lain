@@ -23,14 +23,15 @@ module Lain
       #
       # A TWO-KEY GESTURE, NOT A COMPOSE BUFFER. {QuestionView} is the
       # precedent for everything else here, but a question is free text with no
-      # clock on it. An approval is a CLOSED BINARY CHOICE UNDER A TIMEOUT --
-      # nothing to compose, one bit of answer, and a window that expired
+      # clock on it. An approval is a SMALL CLOSED SET OF ANSWERS UNDER A TIMEOUT
+      # -- nothing to compose beyond a short note, and a window that expired
       # mid-typing would have to tell the human their text was wasted.
       #
-      # THE VERDICT RIDES THE WIRE, one command per verdict, for the reason
-      # `46_sidebar.lua`'s MARK_KEYS states: a decision computed from a
-      # rendering that has since moved answers the WRONG call, silently,
-      # because both values are legal. What the human pressed is what is sent.
+      # THE ANSWER RIDES THE WIRE as the line the human sent, one command
+      # (`:LainAnswer`) with two keys over it, for the reason `46_sidebar.lua`'s
+      # MARK_KEYS states: a decision computed from a rendering that has since
+      # moved answers the WRONG call, silently, because every answer is legal.
+      # What the human pressed is what is sent.
       #
       # ACKED, NEVER ANSWERED, and the whole wiring follows from it. Deciding a
       # pending resolves a {Lain::Promise}, which must happen on the REACTOR, so
@@ -59,12 +60,10 @@ module Lain
       # view serializes its writes under the same `Mutex`.
       class ApprovalView
         # Absent from the runtime's BUFFERS set (00_constants.lua) like
-        # {Compose::BUFFER} and {QuestionView::BUFFER}, because that set is what
-        # the User LainAttach payload publishes and the runtime creates this one
-        # itself -- but UNLIKE those two it IS primed at attach ({#prime}).
-        # `runtime/62_approval.lua` opens a window only `if rows > 0`, so a
-        # prime carrying no rows creates the buffer and takes no screen; compose
-        # and question have no such guard and would each open on nothing.
+        # {Compose::BUFFER} and {QuestionView::BUFFER}, because the runtime creates
+        # this one itself -- but UNLIKE those two it IS primed at attach ({#prime}):
+        # `62_approval.lua` opens a window only `if rows > 0`, so a prime with no
+        # rows takes no screen, where compose and question would open on nothing.
         BUFFER = "lain://approval"
 
         # DISTINCT from {Frontend::ApprovalPolicy::SURFACE}, and the distinction
@@ -76,33 +75,17 @@ module Lain
         # reason: a blank projection reads as broken.
         EMPTY = ["(no approvals pending)"].freeze
 
-        # The only discoverability this surface has: the buffer takes focus when
-        # an approval lands, and a human who has never read `:help lain-approval`
-        # has to learn what to press FROM the thing in front of them.
-        HINT = "-- y approve, n deny  (:LainApprove / :LainDeny / :LainHold [note])"
+        # The only discoverability this surface has: a human who has never read
+        # `:help lain-approval` learns what to press FROM the thing in front of
+        # them. One line for every park, so no answer is read off a per-call hint.
+        FOOTER = "-- answers: y, y once, n [note], hold [note]  (:LainAnswer <answer>)"
 
-        # Shown when a parked call reads secrets, led by what y and network do there, so a push that fails for
-        # want of network is no surprise.
-        NETWORK_HINT = "-- %<choice>s; n deny  (:LainApprove network / :LainApprove / :LainDeny / :LainHold [note])"
-        SECRETS_HINT = "-- %<choice>s; n deny  " \
-                       "(:LainApprove network / :LainApprove secrets / :LainApprove / :LainDeny / :LainHold [note])"
-        # Shown when only bash calls that read no secrets are parked, which a plain y runs unconfined.
-        UNCONFINED_HINT = "-- %<choice>s; n deny  (:LainApprove / :LainDeny / :LainHold [note])"
-        # The hint sits under every parked row, so its y names which of them it contains.
-        SECRET_CALL = "a call that reads secrets"
-        UNCONFINED_CALL = "a bash call"
-        OTHER_CALL = "any other bash call"
-
-        # A FOLD's measurement rather than a terminal's: a closed item shows
-        # this line plus `10_folds.lua`'s "  (+N lines)" marker on ONE screen
-        # line, and the cockpit's nvim pane measures 110 columns. Generous at
-        # the other end on purpose -- {Approval::Parked::Queue::Outstanding#preamble}
-        # runs to ~84 columns on its own, and a bar cutting into that would hide
-        # the one sentence a `y` on this row is most about.
-        #
-        # {Fold}'s own, not a second measurement of the same pane: {InboxView}
-        # draws the same width and both used to spell it out independently,
-        # which is the duplication {Fold}'s doc explains.
+        # A FOLD's measurement rather than a terminal's: a closed item shows this
+        # line plus `10_folds.lua`'s "  (+N lines)" marker on ONE screen line of the
+        # cockpit's 110-column nvim pane. Generous at the other end on purpose --
+        # {Approval::Parked::Queue::Outstanding#preamble} runs to ~84 columns on its
+        # own, and a bar cutting into that would hide the sentence a `y` is most
+        # about. {Fold}'s own, shared with {InboxView}.
         WIDTH = Fold::WIDTH
 
         # The whole of the runtime's boundary test: `05_records.lua`'s
@@ -129,8 +112,7 @@ module Lain
         # rejected: a mid-sentence break is legibility only -- the human reading
         # the opened fold has the whole sentence either way -- and two modes
         # would be two code paths over one buffer whose seam falls exactly at
-        # the elision point. One mode keeps {#lines_for}'s summary a cut PREFIX
-        # of the body, a property checkable by reading. {Fold}'s own regex.
+        # the elision point. {Fold}'s own regex.
         BODY = Fold::BODY
 
         # None attached, dead, or no longer draining -- one sentence for all
@@ -186,7 +168,7 @@ module Lain
         # `calls` AND `call_index` exist for a reader OUTSIDE Ruby -- `owners`
         # already answers "which pending" for every caller in this file, so
         # these two are for the editor, and specifically for the wrap
-        # `#body_for` draws HARD, mid-token: every continuation line opens
+        # {Row#lines} draws HARD, mid-token: every continuation line opens
         # with {INDENT}, so a reader who reassembles a command by
         # concatenating rendered lines puts two spaces in the middle of what
         # was one contiguous run of bytes, and a substring match against the
@@ -210,49 +192,18 @@ module Lain
           def rows = owners.size
         end
 
-        MODE_VERB = "mode"
-
-        NO_MODE_SWITCH = "no session is attached to set an approval mode on"
-
-        # One line for the same reason the sentences below are.
-        UNKNOWN_MODE = "approval takes %<levels>s; nothing changed"
-
-        class Unwired < StandardError
-        end
-
-        # The default mode switch: an editor with no session behind it refuses
-        # rather than pretending a mode was set.
-        module NoModeSwitch
-          module_function
-
-          def flip(**) = raise(Unwired, NO_MODE_SWITCH)
-        end
-
-        # A mode set from the editor, shaped as {Decided} is for the one caller
-        # that asks `decided?` of either.
-        ModeSet = Data.define(:report) do
-          def decided? = true
-        end
-
-        # The four ways a keypress decides nothing, four sentences because four
-        # different things happened.
-        #
-        # EACH IS ONE MESSAGE LINE, a hard constraint rather than a style: all
-        # four are echoed through one `nvim_echo` into the MESSAGE AREA, and a
-        # sentence that does not fit raises `Press ENTER or type command to
-        # continue`, which blocks RPC on the very gesture it is refusing. The
-        # bar is 80 columns INCLUDING `65_review.lua`'s `"lain: "` prefix --
-        # inside the cockpit nvim pane's 110 and inside an ordinary terminal.
-        #
-        # MEASURED RENDERED, NEVER AS THE TEMPLATE: `%<verdicts>s` expands to
-        # "approve/deny" and `%<generation>s` to digits, so a bar checked
-        # against the format string measures far less than what the editor
-        # receives -- these ran to 145, 196 and 241 characters before they were
-        # cut. Each keeps the CONDITION and the REMEDY; the reasoning behind
-        # them lives in {#decide}'s own comments.
+        # The four ways a keypress decides nothing, each ONE MESSAGE LINE: they are
+        # echoed through one `nvim_echo`, and a sentence that does not fit raises
+        # `Press ENTER or type command to continue`, which blocks RPC on the very
+        # gesture it is refusing. The bar is 80 columns INCLUDING `65_review.lua`'s
+        # `"lain: "` prefix, inside the cockpit nvim pane's 110 and an ordinary
+        # terminal, measured RENDERED -- never as the template, whose
+        # placeholders expand to far more than they show (these ran to 145, 196 and
+        # 241 characters before they were cut). Each keeps the CONDITION and the
+        # REMEDY; the reasoning lives in {#decide}'s own comments.
         UNSHOWN = "#{BUFFER} has re-rendered since rendering %<generation>s -- press again".freeze
         NO_ROW = "no parked approval on #{BUFFER} line %s".freeze
-        UNKNOWN = "%<given>s is not a verdict -- answer approve, deny or hold; still parked"
+        UNKNOWN = "%<given>s is not a verdict -- %<words>s; still parked"
         SETTLED = "%<surface>s %<decision>s #{BUFFER} line %<line>s first, and that stands".freeze
 
         # @param rpc [#set_approval] the editor's render inlet ({RpcThread}):
@@ -271,18 +222,6 @@ module Lain
           # look from the moment a session can be gated at all.
           @shown = nil
           @drawing = Mutex.new
-          @mode_switch = NoModeSwitch
-        end
-
-        # Where `:LainMode` lands. Bound after construction, as the approval
-        # list itself is, because the session is built after the editor.
-        #
-        # @param mode_switch [#flip] the session's {CLI::Switchboard::BoundSwitch}, whose flip
-        #   is serialized against the approval key's
-        # @return [self]
-        def bind_mode_switch(mode_switch)
-          @mode_switch = mode_switch
-          self
         end
 
         # One fiber beside the TTY prompt, spawned per ask and stopped with it.
@@ -367,16 +306,6 @@ module Lain
         #   at (b:lain_view_generation)
         # @return [Decided]
         def decide(line, verdict, generation:)
-          return adopt_mode(verdict) if mode?(verdict)
-
-          answer_row(line, verdict, generation:)
-        end
-
-        private
-
-        def mode?(verdict) = verdict.to_s.split(/\s+/, 2).first == MODE_VERB
-
-        def answer_row(line, verdict, generation:)
           resolved = @renderings.at(line, generation:)
           # It does not guess: the list has moved since that rendering was
           # drawn, so this line could name two different calls and both values
@@ -385,47 +314,13 @@ module Lain
           return undecided(format(UNSHOWN, generation: generation.inspect)) if resolved.unshown?
           return undecided(format(NO_ROW, line.inspect)) unless resolved.owned?
 
-          answer = read(verdict, **Frontend::ApprovalPolicy.offered(resolved.owner).except(:scope))
-          return undecided(unknown(verdict)) if answer.is_a?(Approval::Reply::Unrecognised)
+          answer = Frontend::ApprovalPolicy.read(verdict.to_s.strip, **Frontend::ApprovalPolicy.offered(resolved.owner))
+          return undecided(unknown(verdict, resolved.owner)) if answer.is_a?(Approval::Reply::Unrecognised)
 
           settled(resolved.owner, answer, line)
         end
 
-        # The whole line first, so a note punctuated onto the word survives;
-        # the editor's plain "approve <note>" has no separator Reply's approve
-        # grammar accepts, so it falls back to the word and the rest.
-        def read(verdict, network:, secrets:)
-          line = verdict.to_s.strip
-          whole = Approval::Reply.parse(line, network:, secrets:, scope: false)
-          return whole unless whole.is_a?(Approval::Reply::Unrecognised)
-
-          word, said = line.split(/\s+/, 2)
-          fallback = Approval::Reply.parse(word.to_s)
-          return fallback if fallback.is_a?(Approval::Reply::Unrecognised)
-          return whole if network && Approval::Reply.both?(fallback, line)
-
-          fallback.with(note: said)
-        end
-
-        # Rides the verdict wire as "mode <level>" because that is the one
-        # acked route to the reactor the editor has; a mode needs no row, so the
-        # line and stamp it arrives with are not consulted.
-        def adopt_mode(verdict)
-          level = verdict.to_s.split(/\s+/, 2)[1].to_s.strip.downcase
-          unless Mode::Approval::NAMES.map(&:to_s).include?(level)
-            return undecided(format(UNKNOWN_MODE, levels: level_names))
-          end
-
-          @mode_switch.flip(surface: SURFACE) { |current| current.with(approval: level.to_sym) }
-          ModeSet.new(report: "approval #{level}")
-        rescue Unwired => e
-          undecided(e.message)
-        end
-
-        def level_names
-          *init, last = Mode::Approval::NAMES
-          "#{init.join(", ")} or #{last}"
-        end
+        private
 
         def settled(pending, answer, line)
           return lost(pending, line) unless pending.decide(answer, surface: SURFACE, authority: :human)
@@ -447,8 +342,14 @@ module Lain
         # A word this surface does not recognise decides NOTHING rather than
         # falling toward approve, and the pending it leaves alone is still the
         # clock's -- which is what "still parked" tells the human.
-        def unknown(verdict)
-          format(UNKNOWN, given: verdict.inspect)
+        # What it says back is cut and a credential is withheld, because the line
+        # lands in `:messages`; 14 bytes is what keeps the common refusal inside
+        # the message area's 80 columns beside the `lain: ` prefix.
+        def unknown(verdict, pending)
+          offered = Frontend::ApprovalPolicy.offered(pending)
+          taken = Frontend::ApprovalPolicy.words(**offered).map(&:downcase).insert(offered[:scope] ? 3 : 2, "hold")
+          words = "#{taken[0...-1].join(", ")} or #{taken.last}"
+          format(UNKNOWN, given: Frontend::ApprovalPolicy.echoed(verdict.to_s, limit: 14), words:)
         end
 
         def undecided(report) = Decided.new(pending: nil, report:)
@@ -501,9 +402,8 @@ module Lain
         # keys be inert outside the list from a COUNT alone rather than from a
         # pattern match on rendered text kept in step with this method.
         #
-        # `calls` IS COMPUTED ONCE PER PENDING, here, and threaded into
-        # {#lines_for}/{#summary_for} rather than re-derived from the rendered
-        # text: {#call_of} runs `.inspect` over a tool's whole input, and
+        # `calls` IS COMPUTED ONCE PER PENDING, here, and handed to each {Row}
+        # rather than re-derived from the rendered text: {#call_of} runs `.inspect` over a tool's whole input, and
         # calling it again per LINE a wrapped item spans -- once measured at a
         # 64KB heredoc wrapping to 699 rows -- is 699 allocations of a string
         # that size for one command nobody asked to see re-cut.
@@ -512,39 +412,9 @@ module Lain
           return Rendering.new(lines: EMPTY + notes, owners: [], calls: [], call_index: []) if parked.empty?
 
           calls = parked.map { |pending| call_of(pending) }
-          items = parked.zip(calls).map { |pending, call| lines_for(pending, call) }
-          Rendering.new(lines: items.flatten(1) + notes + ["", hint_for(parked)], owners: owners_for(items, parked),
+          items = parked.zip(calls).map { |pending, call| Row.new(pending, call).lines }
+          Rendering.new(lines: items.flatten(1) + notes + ["", FOOTER], owners: owners_for(items, parked),
                         calls:, call_index: call_index_for(items))
-        end
-
-        def hint_for(parked)
-          offering = parked.select(&:offers_network?)
-          return unconfined_hint(parked) if offering.empty?
-
-          hint = offering.any?(&:offers_secrets?) ? SECRETS_HINT : NETWORK_HINT
-          choice = widest(offering.map(&:containment)).choice(SECRET_CALL)
-          choice = offering.reduce(choice) { |text, row| row.masked(text) }
-          other = unconfined_choice(parked, OTHER_CALL)
-          format(hint, choice: [choice, other].compact.join("; "))
-        end
-
-        def unconfined_hint(parked)
-          choice = unconfined_choice(parked, parked.one? ? "it" : UNCONFINED_CALL)
-          choice ? format(UNCONFINED_HINT, choice:) : HINT
-        end
-
-        # @return [String, nil] what a plain y does to the bash rows that read no secrets, when there are any
-        def unconfined_choice(parked, call)
-          unconfined = parked.select { _1.tool == Approval::Parked::Queue::BASH && _1.containment.unstated? }
-          unconfined.first&.containment&.choice(call)
-        end
-
-        # One hint stands under every row, so it names every port any of them could be granted, and every file
-        # a secrets answer to any of them would lift the masks from.
-        def widest(containments)
-          containments.reduce do |wide, other|
-            wide.with(ports: (wide.ports | other.ports).freeze, unmasks: (wide.unmasks | other.unmasks).freeze)
-          end
         end
 
         # Names the call because the row it described is gone from the list.
@@ -563,58 +433,12 @@ module Lain
           items.each_with_index.flat_map { |lines, index| Array.new(lines.size, index + 1) }
         end
 
-        # A summary line and -- only where it had to be cut -- the call in full
-        # beneath it, foldable away, so the ordinary list is still one line per
-        # call and stays quiet at rest.
-        def lines_for(pending, call)
-          Fold.lines(summary_for(pending, call))
-        end
-
-        # THE WHOLE ROW, never just the call. A body carrying only `call_of`
-        # reads fine until the summary is cut INSIDE
-        # {Approval::Parked::Queue::Outstanding#preamble} -- a deep enough path does it
-        # on its own -- and then "4 sensitive regions outstanding" is in the
-        # buffer NOWHERE, on the one surface whose premise is that a human reads
-        # what they approve. Wrapping the summary makes the fold's first line a
-        # cut PREFIX of what is underneath it.
-        def body_for(summary) = Fold.wrap(summary)
-
-        def call_of(pending) = pending.call_face
-
-        # {Frontend::ApprovalPolicy#prompt_for}'s facts in the terminal's own
-        # spelling, so a human who has answered one of these at the prompt reads
-        # the same call here. The release sentence is the terminal's own
-        # ({Approval::Parked::Queue::Outstanding#preamble}) rather than a second spelling
-        # of it: `y` on a row is a FULL approval signing `surface: "nvim"`, so a
-        # row omitting it would let a human release a file's secrets from the
-        # editor having been shown no warning at all.
-        #
-        # The requester LEADS: with a fleet running, "who is asking" is what
-        # separates two identical-looking rows. The release sentence sits between
-        # it and the call rather than at the end, because `input.inspect` is
-        # unbounded and a warning past the edge of a nomodifiable window is a
-        # warning nobody read. That ordering keeps the warning on SCREEN for the
-        # common row; it is NOT what makes {WIDTH}'s cut safe -- a long enough
-        # path puts the cut inside the warning itself, and what makes THAT safe
-        # is {#body_for} carrying this whole sentence.
-        #
-        # A summary must never OPEN with {INDENT}, which is why the `lstrip` is
-        # here and not a tidying: that prefix is the runtime's whole test for a
-        # continuation line, so a context naming NOBODY would draw a summary the
-        # fold surface reads as part of the item above it.
-        #
-        # `call` arrives COMPUTED rather than being `call_of(pending)` again --
-        # {#rendering_of} calls {#call_of} exactly once per pending and threads
-        # the result through here and through {#lines_for}, so an item that
-        # wraps into many rows still runs `.inspect` on its input once.
-        def summary_for(pending, call)
-          deadline = "#{pending.remaining_face} left, #{pending.settles_at_face}"
-          "#{pending.label}  #{pending.outstanding.preamble}#{judged(pending)}#{call}  #{deadline}".lstrip
-        end
-
-        def judged(pending)
-          said = [*pending.reasons.map(&:to_s), *pending.containment.note]
-          said.empty? ? "" : "(#{said.join("; ")}) "
+        # The pending's call face, or what can still be said of it when asking for it raises: a path that is not valid
+        # text does, from inside the pending, and a sweep that raised would take the whole list down with it.
+        def call_of(pending)
+          pending.call_face
+        rescue ArgumentError, EncodingError
+          pending.masked("#{pending.tool}(#{pending.input.inspect})")
         end
       end
     end

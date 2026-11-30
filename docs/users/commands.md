@@ -1023,10 +1023,6 @@ from surface `key`. From `bypass` it goes to `ask`. Scope and layers are kept.
   while a run is in flight is dropped, not replayed later. A flip redraws the open prompt's header.
 * Known gap: after a paste that contains Shift+Tab, the pane row shows `^[[Z`.
 
-In the editor, `:LainMode ask|auto|bypass` sets the level from any buffer and journals a
-`mode_switch` from surface `nvim`; any other word is refused in the editor. Known gap: it does not
-redraw an open terminal prompt's header, so the next prompt shows the new level.
-
 The key is a property of your terminal, so it is set only in the user-level config
 (`$XDG_CONFIG_HOME/lain/config.rb`, after `lain trust --user`), with a `keys` verb that takes
 `approval_cycle:`, as in `keys approval_cycle: "S-Tab"`. Its value is `"S-Tab"`, the only key that
@@ -1241,14 +1237,14 @@ says so. Under `--confine workspace`, a build tool's fetch that earns its ports 
 fetch`) keeps them while contained, and the prompt names those ports instead of saying it has no
 network.
 
-Answer `network` (or `approve network`, or `:LainApprove network` in nvim) to run it unconfined as
+Answer `network` (or `approve network`, or `:LainAnswer network` in nvim) to run it unconfined as
 before, with network, which a `git push` needs. A note never chooses network. Where lain cannot
 contain the call, a plain `y` is refused and the row says to answer `network`; with `--confine off`
 or `--confine classes` the row says the call will run unconfined. The phone keeps approve, hold and
 deny, and its approve runs contained.
 
 Where the call can run contained, the prompt also offers `secrets` (`[y/N/network/secrets]`, or
-`:LainApprove secrets` in nvim) and names the project files it would unmask, the first 5 then
+`:LainAnswer secrets` in nvim) and names the project files it would unmask, the first 5 then
 "and N more". It runs that one call contained with no network at all and the project's own masked
 files readable; masks in related directories stay. A decrypted value the call prints still reaches
 the model masked, and anything the call writes is scanned: a file, name or link holding a known

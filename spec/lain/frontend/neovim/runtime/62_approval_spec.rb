@@ -25,6 +25,10 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
 
   around { |example| headless_editor("lain-nvim-approval-spec") { example.run } }
 
+  def message_history
+    inspector.exec_lua("return vim.api.nvim_exec2('messages', { output = true }).output", [])
+  end
+
   # A thread that outlives its example would raise into the next one.
   after { Array(@owned_threads).each { |thread| thread.kill.join } }
 
@@ -57,70 +61,117 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
       end
     end
 
-    # The counterfactual for the example above: the same path, the other key,
-    # and a DIFFERENT verdict reaching the gated fiber. A view that answered
-    # `true` whatever was pressed passes the approve example alone.
-    it "denies it when the human runs :LainDeny, so the two verdicts are not one gesture" do
+    it "defines :LainAnswer and none of the three commands and the mode switch it replaced" do
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+      frontend.run do
+        names = inspector.exec_lua("return vim.tbl_keys(vim.api.nvim_get_commands({}))", [])
+
+        expect(names).to include("LainAnswer")
+        expect(names & %w[LainApprove LainDeny LainHold LainMode]).to be_empty
+      end
+    end
+
+    # The counterfactual for the y example: the other key, and a DIFFERENT
+    # verdict reaching the gated fiber. A view that answered `true` whatever was
+    # pressed passes the approve example alone.
+    it "denies it when the human presses n, so the two verdicts are not one gesture" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
       frontend.run do |handle|
         settled = with_parked_approval(handle) do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
-          inspector.command("buffer lain://approval")
-          inspector.command("LainDeny")
+          press("lain://approval", "n", cursor: [1, 0])
         end
 
         expect(settled).to be(false)
-        expect(decisions.last).to include("verdict" => "deny")
+        expect(decisions.last).to include("verdict" => "deny", "surface" => "nvim")
         expect(decisions.last).not_to have_key("reason")
       end
     end
 
-    it "hands the model the words given after :LainDeny, in the refusal its tool result reads" do
+    it "hands the model the words given after :LainAnswer n, in the refusal its tool result reads" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
       frontend.run do |handle|
         told = with_parked_approval(handle, ask: method(:refusal_through_gate)) do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
           inspector.command("buffer lain://approval")
-          inspector.command("LainDeny not this file")
+          inspector.command("LainAnswer n too broad")
         end
 
-        expect(told).to eq(Lain::Tool::Result.error('approval denied for tool "bash": not this file'))
-        expect(decisions.last).to include("verdict" => "deny", "reason" => "not this file")
+        expect(told).to eq(Lain::Tool::Result.error('approval denied for tool "bash": too broad'))
+        expect(decisions.last).to include("verdict" => "deny", "reason" => "too broad", "surface" => "nvim")
       end
     end
 
-    it "postpones the parked call when the human runs :LainHold with a note" do
+    it "postpones the parked call on :LainAnswer hold with a note" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
       frontend.run do |handle|
         with_parked_approval(handle) do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
           inspector.command("buffer lain://approval")
-          inspector.command("LainHold back soon")
+          inspector.command("LainAnswer hold back soon")
         end
 
-        expect(decisions.last).to include("verdict" => "postpone", "reason" => "back soon")
+        expect(decisions.last).to include("verdict" => "postpone", "reason" => "back soon", "surface" => "nvim")
       end
     end
 
-    it "approves with the words given after :LainApprove" do
+    # The journal does not carry the scope yet, so what this proves is that the line reached the one parser as
+    # given: read as the note of a plain y, "once" would approve with a note, and the journal would show one.
+    it "approves on :LainAnswer y once, with no note" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
       frontend.run do |handle|
         settled = with_parked_approval(handle) do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
           inspector.command("buffer lain://approval")
-          inspector.command("LainApprove looks fine")
+          inspector.command("LainAnswer y once")
         end
 
         expect(settled).to be(true)
-        expect(decisions.last).to include("verdict" => "approve")
+        expect(decisions.last).to include("verdict" => "approve", "surface" => "nvim")
+        expect(decisions.last).not_to have_key("note")
       end
     end
 
-    it "approves with network when the human runs :LainApprove network on a call that reads secrets" do
+    it "approves with a note punctuated onto the y, as the terminal takes it" do
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+      frontend.run do |handle|
+        settled = with_parked_approval(handle) do
+          wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
+          inspector.command("buffer lain://approval")
+          inspector.command("LainAnswer y, looks fine")
+        end
+
+        expect(settled).to be(true)
+        expect(decisions.last).to include("verdict" => "approve", "surface" => "nvim")
+      end
+    end
+
+    # The editor takes what the terminal takes: a note after y needs the separator. The refusal names the valid
+    # forms, and the call stays parked, which `:unsettled` is.
+    it "refuses :LainAnswer y looks fine in words naming the valid forms, and leaves the call parked" do
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+      frontend.run do |handle|
+        settled = with_parked_approval(handle, grace: 1.5) do
+          wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
+          inspector.command("buffer lain://approval")
+          inspector.command("LainAnswer y looks fine")
+          wait_until_editor { message_history.include?("is not a verdict") }
+        end
+
+        expect(settled).to eq(:unsettled)
+        expect(message_history).to include('"y looks fine" is not a verdict', "y, y once, n or hold")
+        expect(decisions.map { |record| record["surface"] }).not_to include("nvim")
+      end
+    end
+
+    it "approves with network on :LainAnswer network on a call that reads secrets" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
       secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
@@ -130,11 +181,49 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
                                                containment: Lain::Confine::Sandbox::Containment::ABLE) do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
           inspector.command("buffer lain://approval")
-          inspector.command("LainApprove network")
+          inspector.command("LainAnswer network")
         end
 
         expect(settled).to be(true)
-        expect(decisions.last).to include("verdict" => "approve", "network" => true)
+        expect(decisions.last).to include("verdict" => "approve", "network" => true, "surface" => "nvim")
+      end
+    end
+
+    it "approves with the secrets answer on :LainAnswer secrets on a call that reads secrets" do
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
+
+      frontend.run do |handle|
+        settled = with_parked_approval(handle, ask: reading,
+                                               containment: Lain::Confine::Sandbox::Containment::ABLE) do
+          wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
+          inspector.command("buffer lain://approval")
+          inspector.command("LainAnswer secrets")
+        end
+
+        expect(settled).to be(true)
+        expect(decisions.last).to include("verdict" => "approve", "secrets" => true, "surface" => "nvim")
+        expect(decisions.last).not_to have_key("network")
+      end
+    end
+
+    # The static footer says nothing about containment, so the buffer a human reads has to: here a real editor
+    # holds the buffer, not a spy.
+    it "shows in the live buffer what a plain y does to a call that reads secrets" do
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
+
+      frontend.run do |handle|
+        with_parked_approval(handle, ask: reading, grace: 1.5,
+                                     containment: Lain::Confine::Sandbox::Containment::ABLE) do
+          wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
+          shown = buffer_lines("lain://approval").map { _1.delete_prefix(Lain::Frontend::Neovim::ApprovalView::INDENT) }
+
+          expect(shown.join).to include("y runs it contained, without network", "network runs it unconfined")
+          expect(shown.last).to eq(Lain::Frontend::Neovim::ApprovalView::FOOTER)
+        end
       end
     end
 
@@ -153,7 +242,8 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
           wait_until_editor { live_buffer_names.include?("lain://journal") }
           press("lain://journal", "y", cursor: [1, 0])
           inspector.command("buffer lain://journal")
-          inspector.command("LainApprove")
+          inspector.command("LainAnswer y")
+          wait_until_editor { message_history.include?(":LainAnswer needs the cursor on a call in lain://approval") }
         end
 
         expect(settled).to eq(:unsettled)
@@ -173,7 +263,8 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
           state = approval_state
           expect(state).to include("buftype" => "nofile", "modifiable" => false, "filetype" => "lain",
-                                   "lain_view" => "lain://approval", "rows" => 1)
+                                   "lain_view" => "lain://approval")
+          expect(state["rows"]).to be_positive
           expect(state["generation"]).to be_a(Integer)
           # It took a window, which is the whole point: the defect was an
           # editor that showed nothing while the agent sat parked.
@@ -236,7 +327,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
         expect(approval_calls).to eq([pwd_call, whoami_call])
         expect(approval_call_index.size).to eq(approval_state["rows"])
         expect(call_for_row(1)).to eq(pwd_call)
-        expect(call_for_row(2)).to eq(whoami_call)
+        expect(call_for_row(approval_state["rows"])).to eq(whoami_call)
 
         Timeout.timeout(20) { settled.pop }
         raise "the approval consumer thread never stopped" unless worker.join(20)

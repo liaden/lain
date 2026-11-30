@@ -1,15 +1,15 @@
 -- lain://approval, the parked-approval list: the buffer Ruby's
--- {Lain::Frontend::Neovim::ApprovalView} renders into, and the two keys that
--- answer the call under the cursor.
+-- {Lain::Frontend::Neovim::ApprovalView} renders into, and the one command, with
+-- its two keys, that answers the call under the cursor.
 --
 -- WHY THIS IS NOT A COMPOSE BUFFER, when 60_question just above it is. A
 -- question is free text with no clock on it, so `:w` is the right gesture and
--- the parse can refuse. An approval is a CLOSED BINARY CHOICE UNDER A TIMEOUT:
--- the agent is parked on it, the queue's fail-closed window is running down,
--- there is nothing to compose, and a buffer whose write could expire mid-typing
--- would owe the human an apology rather than an answer. So this buffer is
--- `nofile` and nomodifiable like every other projection, and the answer is one
--- keystroke.
+-- the parse can refuse. An approval is a SMALL CLOSED SET OF ANSWERS UNDER A
+-- TIMEOUT: the agent is parked on it, the queue's fail-closed window is running
+-- down, there is nothing to compose beyond a short note, and a buffer whose
+-- write could expire mid-typing would owe the human an apology rather than an
+-- answer. So this buffer is `nofile` and nomodifiable like every other
+-- projection, and the common answers are one keystroke.
 --
 -- ONE new top-level name, 41_layout's economy: the binding cap is 60 upvalues
 -- per function prototype, so every top-level local is a name each later module
@@ -17,27 +17,23 @@
 local lain_approval = {
   NAME = "lain://approval",
 
-  -- The verdict, the key that sends it, and the command both of them are. An
-  -- ARRAY rather than a map, so `define` and the keymaps below run in one fixed
-  -- order and neither is spelled by string surgery on the other.
+  -- The key and the line it sends, both of them `:LainAnswer`. An ARRAY rather
+  -- than a map, so the keymaps below run in one fixed order.
   --
-  -- 46_sidebar's MARK_KEYS rule for its reason: A KEY PER VERDICT, NEVER ONE
-  -- TOGGLE. The verdict RIDES THE WIRE, because a decision computed here from
-  -- the rendering on screen answers the neighbouring call the moment the list
-  -- has moved -- in SILENCE, since both values are legal.
+  -- A KEY PER ANSWER, NEVER ONE TOGGLE (46_sidebar's MARK_KEYS rule): the line
+  -- RIDES THE WIRE, because a decision computed here from the rendering on
+  -- screen answers the neighbouring call the moment the list has moved -- in
+  -- SILENCE, since both values are legal.
   --
-  -- Unlike MARK_KEYS this restates no Ruby constant: approve/deny is not a
-  -- vocabulary lain could grow a third member of, it is a Boolean. `y` and `n`
-  -- because they are the letters this same decision already wears at the
-  -- terminal prompt ("approve bash(...)? [y/N]").
-  --
-  -- WHAT THE TWO KEYS COST: in this buffer `y` is not vim's yank and `n` is not
-  -- repeat-search. Both are non-destructive keys shadowed in one nomodifiable,
-  -- transient buffer -- the cheapest pair available, since every useful
-  -- alternative (`a`, `d`, `x`) is an operator whose absence a human WOULD feel.
-  VERDICTS = {
-    { verdict = "approve", key = "y", command = "LainApprove" },
-    { verdict = "deny", key = "n", command = "LainDeny" },
+  -- `y` and `n` because they are the letters this same decision already wears at
+  -- the terminal prompt. WHAT THE TWO KEYS COST: in this buffer `y` is not vim's
+  -- yank and `n` is not repeat-search. Both are non-destructive keys shadowed in
+  -- one nomodifiable, transient buffer -- the cheapest pair available, since
+  -- every useful alternative (`a`, `d`, `x`) is an operator whose absence a
+  -- human WOULD feel.
+  KEYS = {
+    { key = "y", line = "y", desc = "approve" },
+    { key = "n", line = "n", desc = "deny" },
   },
 }
 
@@ -48,7 +44,7 @@ local lain_approval = {
 --
 -- `spanning_record` UNWRAPPED, taking no region bound: a line NOT carrying
 -- ApprovalView::INDENT starts an item, and Ruby indents nothing outside the
--- list, so the blank and the hint below it answer true on the pattern alone.
+-- list, so the blank and the footer below it answer true on the pattern alone.
 --
 -- WHAT THE ENTRY BUYS is everything 10_folds installs for a view that has one.
 -- An approval's command is unbounded and renders over several lines, so without
@@ -60,7 +56,7 @@ RECORD_START[lain_approval.NAME] = spanning_record
 -- A FORM, NOT A LOG, which is 10_folds' other per-view answer and the one this
 -- buffer was on the wrong side of. Its live record is its FIRST -- the call the
 -- clock is running on -- exactly as lain://question's is. Left as a log, the
--- at-rest re-open landed on the LAST line, which here is the key hints: the
+-- at-rest re-open landed on the LAST line, which here is the footer: the
 -- pending call stayed folded behind a summary cut at ApprovalView::WIDTH, so a
 -- command longer than that was in the buffer and on no screen, on the one
 -- surface whose premise is that a human reads what they approve.
@@ -134,7 +130,7 @@ end
 -- ApprovalView#decide's note, which is where that analysis lives.
 --
 -- b:lain_approval_rows is how many of the LEADING LINES are answerable, and it
--- is what makes the keys inert on the hint line and on the empty state without
+-- is what makes the keys inert on the footer and on the empty state without
 -- this module pattern-matching text Ruby drew. 70_inbox states the rule it
 -- serves: a line holding no record sends NOTHING, because an rpcrequest whose
 -- only possible answer is "that line names no call" is worse than silence.
@@ -214,8 +210,8 @@ end
 -- nothing refuses. Ruby's ApprovalView#decide carries the full note and why
 -- neither side can close it alone.
 --
--- A note rides inside the verdict string, "<verb> <words>", so it crosses the
--- one wire the verdict does; Ruby reads the verb with Approval::Reply.
+-- The words are the line a terminal prompt takes, sent as given: Ruby reads
+-- them with the one parser the prompt reads with, so a note rides inside them.
 local function submit_approval(verdict)
   local buf = vim.api.nvim_get_current_buf()
   if vim.api.nvim_buf_get_name(buf) ~= lain_approval.NAME then
@@ -225,12 +221,9 @@ local function submit_approval(verdict)
     --
     -- `spec/refusal_delivery_discipline_spec.rb` does NOT reach this line: it
     -- bounds itself to what is written inside a `define(...)` call, and this is
-    -- one call further down, in the helper both commands share. A reviewer is
-    -- the only thing that catches the next refusal placed in a helper.
-    -- `need the cursor on a call in` rather than `answer the call under the
-    -- cursor in`, which measured 84 against the 80-column budget.
-    _G.__lain.review_refused(":LainApprove, :LainDeny and :LainHold need the cursor on a call in " ..
-      lain_approval.NAME)
+    -- one call further down, in the helper `:LainAnswer` calls. A reviewer is the
+    -- only thing that catches the next refusal placed in a helper.
+    _G.__lain.review_refused(":LainAnswer needs the cursor on a call in " .. lain_approval.NAME)
     return
   end
   local line = vim.api.nvim_win_get_cursor(0)[1]
@@ -239,26 +232,19 @@ local function submit_approval(verdict)
   end
 end
 
--- THREE COMMANDS, one per verb, because what a human types under a running
--- clock is the word itself.
+-- ONE COMMAND, whose words are the ones the terminal prompt takes (`y`, `y once`,
+-- `n [note]`, `hold [note]`, and `network` or `secrets` where a park offers them),
+-- because what a human types under a running clock is the word itself.
 --
--- SPELLED OUT, never looped over the table above, and that is not repetition:
--- `spec/plugin/nvim_plugin_spec.rb` reads the runtime's command list by
--- scanning this source for a `define` call whose first argument is a STRING
--- LITERAL, so a name assembled from a variable is a command the doc sweep
--- cannot see -- in EITHER direction, which means a command nothing documents
--- would pass and a help file naming one nothing defines would pass too. (The
--- same scanner is why this paragraph describes that call rather than showing
--- it: a quoted example in a comment reads as a command named after the example.)
-define("LainApprove", function(opts)
-  submit_approval(vim.trim("approve " .. opts.args))
-end, { nargs = "*" })
-define("LainHold", function(opts)
-  submit_approval(vim.trim("hold " .. opts.args))
-end, { nargs = "*" })
-define("LainDeny", function(opts)
-  submit_approval(vim.trim("deny " .. opts.args))
-end, { nargs = "*" })
+-- `spec/plugin/nvim_plugin_spec.rb` reads the runtime's command list by scanning
+-- this source for a `define` call whose first argument is a STRING LITERAL, so a
+-- name assembled from a variable is a command the doc sweep cannot see -- in
+-- EITHER direction, which means a command nothing documents would pass and a help
+-- file naming one nothing defines would pass too. (The same scanner is why this
+-- paragraph describes that call rather than showing it.)
+define("LainAnswer", function(opts)
+  submit_approval(vim.trim(opts.args))
+end, { nargs = "+" })
 
 -- Bound from a BufEnter autocmd (cleared augroup, so re-attach redefines rather
 -- than stacks) rather than at load: the buffer is created by a render, which is
@@ -273,9 +259,9 @@ vim.api.nvim_create_autocmd("BufEnter", {
   group = approval_group,
   pattern = lain_approval.NAME,
   callback = function(ev)
-    for _, answer in ipairs(lain_approval.VERDICTS) do
-      vim.keymap.set("n", answer.key, "<Cmd>" .. answer.command .. "<CR>",
-        { buffer = ev.buf, desc = "lain: " .. answer.verdict .. " the call under the cursor" })
+    for _, answer in ipairs(lain_approval.KEYS) do
+      vim.keymap.set("n", answer.key, "<Cmd>LainAnswer " .. answer.line .. "<CR>",
+        { buffer = ev.buf, desc = "lain: " .. answer.desc .. " the call under the cursor" })
     end
   end,
 })

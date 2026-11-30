@@ -358,8 +358,7 @@ your own `:highlight link` overrides any of them without a fight:
 Defined by the runtime at attach (they do not exist before it): `:LainSend`,
 `:LainResend`, `:LainContext`, `:LainReply {answer}`, `:LainOpen`, `:LainPin`,
 `:LainTreeRewind`, `:LainTreeLabel`, `:LainTreeRefresh`, `:LainVersion`, `:LainReviewOpen`, `:LainReviewMark {state}`,
-`:LainReviewVerdict {verdict}`, `:LainReviewClose`, `:LainApprove [{note}]`,
-`:LainDeny [{reason}]`, `:LainHold [{note}]`, `:LainMode {level}`, `:LainSurveyAdd`
+`:LainReviewVerdict {verdict}`, `:LainReviewClose`, `:LainAnswer {words}`, `:LainSurveyAdd`
 (defined, but refuses every time -- NOT YET AVAILABLE, see |:LainSurveyAdd|
 below), and -- only meaningful inside a review
 buffer lain opened (|lain-review|) -- `:LainAnnotate` and `:LainReviewDone`.
@@ -715,10 +714,7 @@ than by selection. Ticking is the editor's gesture, and the only one.
 ------------------------------------------------------------------------------
 6.7 APPROVING A TOOL CALL                                       *lain-approval*
                                                              *lain://approval*
-                                                               *:LainApprove*
-                                                                  *:LainDeny*
-                                                                  *:LainHold*
-                                                                  *:LainMode*
+                                                                *:LainAnswer*
 
 When lain gates a tool call, the agent PARKS on your answer and a fail-closed
 clock starts: an approval nobody answers is DENIED when its window closes.
@@ -744,42 +740,48 @@ is left alone, because closing it would close the TAB and move you to another
 one. Drain the queue with lain's window `:only` in its own tab and the empty
 list stays there for the session.
 
-One row per parked call, leading with who is asking:
+One row per parked call. A closed row is a digest, read left to right in the
+order of what must never be lost: who is asking (a long name has its middle
+replaced), what a plain `y` does to that call, what a release would cost, then
+the call, quoted, with its tool. Whatever the row does not draw is counted in
+`[+N]`, N being characters: the middle of a long command, a write's contents, a
+timeout, every other key of the input. Controls, quotes, backslashes and
+non-ASCII characters in the command are written as escapes (`\n`, `\"`, `\\`,
+`\u0430`), so what you read cannot be typed to look like a mark or a different
+command. A call that cannot be fitted beside what `y` does reads `(open the
+row)`. Opening the row shows the whole of it, including which files `secrets`
+would unmask and the ports a build tool may reach:
 
-    agent  bash({"command" => "pwd"})
+    agent  (y runs it unconfined, with network) bash "pwd" 4:58 left, auto-denies at 13:20:00
 
-    -- y approve, n deny  (:LainApprove / :LainDeny / :LainHold [note])
+    -- answers: y, y once, n [note], hold [note]  (:LainAnswer <answer>)
 
-    y                       Approve the call your cursor is on
-                            (`:LainApprove`).
+    y                       Answer `:LainAnswer y` for the call your cursor is
+                            on.
 
-    n                       Deny it (`:LainDeny`).
+    n                       Answer `:LainAnswer n`.
 
-    :LainDeny [{reason}]    Deny it, and tell the agent why: the words after
-                            the command reach the model as the end of the
-                            refusal it reads, and the decision record keeps
-                            them.
+    :LainAnswer {words}     Answer the call under the cursor with the words a
+                            terminal prompt takes, sent as given: `y`, `y once`,
+                            `n [note]`, `hold [note]`, and `network` or
+                            `secrets` where the row offers them. A note after
+                            `n` or `hold` is the words that follow; a note after
+                            `y` needs a comma, colon or dash, as at the
+                            terminal (`:LainAnswer y, looks fine`), and a word
+                            lain does not read leaves the call parked and says
+                            what it takes.
 
-    :LainApprove [{note}]   Approve it. Any words after the command ride
-                            along with the answer.
+Both keys are buffer-local to `lain://approval`, so vim's own `y` and `n` are
+untouched everywhere else, and `:LainAnswer` is an ordinary global command
+reading the CURRENT window's cursor -- so it refuses outside this buffer rather
+than answering whatever sits on that line somewhere else. On a line that is not
+a row (the footer, or the empty state) it does nothing at all.
 
-    :LainHold [{note}]      Postpone it: the agent is told a human will answer
-                            later and its turn goes on; the call waits in
-                            /inbox. The words after the command are the note.
+Who answers a gated call (`ask`, `auto` or `bypass`) is set with `/approval` at
+the chat prompt, not from the editor.
 
-    :LainMode {level}       Set who answers a gated call: `ask`, `auto` or
-                            `bypass`, by name. It works from any buffer, and
-                            the flip is journaled with surface nvim. Any other
-                            word is refused in the editor.
-
-Both are buffer-local to `lain://approval`, so vim's own `y` and `n` are
-untouched everywhere else, and both are ordinary global commands reading the
-CURRENT window's cursor -- so each refuses outside this buffer rather than
-answering whatever sits on that line somewhere else. On a line that is not a
-row (the hint, or the empty state) they do nothing at all.
-
-There is one key per verdict and no toggle, for |:LainReviewMark|'s reason: the
-verdict rides the wire, so what you pressed is what is sent, and a decision
+There is one key per answer and no toggle, for |:LainReviewMark|'s reason: the
+answer rides the wire, so what you pressed is what is sent, and a decision
 computed from a listing that has already moved cannot answer the call next to
 the one you meant. The gesture carries your cursor's line AND the rendering the
 buffer is holding (`b:lain_view_generation`), which is what makes that true; a

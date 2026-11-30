@@ -55,7 +55,6 @@ module Lain
                      middleware: Lain::Middleware::Stack.new, secret_surface: nil,
                      goal_driver: Lain::CLI::GoalDriver::Null, attended: true, input: Lain::Frontend::StdinPump::Idle,
                      echo_input: false, notes: HumanNotes::Null,
-                     mode_switch: Lain::Frontend::Neovim::ApprovalView::NoModeSwitch,
                      idle: IdleCompaction::Never, notices: Lain::AgentStates::Notices::Never,
                      heard: Lain::Approval::Judge::Unheard, registration: ::Lain::Daemon::Registration::Null.new)
         @agent = agent
@@ -71,7 +70,6 @@ module Lain
         @goal_driver = goal_driver
         @attended = attended
         @echo_input = echo_input
-        @mode_switch = mode_switch
         name_seams(supervisor:, idle:, notices:, registration:, approvals:, secret_surface:, tty:, conductor:, remote:)
       end
 
@@ -177,7 +175,6 @@ module Lain
                                                       resend_bridge: bridge,
                                                       compose_notify: @tty.method(:render_warning), **nvim)
         @surfaces.bind_editor(frontend&.approval_view)
-        frontend&.approval_view&.bind_mode_switch(@mode_switch)
         frontend
       end
 

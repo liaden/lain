@@ -737,7 +737,7 @@ end, {
 -- refusal escaped the callback and reached the human exactly as the paragraph
 -- above says it would -- wearing a `stack traceback:`, and, with a UI attached,
 -- raising the hit-enter prompt that leaves the editor answering no RPC at all.
--- `:messages` and `:LainApprove` were then unavailable exactly while a refusal
+-- `:messages` and `:LainAnswer` were then unavailable exactly while a refusal
 -- was on screen, which is to say the recovery it named could not be taken -- the
 -- same shape QA measured on the sidebar's rail.
 --

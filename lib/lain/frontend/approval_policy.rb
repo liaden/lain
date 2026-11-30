@@ -172,13 +172,9 @@ module Lain
 
         # A credential pasted at a prompt is never echoed, the history's own rule ({Intake::Discretion}).
         def said(line)
-          return format(UNHEARD, words: WITHHELD) if credential?(line)
-
-          words = ::Lain::Epic::GateReply.clipped(line.strip).inspect
-          format(line.lstrip.start_with?("/") ? HELD : UNHEARD, words:)
+          words = ApprovalPolicy.echoed(line)
+          format(words != WITHHELD && line.lstrip.start_with?("/") ? HELD : UNHEARD, words:)
         end
-
-        def credential?(line) = CREDENTIAL_SHAPES.each_value.any? { |shape| line.b.match?(shape) }
 
         def decided_elsewhere? = @pending.decided?
 
@@ -288,6 +284,41 @@ module Lain
       def self.offered(pending)
         network = pending.offers_network?
         { network:, secrets: network && pending.offers_secrets?, scope: pending.tool_call? }
+      end
+
+      # A line a surface did not understand, as it may be said back: a credential shape is withheld and anything
+      # else is quoted and cut, on one line.
+      #
+      # @param line [String]
+      # @param limit [Integer] the most bytes of the line kept
+      # @return [String]
+      def self.echoed(line, limit: ::Lain::Epic::GateReply::UNHEARD_CLIP)
+        return WITHHELD if CREDENTIAL_SHAPES.each_value.any? { |shape| line.b.match?(shape) }
+
+        ::Lain::Epic::GateReply.clipped(line.strip, limit:).inspect
+      end
+
+      # What a plain y does to this call, said by the terminal prompt and the editor row alike: where network is
+      # offered the choice the box allows, and for a bash call that reads no secrets that it runs unconfined.
+      #
+      # @param pending [Approval::Parked::Queue::Pending]
+      # @return [String, nil] nil where a plain y does nothing worth saying
+      def self.choice(pending)
+        return pending.choice_face if pending.offers_network?
+
+        pending.containment.choice if pending.tool == Approval::Parked::Queue::BASH && pending.containment.unstated?
+      end
+
+      # {.choice} in a few words, for a row that has no room for the sentence: it also answers for a bash call
+      # where confinement is off, since a plain y runs that unconfined.
+      #
+      # @param pending [Approval::Parked::Queue::Pending]
+      # @return [String, nil] nil where a plain y does nothing worth saying
+      def self.short_choice(pending)
+        containment = pending.containment
+        return containment.short_choice if pending.offers_network?
+
+        containment.short_choice if pending.tool == Approval::Parked::Queue::BASH && !containment.confines?
       end
 
       # One rendering for the terminal and the journal, so the record cannot drift from what the human read.
@@ -403,20 +434,10 @@ module Lain
                           tail: "#{pending.silence_face}, approve? #{answers(pending)}")
       end
 
-      # What y, network and secrets do, said on a row that reads secrets, so a push that fails for want of
-      # network is no surprise.
+      # What a plain y does, then the words the prompt takes, so a push that fails for want of network, or a
+      # command that runs unconfined, is no surprise.
       def answers(pending)
-        return unconfined_answers(pending) unless pending.offers_network?
-
-        "#{pending.choice_face} #{ApprovalPolicy.tail(**ApprovalPolicy.offered(pending))}"
-      end
-
-      # A bash call that reads no secrets runs unconfined under a plain y, and the row says so.
-      def unconfined_answers(pending)
-        plain = ApprovalPolicy.tail(**ApprovalPolicy.offered(pending))
-        return plain unless pending.tool == Approval::Parked::Queue::BASH && pending.containment.unstated?
-
-        "#{pending.containment.choice} #{plain}"
+        [ApprovalPolicy.choice(pending), ApprovalPolicy.tail(**ApprovalPolicy.offered(pending))].compact.join(" ")
       end
 
       # Why a call does not run contained ends the reasons; the phone never shows it, since it cannot answer network.

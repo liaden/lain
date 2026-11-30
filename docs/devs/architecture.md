@@ -837,8 +837,7 @@ project only through the merge coordinator's verified landing.
 
 Shift+Tab (`Switchboard#cycle_approval`) flips `ask` and `auto` through `mode_switch`, from the
 chat's own prompt (only at its prompts; a key typed ahead mid-run is dropped) or the `lain input`
-pane's socket (at once, with or without a prompt open), and `:LainMode` does the same from nvim. The key is
-set by the user-level config's `keys` verb (`Config::Keys`).
+pane's socket (at once, with or without a prompt open). The key is set by the user-level config's `keys` verb (`Config::Keys`).
 
 Layers (`mode/layer.rb`) are the orthogonal, non-exclusive third member: `goal`, `notify` and `vi`.
 The `auto_approve` layer and the racing `AutoSurface` it added are gone; asking a model first is

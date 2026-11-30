@@ -290,7 +290,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
   # message area raises nvim's hit-enter prompt, and that prompt blocks the
   # RPC. Round 5 measured `nvim --server ... --remote-expr "execute('messages')"`
   # hanging for its full two-minute timeout, so the documented recovery paths --
-  # reading `lain://approval`, driving `:LainApprove` -- are unavailable exactly
+  # reading `lain://approval`, driving `:LainAnswer` -- are unavailable exactly
   # while a refusal is on screen. The rail must therefore be safe for ANY
   # sentence, not merely for the short ones the surfaces currently send.
   #

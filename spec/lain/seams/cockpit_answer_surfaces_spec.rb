@@ -170,7 +170,7 @@ RSpec.describe "cockpit answer surfaces", :seam do
                                 .bind(build_command_env(replies:, approvals: queue))
   end
 
-  # `:LainApprove` on the first row of lain://approval, once the chat has told
+  # `:LainAnswer` on the first row of lain://approval, once the chat has told
   # the human where to look and a rendering of the parked call has reached the
   # editor -- a human who pressed it sooner would be pressing on nothing.
   def approve_in_editor(task)

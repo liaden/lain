@@ -96,7 +96,7 @@ module Lain
 
         # The keys, under the list, and their FIRST job is structural: see
         # {#trailer_for}. That they also tell a human what to press is the
-        # second, and it is {ApprovalView::HINT}'s argument -- the only
+        # second, and it is {ApprovalView::FOOTER}'s argument -- the only
         # discoverability a projection has is the thing in front of the reader.
         HINT = "-- <CR> or r opens the set  (:LainOpen / :LainReply {answer})"
 

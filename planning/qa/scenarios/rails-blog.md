@@ -460,7 +460,7 @@ app, or a directive that reads large generated files back, is what would actuall
 A `rails new` run and a `bundle install` are both gated `bash`. Expect several approvals per turn —
 which is the trigger shape for a second-approval wedge. **In a cockpit the chat pane no longer draws
 a `[y/N]` for them** (since 2026-09-14): each parked call is one arrival line, and the answer is
-`:LainApprove` in `lain://approval` or a deliberate `/approve` (`cockpit-surfaces.md` §5). Read
+`:LainAnswer y` in `lain://approval` or a deliberate `/approve` (`cockpit-surfaces.md` §5). Read
 `b:lain_approval_calls` over RPC (`method.md`) before approving, and check every arrival line has
 a row — a parked call with no row, or a row with no arrival line, is the wedge's new shape.
 

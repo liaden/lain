@@ -82,6 +82,10 @@ module Lain
                          "and gates any file it writes that holds a secret"
         NOTHING_MASKED_CHOICE = "secrets runs %<call>s cut off from the network, where the project holds no file " \
                                 "lain masks, and gates any file it writes that holds a secret"
+        SHORT_ABLE = "y runs it contained, without network"
+        SHORT_PORTED = "y runs it contained, build tool may reach network"
+        SHORT_UNABLE = "y will not run it"
+        SHORT_UNCONFINED = "y runs it unconfined, with network"
         SHOWN = 5
         UNABLE_NOTE = "lain cannot contain it here (%<because>s)"
         OFF_NOTE = "it will run unconfined, with network, because %<because>s"
@@ -157,6 +161,19 @@ module Lain
           end
         end
 
+        # What a plain y does, in a few words, for a row too narrow for {#choice}; unlike {#choice} it also answers
+        # where confinement is off, since a plain y then runs the call unconfined.
+        #
+        # @return [String]
+        def short_choice
+          case state
+          when :able then ports.empty? ? SHORT_ABLE : SHORT_PORTED
+          when :unable then SHORT_UNABLE
+          when :unstated, :off then SHORT_UNCONFINED
+          else note || state.to_s
+          end
+        end
+
         ABLE = new(state: :able)
         OFF = off(CONFINEMENT_OFF)
         NONE = new(state: :unstated)
@@ -166,7 +183,7 @@ module Lain
         # session's choice, never the box's answer, so {#off?} needs no answer.
         class Deferred
           delegate :state, :because, :grants, :ports, :unmasks, :confines?, :able?, :unstated?, :note, :choice,
-                   :to_h, :with,
+                   :short_choice, :to_h, :with,
                    :members, :deconstruct, :deconstruct_keys, :==, :eql?, :hash, to: :resolved
 
           # @param unmasks [#call] `(root)` to the files a secrets answer would lift the masks from under that root,

@@ -642,9 +642,7 @@ C-x is lain's completion key`, `"Tab"` reads `... Tab is lain's completion key`,
 reads `... is held by the line editor ...`. Declaring `"S-Tab"` itself is refused the same way if your inputrc binds
 `\e[Z`. Leaving `keys` out never fails a launch: the default Shift+Tab is bound if it can be, and the chat says so
 when it cannot. A project `.lain/config.rb` naming `keys` is refused.
-In nvim, `:LainMode bypass` from any buffer journals a `mode_switch` from surface `nvim`, and
-`:LainMode nosuch` refuses in the editor. Known gap: it does not redraw an open terminal prompt
-header; the next prompt shows the new level.
+The editor has no command that sets the level.
 
 ## 7 — `/goal`: the only loop a command starts
 

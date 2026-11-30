@@ -226,7 +226,7 @@ RSpec.describe "the review annotation runtime", :nvim, :seam do
 
   # The property the AC actually names, and it is not the same claim as
   # `blocking = false`: this is a real round trip through the main loop, exactly
-  # as `:messages` and `:LainApprove` are, so it is what a human's recovery
+  # as `:messages` and `:LainAnswer` are, so it is what a human's recovery
   # gesture would cost.
   def round_trip(timeout: 2) = Timeout.timeout(timeout) { lua("return 1 + 1") }
 
@@ -776,7 +776,7 @@ RSpec.describe "the review annotation runtime", :nvim, :seam do
     # THE ACCEPTANCE TEST, and the reason this card is worth its risk: an
     # unsaved settle is a refusal a human meets in the ordinary course of
     # reviewing, and while its traceback stood on screen the editor answered no
-    # RPC -- so `:messages`, `:LainApprove` and every documented recovery were
+    # RPC -- so `:messages`, `:LainAnswer` and every documented recovery were
     # unavailable exactly when the refusal said to use them.
     #
     # The prompt is cleared in an `ensure` because one left standing outlives

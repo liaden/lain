@@ -1035,7 +1035,7 @@ module Lain
         # (dirty, not "busy": an unmodified peer's swapfile collides onto
         # `.swo` in silence instead). nvim's own recovery prompt for that
         # blocks the pane before it serves RPC, so `lain://approval`/
-        # `:LainApprove` are unreachable while the chat pane looks healthy
+        # `:LainAnswer` are unreachable while the chat pane looks healthy
         # from outside.
         NO_SWAPFILE = "setlocal noswapfile"
 

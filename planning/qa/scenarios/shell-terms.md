@@ -15,7 +15,7 @@ behind (`approval/escalation.rb:394-542`); `Exec::Docker#takes_term?`
 `web_fetch.rb:594-602`).
 
 **What it deliberately does NOT own:** the approval *surfaces*. What a prompt looks like in
-`lain://approval`, the fold state on its rows, `:LainApprove`'s gestures and the chat's arrival
+`lain://approval`, the fold state on its rows, `:LainAnswer`'s gestures and the chat's arrival
 line all belong to [`cockpit-surfaces.md`](cockpit-surfaces.md) §1/§5/§8. (There is no desktop
 notifier to own: it was deleted in `c40ab419`.)
 This scenario asks only **whether a call reaches a human at all**, and reads that off the

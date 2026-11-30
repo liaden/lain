@@ -2515,7 +2515,7 @@ RSpec.describe Lain::CLI::Up do
     # one swap path. The scratch buffer is DIRTY as soon as a view lands --
     # its steady state -- and that is exactly what trips nvim's E325 recovery
     # prompt on a second cockpit; it blocks the pane before it serves RPC, so
-    # `lain://approval`/`:LainApprove` are unreachable while the chat pane
+    # `lain://approval`/`:LainAnswer` are unreachable while the chat pane
     # looks healthy from outside. The fix has to be scoped to the buffer, not
     # the process: the neighbouring `annotate_spec.rb`'s editor `around` block
     # reaches for the process-wide `-n`/`set noswapfile` form, on purpose, for

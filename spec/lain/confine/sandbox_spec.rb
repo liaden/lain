@@ -317,6 +317,21 @@ RSpec.describe Lain::Confine::Sandbox do
       expect([deferred == able, deferred.to_h, deferred.with(grants: true).grants]).to eq([true, able.to_h, true])
     end
 
+    it "gives a short face of what a plain approval does in each state, for a row too narrow for the sentence" do
+      able = described_class::Containment::ABLE
+
+      expect([able, able.with(ports: [443]), described_class::Containment.unable("no net"),
+              described_class::Containment::NONE, described_class::Containment::OFF].map(&:short_choice))
+        .to eq(["y runs it contained, without network", "y runs it contained, build tool may reach network",
+                "y will not run it", "y runs it unconfined, with network", "y runs it unconfined, with network"])
+    end
+
+    it "does not call a state it does not know unconfined" do
+      unknown = described_class::Containment.new(state: :sandboxed)
+
+      expect(unknown.short_choice).to eq("sandboxed")
+    end
+
     it "cannot contain a call, saying why, when the box gives no private network" do
       expect(sandbox.containment).to have_attributes(confines?: true, able?: false,
                                                      because: a_string_including("private network"))

@@ -1621,4 +1621,40 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       expect(screen.said.map(&:first)).to eq(%i[note note])
     end
   end
+
+  describe ".short_choice" do
+    it "is the containment's short face for a bash call that reads no secrets" do
+      expect(described_class.short_choice(pending)).to eq("y runs it unconfined, with network")
+    end
+
+    it "is the same short face where confinement is off, since a plain y then runs it unconfined" do
+      off = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
+                                                       containment: Lain::Confine::Sandbox::Containment::OFF)
+
+      expect(described_class.short_choice(off)).to eq("y runs it unconfined, with network")
+    end
+
+    it "says nothing for a call that is not bash" do
+      write = Lain::Effect::ToolCall.new(tool_use_id: "tu_w", name: "write", input: { path: "a.rb" })
+      held = Lain::Approval::Parked::Queue::Pending.new(effect: write, identity: Lain::Requester.main,
+                                                        clock: -> { 0.0 })
+
+      expect(described_class.short_choice(held)).to be_nil
+    end
+  end
+
+  describe ".choice" do
+    it "says a plain y runs a bash call that reads no secrets unconfined" do
+      expect(described_class.choice(pending)).to eq("y runs it unconfined, with network")
+    end
+
+    it "says nothing for a call that is not bash" do
+      write = Lain::Effect::ToolCall.new(tool_use_id: "tu_w", name: "write", input: { path: "a.rb" })
+      held = Lain::Approval::Parked::Queue::Pending.new(effect: write, identity: Lain::Requester.main, clock: lambda {
+        0.0
+      })
+
+      expect(described_class.choice(held)).to be_nil
+    end
+  end
 end

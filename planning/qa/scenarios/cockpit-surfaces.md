@@ -12,7 +12,7 @@ driver can notice that the buffer disagrees with the pane beside it.
 projections, the review flow (`/survey` → `<CR>` → `x` → `:LainReviewVerdict`), the **note rail** on
 a survey of a dummy app the round writes itself (§4b — kinds, placement order, the keys, the
 thread), the approval and question surfaces (the chat's one-line arrival notes and its `command>`
-reader, `/approve`, `/inbox`, `lain://approval`, `:LainApprove`, `lain://inbox`, `:LainReply`), the
+reader, `/approve`, `/inbox`, `lain://approval`, `:LainAnswer`, `lain://inbox`, `:LainReply`), the
 RPC transport's one-line-per-record contract, and the prompt composer's HUD segments.
 
 **There is no desktop notifier any more, for any OS.** `Lain::Notify`, `--desktop` and
@@ -221,7 +221,7 @@ Checks:
       committed as the prompt and nothing is withdrawn; the same happens at the plain chat's `you>`. The control is
       `abc` typed with no Enter, which Ctrl-C still discards. A prompt that vanishes with nothing journaled is the finding. b28-1, open (round 28, forks b and f): the 1-command form loses the keys and ends the chat, in the cockpit input pane and in a plain chat alike, because the kernel's INTR flush discards the unread bytes before lain sees them. Today expect the loss; a pass needs lain to turn ISIG off or the scenario to name a different vehicle. Control: type `abc`, wait 1 s, Ctrl-C clears the draft and the chat lives.
     - **A draft survives a park answered in nvim.** Type `abc` at `you>` (or at `command>`, with a call already parked) without
-      pressing Enter, then answer a call that parks in the same moment in `lain://approval` (`:LainApprove`). The read the park
+      pressing Enter, then answer a call that parks in the same moment in `lain://approval` (`:LainAnswer`). The read the park
       withdrew keeps its words: the next prompt (`you>`, or `command>` for the next park) opens with `abc` already on the input
       row and the cursor after it, in the input pane and in a plain `--no-nvim` chat alike. A draft spanning lines comes back as
       one pasted block. Ctrl-C still clears it, restored text included: after the restore, Ctrl-C over `abc` leaves an empty row,
@@ -674,7 +674,7 @@ to fit with the full sentence kept in `:messages`.
 **And the modal blocks the RPC, not just the keyboard** -- which is why it was worth fixing, and is
 the recovery to know if one ever fires again. `nvim --server "$S" --remote-expr "execute('messages')"`
 HANGS while the prompt is up (round 5 measured a full 2-minute timeout), so the documented recovery
-paths -- reading `lain://approval`, driving `:LainApprove` -- are unavailable exactly when a refusal
+paths -- reading `lain://approval`, driving `:LainAnswer` -- are unavailable exactly when a refusal
 is on screen. Read the pane with tmux instead, which works while blocked, and clear it by sending
 Enter to the nvim PANE:
 
@@ -823,7 +823,7 @@ free. Run the note checks even when the bench has no model up.
 **The human's ruling, landed 2026-09-14: nvim-first.** With an editor attached, the chat pane
 **opens no `[y/N]` reader and no reader whose line can become an answer**. It announces a parked
 call in one line, turns its prompt into a **command-only** `command>` reader, and leaves the answer
-to `lain://approval` (`:LainApprove` / `:LainDeny`) or to a `/approve` typed on purpose. Round 17's
+to `lain://approval` (`:LainAnswer`) or to a `/approve` typed on purpose. Round 17's
 three chat-pane defects — the ghost `human>` (F101), typeahead signed as a human denial (F102) and
 the live-looking stale `[y/N]` (F106) — are gone **in the cockpit** by construction, because the
 reader they raced no longer exists there. The plain `--no-nvim` chat keeps its inline prompt, with
@@ -845,7 +845,7 @@ Compare the surfaces:
 | journal | `awaiting_human` of kind `approval` with `requester` |
 | journal | the `escalation` ladder — see below; it is the surface that says WHICH surface answered |
 
-**Automated by** `spec/e2e/cockpit_approval_spec.rb`, "runs the call in the project and journals an nvim approval", "clears the approval buffer and shows the model's final reply in the chat pane", "does not run the call and journals an nvim denial" and "tells the model the approval was denied": a gated `bash` call parks with `approvals_pending` in the status feed, `:LainApprove` runs it and `:LainDeny` does not, each journals 1 `approval_decision` with `surface: nvim`, and `lain://approval` goes back to `(no approvals pending)`. **Still needs a human:** the arrival line and the absent `[y/N]`, the `command>` table, the bell, 3 calls at once, the `escalation` and pairing reads, the requester name, the plain-chat guards and the long-command read below.
+**Automated by** `spec/e2e/cockpit_approval_spec.rb`, "runs the call in the project and journals an nvim approval", "clears the approval buffer and shows the model's final reply in the chat pane", "does not run the call and journals an nvim denial" and "tells the model the approval was denied": a gated `bash` call parks with `approvals_pending` in the status feed, `:LainAnswer y` runs it and `:LainAnswer n` does not, each journals 1 `approval_decision` with `surface: nvim`, and `lain://approval` goes back to `(no approvals pending)`. **Still needs a human:** the arrival line and the absent `[y/N]`, the `command>` table, the bell, 3 calls at once, the `escalation` and pairing reads, the requester name, the plain-chat guards and the long-command read below.
 
 Driven against the built binary 2026-09-14 (`main` at `70c0782f`, a `lain up` cockpit over a
 scratch git tree, local `qwen3-coder:30b`), verbatim from the chat pane:
@@ -1011,11 +1011,11 @@ rule says. **Wrong looks like:** a postponed call that stays listed, or `denied`
    `decided by abandoned`. **Wrong looks like:** the lapse said twice, said
    on one surface only, or the old wording `decided by timeout: denied`.
 3. **A deny can carry a reason, and the model reads it.** Park another call and answer with a reason:
-   at a plain `[y/N]`, `n stay inside the project` (also `no, ...`, `n: ...`); at nvim, `:LainDeny stay
+   at a plain `[y/N]`, `n stay inside the project` (also `no, ...`, `n: ...`); at nvim, `:LainAnswer n stay
    inside the project`. Since round 23 a `[y/N]` takes only a verdict (guard 4 below), so `n stay inside the project`
    is a reasoned no and `stay inside the project` alone is prose, held for `you>`. The tool result the model sees is `approval denied for tool "bash": stay inside the
    project`, the journal's `approval_decision` holds `"reason"`, and the surface is `tty` or `nvim`. The
-   `n` key with no text, a bare `n` or a bare `:LainDeny` sends a plain deny: today's sentence and
+   `n` key with no text, a bare `n` or a bare `:LainAnswer n` sends a plain deny: today's sentence and
    **no** `reason` key. Control characters in the words (a newline, an ESC) become spaces, and words that are
    all blank count as no reason.
    **Wrong looks like:** a bare `approval denied for tool "bash"` after a typed reason, so the model
@@ -1167,7 +1167,7 @@ nvim --server "$S" --remote-expr \
 ```
 
 **N must be `<= b:lain_approval_rows`.** The buffer holds two lines past the last answerable row —
-a blank and the `-- y approve, n deny` hint — and `call_index` is rows-shaped, so a driver who
+a blank and the `-- answers: ...` footer — and `call_index` is rows-shaped, so a driver who
 counts lines rather than reading the row count and asks for one line too many gets
 `E684: List index out of range` rather than an answer. Read `b:lain_approval_rows` first; it is
 the same count the runtime's keymaps are inert outside.
@@ -1425,10 +1425,9 @@ What is worth checking:
     `plan (PLAN) ask (ASK): no layers active`. `checkout` and `auto` carry an empty lighter on
     purpose, so a launched chat's prompt shows neither: do not read their absence as missing support.
     `--approval ask` must show `ASK` from the first prompt, and `--approval bypass` `BYPASS`.
-  - **The approval key and `:LainMode` move the lighter at once.** Press Shift+Tab: `ASK` appears (or
+  - **The approval key moves the lighter at once.** Press Shift+Tab: `ASK` appears (or
     disappears) in the HUD within one refresh, in the input pane (even mid-run, with no prompt open) and, at a plain
-    chat's prompt, in its redrawn header, and the status feed's mode agrees. `:LainMode ask` redraws an idle header at once. `:LainMode bypass` in nvim shows `BYPASS`; `:LainMode nosuch` refuses
-    in the editor and changes nothing.
+    chat's prompt, in its redrawn header, and the status feed's mode agrees.
 
 ## 8 — Fold state on the approval and inbox rows
 
@@ -1477,8 +1476,8 @@ without a fixture.
 
    That is the good direction for round 8's F42 (the command is visible, not hidden behind a
    truncated summary) and it leaves F43's mechanism in place on the trailer, where the affordance
-   line renders with the `fold:` fillchar appended: `-- y approve, n deny  (:LainApprove /
-   :LainDeny)··`. Filed as round 9's F52. Drive this step as "what folds, and does it make sense
+   line renders with the `fold:` fillchar appended: `-- answers: y, y once, n [note],
+   hold [note]  (:LainAnswer <answer>)··`. Filed as round 9's F52. Drive this step as "what folds, and does it make sense
    that it folds", not as an assertion that the row is closed.
 3. Open one row (`<CR>`, or whatever gesture T9 wires): its `foldclosed` must flip to `-1` and the
    full command must now be on screen — check both eye (the pane) and RPC (`getbufline` between
@@ -1489,7 +1488,7 @@ without a fixture.
    but a render that re-applies `default_folds` on every poll, rather than only at install per
    `runtime/10_folds.lua`'s comment, would do exactly this).
 5. **The continuation-line case, named directly in the integration check:** with a row open, move
-   the cursor onto one of its *detail* lines (not the summary line) and answer it (`y`/`:LainApprove`
+   the cursor onto one of its *detail* lines (not the summary line) and answer it (`y`/`:LainAnswer y`
    per §5, whatever T9 lands). It must resolve the same call the summary line names, not refuse for
    "nothing on that row" and not silently answer the neighbouring row. `submit_approval`'s existing
    guard (`vim.api.nvim_buf_get_name(buf)`) is a buffer check, not a row check — verify a continuation

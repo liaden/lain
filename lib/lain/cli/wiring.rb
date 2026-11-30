@@ -969,7 +969,7 @@ module Lain
                  supervisor:, middleware: @command_surface.middleware, attended: @human.answers_at_terminal?,
                  commands: @command_surface.commands, remote: remote_surface,
                  secret_surface: secret_surface(backend), goal_driver:, input:,
-                 echo_input: human_input.pane?, notes:, mode_switch: @switchboard.mode_switch,
+                 echo_input: human_input.pane?, notes:,
                  idle: idle_compaction(agent:, backend:), notices: attention.notices, heard:,
                  registration: @registration)
       end

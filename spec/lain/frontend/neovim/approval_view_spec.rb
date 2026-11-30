@@ -61,15 +61,20 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
   let(:rpc) { ApprovalViewSpecSupport::SpyRpc.new }
   let(:view) { described_class.new(rpc:) }
 
-  def unconfined_hint(call = "it")
-    "-- y runs #{call} unconfined, with network; n deny  (:LainApprove / :LainDeny / :LainHold [note])"
-  end
-
   def effect(name = "bash", input = { "command" => "pwd" }, id = "tu_1")
     ApprovalViewSpecSupport::Effect.new(name, input, id)
   end
 
   def decisions = journal_records(journal_io, "approval_decision")
+
+  # A call whose row says nothing about what y does, so a row stays the one line these examples count.
+  def quiet(path = "a.rb", id = "tu_1") = effect("write", { "path" => path }, id)
+
+  # One item's whole text, unwrapped: its summary is cut at the fold width, its body is not.
+  def full_row(post = rpc.last)
+    rows = post[:lines].first(post[:rows])
+    rows.one? ? rows.first : rows.drop(1).map { _1.delete_prefix(described_class::INDENT) }.join
+  end
 
   # A real queue with real gated fibers parked in it. The block runs with every
   # pending admitted and the view already rendered, and with await: true the result
@@ -136,28 +141,28 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
 
     it "shows the time left on the window, read from the pending's own clock" do
       now = 1000.0
-      gated(timeout: 300, clock: -> { now }) do |queue|
+      gated(timeout: 300, clock: -> { now }, calls: [quiet]) do |queue|
         now = 1060.0
         described_class.new(rpc: later).sweep(queue)
       end
 
-      expect(later.last[:lines].first).to include("4:00 left")
+      expect(full_row(later.last)).to include("4:00 left")
     end
 
     it "names when the call fires, from the injected wall clock" do
       now = 1000.0
       start = Time.new(2026, 10, 8, 13, 15, 0, "+00:00")
-      gated(timeout: 300, clock: -> { now }, wall: -> { start + (now - 1000.0) }) do |queue|
+      gated(timeout: 300, clock: -> { now }, wall: -> { start + (now - 1000.0) }, calls: [quiet]) do |queue|
         now = 1060.0
         described_class.new(rpc: later).sweep(queue)
       end
 
-      expect(later.last[:lines].first).to include("4:00 left, auto-denies at 13:20:00")
+      expect(full_row(later.last)).to include("4:00 left, auto-denies at 13:20:00")
     end
 
     # Scenario: the prompts say what silence does
     it "says the row postpones at its deadline when the project leaves silence unset" do
-      gated(timeout: 300, silence: Lain::Approval::Silence.from(Lain::Config.empty)) { |_queue| nil }
+      gated(timeout: 300, silence: Lain::Approval::Silence.from(Lain::Config.empty), calls: [quiet]) { |_queue| nil }
 
       expect(rpc.last[:lines].first).to match(/  \d:\d\d left, postpones at \d\d:\d\d:\d\d\z/)
       expect(rpc.last[:lines].first).not_to include("denies")
@@ -207,8 +212,46 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     end
   end
 
-  it "says in its hint that a denial can carry a reason" do
-    expect(described_class::HINT).to eq("-- y approve, n deny  (:LainApprove / :LainDeny / :LainHold [note])")
+  describe "the footer" do
+    def footer_after(*calls, **options)
+      gated(calls:, **options) { |_queue| nil }
+      rpc.last[:lines].last
+    end
+
+    it "names every answer word and :LainAnswer" do
+      expect(described_class::FOOTER).to include("y", "y once", "n [note]", "hold [note]", ":LainAnswer")
+    end
+
+    it "is the same line for a bash call, an edit and two calls at once" do
+      footers = [
+        footer_after(effect),
+        footer_after(effect("edit_file", { "path" => "a.rb" })),
+        footer_after(effect, effect("bash", { "command" => "ls" }, "tu_2"))
+      ]
+
+      expect(footers).to all(eq(described_class::FOOTER))
+    end
+
+    it "does not change with the containment a call would run under, or with what it reads" do
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      able = Lain::Confine::Sandbox::Containment::ABLE
+      cases = [[able, nil], [able, secret], [able.with(ports: [443], unmasks: %w[a.env]), secret],
+               [Lain::Confine::Sandbox::Containment::OFF, secret],
+               [Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap"), secret]]
+      footers = cases.map do |containment, held|
+        Sync do |task|
+          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment:)
+          context = held && Struct.new(:identity, :disclosure, :parsed_command)
+                                  .new(Lain::Requester.main, held, Lain::Shell::Parse.new.call("pwd"))
+          asking = task.async { queue.adjudicate(effect, context) }
+          spun_until { queue.count == 1 }
+          view.sweep(queue)
+          rpc.last[:lines].last.tap { asking.stop }
+        end
+      end
+
+      expect(footers).to all(eq(described_class::FOOTER))
+    end
   end
 
   describe "a call that reads secrets" do
@@ -235,19 +278,8 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
     end
 
-    it "says in its hint that y runs a call that reads secrets contained, and how to choose network or secrets" do
-      parked_secret { nil }
-
-      expect(rpc.last[:lines].last)
-        .to eq("-- y runs a call that reads secrets contained, without network, where files lain masks read as " \
-               "empty or as a decoy; network runs it unconfined, with network; secrets runs a call that reads " \
-               "secrets cut off from the network, where the project holds no file lain masks, and gates any file it " \
-               "writes that holds a secret; n deny  " \
-               "(:LainApprove network / :LainApprove secrets / :LainApprove / :LainDeny / :LainHold [note])")
-    end
-
-    it "approves with secrets on :LainApprove secrets, never with network" do
-      chosen = parked_secret { view.decide(1, "approve secrets", generation:) }
+    it "approves with secrets on the secrets answer, never with network" do
+      chosen = parked_secret { view.decide(1, "secrets", generation:) }
 
       expect(chosen).to have_attributes(approved?: true, unmasked?: true, network?: false)
     end
@@ -263,167 +295,176 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
     end
 
-    context "when the rows would lift masks from the project's files" do
-      let(:containment) do
-        Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[a.env b.env c.env d.env e.env f.env g.env])
-      end
-
-      it "masks a token in a file name in its hint, as the rows mask the call" do
-        token = "ghp_#{"Q" * 36}"
-        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: ["config/#{token}.key"])
-        masking = ->(text, _context) { Lain::Sensitivity::TextMask.text(text, secrets: [token]) }
-        hint = Sync do
-          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: named, mask: masking)
-          asking = Async { parked_ask(queue, "pwd", 0, secret) }
-          spun_until { queue.count == 1 }
-          view.sweep(queue)
-          rpc.last[:lines].last
-        ensure
-          asking&.stop
-        end
-
-        expect(hint).to include("masks lifted from <redacted").and(satisfy { !_1.include?(token) })
-      end
-
-      # Two rows parked from 2 roots, each listing its own files, under a mask that knows a different value
-      # for each row's context.
-      def hint_over_roots(listing, mask: Lain::Approval::Parked::Queue::UNMASKED)
-        deferred = Lain::Confine::Sandbox::Containment::Deferred.new(unmasks: listing) do
-          Lain::Confine::Sandbox::Containment::ABLE
-        end
-        Sync do
-          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: deferred, mask:)
-          asking = %w[/srv/a /srv/b].each_with_index.map { |root, index| Async { parked_in(queue, root, index) } }
-          spun_until { queue.count == 2 }
-          view.sweep(queue)
-          rpc.last[:lines].last
-        ensure
-          asking&.each(&:stop)
-        end
-      end
-
-      def parked_in(queue, root, index)
-        context = Struct.new(:identity, :disclosure, :parsed_command, :worker_env)
-                        .new(Lain::Requester.main, secret, Lain::Shell::Parse.new.call("pwd"),
-                             Lain::WorkerEnv.new(cwd: root, env: {}, checkout: root))
-        queue.adjudicate(effect("bash", { "command" => "pwd" }, "tu_#{index + 1}"), context)
-      end
-
-      it "names every row's files in its one hint" do
-        hint = hint_over_roots(->(root) { ["#{File.basename(root)}.env"] })
-
-        expect(hint).to include("masks lifted from a.env and b.env, and gates")
-      end
-
-      it "masks the hint's file list with each row's own mask" do
-        tokens = { "/srv/a" => "ghp_#{"A" * 36}", "/srv/b" => "ghp_#{"B" * 36}" }
-        masking = lambda do |text, context|
-          Lain::Sensitivity::TextMask.text(text, secrets: [tokens.fetch(context.worker_env.checkout)])
-        end
-
-        hint = hint_over_roots(->(root) { ["#{tokens.fetch(root)}.key"] }, mask: masking)
-
-        expect(hint).to include("masks lifted from <redacted")
-        expect(tokens.values.select { hint.include?(_1) }).to be_empty
-      end
-
-      it "names the first 5 in its hint, then how many more" do
-        parked_secret { nil }
-
-        expect(rpc.last[:lines].last).to include("masks lifted from a.env, b.env, c.env, d.env, e.env and 2 more,")
-      end
-    end
-
-    it "says what a plain y runs a bash call under when no parked call reads secrets" do
-      parked_secret(disclosure: Lain::Approval::Disclosure::NONE) { nil }
-
-      expect(rpc.last[:lines].last).to eq(unconfined_hint)
-    end
-
-    it "adds what a plain y runs a bash call under when other parked rows read secrets" do
-      Sync do |task|
-        queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment:)
-        asking = [["pwd", secret], ["ls", Lain::Approval::Disclosure::NONE]].each_with_index.map do |(command, held), i|
-          task.async { parked_ask(queue, command, i, held) }
-        end
-        spun_until { queue.count == 2 }
-        view.sweep(queue)
-
-        expect(rpc.last[:lines].last).to include("secrets runs a call that reads secrets cut off from the network")
-          .and end_with("; y runs any other bash call unconfined, with network; n deny  " \
-                        "(:LainApprove network / :LainApprove secrets / :LainApprove / :LainDeny / :LainHold [note])")
-      ensure
-        asking&.each(&:stop)
-      end
-    end
-
-    it "keeps the plain hint when the parked call is not a bash call" do
-      Sync do |task|
-        queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment:)
-        context = Struct.new(:identity, :disclosure).new(Lain::Requester.main, Lain::Approval::Disclosure::NONE)
-        asking = task.async { queue.adjudicate(effect("edit_file", { "path" => "a.rb" }, "tu_1"), context) }
-        spun_until { queue.count == 1 }
-        view.sweep(queue)
-
-        expect(rpc.last[:lines].last).to eq(described_class::HINT)
-      ensure
-        asking&.stop
-      end
-    end
-
-    it "approves with network on :LainApprove network, and plainly on a note asking for it" do
-      chosen = ["approve network", "approve: network please"].map do |verdict|
+    it "approves with network on the network answer, and plainly on a note asking for it" do
+      chosen = ["network", "approve: network please"].map do |verdict|
         parked_secret { view.decide(1, verdict, generation:) }
       end
 
       expect(chosen.map { [_1.approved?, _1.network?] }).to eq([[true, true], [true, false]])
     end
 
-    context "when a workspace session could grant the call a build tool's ports" do
-      let(:containment) do
-        netting = Struct.new(:nothing) { def supports?(_layer) = true }.new
-        Lain::Confine::Sandbox.new(root: "/srv/project", home: "/home/h", masks: Struct.new(:masks).new([]),
-                                   probe: netting, fence: "/srv/lain-fence", journal:, workspace: true).containment
+    # The footer is one static line, so what a y does to THIS call has to be on its row, in the terminal prompt's
+    # own words.
+    describe "the row states what the answers do to its call" do
+      def row_text = full_row
+
+      def parked_pendings(specs)
+        Sync do |task|
+          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment:)
+          asking = specs.each_with_index.map { |(command, held), i| task.async { parked_ask(queue, command, i, held) } }
+          spun_until { queue.count == specs.size }
+          view.sweep(queue)
+          queue.to_a.tap { yield _1 }
+        ensure
+          asking&.each(&:stop)
+        end
       end
 
-      it "names the ports in its hint rather than saying the call has no network" do
-        parked_secret(commands: ["cargo fetch .env"]) { nil }
+      def terminal_choice(pending) = Lain::Frontend::ApprovalPolicy.prompt(pending)
 
-        expect(rpc.last[:lines].last).to include("TCP ports 443")
-        expect(rpc.last[:lines].last).not_to include("without network")
+      it "says on a bash call that reads no secrets that a plain y runs it unconfined, as the terminal does" do
+        parked_pendings([["pwd", Lain::Approval::Disclosure::NONE]]) do |(pending)|
+          expect(row_text).to include("y runs it unconfined, with network")
+          expect(terminal_choice(pending)).to include("y runs it unconfined, with network")
+        end
       end
 
-      it "names the ports of any row, though the first parked earns none" do
-        parked_secret(commands: ["git fetch", "cargo fetch .env"]) { nil }
+      it "says on a call that reads secrets what y, network and secrets do, as the terminal does" do
+        parked_pendings([["pwd", secret]]) do |(pending)|
+          expect(row_text).to include(pending.choice_face)
+          expect(terminal_choice(pending)).to include(pending.choice_face)
+          expect(row_text).to include("y runs it contained, without network", "network runs it unconfined")
+        end
+      end
 
-        expect(rpc.last[:lines].last).to include("TCP ports 443")
-        expect(rpc.last[:lines].last).not_to include("without network")
+      it "names the ports a build tool may reach" do
+        ported = Lain::Confine::Sandbox::Containment::ABLE.with(ports: [443])
+        Sync do |task|
+          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: ported)
+          asking = task.async { parked_ask(queue, "pwd", 0, secret) }
+          spun_until { queue.one? }
+          view.sweep(queue)
+
+          expect(row_text).to include("TCP ports 443").and include(queue.first.choice_face)
+        ensure
+          asking&.stop
+        end
+      end
+
+      it "names the files a secrets answer would unmask" do
+        unmasking = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[a.env b.env])
+        Sync do |task|
+          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: unmasking)
+          asking = task.async { parked_ask(queue, "pwd", 0, secret) }
+          spun_until { queue.one? }
+          view.sweep(queue)
+
+          expect(row_text).to include("lain's masks lifted from a.env and b.env")
+        ensure
+          asking&.stop
+        end
+      end
+
+      it "keeps a masked token in a file name masked, in the row as in the terminal" do
+        token = "ghp_#{"Q" * 36}"
+        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: ["config/#{token}.key"])
+        masking = ->(text, _context) { Lain::Sensitivity::TextMask.text(text, secrets: [token]) }
+        Sync do |task|
+          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: named, mask: masking)
+          asking = task.async { parked_ask(queue, "pwd", 0, secret) }
+          spun_until { queue.one? }
+          view.sweep(queue)
+
+          expect(row_text).to include("masks lifted from").and(satisfy { !_1.include?(token) })
+        ensure
+          asking&.stop
+        end
+      end
+
+      it "keeps the choice on screen when the call is long enough to be cut" do
+        long = "echo #{"x" * 300}"
+        parked_pendings([[long, Lain::Approval::Disclosure::NONE]]) do
+          expect(rpc.last[:lines].first).to include("y runs it unconfined, with network")
+        end
+      end
+
+      # What a closed row shows is its first line, and a y on the second of two rows must not approve a command the
+      # human could not tell from the first.
+      def heads = rpc.last[:lines].first(rpc.last[:rows]).reject { _1.start_with?(described_class::INDENT) }
+
+      it "tells two calls that read secrets apart on their first 80 columns" do
+        parked_pendings([["cat .env", secret], ["rm -rf .env", secret]]) do
+          expect(heads.map { _1[0, 80] }.uniq.size).to eq(2)
+          expect(heads.first).to include("cat .env")
+          expect(heads.last).to include("rm -rf .env")
+        end
+      end
+
+      it "keeps the command and what y does in the first 110 columns behind an 80-character reason" do
+        noted = Lain::Approval::Escalation::Noted.new(nil, "r" * 80)
+        Sync do |task|
+          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5)
+          asking = task.async { queue.adjudicate(effect("bash", { "command" => "ls -la" }), noted) }
+          spun_until { queue.one? }
+          view.sweep(queue)
+
+          expect(heads.first[0, 110]).to include("ls -la", "y runs it unconfined")
+          expect(full_row).to include("r" * 80, "y runs it unconfined, with network")
+        ensure
+          asking&.stop
+        end
+      end
+
+      it "clips the call after masking and never inside a placeholder" do
+        token = "ghp_#{"Q" * 36}"
+        masking = ->(text, _context) { Lain::Sensitivity::TextMask.text(text, secrets: [token]) }
+        Sync do |task|
+          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, mask: masking)
+          asking = task.async { queue.adjudicate(effect("bash", { "command" => "#{"x" * 30}#{token}" }), nil) }
+          spun_until { queue.one? }
+          view.sweep(queue)
+
+          expect(heads.first).not_to include(token)
+          expect(heads.first.scan("<").size).to eq(heads.first.scan(">").size)
+          expect(full_row).to include("<redacted")
+        ensure
+          asking&.stop
+        end
+      end
+
+      it "says each row's own facts when a plain bash call and a call that reads secrets are parked together" do
+        parked_pendings([["pwd", secret], ["ls", Lain::Approval::Disclosure::NONE]]) do |(reading, plain)|
+          text = rpc.last[:lines]
+          expect(text.grep(/\Aagent  .*holds 1 sensitive region/).first).to include("y runs it contained")
+          expect(text.grep(/\Aagent  .*ls/).first).to include("y runs it unconfined, with network")
+          expect([reading.choice_face, plain.containment.choice]).to all(be_a(String))
+        end
       end
     end
 
     context "when lain cannot contain it" do
       let(:containment) { Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap") }
 
-      it "says on the row why, and in its hint that y will not run it" do
+      it "says on the row why, and once, beside that y will not run it" do
         parked_secret { nil }
 
-        expect(rpc.last[:lines].join("\n")).to include("lain cannot contain it here (the box lacks bwrap)")
-        expect(rpc.last[:lines].last)
-          .to eq("-- y will not run a call that reads secrets; network runs it unconfined, with network; n deny  " \
-                 "(:LainApprove network / :LainApprove / :LainDeny / :LainHold [note])")
+        body = full_row
+
+        expect(body.scan("lain cannot contain it here").size).to eq(1)
+        expect(body).to include("y will not run it; network runs it unconfined")
       end
     end
 
     context "when confinement is off" do
       let(:containment) { Lain::Confine::Sandbox::Containment::OFF }
 
-      it "says on the row that it runs unconfined, and keeps the plain hint" do
+      it "says on the row that it runs unconfined" do
         parked_secret { nil }
 
         # A wrapped row continues on an indented line, so the lines are joined back unindented.
-        expect(rpc.last[:lines].map(&:strip).join)
-          .to include("it will run unconfined, with network, because confinement is off")
-        expect(rpc.last[:lines].last).to eq(described_class::HINT)
+        body = full_row
+
+        expect(body.scan("it will run unconfined, with network, because confinement is off").size).to eq(1)
       end
     end
   end
@@ -482,16 +523,11 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect(decisions.first).to include("verdict" => "deny", "reason" => "Not this file")
     end
 
-    it "approves with the words after approve as the note" do
-      sent = nil
-      result = gated(await: true) do |queue|
-        allow(queue.first).to(receive(:decide).and_wrap_original { |m, v, **kw| (sent ||= v) && m.call(v, **kw) })
-        view.decide(1, "approve looks fine", generation:)
-      end
+    it "reads a verdict through the one parser, so an approve note needs the separator the terminal needs" do
+      result = gated(await: true) { |_queue| view.decide(1, "approve looks fine", generation:) }
 
-      expect(result[:verdicts]).to eq([true])
-      expect(result[:outcome].pending.verdict_face).to eq("approved")
-      expect(sent).to eq(Lain::Approval::Verdict::Approve.new(note: "looks fine"))
+      expect(result[:outcome]).not_to be_decided
+      expect(result[:outcome].report).to include("not a verdict")
     end
 
     it "reads the verdict word in capitals" do
@@ -517,14 +553,26 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect(sent).to eq(Lain::Approval::Verdict::Approve.new(note: "looks fine"))
     end
 
-    it "reads once as the note of a plain approval, since this view offers no once answer" do
+    it "reads y once as ApprovalPolicy.read does, and decides the call with scope once" do
       sent = nil
+      line = "y once"
+      expected = nil
       result = gated(await: true) do |queue|
+        expected = Lain::Frontend::ApprovalPolicy.read(line, **Lain::Frontend::ApprovalPolicy.offered(queue.first))
         allow(queue.first).to(receive(:decide).and_wrap_original { |m, v, **kw| (sent ||= v) && m.call(v, **kw) })
-        view.decide(1, "approve once", generation:)
+        view.decide(1, line, generation:)
       end
 
-      expect([result[:verdicts], sent]).to eq([[true], Lain::Approval::Verdict::Approve.new(note: "once")])
+      expect([result[:verdicts], sent]).to eq([[true], expected])
+      expect(sent).to be_once
+    end
+
+    it "refuses a mode word as an unreadable reply, applying nothing and leaving the call parked" do
+      result = gated(await: true) { |_queue| view.decide(1, "mode auto", generation:) }
+
+      expect(result[:outcome]).not_to be_decided
+      expect(result[:outcome].report).to include("not a verdict")
+      expect(decisions.map { |record| record.fetch("surface") }).to eq([Lain::Approval::Parked::Queue::TIMEOUT_SURFACE])
     end
 
     it "postpones with the words after hold, and the agent is told so" do
@@ -544,6 +592,46 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect(decisions.map { |record| record.fetch("surface") }).to eq([Lain::Approval::Parked::Queue::TIMEOUT_SURFACE])
     end
 
+    it "reads through the one parser, so wait is no hold and the call stays parked" do
+      result = gated(await: true) { |_queue| view.decide(1, "wait a bit", generation:) }
+
+      expect(result[:outcome]).not_to be_decided
+      expect(result[:outcome].report).to include("not a verdict")
+      expect(decisions.map { |record| record.fetch("surface") }).to eq([Lain::Approval::Parked::Queue::TIMEOUT_SURFACE])
+    end
+
+    it "echoes a pasted credential in no refusal" do
+      token = "ghp_#{"Q" * 36}"
+      report = gated { |_queue| view.decide(1, token, generation:) }[:outcome].report
+
+      expect(report).not_to include(token)
+      expect(report).to include("withheld")
+    end
+
+    it "keeps the refusal of a long unreadable line inside the message area" do
+      report = gated { |_queue| view.decide(1, "y looks fine #{"z" * 400}", generation:) }[:outcome].report
+
+      expect("lain: #{report}".length).to be <= 80
+    end
+
+    it "names network and secrets in the remedy only on a row that offers them" do
+      plain = gated { |_queue| view.decide(1, "y looks fine", generation:) }[:outcome].report
+      offering = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      reading = Sync do |task|
+        queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: Lain::Confine::Sandbox::Containment::ABLE)
+        context = Struct.new(:identity, :disclosure, :parsed_command)
+                        .new(Lain::Requester.main, offering, Lain::Shell::Parse.new.call("pwd"))
+        asking = task.async { queue.adjudicate(effect, context) }
+        spun_until { queue.one? }
+        view.sweep(queue)
+        view.decide(1, "y looks fine", generation:).report.tap { asking.stop }
+      end
+
+      expect(plain).not_to include("network")
+      expect(reading).to include("network", "secrets")
+      expect("lain: #{plain}".length).to be <= 80
+    end
+
     it "signs its decision with its own surface, so a transcript never reads it as the terminal's" do
       gated { |_queue| view.decide(1, "approve", generation:) }
 
@@ -560,13 +648,13 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     end
 
     it "answers the row the cursor is on, not the first one" do
-      result = gated(await: true, calls: [effect("bash", { "command" => "one" }, "tu_1"),
-                                          effect("write", { "path" => "two" }, "tu_2")]) do |_queue|
+      result = gated(await: true, calls: [quiet("one"),
+                                          quiet("two", "tu_2")]) do |_queue|
         view.decide(2, "approve", generation:)
       end
 
       expect(result[:verdicts][1]).to be(true)
-      expect(decisions.first).to include("tool" => "write", "verdict" => "approve",
+      expect(decisions.first).to include("tool_use_id" => "tu_2", "verdict" => "approve",
                                          "surface" => described_class::SURFACE)
     end
   end
@@ -653,7 +741,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     end
 
     it "drops the expired row from the next rendering rather than leaving it answerable" do
-      gated(timeout: 0.05) do |queue|
+      gated(timeout: 0.05, calls: [quiet]) do |queue|
         expect(rpc.last[:rows]).to eq(1)
         spun_until { queue.none? }
         view.sweep(queue)
@@ -672,7 +760,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
 
       Sync do |task|
         queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 30)
-        parked = task.async { queue.call(effect, nil) }
+        parked = task.async { queue.call(quiet, nil) }
         watcher = task.async { unpolled.watch(queue) }
         task.with_timeout(10) do
           spun_until { rpc.last && rpc.last[:rows] == 1 }
@@ -737,15 +825,15 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       result = gated(await: true) { |_queue| view.decide(1, "maybe", generation:) }
 
       expect(result[:outcome]).not_to be_decided
-      expect(result[:outcome].report).to include("approve", "deny", '"maybe"')
+      expect(result[:outcome].report).to include("y once", "hold", '"maybe"')
       expect(result[:verdicts]).to eq([false])
       expect(decisions.map { |record| record.fetch("surface") })
         .to eq([Lain::Approval::Parked::Queue::TIMEOUT_SURFACE])
     end
 
     it "resolves an OLD rendering's row to the call that rendering drew, never to its neighbour" do
-      result = gated(await: true, calls: [effect("bash", { "command" => "one" }, "tu_1"),
-                                          effect("write", { "path" => "two" }, "tu_2")]) do |queue|
+      result = gated(await: true, calls: [quiet("one"),
+                                          quiet("two", "tu_2")]) do |queue|
         stale = generation
         queue.first.approve(surface: "elsewhere")
         view.sweep(queue)
@@ -756,7 +844,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       # gesture changes nothing -- it does NOT deny the survivor that moved up
       # into that row.
       expect(result[:outcome]).not_to be_decided
-      expect(decisions.map { |record| record.fetch("tool") }).to eq(%w[bash write])
+      expect(decisions.map { |record| record.fetch("tool_use_id") }).to eq(%w[tu_1 tu_2])
       expect(decisions.first.fetch("surface")).to eq("elsewhere")
       expect(decisions.last.fetch("surface")).to eq(Lain::Approval::Parked::Queue::TIMEOUT_SURFACE)
     end
@@ -771,7 +859,20 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     it "shows the tool and its input the way the terminal prompt does" do
       gated(timeout: window) { |_queue| nil }
 
-      expect(rpc.last[:lines].first).to include("bash", { "command" => "pwd" }.inspect)
+      expect(rpc.last[:lines].first).to include("bash", "pwd")
+      expect(full_row).to include("bash", { "command" => "pwd" }.inspect)
+    end
+
+    it "draws a command that is not valid text, each bad byte written out, without raising" do
+      gated(timeout: window, calls: [effect("bash", { "command" => "ls \xFF\xFEx" })]) { |_queue| nil }
+
+      expect(rpc.last[:lines].first).to include('bash "ls \xFF\xFEx"')
+    end
+
+    it "draws a path that is not valid text, each bad byte written out, without raising" do
+      gated(timeout: window, calls: [effect("write_file", { "path" => "a\xFF.rb", "content" => "x" })]) { |_queue| nil }
+
+      expect(rpc.last[:lines].first).to include('write_file "a\xFF.rb"')
     end
 
     it "names the directory a relative path lands in" do
@@ -780,7 +881,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
         Dir.chdir(File.realpath(root)) do
           gated(timeout: window, calls: [effect("bash", { "command" => "mkdir downloads" })]) { |_queue| nil }
 
-          expect(rpc.last[:lines].first).to include(%(in #{Dir.pwd.inspect}))
+          expect(full_row).to include(%(in #{Dir.pwd.inspect}))
         end
       end
     end
@@ -790,8 +891,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     # so two calls parked by two actors render two distinguishable rows.
     it "names who is asking, so a fleet's rows are separable" do
       gated(timeout: window,
-            calls: [effect("bash", { "command" => "one" }, "tu_1"),
-                    effect("bash", { "command" => "two" }, "tu_2")],
+            calls: [quiet("one"), quiet("two", "tu_2")],
             requesters: %w[agent researcher]) { |_queue| nil }
 
       expect(rpc.last[:lines].first(2))
@@ -809,7 +909,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
 
       def row(requester: "researcher")
         gated(timeout: window, outstanding:, requesters: [requester]) { |_queue| nil }
-        rpc.last[:lines].first
+        full_row
       end
 
       it "warns on the row, in the terminal prompt's own words" do
@@ -833,9 +933,10 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
 
       it "leaves an ordinary row exactly as it was, bar the actor it now names" do
-        gated(timeout: window, requesters: %w[researcher]) { |_queue| nil }
+        gated(timeout: window, requesters: %w[researcher], calls: [quiet]) { |_queue| nil }
 
-        expect(rpc.last[:lines].first).to match(/\Aresearcher  bash\(.*  \d:\d\d left, auto-denies at \d\d:\d\d:\d\d\z/)
+        expect(rpc.last[:lines].first)
+          .to match(/\Aresearcher  write\(.*  \d:\d\d left, auto-denies at \d\d:\d\d:\d\d\z/)
       end
     end
 
@@ -852,7 +953,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
           view.sweep(queue)
           parked.stop
         end
-        rpc.last[:lines].first
+        full_row
       end
 
       it "says so on its row" do
@@ -862,7 +963,8 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       it "shows a path reason first and the deferral after it, only the path quoted" do
         both = Lain::Approval::Judged::Deferred.new(Lain::Approval::Escalation::Noted.new(nil, "cat is /x/"))
 
-        expect(row_of(both)).to include('("cat is /x/"; the judge deferred this) bash(')
+        expect(row_of(both))
+          .to include('("cat is /x/"; the judge deferred this; y runs it unconfined, with network) bash(')
       end
 
       it "leaves a call parked at ask unmarked" do
@@ -881,11 +983,11 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
           view.sweep(queue)
           parked.stop
         end
-        rpc.last[:lines].first
+        full_row
       end
 
       it "says so on its row, inspected on one line" do
-        expect(row_of(noted)).to include('("cat is /x/\\e[2K\\nforged") bash(')
+        expect(row_of(noted)).to include('("cat is /x/\\e[2K\\nforged"; y runs it unconfined, with network) bash(')
       end
 
       it "names a skill child by its label on its row" do
@@ -900,11 +1002,11 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     end
 
     it "stamps how many leading lines are rows, so the editor's keys are inert on the rest" do
-      gated(timeout: window) { |_queue| nil }
+      gated(timeout: window, calls: [quiet]) { |_queue| nil }
 
       expect(rpc.last[:rows]).to eq(1)
       expect(rpc.last[:lines].size).to be > 1
-      expect(rpc.last[:lines].last).to include("LainApprove", "LainDeny")
+      expect(rpc.last[:lines].last).to eq(described_class::FOOTER)
     end
 
     it "OBSERVES the queue and never drains it, so the terminal surface still sees the pending" do
@@ -959,8 +1061,8 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     # rendering the editor ends up showing is the `#prime` examples' claim.
     it "gives two renderings two stamps even when one is attempted mid-post" do
       primer = nil
-      gated(timeout: 0.4, calls: [effect("bash", { "command" => "one" }, "tu_1"),
-                                  effect("write", { "path" => "two" }, "tu_2")]) do |queue|
+      gated(timeout: 0.4, calls: [quiet("one"),
+                                  quiet("two", "tu_2")]) do |queue|
         queue.first.approve(surface: "elsewhere")
         rpc.interleave = lambda do
           primer = Thread.new { view.prime }
@@ -1045,7 +1147,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     it "leaves a self-sufficient line behind when the item is collapsed onto its summary" do
       gated(timeout: window, calls: [long_call("tu_1")]) { |_queue| nil }
 
-      expect(item_at(1).first).to start_with("agent  ").and include("bash(")
+      expect(item_at(1).first).to start_with("agent  ").and include(%(bash "git log))
     end
 
     it "counts answerable LINES in the stamp, so the keys are inert only past the list" do
@@ -1053,7 +1155,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
 
       expect(rpc.last[:rows]).to eq(item_starts.sum { |line| item_at(line).size })
       expect(rpc.last[:lines][rpc.last[:rows]]).to eq("")
-      expect(rpc.last[:lines].last).to include("LainApprove", "LainDeny")
+      expect(rpc.last[:lines].last).to eq(described_class::FOOTER)
     end
 
     # {Lain::Frontend::Neovim::ApprovalView::Rendering}'s own property, pinned
@@ -1140,7 +1242,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
 
       it "cuts inside the warning -- the arrangement the rest of this block is about" do
-        expect(cut_item.first).to end_with(described_class::ELISION)
+        expect(cut_item.first).to include("4 regions in")
         expect(cut_item.first).not_to include("outstanding")
       end
 
@@ -1159,7 +1261,6 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
         whole = reassembled(item.drop(1))
 
         expect(whole).to include(outstanding.preamble).and include("bash(")
-        expect(whole).to start_with(item.first.delete_suffix(described_class::ELISION))
       end
 
       it "puts none of the regions' bytes in the editor, however it wrapped them" do
@@ -1235,7 +1336,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       report = refusal_for { |_queue| view.decide(1, "maybe", generation:) }
 
       expect(width_of(report)).to be <= bar
-      expect(report).to include('"maybe"', "approve, deny or hold")
+      expect(report).to include('"maybe"', "y, y once, n or hold")
     end
 
     it "keeps the lost-the-race refusal inside the message area, longest surface name and all" do
@@ -1405,12 +1506,12 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       screen
     end
 
-    # The hint line is the rendering's LAST, and the at-rest projection's is
+    # The footer is the rendering's LAST, and the at-rest projection's is
     # not -- so waiting on it waits for the sweep rather than for the prime,
     # which lands first and would otherwise satisfy a line-count wait.
     def read_screen(handle, commands)
       worker = Thread.new { park_and_sweep(handle, commands) }
-      waited_for { buffer_lines.last == unconfined_hint(commands.one? ? "it" : "a bash call") }
+      waited_for { buffer_lines.last == described_class::FOOTER }
       probed = block_given? ? yield : {}
       { lines: buffer_lines, folds: fold_state }.merge(probed)
     ensure
@@ -1422,7 +1523,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       Sync do |task|
         queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 60)
         parked = commands.each_with_index.map do |command, index|
-          task.async { queue.call(effect("bash", { "command" => command }, "tu_#{index}"), nil) }
+          task.async { queue.call(effect("write", { "command" => command }, "tu_#{index}"), nil) }
         end
         task.with_timeout(20) { swept(handle, queue, commands.size) }
       ensure
@@ -1473,7 +1574,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     # Both readings, either side of the queue emptying: the block is the
     # example's own chance to act on the editor while a call is still parked.
     def observed_windows
-      waited_for { buffer_lines.last == unconfined_hint }
+      waited_for { buffer_lines.last == described_class::FOOTER }
       parked = windows_showing
       taken = yield
       @empty.push(:now)
@@ -1485,7 +1586,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     def park_answer_and_sweep(handle)
       Sync do |task|
         queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 60)
-        parked = task.async { queue.call(effect("bash", { "command" => long_command }, "tu_1"), nil) }
+        parked = task.async { queue.call(effect("write", { "command" => long_command }, "tu_1"), nil) }
         task.with_timeout(20) { emptied(handle, queue) }
       ensure
         parked&.stop
@@ -1631,7 +1732,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
 
     # lain://approval is a FORM, not a log: the call a human is being
     # asked about is the FIRST record, and the at-rest re-open used to land on
-    # the LAST line -- the key hints -- leaving the pending call folded behind
+    # the LAST line -- the footer -- leaving the pending call folded behind
     # a summary cut at {ApprovalView::WIDTH}. A command longer than the summary
     # was then in the buffer and on no screen.
     it "shows the parked call in full at rest, with none of it folded away" do
@@ -1644,13 +1745,13 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     end
 
     # The other half of that, and the reason the trailer must still be its OWN
-    # record (`05_records.lua`'s measurement): the hints get a fold of their
+    # record (`05_records.lua`'s measurement): the footer gets a fold of its
     # own, so they can neither steal the at-rest open nor swallow the item
     # above them into a fold that opens with them.
-    it "leaves the key hints in a fold of their own rather than letting them take the list's" do
+    it "leaves the footer in a fold of its own rather than letting them take the list's" do
       screen = rendered_fold_state
 
-      expect(screen[:lines].last).to eq(unconfined_hint)
+      expect(screen[:lines].last).to eq(described_class::FOOTER)
       expect(screen[:folds].last).to eq(screen[:lines].size)
       expect(screen[:folds].first).to eq(-1)
     end
@@ -1660,7 +1761,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     # empty string renders as a full-width bar of dots -- a line the human
     # reads as damage. Measured through `foldtextresult()` rather than by
     # reading the buffer, because the buffer line is blank in both worlds.
-    it "renders the blank line above the hints as blank, not as a bar of fold fill" do
+    it "renders the blank line above the footer as blank, not as a bar of fold fill" do
       screen = rendered_fold_state { { blank: fold_display(buffer_lines.index("") + 1) } }
       blank = screen[:lines].index("") + 1
 
@@ -1669,17 +1770,17 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect(screen[:blank]["text"].length).to be >= screen[:blank]["width"]
     end
 
-    # The general statement, scenario 1. The key-hint line's own
+    # The general statement, scenario 1. The footer's own
     # one-line fold is the blank trailer's defect with the special case
     # removed: non-blank text, still with nothing left over for nvim to fill,
     # so it wore a trail of fold fillchars before this fix padded every
     # closed fold rather than only the blank one.
-    it "pads the key-hint line's closed fold to the window width, with no fill trailing it" do
-      screen = rendered_fold_state { { hint: fold_display(buffer_lines.size) } }
+    it "pads the footer's closed fold to the window width, with no fill trailing it" do
+      screen = rendered_fold_state { { footer: fold_display(buffer_lines.size) } }
 
-      expect(screen[:lines].last).to eq(unconfined_hint)
-      expect(screen[:hint]["text"]).to start_with(unconfined_hint)
-      expect(screen[:hint]["text"].length).to be >= screen[:hint]["width"]
+      expect(screen[:lines].last).to eq(described_class::FOOTER)
+      expect(screen[:footer]["text"]).to start_with(described_class::FOOTER)
+      expect(screen[:footer]["text"].length).to be >= screen[:footer]["width"]
     end
 
     # Scenario 2. The `span > 1` branch appends "  (+N lines)" to the
@@ -1790,57 +1891,6 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
           expect(parked.wait).to be(false)
         end
       end
-    end
-  end
-
-  describe "setting the approval mode from the editor" do
-    let(:mode_switch) do
-      FlipOnlyModeSwitch.new(Lain::Mode::Switch.new(Lain::Mode.new(approval: :ask), journal:))
-    end
-    let(:moded) { described_class.new(rpc:).tap { |bound| bound.bind_mode_switch(mode_switch) } }
-
-    def flips = journal_records(journal_io, "mode_switch")
-
-    it "sets auto and journals the flip with the nvim surface" do
-      outcome = moded.decide(0, "mode auto", generation: 0)
-
-      expect(outcome).to be_decided
-      expect(mode_switch.current.approval.name).to eq(:auto)
-      expect(flips.last).to include("from_approval" => "ask", "to_approval" => "auto", "surface" => "nvim")
-    end
-
-    it "accepts bypass by name" do
-      moded.decide(0, "mode bypass", generation: 0)
-
-      expect(mode_switch.current.approval.name).to eq(:bypass)
-    end
-
-    it "keeps the scope and layers where they were" do
-      before = mode_switch.current
-
-      moded.decide(0, "mode auto", generation: 0)
-
-      expect(mode_switch.current).to eq(before.with(approval: :auto))
-    end
-
-    it "refuses a wrong value in words naming every level, and changes nothing" do
-      outcome = moded.decide(0, "mode yes", generation: 0)
-
-      expect(outcome).not_to be_decided
-      expect(outcome.report).to include("ask", "auto", "bypass")
-      expect(mode_switch.current.approval.name).to eq(:ask)
-      expect(flips).to be_empty
-    end
-
-    it "refuses a mode with no value" do
-      expect(moded.decide(0, "mode", generation: 0)).not_to be_decided
-    end
-
-    it "refuses when no mode switch was wired" do
-      outcome = described_class.new(rpc:).decide(0, "mode auto", generation: 0)
-
-      expect(outcome).not_to be_decided
-      expect(outcome.report).to eq(described_class::NO_MODE_SWITCH)
     end
   end
 end
