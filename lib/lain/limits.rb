@@ -16,10 +16,13 @@ module Lain
       end
     end
 
+    # The bus names ride in the parent env, so it passes whole; a secret-shaped name in it or in `env` does not.
+    CAPTURE = ->(env, *argv) { Open3.capture2e(env.merge(Exec::SecretNames.unset(ENV.to_h.merge(env))), *argv) }
+
     # Probes the user bus once; an unset runtime dir fails loudly in systemd-run, so it is not run.
     #
     # @return [Scope, None]
-    def self.detect(env: ENV, runner: Open3.method(:capture2e))
+    def self.detect(env: ENV, runner: CAPTURE)
       return None if env["XDG_RUNTIME_DIR"].to_s.empty?
 
       _out, status = runner.call(env.to_h, "systemd-run", "--user", "--scope", "true")

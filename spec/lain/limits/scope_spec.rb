@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "open3"
+require "tmpdir"
 
 RSpec.describe Lain::Limits::Scope do
   let(:parent_env) do
@@ -109,6 +110,19 @@ RSpec.describe Lain::Limits::Scope do
 
     it "reports nothing unsupported when every property exists" do
       expect(described_class.new(cpu_weight: 50, memory_max: "1G").unsupported(env: parent_env)).to eq([])
+    end
+  end
+
+  it "starts systemd-run without a secret-shaped name, and with HOME and PATH" do
+    Dir.mktmpdir("scope-stub") do |dir|
+      names = stub_printing_names("systemd-run", dir)
+
+      with_env("LAIN_PLANTED_API_KEY" => "x") do
+        described_class.new(cpu_weight: 50).unsupported(env: { "PATH" => "#{dir}:#{ENV.fetch("PATH")}" })
+      end
+
+      expect(File.read(names).split).to include("HOME", "PATH")
+      expect(File.read(names).split).not_to include("LAIN_PLANTED_API_KEY")
     end
   end
 end

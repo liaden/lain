@@ -444,4 +444,15 @@ RSpec.describe Lain::Confine::Probe do
       expect(probe.abi).to eq(9)
     end
   end
+
+  describe "the default runner" do
+    it "starts its child without a secret-shaped name, and with HOME and PATH" do
+      out = with_env("LAIN_PLANTED_API_KEY" => "x") do
+        probe.send(:run, [RbConfig.ruby, "-e", "print ENV.keys.join(' ')"]).first.split
+      end
+
+      expect(out).to include("HOME", "PATH")
+      expect(out).not_to include("LAIN_PLANTED_API_KEY")
+    end
+  end
 end

@@ -24,7 +24,7 @@ module Lain
       # @param slice [String] a dashed name nests under its prefixes
       # @param runner [#call] runs an argv under an env and answers `[output, status]`
       def initialize(cpu_weight: nil, memory_max: nil, tasks_max: nil, io_weight: nil, slice: "lain.slice",
-                     runner: Open3.method(:capture2e))
+                     runner: Limits::CAPTURE)
         @requested = { cpu_weight:, memory_max:, tasks_max:, io_weight: }.compact.freeze
         @slice = slice
         @runner = runner

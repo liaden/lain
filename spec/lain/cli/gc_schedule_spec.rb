@@ -132,4 +132,16 @@ RSpec.describe Lain::CLI::GcSchedule do
 
     expect(waiter.value).to be_success
   end
+
+  it "hands the gc the whole environment, because it evaluates the project's config, which may read it" do
+    Dir.mktmpdir("lain-gc-env") do |dir|
+      out = File.join(dir, "names")
+
+      with_env("LAIN_PLANTED_API_KEY" => "x") do
+        described_class::SPAWN.call([RbConfig.ruby, "-e", "print ENV.keys.join(' ')"], in: File::NULL, out:, err: File::NULL).value
+      end
+
+      expect(File.read(out).split).to include("LAIN_PLANTED_API_KEY", "HOME", "PATH")
+    end
+  end
 end

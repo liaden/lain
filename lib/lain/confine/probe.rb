@@ -206,7 +206,7 @@ module Lain
       end
 
       def run(argv)
-        out, status = Open3.capture2e(*argv)
+        out, status = Open3.capture2e(Exec::SecretNames.unset, *argv)
         [out, status.success?]
       end
 

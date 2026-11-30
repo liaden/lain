@@ -29,10 +29,13 @@ module Lain
 
       PROBED = Concurrent::Map.new
 
+      # bwrap and `true` need no secret, so the probe child loses every secret-shaped name.
+      CAPTURE = ->(*argv) { Open3.capture2e(Exec::SecretNames.unset, *argv) }
+
       # @param env [#fetch, #to_h] the process env, where bwrap is looked for and the toolchain names are read
       # @param runner [#call] takes an argv, returns [output, Process::Status]
       # @return [HostBox, EnvOnly] probes once per bwrap and runner: one start costs about 14 ms
-      def self.detect(env: ENV, runner: Open3.method(:capture2e))
+      def self.detect(env: ENV, runner: CAPTURE)
         path = env.fetch("PATH", "")
         bwrap = Shell::Path.find("bwrap", path:)
         return EnvOnly unless bwrap

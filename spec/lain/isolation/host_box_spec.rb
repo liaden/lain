@@ -38,6 +38,15 @@ RSpec.describe Lain::Isolation::HostBox do
                    Lain::Telemetry::CapabilityDegraded, /absolute-path reads and network are not blocked/])
     end
 
+    it "probes the real bwrap without a secret-shaped name, and with HOME and PATH" do
+      names = stub_printing_names("bwrap", File.join(@dir, "bin"))
+
+      with_env("LAIN_PLANTED_API_KEY" => "x") { described_class.detect(env: { "PATH" => File.join(@dir, "bin") }) }
+
+      expect(File.read(names).split).to include("HOME", "PATH")
+      expect(File.read(names).split).not_to include("LAIN_PLANTED_API_KEY")
+    end
+
     it "answers EnvOnly without starting anything when no bwrap is on PATH" do
       answer, calls = runner(userns: true)
 
@@ -759,6 +768,17 @@ RSpec.describe Lain::Isolation::HostBox do
 
         expect(out).to match(/rc=0$/)
       end
+    end
+  end
+
+  describe "CAPTURE" do
+    it "starts the probe child without a secret-shaped name, and with HOME and PATH" do
+      names = with_env("LAIN_PLANTED_API_KEY" => "x") do
+        described_class::CAPTURE.call(RbConfig.ruby, "-e", "print ENV.keys.join(' ')").first.split
+      end
+
+      expect(names).to include("HOME", "PATH")
+      expect(names).not_to include("LAIN_PLANTED_API_KEY")
     end
   end
 end

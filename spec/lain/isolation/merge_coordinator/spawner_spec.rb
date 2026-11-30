@@ -112,4 +112,15 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Spawner do
 
     expect(File.read(seen).split("\n")).to eq([@dir, "true", "land", "drain", "--branch", "main"])
   end
+
+  it "hands the drainer the whole environment, because it evaluates the project's config, which may read it" do
+    out = File.join(@dir, "names")
+
+    with_env("LAIN_PLANTED_API_KEY" => "x") do
+      described_class::SPAWN.call([RbConfig.ruby, "-e", "print ENV.keys.join(' ')"], in: File::NULL, out:, err: File::NULL)
+      wait_until(timeout: 10, reason: "the child's output") { File.size?(out) }
+    end
+
+    expect(File.read(out).split).to include("LAIN_PLANTED_API_KEY", "HOME", "PATH")
+  end
 end
