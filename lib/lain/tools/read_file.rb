@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "active_support"
+require "active_support/number_helper"
+
 module Lain
   module Tools
     # Tier 1 (structured): reads one file's contents by path, whole or through
