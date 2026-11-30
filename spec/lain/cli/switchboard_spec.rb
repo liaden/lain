@@ -138,7 +138,7 @@ RSpec.describe Lain::CLI::Switchboard do
         asked = []
         board = switchboard(sensitivity: policy, approval: :auto, attended: false,
                             judge: judge_answering(:approve, asked), **masking)
-        log = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "git log" }, "tu_1")
+        log = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "git log" }, tool_use_id: "tu_1")
         Sync { board.policy_switch.call(log, Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))) }
         asked
       end
@@ -185,8 +185,8 @@ RSpec.describe Lain::CLI::Switchboard do
       board = switchboard(sensitivity: policy, approval: :auto, attended: false, classifiers:, masks:,
                           arms: Lain::CLI::Arms::DEFAULT,
                           judge: ->(place:, **) { told.push(place.facts.to_s).then { :approve } })
-      script = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "python3 - <<'EOF'\n#{body}\nEOF" },
-                                                           "tu_1")
+      script = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "python3 - <<'EOF'\n#{body}\nEOF" },
+                                          tool_use_id: "tu_1")
 
       ruling = Sync { board.policy_switch.rule(script, Lain::Session.new(worker_env: env)) }
 
@@ -200,14 +200,14 @@ RSpec.describe Lain::CLI::Switchboard do
 
   def layout_run = Lain::Middleware::GuardTestLayout::Run.undeclared
 
-  def gated_call = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "ls" }, "tu_1")
+  def gated_call = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "ls" }, tool_use_id: "tu_1")
 
   def judge_answering(verdict, asked = []) = ->(tool:, **) { asked.push(tool).then { verdict } }
 
   # A write to a credential path, which a sensitivity policy keeps from any judge.
   def secret_write
-    Struct.new(:name, :input, :tool_use_id).new("write_file", { "path" => "/home/tester/.ssh/id_rsa", "content" => "" },
-                                                "tu_3")
+    Lain::Effect::ToolCall.new(name: "write_file", input: { "path" => "/home/tester/.ssh/id_rsa", "content" => "" },
+                               tool_use_id: "tu_3")
   end
 
   def home_policy
@@ -486,7 +486,7 @@ RSpec.describe Lain::CLI::Switchboard do
       board = switchboard(sensitivity: Lain::Sensitivity::Policy.new(
         sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: "/home/tester/p"), home: "/home/tester"
       ))
-      reads = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "cat ~/notes" }, "tu_1")
+      reads = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "cat ~/notes" }, tool_use_id: "tu_1")
 
       Sync do |task|
         asked = task.async { board.approvals.adjudicate(reads, nil) }
@@ -867,7 +867,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
       def ruled_in_lease(board, command)
         worker = Struct.new(:worker_env).new(Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease))
-        effect = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => command }, "tu_git")
+        effect = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => command }, tool_use_id: "tu_git")
         board.policy_switch.call(effect, worker)
       end
 
@@ -1017,7 +1017,7 @@ RSpec.describe Lain::CLI::Switchboard do
     it "is refused finally under ask, auto and bypass, naming the file, and parks nothing" do
       board = switchboard(sensitivity: policy, judge: judge_answering(:approve))
       session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @project, env: {}))
-      call = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "cat shadowlink" }, "tu_1")
+      call = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "cat shadowlink" }, tool_use_id: "tu_1")
 
       rulings = %i[ask auto bypass].map do |level|
         board.mode_switch.switch(mode(level), surface: "tty")
@@ -1620,7 +1620,7 @@ RSpec.describe Lain::CLI::Switchboard do
     conductor = instance_double(Lain::CLI::Conductor)
     prompt = switchboard.surface_kwargs(conductor:).fetch(:approval_prompt)
     pending = Lain::Approval::Parked::Queue::Pending.new(
-      effect: Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "ls" }, "tu_1"),
+      effect: Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "ls" }, tool_use_id: "tu_1"),
       identity: Lain::Requester.main, clock: -> { 0.0 }
     )
     allow(conductor).to receive(:read_reply).with(/bash/).and_return("y")
@@ -1806,14 +1806,17 @@ RSpec.describe Lain::CLI::Switchboard do
       Lain::Approval::Judge::Heard.new.tap { _1.remember(line) }
     end
 
-    def cat_readme(root) = gated_call.class.new("bash", { "command" => "cat README.md", "cwd" => root }, "tu_1")
+    def cat_readme(root)
+      gated_call.with(name: "bash", input: { "command" => "cat README.md", "cwd" => root }, tool_use_id: "tu_1")
+    end
 
     # A system make over a Makefile nothing wrote this session: facts that bar nothing, so the judge is asked.
     def clean_make(root, home, **)
       File.write(File.join(root, "Makefile"), "test:\n\ttrue\n")
       stale = Struct.new(:root) { def fresh?(_path) = false }.new(root)
       board_in(root, home, resolver: Lain::Shell::Executable::Resolver.new(root:, fresh: stale), path: "/usr/bin", **)
-        .policy_switch.call(gated_call.class.new("bash", { "command" => "make test", "cwd" => root }, "tu_1"), nil)
+        .policy_switch.call(gated_call.with(name: "bash", input: { "command" => "make test", "cwd" => root },
+                                            tool_use_id: "tu_1"), nil)
     end
 
     def bar_on(tool_use_id)
@@ -1849,7 +1852,8 @@ RSpec.describe Lain::CLI::Switchboard do
                                      resolver: Lain::Shell::Executable::Resolver.new(root:, fresh: stale))
 
         board.policy_for(leased)
-             .call(gated_call.class.new("bash", { "command" => "make test", "cwd" => checkout }, "tu_2"), nil)
+             .call(gated_call.with(name: "bash", input: { "command" => "make test", "cwd" => checkout },
+                                   tool_use_id: "tu_2"), nil)
 
         expect(prompts.sole).to include("make -> /usr/bin/make [system]")
         expect(prompts.sole).not_to include("PATH has an entry inside the project")
@@ -1871,7 +1875,8 @@ RSpec.describe Lain::CLI::Switchboard do
       raising = Struct.new(:error) { def for(_env) = ->(_term) { raise error } }.new(RuntimeError.new("boom"))
       in_project do |root, home|
         board = board_in(root, home, judge_facts: "facts", resolver: raising)
-        other = gated_call.class.new("bash", { "command" => "cat NOTES.md", "cwd" => root }, "tu_2")
+        other = gated_call.with(name: "bash", input: { "command" => "cat NOTES.md", "cwd" => root },
+                                tool_use_id: "tu_2")
         faults = -> { journal_records(journal_io, "escalation_fault") }
 
         Sync do
@@ -2209,8 +2214,8 @@ RSpec.describe Lain::CLI::Switchboard do
         asked = []
         board(judge: judge_answering(:approve, asked))
         plan!(:auto)
-        write = Struct.new(:name, :input, :tool_use_id).new("write_file", { "path" => "a.rb", "content" => "" },
-                                                            "tu_2")
+        write = Lain::Effect::ToolCall.new(name: "write_file", input: { "path" => "a.rb", "content" => "" },
+                                           tool_use_id: "tu_2")
 
         expect(board.policy_switch.call(write, session)).to be(true)
         expect(asked).to eq(["write_file"])
@@ -2241,7 +2246,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
       it "approves a call that is no command under auto, as the checkout does" do
         plan!(:bypass)
-        read = Struct.new(:name, :input, :tool_use_id).new("read_file", { "path" => "a.rb" }, "tu_2")
+        read = Lain::Effect::ToolCall.new(name: "read_file", input: { "path" => "a.rb" }, tool_use_id: "tu_2")
 
         expect(board.policy_switch.call(read, session)).to be(true)
       end
@@ -2283,7 +2288,7 @@ RSpec.describe Lain::CLI::Switchboard do
         board(sensitivity: Lain::Sensitivity::Policy.new(
           sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: @home), home: "/home/tester"
         ))
-        call = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "cat shadowlink" }, "tu_1")
+        call = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "cat shadowlink" }, tool_use_id: "tu_1")
 
         rulings = %i[ask auto bypass].map do |level|
           plan!(level)
@@ -2303,7 +2308,8 @@ RSpec.describe Lain::CLI::Switchboard do
           sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: @home), home: "/home/tester", root: @home
         ), classifiers: Lain::CLI::Wiring::BoardBuild::Classifiers.new(home: "/home/tester", cwd: @home, root: @home))
         plan!(:ask)
-        call = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "grep -rn .netrc lib" }, "tu_1")
+        call = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "grep -rn .netrc lib" },
+                                          tool_use_id: "tu_1")
 
         pending_call = parked(->(_gated, context) { board.policy_switch.call(call, context) })
 

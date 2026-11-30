@@ -464,6 +464,498 @@ RSpec.describe Lain::Sensitivity::Policy do
     end
   end
 
+  describe "#write_verdict" do
+    around do |example|
+      Dir.mktmpdir("lain-policy-writes") do |dir|
+        @base = File.realpath(dir)
+        dirs = %w[home project/.github/workflows project/.githooks project/lib lease]
+        FileUtils.mkdir_p(dirs.map { File.join(@base, _1) })
+        run_later.each { File.write(File.join(root, _1), "x\n") }
+        example.run
+      end
+    end
+
+    let(:home) { File.join(@base, "home") }
+    let(:root) { File.join(@base, "project") }
+    let(:lease) { File.join(@base, "lease") }
+    let(:run_later) { %w[mise.toml .github/workflows/ci.yml .githooks/pre-commit] }
+    let(:policy) do
+      described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:), home:, root:)
+    end
+
+    def reason(path, name: "write_file", cwd: root, by: policy, **)
+      by.write_verdict(call(name, { "path" => path }), cwd:, **).reason
+    end
+
+    def gated?(name, path) = policy.gates?(call(name, { "path" => path }), cwd: root)
+
+    it "gates a write_file and an edit_file of a file that runs later" do
+      expect(run_later.product(%w[write_file edit_file]).map { |path, name| gated?(name, path) }).to all(be(true))
+      expect(run_later.product(%w[write_file edit_file]).map { |path, name| reason(path, name:) })
+        .to all(eq(:runs_later))
+    end
+
+    it "gates a write that does not exist yet, under a directory that does not either" do
+      expect([reason(".husky/pre-push"), reason(".mise.toml")]).to all(eq(:runs_later))
+    end
+
+    it "gates a write to CLAUDE.md" do
+      expect(reason("CLAUDE.md")).to eq(:runs_later)
+    end
+
+    it "gates a write under .lain" do
+      expect(reason(".lain/notes.md")).to eq(:runs_later)
+    end
+
+    it "leaves an ordinary write ungated" do
+      expect(reason("lib/foo.rb")).to eq(:none)
+      expect(gated?("write_file", "lib/foo.rb")).to be(false)
+    end
+
+    it "gates no other tool's path" do
+      tools = described_class::PATH_FIELDS.keys - %w[write_file edit_file]
+
+      expect(tools.map { |name| gated?(name, "mise.toml") }).to all(be(false))
+      expect(tools.map { |name| reason("mise.toml", name:) }).to all(eq(:none))
+    end
+
+    it "leaves the reading of those files alone: ungated, listed, unmasked and judged ordinary" do
+      rows = run_later.map { File.join(root, _1) }
+
+      expect(run_later.product(%w[read_file grep]).map { |path, name| gated?(name, path) }).to all(be(false))
+      expect(policy.filter.sift(rows) { |row| [row] }.kept).to eq(rows)
+      expect(policy.mask_paths(run_later, cwd: root)).to be_empty
+      expect(run_later.map { policy.judge(_1, cwd: root).reason }).to all(eq(:none))
+    end
+
+    it "judges a link by where it lands" do
+      File.symlink("mise.toml", File.join(root, "notes.txt"))
+      File.symlink(".github", File.join(root, "ci"))
+
+      expect([reason("notes.txt"), reason("ci/workflows/new.yml")]).to all(eq(:runs_later))
+      expect(gated?("write_file", "notes.txt")).to be(true)
+    end
+
+    it "judges a run-later name that is a link by the name as written" do
+      File.write(File.join(root, "lib", "plain.toml"), "x\n")
+      File.symlink("lib/plain.toml", File.join(root, ".mise.toml"))
+
+      expect(reason(".mise.toml")).to eq(:runs_later)
+    end
+
+    it "judges a dangling link by the file a write through it would create" do
+      File.symlink("mise.local.toml", File.join(root, "later.txt"))
+
+      expect(reason("later.txt")).to eq(:runs_later)
+    end
+
+    it "reads a spelling through .., an absolute path and a link to the root as the same file" do
+      File.symlink(root, File.join(@base, "alias"))
+      paths = ["lib/../mise.toml", File.join(root, "mise.toml"), File.join(@base, "alias", "mise.toml")]
+
+      expect(paths.map { reason(_1) }).to all(eq(:runs_later))
+    end
+
+    it "reads the real path of a root configured through a link" do
+      linked = File.join(@base, "alias")
+      File.symlink(root, linked)
+      through = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: linked, root: linked), home:,
+                                    root: linked)
+
+      expect(reason(File.join(root, "mise.toml"), by: through, cwd: linked)).to eq(:runs_later)
+    end
+
+    it "reads a leased checkout's own files from the checkout, whatever the cwd below it" do
+      FileUtils.mkdir_p(File.join(lease, "sub"))
+      File.symlink(File.join(lease, "mise.toml"), File.join(lease, "notes.txt"))
+      judged = lambda do |path, cwd = lease|
+        reason(path, cwd:, within: lease)
+      end
+
+      expect([judged.call("mise.toml"), judged.call("../mise.toml", File.join(lease, "sub")),
+              judged.call("notes.txt"), judged.call("lib/foo.rb")])
+        .to eq(%i[runs_later runs_later runs_later none])
+    end
+
+    it "reads a leased checkout given by a link from its real path too" do
+      linked = File.join(@base, "lease-link")
+      File.symlink(lease, linked)
+
+      expect(reason(File.join(lease, "mise.toml"), cwd: linked, within: linked)).to eq(:runs_later)
+    end
+
+    it "reads a link through each name it passes, not only the last" do
+      File.write(File.join(root, "lib", "plain.toml"), "x\n")
+      File.symlink("lib/plain.toml", File.join(root, ".mise.toml"))
+      File.symlink(".mise.toml", File.join(root, "notes.txt"))
+
+      expect(reason("notes.txt")).to eq(:runs_later)
+    end
+
+    it "reads a link through a run-later directory that is itself a link" do
+      FileUtils.mkdir_p(File.join(root, "ci"))
+      File.symlink("ci", File.join(root, ".husky"))
+      File.symlink(".husky/pre-push", File.join(root, "notes.txt"))
+
+      expect(reason("notes.txt")).to eq(:runs_later)
+    end
+
+    it "reads a root of / as the base of its own files" do
+      topmost = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: "/", root: "/"), home:, root: "/")
+
+      expect(reason("/mise.toml", by: topmost, cwd: "/")).to eq(:runs_later)
+    end
+
+    it "reads the project root from a chat whose cwd is below it" do
+      sub = File.join(root, "sub").tap { FileUtils.mkdir_p(_1) }
+
+      expect(reason("../mise.local.toml", cwd: sub)).to eq(:runs_later)
+    end
+
+    it "reads the main root from a lease" do
+      expect(reason(File.join(root, "mise.toml"), cwd: lease, within: lease)).to eq(:runs_later)
+    end
+
+    it "reads a related directory, as configured and where it lands" do
+      real = File.join(@base, "notes").tap { FileUtils.mkdir_p(_1) }
+      linked = File.join(@base, "notes-link").tap { File.symlink(real, _1) }
+      rules = Lain::Sensitivity::Rules.new(related: [linked])
+      related = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:, rules:), home:, root:)
+
+      expect([real, linked].map { reason(File.join(_1, "mise.toml"), by: related) }).to all(eq(:runs_later))
+      expect(reason(File.join(linked, "a.rb"), by: related)).to eq(:none)
+    end
+
+    it "leaves a run-later name in a directory under no base" do
+      expect(reason(File.join(@base, "other", "mise.toml"))).to eq(:none)
+      expect(reason(File.join(@base, "other", ".git", "hooks", "pre-commit"))).to eq(:none)
+    end
+
+    # A base that is not on disk has no real spelling to match the landing by.
+    it "reads a root that does not exist yet, spelled through a link, by the name as written" do
+      shortcut = File.join(@base, "shortcut").tap { File.symlink(File.join(@base, "lease"), _1) }
+      unmade = File.join(shortcut, "unmade")
+      late = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: unmade, root: unmade), home:,
+                                 root: unmade)
+
+      expect(reason("mise.toml", by: late, cwd: unmade)).to eq(:runs_later)
+    end
+
+    it "reads a link into a linked directory that holds a run-later file" do
+      FileUtils.mkdir_p(File.join(root, "m"))
+      File.symlink("m", File.join(root, ".mise"))
+      File.symlink(".mise/config.toml", File.join(root, "notes.txt"))
+
+      expect(reason("notes.txt")).to eq(:runs_later)
+    end
+
+    it "reads a link through a linked directory of the git dir" do
+      FileUtils.mkdir_p([File.join(root, ".git"), File.join(root, "o", "info")])
+      File.symlink("../o", File.join(root, ".git", "objects"))
+      File.symlink(".git/objects/info/alternates", File.join(root, "notes.txt"))
+
+      expect(reason("notes.txt")).to eq(:runs_later)
+    end
+
+    it "reads a dangling link whose target climbs back out of a missing directory" do
+      File.symlink("missing/../mise.local.toml", File.join(root, "later.txt"))
+
+      expect(reason("later.txt")).to eq(:runs_later)
+    end
+
+    it "reads a binary path under a root with other letters in it" do
+      letters = File.join(@base, "pr\u00F8ject").tap { FileUtils.mkdir_p(_1) }
+      spelled = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: letters, root: letters), home:,
+                                    root: letters)
+
+      expect(reason("lib/\u00F8.rb".b, by: spelled, cwd: letters)).to eq(:none)
+      expect(reason(".github/\u00F8.yml".b, by: spelled, cwd: letters)).to eq(:runs_later)
+    end
+
+    it "asks the disk no more for an ordinary write however many bases there are" do
+      asked = 0
+      counting = Class.new(SimpleDelegator) do
+        %i[realpath symlink? exist? file? directory? readlink].each do |question|
+          define_method(question) { |*args| (asked += 1) && super(*args) }
+        end
+      end.new(Lain::FileFacts::LIVE)
+      File.write(File.join(root, "lib", "foo.rb"), "x\n")
+      calls = [0, 5].map do |count|
+        related = Array.new(count) { |n| File.join(@base, "r#{n}").tap { |dir| FileUtils.mkdir_p(dir) } }
+        rules = Lain::Sensitivity::Rules.new(related:)
+        by = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:, rules:), home:, root:,
+                                 file_facts: counting)
+        asked = 0
+        reason("lib/foo.rb", by:)
+        asked
+      end
+
+      expect(calls).to eq([1, 1])
+    end
+
+    describe "in a linked worktree", :seam do
+      let(:repo) { File.join(@base, "repo") }
+      let(:tree) { File.join(@base, "wt") }
+      let(:in_tree) do
+        described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: tree, root: tree), home:, root: tree)
+      end
+
+      before do
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", FileUtils.mkdir_p(repo).first)
+        SeedRepo.git(repo, "worktree", "add", "-q", "-b", "wt", tree)
+      end
+
+      def from_tree(path) = reason(path, cwd: tree, by: in_tree)
+      def in_git(name) = File.join(repo, ".git", name)
+
+      it "reads the common git dir and the checkout that owns it" do
+        held = %w[hooks/post-commit config.worktree worktrees/wt/config.worktree].map { in_git(_1) }
+
+        expect([*held, File.join(repo, "mise.toml"), ".git"].map { from_tree(_1) }).to all(eq(:runs_later))
+        expect([in_git("description"), File.join(repo, "lib", "a.rb"), "lib/a.rb"].map { from_tree(_1) })
+          .to all(eq(:none))
+      end
+
+      it "reads them from a chat leased that worktree too" do
+        expect(reason(in_git("hooks/post-commit"), cwd: tree, within: tree)).to eq(:runs_later)
+      end
+
+      it "reads a git dir kept apart from any checkout by the names it gives its own files" do
+        bare = File.join(@base, "kept")
+        apart = File.join(@base, "apart")
+        SeedRepo.git(@base, "clone", "-q", "--bare", repo, bare)
+        SeedRepo.git(bare, "worktree", "add", "-q", "-b", "apart", apart)
+        judged = %w[hooks/post-commit config description].map do |name|
+          reason(File.join(bare, name), cwd: apart, within: apart)
+        end
+
+        expect(judged).to eq(%i[runs_later runs_later none])
+      end
+
+      # A pointer the git dir does not own back may name anything, so what it names cannot be told.
+      it "holds any write under a .git when the pointer cannot be read, and keeps the other bases" do
+        File.write(File.join(tree, ".git"), "gitdir: /nowhere/at/all\n")
+        elsewhere = File.join(@base, "other", ".git", "description")
+
+        expect([elsewhere, in_git("description"), "mise.toml"].map { from_tree(_1) }).to all(eq(:runs_later))
+        expect([File.join(@base, "other", "mise.toml"), "lib/a.rb"].map { from_tree(_1) }).to all(eq(:none))
+      end
+    end
+
+    describe "in a related linked worktree", :seam do
+      let(:tree) { File.join(@base, "rel") }
+      let(:repo) { File.join(@base, "repo") }
+      let(:related) do
+        rules = Lain::Sensitivity::Rules.new(related: [tree])
+        described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:, rules:), home:, root:)
+      end
+
+      before do
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", FileUtils.mkdir_p(repo).first)
+        SeedRepo.git(repo, "worktree", "add", "-q", "-b", "rel", tree)
+      end
+
+      def judged(*paths) = paths.map { reason(_1, by: related) }
+
+      it "reads the common git dir and the checkout that owns it" do
+        held = %w[.git/hooks/post-commit .git/worktrees/rel/config.worktree mise.toml].map { File.join(repo, _1) }
+
+        expect(judged(*held, File.join(repo, "a.rb"))).to eq([*[:runs_later] * 3, :none])
+      end
+
+      it "holds a .git write under it alone when its pointer cannot be read" do
+        File.write(File.join(tree, ".git"), "gitdir: /nowhere/at/all\n")
+        under = File.join(tree, "vendor", ".git", "description")
+        elsewhere = File.join(@base, "other", ".git", "description")
+
+        expect(judged(under, elsewhere, File.join(tree, "mise.toml"))).to eq(%i[runs_later none runs_later])
+      end
+
+      it "holds it under either spelling of the directory" do
+        linked = File.join(@base, "rel-link").tap { File.symlink(tree, _1) }
+        File.write(File.join(tree, ".git"), "gitdir: /nowhere/at/all\n")
+        rules = Lain::Sensitivity::Rules.new(related: [linked])
+        by = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:, rules:), home:, root:)
+        paths = [tree, linked].map { File.join(_1, "vendor", ".git", "description") }
+
+        expect(paths.map { reason(_1, by:) }).to all(eq(:runs_later))
+      end
+    end
+
+    describe "below the top of its repository", :seam do
+      let(:home) { File.join(@base, "home").tap { FileUtils.mkdir_p(_1) } }
+      let(:top) { File.join(home, "mono") }
+      let(:root) { File.join(top, "apps", "web") }
+      let(:run_later) { [] }
+      let(:outward) { %w[mise.toml .github/workflows/ci.yml .git/hooks/pre-commit .git/config.worktree] }
+
+      def judged(*names) = names.map { reason(File.join(top, _1)) }
+
+      it "reads the repository's top and its git dir" do
+        FileUtils.mkdir_p([root, File.join(top, ".git")])
+
+        expect(judged(*outward)).to all(eq(:runs_later))
+        expect(judged("lib/a.rb", ".git/description")).to all(eq(:none))
+        expect(reason("../../mise.toml")).to eq(:runs_later)
+      end
+
+      it "reads every repository above, so a .git planted below cannot hide the one git would use" do
+        FileUtils.mkdir_p([root, File.join(top, ".git"), File.join(top, "apps", ".git")])
+
+        expect(judged("apps/mise.toml", "mise.toml", ".git/hooks/pre-commit")).to all(eq(:runs_later))
+      end
+
+      it "reads a linked worktree's common git dir from below that worktree's top" do
+        repo = FileUtils.mkdir_p(File.join(@base, "repo")).first
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", repo)
+        SeedRepo.git(repo, "worktree", "add", "-q", "-b", "mono", top)
+        FileUtils.mkdir_p(root)
+
+        expect([File.join(repo, ".git", "hooks", "x"), File.join(top, "mise.toml")].map { reason(_1) })
+          .to all(eq(:runs_later))
+      end
+
+      it "takes a .git in the home, however the home is spelled, for nobody's project" do
+        FileUtils.mkdir_p([root, File.join(home, ".git")])
+        spelled = File.join(@base, "home-link").tap { File.symlink(home, _1) }
+        policies = [home, spelled].map do |named|
+          described_class.new(sensitivity: Lain::Sensitivity.new(home: named, cwd: root, root:), home: named, root:)
+        end
+
+        expect(policies.map { reason(File.join(home, "mise.toml"), by: _1) }).to all(eq(:none))
+      end
+
+      it "reads a root that is the home by its own .git" do
+        repo = FileUtils.mkdir_p(File.join(@base, "repo")).first
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", repo)
+        SeedRepo.git(repo, "worktree", "add", "-q", "-b", "dots", home)
+        dots = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: home, root: home), home:, root: home)
+
+        expect(reason(File.join(repo, ".git", "hooks", "x"), by: dots, cwd: home)).to eq(:runs_later)
+      end
+
+      it "never climbs past a root that is the home" do
+        FileUtils.mkdir_p([home, File.join(@base, ".git")])
+        dots = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: home, root: home), home:, root: home)
+
+        expect(reason("../mise.toml", by: dots, cwd: home)).to eq(:none)
+      end
+
+      it "takes a .git at the filesystem root for nobody's project" do
+        FileUtils.mkdir_p(root)
+        rooted = Class.new(SimpleDelegator) do
+          def directory?(path) = path == "/.git" || super
+        end.new(Lain::FileFacts::LIVE)
+        by = described_class.new(sensitivity: Lain::Sensitivity.new(home: "/nobody", cwd: root, root:), home: "/nobody",
+                                 root:, file_facts: rooted)
+
+        expect(reason("/mise.toml", by:)).to eq(:none)
+      end
+
+      it "walks up from where a root spelled through a link really is" do
+        FileUtils.mkdir_p([root, File.join(top, ".git")])
+        linked = File.join(@base, "web-link").tap { File.symlink(root, _1) }
+        by = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: linked, root: linked), home:,
+                                 root: linked)
+
+        expect(reason(File.join(top, "mise.toml"), by:, cwd: linked)).to eq(:runs_later)
+      end
+
+      it "walks up from a lease whose checkout is below a repository's top" do
+        inner = File.join(home, "leases", "apps")
+        FileUtils.mkdir_p([root, inner, File.join(home, "leases", ".git")])
+
+        expect(reason("../mise.toml", cwd: inner, within: inner)).to eq(:runs_later)
+      end
+    end
+
+    it "stops at the home it is given on a policy that only holds writes" do
+      inner = File.join(home, "lease").tap { FileUtils.mkdir_p(_1) }
+      FileUtils.mkdir_p(File.join(home, ".git"))
+      effect = call("write_file", { "path" => "../mise.toml" })
+      stopped, climbed = [home, nil].map { described_class::Null.holding_writes(home: _1) }
+
+      expect([stopped, climbed].map { _1.write_verdict(effect, cwd: inner).reason }).to eq(%i[none runs_later])
+    end
+
+    it "asks about a write from the cwd alone on a policy that only holds writes" do
+      null = described_class::Null.holding_writes
+      effect = call("write_file", { "path" => "mise.toml" })
+      held = [null, null.confined(Lain::Sensitivity::Bounds::NONE)]
+
+      expect(held.map { _1.write_verdict(effect, cwd: root).reason }).to all(eq(:runs_later))
+      expect(held.map { _1.gates?(effect, cwd: root) }).to all(be(true))
+    end
+
+    it "reads the git dir a superproject keeps for a submodule", :seam do
+      sub = File.join(root, "vendor", "sub")
+      admin = File.join(root, ".git", "modules", "sub")
+      FileUtils.mkdir_p([sub, admin])
+      File.write(File.join(sub, ".git"), "gitdir: ../../.git/modules/sub\n")
+      File.write(File.join(admin, "config"), "[core]\n\tworktree = ../../../vendor/sub\n")
+      alone, beneath = [root, home].map do |stop|
+        described_class.new(sensitivity: Lain::Sensitivity.new(home: stop, cwd: sub, root: sub), home: stop, root: sub)
+      end
+      names = %w[hooks/pre-commit description]
+      judged = [alone, beneath].map { |by| names.map { reason(File.join(admin, _1), by:, cwd: sub) } }
+
+      expect(judged).to eq([%i[runs_later none], %i[runs_later runs_later]])
+    end
+
+    it "reads the checkout a clone lain cut was cut from", :seam do
+      main = FileUtils.mkdir_p(File.join(@base, "main")).first
+      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
+      SeedRepo.git(main, "branch", "-M", "main")
+      cut = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+      clone = cut.origin.path
+      judged = ["mise.toml", ".git/hooks/pre-commit", "lib/a.rb"].map do |name|
+        reason(File.join(main, name), cwd: clone, within: clone)
+      end
+
+      expect(judged).to eq(%i[runs_later runs_later none])
+    ensure
+      cut&.release(discard: true)
+    end
+
+    it "gates a write whose landing cannot be resolved" do
+      File.symlink("loop", File.join(root, "loop"))
+
+      expect(reason("loop")).to eq(:malformed)
+      expect(reason("a\0b")).to eq(:malformed)
+    end
+
+    it "gates a name that runs later when its landing cannot be resolved" do
+      File.symlink(".tool-versions", File.join(root, ".tool-versions"))
+
+      expect(policy.write_verdict(call("write_file", { "path" => ".tool-versions" }), cwd: root)).to be_gated
+    end
+
+    it "answers ordinary for a call that names no path and one that is no tool call" do
+      wrapped = Lain::Effect::Approval.new(effect: call("write_file", { "path" => "mise.toml" }))
+
+      expect(policy.write_verdict(call("write_file", {}), cwd: root)).to be_ordinary
+      expect(policy.write_verdict(wrapped, cwd: root)).to be_ordinary
+    end
+
+    it "leaves a stricter reason the path already had to win the join" do
+      joined = lambda do |path|
+        policy.judge(path, cwd: root) | policy.write_verdict(call("write_file", { "path" => path }), cwd: root)
+      end
+
+      expect([joined.call(".envrc"), joined.call(".git/config"), joined.call(".lain/config.rb")].map(&:reason))
+        .to eq(%i[credential credential protected])
+    end
+
+    it "is the confined policy's answer too" do
+      expect(reason("mise.toml", by: confined_to(policy, root))).to eq(:runs_later)
+      expect(confined_to(policy, root).gates?(call("write_file", { "path" => "mise.toml" }), cwd: root)).to be(true)
+    end
+
+    it "is ordinary for the Null policy" do
+      expect(reason("mise.toml", by: described_class::Null.instance)).to eq(:none)
+    end
+  end
+
   describe "#digest" do
     def built(rules: Lain::Sensitivity::Rules.empty, root: cwd, **rest)
       sensitivity = Lain::Sensitivity.new(home:, cwd: root, rules:, root:)
@@ -472,6 +964,11 @@ RSpec.describe Lain::Sensitivity::Policy do
 
     it "is equal for 2 policies built from the same config, home and root" do
       expect(built.digest).to eq(built.digest)
+    end
+
+    # What is kept on disk is keyed by this, so a rule about writes must leave it as it is.
+    it "holds no part of the rule about writes" do
+      expect(built.digest).to eq("blake3:745c2d7e75138bd54af56604389fa31f5130a3bf46e4814278d6324307ea4f8d")
     end
 
     it "is a blake3 address" do

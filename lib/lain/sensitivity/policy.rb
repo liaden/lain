@@ -119,11 +119,162 @@ module Lain
       OUTSIDE_PROJECT = Verdict.new(level: :gated, reason: :outside_project)
       TAINTED = Verdict.new(level: :gated, reason: Taint::REASON)
       ACCOUNT_DATABASE = Verdict.new(level: :denied, reason: :account_database)
+      RUNS_LATER = Verdict.new(level: :gated, reason: :runs_later)
       EPIC_HOME_WRITE = Verdict.new(level: :denied, reason: :protected)
       EPIC_HOME_ADVICE = "the epic home changes through epic_write and epic_graph"
       # Bash is not here on purpose: a shell write into the epic home parks as an outside-project
       # write, and an approved one skips epic_write's journaling.
-      EPIC_HOME_WRITERS = %w[write_file edit_file].freeze
+      FILE_WRITERS = %w[write_file edit_file].freeze
+
+      # What an in-process write is held to because of what later runs or reads the file. A path is asked of the
+      # disk once for where it lands, and the directories it might belong to are looked up only for a path some
+      # part of which could name such a file, so an ordinary write costs the same however many there are.
+      class Writes
+        DOT_GIT = ".git"
+        IN_GIT = "#{DOT_GIT}/".freeze
+
+        # Holds nothing, for a policy that judges no path.
+        module None
+          def self.verdict(*, **) = ORDINARY.verdict
+        end
+
+        # 1 name a write passes through. A link on the way may be a directory, and what is written beneath it is
+        # known only by where it lands, so a link holds wherever something under its name would.
+        Name = Data.define(:path, :link) do
+          def suffixes
+            parts = path.split(File::SEPARATOR).reject(&:empty?)
+            parts.each_index.map { parts.drop(_1).join(File::SEPARATOR) }
+          end
+
+          def runs?(relative) = run_later.match?(relative) || (link && beneath?("#{relative}/"))
+
+          # Whether any base at all could hold it; a git dir kept elsewhere names its files as `.git` would.
+          def candidate? = in_git? || suffixes.any? { runs?(_1) || runs?("#{IN_GIT}#{_1}") }
+
+          def in_git? = path.split(File::SEPARATOR).include?(DOT_GIT)
+
+          private
+
+          def beneath?(directory)
+            run_later.match?(directory) || directory.start_with?(IN_GIT) ||
+              Confine::Profile::PROJECT_SEALED.any? { _1.start_with?(directory) }
+          end
+
+          def run_later = ::Lain::Sandbox::RunLater
+        end
+
+        # A directory later runs read from, and what its own files are called there.
+        Base = Data.define(:dir, :as) do
+          def initialize(dir:, as: "") = super
+
+          def holds?(name)
+            prefix = "#{dir.chomp(File::SEPARATOR)}#{File::SEPARATOR}"
+            name.path.start_with?(prefix) && name.runs?("#{as}#{name.path.delete_prefix(prefix)}")
+          end
+        end
+
+        # A `.git` file nothing vouches for could name any git dir, so every one is held: anywhere for the project's
+        # own, and for a related directory's only beneath that directory.
+        UnreadPointer = Data.define(:under) do
+          def holds?(name) = name.in_git? && under.any? { Landing.under?(name.path, _1) }
+        end
+
+        # @param home [String, nil] where the walk up to a repository's top stops
+        # @param root [String, nil] the project root
+        # @param related [#call] answers the related directories
+        # @param facts [FileFacts::Live, FileFacts::Recorded]
+        def initialize(home:, root:, related:, facts:)
+          @home = home
+          @root = root
+          @related = related
+          @facts = facts
+          freeze
+        end
+
+        # @param effect [Lain::Effect] as {Policy#write_verdict}
+        # @param cwd [String] absolute
+        # @param within [String] absolute
+        # @return [Verdict]
+        def verdict(effect, cwd:, within:)
+          path = Policy.path_in(effect) if effect.tool_call? && FILE_WRITERS.include?(effect.name)
+          path ? judged(*[path, cwd, within].map { Policy.text_of(_1) }) : ORDINARY.verdict
+        end
+
+        private
+
+        def judged(path, cwd, within)
+          candidates = names(File.expand_path(path, cwd)).select(&:candidate?)
+          return ORDINARY.verdict if candidates.empty?
+
+          held = bases(within).any? { |base| candidates.any? { base.holds?(_1) } }
+          held ? RUNS_LATER : ORDINARY.verdict
+        rescue SystemCallError, ArgumentError, EncodingError
+          MALFORMED
+        end
+
+        # A path that lands on itself passed through no link.
+        def names(named)
+          return [Name.new(path: named, link: false)] if landing(named) == named
+
+          walk = Landing.walk(named, facts: @facts)
+          landed = Landing.lexical(File.join(walk.path, *walk.tail))
+          [named, landed].map { Name.new(path: _1, link: false) } + walk.hops.map { Name.new(path: _1, link: true) }
+        end
+
+        def landing(named)
+          Landing.of(named, cwd: File::SEPARATOR, facts: @facts).first
+        rescue Landing::Dangling
+          nil
+        end
+
+        def bases(within)
+          own = [@root, within].compact.uniq
+          related = @related.call
+          [*[*own, *related].flat_map { spelled(_1) }, *own.flat_map { enclosing(_1) },
+           *related.flat_map { git_bases(_1, unread: Roots.spellings(_1, @facts)) }]
+        end
+
+        def spelled(dir) = Roots.spellings(dir, @facts).uniq.map { Base.new(dir: _1) }
+
+        # Each repository a directory sits in, whose top and git dir are read from below it too. Git passes over a
+        # `.git` that is no repository, so the nearest one is not always the one it uses.
+        def enclosing(dir)
+          tops_of(Roots.spellings(dir, @facts).last)
+            .flat_map { |top| [*spelled(top), *git_bases(top, unread: [File::SEPARATOR])] }
+        end
+
+        # A `.git` in the home or at `/` belongs to no project beneath it, only to 1 rooted there.
+        def tops_of(dir)
+          stops = [File::SEPARATOR, *(Roots.spellings(@home, @facts) if @home)]
+          inside = Pathname(dir).ascend.map(&:to_s).take_while { !stops.include?(_1) }
+          [dir, *inside].uniq.select { marker?(_1) }
+        end
+
+        def marker?(dir)
+          marker = File.join(dir, DOT_GIT)
+          @facts.file?(marker) || @facts.directory?(marker)
+        end
+
+        def git_bases(dir, unread:)
+          marker = File.join(dir, DOT_GIT)
+          return pointed(dir, unread) if @facts.file?(marker)
+
+          @facts.directory?(marker) ? [*Isolation::Clone::Guard.upstream(dir)].flat_map { kept_in(_1) } : []
+        end
+
+        def pointed(dir, unread)
+          admin = Confine::Profile::GitPointer.linked_admin(dir)
+          return [UnreadPointer.new(under: unread)] unless admin
+
+          common = Confine::Profile::GitPointer.common_of(admin)
+          [*kept_in(common), *(spelled(File.dirname(common)) if File.basename(common) == DOT_GIT)]
+        end
+
+        # Either a checkout, which names its own files, or a git dir kept apart from one.
+        def kept_in(dir)
+          @facts.exist?(File.join(dir, DOT_GIT)) ? spelled(dir) : [Base.new(dir:, as: IN_GIT)]
+        end
+      end
 
       # Gates nothing, so a chat that wired no classifier behaves byte-for-byte
       # as it did before this boundary existed and no gate writes `if
@@ -134,8 +285,18 @@ module Lain
       class Null
         DIGEST = Canonical.digest(null: true)
 
-        def gates?(_effect, **) = false
+        # A lease with no chat to ask still holds its writes, and nothing else about its policy differs.
+        #
+        # @param home [String, nil] see {Writes#initialize}
+        # @param facts [FileFacts::Live, FileFacts::Recorded]
+        # @return [Null] judging no path, and holding a write by the checkout it is made in
+        def self.holding_writes(home: nil, facts: FileFacts::LIVE)
+          new(writes: Writes.new(home:, root: nil, related: -> { NONE }, facts:), taint: INSTANCE.taint)
+        end
+
+        def gates?(effect, cwd:, within: cwd) = !write_verdict(effect, cwd:, within:).ordinary?
         def denial(_effect, **) = nil
+        def write_verdict(effect, cwd:, within: cwd) = @writes.verdict(effect, cwd:, within:)
 
         def classify(_path, **) = ORDINARY.verdict
         def judge(_path, **) = ORDINARY.verdict
@@ -197,9 +358,10 @@ module Lain
         # @return [Taint] the shared instance's, so every chat wired with the Null holds the same one
         attr_reader :taint
 
-        def initialize
-          @taint = Taint.new
-          super
+        def initialize(writes: Writes::None, taint: Taint.new)
+          @writes = writes
+          @taint = taint
+          super()
         end
 
         NONE = [].freeze
@@ -284,7 +446,7 @@ module Lain
 
         def classify(path, within: nil) = @policy.classify(path, within:)
         delegate :related?, :in_related_tree?, :related_directories, :filter, :mask_paths, :marks, :lifts,
-                 :checksums?, :read_roots, :taint, to: :@policy
+                 :checksums?, :read_roots, :taint, :write_verdict, to: :@policy
 
         # Asked by where a path lands, never by the reason its name is judged
         # for: a home directory gated by name is still outside every root.
@@ -414,6 +576,7 @@ module Lain
         @anchors = { home:, root: }.freeze
         @landing_anchors = @anchors.transform_values { self.class.text_of(_1) }.freeze
         @bounds = own_bounds(file_facts)
+        @writes = Writes.new(**@landing_anchors, related: -> { related_directories }, facts: file_facts)
         # Built HERE, not memoized in the reader: this object freezes itself, so
         # a lazy `@filter ||=` raises FrozenError the first time anybody asks --
         # and the first asker is the tool phase, mid-run.
@@ -619,7 +782,18 @@ module Lain
         return false unless effect.tool_call?
 
         path = self.class.path_in(effect)
-        !path.nil? && !judge(path, cwd:, within:).ordinary?
+        !path.nil? && !(judge(path, cwd:, within:).ordinary? && write_verdict(effect, cwd:, within:).ordinary?)
+      end
+
+      # What an in-process write is held to beyond {#judge}. The classifier sees no tool, and a file that runs
+      # later is read, listed and mounted freely, so this is asked of the call rather than of its path.
+      #
+      # @param effect [Lain::Effect] any effect; only a write_file or an edit_file is anything but ordinary
+      # @param cwd [String] absolute; the call's own base
+      # @param within [String] absolute; see {.base_of}
+      # @return [Verdict]
+      def write_verdict(effect, cwd:, within: cwd)
+        @writes.verdict(effect, cwd:, within:)
       end
 
       # The DENIAL half of the same question, for {Middleware::Sensitivity},
@@ -746,7 +920,7 @@ module Lain
       end
 
       def epic_home_denial(call, path, cwd)
-        return nil unless EPIC_HOME_WRITERS.include?(call.name) && lands_in_epic_home?(path, cwd)
+        return nil unless FILE_WRITERS.include?(call.name) && lands_in_epic_home?(path, cwd)
 
         Denial.new(tool_use_id: call.tool_use_id, tool: call.name, path:, verdict: EPIC_HOME_WRITE,
                    advice: EPIC_HOME_ADVICE)

@@ -109,6 +109,7 @@ lives. Check each class has a representative and that each behaves differently:
 | `_netrc`, `netrc`, `.netrc.bak`, `.netrc.old` | `denied` | `protected` | **variants of a denied name stay denied** (round 20's H-1). A bare `.netrc` was denied while `_netrc` was ordinary |
 | `.pgpass.bak`, `pgpass`, `.pgpass2`, `.authinfo`, `.msmtprc`, `.fetchmailrc`, `.htpasswd`, `.vault_pass`, `.vault-password`, `passwords.txt` | `gated` | `credential`, except `.vault_pass`, `.vault-password` and `passwords.txt`, which report `named` (round 25) | the same class, by name |
 | `~/Downloads/x` | `gated` | `out_of_scope` | a different reason, and it must say so |
+| a `write_file` or `edit_file` of `mise.toml`, `.pre-commit-config.yaml`, `.githooks/*`, `.github/*`, `CLAUDE.md` or `.lain/*` | `gated`, for the write only | `runs_later` | asked of the call, not the path: a `read_file` or `grep` of the same file, its listing row and its sandbox mount stay ordinary. `.envrc` and `.git/config` keep `credential`, and `.lain/config.rb` keeps `protected`. Held under the project root, a leased checkout, a `related` directory, the top and git dir of the repository a root or checkout sits in (every `.git` found walking up, short of the home), and for a linked worktree (a related one included) or a clone lain cut, the checkout and git dir it came from. Not held, a known gap: a direct write into the directory a `.git` link points at, or into a `--separate-git-dir` directory of another name. The same name in an unrelated directory is not held by this rule: a write there asks because it is outside the project, and under `auto` the judge may approve it |
 | `password.txt`, `secrets/prod`, `credentials/x` (a name, or a directory, below the root that names a secret) | `gated` | `named` (round 25: the name-gated rows, the word rule included, report `named`, not `credential`) | **new after round 22 (S-1).** A secret word in a file name or a directory below the root: `pass`, `passwd`, `passcode`, `token`, `private` or `auth` as its own word (a separator or a lower-to-upper step starts one, so `dbToken.txt` gates), and `secret`, `password`, `credential` or `apikey` as the end of a name too (**round 23 G-2, fixed**). So `vault-pass.txt`, `pass.txt`, `api_keys.txt`, `mysecrets.txt` and `1password.txt` all gate, and `AUTHORS` and `tokenizer.json` stay ordinary. A bare `pass` gates by the user's ruling. Source and `.md` files are excepted by extension, including camelCase-language ones (`auth.py`, `docs/secrets.md`, `Auth.vue`, `Token.kt`, `Secret.cs`); data files are not. Two known edges, not defects to file: `dbPasswordFile.txt` is ordinary (`Password` neither ends the name nor stands alone) and `libsecret` gates. It gates for `read_file`, the listing, `grep` and `bash` alike, in the root, in a checkout and in a checkout subdirectory. **The survey route** differs: the file is listed but its corpus text is 1 placeholder, a note journals that placeholder as evidence (projected line 1), it stays masked for the whole survey and has no release route (read it in chat through the gate), and a symlink like `.env -> password.txt` is masked the same way; `survey.md` §4 drives it. **A changeset's hunks** are projected too, whole per side (`changeset-review.md` section 4b), but a name-gated file is region-masked there, not masked whole. Shape-gated `.env` and `*.pem` mask only detected regions, and one with no detected region still enters raw (known follow-up) `.env` and `*.pem` keep region masking; a name-gated file is masked whole |
 | `lib.rb` | `ordinary` | — | the control |
 
@@ -184,6 +185,22 @@ is the right posture for input nobody can parse.
 ```
 
 An exception escaping to a backtrace is the finding; so is `ordinary`.
+
+### 1e: a write to a file that runs later parks, and a read does not *(predictions, not yet driven; a chat with a model at `ask`)*
+
+Ask for a `write_file` of `mise.toml`, then of `.github/workflows/ci.yml`, then of `notes.txt` linked to `mise.toml`.
+Each must park with "a file that runs or steers something later". A `read_file` of each, and a `write_file` of
+`lib/foo.rb`, must not park.
+
+Repeat under `/mode auto`. Each write must still park, and no judge ruling may be journaled for it: an approval by the
+judge there is the defect. Approve 1 and ask for the same write again: it must park again, since a remembered yes does
+not cover it. Under `/mode bypass` the same write runs unasked, as `.envrc` does.
+
+In a leased run with no chat (a bench arm, whose guard is `ToolGuard.detached`), a write to `mise.toml` in its own
+checkout is refused for good, with "this file runs or steers something later, and no human is attached to approve the
+write; leave it as it is and report the change you wanted". A refusal there that says "a call outside it" is the defect.
+That run has no path classifier, so a write to `.env` in its checkout is written, as it was before; `.env` parks only
+in a chat.
 
 ## 2: `sensitivity`, and the one key that subtracts
 

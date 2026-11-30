@@ -827,6 +827,158 @@ RSpec.describe Lain::Approval::Judged do
     end
   end
 
+  # The classifier sees no tool and calls these ordinary, so only the write question keeps them from the judge.
+  describe "a write to a file that runs later", :seam do
+    around do |example|
+      Dir.mktmpdir("lain-judged-run-later") do |dir|
+        @base = File.realpath(dir)
+        FileUtils.mkdir_p(%w[home project/lib project/.git/objects].map { File.join(@base, _1) })
+        example.run
+      end
+    end
+
+    let(:home) { File.join(@base, "home") }
+    let(:root) { File.join(@base, "project") }
+    let(:scripted) { answering("approve") }
+
+    def write(path) = call("write_file", { "path" => path, "content" => "written\n" })
+
+    def gate_over(tool)
+      brief = Lain::Approval::Parked::Queue.new(journal:, timeout: 0.05)
+      judged = rung(scripted, asking: Lain::Approval::Escalation::Surfaces.new(brief))
+      ladder = Lain::Approval::Escalation.new([judged], journal:, label: "auto", tools: Lain::Toolset.new([tool]))
+      Lain::Middleware::Gate.new(policy: ladder, sensitivity: policy)
+    end
+
+    def through_gate(effect)
+      tool = Lain::Tools::WriteFile.new
+      stack = Lain::Middleware::Stack.new([gate_over(tool)])
+      written = lambda do |inner|
+        File.write(File.expand_path(effect.input["path"], root), effect.input["content"])
+        inner.merge(result: Lain::Tool::Result.ok("ran"))
+      end
+      Sync { as_asked(context) { stack.call({ effect:, tool:, context:, call_context: a_call }, &written) } }
+    end
+
+    before { FileUtils.mkdir_p(File.join(root, ".github", "workflows")) }
+
+    %w[mise.toml .github/workflows/ci.yml CLAUDE.md].each do |path|
+      it "is never asked of an approving judge, and #{path} is not written" do
+        through_gate(write(path))
+
+        expect(scripted.prompts).to be_empty
+        expect(File.exist?(File.join(root, path))).to be(false)
+      end
+    end
+
+    it "leaves an ordinary write ungated, so it is written and the judge is not asked" do
+      through_gate(write("lib/foo.rb"))
+
+      expect(scripted.prompts).to be_empty
+      expect(File.read(File.join(root, "lib", "foo.rb"))).to eq("written\n")
+    end
+
+    # A replayed call never parks, so the human waits beside the call rather than before it.
+    def asked_twice(effect, under: policy)
+      replay = Lain::Approval::RememberedAllow.new(queue:, ledger: Lain::Sensitivity::Ledger.new)
+      asked = 0
+      verdicts = Array.new(2) do
+        Sync do |task|
+          human = task.async do
+            queue.dequeue.tap { asked += 1 }.approve(surface: "human_spec", authority: :human)
+          end
+          as_asked(context) { rung(scripted, allows: replay, under:).call(effect, context) }.verdict.tap { human.stop }
+        end
+      end
+      [verdicts, asked]
+    end
+
+    it "is not run again on a human's remembered yes" do
+      expect(asked_twice(write("mise.toml"))).to eq([%i[allow allow], 2])
+    end
+
+    def answering_write(verdict)
+      Class.new(SimpleDelegator) { define_method(:write_verdict) { |*, **| verdict } }.new(policy)
+    end
+
+    # No write reaches a reason a remembered yes is read for today, so a git read whose write is gated stands in.
+    it "holds a remembered yes to the write question where a call the judge cannot weigh would be replayed" do
+      File.write(File.join(root, ".git", "config"), "[core]\n")
+      File.write(File.join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+      held = answering_write(Lain::Sensitivity::Policy::RUNS_LATER)
+      store_read = bash("git log -p README.md")
+
+      expect([asked_twice(store_read).last, asked_twice(store_read, under: held).last]).to eq([1, 2])
+    end
+
+    # Any verdict the judge may be asked about stands in, since a run-later write never reaches its prompt.
+    it "shows the judge the class the write question gives a path" do
+      held = answering_write(Lain::Sensitivity::Policy::OUTSIDE_PROJECT)
+
+      ruled(rung(scripted, under: held), write("lib/foo.rb"))
+
+      expect(scripted.prompts.sole).to include("#{File.join(root, "lib", "foo.rb").inspect} (gated: outside_project)")
+    end
+
+    describe "of a repository the project only sits in, or shares a git dir with" do
+      let(:root) { File.join(@base, "mono", "apps", "web") }
+      let(:related) { File.join(@base, "rel") }
+      let(:repo) { File.join(@base, "repo") }
+      let(:policy) do
+        rules = Lain::Sensitivity::Rules.new(related: [related])
+        Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:, rules:), home:, root:)
+      end
+
+      before do
+        FileUtils.mkdir_p([root, File.join(@base, "mono", ".git", "hooks")])
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", FileUtils.mkdir_p(repo).first)
+        SeedRepo.git(repo, "worktree", "add", "-q", "-b", "rel", related)
+        FileUtils.mkdir_p(File.join(repo, ".git", "hooks"))
+      end
+
+      %w[mise.toml .git/hooks/pre-commit .git/config.worktree].each do |name|
+        it "never asks an approving judge about #{name} at the repository's top" do
+          through_gate(write("../../#{name}"))
+
+          expect(scripted.prompts).to be_empty
+          expect(File.exist?(File.join(@base, "mono", name))).to be(false)
+        end
+      end
+
+      it "never asks it about a hook of the repository a related worktree belongs to" do
+        hook = File.join(repo, ".git", "hooks", "post-commit")
+        through_gate(write(hook))
+
+        expect(scripted.prompts).to be_empty
+        expect(File.exist?(hook)).to be(false)
+      end
+
+      it "still asks it about an ordinary file there" do
+        through_gate(write("../../notes.md"))
+
+        expect(scripted.prompts.size).to eq(1)
+        expect(File.exist?(File.join(@base, "mono", "notes.md"))).to be(true)
+      end
+    end
+
+    it "asks the write question once for a call, however many steps read it" do
+      asked = 0
+      counted = Class.new(SimpleDelegator) do
+        define_method(:write_verdict) { |*args, **rest| (asked += 1) && super(*args, **rest) }
+      end.new(policy)
+
+      ruled(rung(scripted, under: counted), write(File.join(@base, "outside.rb")))
+
+      expect([asked, scripted.prompts.size]).to eq([1, 1])
+    end
+
+    it "still tells the judge a command's read of the same file is ordinary" do
+      ruled(rung(scripted), bash("cat mise.toml"))
+
+      expect(scripted.prompts.sole).to include("#{File.join(root, "mise.toml").inspect} (ordinary)")
+    end
+  end
+
   describe "tier 0" do
     it "never asks the judge about a read on a credential-named path, and parks it" do
       scripted = answering("approve")

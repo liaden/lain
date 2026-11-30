@@ -2011,7 +2011,7 @@ RSpec.describe Lain::Sensitivity do
     end
 
     it "is never a path gated by name, by shape, by config, by protection, or as unreadable" do
-      reasons = %i[named credential configured protected malformed system]
+      reasons = %i[named credential configured protected malformed system runs_later]
 
       expect(reasons.map { approvable?(:gated, _1) }).to all(be(false))
     end
@@ -2023,7 +2023,8 @@ end
 RSpec.describe Lain::Sensitivity::Verdict, "ordered by strictness" do
   emitted = [%i[denied account_database], %i[denied protected], %i[denied system], %i[denied configured],
              %i[gated named], %i[gated credential], %i[gated configured], %i[gated protected],
-             %i[gated lain_records], %i[gated malformed], %i[gated out_of_scope], %i[gated outside_project],
+             %i[gated lain_records], %i[gated malformed], %i[gated runs_later], %i[gated out_of_scope],
+             %i[gated outside_project],
              %i[ordinary exempt], %i[ordinary none], %i[ordinary checksums]]
             .map { |level, reason| described_class.new(level:, reason:) }
 

@@ -226,11 +226,12 @@ module Lain
         @sensitivity.gates?(effect, **where(context)) || writes_outside?(effect, context)
       end
 
-      # The stricter of what the named path is and where the call writes, so a
+      # The strictest of what the named path is, what a write to it is held to and where the call writes, so a
       # credential name outside the root still says it is a credential.
       def path_verdict(effect, context, outside:)
         named = ::Lain::Sensitivity::Policy.path_in(effect)
         verdicts = [*(@sensitivity.judge(named, **where(context)) if named),
+                    @sensitivity.write_verdict(effect, **where(context)),
                     *(::Lain::Sensitivity::Policy::OUTSIDE_PROJECT if outside)]
         verdicts.inject(:|)
       end

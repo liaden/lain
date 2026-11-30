@@ -872,6 +872,88 @@ RSpec.describe Lain::Middleware::Gate do
     end
   end
 
+  # The board's own policy, so what parks here is what parks in a chat.
+  describe "a write to a file that runs later", :seam do
+    around do |example|
+      Dir.mktmpdir("lain-gate-run-later") do |dir|
+        @base = File.realpath(dir)
+        FileUtils.mkdir_p(%w[home project/.github/workflows project/lib].map { File.join(@base, _1) })
+        example.run
+      end
+    end
+
+    let(:root) { File.join(@base, "project") }
+    let(:shipped) { Lain::Toolset.new(%w[write_file edit_file read_file grep].map { ToolRegistry.build(_1) }) }
+    let(:chronicle) do
+      instance_double(Lain::CLI::Chronicle, record_journal: Lain::Journal.new(io: StringIO.new))
+    end
+    let(:board) do
+      project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
+      Lain::CLI::Wiring::BoardBuild.for(
+        human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
+        toolset: shipped, project:, paths: Lain::Paths.new(env: { "HOME" => File.join(@base, "home") }),
+        judge: Lain::CLI::Switchboard::DEFERRING
+      )
+    end
+    let(:session) { Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {})) }
+    let(:runs_later) { Lain::Sensitivity::Verdict::EXPLANATIONS.fetch(:runs_later) }
+
+    def write(path) = tool_call("write_file", { "path" => path, "content" => "x\n" })
+    def edit(path) = tool_call("edit_file", { "path" => path, "old_string" => "a", "new_string" => "b" })
+
+    def parked(effect)
+      journal = StringIO.new
+      queue = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal), timeout: 0.05)
+      gate = described_class.new(policy: asking_ladder(queue), sensitivity: board.sensitivity)
+      _, reached = Sync { through(gate, effect, tool: shipped.fetch(effect.name), context: session) }
+      [journal_records(journal, "awaiting_human").size, reached.size]
+    end
+
+    def notes(effect)
+      policy = spy
+      through(described_class.new(policy:, sensitivity: board.sensitivity), effect, tool: shipped.fetch(effect.name),
+                                                                                    context: session)
+      policy.contexts.flat_map { _1.respond_to?(:parked_because) ? _1.parked_because : [] }
+    end
+
+    %w[mise.toml .pre-commit-config.yaml .githooks/pre-commit .github/workflows/ci.yml].each do |path|
+      it "parks a write_file or an edit_file of #{path}, saying it runs later" do
+        expect([write(path), edit(path)].map { parked(_1) }).to all(eq([1, 0]))
+        expect([write(path), edit(path)].map { notes(_1) }).to all(eq([runs_later]))
+      end
+    end
+
+    it "leaves an ordinary write to pass downstream" do
+      expect(parked(write("lib/foo.rb"))).to eq([0, 1])
+    end
+
+    it "leaves a read and a search of the same file to pass downstream" do
+      calls = [tool_call("read_file", { "path" => "mise.toml" }),
+               tool_call("grep", { "path" => "mise.toml", "pattern" => "x" })]
+
+      expect(calls.map { parked(_1) }).to all(eq([0, 1]))
+    end
+
+    it "says it runs later of a link that lands on such a file" do
+      File.write(File.join(root, "mise.toml"), "x\n")
+      File.symlink("mise.toml", File.join(root, "notes.txt"))
+
+      expect(notes(write("notes.txt"))).to eq([runs_later])
+    end
+
+    it "parks a write to the top of the repository the project sits in, and to that repository's hooks" do
+      FileUtils.mkdir_p([File.join(@base, ".git")])
+      paths = ["../mise.toml", "../.git/hooks/pre-commit", "../.git/config.worktree"]
+
+      expect(paths.map { parked(write(_1)) }).to all(eq([1, 0]))
+      expect(paths.map { notes(write(_1)) }).to all(eq([runs_later]))
+    end
+
+    it "keeps the stricter reason of a path already gated" do
+      expect([write(".envrc"), write(".git/config")].map { notes(_1) }).to all(eq(["a credential-shaped name"]))
+    end
+  end
+
   # The panel's probes, kept at the gate because the gate is where a user meets
   # this boundary. Two of them arrived asserting a defect and are inverted here
   # to guard the fix.

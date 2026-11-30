@@ -223,7 +223,13 @@ module Lain
           fresh = LEASES.for(worker_env)
           # A run with no project root classes a program by the lease, which is a copy of the project.
           resolver = ::Lain::Shell::Executable::Resolver.new(root: worker_env.checkout, fresh:)
-          ToolGuard.leased(chronicle, guard_inputs, worker_env, fresh:, resolver:, cell:)
+          ToolGuard.leased(chronicle, write_held, worker_env, fresh:, resolver:, cell:)
+        end
+
+        # Null otherwise, so only a run-later write is added to what the gate asks the lease about.
+        def write_held
+          policy = Lain::Sensitivity::Policy::Null.holding_writes(home: Lain::Paths.new.home_or_nil)
+          guard_inputs.with(sensitivity: policy.confined(guard_inputs.sensitivity.bounds))
         end
       end
 
@@ -312,6 +318,8 @@ module Lain
         ALLOW = Middleware::Gate::ApproveAll.new.freeze
         LEASED_READ = "this run is leased to %<lease>s and no human is attached to approve a call outside it; " \
                       "work inside %<lease>s"
+        LEASED_RUNS_LATER = "this file runs or steers something later, and no human is attached to approve the " \
+                            "write; leave it as it is and report the change you wanted"
         LEASED_OPAQUE = "this run is leased to %<lease>s and no human is attached, so a command whose paths " \
                         "cannot be read is refused (a loop, $(...), cd then ;, sh -c, ruby -e, xargs, a glob); " \
                         "send the steps as separate calls"
@@ -438,6 +446,7 @@ module Lain
         private
 
         def refusal(effect, context)
+          return LEASED_RUNS_LATER if runs_later?(effect, context)
           return format(LEASED_READ, lease: @lease) if outside?(effect, context)
 
           command_refusal(effect, context) if effect.tool_call? && effect.name == "bash"
@@ -462,9 +471,15 @@ module Lain
           Middleware::ParsedCommand.carried(command, context)
         end
 
-        def outside?(effect, context)
-          @sensitivity.gates?(effect, cwd: ::Lain::Session.cwd_of(context),
-                                      within: ::Lain::Sensitivity::Policy.base_of(context))
+        # A landing that cannot be resolved is gated as well, and nothing is known of what it runs.
+        def runs_later?(effect, context)
+          @sensitivity.write_verdict(effect, **where(context)).reason == :runs_later
+        end
+
+        def outside?(effect, context) = @sensitivity.gates?(effect, **where(context))
+
+        def where(context)
+          { cwd: ::Lain::Session.cwd_of(context), within: ::Lain::Sensitivity::Policy.base_of(context) }
         end
       end
 

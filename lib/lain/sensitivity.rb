@@ -74,6 +74,7 @@ module Lain
         system: "a system account or privilege file",
         account_database: "the system account database, which a confined agent may not read",
         checksums: "a lockfile of package checksums",
+        runs_later: "a file that runs or steers something later",
         tainted: "a file a run that could read the project's secrets left holding one",
         lain_records: "lain's own configuration or records"
       }.freeze
@@ -92,7 +93,8 @@ module Lain
       # loses the entropy exemption its name would grant.
       REASON_RANK = Ractor.make_shareable(
         { denied: %i[account_database protected system configured],
-          gated: %i[named credential tainted configured protected lain_records malformed out_of_scope outside_project],
+          gated: %i[named credential tainted configured protected lain_records malformed runs_later out_of_scope
+                    outside_project],
           ordinary: %i[exempt none checksums] }
       )
       # Nested by level so a comparison builds no key.

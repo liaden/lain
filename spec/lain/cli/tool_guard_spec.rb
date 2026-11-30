@@ -1584,6 +1584,106 @@ RSpec.describe Lain::CLI::ToolGuard do
     # call came from, leased or not, asks the policy built for that environment.
     let(:secret) { "AKIAIOSFODNN7EXAMPLE" }
 
+    # Driven, because a leased child's policy is built here and nowhere else.
+    describe "a leased child's write to a file that runs later", :seam do
+      around do |example|
+        Dir.mktmpdir("lain-detached-run-later") do |dir|
+          @base = File.realpath(dir)
+          @lease = File.join(@base, "lease")
+          @repo = FileUtils.mkdir_p(File.join(@base, "repo")).first
+          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @repo)
+          SeedRepo.git(@repo, "worktree", "add", "-q", "-b", "wt", @lease)
+          example.run
+        end
+      end
+
+      let(:leased) { Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease) }
+      let(:shipped) { Lain::Toolset.new(%w[write_file edit_file read_file].map { ToolRegistry.build(_1) }) }
+
+      before { %w[.lain .github/workflows .githooks lib].each { FileUtils.mkdir_p(File.join(@lease, _1)) } }
+
+      def acted(name, input, worker_env: leased, policy_for: nil)
+        layers = described_class.detached(journal:, policy_for:).call(worker_env).to_a
+        context = Lain::Session.new(worker_env:)
+        Sync { dispatch_call(name, input, toolset: shipped, layers:, context:) }
+      end
+
+      def write(path, **) = acted("write_file", { "path" => path, "content" => "x\n" }, **)
+
+      %w[.tool-versions CLAUDE.md .lain/config.rb .github/workflows/ci.yml .githooks/pre-commit].each do |path|
+        it "refuses #{path} for good, saying what it does and to report the change wanted" do
+          refused = write(path)
+
+          expect(refused).to have_attributes(is_error: true)
+          expect(refused.content)
+            .to include("runs or steers something later", "no human is attached to approve the write", "report")
+          expect(refused.content).not_to include("outside")
+          expect(File.exist?(File.join(@lease, path))).to be(false)
+        end
+      end
+
+      it "refuses an edit of one, and a write through a link that lands on one" do
+        File.write(File.join(@lease, "mise.toml"), "a\n")
+        File.symlink("mise.toml", File.join(@lease, "notes.txt"))
+        calls = [acted("edit_file", { "path" => "mise.toml", "old_string" => "a", "new_string" => "b" }),
+                 write("notes.txt")]
+
+        expect(calls.map(&:content)).to all(include("runs or steers something later"))
+        expect(File.read(File.join(@lease, "mise.toml"))).to eq("a\n")
+      end
+
+      it "writes an ordinary file, a build input and a .env, as before" do
+        paths = %w[lib/a.rb Gemfile .env].each { expect(write(_1)).to have_attributes(is_error: false) }
+
+        expect(paths.map { File.read(File.join(@lease, _1)) }).to all(eq("x\n"))
+      end
+
+      it "reads such a file, and keeps refusing a write outside the lease in its own words" do
+        File.write(File.join(@lease, "mise.toml"), "a\n")
+        outside = write(File.join(@repo, "lib.rb"))
+
+        expect(acted("read_file", { "path" => "mise.toml" })).to have_attributes(is_error: false)
+        expect(outside).to have_attributes(is_error: true)
+        expect(outside.content).not_to include("runs or steers")
+      end
+
+      it "never claims to know what a path that cannot be resolved runs" do
+        File.symlink("loop", File.join(@lease, "loop"))
+        refused = write("loop")
+
+        expect(refused).to have_attributes(is_error: true)
+        expect(refused.content).not_to include("runs or steers")
+      end
+
+      # A home kept in git is no project, and would read this whole lease as its `.github`.
+      it "takes a .git in the user's home for nobody's project" do
+        lease = File.join(@base, ".github", "lease")
+        FileUtils.mkdir_p([lease, File.join(@base, ".git")])
+        stub_const("ENV", ENV.to_h.merge("HOME" => @base))
+        kept = write("a.rb", worker_env: Lain::WorkerEnv.new(cwd: lease, env: {}, checkout: lease))
+
+        expect(kept).to have_attributes(is_error: false)
+      end
+
+      # A policy that refuses whatever it is asked, so a write that lands was never gated.
+      it "asks nothing more about a child with no checkout" do
+        refusing = ->(_worker_env) { Lain::Middleware::Gate::DenyAll.new }
+        loose = Lain::WorkerEnv.new(cwd: @lease, env: {})
+
+        expect(write("mise.toml", worker_env: loose, policy_for: refusing)).to have_attributes(is_error: false)
+      end
+
+      it "keeps the bounds and the taint the run's own policy gives a lease" do
+        run = described_class.detached(journal:)
+        read = Lain::Sensitivity::Policy::Null.instance.confined(Lain::Sensitivity::Bounds.of(reads: [@repo]))
+        held = run.with(guard_inputs: run.guard_inputs.with(sensitivity: read))
+        policy = held.call(leased).to_a.grep(Lain::Middleware::Sensitivity).sole.instance_variable_get(:@sensitivity)
+
+        expect(policy.bounds).to eq(Lain::Sensitivity::Policy.cut(read, leased))
+        expect(policy.taint).to be(read.taint)
+      end
+    end
+
     describe "with a policy of its own" do
       let(:asked) { [] }
       let(:policy) do
@@ -1799,6 +1899,20 @@ RSpec.describe Lain::CLI::ToolGuard do
         expect(ruling).to have_attributes(deny?: true, final?: true, rung: "lease"), command
         expect(ruling.told).to include("leased to /work/wt", "paths cannot be read", "separate calls"), command
         expect(ruling.told).not_to include("script"), command
+      end
+    end
+
+    # The hold ahead of the gate refuses such a path first today, so this is asked of the policy itself.
+    it "never claims that a write it cannot resolve runs later" do
+      Dir.mktmpdir("lain-leased-loop") do |dir|
+        lease = File.realpath(dir)
+        File.symlink("loop", File.join(lease, "loop"))
+        held = Lain::Sensitivity::Policy::Null.holding_writes.confined(Lain::Sensitivity::Bounds::NONE)
+        write = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "write_file", input: { "path" => "loop" })
+        leased = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: lease, env: {}, checkout: lease))
+        ruling = described_class::LeasedPolicy.new(sensitivity: held, lease:).rule(write, leased)
+
+        expect(ruling).to have_attributes(deny?: true, final?: true, told: include("a call outside it"))
       end
     end
 

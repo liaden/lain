@@ -237,6 +237,26 @@ module Lain
         def with(**changes) = changes.empty? ? self : self.class.new(digests: @digests, **to_h, **changes)
       end
 
+      # How each path 1 call names is classified, the question about the call itself asked once.
+      class Verdicts
+        def initialize(policy:, effect:, cwd:, within:)
+          @policy = policy
+          @effect = effect
+          @where = { cwd:, within: }.freeze
+        end
+
+        # @param path [String]
+        # @return [Sensitivity::Verdict] the stricter of what the path is and what a write of it is held to
+        def call(path)
+          named = @policy.judge(path, **@where)
+          written.ordinary? ? named : named | written
+        end
+
+        private
+
+        def written = @written ||= @policy.write_verdict(@effect, **@where)
+      end
+
       # The fact builders a call is resolved with: for a call whose paths were named, and for a short quoted
       # interpreter heredoc.
       Builders = Data.define(:facts, :script) do
@@ -303,11 +323,13 @@ module Lain
       # @return [Escalation::Ruling, Ladder::Outcome] an outcome when the judge
       #   faulted, carrying that fault beside the asking rung's ruling
       def call(effect, context)
-        case judgement_of(effect, context)
+        verdicts = verdicts_on(effect, context)
+        case judgement_of(effect, context, verdicts)
         in Judgement::Unweighable(reason: :barred, details: [_, *] => bar) then resolved_bar(effect, context, bar)
         in Judgement::Unweighable => unweighed
-          replayable(unweighed, effect, context) || unjudged(effect, context, format(UNLOOKED, why: why(unweighed)))
-        in Judgement::Weighable(facts:) then weigh(effect, context, facts)
+          replayable(unweighed, effect, context, verdicts) ||
+            unjudged(effect, context, format(UNLOOKED, why: why(unweighed)))
+        in Judgement::Weighable(facts:) then weigh(effect, context, facts, verdicts)
         end
       end
 
@@ -319,8 +341,9 @@ module Lain
       # @param context [Object, nil] as {#call} reads it
       # @return [JudgePrefetch::Inquiry, nil]
       def inquiry(effect, context)
-        case judgement_of(effect, context, @preview)
-        in Judgement::Weighable(facts:) then inquiry_over(effect, context, facts)
+        verdicts = verdicts_on(effect, context)
+        case judgement_of(effect, context, verdicts, @preview)
+        in Judgement::Weighable(facts:) then inquiry_over(effect, context, facts, verdicts)
         else nil
         end
       end
@@ -332,8 +355,8 @@ module Lain
         @preview = preview
       end
 
-      def inquiry_over(effect, context, facts)
-        place = place_for(effect, context, facts)
+      def inquiry_over(effect, context, facts, verdicts)
+        place = place_for(effect, context, facts, verdicts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
         return if key.nil? || @memo.approved?(key)
 
@@ -341,12 +364,12 @@ module Lain
                                    ask: -> { asked(effect, place) })
       end
 
-      def judgement_of(effect, context, builders = @builders)
+      def judgement_of(effect, context, verdicts, builders = @builders)
         named = named_in(effect, context)
         Judgement.of(effect, bounds: held_to(context), named:,
                              facts: -> { facts_for(effect, context, builders.facts) },
                              masks: @masks,
-                             verdict: ->(path) { verdict_on(path, context) }, barred: Escalation.barred?(context),
+                             verdict: verdicts, barred: Escalation.barred?(context),
                              env: ::Lain::Session.worker_env_of(context).env,
                              script: script_of(effect, context, builders))
       end
@@ -365,8 +388,8 @@ module Lain
       end
 
       # A weighable call has passed the resolved-program bar already.
-      def weigh(effect, context, facts)
-        replayed(effect, remembered_allow(effect, context)) || judged(effect, context, facts)
+      def weigh(effect, context, facts, verdicts)
+        replayed(effect, remembered_allow(effect, context)) || judged(effect, context, facts, verdicts)
       end
 
       # An opaque command can mean another call on each run, so a human's yes to it is never replayed. Nor
@@ -381,17 +404,17 @@ module Lain
 
       # These calls stopped before the resolved-program bar and the protected-target check, so both are read
       # here, and only for a remembered yes.
-      def replayable(unweighed, effect, context)
+      def replayable(unweighed, effect, context, verdicts)
         return unless REPLAYABLE.include?(unweighed.reason)
 
         ruling = remembered_allow(effect, context)
-        replayed(effect, ruling) if ruling && !protected_target?(effect, context) &&
+        replayed(effect, ruling) if ruling && !protected_target?(effect, context, verdicts) &&
                                     facts_for(effect, context).bar.empty?
       end
 
-      def protected_target?(effect, context)
+      def protected_target?(effect, context, verdicts)
         named_paths(effect, context, ::Lain::Session.cwd_of(context))
-          .any? { |path, _| !verdict_on(path, context).oracle_approvable? }
+          .any? { |path, _| !verdicts.call(path).oracle_approvable? }
       end
 
       def replayed(effect, ruling)
@@ -399,8 +422,8 @@ module Lain
         ruling
       end
 
-      def judged(effect, context, facts)
-        place = place_for(effect, context, facts)
+      def judged(effect, context, facts, verdicts)
+        place = place_for(effect, context, facts, verdicts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
         return remembered(effect) if @memo.approved?(key)
 
@@ -514,7 +537,7 @@ module Lain
       def abstain(reason) = Escalation::Ruling.abstain(rung: NAME, because: reason)
 
       # A path in the requester's own checkout is where it works, not outside it.
-      def place_for(effect, context, facts)
+      def place_for(effect, context, facts, verdicts)
         root = own_tree(context) || @policy.root || ::Lain::Sensitivity::Policy.base_of(context)
         cwd = ::Lain::Session.cwd_of(context)
         Judge::Place.new(root:, cwd:, requester: requester_of,
@@ -522,7 +545,7 @@ module Lain
                          facts: disclosed(facts, context), request: request_for(effect, context),
                          human_checkout: (@policy.root unless root == @policy.root),
                          read_roots: read_roots(context), related: @policy.related_directories,
-                         classified: classified(effect, context, cwd))
+                         classified: classified(effect, context, cwd, verdicts))
       end
 
       def request_for(effect, context) = (@request.call(context) unless opaque?(effect, context))
@@ -534,8 +557,8 @@ module Lain
 
       def read_roots(context) = held_to(context).bounds.readable
 
-      def classified(effect, context, cwd)
-        named_paths(effect, context, cwd).map(&:first).uniq.to_h { [_1, verdict_on(_1, context)] }
+      def classified(effect, context, cwd, verdicts)
+        named_paths(effect, context, cwd).map(&:first).uniq.to_h { [_1, verdicts.call(_1)] }
       end
 
       # A leased child or a plan-scope spike works in its own checkout, so the
@@ -607,8 +630,9 @@ module Lain
         nil
       end
 
-      def verdict_on(path, context)
-        @policy.judge(path, cwd: ::Lain::Session.cwd_of(context), within: ::Lain::Sensitivity::Policy.base_of(context))
+      def verdicts_on(effect, context)
+        Verdicts.new(policy: @policy, effect:, cwd: ::Lain::Session.cwd_of(context),
+                     within: ::Lain::Sensitivity::Policy.base_of(context))
       end
 
       def handed_down(effect, context, why, error: nil, bar: nil, read: {})
