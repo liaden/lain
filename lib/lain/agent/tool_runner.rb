@@ -122,7 +122,7 @@ module Lain
         #   a cancellation at all.
         def cancelled? = unanswered.any?
 
-        # The id lists {Telemetry::ToolCancelled} carries, from ONE walk.
+        # The id lists `Telemetry::ToolCancelled` carries, from ONE walk.
         # Answered together because they are one partition of one list, and
         # asking separately walked it four times on the path that is already
         # unwinding.
@@ -537,7 +537,7 @@ module Lain
 
       # The announcements are inside the call too, so the records they write name it.
       def announced_answer(tool_use, context, answers, call_context)
-        announced = @announcer.begin(tool_use, context)
+        announced = @announcer.begin(tool_use, context, call_context)
         answers.awaiting(tool_use)
         block = Tool::ResultBlock.of(dispatch(tool_use, context, answers, call_context),
                                      tool_use_id: tool_use.id, tool: tool_use.name)

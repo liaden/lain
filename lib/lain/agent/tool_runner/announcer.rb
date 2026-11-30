@@ -3,20 +3,22 @@
 module Lain
   class Agent
     class ToolRunner
-      # Draws the tool-call line a call's two edges show. It is display only: nothing
-      # here is journalled, and nothing here may fail a tool run.
+      # Draws the tool-call line a call's two edges show. A child's display is also the session journal, and
+      # the start edge is its one record of which spawn made the call; the main chat's is display only.
+      # Nothing here may fail a tool run.
       class Announcer
         TARGET_KEYS = %w[path file_path command pattern query url].freeze
 
         # One call in flight; {#finish} or, failing that, {#abandon} closes it.
         class Call
-          def initialize(announcer, tool_use, context)
+          def initialize(announcer, tool_use, context, call_context)
             @announcer = announcer
             @tool_use = tool_use
             @context = context
+            @call_context = call_context
             @started = announcer.clock.call
             @open = true
-            announcer.emit(tool_use, context, "start")
+            announcer.emit(tool_use, context, call_context, "start")
           end
 
           def finish(block) = close { ended(@announcer.outcome(block, @context)) }
@@ -27,7 +29,7 @@ module Lain
 
           def ended(outcome)
             seconds = @announcer.clock.call - @started
-            @announcer.emit(@tool_use, @context, "end", outcome:, seconds:)
+            @announcer.emit(@tool_use, @context, @call_context, "end", outcome:, seconds:)
           end
 
           def close
@@ -58,12 +60,13 @@ module Lain
           @secrets = secrets
         end
 
-        def begin(tool_use, context) = Call.new(self, tool_use, context)
+        def begin(tool_use, context, call_context) = Call.new(self, tool_use, context, call_context)
 
         # @api private
-        def emit(tool_use, context, phase, outcome: nil, seconds: nil)
+        def emit(tool_use, context, call_context, phase, outcome: nil, seconds: nil)
           @display << Telemetry::ToolCalled.new(tool_use_id: tool_use.id, tool: tool_use.name,
-                                                summary: summary(tool_use, context), phase:, outcome:, seconds:)
+                                                summary: summary(tool_use, context), phase:, outcome:, seconds:,
+                                                spawn: call_context.spawn.to_s)
         # A display line is best effort: losing one must never fail the tool it describes.
         rescue StandardError
           nil

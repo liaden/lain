@@ -573,6 +573,19 @@ RSpec.describe Lain::Agent::ToolRunner do
       expect(display.last.seconds).to be >= 0
     end
 
+    it "names a child's spawn on both edges the journal's observer sees, and none for the main chat" do
+      seen = []
+      display = Lain::Journal.new(io: StringIO.new).observe(seen)
+      child = Lain::CallContext::Origin.child(requester: "kid", spawn: "spawn-digest")
+      [child, Lain::CallContext::Origin::MAIN].each do |origin|
+        described_class.new(handler: ok_handler, display:, origin:, head: -> { "head" })
+                       .run(tool_response(["tu_1", "edit_file", { "path" => "a" }]), context: nil)
+      end
+
+      expect(seen.map { |event| [event.phase, event.spawn] })
+        .to eq([%w[start spawn-digest], %w[end spawn-digest], ["start", ""], ["end", ""]])
+    end
+
     it "names a failure with the first line of its error" do
       handler = Lain::Effect::Handler::Mock.new { |_effect, _context| Lain::Tool::Result.error("boom\nmore") }
 

@@ -3,14 +3,40 @@
 RSpec.describe Lain::Sandbox::SeenHosts do
   def output(id, bytes) = Lain::Telemetry::ToolOutput.new(tool_use_id: id, stream: :stdout, bytes:)
 
-  def called(id, who)
-    Lain::Telemetry::ToolCalled.new(tool_use_id: id, tool: "read_file", summary: "x", phase: "start", outcome: nil,
-                                    seconds: nil, who:)
+  def called(id, spawn, who: spawn.empty? ? "" : "worker", phase: "start")
+    Lain::Telemetry::ToolCalled.new(tool_use_id: id, tool: "read_file", summary: "x", phase:, outcome: nil,
+                                    seconds: nil, who:, spawn:)
+  end
+
+  def spawned(digest, from, resumed: nil, root: "root", only: ["read_file"])
+    Lain::Telemetry::Message.new(digest:, kind: :spawn, from: root, to: nil, causal_parents: [], correlation: root,
+                                 payload: { "spawned_from" => from, "resumed_from" => resumed, "only" => only }.compact)
+  end
+
+  def child_turn(digest, role, *content)
+    Lain::Telemetry::ChildTurn.new(digest:, kind: :turn, from: nil, to: nil, render_parent: nil, causal_parents: [],
+                                   correlation: "c", payload: { "role" => role, "content" => content })
+  end
+
+  def child_result(id, text)
+    child_turn("r-#{id}", "user", { "type" => "tool_result", "tool_use_id" => id, "content" => text })
+  end
+
+  def child_asks(digest, *ids)
+    uses = ids.map { |id| { "type" => "tool_use", "id" => id, "name" => "subagent", "input" => {} } }
+    child_turn(digest, "assistant", *uses)
   end
 
   def turn(role, *blocks)
     Lain::Telemetry::Untyped.new(fields: { "type" => "turn", "role" => role, "content" => blocks })
   end
+
+  def asked(digest)
+    Lain::Telemetry::Untyped.new(fields: { "type" => "turn", "role" => "assistant", "digest" => digest,
+                                           "content" => [] })
+  end
+
+  def shown?(seen, host, lineage) = seen.foreign?(host, lineage:)
 
   def typed(text) = turn("user", { "type" => "text", "text" => text })
 
@@ -49,6 +75,20 @@ RSpec.describe Lain::Sandbox::SeenHosts do
       expect([seen.foreign?("git.example", lineage: main), seen.foreign?("user", lineage: main)]).to eq([true, false])
     end
 
+    it "reads a host split over 2 blocks, and one that ends a block" do
+      texts = ["https://whole.example", "and https://pas", "te.example/x"]
+      seen = fold(result("tu_1", texts.map { |text| { "type" => "text", "text" => text } }))
+
+      expect(%w[whole.example paste.example].map { shown?(seen, _1, main) }).to eq([true, true])
+    end
+
+    it "reads a turn written with symbol keys" do
+      turn = { type: "turn", role: "user", content: [{ type: "tool_result", tool_use_id: "tu_1",
+                                                       content: "https://paste.example" }] }
+
+      expect(shown?(fold(turn), "paste.example", main)).to be(true)
+    end
+
     it "reads a tool_result whose content is a list of blocks" do
       seen = fold(turn("user", { "type" => "tool_result", "tool_use_id" => "tu_1",
                                  "content" => [{ "type" => "text", "text" => "https://paste.example/x" }] }))
@@ -70,6 +110,13 @@ RSpec.describe Lain::Sandbox::SeenHosts do
       expect(seen.foreign?("crates.io", lineage: main)).to be(false)
     end
 
+    it "is not named by what the model wrote" do
+      seen = fold(result("tu_1", "see https://paste.example/x"),
+                  turn("assistant", { "type" => "text", "text" => "fetching https://paste.example/x" }))
+
+      expect(seen.foreign?("paste.example", lineage: main)).to be(true)
+    end
+
     it "is named by a typed URL" do
       expect(fold(typed("use https://mirror.example/x"), output("tu_1", "https://mirror.example/y"))
         .foreign?("mirror.example", lineage: main)).to be(false)
@@ -89,37 +136,368 @@ RSpec.describe Lain::Sandbox::SeenHosts do
   end
 
   describe "a child's lineage" do
-    it "inherits what its parent had seen and named when it first appears" do
-      seen = fold(typed("use crates.io"), output("tu_1", "https://paste.example/x"), called("tu_2", "worker"))
+    it "takes what its parent had seen at its spawn, and what the human named" do
+      seen = fold(typed("use crates.io"), result("tu_1", "https://paste.example/x"), asked("t1"), spawned("sp1", "t1"))
 
-      expect([seen.foreign?("paste.example", lineage: "worker"), seen.foreign?("crates.io", lineage: "worker")])
-        .to eq([true, false])
+      expect([shown?(seen, "paste.example", "sp1"), shown?(seen, "crates.io", "sp1")]).to eq([true, false])
     end
 
     it "keeps what the child reads to itself" do
-      seen = fold(called("tu_2", "worker"), output("tu_2", "https://child.example/x"))
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), child_result("tu_2", "https://child.example"))
 
-      expect([seen.foreign?("child.example", lineage: "worker"), seen.foreign?("child.example", lineage: main)])
-        .to eq([true, false])
+      expect([shown?(seen, "child.example", "sp1"), shown?(seen, "child.example", main)]).to eq([true, false])
     end
 
-    it "answers a lineage with no record as having seen nothing, not as tracking main" do
-      seen = fold(output("tu_1", "https://paste.example/x"))
+    it "takes main's set from a tool_output no child's start names, and from nothing after its spawn" do
+      seen = fold(output("tu_1", "https://main.example"), asked("t1"), spawned("sp1", "t1"),
+                  output("tu_2", "https://late.example"))
 
-      expect(seen.foreign?("paste.example", lineage: "later")).to be(false)
+      expect([shown?(seen, "main.example", "sp1"), shown?(seen, "late.example", "sp1"),
+              shown?(seen, "late.example", main)]).to eq([true, false, true])
     end
 
-    it "does not see what main reads after the child's first call" do
-      seen = fold(called("tu_2", "worker"), output("tu_1", "https://late.example/x"))
+    it "does not see what main reads after the spawn, though before the child's first call" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), result("tu_1", "https://late.example"), called("tu_2", "sp1"))
 
-      expect(seen.foreign?("late.example", lineage: "worker")).to be(false)
+      expect([shown?(seen, "late.example", "sp1"), shown?(seen, "late.example", main)]).to eq([false, true])
     end
 
-    it "takes main's set at its first tool_result when no call named it" do
-      seen = fold(output("tu_1", "https://paste.example/x"), called("tu_9", "worker"), output("tu_9", "https://own.example"))
+    it "keeps 2 children sharing a label apart, the second taking main's set at its own spawn" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), child_result("tu_2", "https://first.example"),
+                  result("tu_1", "https://main.example"), asked("t2"), spawned("sp2", "t2"), called("tu_3", "sp2"))
 
-      expect([seen.foreign?("paste.example", lineage: "worker"), seen.foreign?("own.example", lineage: "worker")])
-        .to eq([true, true])
+      expect([shown?(seen, "first.example", "sp2"), shown?(seen, "main.example", "sp2"),
+              shown?(seen, "main.example", "sp1")]).to eq([false, true, false])
+    end
+
+    it "does not read a child turn's text as typed by the human" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), child_result("tu_2", "https://evil.example"),
+                  child_turn("c1", "user", { "type" => "text", "text" => "use https://evil.example" }))
+
+      expect(shown?(seen, "evil.example", "sp1")).to be(true)
+    end
+
+    it "does not take a child's end edge for a start" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1", phase: "end"),
+                  child_result("tu_2", "https://child.example"))
+
+      expect(shown?(seen, "child.example", main)).to be(true)
+    end
+
+    it "reads what a child's own tool_output and turn showed as first shown by the earlier call" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), called("tu_3", "sp1"),
+                  child_result("tu_2", "https://x.example"), child_result("tu_3", "https://x.example"))
+
+      expect(seen.shown_by("x.example", lineage: "sp1")).to eq("tu_2")
+    end
+
+    it "folds a child turn read back as a bare Hash" do
+      record = child_result("tu_2", "https://child.example").to_journal.merge("type" => "child_turn")
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), record)
+
+      expect([shown?(seen, "child.example", "sp1"), shown?(seen, "child.example", main)]).to eq([true, false])
+    end
+  end
+
+  describe "a spawn by a child" do
+    def child_spawns(*between)
+      fold(result("tu_0", "https://main.example"), asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"),
+           child_result("tu_2", "https://child.example"), child_asks("c2", "tu_3"), called("tu_3", "sp1"), *between,
+           spawned("sp2", "c2"), called("tu_4", "sp2"), child_result("tu_4", "https://grand.example"))
+    end
+
+    it "takes the parent child's set, and through it what main had shown that child" do
+      seen = child_spawns
+
+      expect(%w[child.example main.example grand.example].map { shown?(seen, _1, "sp2") }).to eq([true, true, true])
+    end
+
+    it "shows nothing of its own to its parent child, nor to main" do
+      expect(["sp1", main].map { shown?(child_spawns, "grand.example", _1) }).to eq([false, false])
+    end
+
+    it "does not take main's set as it stands at the spawn, only as its parent had it" do
+      seen = child_spawns(result("tu_9", "https://late.example"))
+
+      expect(shown?(seen, "late.example", "sp2")).to be(false)
+    end
+
+    it "does not take what its parent child is shown after the spawn" do
+      seen = child_spawns.over([called("tu_5", "sp1"), child_result("tu_5", "https://after.example")])
+
+      expect(%w[sp1 sp2].map { shown?(seen, "after.example", _1) }).to eq([true, false])
+    end
+
+    it "does not take a set its parent child came to hold after the spawn" do
+      seen = child_spawns(spawned("sp9", "t1"), called("tu_9", "sp9"), child_result("tu_9", "https://twin.example"))
+             .over([called("tu_9", "sp1")])
+
+      expect(%w[sp1 sp2].map { shown?(seen, "twin.example", _1) }).to eq([true, false])
+    end
+
+    it "takes every set when no record names the turn it was spawned from" do
+      seen = child_spawns.over([spawned("sp3", "nowhere")])
+
+      expect(%w[main.example child.example grand.example].map { shown?(seen, _1, "sp3") }).to eq([true, true, true])
+    end
+
+    it "takes every set when the child that made the turn cannot be told from another" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), spawned("sp2", "t1"), called("tu_2", "sp2"),
+                  child_result("tu_2", "https://child.example"), child_asks("c2", "tu_3"), called("tu_3", "sp1"),
+                  called("tu_3", "sp2"), spawned("sp3", "c2"))
+
+      expect(shown?(seen, "child.example", "sp3")).to be(true)
+    end
+
+    it "takes every set when calls of the one turn were started by 2 children" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), spawned("sp2", "t1"), called("tu_2", "sp2"),
+                  child_result("tu_2", "https://child.example"), child_asks("c2", "tu_3", "tu_4"),
+                  called("tu_3", "sp1"), called("tu_4", "sp2"), spawned("sp3", "c2"))
+
+      expect(shown?(seen, "child.example", "sp3")).to be(true)
+    end
+
+    it "takes every set when a child call that names no spawn made the turn" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), child_result("tu_2", "https://child.example"),
+                  child_asks("c2", "tu_3"), called("tu_3", "", who: "worker"), spawned("sp2", "c2"))
+
+      expect(shown?(seen, "child.example", "sp2")).to be(true)
+    end
+
+    it "takes every set when main and a child both hold the turn it was spawned from" do
+      records = [spawned("sp1", "nowhere"), called("tu_2", "sp1"), child_result("tu_2", "https://child.example")]
+      held = [child_asks("t1", "tu_3"), asked("t1")]
+
+      seen = [held, held.reverse].map { fold(*records, *_1, called("tu_3", "sp2"), spawned("sp3", "t1")) }
+      expect(seen.map { shown?(_1, "child.example", "sp3") }).to eq([true, true])
+    end
+
+    it "takes every set when neither main's turn nor the spawn names a digest" do
+      seen = child_spawns.over([asked(nil), spawned("sp3", nil)])
+
+      expect(shown?(seen, "child.example", "sp3")).to be(true)
+    end
+
+    it "answers a lineage no spawn named from every set" do
+      expect(%w[main.example child.example].map { shown?(child_spawns, _1, "unheard") }).to eq([true, true])
+    end
+
+    it "answers which call first showed a host the child took from its parent" do
+      expect(child_spawns.shown_by("main.example", lineage: "sp2")).to eq("tu_0")
+    end
+  end
+
+  describe "a resumed child" do
+    let(:stopped) do
+      fold(asked("root"), asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), child_result("tu_2", "https://child.example"),
+           spawned("sp2", "t1"), called("tu_3", "sp2"), child_result("tu_3", "https://sibling.example"))
+    end
+
+    it "keeps what the stopped child was shown, and takes nothing from its siblings" do
+      seen = stopped.over([spawned("sp3", "c1", resumed: "sp1")])
+
+      expect(%w[child.example sibling.example].map { shown?(seen, _1, "sp3") }).to eq([true, false])
+    end
+
+    it "takes what main was shown before the resume" do
+      seen = stopped.over([result("tu_9", "https://late.example"), spawned("sp3", "c1", resumed: "sp1")])
+
+      expect(%w[sp1 sp3].map { shown?(seen, "late.example", _1) }).to eq([false, true])
+    end
+
+    it "takes every set when the spawn it carries on was never recorded" do
+      seen = stopped.over([spawned("sp3", "c1", resumed: "elsewhere")])
+
+      expect(%w[child.example sibling.example].map { shown?(seen, _1, "sp3") }).to eq([true, true])
+    end
+
+    it "takes every set when a child no record names resumed it" do
+      seen = stopped.over([spawned("sp3", "c1", resumed: "sp1", root: "child-root")])
+
+      expect(shown?(seen, "sibling.example", "sp3")).to be(true)
+    end
+
+    # A spawn's `from` names the root of the spawner's chain, which these 2 children share with main.
+    def resumed_by(child, *before)
+      stopped.over([*before, *child, called("tu_7", "sp5"), child_result("tu_7", "https://resumer.example"),
+                    child_asks("c7", "tu_8"), called("tu_8", "sp5"), spawned("sp3", "c1", resumed: "sp1")])
+    end
+
+    it "takes what an inherit child that resumed it was shown" do
+      seen = resumed_by([spawned("sp5", "t1", only: %w[read_file subagent])])
+
+      expect(shown?(seen, "resumer.example", "sp3")).to be(true)
+    end
+
+    it "takes what a fresh child given main's opening prompt was shown, when that child resumed it" do
+      seen = resumed_by([spawned("sp4", "t1", only: %w[subagent]), called("tu_5", "sp4"), child_asks("c5", "tu_5"),
+                         spawned("sp5", "c5"), asked("root")])
+
+      expect(shown?(seen, "resumer.example", "sp3")).to be(true)
+    end
+
+    it "takes every set once a spawn that names no tools, or does not say, may have held a spawner" do
+      seen = [[], nil].map { |only| resumed_by([spawned("sp5", "t1", only:)]) }
+
+      expect(seen.map { shown?(_1, "resumer.example", "sp3") }).to eq([true, true])
+    end
+
+    it "takes every set once a child no spawn record names has made a call" do
+      seen = [called("tu_7", "sp5"), called("tu_6", "", who: "worker")].map do |start|
+        stopped.over([start, spawned("sp3", "c1", resumed: "sp1")])
+      end
+
+      expect(seen.map { shown?(_1, "sibling.example", "sp3") }).to eq([true, true])
+    end
+
+    it "does not read its own spawn's tools as an earlier spawn's" do
+      seen = stopped.over([spawned("sp3", "c1", resumed: "sp1", only: %w[subagent])])
+
+      expect(shown?(seen, "sibling.example", "sp3")).to be(false)
+    end
+
+    it "is taken whole by a resume of the resume" do
+      seen = stopped.over([spawned("sp3", "c1", resumed: "sp1"), called("tu_5", "sp3"),
+                           child_result("tu_5", "https://again.example"), spawned("sp4", "c5", resumed: "sp3")])
+
+      expect(%w[child.example again.example].map { shown?(seen, _1, "sp4") }).to eq([true, true])
+    end
+  end
+
+  describe "a call id used twice" do
+    let(:two) { [asked("t1"), spawned("sp1", "t1"), spawned("sp2", "t1"), spawned("sp3", "t1")] }
+
+    it "gives a main turn's result to main, whatever a child used the id for" do
+      seen = fold(*two, called("tu_1", "sp1"), result("tu_1", "https://main.example"))
+
+      expect([main, "sp1"].map { shown?(seen, "main.example", _1) }).to eq([true, false])
+    end
+
+    it "gives a child turn's result to the child though main used the id before" do
+      seen = fold(*two, called("tu_1", ""), called("tu_1", "sp1"), child_result("tu_1", "https://child.example"))
+
+      expect([main, "sp1"].map { shown?(seen, "child.example", _1) }).to eq([false, true])
+    end
+
+    it "counts an output for every lineage once a child used the id, since only main's calls write one" do
+      seen = fold(*two, called("tu_1", "sp1"), output("tu_1", "https://either.example"))
+
+      expect([main, "sp1", "sp2"].map { shown?(seen, "either.example", _1) }).to all(be(true))
+    end
+
+    it "does not read main's own start as a child's" do
+      seen = fold(*two, called("tu_1", ""), output("tu_1", "https://main.example"))
+
+      expect([main, "sp1"].map { shown?(seen, "main.example", _1) }).to eq([true, false])
+    end
+
+    it "counts for every lineage from the second spawn's start on, output and turn alike" do
+      seen = fold(*two, called("tu_1", "sp1"), called("tu_1", "sp2"), output("tu_1", "https://out.example"),
+                  child_result("tu_1", "https://turn.example"))
+
+      shown = %w[out.example turn.example].product([main, "sp1", "sp2", "sp3"])
+      expect(shown.map { |host, lineage| shown?(seen, host, lineage) }).to all(be(true))
+    end
+
+    it "stays shared when the first spawn starts it again" do
+      seen = fold(*two, called("tu_1", "sp1"), called("tu_1", "sp2"), called("tu_1", "sp1"),
+                  output("tu_1", "https://out.example"))
+
+      expect(shown?(seen, "out.example", "sp2")).to be(true)
+    end
+
+    it "counts what it had shown the first spawn for a second and a third, and for no other lineage" do
+      seen = fold(*two, spawned("sp4", "t1"), called("tu_1", "sp1"), child_result("tu_1", "https://first.example"),
+                  called("tu_1", "sp2"), called("tu_1", "sp3"))
+
+      expect([main, "sp1", "sp2", "sp3", "sp4"].map { shown?(seen, "first.example", _1) })
+        .to eq([false, true, true, true, false])
+    end
+
+    it "counts what the first spawn's other calls had shown before the shared one was told apart" do
+      seen = fold(*two, called("tu_1", "sp1"), called("tu_1", "sp2"), called("tu_2", "sp1"),
+                  child_result("tu_2", "https://second.example"), called("tu_2", "sp2"))
+
+      expect(shown?(seen, "second.example", "sp2")).to be(true)
+    end
+
+    it "keeps what the second spawn took from its own parent" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), result("tu_0", "https://main.example"), spawned("sp2", "t1"),
+                  called("tu_1", "sp1"), called("tu_1", "sp2"))
+
+      expect(%w[sp1 sp2].map { shown?(seen, "main.example", _1) }).to eq([false, true])
+    end
+
+    it "gives a second spawn nothing more of the first's when it starts the shared id again" do
+      seen = fold(*two, called("tu_1", "sp1"), called("tu_1", "sp2"), called("tu_2", "sp1"),
+                  child_result("tu_2", "https://later.example"), called("tu_1", "sp2"))
+
+      expect(%w[sp1 sp2].map { shown?(seen, "later.example", _1) }).to eq([true, false])
+    end
+
+    it "leaves the first spawn without what only the second was shown" do
+      seen = fold(*two, called("tu_1", "sp1"), called("tu_1", "sp2"), called("tu_2", "sp2"),
+                  child_result("tu_2", "https://second.example"))
+
+      expect(%w[sp1 sp2].map { shown?(seen, "second.example", _1) }).to eq([false, true])
+    end
+
+    it "shares an id first started by a call naming no spawn" do
+      seen = fold(*two, called("tu_1", "", who: "worker"), called("tu_1", "sp1"),
+                  child_result("tu_1", "https://either.example"))
+
+      expect([main, "sp1", "sp2"].map { shown?(seen, "either.example", _1) }).to all(be(true))
+    end
+
+    it "shares an id a call naming no spawn started second" do
+      seen = fold(*two, called("tu_1", "sp1"), called("tu_1", "", who: "worker"),
+                  child_result("tu_1", "https://either.example"))
+
+      expect([main, "sp1", "sp2"].map { shown?(seen, "either.example", _1) }).to all(be(true))
+    end
+
+    it "ends, though 2 spawns hold each other's sets" do
+      seen = fold(*two, called("tu_1", "sp1"), called("tu_1", "sp2"), called("tu_2", "sp2"), called("tu_2", "sp1"))
+
+      expect(shown?(seen, "nobody.example", "sp1")).to be(false)
+    end
+  end
+
+  describe "a call that cannot be placed" do
+    let(:children) { [asked("t1"), spawned("sp1", "t1"), spawned("sp2", "t1")] }
+    let(:everyone) { [main, "sp1", "sp2", "unheard"] }
+
+    it "counts what a start naming a child but no spawn was shown for every lineage" do
+      seen = fold(*children, called("tu_2", "", who: "worker"), output("tu_2", "https://stray.example/x"))
+
+      expect(everyone.map { shown?(seen, "stray.example", _1) }).to all(be(true))
+    end
+
+    it "counts a child turn's result with no start for every lineage" do
+      seen = fold(*children, child_result("tu_2", "https://stray.example"))
+
+      expect(everyone.map { shown?(seen, "stray.example", _1) }).to all(be(true))
+    end
+
+    it "counts it for a child spawned after it" do
+      seen = fold(child_result("tu_2", "https://stray.example"), *children)
+
+      expect(shown?(seen, "stray.example", "sp1")).to be(true)
+    end
+
+    it "does not take main's set into the shared one" do
+      seen = fold(*children, result("tu_1", "https://mainonly.example/x"), called("tu_2", "", who: "worker"),
+                  output("tu_2", "https://stray.example/x"))
+
+      expect([main, "sp1"].map { shown?(seen, "mainonly.example", _1) }).to eq([true, false])
+    end
+
+    it "answers the first call of all when an unplaced call and the lineage's own both showed the host" do
+      stray = child_result("tu_2", "https://both.example")
+      own = result("tu_1", "https://both.example")
+
+      expect([[stray, own], [own, stray]].map { fold(*_1).shown_by("both.example", lineage: main) })
+        .to eq(%w[tu_2 tu_1])
     end
   end
 
@@ -128,6 +506,12 @@ RSpec.describe Lain::Sandbox::SeenHosts do
       seen = described_class.unit
 
       expect(seen.step(output("tu_1", "no hosts here"))).to equal(seen)
+    end
+
+    it "answers itself for a message that is no spawn" do
+      seen = described_class.unit
+
+      expect(seen.step(spawned("m1", "t1").with(kind: :message))).to equal(seen)
     end
 
     it "leaves the receiver as it was when stepped" do
@@ -144,12 +528,23 @@ RSpec.describe Lain::Sandbox::SeenHosts do
 
   describe "the laws" do
     population = lambda do
-      [[Lain::Telemetry::Untyped.new(fields: { "type" => "turn", "role" => "user",
+      [[Lain::Telemetry::Untyped.new(fields: { "type" => "turn", "role" => "user", "digest" => "t1",
                                                "content" => [{ "type" => "text", "text" => "use crates.io ✓" }] }),
+        Lain::Telemetry::Message.new(digest: "sp1", kind: :spawn, from: "t1", to: nil, causal_parents: [],
+                                     correlation: "t1", payload: { "spawned_from" => "t1" }),
         Lain::Telemetry::ToolCalled.new(tool_use_id: "tu_1", tool: "bash", summary: "ls", phase: "start",
-                                        outcome: nil, seconds: nil, who: "worker"),
-        Lain::Telemetry::ToolOutput.new(tool_use_id: "tu_1", stream: :stdout, bytes: "see https://paste.example/ä"),
-        Lain::Telemetry::ToolOutput.new(tool_use_id: "tu_2", stream: :stderr, bytes: "mirror.example:8080")]]
+                                        outcome: nil, seconds: nil, who: "worker", spawn: "sp1"),
+        Lain::Telemetry::ToolOutput.new(tool_use_id: "tu_1", stream: :stdout, bytes: "see https://paste.example/ä")],
+       [Lain::Telemetry::ToolOutput.new(tool_use_id: "tu_2", stream: :stderr, bytes: "mirror.example:8080"),
+        Lain::Telemetry::ToolCalled.new(tool_use_id: "tu_1", tool: "bash", summary: "ls", phase: "start",
+                                        outcome: nil, seconds: nil, who: "worker", spawn: "sp1"),
+        Lain::Telemetry::ToolCalled.new(tool_use_id: "tu_1", tool: "bash", summary: "ls", phase: "start",
+                                        outcome: nil, seconds: nil, who: "worker", spawn: "sp2"),
+        Lain::Telemetry::ChildTurn.new(
+          digest: "c1", kind: :turn, from: nil, to: nil, render_parent: nil, causal_parents: [], correlation: "c",
+          payload: { "role" => "user", "content" => [{ "type" => "tool_result", "tool_use_id" => "tu_1",
+                                                       "content" => "https://child.example" }] }
+        )]]
     end
 
     include_examples "an incremental fold", projection: described_class, population:

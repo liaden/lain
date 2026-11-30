@@ -298,8 +298,7 @@ RSpec.describe Lain::Telemetry do
     end
 
     it "rebuilds a record the journal stamped with its call, and still refuses any other unknown key" do
-      line = { "type" => "tool_called", "tool_use_id" => "tu_1", "tool" => "bash", "summary" => "ls",
-               "phase" => "start", "outcome" => nil, "seconds" => nil }
+      line = { "type" => "tool_output", "tool_use_id" => "tu_1", "stream" => "stdout", "bytes" => "ls" }
       stamped = line.merge("call_id" => "blake3:c", "spawn" => "blake3:s")
 
       expect(described_class.read(stamped)).to eq(described_class.read(line))
