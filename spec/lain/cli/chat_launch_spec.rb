@@ -1021,7 +1021,10 @@ RSpec.describe Lain::CLI::ChatLaunch do
         expect(system).to include(shown.call(root), shown.call(cwd), "/srv/related-app", Time.now.strftime("%F"),
                                   ENV.fetch("SHELL"), "(a git repository)",
                                   Lain::Prompt::Environment.os_name("/etc/os-release"))
-        expect(system).not_to include(Dir.home, ENV.fetch("USER"), "User:", "Home directory:")
+        # A path segment may spell the runner's user name; only the name standing alone would be a leak.
+        alone = %r{(?<![\w/.~-])#{Regexp.escape(ENV.fetch("USER"))}(?![\w/.-])}
+        expect(system).not_to include(Dir.home, "User:", "Home directory:")
+        expect(system).not_to match(alone)
         expect(backend.context.system).to eq(system)
         expect(system).to include("Working directory: #{shown.call(cwd)}")
 

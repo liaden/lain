@@ -112,7 +112,9 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       .to match([:failed, /#{Regexp.escape(missing)}.*not a directory/, false])
   end
 
-  it "fails, rather than raising, when the checkout's tmp is a file" do
+  it "fails, rather than raising, when even the checkout's tmp is a file" do
+    File.write(File.join(paths.state_home.tap { FileUtils.mkdir_p(_1) }, "verify"), "in the way")
+    allow(Dir).to receive(:tmpdir).and_return(File.join(checkout, "elsewhere"))
     File.write(File.join(checkout, "tmp"), "in the way")
 
     verification = verifier(%w[true]).call(candidate)
@@ -123,8 +125,7 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
   it "runs in the expanded checkout when the candidate names it relatively" do
     relative = Lain::Isolation::Candidate.new(sha:, path: Pathname(checkout).relative_path_from(Dir.pwd).to_s)
 
-    tmp = File.join(checkout, "tmp", "lain-verify-0123456789ab")
-    script = "test \"$PWD\" = #{checkout} && test \"$TMPDIR\" = #{tmp} && test -d #{tmp}"
+    script = "test \"$PWD\" = #{checkout} && test -d \"$TMPDIR\""
 
     verification = verifier(["sh", "-c", script]).call(relative)
 
@@ -142,15 +143,26 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
     expect(wait_until(reason: "the timed-out command's child to die") { gone?(pid) }).to be(true)
   end
 
-  it "gives the command its own TMPDIR under the checkout and no GIT_ context, then removes it" do
+  it "sweeps what a killed run left in the state directory, where its own TMPDIR is made" do
+    left = File.join(paths.state_home, "verify", "#{Lain::Isolation::Verifier::StaleGroup::TMP_PREFIX}0123abcd")
+    FileUtils.mkdir_p(left)
+    File.utime(0, 0, left)
+    out = File.join(@dir, "tmpdir.out")
+
+    verifier(["sh", "-c", "printf %s \"$TMPDIR\" > #{out}"]).call(candidate)
+
+    expect([File.exist?(left), File.dirname(File.read(out))]).to eq([false, File.realpath(File.dirname(left))])
+  end
+
+  it "gives the command its own owner-only TMPDIR outside the checkout and no GIT_ context, then removes it" do
     out = File.join(@dir, "env.out")
-    script = "printf '%s\\n' \"$TMPDIR\" \"${GIT_INDEX_FILE-absent}\" > #{out}; test -d \"$TMPDIR\""
+    script = "printf '%s\\n' \"$TMPDIR\" \"${GIT_INDEX_FILE-absent}\" \"$(stat -c %a \"$TMPDIR\")\" > #{out}"
 
     verification = with_env("GIT_INDEX_FILE" => "/elsewhere/index") { verifier(["sh", "-c", script]).call(candidate) }
 
-    tmp = File.join(checkout, "tmp", "lain-verify-0123456789ab")
-    expect([verification.outcome, File.readlines(out, chomp: true), File.exist?(tmp)])
-      .to eq([:passed, [tmp, "absent"], false])
+    tmp, git, mode = File.readlines(out, chomp: true)
+    expect([verification.outcome, git, mode, File.basename(tmp), tmp.start_with?("#{checkout}/"), File.exist?(tmp)])
+      .to match([:passed, "absent", "700", /\Alain-verify-\h{8}\z/, false, false])
   end
 
   it "hides the caller's GIT_OBJECT_DIRECTORY from the command" do
@@ -185,7 +197,8 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
     lock = Lain::FileLock.new(suite_lock, label: "the suite lock", patience: 0.1)
     holder = Thread.new { lock.hold { (held << true) && release.pop } }
     held.pop
-    command = described_class.new(%w[true], timeout: 5, lock:, notice: notices.method(:<<),
+    command = described_class.new(%w[true], timeout: 5, lock:, state_home: paths.state_home,
+                                            notice: notices.method(:<<),
                                             shell_out_factory: Lain::Shell::Out.public_method(:new))
     verifying = Thread.new { command.call(candidate) }
 
@@ -231,24 +244,32 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       expect(File.exist?(planted)).to be(false)
     end
 
-    it "refuses a command that leaves a repo it made undeletable in its TMPDIR" do
+    it "refuses a command that leaves a repo it made undeletable in the checkout" do
       system(SeedRepo::SCRUB, "git", "init", "-q", checkout, exception: true)
-      script = 'cd "$TMPDIR" && git init -q hid && touch hid/x && chmod -R 555 hid'
+      script = "git init -q hid && touch hid/x && chmod -R 555 hid"
 
       expect do
         verifier(["sh", "-c", script]).call(candidate)
       end.to raise_error(Lain::Error, %r{nested repo .*hid/ was added})
     ensure
-      Dir.glob(File.join(checkout, "tmp", "*", "hid")).each { FileUtils.chmod_R("u+w", _1) }
+      Dir.glob(File.join(checkout, "hid")).each { FileUtils.chmod_R("u+w", _1) }
     end
 
-    it "lets the command hard-link from the checkout into its TMPDIR" do
+    # TMPDIR is its own bind mount, apart from the checkout, so a link or rename inside either works and one
+    # between them is EXDEV. A suite already meets that wherever /tmp is another filesystem.
+    it "lets the command hard-link and rename within its TMPDIR, and refuses either across the checkout" do
       File.write(File.join(checkout, "source"), "bytes\n")
-      script = "ln source \"$TMPDIR/linked\" && cat \"$TMPDIR/linked\" > linked.out"
+      script = <<~SH
+        echo bytes > "$TMPDIR/a" && ln "$TMPDIR/a" "$TMPDIR/b" && mv "$TMPDIR/b" "$TMPDIR/c" && cat "$TMPDIR/c" > within.out
+        ln source "$TMPDIR/linked" 2> link.out
+        python3 -c 'import os,sys; os.rename("source", sys.argv[1])' "$TMPDIR/moved" 2> move.out
+        true
+      SH
 
       verification = verifier(["sh", "-c", script]).call(candidate)
 
-      expect([verification.outcome, File.read(File.join(checkout, "linked.out"))]).to eq([:passed, "bytes\n"])
+      expect([verification.outcome, *%w[within link move].map { File.read(File.join(checkout, "#{_1}.out")) }])
+        .to match([:passed, "bytes\n", /Invalid cross-device link/, /Invalid cross-device link|EXDEV/])
     end
 
     it "passes lain's own fast spec, counting its examples" do
@@ -303,7 +324,7 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       end
 
       it "stops the box's whole group, which the lock line names by the host's pgid" do
-        tmp = FileUtils.mkdir_p(File.join(checkout, "tmp", "lain-verify-0123456789ab")).first
+        tmp = FileUtils.mkdir_p(File.join(paths.state_home, "verify", "lain-verify-0123456789ab")).first
         pgid = boxed_group(tmp)
         wait_until(reason: "the boxed sleep to start") { members(pgid).size > 1 }
         FileUtils.mkdir_p(File.dirname(suite_lock))
@@ -401,6 +422,7 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       stale_group = Lain::Isolation::Verifier::StaleGroup.new(notice: notices.method(:<<), proc_root: blind,
                                                               lstart: ->(_pid) { "" })
       command = described_class.new(%w[true], timeout: 5, lock: Lain::Isolation::SuiteLock.for(paths:),
+                                              state_home: paths.state_home,
                                               shell_out_factory: Lain::Shell::Out.public_method(:new), stale_group:)
 
       verification = command.call(candidate)

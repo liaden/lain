@@ -7,7 +7,7 @@ require "tmpdir"
 # What herdr stores to bring a chat back is built by the real Up and the real Reporter and read by the
 # real Selector, because the three only agree if each speaks the others' words.
 RSpec.describe Lain::Herdr::Reporter, :seam do
-  let(:dir) { @dir ||= File.realpath(Dir.mktmpdir("herdr-resume")) }
+  let(:dir) { @dir ||= File.realpath(socket_tmpdir("herdr-resume")) }
   let(:sessions) { Lain::Paths.new.filing_dir(root: dir).tap { FileUtils.mkdir_p(_1) } }
   let(:name) { "20260727T090000-111.ndjson" }
   let(:journal_path) { File.join(sessions, name) }

@@ -37,7 +37,7 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
   before { skip "needs Linux's ttys and /proc" unless File.directory?("/proc/self/fd") }
 
   around do |example|
-    Dir.mktmpdir("pane") do |dir|
+    socket_tmpdir("pane") do |dir|
       @dir = dir
       @pids = []
       @strays = []

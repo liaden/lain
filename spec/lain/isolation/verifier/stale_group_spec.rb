@@ -127,6 +127,16 @@ RSpec.describe Lain::Isolation::Verifier::StaleGroup, :seam do
       .to match([true, [a_string_including("stopped verify group #{leader}")]])
   end
 
+  it "stops a group left by a verify that ran in either place, under the checkout or outside it, once" do
+    places = [File.join(@dir, "checkout", "tmp", "lain-verify-0123456789ab"),
+              File.join(@dir, "state", "verify", "lain-verify-89abcdef")]
+    pids = places.map { |tmp| ready(group({ "TMPDIR" => tmp }, "exec sleep 60")) }
+
+    pids.each { |pid| stale_group.call(line(pid, Integer(probe.start_of(pid)) + 1)) }
+
+    expect(notices).to match(pids.map { |pid| a_string_including("stopped verify group #{pid}") })
+  end
+
   it "leaves alone a group whose leader is gone when no member carries a verify's TMPDIR" do
     leader = group(plain, "sleep 60 & echo $! > #{@dir}/member")
     exited(leader)

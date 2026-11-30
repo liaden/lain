@@ -393,7 +393,7 @@ RSpec.describe Lain::CLI::Wiring do
   let(:status_feed) { instance_double(Lain::StatusFeed, bind_store: nil) }
   let(:wiring) { new_wiring(options: { grace: 5 }, chronicle:, status_feed:) }
   # The default project is the checkout, and a wiring rooted there lists every tracked file to mask it.
-  let(:project_dir) { File.realpath(Dir.mktmpdir("lain-wiring-project")) }
+  let(:project_dir) { File.realpath(socket_tmpdir("lain-wiring-project")) }
 
   after { FileUtils.rm_rf(project_dir) }
 
@@ -431,7 +431,7 @@ RSpec.describe Lain::CLI::Wiring do
 
     describe "the session header" do
       let(:journal_io) { StringIO.new }
-      let(:state_dir) { Dir.mktmpdir("wiring-arms") }
+      let(:state_dir) { socket_tmpdir("wiring-arms") }
       let(:chronicle) do
         Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io),
                                  journal_path: File.join(state_dir, "session.ndjson"))
@@ -612,7 +612,7 @@ RSpec.describe Lain::CLI::Wiring do
     it "shows a todo's step change on the channel the agent was wired with", :seam do
       steps = nil
 
-      Dir.mktmpdir("wiring-steps") do |dir|
+      socket_tmpdir("wiring-steps") do |dir|
         terminal = lambda do |channel:, **|
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
         end
@@ -641,7 +641,7 @@ RSpec.describe Lain::CLI::Wiring do
         original.call(**kwargs)
       end
 
-      Dir.mktmpdir("wiring-remote") do |dir|
+      socket_tmpdir("wiring-remote") do |dir|
         terminal = lambda do |channel:, **|
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
         end
@@ -665,7 +665,7 @@ RSpec.describe Lain::CLI::Wiring do
           Lain::CLI::Conductor.open(**kwargs)
         end
 
-        Dir.mktmpdir("wiring-attended") do |dir|
+        socket_tmpdir("wiring-attended") do |dir|
           terminal = lambda do |channel:, **|
             Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
           end
@@ -695,7 +695,7 @@ RSpec.describe Lain::CLI::Wiring do
         original.call(**kwargs)
       end
 
-      Dir.mktmpdir("wiring-heard") do |dir|
+      socket_tmpdir("wiring-heard") do |dir|
         options = { grace: 5, approval: "auto", judge_facts: "request", prompt: "summarize the README",
                     non_interactive: true }
         terminal = lambda do |channel:, **|
@@ -714,7 +714,7 @@ RSpec.describe Lain::CLI::Wiring do
     # The mask list classifies against the board's policy, so a prime started before the board
     # exists would hand the first bash call a NoMethodError.
     it "primes the sandbox's mask list only once the board exists" do
-      Dir.mktmpdir("lain-wiring-prime") do |dir|
+      socket_tmpdir("lain-wiring-prime") do |dir|
         root = File.realpath(dir)
         env = { "XDG_STATE_HOME" => File.join(root, "s"), "HOME" => File.join(root, "h") }
         reader = wiring_over(options: { grace: 5, approval: "auto", confine: "reader" }, chronicle:,
@@ -738,7 +738,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     it "reads trust and every project setting through its own Paths, never the environment's" do
-      Dir.mktmpdir("lain-wiring-injected") do |dir|
+      socket_tmpdir("lain-wiring-injected") do |dir|
         base = File.realpath(dir)
         root = File.join(base, "repo").tap { |path| FileUtils.mkdir_p(path) }
         elsewhere = File.join(base, "elsewhere").tap { |path| FileUtils.mkdir_p(path) }
@@ -770,7 +770,7 @@ RSpec.describe Lain::CLI::Wiring do
       let(:backend_root) { @root }
 
       around do |example|
-        Dir.mktmpdir("lain-wiring-classes") do |dir|
+        socket_tmpdir("lain-wiring-classes") do |dir|
           base = File.realpath(dir)
           @root = File.join(base, "repo")
           @home = File.join(base, "home")
@@ -1088,7 +1088,7 @@ RSpec.describe Lain::CLI::Wiring do
 
     describe "under --tripwire" do
       let(:journal_io) { StringIO.new }
-      let(:state_dir) { Dir.mktmpdir("wiring-tripwire") }
+      let(:state_dir) { socket_tmpdir("wiring-tripwire") }
       let(:chronicle) do
         Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io),
                                  journal_path: File.join(state_dir, "session.ndjson"))
@@ -1121,7 +1121,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     describe "under --confine reader --tripwire observe, on this box", :seam do
-      let(:base) { File.realpath(Dir.mktmpdir("wiring-tripwire-seam")) }
+      let(:base) { File.realpath(socket_tmpdir("wiring-tripwire-seam")) }
       let(:project_root) { File.join(base, "repo") }
       # Outside the project, since a project directory on PATH alone makes the ladder abstain.
       let(:planted) { File.join(base, "userbin", "cat") }
@@ -1256,7 +1256,7 @@ RSpec.describe Lain::CLI::Wiring do
   # A chat started in a subdirectory still names its writes from the project
   # root, which is where the human reads paths from.
   it "names the chat's writes relative to the project root when its cwd is below it" do
-    shown = Dir.mktmpdir do |dir|
+    shown = socket_tmpdir do |dir|
       sub = File.join(dir, "lib", "sub").tap { |path| FileUtils.mkdir_p(path) }
       project = Lain::Project.new(root: dir, cwd: sub, kind: :project, detected_by: :flag)
       _, session = wiring_over(options: { grace: 5 }, chronicle:, status_feed:, project:).run_state(nil)
@@ -1377,7 +1377,7 @@ RSpec.describe Lain::CLI::Wiring do
     let(:witness) { File.join(@dunstify_dir, "fired") }
 
     around do |example|
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         @dunstify_dir = dir
         fake = File.join(dir, "dunstify")
         File.write(fake, "#!/bin/sh\nprintf '%s\\n' \"$@\" >> #{File.join(dir, "fired")}\nexit 0\n")
@@ -2410,7 +2410,7 @@ RSpec.describe Lain::CLI::Wiring do
     # A tool turn primes the shadow snapshot store, which
     # lives under the state home -- so this chat gets a throwaway one.
     around do |example|
-      Dir.mktmpdir("lain-wiring-state") do |state|
+      socket_tmpdir("lain-wiring-state") do |state|
         @state = state
         example.run
       end
@@ -2480,7 +2480,7 @@ RSpec.describe Lain::CLI::Wiring do
   describe "the secret-write guard's oracle wiring", :seam do
     # The same throwaway state home, for the same shadow snapshot store.
     around do |example|
-      Dir.mktmpdir("lain-wiring-state") do |state|
+      socket_tmpdir("lain-wiring-state") do |state|
         @state = state
         example.run
       end
@@ -2631,9 +2631,9 @@ RSpec.describe Lain::CLI::Wiring do
     # A bypass-approved call runs in the workspace profile, which refuses a TMPDIR holding home, as the
     # spec's TMPDIR holds this chat's.
     around do |example|
-      Dir.mktmpdir("lain-wiring-state") do |state|
+      socket_tmpdir("lain-wiring-state") do |state|
         @state = state
-        Dir.mktmpdir("lain-wiring-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
+        socket_tmpdir("lain-wiring-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
       end
     end
 
@@ -2740,7 +2740,7 @@ RSpec.describe Lain::CLI::Wiring do
     let(:backend_root) { @state }
 
     around do |example|
-      Dir.mktmpdir("lain-wiring-records") do |state|
+      socket_tmpdir("lain-wiring-records") do |state|
         @state = state
         example.run
       end
@@ -2882,7 +2882,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     around do |example|
-      Dir.mktmpdir("lain-wiring-fresh") do |state|
+      socket_tmpdir("lain-wiring-fresh") do |state|
         @state = File.realpath(state)
         FileUtils.mkdir_p(File.join(@state, "bin"))
         example.run
@@ -3117,7 +3117,7 @@ RSpec.describe Lain::CLI::Wiring do
     let(:backend_root) { @dir }
 
     around do |example|
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         @dir = dir
         File.write(File.join(dir, "big.txt"), "the quick brown fox jumped over the lazy dog. " * 140)
         example.run
@@ -3327,7 +3327,7 @@ RSpec.describe Lain::CLI::Wiring do
     # lease names the chat's own cwd" is an assertion and not a coincidence --
     # and so no `.lain/services.rb` of the host project can decorate the backend.
     def in_throwaway_chat_dir(&block)
-      Dir.mktmpdir("lain-d2-chat") { |dir| Dir.chdir(File.realpath(dir), &block) }
+      socket_tmpdir("lain-d2-chat") { |dir| Dir.chdir(File.realpath(dir), &block) }
     end
 
     # ONE backend per run, and the run's two consumers share it. The fleet a
@@ -3406,11 +3406,11 @@ RSpec.describe Lain::CLI::Wiring do
       # land under the tmpdir, never the machine's real runtime dir and never the
       # lain repo this suite runs in.
       def in_throwaway_repo
-        Dir.mktmpdir("lain-d2-project") do |project|
-          Dir.mktmpdir("lain-d2-runtime") do |runtime|
+        socket_tmpdir("lain-d2-project") do |project|
+          socket_tmpdir("lain-d2-runtime") do |runtime|
             repo = File.realpath(project)
             seed_repo(repo)
-            Dir.mktmpdir("lain-d2-state") do |state|
+            socket_tmpdir("lain-d2-state") do |state|
               xdg = { "XDG_RUNTIME_DIR" => File.realpath(runtime), "XDG_STATE_HOME" => File.realpath(state) }
               Dir.chdir(repo) { with_env(xdg) { yield repo, xdg["XDG_STATE_HOME"] } }
             end
@@ -3656,7 +3656,7 @@ RSpec.describe Lain::CLI::Wiring do
     # refusal-before-journal ordering --resume and --fork already keep.
     context "with an unrecognized isolation option" do
       it "raises a Lain::Error and leaves no session record behind" do
-        Dir.mktmpdir("lain-d2-state") do |state|
+        socket_tmpdir("lain-d2-state") do |state|
           paths = Lain::Paths.new(env: { "HOME" => "/home/nobody", "XDG_STATE_HOME" => state })
           journaled = Lain::CLI::Chronicle.for(enabled: true, paths:, root: Dir.pwd)
           wiring = new_wiring(options: { grace: 5, isolation: "docker" }, chronicle: journaled, status_feed:)
@@ -3697,7 +3697,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     it "lists a gate held in the session journals at /inbox, read afresh each time", :seam do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => File.join(dir, "state") }))
         drawn = StringIO.new
         factory = lambda do |channel:, **|
@@ -3729,7 +3729,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     def run_wiring(input: "quit\n", options: { grace: 5 }, backend: self.backend)
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         wiring = new_wiring(options:, chronicle:, status_feed:, stdin: StringIO.new(input),
                             tty_factory: tty_factory(dir), conductor_opener:)
         wiring.run(backend:, resumed: nil, nvim: nil)
@@ -3786,7 +3786,7 @@ RSpec.describe Lain::CLI::Wiring do
       it "leaves no plan branch and no locked worktree in a git project" do
         FileUtils.cp_r("#{SeedRepo.at({ "a.rb" => "one\n" })}/.", project_dir)
 
-        Dir.mktmpdir("lain-wiring-quit") { |state| quit_in_plan(File.realpath(state)) }
+        socket_tmpdir("lain-wiring-quit") { |state| quit_in_plan(File.realpath(state)) }
 
         expect([git("for-each-ref", "refs/heads/lain/plan/"), locked_worktrees]).to eq(["", []])
         expect(opened.sole).to be_closed
@@ -3802,7 +3802,7 @@ RSpec.describe Lain::CLI::Wiring do
           end
         end
 
-        Dir.mktmpdir("lain-wiring-quit") { |state| quit_in_plan(File.realpath(state)) }
+        socket_tmpdir("lain-wiring-quit") { |state| quit_in_plan(File.realpath(state)) }
 
         dir = scratches.sole.worker_env.cwd
         expect([File.exist?(dir), opened.sole]).to match([false, be_closed])
@@ -3865,7 +3865,7 @@ RSpec.describe Lain::CLI::Wiring do
     # no reader for its own stdin at all, which is the point: a `lain up` chat
     # pane is a scrolling transcript nobody types into.
     it "reads the human from an input socket, never this terminal, when --input names one", :seam do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
         path = Lain::CLI::InputSocket.path(name: "wiring", paths:, cwd: project_dir)
         stdin = StringIO.new("never read\n")
@@ -3900,7 +3900,7 @@ RSpec.describe Lain::CLI::Wiring do
     # History is a line editor's, and a chat reading a pipe has none: what a
     # script feeds it is not what a human would reach for at `you>`.
     it "keeps no history for a chat reading a stream that is not a terminal", :seam do
-      kept = Dir.mktmpdir do |dir|
+      kept = socket_tmpdir do |dir|
         wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                             tty_factory: tty_factory(dir), conductor_opener:)
         wiring.run(backend:, resumed: nil, nvim: nil)
@@ -3915,7 +3915,7 @@ RSpec.describe Lain::CLI::Wiring do
     # chat's Intake over the socket -- which is where they are kept, so a
     # cockpit's history is the chat's and not the pane's.
     it "keeps the line a pane sent over the input socket in the chat's history", :seam do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
         path = Lain::CLI::InputSocket.path(name: "wiring-history", paths:, cwd: project_dir)
         allow(status_feed).to receive(:state).and_return(PublishedFeedState.build)
@@ -3934,7 +3934,7 @@ RSpec.describe Lain::CLI::Wiring do
     # A cockpit's prompt is typed in another pane, so the transcript is the only
     # place the chat pane can show it; a plain chat's terminal already shows it.
     it "echoes a line typed in the input pane into the transcript, and not a line typed here", :seam do
-      transcripts = Dir.mktmpdir do |dir|
+      transcripts = socket_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
         path = Lain::CLI::InputSocket.path(name: "wiring-echo", paths:, cwd: project_dir)
         allow(status_feed).to receive(:state).and_return(PublishedFeedState.build)
@@ -3962,9 +3962,9 @@ RSpec.describe Lain::CLI::Wiring do
     # `lain queue open` holds a review when no chat runs in its checkout; the
     # next cockpit there is the one that offers it.
     describe "a review held for this checkout", :seam do
-      let(:state) { File.realpath(Dir.mktmpdir("lain-wiring-pending")) }
+      let(:state) { File.realpath(socket_tmpdir("lain-wiring-pending")) }
       # Apart from the state, since a socket's path has a short limit.
-      let(:run_dir) { Dir.mktmpdir }
+      let(:run_dir) { socket_tmpdir }
       let(:paths) { Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "XDG_RUNTIME_DIR" => run_dir, "HOME" => state }) }
       let(:pending) { Lain::Review::Queue::Pending.new(paths:, env: {}) }
       let(:fields) { { "kind" => "range", "base" => "a" * 40, "head" => "b" * 40, "repo_root" => project_dir } }
@@ -4111,7 +4111,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       it "offers a project skill" do
-        Dir.mktmpdir("lain-skill-root") do |root|
+        socket_tmpdir("lain-skill-root") do |root|
           FileUtils.mkdir_p(File.join(root, ".lain", "skills", "deploy"))
           File.write(File.join(root, ".lain", "skills", "deploy", "skill.md"), "# Deploy\nShip it.\n")
           project_backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root:)
@@ -4129,7 +4129,7 @@ RSpec.describe Lain::CLI::Wiring do
         end
       end
 
-      flipped = Dir.mktmpdir do |dir|
+      flipped = socket_tmpdir do |dir|
         wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                             tty_factory: tty_factory(dir), conductor_opener:)
         wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4155,7 +4155,7 @@ RSpec.describe Lain::CLI::Wiring do
         end
       end
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                             tty_factory: tty_factory(dir), conductor_opener:)
         wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4215,7 +4215,7 @@ RSpec.describe Lain::CLI::Wiring do
           original.call(**kwargs)
         end
 
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                               tty_factory: tty_factory(dir), conductor_opener:, registration:)
           wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4228,7 +4228,7 @@ RSpec.describe Lain::CLI::Wiring do
       it "hands the chat's daemon registration the review queue's offers" do
         registration = instance_spy(Lain::Daemon::Registration, call: nil)
 
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                               tty_factory: tty_factory(dir), conductor_opener:, registration:)
           wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4286,7 +4286,7 @@ RSpec.describe Lain::CLI::Wiring do
         original.call(**kwargs)
       end
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                             tty_factory: tty_factory(dir), conductor_opener:, registration:)
         wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4306,7 +4306,7 @@ RSpec.describe Lain::CLI::Wiring do
         original.call(*args, **kwargs, &block)
       end
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                             tty_factory: tty_factory(dir), conductor_opener:)
         wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4321,7 +4321,7 @@ RSpec.describe Lain::CLI::Wiring do
       theme = Lain::Frontend::Theme.new(pastel: Pastel.new(enabled: false))
       allow(Lain::Frontend::Theme).to receive(:on_stdout) { theme }
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         factory = lambda do |channel:, theme:, pastel:, **|
           handed << [theme, pastel]
           Lain::Frontend::TTY.new(channel:, theme:, pastel:, output: StringIO.new,
@@ -4356,7 +4356,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
       output = StringIO.new
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         factory = lambda do |channel:, **|
           Lain::Frontend::TTY.new(channel:, output:, history_path: File.join(dir, "history"))
         end
@@ -4396,7 +4396,7 @@ RSpec.describe Lain::CLI::Wiring do
         end.new
         output = StringIO.new
 
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           factory = lambda do |channel:, **|
             Lain::Frontend::TTY.new(channel:, output:, history_path: File.join(dir, "history"))
           end
@@ -4462,7 +4462,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       it "reaches the terminal once #run has built one", :seam do
         rendered = StringIO.new
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           factory = lambda do |channel:, **|
             Lain::Frontend::TTY.new(channel:, output: rendered, history_path: File.join(dir, "history"))
           end
@@ -4488,7 +4488,7 @@ RSpec.describe Lain::CLI::Wiring do
     # would still pass for a second, empty one, which retires exactly nothing.
     it "hands the herdr binding's reporter to the commands' env" do
       reporter = Lain::Herdr::Reporter::Null.new
-      wiring = Dir.mktmpdir do |dir|
+      wiring = socket_tmpdir do |dir|
         focus = Lain::Frontend::Focus.tmux(env: {})
         herdr = Struct.new(:tty_factory, :focus, :reporter, :window_surface, :notes)
                       .new(tty_factory(dir), focus, reporter, Lain::CLI::TmuxSurface.new, Lain::Sink::Null.new)
@@ -4509,7 +4509,7 @@ RSpec.describe Lain::CLI::Wiring do
       allow(Lain::Forge::Gh::Account).to receive(:configured).and_return(account)
       allow(Lain::CLI::Command::Surface).to receive(:new).and_call_original
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         herdr = Struct.new(:tty_factory, :focus, :reporter, :window_surface, :notes)
                       .new(tty_factory(dir), Lain::Frontend::Focus.tmux(env: {}), Lain::Herdr::Reporter::Null.new,
                            Lain::CLI::TmuxSurface.new, notes)
@@ -4551,7 +4551,7 @@ RSpec.describe Lain::CLI::Wiring do
       seen = []
       opener = ->(**kwargs) { Lain::CLI::Conductor.open(**kwargs).tap { seen << kwargs[:run_clock] } }
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, run_clock:,
                             tty_factory: tty_factory(dir), stdin: StringIO.new("quit\n"),
                             conductor_opener: opener)
@@ -4593,7 +4593,7 @@ RSpec.describe Lain::CLI::Wiring do
       def run_with(agent_states)
         captured = []
         capture_notices(captured)
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, stdin: StringIO.new("quit\n"),
                               tty_factory: screen_factory(dir), conductor_opener:, agent_states:)
           wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4618,7 +4618,7 @@ RSpec.describe Lain::CLI::Wiring do
         herdr = Struct.new(:tty_factory, :focus, :reporter, :window_surface, :notes)
                       .new(nil, window, Lain::Herdr::Reporter::Null.new, Lain::CLI::TmuxSurface.new, Lain::Sink::Null.new)
         notices = nil
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           herdr.tty_factory = screen_factory(dir)
           captured = []
           capture_notices(captured)
@@ -4664,7 +4664,7 @@ RSpec.describe Lain::CLI::Wiring do
       # {Lain::CLI::Conductor#close} closes the session record. The driver has to
       # write while the record is still open, so the close moves BELOW the drive.
       it "wires the standing-goal driver over the run's own journal, not a discard", :seam do
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
                               tty_factory: tty_factory(dir), stdin: StringIO.new("quit\n"), conductor_opener:)
           wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4686,7 +4686,7 @@ RSpec.describe Lain::CLI::Wiring do
       # Readers of a session file take its first record as the header, and a
       # launch under the default auto approval journals a flip from ask.
       it "writes the session header before the launch's mode switch", :seam do
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5, approval: "auto" }, chronicle:, status_feed:,
                               tty_factory: tty_factory(dir), stdin: StringIO.new("quit\n"), conductor_opener:)
           wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4704,7 +4704,7 @@ RSpec.describe Lain::CLI::Wiring do
         allow(Lain::Confine::Probe).to receive(:new).and_wrap_original do |original, **kwargs|
           original.call(**kwargs, runner: ->(_argv) { ["", false] })
         end
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, tty_factory: tty_factory(dir),
                               stdin: StringIO.new("quit\n"), conductor_opener:)
           wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4739,7 +4739,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       # Scenario: a switch applies wholly under --no-journal --nvim
       it "applies /mode bypass to the gate and drives /goal, with no NoMethodError" do
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
                               tty_factory: tty_factory(dir), stdin: StringIO.new("quit\n"), conductor_opener:)
           wiring.run(backend:, resumed: nil, nvim: nil)
@@ -4908,7 +4908,7 @@ RSpec.describe Lain::CLI::Wiring do
         original.call(**kwargs)
       end
 
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
         wiring = new_wiring(options: { grace: 5, non_interactive: true, input: "socket:wiring-headless" },
                             chronicle:, status_feed:, paths:, stdin: StringIO.new("quit\n"),
@@ -4950,7 +4950,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       def run_recording(options: { grace: 5 }, &notice)
         seen = []
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options:, chronicle:, status_feed:,
                               tty_factory: recording_factory(dir, seen), conductor_opener:,
                               stdin: StringIO.new("quit\n"))
@@ -5017,7 +5017,7 @@ RSpec.describe Lain::CLI::Wiring do
           cloud_backend = offline_backend_class.new({ provider:, model: nil, max_tokens: 64 },
                                                     mock: mock_provider, root: backend_root)
           seen = []
-          Dir.mktmpdir do |dir|
+          socket_tmpdir do |dir|
             wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
                                 tty_factory: recording_factory(dir, seen), conductor_opener:,
                                 stdin: StringIO.new("quit\n"))
@@ -5041,7 +5041,7 @@ RSpec.describe Lain::CLI::Wiring do
       # usable -- today's prompt, not a crash.
       def with_project_config(bytes)
         notices = []
-        renderer = Dir.mktmpdir do |project|
+        renderer = socket_tmpdir do |project|
           FileUtils.mkdir_p(File.join(project, ".lain"))
           File.binwrite(File.join(project, ".lain", "prompt.toml"), bytes)
           Dir.chdir(project) { run_recording { |notice| notices << notice }.first }
@@ -5086,7 +5086,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       def said_resuming(file, state)
         said = []
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, conductor_opener:,
                               paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state }),
                               tty_factory: quiet_tty(dir), stdin: StringIO.new("quit\n"))
@@ -5097,13 +5097,13 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       it "is said at startup when the resumed lineage's write records cannot be read" do
-        Dir.mktmpdir do |state|
+        socket_tmpdir do |state|
           expect(said_resuming("missing.ndjson", state).grep(/write records could not be read/).size).to eq(1)
         end
       end
 
       it "is not said for a lineage that reads cleanly" do
-        Dir.mktmpdir do |state|
+        socket_tmpdir do |state|
           store = Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state })
           sessions = store.filing_dir(root: File.realpath(project_dir))
           header = JSON.generate("ts" => "2099-01-01T00:00:00.000000Z", "type" => "session")
@@ -5129,7 +5129,7 @@ RSpec.describe Lain::CLI::Wiring do
       def run_resumed(stdin:, options: { grace: 5 })
         said = []
         screen = StringIO.new
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           factory = lambda do |channel:, alternate_screen: true, **|
             Lain::Frontend::TTY.new(channel:, output: screen, history_path: File.join(dir, "history"),
                                     alternate_screen:)
@@ -5173,7 +5173,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       def run_in_pane(notice)
         said = []
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
           path = Lain::CLI::InputSocket.path(name: "wiring-scrollback", paths:, cwd: project_dir)
           wiring = pane_wiring(dir, paths)
@@ -5243,7 +5243,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       def run_layered(rendered = StringIO.new, seen = [])
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
                               tty_factory: layered_factory(rendered, dir, seen), conductor_opener:,
                               stdin: StringIO.new("quit\n"))
@@ -5277,7 +5277,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       it "hands the factory a Notifier built from the process environment as the tmux duck" do
         ducks = []
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           factory = lambda do |channel:, tmux:, **|
             ducks << tmux
             Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
@@ -5302,7 +5302,7 @@ RSpec.describe Lain::CLI::Wiring do
                                   history_path: File.join(Dir.tmpdir, "wiring-notify-#{Process.pid}"))
         end
 
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:, tty_factory: factory,
                               conductor_opener:, stdin: StringIO.new("quit\n"),
                               paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir }))
@@ -5370,7 +5370,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       def in_project(*slugs)
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           slugs.each { |slug| create_epic(dir, slug) }
           with_state_home(File.join(dir, "state")) do
             write_config(dir, "epics home: :repo\n")
@@ -5418,7 +5418,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       # The ordinary chat: no epic anywhere, no tool, and nothing said.
       it "starts a chat with no epic home at all, silently", :seam do
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           with_state_home(File.join(dir, "state")) do
             Dir.chdir(dir) do
               said = []
@@ -5542,7 +5542,7 @@ RSpec.describe Lain::CLI::Wiring do
         # reason and every hunk of it has to be marked before a verdict is
         # admissible.
         def in_repo(slug: "alpha")
-          Dir.mktmpdir do |dir|
+          socket_tmpdir do |dir|
             FileUtils.cp_r(File.join(SeedRepo.at("README" => "seed\n"), "."), dir)
             commit(dir)
             create_epic(dir, slug)
@@ -5659,7 +5659,7 @@ RSpec.describe Lain::CLI::Wiring do
     # sake -- the group one describe up does the same -- so this developer's
     # real epics can never decide an example.
     def in_project_tree
-      Dir.mktmpdir("lain-t5-project") do |dir|
+      socket_tmpdir("lain-t5-project") do |dir|
         root = File.realpath(dir)
         cwd = File.join(root, "services", "ingest")
         FileUtils.mkdir_p(cwd)
@@ -5678,7 +5678,7 @@ RSpec.describe Lain::CLI::Wiring do
     # default -- what is under test is the project, not the seams the #run
     # group above already drives.
     def run_project(project, options: { grace: 5 })
-      Dir.mktmpdir("lain-t5-tty") do |dir|
+      socket_tmpdir("lain-t5-tty") do |dir|
         wiring = wiring_over(options:, chronicle:, status_feed:, project:,
                              herdr: null_herdr(project_tty_factory(dir)),
                              stdin: StringIO.new("quit\n"))
@@ -5703,7 +5703,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     it "hands every Config reader the Paths it holds, from the isolation handback to the command surface" do
-      Dir.mktmpdir("lain-wiring-readers") do |dir|
+      socket_tmpdir("lain-wiring-readers") do |dir|
         base = File.realpath(dir)
         root = File.join(base, "repo")
         FileUtils.cp_r("#{SeedRepo.at({ "README.md" => "seed\n" })}/.", root)
@@ -5772,7 +5772,7 @@ RSpec.describe Lain::CLI::Wiring do
     it "refuses /approve with nothing pending and lists what was held, through the chat's own rail", :seam do
       in_project_tree do |root, cwd|
         output = StringIO.new
-        Dir.mktmpdir("lain-held-tty") do |dir|
+        socket_tmpdir("lain-held-tty") do |dir|
           factory = lambda do |channel:, **|
             Lain::Frontend::TTY.new(channel:, output:, history_path: File.join(dir, "history"))
           end
@@ -5818,7 +5818,7 @@ RSpec.describe Lain::CLI::Wiring do
     # WorkerEnv it got before this card existed -- byte for byte.
     describe "the default" do
       it "is byte-identical to WorkerEnv.default when the cwd is its own root" do
-        Dir.mktmpdir("lain-t5-default") do |dir|
+        socket_tmpdir("lain-t5-default") do |dir|
           Dir.chdir(File.realpath(dir)) do
             _, session = wiring_over(options: { grace: 5 }, chronicle:, status_feed:).run_state(nil)
 
@@ -5828,7 +5828,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       it "resolves the working directory's own project" do
-        Dir.mktmpdir("lain-t5-default") do |dir|
+        socket_tmpdir("lain-t5-default") do |dir|
           Dir.chdir(File.realpath(dir)) do
             project = wiring_over(options: { grace: 5 }, chronicle:, status_feed:).project
 
@@ -5850,7 +5850,7 @@ RSpec.describe Lain::CLI::Wiring do
       # fixture's and not this developer's, exactly as {Project::Resolver}
       # requires its home to be given rather than guessed.
       it "walks for the root, so a chat started in a subdirectory gets root != cwd" do
-        Dir.mktmpdir("lain-t5-walk") do |dir|
+        socket_tmpdir("lain-t5-walk") do |dir|
           base = File.realpath(dir)
           root = File.join(base, "repo")
           cwd = File.join(root, "services", "ingest")
@@ -5876,7 +5876,7 @@ RSpec.describe Lain::CLI::Wiring do
       # read back, not a threading -- what the collaborators do with the root is
       # the injected-project group above, which can tell root from cwd.
       it "threads its own resolution into the Session's working directory" do
-        Dir.mktmpdir("lain-t5-walk-wired") do |dir|
+        socket_tmpdir("lain-t5-walk-wired") do |dir|
           base = File.realpath(dir)
           root = File.join(base, "repo")
           cwd = File.join(root, "services", "ingest")
@@ -6061,7 +6061,7 @@ RSpec.describe Lain::CLI::Wiring do
         middleware = Lain::Config::Middleware.new(repl: [registration])
         backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
                                             mock: mock_provider, root:, middleware:)
-        Dir.mktmpdir do |dir|
+        socket_tmpdir do |dir|
           wiring = wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
                                stdin: StringIO.new("hi\nquit\n"),
                                herdr: null_herdr(lambda { |channel:, **|
@@ -6380,7 +6380,7 @@ RSpec.describe Lain::CLI::Wiring do
       # is reported rather than silently absent. Its own state home, because the
       # store is a FILE and the suite's is shared by every example in the process.
       it "says how many newer entries the store holds, and says nothing when it holds none" do
-        Dir.mktmpdir do |state|
+        socket_tmpdir do |state|
           isolated = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
                                 paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => state,
                                                               "HOME" => state }))
@@ -6420,7 +6420,7 @@ RSpec.describe Lain::CLI::Wiring do
     # mount would be a second guard over one journal.
     describe "the epic a chat is seated in" do
       around do |example|
-        Dir.mktmpdir("lain-wiring-epic") do |dir|
+        socket_tmpdir("lain-wiring-epic") do |dir|
           @tmp = File.realpath(dir)
           FileUtils.mkdir_p(epic_root)
           with_env("XDG_STATE_HOME" => File.join(@tmp, "state")) { example.run }
@@ -6617,7 +6617,7 @@ RSpec.describe Lain::CLI::Wiring do
   # first judged call; a judge that cannot be built hands the call to a human.
   describe "the judge auto approval asks" do
     around do |example|
-      Dir.mktmpdir("lain-wiring-judge") do |state|
+      socket_tmpdir("lain-wiring-judge") do |state|
         @state = File.realpath(state)
         example.run
       end
@@ -6695,7 +6695,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
   # below reads back. A REAL directory, because {Lain::Project} resolves its
   # root through `File.realpath` and refuses one that is not there.
   around do |example|
-    Dir.mktmpdir("lain-agent-build-root") { |dir| @root = File.realpath(dir) and example.run }
+    socket_tmpdir("lain-agent-build-root") { |dir| @root = File.realpath(dir) and example.run }
   end
 
   def build(**overrides)
@@ -6966,13 +6966,13 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
   # queue, so the board is flipped to auto first, which leaves the slot alone.
   describe "a chat Wiring launched from a subdirectory", :seam do
     around do |example|
-      Dir.mktmpdir("lain-agent-build-project") do |project|
-        Dir.mktmpdir("lain-agent-build-state") do |state|
+      socket_tmpdir("lain-agent-build-project") do |project|
+        socket_tmpdir("lain-agent-build-state") do |state|
           @project = File.realpath(project)
           @state = state
           FileUtils.mkdir_p(File.join(@project, "sub"))
           # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this chat's.
-          Dir.mktmpdir("lain-agent-build-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
+          socket_tmpdir("lain-agent-build-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
         end
       end
     end
@@ -7289,7 +7289,7 @@ RSpec.describe Lain::CLI::Wiring::BaseTools do
     # observable difference between resolving through the seam and resolving
     # against Dir.pwd the way these tools each used to.
     it "gives the floor's file tools the session's cwd to resolve against" do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         File.write(File.join(dir, "a.txt"), "inside the session cwd\n")
         session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env: ENV.to_h))
         read_file = described_class.build(recorder).find { |tool| tool.name == "read_file" }
@@ -7315,7 +7315,7 @@ RSpec.describe Lain::CLI::Wiring, "the handback a worker's work comes home on", 
   include WiringSpecHuman
 
   around do |example|
-    Dir.mktmpdir("lain-handback-repo") do |dir|
+    socket_tmpdir("lain-handback-repo") do |dir|
       @repo = File.realpath(dir)
       init_repo(@repo)
       @root = File.join(@repo, "sub")

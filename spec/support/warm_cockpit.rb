@@ -25,25 +25,25 @@ module WarmCockpit
   end
 
   def self.pane(prefix:, **extra)
-    dir = Dir.mktmpdir(prefix)
+    dir = Dir.mktmpdir(prefix, SocketTmpdir::BASE)
     Booted.new(dir, nil, *pane_in(dir, env(dir, **extra)))
   end
 
   def self.pair(prefix:, script:)
-    dir = Dir.mktmpdir(prefix)
+    dir = Dir.mktmpdir(prefix, SocketTmpdir::BASE)
     env = env(dir, **WarmPool.park_env(dir))
     Booted.new(dir, chat_in(dir, env, script), *pane_in(dir, env))
   end
 
   # `term` is fixed at spawn because Reline reads it once, at load.
   def self.terminal(prefix:, script:, term: "xterm", flags: ["-W0"])
-    dir = Dir.mktmpdir(prefix)
+    dir = Dir.mktmpdir(prefix, SocketTmpdir::BASE)
     env = env(dir, **WarmPool.park_env(dir), "TERM" => term)
     Booted.new(dir, nil, *PTY.spawn(env, RbConfig.ruby, *flags, *chat_argv(script)))
   end
 
   def self.chat(prefix:, script:)
-    dir = Dir.mktmpdir(prefix)
+    dir = Dir.mktmpdir(prefix, SocketTmpdir::BASE)
     pid = Process.spawn(WarmPool.park_env(dir), RbConfig.ruby, *chat_argv(script),
                         out: File::NULL, err: File.join(dir, "chat.err"))
     Booted.new(dir, pid)

@@ -230,7 +230,7 @@ end
 RSpec.describe Lain::CLI::Up::HerdrHost do
   around do |example|
     held = ENV.to_h.slice("XDG_RUNTIME_DIR", "OLLAMA_API_KEY")
-    Dir.mktmpdir("herdr-host") do |dir|
+    socket_tmpdir("herdr-host") do |dir|
       @dir = File.realpath(dir)
       @stand_in = HerdrHostSpecHerdr.new(File.join(@dir, "herdr.sock"))
       ENV.update("HERDR_ENV" => "1", "HERDR_SOCKET_PATH" => @stand_in.path, "HERDR_PANE_ID" => "w1:p1",

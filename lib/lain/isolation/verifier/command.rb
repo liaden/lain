@@ -25,8 +25,11 @@ module Lain
         #   what the box does not block where it cannot be made
         # @param box [HostBox, HostBox::EnvOnly] wraps the suite's argv and env, and audits the checkout's git
         #   state around the run
-        def initialize(argv, timeout:, lock:, shell_out_factory:, stale_group: StaleGroup.new,
-                       notice: ParentLock::Silent, box: HostBox.detect)
+        # @param state_home [String] lain's state directory, where the run's TMPDIR is made first
+        # @param scratch [Scratch] makes and sweeps the run's TMPDIR
+        def initialize(argv, timeout:, lock:, shell_out_factory:, state_home:, stale_group: StaleGroup.new,
+                       notice: ParentLock::Silent, box: HostBox.detect,
+                       scratch: Scratch.new(state_home:, timeout:, notice:))
           @argv = argv
           @spelt = "`#{Shellwords.join(argv)}`"
           @timeout = timeout
@@ -35,6 +38,7 @@ module Lain
           @stale_group = stale_group
           @notice = notice
           @box = box
+          @scratch = scratch
         end
 
         # @param candidate [Candidate]
@@ -44,14 +48,17 @@ module Lain
           checkout = File.expand_path(candidate.path)
           return verification(candidate, :failed, "#{checkout} is not a directory") unless File.directory?(checkout)
 
-          @lock.hold(notice: @notice, reclaim: @stale_group) { |note| attempted(candidate, checkout, note) }
+          @lock.hold(notice: @notice, reclaim: @stale_group) do |note|
+            @scratch.sweep
+            attempted(candidate, checkout, note)
+          end
         end
 
         private
 
         def attempted(candidate, checkout, note)
           @box.audited(checkout) do
-            within_own_tmp(checkout, candidate.sha) do |tmp|
+            @scratch.within(checkout) do |tmp|
               run(candidate, checkout, tmp, note)
             end
           end
@@ -59,19 +66,9 @@ module Lain
           verification(candidate, :failed, "#{@spelt} could not run: #{e.message}")
         end
 
-        # Under the checkout because a suite that hard-links or renames out of
-        # TMPDIR cannot cross a device, and /tmp is often another one.
-        def within_own_tmp(checkout, sha)
-          dir = File.join(checkout, "tmp", "#{StaleGroup::TMP_PREFIX}#{sha[0, 12]}")
-          FileUtils.mkdir_p(dir)
-          yield dir
-        ensure
-          FileUtils.rm_rf(dir)
-        end
-
         def run(candidate, checkout, tmp, note)
           @notice.call(@box.notice.provider) unless @box.confined?
-          wrapped = @box.wrap(@argv, cwd: checkout, env: environment(tmp))
+          wrapped = @box.wrap(@argv, cwd: checkout, env: environment(tmp), writable: [tmp])
           shell = @shell_out_factory.call(*wrapped.argv, cwd: checkout, environment: wrapped.env, timeout: @timeout)
           judged(candidate, shell, note)
         end

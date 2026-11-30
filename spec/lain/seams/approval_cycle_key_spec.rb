@@ -54,7 +54,7 @@ RSpec.describe "the approval key in an input pane", :seam do
   warm_pool(:chats, expected: 6) { WarmCockpit.chat(prefix: "approval-key", script: ApprovalCycleKey::CHAT_SCRIPT) }
 
   let(:repo) { File.expand_path("../../..", __dir__) }
-  let(:dir) { @dir ||= Dir.mktmpdir("approval-key") }
+  let(:dir) { @dir ||= socket_tmpdir("approval-key") }
   let(:socket) { "lain-ak#{Process.pid}#{SecureRandom.hex(3)}" }
   let(:path) { File.join(dir, "input.sock") }
   let(:env) do

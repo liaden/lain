@@ -11,7 +11,7 @@ require "tmpdir"
 RSpec.describe "Shift+Enter in a pane", :seam do
   let(:repo) { File.expand_path("../../..", __dir__) }
   let(:socket) { "lain-se#{Process.pid}#{SecureRandom.hex(3)}" }
-  let(:dir) { @dir ||= Dir.mktmpdir("shift-enter") }
+  let(:dir) { @dir ||= socket_tmpdir("shift-enter") }
   let(:env) { { "TMUX_TMPDIR" => dir } }
   let(:submitted) { File.join(dir, "submitted") }
   let(:script) do

@@ -8,7 +8,7 @@ require "shellwords"
 require "tmpdir"
 
 RSpec.describe Lain::Herdr::Target do
-  let(:dir) { @dir ||= Dir.mktmpdir("herdr-target") }
+  let(:dir) { @dir ||= socket_tmpdir("herdr-target") }
   let(:calls) { File.join(dir, "calls") }
   let(:socket_path) { File.join(dir, "herdr.sock") }
   let(:no_spawn) { ->(*argv, **) { raise "spawned #{argv.inspect}" } }

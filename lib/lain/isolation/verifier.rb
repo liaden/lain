@@ -12,7 +12,8 @@ module Lain
           return Skipped if isolation.verify.empty?
 
           Command.new(isolation.verify, timeout: isolation.verify_timeout, lock: SuiteLock.for(paths:),
-                                        shell_out_factory:, stale_group: StaleGroup.new(notice:), notice:)
+                                        shell_out_factory:, stale_group: StaleGroup.new(notice:), notice:,
+                                        state_home: paths.state_home)
         end
       }.freeze
 

@@ -19,7 +19,7 @@ module E2E
     class << self
       # Short, because a tmux socket path inside it must fit the 108 bytes sockaddr_un allows.
       def create(files: {}, share_state_with: nil, project: DEFAULT_PROJECT)
-        root = share_state_with&.dir || Dir.mktmpdir("e2e", ENV.fetch("TMPDIR", nil))
+        root = share_state_with&.dir || Dir.mktmpdir("e2e", SocketTmpdir::BASE)
         sandbox = new(root, files:, owner: share_state_with.nil?, project:)
         LIVE << sandbox
         sandbox

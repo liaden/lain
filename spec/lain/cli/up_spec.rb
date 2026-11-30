@@ -77,7 +77,7 @@ RSpec.describe Lain::CLI::Up do
     before { skip("tmux not found on PATH") unless tmux_present? }
 
     around do |example|
-      Dir.mktmpdir { |dir| @state_dir = dir and example.run }
+      socket_tmpdir { |dir| @state_dir = dir and example.run }
     end
 
     let(:socket) { "lain-spec-#{Process.pid}-#{object_id}" }
@@ -829,7 +829,7 @@ RSpec.describe Lain::CLI::Up do
         let(:up) do
           described_class.new(session:, socket:, state_path:, chat_command: "sleep 30", chat_preflight: no_preflight)
         end
-        let(:chat_socket) { File.join(Dir.mktmpdir("lain-adopt"), "chat.sock") }
+        let(:chat_socket) { File.join(socket_tmpdir("lain-adopt"), "chat.sock") }
 
         def new_pane(target = "#{session}:chat")
           tmux("split-window", "-d", "-P", "-F", "\#{pane_id}", "-t", target, "sleep 30")
@@ -1057,8 +1057,8 @@ RSpec.describe Lain::CLI::Up do
     describe "--nvim cockpit", :nvim do
       it "opens nvim, the chat and the input pane, sharing one editor socket, one rail and one cwd" do
         write_state(cache_deadline: nil, fleet: [], inbox_count: 0)
-        Dir.mktmpdir do |runtime|
-          Dir.mktmpdir do |project|
+        socket_tmpdir do |runtime|
+          socket_tmpdir do |project|
             paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => runtime }))
             expected_socket = File.join(paths.runtime_dir, "nvim-#{paths.project_hash(project)}.sock")
             # The chat pane's command re-execs $PROGRAM_NAME (rspec here) and
@@ -1212,7 +1212,7 @@ RSpec.describe Lain::CLI::Up do
   # the launching program, which under rspec is rspec.
   describe "the daily worktree reap" do
     around do |example|
-      Dir.mktmpdir("lain-up-gc") do |dir|
+      socket_tmpdir("lain-up-gc") do |dir|
         @dir = File.realpath(dir)
         example.run
       end
@@ -1294,7 +1294,7 @@ RSpec.describe Lain::CLI::Up do
 
   describe "the hint at a session a reboot left open" do
     around do |example|
-      Dir.mktmpdir("lain-up-unclosed") do |dir|
+      socket_tmpdir("lain-up-unclosed") do |dir|
         @dir = File.realpath(dir)
         example.run
       end
@@ -1470,7 +1470,7 @@ RSpec.describe Lain::CLI::Up do
     end
 
     it "keeps a hostile chat arg inert -- it reaches chat as one literal argument, never shell syntax" do
-      Dir.mktmpdir do |marker|
+      socket_tmpdir do |marker|
         hostile = "; touch #{marker}/pwned $(touch #{marker}/pwned2)"
 
         command = capture_chat_pane_command(chat_args: [hostile])
@@ -1634,7 +1634,7 @@ RSpec.describe Lain::CLI::Up do
     # at the pre-flight and leaves no chat behind. A project config that will
     # not load must refuse here, on the operator's terminal, and not in a pane.
     it "refuses in the config's own words when the project's config.rb will not load", :seam do
-      Dir.mktmpdir("lain-up-config") do |dir|
+      socket_tmpdir("lain-up-config") do |dir|
         root = File.realpath(dir)
         FileUtils.mkdir_p(File.join(root, ".git"))
         with_env("XDG_STATE_HOME" => File.join(root, "state"), "HOME" => File.join(root, "home")) do
@@ -1830,7 +1830,7 @@ RSpec.describe Lain::CLI::Up do
       # image, so a chat that booted afresh could not write it; the at_exit
       # marker proves the child left by `exit!`.
       it "answers from a fork, booting no Ruby and running none of this process's at_exit hooks", :seam do
-        Dir.mktmpdir("lain-up-fork") do |dir|
+        socket_tmpdir("lain-up-fork") do |dir|
           answered_in = File.join(dir, "preflight-pid")
           marker = File.join(dir, "at-exit-ran")
           parent = Process.pid
@@ -1858,7 +1858,7 @@ RSpec.describe Lain::CLI::Up do
 
       it "kills a check that does not finish in time, and opens the cockpit with a warning saying so" do
         stub_const("Lain::CLI::Up::ChatPreflight::TIMEOUT", 0.5)
-        Dir.mktmpdir("lain-up-hang") do |dir|
+        socket_tmpdir("lain-up-hang") do |dir|
           pid_file = File.join(dir, "pid")
           unwound = File.join(dir, "unwound")
           hangs = LainCLI::ChatPreflightFork.new(starter: lambda do |_args|
@@ -1878,7 +1878,7 @@ RSpec.describe Lain::CLI::Up do
       end
 
       it "kills and reaps the check when lain up is interrupted part way" do
-        Dir.mktmpdir("lain-up-interrupt") do |dir|
+        socket_tmpdir("lain-up-interrupt") do |dir|
           pid_file = File.join(dir, "pid")
           hangs = LainCLI::ChatPreflightFork.new(starter: lambda do |_args|
             File.write("#{pid_file}.part", Process.pid.to_s)
@@ -1911,7 +1911,7 @@ RSpec.describe Lain::CLI::Up do
       end
 
       it "reports a check that a signal ended as killed, not as a refusal" do
-        Dir.mktmpdir("lain-up-signalled") do |dir|
+        socket_tmpdir("lain-up-signalled") do |dir|
           terms_itself = LainCLI::ChatPreflightFork.new(starter: lambda do |_args|
             Process.kill("TERM", Process.pid)
             sleep 10
@@ -1924,7 +1924,7 @@ RSpec.describe Lain::CLI::Up do
       end
 
       it "relays an error outside StandardError in its own words" do
-        Dir.mktmpdir("lain-up-crash") do |dir|
+        socket_tmpdir("lain-up-crash") do |dir|
           crash = ->(_args) { raise LoadError, "cannot load such file -- nowhere" }
           crashes = LainCLI::ChatPreflightFork.new(starter: crash)
 
@@ -1936,7 +1936,7 @@ RSpec.describe Lain::CLI::Up do
       end
 
       it "refuses in the config's own words when the project's config.rb will not load", :seam do
-        Dir.mktmpdir("lain-up-config") do |dir|
+        socket_tmpdir("lain-up-config") do |dir|
           root = File.realpath(dir)
           FileUtils.mkdir_p(File.join(root, ".git"))
           with_env("XDG_STATE_HOME" => File.join(root, "state"), "HOME" => File.join(root, "home")) do
@@ -1952,7 +1952,7 @@ RSpec.describe Lain::CLI::Up do
       # This process may have evaluated the same config.rb already, from another
       # directory and another environment; the pane's chat will evaluate it afresh.
       it "evaluates the project's config afresh in the pane's directory, as the spawned check does", :seam do
-        Dir.mktmpdir("lain-up-cwd-config") do |dir|
+        socket_tmpdir("lain-up-cwd-config") do |dir|
           root = File.realpath(dir)
           FileUtils.mkdir_p(File.join(root, ".git"))
           with_env("XDG_STATE_HOME" => File.join(root, "state"), "HOME" => File.join(root, "home")) do
@@ -2412,7 +2412,7 @@ RSpec.describe Lain::CLI::Up do
     end
 
     it "spawns nothing, so a real directory named nvim on PATH is not a binary" do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "nvim"))
 
         expect(described_class::Binaries.new(path: dir).present?("nvim")).to be false
@@ -2485,7 +2485,7 @@ RSpec.describe Lain::CLI::Up do
     def chat_pane_call(calls) = respawn_calls(calls).last
 
     it "derives the plugin's deterministic socket and threads it into both panes" do
-      Dir.mktmpdir do |runtime|
+      socket_tmpdir do |runtime|
         calls = []
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => runtime }))
         socket = File.join(paths.runtime_dir, "nvim-#{paths.project_hash(cwd)}.sock")
@@ -2557,7 +2557,7 @@ RSpec.describe Lain::CLI::Up do
     # Naming the buffer is what trips snacks' own guard -- measured against
     # nvim 0.12.4, which bailed with reason "buffer has a name".
     it "names the startup buffer, so a user's dashboard plugin does not cover the cockpit" do
-      Dir.mktmpdir do |runtime|
+      socket_tmpdir do |runtime|
         calls = []
 
         cockpit_up(calls, nvim: "", paths: Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => runtime }))).call
@@ -2618,7 +2618,7 @@ RSpec.describe Lain::CLI::Up do
     end
 
     it "creates the derived socket's directory, private to the user, so nvim --listen can bind" do
-      Dir.mktmpdir do |runtime|
+      socket_tmpdir do |runtime|
         calls = []
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => runtime }))
 
@@ -2706,7 +2706,7 @@ RSpec.describe Lain::CLI::Up do
     # told the path outright, because it has no project of its own to derive
     # one from.
     it "names one input socket in both pane commands: the chat's --input and the pane's --socket" do
-      Dir.mktmpdir do |runtime|
+      socket_tmpdir do |runtime|
         calls = []
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => runtime }))
 
@@ -2975,7 +2975,7 @@ RSpec.describe Lain::CLI::Up do
   # there is nothing to print.
   describe "Hud, printing the line the state feed published" do
     around do |example|
-      Dir.mktmpdir { |dir| @state_dir = dir and example.run }
+      socket_tmpdir { |dir| @state_dir = dir and example.run }
     end
 
     let(:state_path) { File.join(@state_dir, "state.json") }
@@ -3088,7 +3088,7 @@ RSpec.describe Lain::CLI::Up do
 
   describe "Hud, with a review count beside the state" do
     around do |example|
-      Dir.mktmpdir { |dir| @state_dir = dir and example.run }
+      socket_tmpdir { |dir| @state_dir = dir and example.run }
     end
 
     let(:state_path) { File.join(@state_dir, "state.json") }
@@ -3146,7 +3146,7 @@ RSpec.describe Lain::CLI::Up do
 
   describe "the cockpit's status line" do
     it "reads the review counts file beside the state, and creates no directory for it" do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         calls = []
         spy = ->(*args) { calls << args and FakeShellOut.new(0, "") }
         paths = Lain::Paths.new(env: { "HOME" => dir, "XDG_STATE_HOME" => File.join(dir, "state") })
@@ -3362,7 +3362,7 @@ RSpec.describe Lain::CLI::Up, "opening a PATH" do
   # a box where `/tmp` is a real directory and stop agreeing wherever `TMPDIR`
   # resolves through a link -- and every example here would then redden for a
   # reason that has nothing to do with the subject.
-  def scratch_dir(&block) = Dir.mktmpdir { |dir| yield(File.realpath(dir)) }
+  def scratch_dir(&block) = socket_tmpdir { |dir| yield(File.realpath(dir)) }
 
   it "pins every cockpit pane to a relative PATH, expanded against the shell's directory" do
     scratch_dir do |dir|
@@ -3732,7 +3732,7 @@ RSpec.describe LainCLI, "naming a project on the command line" do
     # {Lain::CLI::Up "opening a PATH"}'s own helper records: the exe expands
     # lexically, and a fixture spelled with realpath would only agree with it
     # where TMPDIR happens not to be a link.
-    def scratch_dir(&block) = Dir.mktmpdir { |dir| yield(File.realpath(dir)) }
+    def scratch_dir(&block) = socket_tmpdir { |dir| yield(File.realpath(dir)) }
 
     # EVERY example here CALLS the factory. The lambda is where resolution
     # actually happens, so an example that only inspects the returned Hash
@@ -3904,7 +3904,7 @@ RSpec.describe Lain::CLI::Up, "the size of the session it creates" do
     end
 
     it "sizes a pane opened later from the stated geometry, while nothing is attached" do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         control_session
 
         described_class.new(session: "lain", socket:, state_path: File.join(dir, "state.json"), cwd: dir,
@@ -3931,7 +3931,7 @@ RSpec.describe Lain::CLI::Up, "the size of the session it creates" do
     # Verified as a real guard: a mutant that keeps the argv and ALSO writes
     # the global passes all 139 other examples in this file and fails here.
     it "leaves the server's own default-size alone -- the geometry is the session's" do
-      Dir.mktmpdir do |dir|
+      socket_tmpdir do |dir|
         control_session
         global_before = tmux("show-options", "-g", "default-size")
 
@@ -3953,7 +3953,7 @@ RSpec.describe Lain::CLI::Up, ".respawn_chat" do
   before { skip("tmux not found on PATH") unless system("tmux", "-V", out: File::NULL, err: File::NULL) }
 
   let(:socket) { "lain-spec-clear-#{Process.pid}-#{object_id}" }
-  let(:dir) { Dir.mktmpdir("lain-clear") }
+  let(:dir) { socket_tmpdir("lain-clear") }
   let(:starts) { File.join(dir, "starts") }
   let(:chat_pane) { tmux("show-options", "-v", "-t", "lain", described_class::Panes::CHAT) }
   # The stand-in for the chat process: the respawn waits on its exit, as it waits on the real chat's.
@@ -4173,7 +4173,7 @@ end
 
 RSpec.describe Lain::CLI::Up, "the phone relay" do
   around do |example|
-    Dir.mktmpdir("lain-up-relay") do |dir|
+    socket_tmpdir("lain-up-relay") do |dir|
       @dir = File.realpath(dir)
       example.run
     end
@@ -4214,7 +4214,7 @@ end
 
 RSpec.describe Lain::CLI::Up, "the review count its HUD reads" do
   around do |example|
-    Dir.mktmpdir("lain-up-counts") do |dir|
+    socket_tmpdir("lain-up-counts") do |dir|
       @dir = File.realpath(dir)
       example.run
     end

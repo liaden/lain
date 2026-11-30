@@ -31,7 +31,7 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
   # DEFAULT tmux server, which may be the operator's own.
   let(:socket) { "lain-qa-#{token}" }
   # No Dir.mktmpdir: its date and pid suffix spends bytes of the socket path.
-  let(:home) { @home ||= File.join(Dir.tmpdir, "q#{SecureRandom.hex(3)}").tap { |dir| Dir.mkdir(dir, 0o700) } }
+  let(:home) { @home ||= File.join(SocketTmpdir::BASE, "q#{SecureRandom.hex(3)}").tap { |dir| Dir.mkdir(dir, 0o700) } }
   # Where the generator puts a sandbox, given that HOME.
   let(:qa) { File.join(home, "tmp", "lain-qa-#{token}") }
   # A read has to be tellable from a refusal that printed nothing, so the two
