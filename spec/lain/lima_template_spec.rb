@@ -182,4 +182,64 @@ RSpec.describe "lima/lain.yaml" do
          "guestPortRange" => [1, 65_535], "ignore" => true }]
     )
   end
+
+  describe "docs/users/lima.md" do
+    let(:root) { File.expand_path("../..", __dir__) }
+    let(:doc) { File.read(File.join(root, "docs/users/lima.md")) }
+    let(:help) { Open3.capture2e(File.join(root, "bin/lain-vm"), "--help").first }
+    let(:subcommands) { help[%r{^Usage: bin/lain-vm (.+)$}, 1].split("|").filter_map { |word| word[/\A[a-z]+/] } }
+    let(:section_of) do
+      { "up" => "Start the VM", "shell" => "Work in the VM", "secret" => "Work in the VM", "fetch" => "Get work out" }
+    end
+
+    def section(heading)
+      doc[/^## #{Regexp.escape(heading)}\n(.*?)(?=^## |\z)/m, 1].to_s.tr("\n", " ")
+    end
+
+    it "names every subcommand under the section that teaches it", :aggregate_failures do
+      expect(subcommands).to match_array(section_of.keys)
+      subcommands.each do |word|
+        expect(section(section_of.fetch(word))).to include("bin/lain-vm #{word}")
+      end
+    end
+
+    it "keeps the checkout in the guest and says how work leaves", :aggregate_failures do
+      expect(doc.scan(%r{/mnt/\S*})).to eq([])
+      expect(doc).to include("~/lain")
+      expect(doc).to include("bin/lain-vm fetch <branch>")
+      expect(doc).to include("nvim, the sandbox and lain all run in the guest")
+    end
+
+    it "says the guest image is Ubuntu 26.04" do
+      expect(doc).to include("Ubuntu 26.04")
+    end
+
+    it "points at the fence where the check script reads it", :aggregate_failures do
+      expect(File.read(File.join(root, "bin/ci/check-vm"))).to include('"$repo/target/release/lain-fence"')
+      expect(doc).to include("target/release/lain-fence --status")
+      expect(doc).not_to include("CARGO_TARGET_DIR")
+    end
+
+    it "says up seeds from the committed HEAD and secret needs the VM running", :aggregate_failures do
+      expect(section("Start the VM")).to include("pushes your committed `HEAD`", "uncommitted work is not copied")
+      expect(section("Work in the VM")).to include("`secret`, which needs the VM running")
+    end
+
+    it "lists what check-vm covers", :aggregate_failures do
+      checks = section("Start the VM")
+      ["tmux", "Landlock", "AppArmor", "no host mounts or agent", "which sockets a confined call can reach",
+       "the network table", "no guest port is forwarded"].each { |fact| expect(checks).to include(fact) }
+    end
+
+    describe "the Without Lima paragraph" do
+      let(:paragraph) { doc[/^## Without Lima\n\n(.*?)(?:\n\n|\z)/m, 1].to_s.tr("\n", " ") }
+
+      it "says what a Mac without Lima gets", :aggregate_failures do
+        expect(paragraph).to include("no sandbox")
+        expect(paragraph).to include("approved by the ladder")
+        expect(paragraph).to include("park for the human")
+        expect(paragraph).to include("bin/lain-vm up")
+      end
+    end
+  end
 end
