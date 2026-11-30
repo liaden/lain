@@ -5,7 +5,7 @@
 `/introspect`, `/stop`, `/qa`, and, since round 3, `/deny`, `/held` and `/clear` (§10), alongside the commands that other
 scenarios touch only in passing (`/status`, `/sessions`, `/mode`, `/model`, `/approve`, `/quit`, `/ruby`, `/inbox`,
 `/review`, `/survey`, `/implement-epic`, and `/label`, `/release` and `/share`), and, since 2026-11-25, `/egress` (§12) and the `/inbox` listing of held gates (§12), and, since 2026-11-11, `/park` and `/resume`
-(§11). Both add to the roster, and `/egress` is one more, so the 31 below is stale until a round re-derives it from the surface spec. The whole registry is 31 commands as of
+(§11). Both add to the roster, and `/egress` and, since 2026-11-30, `/grants` (§13) are 2 more, so the 31 below is stale until a round re-derives it from the surface spec. The whole registry is 31 commands as of
 2026-11-04 (earlier rounds counted 23, then 25), pinned as a literal roster in
 `spec/lain/cli/command/surface_spec.rb` ("registers the whole shipped command set"). Count `/help`'s
 rows against 31 rather than trusting this number (round 25: `/help` lists 25; re-derive the count from the registry each
@@ -933,3 +933,17 @@ sandbox as `secret-boundary.md` §9 does) and a prompt that types that value.
   characters and ending ...>) `. Answer the question: the line goes to that question, not to the gate.
 - **Unhappy path.** Make a filing journal unreadable (`chmod 000`) and type `/inbox`. Record what it prints; the questions must
   still list, and nothing raises into the chat.
+
+## 13: `/grants` and `lain grants` *(2026-11-30; predictions, not yet driven)*
+
+A grant is what a project was allowed to leave its sandbox for. Until the sandbox arm asks for one, plant it: in a made `HOME`
+and `XDG_STATE_HOME`, call `Lain::Sandbox::Grants.for(root:, paths:).grant(...)` from `lain` ruby for the project under test.
+
+- **Happy path.** With 2 grants, `/grants` and `lain grants` print the same 2 rows: id, kind, subject, requester, who answered,
+  tab-separated. `lain grants` from a subdirectory prints them too. With none, both answer `no grants`.
+- **A revoke from a terminal reaches a live chat.** With the chat open, run `lain grants revoke <id>` in another terminal. The
+  next `/grants` in the chat no longer lists it, nor a second grant of the same thing to the same requester.
+- **During a run.** `/grants revoke <id>` typed while the agent works answers at once.
+- **Unhappy paths.** An id that is not live (`lain grants revoke deadbeef`) is 1 line and exit 1, with no backtrace. `/grants
+  revoke` with no id, or with a word after it, answers the usage. A grants file with a damaged line is refused in 1 line by both,
+  never listed as `no grants`.

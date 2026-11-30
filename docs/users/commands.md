@@ -18,14 +18,14 @@ Contents:
   [lain export](#lain-export), [lain trust](#lain-trust), [lain gateway](#lain-gateway),
   [lain consolidate](#lain-consolidate), [lain improve](#lain-improve),
   [lain improvements](#lain-improvements), [lain epic](#lain-epic), [lain land](#lain-land),
-  [lain todos](#lain-todos), [lain queue](#lain-queue), [lain worktrees gc](#lain-worktrees-gc),
+  [lain todos](#lain-todos), [lain grants](#lain-grants), [lain queue](#lain-queue), [lain worktrees gc](#lain-worktrees-gc),
   [lain daemon](#lain-daemon), [lain herdr](#lain-herdr)
 - Session commands: [/help](#help), [/status](#status), [/sessions](#sessions), [/model](#model),
   [/mode](#mode), [/stop](#stop), [/rewind](#rewind), [/undo](#undo), [/pin](#pin),
   [/unpin](#unpin), [/label](#label), [/park](#park), [/fork](#fork), [/btw](#btw),
   [/keep](#keep), [/inbox](#inbox), [/approve](#approve), [/deny](#deny), [/held](#held),
   [/clear](#clear), [/resume](#resume), [/release](#release), [/egress](#egress),
-  [/share](#share), [/survey](#survey), [/review](#review), [/review-submit](#review-submit), [/goal](#goal),
+  [/grants](#grants), [/share](#share), [/survey](#survey), [/review](#review), [/review-submit](#review-submit), [/goal](#goal),
   [/implement-epic](#implement-epic), [/ruby](#ruby), [/meta](#meta), [/quit](#quit)
 
 ---
@@ -710,6 +710,16 @@ lain todos add 'tidy the README'
 `lain todos drain` exits `0` when every item landed or was researched, `1` when any failed, and `130`
 when interrupted. An interrupted item stays claimed, and the next drain takes it back.
 
+### lain grants
+
+What this project was granted to leave its sandbox for, 1 tab-separated row per live grant: id, kind,
+subject, requester and who answered. With none it prints `no grants`.
+
+| Command | What it does |
+|---|---|
+| `lain grants` or `lain grants list` | List the live grants. |
+| `lain grants revoke ID` | Take a grant back, with every other grant of the same thing to the same requester. A running chat of the project sees it at its next read. An id that is not live is refused in 1 line and exits `1`. |
+
 ### lain queue
 
 Print what is waiting for review, 1 row per line as `<id>\t<reason>\t<summary>`, best reason
@@ -1310,6 +1320,11 @@ shape reads `other shape`, and no line holds a value. It then clears the count, 
 `flagged`. Each chat keeps its own tally, so with several chats the HUD shows whichever published
 last; `--no-journal` counts none. With nothing flagged it says `no egress flags`. Any argument is
 refused. It runs while the agent works.
+
+### /grants
+
+The same list as [`lain grants`](#lain-grants), from the chat. `/grants revoke ID` takes a grant back
+and acts at once, even while a run is going.
 
 ### /share
 

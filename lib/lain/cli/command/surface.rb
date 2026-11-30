@@ -208,7 +208,12 @@ module Lain
 
         # The commands about the secret boundary: `/release` lifts a decline or a lapse the ledger
         # holds, and `/egress` lists the flags a model request carried. Its own group for #builtins' reason.
-        def secret_commands = [Release.new(cwd: @cwd, ledger: @ledger, sensitivity: @sensitivity), Egress.new]
+        def secret_commands
+          [Release.new(cwd: @cwd, ledger: @ledger, sensitivity: @sensitivity), Egress.new, Grants.new(grants:)]
+        end
+
+        # The file is the project's, so this object and the one the chat's unit asks read the same grants.
+        def grants = Lain::Sandbox::Grants.for(root: @root, paths: @paths)
 
         # `/clear` restarts the chat pane of a `lain up` cockpit, and refuses by name anywhere else. Its own
         # group for #builtins' reason.

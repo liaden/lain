@@ -70,6 +70,18 @@ RSpec.describe Lain::CLI::Command::Surface do
     end
   end
 
+  it "reads the grants of the project root, from a chat whose cwd is below it" do
+    with_project do |root|
+      paths = Lain::Paths.new(env: { "HOME" => root, "XDG_STATE_HOME" => root })
+      Lain::Sandbox::Grants.for(root:, paths:)
+                           .grant(kind: :host, subject: "crates.io", requester: Lain::Requester.main, by: "human")
+      surface = build_surface(root, paths:, cwd: File.join(root, ".lain"))
+
+      listing = surface.commands.dispatch("/grants") { raise "fallthrough must not run" }
+      expect(listing).to include("crates.io")
+    end
+  end
+
   it "hands the herdr binding's reporter and window surface to the env its commands read" do
     reporter = Object.new
     window_surface = Object.new
@@ -302,7 +314,7 @@ RSpec.describe Lain::CLI::Command::Surface do
         "quit", "rewind", "undo", "pin", "unpin", "fork", "btw", "keep", "label", "park", "status", "sessions",
         "inbox", "ruby", "mode", "goal", "meta", "introspect", "review", "review-submit", "survey",
         "implement-epic", "qa", "stop", "help", "approve", "deny", "model", "release", "share", "held", "clear",
-        "resume", "egress"
+        "resume", "egress", "grants"
       )
     end
   end

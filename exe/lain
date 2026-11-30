@@ -241,6 +241,9 @@ class LainCLI < Thor
   desc "todos SUBCOMMAND", "the chore file: drain runs the open items, status and add read and extend it"
   subcommand "todos", Todos
 
+  desc "grants SUBCOMMAND", "List this project's grants, or revoke one"
+  subcommand "grants", Lain::CLI::Grants
+
   desc "chat", "Start an interactive Lain session"
   Lain::CLI::Exe::ModelFlags.declare(self, recorded: Lain::CLI::Exe::ModelFlags::RECORDED)
   method_option :journal, type: :boolean, default: true,
