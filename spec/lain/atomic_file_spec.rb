@@ -134,6 +134,54 @@ RSpec.describe Lain::AtomicFile, :seam do
     end
   end
 
+  describe ".stream" do
+    it "yields the scratch IO and publishes what the block wrote" do
+      described_class.stream(path) { |io| io.write("hel") && io.write("lo") }
+
+      expect(File.binread(path)).to eq("hello")
+      expect(Dir.children(File.dirname(path))).to eq(["out.txt"])
+    end
+
+    it "yields a scratch beside the target, not the target" do
+      seen = nil
+      described_class.stream(path) { |io| seen = io.path }
+
+      expect(File.dirname(seen)).to eq(File.dirname(path))
+      expect(seen).not_to eq(path)
+    end
+
+    it "keeps the old bytes and leaves no scratch behind when the block raises" do
+      described_class.write(path, "old")
+
+      expect { described_class.stream(path) { |io| io.write("par") && raise("boom") } }.to raise_error("boom")
+      expect(File.binread(path)).to eq("old")
+      expect(Dir.children(File.dirname(path))).to eq(["out.txt"])
+    end
+
+    it "applies the mode and dir_mode" do
+      described_class.stream(path, mode: 0o600, dir_mode: 0o750) { |io| io.write("x") }
+
+      expect(File.stat(path).mode & 0o777).to eq(0o600)
+      expect(File.stat(File.dirname(path)).mode & 0o777).to eq(0o750)
+    end
+
+    it "syncs the scratch after the block and before the rename, then the directory" do
+      events = []
+      allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+        events << :rename
+        original.call(from, to)
+      end
+      allow_any_instance_of(File).to receive(:fsync).and_wrap_original do |original, *args| # rubocop:disable RSpec/AnyInstance
+        events << (File.directory?(original.receiver.path) ? :dir : :file)
+        original.call(*args)
+      end
+
+      described_class.stream(path, fsync: true) { |io| (events << :block) && io.write("x") }
+
+      expect(events).to eq(%i[block file rename dir])
+    end
+  end
+
   describe "dir_mode" do
     it "sets the mode on each created directory and leaves an existing parent alone" do
       File.chmod(0o755, @dir)

@@ -21,23 +21,45 @@ module Lain
     # @return [void]
     # @raise [SystemCallError] when the write or the rename is refused
     def self.write(path, bytes, mode: nil, fsync: false, dir_mode: nil)
+      publish(path, mode, fsync, dir_mode) do |scratch, bits|
+        File.binwrite(scratch, bytes, mode: File::WRONLY | File::CREAT | File::EXCL, perm: bits || 0o666)
+        File.chmod(bits, scratch) if bits
+        File.open(scratch, File::RDONLY, &:fsync) if fsync
+      end
+    end
+
+    # The streaming form of {.write}: the block fills the scratch IO, which is
+    # synced and closed after it returns and renamed over the target. A block
+    # that raises leaves the target as it was and no scratch beside it.
+    #
+    # @param path [String] the target; its parent directories are created
+    # @param mode [Integer, nil] see {.write}
+    # @param fsync [Boolean] see {.write}
+    # @param dir_mode [Integer, nil] see {.write}
+    # @yieldparam io [File] the binary scratch, opened for writing
+    # @return [void]
+    # @raise [SystemCallError] when the write or the rename is refused
+    def self.stream(path, mode: nil, fsync: false, dir_mode: nil)
+      publish(path, mode, fsync, dir_mode) do |scratch, bits|
+        File.open(scratch, File::WRONLY | File::CREAT | File::EXCL, perm: bits || 0o666, binmode: true) do |io|
+          io.chmod(bits) if bits
+          yield io
+          io.fsync if fsync
+        end
+      end
+    end
+
+    # Created at the final bits so a secret is never readable wider, even briefly; the chmod undoes the umask.
+    def self.publish(path, mode, fsync, dir_mode)
       make_parents(File.dirname(path), dir_mode)
-      bits = mode || existing_bits(path)
       scratch = "#{path}.#{Process.pid}-#{SecureRandom.hex(8)}.partial"
       begin
-        fill(scratch, bytes, bits, fsync)
+        yield scratch, mode || existing_bits(path)
         File.rename(scratch, path)
         sync_directory(File.dirname(path)) if fsync
       ensure
         FileUtils.rm_f(scratch)
       end
-    end
-
-    # Created at the final bits so a secret is never readable wider, even briefly; the chmod undoes the umask.
-    def self.fill(scratch, bytes, bits, fsync)
-      File.binwrite(scratch, bytes, mode: File::WRONLY | File::CREAT | File::EXCL, perm: bits || 0o666)
-      File.chmod(bits, scratch) if bits
-      File.open(scratch, File::RDONLY, &:fsync) if fsync
     end
 
     def self.existing_bits(path)
@@ -60,6 +82,6 @@ module Lain
     def self.sync_directory(dir)
       File.open(dir, File::RDONLY, &:fsync)
     end
-    private_class_method :fill, :existing_bits, :make_parents, :sync_directory
+    private_class_method :publish, :existing_bits, :make_parents, :sync_directory
   end
 end

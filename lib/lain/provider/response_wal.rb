@@ -319,11 +319,12 @@ module Lain
       def retire_file
         return File.delete(@path) if File.empty?(@path)
 
-        Zlib::GzipWriter.open("#{gz_path}.tmp") do |gz|
+        AtomicFile.stream(gz_path, fsync: true) do |io|
+          gz = Zlib::GzipWriter.new(io)
           gz.write(retired_bytes)
           IO.copy_stream(@path, gz)
+          gz.finish
         end
-        File.rename("#{gz_path}.tmp", gz_path)
         File.delete(@path)
       end
 

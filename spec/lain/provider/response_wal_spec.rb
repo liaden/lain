@@ -46,6 +46,16 @@ RSpec.describe Lain::Provider::ResponseWal do
       expect(wal.salvageable_frames.to_a.fetch(0).request_digest).to eq("sha256:abc")
     end
 
+    it "leaves the raw log and nothing else when the compressed copy fails midway" do
+      subject = wal
+      spool_one(subject, "payload " * 500)
+      allow(IO).to receive(:copy_stream).and_raise(Errno::ENOSPC)
+
+      expect { subject.retire }.to raise_error(Errno::ENOSPC)
+      expect(Dir.children(@dir)).to eq(["session.wal"])
+      expect(wal.frames.to_a.fetch(0).bytes).to eq("payload " * 500)
+    end
+
     it "keeps the retired frames visible when a later frame lands beside the .gz" do
       subject = wal
       spool_one(subject, "old")
