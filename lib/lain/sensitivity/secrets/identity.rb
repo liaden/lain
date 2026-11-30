@@ -6,14 +6,14 @@ require "socket"
 module Lain
   class Sensitivity
     module Secrets
-      Identity = Data.define(:pairs, :aliasing, :restoring, :within) do
+      Identity = Data.define(:pairs, :aliasing, :restoring, :restoring_paths, :within) do
         # @param env [#[]] where HOME and USER are read
         # @param git [#call] answers a `git config` key with its value or nil
         # @param hostname [String]
         # @return [Identity]
         def self.current(env: ENV, git: method(:git_config), hostname: Socket.gethostname)
           git_keys = { "user.name" => "<lain:git-author>", "user.email" => "<lain:git-email>" }
-          known = [[env["HOME"], "/home/<lain:user>"], [env["USER"], Identity::ACCOUNT], [hostname, "<lain:host>"]]
+          known = [[env["HOME"], Identity::HOME], [env["USER"], Identity::ACCOUNT], [hostname, Identity::HOST]]
           known += git_keys.map { |key, placeholder| [asked(git, key), placeholder] }
           new(pairs: ordered(known.map { |real, placeholder| [real.to_s.strip, placeholder] }))
         end
@@ -55,15 +55,22 @@ module Lain
           Identity::Swap.new(pattern: Ractor.make_shareable(/#{names}/), table:)
         end
 
+        # Only what a home path may give back, the host as a whole segment's start, whatever the pattern matched.
+        def self.paths(pairs)
+          held = pairs.to_h(&:reverse)
+          host = held.slice(Identity::HOST).to_h { |placeholder, real| ["/#{placeholder}", "/#{real}"] }
+          Identity::Swap.over({ **held.slice(Identity::HOME, Identity::ACCOUNT), **host }, boundary: false)
+        end
+
         private_class_method :asked, :git_config, :ordered
 
-        # Both patterns are compiled here, once: building one per string cost
+        # Every pattern is compiled here, once: building one per string cost
         # 13 ms on a 228 KB request body.
         def initialize(pairs:, **)
           shared = Ractor.make_shareable(pairs.map { |pair| pair.map(&:-@) })
           super(pairs: shared, aliasing: Identity::Swap.over(shared.to_h, boundary: true),
                 restoring: Identity::Swap.over(shared.to_h(&:reverse), boundary: false),
-                within: Identity.within(shared))
+                restoring_paths: Identity.paths(shared), within: Identity.within(shared))
         end
 
         # @param text [String]
@@ -73,6 +80,14 @@ module Lain
         # @param text [String]
         # @return [String] placeholders as the real values
         def restore(text) = restoring.call(text)
+
+        # For a call whose text can leave the box: a name in a User-Agent or an email goes out as written.
+        #
+        # @param text [String]
+        # @return [String] the placeholders of each home path as the real values, all else as written
+        def restore_paths(text)
+          text.gsub(Identity::HOME_PATH) { Regexp.last_match[:url] || restoring_paths.call(_1) }
+        end
 
         # For command output and logs only: a file the model may edit must keep
         # whole-word matching, or an edit would write the placeholder into it.
@@ -97,11 +112,15 @@ module Lain
       #   @return [Identity::Swap] real values to placeholders, whole words only
       # @!attribute [r] restoring
       #   @return [Identity::Swap] placeholders to real values
+      # @!attribute [r] restoring_paths
+      #   @return [Identity::Swap] what a home path may hold, to real values
       # @!attribute [r] within
       #   @return [Identity::Swap] the account name anywhere in a string
       class Identity
         SESSION = Concurrent::Map.new
         ACCOUNT = "<lain:user>"
+        HOME = "/home/<lain:user>"
+        HOST = "<lain:host>"
         # A short name inside a longer word is noise, not identity.
         WITHIN_FLOOR = 4
 
@@ -109,6 +128,27 @@ module Lain
         # out inside a string leaf holding JSON or source text, whose letter
         # would otherwise read as part of the word that follows.
         BEFORE = '(?:(?<!\w)|(?<=\\\\[ntrbf"\\\\/]))'
+
+        # The rest of a word that is a URL or a query, matched first and kept, or its home path would be sent.
+        # `data:` needs its comma, since a container volume may be called data; a later one starts its own
+        # scan, or a run of them is quadratic.
+        URL = %r{(?::(?:\\?/){2}|(?i:https?:[/\\]|\bmailto:|\bdata:(?:(?!\bdata:)[^,\s])*+,))[^\s"'`]*}
+
+        # A shell operator ends it: `&&` and `&>` are not the `&` between a query's fields.
+        QUERY = /(?:\?|(?<![&>])&[\w.-]*=|%\h{2})(?:[^\s"'`;|<>&]|&(?!&))*+/
+
+        # A URL's path or a hostname before the head is not a home; a one-letter flag, `-I/home/...`, is glued to one.
+        BEFORE_HOME = %r{(?:(?<![\w/.@])|(?<=\\[ntrbf"\\/])|(?<=\A-[A-Za-z]|[\s"'`]-[A-Za-z]))}
+
+        # An address, `/home/<lain:user>@<lain:host>`, is not a path.
+        HOME_EDGE = %r{(?!<lain:)(?=[/\s"'`:;|&<>,)\]\}\\*]|\.(?:[\s"'`)]|\z)|\z)}
+
+        # A bare `~<lain:user>` is as likely a name as a home, so only one a path follows counts.
+        TILDE = %r{(?:(?<=[\s"'`=:])|\A)~<lain:user>(?=/)}
+
+        # An allowlist: a character that ends the path costs a later placeholder, one wrongly kept sends a name.
+        HOME_PATH = %r{(?<url>#{URL}|#{QUERY})|(?:#{BEFORE_HOME}/home/<lain:user>#{HOME_EDGE}|#{TILDE})
+                       (?:/(?:<lain:user>|(?<=/)<lain:host>|[\w./+-])*+)?}x
 
         # One table and its pattern, applied in one pass, so a placeholder a
         # value spells part of is never rescanned.
