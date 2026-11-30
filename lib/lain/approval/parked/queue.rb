@@ -280,6 +280,7 @@ module Lain
             @offered = nil
             @network = false
             @unmasked = false
+            @scope = :project
           end
           private :begin_asking
 
@@ -386,6 +387,7 @@ module Lain
             @decision = DECISIONS.fetch(verdict.class)
             @network = verdict.network?
             @unmasked = verdict.secrets? && authority == :human && offers_secrets?
+            @scope = verdict.scope if authority == :human
             @reason = flattened(verdict.note) unless verdict.approved?
             @approval_note = flattened(verdict.note) if verdict.approved?
             @latency = @clock.call - @asked_at
@@ -422,6 +424,14 @@ module Lain
           #
           # @return [Boolean] whether a human's approval chose to run the call with the project's masks lifted
           def unmasked? = @unmasked
+
+          # Only a person's answer is replayed as an exact-call allow, so only theirs can say it stands for one call.
+          #
+          # @return [Symbol] one of {Verdict::SCOPES}: how far the approval reaches
+          attr_reader :scope
+
+          # @return [Boolean] whether a human approved this call alone
+          def once? = scope == :once
 
           # Any surface's, since a machine's approval is no more consent to network than a person's plain one.
           #
@@ -664,7 +674,7 @@ module Lain
               "tool" => tool, "surface" => surface, "verdict" => decision.to_s, "timed_out" => timed_out?,
               "latency" => latency }.merge(reason ? { "reason" => reason } : {}, park_entry, digest_entry, kind_entry,
                                            network? ? { "network" => true } : {},
-                                           unmasked? ? { "secrets" => true } : {},
+                                           unmasked? ? { "secrets" => true } : {}, scope_entry,
                                            @approval_note ? { "note" => @approval_note } : {}, call_fields)
           end
 
@@ -673,6 +683,9 @@ module Lain
           def flattened(words) = words.to_s.gsub(/[[:cntrl:]]/, " ").squish.presence
 
           def kind_entry = tool_call? ? {} : { "kind" => kind }
+
+          # Written only for once, so a record from before scopes existed reads as a plain yes.
+          def scope_entry = once? ? { "scope" => scope.to_s } : {}
 
           def park_entry = park ? { "park" => park } : {}
 
@@ -856,7 +869,7 @@ module Lain
         def denied_call(requester:, tool:, input:, cwd:) = @calls.fetch(requester, {})[[tool, input, cwd]]
 
         # A human's plain allow of this requester's exact call, run from the same
-        # directory: never a network answer or a released secret, and gone once
+        # directory: never a once answer, a network answer or a released secret, and gone once
         # the human denies the same call.
         #
         # @param requester [String] as {.identity_for} names it
@@ -1057,10 +1070,11 @@ module Lain
         # these is held against a later call's paths.
         def human_denial?(pending) = pending.tool_call? && pending.human? && pending.decision == :deny
 
-        # A network or secrets answer is consent for that run only, so neither is replayed as given; the asking
+        # A network, secrets or once answer is consent for that run only, so none is replayed as given; the asking
         # rung keeps a secrets answer's files in the run's ledger instead.
         def human_allow?(pending)
-          pending.tool_call? && pending.human? && pending.approved? && !pending.network? && !pending.unmasked?
+          pending.tool_call? && pending.human? && pending.approved? &&
+            !(pending.network? || pending.unmasked? || pending.once?)
         end
 
         def silence_lapse?(pending)

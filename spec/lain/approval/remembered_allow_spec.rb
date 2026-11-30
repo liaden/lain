@@ -32,6 +32,58 @@ RSpec.describe Lain::Approval::RememberedAllow do
     expect(ruling.reason).to eq(described_class::REMEMBERED)
   end
 
+  describe "an answer typed at the chat's prompt, the judge deferring every call" do
+    let(:journal_io) { StringIO.new }
+    let(:journal) { Lain::Journal.new(io: journal_io) }
+    let(:asked) { [] }
+    let(:deferring) do
+      provider = Object.new
+      def provider.complete(*, **)
+        Lain::Response.new(content: [{ "type" => "text", "text" => "defer" }], stop_reason: :end_turn)
+      end
+      Lain::Approval::Judge.new(provider:, model: "judge-model", slots: Lain::Prompt::Slots.new(fills: {}))
+    end
+    let(:policy) do
+      sensitivity = Lain::Sensitivity.new(home: "/home/t", cwd: "/srv/p", root: "/srv/p")
+      Lain::Sensitivity::Policy.new(sensitivity:, home: "/home/t", root: "/srv/p")
+    end
+    let(:auto) do
+      Lain::Approval::Judged.new(judge: deferring, policy:, journal:, allows: described_class.new(queue:, ledger:),
+                                 asking: Lain::Approval::Escalation::Surfaces.new(queue))
+    end
+
+    def ruled_with(line)
+      reader = lambda do |prompt|
+        asked << prompt
+        line
+      end
+      Sync do |task|
+        watching = task.async do
+          Lain::Frontend::ApprovalPolicy.new(output: StringIO.new, reader:).watch(queue)
+        end
+        auto.call(effect, in_dir("/srv/p")).tap { watching.stop }
+      end
+    end
+
+    def scopes = journal_records(journal_io, "approval_decision").map { _1["scope"] }.to_a
+
+    it "replays a plain y for the exact call with no new park" do
+      rulings = Array.new(2) { ruled_with("y") }
+
+      expect(rulings.map { [_1.verdict, _1.authority] }).to eq([%i[allow human], %i[allow human]])
+      expect(asked.size).to eq(1)
+      expect(scopes).to eq([nil])
+    end
+
+    it "parks the exact call again after y once, and asks the human each time" do
+      rulings = ["y once", "y once", "n"].map { ruled_with(_1) }
+
+      expect(rulings.map { [_1.verdict, _1.authority] }).to eq([%i[allow human], %i[allow human], %i[deny human]])
+      expect(asked.size).to eq(3)
+      expect(scopes).to eq(["once", "once", nil])
+    end
+  end
+
   it "answers nothing for the same call from another requester" do
     approved_by_human(in_dir("/srv/p"))
 

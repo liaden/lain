@@ -479,6 +479,54 @@ RSpec.describe Lain::Approval::Parked::Queue do
                                                                    "reason" => "stay inside ~/dev/frugirl"))
     end
 
+    describe "how far an approval reaches" do
+      let(:able) { described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE) }
+
+      def secret_context
+        held = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+        Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/srv/p", env: {}))
+                     .tap { |context| context.define_singleton_method(:disclosure) { held } }
+      end
+
+      def decided(within: queue, context: nil, authority: :human, **approval)
+        Sync do |task|
+          run = task.async { within.adjudicate(tool_call, context) }
+          task.with_timeout(1) { within.dequeue }
+              .decide(Lain::Approval::Verdict::Approve.new(**approval), surface: "spec", authority:)
+          run.wait
+        end
+      end
+
+      it "is once in the record of a human's once, with the note it was given in" do
+        pending = decided(scope: :once, note: "just this time")
+
+        expect([pending.scope, pending.once?]).to eq([:once, true])
+        expect(decision_records.sole).to include("verdict" => "approve", "scope" => "once", "note" => "just this time")
+      end
+
+      it "adds no key to the record of a human's plain yes" do
+        pending = decided
+
+        expect([pending.scope, pending.once?]).to eq([:project, false])
+        expect(decision_records.sole).not_to have_key("scope")
+      end
+
+      it "is the project's for a machine, whatever scope its verdict carried" do
+        machines = [decided(authority: :automatic), decided(authority: :automatic, scope: :once)]
+
+        expect(machines.map(&:scope)).to eq(%i[project project])
+        expect(decision_records.to_a).to all(satisfy { !_1.key?("scope") })
+      end
+
+      it "leaves the records of a network answer and a secrets answer as they were" do
+        answers = [{ network: true }, { secrets: true }].map { decided(within: able, context: secret_context, **_1) }
+
+        expect(answers.map(&:scope)).to eq(%i[project project])
+        expect(decision_records.map { _1.slice("network", "secrets", "scope") }.to_a)
+          .to eq([{ "network" => true }, { "secrets" => true }])
+      end
+    end
+
     it "pairs the pending and the decision with the digest of the input approved, never the input" do
       call = tool_call("bash", { "command" => "rm -rf build" })
 
@@ -1408,6 +1456,14 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
 
       expect(allowed("cargo test", within: able)).to be_nil
+    end
+
+    it "remembers no approval a human gave once" do
+      answered(runs("cargo test"), in_dir("/srv/p")) do |pending|
+        pending.decide(Lain::Approval::Verdict::Approve.new(scope: :once), surface: "spec", authority: :human)
+      end
+
+      expect(allowed("cargo test")).to be_nil
     end
 
     it "remembers no approval that released detected regions" do

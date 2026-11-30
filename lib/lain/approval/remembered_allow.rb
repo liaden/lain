@@ -15,7 +15,8 @@ module Lain
     # still replays, since the human's yes covered that exact secret-bearing
     # walk, which ran contained when confinement is on, and the replay runs the
     # same way under the session's masks. An opaque command can mean another
-    # call on each run, so it never replays.
+    # call on each run, so it never replays. A once answer was for that run alone,
+    # so it is not kept for replay.
     #
     # The context bar is checked here rather than left to {Escalation}, which
     # lets a human's allow through it, and a call that now reads a secret the
