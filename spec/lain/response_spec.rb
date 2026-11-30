@@ -158,6 +158,32 @@ RSpec.describe Lain::Response do
       expect(response.failure.message).to eq(Lain::Response::Failure::SILENT)
     end
 
+    it "tells the model its call's arguments were not a JSON object" do
+      response = described_class.new(content: [], stop_reason: :malformed, malformed: :unparsable_tool_arguments)
+
+      expect(response.failure.message).to eq(Lain::Response::Failure::BAD_ARGUMENTS)
+      expect(response.failure.message).to include("arguments were not a JSON object")
+    end
+
+    it "says a duplicated id left no call to run" do
+      response = described_class.new(content: [], stop_reason: :malformed, malformed: :duplicate_tool_call)
+
+      expect(response.failure.message).to eq(Lain::Response::Failure::DUPLICATE_CALL)
+    end
+
+    it "says an unusable call is one with no name or id" do
+      response = described_class.new(content: [], stop_reason: :malformed, malformed: :unusable_tool_call)
+
+      expect(response.failure.message).to eq(Lain::Response::Failure::UNUSABLE_CALL)
+    end
+
+    it "keeps the arguments reading when the reply also spoke" do
+      response = described_class.new(content: [{ "type" => "text", "text" => "hi" }],
+                                     stop_reason: :malformed, malformed: :unparsable_tool_arguments)
+
+      expect(response.failure.message).to eq(Lain::Response::Failure::BAD_ARGUMENTS)
+    end
+
     it "reads a malformed reply that said something as a prose call whatever kind the decoder named" do
       response = described_class.new(content: [{ "type" => "text", "text" => "hi" }],
                                      stop_reason: :malformed, malformed: :cut_tool_call)

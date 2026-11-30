@@ -79,6 +79,9 @@ module Lain
       return refusal_message if stop_reason == StopReason::REFUSAL
       return Response::Failure::MESSAGES[stop_reason] unless stop_reason == StopReason::MALFORMED
 
+      kind = Response::Failure::BY_KIND[malformed]
+      return kind if kind
+
       prose_call? ? Response::Failure::PROSE_CALL : Response::Failure::SILENT
     end
     private :failure_message

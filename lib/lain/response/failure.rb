@@ -24,12 +24,24 @@ module Lain
                                                            "finished (see its truncated_stream journal record)",
                           ::Lain::StopReason::UNKNOWN => "unrecognized stop_reason from provider" }.freeze
 
-    # Malformed has no entry above: its message depends on the text, so it is
-    # one of these two. A provider fires it for a tool call written as prose AND for a turn
+    # Malformed has no entry above: its message depends on the decoder's kind
+    # and the text. A provider fires it for a tool call written as prose AND for a turn
     # that said nothing at all; the text is what tells them apart.
     Failure::PROSE_CALL = "malformed response from model: a tool call written " \
                           "as prose, not an answer (see its malformed_response journal record)"
     Failure::SILENT = "malformed response from model: it said nothing at all, " \
                       "not an answer (see its malformed_response journal record)"
+    Failure::BAD_ARGUMENTS = "malformed response from model: a tool call's arguments were not a JSON object, " \
+                             "so none of the turn's calls were run"
+    Failure::UNUSABLE_CALL = "malformed response from model: a tool call had no name or no id, " \
+                             "so none of the turn's calls were run"
+
+    Failure::DUPLICATE_CALL = "malformed response from model: two tool calls shared one id, " \
+                              "so none of the turn's calls were run"
+
+    # The kinds that name their own reading, whatever text the reply carries.
+    Failure::BY_KIND = { unparsable_tool_arguments: Failure::BAD_ARGUMENTS,
+                         unusable_tool_call: Failure::UNUSABLE_CALL,
+                         duplicate_tool_call: Failure::DUPLICATE_CALL }.freeze
   end
 end
