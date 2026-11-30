@@ -22,9 +22,7 @@ module Lain
       # A {Telemetry::WritesUnread} record stands for writes no record names,
       # so once the lineage holds one every root has changed beneath it, while
       # each path keeps its own rule: answering those fresh too would refuse
-      # every program for one opaque command. A human who approves a build
-      # under a root vouches for it ({#vouch!}), which lifts only that mark,
-      # only there, until the next such command runs.
+      # every program for one opaque command.
       #
       # It fails closed. A record it cannot fold, or a lineage it cannot read,
       # leaves it answering every path fresh, since the journal reports an
@@ -49,13 +47,8 @@ module Lain
 
         # The lineage of a stack that reads none, which no command has marked unread.
         module Unmarked
-          # @param _root [String]
           # @return [nil]
-          def self.unread_command(_root) = nil
-
-          # @param _root [String]
-          # @return [Unmarked]
-          def self.vouch!(_root, **) = self
+          def self.unread_command = nil
         end
 
         # Both the lineage and a live record name a path this way, so a record
@@ -171,7 +164,6 @@ module Lain
           @unread = unread&.dup&.freeze
           @made = made.transform_values { at_or_after_start(_1) }
           @journal = journal
-          @vouched = Set.new
           @lock = Mutex.new
         end
 
@@ -225,10 +217,10 @@ module Lain
         #
         # @param root [String] absolute; the checkout
         # @return [Boolean] true when degraded, when the lineage ran a command
-        #   lain could not read that no human vouched for here, or when the root cannot be read
-        def any_under?(root) = !unread_command(root).nil? || changed_under?(root)
+        #   lain could not read, or when the root cannot be read
+        def any_under?(root) = !unread_command.nil? || changed_under?(root)
 
-        # {#any_under?} by every rule but the unread mark, which is what a human's vouch leaves standing.
+        # {#any_under?} by every rule but the unread mark.
         #
         # @param root [String] absolute; the checkout
         # @return [Boolean]
@@ -243,28 +235,11 @@ module Lain
           true
         end
 
-        # @param root [String] absolute; the checkout
-        # @return [String, nil] the last command whose writes went unread, unless a human vouched for `root` since
-        def unread_command(root)
-          command = @unread
-          command unless command.nil? || vouched?(root)
-        end
-
-        # A human approved a call under `root` knowing the lineage's unread command, so its mark no longer
-        # withholds a grant there. Every other rule stands. The mark is matched by identity, under the lock: a
-        # command that ran while the human was asked, the same words again included, is one they never saw.
-        #
-        # @param root [String] absolute; the checkout
-        # @param command [String] the command the human was shown, as {#unread_command} answered it
-        # @return [self]
-        def vouch!(root, command:)
-          real = @stat.real(root)
-          @lock.synchronize { @vouched << real if @unread.equal?(command) }
-          self
-        end
+        # @return [String, nil] the last command whose writes went unread
+        def unread_command = @unread
 
         # Makes an entry the sandbox itself needs, such as a crate's first `target/`, so that making it is no
-        # change a human must vouch for: the parent's ctime it leaves becomes that dir's start, unless the
+        # change that withdraws a grant: the parent's ctime it leaves becomes that dir's start, unless the
         # parent had changed already. That start is journaled, so a resume folds it too. The coarse clock is
         # waited past it, so an entry made later still counts.
         #
@@ -311,11 +286,7 @@ module Lain
           self.class.named(Journal.parse(event)["command"]) if journal_type(event) == UNREAD
         end
 
-        # A new unread command may have written under a root vouched for already, so every vouch lapses.
-        def marked(command)
-          @unread = command.dup.freeze
-          @vouched = Set.new
-        end
+        def marked(command) = @unread = command.dup.freeze
 
         # Settled here, not by folding the record back: the live session holds the value already, and only a
         # resume needs the record.
@@ -339,13 +310,6 @@ module Lain
         end
 
         def past_coarse_clock(floor) = self.class.past_coarse_clock(floor)
-
-        def vouched?(root)
-          real = @stat.real(root)
-          @lock.synchronize { @vouched.include?(real) }
-        rescue StandardError
-          false
-        end
 
         def journal_type(event) = event.is_a?(Hash) ? (event["type"] || event[:type]).to_s : nil
 

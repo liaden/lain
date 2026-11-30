@@ -118,18 +118,16 @@ module Lain
       # reads the process default and no history. `stops` is who the tripwire
       # stopped, and `mode` the approval level a paused main is held under; a
       # run with no tripwire stop stops no one. `fresh` is the lineage the
-      # sandbox reads and `granting` what that sandbox would grant a build;
-      # a run with neither bars no build. `identity` restores the placeholders
+      # sandbox reads; a run with no lineage bars no build. `identity` restores the placeholders
       # a model was sent: the process's one {Sensitivity::Secrets::Identity.session}. `resolver` is the run's one,
       # which the disclosure asks whether `ls` is the system's.
       Inputs = Data.define(:ledger, :approvals, :sensitivity, :test_layout, :policy, :policy_for, :denial, :bar,
                            :scope, :middleware, :secrets, :denied_tools, :stops, :mode, :fresh,
-                           :granting, :identity, :resolver) do
+                           :identity, :resolver) do
         def initialize(scope: UNSCOPED, middleware: Config::Middleware.empty,
                        secrets: Lain::Sensitivity::Secrets::Source::DEFAULT, denied_tools: Set[].freeze,
                        stops: Tripwire::Stops::None,
                        mode: Middleware::TripwireStop::NoMode, fresh: Shell::Executable::Fresh::Unmarked,
-                       granting: Confine::Profiles::Granting::NONE,
                        identity: Lain::Sensitivity::Secrets::Identity.session,
                        resolver: Shell::Executable::Resolver::NULL, **)
           super

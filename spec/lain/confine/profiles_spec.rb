@@ -493,7 +493,23 @@ RSpec.describe Lain::Confine::Profiles do
           expect(built).to have_attributes(exit_status: 0, stderr: a_string_matching(/\A\[ran: [^\n]+\]\n\z/))
         end
 
-        # The sandbox's own target/ is no change a human must vouch for, so the first build still asks one.
+        it "makes target/ for a fresh crate without withdrawing the grant its first build needs", :seam do
+          sleep 0.05
+          start = Time.now
+          sleep 0.05
+          lineage = Lain::Shell::Executable::Fresh.new(start:, written: [], stat: Lain::Shell::Executable::Stat.new)
+          described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, fresh: lineage)
+                         .for(request(ruling("auto")))
+          cargo = executable("cargo", File.join(@base, "bin/cargo"), :user)
+          build = Lain::Confine::Request.new(ruling: ruling("auto"), executables: [cargo], argv: [%w[cargo build]],
+                                             cwd: root, root:, tool_use_id: "toolu_1")
+
+          expect(File.directory?(File.join(root, "target"))).to be(true)
+          expect([lineage.any_under?(root),
+                  described_class::Granting.over(fresh: lineage, home:, root:).build_grant_for(build)])
+            .to eq([false, "cargo"])
+        end
+
         it "leaves a crate whose lineage ran an unread command barred on its first build", :seam do
           sleep 0.05
           start = Time.now
@@ -507,8 +523,7 @@ RSpec.describe Lain::Confine::Profiles do
                                              cwd: root, root:, tool_use_id: "toolu_1")
 
           expect(File.directory?(File.join(root, "target"))).to be(true)
-          expect(described_class::Granting.over(fresh: lineage, home:, root:).build_grant_for(build, vouched: true))
-            .to eq("cargo")
+          expect(described_class::Granting.over(fresh: lineage, home:, root:).build_grant_for(build)).to be_nil
         end
 
         it "makes no target/ for a call it refuses", :seam do
@@ -1197,7 +1212,6 @@ RSpec.describe Lain::Confine::Profiles do
         def unread_only
           Module.new do
             def self.any_under?(_root) = true
-            def self.changed_under?(_root) = false
             def self.fresh?(_path) = true
           end
         end
@@ -1221,13 +1235,18 @@ RSpec.describe Lain::Confine::Profiles do
           expect([covered, granting.build_grant_for(cargo_build)]).to eq([nil, nil])
         end
 
-        it "names the tool a vouch would give back when only the unread mark withholds it" do
-          expect([granting(unread_only).build_grant_for(cargo_build),
-                  granting(unread_only).build_grant_for(cargo_build, vouched: true)]).to eq([nil, "cargo"])
+        it "names nothing only because the lineage holds a command lain could not read" do
+          quiet = Module.new do
+            def self.any_under?(_root) = false
+            def self.fresh?(_path) = true
+          end
+
+          expect([granting(quiet).build_grant_for(cargo_build), granting(unread_only).build_grant_for(cargo_build)])
+            .to eq(["cargo", nil])
         end
 
         it "names nothing from a session whose sandbox grants nothing" do
-          expect(described_class::Granting::NONE.build_grant_for(cargo_build, vouched: true)).to be_nil
+          expect(described_class::Granting::NONE.build_grant_for(cargo_build)).to be_nil
         end
       end
 

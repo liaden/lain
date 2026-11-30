@@ -95,24 +95,10 @@ module Lain
                           test_layout: test_layout(project:, paths:, file_facts: sensitivity.file_facts),
                           approval_timeout: Config.approval_timeout(root: project.root, paths:),
                           silence: Lain::Approval::Silence.from(config), judge:, display:, arms:,
-                          request:, containment:, fresh:, granting: granting(masks, fresh:, project:, paths:),
+                          request:, containment:, fresh:,
                           secrets: secrets(project:, sensitivity:, child_env:, journal: chronicle.record_journal,
                                            paths:),
                           denied_tools: config.approval.deny_tools, stops:, masks:, memo: judge_memo(config))
-        end
-
-        # Masks are on exactly where the toolset wrapped bash in the workspace sandbox, the one sandbox that grants
-        # a build its ports, so that is where a layer ahead of the gate may ask what it would grant.
-        #
-        # @param masks [Approval::Judgement::Masking, Approval::Judgement::Unmasked] as on {.for}
-        # @param fresh [Lain::Shell::Executable::Fresh, Lain::Shell::Executable::Fresh::Unmarked] the sandbox's lineage
-        # @param project [Project]
-        # @param paths [Paths] whose home the sandbox reads the toolchains under
-        # @return [Lain::Confine::Profiles::Granting, Lain::Confine::Profiles::Granting::NONE]
-        def granting(masks, fresh:, project:, paths:)
-          return Lain::Confine::Profiles::Granting::NONE unless masks.on?
-
-          Lain::Confine::Profiles::Granting.over(fresh:, home: paths.home, root: project.root)
         end
 
         # One for the board, so every judged rung it builds, a leased worker's included, shares it.

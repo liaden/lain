@@ -104,10 +104,6 @@ module Lain
         # @return [true]
         def self.any_under?(_root) = true
 
-        # @param _root [String]
-        # @return [true]
-        def self.changed_under?(_root) = true
-
         # @param _path [String]
         # @return [true]
         def self.fresh?(_path) = true
@@ -538,13 +534,12 @@ module Lain
 
         # @param request [Request]
         # @param root [String]
-        # @param vouched [Boolean] whether a human's vouch lifts the lineage's unread mark under `root`
         # @return [String, nil] a key of `Confine::Profile::GRANTS`
-        def program(request, root, vouched: false)
+        def program(request, root)
           stage, argv = sole(request)
           name = argv && self.class.asked(argv)
           return unless name && trusted?(stage, name) && inside?(request.cwd, root)
-          return if vouched ? @fresh.changed_under?(root) : @fresh.any_under?(root)
+          return if @fresh.any_under?(root)
 
           name if mise_admits?(name, stage, argv, request.cwd, root)
         end
@@ -682,7 +677,7 @@ module Lain
       end
 
       Granting = Data.define(:grant, :root) do
-        # @param fresh [#any_under?, #changed_under?] the lineage's freshness
+        # @param fresh [#any_under?] the lineage's freshness
         # @param home [String] absolute
         # @param root [String] absolute
         # @param registry [#backend] which backend mise fetches a short name through
@@ -692,9 +687,8 @@ module Lain
         end
 
         # @param request [Request]
-        # @param vouched [Boolean] whether to answer as if a human had vouched for the lineage's unread command
         # @return [String, nil] a key of `Confine::Profile::GRANTS`
-        def build_grant_for(request, vouched: false) = grant.program(request, request.root || root, vouched:)
+        def build_grant_for(request) = grant.program(request, request.root || root)
 
         # @param argvs [Array<Array<String>>] each stage's words, as {Tools::Bash#planned_argvs} reads them
         # @return [Boolean] whether the words alone ask for a build a grant could cover, before anything resolves
@@ -716,7 +710,7 @@ module Lain
 
           # @param _request [Request]
           # @return [nil]
-          def self.build_grant_for(_request, **) = nil
+          def self.build_grant_for(_request) = nil
 
           # @param _argvs [Array<Array<String>>]
           # @return [false]

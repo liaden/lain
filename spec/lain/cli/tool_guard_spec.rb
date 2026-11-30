@@ -215,8 +215,7 @@ RSpec.describe Lain::CLI::ToolGuard do
                                                    stat: Lain::Shell::Executable::Stat.new)
         fresh << Lain::Telemetry::WritesUnread.new(tool_use_id: "tu_0", cwd: project, command: "make")
         board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true))
-        granting = Lain::Confine::Profiles::Granting.over(fresh:, home: File.join(base, "home"), root: project)
-        inputs = board.guard_inputs.with(fresh:, granting:)
+        inputs = board.guard_inputs.with(fresh:)
         board.define_singleton_method(:guard_inputs) { inputs }
         bash = Lain::Tools::Bash.new(resolver: Lain::Shell::Executable::Resolver.new(root: project, fresh:))
         session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: project, env: { "PATH" => bin }),

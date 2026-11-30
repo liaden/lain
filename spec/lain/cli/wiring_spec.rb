@@ -933,14 +933,6 @@ RSpec.describe Lain::CLI::Wiring do
           expect(board.approvals.to_a).to be_empty
         end
 
-        it "gives the build grant over the lineage nothing, since the sandbox never wraps a container" do
-          offering_every_layer
-
-          board = outside_a_git_hook { docked_on_path(workspace_wiring(exec: "docker")) { _1 } }
-
-          expect(board.guard_inputs.granting).to be(Lain::Confine::Profiles::Granting::NONE)
-        end
-
         it "keeps a git log from the judge, since the sandbox never wraps a container" do
           offering_every_layer
 
@@ -973,9 +965,7 @@ RSpec.describe Lain::CLI::Wiring do
         end
       end
 
-      # The build grant reads the sandbox's own lineage, and exists only where the toolset built a workspace
-      # sandbox around bash.
-      describe "the build grant over the lineage" do
+      describe "the lineage the sandbox reads" do
         def wired_board(wiring)
           outside_a_git_hook { [board_on_path("/usr/bin", wiring), wiring] }
         end
@@ -987,7 +977,15 @@ RSpec.describe Lain::CLI::Wiring do
 
           expect(board.guard_inputs.fresh).to be(wiring.send(:observers).fresh)
           expect(sandboxed.instance_variable_get(:@profiling).fetch(:fresh)).to be(board.guard_inputs.fresh)
-          expect(board.guard_inputs.granting).not_to be(Lain::Confine::Profiles::Granting::NONE)
+        end
+
+        it "builds the sandbox's profiles over the project's root and the run's home", :seam do
+          offering_every_layer
+          _board, wiring = wired_board(workspace_wiring)
+          sandboxed = wiring.instance_variable_get(:@toolset_build).instance_variable_get(:@sandbox)
+
+          expect([sandboxed.instance_variable_get(:@root), sandboxed.instance_variable_get(:@home)])
+            .to eq([File.realpath(@root), @home])
         end
 
         it "hands the run's one resolver to every ParsedCommand a chat call reads, so an ls only lists", :seam do
@@ -1009,22 +1007,6 @@ RSpec.describe Lain::CLI::Wiring do
           context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @root, env: { "PATH" => "/usr/bin:/bin" }))
           effect = Lain::Effect::ToolCall.new(tool_use_id: "t1", name: "bash", input: { "command" => command })
           parsed.carry(effect, context).last.disclosure.holdings
-        end
-
-        it "grants nothing when the box cannot build the sandbox" do
-          allow(Lain::Confine::Probe).to receive(:new).and_wrap_original do |original, **kwargs|
-            original.call(**kwargs, runner: ->(_argv) { ["", false] })
-          end
-
-          expect(wired_board(workspace_wiring).first.guard_inputs.granting)
-            .to be(Lain::Confine::Profiles::Granting::NONE)
-        end
-
-        it "grants nothing with the workspace switch off" do
-          offering_every_layer
-
-          expect(wired_board(workspace_wiring(confine: "reader")).first.guard_inputs.granting)
-            .to be(Lain::Confine::Profiles::Granting::NONE)
         end
       end
 

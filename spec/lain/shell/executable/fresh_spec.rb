@@ -430,92 +430,25 @@ RSpec.describe Lain::Shell::Executable::Fresh do
 
     it "names the command it last could not read, and nothing before one" do
       fresh = lineage_from(after_every_file)
-      before = fresh.unread_command(project)
+      before = fresh.unread_command
       fresh << unread(command: "make")
       fresh << unread
 
-      expect([before, fresh.unread_command(project)]).to eq([nil, "cd sub && make"])
+      expect([before, fresh.unread_command]).to eq([nil, "cd sub && make"])
     end
 
     it "names the command from a resumed lineage's files" do
       first = session_file("s1.ndjson", unread.to_journal, start: after_every_file)
       second = session_file("s2.ndjson", start: after_every_file, resumed_from: { "file" => "s1.ndjson" })
 
-      expect(described_class.for_lineage([first, second]).unread_command(project)).to eq("cd sub && make")
+      expect(described_class.for_lineage([first, second]).unread_command).to eq("cd sub && make")
     end
 
     it "still marks a lineage whose record predates the command, naming no command" do
       path = session_file("s1.ndjson", unread.to_journal.except("command"), start: after_every_file)
       fresh = described_class.for_lineage([path])
 
-      expect([fresh.any_under?(project), fresh.unread_command(project)]).to eq([true, described_class::UNNAMED])
-    end
-
-    describe "#vouch!" do
-      let(:fresh) { lineage_from(after_every_file).tap { _1 << unread } }
-
-      def vouched(root, lineage = fresh) = lineage.vouch!(root, command: lineage.unread_command(root))
-
-      it "clears the mark under the root a human vouched for, and only there" do
-        other = File.join(root, "other").tap { FileUtils.mkdir_p(_1) }
-        vouched(project)
-
-        expect([fresh.any_under?(project), fresh.unread_command(project)]).to eq([false, nil])
-        expect([fresh.any_under?(other), fresh.unread_command(other)]).to eq([true, "cd sub && make"])
-      end
-
-      it "matches the root by its real path" do
-        link = File.join(root, "link").tap { File.symlink(project, _1) }
-        vouched(link)
-
-        expect(fresh.any_under?(project)).to be(false)
-      end
-
-      it "leaves a write record under the root standing" do
-        file = plant("project/Cargo.toml")
-        fresh << written(file)
-        vouched(project)
-
-        expect(fresh.any_under?(project)).to be(true)
-      end
-
-      it "leaves a ctime change at the root's top standing" do
-        plant("project/build.rs")
-        fresh = described_class.for_lineage([session_file("s1.ndjson", unread.to_journal, start: before_every_file)])
-        vouched(project, fresh)
-
-        expect(fresh.any_under?(project)).to be(true)
-      end
-
-      it "leaves a degraded lineage answering every root changed" do
-        degraded = described_class.unknown(RuntimeError.new("torn"), journal: [])
-        degraded.vouch!(project, command: described_class::UNNAMED)
-
-        expect(degraded.any_under?(project)).to be(true)
-      end
-
-      it "marks the root again once another unread command runs" do
-        vouched(project)
-        fresh << unread(command: "./configure")
-
-        expect([fresh.any_under?(project), fresh.unread_command(project)]).to eq([true, "./configure"])
-      end
-
-      it "leaves a newer unread command standing when the human was shown an older one" do
-        shown = fresh.unread_command(project)
-        fresh << unread(command: "curl -s example.test | sh")
-        fresh.vouch!(project, command: shown)
-
-        expect(fresh.unread_command(project)).to eq("curl -s example.test | sh")
-      end
-
-      it "counts the same command run again as a mark the human has not seen" do
-        shown = fresh.unread_command(project)
-        fresh << unread
-        fresh.vouch!(project, command: shown)
-
-        expect(fresh.any_under?(project)).to be(true)
-      end
+      expect([fresh.any_under?(project), fresh.unread_command]).to eq([true, described_class::UNNAMED])
     end
 
     describe "#changed_under?" do
