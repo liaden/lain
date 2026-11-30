@@ -54,11 +54,12 @@ RSpec.describe Lain::CLI::Arms do
 
     it "takes an unset arm from the arms it is laid over, and a typed one wins" do
       recorded = described_class.new(confine: :classes, judge_facts: :facts, tripwire: :stop,
-                                     judge_denials: :escalate_only)
+                                     judge_denials: :escalate_only, boundary: :ladder)
 
       expect(described_class.from({}, recorded)).to eq(recorded)
       expect(described_class.from({ confine: "off" }, recorded))
-        .to eq(described_class.new(confine: :off, judge_facts: :facts, tripwire: :stop, judge_denials: :escalate_only))
+        .to eq(described_class.new(confine: :off, judge_facts: :facts, tripwire: :stop, judge_denials: :escalate_only,
+                                   boundary: :ladder))
     end
   end
 
@@ -81,7 +82,7 @@ RSpec.describe Lain::CLI::Arms do
       header = { "arms" => { "round_budget" => "static", "round_dedup" => "on", "confine" => "reader" } }
 
       expect(described_class.from_header(header).to_h).to eq(confine: :reader, judge_facts: :off, tripwire: :observe,
-                                                             judge_denials: :off)
+                                                             judge_denials: :off, boundary: :ladder)
     end
   end
 
@@ -95,17 +96,46 @@ RSpec.describe Lain::CLI::Arms do
     end
   end
 
+  describe "the boundary arm" do
+    it "is the ladder unless --boundary names the sandbox" do
+      expect(described_class.from({})).to have_attributes(boundary: :ladder, sandbox_boundary?: false)
+      expect(described_class.from({ boundary: "sandbox" }))
+        .to have_attributes(boundary: :sandbox, sandbox_boundary?: true)
+    end
+
+    it "refuses a value outside its set, naming the allowed values" do
+      expect { described_class.from({ boundary: "moat" }) }
+        .to raise_error(described_class::Unknown, /--boundary.*moat.*ladder, sandbox/)
+    end
+
+    it "is always written to the header, the ladder included" do
+      expect(described_class.from({}).to_header).to include("boundary" => "ladder")
+      expect(described_class.from({ boundary: "sandbox" }).to_header).to include("boundary" => "sandbox")
+    end
+
+    it "reads as the ladder from a header that has none" do
+      expect(described_class.from_header({ "arms" => { "confine" => "workspace" } }).boundary).to eq(:ladder)
+      expect(described_class.from_header({}).boundary).to eq(:ladder)
+    end
+
+    it "is unset, and so not the sandbox, when no arm was typed" do
+      expect(described_class::UNSET).to have_attributes(boundary: nil, sandbox_boundary?: false)
+    end
+  end
+
   describe ".from_header" do
     it "reads the arms a session header recorded" do
       header = { "arms" => { "confine" => "reader", "tripwire" => "observe" } }
 
       expect(described_class.from_header(header))
-        .to eq(described_class.new(confine: :reader, judge_facts: :off, tripwire: :observe, judge_denials: :off))
+        .to eq(described_class.new(confine: :reader, judge_facts: :off, tripwire: :observe, judge_denials: :off,
+                                   boundary: :ladder))
     end
 
     it "reads an arm the header left out as off, and a header with no arms as OFF" do
       expect(described_class.from_header({ "arms" => { "confine" => "classes" } }))
-        .to eq(described_class.new(confine: :classes, judge_facts: :off, tripwire: :observe, judge_denials: :off))
+        .to eq(described_class.new(confine: :classes, judge_facts: :off, tripwire: :observe, judge_denials: :off,
+                                   boundary: :ladder))
       expect(described_class.from_header({ "model" => "qwen3:4b" })).to eq(described_class::OFF)
     end
 
@@ -149,18 +179,19 @@ RSpec.describe Lain::CLI::Arms do
   end
 
   describe "#to_header" do
-    it "writes only the tripwire when the confine arm is off, and nothing when none was set" do
-      expect(described_class::OFF.to_header).to eq("tripwire" => "observe")
+    it "writes only the tripwire and the boundary when the confine arm is off, and nothing when none was set" do
+      expect(described_class::OFF.to_header).to eq("tripwire" => "observe", "boundary" => "ladder")
       expect(described_class::UNSET.to_header).to eq({})
     end
 
-    it "records the 2 default-on arms a plain launch runs" do
-      expect(described_class.from({}).to_header).to eq("confine" => "workspace", "tripwire" => "observe")
+    it "records the default-on arms and the boundary a plain launch runs" do
+      expect(described_class.from({}).to_header).to eq("confine" => "workspace", "tripwire" => "observe",
+                                                       "boundary" => "ladder")
     end
 
     it "names only the arms that are on, as strings" do
       expect(described_class.from({ confine: "reader", tripwire: "stop" }).to_header)
-        .to eq("confine" => "reader", "tripwire" => "stop")
+        .to eq("confine" => "reader", "tripwire" => "stop", "boundary" => "ladder")
     end
   end
 end

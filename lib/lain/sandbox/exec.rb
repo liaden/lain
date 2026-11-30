@@ -1,0 +1,112 @@
+# frozen_string_literal: true
+
+module Lain
+  module Sandbox
+    # Runs each bash call in the unit's sandbox, as a decorator of {::Lain::Exec::Local}: the inner exec keeps the
+    # deadline, the group kill and the capture, and each stage it runs is prefixed with the bwrap argv the unit's
+    # parts make for the call this fiber is inside.
+    class Exec
+      ELSEWHERE = "REFUSED by the sandbox, not a transient error: the sandbox does not show the directory %<cwd>s, " \
+                  "so nothing ran there. It shows the checkout %<root>s. Retrying will be refused again. Run the " \
+                  "command from the checkout, or stop and tell the human which directory the call needs."
+      NOTED = "[ran: in the workspace sandbox; %<notes>s]"
+
+      # @param inner [::Lain::Exec::Local] takes `launch:`
+      # @param unit [Unit]
+      def initialize(inner:, unit:)
+        @inner = inner
+        @unit = unit
+      end
+
+      # @param term [Shell::Term]
+      # @return [Boolean] the inner exec's answer, since it runs the term
+      def takes_term?(term) = @inner.takes_term?(term)
+
+      # @return [::Lain::Exec::ChildEnv] the inner exec's, since its child is the one that runs
+      def child_env = @inner.child_env
+
+      # @param command [String, Shell::Term]
+      # @param cwd [String]
+      # @param env [Hash]
+      # @param timeout [Numeric]
+      # @param rest [Hash] whatever else {::Lain::Exec::Local#call} takes, handed to it
+      # @return [::Lain::Exec::Capture] the inner exec's, with the parts' notes at the end of its stderr
+      # @raise [::Lain::Exec::Timeout] when the deadline passed and the group was killed
+      # @raise [Error] when the sandbox does not show the cwd, with nothing spawned
+      def call(command:, cwd:, env:, timeout:, **rest)
+        current = CallContext.current
+        landing = shown(cwd)
+        ran(current) { @inner.call(**rest, command:, cwd: landing, env:, timeout:, launch: launch(current, landing)) }
+      end
+
+      private
+
+      # In the root of what it shows a hidden directory reads as `/`, where a relative path reaches the checkout.
+      # A directory swapped between this check and the spawn is the race any bash call has, and what it can reach is
+      # the same sandbox.
+      def shown(cwd)
+        landing = Confine::Profile.landing(cwd)
+        raise Error, format(ELSEWHERE, cwd:, root: @unit.root) if @unit.hidden.hides?(landing)
+
+        landing
+      end
+
+      # A timeout is a result to report, so it unwinds nothing while the parts run.
+      def ran(current, &block)
+        begin
+          outcome = reported(&block)
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          crash = e
+          raise
+        ensure
+          notes = after(current, crash)
+        end
+        outcome.is_a?(::Lain::Exec::Timeout) ? timed_out(outcome, notes) : noted(outcome, notes)
+      end
+
+      def reported
+        yield
+      rescue ::Lain::Exec::Timeout => e
+        e
+      end
+
+      def timed_out(timeout, notes)
+        raise timeout if notes.empty?
+
+        raise ::Lain::Exec::Timeout, ended(timeout.message, notes), cause: timeout
+      end
+
+      def noted(capture, notes)
+        return capture if notes.empty?
+
+        ::Lain::Exec::Capture.new(**capture.to_h, stderr: ended(capture.stderr, notes))
+      end
+
+      def launch(current, landing)
+        lambda do |term|
+          Shell::Term.new(pipelines: term.pipelines.map do |pipeline|
+            Shell::Term::Pipeline.new(stages: pipeline.stages.map do |stage|
+              Shell::Term::Stage.new(argv: argv(current, landing, stage.argv), discards: stage.discards)
+            end)
+          end)
+        end
+      end
+
+      def argv(current, landing, term)
+        Argv.for(@unit.parts, current, term:, home: @unit.home, masks: @unit.masks, chdir: landing)
+      end
+
+      def after(current, crash)
+        @unit.in_turn(@unit.parts, unwinding: crash) { _1.after(current, journal: @unit.journal) }.compact.flatten
+      end
+
+      # Shaped as {::Lain::Exec::Sandboxed::Tier}'s line and left out of the size, as that is: a result that spills
+      # ends with the line, and the line never moves a result across the spill. Joined as bytes, because what the
+      # command printed need not be text, and left for the tool to judge as it would have been.
+      def ended(text, notes)
+        line = format(NOTED, notes: notes.map { Utf8.escaped(_1) }.join("; "))
+        "#{text.b}#{"\n" unless text.empty? || text.end_with?("\n")}#{line.b}\n".force_encoding(text.encoding)
+      end
+    end
+  end
+end

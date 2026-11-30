@@ -10,7 +10,7 @@ RSpec.describe Lain::CLI::ChatLaunch, "closing a crashed chat", :seam do
   let(:conductor) do
     Lain::CLI::Conductor.new(tty: instance_spy(Lain::Frontend::TTY), chronicle:, signals: instance_spy(Lain::CLI::Signals))
   end
-  let(:wiring) { instance_double(Lain::CLI::Wiring, conductor:) }
+  let(:wiring) { instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor:) }
 
   before do
     chronicle.start(context: Lain::Context.new(model: "m", max_tokens: 16), toolset: Lain::Toolset.new([]),
@@ -25,6 +25,30 @@ RSpec.describe Lain::CLI::ChatLaunch, "closing a crashed chat", :seam do
     expect { launch.call { |_notice| nil } }.to raise_error(NoMethodError, "boom")
     expect(journal_records(journal_io, "session_closed"))
       .to contain_exactly(include("reason" => "crashed", "error" => "NoMethodError"))
+  end
+
+  it "writes a plain exit closer for a refusal, which is no crash" do
+    allow(wiring).to receive(:run).and_raise(Lain::Error, "refused")
+
+    expect { launch.call { |_notice| nil } }.to raise_error(Lain::Error, "refused")
+    expect(journal_records(journal_io, "session_closed"))
+      .to contain_exactly(satisfy { |record| record["reason"] == "exit" && !record.key?("error") })
+  end
+
+  it "lets a close that fails go on past a refusal" do
+    allow(wiring).to receive(:run).and_raise(Lain::Error, "refused")
+    allow(conductor).to receive(:close).and_raise(IOError, "closed stream")
+
+    expect { launch.call { |_notice| nil } }.to raise_error(IOError, "closed stream")
+  end
+
+  [NoMethodError, Lain::Error].each do |raised|
+    it "tells the sandbox's stop of a #{raised} unwinding past the chat" do
+      allow(wiring).to receive(:run).and_raise(raised, "boom")
+
+      expect { launch.call { |_notice| nil } }.to raise_error(raised)
+      expect(wiring).to have_received(:stop_boundary).with(an_instance_of(raised))
+    end
   end
 
   it "writes a plain exit closer, with no error, when the run ends normally" do

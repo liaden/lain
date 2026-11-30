@@ -1,0 +1,157 @@
+# frozen_string_literal: true
+
+module Lain
+  module Sandbox
+    # What a unit's sandbox keeps from a call: the entries under its tmpfs roots that no part binds back for the
+    # call this fiber is inside, in the shape the judge reads its masks, and whether one directory is among them.
+    # The 2 questions lean opposite ways where a bind is unclear. The judge's list counts every absolute word as
+    # shown, a source as well as a target, since an entry wrongly left out only keeps the judge's walk; {#hides?}
+    # counts only targets, since a directory wrongly taken as shown would run a command somewhere else.
+    class Hidden
+      # Each bwrap word that shows the host's directory, when the 1 word after it lands at the 2nd.
+      BINDS = %w[--bind --bind-try --ro-bind --ro-bind-try --dev-bind --dev-bind-try].freeze
+      # Each that shows the host's files under a layer of its own, by how many words after it the directory stands.
+      LAYERS = { "--overlay" => 3, "--tmp-overlay" => 1, "--ro-overlay" => 1 }.freeze
+      # Each that puts an empty directory of the sandbox's own there.
+      COVERS = %w[--tmpfs --dev --proc --mqueue].freeze
+      # The sandbox's own, whatever the parts bind: a write there vanishes with the call.
+      OWN = %w[/dev /proc].freeze
+      NUMBER = /\A\d+\z/
+      # Each that mounts what a descriptor names, which no word says.
+      DESCRIPTORS = %w[--bind-fd --ro-bind-fd].freeze
+      UNNAMED = "the sandbox part words %<words>s mount what a descriptor names, so what they show is unknown"
+      RELATIVE = "the sandbox part words %<words>s hold a path that is not absolute, so what they show is unknown"
+
+      # Lists what is absent under the roots. Only the ancestors of a shown path are opened, and each entry there is
+      # placed by set lookups, because the directory a checkout or a TMPDIR sits in can hold hundreds of thousands.
+      class Walk
+        # @param shown [Array<String>] absolute
+        def initialize(shown)
+          @shown = shown.to_set { key(_1) }
+          @above = shown.flat_map { ancestors(key(_1)) }.to_set
+          @opened = Set.new
+        end
+
+        # @param roots [Array<String>]
+        # @return [Array<String>] in no order, each once
+        def absent(roots)
+          opened, whole = roots.uniq.reject { shown?(key(_1)) }.partition { @above.include?(key(_1)) }
+          @whole = whole.to_set
+          opened.each_with_object(whole) { |root, found| list(root, found) }
+        end
+
+        private
+
+        # A trailing slash is only a spelling, as it is to {Landing.under?}.
+        def key(path) = path == File::SEPARATOR ? path : path.delete_suffix(File::SEPARATOR)
+
+        def ancestors(path)
+          found = []
+          found << (path = File.dirname(path)) until path == File::SEPARATOR
+          found
+        end
+
+        def shown?(path) = [path, *ancestors(path)].any? { @shown.include?(_1) }
+
+        def list(dir, found)
+          return unless @opened.add?(key(dir))
+
+          each_child(dir) { |path| place(path, found) }
+        end
+
+        def place(path, found)
+          if @above.include?(path)
+            list(path, found) unless @shown.include?(path)
+          elsif !@shown.include?(path) && !@whole.include?(path)
+            found << path
+          end
+        end
+
+        # A directory that cannot be listed names nothing hidden, so what is in it is walked as if it showed.
+        def each_child(dir)
+          Dir.each_child(dir) { yield File.join(dir, _1) }
+        rescue SystemCallError
+          nil
+        end
+      end
+
+      # @param parts [Array<Part>]
+      # @param roots [Array<String>] each directory the sandbox starts from an empty tmpfs at, the home among them
+      def initialize(parts:, roots: Argv.roots(Dir.home))
+        @parts = parts
+        @roots = roots
+        freeze
+      end
+
+      # @return [Boolean] false: the sandbox masks nothing a command prints
+      def on? = false
+
+      # @return [Array<String>] absolute; each the top of what is absent in the sandbox
+      # @raise [Error] as {#hides?}
+      def hidden
+        Walk.new(shown_in(words)).absent(@roots)
+      end
+
+      # A directory under an overlay is shown, a `--tmp-overlay` too: a command runs there over the host's files, and
+      # what it writes is in the layer, which a `--tmp-overlay` drops when the call ends.
+      #
+      # @param path [String] absolute
+      # @return [Boolean] whether the sandbox shows something other than the host's directory there
+      # @raise [Error] on a part whose words hold a relative path, or mount a descriptor
+      def hides?(path)
+        mounts = [*@roots, *OWN].map { [land(_1), false] } + mounted(words)
+        _, shown = mounts.reverse.find { |target, _| Landing.under?(land(path), target) }
+        shown == false
+      end
+
+      private
+
+      def words = @parts.flat_map { absolute(_1.binds(CallContext.current)) }
+
+      def absolute(words)
+        raise Error, format(UNNAMED, words: words.join(" ")) if words.intersect?(DESCRIPTORS)
+
+        paths = words.reject { _1.start_with?("--") || NUMBER.match?(_1) }
+        raise Error, format(RELATIVE, words: words.join(" ")) unless paths.all? { _1.start_with?("/") }
+
+        words
+      end
+
+      # @return [Array(String, Boolean)] each directory a word mounts at, in order, and whether it shows the host's
+      def mounted(words)
+        words.each_with_index.flat_map do |word, index|
+          if BINDS.include?(word) then bound(*words.slice(index + 1, 2))
+          elsif LAYERS.key?(word) then at(words.fetch(index + LAYERS.fetch(word)), true)
+          elsif COVERS.include?(word) then [[land(words.fetch(index + 1)), false]]
+          else []
+          end
+        end
+      end
+
+      # A private directory bound over a place of the host's, as a cache is, shows something else there.
+      def bound(source, target) = at(target, land(source) == land(target))
+
+      # Where a link leads out of a directory the sandbox starts empty, the link is gone and the mount is made at
+      # the link's own name, so it shows the host's directory at neither.
+      def at(target, shown)
+        name = Landing.lexical(target)
+        landing = land(target)
+        name == landing ? [[landing, shown]] : [[name, false], [landing, false]]
+      end
+
+      def land(path) = Landing.lexical(Confine::Profile.landing(path))
+
+      # A bind target may be spelled through a link, and the judge compares where a file lands.
+      def shown_in(words)
+        named = words.select { _1.start_with?("/") }
+        (named + named.filter_map { landed(_1) }).uniq
+      end
+
+      def landed(path)
+        File.realpath(path)
+      rescue SystemCallError
+        nil
+      end
+    end
+  end
+end

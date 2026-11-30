@@ -359,7 +359,8 @@ RSpec.describe Lain::CLI::Command::Fork, "the child's backend" do
 
   def resolved_child(argv)
     seen = {}
-    wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+    wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                exit_status: 0)
     allow(wiring).to receive(:run) { |backend:, resumed:, **| seen.update(backend:, resumed:) }
     allow(Lain::CLI::Wiring).to receive(:new).and_return(wiring)
     views = instance_double(Lain::CLI::LiveViews, views: nil, fleet: nil)

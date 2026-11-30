@@ -38,16 +38,23 @@ module Lain
       # @param from [String] the ABSOLUTE directory a relative path resolves
       #   against -- the root itself unless the caller names a cwd
       # @return [Boolean] never raising, and false for anything unresolvable
-      def contains?(path, from: @path)
-        return false unless resolvable?(path, from)
+      def contains?(path, from: @path) = holds(path, from:) || false
 
-        expanded = File.expand_path(path, from)
-        Landing.under?(expanded, @path)
+      # As {#contains?}, for a caller that refuses on a hit and so must refuse what cannot be compared too. Bytes,
+      # because 2 encodings of 1 name are 1 directory.
+      #
+      # @param path [String] as written, relative or absolute
+      # @param from [String] as {#contains?} takes it
+      # @return [Boolean, nil] nil for anything unresolvable
+      def holds(path, from: @path)
+        return nil unless resolvable?(path, from)
+
+        Landing.under?(File.expand_path(path.b, from.b), @path.b)
       rescue ArgumentError, EncodingError
         # A NUL byte is the one input known to reach this, as an
         # ArgumentError. Unresolvable is exactly the case that must not be
         # waved through.
-        false
+        nil
       end
 
       private

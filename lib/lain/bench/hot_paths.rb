@@ -78,7 +78,7 @@ module Lain
         Dir.mktmpdir("hot-path-workspace") do |scratch|
           git_init(scratch)
           bash = @bash.call(probe: @probe || Corpus.probe, scratch: File.realpath(scratch))
-          %w[none traced reader workspace].map do |profile|
+          %w[none traced reader workspace sandbox].map do |profile|
             reason = bash.unavailable(profile)
             if reason
               skipped("bash_true_#{profile}", reason)
@@ -457,6 +457,7 @@ module Lain
           gap = case profile
                 when "traced" then ("no strace" unless @probe.supports?(:trace))
                 when "reader", "workspace" then reader_gap
+                when "sandbox" then ("no bwrap" unless @probe.supports?(:bwrap))
                 end
           gap || fence_gap
         end
@@ -465,6 +466,8 @@ module Lain
         # @param snapshots [#call] answers the slot the call primes when its profile can write the root
         # @return [#call] one `true` through the profile
         def caller_for(profile, snapshots: -> { Agent::SnapshotSlot::Null })
+          return boundary_caller if profile == "sandbox"
+
           sandboxed = Exec::Sandboxed.new(inner: Exec::Local.new, launcher: Confine::Bwrap.new(fence: Confine::Bwrap.fence_binary),
                                           profiles: Exec::Priming::ByProfile.new(profiles(profile), snapshots:),
                                           journal: @journal)
@@ -486,6 +489,13 @@ module Lain
         end
 
         private
+
+        # The unit's parts and the exec a `--boundary sandbox` chat runs bash through, with no unit started.
+        def boundary_caller
+          unit = Sandbox::Unit.for_chat(root: @scratch, paths: Paths.new, journal: @journal, home: Dir.home)
+          exec = Sandbox::Exec.new(inner: Exec::Local.new, unit:)
+          -> { exec.call(command: "true", cwd: @scratch, env: {}, timeout: 10) }
+        end
 
         def reader_gap
           missing = %i[bwrap landlock].reject { @probe.supports?(_1) }

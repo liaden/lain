@@ -321,15 +321,17 @@ RSpec.describe Lain::Confine::Sandbox do
       able = described_class::Containment::ABLE
 
       expect([able, able.with(ports: [443]), described_class::Containment.unable("no net"),
-              described_class::Containment::NONE, described_class::Containment::OFF].map(&:short_choice))
+              described_class::Containment::NONE, described_class::Containment::OFF,
+              described_class::Containment.sandboxed("the workspace sandbox")].map(&:short_choice))
         .to eq(["y runs it contained, without network", "y runs it contained, build tool may reach network",
-                "y will not run it", "y runs it unconfined, with network", "y runs it unconfined, with network"])
+                "y will not run it", "y runs it unconfined, with network", "y runs it unconfined, with network",
+                "y runs it in the sandbox"])
     end
 
     it "does not call a state it does not know unconfined" do
-      unknown = described_class::Containment.new(state: :sandboxed)
+      unknown = described_class::Containment.new(state: :unheard_of)
 
-      expect(unknown.short_choice).to eq("sandboxed")
+      expect(unknown.short_choice).to eq("unheard_of")
     end
 
     it "cannot contain a call, saying why, when the box gives no private network" do
@@ -355,6 +357,33 @@ RSpec.describe Lain::Confine::Sandbox do
           "y will not run it; network runs it unconfined, with network"],
          ["it will run unconfined, with network, because bash is not sandboxed", nil]]
       )
+    end
+  end
+
+  describe "a call that runs in the workspace sandbox" do
+    let(:containment) { described_class::Containment }
+    let(:sandboxed) { containment.sandboxed("the workspace sandbox") }
+    let(:deferred) { containment::Deferred.new(off: true, unmasks: ->(root) { ["#{root}/.env"] }) { sandboxed } }
+
+    it "says where the call runs, offers no answer past y, and contains nothing" do
+      expect(sandboxed).to have_attributes(note: "it runs in the workspace sandbox", choice: nil, off?: true,
+                                           confines?: false, able?: false, unstated?: false)
+    end
+
+    it "is off when deferred, without asking for the answer, so no allow is marked contained" do
+      asked = []
+      unread = containment::Deferred.new(off: true) { (asked << :asked) && sandboxed }
+
+      expect([unread.off?, asked]).to eq([true, []])
+    end
+
+    it "names the masked files of the call's own root, as an able answer does" do
+      expect(deferred.over([], root: "/srv/app")).to have_attributes(state: :sandboxed, unmasks: ["/srv/app/.env"])
+    end
+
+    it "refuses an answer that contradicts what the session chose" do
+      expect { containment::Deferred.new { sandboxed }.note }.to raise_error(ArgumentError, /a session chooses off/)
+      expect { containment::Deferred.new(off: true) { containment::ABLE }.note }.to raise_error(ArgumentError)
     end
   end
 

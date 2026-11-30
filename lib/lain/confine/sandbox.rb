@@ -65,6 +65,8 @@ module Lain
       # tool's granted ports. `:able` can,
       # `:unable` cannot, so such an approval is refused until the human
       # chooses network, and `:off` confines nothing, by the session's choice.
+      # `:sandboxed` runs the call in a sandbox that holds every call, so nothing about it is asked: it is off as
+      # far as running it contained goes.
       # `:unstated` is a queue nobody told, or a call that reads no secrets: a plain approval of one runs it
       # unconfined, which {UNSTATED_CHOICE} says where a surface shows it.
       # `grants` is whether a contained call runs under the workspace profile,
@@ -86,9 +88,11 @@ module Lain
         SHORT_PORTED = "y runs it contained, build tool may reach network"
         SHORT_UNABLE = "y will not run it"
         SHORT_UNCONFINED = "y runs it unconfined, with network"
+        SHORT_SANDBOXED = "y runs it in the sandbox"
         SHOWN = 5
         UNABLE_NOTE = "lain cannot contain it here (%<because>s)"
         OFF_NOTE = "it will run unconfined, with network, because %<because>s"
+        SANDBOXED_NOTE = "it runs in %<because>s"
         CONFINEMENT_OFF = "confinement is off"
 
         # @param because [String] why the box cannot contain a call
@@ -98,6 +102,10 @@ module Lain
         # @param because [String] why the session confines nothing
         # @return [Containment]
         def self.off(because) = new(state: :off, because:)
+
+        # @param because [String] where every call runs
+        # @return [Containment]
+        def self.sandboxed(because) = new(state: :sandboxed, because:)
 
         # @param grants [Boolean] whether the session can grant a contained call its build tool's ports
         # @return [Containment]
@@ -136,8 +144,12 @@ module Lain
         # @return [Boolean] whether it can
         def able? = state == :able
 
-        # @return [Boolean] whether the session chose to confine nothing
-        def off? = state == :off
+        # @return [Boolean] whether the session chose that no call runs contained: it confines nothing, or it runs
+        #   every call in a sandbox
+        def off? = %i[off sandboxed].include?(state)
+
+        # @return [Boolean] whether every call runs in a sandbox
+        def sandboxed? = state == :sandboxed
 
         # @return [Boolean] whether nothing was stated, so a plain approval runs the call unconfined
         def unstated? = state == :unstated
@@ -148,6 +160,7 @@ module Lain
           case state
           when :unable then format(UNABLE_NOTE, because:)
           when :off then format(OFF_NOTE, because:)
+          when :sandboxed then format(SANDBOXED_NOTE, because:)
           end
         end
 
@@ -170,6 +183,7 @@ module Lain
           when :able then ports.empty? ? SHORT_ABLE : SHORT_PORTED
           when :unable then SHORT_UNABLE
           when :unstated, :off then SHORT_UNCONFINED
+          when :sandboxed then SHORT_SANDBOXED
           else note || state.to_s
           end
         end
@@ -182,31 +196,34 @@ module Lain
         # bwrap, about 3 ms, which a chat launch should not pay before any call reads secrets. Off is the
         # session's choice, never the box's answer, so {#off?} needs no answer.
         class Deferred
-          delegate :state, :because, :grants, :ports, :unmasks, :confines?, :able?, :unstated?, :note, :choice,
-                   :short_choice, :to_h, :with,
+          delegate :state, :because, :grants, :ports, :unmasks, :confines?, :able?, :sandboxed?, :unstated?, :note,
+                   :choice, :short_choice, :to_h, :with,
                    :members, :deconstruct, :deconstruct_keys, :==, :eql?, :hash, to: :resolved
 
           # @param unmasks [#call] `(root)` to the files a secrets answer would lift the masks from under that root,
           #   relative and in order; read on each park, since the project's files change
           # @param unrunnable [#call] `(ruling, &plan)` to why the call's sandbox would refuse to run it, or nil;
           #   asked before an automatic allow settles, and never of the box's own answer
-          # @yieldreturn [Containment] able or unable, asked for once
-          def initialize(unmasks: ->(_root) { [] }, unrunnable: ->(_ruling, &) {}, &answer)
+          # @param off [Boolean] whether the session chose that no call runs contained, which the answer must agree
+          #   with, so {#off?} asks nothing
+          # @yieldreturn [Containment] able or unable, or sandboxed where `off`, asked for once
+          def initialize(off: false, unmasks: ->(_root) { [] }, unrunnable: ->(_ruling, &) {}, &answer)
+            @off = off
             @unmasks = unmasks
             @unrunnable = unrunnable
             @answer = answer
             @mutex = Mutex.new
           end
 
-          # @return [false]
-          def off? = false
+          # @return [Boolean]
+          def off? = @off
 
           # @param argvs [Array<Array<String>>]
           # @param root [String, nil] the call's own root; the session's when nil
           # @return [Containment] as {Containment#over}, naming the files a secrets answer would lift where it can
           def over(argvs, root: nil)
             over = resolved.over(argvs)
-            over.able? ? over.with(unmasks: @unmasks.call(root)) : over
+            over.able? || over.sandboxed? ? over.with(unmasks: @unmasks.call(root)) : over
           end
 
           # @param ruling [Approval::Escalation::Ruling] the allow the call would run under
@@ -220,7 +237,10 @@ module Lain
           def resolved = @resolved || @mutex.synchronize { @resolved ||= answered }
 
           def answered
-            @answer.call.tap { raise ArgumentError, "the box answered off, which only a session chooses" if _1.off? }
+            @answer.call.tap do |answer|
+              raise ArgumentError, "the box answered #{answer.state}, but only a session chooses off" unless
+                answer.off? == @off
+            end
           end
         end
 

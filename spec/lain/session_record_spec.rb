@@ -150,7 +150,8 @@ RSpec.describe Lain::SessionRecord::Scribe do
     arms = Lain::CLI::Arms.from({}).to_header
     described_class.new(journal:, context:, toolset:, workspace:, sections: sections(arms:))
 
-    expect(of_type("session").first.fetch("arms")).to eq("confine" => "workspace", "tripwire" => "observe")
+    expect(of_type("session").first.fetch("arms")).to eq("confine" => "workspace", "tripwire" => "observe",
+                                                         "boundary" => "ladder")
   end
 
   it "writes no arms key when every arm is off" do

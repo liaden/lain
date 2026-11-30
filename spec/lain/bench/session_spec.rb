@@ -409,7 +409,7 @@ RSpec.describe Lain::Bench::Session do
       expect(load_session.comparability).to eq(
         "context pipeline" => "reminder+cache-breakpoints", "compaction arm" => "eager",
         "compaction schedule" => "turn",
-        "bench arms" => "confine=workspace,tripwire=observe", "compaction" => "on",
+        "bench arms" => "boundary=ladder,confine=workspace,tripwire=observe", "compaction" => "on",
         "opaque policy" => "unrecorded", "model" => "claude-opus-4-8", "served model" => "claude-opus-4-8",
         "harness" => "spec-harness", "tool surface" => toolset.digest, "effort" => "unrecorded",
         "policy" => "spec-policy", "weights" => "none",

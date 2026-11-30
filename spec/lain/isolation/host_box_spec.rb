@@ -122,6 +122,69 @@ RSpec.describe Lain::Isolation::HostBox do
       expect(hidden).to eq([true, true])
     end
 
+    describe "a home that is a link" do
+      let(:real) { File.join(@dir, "real") }
+      let(:home) do
+        FileUtils.mkdir_p(real)
+        File.join(@dir, "link").tap { File.symlink(real, _1) }
+      end
+
+      before do
+        FileUtils.mkdir_p([File.join(real, ".rustup", "toolchains", "t"), File.join(real, ".local/share/mise/installs"),
+                           File.join(real, ".local/share/mise2/installs")])
+        File.write(File.join(real, ".rustup", "settings.toml"), "default_toolchain = \"t\"\n")
+      end
+
+      def toolchain_paths(words)
+        words.take_while { _1 != "--setenv" }.grep(/mise|rustup|cargo/).select { _1.start_with?(@dir) }
+      end
+
+      it "has its toolchains bound where it lands, when nothing the box empties holds the link" do
+        stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", %w[/nowhere])
+        words = words(box(MISE_DATA_DIR: File.join(home, ".local/share/mise2")))
+
+        expect(toolchain_paths(words)).not_to be_empty
+        expect(toolchain_paths(words)).to all(start_with("#{real}/"))
+        expect(words).to include(File.join(real, ".local/share/mise2/installs"))
+        expect(words.each_cons(3)).to include(%w[--setenv RUSTUP_TOOLCHAIN t])
+      end
+
+      it "has them bound at its name, when the box empties the directory the link is in" do
+        stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", [@dir])
+
+        expect(toolchain_paths(words(box))).not_to be_empty
+        expect(toolchain_paths(words(box))).to all(start_with("#{home}/"))
+      end
+
+      it "leaves a toolchain home outside it at its own name" do
+        stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", %w[/nowhere])
+        outside = FileUtils.mkdir_p("#{home}2/toolchains").first
+
+        expect(words(box(RUSTUP_HOME: File.dirname(outside)))).to include(outside)
+      end
+
+      it "runs a command that reads them through the link", :seam do
+        absent_binary("bwrap cannot make a user namespace on this host") unless
+          system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+        stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", %w[/home /run /mnt /root])
+        Dir.mktmpdir("host-box-link", "/tmp") do |dir|
+          made = File.realpath(dir)
+          installs = FileUtils.mkdir_p(File.join(made, "real", ".local/share/mise/installs/tool")).first
+          File.write(File.join(made, "real", "key"), "planted")
+          File.symlink(File.join(made, "real"), File.join(made, "link"))
+          app = FileUtils.mkdir_p(File.join(made, "app")).first
+          link = File.join(made, "link")
+          linked = described_class.new(bwrap: "/usr/bin/bwrap", overlay: false,
+                                       env: { "HOME" => link, "PATH" => "/usr/bin" })
+          script = "ls -A #{File.dirname(installs.sub("/real/", "/link/"))}; ls -A #{link}/"
+          wrapped = linked.wrap(["/bin/sh", "-c", script], cwd: app, env: {})
+          out, status = Open3.capture2e(wrapped.env, *wrapped.argv, chdir: app, unsetenv_others: true)
+
+          expect([out, status.success?]).to eq(["tool\n.local\n", true])
+        end
+      end
+    end
+
     it "does not name the host's working directory in the env it sets" do
       setenvs = box(PWD: "/home/user/secret-app").wrap(%w[true], cwd: @dir, env: {}).argv
                                                  .each_cons(2).select { _1.first == "--setenv" }.map(&:last)

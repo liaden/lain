@@ -441,10 +441,12 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "pins the bench arms it is handed into that header" do
-      arms = Lain::CLI::Arms.new(confine: :reader, judge_facts: :off, tripwire: :observe, judge_denials: :off)
+      arms = Lain::CLI::Arms.new(confine: :reader, judge_facts: :off, tripwire: :observe, judge_denials: :off,
+                                 boundary: :ladder)
       chronicle.start(context:, toolset:, sections: sections(arms: arms.to_header))
 
-      expect(of_type("session").first).to include("arms" => { "confine" => "reader", "tripwire" => "observe" })
+      expect(of_type("session").first).to include("arms" => { "confine" => "reader", "tripwire" => "observe",
+                                                              "boundary" => "ladder" })
     end
 
     it "pins whose trust admitted the configured middleware into that header" do

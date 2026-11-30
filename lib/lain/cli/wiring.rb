@@ -193,6 +193,12 @@ module Lain
       # the raise, not through this.
       def exit_status = @repl ? @repl.exit_status : Repl::Outcome::COMPLETED
 
+      # Nothing to stop when the run raised before its toolset was built.
+      #
+      # @param crash [Exception, nil] what is unwinding past the chat
+      # @return [void]
+      def stop_boundary(crash = nil) = @toolset_build&.stop_boundary(crash)
+
       # The opt-in triage surface for parked reads carrying sensitive regions --
       # nil under `--secret-oracle off`, so the default run spawns no extra
       # fiber. {SecretOracle} has why nothing here chooses the oracle's

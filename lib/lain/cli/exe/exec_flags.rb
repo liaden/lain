@@ -57,6 +57,11 @@ module Lain
                        "stop fails closed on the seeded signals, honest calls included: a stopped agent's next calls " \
                        "are refused, and a paused main's go to a human, or are refused when nobody can be asked; the " \
                        "rest stay observe-only".freeze
+        ARM_BOUNDARY = "What bounds a bash call in this process (#{Lain::CLI::Arms::BOUNDARY.join(", ")}; " \
+                       "default #{Lain::CLI::Arms::DEFAULT.boundary}): ladder approves each call and runs it as " \
+                       "--confine says; sandbox runs every call in one bwrap sandbox, where the project is at its " \
+                       "real path, the rest of home is absent and there is no network. --exec docker is not " \
+                       "sandboxed".freeze
         # @param thor [Class] the Thor class to declare on
         # @return [void]
         def self.declare(thor)
@@ -66,6 +71,7 @@ module Lain
           thor.method_option :judge_facts, type: :string, banner: "ARM", desc: ARM_JUDGE_FACTS
           thor.method_option :judge_denials, type: :string, banner: "ARM", desc: ARM_JUDGE_DENIALS
           thor.method_option :tripwire, type: :string, banner: "ARM", desc: ARM_TRIPWIRE
+          thor.method_option :boundary, type: :string, banner: "ARM", desc: ARM_BOUNDARY
         end
 
         # The launch-time half of the flag, in a module method rather than inline in

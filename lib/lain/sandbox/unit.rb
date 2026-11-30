@@ -1,0 +1,306 @@
+# frozen_string_literal: true
+
+require "async"
+require "fileutils"
+require "securerandom"
+
+module Lain
+  module Sandbox
+    # What one sandbox is kept for, a chat: the parts it is built from, their start and stop, and the runtime
+    # directory they put sockets in.
+    class Unit
+      # The unit of a run whose bash is in no sandbox.
+      class None
+        # @return [Array<Part>]
+        def parts = [].freeze
+
+        # @return [void]
+        def start = nil
+
+        # @param _crash [Exception, nil]
+        # @return [void]
+        def stop(_crash = nil) = nil
+      end
+
+      NONE = None.new.freeze
+
+      # What ends the chat or the call rather than failing it; an Interrupt is a SignalException and is ranked apart.
+      LEAVING = [SystemExit, SignalException, ::Async::Cancel].freeze
+
+      # The unit's own directory, started first and stopped last.
+      class RuntimeDir
+        # sun_path holds 108 bytes, its NUL included; a socket's name beneath the directory is given this many,
+        # its separator included.
+        SUN_PATH = 107
+        SOCKET = 33
+        TOO_LONG = "the sandbox's runtime directory %<path>s is too long for a socket beneath it " \
+                   "(%<size>d bytes, and at most %<most>d fit); set XDG_RUNTIME_DIR to a shorter directory of yours"
+        NOT_OURS = "%<path>s is not yours or not a directory, so the sandbox keeps no socket beneath it"
+        UNMADE = "cannot make the sandbox's runtime directory %<path>s: %<reason>s"
+        # What `Paths#runtime_dir` answers with no XDG_RUNTIME_DIR: a directory any user could make first.
+        SHARED = "/tmp/lain"
+
+        # @param paths [Paths]
+        # @return [RuntimeDir] under the user's runtime dir, or lain's state dir where there is none
+        def self.for(paths)
+          shared = paths.runtime_dir == SHARED
+          new(File.join(shared ? paths.state_home : paths.runtime_dir, "sandbox", SecureRandom.hex(4)), bounded: shared)
+        end
+
+        # @return [String]
+        attr_reader :path
+
+        # @param path [String] absolute
+        # @param bounded [Boolean] whether a path too long for a socket is refused
+        def initialize(path, bounded: false)
+          @path = path
+          @bounded = bounded
+        end
+
+        # @return [void]
+        # @raise [Error] when the directory cannot be made, or one above it is another user's
+        def start
+          refuse_long
+          FileUtils.mkdir_p(File.dirname(path), mode: 0o700)
+          [lain, parent].each { refuse_foreign(_1) }
+          File.chmod(0o700, parent)
+          Dir.mkdir(path, 0o700)
+        rescue SystemCallError => e
+          raise Error, format(UNMADE, path:, reason: Error.reason_of(e))
+        end
+
+        # @return [void]
+        def stop
+          FileUtils.rm_r(path)
+        rescue Errno::ENOENT
+          nil
+        end
+
+        private
+
+        def parent = File.dirname(path)
+
+        def lain = File.dirname(parent)
+
+        def refuse_long
+          most = SUN_PATH - SOCKET
+          raise Error, format(TOO_LONG, path:, size: path.bytesize, most:) if @bounded && path.bytesize > most
+        end
+
+        def refuse_foreign(dir)
+          stat = File.lstat(dir)
+          raise Error, format(NOT_OURS, path: dir) unless stat.directory? && stat.uid == Process.euid
+        end
+      end
+
+      # What a unit may bind read-write, and what else it must empty so that nothing it hides reads elsewhere: both
+      # compared by spelling and by mount, since the same files can be mounted at 2 places.
+      class Bindable
+        ELSEWHERE = "Start lain in a project directory, or run it with --boundary ladder"
+        SHOWS = "--boundary sandbox cannot run with the root %<root>s, since the sandbox would show %<shown>s, " \
+                "which it is there to hide. #{ELSEWHERE}".freeze
+        KERNELS = "--boundary sandbox cannot run with the root %<root>s, since it is the kernel's and no project. " \
+                  "#{ELSEWHERE}".freeze
+        UNCOMPARED = "--boundary sandbox cannot run with the root %<root>s and the home %<home>s, since it cannot " \
+                     "tell whether the 1 holds the other. #{ELSEWHERE}".freeze
+        UNEMPTIED = "--boundary sandbox cannot run, since files of your home are mounted at %<path>s, which it " \
+                    "cannot empty: %<reason>s. Unmount it, or run lain with --boundary ladder"
+        NO_DIRECTORY = "it is not a directory"
+        # Each holds what the kernel answers, and the sandbox's own stand in for the first 2.
+        KERNEL = %w[/proc /dev /sys].freeze
+
+        # @param root [String] absolute
+        # @param home [String]
+        # @param mounts [Mountinfo, Mountinfo::Identity]
+        # @raise [Error] when the 2 cannot be compared
+        def initialize(root, home, mounts:)
+          raise Error, uncompared(root, home) unless root.start_with?(File::SEPARATOR)
+
+          @landing = File.expand_path(Confine::Profile.landing(root))
+          @home = Confine::Profile.landing(home)
+          @emptied = Argv.roots(home) + Hidden::OWN
+          @names = [*@emptied, home].then { _1 + _1.map { |path| Confine::Profile.landing(path) } }
+          @mounts = mounts
+        rescue ArgumentError, EncodingError
+          raise Error, uncompared(root, home)
+        end
+
+        # @return [String] where the root lands
+        # @raise [Error] when that shows what the sandbox hides, or is the kernel's, or a mask cannot be made
+        def bound
+          shown = @names.find { shows?(_1) } || others.find { beneath?(_1) && !own?(_1) }
+          raise Error, format(SHOWS, root: text(@landing), shown: text(shown)) if shown
+          raise Error, format(KERNELS, root: text(@landing)) if KERNEL.any? { kernels?(_1) }
+
+          masks
+          @landing
+        end
+
+        # @return [Array<String>] each directory outside the emptied ones where files of the home read
+        # @raise [Error] when 1 is no directory, so nothing can be mounted over it
+        def masks
+          @masks ||= others.reject { |path| beneath?(path) || @emptied.any? { under?(path, _1) } }
+                           .select { emptiable?(_1) }.freeze
+        end
+
+        private
+
+        def uncompared(root, home) = format(UNCOMPARED, root: root.inspect, home: home.inspect)
+
+        def text(path) = Utf8.escaped(path)
+
+        def under?(path, above) = Landing.under?(path.b, above.b)
+
+        def beneath?(path) = under?(path, @landing)
+
+        # A compare that cannot be made answers nil, and is a hit here.
+        def shows?(name)
+          Approval::Root.new(@landing).holds(name) != false || @mounts.holds?(@landing, name) ||
+            @mounts.shown(name).any? { beneath?(_1) }
+        end
+
+        def others = @others ||= @mounts.shown(@home) + @mounts.parts(@home)
+
+        def own?(path) = @mounts.holds?(@landing, path)
+
+        def kernels?(kernel) = under?(@landing, kernel) || @mounts.holds?(kernel, @landing)
+
+        # What is not there, or is out of this user's reach, reads to no call either.
+        def emptiable?(path)
+          File.lstat(path).directory? || raise(Error, format(UNEMPTIED, path: text(path), reason: NO_DIRECTORY))
+        rescue Errno::ENOENT, Errno::EACCES
+          false
+        rescue SystemCallError => e
+          raise Error, format(UNEMPTIED, path: text(path), reason: Error.reason_of(e))
+        end
+      end
+
+      # @param root [String] absolute
+      # @param home [String]
+      # @param mounts [Mountinfo, Mountinfo::Identity]
+      # @return [String] where the root lands
+      # @raise [Error] as {Bindable#bound}
+      def self.bindable(root, home, mounts: Mountinfo.read) = Bindable.new(root, home, mounts:).bound
+
+      # @param root [String] the checkout, absolute
+      # @param paths [Paths] whose runtime dir holds the unit's
+      # @param journal [#<<]
+      # @param parts [Hash] the keywords {Parts.standard} takes past `unit:` and `root:`
+      # @return [Unit]
+      def self.for_chat(root:, paths:, journal:, **parts) = new(root:, dir: RuntimeDir.for(paths), journal:, **parts)
+
+      # @return [String]
+      attr_reader :root, :home
+      # @return [#<<]
+      attr_reader :journal
+      # @return [Array<String>] each directory emptied beside {Argv.roots}, since files of the home read there
+      attr_reader :masks
+
+      # @param root [String] the checkout, absolute; bound where it lands, since a call's cwd is read there too
+      # @param dir [RuntimeDir]
+      # @param journal [#<<]
+      # @param home [String] the user's home, which the sandbox hides
+      # @param mounts [Mountinfo, Mountinfo::Identity] read once, so a mount made after the launch is not known
+      # @param rest [Hash] what else {Parts.standard} takes
+      # @raise [Error] as {.bindable}, so no argv is ever built over such a root
+      def initialize(root:, dir:, journal:, home:, mounts: Mountinfo.read, **rest)
+        bindable = Bindable.new(root, home, mounts:)
+        @root = bindable.bound
+        @masks = bindable.masks
+        @dir = dir
+        @journal = journal
+        @home = home
+        @rest = rest
+        @started = []
+      end
+
+      # @return [String]
+      def runtime_dir = @dir.path
+
+      # @return [Array<Part>] built once
+      def parts = @parts ||= Parts.standard(unit: self, root:, home:, **@rest).freeze
+
+      # @return [void]
+      # @raise [Error] when the runtime directory cannot be made
+      def start
+        [@dir, *parts].each do |part|
+          part.start
+          @started << part
+        end
+      end
+
+      # A part that fails is journaled and never raises, so a stop cannot replace the crash it runs beside. What
+      # {#in_turn} surfaces goes on once every part has stopped.
+      #
+      # @param crash [Exception, nil] what is unwinding past the caller
+      # @return [void]
+      def stop(crash = nil)
+        in_turn(@started.slice!(0..).reverse, unwinding: crash, &:stop)
+      end
+
+      # @return [Hidden]
+      def hidden = Hidden.new(parts:, roots: [*Argv.roots(home), *masks])
+
+      # Yields every part, whatever an earlier one raises or throws. An exit, a cancel or an interrupt waits for the
+      # rest and then goes on, the first of them, an exit or a cancel before any other and an interrupt after. A
+      # throw goes on only when nothing else does.
+      #
+      # @param parts [Array<Part>]
+      # @param unwinding [Exception, nil] what is already unwinding: an interrupt yields to it, and everything yields
+      #   to an exit or a cancel, so neither is ever swallowed. Passed in, since `$!` also holds one just rescued.
+      # @yieldparam part [Part]
+      # @return [Array] each block's value, nil where it failed
+      def in_turn(parts, unwinding: nil, &block)
+        raised = []
+        values = each_guarded(parts, raised, &block)
+      ensure
+        surface(raised, unwinding, thrown: values.nil?)
+      end
+
+      private
+
+      # A throw is no exception, so only an ensure sees it.
+      def each_guarded(parts, raised, &block)
+        return [] if parts.empty?
+
+        begin
+          value = guarded(parts.first, raised, &block)
+        ensure
+          rest = each_guarded(parts.drop(1), raised, &block)
+        end
+        [value, *rest]
+      end
+
+      def guarded(part, raised)
+        begin
+          yield part
+        rescue StandardError, ScriptError => e
+          record(part, e)
+          nil
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        raised << e
+        nil
+      end
+
+      def surface(raised, unwinding, thrown:)
+        error = raised.find { leaving?(_1) } || raised.find { !_1.is_a?(Interrupt) }
+        error ||= raised.first unless unwinding
+        raise error if error && (unwinding.nil? || crash?(unwinding))
+        raise unwinding if thrown && unwinding
+      end
+
+      def leaving?(error) = LEAVING.any? { error.is_a?(_1) } && !error.is_a?(Interrupt)
+
+      def crash?(error) = !leaving?(error) && !error.is_a?(Interrupt)
+
+      # A chat closing after a signal may find its journal already closed.
+      def record(part, error)
+        @journal << Telemetry::CapabilityDegraded.new(capability: :sandbox_part, requirer: part.class.name,
+                                                      provider: "#{error.class}: #{error.message}")
+      rescue StandardError
+        nil
+      end
+    end
+  end
+end

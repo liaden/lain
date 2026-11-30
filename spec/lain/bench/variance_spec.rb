@@ -365,7 +365,7 @@ RSpec.describe Lain::Bench::Variance do
 
     it "raises when the recordings ran under different bench arms, naming both" do
       expect { described_class.new(recordings: [armed({ "confine" => "reader" }), reference]) }
-        .to raise_error(Lain::Error, /differ in bench arms: confine=reader \(1\) vs confine=workspace,/)
+        .to raise_error(Lain::Error, /differ in bench arms: confine=reader \(1\) vs boundary=ladder,confine=workspace,/)
     end
 
     it "pools recordings that ran under the same bench arms" do

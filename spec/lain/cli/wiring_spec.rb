@@ -447,14 +447,14 @@ RSpec.describe Lain::CLI::Wiring do
 
       it "holds the arms that are on" do
         expect(header_of(armed)).to include("arms" => { "confine" => "reader", "judge_facts" => "facts",
-                                                        "tripwire" => "observe" })
+                                                        "tripwire" => "observe", "boundary" => "ladder" })
       end
 
-      it "holds the 2 default-on arms when no arm flag is typed" do
+      it "holds the 2 default-on arms and the boundary when no arm flag is typed" do
         plain = new_wiring(options: { grace: 5 }, chronicle:, status_feed:)
 
         expect(header_of(plain))
-          .to include("arms" => { "confine" => "workspace", "tripwire" => "observe" })
+          .to include("arms" => { "confine" => "workspace", "tripwire" => "observe", "boundary" => "ladder" })
       end
 
       describe "its provenance" do
@@ -549,10 +549,10 @@ RSpec.describe Lain::CLI::Wiring do
         end
       end
 
-      it "holds only the tripwire when the confine arm is off" do
+      it "holds only the tripwire and the boundary when the confine arm is off" do
         off = new_wiring(options: { grace: 5, confine: "off" }, chronicle:, status_feed:)
 
-        expect(header_of(off)).to include("arms" => { "tripwire" => "observe" })
+        expect(header_of(off)).to include("arms" => { "tripwire" => "observe", "boundary" => "ladder" })
       end
 
       context "with configured middleware" do

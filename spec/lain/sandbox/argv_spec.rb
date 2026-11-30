@@ -39,8 +39,58 @@ RSpec.describe Lain::Sandbox::Argv do
     end
   end
 
+  it "empties the environment bwrap is started with, after any part's prefix, so /proc/1 holds none of lain's" do
+    words = argv([part(prefix: %w[systemd-run --scope])])
+
+    expect(words.take(5)).to eq(%w[systemd-run --scope /usr/bin/env -i /usr/bin/bwrap])
+  end
+
+  it "starts the command in the directory it is given, after every bind, and names none otherwise" do
+    words = argv([Lain::Sandbox::Home.new(root: "/home/user/app")], chdir: "/home/user/app/lib")
+
+    expect(words.each_cons(2)).to include(["--chdir", "/home/user/app/lib"])
+    expect(words.index("--chdir")).to be > words.index("--bind")
+    expect(argv([])).not_to include("--chdir")
+  end
+
+  it "mounts a tmpfs where a linked home lands, and none on the link, which bwrap cannot mount over" do
+    Dir.mktmpdir("argv-home", "/var/tmp") do |dir|
+      real = FileUtils.mkdir_p(File.join(File.realpath(dir), "real")).first
+      link = File.join(File.realpath(dir), "link").tap { File.symlink(real, _1) }
+      words = described_class.for([], call, term:, home: link, fence: "/opt/lain-fence")
+
+      expect(words.each_cons(2).select { _1.first == "--tmpfs" }.map(&:last))
+        .to eq([*described_class::TMPFS_ROOTS, real])
+    end
+  end
+
+  it "empties each directory it is given after the roots, once, and before any part's bind" do
+    words = argv([Lain::Sandbox::Home.new(root: "/data/me/app")], masks: %w[/data/me /run])
+
+    expect(words.each_cons(2).select { _1.first == "--tmpfs" }.map(&:last))
+      .to eq([*described_class.roots("/home/user"), "/data/me"])
+    expect(words.index("/data/me")).to be < words.index("--bind")
+  end
+
   it "keeps nested user namespaces for the profile that asks for them, and nothing else changes" do
     expect(argv([], nested_userns: true)).to eq(argv([]) - ["--disable-userns"])
+  end
+
+  it "mounts a tmpfs on a linked home inside a tmpfs root too, where the link itself is gone" do
+    Dir.mktmpdir("argv-home", "/tmp") do |dir|
+      link = File.join(File.realpath(dir), "link").tap { File.symlink("/var/tmp", _1) }
+
+      expect(described_class.roots(link)).to eq([*described_class::TMPFS_ROOTS, link, "/var/tmp"])
+    end
+  end
+
+  it "takes a home whose name only begins like a tmpfs root's for 1 outside them" do
+    stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", [File.join("/tmp", "hom")])
+    Dir.mktmpdir("home", "/tmp") do |dir|
+      link = File.join(dir, "link").tap { File.symlink("/var/tmp", _1) }
+
+      expect(described_class.roots(link)).to eq(["/tmp/hom", "/var/tmp"])
+    end
   end
 
   it "folds each part's words in order: prefixes, bwrap and its binds and env, then lain-fence and its flags" do
@@ -48,7 +98,8 @@ RSpec.describe Lain::Sandbox::Argv do
                   fence_args: %w[--read-dir /a]),
              part(prefix: %w[--quiet], binds: %w[--bind /b /b], fence_args: %w[--write-dir /b])]
 
-    expect(argv(parts)).to eq(["systemd-run", "--scope", "--quiet", "/usr/bin/bwrap", *bwrap_words(argv([]))[1..],
+    expect(argv(parts)).to eq(["systemd-run", "--scope", "--quiet", "/usr/bin/env", "-i", "/usr/bin/bwrap",
+                               *bwrap_words(argv([]))[1..],
                                "--ro-bind", "/a", "/a", "--bind", "/b", "/b", "--setenv", "A", "1", "--",
                                "/opt/lain-fence", "--read-dir", "/a", "--write-dir", "/b", "--", *term])
   end

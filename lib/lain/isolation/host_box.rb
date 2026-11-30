@@ -130,9 +130,10 @@ module Lain
         # @param overlay [Boolean] lay a throwaway overlay over the cargo caches, so a crate cargo unpacks is
         #   written there rather than refused
         def initialize(home:, env:, overlay:)
-          @mise = env.fetch("MISE_DATA_DIR") { File.join(home, ".local", "share", "mise") }
-          @rustup = env.fetch("RUSTUP_HOME") { File.join(home, ".rustup") }
-          @cargo = env.fetch("CARGO_HOME") { File.join(home, ".cargo") }
+          @home = home
+          @mise = seat(env.fetch("MISE_DATA_DIR") { File.join(home, ".local", "share", "mise") })
+          @rustup = seat(env.fetch("RUSTUP_HOME") { File.join(home, ".rustup") })
+          @cargo = seat(env.fetch("CARGO_HOME") { File.join(home, ".cargo") })
           @overlay = overlay
           @default = read_default
           freeze
@@ -151,6 +152,13 @@ module Lain
         def binds(_call) = [*ro(File.join(@mise, "installs")), *rustup, *cargo]
 
         private
+
+        # bwrap makes no directory through a link. A linked home outside the emptied roots is still a link in the
+        # box, so a toolchain under it is bound where it lands and the link leads there; inside one the link is gone.
+        def seat(path)
+          kept = !Landing.under?(path, @home) || Sandbox::Argv.roots(@home).any? { Landing.under?(@home, _1) }
+          kept ? path : File.join(Confine::Profile.landing(@home), path.delete_prefix(@home))
+        end
 
         # The nested workspace profile mounts this home read-only, and rustup then fails to make update-hashes.
         def rustup

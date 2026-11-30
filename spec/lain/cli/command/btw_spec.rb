@@ -335,7 +335,8 @@ RSpec.describe Lain::CLI::Command::Btw, "the side chat's backend" do
 
   def resolved_backend(argv)
     seen = nil
-    wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+    wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                exit_status: 0)
     allow(wiring).to receive(:run) do |backend:, resumed: nil, **|
       @resumed = resumed
       seen = backend

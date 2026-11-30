@@ -29,6 +29,7 @@ module Lain
       class ToolsetBuild
         UNWRAPPED = "bash runs in a container lain does not confine"
         UNSANDBOXED = "bash is not sandboxed"
+        SANDBOX_BOUNDARY = "the workspace sandbox"
 
         # The role the chat's own subagent spawns, named ONCE: what it may do
         # (its `only`-set, through {Backend#spawn_policy}) and what a human is
@@ -370,27 +371,47 @@ module Lain
         def record_opened
           @notes.release(seam.journal)
           @sandbox&.prime
+          @unit.start
           self
         end
+
+        # Stops what {#record_opened} started, once the chat is over.
+        #
+        # @param crash [Exception, nil] what is unwinding past the chat
+        # @return [void]
+        def stop_boundary(crash = nil) = @unit.stop(crash)
 
         # What the board reads of the bash this built: the workspace sandbox's masks, but only where the
         # sandbox wraps bash, since a container is never wrapped and a box that cannot build the sandbox
         # runs bash unconfined; and whether a plain approval of a call that reads secrets can run it
         # contained.
         #
-        # @return [Hash{Symbol=>Object}] `masks:`, an {Approval::Judgement::Masking} or
-        #   {Approval::Judgement::Unmasked}, and `containment:`, a {Confine::Sandbox::Containment}
+        # @return [Hash{Symbol=>Object}] `masks:`, an {Approval::Judgement::Masking},
+        #   {Approval::Judgement::Unmasked} or {Lain::Sandbox::Hidden}, and `containment:`, a {Confine::Sandbox::Containment}
         #   or its {Confine::Sandbox::Containment::Deferred}
-        def board_inputs
-          { masks: @arms.workspace? && wrapped? ? Approval::Judgement::Masking.new(@masks) : Approval::Judgement::Unmasked,
-            containment: }
-        end
+        def board_inputs = { masks: board_masks, containment: }
 
         private
+
+        def board_masks
+          return @unit.hidden if boundary_local?
+
+          @arms.workspace? && wrapped? ? Approval::Judgement::Masking.new(@masks) : Approval::Judgement::Unmasked
+        end
+
+        # The one test for "bash runs in a Sandbox::Exec".
+        def boundary_local? = @arms.sandbox_boundary? && @exec.is_a?(Lain::Exec::Local)
+
+        def boundary_containment
+          Lain::Confine::Sandbox::Containment::Deferred.new(
+            off: true, unmasks: ->(root) { Lain::Confine::Profiles.readable(@masks.masks, root || @root) }
+          ) { Lain::Confine::Sandbox::Containment.sandboxed(SANDBOX_BOUNDARY) }
+        end
 
         # A container is never wrapped, so it never contains a call. The classes arm names no confinement
         # yet leaves bash unsandboxed, so it is said apart from --confine off.
         def containment
+          return boundary_containment if boundary_local?
           return Lain::Confine::Sandbox::Containment.off(UNSANDBOXED) if @arms.classes? && !@arms.sandboxed?
           return Lain::Confine::Sandbox::Containment::OFF unless @arms.sandboxed?
           return Lain::Confine::Sandbox::Containment.unable(UNWRAPPED) unless @sandbox
@@ -403,6 +424,7 @@ module Lain
         attr_reader :backend, :library, :seam, :epic, :askers
 
         def bash_inputs(exec:, verdict:, resolver:, fence:, probe:, notes:, fresh:, human:)
+          @unit = Lain::Sandbox::Unit::NONE
           @human = human
           @fresh = fresh
           @fence = fence
@@ -430,7 +452,28 @@ module Lain
         # another ref through bash, so its own set, and the request every recording pins, stay as they were.
         def children_floor(base) = Lain::Toolset.new(base.to_a + [Lain::Tools::GitShow.new])
 
-        def bash_exec = Lain::Exec::Priming.over(@arms.sandboxed? ? confined(@exec) : @exec, snapshots:)
+        def bash_exec = Lain::Exec::Priming.over(bounded(@exec), snapshots:)
+
+        def bounded(exec)
+          return boundary_exec(exec) if @arms.sandbox_boundary?
+
+          @arms.sandboxed? ? confined(exec) : exec
+        end
+
+        def boundary_exec(exec)
+          case exec
+          when Lain::Exec::Local then boundary(exec)
+          when Lain::Exec::Docker then contained(exec)
+          else exec
+          end
+        end
+
+        def boundary(inner)
+          paths = @in_chat.fetch(:paths)
+          @masks = mask_list(-> { @switchboard.call.sensitivity.taint })
+          @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home)
+          Lain::Sandbox::Exec.new(inner:, unit: @unit)
+        end
 
         # The board's slot, read at each call: the board is built after this toolset.
         def snapshots = -> { @switchboard.call.snapshots }

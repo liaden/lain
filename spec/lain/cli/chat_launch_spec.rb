@@ -42,7 +42,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
 
     def launch_chat
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       project = throwaway_project(@dir)
       launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
@@ -73,7 +74,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
     it "spawns once through the launch exe/lain builds, with only the spawner swapped" do
       load File.expand_path("../../../exe/lain", __dir__) unless defined?(LainCLI)
       stub_const("Lain::CLI::GcSchedule::SPAWN", ->(argv, **options) { spawned << [argv, options] })
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       allow(Lain::CLI::Wiring).to receive(:new).and_return(wiring)
       program = $PROGRAM_NAME
@@ -95,7 +97,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
         roots << root
         improve
       end
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       project = throwaway_project(Dir.tmpdir)
 
@@ -111,7 +114,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
   describe "the launch line for new improvements" do
     it "is handed to the notice block once, ahead of the conversation" do
       notices = []
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       project = throwaway_project(Dir.tmpdir)
       line = "improve: 3 new suggestions for your lain setup (lain improvements)"
@@ -126,7 +130,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
 
     it "never reads a schedule's String answer as a notice" do
       notices = []
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       project = throwaway_project(Dir.tmpdir)
 
@@ -140,7 +145,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
 
     it "says nothing when the notice has nothing new" do
       notices = []
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       project = throwaway_project(Dir.tmpdir)
 
@@ -174,7 +180,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
 
     def chat_with_root_from(dir)
       load File.expand_path("../../../exe/lain", __dir__) unless defined?(LainCLI)
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       allow(Lain::CLI::Wiring).to receive(:new).and_return(wiring)
       Dir.chdir(dir) { LainCLI.start(["chat", "--root", @root, "--journal"], debug: true) }
@@ -214,7 +221,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
       def launched_from_elsewhere(options, whole: false)
         project = throwaway_project(@root)
         seen = {}
-        wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+        wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                    exit_status: 0)
         allow(wiring).to receive(:run) do |resumed:, backend:, **|
           seen[:resumed] = resumed
           seen[:backend] = backend
@@ -300,7 +308,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
 
     it "answers whatever the conversation reached, once one has run" do
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 1)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 1)
       allow(wiring).to receive(:run)
       instance = launch({ journal: false }, wiring_factory: ->(**) { wiring })
 
@@ -336,7 +345,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
 
     it "leaves --prompt on its own alone: that chat still seeds and carries on" do
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
 
       expect { launch({ journal: false, prompt: "why is it red?" }, wiring_factory: ->(**) { wiring }).call { nil } }
@@ -382,7 +392,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
 
     it "does not refuse inside $TMUX" do
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       instance = launch({ windows: true, journal: true, provider: "ollama" }, wiring_factory: ->(**) { wiring },
                                                                               env: { "TMUX" => "/tmp/tmux/def,1,0" })
@@ -419,7 +430,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
       def probes = File.exist?("#{@herdr_dir}/plugin-probes") ? File.readlines("#{@herdr_dir}/plugin-probes") : []
 
       def launch_windows(env, windows: true, **factories)
-        wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+        wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                    exit_status: 0)
         allow(wiring).to receive(:run)
         project = throwaway_project(@herdr_dir)
         launch({ windows:, journal: true, provider: "ollama" },
@@ -427,7 +439,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
       end
 
       def wiring_holding(mode_switch)
-        instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0,
+        instance_double(Lain::CLI::Wiring, stop_boundary: nil, exit_status: 0,
+                                           conductor: instance_spy(Lain::CLI::Conductor),
                                            command_surface: mode_switch && Object.new,
                                            command_env: Struct.new(:mode_switch).new(mode_switch))
       end
@@ -523,9 +536,30 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
   end
 
+  # The wiring is a double, so no example here starts bwrap.
+  describe "a root the sandbox boundary cannot bind" do
+    around { |example| Dir.mktmpdir("lain-boundary") { |dir| (@home = File.realpath(dir)) && example.run } }
+
+    def launch_at_home(**options)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  run: nil, exit_status: 0)
+      paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@home, "state") })
+      launch({ journal: false, **options }, paths:, wiring_factory: ->(**) { wiring },
+                                            project_factory: -> { throwaway_project(@home) }).call { |_notice| nil }
+      wiring
+    end
+
+    it "is refused where bash runs here, and only there" do
+      expect { launch_at_home(boundary: "sandbox", exec: "local") }.to raise_error(Lain::Error, /--boundary ladder/)
+      [{ boundary: "sandbox", exec: "docker" }, { boundary: "ladder", exec: "local" }].each do |options|
+        expect(launch_at_home(**options)).to have_received(:run)
+      end
+    end
+  end
+
   describe "the ensure-close bracket" do
     let(:conductor) { instance_spy(Lain::CLI::Conductor) }
-    let(:wiring) { instance_double(Lain::CLI::Wiring, conductor:).tap { |double| allow(double).to receive(:run) } }
+    let(:wiring) { instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor:).tap { |double| allow(double).to receive(:run) } }
     # `**` (not named kwargs) keeps the factory lambda honest about accepting
     # ChatLaunch's (options:, chronicle:) call without unused-arg noise.
     let(:wiring_factory) { ->(**) { wiring } }
@@ -814,8 +848,9 @@ RSpec.describe Lain::CLI::ChatLaunch do
                         },
                         wiring_factory: lambda { |run_clock:, **|
                           given_to_wiring = run_clock
-                          instance_double(Lain::CLI::Wiring,
-                                          conductor: instance_spy(Lain::CLI::Conductor)).tap do |double|
+                          instance_double(
+                            Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor)
+                          ).tap do |double|
                             allow(double).to receive(:run)
                           end
                         })
@@ -1006,7 +1041,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
     def recording_wiring_factory(seen)
       lambda do |project:, **|
         seen << project
-        instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor)).tap do |double|
+        instance_double(Lain::CLI::Wiring, stop_boundary: nil,
+                                           conductor: instance_spy(Lain::CLI::Conductor)).tap do |double|
           allow(double).to receive(:run)
         end
       end
@@ -1187,7 +1223,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
 
     def binding_for(env)
       seen = []
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       project = throwaway_project(@dir)
       launch({ journal: false }, env:, project_factory: -> { project },
@@ -1800,7 +1837,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
   def launched(options)
     seen = {}
     project = throwaway_project(@dir)
-    wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+    wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                exit_status: 0)
     allow(wiring).to receive(:run) { |backend:, resumed:, **| seen.update(backend:, resumed:) }
     described_class.new({ journal: false, max_tokens: 16, **options },
                         profile: Lain::CLI::RunProfile.from_options({}).with_defaults(provider: "anthropic"),
@@ -1876,7 +1914,7 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
 
       expect(chat.wiring.arms)
         .to eq(Lain::CLI::Arms.new(confine: :workspace, judge_facts: :facts, tripwire: :observe,
-                                   judge_denials: :off))
+                                   judge_denials: :off, boundary: :ladder))
       expect(resumed_notices(chat)).to be_empty
     end
 
@@ -2246,7 +2284,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "the daemon registration" do
 
   # Holds the registration it is handed open for the run, as the conversation does.
   def recording_wiring(paths, env)
-    instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0).tap do |wiring|
+    instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                       exit_status: 0).tap do |wiring|
       allow(wiring).to receive(:run) do
         Sync do |task|
           @registration.open(task)
@@ -2480,7 +2519,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "--human remote" do
 
     it "asks the daemon nothing for a chat answered at its terminal" do
       allow(Lain::Daemon).to receive(:ensure)
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
 
       launch({ journal: false, max_tokens: 16 }, wiring_factory: ->(**) { wiring }).call { |_notice| nil }
@@ -2558,8 +2598,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "the project poll request" do
   end
 
   def launch_quietly
-    wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0,
-                                                run: nil)
+    wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, exit_status: 0, run: nil,
+                                                conductor: instance_spy(Lain::CLI::Conductor))
     project = throwaway_project(@dir)
     described_class.new({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
                                             paths:, env: SpecHome.env({}),

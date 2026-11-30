@@ -133,7 +133,8 @@ RSpec.describe "the epic tier's project keying", :seam do
 
     def launch_chat_recording_a_claim(root)
       load File.expand_path("../../../exe/lain", __dir__) unless defined?(LainCLI)
-      wiring = instance_double(Lain::CLI::Wiring, conductor: instance_spy(Lain::CLI::Conductor), exit_status: 0)
+      wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
+                                                  exit_status: 0)
       allow(wiring).to receive(:run)
       allow(Lain::CLI::Wiring).to receive(:new) do |**wired|
         wired.fetch(:chronicle).durable_journal.record(claim)

@@ -378,7 +378,7 @@ RSpec.describe "qa-lain bench arms" do
       run("arms", "suite/tasks.yml")
 
       expect(kwargs.fetch(:arms)).to have_attributes(confine: :off, tripwire: :observe)
-      expect(kwargs.fetch(:arms).to_header).to eq("tripwire" => "observe")
+      expect(kwargs.fetch(:arms).to_header).to eq("tripwire" => "observe", "boundary" => "ladder")
     end
 
     it "hands the entry point the arms it was started with" do

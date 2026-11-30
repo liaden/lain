@@ -539,6 +539,7 @@ RSpec.describe Lain::Herdr::Reporter do
       lambda do |chronicle:, **|
         Object.new.tap do |wiring|
           wiring.define_singleton_method(:conductor) { nil }
+          wiring.define_singleton_method(:stop_boundary) { |_crash| nil }
           wiring.define_singleton_method(:command_surface) { nil }
           wiring.define_singleton_method(:run) do |**|
             chronicle.start(context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 16),

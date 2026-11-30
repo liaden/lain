@@ -383,7 +383,7 @@ RSpec.describe LainCLI do
   # docker example means the same thing on a box that HAS docker -- where the
   # unguarded version would resolve, construct a chat, and park on a terminal.
   describe "the arm flags' help text" do
-    %i[confine judge_facts judge_denials tripwire].each do |arm|
+    %i[confine judge_facts judge_denials tripwire boundary].each do |arm|
       it "states --#{arm.to_s.tr("_", "-")}'s default as Arms::DEFAULT holds it" do
         expect(described_class.commands.fetch("chat").options.fetch(arm).description)
           .to include("default #{Lain::CLI::Arms::DEFAULT.public_send(arm)}")
@@ -464,6 +464,29 @@ RSpec.describe LainCLI do
     it "says in --confine's help that a contained build tool's fetch keeps its ports, which the prompt names" do
       expect(described_class.commands.fetch("chat").options.fetch(:confine).description)
         .to include("a build tool's fetch keeps its ports", "the prompt names them")
+    end
+
+    it "lists --boundary with both its values" do
+      expect(described_class.commands.fetch("chat").options.fetch(:boundary).description).to include("ladder, sandbox")
+    end
+
+    it "refuses a --boundary outside the set at launch, naming the allowed values" do
+      expect(Lain::CLI::ChatLaunch).not_to receive(:new)
+
+      expect { described_class.start(%w[chat --boundary moat], debug: true) }
+        .to raise_error(Thor::Error, /--boundary.*moat.*ladder, sandbox/)
+    end
+
+    it "carries --boundary sandbox to the launch as the arm that puts bash in the sandbox" do
+      given = nil
+      allow(Lain::CLI::ChatLaunch).to receive(:new) do |options, **|
+        given = options
+        instance_double(Lain::CLI::ChatLaunch, call: nil, exit_status: 0)
+      end
+
+      described_class.start(%w[chat --boundary sandbox --exec local], debug: true)
+
+      expect(Lain::CLI::Arms.from(given.transform_keys(&:to_sym))).to be_sandbox_boundary
     end
 
     it "refuses a bad bench arm at launch, naming the allowed values, and exits nonzero" do

@@ -34,6 +34,7 @@ module Lain
                            "answered there"
       # The threat is the ruling's: under traced, none or a container a call
       # can write the devices file or reach the relay as a phone.
+      NOT_LOCAL = "--exec %<exec>s is not local, and only a local exec runs inside the sandbox"
       UNCONTAINED = "--human remote needs bash confined, and %<because>s: an unconfined call could pair itself " \
                     "as a phone or reach the relay, and so approve its own run"
       UNRELAYED = "--human remote needs the daemon's phone relay, and it is %<state>s: set `remote relay:` in " \
@@ -143,7 +144,7 @@ module Lain
         open_chronicle
         converse(backend:, resumed:, &notice)
       rescue StandardError => e
-        note_crash(e)
+        @unwinding = e
         raise
       ensure
         close_session
@@ -368,7 +369,7 @@ module Lain
       private
 
       # A Lain::Error is a refusal the operator reads, not a crash.
-      def note_crash(error) = @crash = (error unless error.is_a?(Lain::Error))
+      def crash = (@unwinding unless @unwinding.is_a?(Lain::Error))
 
       def refuse_before_launch!
         refuse_contradictory_flags!
@@ -384,6 +385,7 @@ module Lain
 
       def close_session
         @herdr_reporter&.release
+        @wiring&.stop_boundary(@unwinding)
         close_record
         # Last-resort release of a held capped-overflow notice: the closers
         # land in the RAW journal, not the tee, so a failure path may never
@@ -401,7 +403,7 @@ module Lain
         # existed.
         (@wiring&.conductor || chronicle).close(**close_fields)
       rescue StandardError
-        raise unless @crash
+        raise unless crash
       end
 
       # Built here and opened by the conversation, inside the chat's reactor,
@@ -437,7 +439,7 @@ module Lain
       end
 
       def close_fields
-        @crash ? { reason: :crashed, error: @crash.class.name || @crash.class.to_s } : { reason: :exit }
+        crash ? { reason: :crashed, error: crash.class.name || crash.class.to_s } : { reason: :exit }
       end
 
       # Before a resume salvages and before the record opens: salvage appends to
@@ -512,15 +514,14 @@ module Lain
       end
 
       def refuse_uncontained!
+        Lain::Sandbox::Unit.bindable(project.root, @paths.home) if arms.sandbox_boundary? && local_exec?
         because = human.answers_remotely? && containment_gap
         raise Lain::Error, format(UNCONTAINED, because:) if because
       end
 
       def containment_gap
         return "--confine #{arms.confine} leaves it unsandboxed" unless arms.sandboxed?
-        unless local_exec?
-          return "--exec #{@options[:exec]} is not local, and only a local exec runs inside the sandbox"
-        end
+        return format(NOT_LOCAL, exec: @options[:exec]) unless local_exec?
 
         Confine::Sandbox.gap(@probe_factory.call)
       end

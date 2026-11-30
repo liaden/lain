@@ -179,7 +179,7 @@ module Lain
       # @param approver [String] "recorded", "perfect" (needs labels) or "approve_all"
       # @param labels [String, nil] a call-label sidecar; each arm is then scored against it
       # @param denials [Array<String>] judge-denial arms, each replayed under every level and rule set
-      # @param tripwire [Hash] passed to {ApprovalReplay.asked}
+      # @param tripwire [Hash] passed to `ApprovalReplay.asked`
       # @option tripwire [String] :composed_term a candidate PROGRAMS table; the report is then
       #   {ApprovalReplay.composed_term}'s, scored against `:hazards`, and the level, rule set and approver are unused
       # @option tripwire [String] :hazards the hazard corpus the candidate is scored against
@@ -679,7 +679,7 @@ module Lain
         Harness::Confinement.new(project: project || Lain::Project::Resolver.default_project,
                                  paths: paths || Lain::Paths.new, journal: run, probe:,
                                  workspace: arms.workspace?)
-                            .tap { run << Telemetry::RunArms.new(arms: arms.to_header.except("tripwire").merge(OPAQUE_REFUSED)) }
+                            .tap { run << Telemetry::RunArms.new(arms: arms.to_header.except("tripwire", "boundary").merge(OPAQUE_REFUSED)) }
       end
 
       def seam_for(backend, memory, confinement, spawn_options)

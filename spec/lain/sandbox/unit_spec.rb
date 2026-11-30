@@ -1,0 +1,790 @@
+# frozen_string_literal: true
+
+RSpec.describe Lain::Sandbox::Unit do
+  let(:journal) { RecordingChannel.new }
+  let(:events) { [] }
+  # 1 filesystem, so no example depends on what is mounted on the box it runs on.
+  let(:mounts) { mountinfo }
+
+  # RSpec does not rescue these, so 1 let out would end the run with every later example unrun and 0 failures.
+  around do |example|
+    example.run
+  rescue SystemExit, SignalException, NoMemoryError, Async::Cancel => e
+    raise "a #{e.class} was let out of the example"
+  end
+
+  around do |example|
+    Dir.mktmpdir("sandbox-unit", "/tmp") do |dir|
+      @run = File.realpath(dir)
+      example.run
+    end
+  end
+
+  def mountinfo(*rows)
+    lines = [[31, 2, "8:2", "/", "/"], *rows].map { |row| "#{row.join(" ")} rw - ext4 /dev/disk rw\n" }
+    Lain::Sandbox::Mountinfo.new(lines.join)
+  end
+
+  def unit = @unit ||= new_unit
+
+  def new_unit
+    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+    described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
+  end
+
+  def unit_dirs = Dir.glob(File.join(@run, "lain", "sandbox", "*"))
+
+  def part(name, start: -> {}, stop: -> {})
+    events = self.events
+    Class.new do
+      include Lain::Sandbox::Part
+
+      define_method(:start) { (events << [:start, name]) && start.call }
+      define_method(:stop) { (events << [:stop, name]) && stop.call }
+    end.new
+  end
+
+  def parts(*given) = allow(Lain::Sandbox::Parts).to receive(:standard).and_return(given)
+
+  it "holds the standard parts over itself, built once" do
+    expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Home)])
+    expect(unit.parts).to equal(unit.parts)
+  end
+
+  it "hands the parts itself, its root and every keyword it was given" do
+    parts
+    unit.parts
+
+    expect(Lain::Sandbox::Parts).to have_received(:standard).with(unit:, root: "/srv/app", home: "/home/tester")
+  end
+
+  it "answers the root and journal a part reads" do
+    expect([unit.root, unit.journal]).to eq(["/srv/app", journal])
+  end
+
+  it "creates its runtime dir, for its user alone, and then starts each part in order" do
+    seen = []
+    parts(part(:a, start: -> { seen << File.stat(unit.runtime_dir).mode.to_s(8)[-3..] }), part(:b))
+
+    unit.start
+
+    expect([unit_dirs, seen, events]).to eq([[unit.runtime_dir], ["700"], [%i[start a], %i[start b]]])
+  end
+
+  it "stops the parts in reverse and removes its runtime dir" do
+    parts(part(:a), part(:b))
+    unit.start
+    events.clear
+
+    unit.stop
+
+    expect([events, unit_dirs]).to eq([[%i[stop b], %i[stop a]], []])
+  end
+
+  it "stops only the parts that started" do
+    parts(part(:a), part(:b, start: -> { raise "no b" }), part(:c))
+    expect { unit.start }.to raise_error("no b")
+    events.clear
+
+    unit.stop
+
+    expect([events, unit_dirs]).to eq([[%i[stop a]], []])
+  end
+
+  it "journals a part that fails to stop, and stops the rest" do
+    parts(part(:a), part(:b, stop: -> { raise IOError, "held" }))
+    unit.start
+
+    expect { unit.stop }.not_to raise_error
+    expect(journal.events.sole).to have_attributes(class: Lain::Telemetry::CapabilityDegraded, provider: /held/)
+    expect([events.last, unit_dirs]).to eq([%i[stop a], []])
+  end
+
+  it "raises nothing when the journal is already closed" do
+    allow(journal).to receive(:<<).and_raise(IOError, "closed")
+    parts(part(:a, stop: -> { raise "late" }))
+    unit.start
+
+    expect { unit.stop }.not_to raise_error
+  end
+
+  it "names a directory of its own, so 2 chats share none" do
+    expect(new_unit.runtime_dir).not_to eq(unit.runtime_dir)
+  end
+
+  it "makes the directories above it for its user alone" do
+    old = File.umask(0o022)
+    unit.start
+
+    expect(%w[lain lain/sandbox].map { File.stat(File.join(@run, _1)).mode & 0o777 }).to eq([0o700, 0o700])
+  ensure
+    File.umask(old)
+  end
+
+  it "tightens a directory of its own that others could write" do
+    FileUtils.mkdir_p(File.join(@run, "lain", "sandbox"))
+    File.chmod(0o777, File.join(@run, "lain", "sandbox"))
+    unit.start
+
+    expect(File.stat(File.join(@run, "lain", "sandbox")).mode & 0o777).to eq(0o700)
+  end
+
+  it "refuses a directory above it that is another user's" do
+    FileUtils.mkdir_p(File.join(@run, "lain"))
+    allow(Process).to receive(:euid).and_return(Process.euid + 1)
+
+    expect { unit.start }.to raise_error(Lain::Error, /#{File.join(@run, "lain")} .*not yours/)
+    expect(unit_dirs).to be_empty
+  end
+
+  it "refuses a link in its place, whoever owns where it leads" do
+    FileUtils.mkdir_p([File.join(@run, "lain"), File.join(@run, "elsewhere")])
+    File.symlink(File.join(@run, "elsewhere"), File.join(@run, "lain", "sandbox"))
+
+    expect { unit.start }.to raise_error(Lain::Error, /sandbox/)
+    expect(Dir.children(File.join(@run, "elsewhere"))).to be_empty
+  end
+
+  it "names the path and the reason when its directory cannot be made" do
+    File.write(File.join(@run, "lain"), "a file")
+
+    expect { unit.start }.to raise_error(Lain::Error, /#{File.join(@run, "lain")}/)
+  end
+
+  it "keeps the runtime dir in lain's state dir when there is no XDG_RUNTIME_DIR" do
+    paths = Lain::Paths.new(env: { "HOME" => @run })
+    dir = described_class.for_chat(root: "/srv/app", paths:, journal:, home: @run, mounts:).runtime_dir
+
+    expect(File.dirname(dir)).to eq(File.join(@run, ".local/state/lain/sandbox"))
+  end
+
+  it "refuses a state dir too long for a socket beneath it" do
+    paths = Lain::Paths.new(env: { "HOME" => File.join(@run, "h" * 80) })
+    long = described_class.for_chat(root: "/srv/app", paths:, journal:, home: @run, mounts:)
+
+    expect { long.start }.to raise_error(Lain::Error, /too long for a socket.*XDG_RUNTIME_DIR/)
+  end
+
+  describe "a stop that meets more than a StandardError" do
+    def stopping(unwinding = nil, **raised)
+      parts(*raised.map { |name, error| part(name, stop: -> { raise error, name.to_s }) })
+      unit.start
+      unit.stop(unwinding)
+    end
+
+    it "journals a ScriptError and goes on" do
+      stopping(a: NotImplementedError)
+
+      expect([unit_dirs, journal.events.size]).to eq([[], 1])
+    end
+
+    [SystemExit, Interrupt, Async::Cancel].each do |signal|
+      it "stops the rest and removes the directory before a #{signal} goes on" do
+        expect { stopping(a: KeyError, b: signal) }.to raise_error(signal)
+        expect([events.last, unit_dirs]).to eq([%i[stop a], []])
+      end
+    end
+
+    it "lets an Interrupt yield to the crash it is told is unwinding" do
+      expect { stopping(KeyError.new("original"), b: Interrupt) }.not_to raise_error
+      expect(unit_dirs).to be_empty
+    end
+
+    [SystemExit, Async::Cancel].each do |signal|
+      it "never swallows a #{signal} for a crash" do
+        expect { stopping(KeyError.new("original"), b: signal) }.to raise_error(signal)
+      end
+
+      it "never replaces a #{signal} that is unwinding" do
+        expect { stopping(signal.new, b: SystemExit, a: Interrupt) }.not_to raise_error
+      end
+
+      it "surfaces a #{signal} over an Interrupt another part raised first" do
+        expect { stopping(a: signal, b: Interrupt) }.to raise_error(signal)
+      end
+    end
+
+    # Returned and never let out, so a regression fails an example rather than ending the run.
+    def met(unwinding = nil, *raised)
+      @unit = nil
+      stops = raised.map { |error| part(:raising, stop: -> { raise error }) }
+      parts(part(:first), *stops.reverse)
+      unit.start
+      unit.stop(unwinding)
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      e
+    end
+
+    it "surfaces the first of 2 Interrupts" do
+      raised = [Interrupt.new("first"), Interrupt.new("second")]
+
+      expect(met(nil, *raised)).to be(raised.first)
+    end
+
+    it "takes a signal that is no Interrupt for an exit, so neither a crash nor an Interrupt swallows it" do
+      term = SignalException.new("TERM")
+
+      expect([met(KeyError.new, term), met(nil, Interrupt.new, term)]).to eq([term, term])
+      expect(met(term, SystemExit.new)).not_to be_a(Exception)
+    end
+
+    it "surfaces an exit over a ScriptError that is unwinding" do
+      exit = SystemExit.new
+
+      expect(met(NotImplementedError.new, exit)).to be(exit)
+    end
+
+    [NoMemoryError, SystemStackError].each do |error|
+      [SystemExit, Async::Cancel].each do |signal|
+        it "surfaces a #{signal} beside a #{error}, whichever part raised first" do
+          leaving = signal.new
+
+          expect([met(nil, error.new, leaving), met(nil, leaving, error.new)]).to eq([leaving, leaving])
+        end
+
+        it "never swallows a #{signal} for a #{error} that is unwinding" do
+          leaving = signal.new
+
+          expect(met(error.new, leaving)).to be(leaving)
+        end
+      end
+
+      it "surfaces a #{error} that no exit is beside, over an Interrupt" do
+        raised = error.new
+
+        expect([met(nil, raised), met(nil, Interrupt.new, raised)]).to eq([raised, raised])
+        expect(events.last).to eq(%i[stop first])
+      end
+
+      it "lets an Interrupt yield to a #{error} that is unwinding" do
+        expect(met(error.new, Interrupt.new)).not_to be_a(Exception)
+      end
+    end
+
+    it "keeps an Interrupt that is unwinding, over everything but what it always kept" do
+      expect(met(Interrupt.new, NoMemoryError.new)).not_to be_a(Exception)
+    end
+
+    describe "a part that throws" do
+      def throwing(unwinding = nil, *raised)
+        @unit = nil
+        stops = raised.map { |error| part(:raising, stop: -> { raise error }) }
+        parts(part(:first), part(:throwing, stop: -> { throw(:away, :thrown) }), *stops)
+        unit.start
+        catch(:away) { [:returned, unit.stop(unwinding)] }
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        e
+      end
+
+      it "does not skip the rest, and the throw goes on" do
+        expect(throwing).to eq(:thrown)
+        expect([events.last, unit_dirs]).to eq([%i[stop first], []])
+      end
+
+      [SystemExit, Async::Cancel, Interrupt].each do |signal|
+        it "does not swallow a #{signal} another part raised" do
+          raised = signal.new
+
+          expect(throwing(nil, raised)).to be(raised)
+        end
+      end
+
+      it "does not replace what is unwinding" do
+        [KeyError.new, SystemExit.new, Async::Cancel.new].each do |unwinding|
+          expect(throwing(unwinding)).to be(unwinding)
+        end
+      end
+
+      it "gives way to an exit another part raised over a crash that is unwinding" do
+        raised = SystemExit.new
+
+        expect(throwing(KeyError.new, raised)).to be(raised)
+      end
+    end
+
+    it "surfaces the first of 2" do
+      expect { stopping(a: SystemExit, b: Async::Cancel) }.to raise_error(Async::Cancel)
+    end
+
+    # The exception a caller has rescued is in $! and unwinds nothing.
+    it "does not take a rescued exception for one unwinding" do
+      raised = begin
+        raise KeyError, "handled"
+      rescue KeyError
+        begin
+          stopping(b: Interrupt)
+        rescue Interrupt => e
+          e
+        end
+      end
+
+      expect(raised).to be_a(Interrupt)
+    end
+  end
+
+  it "runs each part once when an earlier one throws" do
+    ran = []
+    catch(:away) { unit.in_turn([1, 2, 3]) { |n| (ran << n) && n < 3 && throw(:away) } }
+
+    expect(ran).to eq([1, 2, 3])
+  end
+
+  it "answers nothing for no part" do
+    expect(unit.in_turn([]) { raise "asked" }).to eq([])
+  end
+
+  it "answers each block's value in part order, and nil where one failed" do
+    allow(journal).to receive(:<<).and_return(:written)
+
+    expect(unit.in_turn([1, 2, 3]) { |n| n == 2 ? raise("2") : n }).to eq([1, nil, 3])
+  end
+
+  it "answers nil for a part whose Interrupt yielded" do
+    answered = nil
+
+    expect { answered = unit.in_turn([1, 2], unwinding: KeyError.new) { |n| n == 1 ? raise(Interrupt) : n } }
+      .not_to raise_error
+    expect(answered).to eq([nil, 2])
+  end
+
+  it "keeps going when its journal fails in any way" do
+    allow(journal).to receive(:<<).and_raise(KeyError, "odd")
+
+    expect(unit.in_turn([1, 2]) { |n| n == 1 ? raise("1") : n }).to eq([nil, 2])
+  end
+
+  [SystemExit, Async::Cancel].each do |signal|
+    it "keeps a #{signal} that comes while it journals a part that failed" do
+      raised = signal.new
+      allow(journal).to receive(:<<).and_raise(raised)
+      ran = []
+      answer = [nil, KeyError.new].map do |unwinding|
+        unit.in_turn([1, 2], unwinding:) { |n| (ran << n) && raise("failed") }
+      rescue SystemExit, Async::Cancel => e
+        e
+      end
+
+      expect([answer, ran]).to eq([[raised, raised], [1, 2, 1, 2]])
+    end
+  end
+
+  it "stops each part once, however often it is told" do
+    parts(part(:a))
+    unit.start
+    2.times { unit.stop }
+
+    expect(events).to eq([%i[start a], %i[stop a]])
+  end
+
+  describe "a root that would show what the sandbox hides" do
+    let(:home) { FileUtils.mkdir_p(File.join(@run, "users", "me")).first }
+
+    # Only ever built: no example starts bwrap over one of these.
+    def build(root, home: self.home)
+      paths = Lain::Paths.new(env: { "HOME" => home, "XDG_RUNTIME_DIR" => @run })
+      described_class.for_chat(root:, paths:, journal:, home:, mounts:)
+    end
+
+    def linked(target) = File.join(@run, "link#{target.hash}").tap { File.symlink(target, _1) }
+
+    %w[/ /home /tmp /mnt /run /root /dev /proc].each do |root|
+      it "refuses #{root}, and a link to it" do
+        expect { build(root) }.to raise_error(Lain::Error, /root #{Regexp.escape(root)}, /)
+        expect { build(linked(root)) }.to raise_error(Lain::Error, /root #{Regexp.escape(root)}, /)
+      end
+    end
+
+    it "refuses the home and what holds it, linked or not, and spelled with a slash or dots" do
+      [home, File.dirname(home)].flat_map { [_1, linked(_1), "#{_1}/", "#{_1}/../#{File.basename(_1)}"] }.each do |root|
+        expect { build(root) }.to raise_error(Lain::Error, /would show/)
+      end
+    end
+
+    it "refuses where a linked home lands, and what holds that" do
+      Dir.mktmpdir("sandbox-root", "/var/tmp") do |dir|
+        real = FileUtils.mkdir_p(File.join(File.realpath(dir), "users", "me")).first
+        link = linked(real)
+
+        [real, File.dirname(real), link].each do |root|
+          expect { build(root, home: link) }.to raise_error(Lain::Error, /would show/)
+        end
+      end
+    end
+
+    it "reads dots past a directory that is not there" do
+      expect { build("/nope/../home") }.to raise_error(Lain::Error, %r{root /home,})
+    end
+
+    it "refuses where a tmpfs root lands" do
+      real = FileUtils.mkdir_p(File.join(@run, "var", "roothome")).first
+      stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", [linked(real)])
+
+      expect { build(real) }.to raise_error(Lain::Error, /would show/)
+    end
+
+    it "refuses what holds only a linked home's own name" do
+      Dir.mktmpdir("sandbox-root", "/var/tmp") do |dir|
+        names, real = %w[names real].map { FileUtils.mkdir_p(File.join(File.realpath(dir), _1)).first }
+        link = File.join(names, "me").tap { File.symlink(real, _1) }
+
+        expect { build(names, home: link) }.to raise_error(Lain::Error, /root #{names}, .*would show #{link},/)
+      end
+    end
+
+    it "refuses what holds only a linked tmpfs root's own name" do
+      names, real = %w[names real].map { FileUtils.mkdir_p(File.join(@run, _1)).first }
+      link = File.join(names, "tmp").tap { File.symlink(real, _1) }
+      stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", [link])
+
+      expect { build(names) }.to raise_error(Lain::Error, /would show #{link},/)
+    end
+
+    it "keeps the case a root is spelled in" do
+      [File.join(@run, "users", "ME"), File.join(@run, "USERS")].each { |root| expect(build(root).root).to eq(root) }
+    end
+
+    it "binds a root whose name a hidden 1 only begins with" do
+      expect(build(home.chop).root).to eq(home.chop)
+    end
+
+    %w[/proc/1 /proc/self /proc/sys /dev/shm /dev/shm/app /dev/pts /sys /sys/fs/cgroup].each do |root|
+      it "refuses #{root}, which is the kernel's" do
+        allow(Lain::Confine::Profile).to receive(:landing) { |path| path }
+
+        expect { build(root) }.to raise_error(Lain::Error, /root #{root}, /)
+      end
+    end
+
+    it "refuses what is mounted below one of the kernel's" do
+      rows = [[70, 31, "0:8", "/", "/dev"], [71, 70, "0:9", "/", "/dev/shm"]]
+
+      expect { described_class.bindable("/dev/shm/app", "/users/me", mounts: mountinfo(*rows)) }
+        .to raise_error(Lain::Error, %r{root /dev/shm/app, })
+    end
+
+    it "compares bytes where files of a home that is not ASCII are mounted elsewhere" do
+      rows = [[61, 31, "8:2", "/srv/caf\u00e9/me/dev", "/data/caf\u00e9"]]
+      bound = ["/srv/caf\u00e9/me", "/srv/caf\u00e9/me".b].map do |spelled|
+        described_class.bindable("/srv/app", spelled, mounts: mountinfo(*rows))
+      end
+
+      expect(bound).to eq(%w[/srv/app /srv/app])
+    end
+
+    it "binds what only begins like one of the kernel's" do
+      %w[/system /procs/app /devel/app].each { |root| expect(build(root).root).to eq(root) }
+    end
+
+    [["a root of 2 encodings", "/srv/caf\u00e9".b, "/srv/caf\u00e9/me"],
+     ["a home of 2 encodings", "/srv/caf\u00e9", "/srv/caf\u00e9/me".b],
+     ["bytes that are not text", "/srv/caf\xE9", "/srv/caf\xE9/me".b]].each do |what, root, spelled|
+      it "compares bytes: #{what}" do
+        expect { described_class.bindable(root, spelled, mounts:) }.to raise_error(Lain::Error, /would show/)
+      end
+    end
+
+    [["a NUL in the home", "/srv/app", "/srv/a\0b"], ["a NUL in the root", "/srv/a\0b", "/home/tester"],
+     ["a home that is not absolute", "/srv/app", "~nobody"], ["a root that is not absolute", "app", "/home/tester"],
+     ["a root of a user", "~root", "/home/tester"], ["a home of UTF-16", "/srv/app", "/me".encode("UTF-16LE")],
+     ["a root of UTF-16", "/srv/app".encode("UTF-16LE"), "/home/tester"]].each do |what, root, spelled|
+      it "refuses, on 1 line, what it cannot compare: #{what}" do
+        expect { described_class.bindable(root, spelled, mounts:) }
+          .to raise_error(Lain::Error) { expect(_1.message.lines.size).to eq(1) }
+      end
+    end
+
+    describe "by mount" do
+      let(:rows) { [[61, 31, "259:1", "/", "/data/disk"], [210, 31, "259:1", "/me", "/users/me"]] }
+
+      # Only the rule is asked, and no path it is asked about is on the disk: no unit is built.
+      def bindable(root, *more, home: "/users/me")
+        described_class.bindable(root, home, mounts: mountinfo(*rows, *more))
+      end
+
+      it "refuses the home under its other name, and what holds it there" do
+        %w[/data/disk/me /data/disk].each do |root|
+          expect { bindable(root) }.to raise_error(Lain::Error, %r{root #{root}, .*would show /users/me,})
+        end
+      end
+
+      it "binds a checkout beside the home there, and one inside it" do
+        %w[/data/disk/work/app /data/disk/me/dev/app /data/disk/mel].each { |root| expect(bindable(root)).to eq(root) }
+      end
+
+      it "refuses a tmpfs root, /dev and /proc under another name" do
+        more = [[70, 31, "0:9", "/", "/proc"], [71, 31, "0:9", "/", "/data/proc"], [72, 31, "0:8", "/", "/dev"],
+                [73, 31, "0:8", "/", "/data/dev"], [74, 31, "0:7", "/", "/run"], [75, 31, "0:7", "/", "/data/run"]]
+        %w[/data/proc /data/dev /data/run].each do |root|
+          expect { bindable(root, *more) }.to raise_error(Lain::Error, /root #{root}, /)
+        end
+      end
+
+      it "refuses what lies under the kernel's under another name" do
+        more = [[70, 31, "0:9", "/", "/proc"], [71, 31, "0:9", "/", "/data/proc"]]
+
+        expect { bindable("/data/proc/1", *more) }.to raise_error(Lain::Error, %r{root /data/proc/1, })
+      end
+
+      it "refuses a root that holds another mount of the home" do
+        expect { bindable("/data") }.to raise_error(Lain::Error, %r{root /data, .*would show /users/me,})
+      end
+
+      it "refuses a root whose filesystem holds the home, where a mount covers it there" do
+        expect { bindable("/data/disk", [400, 61, "8:9", "/", "/data/disk/me"]) }
+          .to raise_error(Lain::Error, %r{root /data/disk, })
+      end
+
+      it "refuses a root that holds a mount of some of the home's files, naming where" do
+        expect { bindable("/srv/app", [300, 31, "259:1", "/me/keys", "/srv/app/keys"]) }
+          .to raise_error(Lain::Error, %r{root /srv/app, .*would show /srv/app/keys,})
+      end
+
+      it "binds a root over a mount of its own files" do
+        own = [300, 31, "259:1", "/me/dev/app/lib", "/users/me/dev/app/vendor"]
+        whole = [301, 31, "259:1", "/me/dev/app", "/srv/app"]
+
+        expect([bindable("/users/me/dev/app", own), bindable("/srv/app", whole)])
+          .to eq(%w[/users/me/dev/app /srv/app])
+      end
+
+      it "refuses where a linked home lands under another name" do
+        real = FileUtils.mkdir_p(File.join(@run, "real")).first
+        link = linked(real)
+
+        expect { bindable("/data/home", [300, 31, "8:2", real, "/data/home"], home: link) }
+          .to raise_error(Lain::Error, %r{root /data/home, })
+      end
+    end
+
+    it "asks the mounts of the box when it is given none, and refuses when they cannot be read" do
+      allow(Lain::Sandbox::Mountinfo).to receive(:read).and_raise(Lain::Error, "cannot read /proc/self/mountinfo")
+
+      expect { described_class.bindable("/srv/app", "/home/tester") }.to raise_error(Lain::Error, /mountinfo/)
+      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+      expect { described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester") }
+        .to raise_error(Lain::Error, /mountinfo/)
+    end
+
+    it "reads the mounts once for a unit, however many calls it is asked about" do
+      allow(Lain::Sandbox::Mountinfo).to receive(:read).and_return(mounts)
+      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+      made = described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester")
+      2.times { [made.parts, made.masks, made.hidden] }
+
+      expect(Lain::Sandbox::Mountinfo).to have_received(:read).once
+    end
+
+    describe "on a system with no mountinfo" do
+      let(:identity) { Lain::Sandbox::Mountinfo::IDENTITY }
+
+      it "refuses another spelling of the home, of what holds it and of the kernel's" do
+        allow(File).to receive(:stat).and_call_original
+        { "/firm/home" => home, "/firm/users" => File.dirname(home), "/firm/proc" => "/proc" }.each do |spelled, real|
+          allow(File).to receive(:stat).with(spelled).and_return(File.stat(real))
+          expect { described_class.bindable(spelled, home, mounts: identity) }
+            .to raise_error(Lain::Error, /root #{spelled}, /)
+        end
+        expect { described_class.bindable("/firm/proc/1", home, mounts: identity) }.to raise_error(Lain::Error)
+      end
+
+      it "binds a checkout, and refuses by string as it did" do
+        app = FileUtils.mkdir_p(File.join(home, "dev", "app")).first
+
+        expect(described_class.bindable(app, home, mounts: identity)).to eq(app)
+        expect { described_class.bindable(home, home, mounts: identity) }.to raise_error(Lain::Error)
+      end
+    end
+
+    it "says what the root would show, and offers a project directory or the ladder" do
+      expect { build(home) }
+        .to raise_error(Lain::Error, /root #{home}, .*would show #{home}.*project directory.*--boundary ladder/)
+    end
+
+    it "says it on 1 line" do
+      expect { build("/") }.to raise_error(Lain::Error) { expect(_1.message.lines.size).to eq(1) }
+    end
+
+    it "binds a checkout below one, and one whose name only begins like one" do
+      ["/mnt/x/checkout", "/tmp/x/checkout", File.join(home, "dev", "app"), "#{home}2", "/srv/app"].each do |root|
+        expect(build(root).root).to eq(root)
+      end
+    end
+
+    it "starts a unit for a checkout under /mnt and under /tmp" do
+      %w[/mnt/x/checkout /tmp/x/checkout].each do |root|
+        started = build(root)
+        started.start
+        expect(File).to exist(started.runtime_dir)
+        started.stop
+      end
+    end
+  end
+
+  describe "another mount of the home's files" do
+    around { |example| Dir.mktmpdir("sandbox-masks", "/var/tmp") { |dir| (@out = File.realpath(dir)) && example.run } }
+
+    def made(*names) = names.map { FileUtils.mkdir_p(File.join(@out, _1)).first }
+
+    def built(*rows, root: "/srv/app")
+      paths = Lain::Paths.new(env: { "HOME" => "/users/me", "XDG_RUNTIME_DIR" => @run })
+      home = [210, 31, "259:1", "/me", "/users/me"]
+      described_class.for_chat(root:, paths:, journal:, home: "/users/me", mounts: mountinfo(home, *rows))
+    end
+
+    it "is emptied where the home reads there, and nothing else of that mount is" do
+      disk, = made("disk/me", "disk/you")
+
+      expect(built([61, 31, "259:1", "/", File.dirname(disk)]).masks).to eq([disk])
+    end
+
+    it "is emptied where only some of them read" do
+      dev, = made("dev")
+
+      expect(built([61, 31, "259:1", "/me/dev", dev]).masks).to eq([dev])
+    end
+
+    it "is left to the directory the sandbox already empties above it" do
+      rows = %w[/mnt/disk /home/disk /tmp/disk /run/disk /root/disk /dev/disk /proc/disk /users/me/dev]
+             .each_with_index.map { |point, index| [60 + index, 31, "259:1", "/me/dev", point] }
+
+      expect(built(*rows).masks).to eq([])
+    end
+
+    it "is emptied where its name only begins like an emptied one's" do
+      dev, = made("dev")
+      stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", [dev.chop])
+
+      expect(built([61, 31, "259:1", "/me/dev", dev]).masks).to eq([dev])
+    end
+
+    it "is named by the judge's list, and is shown to no call" do
+      dev, = made("dev")
+      unit = built([61, 31, "259:1", "/me/dev", dev])
+
+      expect([unit.hidden.hidden.include?(dev), unit.hidden.hides?(dev), unit.hidden.hides?(@out)])
+        .to eq([true, true, false])
+    end
+
+    it "leaves the checkout bound over it" do
+      dev, app = made("dev", "dev/app")
+      unit = built([61, 31, "259:1", "/me/dev", dev], root: app)
+
+      expect([unit.masks, unit.root, unit.hidden.hides?(app), unit.hidden.hides?(dev)]).to eq([[dev], app, false, true])
+    end
+
+    it "is left where it is the checkout's own, or the checkout itself" do
+      app, vendor = made("app", "app/vendor")
+      unit = built([61, 31, "259:1", "/me/app", app], [62, 61, "259:1", "/me/app/lib", vendor], root: app)
+
+      expect([unit.masks, unit.hidden.hides?(vendor)]).to eq([[], false])
+    end
+
+    it "is refused where it is a file, which no directory can be mounted over, naming it" do
+      File.write(File.join(@out, "key"), "planted")
+
+      expect { built([61, 31, "259:1", "/me/key", File.join(@out, "key")]) }
+        .to raise_error(Lain::Error, %r{#{@out}/key}) { expect(_1.message.lines.size).to eq(1) }
+    end
+
+    it "is passed over where it is not there, or this user cannot reach it" do
+      shut, = made("shut/in")
+      rows = [[61, 31, "259:1", "/me/a", shut], [62, 31, "259:1", "/me/b", File.join(@out, "none")]]
+      File.chmod(0o000, File.dirname(shut))
+
+      expect(built(*rows).masks).to eq([])
+    ensure
+      File.chmod(0o700, File.dirname(shut))
+    end
+
+    it "is refused where it cannot be told what it is" do
+      dev, = made("dev")
+      allow(File).to receive(:lstat).and_call_original
+      allow(File).to receive(:lstat).with(dev).and_raise(Errno::EIO)
+
+      expect { built([61, 31, "259:1", "/me/dev", dev]) }.to raise_error(Lain::Error, /#{dev}/)
+    end
+
+    it "is refused by the rule itself, before a unit is built" do
+      File.write(File.join(@out, "key"), "planted")
+      rows = [[210, 31, "259:1", "/me", "/users/me"], [61, 31, "259:1", "/me/key", File.join(@out, "key")]]
+
+      expect { described_class.bindable("/srv/app", "/users/me", mounts: mountinfo(*rows)) }
+        .to raise_error(Lain::Error, /#{@out}/)
+    end
+  end
+
+  describe "the length of its runtime dir" do
+    def dir(bytes, bounded:)
+      base = File.join(@run, "lain", "sandbox")
+      described_class::RuntimeDir.new(File.join(base, "d" * (bytes - base.bytesize - 1)), bounded:)
+    end
+
+    # 107 bytes of sun_path, less 33 for a separator and a socket's name.
+    it "is 74 bytes at most in lain's state dir, where a socket's name must still fit" do
+      expect { dir(74, bounded: true).start }.not_to raise_error
+      expect { dir(75, bounded: true).start }.to raise_error(Lain::Error, /75 bytes, and at most 74 fit/)
+    end
+
+    it "is the human's own choice under XDG_RUNTIME_DIR" do
+      run = FileUtils.mkdir_p(File.join(@run, "r" * 80)).first
+      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => run })
+      long = described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
+
+      expect { long.start }.not_to raise_error
+    end
+  end
+
+  it "says nothing when its directory has already gone" do
+    unit.start
+    FileUtils.rm_r(unit.runtime_dir)
+    unit.stop
+
+    expect(journal.events).to be_empty
+  end
+
+  it "journals a directory it cannot remove" do
+    unit.start
+    File.write(File.join(unit.runtime_dir, "held"), "")
+    File.chmod(0o500, unit.runtime_dir)
+    unit.stop
+
+    expect(journal.events.sole).to have_attributes(provider: /#{unit.runtime_dir}/)
+  ensure
+    File.chmod(0o700, unit.runtime_dir)
+  end
+
+  it "lands its root, so the checkout is bound where a linked spelling leads" do
+    app = FileUtils.mkdir_p(File.join(@run, "app")).first
+    File.symlink(app, File.join(@run, "link"))
+    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+    linked = described_class.for_chat(root: File.join(@run, "link"), paths:, journal:, home: "/home/tester", mounts:)
+
+    expect(linked.root).to eq(app)
+  end
+
+  it "hides a home that sits outside the standing tmpfs roots, and where it lands" do
+    Dir.mktmpdir("sandbox-home", "/var/tmp") do |dir|
+      home = FileUtils.mkdir_p(File.join(File.realpath(dir), "real")).first
+      link = File.join(File.dirname(home), "link").tap { File.symlink(home, _1) }
+      paths = Lain::Paths.new(env: { "HOME" => link, "XDG_RUNTIME_DIR" => @run })
+      made = described_class.for_chat(root: "/srv/app", paths:, journal:, home: link, mounts:)
+
+      expect(made.hidden.hidden).to include(home)
+      expect(made.hidden.hidden).not_to include(link)
+    end
+  end
+
+  it "hides the home and every other tmpfs root from a call" do
+    expect(unit.hidden.hidden).to include("/run", "/root")
+    expect(unit.hidden).to be_a(Lain::Sandbox::Hidden)
+  end
+
+  describe "NONE" do
+    it "starts and stops nothing, and holds no part" do
+      none = described_class::NONE
+
+      expect { [none.start, none.stop] }.not_to raise_error
+      expect(none.parts).to eq([])
+    end
+  end
+end

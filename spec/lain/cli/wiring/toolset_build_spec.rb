@@ -1610,6 +1610,171 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       end
     end
 
+    describe "under --boundary sandbox" do
+      let(:boundary) { Lain::CLI::Arms::DEFAULT.with(boundary: :sandbox) }
+      let(:base) { File.realpath(Dir.mktmpdir("boundary", "/tmp")) }
+      let(:home) { File.join(base, "home") }
+      let(:root) { File.join(home, "dev", "app") }
+      let(:paths) do
+        Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => File.join(base, "s"),
+                               "XDG_RUNTIME_DIR" => File.join(base, "run") })
+      end
+      let(:docker) { Lain::Exec::Docker.new(image: "img:1", project: "/srv/project") }
+
+      before do
+        FileUtils.mkdir_p([root, File.join(home, ".ssh"), File.join(base, "s"), File.join(base, "run")])
+        File.write(File.join(root, ".env"), "TOKEN=ghp_#{"a1" * 18}\n")
+        File.write(File.join(home, ".ssh", "id_ed25519"), "key\n")
+      end
+
+      after { FileUtils.rm_rf(base) }
+
+      def bwrapped
+        absent_binary("bwrap cannot make a user namespace on this host") unless
+          system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      end
+
+      def unit_dirs = Dir.glob(File.join(base, "run", "lain", "sandbox", "*"))
+
+      def opened_boundary(arms = boundary, **)
+        build = build_with(options, arms:, probe:, fence:, root:, paths:, **)
+        [build, bash_exec(build.build(recorder, ask_human:))].tap { build.record_opened }
+      end
+
+      it "runs bash in a sandbox whose unit starts when the record opens and stops when told" do
+        build, exec = opened_boundary
+
+        expect(exec.__getobj__).to be_a(Lain::Sandbox::Exec)
+        expect(unit_dirs.size).to eq(1)
+        build.stop_boundary
+        expect(unit_dirs).to be_empty
+      end
+
+      it "refuses to build over a home or what holds it, before any record opens, and the ladder does not" do
+        [home, base].each do |shown|
+          build = build_with(options, arms: boundary, probe:, fence:, root: shown, paths:)
+
+          expect { build.build(recorder, ask_human:) }.to raise_error(Lain::Error, /--boundary ladder/)
+          expect { build_with(options, arms: Lain::CLI::Arms::DEFAULT, probe:, fence:, root: shown, paths:).build(recorder, ask_human:) }
+            .not_to raise_error
+        end
+        expect(unit_dirs).to be_empty
+      end
+
+      it "hands the unit's stop the crash it runs beside" do
+        build, = opened_boundary
+        unit = build.instance_variable_get(:@unit)
+        allow(unit).to receive(:stop)
+        crash = IOError.new("gone")
+        build.stop_boundary(crash)
+
+        expect(unit).to have_received(:stop).with(crash)
+      end
+
+      it "starts no unit before the record opens" do
+        build_with(options, arms: boundary, probe:, fence:, root:, paths:).build(recorder, ask_human:)
+
+        expect(unit_dirs).to be_empty
+      end
+
+      it "runs a reviewer's call read-only", :seam do
+        bwrapped
+        _, exec = opened_boundary
+        call = a_child_call(requester: "reviewer_code").with(checkout: Lain::Role::Catalog.fetch(:reviewer_code).checkout)
+
+        capture = Lain::CallContext.within(call) do
+          exec.__getobj__.call(command: "touch new_file", cwd: root, env: {}, timeout: 10)
+        end
+
+        expect(capture.stderr).to include("Read-only file system")
+        expect(File).not_to exist(File.join(root, "new_file"))
+      end
+
+      it "leaves Exec::Docker as it was, and journals that bash runs in the container" do
+        build, exec = opened_boundary(exec: docker)
+
+        expect([exec.class, exec.__getobj__]).to eq([Lain::Exec::Priming, docker])
+        expect(degraded.map(&:to_h)).to contain_exactly(a_hash_including(capability: :container, provider: "docker"))
+        expect(build.board_inputs.fetch(:containment)).to have_attributes(state: :unable)
+        expect(unit_dirs).to be_empty
+      end
+
+      it "starts no unit, and wraps bash as before, under the default arm" do
+        build, exec = opened_boundary(Lain::CLI::Arms::DEFAULT)
+
+        expect(exec).to be_a(Lain::Exec::Sandboxed)
+        expect(unit_dirs).to be_empty
+        expect { build.stop_boundary }.not_to raise_error
+      end
+
+      it "names the checkout's masked files on a park row, under the call's own root" do
+        board = switchboard
+        build, = opened_boundary(switchboard: -> { board })
+        containment = build.board_inputs.fetch(:containment)
+
+        expect(containment.over([], root:).unmasks).to eq([".env"])
+        expect(containment.over([]).unmasks).to eq([".env"])
+      end
+
+      it "tells the judge the home is hidden and the checkout is not" do
+        build, = opened_boundary
+        masks = build.board_inputs.fetch(:masks)
+        covers = ->(path) { masks.hidden.any? { path == _1 || path.start_with?("#{_1}/") } }
+
+        expect([masks.on?, covers.call(File.join(home, ".ssh", "id_ed25519")), covers.call(File.join(root, ".env"))])
+          .to eq([false, true, false])
+      end
+
+      describe "a call that reads a masked file, at approval ask", :seam do
+        let(:project) { Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag) }
+        let(:tools) { Lain::Toolset.new([Lain::Tools::Bash.new(exec: Lain::Exec::Local.new)]) }
+        let(:seen) { [] }
+
+        def board(build)
+          recorder = instance_double(Lain::CLI::Chronicle, record_journal: Lain::Journal.new(io: StringIO.new))
+          Lain::CLI::Wiring::BoardBuild.for(
+            chronicle: recorder, options: { approval: "ask" }, human: Lain::CLI::Human.new(kind: :terminal),
+            judge: Lain::CLI::Switchboard::DEFERRING, model: "m", project:, paths:, toolset: tools, arms: boundary,
+            **build.board_inputs
+          )
+        end
+
+        def layers(board)
+          scan = Lain::Approval::Disclosure::Scanner.over(board.sensitivity)
+          [Lain::Middleware::ParsedCommand.new(home:, scan:), Lain::Middleware::Gate.new(policy: board.policy_switch)]
+        end
+
+        def human
+          Lain::Frontend::ApprovalPolicy.new(output: StringIO.new, reader: ->(asked) { (seen << asked) && "y\n" })
+        end
+
+        def answered(exec, board)
+          Sync do |task|
+            watching = task.async { human.watch(board.approvals) }
+            dispatch_call("bash", { "command" => "cat .env > copied; echo ran" },
+                          toolset: Lain::Toolset.new([Lain::Tools::Bash.new(exec:)]), layers: layers(board),
+                          context: Lain::Session.new(worker_env: Lain::WorkerEnv.default.with(cwd: root)))
+          ensure
+            watching&.stop
+          end
+        end
+
+        it "says it runs in the workspace sandbox, and a plain y runs it there" do
+          bwrapped
+          slot = nil
+          build, exec = opened_boundary(switchboard: -> { slot })
+          slot = board(build).bind_snapshots(Lain::Agent::SnapshotSlot.new(root:))
+
+          result = answered(exec, slot)
+
+          expect(seen.join).to include("it runs in the workspace sandbox")
+          expect(seen.join).not_to match(/cannot contain it here|unconfined, with network|will not run it/)
+          expect(result.content).to include("ran")
+          expect(File.read(File.join(root, "copied"))).to include("TOKEN=")
+        end
+      end
+    end
+
     %i[off classes].each do |arm|
       it "builds no sandbox under --confine #{arm}" do
         exec = bash_exec(built(Lain::CLI::Arms::OFF.with(confine: arm)))
@@ -1723,6 +1888,32 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       chat(confine: "reader")
 
       expect(ran).to eq(["reader", [{ "tool_use_id" => "tu_touch", "profile" => "traced" }], true])
+    end
+
+    context "when --boundary sandbox was typed" do
+      # Outside the real home, whose entries the judge's masks would otherwise list.
+      let(:base) { File.realpath(Dir.mktmpdir("workspace-seam", "/tmp")) }
+      # Written to the checkout rather than read from the tool result: a tmpdir's random name reads as a
+      # credential, so the result holding it is withheld.
+      let(:provider) do
+        Lain::Provider::Mock.new(responses: [tool_response(["tu_pwd", "bash", { "command" => "pwd > where" }]),
+                                             text_response("APPROVE"), text_response("settled")])
+      end
+
+      it "runs the model's pwd under bwrap with the checkout at its real path, and records the arm" do
+        argv = []
+        allow(Lain::Sandbox::Argv).to receive(:for).and_wrap_original do |original, *args, **given|
+          original.call(*args, **given).tap { argv << _1 }
+        end
+
+        chat(boundary: "sandbox")
+
+        expect(argv.sole).to include("/usr/bin/bwrap")
+        expect(File.read(File.join(project_root, "where"))).to eq("#{project_root}\n")
+        expect(journal_records(io, "session").first.fetch("arms")).to include("boundary" => "sandbox")
+      ensure
+        @wiring&.stop_boundary
+      end
     end
 
     context "when the project's .envrc is a link" do
