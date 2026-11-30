@@ -1845,6 +1845,8 @@ Three backends answer it directly:
 
 Every git lain spawns takes its env from `GitEnv`. A hash setting any `GIT_` name to nil, a `delete` or `except` of one, or a `GIT_` prefix filter (`start_with?` or a `\AGIT_` or `^GIT_` regexp) is a
 `Lain/GitEnvScrub` offense; setting one to a path points git at a repository and is allowed.
+A `.git` pointer file is read through `Isolation::GitPointer`; a regexp literal starting `\Agitdir:` elsewhere is a
+`Lain/GitPointerRegexp` offense.
 
 Three decorators wrap any backend. They are decorators rather than `worker_env_for`
 overrides because each owns a `release` that must compose with the inner backend's own release:

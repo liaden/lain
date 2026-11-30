@@ -624,6 +624,13 @@ Lain/GitEnvScrub:
   Exclude:
     - "lib/lain/git_env.rb"
 
+# A `.git` pointer file is read through Isolation::GitPointer; a private \Agitdir: regexp drifts from git's grammar.
+Lain/GitPointerRegexp:
+  Include:
+    - "lib/**/*.rb"
+  Exclude:
+    - "lib/lain/isolation/git_pointer.rb"
+
 # A spec naming an anthropic SDK constant requires the gem itself, because it loads lazily.
 Lain/SdkRequire:
   Include:

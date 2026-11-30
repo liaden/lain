@@ -15,6 +15,7 @@ module LainCops
     "Lain/TerminalOutput" => ["lib/lain/frontend/**/*", "lib/lain/daemon/spawner.rb"],
     "Lain/GitFixtureScrub" => [],
     "Lain/GitEnvScrub" => ["lib/lain/git_env.rb"],
+    "Lain/GitPointerRegexp" => ["lib/lain/isolation/git_pointer.rb"],
     "Lain/SdkRequire" => ["spec/rubocop/cops/lain/sdk_require_spec.rb"],
     "Lain/ApprovalConsumer" => [],
     "Lain/MemoryCompactionSeparation" => [],
