@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "stringio"
+require "tmpdir"
+
 RSpec.describe Lain::Sandbox::SeenHosts do
   def output(id, bytes) = Lain::Telemetry::ToolOutput.new(tool_use_id: id, stream: :stdout, bytes:)
 
@@ -526,6 +529,31 @@ RSpec.describe Lain::Sandbox::SeenHosts do
     end
   end
 
+  describe "the unknown fold" do
+    let(:unknown) { described_class.unknown }
+
+    it "calls every host foreign for every lineage, and names no call that showed it" do
+      expect([main, "sp1", "unheard"].map { shown?(unknown, "nobody.example", _1) }).to all(be(true))
+      expect(unknown.shown_by("nobody.example", lineage: main)).to be_nil
+    end
+
+    it "does not call a host foreign once the human types it" do
+      expect(shown?(unknown.over([typed("use crates.io")]), "crates.io", main)).to be(false)
+    end
+
+    it "stays unknown over every kind of record, and answers the call that showed a host since" do
+      seen = unknown.over([result("tu_1", "https://paste.example"), spawned("sp1", "t1"), called("tu_2", "sp1"),
+                           child_result("tu_2", "https://child.example"), asked("t1")])
+
+      expect(shown?(seen, "nobody.example", "sp1")).to be(true)
+      expect(seen.shown_by("paste.example", lineage: main)).to eq("tu_1")
+    end
+
+    it "is not the fold over no records" do
+      expect(unknown).not_to eq(described_class.unit)
+    end
+  end
+
   describe "the laws" do
     population = lambda do
       [[Lain::Telemetry::Untyped.new(fields: { "type" => "turn", "role" => "user", "digest" => "t1",
@@ -547,7 +575,13 @@ RSpec.describe Lain::Sandbox::SeenHosts do
         )]]
     end
 
-    include_examples "an incremental fold", projection: described_class, population:
+    include_examples("an incremental fold", projection: described_class, population:)
+
+    context "when started from the unknown fold" do
+      from_unknown = Class.new(described_class) { def self.unit = unknown }
+
+      include_examples("an incremental fold", projection: from_unknown, population:)
+    end
   end
 end
 
@@ -578,5 +612,461 @@ RSpec.describe Lain::Sandbox::SeenHosts::Live do
     journals.map { |journal| Thread.new { 3.times { journal << { "type" => "x" } } } }.each(&:join)
 
     expect(fold.peak).to eq(1)
+  end
+end
+
+RSpec.describe Lain::Sandbox::SeenHosts::History do
+  around { |example| Dir.mktmpdir("seen-hosts-history") { |dir| (@dir = dir) && example.run } }
+
+  let(:seen) { described_class.new(chain, said:).fold }
+  let(:said) { [] }
+  let(:chain) { [file("a.ndjson", *records)] }
+
+  def line(record) = JSON.generate({ "ts" => "2026-11-01T00:00:00.000000Z" }.merge(record))
+
+  def header = line("type" => "session")
+
+  def turn(digest, *content) = line("type" => "turn", "digest" => digest, "role" => "user", "content" => content)
+
+  def text(body) = { "type" => "text", "text" => body }
+
+  def result(host) = { "type" => "tool_result", "tool_use_id" => "tu_1", "content" => "https://#{host}/x" }
+
+  def file(name, *lines) = raw(name, [header, *lines].map { "#{_1}\n" }.join)
+
+  def raw(name, bytes) = File.join(@dir, name).tap { File.binwrite(_1, bytes) }
+
+  def foreign?(host) = seen.foreign?(host, lineage: Lain::Sandbox::SeenHosts::MAIN)
+
+  describe "what it reads" do
+    let(:said) { ["t1"] }
+    let(:records) do
+      [turn("t1", text("use typed.example"), result("typed.example")), turn("t2", result("shown.example"))]
+    end
+
+    it "folds what the files showed and what the human typed on the chain" do
+      expect(%w[shown.example typed.example].map { foreign?(_1) }).to eq([true, false])
+    end
+  end
+
+  describe "a turn the chat did not continue from" do
+    let(:records) { [turn("t9", text("use typed.example"), result("typed.example"))] }
+
+    it "still shows its hosts, and its typed ones count for nothing" do
+      expect(foreign?("typed.example")).to be(true)
+    end
+
+    context "when it names no digest" do
+      let(:records) do
+        [line("type" => "turn", "role" => "user", "content" => [text("use a.example"), result("a.example")])]
+      end
+
+      it "counts nothing it typed" do
+        expect(foreign?("a.example")).to be(true)
+      end
+    end
+  end
+
+  describe "several files" do
+    let(:chain) do
+      [file("a.ndjson", turn("t1", result("first.example"))), file("b.ndjson", turn("t2", result("second.example")))]
+    end
+
+    it "folds every one" do
+      expect(%w[first.example second.example].map { foreign?(_1) }).to eq([true, true])
+    end
+
+    it "reads them all before it folds any, so an edit during the fold changes nothing" do
+      second = chain.last
+      allow(Lain::Journal).to(receive(:parse).and_wrap_original do |parse, entry|
+        File.write(second, "") && parse.call(entry)
+      end)
+
+      expect(foreign?("second.example")).to be(true)
+    end
+  end
+
+  describe "a tool_called line from before the spawn was stamped" do
+    let(:records) do
+      [line("type" => "tool_called", "tool_use_id" => "tu_1", "tool" => "bash", "summary" => "x", "phase" => "start",
+            "outcome" => nil, "seconds" => nil, "who" => "worker"),
+       line("type" => "tool_output", "tool_use_id" => "tu_1", "stream" => "stdout", "bytes" => "https://old.example")]
+    end
+
+    it "leaves what its call was shown counting for every lineage" do
+      lineages = [Lain::Sandbox::SeenHosts::MAIN, "sp1", "unheard"]
+      expect(lineages.map { seen.foreign?("old.example", lineage: _1) }).to all(be(true))
+    end
+  end
+
+  it "passes over a record of another type, whatever it holds" do
+    chain = [file("a.ndjson", line("type" => "request_sent", "entry_class" => "Hash"))]
+
+    expect(described_class.new(chain, said: []).fold).to eq(Lain::Sandbox::SeenHosts.unit)
+  end
+
+  describe "what cannot be read" do
+    let(:rebuilds) do
+      { "a tool_output that will not rebuild" => Lain::Telemetry::Unreadable, "bytes that are not UTF-8" => ArgumentError }
+    end
+
+    { "a line torn in the middle" => ->(good) { [good[0..20], good] },
+      "a torn last line" => ->(good) { [good, good[0..-10]] },
+      "a line that is no object" => ->(_) { ["[]"] },
+      "a line with no type" => ->(_) { ["{}"] },
+      "a line of NUL bytes" => ->(_) { ["\0" * 8] },
+      "a turn whose content is no list" => ->(_) { [%({"type":"turn","role":"user","content":"https://x.example"})] },
+      "a turn whose block is no object" => ->(_) { [%({"type":"turn","role":"user","content":["https://x.example"]})] },
+      "a child turn with no content" => lambda { |_|
+        [%({"type":"child_turn","digest":"d","kind":"turn","from":null,"to":null,"render_parent":null,"payload":{},) +
+          %("causal_parents":[],"correlation":"c"})]
+      },
+      "a tool_output that will not rebuild" => lambda { |_|
+        [%({"type":"tool_output","tool_use_id":"tu_1","stream":"stdout","text":"https://x.example"})]
+      },
+      "bytes that are not UTF-8" => lambda { |_|
+        [%({"type":"tool_output","tool_use_id":"tu_1","stream":"stdout","bytes":"https://x.example \xFF"}).b]
+      } }.each do |label, lines|
+      it "raises for #{label}" do
+        path = file("a.ndjson", *lines.call(turn("t1", result("x.example"))))
+
+        expect do
+          described_class.new([path], said: []).fold
+        end.to raise_error(rebuilds.fetch(label, described_class::Torn))
+      end
+    end
+
+    %w[Hash Lain::Telemetry::ToolOutput Lain::Telemetry::TurnUsage].each do |entry_class|
+      it "raises for a #{entry_class} the journal could not encode, whose line holds the fault in its place" do
+        path = file("a.ndjson", line("type" => "journal_error", "entry_class" => entry_class, "error" => "x"))
+
+        expect { described_class.new([path], said: []).fold }.to raise_error(described_class::Torn)
+      end
+    end
+
+    it "passes over an observer's fault, whose record is in the file" do
+      path = file("a.ndjson",
+                  line("type" => "journal_error", "observer" => "X", "entry_type" => "turn", "error" => "x"))
+
+      expect(described_class.new([path], said: []).fold).to eq(Lain::Sandbox::SeenHosts.unit)
+    end
+
+    it "raises for a file with no header, whose older files no one can name" do
+      expect { described_class.new([raw("a.ndjson", "")], said: []).fold }.to raise_error(described_class::Headless)
+    end
+
+    it "raises for a file that is gone" do
+      expect { described_class.new([File.join(@dir, "gone.ndjson")], said: []).fold }.to raise_error(Errno::ENOENT)
+    end
+  end
+end
+
+RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
+  let(:io) { StringIO.new }
+  let(:journal) { Lain::Journal.new(io:) }
+  let(:gate) { Thread::Queue.new }
+  let(:main) { Lain::Sandbox::SeenHosts::MAIN }
+
+  # A history that folds when the gate says so, and runs what the gate hands it on the seeding thread.
+  def gated
+    waiting = gate
+    Class.new { define_method(:fold) { waiting.pop.call } }.new
+  end
+
+  def seeding = @seeding ||= described_class.new(gated, journal:)
+
+  def output(id, host) = Lain::Telemetry::ToolOutput.new(tool_use_id: id, stream: :stdout, bytes: "https://#{host}/x")
+
+  def degraded = journal_records(io).select { _1["type"] == "capability_degraded" }
+
+  def foreign?(host) = seen.foreign?(host, lineage: main)
+
+  # Thread.start, which the examples that watch Thread.new do not see. A fault outside StandardError would end the
+  # run rather than fail the example, so it comes back as a RuntimeError.
+  def bounded
+    thread = Thread.start do
+      [yield, nil]
+    rescue StandardError, NoMemoryError, SystemStackError, ScriptError => e
+      [nil, e]
+    end
+    answer, fault = thread.join(20) ? thread.value : raise("no answer within the bound")
+    fault ? raise("raised #{fault.class}: #{fault.message}") : answer
+  ensure
+    thread&.kill
+  end
+
+  def seen = bounded { seeding.projection }
+
+  it "folds the records told while it reads after the history, in order" do
+    seeding << output("tu_2", "x.example") << output("tu_3", "x.example")
+    gate << -> { Lain::Sandbox::SeenHosts.over([output("tu_1", "old.example")]) }
+
+    expect([foreign?("old.example"), seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_2"])
+  end
+
+  it "reads a host in both as first shown by the history" do
+    seeding << output("tu_2", "x.example")
+    gate << -> { Lain::Sandbox::SeenHosts.over([output("tu_1", "x.example")]) }
+
+    expect(seen.shown_by("x.example", lineage: main)).to eq("tu_1")
+  end
+
+  it "folds what it is told once the history is in" do
+    gate << -> { Lain::Sandbox::SeenHosts.unit }
+    seen
+    seeding << output("tu_1", "x.example")
+
+    expect(foreign?("x.example")).to be(true)
+  end
+
+  it "keeps a reader waiting until the history is folded" do
+    reader = Thread.start { seeding.projection.foreign?("old.example", lineage: main) }
+    bounded { Thread.pass until reader.stop? }
+    gate << -> { Lain::Sandbox::SeenHosts.over([output("tu_1", "old.example")]) }
+
+    expect(bounded { reader.value }).to be(true)
+  end
+
+  def typed
+    { "type" => "turn", "role" => "user", "content" => [{ "type" => "text", "text" => "use typed.example" }] }
+  end
+
+  def sent(requester: nil)
+    Lain::Telemetry::RequestSent.new(digest: "blake3:r", payload: {}, stream: true, extra: {}, requester:)
+  end
+
+  it "folds the history at a lower priority than the chat's" do
+    ran = Thread::Queue.new
+    seeding << sent
+    gate << -> { ran.push(Thread.current.priority) && Lain::Sandbox::SeenHosts.unit }
+
+    expect(ran.pop(timeout: 20) || Float::INFINITY).to be < Thread.current.priority
+  end
+
+  describe "when it reads" do
+    let(:reads) { Thread::Queue.new }
+    let(:history) do
+      into = reads
+      Class.new { define_method(:fold) { into.push(:read) && Lain::Sandbox::SeenHosts.unit } }.new
+    end
+    let(:seeding) { described_class.new(history, journal:) }
+
+    { "as it is built" => [],
+      "for a record of another type" => [{ "type" => "tool_output" }],
+      "for the human's turn, which is written only once the reply is in" => [{ "type" => "turn", "role" => "user",
+                                                                               "content" => [] }],
+      "for an assistant's turn" => [{ "type" => "turn", "role" => "assistant", "content" => [] }] }
+      .each do |label, told|
+        it "starts no thread #{label}" do
+          allow(Thread).to receive(:new).and_call_original
+          told.inject(seeding) { |into, entry| into << entry }
+
+          expect(Thread).not_to have_received(:new)
+        end
+      end
+
+    [nil, "agent", "judge", "researcher"].each do |requester|
+      it "starts at the first request sent, by #{requester || "no one named"}, with no reader asking" do
+        seeding << sent(requester:)
+
+        expect(reads.pop(timeout: 20)).to eq(:read)
+      end
+    end
+
+    it "starts at the first request a journal tells it" do
+      journal.observe(seeding)
+      journal << sent
+
+      expect(reads.pop(timeout: 20)).to eq(:read)
+    end
+
+    it "starts for a reader when no request came first" do
+      seen
+
+      expect(reads.size).to eq(1)
+    end
+
+    it "reads once, whatever asks again" do
+      2.times { seeding << sent }
+      4.times { seen }
+
+      expect(reads.size).to eq(1)
+    end
+
+    it "keeps what came before the request, and what comes after it" do
+      seeding << output("tu_1", "x.example") << sent << typed
+
+      expect([foreign?("x.example"), foreign?("typed.example")]).to eq([true, false])
+      expect(seen.shown_by("x.example", lineage: main)).to eq("tu_1")
+    end
+
+    it "is unknown, and says so, when no thread can be started" do
+      seeding
+      allow(Thread).to receive(:new).and_raise(ThreadError, "can't create Thread")
+      journal.observe(seeding)
+      journal << sent
+
+      expect(foreign?("nobody.example")).to be(true)
+      expect(degraded.sole).to include("provider" => include("ThreadError"))
+      expect(journal_records(io).map { _1["type"] }).not_to include("journal_error")
+    end
+  end
+
+  [StandardError, NoMemoryError, SystemStackError, NotImplementedError].each do |fault|
+    it "is unknown when the read raises #{fault}, and journals that once without its message" do
+      seeding << output("tu_1", "x.example")
+      faults = Thread::Queue.new.tap { journal.observe(_1) }
+      gate << -> { raise fault, "https://secret.example" }
+
+      expect([foreign?("nobody.example"),
+              seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_1"])
+      faults.pop(timeout: 20)
+      expect(degraded.sole).to include("capability" => "seen_hosts", "provider" => include(fault.name))
+      expect(io.string).not_to include("secret.example")
+    end
+  end
+
+  it "is unknown, not stuck, when its thread is killed" do
+    gate << -> { Thread.current.kill }
+
+    expect(foreign?("nobody.example")).to be(true)
+  end
+
+  describe "a record that will not fold" do
+    faults = [StandardError, NotImplementedError, SystemStackError, NoMemoryError]
+
+    def faulting(fault) = Class.new(Hash) { define_method(:[]) { |_key| raise fault } }.new
+
+    faults.each do |fault|
+      it "leaves a reader answered, unknown, when it raises #{fault} out of the queue" do
+        seeding << faulting(fault) << output("tu_1", "x.example")
+        gate << -> { Lain::Sandbox::SeenHosts.unit }
+
+        expect([foreign?("nobody.example"), seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_1"])
+      end
+
+      it "is unknown when it raises #{fault} once the history is in, and raises on for the journal to record" do
+        gate << -> { Lain::Sandbox::SeenHosts.unit }
+        seen
+
+        expect { seeding << faulting(fault) }.to raise_error(fault)
+        expect(foreign?("nobody.example")).to be(true)
+      end
+
+      it "leaves a live fold unknown when it raises #{fault}, and raises on" do
+        live = Lain::Sandbox::SeenHosts::Live.new
+
+        expect { live << faulting(fault) }.to raise_error(fault)
+        expect(live.projection.foreign?("nobody.example", lineage: main)).to be(true)
+      end
+    end
+
+    it "gives the same answers queued and live" do
+      record = { "type" => "turn", "role" => "user", "content" => [1] }
+      [gate, gate].each { |opening| opening << -> { Lain::Sandbox::SeenHosts.unit } }
+      journals = Array.new(2) { Lain::Journal.new(io: StringIO.new) }
+      folds = journals.map { |journal| described_class.new(gated, journal:).tap { journal.observe(_1) } }
+      journals.first << record
+      folds.each { |fold| bounded { fold.projection } }
+      journals.last << record
+
+      expect(folds.map { _1.projection.foreign?("nobody.example", lineage: main) }).to eq([true, true])
+      expect(folds.first.projection).to eq(folds.last.projection)
+    end
+
+    it "takes a later record once it is unknown" do
+      gate << -> { Lain::Sandbox::SeenHosts.unit }
+      seen
+      expect { seeding << faulting(StandardError) }.to raise_error(StandardError)
+      seeding << typed
+
+      expect(foreign?("typed.example")).to be(false)
+    end
+  end
+
+  it "answers 2 readers waiting on 1 fold" do
+    readers = Array.new(2) { Thread.start { seeding.projection } }
+    bounded { Thread.pass until readers.all?(&:stop?) }
+    gate << -> { Lain::Sandbox::SeenHosts.unit }
+
+    expect(readers.map { |reader| bounded { reader.value } }).to all(eq(Lain::Sandbox::SeenHosts.unit))
+  ensure
+    readers.each(&:kill)
+  end
+
+  it "folds the history on a thread that reports nothing to the pane" do
+    ran = Thread::Queue.new
+    seeding << sent
+    gate << -> { ran.push([Thread.current.report_on_exception]) && Lain::Sandbox::SeenHosts.unit }
+
+    expect(ran.pop(timeout: 20)).to eq([false])
+  end
+
+  [ThreadError, NoMemoryError, NotImplementedError].each do |fault|
+    it "answers a reader, unknown, when starting the thread raises #{fault}, though the journal is closed" do
+      seeding
+      journal.close
+      allow(Thread).to receive(:new).and_raise(fault)
+
+      expect(foreign?("nobody.example")).to be(true)
+    end
+
+    it "keeps #{fault} from the writer whose request starts the thread, and is unknown" do
+      seeding
+      allow(Thread).to receive(:new).and_raise(fault)
+
+      expect { seeding << sent }.not_to raise_error
+      expect(foreign?("nobody.example")).to be(true)
+      expect(degraded.sole).to include("provider" => include(fault.name))
+    end
+  end
+
+  it "is unknown when its thread cannot lower its priority" do
+    seeding
+    stub_const("Lain::Tool::Offload::PRIORITY", nil)
+    gate << -> { Lain::Sandbox::SeenHosts.unit }
+
+    expect(foreign?("nobody.example")).to be(true)
+  end
+
+  it "is unknown when a record told meanwhile will not fold, and folds the ones after it" do
+    seeding << { "type" => "turn", "role" => "user", "content" => [1] } << output("tu_1", "x.example")
+    gate << -> { Lain::Sandbox::SeenHosts.unit }
+
+    expect([foreign?("nobody.example"), seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_1"])
+  end
+
+  it "answers a reader that holds the journal while the thread has a fault to record" do
+    reads = Class.new { define_method(:initialize) { |seeding| @seeding = seeding } }
+    reads.define_method(:<<) { |_| @seeding.projection }
+    journal.observe(reads.new(seeding))
+    gate << -> { raise "unreadable" }
+
+    expect { bounded { journal << { "type" => "x" } } }.not_to raise_error
+    expect(foreign?("nobody.example")).to be(true)
+  end
+
+  it "survives a journal closed before its fault is recorded" do
+    journal.close
+    gate << -> { raise "unreadable" }
+
+    expect(foreign?("nobody.example")).to be(true)
+  end
+
+  it "is left unfinished by an exit" do
+    script = <<~RUBY
+      require "lain"
+      begun = Thread::Queue.new
+      history = Object.new
+      history.define_singleton_method(:fold) { begun.push(1) && sleep }
+      sent = Lain::Telemetry::RequestSent.new(digest: "d", payload: {}, stream: true, extra: {})
+      Lain::Sandbox::SeenHosts::Seeding.new(history, journal: Lain::Channel::Null.instance) << sent
+      exit(begun.pop(timeout: 20) ? 7 : 3)
+    RUBY
+    waiter = Process.detach(Process.spawn(RbConfig.ruby, "-Ilib", "-e", script))
+    ended = waiter.join(60) || Process.kill(:KILL, waiter.pid)
+
+    expect(ended).to eq(waiter)
+    expect(waiter.value.exitstatus).to eq(7)
   end
 end

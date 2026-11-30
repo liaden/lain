@@ -112,7 +112,8 @@ RSpec.describe Lain::CLI::Wiring::Observers do
 
     expect(observers.fresh.fresh?(file)).to be(true)
     expect(journal_records(io))
-      .to contain_exactly(include("type" => "journal_error", "observer" => Lain::Shell::Executable::Fresh.name))
+      .to contain_exactly(include("type" => "journal_error", "observer" => Lain::Shell::Executable::Fresh.name),
+                          include("type" => "capability_degraded", "capability" => "seen_hosts"))
   end
 
   describe "the tripwire ledger" do
@@ -396,6 +397,161 @@ RSpec.describe Lain::CLI::Wiring::Observers do
     it "answers an empty fold from observers built before the chat registers them" do
       expect(described_class.new(fresh: Lain::Shell::Executable::Fresh.for_lineage([], journal:)).seen_hosts)
         .to eq(Lain::Sandbox::SeenHosts.new)
+    end
+  end
+
+  describe "the hosts a resumed chain showed" do
+    let(:main) { Lain::Sandbox::SeenHosts::MAIN }
+    let(:store) { Lain::Dag::Factory.store }
+    let(:io) { StringIO.new }
+    let(:chronicle) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:)) }
+
+    def committed(*contents, onto: Lain::Dag::Factory.timeline(store:))
+      contents.inject(onto) { |timeline, content| timeline.commit(role: :user, content:) }
+    end
+
+    def text(body) = [{ "type" => "text", "text" => body }]
+
+    def shows(host) = [{ "type" => "tool_result", "tool_use_id" => "tu_1", "content" => "https://#{host}/x" }]
+
+    def turns(timeline)
+      timeline.to_a.map { { "type" => "turn", "digest" => _1.digest, "role" => "user", "content" => _1.content } }
+    end
+
+    def filed(name, *records, from: nil)
+      header = { "type" => "session" }
+      header["resumed_from"] = { "file" => from, "head" => "blake3:#{"0" * 64}" } if from
+      lines = [header, *records].map { JSON.generate({ "ts" => "2099-01-01T00:00:00.000000Z" }.merge(_1)) }
+      File.write(File.join(paths.filing_dir(root: project.root), name), "#{lines.join("\n")}\n")
+    end
+
+    def continuing(name, timeline = committed) = resumed(name).with(timeline:, recorded: timeline)
+
+    def register(resumed) = described_class.register(chronicle:, paths:, project:, resumed:, arms:)
+
+    # Thread.start, which the examples that watch Thread.new do not see.
+    def seen(observers)
+      reader = Thread.start { observers.seen_hosts }.tap { _1.report_on_exception = false }
+      reader.join(20) ? reader.value : raise("no answer within the bound")
+    ensure
+      reader&.kill
+    end
+
+    def foreign(observers, *hosts, lineage: main)
+      seen(observers).then { |fold| hosts.map { fold.foreign?(_1, lineage:) } }
+    end
+
+    it "are foreign on a resume, but one the human typed in it is not" do
+      timeline = committed(text("use typed.example"), shows("typed.example"), shows("shown.example"))
+      filed("a.ndjson", *turns(timeline))
+
+      expect(foreign(register(continuing("a.ndjson", timeline)), "shown.example", "typed.example")).to eq([true, false])
+    end
+
+    it "are foreign through a resume of a resume, oldest file included" do
+      filed("a.ndjson", *turns(committed(shows("first.example"))))
+      filed("b.ndjson", *turns(committed(shows("second.example"))), from: "a.ndjson")
+      filed("c.ndjson", *turns(committed(shows("third.example"))), from: "b.ndjson")
+
+      expect(foreign(register(continuing("c.ndjson")), "first.example", "second.example", "third.example"))
+        .to all(be(true))
+    end
+
+    it "are foreign on a fork though shown after its point, and typed after it they name nothing" do
+      point = committed(text("use typed.example"))
+      whole = committed(shows("typed.example"), text("use late.example"), shows("late.example"), onto: point)
+      filed("a.ndjson", *turns(whole))
+
+      expect(foreign(register(continuing("a.ndjson", point)), "late.example", "typed.example")).to eq([true, false])
+    end
+
+    it "reach a child stopped before the restart and resumed after it, and not its sibling" do
+      spawn = { "type" => "message", "kind" => "spawn", "from" => "root", "to" => nil, "causal_parents" => [],
+                "correlation" => "root" }
+      called = lambda do |id, by|
+        { "type" => "tool_called", "tool_use_id" => id, "tool" => "read_file", "summary" => "x", "phase" => "start",
+          "outcome" => nil, "seconds" => nil, "who" => "kid", "spawn" => by }
+      end
+      turn = lambda do |id, host|
+        { "type" => "child_turn", "digest" => "d-#{id}", "kind" => "turn", "from" => nil, "to" => nil,
+          "render_parent" => nil, "causal_parents" => [], "correlation" => "c",
+          "payload" => { "role" => "user", "content" => [shows(host).first.merge("tool_use_id" => id)] } }
+      end
+      body = { "spawned_from" => "root", "only" => ["read_file"] }
+      filed("a.ndjson", { "type" => "turn", "digest" => "root", "role" => "assistant", "content" => [] },
+            spawn.merge("digest" => "sp1", "payload" => body), called.call("c1", "sp1"), turn.call("c1", "kid.example"),
+            spawn.merge("digest" => "sp2", "payload" => body), called.call("c2", "sp2"),
+            turn.call("c2", "sibling.example"))
+      observers = register(continuing("a.ndjson"))
+      chronicle.durable_journal << Lain::Telemetry::Message.new(
+        digest: "sp3", kind: :spawn, from: "root", to: nil, causal_parents: [], correlation: "root",
+        payload: body.merge("resumed_from" => "sp1")
+      )
+
+      expect(foreign(observers, "kid.example", "sibling.example", lineage: "sp3")).to eq([true, false])
+    end
+
+    it "cost the launch no thread" do
+      filed("a.ndjson", *turns(committed(shows("x.example"))))
+      allow(Thread).to receive(:new).and_call_original
+      register(continuing("a.ndjson"))
+
+      expect(Thread).not_to have_received(:new)
+    end
+
+    it "are read once a request is sent, so what the files hold after that is not" do
+      filed("a.ndjson", *turns(committed(shows("x.example"))))
+      observers = register(continuing("a.ndjson"))
+      before = Thread.list
+      chronicle.durable_journal << Lain::Telemetry::RequestSent.new(digest: "blake3:r", payload: {}, stream: true,
+                                                                    extra: {})
+      (Thread.list - before).each { _1.join(60) }
+      File.write(File.join(paths.filing_dir(root: project.root), "a.ndjson"), "")
+
+      expect(foreign(observers, "x.example", "nobody.example")).to eq([true, false])
+    end
+
+    it "count before what the chat itself is shown" do
+      filed("a.ndjson", *turns(committed(shows("x.example"))))
+      observers = register(continuing("a.ndjson"))
+      chronicle.durable_journal << Lain::Telemetry::ToolOutput.new(tool_use_id: "tu_9", stream: :stdout,
+                                                                   bytes: "https://x.example")
+
+      expect(seen(observers).shown_by("x.example", lineage: main)).to eq("tu_1")
+    end
+
+    it "are every host when a line is torn, which the journal is told once" do
+      filed("a.ndjson", { "type" => "x" })
+      torn = File.join(paths.filing_dir(root: project.root), "a.ndjson")
+      File.write(torn, %({"ts":"x","type":"tool_out\n), mode: "a")
+      observers = register(continuing("a.ndjson"))
+      told = Thread::Queue.new.tap { chronicle.observe(_1) }
+
+      expect(foreign(observers, "nobody.example")).to eq([true])
+      told.pop(timeout: 20)
+      expect(journal_records(io).count { _1["capability"] == "seen_hosts" }).to eq(1)
+    end
+
+    { "a chain with a file gone" => "gone.ndjson", "a header whose parent is no file name" => ["x"] }
+      .each do |label, from|
+        it "are every host, and the launch goes on, for #{label}" do
+          filed("a.ndjson", from:)
+
+          expect(foreign(register(continuing("a.ndjson")), "nobody.example")).to eq([true])
+        end
+      end
+
+    it "are every host, and the launch goes on, for a header whose parent is no object" do
+      File.write(File.join(paths.filing_dir(root: project.root), "a.ndjson"), %({"type":"session","resumed_from":7}\n))
+
+      expect(foreign(register(continuing("a.ndjson")), "nobody.example")).to eq([true])
+    end
+
+    it "are none, and start no thread, for a fresh chat" do
+      allow(Thread).to receive(:new).and_call_original
+
+      expect(seen(register(nil))).to eq(Lain::Sandbox::SeenHosts.unit)
+      expect(Thread).not_to have_received(:new)
     end
   end
 end

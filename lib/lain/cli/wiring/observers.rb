@@ -130,9 +130,9 @@ module Lain
         # @return [Observers]
         def self.register(chronicle:, paths:, project:, resumed:, arms:, say: UNSAID, clock: WALL_CLOCK)
           stops = arms.tripwire_stops? ? Tripwire::Stops.new : Tripwire::Stops::None
-          new(fresh: lineage_fresh(paths, project, resumed, chronicle.durable_journal),
-              unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say),
-              seen_hosts: Sandbox::SeenHosts::Live.new).tap do |observers|
+          fresh, seen_hosts = lineage(paths, project, resumed, chronicle.durable_journal)
+          new(fresh:, seen_hosts:,
+              unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say)).tap do |observers|
             observers.register(chronicle)
             ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:,
                                           hidden: Confine::Profile.hidden(paths.home))
@@ -140,25 +140,35 @@ module Lain
           end
         end
 
-        # A chain that cannot be walked is one whose writes are unknown.
+        # What the chain a chat continues from says of it. A chain that cannot be walked is one whose writes and
+        # whose hosts are unknown.
         #
         # @param paths [Paths] resolves the sessions directory a resume chains through
         # @param project [Project] the chat's own, whose directories hold the sessions
         # @param resumed [Resume::Result, nil] nil for a fresh chat
         # @param journal [#<<] the durable journal, where a fault lands and the lineage records what the sandbox
         #   made
-        # @return [Shell::Executable::Fresh]
-        def self.lineage_fresh(paths, project, resumed, journal)
-          return Shell::Executable::Fresh.for_lineage([], journal:) if resumed.nil?
+        # @return [Array(Shell::Executable::Fresh, #projection)]
+        def self.lineage(paths, project, resumed, journal)
+          return [Shell::Executable::Fresh.for_lineage([], journal:), Sandbox::SeenHosts::Live.new] if resumed.nil?
 
-          dir = paths.filing_dir(root: project.root)
-          chain = Resume::ChainWalk.new(paths:, dir:).paths(Paths.session_file(resumed.file, dir:))
-          Shell::Executable::Fresh.for_lineage(chain, journal:)
-        rescue Resume::Refusal, SystemCallError => e
-          Shell::Executable::Fresh.unknown(e, journal:)
+          continued(chain(paths, project, resumed), resumed, journal)
+        rescue StandardError => e
+          Sandbox::SeenHosts::Seeding.degrade(journal, e)
+          [Shell::Executable::Fresh.unknown(e, journal:), Sandbox::SeenHosts::Live.new(Sandbox::SeenHosts.unknown)]
         end
 
-        private_class_method :lineage_fresh
+        def self.chain(paths, project, resumed)
+          dir = paths.filing_dir(root: project.root)
+          Resume::ChainWalk.new(paths:, dir:).paths(Paths.session_file(resumed.file, dir:))
+        end
+
+        def self.continued(chain, resumed, journal)
+          [Shell::Executable::Fresh.for_lineage(chain, journal:),
+           Sandbox::SeenHosts::Seeding.new(Sandbox::SeenHosts::History.new(chain, said: resumed.written), journal:)]
+        end
+
+        private_class_method :lineage, :chain, :continued
 
         # @return [Shell::Executable::Fresh] which files changed during this lineage
         attr_reader :fresh
@@ -167,7 +177,8 @@ module Lain
         attr_reader :stops
 
         # @param fresh [Shell::Executable::Fresh]
-        # @param seen_hosts [Sandbox::SeenHosts::Live] the fold of the hostnames tool output showed
+        # @param seen_hosts [Sandbox::SeenHosts::Live, Sandbox::SeenHosts::Seeding] the fold of the hostnames tool
+        #   output showed
         # @param unconfined [Unconfined] hears the sandbox degrade while the toolset is built
         # @param unsealed [#notices] whether the project can run a workspace call
         # @param stops [Tripwire::Stops, Tripwire::Stops::None]
@@ -182,6 +193,8 @@ module Lain
           @phone = phone
         end
 
+        # Waits for a resumed chain's history to be read.
+        #
         # @return [Sandbox::SeenHosts] the fold up to the last record the chronicle told it
         def seen_hosts = @seen_hosts.projection
 

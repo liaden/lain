@@ -25,6 +25,9 @@ module Lain
       SHOWN = [URL, HOST_PORT].freeze
       TYPED = [URL, HOST_PORT, BARE].freeze
 
+      # What a record or a file may raise as it is folded, each of which leaves the fold unknown.
+      FAULTS = [StandardError, NoMemoryError, SystemStackError, ScriptError].freeze
+
       # Folds the journal the chat is writing, so a reader holding the chat's observers always asks the fold
       # up to the record just written. The chronicle tells one observer from 2 journals under 2 monitors, so
       # the read and the step take this object's own lock.
@@ -41,8 +44,197 @@ module Lain
         # @param entry [Hash, #to_journal]
         # @return [self]
         def <<(entry)
-          @lock.synchronize { @projection = @projection.step(entry) }
+          @lock.synchronize { step(entry) }
           self
+        end
+
+        private
+
+        # Raised on for the journal to record.
+        def step(entry)
+          @projection = @projection.step(entry)
+        rescue *FAULTS
+          @projection = @projection.unread
+          raise
+        end
+      end
+
+      # The fold over the files a chat continues from. It raises for anything it cannot read rather than pass
+      # over it: a record passed over may be the one that showed a host.
+      class History
+        # A file whose header is gone names no parent, so the walk ended there in silence.
+        class Headless < Error; end
+
+        # A line that is no record, or a record that is not the shape its type writes.
+        class Torn < Error; end
+
+        READ = %w[turn child_turn tool_called tool_output message].freeze
+
+        # @param chain [Array<String>] the chain's session files, oldest first
+        # @param said [Enumerable<String>] the digests of the turns the chat continues from
+        def initialize(chain, said:)
+          @chain = chain
+          @said = said.to_set
+        end
+
+        # Every byte is read before any is folded, since the chat this seeds can change the files.
+        #
+        # @return [SeenHosts]
+        # @raise [StandardError] for a file or a line that cannot be read
+        def fold
+          @chain.map { File.binread(_1).force_encoding(Encoding::UTF_8) }
+                .inject(SeenHosts.unit) { |seen, text| file(seen, text) }
+        end
+
+        private
+
+        def file(seen, text)
+          headed = false
+          seen = text.each_line.inject(seen) do |fold, line|
+            record = parsed(line)
+            headed ||= record["type"] == SessionRecord::HEADER_TYPE
+            READ.include?(record["type"]) ? fold.step(Telemetry.read(heard(record))) : fold
+          end
+          headed ? seen : raise(Headless, "a session file has no header")
+        end
+
+        def parsed(line)
+          record = Journal.parse(line)
+          raise Torn, "a line is no record" unless record.is_a?(Hash) && record["type"].is_a?(String)
+          raise Torn, "a line stands for a record that could not be written" if lost?(record)
+
+          record
+        end
+
+        # The journal writes a fault in the place of a record it could not encode. An observer's fault names no
+        # class, and the record it was raised over is in the file.
+        def lost?(record) = record["type"] == "journal_error" && record.key?("entry_class")
+
+        def heard(record)
+          case record["type"]
+          when "turn" then main_turn(record)
+          when "child_turn" then record.tap { blocks(_1["payload"]) }
+          else record
+          end
+        end
+
+        # A fork's parent file goes on past the fork, and what its human typed there named nothing to this chat.
+        def main_turn(record)
+          said = blocks(record)
+          return record if @said.include?(record["digest"])
+
+          record.merge("content" => said.reject { _1["type"] == "text" })
+        end
+
+        def blocks(body)
+          content = body.is_a?(Hash) ? body["content"] : nil
+          return content if content.is_a?(Array) && content.all?(Hash)
+
+          raise Torn, "a turn's content is no list of blocks"
+        end
+      end
+
+      # A {Live} whose fold begins with a chain's history. A long chain costs more than a launch can wait, so a
+      # thread reads it from the first request sent, while the chat waits on the model and no call has run, or
+      # when a reader asks first. It is not the human's turn that starts it, since that is written only once the
+      # reply is in. Records told before the history is in queue behind it, and a reader waits for it, so no one
+      # sees a fold without its history.
+      class Seeding
+        CAPABILITY = :seen_hosts
+
+        # @param history [#fold] read and folded once, on the thread
+        # @param journal [#<<] where a history that cannot be read is said
+        def initialize(history, journal:)
+          @history = history
+          @journal = journal
+          @queue = []
+          @lock = Mutex.new
+          @settled = ConditionVariable.new
+          @begun = false
+        end
+
+        # @return [SeenHosts]
+        def projection
+          start
+          @lock.synchronize do
+            @settled.wait(@lock) until @projection
+            @projection
+          end
+        end
+
+        # Told under the journal's monitor, so it never waits for the history.
+        #
+        # @param entry [Hash, #to_journal]
+        # @return [self]
+        def <<(entry)
+          @lock.synchronize { @projection ? step(entry) : @queue << entry }
+          start if entry.is_a?(Telemetry::RequestSent)
+          self
+        end
+
+        # @param journal [#<<]
+        # @param error [Exception] named by its class alone, since its message may quote the line it was raised over
+        def self.degrade(journal, error)
+          journal << Telemetry::CapabilityDegraded.new(capability: CAPABILITY, requirer: name,
+                                                       provider: "the resumed chain could not be read (#{error.class})")
+        end
+
+        private
+
+        # Outside the lock: a thread that cannot start is journaled, and when a reader asked for it the journal
+        # tells the record back here. For a request it does not, since an observer hears nothing it caused.
+        def start
+          return unless @lock.synchronize { !@begun && (@begun = true) }
+
+          Thread.new { run }
+        rescue *FAULTS => e
+          @lock.synchronize { seal(SeenHosts.unknown) }
+          report(e)
+        end
+
+        # Settled before the fault is journaled, since a reader may hold the journal while it waits here.
+        def run
+          fault = settle
+          report(fault) if fault
+        end
+
+        def report(fault)
+          self.class.degrade(@journal, fault)
+        rescue Journal::Closed
+          nil
+        end
+
+        # The ensure answers a killed thread too, which rescues nothing.
+        def settle
+          Thread.current.report_on_exception = false
+          Thread.current.priority = Tool::Offload::PRIORITY
+          seen = @history.fold
+          nil
+        rescue *FAULTS => e
+          e
+        ensure
+          @lock.synchronize { seal(seen || SeenHosts.unknown) }
+        end
+
+        def seal(seen)
+          @projection = @queue.inject(seen) { |fold, entry| stepped(fold, entry) }
+          @queue = nil
+          @settled.broadcast
+        end
+
+        # The journal reports a fault of a record it tells live; nobody is left to report this one to.
+        def stepped(fold, entry)
+          fold.step(entry)
+        rescue *FAULTS
+          fold.unread
+        end
+
+        # Raised on for the journal to record.
+        def step(entry)
+          @projection = @projection.step(entry)
+        rescue *FAULTS
+          @projection = @projection.unread
+          raise
         end
       end
 
@@ -77,10 +269,17 @@ module Lain
       # A lineage holding what another had been shown before a moment in the fold.
       Edge = Data.define(:to, :at)
 
-      NOTHING = { now: 0, seen: {}, named: [], calls: {}, turns: {}, edges: {}, child_spawner: false }.freeze
+      NOTHING = { now: 0, seen: {}, named: [], calls: {}, turns: {}, edges: {}, child_spawner: false,
+                  unread: false }.freeze
 
       # @return [SeenHosts]
       def self.unit = new
+
+      # The fold of a history that could not be read: any host may have been shown to any lineage, so each is
+      # foreign until the human types it.
+      #
+      # @return [SeenHosts]
+      def self.unknown = new(NOTHING.merge(unread: true))
 
       # @param state [Hash] the fold so far; none for the fold over no records
       def initialize(state = NOTHING)
@@ -101,15 +300,20 @@ module Lain
         end
       end
 
+      # @return [SeenHosts] this fold once a record it needed could not be read
+      def unread = with(unread: true)
+
       # @param host [String]
       # @param lineage [String] {MAIN} or a child's spawn digest
-      # @return [Boolean] whether a tool result showed the host to the lineage and the human never named it
+      # @return [Boolean] whether a tool result showed the host to the lineage, or may have, and the human never
+      #   named it
       def foreign?(host, lineage:)
         host = self.class.normalize(host)
-        !named.include?(host) && sightings(host, lineage).any?
+        !named.include?(host) && (state.fetch(:unread) || sightings(host, lineage).any?)
       end
 
-      # @return [String, nil] the first call that showed the host to the lineage
+      # @return [String, nil] the first call that showed the host to the lineage, nil when none is on record, as for
+      #   a foreign host of an {.unknown} fold
       def shown_by(host, lineage:) = sightings(self.class.normalize(host), lineage).min_by(&:at)&.call
 
       # @param text [String]
