@@ -231,6 +231,128 @@ RSpec.describe Lain::Frontend::TTY do
     end
   end
 
+  describe "when its terminal hangs up" do
+    let(:failure) { Errno::EIO }
+    let(:hung) do
+      kind = failure
+      Class.new(StringIO) do
+        attr_accessor :armed, :reached
+
+        def tty? = true
+
+        %i[print puts write flush].each do |name|
+          define_method(name) do |*args|
+            self.reached = reached.to_i + 1 if armed
+            raise kind if armed
+
+            super(*args)
+          end
+        end
+      end.new
+    end
+    let(:console) { instance_double(IO, tty?: true, raw!: nil, console_mode: :before, :console_mode= => nil) }
+    let(:coordinator) { instance_double(Lain::CLI::Shutdown, signal: nil) }
+    let(:tty) { described_class.new(channel:, output: hung, input: console) }
+
+    def open_countdown = tty.render_countdown(deadline: 100, options: { coordinator: })
+
+    before { allow(console).to receive(:read_nonblock).and_raise(IO::EAGAINWaitReadable) }
+
+    it "leaves a countdown window open at the hangup restored, with the channel closed" do
+      tty.run do
+        open_countdown
+        hung.armed = true
+      end
+
+      expect(console).to have_received(:console_mode=).with(:before)
+      expect(channel).to be_closed
+    end
+
+    it "restores the mode even when the terminal's ioctl fails with EIO" do
+      allow(console).to receive(:console_mode=).and_raise(Errno::EIO)
+
+      expect { tty.run { open_countdown } }.not_to raise_error
+      expect(console).to have_received(:console_mode=).with(:before)
+    end
+
+    it "drains the events pushed after the hangup and stops drawing" do
+      hung.armed = true
+      3.times { channel.push(tool_output) }
+
+      expect { tty.run { channel.close } }.not_to raise_error
+      expect(hung.reached).to eq(1)
+    end
+
+    it "draws no more once it is gone, at a prompt or while closing" do
+      hung.armed = true
+
+      expect { tty.compose("you> ") }.not_to raise_error
+      expect { tty.run { :noop } }.not_to raise_error
+      expect(hung.reached).to eq(1)
+    end
+
+    it "attempts to leave the alternate screen when the terminal is still there" do
+      tty.run { :noop }
+
+      expect(hung.string).to end_with(Lain::Frontend::TTY::ALTERNATE_SCREEN_OFF)
+    end
+
+    it "lets a pipe's EPIPE surface as it does without the wrapper" do
+      pipe = Class.new(StringIO) do
+        def tty? = false
+        def print(*) = raise(Errno::EPIPE)
+      end.new
+
+      piped = described_class.new(channel:, output: pipe, input:, alternate_screen: false)
+
+      expect { piped.run { channel.push(tool_output) } }.to raise_error(Errno::EPIPE)
+    end
+
+    it "keeps an inbox note written after the hangup from raising" do
+      hung.armed = true
+
+      expect { tty.render_arrival("which one?") }.not_to raise_error
+      expect(hung.reached).to eq(1)
+    end
+
+    context "when the erase of an open countdown fails for a full disk" do
+      let(:failure) { Errno::ENOSPC }
+
+      it "restores the mode and lets the failure surface" do
+        expect do
+          tty.run do
+            open_countdown
+            hung.armed = true
+          end
+        end.to raise_error(Errno::ENOSPC)
+        expect(console).to have_received(:console_mode=).with(:before)
+      end
+    end
+
+    describe "#run's ensure" do
+      it "runs every restoring step though one raises, and surfaces the first failure" do
+        calm = described_class.new(channel:, output:, input:)
+        countdown = calm.instance_variable_get(:@countdown)
+        allow(countdown).to receive(:stop).and_raise(Errno::ENOSPC)
+
+        expect { calm.run { :noop } }.to raise_error(Errno::ENOSPC)
+        expect(output.string).to end_with(Lain::Frontend::TTY::ALTERNATE_SCREEN_OFF)
+      end
+
+      it "runs the later steps past an Interrupt and lets it surface over an earlier failure" do
+        calm = described_class.new(channel:, output:, input:)
+        allow(calm.instance_variable_get(:@calls)).to receive(:clear).and_raise(Errno::ENOSPC)
+        allow(calm.instance_variable_get(:@countdown)).to receive(:stop).and_raise(Interrupt)
+        indicator = calm.instance_variable_get(:@indicator)
+        allow(indicator).to receive(:stop)
+
+        expect { calm.run { :noop } }.to raise_error(Interrupt)
+        expect(indicator).to have_received(:stop)
+        expect(output.string).to end_with(Lain::Frontend::TTY::ALTERNATE_SCREEN_OFF)
+      end
+    end
+  end
+
   # The prompt reads {Lain::StatusFeed}'s published `.lain/state.json` and
   # shows a warmth glyph -- a snapshot taken once, as the prompt is composed for
   # the line editor (interface-integration.md's fixed-prompt limitation), never
@@ -1300,10 +1422,10 @@ RSpec.describe Lain::Frontend::TTY do
   # The closing line is written as a read is being stopped, so a raise there
   # must not replace the stop; but a note that vanished in silence is how a
   # missing verdict line went unexplained, so the failure is said on the channel.
-  describe "#close_prompt on a terminal that refuses the write" do
+  describe "#close_prompt on a stream that refuses the write" do
     let(:refusing) do
       Class.new(StringIO) do
-        def write(*) = raise(Errno::EIO, "the terminal hung up")
+        def write(*) = raise(Errno::ENOSPC, "the stream refused the write")
         alias_method :print, :write
         alias_method :puts, :write
       end.new
@@ -1329,7 +1451,7 @@ RSpec.describe Lain::Frontend::TTY do
       read_stopped_under_the_prompt
 
       expect(channel.drain).to contain_exactly(
-        have_attributes(error_class: "Errno::EIO", message: a_string_including("the terminal hung up"))
+        have_attributes(error_class: "Errno::ENOSPC", message: a_string_including("the stream refused the write"))
       )
     end
 
@@ -1373,7 +1495,7 @@ RSpec.describe Lain::Frontend::TTY do
 
       plain.drop_prompt(dropping.new("[y/N] "))
 
-      expect(channel.drain).to contain_exactly(have_attributes(error_class: "Errno::EIO"))
+      expect(channel.drain).to contain_exactly(have_attributes(error_class: "Errno::ENOSPC"))
     end
   end
 

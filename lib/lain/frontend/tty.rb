@@ -125,14 +125,14 @@ module Lain
         @channel = channel
         @calls = LongCalls.new(after:) { |event| print_decorated(Decorators::ToolCalled.new(event, running: true)) }
         @alternate_screen = alternate_screen
-        @output = output
+        @output = HangupSafe.new(output)
         @pastel = pastel
         @theme = theme
         build_prompt_stack(prompt_renderer:, history_path:)
         build_writers(input:, clock:, tmux:, layers:)
         @wall_clock = wall_clock
         @warmth = Warmth.new(path: state_path, clock: wall_clock)
-        @inbox = inbox_on(output:, pastel:, wall_clock:)
+        @inbox = inbox_on(output: @output, pastel:, wall_clock:)
         # Built here, CLAIMED in #run: constructing a TTY must not rebind the
         # human's keys. Draws through {Countdown#draw}, the existing owner of
         # writing to the screen while the prompt is live.
@@ -165,14 +165,10 @@ module Lain
         yield self
       ensure
         @channel.close unless @channel.closed?
-        renderer&.join
-        # After the renderer joins (no concurrent writer left) and before the
-        # screen flips back: a block that raised mid-countdown must never
-        # leave the terminal raw (see Countdown's window lifecycle).
-        @calls.clear
-        @countdown.stop
-        @indicator.stop
-        exit_alternate_screen if @alternate_screen
+        # Each step runs though another raised, and the first failure is what
+        # surfaces: a wedged renderer must not leave the terminal raw.
+        settle(-> { renderer&.join }, -> { @calls.clear }, -> { @countdown.stop }, -> { @indicator.stop },
+               -> { exit_alternate_screen if @alternate_screen })
       end
 
       # The prompt as the line editor is handed it: {Warmth}'s cache glyph -- a
@@ -637,6 +633,18 @@ module Lain
         @output.print(ALTERNATE_SCREEN_ON)
         @output.print(::TTY::Cursor.clear_screen)
         @output.flush
+      end
+
+      # Exception, not StandardError: an Interrupt or a cancel landing in one step
+      # must not leave the terminal raw, and it outranks an ordinary failure.
+      def settle(*steps)
+        failures = steps.filter_map do |step|
+          step.call
+          nil
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          e
+        end
+        raise failures.find { |failure| !failure.is_a?(StandardError) } || failures.first unless failures.empty?
       end
 
       def exit_alternate_screen
@@ -1476,6 +1484,7 @@ module Lain
 
         def close_window
           erase_status_line
+        ensure
           @line = nil
           @window_open = false
           restore_mode
@@ -1497,8 +1506,12 @@ module Lain
           @input.raw!(intr: true)
         end
 
+        # EIO from the ioctl can only be the terminal's hangup; the mode is still attempted.
         def restore_mode
           @input.console_mode = @saved_mode unless @saved_mode.nil?
+        rescue Errno::EIO
+          nil
+        ensure
           @saved_mode = nil
         end
 
