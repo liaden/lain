@@ -150,6 +150,126 @@ RSpec.describe Lain::CLI::Signals do
     end
   end
 
+  # Process.kill on this process runs the trap before it returns, so a signal has arrived by the next line.
+  describe "a hangup with nothing routed" do
+    let(:signals) { described_class.new }
+    let(:other) { sink.class.new }
+
+    before { signals.install }
+    after { signals.uninstall }
+
+    def arrive(*names) = names.each { |name| Process.kill(name, Process.pid) }
+
+    # Every step of the method a trap can land between.
+    def each_step(method)
+      steps = 0
+      TracePoint.new(:line, :call, :c_call, :c_return, :return) do |point|
+        yield(steps += 1) if point.path.end_with?("lain/cli/signals.rb")
+      end.enable(target_thread: Thread.current, &method)
+      steps
+    end
+
+    it "is delivered once, to the next sink routed" do
+      arrive("HUP")
+      signals.route(described_class::NULL)
+      signals.route(sink)
+      signals.route(other)
+
+      expect([sink.received, other.received]).to eq([[:sigquit], []])
+    end
+
+    it "is delivered once even to a sink whose hearing of it routes elsewhere" do
+      hearer = sink
+      rerouting = other
+      hearer.define_singleton_method(:signal) { |name| super(name).tap { @reroute&.call } }
+      hearer.instance_variable_set(:@reroute, -> { signals.route(rerouting) })
+      arrive("HUP")
+      signals.route(hearer)
+
+      expect([hearer.received, rerouting.received]).to eq([[:sigquit], []])
+    end
+
+    it "is kept between asks too, once the sink has been taken away" do
+      signals.route(other)
+      signals.route(described_class::NULL)
+      arrive("HUP")
+      signals.route(sink)
+
+      expect([sink.received, other.received]).to eq([[:sigquit], []])
+    end
+
+    it "is kept as one hangup however many arrived" do
+      arrive("HUP", "HUP")
+      signals.route(sink)
+
+      expect(sink.received).to eq([:sigquit])
+    end
+
+    it "reaches the sink as the input its own map gives a hangup" do
+      signals.uninstall
+      mapped = described_class.new(map: { "HUP" => :sigterm }).install
+      arrive("HUP")
+      mapped.route(sink)
+
+      expect(sink.received).to eq([:sigterm])
+    ensure
+      mapped.uninstall
+    end
+
+    it "is the only signal kept: an INT, TERM or QUIT is dropped, since a human can press it again" do
+      arrive("INT", "TERM", "QUIT")
+      signals.signal(:sigquit)
+      signals.route(sink)
+
+      expect(sink.received).to be_empty
+    end
+
+    it "is not kept when a sink was routed to hear it" do
+      signals.route(sink)
+      arrive("HUP")
+      signals.route(other)
+
+      expect([sink.received, other.received]).to eq([[:sigquit], []])
+    end
+
+    it "is delivered exactly once, at whichever step of a route it arrives" do
+      heard = sink
+      steps = each_step(-> { signals.route(heard) }) { nil }
+      expect(steps).to be > 2
+
+      deliveries = (1..steps).map do |at|
+        signals.route(described_class::NULL)
+        heard.received.clear
+        each_step(-> { signals.route(heard) }) { |step| arrive("HUP") if step == at }
+        signals.route(described_class::NULL)
+        signals.route(other)
+        [heard.received.dup, other.received.slice!(0..)].flatten
+      end
+
+      expect(deliveries).to all(eq([:sigquit]))
+    end
+
+    it "is dropped by uninstall, so no later run's sink hears it" do
+      arrive("HUP")
+      signals.uninstall
+      signals.route(sink)
+
+      expect(sink.received).to be_empty
+    end
+
+    it "is dropped by the end of a guarding that raised" do
+      expect do
+        signals.guarding do
+          arrive("HUP")
+          raise "boom"
+        end
+      end.to raise_error("boom")
+      signals.route(sink)
+
+      expect(sink.received).to be_empty
+    end
+  end
+
   describe "the default sink" do
     it "drops signals silently when nothing is routed (between asks, no coordinator)" do
       signals = described_class.new.install
