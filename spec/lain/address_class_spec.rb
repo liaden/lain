@@ -13,7 +13,8 @@ RSpec.describe Lain::AddressClass do
       "224.0.0.1" => "multicast", "240.0.0.1" => "reserved", "255.255.255.255" => "reserved",
       "198.18.0.1" => "benchmarking",
       "::2" => "IPv4-compatible IPv6", "::ffff:0:0:1" => "IPv4-translated",
-      "64:ff9b::1" => "NAT64", "fec0::1" => "site-local", "2002::1" => "6to4",
+      "64:ff9b::1" => "NAT64", "64:ff9b:1::a9fe:a9fe" => "local NAT64", "64:ff9b:1:ffff::1" => "local NAT64",
+      "fec0::1" => "site-local", "2002::1" => "6to4",
       "192.0.2.1" => "documentation", "198.51.100.1" => "documentation", "203.0.113.1" => "documentation",
       "192.88.99.1" => "6to4 relay", "2001:db8::1" => "documentation",
       "ff00::1" => "multicast", "2001::1" => "Teredo", "100::1" => "discard"

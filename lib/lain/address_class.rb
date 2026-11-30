@@ -41,7 +41,7 @@ module Lain
         ["240.0.0.0/4", "reserved", :reserved],
         ["255.255.255.255", "broadcast", :reserved],
         ["198.18.0.0/15", "benchmarking", :reserved],
-        # The 4 IPv6 transition prefixes each embed a v4 address (measured: all 4 carry
+        # The 5 IPv6 transition prefixes each embed a v4 address (measured: 4 carry
         # 169.254.169.254), so each is one more spelling of a refused destination; 64:ff9b::/96 is the
         # NAT64 well-known prefix and reaches the metadata service on a NAT64 network. They go whole,
         # not only their blocked embeddings, since a model writing one as a literal is not making an
@@ -49,6 +49,7 @@ module Lain
         ["::/96", "IPv4-compatible IPv6", :reserved],
         ["::ffff:0:0:0/96", "IPv4-translated", :reserved],
         ["64:ff9b::/96", "NAT64", :reserved],
+        ["64:ff9b:1::/48", "local NAT64", :reserved],
         ["fec0::/10", "site-local", :private],
         ["2002::/16", "6to4", :reserved],
         # Reserved for examples, relays and tunnels, never a public host; Teredo embeds a v4 address.
