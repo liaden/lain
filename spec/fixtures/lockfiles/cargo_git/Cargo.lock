@@ -1,0 +1,6 @@
+version = 4
+
+[[package]]
+name = "forked"
+version = "0.1.0"
+source = "git+https://github.com/example/forked?rev=abc123#abc123"

@@ -1,0 +1,26 @@
+version = 4
+
+[[package]]
+name = "inner"
+version = "0.1.0"
+source = "sparse+https://crates.example.org/index/"
+
+[[package]]
+name = "odd"
+version = "0.1.0"
+source = "registry+https://user:pw@evil.example.net/index"
+
+[[package]]
+name = "ported"
+version = "0.1.0"
+source = "registry+https://ported.example.net:8443/index"
+
+[[package]]
+name = "literal"
+version = "0.1.0"
+source = "sparse+https://10.0.0.5/index/"
+
+[[package]]
+name = "local"
+version = "0.1.0"
+source = "sparse+https://registry.internal/index/"

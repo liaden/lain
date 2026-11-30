@@ -1,0 +1,17 @@
+GIT
+  remote: https://github.com/example/forked.git
+  revision: abc123
+  specs:
+    forked (0.1.0)
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    rake (13.0.0)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  forked!
+  rake
