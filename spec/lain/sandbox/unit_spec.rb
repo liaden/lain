@@ -47,7 +47,7 @@ RSpec.describe Lain::Sandbox::Unit do
   def parts(*given) = allow(Lain::Sandbox::Parts).to receive(:standard).and_return(given)
 
   it "holds the standard parts over itself, built once" do
-    expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Home)])
+    expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Home), an_instance_of(Lain::Sandbox::Toolchains)])
     expect(unit.parts).to equal(unit.parts)
   end
 

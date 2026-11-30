@@ -6,8 +6,9 @@ module Lain
     # earlier one's at the same path.
     module Parts
       # @param root [String] the checkout, absolute
+      # @param home [String] the user's home, which the sandbox hides
       # @return [Array<Part>]
-      def self.standard(root:, **) = [Home.new(root:)]
+      def self.standard(root:, home:, **) = [Home.new(root:), Toolchains.discover(env: ENV, root:, home:)]
     end
   end
 end
