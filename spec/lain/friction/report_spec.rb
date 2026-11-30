@@ -313,6 +313,63 @@ RSpec.describe Lain::Friction::Report do
       expect(rendered(first, grown)).to include("the render changed (compaction, recall or workspace) 1")
     end
 
+    it "points the knob at the render's sources when the render changed" do
+      line = rendered(first, grown).lines.grep(/\Acache_waste: at most/).first
+
+      expect(line).to include("compaction, recall and the workspace tail")
+      expect(line).not_to include("earlier messages edited", "PREFIX")
+    end
+
+    it "keeps the prefix-edit knob when the history was rewound" do
+      grown
+      line = rendered(grown, branch).lines.grep(/\Acache_waste: at most/).first
+
+      expect(line).to include("edits the prompt PREFIX mid-session")
+    end
+
+    describe "the knob over a mix of causes" do
+      let(:grown2) { grown.commit(role: :user, content: [{ "type" => "text", "text" => "4" }]) }
+      let(:branch2) { first.commit(role: :user, content: [{ "type" => "text", "text" => "5" }]) }
+      let(:waste_line) { rendered_chain(chain).lines.grep(/\Acache_waste: at most/).first }
+
+      def rendered_chain(anchors)
+        entries = anchors.each_with_index.flat_map do |anchor, index|
+          request = anchor ? sent("p#{index}", anchor) : unrecorded("p#{index}")
+          [request, turn_usage("claude-opus-4-8", create: 1_000)]
+        end
+        described_class.new(entries, store:).render
+      end
+
+      def unrecorded(digest)
+        { "type" => "request_sent", "digest" => "blake3:req", "prefix_digests" => [[0, digest]],
+          "prefix_chain_version" => Lain::Request::PREFIX_CHAIN_VERSION }
+      end
+
+      context "with 1 render_changed against 1 rewound" do
+        let(:chain) { [first, grown, branch] }
+
+        it "keeps the prefix-edit knob" do
+          expect(waste_line).to include("edits the prompt PREFIX mid-session")
+        end
+      end
+
+      context "with 2 render_changed against 1 rewound" do
+        let(:chain) { [first, grown, grown2, branch2] }
+
+        it "takes the render knob" do
+          expect(waste_line).to include("compaction, recall and the workspace tail")
+        end
+      end
+
+      context "with 2 render_changed against 1 rewound and 1 unknown" do
+        let(:chain) { [first, grown, grown2, branch2, nil] }
+
+        it "keeps the prefix-edit knob" do
+          expect(waste_line).to include("edits the prompt PREFIX mid-session")
+        end
+      end
+    end
+
     it "names the turn a rewind landed on" do
       grown
       expect(rendered(grown, branch)).to include("rewound to #{Lain::Canonical.abbreviate(first.head_digest)}, turn 1")

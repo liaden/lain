@@ -387,6 +387,33 @@ RSpec.describe Lain::CLI::Improve do
     end
   end
 
+  describe "a session whose rebills are mostly render_changed" do
+    def request_sent(prefix, anchor, system)
+      { "type" => "request_sent", "digest" => "blake3:req", "prefix_chain_version" => Lain::Request::PREFIX_CHAIN_VERSION,
+        "payload" => { "model" => "claude-opus-4-8", "tools" => [], "system" => system },
+        "prefix_digests" => [[0, prefix]], "stands_on" => anchor }
+    end
+
+    def usage
+      { "type" => "turn_usage", "digest" => "blake3:turn", "model" => "claude-opus-4-8",
+        "usage" => { "input_tokens" => 10, "output_tokens" => 10,
+                     "cache_creation_input_tokens" => 1_000, "cache_read_input_tokens" => 0 } }
+    end
+
+    def append_rebill(path)
+      digests = File.foreach(path).map { JSON.parse(_1) }.select { _1["type"] == "turn" }.map { _1["digest"] }
+      extra = [request_sent("a", digests.first, "s"), usage, request_sent("b", digests.last, "s"), usage]
+      File.write(path, "\n#{extra.map { JSON.generate(_1) }.join("\n")}", mode: "a")
+    end
+
+    it "carries the render_changed cause and its knob in the scaffold's friction section" do
+      append_rebill(session_path)
+
+      expect(dry.dry_report).to include("the render changed (compaction, recall or workspace) 1",
+                                        "compaction, recall and the workspace tail")
+    end
+  end
+
   # A release put real bytes on the record for THAT session's model. This pass
   # is a second reader, out of chat, with nobody at a surface to release
   # anything to it -- {CLI::ToolGuard::Unreleased}'s posture, applied to the

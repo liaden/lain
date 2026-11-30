@@ -242,11 +242,11 @@ them by name (`Ext::Timeline::CrossStore`) rather than answering the bottom.
 
 The render order is `Ext::Dag::RenderAncestry`; its Ruby module, `Dag::RenderAncestry`, went
 with the Ruby DAG. `.meet` is the deepest common ancestor along the first-parent walk, returned as a
-`Timeline`; `Timeline#diverge_at` is its head digest, which is all cache-break localization needs;
+`Timeline`; `Timeline#diverge_at` is its head digest, the event where 2 chains part;
 `.below?` is `Timeline#ancestor_of?`, which stays on the Timeline because a chain walk is the
 Timeline's own vocabulary. They stay render-only deliberately, so their answers do not move as
-causal edges land. Nothing in `lib/` calls `.meet` or `.diverge_at` yet: cache-break localization is
-specified here and not wired.
+causal edges land. `Friction::BreakCause` calls `ancestor_of?` and `diverge_at`, and
+`Grader::FrustrationRepair` calls `causal_meets`; `meet` and `dominator_meet` have specs and no caller.
 
 Dominance and causal ancestry are Rust types, and have been Rust-only since 2026-09-14, by ruling.
 `ext/lain/src/algebra.rs` names the 3 orders as zero-sized types. `RenderAncestry` and `Dominance`

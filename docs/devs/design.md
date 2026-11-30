@@ -83,7 +83,7 @@ with it. [`docs/devs/glossary.md`](glossary.md) defines the math and CS vocabula
 | Component | What it is | Why it exists |
 |---|---|---|
 | `Canonical` | Deterministic bytes, [BLAKE3](glossary.md#blake3) over a sorted-key serialization. | Event hashing and prompt-cache stability are the same problem. One function, 2 invariants. |
-| `Event` / `Store` / `Timeline` | A lossless [content-addressed](glossary.md#content-addressable-storage) [Merkle DAG](glossary.md#merkle-tree) of the conversation. | `fork` is O(1), `diverge_at` localizes a cache break, and usage aggregates over unique reachable digests instead of double-counting a shared prefix. |
+| `Event` / `Store` / `Timeline` | A lossless [content-addressed](glossary.md#content-addressable-storage) [Merkle DAG](glossary.md#merkle-tree) of the conversation. | `fork` is O(1), `diverge_at` names the event where 2 chains part, and usage aggregates over unique reachable digests instead of double-counting a shared prefix. |
 | `Request` / `Response` / `Usage` | Provider-neutral value objects. `Usage` is a property-tested commutative [monoid](glossary.md#monoid). | The [anti-corruption layer](glossary.md#anti-corruption-layer) that makes dry replay and cross-provider comparison honest. |
 | `Provider` / `Capability` | One HTTP round trip, no loop. `Anthropic` (default), `AnthropicReference` (SDK oracle), `Ollama`, `Mock`. | lain owns the loop, because the loop is the object of study. `Capability::Policy` resolves a combinator/provider mismatch loudly. |
 | `Context` / `Workspace` | A composable pipeline of message transformations. `#render` is pure. | Purity and cache-hit are the same constraint. `Workspace` is sent, never stored. |

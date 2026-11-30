@@ -314,8 +314,10 @@ Full treatment in [`docs/devs/architecture.md`](docs/devs/architecture.md).
 `Canonical` gives deterministic bytes, serving turn hashing *and* prompt-cache stability — one
 function, two invariants. `Ext::Event`/`Ext::Store`/`Ext::Timeline` form a lossless
 content-addressed Merkle DAG in Rust, built through `Dag::Factory`, so `fork` is O(1) and
-`diverge_at` localizes a cache break; the Ruby DAG was deleted on 2026-10-20. **There is no
-`Lain::Turn`**: it collapsed into `Lain::Ext::Event`, kind-tagged `:turn`, over a closed
+`Timeline#diverge_at` names the event where 2 chains part, which `Friction::BreakCause` uses to tell a
+rewind from a render change when a prefix breaks (the byte position of a break is `Bench::Rewrites`',
+over request digests); the Ruby DAG was deleted on 2026-10-20. **There is no `Lain::Turn`**: it
+collapsed into `Lain::Ext::Event`, kind-tagged `:turn`, over a closed
 `EventLog::Kinds::KINDS = %i[turn spawn message snapshot]`. `Context#render` is a **pure** function
 `(Timeline, Toolset, Workspace) → Request`; purity and cache-hit are the same constraint. Tool
 calls are `Effect`s interpreted by an `Effect::Handler`, with `Middleware` the Rack-idiom public

@@ -47,7 +47,9 @@ module Lain
         cache_rewrites: "high cache-rewrite count -- look at compaction scheduling knobs " \
                         "(Compaction::Scheduler, Context::Compact's byte threshold)",
         cache_waste: "look at what edits the prompt PREFIX mid-session -- a Workspace or reminder " \
-                     "block that changes every turn, or compaction firing while the cache was still warm"
+                     "block that changes every turn, or compaction firing while the cache was still warm",
+        cache_waste_render: "look at what changed the render while the history only grew -- compaction, " \
+                            "recall and the workspace tail"
       }.freeze
 
       # What each of the two cache lines MEASURED, said in the line itself.
@@ -252,6 +254,7 @@ module Lain
       def cache_waste_section
         @cache_waste_section ||= CacheWasteSection.new(CacheWaste.from_journal(@entries, store: @store),
                                                        knob: KNOBS.fetch(:cache_waste),
+                                                       render_knob: KNOBS.fetch(:cache_waste_render),
                                                        switch_note: MODEL_SWITCH_NOTE)
       end
 
@@ -276,10 +279,12 @@ module Lain
       class CacheWasteSection
         # @param waste [Friction::CacheWaste]
         # @param knob [String] the guidance this section proposes
+        # @param render_knob [String] the guidance when a changed render caused most of the breaks
         # @param switch_note [String] why a model switch is not charged
-        def initialize(waste, knob:, switch_note:)
+        def initialize(waste, knob:, render_knob:, switch_note:)
           @waste = waste
           @knob = knob
+          @render_knob = render_knob
           @switch_note = switch_note
         end
 
@@ -291,7 +296,7 @@ module Lain
         def signal_lines
           return [] unless @waste.rebilled_tokens.positive?
 
-          ["cache_waste: #{([rebilled] + context).join("; ")}: #{@knob}"]
+          ["cache_waste: #{([rebilled] + context).join("; ")}: #{knob}"]
         end
 
         # Explicit, not implied: a session whose cache held says so, rather than
@@ -306,6 +311,13 @@ module Lain
         end
 
         private
+
+        def knob = mostly_render_changed? ? @render_knob : @knob
+
+        def mostly_render_changed?
+          causes = @waste.causes
+          causes.fetch(:render_changed, 0) > causes.except(:render_changed).values.sum
+        end
 
         # A cacheless provider's "none" is not the same finding as a cache that
         # HELD, and the two rendered identically. The other half lives in the
