@@ -20,9 +20,11 @@ module Lain
     class Signals
       # OS signal name -> the {Shutdown} input symbol it maps to. INT and TERM
       # open a grace window (or promote a second time); QUIT skips the countdown
-      # and interrupts at once. HUP is a closed terminal and ends like TERM: left
-      # at its default it kills the process before any ensure closes the record.
-      MAP = { "INT" => :sigint, "TERM" => :sigterm, "HUP" => :sigterm, "QUIT" => :sigquit }.freeze
+      # and interrupts at once. HUP is a closed terminal and ends like QUIT:
+      # nobody is left to answer a countdown, and left at its default it kills
+      # the process before any ensure closes the record. A hangup, a Ctrl-\ and
+      # a second Ctrl-C therefore all end as the same `interrupted` record.
+      MAP = { "INT" => :sigint, "TERM" => :sigterm, "HUP" => :sigquit, "QUIT" => :sigquit }.freeze
 
       # The absent-coordinator sink: between asks there is no run to stop, so a
       # signal is dropped. {Sink::Null}'s idiom -- the same `#signal` duck with
@@ -46,8 +48,10 @@ module Lain
       end
 
       # @param sink [#signal] the current routing target; defaults to {NULL}
-      def initialize(sink: NULL)
+      # @param map [Hash{String => Symbol}] which input each trapped signal sends; {MAP} by default
+      def initialize(sink: NULL, map: MAP)
         @sink = sink
+        @map = map
         @previous = {}
       end
 
@@ -61,7 +65,7 @@ module Lain
       end
 
       # This object is itself a sink, which is how a producer that is not an OS
-      # trap reaches the same place the traps do: {Frontend::Intake} routes
+      # trap reaches the same place the traps do: `Frontend::Intake` routes
       # here once and never again, and every later {#route} redirects the rail
       # WITH the traps rather than beside them, so the two cannot drift.
       def signal(name)
@@ -69,7 +73,7 @@ module Lain
         self
       end
 
-      # The sink's other answer, asked by {Frontend::Intake} before it lifts
+      # The sink's other answer, asked by `Frontend::Intake` before it lifts
       # a `/stop` line off the rail as a signal: a line lifted while nothing is
       # routed would be dropped here and never seen again, which is worse than
       # any prompt's refusal of it. Read without a lock, like the sink itself,
@@ -80,7 +84,7 @@ module Lain
       # trap body reads @sink at delivery time, so a later {#route} redirects
       # already-installed traps without reinstalling.
       def install
-        MAP.each { |name, symbol| @previous[name] = Signal.trap(name) { @sink.signal(symbol) } }
+        @map.each { |name, symbol| @previous[name] = Signal.trap(name) { @sink.signal(symbol) } }
         self
       end
 

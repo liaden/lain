@@ -10,6 +10,7 @@ module SlowFiles
   THRESHOLD_SECONDS = 5
 
   PATHS = %w[
+    spec/e2e/chat_hangup_spec.rb
     spec/e2e/cockpit_approval_spec.rb
     spec/e2e/cockpit_question_spec.rb
     spec/e2e/first_prompt_spec.rb

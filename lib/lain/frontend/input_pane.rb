@@ -56,6 +56,10 @@ module Lain
       # at its own geometry.
       TICK = 0.1
 
+      # A hangup closes the pane's own terminal, so it ends the pane as TERM
+      # does rather than reaching the chat as the chat's own hangup would.
+      SIGNALS = CLI::Signals::MAP.merge("HUP" => :sigterm).freeze
+
       # The pane that has said nothing yet about what it is drawing.
       NOTHING_DRAWN = { "generation" => 0 }.freeze
 
@@ -119,7 +123,7 @@ module Lain
       #
       # @return [Integer] the process's exit status
       def run
-        CLI::Signals.new(sink: @relay).guarding do
+        CLI::Signals.new(sink: @relay, map: SIGNALS).guarding do
           Sync do |task|
             relaying = task.async { @reseat.watching(task) { @relay.each { |name| signal(task, name) } } }
             # The screen is claimed only once there is something to draw on it:

@@ -408,7 +408,7 @@ continue, is the finding.
 
 Round 20's E-3: SIGHUP (a closed terminal, a dropped ssh session) mid-spawn left no completion record, no
 `ending_not_recorded` and a lease never released, while SIGTERM was correct, because `Signals::MAP` trapped
-INT, TERM and QUIT and HUP took Ruby's default. HUP is now routed exactly as TERM. Drive both against one
+INT, TERM and QUIT and HUP took Ruby's default. HUP is now trapped, and ends like QUIT: a closed terminal has nobody to answer a countdown. Drive both against one
 recipe: start `lain chat` with a subagent spawn parked on a hanging provider (`inject_e.rb`'s hang mode, or
 a blackhole endpoint for the child), then `kill -HUP <pid>` in one run and `kill -TERM <pid>` in another.
 **PASS, identically for both:** the journal holds the spawn's completion (or an `ending_not_recorded`) and
@@ -416,7 +416,9 @@ then `session_closed`, and the spawn's lease is released (the journal holds an `
 **Catches E-3 returning:** the HUP run with a `:spawn` record and no completion, or a lease still held
 after the process is gone.
 
-HUP and TERM both open the 60 s countdown first; the ending lands at `grace_expired`, with the completion message and the kept lease journaled (round 26).
+TERM opens the 60 s countdown first and its ending lands at `grace_expired`. HUP opens no countdown: the run is interrupted at once and the ending lands at `interrupted`, within a few seconds. Both journal the completion message and the kept lease.
+
+A third run, with no `kill`: start `lain chat --input socket:<name>` on a terminal, send an ask a hanging provider holds, then close the terminal window (or `tmux kill-pane` on a pane running it). **PASS:** the chat is gone within 5 s, its `input-*-<name>.sock` is gone from `$XDG_RUNTIME_DIR/lain`, and the session file ends with `run_interrupted` (`reason: interrupted`) and then `session_closed`. **Catches:** a chat still listed by `ps` after 5 s, which is the 60 s window opening on a hangup. A HUP sent to a `lain input` pane alone ends only that pane; the chat stays up.
 
 ## 7 — The iteration ceiling
 

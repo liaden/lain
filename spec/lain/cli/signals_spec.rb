@@ -36,8 +36,8 @@ RSpec.describe Lain::CLI::Signals do
   end
 
   describe "the signal map" do
-    it "maps INT/TERM/HUP/QUIT to the coordinator inputs, INT/TERM/HUP graceful and QUIT immediate" do
-      expect(described_class::MAP).to eq("INT" => :sigint, "TERM" => :sigterm, "HUP" => :sigterm,
+    it "maps INT/TERM/HUP/QUIT to the coordinator inputs, INT/TERM graceful and HUP/QUIT immediate" do
+      expect(described_class::MAP).to eq("INT" => :sigint, "TERM" => :sigterm, "HUP" => :sigquit,
                                          "QUIT" => :sigquit)
     end
   end
@@ -51,7 +51,20 @@ RSpec.describe Lain::CLI::Signals do
       # keeps the example deterministic without a bare sleep.
       Timeout.timeout(2) { sleep(0.001) until sink.received.size == 4 }
 
-      expect(sink.received).to contain_exactly(:sigint, :sigterm, :sigterm, :sigquit)
+      expect(sink.received).to contain_exactly(:sigint, :sigterm, :sigquit, :sigquit)
+    ensure
+      signals.uninstall
+    end
+  end
+
+  describe "a map of its own" do
+    it "traps the signals the given map names, sending the input it gives each" do
+      signals = described_class.new(sink:, map: { "HUP" => :sigterm }).install
+
+      Process.kill("HUP", Process.pid)
+      Timeout.timeout(2) { sleep(0.001) until sink.received.size == 1 }
+
+      expect(sink.received).to eq([:sigterm])
     ensure
       signals.uninstall
     end
