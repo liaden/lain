@@ -420,6 +420,12 @@ module Lain
           # @return [Boolean] whether a surface offers the secrets answer
           def offers_secrets? = containment.able?
 
+          # A release goes into the run's ledger and outlasts the call, so a park that would make one cannot
+          # honor an answer meant for this call alone.
+          #
+          # @return [Boolean] whether a surface offers the once answer
+          def offers_once? = tool_call? && outstanding.none?
+
           # A machine's secrets answer is no person's choice, so it unmasks nothing.
           #
           # @return [Boolean] whether a human's approval chose to run the call with the project's masks lifted

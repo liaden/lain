@@ -283,7 +283,7 @@ module Lain
       # @return [Hash{Symbol => Boolean}] the answers beyond y, n and hold its prompt offers, as {.read} takes them
       def self.offered(pending)
         network = pending.offers_network?
-        { network:, secrets: network && pending.offers_secrets?, scope: pending.tool_call? }
+        { network:, secrets: network && pending.offers_secrets?, scope: pending.offers_once? }
       end
 
       # A line a surface did not understand, as it may be said back: a credential shape is withheld and anything

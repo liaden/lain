@@ -567,6 +567,18 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect(sent).to be_once
     end
 
+    it "refuses y once on a park that would release a file's secrets, naming what it takes, and leaves it parked" do
+      regions = Lain::Sensitivity::Regions.detect("API_KEY=sk-ant-api03-QZ9vK2mR7xT4wL8nB3jH6yD1sA5fG0pE\n")
+      held = Lain::Approval::Parked::Queue::Outstanding.new(path: "/repo/.env", regions:)
+      result = gated(outstanding: held) do |queue|
+        { refused: view.decide(1, "y once", generation:), parked: queue.first.decided? }
+      end[:outcome]
+
+      expect(result[:refused]).not_to be_decided
+      expect(result[:refused].report).to include('"y once"', "y, n or hold").and(satisfy { !_1.include?("y, y once") })
+      expect(result[:parked]).to be(false)
+    end
+
     it "refuses a mode word as an unreadable reply, applying nothing and leaving the call parked" do
       result = gated(await: true) { |_queue| view.decide(1, "mode auto", generation:) }
 

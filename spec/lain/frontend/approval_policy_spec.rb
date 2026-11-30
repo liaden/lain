@@ -1250,6 +1250,50 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       expect(seen.to_s).not_to include("once")
     end
 
+    describe "on a park that would release a file's secrets" do
+      let(:release) do
+        regions = Lain::Sensitivity::Regions.detect("API_KEY=sk-ant-api03-QZ9vK2mR7xT4wL8nB3jH6yD1sA5fG0pE\n")
+        Lain::Approval::Parked::Queue::Outstanding.new(path: "/srv/creds.txt", regions:)
+      end
+
+      def parked(outstanding)
+        queue = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new))
+        Sync do |task|
+          task.async { queue.adjudicate(effect, nil, outstanding:) }
+          yield queue.dequeue
+        ensure
+          task.stop
+        end
+      end
+
+      it "neither offers nor takes y once, and refuses it in the words it takes" do
+        said = []
+        seen = nil
+        parked(release) do |held|
+          seen = drawn(held)
+          seen.refused { |note| said << note }
+        end
+
+        expect([seen.takes?("y once"), said]).to eq([false, ["this prompt takes y or n"]])
+        expect(seen.to_s).to end_with("[y/N] ").and(satisfy { !_1.include?("once") })
+      end
+
+      it "reads y once as unrecognised, never as a plain y, and still reads y" do
+        parked(release) do |held|
+          offered = described_class.offered(held)
+
+          expect([described_class.read("y once", **offered), described_class.read("y", **offered)])
+            .to match([an_instance_of(Lain::Approval::Reply::Unrecognised), have_attributes(approved?: true)])
+        end
+      end
+
+      it "still offers y once on an ordinary park of the same queue" do
+        parked(Lain::Approval::Parked::Queue::Outstanding::NONE) do |held|
+          expect(drawn(held).to_s).to end_with("[y/y once/N] ")
+        end
+      end
+    end
+
     it "offers once beside network and secrets on a call that reads secrets" do
       secret = Lain::Approval::Parked::Queue::Pending.new(
         effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
@@ -1499,7 +1543,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
         rendering = rendered(disclosing(path: forged))
 
         expect(rendering)
-          .to end_with("approve bash(#{effect.input.inspect})? y runs it unconfined, with network [y/y once/N] ")
+          .to end_with("approve bash(#{effect.input.inspect})? y runs it unconfined, with network [y/N] ")
         expect(rendering.rindex("? y runs")).to be > rendering.index(forged.inspect)
       end
     end

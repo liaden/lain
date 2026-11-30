@@ -2138,6 +2138,19 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
     end
 
+    it "cannot honor once on a release, since the release outlasts the call, but can on an ordinary park" do
+      offers = lambda do |held|
+        Sync do |task|
+          run = task.async { queue.adjudicate(tool_call, nil, outstanding: held) }
+          queue.first.offers_once?
+        ensure
+          run&.stop
+        end
+      end
+
+      expect([offers.call(outstanding), offers.call(described_class::Outstanding::NONE)]).to eq([false, true])
+    end
+
     it "discloses nothing by default, which is every ordinary gated call" do
       Sync do |task|
         run = task.async { queue.call(tool_call, nil) }

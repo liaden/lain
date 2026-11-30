@@ -672,7 +672,7 @@ RSpec.describe Lain::CLI::Conductor do
       asked = Lain::Frontend::ApprovalPolicy::Asked.new(
         Lain::Frontend::ApprovalPolicy.tail(scope: true),
         instance_double(Lain::Approval::Parked::Queue::Pending,
-                        drawn: nil, decided?: false, offers_network?: false, tool_call?: true)
+                        drawn: nil, decided?: false, offers_network?: false, offers_once?: true)
       )
 
       Sync { conductor.read_reply(asked) }
