@@ -58,8 +58,8 @@ class RecordingApprovalList
 
   attr_reader :gestures
 
-  def decide(line, verdict, generation:)
-    @gestures << [line, verdict, generation]
+  def decide(line, verdict, generation:, opened: false)
+    @gestures << [line, verdict, generation, opened || nil].compact
     Answer.new(@landed, @report)
   end
 end
@@ -2895,6 +2895,16 @@ RSpec.describe Lain::CLI::HumanReplies do
 
       expect(approvals.gestures).to eq([[2, "deny", 7]])
       expect(editor.refusals).to be_empty
+    end
+
+    it "tells the view the row was just opened when the editor says so" do
+      approvals = RecordingApprovalList.new
+      replies.bind_editor(editor, approvals:)
+      editor.push(["approval", [2, "y", 7, true]])
+
+      with_surfaces { approvals.gestures.any? }
+
+      expect(approvals.gestures).to eq([[2, "y", 7, true]])
     end
 
     it "tells the editor, in the editor, when the call on that row was already answered" do

@@ -255,6 +255,268 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
       end
     end
 
+    # A row too long for one line folds, and at rest only the first call's fold is open: an answer on a
+    # closed row would approve a command its human never saw, and a misclick is all that takes.
+    describe "a row that is closed" do
+      let(:long) { { "command" => "echo #{"x" * 300}" } }
+      let(:release) do
+        regions = Lain::Sensitivity::Regions.detect("API_KEY=sk-ant-api03-QZ9vK2mR7xT4wL8nB3jH6yD1sA5fG0pE\n")
+        Lain::Approval::Parked::Queue::Outstanding.new(path: "/repo/.env", regions:)
+      end
+
+      def listed(frontend, **options, &block)
+        with_parked_approval(frontend, input: long, grace: 1.5, **options) do
+          wait_until_editor { buffer_lines("lain://approval").join.include?("xxxx") }
+          expect(approval_state.fetch("rows")).to be > 1
+          yield
+        end
+      end
+
+      def close_row
+        inspector.exec_lua(<<~LUA, [])
+          vim.cmd("buffer lain://approval")
+          vim.api.nvim_win_set_cursor(0, { 1, 0 })
+          vim.cmd("silent! normal! zc")
+        LUA
+      end
+
+      def row_closed?
+        inspector.exec_lua("return vim.fn.foldclosed(1) ~= -1", [])
+      end
+
+      def refusal_shown(text) = wait_until_editor { message_history.include?(text) }
+
+      it "is open at rest on the first call, so y answers it as it always did" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          settled = listed(frontend) do
+            inspector.exec_lua('vim.cmd("buffer lain://approval")', [])
+            expect(row_closed?).to be(false)
+            press("lain://approval", "y", cursor: [1, 0])
+          end
+
+          expect(settled).to be(true)
+        end
+      end
+
+      %w[y n].each do |key|
+        it "sends nothing on #{key} and says <CR> opens it, leaving the call parked" do
+          frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+          frontend.run do
+            settled = listed(frontend) do
+              close_row
+              press("lain://approval", key, cursor: [1, 0])
+              refusal_shown("<CR>")
+            end
+
+            expect(settled).to eq(:unsettled)
+            expect(decisions.map { _1["surface"] }).not_to include("nvim")
+          end
+        end
+      end
+
+      ["hold later", "y once", "y, fine", "n no"].each do |words|
+        it "sends nothing on :LainAnswer #{words}" do
+          frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+          frontend.run do
+            settled = listed(frontend) do
+              close_row
+              inspector.command("LainAnswer #{words}")
+              refusal_shown("<CR>")
+            end
+
+            expect(settled).to eq(:unsettled)
+            expect(decisions.map { _1["surface"] }).not_to include("nvim")
+          end
+        end
+      end
+
+      it "is opened by <CR>, after which y approves it" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          settled = listed(frontend) do
+            close_row
+            press("lain://approval", "<CR>", cursor: [1, 0])
+            expect(row_closed?).to be(false)
+            press("lain://approval", "y", cursor: [1, 0])
+          end
+
+          expect(settled).to be(true)
+          expect(decisions.last).to include("verdict" => "approve", "surface" => "nvim")
+        end
+      end
+
+      it "names zo when <CR> is not free in the buffer, and leaves za as vim's" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          settled = listed(frontend) do
+            inspector.exec_lua(<<~LUA, [])
+              vim.keymap.set("n", "<CR>", "<Nop>", { buffer = vim.fn.bufnr("lain://approval") })
+            LUA
+            close_row
+            press("lain://approval", "y", cursor: [1, 0])
+            refusal_shown("zo")
+            expect(inspector.exec_lua('return vim.fn.maparg("za", "n", false, true).buffer', [])).to be_nil.or eq(0)
+          end
+
+          expect(settled).to eq(:unsettled)
+        end
+      end
+
+      it "is opened and approved in one step by Y, leaving it open on the screen" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          settled = listed(frontend) do
+            close_row
+            press("lain://approval", "Y", cursor: [1, 0])
+          end
+
+          expect(settled).to be(true)
+          expect(row_closed?).to be(false)
+          expect(decisions.last).to include("verdict" => "approve", "surface" => "nvim")
+        end
+      end
+
+      it "is refused by Y where a release is outstanding, open by then, naming the key, and stays parked" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+        held = release
+        asking = ->(queue, effect) { queue.adjudicate(effect, nil, outstanding: held).approved? }
+
+        frontend.run do
+          settled = listed(frontend, ask: asking) do
+            close_row
+            press("lain://approval", "Y", cursor: [1, 0])
+            refusal_shown("release outstanding: read the open row, then y")
+            expect(row_closed?).to be(false)
+          end
+
+          expect(settled).to eq(:unsettled)
+        end
+      end
+
+      it "is answered by Y as by y on an open row even where a release is outstanding" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+        held = release
+        asking = ->(queue, effect) { queue.adjudicate(effect, nil, outstanding: held).approved? }
+
+        frontend.run do
+          settled = listed(frontend, ask: asking) { press("lain://approval", "Y", cursor: [1, 0]) }
+
+          expect(settled).to be(true)
+        end
+      end
+
+      it "is answered by y when its fold is closed over one line, which hides nothing" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          seen = inspector.exec_lua(<<~LUA, [])
+            _G.__lain.set_approval({ "agent bash pwd", "", "-- footer" }, 99, 1, { "pwd" }, { 1 })
+            vim.cmd("buffer lain://approval")
+            vim.api.nvim_win_set_cursor(0, { 1, 0 })
+            vim.cmd("silent! normal! zc")
+            local closed = vim.fn.foldclosed(1)
+            local sent
+            local rpc = vim.rpcrequest
+            vim.rpcrequest = function(_, _, _, args) sent = args end
+            vim.api.nvim_feedkeys("y", "x", false)
+            vim.rpcrequest = rpc
+            return { closed = closed, sent = sent }
+          LUA
+
+          expect(seen).to eq("closed" => 1, "sent" => [1, "y", 99])
+        end
+      end
+
+      it "keeps an open row open on <CR>, which opens and never toggles" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          listed(frontend) do
+            press("lain://approval", "<CR>", cursor: [1, 0])
+
+            expect(row_closed?).to be(false)
+          end
+        end
+      end
+
+      it "flashes the refusal on the rail and never through vim.notify" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          listed(frontend) do
+            close_row
+            inspector.exec_lua("_G.__notified = 0; vim.notify = function() _G.__notified = _G.__notified + 1 end", [])
+            press("lain://approval", "y", cursor: [1, 0])
+            refusal_shown("lain: row is closed")
+
+            expect(inspector.exec_lua("return _G.__notified", [])).to eq(0)
+          end
+        end
+      end
+
+      it "is answered by Y as by y when the row is already open" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          settled = listed(frontend) { press("lain://approval", "Y", cursor: [1, 0]) }
+
+          expect(settled).to be(true)
+        end
+      end
+
+      it "sends the generation it was read at when the list moves between Y's open and its answer" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          listed(frontend) do
+            close_row
+            sent = inspector.exec_lua(<<~LUA, [])
+              local buf = vim.fn.bufnr("lain://approval")
+              local read = vim.b[buf].lain_view_generation
+              local sent, order = nil, {}
+              local cmd, rpc = vim.cmd, vim.rpcrequest
+              vim.cmd = function(arg)
+                if arg == "redraw" then
+                  order[#order + 1] = "redraw"
+                  vim.b[buf].lain_view_generation = read + 1
+                end
+                return cmd(arg)
+              end
+              vim.rpcrequest = function(_, _, _, args) order[#order + 1] = "send"; sent = args end
+              vim.api.nvim_win_set_cursor(0, { 1, 0 })
+              vim.api.nvim_feedkeys("Y", "x", false)
+              vim.cmd, vim.rpcrequest = cmd, rpc
+              return { sent = sent, read = read, order = order }
+            LUA
+
+            expect(sent.fetch("sent")).to eq([1, "y", sent.fetch("read"), true])
+            expect(sent.fetch("order")).to eq(%w[redraw send])
+          end
+        end
+      end
+
+      it "answers nothing on the footer, whatever it is pressed" do
+        frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+
+        frontend.run do
+          settled = listed(frontend) do
+            footer = buffer_lines("lain://approval").size
+            %w[y n Y].each { press("lain://approval", _1, cursor: [footer, 0]) }
+          end
+
+          expect(settled).to eq(:unsettled)
+          expect(decisions.map { _1["surface"] }).not_to include("nvim")
+        end
+      end
+    end
+
     it "draws the list as a read-only lain view, stamped with the rendering and its row count" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 

@@ -1153,8 +1153,8 @@ module Lain
         # is acked to this rail rather than answered on the RPC thread the way a
         # question's `:w` is.
         def answer_approval(args)
-          line, verdict, generation = args
-          gestured(@approvals.call.decide(line, verdict, generation:), &:decided?)
+          line, verdict, generation, opened = args
+          gestured(@approvals.call.decide(line, verdict, generation:, opened: opened == true), &:decided?)
         end
 
         # The inbox's `<CR>`/`r` gesture. The LINE is all the editor can send,

@@ -16,6 +16,7 @@
 -- pays for.
 local lain_approval = {
   NAME = "lain://approval",
+  OPEN_DESC = "lain: open the row under the cursor",
 
   -- The key and the line it sends, both of them `:LainAnswer`. An ARRAY rather
   -- than a map, so the keymaps below run in one fixed order.
@@ -31,6 +32,13 @@ local lain_approval = {
   -- one nomodifiable, transient buffer -- the cheapest pair available, since
   -- every useful alternative (`a`, `d`, `x`) is an operator whose absence a
   -- human WOULD feel.
+  --
+  -- AN ANSWER NEEDS AN OPEN ROW. A closed row shows a digest cut at
+  -- ApprovalView::WIDTH, and a `y` on it would release a command its human has
+  -- not read, from a keypress a misclick can make. So every answer here, `y` and
+  -- `n` and `:LainAnswer` with any word, is refused on a closed row, and an
+  -- explicit key opens it. `Y` is the one-step form: it opens the row and
+  -- approves, and Ruby refuses it where a release is outstanding.
   KEYS = {
     { key = "y", line = "y", desc = "approve" },
     { key = "n", line = "n", desc = "deny" },
@@ -191,6 +199,47 @@ function _G.__lain.set_approval(lines, gen, rows, calls, call_index)
   announce_render(lain_approval.NAME, buf)
 end
 
+-- A row is closed when a fold over it is shut AND hides more than itself: a
+-- one-line row has no body to hide, so it is open however 'foldminlines' lets
+-- it close. Judged from the fold under the cursor at the moment of the key,
+-- never from what Ruby drew.
+local function row_closed(line)
+  local first = vim.fn.foldclosed(line)
+  return first ~= -1 and vim.fn.foldclosedend(line) > first
+end
+
+-- `<CR>` where nothing but this module's own mapping is on it in this buffer,
+-- `zo` (vim's own) where something else is. `za` is left as vim's either way.
+-- Read at the keypress, so a mapping the human adds later is the one it names.
+local function open_key()
+  local mapped = vim.fn.maparg("<CR>", "n", false, true)
+  local ours = mapped.desc == lain_approval.OPEN_DESC
+  return (next(mapped) ~= nil and not ours) and "zo" or "<CR>"
+end
+
+-- The cursor's row, or nothing: a refusal outside this buffer, silence on a line
+-- that holds no call.
+local function answerable_row()
+  local buf = vim.api.nvim_get_current_buf()
+  if vim.api.nvim_buf_get_name(buf) ~= lain_approval.NAME then
+    -- ON THE RAIL, NOT ON `vim.notify`: a plain notify blocks at roughly
+    -- `#sentence + 12 > columns`, the hit-enter prompt an answer must never sit
+    -- behind. The rail prepends the `lain: ` this string therefore does not.
+    --
+    -- `spec/refusal_delivery_discipline_spec.rb` does NOT reach this line: it
+    -- bounds itself to what is written inside a `define(...)` call, and this is
+    -- one call further down, in the helper `:LainAnswer` calls. A reviewer is the
+    -- only thing that catches the next refusal placed in a helper.
+    _G.__lain.review_refused(":LainAnswer needs the cursor on a call in " .. lain_approval.NAME)
+    return nil
+  end
+  local line = vim.api.nvim_win_get_cursor(0)[1]
+  if line <= (vim.b[buf].lain_approval_rows or 0) then
+    return buf, line
+  end
+  return nil
+end
+
 -- The cursor-on-a-row ANSWER gesture, :LainReviewMark's shape: the same buffer
 -- guard for the same reason (`define` makes every :Lain* command GLOBAL and this
 -- one reads the CURRENT window's cursor), the LINE and the buffer's STAMP riding
@@ -213,23 +262,36 @@ end
 -- The words are the line a terminal prompt takes, sent as given: Ruby reads
 -- them with the one parser the prompt reads with, so a note rides inside them.
 local function submit_approval(verdict)
-  local buf = vim.api.nvim_get_current_buf()
-  if vim.api.nvim_buf_get_name(buf) ~= lain_approval.NAME then
-    -- ON THE RAIL, NOT ON `vim.notify`: a plain notify blocks at roughly
-    -- `#sentence + 12 > columns`, the hit-enter prompt an answer must never sit
-    -- behind. The rail prepends the `lain: ` this string therefore does not.
-    --
-    -- `spec/refusal_delivery_discipline_spec.rb` does NOT reach this line: it
-    -- bounds itself to what is written inside a `define(...)` call, and this is
-    -- one call further down, in the helper `:LainAnswer` calls. A reviewer is the
-    -- only thing that catches the next refusal placed in a helper.
-    _G.__lain.review_refused(":LainAnswer needs the cursor on a call in " .. lain_approval.NAME)
+  local buf, line = answerable_row()
+  if buf == nil then
     return
   end
-  local line = vim.api.nvim_win_get_cursor(0)[1]
-  if line <= (vim.b[buf].lain_approval_rows or 0) then
-    vim.rpcrequest(chan, "lain_command", "approval", { line, verdict, vim.b[buf].lain_view_generation })
+  if row_closed(line) then
+    _G.__lain.review_refused("row is closed: " .. open_key() .. " opens it, then answer")
+    return
   end
+  vim.rpcrequest(chan, "lain_command", "approval", { line, verdict, vim.b[buf].lain_view_generation })
+end
+
+-- `Y`: open the row and approve it in one step. The generation is read BEFORE
+-- the open, so a list that moves between the open and the answer is answered
+-- against the rendering the human aimed at, as `y` is. The redraw is what puts
+-- the open row on the screen before the answer can resolve the call. That it
+-- opened the row rides along so Ruby can refuse a release the human has not
+-- had a chance to read.
+function lain_approval.approve_opening()
+  local buf, line = answerable_row()
+  if buf == nil then
+    return
+  end
+  local generation = vim.b[buf].lain_view_generation
+  local opened
+  if row_closed(line) then
+    vim.cmd("silent! normal! zo")
+    vim.cmd("redraw")
+    opened = true
+  end
+  vim.rpcrequest(chan, "lain_command", "approval", { line, "y", generation, opened })
 end
 
 -- ONE COMMAND, whose words are the ones the terminal prompt takes (`y`, `y once`,
@@ -262,6 +324,12 @@ vim.api.nvim_create_autocmd("BufEnter", {
     for _, answer in ipairs(lain_approval.KEYS) do
       vim.keymap.set("n", answer.key, "<Cmd>LainAnswer " .. answer.line .. "<CR>",
         { buffer = ev.buf, desc = "lain: " .. answer.desc .. " the call under the cursor" })
+    end
+    vim.keymap.set("n", "Y", lain_approval.approve_opening,
+      { buffer = ev.buf, desc = "lain: open the row and approve it" })
+    if open_key() == "<CR>" then
+      vim.keymap.set("n", "<CR>", "<Cmd>silent! normal! zo<CR>",
+        { buffer = ev.buf, desc = lain_approval.OPEN_DESC })
     end
   end,
 })

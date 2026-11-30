@@ -204,6 +204,7 @@ module Lain
         UNSHOWN = "#{BUFFER} has re-rendered since rendering %<generation>s -- press again".freeze
         NO_ROW = "no parked approval on #{BUFFER} line %s".freeze
         UNKNOWN = "%<given>s is not a verdict -- %<words>s; still parked"
+        UNREAD = "release outstanding: read the open row, then y"
         SETTLED = "%<surface>s %<decision>s #{BUFFER} line %<line>s first, and that stands".freeze
 
         # @param rpc [#set_approval] the editor's render inlet ({RpcThread}):
@@ -304,15 +305,13 @@ module Lain
         #   human's key sent it, optionally followed by the human's note or reason
         # @param generation [Integer] the stamp on the buffer they are looking
         #   at (b:lain_view_generation)
+        # @param opened [Boolean] whether `Y` just opened a closed row, so the
+        #   human had no chance to read what the row would release
         # @return [Decided]
-        def decide(line, verdict, generation:)
+        def decide(line, verdict, generation:, opened: false)
           resolved = @renderings.at(line, generation:)
-          # It does not guess: the list has moved since that rendering was
-          # drawn, so this line could name two different calls and both values
-          # are legal. "Press again" is the whole of what the human has to do --
-          # the rows under their cursor now are a rendering this view holds.
-          return undecided(format(UNSHOWN, generation: generation.inspect)) if resolved.unshown?
-          return undecided(format(NO_ROW, line.inspect)) unless resolved.owned?
+          refusal = unanswerable(resolved, line, generation, opened)
+          return refusal if refusal
 
           answer = Frontend::ApprovalPolicy.read(verdict.to_s.strip, **Frontend::ApprovalPolicy.offered(resolved.owner))
           return undecided(unknown(verdict, resolved.owner)) if answer.is_a?(Approval::Reply::Unrecognised)
@@ -321,6 +320,20 @@ module Lain
         end
 
         private
+
+        # @return [Decided, nil] why the keypress decides nothing, or nothing when it may go on
+        def unanswerable(resolved, line, generation, opened)
+          # It does not guess: the list has moved since that rendering was
+          # drawn, so this line could name two different calls and both values
+          # are legal. "Press again" is the whole of what the human has to do --
+          # the rows under their cursor now are a rendering this view holds.
+          return undecided(format(UNSHOWN, generation: generation.inspect)) if resolved.unshown?
+          return undecided(format(NO_ROW, line.inspect)) unless resolved.owned?
+
+          # A `Y` that opened the row is a shortcut past the reading, which a release of secrets must not
+          # take; the row stays open and parked.
+          undecided(UNREAD) if opened && resolved.owner.outstanding.any?
+        end
 
         def settled(pending, answer, line)
           return lost(pending, line) unless pending.decide(answer, surface: SURFACE, authority: :human)

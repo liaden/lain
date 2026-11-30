@@ -757,9 +757,20 @@ would unmask and the ports a build tool may reach:
     -- answers: y, y once, n [note], hold [note]  (:LainAnswer <answer>)
 
     y                       Answer `:LainAnswer y` for the call your cursor is
-                            on.
+                            on. Refused on a closed row.
 
-    n                       Answer `:LainAnswer n`.
+    n                       Answer `:LainAnswer n`. Refused on a closed row.
+
+    <CR>                    Open the closed row under the cursor, so it can be
+                            read and then answered. Where something else is
+                            mapped to <CR> in the buffer, lain maps nothing and
+                            the refusal names `zo` instead. `za` is vim's own.
+
+    Y                       Open a closed row and approve it in one step. Where
+                            the park would release a file's secrets it opens
+                            the row, refuses and says to read it, so the release
+                            is read before `y`. On an open row it is `y`. It
+                            replaces vim's own `Y` in this buffer.
 
     :LainAnswer {words}     Answer the call under the cursor with the words a
                             terminal prompt takes, sent as given: `y`, `y once`,
@@ -771,8 +782,15 @@ would unmask and the ports a build tool may reach:
                             lain does not read leaves the call parked and says
                             what it takes.
 
-Both keys are buffer-local to `lain://approval`, so vim's own `y` and `n` are
-untouched everywhere else, and `:LainAnswer` is an ordinary global command
+A closed row shows a digest, and an answer on one would release a command
+you have not read, so `y`, `n` and `:LainAnswer` with any word send nothing
+from a closed row and say which key opens it. The first call, the one the
+clock is running on, is open at rest, and a row of one line has nothing to
+open. Whether a row is closed is read from the fold under your cursor at the
+moment of the key.
+
+The keys are buffer-local to `lain://approval`, so vim's own `y`, `n`, `Y` and
+<CR> are untouched everywhere else, and `:LainAnswer` is an ordinary global command
 reading the CURRENT window's cursor -- so it refuses outside this buffer rather
 than answering whatever sits on that line somewhere else. On a line that is not
 a row (the footer, or the empty state) it does nothing at all.

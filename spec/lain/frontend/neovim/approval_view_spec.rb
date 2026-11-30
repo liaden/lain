@@ -579,6 +579,38 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect(result[:parked]).to be(false)
     end
 
+    describe "a y that opened the row it answers" do
+      let(:held) do
+        regions = Lain::Sensitivity::Regions.detect("API_KEY=sk-ant-api03-QZ9vK2mR7xT4wL8nB3jH6yD1sA5fG0pE\n")
+        Lain::Approval::Parked::Queue::Outstanding.new(path: "/repo/.env", regions:)
+      end
+
+      it "is refused where a release is outstanding, and leaves it parked" do
+        result = gated(outstanding: held) do |queue|
+          { refused: view.decide(1, "y", generation:, opened: true), parked: !queue.first.decided? }
+        end[:outcome]
+
+        expect(result[:refused]).not_to be_decided
+        expect(result[:refused].report).to include("release", "open row")
+        expect(result[:refused].report.bytesize + "lain: ".bytesize).to be <= 80
+        expect(result[:parked]).to be(true)
+      end
+
+      it "approves where nothing is outstanding" do
+        result = gated(await: true) { |_queue| view.decide(1, "y", generation:, opened: true) }
+
+        expect([result[:outcome]].map(&:decided?)).to eq([true])
+        expect(result[:verdicts]).to eq([true])
+      end
+
+      it "leaves a y that opened nothing as it was, even where a release is outstanding" do
+        result = gated(outstanding: held, await: true) { |_queue| view.decide(1, "y", generation:) }
+
+        expect(result[:outcome]).to be_decided
+        expect(result[:verdicts]).to eq([true])
+      end
+    end
+
     it "refuses a mode word as an unreadable reply, applying nothing and leaving the call parked" do
       result = gated(await: true) { |_queue| view.decide(1, "mode auto", generation:) }
 
