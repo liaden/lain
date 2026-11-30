@@ -258,6 +258,95 @@ RSpec.describe Lain::Isolation::HostBox do
       lease&.release(discard: true)
     end
 
+    describe "another mount of the home's files" do
+      let(:out) { FileUtils.mkdir_p(File.join(@dir, "out")).first }
+      let(:app) { FileUtils.mkdir_p(File.join(@dir, "app")).first }
+
+      before { stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", %w[/nowhere]) }
+
+      def mountinfo(*rows)
+        lines = [[31, 2, "8:2", "/", "/"], [210, 31, "259:1", "/me", home], *rows]
+        Lain::Sandbox::Mountinfo.new(lines.map { |row| "#{row.join(" ")} rw - ext4 /dev/disk rw\n" }.join)
+      end
+
+      def reading(mounts) = allow(Lain::Sandbox::Mountinfo).to receive(:read).and_return(mounts)
+
+      def detected
+        answer, = runner(userns: true)
+        described_class.detect(env: { "HOME" => home, "PATH" => bin_dir_with_bwrap(@dir) }, runner: answer)
+      end
+
+      def emptied?(argv, path) = argv.each_cons(2).include?(["--tmpfs", path])
+
+      it "is emptied, whole or in part, before anything is bound" do
+        part = FileUtils.mkdir_p(File.join(@dir, "part")).first
+        reading(mountinfo([61, 31, "259:1", "/me", out], [62, 31, "259:1", "/me/dev", part]))
+        argv = detected.wrap(%w[true], cwd: app, env: {}).argv
+
+        expect([out, part].map { emptied?(argv, _1) }).to eq([true, true])
+        expect(argv.index(out)).to be < argv.index("--bind")
+      end
+
+      it "leaves the checkout bound over it" do
+        inner = FileUtils.mkdir_p(File.join(out, "app")).first
+        reading(mountinfo([61, 31, "259:1", "/me", out]))
+        argv = detected.wrap(%w[true], cwd: inner, env: {}).argv
+
+        expect(argv.index(out)).to be < argv.each_cons(3).find_index(["--bind", inner, inner])
+      end
+
+      it "is read once for a box, however many commands it wraps, and not for a run with no box" do
+        reading(mountinfo)
+        described_class.detect(env: { "PATH" => @dir })
+        made = detected
+        2.times { made.wrap(%w[true], cwd: app, env: {}) }
+
+        expect(Lain::Sandbox::Mountinfo).to have_received(:read).once
+      end
+
+      it "refuses a box when the mounts cannot be read" do
+        allow(Lain::Sandbox::Mountinfo).to receive(:read).and_raise(Lain::Error, "cannot read /proc/self/mountinfo")
+
+        expect { detected }.to raise_error(Lain::Error, /mountinfo/)
+      end
+
+      it "refuses to wrap where it is a file, which no directory can be mounted over, naming it" do
+        key = File.join(@dir, "key").tap { File.write(_1, "planted") }
+        reading(mountinfo([61, 31, "259:1", "/me/key", key]))
+
+        wrapped = -> { detected.wrap(%w[true], cwd: app, env: {}) }
+
+        expect(&wrapped).to raise_error(Lain::Error, /#{key}.*#{app}.*Unmount it/) do |error|
+          expect([error.message.lines.size, error.message.include?("--boundary")]).to eq([1, false])
+        end
+      end
+
+      it "refuses to wrap a checkout it cannot compare with the home" do
+        reading(mountinfo)
+
+        expect { detected.wrap(%w[true], cwd: "app", env: {}) }.to raise_error(Lain::Error, /"app".*#{home}/) do |error|
+          expect([error.message.lines.size, error.message.include?("--boundary")]).to eq([1, false])
+        end
+      end
+
+      it "reads as empty to a command", :seam do
+        absent_binary("bwrap cannot make a user namespace on this host") unless
+          system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+        stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", %w[/home /run /mnt /root])
+        Dir.mktmpdir("host-box-masks", "/tmp") do |dir|
+          made_home, other, cwd = %w[home other app].map { FileUtils.mkdir_p(File.join(File.realpath(dir), _1)).first }
+          File.write(File.join(other, "key"), "planted")
+          mounts = mountinfo([211, 31, "259:2", "/me", made_home], [61, 31, "259:2", "/me", other])
+          made = described_class.new(bwrap: "/usr/bin/bwrap", overlay: false, mounts:,
+                                     env: { "HOME" => made_home, "PATH" => "/usr/bin" })
+          wrapped = made.wrap(["/bin/sh", "-c", "ls -A #{other}; echo listed=$?"], cwd:, env: {})
+          printed, status = Open3.capture2e(wrapped.env, *wrapped.argv, chdir: cwd, unsetenv_others: true)
+
+          expect([printed, status.success?]).to eq(["listed=0\n", true])
+        end
+      end
+    end
+
     it "keeps nested user namespaces, since the suite it runs starts bwrap itself" do
       expect(words(box)).not_to include("--disable-userns")
     end

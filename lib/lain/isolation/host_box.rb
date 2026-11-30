@@ -9,10 +9,10 @@ require "pathname"
 module Lain
   module Isolation
     # A bwrap box for agent code lain runs on the host with nobody watching: the verifier's command, the grader's
-    # tests, a worker's checks. The home is hidden under a tmpfs, the network is unshared, and the env starts empty
-    # and gets back only the toolchain names. The toolchains, the checkout, its git dir and the caller's writable
-    # dirs are bound back at their real paths. Nested user namespaces stay open, because lain's own suite starts
-    # bwrap inside the box.
+    # tests, a worker's checks. The home is hidden under a tmpfs and so is each other mount of its files, the network
+    # is unshared, and the env starts empty and gets back only the toolchain names. The toolchains, the checkout, its
+    # git dir and the caller's writable dirs are bound back at their real paths. Nested user namespaces stay open,
+    # because lain's own suite starts bwrap inside the box.
     class HostBox
       Wrapped = Data.define(:argv, :env)
 
@@ -27,6 +27,10 @@ module Lain
 
       CALL = Data.define(:checkout).new(checkout: :rw)
 
+      UNEMPTIED = "files of your home are mounted at %<path>s, which the box for the checkout %<cwd>s cannot " \
+                  "empty: %<reason>s. Unmount it"
+      UNCOMPARED = "no box can be made for the checkout %<cwd>s, since it cannot be compared with the home %<home>s"
+
       PROBED = Concurrent::Map.new
 
       # bwrap and `true` need no secret, so the probe child loses every secret-shaped name.
@@ -35,6 +39,7 @@ module Lain
       # @param env [#fetch, #to_h] the process env, where bwrap is looked for and the toolchain names are read
       # @param runner [#call] takes an argv, returns [output, Process::Status]
       # @return [HostBox, EnvOnly] probes once per bwrap and runner: one start costs about 14 ms
+      # @raise [Error] when bwrap works and where each directory is mounted cannot be read
       def self.detect(env: ENV, runner: CAPTURE)
         path = env.fetch("PATH", "")
         bwrap = Shell::Path.find("bwrap", path:)
@@ -57,11 +62,13 @@ module Lain
       # @param bwrap [String] the bwrap binary
       # @param env [#fetch, #to_h] the process env
       # @param overlay [Boolean] whether bwrap offers `--tmp-overlay`
-      def initialize(bwrap:, env:, overlay:)
+      # @param mounts [Sandbox::Mountinfo, Sandbox::Mountinfo::Identity] read once, so a later mount is not known
+      def initialize(bwrap:, env:, overlay:, mounts: Sandbox::Mountinfo.read)
         @bwrap = bwrap
         @env = env.to_h.freeze
         @home = @env.fetch("HOME") { Dir.home }
         @toolchains = Toolchains.new(home: @home, env: @env, overlay:)
+        @mounts = mounts
         freeze
       end
 
@@ -70,11 +77,12 @@ module Lain
       # @param env [Hash] already scrubbed by {Exec.child_env}; {PASS_ENV} names are kept by name
       # @param writable [Array<String>] extra rw binds (a tmp dir, a result dir)
       # @return [Wrapped]
+      # @raise [Error] when another mount of the home's files cannot be emptied, or the cwd cannot be compared
       def wrap(argv, cwd:, env:, writable: [])
         parts = [@toolchains, Runtime.new(@env), Sandbox::Home.new(root: cwd), GitDir.new(root: cwd),
                  Writable.new(writable), Inside.new(cwd:, env: inside(env, cwd))]
-        Wrapped.new(argv: Sandbox::Argv.for(parts, CALL, term: argv, home: @home, nested_userns: true, bwrap: @bwrap),
-                    env:)
+        Wrapped.new(argv: Sandbox::Argv.for(parts, CALL, term: argv, home: @home, masks: masks(cwd),
+                                                         nested_userns: true, bwrap: @bwrap), env:)
       end
 
       # @param cwd [String] the checkout the box will run in
@@ -97,6 +105,15 @@ module Lain
       def confined? = true
 
       private
+
+      # {Sandbox::Unit}'s own text offers the human a --boundary, which nothing here takes.
+      def masks(cwd)
+        Sandbox::Unit::Bindable.new(cwd, @home, mounts: @mounts).masks
+      rescue Sandbox::Unit::Bindable::Unemptied => e
+        raise Error, format(UNEMPTIED, path: e.path, cwd: Utf8.escaped(cwd), reason: e.reason)
+      rescue Sandbox::Unit::Bindable::Uncompared
+        raise Error, format(UNCOMPARED, cwd: cwd.inspect, home: @home.inspect)
+      end
 
       def inside(env, cwd) = @toolchains.default_for(cwd).merge(@env.merge(env).compact.select { passed?(_1) })
 

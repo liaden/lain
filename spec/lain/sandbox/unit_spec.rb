@@ -563,6 +563,45 @@ RSpec.describe Lain::Sandbox::Unit do
           .to eq(%w[/users/me/dev/app /srv/app])
       end
 
+      describe "a filesystem mounted below the home and again elsewhere" do
+        let(:rows) do
+          [[210, 31, "259:1", "/me", "/users/me"], [300, 210, "8:9", "/s", "/users/me/keys"],
+           [301, 31, "8:9", "/s", "/data/keys"], [302, 31, "8:9", "/", "/srv/disk"]]
+        end
+
+        it "is refused as a root, where it reads and above" do
+          %w[/data/keys /data /srv/disk /srv/disk/s].each do |root|
+            expect { bindable(root) }.to raise_error(Lain::Error, %r{root #{root}, .*would show /})
+          end
+        end
+
+        it "is refused in a root of the home that another mount of it is made in" do
+          expect { bindable("/users/me/dev/app", [303, 210, "8:9", "/s", "/users/me/dev/app/keys"]) }
+            .to raise_error(Lain::Error, %r{would show /users/me/dev/app/keys,})
+        end
+
+        it "leaves a checkout there bound, beside it, and below it" do
+          %w[/data/keys/app /srv/disk/t /users/me/keys /users/me/keys/app].each do |root|
+            expect(bindable(root)).to eq(root)
+          end
+        end
+
+        it "leaves one of 2 mounts of it below the home bound" do
+          expect(bindable("/users/me/keys", [304, 210, "8:9", "/s", "/users/me/again"])).to eq("/users/me/keys")
+        end
+
+        it "leaves a checkout bound that holds a mount of its own" do
+          expect(bindable("/users/me/dev/app", [303, 210, "0:50", "/", "/users/me/dev/app/target"]))
+            .to eq("/users/me/dev/app")
+        end
+
+        it "leaves a checkout bound where what is mounted below the home is the system's" do
+          more = [[303, 210, "8:2", "/", "/users/me/rootfs"], [304, 210, "8:2", "/etc/ssl", "/users/me/ssl"]]
+
+          expect(bindable("/srv/app", *more)).to eq("/srv/app")
+        end
+      end
+
       it "refuses where a linked home lands under another name" do
         real = FileUtils.mkdir_p(File.join(@run, "real")).first
         link = linked(real)
@@ -671,6 +710,166 @@ RSpec.describe Lain::Sandbox::Unit do
       stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", [dev.chop])
 
       expect(built([61, 31, "259:1", "/me/dev", dev]).masks).to eq([dev])
+    end
+
+    it "is emptied once where a filesystem mounted below the home reads, whole or in part" do
+      data, part, above = made("data", "part", "disk/s")
+      unit = built([300, 210, "8:9", "/s", "/users/me/data"], [301, 31, "8:9", "/s", data],
+                   [302, 31, "8:9", "/s/in", part], [303, 31, "8:9", "/", File.dirname(above)],
+                   [304, 210, "8:9", "/s", "/users/me/again"])
+
+      expect(unit.masks).to contain_exactly(data, part, above)
+    end
+
+    it "is emptied with every directory above it, a file among what it holds" do
+      data, = made("data")
+      File.write(File.join(data, "rc"), "planted")
+
+      expect(built([300, 210, "259:1", "/me/rc", "/users/me/.netrc"], [301, 31, "259:1", "/me", data]).masks)
+        .to eq([data])
+    end
+
+    it "is emptied with every directory above it, whatever its name is written in" do
+      above, below = made("caf\u00e9", "caf\u00e9/in")
+
+      expect(built([300, 31, "259:1", "/me/a", above], [301, 300, "259:1", "/me/b", below]).masks).to eq([above])
+    end
+
+    it "is named once where the home's own filesystem and a mount below the home both lead there" do
+      data, = made("data")
+
+      expect(built([300, 210, "259:1", "/me/a", "/users/me/b"], [301, 31, "259:1", "/me/a", data]).masks).to eq([data])
+    end
+
+    it "is refused where it is a file of a filesystem mounted below the home, outside /etc" do
+      File.write(File.join(@out, "key"), "planted")
+
+      expect { built([300, 210, "8:9", "/", "/users/me/x"], [301, 31, "8:9", "/key", File.join(@out, "key")]) }
+        .to raise_error(Lain::Error, %r{#{@out}/key})
+    end
+
+    it "is refused on 1 line, whatever its name holds" do
+      File.write(File.join(@out, "a\nb"), "planted")
+
+      expect { built([300, 31, "259:1", "/me/key", "#{@out}/a\\012b"]) }
+        .to raise_error(Lain::Error, /mounted at/) { expect(_1.message.lines.size).to eq(1) }
+    end
+
+    it "is refused where it is a file beside a directory that is emptied" do
+      data, = made("data")
+      File.write(File.join(@out, "data.rc"), "planted")
+
+      expect { built([301, 31, "259:1", "/me/d", data], [302, 31, "259:1", "/me/rc", "#{data}.rc"]) }
+        .to raise_error(Lain::Error, /#{data}\.rc/)
+    end
+
+    describe "where the system's are" do
+      def stated(path, like) = allow(File).to receive(:lstat).with(path).and_return(File.lstat(like))
+
+      before do
+        allow(File).to receive(:lstat).and_call_original
+        stub_const("Lain::Sandbox::Hidden::OWN", [])
+      end
+
+      %w[/proc /dev /sys /usr /bin /sbin /lib /lib64 /etc].each do |system|
+        it "is left at #{system}, at what is below it but for /etc, and at what holds it" do
+          [system, *("#{system}/local" unless system == "/etc")].each do |point|
+            stated(point, @out)
+            expect(built([300, 210, "8:9", "/", "/users/me/x"], [301, 31, "8:9", "/", point]).masks).to eq([])
+          end
+        end
+
+        it "leaves what is mounted of a filesystem that holds #{system}" do
+          data, = made("data")
+          rows = [[300, 210, "8:9", "/", "/users/me/d"], [301, 31, "8:9", "/v", data]]
+
+          expect([built(*rows), built(*rows, [302, 31, "8:9", "/s", system])].map(&:masks)).to eq([[data], []])
+        end
+
+        it "empties all of a filesystem that holds #{system}, where that reads elsewhere" do
+          data, = made("data")
+          rows = [[300, 210, "8:9", "/", "/users/me/d"], [301, 31, "8:9", "/s", system], [302, 31, "8:9", "/", data]]
+
+          expect(built(*rows).masks).to eq([data])
+        end
+      end
+
+      it "is left at the root, and at what holds one of them" do
+        stub_const("Lain::Sandbox::Unit::Bindable::SYSTEM", [File.join(@out, "a", "b")])
+        above, = made("a")
+        rows = [[300, 210, "8:2", "/", "/users/me/r"], [301, 210, "8:9", "/", "/users/me/x"],
+                [302, 31, "8:9", "/", above]]
+
+        expect(built(*rows).masks).to eq([])
+      end
+
+      it "is emptied where a name only begins like one of them" do
+        %w[/usr2 /lib32 /etcetera].each do |point|
+          stated(point, @out)
+          expect(built([300, 210, "8:9", "/", "/users/me/x"], [301, 31, "8:9", "/", point]).masks).to eq([point])
+        end
+      end
+
+      it "is emptied at a btrfs top level mounted below the home and again, which holds the home and /usr" do
+        data, = made("data")
+
+        expect(built([300, 31, "259:1", "/@/usr", "/usr"], [301, 210, "259:1", "/", "/users/me/top"],
+                     [302, 31, "259:1", "/", data]).masks).to eq([data])
+      end
+
+      it "is emptied at a directory below /etc, of its own filesystem or of the root's" do
+        %w[/etc/vault /etc/ssl].each { stated(_1, @out) }
+
+        expect(built([300, 210, "8:9", "/", "/users/me/vault"], [301, 31, "8:9", "/", "/etc/vault"],
+                     [302, 210, "8:2", "/etc/ssl", "/users/me/ssl"]).masks).to contain_exactly("/etc/vault", "/etc/ssl")
+      end
+
+      it "is left at a file below /etc, as a container's hosts is" do
+        file = File.join(@out, "file").tap { File.write(_1, "") }
+        %w[/etc/hosts /etc/resolv.conf].each { stated(_1, file) }
+
+        expect(built([300, 210, "8:9", "/", "/users/me/host"], [301, 31, "8:9", "/d/hosts", "/etc/hosts"],
+                     [302, 31, "8:9", "/d/resolv.conf", "/etc/resolv.conf"]).masks).to eq([])
+      end
+
+      it "is refused below /etc where it cannot be told what it is" do
+        allow(File).to receive(:lstat).with("/etc/vault").and_raise(Errno::EIO)
+
+        expect { built([300, 210, "8:9", "/", "/users/me/v"], [301, 31, "8:9", "/", "/etc/vault"]) }
+          .to raise_error(Lain::Error, %r{/etc/vault})
+      end
+
+      it "is emptied at /var, where the root and what is mounted there are bound below the home" do
+        stated("/var", @out)
+        stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", [])
+
+        expect(built([300, 31, "8:5", "/", "/var"], [301, 210, "8:2", "/", "/users/me/r"],
+                     [302, 301, "8:5", "/", "/users/me/r/var"]).masks).to eq(["/var"])
+      end
+
+      it "is emptied there where the home's own filesystem is what is mounted" do
+        stated("/usr/local/me", @out)
+
+        expect(built([300, 31, "259:1", "/me/dev", "/usr/local/me"]).masks).to eq(["/usr/local/me"])
+      end
+
+      it "refuses a root there that holds it" do
+        rows = [[300, 210, "8:9", "/", "/users/me/x"], [301, 31, "8:9", "/", "/usr/src/app/x"]]
+
+        expect { built(*rows, root: "/usr/src/app") }.to raise_error(Lain::Error, %r{would show /usr/src/app/x,})
+      end
+    end
+
+    it "compares no more paths for each mount, however many there are" do
+      asked = [20, 40].map do |count|
+        calls = 0
+        counted = ->(real, *paths) { (calls += 1) && real.call(*paths) }
+        allow(Lain::Landing).to receive(:under?).and_wrap_original(&counted)
+        built(*Array.new(count) { [300 + _1, 210, "0:#{50 + _1}", "/", "/users/me/d#{_1}"] })
+        calls
+      end
+
+      expect(asked.last).to be <= asked.first * 2
     end
 
     it "is named by the judge's list, and is shown to no call" do

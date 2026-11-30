@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "pathname"
 require "rbconfig"
 
 module Lain
@@ -14,7 +15,8 @@ module Lain
       ROOTLESS = "no mount is the root"
       TWICE = "2 mounts have 1 id"
       # id, parent, device, the directory of it that is mounted, where; then options, any optional fields and `-`.
-      LINE = %r{\A(\d+) (\d+) (\d+:\d+) ([^ ]+) (/[^ ]*) [^ ]+ (?:[^ ]+ )*?- [^ ]+ [^ ]* [^ ]*\n\z}n
+      # What is past that is the filesystem's own to write.
+      LINE = %r{\A(\d+) (\d+) (\d+:\d+) ([^ ]+) (/[^ ]*) [^ ]+ (?:[^ ]+ )*?- [^\n]*\n\z}n
       # The kernel writes a space, a tab, a newline, a backslash and a # as these.
       ESCAPE = /\\([0-3][0-7]{2})/n
 
@@ -38,6 +40,10 @@ module Lain
         # @param _path [String]
         # @return [Array<String>]
         def parts(_path) = [].freeze
+
+        # @param _path [String]
+        # @return [Array<String>]
+        def below(_path) = [].freeze
 
         private
 
@@ -66,10 +72,11 @@ module Lain
       # @raise [Error]
       def initialize(text, path: PATH)
         @path = path
-        @mounts = text.b.lines.each_with_index.map { |line, index| mount(line, index + 1) }
+        @mounts = text.b.lines.each_with_index.map { |line, index| mount(line, index + 1) }.freeze
         refuse(TWICE) unless @mounts.uniq(&:id).size == @mounts.size
-        @children = @mounts.group_by(&:parent)
         @top = top or refuse(ROOTLESS)
+        index
+        freeze
       end
 
       # @param above [String] absolute, with no link in it
@@ -81,7 +88,7 @@ module Lain
       # @return [Array<String>] every path the files there read at, that one among them
       def shown(path)
         at = place(path)
-        above = @mounts.select { holding?(Place.new(_1.device, _1.root), at) }
+        above = on(at.device).select { holding?(Place.new(_1.device, _1.root), at) }
         readable(above.map { join(_1.point, beneath(at.inside, _1.root)) }) { place(_1) == at }
       end
 
@@ -89,8 +96,14 @@ module Lain
       # @return [Array<String>] each mount point where only some of the files beneath it read
       def parts(path)
         at = place(path)
-        below = @mounts.select { _1.root != at.inside && holding?(at, Place.new(_1.device, _1.root)) }
-        below.flat_map { |mount| readable([mount.point]) { place(_1) == Place.new(mount.device, mount.root) } }
+        uncovered(on(at.device).select { _1.root != at.inside && holding?(at, Place.new(_1.device, _1.root)) })
+      end
+
+      # @param path [String] absolute, with no link in it
+      # @return [Array<String>] each mount point below it, whatever filesystem is mounted there
+      def below(path)
+        clean = clean(path)
+        uncovered(@mounts.select { _1.point != clean && Landing.under?(_1.point, clean) })
       end
 
       private
@@ -115,18 +128,41 @@ module Lain
         @mounts.find { _1.point == "/" && (_1.parent == _1.id || !ids.include?(_1.parent)) }
       end
 
+      # A walk asks about every mount point, so each is placed once, and what is mounted is found by its name.
+      def index
+        @devices = @mounts.group_by(&:device).each_value(&:freeze).freeze
+        @children = @mounts.reject { _1 == @top }.group_by(&:parent)
+                           .transform_values { |made| made.to_h { [_1.point, _1] }.freeze }.freeze
+        @places = @mounts.map(&:point).uniq.to_h { [_1, located(_1)] }.freeze
+      end
+
+      def on(device) = @devices.fetch(device, [])
+
+      def clean(path) = Landing.lexical(path.b)
+
       def place(path)
-        clean = Landing.lexical(path.b)
-        mount = holder(clean, @top)
+        clean = clean(path)
+        @places.fetch(clean) { located(clean) }
+      end
+
+      def located(clean)
+        mount = holder(prefixes(clean), @top)
         Place.new(mount.device, join(mount.root, beneath(clean, mount.point)))
       end
 
       # As the kernel walks it: of the mounts made in this one, the first the path meets, which is the highest, and
       # then the mounts made in that. So what is mounted over a directory hides the mounts below it.
-      def holder(path, mount)
-        met = @children.fetch(mount.id, []).select { _1 != mount && Landing.under?(path, _1.point) }
-        child = met.reverse.min_by { _1.point.bytesize }
-        child ? holder(path, child) : mount
+      def holder(prefixes, mount)
+        made = @children.fetch(mount.id, {})
+        met = prefixes.find { made.key?(_1) }
+        met ? holder(prefixes, made.fetch(met)) : mount
+      end
+
+      # The root first, and the path itself last.
+      def prefixes(clean) = Pathname.new(clean).descend.map(&:to_s)
+
+      def uncovered(mounts)
+        mounts.flat_map { |mount| readable([mount.point]) { place(_1) == Place.new(mount.device, mount.root) } }
       end
 
       def holding?(above, place) = above.device == place.device && Landing.under?(place.inside, above.inside)

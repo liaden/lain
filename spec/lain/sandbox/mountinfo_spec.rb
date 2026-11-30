@@ -177,9 +177,45 @@ RSpec.describe Lain::Sandbox::Mountinfo do
     end
   end
 
+  describe "a mount whose directory was deleted" do
+    it "is named with the parts, where the kernel marks its root" do
+      made = mounts(rootfs, home, [300, 31, "259:1", "/me/dev//deleted", "/srv/work"])
+
+      expect([made.parts("/home/me"), made.shown("/home/me")]).to eq([["/srv/work"], ["/home/me"]])
+    end
+  end
+
+  describe "#below" do
+    it "names each mount point below a directory, whatever filesystem is there, and not its own" do
+      made = mounts(rootfs, home, [300, 210, "8:9", "/", "/home/me/data"], [301, 210, "259:1", "/x", "/home/me/x"],
+                    [302, 31, "8:9", "/", "/home/mel"], [303, 31, "8:9", "/", "/srv/data"])
+
+      expect(["/home/me", "/home//me/"].map { made.below(_1) }).to all(eq(%w[/home/me/data /home/me/x]))
+    end
+
+    it "names no mount that another covers" do
+      made = mounts(rootfs, home, [300, 210, "8:9", "/", "/home/me/a/data"], [301, 210, "8:7", "/", "/home/me/a"])
+
+      expect(made.below("/home/me")).to eq(["/home/me/a"])
+    end
+
+    it "answers in the encoding of a path from the filesystem" do
+      made = mounts(rootfs, home, [300, 210, "8:9", "/", "/home/me/caf\u00e9"])
+
+      expect(made.below("/home/me").map { [_1.encoding, _1.b] })
+        .to eq([[Encoding.find("filesystem"), "/home/me/caf\u00e9".b]])
+    end
+  end
+
   describe "text it cannot read" do
+    it "names the line, counted from 1" do
+      expect { described_class.new("#{line(*rootfs)}x\n#{line(*home)}") }
+        .to raise_error(Lain::Error, /line 2 is not a mount/)
+    end
+
     {
       "no line" => "", "a word" => "x\n", "a line cut short" => "31 2 8:2 / /",
+      "a separator with no space after it" => "31 2 8:2 / / rw - ext4 d rw\n32 31 8:3 / /a rw -x\n",
       "no separator" => "31 2 8:2 / / rw ext4\n", "a last line with no end" => "31 2 8:2 / / rw - ext4 d r",
       "a backslash that begins no escape" => "31 2 8:2 / / rw - ext4 d rw\n32 31 8:3 / /a\\04 rw - ext4 d rw\n",
       "a device that is not 2 numbers" => "31 2 82 / / rw - ext4 d rw\n",
@@ -196,12 +232,36 @@ RSpec.describe Lain::Sandbox::Mountinfo do
       end
     end
 
+    {
+      "a space" => "rw,source=a b", "a backslash that begins no escape" => "rw,dir=a\\x", "nothing" => "",
+      "a byte that is not text" => "rw,dir=caf\xE9", "a carriage return" => "rw,dir=a\rb"
+    }.each do |what, options|
+      it "reads nothing past the separator, so the options of a filesystem may hold #{what}" do
+        made = described_class.new("#{line(*rootfs)}32 31 8:3 / /a rw - ext4 /dev/d #{options}\n")
+
+        expect(made.holds?("/a", "/a/x")).to be(true)
+      end
+    end
+
     it "takes a line with no optional field, with several, and with an empty source" do
       text = "31 2 8:2 / / rw - ext4 /dev/d rw\n32 31 8:3 / /a rw shared:1 master:2 - ext4  rw\n" \
              "33 31 0:4 net:[4026531840] /run/ns rw - nsfs nsfs rw\n"
 
       expect(described_class.new(text).holds?("/a", "/a/x")).to be(true)
     end
+  end
+
+  it "is frozen once it is read, and so is what it keeps" do
+    kept = bound.instance_variables.map { bound.instance_variable_get(_1) }
+
+    expect([bound, *kept]).to all(be_frozen)
+  end
+
+  it "names what is mounted below a name that is not ASCII, however it is spelled" do
+    made = mounts(rootfs, [61, 31, "8:9", "/", "/srv/caf\u00e9"], [62, 61, "8:7", "/", "/srv/caf\u00e9/in"])
+
+    expect(["/srv/caf\u00e9", "/srv/caf\u00e9".b, "/srv//caf\u00e9/"].map { made.below(_1).map(&:b) })
+      .to all(eq(["/srv/caf\u00e9/in".b]))
   end
 
   describe ".read" do
@@ -258,7 +318,7 @@ RSpec.describe Lain::Sandbox::Mountinfo do
     end
 
     it "knows no other path the same files read at" do
-      expect([identity.shown(@dir), identity.parts(@dir)]).to eq([[], []])
+      expect([identity.shown(@dir), identity.parts(@dir), identity.below(@dir)]).to eq([[], [], []])
     end
   end
 end
