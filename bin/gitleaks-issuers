@@ -8,12 +8,12 @@ require "pathname"
 require "yaml"
 
 # Reads the gitleaks config the pre-commit hook pins and writes the rules that start with a fixed
-# issuer prefix to lib/lain/credential_patterns/issuer_rules.yml, each with the files of this tree it
+# issuer prefix to lib/lain/issuer_rules.yml, each with the files of this tree it
 # hits. Nothing enables a rule here: the counts are what decide which ones may be enabled.
 #
 #   bin/gitleaks-issuers [path/to/gitleaks.toml]
 module GitleaksIssuers
-  OUTPUT = "lib/lain/credential_patterns/issuer_rules.yml"
+  OUTPUT = "lib/lain/issuer_rules.yml"
   # Files that hold the rules or their examples as text, so a hit there says nothing about the tree.
   EXCLUDED = [OUTPUT, "spec/fixtures/sensitivity/issuer_corpus.yml"].freeze
   # A shorter prefix is a word more often than an issuer's mark.

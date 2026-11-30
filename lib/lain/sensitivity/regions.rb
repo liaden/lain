@@ -229,8 +229,11 @@ module Lain
 
       # A value holding one of these is a secret whole. The gated password
       # shapes name a secret INSIDE their match, so a url or a header around one
-      # would otherwise be masked entire along with its password.
-      ISSUER_FIXED = CredentialPatterns::ISSUED.values.freeze
+      # would otherwise be masked entire along with its password. The issuer rules
+      # are 1 regex because every candidate value is tried against each entry: as
+      # 46 entries they made masking a dotenv file about half as slow again.
+      ISSUER_FIXED = CredentialPatterns::ISSUED.except(*CredentialPatterns::ISSUER_RULES.keys).values
+                                               .push(Regexp.union(*CredentialPatterns::ISSUER_RULES.values)).freeze
 
       # The issuer table also holds the credential assignment, which is a shape by its form, not a prefix.
       PREFIX_REASONS = (CredentialPatterns::ISSUED.keys - ["credential assignment"]).freeze

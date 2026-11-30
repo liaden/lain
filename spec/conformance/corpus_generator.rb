@@ -374,6 +374,33 @@ module ConformanceCorpus
     HEX = "a3f9c1d70b" * 7
     private_constant :B64, :HEX
 
+    LEADS = ["-", "+", "\\n", "\\t", "\\r", "\\b", "\\f", "\\\"", "\\/", "\\u0022", "%3D", "%0a", "\e[31m",
+             "\uFEFF", "\u200B"].freeze
+    PREFIXED_FILLERS = {
+      "openai-style api key" => "sk-#{"a" * 20}", "github token" => "ghp_#{"Ab1" * 12}",
+      "stripe key" => "sk_live_#{"a" * 24}", "slack token" => "xoxb-#{"1" * 12}",
+      "jwt" => %w[eyJaaaaaaaa eyJaaaaaaaa aaaaaaaa].join(".")
+    }.freeze
+
+    def self.led(id, token) = [id, "after each lead", LEADS.map { "#{_1}#{token}\n" }.join]
+    private_class_method :led
+
+    TERMINATORS = { "before )" => ")", "before ." => ".", "before ," => ",", "before ]" => "]", "before }" => "}",
+                    "before <" => "<", "before >" => ">", "before :" => ":", "at the end" => "" }.freeze
+
+    # The filler token of each issuer rule and its near miss, so the hex holds nothing a push scanner names.
+    def self.issuer_rows
+      rules = Lain::CredentialPatterns::ISSUER_RULES
+      rows = YAML.safe_load_file(File.expand_path("../fixtures/sensitivity/issuer_corpus.yml", __dir__))
+      rows.select { rules.key?(_1.fetch("id")) }.flat_map do |row|
+        id = row.fetch("id")
+        token = row.fetch("glued").drop(1).join
+        [[id, "positive", "token #{token} end\n"], [id, "near_miss", "token #{row.fetch("near_miss").join} end\n"],
+         *TERMINATORS.map { |label, terminator| [id, label, "token #{token}#{terminator}"] }, led(id, token)]
+      end
+    end
+    private_class_method :issuer_rows
+
     # Values are generated, never a credential anyone holds. A near-miss is text that looks like its
     # shape and must not match it.
     WRITTEN = [
@@ -439,7 +466,8 @@ module ConformanceCorpus
       ["dotenv assignment", "invalid_utf8", "note = \xff\xfe\nAPI_KEY=#{B64[0, 12]}\n"],
       ["dotenv assignment", "utf16",
        "\xFF\xFE".b + "API_KEY=x".encode(Encoding::UTF_16LE).b + "\nAPI_KEY=#{B64[0, 12]}\n".b]
-    ].map { |shape, label, text| [shape, label, text.b] }.freeze
+    ].concat(issuer_rows, PREFIXED_FILLERS.map { |id, token| led(id, token) })
+     .map { |shape, label, text| [shape, label, text.b] }.freeze
   end
 
   # toml-test's vendored cases, in path order. The oracle is the expected JSON beside each valid case, so

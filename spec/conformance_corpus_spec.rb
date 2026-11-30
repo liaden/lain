@@ -103,10 +103,10 @@ RSpec.describe ConformanceCorpus do
 
     def labelled(label) = records.select { _1.dig("input", "label") == label }
 
-    it "covers the 22 content shapes and the 5 other shapes Regions scans" do
+    it "covers the 68 content shapes and the 5 other shapes Regions scans" do
       expect(shapes.keys).to include(*Lain::Sensitivity::Regions::CONTENT_SHAPES.keys)
       expect(shapes.keys).to include("TOKEN", "PEM_PUBLIC", "OPENSSH_PUBLIC", "CHECKSUM_FIELD", "INTEGRITY_FIELD")
-      expect(shapes.size).to eq(27)
+      expect(shapes.size).to eq(73)
     end
 
     it "gives every shape a positive the Ruby regex matches and a near-miss it does not" do
@@ -120,6 +120,38 @@ RSpec.describe ConformanceCorpus do
         expect(positives.map { _1.dig("output", "matches") }).to all(be_any), name
         expect(misses.map { _1.dig("output", "matches") }).to all(be_empty), name
       end
+    end
+
+    it "holds each issuer rule's token before each terminator, and finds it there in both engines" do
+      terminators = described_class::RegionVectors::TERMINATORS
+      detect = described_class.records("detect").map(&:first)
+                              .to_h { [_1.dig("input", "label"), _1.dig("output", "regions")] }
+      rules = Lain::CredentialPatterns::ISSUER_RULES.keys
+      wrong = rules.product(terminators.keys).reject do |id, label|
+        ruby = records.select { _1["input"].values_at("shape", "label") == [id, label] }
+                      .map { _1.dig("output", "matches") }
+        rust = detect["written: #{id} / #{label}"]
+        ruby.size == 1 && rust&.map { _1[0, 3] } == ruby.first.map { [*_1.fetch("value"), id] }
+      end
+
+      expect(terminators.values).to include(")", ".", ",", "]", "}", "<", ">", ":", "")
+      expect(wrong).to eq([])
+    end
+
+    it "holds each prefixed shape's token after each thing that may lead it, and finds it in both engines" do
+      detect = described_class.records("detect").map(&:first)
+                              .to_h { [_1.dig("input", "label"), _1.dig("output", "regions")] }
+      ids = Lain::CredentialPatterns::ISSUER_RULES.keys + described_class::RegionVectors::PREFIXED_FILLERS.keys
+      wrong = ids.reject do |id|
+        ruby = records.select { _1["input"].values_at("shape", "label") == [id, "after each lead"] }
+        spans = ruby.flat_map { _1.dig("output", "matches") }.map { _1.fetch("value", _1.fetch("0")) }
+        rust = detect.fetch("written: #{id} / after each lead", [])
+        # A region may start at its lead's last characters, where the entropy arm reads them as 1 token.
+        spans.size == described_class::RegionVectors::LEADS.size && rust.size == spans.size &&
+          rust.zip(spans).all? { |(start, finish, name), span| start <= span[0] && [finish, name] == [span[1], id] }
+      end
+
+      expect(wrong).to eq([])
     end
 
     it "reproduces every recorded range from the Ruby regex" do

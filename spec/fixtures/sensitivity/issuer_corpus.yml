@@ -7,333 +7,765 @@
   - "+WzgolIPMUpqsIvCTP0GPiedOW1B/p62j+xtg2FRzWBX8ColjKBuRvy0/cnV5z47rM8+4fR/EHVRHhHNtu9pOa+UmCj9BulEQ6RPS41gAnExuCh5ZciycYhO5c76V2EKDFpLCwfJqwkRieZXv1BIzAwY6/NK6fegoIJEB5Tu8+JL7Bcbra6bztx8IQghAdMznweJFGDwWrP4BDb7Fl1jZZzhobu8/Piz841zUE5K9oYKjZnb/2CgYHiTiN"
   near_miss:
   - ops_eyJ
-  - "+WzgolIPMUpqsIvCTP0GPiedOW1B/p62j+xtg2FRzWBX8ColjKBuRvy0/cnV5z47rM8+4fR/EHVRHhHNtu9pOa+UmCj9BulEQ6RPS41gAnExuCh5ZciycYhO5c76V2EKDFpLCwfJqwkRieZXv1BIzAwY6/NK6fegoIJEB5Tu8+JL7Bcbra6bztx8IQghAdMznweJFGDwWrP4BDb7Fl1jZZzhobu8/Piz841zUE5K9oYKjZnb/2CgYHiTi"
+  - "+AaaaaAAAAaaaAaAAA1AAaaaAA1A/a11a+aaa1AAaAAA1AaaaAAaAaa1/aaA1a11aA1+1aA/AAAAAaAAaa1aAa+AaAa1AaaAA1AAA11aAaAaaAa1AaaaaAaA1a11A1AAAAaAAaaAaaaAaaAAa1AAaAaA1/AA1aaaaAAAA1Aa1+AA1Aaaaa1aaaa1AAaaAaAaaaaAAAAaAaA1AAa1Aa1aAAaaaaa1/Aaa111aAA1A1aAAaAaa/1AaAAaAa"
+  glued:
+  - word
+  - ops_eyJ
+  - "+AaaaaAAAAaaaAaAAA1AAaaaAA1A/a11a+aaa1AAaAAA1AaaaAAaAaa1/aaA1a11aA1+1aA/AAAAAaAAaa1aAa+AaAa1AaaAA1AAA11aAaAaaAa1AaaaaAaA1a11A1AAAAaAAaaAaaaAaaAAa1AAaAaA1/AA1aaaaAAAA1Aa1+AA1Aaaaa1aaaa1AAaaAaAaaaaAAAAaAaA1AAa1Aa1aAAaaaaa1/Aaa111aAA1A1aAAaAaa/1AaAAaAaA"
+  phrase:
+  - see the my-
+  - ops_eyJ
+  - "+AaaaaAAAAaaaAaAAA1AAaaaAA1A/a11a+aaa1AAaAAA1AaaaAAaAaa1/aaA1a11aA1+1aA/AAAAAaAAaa1aAa+AaAa1AaaAA1AAA11aAaAaaAa1AaaaaAaA1a11A1AAAAaAAaaAaaaAaaAAa1AAaAaA1/AA1aaaaAAAA1Aa1+AA1Aaaaa1aaaa1AAaaAaAaaaaAAAAaAaA1AAa1Aa1aAAaaaaa1/Aaa111aAA1A1aAAaAaa/1AaAAaAaA"
+  - " value in the docs"
 - id: age-secret-key
   positive:
   - AGE-SECRET-KEY-1
   - 54HCGU9FWKFYPYWXK5WHT7HEF4TM5RNWY3NVFXEZLQ8PHXXG0UEFPQE062
   near_miss:
   - AGE-SECRET-KEY-1
-  - 54HCGU9FWKFYPYWXK5WHT7HEF4TM5RNWY3NVFXEZLQ8PHXXG0UEFPQE06
+  - AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  glued:
+  - word
+  - AGE-SECRET-KEY-1
+  - AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  phrase:
+  - see the my-
+  - AGE-SECRET-KEY-1
+  - AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+  - " value in the docs"
 - id: artifactory-api-key
   positive:
   - AKCp
   - N907IcfEL2RPYN1QP8PZIAW6Oyt04lXdHbTtEaekvdUzg6y2Sp98404mKLp8vSmovopmk
   near_miss:
   - AKCp
-  - N907IcfEL2RPYN1QP8PZIAW6Oyt04lXdHbTtEaekvdUzg6y2Sp98404mKLp8vSmovopm
+  - A111AaaAA1AAAA1AA1AAAAA1Aaa11aAaAaAaAaaaaaAaa1a1Aa11111aAAa1aAaaaaaa
+  glued:
+  - word
+  - AKCp
+  - A111AaaAA1AAAA1AA1AAAAA1Aaa11aAaAaAaAaaaaaAaa1a1Aa11111aAAa1aAaaaaaaa
+  phrase:
+  - see the my-
+  - AKCp
+  - A111AaaAA1AAAA1AA1AAAAA1Aaa11aAaAaAaAaaaaaAaa1a1Aa11111aAAa1aAaaaaaaa
+  - " value in the docs"
 - id: artifactory-reference-token
   positive:
   - cmVmd
   - 4NdEZEYwHLkp7UYmkdGEo0oaVv7YhDaIAZ1Aw0X0H68vcZkBNwcOofhr5RU
   near_miss:
   - cmVmd
-  - 4NdEZEYwHLkp7UYmkdGEo0oaVv7YhDaIAZ1Aw0X0H68vcZkBNwcOofhr5R
+  - 1AaAAAAaAAaa1AAaaaAAa1aaAa1AaAaAAA1Aa1A1A11aaAaAAaaAaaaa1A
+  glued:
+  - word
+  - cmVmd
+  - 1AaAAAAaAAaa1AAaaaAAa1aaAa1AaAaAAA1Aa1A1A11aaAaAAaaAaaaa1AA
+  phrase:
+  - see the my-
+  - cmVmd
+  - 1AaAAAAaAAaa1AAaaaAAa1aaAa1AaAaAAA1Aa1A1A11aaAaAAaaAaaaa1AA
+  - " value in the docs"
 - id: aws-amazon-bedrock-api-key-long-lived
   positive:
   - ABSK
   - qCZh3AlMaGS/Rum9cjtCOYp5FntgLP+KTtMGleF6S6CGZUtXPVQ7udej2gK+tI9Ct03qwMQhq3J2rr6gqlTh7cmgie++25tOE5oqIW7QIF15j
   near_miss:
   - ABSK
-  - qCZh3AlMaGS/Rum9cjtCOYp5FntgLP+KTtMGleF6S6CGZUtXPVQ7udej2gK+tI9Ct03qwMQhq3J2rr6gqlTh7cmgie++25tOE5oqIW7QIF15
+  - aAAa1AaAaAA/Aaa1aaaAAAa1AaaaAA+AAaAAaaA1A1AAAAaAAAA1aaaa1aA+aA1Aa11aaAAaa1A1aa1aaaAa1aaaaa++11aAA1aaAA1AAA11
+  glued:
+  - word
+  - ABSK
+  - aAAa1AaAaAA/Aaa1aaaAAAa1AaaaAA+AAaAAaaA1A1AAAAaAAAA1aaaa1aA+aA1Aa11aaAAaa1A1aa1aaaAa1aaaaa++11aAA1aaAA1AAA11a
+  phrase:
+  - see the my-
+  - ABSK
+  - aAAa1AaAaAA/Aaa1aaaAAAa1AaaaAA+AAaAAaaA1A1AAAAaAAAA1aaaa1aA+aA1Aa11aaAAaa1A1aa1aaaAa1aaaaa++11aAA1aaAA1AAA11a
+  - " value in the docs"
 - id: clickhouse-cloud-api-secret-key
   positive:
   - 4b1d
   - ySJjsBKFBUMCiQf45LffNgsSoAD92lDv7EWhC4
   near_miss:
   - 4b1d
-  - ySJjsBKFBUMCiQf45LffNgsSoAD92lDv7EWhC
+  - aAAaaAAAAAAAaAa11AaaAaaAaAA11aAa1AAaA
+  glued:
+  - word
+  - 4b1d
+  - aAAaaAAAAAAAaAa11AaaAaaAaAA11aAa1AAaA1
+  phrase:
+  - see the my-
+  - 4b1d
+  - aAAaaAAAAAAAaAa11AaaAaaAaAA11aAa1AAaA1
+  - " value in the docs"
 - id: cloudflare-origin-ca-key
   positive:
   - v1.0-
   - c64b4bdf1b0d0f676d3e5e8d-d035b40afdca1cdd19b68c403396e14e7fa3fbb2c2fa85e334d66b61392e62eae993c76ef28924594a8d019101339dc221647fb0fe9346de11ecb987b9a075ac62e1be22e63bc2deb2
   near_miss:
   - v1.0-
-  - c64b4bdf1b0d0f676d3e5e8d-d035b40afdca1cdd19b68c403396e14e7fa3fbb2c2fa85e334d66b61392e62eae993c76ef28924594a8d019101339dc221647fb0fe9346de11ecb987b9a075ac62e1be22e63bc2deb
+  - a11a1aaa1a1a1a111a1a1a1a-a111a11aaaaa1aaa11a11a111111a11a1aa1aaa1a1aa11a111a11a11111a11aaa111a11aa11111111a1a111111111aa111111aa1aa1111aa11aaa111a1a111aa11a1aa11a11aa1aaa
+  glued:
+  - word
+  - v1.0-
+  - a11a1aaa1a1a1a111a1a1a1a-a111a11aaaaa1aaa11a11a111111a11a1aa1aaa1a1aa11a111a11a11111a11aaa111a11aa11111111a1a111111111aa111111aa1aa1111aa11aaa111a1a111aa11a1aa11a11aa1aaa1
+  phrase:
+  - see the my-
+  - v1.0-
+  - a11a1aaa1a1a1a111a1a1a1a-a111a11aaaaa1aaa11a11a111111a11a1aa1aaa1a1aa11a111a11a11111a11aaa111a11aa11111111a1a111111111aa111111aa1aa1111aa11aaa111a1a111aa11a1aa11a11aa1aaa1
+  - " value in the docs"
 - id: databricks-api-token
   positive:
   - dapi
   - e055b8627d6b8ad3847550cc9212abae
   near_miss:
   - dapi
-  - e055b8627d6b8ad3847550cc9212aba
+  - a111a1111a1a1aa1111111aa1111aaa
+  glued:
+  - word
+  - dapi
+  - a111a1111a1a1aa1111111aa1111aaaa
+  phrase:
+  - see the my-
+  - dapi
+  - a111a1111a1a1aa1111111aa1111aaaa
+  - " value in the docs"
 - id: digitalocean-access-token
   positive:
   - doo_v1_
   - f34a9afcbe900ec7fbed3f9b707807619fbf4cb791ec7537d30fd14c21410d57
   near_miss:
   - doo_v1_
-  - f34a9afcbe900ec7fbed3f9b707807619fbf4cb791ec7537d30fd14c21410d5
+  - a11a1aaaaa111aa1aaaa1a1a111111111aaa1aa111aa1111a11aa11a11111a1
+  glued:
+  - word
+  - doo_v1_
+  - a11a1aaaaa111aa1aaaa1a1a111111111aaa1aa111aa1111a11aa11a11111a11
+  phrase:
+  - see the my-
+  - doo_v1_
+  - a11a1aaaaa111aa1aaaa1a1a111111111aaa1aa111aa1111a11aa11a11111a11
+  - " value in the docs"
 - id: digitalocean-pat
   positive:
   - dop_v1_
   - aa2395809830b6a3e6a33134d5e7a24fd0f31e7ca0f19601b884bd269eb01594
   near_miss:
   - dop_v1_
-  - aa2395809830b6a3e6a33134d5e7a24fd0f31e7ca0f19601b884bd269eb0159
+  - aa1111111111a1a1a1a11111a1a1a11aa1a11a1aa1a11111a111aa111aa1111
+  glued:
+  - word
+  - dop_v1_
+  - aa1111111111a1a1a1a11111a1a1a11aa1a11a1aa1a11111a111aa111aa11111
+  phrase:
+  - see the my-
+  - dop_v1_
+  - aa1111111111a1a1a1a11111a1a1a11aa1a11a1aa1a11111a111aa111aa11111
+  - " value in the docs"
 - id: gcp-api-key
   positive:
   - AIza
   - '094fD-efWc5gNH4uKVxDeFkToBM1-LJrlOW'
   near_miss:
   - AIza
-  - '094fD-efWc5gNH4uKVxDeFkToBM1-LJrlO'
+  - 111aA-aaAa1aAA1aAAaAaAaAaAA1-AAaaA
+  glued:
+  - word
+  - AIza
+  - 111aA-aaAa1aAA1aAAaAaAaAaAA1-AAaaAA
+  phrase:
+  - see the my-
+  - AIza
+  - 111aA-aaAa1aAA1aAAaAaAaAaAA1-AAaaAA
+  - " value in the docs"
 - id: gitlab-cicd-job-token
   positive:
   - glcbt-
   - n_TbMn-BgSp1zDkFNZ0C1m
   near_miss:
   - glcbt-
-  - n_TbMn-BgSp1zDkFNZ0C1
+  - a_AaAa-AaAa1aAaAAA1A1
+  glued:
+  - word
+  - glcbt-
+  - a_AaAa-AaAa1aAaAAA1A1a
+  phrase:
+  - see the my-
+  - glcbt-
+  - a_AaAa-AaAa1aAaAAA1A1a
+  - " value in the docs"
 - id: gitlab-deploy-token
   positive:
   - gldt-
   - 42wTwfeAYfeg8HqACL_3
   near_miss:
   - gldt-
-  - 42wTwfeAYfeg8HqACL_
+  - 11aAaaaAAaaa1AaAAA_
+  glued:
+  - word
+  - gldt-
+  - 11aAaaaAAaaa1AaAAA_1
+  phrase:
+  - see the my-
+  - gldt-
+  - 11aAaaaAAaaa1AaAAA_1
+  - " value in the docs"
 - id: gitlab-feature-flag-client-token
   positive:
   - glffct-
   - c22Cek_oSm602HHM9Wo8
   near_miss:
   - glffct-
-  - c22Cek_oSm602HHM9Wo
+  - a11Aaa_aAa111AAA1Aa
+  glued:
+  - word
+  - glffct-
+  - a11Aaa_aAa111AAA1Aa1
+  phrase:
+  - see the my-
+  - glffct-
+  - a11Aaa_aAa111AAA1Aa1
+  - " value in the docs"
 - id: gitlab-feed-token
   positive:
   - glft-
   - 54RPufWb9T2uuzyxWjAU
   near_miss:
   - glft-
-  - 54RPufWb9T2uuzyxWjA
+  - 11AAaaAa1A1aaaaaAaA
+  glued:
+  - word
+  - glft-
+  - 11AAaaAa1A1aaaaaAaAA
+  phrase:
+  - see the my-
+  - glft-
+  - 11AAaaAa1A1aaaaaAaAA
+  - " value in the docs"
 - id: gitlab-incoming-mail-token
   positive:
   - glimt-
   - 4Mexksql25mCqIPQewN9GFoMD
   near_miss:
   - glimt-
-  - 4Mexksql25mCqIPQewN9GFoM
+  - 1Aaaaaaa11aAaAAAaaA1AAaA
+  glued:
+  - word
+  - glimt-
+  - 1Aaaaaaa11aAaAAAaaA1AAaAA
+  phrase:
+  - see the my-
+  - glimt-
+  - 1Aaaaaaa11aAaAAAaaA1AAaAA
+  - " value in the docs"
 - id: gitlab-kubernetes-agent-token
   positive:
   - glagent-
   - V996p7VWMRjUgFFQCFCy8oqb7ehiIiQ62ycKEz63ZSGRsY-pex
   near_miss:
   - glagent-
-  - V996p7VWMRjUgFFQCFCy8oqb7ehiIiQ62ycKEz63ZSGRsY-pe
+  - A111a1AAAAaAaAAAAAAa1aaa1aaaAaA11aaAAa11AAAAaA-aa
+  glued:
+  - word
+  - glagent-
+  - A111a1AAAAaAaAAAAAAa1aaa1aaaAaA11aaAAa11AAAAaA-aaa
+  phrase:
+  - see the my-
+  - glagent-
+  - A111a1AAAAaAaAAAAAAa1aaa1aaaAaA11aaAAa11AAAAaA-aaa
+  - " value in the docs"
 - id: gitlab-oauth-app-secret
   positive:
   - gloas-
   - DWWBXkOMLQUOOOgP58KgApKq0SJlaBceGKXSQjRaAMfF35DmfpZMn_fWPbfGh2PT
   near_miss:
   - gloas-
-  - DWWBXkOMLQUOOOgP58KgApKq0SJlaBceGKXSQjRaAMfF35DmfpZMn_fWPbfGh2P
+  - AAAAAaAAAAAAAAaA11AaAaAa1AAaaAaaAAAAAaAaAAaA11AaaaAAa_aAAaaAa1A
+  glued:
+  - word
+  - gloas-
+  - AAAAAaAAAAAAAAaA11AaAaAa1AAaaAaaAAAAAaAaAAaA11AaaaAAa_aAAaaAa1AA
+  phrase:
+  - see the my-
+  - gloas-
+  - AAAAAaAAAAAAAAaA11AaAaAa1AAaaAaaAAAAAaAaAAaA11AaaaAAa_aAAaaAa1AA
+  - " value in the docs"
 - id: gitlab-pat
   positive:
   - glpat-
   - "-YXchxVgjXlqeSQCezrC"
   near_miss:
   - glpat-
-  - "-YXchxVgjXlqeSQCezr"
+  - "-AAaaaAaaAaaaAAAaaa"
+  glued:
+  - word
+  - glpat-
+  - "-AAaaaAaaAaaaAAAaaaA"
+  phrase:
+  - see the my-
+  - glpat-
+  - "-AAaaaAaaAaaaAAAaaaA"
+  - " value in the docs"
 - id: gitlab-pat-routable
   positive:
   - glpat-
   - Bw710td28lYvL32fcxS9yPuFZJD.k7im7fapx
   near_miss:
   - glpat-
-  - Bw710td28lYvL32fcxS9yPuFZJD.k7im7fap
+  - Aa111aa11aAaA11aaaA1aAaAAAA.a1aa1aaa
+  glued:
+  - word
+  - glpat-
+  - Aa111aa11aAaA11aaaA1aAaAAAA.a1aa1aaaa
+  phrase:
+  - see the my-
+  - glpat-
+  - Aa111aa11aAaA11aaaA1aAaAAAA.a1aa1aaaa
+  - " value in the docs"
 - id: gitlab-ptt
   positive:
   - glptt-
   - fa14ff921f74a3e2b06e227b9b0fa6d8523493c2
   near_miss:
   - glptt-
-  - fa14ff921f74a3e2b06e227b9b0fa6d8523493c
+  - aa11aa111a11a1a1a11a111a1a1aa1a1111111a
+  glued:
+  - word
+  - glptt-
+  - aa11aa111a11a1a1a11a111a1a1aa1a1111111a1
+  phrase:
+  - see the my-
+  - glptt-
+  - aa11aa111a11a1a1a11a111a1a1aa1a1111111a1
+  - " value in the docs"
 - id: gitlab-rrt
   positive:
   - GR1348941
   - YwcqUroMQlsrKnqhLzj2
   near_miss:
   - GR1348941
-  - YwcqUroMQlsrKnqhLzj
+  - AaaaAaaAAaaaAaaaAaa
+  glued:
+  - word
+  - GR1348941
+  - AaaaAaaAAaaaAaaaAaa1
+  phrase:
+  - see the my-
+  - GR1348941
+  - AaaaAaaAAaaaAaaaAaa1
+  - " value in the docs"
 - id: gitlab-runner-authentication-token
   positive:
   - glrt-
   - TZO2CiBM0vEre0Z4uHlH
   near_miss:
   - glrt-
-  - TZO2CiBM0vEre0Z4uHl
+  - AAA1AaAA1aAaa1A1aAa
+  glued:
+  - word
+  - glrt-
+  - AAA1AaAA1aAaa1A1aAaA
+  phrase:
+  - see the my-
+  - glrt-
+  - AAA1AaAA1aAaa1A1aAaA
+  - " value in the docs"
 - id: gitlab-scim-token
   positive:
   - glsoat-
   - fm_U6k93iRXSA6rGAGHq
   near_miss:
   - glsoat-
-  - fm_U6k93iRXSA6rGAGH
+  - aa_A1a11aAAAA1aAAAA
+  glued:
+  - word
+  - glsoat-
+  - aa_A1a11aAAAA1aAAAAa
+  phrase:
+  - see the my-
+  - glsoat-
+  - aa_A1a11aAAAA1aAAAAa
+  - " value in the docs"
 - id: infracost-api-token
   positive:
   - ico-
   - 8ToA2XbI6efffGC9ILMIEDfrHhZDwYBu
   near_miss:
   - ico-
-  - 8ToA2XbI6efffGC9ILMIEDfrHhZDwYB
+  - 1AaA1AaA1aaaaAA1AAAAAAaaAaAAaAA
+  glued:
+  - word
+  - ico-
+  - 1AaA1AaA1aaaaAA1AAAAAAaaAaAAaAAa
+  phrase:
+  - see the my-
+  - ico-
+  - 1AaA1AaA1aaaaAA1AAAAAAaaAaAAaAAa
+  - " value in the docs"
 - id: notion-api-token
   positive:
   - ntn_
   - 74495333885dVIeTGSibhQhl6yC4Qe6VZgmNINoxYuc3lf
   near_miss:
   - ntn_
-  - 74495333885dVIeTGSibhQhl6yC4Qe6VZgmNINoxYuc3l
+  - 11111111111aAAaAAAaaaAaa1aA1Aa1AAaaAAAaaAaa1a
+  glued:
+  - word
+  - ntn_
+  - 11111111111aAAaAAAaaaAaa1aA1Aa1AAaaAAAaaAaa1aa
+  phrase:
+  - see the my-
+  - ntn_
+  - 11111111111aAAaAAAaaaAaa1aA1Aa1AAaaAAAaaAaa1aa
+  - " value in the docs"
 - id: octopus-deploy-api-key
   positive:
   - API-
   - 6S5U1V791KL9TU1GEKXCVYJ51Z
   near_miss:
   - API-
-  - 6S5U1V791KL9TU1GEKXCVYJ51
+  - 1A1A1A111AA1AA1AAAAAAAA11
+  glued:
+  - word
+  - API-
+  - 1A1A1A111AA1AA1AAAAAAAA11A
+  phrase:
+  - see the my-
+  - API-
+  - 1A1A1A111AA1AA1AAAAAAAA11A
+  - " value in the docs"
 - id: perplexity-api-key
   positive:
   - pplx-
   - '09tvXs6TZm2Vb2nLH38Y0H9YJTT0N4aRlMaSYJDaNKDifWKL'
   near_miss:
   - pplx-
-  - '09tvXs6TZm2Vb2nLH38Y0H9YJTT0N4aRlMaSYJDaNKDifWK'
+  - 11aaAa1AAa1Aa1aAA11A1A1AAAA1A1aAaAaAAAAaAAAaaAA
+  glued:
+  - word
+  - pplx-
+  - 11aaAa1AAa1Aa1aAA11A1A1AAAA1A1aAaAaAAAAaAAAaaAAA
+  phrase:
+  - see the my-
+  - pplx-
+  - 11aaAa1AAa1Aa1aAA11A1A1AAAA1A1aAaAaAAAAaAAAaaAAA
+  - " value in the docs"
 - id: planetscale-oauth-token
   positive:
   - pscale_oauth_
   - wsNV19KkFwWWj9EkNUf20ggS3rVWtntR
   near_miss:
   - pscale_oauth_
-  - wsNV19KkFwWWj9EkNUf20ggS3rVWtnt
+  - aaAA11AaAaAAa1AaAAa11aaA1aAAaaa
+  glued:
+  - word
+  - pscale_oauth_
+  - aaAA11AaAaAAa1AaAAa11aaA1aAAaaaA
+  phrase:
+  - see the my-
+  - pscale_oauth_
+  - aaAA11AaAaAAa1AaAAa11aaA1aAAaaaA
+  - " value in the docs"
 - id: prefect-api-token
   positive:
   - pnu_
   - avFV1xl32muVvvvnJmdYLtBdSsD1E9VDdGwf
   near_miss:
   - pnu_
-  - avFV1xl32muVvvvnJmdYLtBdSsD1E9VDdGw
+  - aaAA1aa11aaAaaaaAaaAAaAaAaA1A1AAaAa
+  glued:
+  - word
+  - pnu_
+  - aaAA1aa11aaAaaaaAaaAAaAaAaA1A1AAaAaa
+  phrase:
+  - see the my-
+  - pnu_
+  - aaAA1aa11aaAaaaaAaaAAaAaAaA1A1AAaAaa
+  - " value in the docs"
 - id: pulumi-api-token
   positive:
   - pul-
   - 39aa310522373340c18465c8731536f70ff7d30a
   near_miss:
   - pul-
-  - 39aa310522373340c18465c8731536f70ff7d30
+  - 11aa111111111111a11111a1111111a11aa1a11
+  glued:
+  - word
+  - pul-
+  - 11aa111111111111a11111a1111111a11aa1a11a
+  phrase:
+  - see the my-
+  - pul-
+  - 11aa111111111111a11111a1111111a11aa1a11a
+  - " value in the docs"
 - id: pypi-upload-token
   positive:
   - pypi-AgEIcHlwaS5vcmc
   - 6Wj3dhSFg3Ur13nltiyAO18_CBCWXL3IQQGn8ptWm8z-F8LRXf
   near_miss:
   - pypi-AgEIcHlwaS5vcmc
-  - 6Wj3dhSFg3Ur13nltiyAO18_CBCWXL3IQQGn8ptWm8z-F8LRX
+  - 1Aa1aaAAa1Aa11aaaaaAA11_AAAAAA1AAAAa1aaAa1a-A1AAA
+  glued:
+  - word
+  - pypi-AgEIcHlwaS5vcmc
+  - 1Aa1aaAAa1Aa11aaaaaAA11_AAAAAA1AAAAa1aaAa1a-A1AAAa
+  phrase:
+  - see the my-
+  - pypi-AgEIcHlwaS5vcmc
+  - 1Aa1aaAAa1Aa11aaaaaAA11_AAAAAA1AAAAa1aaAa1a-A1AAAa
+  - " value in the docs"
 - id: readme-api-token
   positive:
   - rdme_
   - fqfbl0fns15jnwfy3z9h4rp78nr8odz7ncz7k6lgq6eum2uekcom66xvgl6majyhb1so3q
   near_miss:
   - rdme_
-  - fqfbl0fns15jnwfy3z9h4rp78nr8odz7ncz7k6lgq6eum2uekcom66xvgl6majyhb1so3
+  - aaaaa1aaa11aaaaa1a1a1aa11aa1aaa1aaa1a1aaa1aaa1aaaaaa11aaaa1aaaaaa1aa1
+  glued:
+  - word
+  - rdme_
+  - aaaaa1aaa11aaaaa1a1a1aa11aa1aaa1aaa1a1aaa1aaa1aaaaaa11aaaa1aaaaaa1aa1a
+  phrase:
+  - see the my-
+  - rdme_
+  - aaaaa1aaa11aaaaa1a1a1aa11aa1aaa1aaa1a1aaa1aaa1aaaaaa11aaaa1aaaaaa1aa1a
+  - " value in the docs"
 - id: rubygems-api-token
   positive:
   - rubygems_
   - 89fc80665229c894f85a2aef603ca10aec5ef434fdf945a8
   near_miss:
   - rubygems_
-  - 89fc80665229c894f85a2aef603ca10aec5ef434fdf945a
+  - 11aa11111111a111a11a1aaa111aa11aaa1aa111aaa111a
+  glued:
+  - word
+  - rubygems_
+  - 11aa11111111a111a11a1aaa111aa11aaa1aa111aaa111a1
+  phrase:
+  - see the my-
+  - rubygems_
+  - 11aa11111111a111a11a1aaa111aa11aaa1aa111aaa111a1
+  - " value in the docs"
 - id: scalingo-api-token
   positive:
   - tk-us-
   - iMOHrB32L--EtL6_kSpAMwn3sCTU8LwTynupyCQfUfcV-_Xt
   near_miss:
   - tk-us-
-  - iMOHrB32L--EtL6_kSpAMwn3sCTU8LwTynupyCQfUfcV-_X
+  - aAAAaA11A--AaA1_aAaAAaa1aAAA1AaAaaaaaAAaAaaA-_A
+  glued:
+  - word
+  - tk-us-
+  - aAAAaA11A--AaA1_aAaAAaa1aAAA1AaAaaaaaAAaAaaA-_Aa
+  phrase:
+  - see the my-
+  - tk-us-
+  - aAAAaA11A--AaA1_aAaAAaa1aAAA1AaAaaaaaAAaAaaA-_Aa
+  - " value in the docs"
 - id: sentry-org-token
   positive:
   - sntrys_eyJpYXQiO
   - i46q4F8UPeLCJyZWdpb25fdXJs6/KJxV6i2w_mFWHxIaLkRTdcVbERtniJncWpLTmMavQsInaUOtpUu+
   near_miss:
   - sntrys_eyJpYXQiO
-  - i46q4F8UPeLCJyZWdpb25fdXJs6/KJxV6i2w_mFWHxIaLkRTdcVbERtniJncWpLTmMavQsInaUOtpUu
+  - aaaaaaaaaaaaLCJyZWdpb25fdXJsaaaaaaaaaaaa_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  glued:
+  - word
+  - sntrys_eyJpYXQiO
+  - aaaaaaaaaaaaLCJyZWdpb25fdXJsaaaaaaaaaaaa_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  phrase:
+  - see the my-
+  - sntrys_eyJpYXQiO
+  - aaaaaaaaaaaaLCJyZWdpb25fdXJsaaaaaaaaaaaa_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  - " value in the docs"
 - id: sentry-user-token
   positive:
   - sntryu_
   - 43c6a4e292e54b26af8abadf5b87c4996c0c7873ddaa30d809000f7c14262ba0
   near_miss:
   - sntryu_
-  - 43c6a4e292e54b26af8abadf5b87c4996c0c7873ddaa30d809000f7c14262ba
+  - 11a1a1a111a11a11aa1aaaaa1a11a1111a1a1111aaaa11a111111a1a11111aa
+  glued:
+  - word
+  - sntryu_
+  - 11a1a1a111a11a11aa1aaaaa1a11a1111a1a1111aaaa11a111111a1a11111aa1
+  phrase:
+  - see the my-
+  - sntryu_
+  - 11a1a1a111a11a11aa1aaaaa1a11a1111a1a1111aaaa11a111111a1a11111aa1
+  - " value in the docs"
 - id: settlemint-application-access-token
   positive:
   - sm_aat_
   - 6qaVkscf159Dw7EW
   near_miss:
   - sm_aat_
-  - 6qaVkscf159Dw7E
+  - 1aaAaaaa111Aa1A
+  glued:
+  - word
+  - sm_aat_
+  - 1aaAaaaa111Aa1AA
+  phrase:
+  - see the my-
+  - sm_aat_
+  - 1aaAaaaa111Aa1AA
+  - " value in the docs"
 - id: settlemint-personal-access-token
   positive:
   - sm_pat_
   - ZZ8nElhwi8DfhN9t
   near_miss:
   - sm_pat_
-  - ZZ8nElhwi8DfhN9
+  - AA1aAaaaa1AaaA1
+  glued:
+  - word
+  - sm_pat_
+  - AA1aAaaaa1AaaA1a
+  phrase:
+  - see the my-
+  - sm_pat_
+  - AA1aAaaaa1AaaA1a
+  - " value in the docs"
 - id: settlemint-service-access-token
   positive:
   - sm_sat_
   - rqq9zLdUkDeU7rDi
   near_miss:
   - sm_sat_
-  - rqq9zLdUkDeU7rD
+  - aaa1aAaAaAaA1aA
+  glued:
+  - word
+  - sm_sat_
+  - aaa1aAaAaAaA1aAa
+  phrase:
+  - see the my-
+  - sm_sat_
+  - aaa1aAaAaAaA1aAa
+  - " value in the docs"
 - id: shippo-api-token
   positive:
   - shippo_
   - live_e53Ec5b3172DEDA23d26fe4a2F38085e97bC91DE
   near_miss:
   - shippo_
-  - live_e53Ec5b3172DEDA23d26fe4a2F38085e97bC91D
+  - live_a11Aa1a1111AAAA11a11aa1a1A11111a11aA11A
+  glued:
+  - word
+  - shippo_
+  - live_a11Aa1a1111AAAA11a11aa1a1A11111a11aA11AA
+  phrase:
+  - see the my-
+  - shippo_
+  - live_a11Aa1a1111AAAA11a11aa1a1A11111a11aA11AA
+  - " value in the docs"
 - id: shopify-access-token
   positive:
   - shpat_
   - fbF9804Eb4AecAB0a5C968c7c44dc5AA
   near_miss:
   - shpat_
-  - fbF9804Eb4AecAB0a5C968c7c44dc5A
+  - aaA1111Aa1AaaAA1a1A111a1a11aa1A
+  glued:
+  - word
+  - shpat_
+  - aaA1111Aa1AaaAA1a1A111a1a11aa1AA
+  phrase:
+  - see the my-
+  - shpat_
+  - aaA1111Aa1AaaAA1a1A111a1a11aa1AA
+  - " value in the docs"
 - id: shopify-custom-access-token
   positive:
   - shpca_
   - 466bEBaF320E6C2e8a7Ab97F7f32D1E0
   near_miss:
   - shpca_
-  - 466bEBaF320E6C2e8a7Ab97F7f32D1E
+  - 111aAAaA111A1A1a1a1Aa11A1a11A1A
+  glued:
+  - word
+  - shpca_
+  - 111aAAaA111A1A1a1a1Aa11A1a11A1A1
+  phrase:
+  - see the my-
+  - shpca_
+  - 111aAAaA111A1A1a1a1Aa11A1a11A1A1
+  - " value in the docs"
 - id: shopify-private-app-access-token
   positive:
   - shppa_
   - 95d2fA284708bc0E73FA3b244Ec79e5b
   near_miss:
   - shppa_
-  - 95d2fA284708bc0E73FA3b244Ec79e5
+  - 11a1aA111111aa1A11AA1a111Aa11a1
+  glued:
+  - word
+  - shppa_
+  - 11a1aA111111aa1A11AA1a111Aa11a1a
+  phrase:
+  - see the my-
+  - shppa_
+  - 11a1aA111111aa1A11AA1a111Aa11a1a
+  - " value in the docs"
 - id: shopify-shared-secret
   positive:
   - shpss_
   - E319bcD5e02dc40aECBdf7b77FA55003
   near_miss:
   - shpss_
-  - E319bcD5e02dc40aECBdf7b77FA5500
+  - A111aaA1a11aa11aAAAaa1a11AA1111
+  glued:
+  - word
+  - shpss_
+  - A111aaA1a11aa11aAAAaa1a11AA11111
+  phrase:
+  - see the my-
+  - shpss_
+  - A111aaA1a11aa11aAAAaa1a11AA11111
+  - " value in the docs"
 - id: slack-bot-token
   positive:
   - xoxb-
   - 9467138806-5127976646
   near_miss:
   - xoxb-
-  - 9467138806-512797664
+  - 1111111111-111111111
+  glued:
+  - word
+  - xoxb-
+  - 1111111111-1111111111
+  phrase:
+  - see the my-
+  - xoxb-
+  - 1111111111-1111111111
+  - " value in the docs"
 - id: slack-legacy-bot-token
   positive:
   - xoxb-
   - 34152498-3cpkhJsxokjOnUussn
   near_miss:
   - xoxb-
-  - 34152498-3cpkhJsxokjOnUuss
+  - 11111111-1aaaaAaaaaaAaAaaa
+  glued:
+  - word
+  - xoxb-
+  - 11111111-1aaaaAaaaaaAaAaaaa
+  phrase:
+  - see the my-
+  - xoxb-
+  - 11111111-1aaaaAaaaaaAaAaaaa
+  - " value in the docs"
 - id: vault-batch-token
   positive:
   - hvb.
   - FVA3wC16Cx3oME5O_bWak9u48lQJO8ncICl9Ejd3zuYC8AWhZbL32KS-WfKNqoXOQaGY1A61WdgGekI8Xj8hcXImfXSjSL7pQ5IVN7ueF8-t6DS_lGpnZSobUpOui82yCoEPGNzjMH
   near_miss:
   - hvb.
-  - FVA3wC16Cx3oME5O_bWak9u48lQJO8ncICl9Ejd3zuYC8AWhZbL32KS-WfKNqoXOQaGY1A61WdgGekI8Xj8hcXImfXSjSL7pQ5IVN7ueF8-t6DS_lGpnZSobUpOui82yCoEPGNzjM
+  - AAA1aA11Aa1aAA1A_aAaa1a11aAAA1aaAAa1Aaa1aaAA1AAaAaA11AA-AaAAaaAAAaAA1A11AaaAaaA1Aa1aaAAaaAAaAA1aA1AAA1aaA1-a1AA_aAaaAAaaAaAaa11aAaAAAAaaA
+  glued:
+  - word
+  - hvb.
+  - AAA1aA11Aa1aAA1A_aAaa1a11aAAA1aaAAa1Aaa1aaAA1AAaAaA11AA-AaAAaaAAAaAA1A11AaaAaaA1Aa1aaAAaaAAaAA1aA1AAA1aaA1-a1AA_aAaaAAaaAaAaa11aAaAAAAaaAA
+  phrase:
+  - see the my-
+  - hvb.
+  - AAA1aA11Aa1aAA1A_aAaa1a11aAAA1aaAAa1Aaa1aaAA1AAaAaA11AA-AaAAaaAAAaAA1A11AaaAaaA1Aa1aaAAaaAAaAA1aA1AAA1aaA1-a1AA_aAaaAAaaAaAaa11aAaAAAAaaAA
+  - " value in the docs"

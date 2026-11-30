@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "yaml"
+
 RSpec.describe Lain::CredentialPatterns do
   # The issuer-fixed shapes, the key block since widened from its header to
   # its whole span and the assignment to a compound name holding a literal
@@ -7,14 +9,15 @@ RSpec.describe Lain::CredentialPatterns do
   # shipped regexps against a literal, not against themselves. The gated
   # password shapes after them are pinned by what they refuse and store.
   let(:issued_today) do
+    start = '(?:(?<![\w-])|(?<=^-|\\\\[ntrbf]|\\\\u\h{4}|%\h\h|[0-9;\[]m))'
     {
-      "openai-style api key" => /(?<![\w-])sk-[A-Za-z0-9_-]{16,}/,
+      "openai-style api key" => /#{start}sk-[A-Za-z0-9_-]{16,}/,
       "aws access key id" => /AKIA[0-9A-Z]{16}/,
       "pem private key block" => /-----BEGIN(?: [A-Z]+)? PRIVATE KEY-----(?:.*?-----END [A-Z ]*PRIVATE KEY-----|.*)/m,
-      "github token" => /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})(?![\w-])/,
-      "stripe key" => /(?<![\w-])(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{8,}/,
-      "slack token" => /(?<![\w-])xox[abposr]-[0-9A-Za-z-]{10,}/,
-      "jwt" => /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/,
+      "github token" => /#{start}(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})(?![\w-])/,
+      "stripe key" => /(?=[srw])#{start}(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{8,}/,
+      "slack token" => /#{start}xox[abposr]-[0-9A-Za-z-]{10,}/,
+      "jwt" => /#{start}eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/,
       "credential assignment" => Regexp.new(
         "(?<![A-Za-z0-9])(?:password|passwd|secret|api[_-]?key|token)(?:[_-](?:access[_-])?key(?:[_-]base)?)?" \
         '(?>\s*)(?:=>|:=|[:=])(?>\s*)' \
@@ -25,6 +28,16 @@ RSpec.describe Lain::CredentialPatterns do
         Regexp::IGNORECASE
       )
     }
+  end
+  # Slack's 2 rules sit inside the "slack token" shape, which names those tokens.
+  let(:issuer_rules) do
+    path = File.expand_path("../../lib/lain/issuer_rules.yml", __dir__)
+    YAML.safe_load_file(path).fetch("rules").reject { _1.fetch("id").start_with?("slack-") }
+  end
+  let(:issuer_ids) { issuer_rules.map { _1.fetch("id") } }
+  let(:issuer_rows) do
+    path = File.expand_path("../fixtures/sensitivity/issuer_corpus.yml", __dir__)
+    YAML.safe_load_file(path).select { issuer_ids.include?(_1.fetch("id")) }
   end
   let(:gated_today) { ["quoted password key", "url credentials", "bearer header", "password variable assignment"] }
 
@@ -40,8 +53,11 @@ RSpec.describe Lain::CredentialPatterns do
   end
 
   describe "the write side's active set" do
-    it "holds the issuer-fixed names, then the gated password shapes, in that order" do
-      expect(described_class.for(:write).keys).to eq(issued_today.keys + gated_today)
+    it "holds the issuer-fixed names, the issuer rules, the assignment, then the gated password shapes" do
+      prefixed = issued_today.keys - ["credential assignment"]
+
+      expect(described_class.for(:write).keys)
+        .to eq(prefixed + issuer_ids + ["credential assignment"] + gated_today)
     end
 
     it "holds the same issuer-fixed regexps, source and options both" do
@@ -74,6 +90,230 @@ RSpec.describe Lain::CredentialPatterns do
       prose = "eyJhbGciOiJIUzI1NiJ9 see xoxb-style tokens in the docs a JWT starts with eyJ"
 
       expect(names_matching(:write, prose)).to be_empty
+    end
+  end
+
+  describe "the issuer rules" do
+    def write(body)
+      journal = RecordingChannel.new
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "memory_write",
+                                          input: { "id" => "n", "description" => "d", "body" => body })
+      stored = false
+      Lain::Middleware::RefuseSecretWrites.new(journal:).call({ effect:, context: nil }) do |env|
+        stored = true
+        env.merge(result: Lain::Tool::Result.ok("wrote"))
+      end
+      [stored, journal.events.map(&:pattern)]
+    end
+
+    it "names each rule's token bare on both sides" do
+      rows = issuer_rows.to_h { [_1.fetch("id"), _1.fetch("positive").join] }
+      named = rows.transform_values { |token| %i[write content].map { first_name_matching(_1, token) } }
+
+      expect(named).to eq(rows.keys.to_h { [_1, [_1, _1]] })
+    end
+
+    it "refuses a write of each rule's token and stores its near misses" do
+      kinds = %w[positive near_miss glued phrase]
+      answers = issuer_rows.to_h do |row|
+        [row.fetch("id"), kinds.map { write("note #{row.fetch(_1).join} end") }]
+      end
+
+      expect(answers).to eq(issuer_ids.to_h { [_1, [[false, [_1]], *([[true, []]] * 3)]] })
+    end
+
+    # Each near miss is clean for 1 reason only, so it would be found if that guard were looser.
+    start = '(?:(?<![\w-])|(?<=^-|\\\\[ntrbf]|\\\\u\h{4}|%\h\h|[0-9;\[]m))'
+    {
+      "near_miss" => ["length", ->(source) { source.sub(/\{([1-9]\d*)(?!.*\{[1-9])/) { "{#{_1[/\d+/].to_i - 1}" } }],
+      "glued" => ["word boundary", ->(source) { source.delete_prefix(start) }],
+      "phrase" => ["hyphen boundary", ->(source) { source.sub('(?<![\w-])', '(?<!\w)') }]
+    }.each do |kind, (guard, loosened)|
+      it "holds a #{kind} row for each rule that only its #{guard} keeps out" do
+        shapes = described_class::ISSUER_RULES
+        admitted = issuer_rows.map do |row|
+          shape = shapes.fetch(row.fetch("id"))
+          text = row.fetch(kind).join
+          [row.fetch("id"), shape.match?(text), Regexp.new(loosened.call(shape.source)).match?(text)]
+        end
+
+        expect(admitted).to eq(issuer_ids.map { [_1, false, true] })
+      end
+    end
+
+    describe "what may stand before a token" do
+      def prefixed
+        {
+          "openai-style api key" => "sk-#{"a" * 20}", "github token" => "ghp_#{"Ab1" * 12}",
+          "stripe key" => "sk_live_#{"a" * 24}", "slack token" => "xoxb-#{"1" * 12}",
+          "jwt" => %w[eyJaaaaaaaa eyJaaaaaaaa aaaaaaaa].join(".")
+        }
+      end
+
+      def tokens = prefixed.merge(issuer_rows.to_h { [_1.fetch("id"), _1.fetch("glued").drop(1).join] })
+
+      def ruby_starts(id, text)
+        text.b.to_enum(:scan, described_class.for(:content).fetch(id)).map { Regexp.last_match.byteoffset(0).first }
+      end
+
+      def rust_starts(id, text)
+        index = Lain::Sensitivity::RustShapes.names.index(id)
+        Lain::Sensitivity::RustShapes.compiled.scan(text.b).matches.select { _1.first == index }.map { _1[1] }
+      end
+
+      leads = ["-", "+", "x\n-", "x\r\n-", "\\n", "\\t", "\\r", "\\b", "\\f", "\\\"", "\\/", "\\u0022", "\\uFEFF",
+               "\\u00e9", "%3D", "%3d", "%0a", "\e[31m", "\e[m", "\e[1;31m", "\e[38;5;9m", "\uFEFF", "\u200B", "\u200D",
+               "\\\\n", "AAAA+", "ab==", "k/", "\u00e9", "\u65e5"]
+      leads.each do |lead|
+        it "finds each shape's token after #{lead.inspect}, in Ruby and in Rust" do
+          at = lead.bytesize
+          starts = tokens.map { |id, token| [id, ruby_starts(id, lead + token), rust_starts(id, lead + token)] }
+
+          expect(starts).to eq(tokens.keys.map { [_1, [at], [at]] })
+        end
+
+        it "refuses a write of each shape's token after #{lead.inspect}, read as UTF-8" do
+          missed = tokens.reject { |id, token| described_class.for(:write).fetch(id).match?("#{lead}#{token} end") }
+
+          expect(missed.keys).to eq([])
+        end
+      end
+
+      ["a", "Z", "7", "_", "x-", "my", "gitlab-x-", "--", " --", "a\n--", "x\\-", "%zz", "%3", "[abcm", "m", "\\u00",
+       "\\uzzzz", "\\x", "n", "u0022"].each do |lead|
+        it "finds no token after #{lead.inspect}, in Ruby or in Rust" do
+          found = tokens.reject do |id, token|
+            [ruby_starts(id, lead + token), rust_starts(id, lead + token)] == [[], []]
+          end
+
+          expect(found.keys).to eq([])
+        end
+      end
+    end
+
+    describe "how long a token may be" do
+      {
+        "aws-amazon-bedrock-api-key-long-lived" => [269, ->(n) { "ABSK#{"a" * n}" }],
+        "gitlab-cicd-job-token" => [5, ->(n) { "glcbt-#{"a" * n}_#{"b" * 20}" }],
+        "gitlab-pat-routable" => [300, ->(n) { "glpat-#{"a" * n}.#{"b" * 9}" }],
+        "planetscale-oauth-token" => [64, ->(n) { "pscale_oauth_#{"a" * n}" }],
+        "pypi-upload-token" => [1000, ->(n) { "pypi-AgEIcHlwaS5vcmc#{"a" * n}" }],
+        "vault-batch-token" => [300, ->(n) { "hvb.#{"a" * n}" }]
+      }.each do |id, (most, build)|
+        it "finds a #{id} of the longest length, and none longer" do
+          shape = described_class.for(:content).fetch(id)
+
+          expect([most, most + 1].map { shape.match?(build.call(_1)) }).to eq([true, false])
+        end
+      end
+
+      it "finds a sentry-org-token with either run at its longest, and none longer" do
+        shape = described_class.for(:content).fetch("sentry-org-token")
+        found = [[200, 10], [10, 200], [201, 10], [10, 201]].map do |before, after|
+          shape.match?("sntrys_eyJpYXQiO#{"b" * before}LCJyZWdpb25fdXJs#{"b" * after}_#{"c" * 43}")
+        end
+
+        expect(found).to eq([true, true, false, false])
+      end
+    end
+
+    it "reads the end of a token from its last run, not its first" do
+      notion = "ntn_#{"0" * 46}"
+      cicd = "glcbt-a_#{"b" * 20}"
+      found = { "notion-api-token" => [notion, "#{notion}a"], "gitlab-cicd-job-token" => [cicd, "#{cicd}_"] }
+              .map { |id, texts| texts.map { described_class.for(:content).fetch(id).match?(_1) } }
+
+      expect(found).to eq([[true, false], [true, false]])
+    end
+
+    # A filler value is refused like a real one: no entropy bar reaches the write side.
+    {
+      "openai-style api key" => ["sk-ant-", "x" * 24],
+      "github token" => ["ghp_", "x" * 36],
+      "slack token" => ["xoxb-", "x" * 12],
+      "gitlab-pat" => ["glpat-", "x" * 20],
+      "gitlab-deploy-token" => ["gldt-", "x" * 20],
+      "gitlab-runner-authentication-token" => ["glrt-", "x" * 20],
+      "gcp-api-key" => ["AIza", "x" * 35],
+      "databricks-api-token" => ["dapi", "0" * 32],
+      "digitalocean-pat" => ["dop_v1_", "0" * 64],
+      "notion-api-token" => ["ntn_", "0" * 46],
+      "perplexity-api-key" => ["pplx-", "x" * 48],
+      "pulumi-api-token" => ["pul-", "0" * 40],
+      "pypi-upload-token" => ["pypi-AgEIcHlwaS5vcmc", "x" * 50],
+      "rubygems-api-token" => ["rubygems_", "0" * 48],
+      "shopify-access-token" => ["shpat_", "0" * 32]
+    }.each do |name, parts|
+      it "refuses a filler #{name} from a doc, and masks it" do
+        text = "set it to #{parts.join} first"
+
+        expect(write(text)).to eq([false, [name]])
+        expect(Lain::Sensitivity::Regions.detect(text).map(&:bytes)).to eq([parts.join])
+      end
+
+      it "stores the #{name} prefix with a short filler" do
+        expect(write("set it to #{parts.first}xxxx first")).to eq([true, []])
+      end
+    end
+
+    # A `.` may end any token; 1 rule's alphabet holds it, so that rule takes the `.` along.
+    describe "what may follow a token" do
+      def spans(id, text)
+        set = Lain::Sensitivity::RustShapes.compiled
+        index = Lain::Sensitivity::RustShapes.names.index(id)
+        rust = set.scan(text.b).matches.select { _1.first == index }.map { |_, _, _, groups| groups.fetch("value") }
+        found = text.b.to_enum(:scan, described_class.for(:content).fetch(id)).map { Regexp.last_match }
+        ruby = found.map { _1.byteoffset(:value) }
+        { "ruby" => ruby, "rust" => rust }
+      end
+
+      terminators = [")", ".", ",", "]", "}", "<", ">", ":", ";", "!", "?", "&", "|", "\\", "@", "\xC3\xA9".b, ""]
+      terminators.each do |terminator|
+        it "finds each rule's token whole before #{terminator.inspect}, in Ruby and in Rust" do
+          issuer_rows.each do |row|
+            id = row.fetch("id")
+            [row.fetch("positive").join, row.fetch("glued").drop(1).join].each do |token|
+              finish = 4 + token.bytesize
+              finish += 1 if id == "planetscale-oauth-token" && terminator == "."
+              both = { "ruby" => [[4, finish]], "rust" => [[4, finish]] }
+
+              expect(spans(id, "see ".b + token.b + terminator.b)).to eq(both), "#{id} before #{terminator.inspect}"
+            end
+          end
+        end
+      end
+
+      it "ends a hex token at a letter or a hyphen its alphabet lacks" do
+        token = "pul-#{"0" * 40}"
+
+        expect(%w[g -x _y].map { spans("pulumi-api-token", "see #{token}#{_1}").values.uniq })
+          .to all(eq([[[4, 4 + token.bytesize]]]))
+      end
+
+      it "keeps all of a token's padding, whatever follows it" do
+        padded = { "1password-service-account-token" => "ops_eyJ#{"a" * 250}===",
+                   "aws-amazon-bedrock-api-key-long-lived" => "ABSK#{"a" * 109}==" }
+        ends = ["/", "+", "a", "=", "/x", ")", ""]
+        found = padded.map { |id, token| ends.map { spans(id, "see #{token}#{_1}").values.uniq } }
+
+        expect(found).to eq(padded.values.map { |token| [[[[4, 4 + token.bytesize]]]] * ends.size })
+      end
+
+      it "still finds a planetscale token of the longest length before a full stop" do
+        token = "pscale_oauth_#{"a" * 64}"
+
+        expect(spans("planetscale-oauth-token", "see #{token}.").values.uniq).to eq([[[4, 4 + token.bytesize]]])
+      end
+    end
+
+    it "stores a sentence that names an issuer" do
+      expect(write("the GitLab deploy token starts with gldt- and rotates monthly")).to eq([true, []])
+    end
+
+    it "leaves what follows a token out of its span" do
+      token = issuer_rows.find { _1.fetch("id") == "pulumi-api-token" }.fetch("positive").join
+
+      expect(described_class.for(:content).fetch("pulumi-api-token").match("a #{token}\nnext")[0]).to eq(token)
     end
   end
 

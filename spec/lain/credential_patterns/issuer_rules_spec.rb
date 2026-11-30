@@ -8,7 +8,7 @@ load File.expand_path("../../../bin/gitleaks-issuers", __dir__)
 
 RSpec.describe GitleaksIssuers do
   let(:root) { Pathname.new(File.expand_path("../../..", __dir__)) }
-  let(:table) { YAML.safe_load_file(root / "lib/lain/credential_patterns/issuer_rules.yml") }
+  let(:table) { YAML.safe_load_file(root / "lib/lain/issuer_rules.yml") }
   let(:rules) { table.fetch("rules") }
   let(:corpus) { YAML.safe_load_file(root / "spec/fixtures/sensitivity/issuer_corpus.yml") }
 
@@ -87,6 +87,17 @@ RSpec.describe GitleaksIssuers do
     it "has no rule that an existing shape already covers" do
       ids = rules.map { _1.fetch("id") }
       expect(ids).not_to include("github-pat", "anthropic-api-key", "openai-api-key")
+    end
+  end
+
+  # lain reads these in its own workspace box, which masks every gated path as an empty file.
+  describe "the files lib/ holds" do
+    let(:held) { Dir.glob("lib/**/*", File::FNM_DOTMATCH, base: root.to_s).select { (root / _1).file? } }
+    let(:classifier) { Lain::Sensitivity.new(home: "/home/tester", cwd: root.to_s) }
+
+    it "are all ordinary to the built-in path classifier" do
+      expect(held.map { File.extname(_1) }.uniq).to include(".yml", ".json", ".lua", ".toml", ".rb")
+      expect(held.reject { classifier.classify((root / _1).to_s).ordinary? }).to eq([])
     end
   end
 

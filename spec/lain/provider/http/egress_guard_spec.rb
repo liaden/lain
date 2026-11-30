@@ -193,11 +193,20 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
     it "lists each built-in shape once, sorted, however many regions and in whatever order they come" do
       stub_request(:post, url).to_return(ok)
-      other = %w[glpat- Xk3mQ9vR2tY7wP4nL8bZ].join
+      other = "Xk3mQ9vR2tY7wP4nL8bZc5dF1gH6jS0a"
 
       build_connection.post("/v1/messages", body("first #{other}, then #{token}, again #{token.sub(/7\z/, "8")}"))
 
       expect(journal.first).to have_attributes(shapes: ["github token"], arms: %w[entropy prefix])
+    end
+
+    it "names the issuer rule of a token one covers, not entropy" do
+      stub_request(:post, url).to_return(ok)
+      other = %w[glpat- Xk3mQ9vR2tY7wP4nL8bZ].join
+
+      build_connection.post("/v1/messages", body("first #{other}, then #{token}"))
+
+      expect(journal.first).to have_attributes(shapes: ["github token", "gitlab-pat"], arms: ["prefix"])
     end
 
     it "names an entropy-only flag as one, with no shape" do

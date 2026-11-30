@@ -1,7 +1,7 @@
 {
   "about": "A regression oracle, not a discovery one: the canonical vectors record what the Ruby implementation answered at the commit named here, so a change in either implementation shows up as a mismatch. The detect, recurrences and entropy vectors record the masking path's answers before it moved to Rust; their hex holds spaces between 4-byte groups, and a detect input's fill (at, chunk, times) splices chunk repeated times into its bytes at byte offset at. The other 4 files are frozen fixtures whose Ruby is gone (see ruby_oracle_retired); only their digests hold them still. They cannot find a bug both implementations share.",
   "seed": 20261019,
-  "sha": "2e45a208be5bdc7076a0518d5e24479af79d0e91",
+  "sha": "4bc56ba972dabd654a2e79b3a8056b22d1fec35d",
   "ruby": "4.0.10",
   "json": "3.1.0",
   "default_external": "UTF-8",
@@ -27,16 +27,16 @@
       "records": 400
     },
     "regions.ndjson": {
-      "blake3": "blake3:46015d5b2ccd81b1c7a889ddacc2125b63405fb31f2c11dfb4c6eb4a16a081ff",
-      "records": 126
+      "blake3": "blake3:b3f558653658e57e14f5cc30483fc884e71f05100014c04bdd326f5e953daf7a",
+      "records": 683
     },
     "toml.ndjson": {
       "blake3": "blake3:a13d350d552b5ad70e76bf7c30f7acaba05d3047f03b929f197ed229841cebca",
       "records": 720
     },
     "detect.ndjson": {
-      "blake3": "blake3:0906d10e5935509aa8602af78f1c66529ea5d145c61ce7be31f0ac85f913bc2f",
-      "records": 1203
+      "blake3": "blake3:e50f6680f8053150961fb8aebb2511d2c0c9e395ef52a4f626fbbaf4f8c31479",
+      "records": 1714
     },
     "recurrences.ndjson": {
       "blake3": "blake3:f4300903e4b404c114190a099b7f73cfa3ca706c9e661621589c1cbace69bb19",

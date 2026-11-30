@@ -42,6 +42,7 @@ module Lain
         "stripe key" => %w[sk_live_ sk_test_ rk_live_ rk_test_ whsec_],
         "slack token" => %w[xoxa- xoxb- xoxp- xoxo- xoxs- xoxr-],
         "jwt" => %w[eyJ],
+        **CredentialPatterns::ISSUER_PREFIXES,
         "credential assignment" => %w[pass secret api_key api-key apikey token],
         "dotenv assignment" => %w[=],
         "toml assignment" => %w[=],

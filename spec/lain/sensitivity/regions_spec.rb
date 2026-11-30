@@ -731,6 +731,54 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
     end
 
+    context "when a bare token of an issuer rule stands with no key name" do
+      corpus = YAML.load_file(File.expand_path("../../fixtures/sensitivity/issuer_corpus.yml", __dir__))
+      covered = %w[slack-bot-token slack-legacy-bot-token]
+      near_misses = %w[near_miss glued phrase]
+
+      corpus.each do |row|
+        id = row.fetch("id")
+        token = row.fetch("positive").join
+
+        it "finds the #{id} as 1 region named for its rule" do
+          regions = detect("use #{token}\nnext line")
+
+          expect(regions.map(&:bytes)).to eq([token])
+          expect(regions.map(&:reason)).to eq([covered.include?(id) ? "slack token" : id])
+        end
+
+        it "finds the #{id} whole behind a dull name" do
+          expect(detect("value=#{token}\n").map { [_1.bytes, _1.reason] })
+            .to eq([[token, covered.include?(id) ? "slack token" : id]])
+        end
+
+        next if covered.include?(id)
+
+        it "masks the #{id} whole before each terminator" do
+          ends = [")", ".", ",", "]", "}", "<", ">", ":", ""]
+          left = ends.to_h { |closer| [closer, detect("f(#{token}#{closer}").map { _1.bytes.delete_suffix(".") }] }
+
+          expect(left).to eq(ends.to_h { [_1, [token]] })
+        end
+
+        it "reports nothing for the #{id} near misses" do
+          near = near_misses.to_h { [_1, detect(row.fetch(_1).join).map(&:bytes)] }
+
+          expect(near).to eq("near_miss" => [], "glued" => [], "phrase" => [])
+        end
+      end
+    end
+
+    context "when a dull name's value holds an issuer rule's token and other text" do
+      token = "dop_v1_#{"0" * 64}"
+
+      ["app.#{token}", "user,#{token},pin4", "x:#{token}", "#{token}/x9"].each do |value|
+        it "masks #{value.sub(token, "TOKEN")} whole" do
+          expect(detect("value=#{value}\n").map(&:bytes)).to eq([value])
+        end
+      end
+    end
+
     context "when a line only resembles a password shape" do
       {
         "a mkdir flag" => "mkdir -p build",

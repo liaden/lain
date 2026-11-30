@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "yaml"
+
 module Lain
   # The one table of credential shapes, selected per consumer. A single
   # undifferentiated constant cannot satisfy both truths at once: the sides must
@@ -110,6 +112,14 @@ module Lain
     QUOTED_VALUE = %{(?<q>["'])#{real_value(%q([^"'\n]), '\k<q>')}\\k<q>}.freeze
     private_constant :QUOTED_VALUE
 
+    # Where a token may start: not inside a word or a hyphenated name, except that a letter, a digit or a
+    # hyphen is no part of a name when it ends a diff's line mark, a JSON or shell escape, a percent escape
+    # or an ANSI colour. An escaped backslash before an `n` reads as an escape too, which only over-masks.
+    # A combined diff's 2 marks and a grep of a diff are not exceptions, since `--` before a token is a flag's.
+    # 1 lookbehind holds the exceptions because as separate ones they cost a dense text 4 times the scan.
+    START = '(?:(?<![\w-])|(?<=^-|\\\\[ntrbf]|\\\\u\h{4}|%\h\h|[0-9;\[]m))'
+    private_constant :START
+
     # The sk- shape is anchored with a lookbehind because unanchored it matched
     # INSIDE hyphenated prose ("ask-someone-to-help-..."), refusing a benign
     # write under a pattern name it never honestly matched: a real key stands
@@ -125,17 +135,52 @@ module Lain
     #
     # A Stripe value is found by its prefix alone, since a short or dull one
     # never reaches the entropy detector; the publishable `pk_` key is public.
+    # Its shape opens with no fixed letter, so it looks for 1 of 3 before it asks where a token may start.
     # Slack and JWT are found the same way: a JWT needs both `eyJ` parts, so the
     # public header alone is not one.
-    ISSUED = unreserved(
-      "openai-style api key" => /(?<![\w-])sk-[A-Za-z0-9_-]{16,}/,
+    PREFIXED = unreserved(
+      "openai-style api key" => /#{START}sk-[A-Za-z0-9_-]{16,}/,
       "aws access key id" => /AKIA[0-9A-Z]{16}/,
       "pem private key block" => /-----BEGIN(?: [A-Z]+)? PRIVATE KEY-----(?:.*?-----END [A-Z ]*PRIVATE KEY-----|.*)/m,
-      "github token" => /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})(?![\w-])/,
-      "stripe key" => /(?<![\w-])(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{8,}/,
-      "slack token" => /(?<![\w-])xox[abposr]-[0-9A-Za-z-]{10,}/,
-      "jwt" => /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/,
-      "credential assignment" => /#{ASSIGNED_NAME}#{SEPARATOR}(?:#{QUOTED_LITERAL}|#{BARE_LITERAL})/i
+      "github token" => /#{START}(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})(?![\w-])/,
+      "stripe key" => /(?=[srw])#{START}(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{8,}/,
+      "slack token" => /#{START}xox[abposr]-[0-9A-Za-z-]{10,}/,
+      "jwt" => /#{START}eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![\w-])/
+    )
+    private_constant :PREFIXED
+
+    # The 2 Slack rules are left out because the Slack shape names their tokens already.
+    ISSUER_COVERED = %w[slack-bot-token slack-legacy-bot-token].freeze
+    ISSUER_ROWS = YAML.safe_load_file(File.expand_path("issuer_rules.yml", __dir__))
+                      .fetch("rules").reject { ISSUER_COVERED.include?(_1.fetch("id")) }.freeze
+    # How gitleaks ends a rule: a delimiter it consumes, or a word boundary. Neither is kept, because
+    # `(token)` and `token.` would be missed, and a consumed newline would be masked.
+    ISSUER_ENDING = /(?:\(\?:\[[^\]]*\]\|[^()]*\)|\\b)\z/
+    # A `.` ends a sentence and a `=` pads, so either may follow a token whose alphabet holds it.
+    ENDS_ANY_TOKEN = /\\\.|=/
+    # The end is looked for before the padding: after it, a `/` would cost the token its last `=`.
+    ISSUER_PADDING = /\A(.*?)((?:=\{0,\d\})?\)*)\z/
+    private_constant :ISSUER_COVERED, :ISSUER_ROWS, :ISSUER_ENDING, :ENDS_ANY_TOKEN, :ISSUER_PADDING
+
+    # The whole token is the `value` group, because base64 padding would otherwise make one read
+    # as an assignment to a name. Anything outside the alphabet of its last run ends it.
+    def self.issuer_shape(source)
+      token = source.sub(ISSUER_ENDING, "").delete_prefix('\b')
+      alphabet = token.scan(/\[[^\]]*\]/).last.gsub(ENDS_ANY_TOKEN, "")
+      run, padding = token.match(ISSUER_PADDING).captures
+      Regexp.new("#{START}(?<value>#{run}(?!#{alphabet})#{padding})")
+    end
+    private_class_method :issuer_shape
+
+    ISSUER_RULES = unreserved(ISSUER_ROWS.to_h { [_1.fetch("id"), issuer_shape(_1.fetch("regex"))] })
+    # The literals each rule's matches hold, for the prefilter that skips a text without one.
+    ISSUER_PREFIXES = ISSUER_ROWS.to_h { [_1.fetch("id"), _1.fetch("prefixes")] }.freeze
+
+    ISSUED = unreserved(
+      PREFIXED.merge(
+        ISSUER_RULES,
+        "credential assignment" => /#{ASSIGNED_NAME}#{SEPARATOR}(?:#{QUOTED_LITERAL}|#{BARE_LITERAL})/i
+      )
     )
 
     # Shaped for masking a value inside a line, and each still names its
