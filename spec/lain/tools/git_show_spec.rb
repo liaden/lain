@@ -556,14 +556,24 @@ RSpec.describe Lain::Tools::GitShow, :seam do
     File.chmod(0o755, objects)
   end
 
+  # Only what is open inside this example's own repository: the process's other descriptors come and go with the
+  # collector and other threads.
+  def open_in_repo
+    Dir.children("/proc/self/fd").filter_map { |number| descriptor_target(number) }.select { _1.start_with?(repo) }
+  end
+
+  def descriptor_target(number)
+    File.readlink("/proc/self/fd/#{number}")
+  rescue SystemCallError
+    nil
+  end
+
   # Every call lets go of the objects dir it held, refused or not.
   it "leaves no descriptor open after a call that read and one that was refused" do
-    before = Dir.children("/proc/self/fd").size
-
     show(ref: "spike/m0", path: ".spike-logs/run8.out")
     show(ref: "main", path: "nothing-here.txt")
 
-    expect(Dir.children("/proc/self/fd").size).to eq(before)
+    expect(open_in_repo).to eq([])
   end
 
   # An alternates file written while the call runs is caught after the last git, through the dir that was held.
