@@ -35,3 +35,6 @@ one voice. Rank every finding **BLOCKER / SHOULD-FIX / NIT** and end with a verd
 names the exact file, line, and the invariant it breaks — a finding the author cannot act on
 is a NIT at best. Say what is *good* too: a critique that only lists faults miscalibrates the
 author on what to preserve.
+
+This skill reviews once per call and changes nothing, so it has no loop to cap. Run it again only
+after a new user message that names the target or its findings.

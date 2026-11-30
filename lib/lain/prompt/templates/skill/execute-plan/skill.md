@@ -76,8 +76,12 @@ single pass. Verdicts:
 - APPROVE → merge path.
 - APPROVE-WITH-FIXES, mechanical → same implementer applies, merge without re-review.
 - APPROVE-WITH-FIXES (substantive) or REQUEST-CHANGES → implementer fixes demonstrating
-  red-before-green for each fix; reviewer re-reviews once. Probes that found defects become
+  red-before-green for each fix, then the card is reviewed again. Probes that found defects become
   specs in the fix round.
+
+Review rounds stop on a round with only nits: list them, do not fix them. They also stop at 4 rounds
+on a card, when the open findings go to the human to land and file the rest, fix and continue, or abandon.
+A user message naming the card, or a human gate verdict on it, resets the count to 0; a silent hold does not.
 
 ## Phase 4 — Land it
 

@@ -129,6 +129,11 @@ ACs that don't pin behaviour, reuse the grounding pass missed. Findings ranked B
 SHOULD-FIX / NIT. Fix BLOCKERs and substantive SHOULD-FIXes before presenting; list what the
 panel changed.
 
+Review the plan again after fixes only while a round still has a BLOCKER or SHOULD-FIX. Stop on a
+round with only nits: list them, do not fix them. Stop at 4 rounds too, and hand the open findings
+to the user. A user message about the plan's scope, or an answer to a question the plan raised,
+resets the count to 0.
+
 ## Phase 7: Emit and commit
 
 - Write the plan where the project's conventions name (the conventions section above), as `<slug>.md`.

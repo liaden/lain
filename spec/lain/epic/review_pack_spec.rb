@@ -29,6 +29,12 @@ RSpec.describe Lain::Epic::ReviewPack do
                             .to_journal
   end
 
+  def nits_round(read, minor: "issues/c1.md: a typo")
+    findings = "## cluster 1 of 1 -- wave 3\n\nMUST-FIX:\n- none\nMINOR:\n- #{minor}\nVERDICT: approve\n"
+    Lain::Epic::ReviewResult.parse(findings, epic_slug: "nyotes", stage: "issue_plan", read:, clusters: 1, critics: 1)
+                            .to_journal
+  end
+
   def bytes(relative) = Lain::Workspace::Snapshot::Blob.new(bytes: File.binread(File.join(@home.path, relative))).digest
 
   def read_now = %w[epic.md research.md issues/c1.md issues/c2.md].to_h { [_1, bytes(_1)] }
@@ -135,6 +141,36 @@ RSpec.describe Lain::Epic::ReviewPack do
 
       expect(pack.attempts).to eq("c1" => 1, "c2" => 4)
       expect(pack.exhausted(4)).to eq(["c2"])
+    end
+
+    it "spends no id whose newest parsed round held only nits" do
+      records << reviewed({ "c1" => gated("c1"), "c2" => gated("c2") }) << nits_round({ "c1" => gated("c1") })
+
+      expect(pack.rounds).to eq("c1" => 3, "c2" => 2)
+      expect(pack.spent(2)).to eq(["c2"])
+    end
+
+    it "names every id once each one's newest parsed round held only nits" do
+      records << nits_round({ "c1" => gated("c1"), "c2" => gated("c2") })
+
+      expect(pack.nits_only).to eq(%w[c1 c2])
+    end
+
+    it "names no id while one has a must-fix in its newest round or was never reviewed" do
+      records << nits_round({ "c1" => gated("c1") })
+      expect(pack.nits_only).to be_empty
+
+      records << reviewed({ "c2" => gated("c2") }) << nits_round({ "c1" => gated("c1") })
+      expect(pack.nits_only).to be_empty
+    end
+
+    it "ignores an unparsed round when it looks for the newest" do
+      records << nits_round({ "c1" => gated("c1"), "c2" => gated("c2") })
+      records << Lain::Epic::ReviewResult.parse("refused\n", epic_slug: "nyotes", stage: "issue_plan",
+                                                             read: { "c1" => gated("c1") }, clusters: 1,
+                                                             critics: 1).to_journal
+
+      expect(pack.nits_only).to eq(%w[c1 c2])
     end
 
     it "counts a round over every wave toward each wave's ids" do

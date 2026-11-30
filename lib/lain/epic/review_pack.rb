@@ -155,9 +155,18 @@ module Lain
       # @return [Array<String>] the scope ids no earlier parsed round read, before the verdict or after
       def unreviewed = scope_ids.reject { |id| prior.any? { _1.parsed? && _1.read.key?(id) } }
 
+      # A round with nothing left to fix spends nothing: {#nits_only} is what stops that scope.
+      #
       # @param limit [Integer] the rounds an id may have had
-      # @return [Array<String>] the scope ids already read in that many rounds
-      def spent(limit) = rounds.select { |_id, count| count >= limit }.keys
+      # @return [Array<String>] the scope ids already read in that many rounds, the newest still holding a must-fix
+      def spent(limit) = rounds.select { |id, count| count >= limit && !newest(id).must_fix.empty? }.keys
+
+      # @return [Array<String>] every scope id, once each one's newest parsed round found only minor findings
+      def nits_only = scope_ids.all? { newest(_1)&.must_fix&.empty? } ? scope_ids : []
+
+      # @param id [String] a scope id
+      # @return [ReviewResult, nil] the newest parsed round since the last verdict that read it
+      def newest(id) = settled.reverse_each.find { _1.read.key?(id) }
 
       # @return [String] the notes every reviewer reads before the documents
       def to_s = [where, *answered, *previous].join("\n\n")

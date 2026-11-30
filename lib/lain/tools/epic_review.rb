@@ -10,13 +10,14 @@ module Lain
     class EpicReview < Tool
       STAGES = %w[epic_plan issue_plan].freeze
 
-      # A third round on the same scope rarely finds what two missed, and each
-      # one costs a reviewer per wave, so the gate's human judges what is left.
-      ROUNDS = 2
+      # Rounds keep going only while one still finds something that must be fixed, and each costs a reviewer
+      # per wave, so past this many the gate's human judges what is left.
+      ROUNDS = 4
 
       # An unparsed round spends no round, so a reviewer that never closes its
-      # block, or a provider that keeps refusing, would otherwise run forever.
-      ATTEMPTS = 2 * ROUNDS
+      # block, or a provider that keeps refusing, would otherwise run forever;
+      # 4 rounds of any outcome is the ceiling, so an unparsed one takes the place of a substantive one.
+      ATTEMPTS = 4
 
       # A provider that is down answers no critic at all, and asking again
       # inside the hour rarely changes that, so it is bounded apart from the
@@ -58,7 +59,13 @@ module Lain
       NO_WAVE = "wave %<wave>d does not exist: the epic has %<count>d wave%<plural>s"
 
       CAPPED = "epic_review has already run %<rounds>d rounds over %<ids>s of %<slug>s; review them no more -- " \
-               "call epic_submit with review %<id>s and quote its open findings to the human:\n%<open>s%<unreviewed>s"
+               "call epic_submit with review %<id>s, quote its open findings to the human and offer to land and " \
+               "file the rest:\n%<open>s%<unreviewed>s"
+
+      NITS_ONLY = "epic_review's latest rounds over %<ids>s of %<slug>s found only minor findings; review them no " \
+                  "more and do not fix these -- call epic_submit with the review that covers each:\n%<rounds>s"
+
+      NITS_ROUND = "review %<id>s of %<ids>s:\n%<minor>s"
 
       FAILING = "epic_review's reviewers have failed to return a verdict in %<attempts>d rounds over %<ids>s of " \
                 "%<slug>s; run no more -- call epic_submit and tell the human the reviewers kept failing on these"
@@ -131,9 +138,7 @@ module Lain
       def reviewed(home, input)
         clusters = clusters(home, input)
         pack = pack(home, input)
-        refuse_spent!(pack, input)
-        refuse_failing!(pack, input)
-        refuse_exhausted!(pack, input)
+        refuse_unneeded!(pack, input)
         subject = subject(home, input, clusters, pack)
         findings = findings(input, subject)
         result = Epic::ReviewResult.parse(findings, epic_slug: input.slug, stage: input.stage, read: pack.diff.now,
@@ -141,6 +146,13 @@ module Lain
                                                     critics: @critics, outcomes: Review::Critique::Findings.of(findings).outcomes)
         @homes.journal << result
         bounded(findings, input, format(HANDLE, id: result.id))
+      end
+
+      def refuse_unneeded!(pack, input)
+        refuse_spent!(pack, input)
+        refuse_nits_only!(pack, input)
+        refuse_failing!(pack, input)
+        refuse_exhausted!(pack, input)
       end
 
       def pack(home, input)
@@ -170,6 +182,17 @@ module Lain
                                                         unreviewed: unreviewed(pack))
       end
 
+      def refuse_nits_only!(pack, input)
+        ids = pack.nits_only
+        return if ids.empty?
+
+        rounds = ids.group_by { pack.newest(_1) }.map do |review, covered|
+          format(NITS_ROUND, id: review.id, ids: covered.join(", "), minor: listed(review.minor))
+        end
+        raise Review::Critique::Refused, format(NITS_ONLY, ids: ids.join(", "), slug: input.slug,
+                                                           rounds: rounds.join("\n"))
+      end
+
       def refuse_exhausted!(pack, input)
         exhausted = pack.exhausted(ATTEMPTS)
         return if exhausted.empty?
@@ -186,7 +209,9 @@ module Lain
                               open: open_findings(latest))
       end
 
-      def open_findings(review) = review.must_fix.empty? ? "- none" : review.must_fix.map { "- #{_1}" }.join("\n")
+      def open_findings(review) = listed(review.must_fix)
+
+      def listed(lines) = lines.empty? ? "- none" : lines.map { "- #{_1}" }.join("\n")
 
       def unreviewed(pack)
         ids = pack.unreviewed

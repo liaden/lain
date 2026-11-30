@@ -31,6 +31,32 @@ RSpec.describe Lain::Skill::Renderer do
     { "create-plan/skill.md" => "---\nslots:\n  - conventions\n---\n#{scaffold}" }
   end
 
+  describe "the shipped skills carry the critique stopping rule" do
+    def shipped(name)
+      Dir.mktmpdir do |root|
+        yield described_class.new(catalog: Lain::Skill::Catalog.load(root:), slots: Lain::Prompt::Slots.load(root:))
+                             .render(name)
+      end
+    end
+
+    %w[create-plan execute-plan].each do |name|
+      it "tells #{name} to stop on a round with only nits, cap at 4 and reset on a user message" do
+        shipped(name) do |text|
+          expect(text).to include("only nits", "4 rounds", "user message")
+          expect(text).to include("abandon") if name == "execute-plan"
+        end
+      end
+    end
+
+    it "tells critique it reviews once per call" do
+      shipped("critique") { |text| expect(text).to include("once per call") }
+    end
+
+    it "no longer tells execute-plan to re-review once" do
+      shipped("execute-plan") { |text| expect(text).not_to include("reviewer re-reviews once") }
+    end
+  end
+
   describe "a skill scaffold renders with its user slot fills injected" do
     it "puts the override file's conventions markdown at the hole, verbatim" do
       with_project(

@@ -352,6 +352,7 @@ itself, and with none the tools still exist). Ask for each in turn, and read the
    count. Free text, an unknown id, or a review of another stage or epic is refused naming epic_review, and nothing is
    asked. Without `review` the question is unchanged. **Wrong looks like:** a stale review shown as current, a count
    on an unparsed review, a finding read as a reply, or the review changing the stage's gate digest.
+   **Stopping.** `epic_review` refuses a round once every id in its scope was last reviewed with only minor findings, listing them as not to be fixed, and refuses a fifth round on an id whose round 4 still held a must-fix, offering to land and file the rest. A human gate verdict on the partition resets both. **Wrong looks like:** a round run over a nits-only review, a fifth round after a must-fix round 4, or a count that survives a human verdict.
 3. **An `adjudicated` stage is relayed, not faked.** With `gate :research, :adjudicated`, the tool refuses with
    `the research gate is adjudicated, and a chat cannot build the adjudication spike prompt it needs; ask the
    user to run `lain epic submit research demo` from a shell`. The model relays the sentence and stops.

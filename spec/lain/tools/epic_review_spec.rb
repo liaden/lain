@@ -415,29 +415,36 @@ RSpec.describe Lain::Tools::EpicReview, :seam do
       end
     end
 
-    it "refuses a third round on a wave, telling the agent to submit and quote the open findings" do
-      2.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+    it "refuses a fifth round on a wave, telling the agent to submit, quote the open findings and offer to land" do
+      4.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
 
       result = invoke(stage: "issue_plan", slug: "nyotes", wave: 2)
 
       expect(result).to be_error
-      expect(result.text).to include("2 rounds", "epic_submit", journal.last.id, "issues/b2.md: round 2 wants an owner")
-      expect([spawn.prompts.size, journal.size]).to eq([2, 2])
+      expect(result.text).to include("4 rounds", "epic_submit", journal.last.id, "issues/b2.md: round 4 wants an owner",
+                                     "land and file the rest")
+      expect([spawn.prompts.size, journal.size]).to eq([4, 4])
       expect(invoke(stage: "issue_plan", slug: "nyotes", wave: 1)).not_to be_error
     end
 
-    it "refuses a review of every wave once a wave in it has had 2 rounds, naming the spent ids" do
-      2.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+    it "runs rounds 2 to 4 while each round still holds a must-fix" do
+      results = Array.new(4) { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+
+      expect(results.map(&:error?)).to eq([false] * 4)
+    end
+
+    it "refuses a review of every wave once a wave in it has had 4 rounds, naming the spent ids" do
+      4.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
 
       result = invoke(stage: "issue_plan", slug: "nyotes")
 
       expect(result).to be_error
       expect(result.text).to include("b2, b3", "epic_submit")
-      expect(spawn.prompts.size).to eq(2)
+      expect(spawn.prompts.size).to eq(4)
     end
 
     it "keeps the cap on a wave an issue was added to" do
-      2.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+      4.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
       @home.write_epic(Lain::Epic::Graph.new(issues: [issue("a1", blocks: %w[b2 b3 b9]), issue("b2", blocks: ["c4"]),
                                                       issue("b3"), issue("c4"), issue("b9")]))
       File.write(File.join(@home_path, "issues", "b9.md"), "BODY-b9\n")
@@ -446,6 +453,96 @@ RSpec.describe Lain::Tools::EpicReview, :seam do
 
       expect(result).to be_error
       expect(result.text).to include("b2, b3", "never reviewed: b9")
+    end
+
+    it "allows 4 unparsed rounds however many rounds the cap on findings allows" do
+      expect(described_class::ATTEMPTS).to eq(4)
+    end
+
+    context "when round 2 found only nits" do
+      let(:spawn) do
+        EpicReviewSpecSpawn.new(reply: lambda { |child, _model|
+          if child == 1
+            "MUST-FIX:\n- issues/b2.md: needs an owner\nMINOR:\n- none\nVERDICT: revise"
+          else
+            "MUST-FIX:\n- none\nMINOR:\n- nit one\n- nit two\n- nit three\nVERDICT: approve"
+          end
+        })
+      end
+
+      it "refuses a third round, listing the 3 minor findings as not to be fixed" do
+        2.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+
+        result = invoke(stage: "issue_plan", slug: "nyotes", wave: 2)
+
+        expect(result).to be_error
+        expect(result.text).to include("only minor", "do not fix", "- nit one", "- nit two", "- nit three",
+                                       "epic_submit", journal.last.id)
+        expect(spawn.prompts.size).to eq(2)
+      end
+
+      it "still reviews a wave nobody has reviewed" do
+        2.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+
+        expect(invoke(stage: "issue_plan", slug: "nyotes", wave: 1)).not_to be_error
+      end
+
+      it "runs again once a human has given a verdict" do
+        2.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+        answers << human_verdict("b2") << human_verdict("b3")
+
+        expect(invoke(stage: "issue_plan", slug: "nyotes", wave: 2)).not_to be_error
+      end
+    end
+
+    context "when round 4 found only nits" do
+      let(:spawn) do
+        EpicReviewSpecSpawn.new(reply: lambda { |child, _model|
+          minor = child == 4 ? "- last nit" : "- none"
+          must = child == 4 ? "- none" : "- issues/b2.md: round #{child} wants an owner"
+          "MUST-FIX:\n#{must}\nMINOR:\n#{minor}\nVERDICT: #{child == 4 ? "approve" : "revise"}"
+        })
+      end
+
+      it "refuses a fifth round for the nits, not for the cap" do
+        4.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+
+        result = invoke(stage: "issue_plan", slug: "nyotes", wave: 2)
+
+        expect(result).to be_error
+        expect(result.text).to include("only minor", "- last nit")
+        expect(result.text).not_to include("land and file the rest")
+      end
+    end
+
+    context "when each wave had its own nits-only round" do
+      let(:spawn) do
+        EpicReviewSpecSpawn.new(reply: lambda { |child, _model|
+          "MUST-FIX:\n- none\nMINOR:\n- nit from round #{child}\nVERDICT: approve"
+        })
+      end
+
+      it "lists every wave's nits under that wave's own review id when the whole epic is asked" do
+        [1, 2, 3].each { invoke(stage: "issue_plan", slug: "nyotes", wave: _1) }
+
+        result = invoke(stage: "issue_plan", slug: "nyotes")
+
+        expect(result).to be_error
+        expect(result.text).to include(*journal.map(&:id), "- nit from round 1", "- nit from round 2",
+                                       "- nit from round 3")
+        expect(spawn.prompts.size).to eq(3)
+      end
+    end
+
+    context "when a human verdict follows 4 rounds with a must-fix" do
+      it "runs the next round" do
+        4.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+        expect(invoke(stage: "issue_plan", slug: "nyotes", wave: 2)).to be_error
+
+        answers << human_verdict("b2") << human_verdict("b3")
+
+        expect(invoke(stage: "issue_plan", slug: "nyotes", wave: 2)).not_to be_error
+      end
     end
 
     context "when round 1's reviewer was refused" do
@@ -509,11 +606,11 @@ RSpec.describe Lain::Tools::EpicReview, :seam do
       end
     end
 
-    context "when a human's note follows 2 reviewed rounds" do
+    context "when a human's note follows a nits-only round" do
       let(:spawn) { EpicReviewSpecSpawn.new(reply: ->(*) { "MUST-FIX:\n- none\nMINOR:\n- none\nVERDICT: approve" }) }
 
       it "refuses before the verdict and reviews after it" do
-        2.times { invoke(stage: "issue_plan", slug: "nyotes", wave: 2) }
+        invoke(stage: "issue_plan", slug: "nyotes", wave: 2)
 
         expect(invoke(stage: "issue_plan", slug: "nyotes", wave: 2)).to be_error
 

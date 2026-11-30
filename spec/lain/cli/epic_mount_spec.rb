@@ -167,6 +167,9 @@ RSpec.describe Lain::CLI::EpicMount do
           id, review = handed(mount, minor)
 
           expect(review).to have_attributes(id:, epic_slug: "alpha", verdict: "approve", minor: [minor])
+          journal << Lain::Epic::GateDecision.new(artifact_digest: "blake3:#{"a" * 64}", epic_slug: "alpha",
+                                                  stage: "epic_plan", verdict: Lain::Approval::Verdict::Deny.new,
+                                                  answered_by: "human", policy: "interactive", latency: 1.0)
         end
       end
     end
