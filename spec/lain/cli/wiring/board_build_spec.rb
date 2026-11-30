@@ -251,7 +251,8 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
                                     toolset:, project: project_at(root), paths:,
                                     judge: Lain::CLI::Switchboard::DEFERRING)
 
-        ["#{state}/sessions/0a1b2c3d4e5f/s.ndjson", "#{conf}/config.rb"].each do |path|
+        ["#{state}/sessions/0a1b2c3d4e5f/s.ndjson", "#{state}/grants/0a1b2c3d4e5f/grants.ndjson",
+         "#{conf}/config.rb"].each do |path|
           expect(board.sensitivity.classify(path).reason).to eq(:lain_records), path
         end
       end
@@ -282,6 +283,32 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         factory.for(Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:)).call(checkout).classify("x")
 
         expect(Lain::Sensitivity::Records).to have_received(:of).once
+      end
+    end
+
+    describe "a write of the project's grants" do
+      def write_of(tool, path)
+        input = { "path" => path, "content" => "x", "old_string" => "a", "new_string" => "b" }
+        Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: tool, input:)
+      end
+
+      %w[write_file edit_file].product(%w[grants.ndjson grants.lock]).each do |tool, name|
+        it "gates #{tool} of #{name} as lain's own record, by its path and through a link in the project" do
+          in_xdg_tree do |root, paths, _state, _conf|
+            dir = FileUtils.mkdir_p(paths.container("grants", key: paths.project_hash(root))).first
+            File.write(File.join(dir, name), "a")
+            File.symlink(dir, File.join(root, "notes"))
+            File.symlink(File.join(dir, name), File.join(root, "plain.txt"))
+            policy = described_class.for(human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {},
+                                         model: "m", toolset:, project: project_at(root), paths:,
+                                         judge: Lain::CLI::Switchboard::DEFERRING).sensitivity
+
+            [File.join(dir, name), "notes/#{name}", "plain.txt"].each do |path|
+              expect(policy.gates?(write_of(tool, path), cwd: root)).to be(true), path
+              expect(policy.judge(path, cwd: root).reason).to eq(:lain_records), path
+            end
+          end
+        end
       end
     end
 
@@ -343,7 +370,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       it "gates each record under its real path when the lain folder itself is a link" do
         linked = lambda do |base|
           FileUtils.mkdir_p(%W[#{base}/state #{base}/data-lain/sessions/0a1b2c3d4e5f #{base}/data-lain/queue
-                               #{base}/data-lain/trust])
+                               #{base}/data-lain/trust #{base}/data-lain/grants])
           File.write("#{base}/data-lain/improvements.ndjson", "")
           File.symlink("#{base}/data-lain", "#{base}/state/lain")
           { "XDG_STATE_HOME" => "#{base}/state" }
@@ -351,7 +378,8 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
 
         board_in(linked) do |base, board|
           %W[#{base}/data-lain/sessions/0a1b2c3d4e5f/s.ndjson #{base}/data-lain/queue/log.ndjson
-             #{base}/data-lain/trust/0a1b2c3d4e5f #{base}/data-lain/improvements.ndjson].each do |path|
+             #{base}/data-lain/trust/0a1b2c3d4e5f #{base}/data-lain/grants/0a1b2c3d4e5f/grants.ndjson
+             #{base}/data-lain/improvements.ndjson].each do |path|
             expect(lain_record?(board, path)).to be(true), path
           end
         end

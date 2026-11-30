@@ -994,7 +994,200 @@ RSpec.describe Lain::Sandbox::Unit do
     expect(unit.hidden).to be_a(Lain::Sandbox::Hidden)
   end
 
+  describe "its grants" do
+    def build(root)
+      paths = Lain::Paths.new(env: { "HOME" => @run, "XDG_RUNTIME_DIR" => @run })
+      described_class.for_chat(root:, paths:, journal:, home: "/home/tester", mounts:)
+    end
+
+    it "are the project's, as another chat of it recorded them" do
+      app = FileUtils.mkdir_p(File.join(@run, "app")).first
+      build(app).grants.grant(kind: :host, subject: "crates.io", requester: Lain::Requester.main, by: "human")
+
+      expect(build(app).grants.granted?(:host, "crates.io", requester: "agent")).to be(true)
+      expect(build("/srv/app").grants.granted?(:host, "crates.io", requester: "agent")).to be(false)
+    end
+
+    it "are read from the file the project's state holds" do
+      app = FileUtils.mkdir_p(File.join(@run, "app")).first
+      paths = Lain::Paths.new(env: { "HOME" => @run })
+      held = FileUtils.mkdir_p(paths.container("grants", key: paths.project_hash(app))).first
+      File.write(File.join(held, "grants.ndjson"),
+                 JSON.generate(id: "a1", kind: "host", subject: "crates.io", requester: "agent", at: "now",
+                               by: "human"))
+
+      expect(build(app).grants.granted?(:host, "crates.io", requester: "agent")).to be(true)
+    end
+
+    it "are read for a root only once it is one that can be bound" do
+      expect { build("/srv/a\0b") }.to raise_error(Lain::Error, /cannot tell/)
+    end
+
+    it "are asked of whoever builds a unit" do
+      dir = described_class::RuntimeDir.new(File.join(@run, "unit"))
+
+      expect { described_class.new(root: "/srv/app", dir:, journal:, home: "/home/tester", mounts:) }
+        .to raise_error(ArgumentError, /grants/)
+    end
+
+    describe "where a call could write them" do
+      def build(root, state:, mounts: self.mounts)
+        paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run,
+                                       "XDG_STATE_HOME" => state })
+        described_class.for_chat(root:, paths:, journal:, home: "/home/tester", mounts:)
+      end
+
+      def dir_of(state) = File.join(state, "lain", "grants")
+
+      def made(*names) = FileUtils.mkdir_p(File.join(@run, *names)).first
+
+      def expect_refused(root, state, dir: dir_of(state), landing: root, **)
+        expect { build(root, state:, **) }
+          .to raise_error(Lain::Error) { |error|
+            expect([error.message.include?(landing), error.message.include?(dir), error.message.lines.size])
+              .to eq([true, true, 1])
+          }
+      end
+
+      it "are refused below the root, there yet or not, naming both" do
+        app = made("app")
+        expect_refused(app, File.join(app, ".state"))
+        FileUtils.mkdir_p(dir_of(File.join(app, ".state")))
+        expect_refused(app, File.join(app, ".state"))
+      end
+
+      it "are refused where the root is in their directory, or is it" do
+        state = made("state")
+        inner = FileUtils.mkdir_p(File.join(state, "lain", "grants", "app")).first
+        allow(Digest::SHA256).to receive(:hexdigest).and_return("app")
+
+        expect_refused(inner, state)
+        expect_refused(FileUtils.mkdir_p(File.join(inner, "deep")).first, state)
+      end
+
+      it "are refused through a linked state home, and from a linked root" do
+        app = made("app")
+        state = made("app", "real")
+        link = File.join(@run, "link").tap { File.symlink(state, _1) }
+        expect_refused(app, link, dir: dir_of(state))
+        root = File.join(@run, "approot").tap { File.symlink(app, _1) }
+        expect_refused(root, state, dir: dir_of(state), landing: app)
+      end
+
+      it "are refused where they are mounted below the root under another name" do
+        app = made("app")
+        state = made("elsewhere")
+        rows = [[61, 31, "259:1", "/w/app", app], [62, 31, "259:1", "/w/app/state", state]]
+
+        expect_refused(app, state, mounts: mountinfo(*rows))
+      end
+
+      it "are refused where the root is mounted inside them under another name" do
+        app = made("app")
+        state = made("elsewhere")
+        rows = [[61, 31, "259:1", "/w", state], [62, 31, "259:1", "/w/lain/grants/x", app]]
+
+        expect_refused(app, state, mounts: mountinfo(*rows))
+      end
+
+      it "are refused below the root where what they are on is mounted there" do
+        app = made("app")
+        state = made("app", "state")
+
+        expect_refused(app, state, mounts: mountinfo([61, 31, "259:9", "/", state]))
+      end
+
+      it "are refused where a link to nothing would put them below the root" do
+        app = made("app")
+        link = File.join(@run, "link").tap { File.symlink(File.join(app, "later"), _1) }
+
+        expect_refused(app, link, dir: dir_of(File.join(app, "later")))
+      end
+
+      it "are refused where their directory lands nowhere, naming it" do
+        app = made("app")
+        allow(Lain::Landing).to receive(:eventual).and_call_original
+        allow(Lain::Landing).to receive(:eventual).with(dir_of("/st"), anything)
+                                                  .and_raise(Lain::Landing::Dangling, "a link to nothing")
+
+        expect { build(app, state: "/st") }.to raise_error(Lain::Error, /#{dir_of("/st")}.*a link to nothing/)
+      end
+
+      it "are refused where it cannot be told where they are" do
+        app = made("app")
+        loop = File.join(@run, "loop").tap { File.symlink(_1, _1) }
+
+        expect { build(app, state: loop) }.to raise_error(Lain::Error) { expect(_1.message.lines.size).to eq(1) }
+      end
+
+      it "are refused where the root is another project's, or lies in it, or is the directory of all" do
+        state = made("state")
+        other = made("state", "lain", "grants", "0123456789ab")
+        deep = made("state", "lain", "grants", "0123456789ab", "deep")
+
+        [other, deep, File.dirname(other)].each do |root|
+          expect { build(root, state:) }
+            .to raise_error(Lain::Error) { expect(_1.message).to include(root, File.dirname(other)) }
+        end
+      end
+
+      it "are refused where the project's own directory is a link below the root" do
+        app = made("app")
+        state = made("state")
+        FileUtils.mkdir_p(dir_of(state))
+        own = Lain::Paths.new(env: { "HOME" => "/home/tester" }).project_hash(app)
+        File.symlink(made("app", "in"), File.join(dir_of(state), own))
+
+        expect_refused(app, state, dir: File.join(app, "in"))
+      end
+
+      it "are judged for a unit built with any store, with no word from its builder" do
+        app = made("app")
+        dir = described_class::RuntimeDir.new(File.join(@run, "unit"))
+        built = lambda do |store|
+          described_class.new(root: app, dir:, journal:, home: "/home/tester", mounts:, grants: -> { store })
+        end
+        inside = Lain::Sandbox::Grants.new(File.join(app, "grants", "x"))
+        beside = Lain::Sandbox::Grants.new(File.join(@run, "kept", "x"))
+
+        expect { built.call(inside) }.to raise_error(Lain::Error, /#{app}.*#{File.join(app, "grants")}/)
+        expect([built.call(beside).grants, built.call(Lain::Sandbox::Grants::NONE).grants])
+          .to eq([beside, Lain::Sandbox::Grants::NONE])
+      end
+
+      it "are created by neither the store nor the judging of it" do
+        app = made("app")
+        expect { build(app, state: File.join(app, ".state")) }.to raise_error(Lain::Error)
+        build(app, state: File.join(@run, "kept"))
+
+        expect([Dir.children(app), Dir.exist?(File.join(@run, "kept"))]).to eq([[], false])
+      end
+
+      it "are kept beside the root, and where a name only begins like it" do
+        app = made("app")
+        %w[state app2 ap].each do |name|
+          expect(build(app, state: made(name)).grants).to be_a(Lain::Sandbox::Grants)
+        end
+      end
+    end
+
+    it "are not handed to the parts as a keyword" do
+      parts
+      unit.parts
+
+      expect(Lain::Sandbox::Parts).to have_received(:standard).with(unit:, root: "/srv/app", home: "/home/tester")
+    end
+  end
+
   describe "NONE" do
+    it "holds the store that grants nothing" do
+      none = described_class::NONE.grants
+      none.grant(kind: :host, subject: "crates.io", requester: Lain::Requester.main, by: "human")
+
+      expect([none, none.granted?(:host, "crates.io", requester: "agent")])
+        .to eq([Lain::Sandbox::Grants::NONE, false])
+    end
+
     it "starts and stops nothing, and holds no part" do
       none = described_class::NONE
 

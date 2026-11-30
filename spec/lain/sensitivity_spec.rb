@@ -565,6 +565,7 @@ RSpec.describe Lain::Sensitivity do
     let(:records) do
       ["#{home}/.config/lain/config.rb", "#{state}/sessions", "#{state}/sessions/0a1b2c3d4e5f/20261121T1-1.ndjson",
        "#{state}/queue/log.ndjson", "#{state}/queue/pending/x.json", "#{state}/trust/0a1b2c3d4e5f",
+       "#{state}/grants/0a1b2c3d4e5f/grants.ndjson", "#{state}/grants/0a1b2c3d4e5f/grants.lock",
        "#{state}/improvements.ndjson"]
     end
 

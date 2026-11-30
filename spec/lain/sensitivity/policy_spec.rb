@@ -968,7 +968,7 @@ RSpec.describe Lain::Sensitivity::Policy do
 
     # What is kept on disk is keyed by this, so a rule about writes must leave it as it is.
     it "holds no part of the rule about writes" do
-      expect(built.digest).to eq("blake3:745c2d7e75138bd54af56604389fa31f5130a3bf46e4814278d6324307ea4f8d")
+      expect(built.digest).to eq("blake3:0e1095ee2bc10bdbafc81334ea1f81b1ccb561b4b09b6442214e3d2878583161")
     end
 
     it "is a blake3 address" do

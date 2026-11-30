@@ -17,6 +17,7 @@ module LandingCalls
                                                 "writes, and the approval replay injects its own classifiers"],
     "lib/lain/confine/profile.rb" => [2, "bounded? sizes a live sandbox build, and the seal walks the disk " \
                                          "the sandbox mounts; the disk each reads is the one it confines"],
+    "lib/lain/sandbox/unit.rb" => [1, "the grants' directory is where the disk the sandbox mounts has it"],
     "lib/lain/session.rb" => [1, "the checkout scope is built from the live project; the replay bench runs UNSCOPED"]
   }.freeze
 

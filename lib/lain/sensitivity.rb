@@ -945,7 +945,7 @@ module Lain
     # written by the model would grant it trust. The rest of the state home
     # stays readable: the spill home, the epic home and a child's checkout are
     # where an agent is sent to read.
-    OWN_RECORDS = %w[sessions queue trust improvements.ndjson].freeze
+    OWN_RECORDS = %w[sessions queue trust grants improvements.ndjson].freeze
 
     Records = Data.define(:state, :config)
 

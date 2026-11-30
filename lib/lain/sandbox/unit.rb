@@ -14,6 +14,9 @@ module Lain
         # @return [Array<Part>]
         def parts = [].freeze
 
+        # @return [Grants::None]
+        def grants = Grants::NONE
+
         # @return [void]
         def start = nil
 
@@ -236,6 +239,40 @@ module Lain
         end
       end
 
+      # Where every project's grants are kept, which no call may write: compared with the root by spelling and by mount.
+      class Apart
+        TOGETHER = "--boundary sandbox cannot run with the root %<root>s and lain's grants in %<dir>s, since " \
+                   "a command could write its own grants. Keep lain's state outside the project (XDG_STATE_HOME), " \
+                   "or run lain with --boundary ladder"
+        UNKNOWN = "--boundary sandbox cannot run with lain's grants in %<dir>s, since it cannot tell where " \
+                  "that is: %<reason>s"
+
+        # @param root [String] where it lands
+        # @param mounts [Mountinfo, Mountinfo::Identity]
+        def initialize(root, mounts:)
+          @root = root
+          @mounts = mounts
+        end
+
+        # @param dir [String] absolute, there yet or not
+        # @return [void]
+        # @raise [Error] when either holds the other, or it cannot be told
+        def check(dir)
+          landing = Landing.eventual(dir, cwd: File::SEPARATOR).first
+          return unless [[@root, landing], [landing, @root]].any? { |above, path| holds?(above, path) }
+
+          raise Error, format(TOGETHER, root: Utf8.escaped(@root), dir: Utf8.escaped(landing))
+        rescue SystemCallError => e
+          raise Error, format(UNKNOWN, dir: Utf8.escaped(dir), reason: Error.reason_of(e))
+        rescue Landing::Dangling => e
+          raise Error, format(UNKNOWN, dir: Utf8.escaped(dir), reason: e.message)
+        end
+
+        private
+
+        def holds?(above, path) = Landing.under?(path.b, above.b) || @mounts.holds?(above, path)
+      end
+
       # @param root [String] absolute
       # @param home [String]
       # @param mounts [Mountinfo, Mountinfo::Identity]
@@ -244,11 +281,13 @@ module Lain
       def self.bindable(root, home, mounts: Mountinfo.read) = Bindable.new(root, home, mounts:).bound
 
       # @param root [String] the checkout, absolute
-      # @param paths [Paths] whose runtime dir holds the unit's
+      # @param paths [Paths] whose runtime dir holds the unit's, and whose state holds the project's grants
       # @param journal [#<<]
       # @param parts [Hash] the keywords {Parts.standard} takes past `unit:` and `root:`
       # @return [Unit]
-      def self.for_chat(root:, paths:, journal:, **parts) = new(root:, dir: RuntimeDir.for(paths), journal:, **parts)
+      def self.for_chat(root:, paths:, journal:, **parts)
+        new(root:, dir: RuntimeDir.for(paths), journal:, grants: -> { Grants.for(root:, paths:) }, **parts)
+      end
 
       # @return [String]
       attr_reader :root, :home
@@ -256,20 +295,25 @@ module Lain
       attr_reader :journal
       # @return [Array<String>] each directory emptied beside {Argv.roots}, since files of the home read there
       attr_reader :masks
+      # @return [Grants] the project's
+      attr_reader :grants
 
       # @param root [String] the checkout, absolute; bound where it lands, since a call's cwd is read there too
       # @param dir [RuntimeDir]
       # @param journal [#<<]
+      # @param grants [#call] answers the {Grants}, asked once the root is known to be one that can be bound
       # @param home [String] the user's home, which the sandbox hides
       # @param mounts [Mountinfo, Mountinfo::Identity] read once, so a mount made after the launch is not known
       # @param rest [Hash] what else {Parts.standard} takes
-      # @raise [Error] as {.bindable}, so no argv is ever built over such a root
-      def initialize(root:, dir:, journal:, home:, mounts: Mountinfo.read, **rest)
+      # @raise [Error] as {.bindable} and {Apart#check}, so no argv is ever built over such a root
+      def initialize(root:, dir:, journal:, grants:, home:, mounts: Mountinfo.read, **rest)
         bindable = Bindable.new(root, home, mounts:)
         @root = bindable.bound
         @masks = bindable.masks
         @dir = dir
         @journal = journal
+        @grants = grants.call
+        @grants.dirs.each { Apart.new(@root, mounts:).check(_1) }
         @home = home
         @rest = rest
         @started = []
