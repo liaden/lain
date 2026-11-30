@@ -56,13 +56,13 @@ module Lain
       # {StatusFeed::ModeState} publishes `mode_lighter` as the first FREE-FORM
       # string on this struct -- a degradation path can put a foreign journal's
       # raw posture name in it -- so the closed vocabulary every other segment
-      # draws on does not cover that one. Three characters are STRIPPED rather
-      # than escaped, because each would be lost differently downstream and no
-      # one escaping serves both: a `"` or a `\` ends the field early for the
-      # shell that reads it back out of the JSON, and a `#` opens tmux's own
-      # format syntax. Dropping them costs a character of a name; keeping them
-      # costs the whole line.
-      UNRENDERABLE = /["\\#]/
+      # draws on does not cover that one. Three kinds of character are STRIPPED
+      # rather than escaped, because each would be lost differently downstream and
+      # no one escaping serves both: a `"` or a `\` ends the field early for a
+      # reader of the JSON, a `#` opens tmux's own format syntax, and a control
+      # character (the line is `cat` from hud.txt, raw) would reach the bar.
+      # Dropping them costs a character of a name; keeping them costs the whole line.
+      UNRENDERABLE = /["\\#[:cntrl:]]/
 
       # The bar trims what the published number does not. {ContextWindow.default}
       # answers an unmatched model -- every Ollama id -- with a conservative
@@ -234,7 +234,7 @@ module Lain
 
       def tools_awaited(tools)
         names = Array(tools).map do |name|
-          name.to_s.gsub(UNRENDERABLE, "").gsub(/[[:cntrl:]]/, "")
+          name.to_s.gsub(UNRENDERABLE, "")
         end.reject(&:empty?).uniq
         "tool #{names.join(",")}" unless names.empty?
       end

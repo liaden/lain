@@ -264,6 +264,11 @@ RSpec.describe Lain::StatusFeed::Reading do
       expect(hud(**warm(mode_lighter: "ODD\"\\#NAME"))).to eq("🔥 agents 2 · inbox 3 · ODDNAME ")
     end
 
+    # hud.txt is read with `cat`, so a newline or an escape in a lighter would reach the status bar raw.
+    it "strips control characters out of a free-form lighter" do
+      expect(hud(**warm(mode_lighter: "A\nB\e[31mC\u0007D"))).to eq("🔥 agents 2 · inbox 3 · AB[31mCD ")
+    end
+
     it "composes nothing a multiplexer would read as its own format syntax" do
       expect(hud(**warm(approvals_pending: 9, occupancy: 0.99, run_tokens: 1, mode_lighter: "a#b\"c")))
         .not_to include("#")

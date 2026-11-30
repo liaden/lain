@@ -95,7 +95,7 @@ RSpec.describe Lain::CLI::Up::TmuxHost do
   end
 
   def chat_flags = ["--nvim", nvim_socket, "--input", "#{Lain::CLI::InputSocket::PREFIX}lain"]
-  def hud = a_string_starting_with("#(").and(including(state_path))
+  def hud = a_string_starting_with("#(").and(including(File.join(File.dirname(state_path), "hud.txt")))
   def pane_id = Lain::CLI::Up::PANE_ID
 
   def hud_steps

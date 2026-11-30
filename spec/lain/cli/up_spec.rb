@@ -100,8 +100,9 @@ RSpec.describe Lain::CLI::Up do
     def write_state(cache_deadline:, fleet:, inbox_count:)
       struct = PublishedFeedState.build("cache_deadline" => cache_deadline, "fleet" => fleet,
                                         "inbox_count" => inbox_count)
-      File.write(state_path,
-                 JSON.generate(struct.merge("hud" => Lain::StatusFeed::Reading.new(struct).hud(now: Time.now))))
+      hud = Lain::StatusFeed::Reading.new(struct).hud(now: Time.now)
+      File.write(state_path, JSON.generate(struct.merge("hud" => hud)))
+      File.write(File.join(@state_dir, "hud.txt"), hud)
     end
 
     def tmux(*args) = Open3.capture2("tmux", "-L", socket, *args).first.strip
@@ -1409,7 +1410,7 @@ RSpec.describe Lain::CLI::Up do
       described_class.new(session: "lain", shell_out_factory: Tmux36[spy],
                           improve_notice: Lain::CLI::ImproveNotice::NONE).call
 
-      expect(calls.find { |args| args.include?("status-right") }.last).to include(elsewhere)
+      expect(calls.find { |args| args.include?("status-right") }.last).to include("/tmp/the-locator-said-here/hud.txt")
     end
   end
 
@@ -3001,18 +3002,87 @@ RSpec.describe Lain::CLI::Up do
     it "says so in words rather than blanking, when there is no line to print" do
       expect(eval_status_job(job)).to eq("lain: no state yet")
 
-      File.write(state_path, JSON.generate({ "cache_deadline" => nil, "fleet" => [], "inbox_count" => 0 }))
+      File.write(File.join(@state_dir, "hud.txt"), "")
 
       expect(eval_status_job(job)).to eq("lain: no state yet")
     end
 
-    # The `$`-free rule the constant's own comment argues: tmux 3.4 stores a
-    # dollar in an option value escaped, and the job it later hands the shell is
-    # then a syntax error the `2>/dev/null` swallows -- a permanent "no state
-    # yet" on Ubuntu 24.04 and every GitHub runner.
-    it "names no shell variable, and no filter program" do
-      expect(job).not_to include("$")
-      expect(job).not_to match(/\bjq\b/)
+    it "cats hud.txt beside the state file, with no JSON extraction of the state line" do
+      expect(job).to include("cat #{File.join(@state_dir, "hud.txt")}")
+      expect(job).not_to include("sed -n")
+    end
+
+    it "reads a state directory whose name the shell would split or run" do
+      dir = File.join(@state_dir, "it's a; home")
+      FileUtils.mkdir_p(dir)
+      File.write(File.join(dir, "hud.txt"), "lain \u00b7 idle")
+      hud = Lain::CLI::Up::Hud.new(state_path: File.join(dir, "state.json"), interval: 1)
+
+      expect(eval_status_job(hud.status_right)).to eq("lain \u00b7 idle")
+    end
+
+    # A client attached on a PTY, so the server really runs the job and draws the line. The
+    # text is awaited, never timed: the budget only bounds a failure.
+    def with_attached_client(&block)
+      skip("tmux not found on PATH") unless tmux_present?
+      socket = "lain-spec-hud-#{Process.pid}-#{object_id}"
+      run = ->(*args) { Open3.capture2("tmux", "-L", socket, *args).first.strip }
+      run.call("new-session", "-d", "-s", "hud", "-x", "120", "-y", "10")
+      { "status-interval" => "1", "status-right-length" => "100", "status-right" => job }
+        .each { |name, value| run.call("set-option", "-t", "hud", name, value) }
+      reader, writer, pid = PTY.spawn({ "TERM" => "xterm-256color" }, "tmux", "-L", socket, "attach-session", "-t",
+                                      "hud")
+      reader.winsize = [10, 120]
+      yield(reader)
+    ensure
+      detach(reader, writer, pid, socket)
+    end
+
+    def detach(reader, writer, pid, socket)
+      (Process.kill("KILL", pid) and Process.wait(pid)) if pid
+      [reader, writer].compact.each(&:close)
+      system("tmux", "-L", socket, "kill-server", out: File::NULL, err: File::NULL)
+    end
+
+    def screen_has?(reader, text, seen)
+      seen << reader.read_nonblock(65_536)
+      seen.join.include?(text.b)
+    rescue IO::WaitReadable
+      seen.join.include?(text.b)
+    rescue Errno::EIO
+      false
+    end
+
+    it "shows the status line the job prints on a real attached tmux client" do
+      File.write(File.join(@state_dir, "hud.txt"), "lain · idle")
+      seen = []
+
+      with_attached_client do |reader|
+        wait_until(timeout: 15, reason: "the status line drawing lain · idle") do
+          screen_has?(reader, "lain · idle", seen)
+        end
+      end
+
+      expect(seen.join).to include("lain · idle".b)
+    end
+
+    # cat passes raw bytes, so what keeps these inert is that the job's OUTPUT is never run as a
+    # command. The payloads come straight from the file, bypassing the feed's own stripping.
+    it "runs nothing a hud.txt payload names, drawn by a real attached client" do
+      marker = File.join(@state_dir, "ran")
+      payloads = ["a\e[31mb", "x#(touch #{marker}-1)y", "x#[fg=red]y", "q\"'z", "back\\slash",
+                  "x$(touch #{marker}-2)y"]
+      payloads.each_with_index do |payload, index|
+        File.write(File.join(@state_dir, "hud.txt"), "BEGIN#{index} #{payload} END#{index}")
+        seen = []
+        with_attached_client do |reader|
+          wait_until(timeout: 15, reason: "the status line drawing payload #{index}") do
+            screen_has?(reader, "BEGIN#{index}", seen)
+          end
+        end
+      end
+
+      expect(Dir.glob("#{marker}*")).to be_empty
     end
   end
 
@@ -3026,7 +3096,7 @@ RSpec.describe Lain::CLI::Up do
 
     def job = Lain::CLI::Up::Hud.new(state_path:, reviews_path:).status_right
 
-    before { File.write(state_path, JSON.generate("hud" => "❄ agents 0 · inbox 0 ")) }
+    before { File.write(File.join(@state_dir, "hud.txt"), "❄ agents 0 · inbox 0 ") }
 
     it "shows the segment once, after the state's line" do
       File.write(reviews_path, JSON.generate("hud" => "reviews 7+2", "stale" => false))
@@ -3067,7 +3137,7 @@ RSpec.describe Lain::CLI::Up do
     end
 
     it "still says there is no state when only the reviews file exists" do
-      FileUtils.rm_f(state_path)
+      FileUtils.rm_f(File.join(@state_dir, "hud.txt"))
       File.write(reviews_path, JSON.generate("hud" => "reviews 7", "stale" => false))
 
       expect(eval_status_job(job)).to eq("lain: no state yet")
@@ -3225,8 +3295,9 @@ RSpec.describe Lain::CLI::Up do
       expect(report.warnings).to be_empty
       expect(calls).not_to include(%w[jq --version])
       status_right_value = calls.find { |args| args.include?("status-right") }.last
-      expect(status_right_value).to include(jq_named_path)
-      expect(status_right_value.gsub(jq_named_path, "")).not_to match(/\bjq\b/)
+      hud_named_path = "/tmp/state-home-a8tnjq/hud.txt"
+      expect(status_right_value).to include(hud_named_path)
+      expect(status_right_value.gsub(hud_named_path, "")).not_to match(/\bjq\b/)
     end
   end
 end
@@ -3321,7 +3392,7 @@ RSpec.describe Lain::CLI::Up, "opening a PATH" do
 
       calls = Dir.chdir(dir) { tmux_calls(path: repo) }
 
-      expect(status_right_call(calls).last).to include("#{Digest::SHA256.hexdigest(repo)[0, 12]}/state.json")
+      expect(status_right_call(calls).last).to include("#{Digest::SHA256.hexdigest(repo)[0, 12]}/hud.txt")
       expect(status_right_call(calls).last).not_to include(Digest::SHA256.hexdigest(dir)[0, 12])
     end
   end
@@ -4160,7 +4231,7 @@ RSpec.describe Lain::CLI::Up, "the review count its HUD reads" do
   before do
     skip("tmux not found on PATH") unless system("tmux", "-V", out: File::NULL, err: File::NULL)
     FileUtils.mkdir_p(File.join(project, ".git"))
-    File.write(state_path, JSON.generate("hud" => "state "))
+    File.write(File.join(@dir, "hud.txt"), "state ")
     write_counts(paths.review_counts, "reviews 5")
   end
 

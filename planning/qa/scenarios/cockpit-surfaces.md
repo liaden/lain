@@ -1631,6 +1631,8 @@ most urgent of them, in the order blocked, working, done, idle.
   keeps its other segments (`approve 1`) and gains no `done`.
 - **Unhappy path 2, an old state file.** Copy a `state.json` written before this change (no `agents` key) over the live one and
   read the HUD from it: it renders as it always did, with no `done` and no error, and the tmux status line does not blank.
+  The tmux status line reads `hud.txt` beside `state.json` with `cat`, so only a `hud.txt` changes it: emptied or removed, it says
+  `lain: no state yet`.
 - **Unhappy path 3, a chat with no tracker.** `lain chat --no-journal --no-nvim` has no tee feeding the tracker, so if it
   publishes a `state.json` at all, `agents.rollup` reads `"idle"` for the whole chat and the HUD never carries `done`. Record
   whether a file is written; the code builds the feed for every run but nothing steps the tracker.
