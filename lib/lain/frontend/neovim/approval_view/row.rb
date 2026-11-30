@@ -36,6 +36,19 @@ module Lain
           TYPED_MARKER = /[\u{F0000}-\u{F01FF}]/
           ESCAPED = 0xF0100
 
+          # {TYPED_MARKER} as the four bytes each is, for a string that is not all valid text.
+          TYPED_BYTES = /\xF3\xB0[\x80-\x87][\x80-\xBF]/n
+
+          # What a multibyte character of UTF-8 is, as bytes; and either a run of them, which stays, or a maximal run of
+          # bytes that begin none, which does not.
+          MULTIBYTE = "[\\xC2-\\xDF][\\x80-\\xBF]|\\xE0[\\xA0-\\xBF][\\x80-\\xBF]|" \
+                      "[\\xE1-\\xEC\\xEE\\xEF][\\x80-\\xBF]{2}|\\xED[\\x80-\\x9F][\\x80-\\xBF]|" \
+                      "\\xF0[\\x90-\\xBF][\\x80-\\xBF]{2}|[\\xF1-\\xF3][\\x80-\\xBF]{3}|" \
+                      "\\xF4[\\x80-\\x8F][\\x80-\\xBF]{2}"
+          INVALID_RUN = Regexp.new("(?:#{MULTIBYTE})+|((?:(?!#{MULTIBYTE})[\\x80-\\xFF])+)", Regexp::NOENCODING)
+
+          CHANGING = %w[edit_file write_file].freeze
+
           # What an elision never cuts through: lain's own placeholder, and an escape `visible` wrote.
           WHOLE = Regexp.union(::Lain::Sensitivity::Regions::PLACEHOLDER_SHAPE,
                                /\\(?:[\\"abefnrtv]|\[\+|x\h\h|u\h{4}|u\{\h+\})/)
@@ -52,11 +65,29 @@ module Lain
 
           # The whole row when it fits the narrowest window. Cut, its first line is a digest of its own ({#head})
           # rather than a prefix, because what a closed row must still say is WHICH call, and a prefix of a long row
-          # is all preamble and reasons; the whole row stays beneath it, foldable away.
+          # is all preamble and reasons; the whole row stays beneath it, foldable away. An edit or a write has its
+          # {Diff} after that, as lines of the same item.
           # @return [Array<String>]
           def lines
             whole = summary
-            whole.length <= NARROW ? [whole] : [Fold.cut(head)] + Fold.wrap(whole)
+            (whole.length <= NARROW ? [whole] : [Fold.cut(head)] + Fold.wrap(whole)) + block
+          end
+
+          # A block that cannot be drawn says so: a row with nothing beneath an edit reads as an edit of nothing.
+          # @return [Array<String>] empty for a call that changes no file
+          def block
+            tool = @pending.tool.to_s
+            return [] unless CHANGING.include?(tool)
+
+            edit = tool == "edit_file"
+            old = field("old_string") if edit
+            new = edit ? field("new_string") : field("content")
+            unless new.is_a?(String) && (!edit || old.is_a?(String))
+              return [Diff.say("#{tool} not shown: its input is not text")]
+            end
+
+            Diff.new(old:, new:, label: tool, write: method(:written_out), mask: @pending.method(:masked),
+                     prepare: method(:safe), guarded: -> { masked_input?(tool) }).lines
           end
 
           # {Frontend::ApprovalPolicy#prompt_for}'s facts in the terminal's own spelling. The release sentence is the
@@ -127,6 +158,10 @@ module Lain
           end
 
           private
+
+          def masked_input?(tool)
+            @pending.masked("#{tool}(#{@pending.input.inspect})").match?(::Lain::Sensitivity::Regions::PLACEHOLDER_SHAPE)
+          end
 
           def fitted(limit, who, tool, cwd)
             lead = "#{requester(who)}  #{face_part}#{release}"
@@ -212,20 +247,14 @@ module Lain
           # Text in the one encoding the row works in, with nothing in it the row could mistake for its own markers: a
           # byte that is not a character becomes a private-use character, one per byte, so a mask never meets an
           # invalid string and {#visible} can still write each byte; and a private-use character already in the text
-          # is spelled out first, so it is not taken for one of those.
+          # is spelled out first, so it is not taken for one of those. Runs, not characters: a megabyte of invalid
+          # bytes is a handful of matches rather than a megabyte of them.
           def safe(text)
             text = utf8(text)
             return text.gsub(TYPED_MARKER) { spelled(_1) } if text.valid_encoding?
 
-            text.chars.map do |char|
-              if char.valid_encoding?
-                char.gsub(TYPED_MARKER) do |typed|
-                  spelled(typed)
-                end
-              else
-                markers(char)
-              end
-            end.join
+            bytes = text.b.gsub(TYPED_BYTES) { spelled(_1.dup.force_encoding(Encoding::UTF_8)).b }
+            bytes.gsub(INVALID_RUN) { Regexp.last_match(1) ? markers(_1).b : _1 }.force_encoding(Encoding::UTF_8)
           end
 
           def utf8(text)
@@ -237,7 +266,7 @@ module Lain
 
           def spelled(char) = [ESCAPED].pack("U") + (char.ord - 0xF0000).to_s(16).upcase.rjust(3, "0")
 
-          def markers(bad) = bad.bytes.map { |byte| (0xF0000 + byte).chr(Encoding::UTF_8) }.join
+          def markers(bad) = bad.unpack("C*").map! { 0xF0000 + _1 }.pack("U*")
 
           def shown(text) = written_out(@pending.masked(safe(text)))
 

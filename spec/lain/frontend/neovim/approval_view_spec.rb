@@ -1105,6 +1105,53 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
   # already says it counts ("how many of its leading lines are answerable
   # calls"), so the stamp's MEANING is unchanged and only its value stopped
   # assuming one line per call.
+  describe "an edit or a write parked" do
+    let(:edit_call) do
+      effect("edit_file", { "path" => "a.rb", "old_string" => "one\ntwo", "new_string" => "uno\ndos\ntres" }, "tu_1")
+    end
+
+    def starts = rpc.last[:lines].first(rpc.last[:rows]).each_index.reject { rpc.last[:lines][_1].start_with?("  ") }
+
+    it "draws the diff as lines of the call's own item, answering that call from any of them" do
+      result = gated(await: true, calls: [edit_call, effect("bash", { "command" => "pwd" }, "tu_2")]) do |_queue|
+        expect(rpc.last[:lines].first(rpc.last[:rows]).grep(/\A  [-+]/).size).to eq(5)
+        expect(rpc.last[:call_index].first(7).uniq).to eq([1])
+        view.decide(5, "approve", generation:)
+      end
+
+      expect(result[:verdicts]).to eq([true, false])
+      expect(decisions.first).to include("tool" => "edit_file", "verdict" => "approve")
+    end
+
+    it "draws what the mask withholds now, not what it withheld when the call first rendered" do
+      secrets = []
+      masking = ->(text, _context) { Lain::Sensitivity::TextMask.text(text, secrets:) }
+      write = effect("write_file", { "path" => "a.rb", "content" => "v zebra crossing\n" }, "tu_1")
+      calls = [write, effect("bash", { "command" => "pwd" }, "tu_2")]
+
+      Sync do |task|
+        queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, mask: masking)
+        parked = calls.map { |call| task.async { queue.adjudicate(call, nil) } }
+        task.with_timeout(10) { spun_until { queue.count == 2 } }
+        view.sweep(queue.select { _1.tool.to_s == "write_file" })
+        shown = rpc.last[:lines].grep(/\A {2}\+/)
+        secrets << "zebra crossing"
+        view.sweep(queue.to_a)
+
+        expect(shown.join).to include("zebra crossing")
+        expect(rpc.last[:lines].grep(/\A {2}\+/).join).not_to include("zebra crossing")
+      ensure
+        parked&.each(&:stop)
+      end
+    end
+
+    it "leaves a bash call as one line" do
+      gated(calls: [effect]) { |_queue| nil }
+
+      expect(rpc.last[:lines].grep(/\A {2}@@/)).to eq([])
+    end
+  end
+
   describe "an item longer than one line" do
     let(:window) { 0.15 }
 

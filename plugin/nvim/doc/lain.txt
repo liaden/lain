@@ -780,6 +780,13 @@ a row (the footer, or the empty state) it does nothing at all.
 Who answers a gated call (`ask`, `auto` or `bypass`) is set with `/approval` at
 the chat prompt, not from the editor.
 
+For `edit_file` and `write_file` the item also holds a block under the call:
+lines beginning `-` are the old text and `+` the new, at most 40 lines for both
+sides together and as wide as the fold, with a count where it is cut. A side
+over 16 KB or 400 lines, a call whose input the row masks, or a text lain's
+masks would change shows one line saying so instead. y, n and hold answer the
+call from any of them.
+
 There is one key per answer and no toggle, for |:LainReviewMark|'s reason: the
 answer rides the wire, so what you pressed is what is sent, and a decision
 computed from a listing that has already moved cannot answer the call next to

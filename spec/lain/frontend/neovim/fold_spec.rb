@@ -47,8 +47,63 @@ RSpec.describe Lain::Frontend::Neovim::Fold do
     end
   end
 
+  describe ".middle after a run of backslashes" do
+    it "finds the escape that follows the run, wherever its window starts" do
+      whole = /\\(?:[\\"abefnrtv]|u\{\h+\})/
+      offenders = (0..1).flat_map do |shift|
+        (10..45).flat_map do |pairs|
+          text = "#{"x" * shift}#{"\\" * ((2 * pairs) + 1)}u{1F600}#{"y" * 80}"
+          (20..90).filter_map do |width|
+            shown = described_class.middle(text, width, whole:)
+            [shift, pairs, width, shown] if shown.match?(/\\u(?:\{\h*)?\[\+/) || shown.match?(/\]\h*\}/)
+          end
+        end
+      end
+
+      expect(offenders).to eq([])
+    end
+  end
+
+  describe "a megabyte of backslashes" do
+    let(:text) { "x#{"\\" * 1_000_000}y" }
+
+    it "is read through a window of the same size as any other text's" do
+      slices = [500_000, 500_001, 999_999].map { described_class.send(:window, text, _1).first.length }
+
+      expect(slices).to all(be <= (described_class::SPAN * 2) + 1)
+    end
+
+    it "is looked at once, not character by character, to find where a cut may end" do
+      probe = text.dup
+      allow(probe).to receive(:[]).and_call_original
+
+      described_class.even_end(probe, 900_001)
+
+      expect(probe).to have_received(:[]).at_most(2).times
+    end
+  end
+
+  describe ".even_end" do
+    it "backs off one from an odd run of backslashes and leaves an even one" do
+      expect(described_class.even_end("ab\\\\\\", 5)).to eq(4)
+      expect(described_class.even_end("ab\\\\\\\\", 6)).to eq(6)
+      expect(described_class.even_end("abc", 2)).to eq(2)
+      expect(described_class.even_end("\\", 1)).to eq(0)
+    end
+  end
+
   describe ".middle" do
     let(:mark) { /\[\+(\d+)\]/ }
+
+    it "never leaves its mark after a lone backslash, which would read as the escaped mark" do
+      (20..60).each do |width|
+        (0..1).each do |shift|
+          shown = described_class.middle(("a" * shift) + ("\\" * 200) + ("z" * 30), width)
+
+          expect(shown[/(\\*)\[\+\d+\]/, 1].length).to be_even
+        end
+      end
+    end
 
     it "answers the text itself when it fits" do
       expect(described_class.middle("short", 9)).to eq("short")

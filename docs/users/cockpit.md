@@ -81,7 +81,7 @@ appear while you use them:
 | `lain://status` | the mounted epic's issue graph, as a list and as mermaid, over the live fleet, drawn as a tree with one row per child, nested under the parent it was spawned from | no |
 | `lain://tree` | every turn the session has seen, drawn as a tree whose trunk is the chain the session stands on. Abandoned branches are marked `[abandoned]`, the head `[head]`, and a label shows after `#` | no |
 | `lain://todos` | the model's todo list, one line per item (`[ ]` pending, `[~]` in progress, `[x]` completed), open work first; `(no todos)` when empty | no |
-| `lain://approval` | gated tool calls waiting on you, one row per call. Primed at attach; opens a window only while a call is parked | answer in place |
+| `lain://approval` | gated tool calls waiting on you, one row per call, with what an edit or a write would change beneath its row as `-` and `+` lines (one line saying so instead when a side is over 16 KB or 400 lines, or when the row or either text is masked). Primed at attach; opens a window only while a call is parked | answer in place |
 | `lain://question` | the question set you are answering. Appears when a set is opened from `lain://inbox` | yes |
 | `lain://compose` | the draft handed over by `C-g`. Appears while you compose | yes |
 | `lain://review` | the review sidebar: the changeset's files (flat or grouped by commit) with their reviewed state. Exists while a changeset review or a survey is open | no |

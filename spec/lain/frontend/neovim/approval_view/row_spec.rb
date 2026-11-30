@@ -496,4 +496,173 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView::Row do
       expect(offenders).to eq([])
     end
   end
+
+  describe "what an edit or a write shows beneath its row" do
+    let(:indent) { fold::INDENT }
+
+    def edit(old, new, **)
+      pending(tool: "edit_file", input: { "path" => "a.rb", "old_string" => old, "new_string" => new }, **)
+    end
+
+    def write_of(content, **) = pending(tool: "write_file", input: { "path" => "a.rb", "content" => content }, **)
+
+    def drawn(held) = described_class.new(held, held.call_face).lines
+
+    # The row as it was drawn before a block could follow it.
+    def row_lines(held)
+      row = described_class.new(held, held.call_face)
+      row.summary.length <= described_class::NARROW ? [row.summary] : [fold.cut(row.head)] + fold.wrap(row.summary)
+    end
+
+    def generated_secret(random, at)
+      word = Array.new(13) { [*"a".."z"].sample(random:) }.join << "7q"
+      token = Array.new(36) { [*"a".."z", *"A".."Z", *"0".."9"].sample(random:) }.join
+      [["password=#{word}", word], ["password:\n  password: #{word}", word], ["ghp_#{token}", token],
+       ["SVC_KEY=#{word}xyz", word], ["API_TOKEN=#{word}", word]][at % 5]
+    end
+
+    def block_of(held) = drawn(held).drop(row_lines(held).size)
+
+    it "adds the diff after the row and leaves the row's own lines as they were" do
+      held = edit("a", "b")
+
+      expect(drawn(held).first(row_lines(held).size)).to eq(row_lines(held))
+      expect(block_of(held)).to eq(["#{indent}@@ edit_file -1 +1 @@", "#{indent}-a", "#{indent}+b"])
+    end
+
+    it "keeps a wrapped row's first line and whole row beneath it" do
+      held = edit("a", "b", who: "x" * 90)
+      row = described_class.new(held, held.call_face)
+      lines = drawn(held).first(row_lines(held).size)
+
+      expect(lines.first).to eq(fold.cut(row.head))
+      expect(lines.drop(1).map { _1.delete_prefix(indent) }.join).to eq(row.summary)
+    end
+
+    it "shows a write's content as added lines" do
+      expect(block_of(write_of("one\ntwo\n"))).to eq(["#{indent}@@ write_file +2 @@", "#{indent}+one", "#{indent}+two"])
+    end
+
+    it "draws nothing more for a call that is neither" do
+      [bash("echo hi"), pending(tool: "read_file", input: { "path" => "a.rb", "content" => "z" })].each do |held|
+        expect(block_of(held)).to eq([])
+      end
+    end
+
+    it "says so when the input is not the text it expects" do
+      odd = pending(tool: "edit_file", input: { "path" => "a.rb", "old_string" => 1, "new_string" => nil })
+
+      expect(block_of(odd)).to eq(["#{indent}@@ edit_file not shown: its input is not text @@"])
+      expect(block_of(pending(tool: "write_file",
+                              input: "garbage"))).to eq(["#{indent}@@ write_file not shown: its input is not text @@"])
+    end
+
+    it "draws nothing when the row masks anything of the call, even where the texts are plain" do
+      real = ->(text) { Lain::Sensitivity::TextMask.text(text, secrets: []) }
+      token = "ghp_#{%w[Xk3mQ9 vLpT7w ZcR2nB 8yHf5s Dg1JaE u6Vo4i].join}"
+      held = pending(tool: "write_file", input: { "path" => "d/#{token}", "content" => "plain\n" }, mask: real)
+
+      expect(real.call("plain\n")).to eq("plain\n")
+      expect(block_of(held)).to eq(["#{indent}@@ write_file not shown: what it changes holds a secret @@"])
+    end
+
+    it "says so when only one of an edit's texts is text" do
+      [["a", nil], [1, "b"]].each do |old, new|
+        held = pending(tool: "edit_file", input: { "path" => "a.rb", "old_string" => old, "new_string" => new })
+
+        expect(block_of(held)).to eq(["#{indent}@@ edit_file not shown: its input is not text @@"])
+      end
+    end
+
+    it "draws a text that is not valid, with each bad byte written out" do
+      expect(block_of(write_of("a\xFFb\n"))).to eq(["#{indent}@@ write_file +1 @@", "#{indent}+a\\xFFb"])
+    end
+
+    it "says so when a secret runs across both texts and the mask takes the join with it" do
+      masking = ->(text) { text.gsub(/AB.*CD/m, "[REDACTED]") }
+
+      expect(block_of(edit("k AB", "CD z", mask: masking)))
+        .to eq(["#{indent}@@ edit_file not shown: what it changes holds a secret @@"])
+    end
+
+    it "says so when the mask would change any text it draws, however it does so" do
+      withheld = ["#{indent}@@ write_file not shown: what it changes holds a secret @@"]
+
+      expect(block_of(write_of("pw=hunter2\n", mask: ->(text) { text.gsub("hunter2", "[REDACTED]") }))).to eq(withheld)
+      expect(block_of(edit("k AB\nCD z", "k AB\nCD y", mask: ->(text) { text.gsub("AB\nCD", "<redacted:1>") })))
+        .to eq(["#{indent}@@ edit_file not shown: what it changes holds a secret @@"])
+    end
+
+    it "never draws a placeholder, or any part of a secret, across generated edits and writes" do
+      random = Random.new(31)
+      real = ->(text) { Lain::Sensitivity::TextMask.text(text, secrets: []) }
+      pad = ["def a", "x = 1", "", "end"]
+      leaks = Array.new(150) do |at|
+        line, secret = generated_secret(random, at)
+        text = [pad.sample(random:), line, pad.sample(random:)].join("\n")
+        held = at.even? ? edit(text, "z\n", mask: real) : write_of(text, mask: real)
+        drawn = block_of(held).join("\n")
+        [line, drawn] if drawn.include?("<redacted") || drawn.include?(secret)
+      end.compact
+
+      expect(leaks).to eq([])
+    end
+
+    it "writes control and non-ASCII characters out as the row does" do
+      spelled = '+a\e\u00E9\"q\\\\'
+
+      expect(block_of(write_of("a\e\u00e9\"q\\\n")).last).to eq("#{indent}#{spelled}")
+    end
+
+    it "reads a megabyte write no further than its size" do
+      lines = block_of(write_of("y\n" * 500_000))
+
+      expect(lines).to eq(["#{indent}@@ write_file +500000 lines, 1000000 bytes: too large to show @@"])
+    end
+
+    it "draws a write just under the limit within the bound" do
+      lines = block_of(write_of("y\n" * 300))
+
+      expect(lines.size).to eq(Lain::Frontend::Neovim::ApprovalView::Diff::MAX_LINES + 2)
+      expect(lines.grep(/not shown/).size).to eq(1)
+    end
+  end
+
+  describe "the text a row works in" do
+    def safe(text)
+      held = pending
+      row = described_class.new(held, held.call_face)
+      yield row if block_given?
+      row.send(:safe, text)
+    end
+
+    it "writes each run of invalid bytes with one conversion, and leaves valid text alone" do
+      runs = []
+      result = safe("#{"\xFF" * 1000}\u00e9 a\xFE\xFD") do |row|
+        counting = proc do |original, bad|
+          runs << bad.bytesize
+          original.call(bad)
+        end
+        allow(row).to receive(:markers).and_wrap_original(&counting)
+      end
+
+      expect(result).to eq("#{"\u{F00FF}" * 1000}\u00e9 a\u{F00FE}\u{F00FD}")
+      expect(runs).to eq([1000, 2])
+    end
+
+    it "reads the ends of the ranges of what is a character exactly" do
+      valid = ["\xF4\x8F\xBF\xBF", "\xED\x9F\xBF", "\xE0\xA0\x80", "\xF0\x90\x80\x80"]
+      invalid = ["\xF4\x90\x80\x80", "\xED\xA0\x80", "\xE0\x9F\xBF", "\xF0\x8F\xBF\xBF"]
+
+      marked = invalid.map { |text| text.bytes.map { |byte| (0xF0000 + byte).chr("UTF-8") }.join }
+
+      expect(valid.map { safe(_1) }).to eq(valid)
+      expect(invalid.map { safe(_1) }).to eq(marked)
+    end
+
+    it "spells out a private-use character the text already holds, beside invalid bytes as well as without" do
+      expect(safe("\u{F0041}\xFF")).to eq("\u{F0100}041\u{F00FF}")
+      expect(safe("\u{F0041}")).to eq("\u{F0100}041")
+    end
+  end
 end

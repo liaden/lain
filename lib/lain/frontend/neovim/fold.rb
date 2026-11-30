@@ -78,10 +78,27 @@ module Lain
 
           keep = middle_keep(text.length, width)
           left = (keep * (1 - tail)).round
-          head_end = away_from(text, left, whole) { |span| span.begin(0) }
+          head_end = even_end(text, away_from(text, left, whole) { |span| span.begin(0) })
           tail_start = away_from(text, text.length - (keep - left), whole) { |span| span.end(0) }
           "#{text[0, head_end]}[+#{tail_start - head_end}]#{text[tail_start..]}"
         end
+
+        # `index`, or the one before it when an odd run of backslashes ends there: a mark written after a lone
+        # backslash reads as the escaped `\[+` a caller spells for text of its own, so a cut there forges text.
+        #
+        # @param text [String]
+        # @param index [Integer] where a cut ends what is kept
+        # @return [Integer]
+        def even_end(text, index) = backslashes_before(text, index).odd? ? index - 1 : index
+
+        # How long the run of backslashes that ends at `index` is, found in one look back and not by counting them
+        # off, since a run of a megabyte is a plausible command.
+        def backslashes_before(text, index)
+          return 0 if index.zero?
+
+          index - 1 - (text.rindex(/[^\\]/, index - 1) || -1)
+        end
+        private_class_method :backslashes_before
 
         # How many characters stay once the mark, whose width depends on its own count, is paid for.
         def middle_keep(length, width)
@@ -90,6 +107,14 @@ module Lain
         end
         private_class_method :middle_keep
 
+        # `index`, or where the span of `whole` reaching across it starts or ends, as the block picks.
+        #
+        # @param text [String]
+        # @param index [Integer]
+        # @param whole [Regexp, nil]
+        # @yieldparam span [MatchData] the span reaching across `index`
+        # @yieldreturn [Integer] the offset within the span to move to
+        # @return [Integer]
         def away_from(text, index, whole)
           return index unless whole
 
@@ -99,16 +124,19 @@ module Lain
           end
           span ? yield(span) + offset : index
         end
-        private_class_method :away_from
 
         # The slice of `text` that can hold a span reaching across `index`, and where it starts: {SPAN} either side,
-        # so a cut costs the same in a command of a megabyte as in one of a line.
+        # so a cut costs the same in a command of a megabyte as in one of a line. It starts on a pair boundary of any
+        # run of backslashes it begins in, since a scan that begins inside one pairs them wrongly and takes the lead
+        # of an escape for half of a pair.
         #
         # @return [Array(String, Integer)]
         def window(text, index)
           from = [index - SPAN, 0].max
-          [text[from, SPAN * 2], from]
+          from += 1 if backslashes_before(text, from).odd?
+          [text[from, index + SPAN - from], from]
         end
+        private_class_method :window
 
         # The text, hard-wrapped at {WIDTH} and marked with {INDENT} so the
         # runtime's `CONTINUATION` test finds every line of it.
