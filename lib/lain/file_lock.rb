@@ -61,9 +61,14 @@ module Lain
     # @return [String] the holder's pid and command, or "" when free
     # @raise [Unreadable] when the file exists and this user cannot read it
     def holder
-      File.exist?(@path) ? Utf8.legible(File.binread(@path)).strip : ""
+      file = plain(File::RDONLY)
+      Utf8.legible(file.read).strip
+    rescue Errno::ENOENT
+      ""
     rescue SystemCallError => e
       raise Unreadable.new(@path, e)
+    ensure
+      file&.close
     end
 
     # Looks at the file's mode and never takes the lock, so a caller that must
@@ -90,9 +95,19 @@ module Lain
 
     # Only the open is rescued, so an error from the held block is never renamed.
     def open_file
-      File.open(@path, File::RDWR | File::CREAT, 0o600)
+      plain(File::RDWR | File::CREAT)
     rescue SystemCallError => e
       raise Paths::Unwritable.new(@path, e)
+    end
+
+    # A link would have the lock truncate its target, and a FIFO opened blocking
+    # would hang the caller, so neither is ever followed or waited on.
+    def plain(flags, perm = 0o600)
+      file = File.new(@path, flags | File::NOFOLLOW | File::NONBLOCK, perm)
+      return file if file.stat.file?
+
+      file.close
+      raise Errno::EINVAL
     end
 
     def waited(file, notice)

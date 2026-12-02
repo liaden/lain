@@ -43,6 +43,37 @@ RSpec.describe Lain::FileLock, :seam do
     expect(ran).to be(false)
   end
 
+  it "refuses a FIFO at the lock path by name instead of hanging" do
+    File.mkfifo(@path)
+    ran = false
+
+    Timeout.timeout(5) do
+      expect { described_class.new(@path).hold { ran = true } }
+        .to raise_error(Lain::Paths::Unwritable, /#{Regexp.escape(@path)}/)
+    end
+    expect(ran).to be(false)
+  end
+
+  it "refuses a link at the lock path and leaves its target untouched" do
+    target = File.join(File.dirname(@path), "target")
+    File.write(target, "keep me")
+    File.symlink(target, @path)
+
+    expect { described_class.new(@path).hold { :never } }
+      .to raise_error(Lain::Paths::Unwritable, /#{Regexp.escape(@path)}/)
+    expect(File.read(target)).to eq("keep me")
+  end
+
+  it "does not read a FIFO at the lock path when naming the holder" do
+    File.mkfifo(@path)
+
+    Timeout.timeout(5) do
+      expect do
+        described_class.new(@path).holder
+      end.to raise_error(described_class::Unreadable, /#{Regexp.escape(@path)}/)
+    end
+  end
+
   it "explains a lock in an unwritable directory by the errno's reason, naming the path once" do
     FileUtils.mkdir_p(File.dirname(@path))
     File.chmod(0o500, File.dirname(@path))
