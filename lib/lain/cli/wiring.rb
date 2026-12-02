@@ -369,7 +369,7 @@ module Lain
         # which holds ClassLength but puts this method over Metrics/AbcSize, so
         # it is owed together with the extraction this class asks for -- whoever
         # pays that debt must bring the guard with it.
-        @agent = build_agent(toolset:, channel:, session:, backend:, resumed:, views:)
+        @agent = build_agent(toolset:, channel: judging.watching(channel), session:, backend:, resumed:, views:)
       end
 
       private
@@ -846,7 +846,7 @@ module Lain
 
       def isolation_settings = config.isolation
 
-      def judge_source(backend) = JudgeSource.for(backend, config:, keys: -> { Config.judge(paths: @paths) })
+      def judging = @judging ||= Judging.new(arms:, chronicle:, config:, paths: @paths, build: -> { @toolset_build })
 
       # `.lain/config.rb`, evaluated once per chat start, so the epic mount, the
       # gate submitter, the board and the isolation settings read the same file.
@@ -919,7 +919,7 @@ module Lain
       # {Lain::Sensitivity::Policy::Null} default, so `gates?` answered false for
       # every path in every real chat and the whole axis was dark.
       def switchboard(backend, toolset)
-        @switchboard ||= BoardBuild.for(chronicle:, judge: judge_source(backend),
+        @switchboard ||= BoardBuild.for(chronicle:, judge: judging.source(backend),
                                         model: backend.model, middleware: backend.middleware, display: @channel,
                                         options:, human: @human, resolver: exec_resolver, worker_env: chat_env,
                                         stops: observers.stops, toolset:, project:, verdict:, config:, paths: @paths,

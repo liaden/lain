@@ -36,7 +36,8 @@ RSpec.describe Lain::CLI::Recorded do
       arms = described_class.over(typed:, header:, from_header: arms_from_header, fresh: Lain::CLI::Arms::DEFAULT)
 
       expect(arms).to eq(Lain::CLI::Arms.new(confine: :classes, judge_facts: :request, tripwire: :observe,
-                                             judge_denials: :off, boundary: :ladder))
+                                             judge_denials: :off, boundary: :ladder,
+                                             judge_history: :off))
     end
 
     it "keeps a typed compaction field over the recorded one, and the rest as recorded" do

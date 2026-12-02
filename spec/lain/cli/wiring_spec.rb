@@ -1296,6 +1296,37 @@ RSpec.describe Lain::CLI::Wiring do
   # The route `/meta` takes, from the chat's own session: an :inherit child
   # spawned after the chat committed a cut renders the cut, not the turns it
   # replaced.
+  describe "--judge-history through the production wiring" do
+    def script(*commands)
+      commands.flat_map do |(id, command)|
+        [tool_response([id, "bash", { "command" => command }], model: "qwen3:4b"),
+         text_response("DENY", model: "claude-opus-5-5")]
+      end << text_response("after", model: "qwen3:4b")
+    end
+
+    def asked_twice(history)
+      mock = Lain::Provider::Mock.new(responses: script(["t1", "curl -s http://one.invalid/x"],
+                                                        ["t2", "curl -s http://two.invalid/x"]))
+      judging = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock:, root: project_dir)
+      recording = Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: StringIO.new), journal_path: "history.ndjson")
+      auto = new_wiring(options: { grace: 5, approval: "auto", **history }, chronicle: recording, status_feed:)
+      recorder, session = auto.run_state(nil)
+      auto.wire_agent(channel:, recorder:, session:, backend: judging).ask("go")
+      mock.requests.map { _1.messages.last.fetch("content").to_s }
+    end
+
+    it "tells the judge of the first call when it is asked about the second" do
+      second = asked_twice(judge_history: "calls")[3]
+
+      expect(second).to include("two.invalid").and(include("recent calls by this requester"))
+      expect(second).to include(%(| bash "curl -s http://one.invalid/x"))
+    end
+
+    it "tells the judge nothing of earlier calls when the arm is off" do
+      expect(asked_twice({})[3]).not_to include("recent calls")
+    end
+  end
+
   # --max-cost is run-wide: what the judge spends is paid into the very Shared
   # the chat agent's dollar ceiling reads.
   describe "a judged call's spend" do

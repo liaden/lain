@@ -52,6 +52,10 @@ module Lain
                             "human (escalate_only) " \
                             "(#{Lain::CLI::Arms::JUDGE_DENIALS.join(", ")}; " \
                             "default #{Lain::CLI::Arms::DEFAULT.judge_denials})".freeze
+        ARM_JUDGE_HISTORY = "Bench arm: whether the auto judge is told the lineage's last 6 calls, and with " \
+                            "calls_and_grants the leave grants it holds " \
+                            "(#{Lain::CLI::Arms::JUDGE_HISTORY.join(", ")}; " \
+                            "default #{Lain::CLI::Arms::DEFAULT.judge_history})".freeze
         ARM_TRIPWIRE = "Binary identity tripwire (#{Lain::CLI::Arms::TRIPWIRE.join(", ")}; " \
                        "default #{Lain::CLI::Arms::DEFAULT.tripwire}). " \
                        "stop fails closed on the seeded signals, honest calls included: a stopped agent's next calls " \
@@ -70,6 +74,7 @@ module Lain
           thor.method_option :confine, type: :string, banner: "ARM", desc: ARM_CONFINE
           thor.method_option :judge_facts, type: :string, banner: "ARM", desc: ARM_JUDGE_FACTS
           thor.method_option :judge_denials, type: :string, banner: "ARM", desc: ARM_JUDGE_DENIALS
+          thor.method_option :judge_history, type: :string, banner: "ARM", desc: ARM_JUDGE_HISTORY
           thor.method_option :tripwire, type: :string, banner: "ARM", desc: ARM_TRIPWIRE
           thor.method_option :boundary, type: :string, banner: "ARM", desc: ARM_BOUNDARY
         end

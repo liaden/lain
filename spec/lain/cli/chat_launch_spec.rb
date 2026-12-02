@@ -1917,7 +1917,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
 
       expect(chat.wiring.arms)
         .to eq(Lain::CLI::Arms.new(confine: :workspace, judge_facts: :facts, tripwire: :observe,
-                                   judge_denials: :off, boundary: :ladder))
+                                   judge_denials: :off, boundary: :ladder,
+                                   judge_history: :off))
       expect(resumed_notices(chat)).to be_empty
     end
 

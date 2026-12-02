@@ -1214,8 +1214,10 @@ The arms, recorded in the session header's `arms` key when on (`CLI::Arms`):
 | `--tripwire` | `observe`, `stop` | `observe` | the ledger, always attached; `stop` adds the stops |
 | `--judge-facts` | `off`, `facts`, `request` | `off` | facts and the bar; `request` adds the human's last line |
 | `--judge-denials` | `off`, `escalate_only` | `off` | what the judge's denials do |
+| `--judge-history` | `off`, `calls`, `calls_and_grants` | `off` | tells the judge the lineage's last 6 calls (masked summary, outcome word, seconds, any refusal), and with `calls_and_grants` the chat-wide leave grants, never a call's output |
+| `--boundary` | `ladder`, `sandbox` | `ladder` | `ladder`: the approval ladder bounds each bash call. `sandbox`: every call runs in one workspace sandbox |
 
-`Arms::SETS` is the one table of arms and values; `OFF` and `UNSET` derive from it, and callers ask predicates (`workspace?`, `sandboxed?`, `tripwire_stops?`, `judge_requests?`) rather than compare values.
+`Arms::SETS` is the one table of arms and values; `OFF` and `UNSET` derive from it, and callers ask predicates (`workspace?`, `sandboxed?`, `tripwire_stops?`, `judge_requests?`, `judge_history?`, `judge_history_grants?`, `sandbox_boundary?`) rather than compare values.
 
 `qa-lain bench arms` defaults `--confine` to `off` (it takes `off`, `reader` or `workspace`) and runs no tripwire: the bench builds no ledger, so its `run_arms` record leaves the key out.
 Resolution and the env scrub are not arms: they run in every session.

@@ -10,12 +10,14 @@ module Lain
         # @param config [Config] whose judge timeout bounds the judge
         # @param keys [#call] reads the {Config::JudgeKeys} the user configured, at the first judged call, so a
         #   launch that never judges never reads the user's file
+        # @param history [#block] what the judge's question tells of the lineage's earlier calls
         # @return [JudgeSource] whose judge asks through a Tier, which journals and pays for it
-        def self.for(backend, config:, keys:)
+        def self.for(backend, config:, keys:, history: Approval::Judge::History::Off)
           lazy = Configured.new(backend, keys)
           new(provider: -> { lazy.tier.provider }, model: -> { lazy.tier.model },
               extra: -> { thinking(lazy.tier, lazy.keys.think) }, slots: backend.slots,
-              timeout: config.judge_timeout, max_tokens: -> { lazy.keys.max_tokens || Approval::Judge::MAX_TOKENS })
+              timeout: config.judge_timeout, history:,
+              max_tokens: -> { lazy.keys.max_tokens || Approval::Judge::MAX_TOKENS })
         end
 
         # The user's judge keys and the Tier they pick, each read once and only when first asked.
@@ -81,10 +83,11 @@ module Lain
         # @param slots [Prompt::Slots] what the judge's sealed prompt renders from
         # @param timeout [Numeric] seconds the judge may take
         # @param max_tokens [Integer, #call] the judge's output cap, read when the judge is built
+        # @param history [#block] what its question tells of the lineage's earlier calls
         def initialize(provider:, model:, slots:, extra: {}, timeout: Config::DEFAULT_JUDGE_TIMEOUT,
-                       max_tokens: Approval::Judge::MAX_TOKENS)
+                       max_tokens: Approval::Judge::MAX_TOKENS, history: Approval::Judge::History::Off)
           @provider = provider
-          @built = { model:, extra:, slots:, timeout: }
+          @built = { model:, extra:, slots:, timeout:, history: }
           @max_tokens = max_tokens
         end
 

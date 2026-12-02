@@ -251,8 +251,10 @@ module Lain
       # @param pause_budget [Numeric] seconds its request may spend queued for a
       #   provider slot without them counting against `timeout`, summed over the call
       # @param bound [#call] `(seconds) { |timer| }`, what times the judge; {Bound} by default
+      # @param history [#block] what the question tells of the lineage's earlier calls; {History::Off} by default
       def initialize(provider:, model:, slots:, extra: {}, max_tokens: MAX_TOKENS,
-                     timeout: TIMEOUT, pause_budget: Provider::Admission::DEFAULT_DEADLINE, bound: Bound)
+                     timeout: TIMEOUT, pause_budget: Provider::Admission::DEFAULT_DEADLINE, bound: Bound,
+                     history: History::Off)
         @provider = provider
         @model = model
         @extra = extra
@@ -261,6 +263,7 @@ module Lain
         @timeout = timeout
         @pause_budget = pause_budget
         @bound = bound
+        @history = history
         freeze
       end
 
@@ -288,7 +291,7 @@ module Lain
       # @param input [Hash]
       # @param place [Place]
       # @return [String] what {#call} asks the judge, so a caller can digest what was asked
-      def prompt(tool:, input:, place:) = question(tool, input, place) + place.facts.to_s
+      def prompt(tool:, input:, place:) = question(tool, input, place) + place.facts.to_s + history_block
 
       private
 
@@ -313,6 +316,12 @@ module Lain
       end
 
       def current(value) = value.respond_to?(:call) ? value.call : value
+
+      # Read where the call is judged, so the lineage is the one the gate's fiber is in.
+      def history_block
+        told = @history.block(CallContext.current)
+        told.empty? ? "" : "\n#{told}"
+      end
 
       def parse(response)
         match = response.text.strip.match(VERDICT)

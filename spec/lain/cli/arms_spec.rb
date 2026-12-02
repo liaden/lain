@@ -52,14 +52,26 @@ RSpec.describe Lain::CLI::Arms do
         .to raise_error(described_class::Unknown, /--judge-denials.*off, escalate_only/)
     end
 
+    it "parses the judge-history arm, off unless typed, and refuses a value outside its set" do
+      expect(described_class::JUDGE_HISTORY).to eq(%i[off calls calls_and_grants])
+      expect(described_class.from({}).judge_history?).to be(false)
+      expect(described_class.from({ judge_history: "calls" }).judge_history?).to be(true)
+      expect(described_class.from({ judge_history: "calls_and_grants" }).judge_history_grants?).to be(true)
+      expect(described_class.from({ judge_history: "calls" }).to_header).to include("judge_history" => "calls")
+      expect { described_class.from({ judge_history: "all" }) }
+        .to raise_error(described_class::Unknown, /--judge-history.*off, calls, calls_and_grants/)
+    end
+
     it "takes an unset arm from the arms it is laid over, and a typed one wins" do
       recorded = described_class.new(confine: :classes, judge_facts: :facts, tripwire: :stop,
-                                     judge_denials: :escalate_only, boundary: :ladder)
+                                     judge_denials: :escalate_only, boundary: :ladder,
+                                     judge_history: :off)
 
       expect(described_class.from({}, recorded)).to eq(recorded)
       expect(described_class.from({ confine: "off" }, recorded))
         .to eq(described_class.new(confine: :off, judge_facts: :facts, tripwire: :stop, judge_denials: :escalate_only,
-                                   boundary: :ladder))
+                                   boundary: :ladder,
+                                   judge_history: :off))
     end
   end
 
@@ -82,7 +94,8 @@ RSpec.describe Lain::CLI::Arms do
       header = { "arms" => { "round_budget" => "static", "round_dedup" => "on", "confine" => "reader" } }
 
       expect(described_class.from_header(header).to_h).to eq(confine: :reader, judge_facts: :off, tripwire: :observe,
-                                                             judge_denials: :off, boundary: :ladder)
+                                                             judge_denials: :off, boundary: :ladder,
+                                                             judge_history: :off)
     end
   end
 
@@ -129,13 +142,15 @@ RSpec.describe Lain::CLI::Arms do
 
       expect(described_class.from_header(header))
         .to eq(described_class.new(confine: :reader, judge_facts: :off, tripwire: :observe, judge_denials: :off,
-                                   boundary: :ladder))
+                                   boundary: :ladder,
+                                   judge_history: :off))
     end
 
     it "reads an arm the header left out as off, and a header with no arms as OFF" do
       expect(described_class.from_header({ "arms" => { "confine" => "classes" } }))
         .to eq(described_class.new(confine: :classes, judge_facts: :off, tripwire: :observe, judge_denials: :off,
-                                   boundary: :ladder))
+                                   boundary: :ladder,
+                                   judge_history: :off))
       expect(described_class.from_header({ "model" => "qwen3:4b" })).to eq(described_class::OFF)
     end
 

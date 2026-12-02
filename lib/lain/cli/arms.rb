@@ -2,7 +2,7 @@
 
 module Lain
   module CLI
-    Arms = Data.define(:confine, :judge_facts, :tripwire, :judge_denials, :boundary)
+    Arms = Data.define(:confine, :judge_facts, :tripwire, :judge_denials, :boundary, :judge_history)
 
     # The bench arms a run is started with, parsed from the chat flags once so
     # every consumer reads one answer. The workspace sandbox is on unless a flag
@@ -23,9 +23,10 @@ module Lain
       TRIPWIRE = %i[observe stop].freeze
       JUDGE_DENIALS = %i[off escalate_only].freeze
       BOUNDARY = %i[ladder sandbox].freeze
+      JUDGE_HISTORY = %i[off calls calls_and_grants].freeze
       # Each arm's values, weakest first.
       SETS = { confine: CONFINE, judge_facts: JUDGE_FACTS, tripwire: TRIPWIRE, judge_denials: JUDGE_DENIALS,
-               boundary: BOUNDARY }.freeze
+               boundary: BOUNDARY, judge_history: JUDGE_HISTORY }.freeze
 
       # @param options [Hash] the parsed chat flags; an unset arm takes its value from `over`
       # @param over [Arms] what an unset arm runs: the launch defaults, a
@@ -37,6 +38,7 @@ module Lain
       # @option options [String, nil] :tripwire one of {TRIPWIRE}
       # @option options [String, nil] :judge_denials one of {JUDGE_DENIALS}
       # @option options [String, nil] :boundary one of {BOUNDARY}
+      # @option options [String, nil] :judge_history one of {JUDGE_HISTORY}
       # @return [Arms]
       # @raise [Unknown] on a value outside an arm's set
       def self.from(options, over = DEFAULT) = resolve(options, over) { |arm| "unknown #{flag(arm)} value" }
@@ -102,6 +104,12 @@ module Lain
       # @return [Boolean] whether the judge is given facts
       def judge_facts? = !judge_facts.nil? && judge_facts != :off
 
+      # @return [Boolean] whether the judge is told the lineage's earlier calls; an unset arm reads as off
+      def judge_history? = !judge_history.nil? && judge_history != :off
+
+      # @return [Boolean] whether that history also tells the leave grants the requester holds
+      def judge_history_grants? = judge_history == :calls_and_grants
+
       # @return [Boolean] whether the judge may ask for more
       def judge_requests? = judge_facts == :request
 
@@ -109,7 +117,8 @@ module Lain
       def sandbox_boundary? = boundary == :sandbox
 
       OFF = new(**SETS.transform_values { :off }, tripwire: :observe, boundary: :ladder)
-      DEFAULT = new(confine: :workspace, judge_facts: :off, tripwire: :observe, judge_denials: :off, boundary: :ladder)
+      DEFAULT = new(confine: :workspace, judge_facts: :off, tripwire: :observe, judge_denials: :off, boundary: :ladder,
+                    judge_history: :off)
       # No arm typed: laid under the flags, it keeps only what the human typed.
       UNSET = new(**SETS.transform_values { nil })
     end

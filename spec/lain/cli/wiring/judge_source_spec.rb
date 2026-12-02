@@ -32,7 +32,8 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
     source(timeout: 90).call(**question)
 
     expect(Lain::Approval::Judge).to have_received(:new)
-      .with(provider:, model: "judge-model", extra: {}, slots:, timeout: 90, max_tokens: 4096)
+      .with(provider:, model: "judge-model", extra: {}, slots:, timeout: 90, max_tokens: 4096,
+            history: Lain::Approval::Judge::History::Off)
   end
 
   it "builds the judge once across two judged calls, and answers its verdict" do
