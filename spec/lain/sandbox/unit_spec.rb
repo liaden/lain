@@ -128,6 +128,96 @@ RSpec.describe Lain::Sandbox::Unit do
     expect(new_unit.runtime_dir).not_to eq(unit.runtime_dir)
   end
 
+  describe "#for_lease" do
+    let(:lease) do
+      path = "/srv/lease-7"
+      Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: path, env: {}),
+                                 origin: Lain::Isolation::Lease::Origin.new(path:))
+    end
+
+    it "answers a unit rooted at the lease's checkout, with the chat's journal, grants and home" do
+      leased = unit.for_lease(lease)
+
+      expect(leased).to have_attributes(root: "/srv/lease-7", journal:, grants: unit.grants, home: "/home/tester")
+    end
+
+    it "builds its parts over the lease's checkout, not the chat's" do
+      parts
+      unit.for_lease(lease).parts
+
+      expect(Lain::Sandbox::Parts).to have_received(:standard)
+        .with(unit: an_instance_of(described_class), root: "/srv/lease-7", home: "/home/tester")
+    end
+
+    it "keeps a runtime directory of its own beside the chat's, named by its id" do
+      leased = unit.for_lease(lease)
+      [unit, leased].each(&:start)
+
+      expect(unit_dirs).to contain_exactly(unit.runtime_dir, leased.runtime_dir)
+      expect([leased.id, unit.id]).to eq([File.basename(leased.runtime_dir), File.basename(unit.runtime_dir)])
+      expect(leased.id).not_to eq(unit.id)
+    end
+
+    it "removes its own directory when it stops, and leaves the chat's" do
+      leased = unit.for_lease(lease)
+      [unit, leased].each(&:start)
+      leased.stop
+
+      expect(unit_dirs).to eq([unit.runtime_dir])
+    end
+
+    # Outside /tmp, which the sandbox empties whole.
+    it "reads the mounts the chat unit was given, so a lease empties the home's other mounts too" do
+      Dir.mktmpdir("sandbox-twin", "/var/tmp") do |dir|
+        home = File.join(File.realpath(dir), "home").tap { FileUtils.mkdir_p(_1) }
+        twin = File.join(File.dirname(home), "twin").tap { FileUtils.mkdir_p(_1) }
+        held = File.join(home, "lease").tap { FileUtils.mkdir_p(_1) }
+        seen = mountinfo([61, 31, "259:1", "/me", home], [62, 31, "259:1", "/me", twin])
+        made = described_class.for_chat(root: File.join(home, "app"), journal:, home:, mounts: seen,
+                                        paths: Lain::Paths.new(env: { "HOME" => home, "XDG_RUNTIME_DIR" => @run }))
+        allow(Lain::Sandbox::Mountinfo).to receive(:read).and_return(mountinfo)
+        origin = Lain::Isolation::Lease::Origin.new(path: held)
+        leased = made.for_lease(Lain::Isolation::Lease.new(worker_env: lease.worker_env, origin:))
+
+        expect([made.masks, leased.masks]).to eq([[twin], [twin]])
+      end
+    end
+
+    it "refuses a lease root that is the chat's root, holds it, or is the home or /" do
+      %w[/srv/app /srv /home/tester /].each do |path|
+        held = Lain::Isolation::Lease.new(worker_env: lease.worker_env,
+                                          origin: Lain::Isolation::Lease::Origin.new(path:))
+
+        expect { unit.for_lease(held) }.to raise_error(Lain::Error, /#{Regexp.escape(path)}/), path
+      end
+    end
+
+    it "refuses a lease root that reaches the chat's root through a link" do
+      real = File.join(@run, "app").tap { FileUtils.mkdir_p(_1) }
+      link = File.join(@run, "link").tap { File.symlink(real, _1) }
+      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+      chat = described_class.for_chat(root: real, paths:, journal:, home: "/home/tester", mounts:)
+      held = Lain::Isolation::Lease.new(worker_env: lease.worker_env,
+                                        origin: Lain::Isolation::Lease::Origin.new(path: link))
+
+      expect { chat.for_lease(held) }.to raise_error(Lain::Error, /it holds/)
+    end
+
+    it "refuses a checkout that shows what the sandbox hides" do
+      home = Lain::Isolation::Lease::Origin.new(path: "/home")
+      held = Lain::Isolation::Lease.new(worker_env: lease.worker_env, origin: home)
+
+      expect { unit.for_lease(held) }.to raise_error(Lain::Error, /--boundary sandbox cannot run/)
+    end
+  end
+
+  it "keeps a socket-length limit on the directory beside a bounded one" do
+    long = File.join("/tmp", "a" * 80, "sandbox", "x")
+
+    expect { described_class::RuntimeDir.new(long, bounded: true).sibling.start }
+      .to raise_error(Lain::Error, /too long/)
+  end
+
   it "makes the directories above it for its user alone" do
     old = File.umask(0o022)
     unit.start

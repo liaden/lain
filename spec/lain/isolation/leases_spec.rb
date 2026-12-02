@@ -64,6 +64,15 @@ class LeasesSpecIsolation
   end
 end
 
+# {Lain::Isolation::Lease}s that name their checkout, as a worktree's do.
+class LeasesSpecOrigin < LeasesSpecIsolation
+  def acquire(worker_id)
+    lease = super
+    origin = Lain::Isolation::Lease::Origin.new(path: lease.worker_env.cwd)
+    Lain::Isolation::Lease.new(worker_env: lease.worker_env, origin:, on_release: -> { lease.release })
+  end
+end
+
 # What a stopped child's dispatch raises past the lease it kept.
 class LeasesSpecStopped < StandardError; end
 
@@ -435,6 +444,113 @@ RSpec.describe Lain::Isolation::Leases do
 
     it "hands the answer back as it was when there is nothing to say" do
       expect(held.delivered(answer)).to be(answer)
+    end
+  end
+
+  describe "the sandbox unit of a lease", :seam do
+    let(:backend) { LeasesSpecOrigin.new(leases_root) }
+    let(:events) { [] }
+    let(:units) do
+      recorded = events
+      Class.new do
+        define_method(:holding) do |lease, worker_env, shield:, &block|
+          recorded << [:start, lease.origin.path]
+          block.call(worker_env.with(env: worker_env.env.merge("LAIN_SANDBOX_UNIT" => "u1")))
+        rescue Exception # rubocop:disable Lint/RescueException
+          recorded << :crashed
+          raise
+        ensure
+          shield.call { recorded << :stop }
+        end
+      end.new
+    end
+    let(:handoff) do
+      recorded = events
+      Class.new do
+        define_method(:reclaim) { |lease, **| (recorded << :reclaim) && lease.release && Lain::Isolation::WorkerHandoff::Report.nothing }
+        define_method(:surrender) { |lease, **| (recorded << :surrender) && lease.release && Lain::Isolation::WorkerHandoff::Report.nothing }
+      end.new
+    end
+    let(:leases) { described_class.new(backend:, handoff:, units:) }
+
+    it "hands the block an env naming the unit, started for the lease's checkout" do
+      held = leases.hold("subagent", journal:) { |worker_env, *| worker_env.env["LAIN_SANDBOX_UNIT"] }
+
+      expect(held.value).to eq("u1")
+      expect(events.first).to eq([:start, backend.leased.first])
+    end
+
+    it "stops the unit before the lease is reclaimed" do
+      leases.hold("subagent", journal:) { nil }
+
+      expect(events.last(2)).to eq(%i[stop reclaim])
+    end
+
+    it "stops the unit before the lease is surrendered when the block raises" do
+      expect { leases.hold("subagent", journal:) { raise LeasesSpecStopped, "ceiling" } }
+        .to raise_error(LeasesSpecStopped)
+
+      expect(events.last(3)).to eq(%i[crashed stop surrender])
+      expect(backend.released).to eq(backend.leased)
+    end
+
+    it "stops the unit of a lease its block keeps, with the lease still held" do
+      expect do
+        leases.hold("subagent", journal:) do |_env, _sync, _worker, keep, _origin|
+          keep.call(lasting: false)
+          raise LeasesSpecStopped, "ceiling"
+        end
+      end.to raise_error(LeasesSpecStopped)
+
+      expect(events.last).to eq(:stop)
+      expect(backend.released).to be_empty
+    end
+
+    it "starts a fresh unit when a kept lease is held again" do
+      retained = nil
+      expect do
+        leases.hold("subagent", journal:) do |_env, _sync, _worker, keep, _origin|
+          retained = keep.call(lasting: false)
+          raise LeasesSpecStopped, "ceiling"
+        end
+      end.to raise_error(LeasesSpecStopped)
+      retained.hold("subagent", journal:) { nil }
+
+      expect(events.grep(Array).size).to eq(2)
+    end
+
+    it "gives the unit's stop a shield a second cancel cannot get past" do
+      stopped = []
+      slow = Class.new do
+        define_method(:holding) do |_lease, worker_env, shield:, &block|
+          block.call(worker_env)
+        ensure
+          shield.call do
+            sleep 0.2
+            stopped << :stop
+          end
+        end
+      end.new
+      guarded = described_class.new(backend:, handoff:, units: slow)
+      entered = false
+
+      Sync do |task|
+        held = task.async { guarded.hold("subagent", journal:) { (entered = true) && sleep } }
+        pumped_until(task, timeout: 2) { entered }
+        held.stop
+        task.sleep(0.05)
+        held.stop
+        task.sleep(0.4)
+      end
+
+      expect(stopped).to eq([:stop])
+    end
+
+    it "holds no unit by default" do
+      plain = described_class.new(backend:, handoff:)
+      held = plain.hold("subagent", journal:) { |worker_env, *| worker_env.env.key?("LAIN_SANDBOX_UNIT") }
+
+      expect(held.value).to be(false)
     end
   end
 

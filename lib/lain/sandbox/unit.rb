@@ -27,6 +27,10 @@ module Lain
 
       NONE = None.new.freeze
 
+      OVERLAP = "--boundary sandbox cannot run a lease at %<path>s: it holds %<held>s, the chat's checkout or the " \
+                "home, so the lease would show what the chat's sandbox does not"
+      OVERLAP_UNKNOWN = "cannot tell where the lease at %<path>s lands: %<reason>s"
+
       # What ends the chat or the call rather than failing it; an Interrupt is a SignalException and is ranked apart.
       LEAVING = [SystemExit, SignalException, ::Async::Cancel].freeze
 
@@ -52,6 +56,9 @@ module Lain
 
         # @return [String]
         attr_reader :path
+
+        # @return [RuntimeDir] another beside this one, under the same limit
+        def sibling = self.class.new(File.join(File.dirname(path), SecureRandom.hex(4)), bounded: @bounded)
 
         # @param path [String] absolute
         # @param bounded [Boolean] whether a path too long for a socket is refused
@@ -315,9 +322,22 @@ module Lain
         @grants = grants.call
         @grants.dirs.each { Apart.new(@root, mounts:).check(_1) }
         @home = home
+        @mounts = mounts
         @rest = rest
         @started = []
       end
+
+      # @param lease [Isolation::Lease] with a checkout of its own
+      # @return [Unit] over that checkout, with this one's journal, grants and home, and a runtime directory of its own
+      # @raise [Error] as {#initialize}
+      def for_lease(lease)
+        path = refuse_overlap(lease.origin.path)
+        self.class.new(root: path, dir: @dir.sibling, journal:, grants: -> { grants }, home:,
+                       mounts: @mounts, **@rest)
+      end
+
+      # @return [String] what its runtime directory is named by
+      def id = File.basename(@dir.path)
 
       # @return [String]
       def runtime_dir = @dir.path
@@ -363,6 +383,17 @@ module Lain
       end
 
       private
+
+      # A lease that holds the chat's checkout or the home would show a call what the chat's sandbox hides.
+      def refuse_overlap(path)
+        landing = Landing.eventual(path, cwd: File::SEPARATOR, facts: FileFacts::LIVE).first
+        held = [@root, Confine::Profile.landing(@home)].find { Landing.under?(_1.b, landing.b) }
+        return landing unless held
+
+        raise Error, format(OVERLAP, path: Utf8.escaped(landing), held: Utf8.escaped(held))
+      rescue SystemCallError, Landing::Dangling => e
+        raise Error, format(OVERLAP_UNKNOWN, path: Utf8.escaped(path), reason: e.message)
+      end
 
       # A throw is no exception, so only an ensure sees it.
       def each_guarded(parts, raised, &block)

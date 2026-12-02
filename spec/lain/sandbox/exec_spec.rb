@@ -7,7 +7,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
     Lain::Sandbox::Unit.for_chat(root: checkout, paths:, journal:, home: @home)
   end
-  let(:exec) { described_class.new(inner: Lain::Exec::Local.new, unit:) }
+  let(:exec) { described_class.new(inner: Lain::Exec::Local.new, units: units_of(unit)) }
 
   before do
     absent_binary("bwrap cannot make a user namespace on this host") unless
@@ -30,6 +30,8 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     end
   end
 
+  def units_of(chat) = Lain::Sandbox::Units.new(chat: -> { chat })
+
   def run(command, timeout: 10, cwd: checkout, **) = exec.call(command:, cwd:, env: {}, timeout:, **)
 
   # A part recording each after call, beside the ones the unit holds.
@@ -50,6 +52,63 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     capture = run("pwd; test -e #{@home}/.ssh || echo no .ssh")
 
     expect([capture.exit_status, capture.stdout]).to eq([0, "#{checkout}\nno .ssh\n"])
+  end
+
+  describe "a call whose env names a lease's unit" do
+    let(:leased) { File.join(@home, "dev", "lease").tap { FileUtils.mkdir_p(_1) } }
+    let(:lease) do
+      Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: leased, env: {}),
+                                 origin: Lain::Isolation::Lease::Origin.new(path: leased))
+    end
+    let(:units) { units_of(unit) }
+    let(:shield) { ->(&block) { block.call } }
+    let(:leasing) { described_class.new(inner: Lain::Exec::Local.new, units:) }
+
+    def held(command, cwd: leased, **, &block)
+      unit.start
+      units.holding(lease, lease.worker_env, shield:) do |worker|
+        capture = leasing.call(command:, cwd:, env: worker.env, timeout: 10, **)
+        block ? yield(capture, worker) : capture
+      end
+    ensure
+      unit.stop
+    end
+
+    it "runs in the lease's checkout with the chat's absent" do
+      capture = held("pwd; ls #{checkout}")
+
+      expect(capture.stdout).to eq("#{leased}\n")
+      expect(capture.stderr).to include("No such file or directory")
+    end
+
+    it "keeps the unit's name out of the command's env" do
+      expect(held("env").stdout).not_to include(Lain::Sandbox::Units::KEY)
+    end
+
+    it "runs in the chat's unit when the env names none" do
+      expect(run("pwd").stdout).to eq("#{checkout}\n")
+    end
+
+    it "refuses a call whose env names a unit that is gone, rather than run it in the chat's" do
+      expect { leasing.call(command: "pwd", cwd: checkout, env: { Lain::Sandbox::Units::KEY => "gone" }, timeout: 10) }
+        .to raise_error(Lain::Error, /gone/)
+    end
+
+    it "hands the inner exec the env without the unit's name" do
+      inner = instance_double(Lain::Exec::Local, call: Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: ""))
+      unit.start
+      units.holding(lease, lease.worker_env.with(env: { "A" => "1" }), shield:) do |worker|
+        described_class.new(inner:, units:).call(command: "true", cwd: leased, env: worker.env, timeout: 1)
+      end
+
+      expect(inner).to have_received(:call).with(hash_including(env: { "A" => "1" }))
+    ensure
+      unit.stop
+    end
+
+    it "refuses the chat's checkout as a cwd of the lease's unit" do
+      expect { held("true", cwd: checkout) }.to raise_error(Lain::Error, /REFUSED/)
+    end
   end
 
   it "runs each stage of a term in the sandbox" do
@@ -155,7 +214,9 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     inner = instance_double(Lain::Exec::Local)
     allow(inner).to receive(:call).and_raise(IOError, "gone")
 
-    expect { described_class.new(inner:, unit:).call(command: "true", cwd: checkout, env: {}, timeout: 1) }
+    expect do
+      described_class.new(inner:, units: units_of(unit)).call(command: "true", cwd: checkout, env: {}, timeout: 1)
+    end
       .to raise_error(IOError, "gone")
     expect(called.size).to eq(1)
   end
@@ -263,7 +324,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     def crashing(error)
       inner = instance_double(Lain::Exec::Local)
       allow(inner).to receive(:call).and_raise(error)
-      described_class.new(inner:, unit:).call(command: "true", cwd: checkout, env: {}, timeout: 1)
+      described_class.new(inner:, units: units_of(unit)).call(command: "true", cwd: checkout, env: {}, timeout: 1)
     end
 
     it "lets an Interrupt yield to a crash that is unwinding" do
@@ -305,7 +366,8 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       outcomes = ["caf\u00e9", "caf\u00e9".b].map do |stderr|
         capture = Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr:)
         inner = instance_double(Lain::Exec::Local, call: capture)
-        described_class.new(inner:, unit:).call(command: "true", cwd: checkout, env: {}, timeout: 1).stderr
+        described_class.new(inner:, units: units_of(unit)).call(command: "true", cwd: checkout, env: {},
+                                                                timeout: 1).stderr
       end
 
       expect(outcomes.map(&:encoding)).to eq([Encoding::UTF_8, Encoding::BINARY])
@@ -340,7 +402,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     let(:inner) { instance_double(Lain::Exec::Local).tap { |local| allow(local).to receive(:call).and_raise(timeout) } }
 
     def raised
-      described_class.new(inner:, unit:).call(command: "true", cwd: checkout, env: {}, timeout: 1)
+      described_class.new(inner:, units: units_of(unit)).call(command: "true", cwd: checkout, env: {}, timeout: 1)
     rescue Lain::Exec::Timeout => e
       e
     end
@@ -453,12 +515,12 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       made = Lain::Sandbox::Unit.for_chat(root: app, paths:, journal:, home: @home,
                                           mounts: Lain::Sandbox::Mountinfo.new(text))
 
-      capture = described_class.new(inner: Lain::Exec::Local.new, unit: made)
+      capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(made))
                                .call(command: "touch made; ls -A ..; cat ../key", cwd: app, env: {}, timeout: 10)
 
       expect([capture.stdout, capture.stderr, File.exist?(File.join(app, "made"))])
         .to match(["app\n", /No such file/, true])
-      expect { described_class.new(inner: Lain::Exec::Local.new, unit: made).call(command: "true", cwd: twin, env: {}, timeout: 5) }
+      expect { described_class.new(inner: Lain::Exec::Local.new, units: units_of(made)).call(command: "true", cwd: twin, env: {}, timeout: 5) }
         .to raise_error(Lain::Error, /REFUSED/)
     end
   end
@@ -466,7 +528,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
   it "hands the inner exec the directory it checked" do
     link = File.join(File.dirname(@home), "link").tap { File.symlink(checkout, _1) }
     inner = instance_double(Lain::Exec::Local, call: Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: ""))
-    described_class.new(inner:, unit:).call(command: "true", cwd: link, env: {}, timeout: 1)
+    described_class.new(inner:, units: units_of(unit)).call(command: "true", cwd: link, env: {}, timeout: 1)
 
     expect(inner).to have_received(:call).with(hash_including(cwd: checkout))
   end
@@ -479,7 +541,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       paths = Lain::Paths.new(env: { "HOME" => link, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
       made = Lain::Sandbox::Unit.for_chat(root: File.join(link, "app"), paths:, journal:, home: link)
 
-      capture = described_class.new(inner: Lain::Exec::Local.new, unit: made)
+      capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(made))
                                .call(command: "pwd; cat ../key #{link}/key", cwd: real, env: {}, timeout: 10)
 
       expect([capture.stdout, capture.stderr]).to match(["#{real}\n", /No such file/])
@@ -495,7 +557,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
 
     # The inner exec is a double that takes no message, so a call that reached it would raise another error.
     def refusal(cwd)
-      described_class.new(inner: instance_double(Lain::Exec::Local), unit:)
+      described_class.new(inner: instance_double(Lain::Exec::Local), units: units_of(unit))
                      .call(command: sweep, cwd:, env: {}, timeout: 5)
     rescue Lain::Error => e
       e.message
@@ -569,7 +631,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
     linked = Lain::Sandbox::Unit.for_chat(root: link, paths:, journal:, home: @home)
 
-    capture = described_class.new(inner: Lain::Exec::Local.new, unit: linked)
+    capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(linked))
                              .call(command: "touch new_file; pwd", cwd: link, env: {}, timeout: 10)
 
     expect([capture.stdout, File.exist?(File.join(checkout, "new_file"))]).to eq(["#{checkout}\n", true])
@@ -583,7 +645,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       paths = Lain::Paths.new(env: { "HOME" => link, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
       unit = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, journal:, home: link)
 
-      capture = described_class.new(inner: Lain::Exec::Local.new, unit:)
+      capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(unit))
                                .call(command: "cat #{key} #{link}/key", cwd: checkout, env: {}, timeout: 10)
 
       expect([capture.stdout, capture.exit_status]).to eq(["", 1])
@@ -641,7 +703,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
 
   it "answers for the inner exec what a caller asks before a call" do
     inner = Lain::Exec::Local.new
-    outer = described_class.new(inner:, unit:)
+    outer = described_class.new(inner:, units: units_of(unit))
 
     expect([outer.child_env, outer.takes_term?(Lain::Shell::Term.of(%w[a], %w[b]))]).to eq([inner.child_env, true])
   end
@@ -665,6 +727,8 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
   end
   let(:deep) { File.join(checkout, "a", "b") }
 
+  def units_of(chat) = Lain::Sandbox::Units.new(chat: -> { chat })
+
   before do
     FileUtils.mkdir_p(deep)
     covers = deep
@@ -679,7 +743,7 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
   def run(command: Lain::Shell::Term.of(%w[true]), **)
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
     unit = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, journal: [], home: @home)
-    described_class.new(inner:, unit:).call(command:, cwd: checkout, env: {}, timeout: 5, **)
+    described_class.new(inner:, units: units_of(unit)).call(command:, cwd: checkout, env: {}, timeout: 5, **)
   end
 
   def swap
@@ -706,6 +770,26 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
     expect([capture.exit_status, spawned]).to eq([Lain::Shell::Pipeline::NOT_PERMITTED, []])
     expect(capture.stderr).to start_with("lain: REFUSED by the sandbox").and include(" a/b,", " a is a link")
     expect(sink).to eq(capture.stderr)
+  end
+
+  it "names a refused path relative to the lease's root, not the chat's" do
+    swap
+    chat = Lain::Sandbox::Unit.for_chat(root: File.join(@home, "dev", "chat").tap { FileUtils.mkdir_p(_1) },
+                                        paths: Lain::Paths.new(env: { "HOME" => @home,
+                                                                      "XDG_RUNTIME_DIR" => File.join(@home, "run") }),
+                                        journal: [], home: @home)
+    units = units_of(chat)
+    lease = Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: checkout, env: {}),
+                                       origin: Lain::Isolation::Lease::Origin.new(path: checkout))
+    chat.start
+    capture = units.holding(lease, lease.worker_env, shield: ->(&block) { block.call }) do |worker|
+      described_class.new(inner:, units:).call(command: Lain::Shell::Term.of(%w[true]), cwd: checkout,
+                                               env: worker.env, timeout: 5)
+    end
+
+    expect(capture.stderr).to include(" a/b,")
+  ensure
+    chat&.stop
   end
 
   it "refuses mounts it cannot read the same way" do

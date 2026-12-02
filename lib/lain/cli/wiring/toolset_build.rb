@@ -402,6 +402,11 @@ module Lain
           @arms.workspace? && wrapped? ? Approval::Judgement::Masking.new(@masks) : Approval::Judgement::Unmasked
         end
 
+        # The chat's unit is read at each call, since #boundary makes it after this.
+        def sandbox_units
+          boundary_local? ? Lain::Sandbox::Units.new(chat: -> { @unit }) : Lain::Sandbox::Units::NONE
+        end
+
         # The one test for "bash runs in a Sandbox::Exec".
         def boundary_local? = @arms.sandbox_boundary? && @exec.is_a?(Lain::Exec::Local)
 
@@ -436,6 +441,7 @@ module Lain
           @exec = exec
           @verdict = verdict
           @resolver = resolver
+          @units = sandbox_units
         end
 
         # The floor, and the session-wide objects that reach it: where a command
@@ -475,7 +481,7 @@ module Lain
           paths = @in_chat.fetch(:paths)
           @masks = mask_list(-> { @switchboard.call.sensitivity.taint })
           @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home)
-          Lain::Sandbox::Exec.new(inner:, unit: @unit)
+          Lain::Sandbox::Exec.new(inner:, units: @units)
         end
 
         # The board's slot, read at each call: the board is built after this toolset.
@@ -570,7 +576,7 @@ module Lain
 
         def spawn_leases_over(isolation, handback)
           @spawn_leases = Lain::Isolation::Leases.new(backend: isolation, handoff: handback.handoff,
-                                                      sync: handback.sync)
+                                                      sync: handback.sync, units: @units)
         end
 
         # The stack {Wiring#backing} mounts in the parent's tool phase, built again
@@ -743,7 +749,7 @@ module Lain
         def issue_leases(isolation, handoff, lane)
           Lain::Isolation::Leases.new(backend: isolation, handoff:,
                                       sync: Lain::Isolation::SelfSync.new(base: isolation.base),
-                                      lane: Lain::Isolation::Leases::Lane.named(lane))
+                                      lane: Lain::Isolation::Leases::Lane.named(lane), units: @units)
         end
 
         # Named with its role, so its spawn record carries one: the next attempt's brief finds the

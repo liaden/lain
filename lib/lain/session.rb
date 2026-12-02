@@ -702,7 +702,7 @@ module Lain
         freeze
       end
 
-      def env_over(_home) = worker_env
+      def env_over(home) = Sandbox::Units.carry(from: home, onto: worker_env)
 
       # Resolved against the scope's own environment and cleaned first, as
       # {WorkerEnv#resolve} places a path before a tool opens it. A location

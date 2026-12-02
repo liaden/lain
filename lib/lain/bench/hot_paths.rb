@@ -493,7 +493,7 @@ module Lain
         # The unit's parts and the exec a `--boundary sandbox` chat runs bash through, with no unit started.
         def boundary_caller
           unit = Sandbox::Unit.for_chat(root: @scratch, paths: Paths.new, journal: @journal, home: Dir.home)
-          exec = Sandbox::Exec.new(inner: Exec::Local.new, unit:)
+          exec = Sandbox::Exec.new(inner: Exec::Local.new, units: Sandbox::Units.new(chat: -> { unit }))
           -> { exec.call(command: "true", cwd: @scratch, env: {}, timeout: 10) }
         end
 

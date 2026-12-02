@@ -224,9 +224,12 @@ module Lain
       #   unnamed, by default
       # @param shell_out_factory [#call] builds the git a kept checkout is snapshotted and
       #   restored with
+      # @param units [Sandbox::Units] the sandbox units a lease runs its commands in
       def initialize(backend: Null.new, handoff: WorkerHandoff::Null,
-                     sync: SelfSync::Null, lane: Lane::UNNAMED, shell_out_factory: Shell::Out.public_method(:new))
+                     sync: SelfSync::Null, lane: Lane::UNNAMED, shell_out_factory: Shell::Out.public_method(:new),
+                     units: Sandbox::Units::NONE)
         @backend = backend
+        @units = units
         @handoff = handoff
         @sync = sync
         @lane = lane
@@ -326,9 +329,10 @@ module Lain
         synced = nil
         kept = nil
         keep = ->(lasting: true) { kept = retain(lease, worker, journal, lasting) }
-        value = yield(@sync.editorless(lease.worker_env),
-                      ->(asked) { synced = @sync.call(lease, worker: asked, worker_id: worker) }, worker, keep,
-                      lease.origin)
+        value = @units.holding(lease, @sync.editorless(lease.worker_env), shield: method(:shielded)) do |worker_env|
+          yield(worker_env, ->(asked) { synced = @sync.call(lease, worker: asked, worker_id: worker) }, worker, keep,
+                lease.origin)
+        end
         synced ||= SelfSync::Result::NONE
         Held.new(value:, sync: synced, report: reclaim(lease, worker, journal, synced))
       rescue StandardError => e

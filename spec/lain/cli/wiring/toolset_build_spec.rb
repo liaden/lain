@@ -1641,6 +1641,54 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         [build, bash_exec(build.build(recorder, ask_human:))].tap { build.record_opened }
       end
 
+      it "runs a leased child's bash in the lease's own unit, with the chat's checkout absent" do
+        bwrapped
+        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+        worktrees = Lain::Isolation::Worktree.new(
+          repo_root: root, root: File.join(paths.state_home, "worktrees"), paths:,
+          base: Lain::Isolation::WorkingBranch.checked_out(repo_root: root)
+        )
+        build, exec = opened_boundary(isolation: worktrees)
+        bash = Lain::Tools::Bash.new(exec:, spill: Lain::Tool::Spill.new(dir: File.join(base, "spill")))
+        leases = build.instance_variable_get(:@spawn_leases)
+
+        held = leases.hold("dev", journal:) do |worker_env, *|
+          run = lambda { |command|
+            dispatch_call("bash", { "command" => command }, toolset: Lain::Toolset.new([bash]),
+                                                            context: Lain::Session.new(worker_env:)).content.to_s
+          }
+          [run.call("pwd"), run.call("ls #{root}"), worker_env.checkout, unit_dirs.size]
+        end.value
+
+        expect(held[0]).to include("--- stdout ---\n#{held[2]}\n")
+        expect(held[1]).to include("No such file or directory")
+        expect([held[3], unit_dirs.size]).to eq([2, 1])
+        build.stop_boundary
+      end
+
+      it "runs an epic issue child's bash in its lease's own unit" do
+        bwrapped
+        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+        worktrees = Lain::Isolation::Worktree.new(
+          repo_root: root, root: File.join(paths.state_home, "worktrees"), paths:,
+          base: Lain::Isolation::WorkingBranch.checked_out(repo_root: root)
+        )
+        build, exec = opened_boundary
+        issue = build.epic_subagent(isolation: worktrees, handoff: ToolsetBuildHandoff.new, lane: "issue.demo.a",
+                                    issue_id: "a", epic_slug: "demo")
+        bash = Lain::Tools::Bash.new(exec:, spill: Lain::Tool::Spill.new(dir: File.join(base, "spill")))
+
+        held = issue.seam.isolation.hold("dev", journal:) do |worker_env, *|
+          shown = dispatch_call("bash", { "command" => "pwd; ls #{root}" }, toolset: Lain::Toolset.new([bash]),
+                                                                            context: Lain::Session.new(worker_env:))
+          [shown.content.to_s, worker_env.checkout, unit_dirs.size]
+        end.value
+
+        expect(held[0]).to include("--- stdout ---\n#{held[1]}\n").and include("No such file or directory")
+        expect([held[2], unit_dirs.size]).to eq([2, 1])
+        build.stop_boundary
+      end
+
       it "runs bash in a sandbox whose unit starts when the record opens and stops when told" do
         build, exec = opened_boundary
 

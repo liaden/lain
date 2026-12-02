@@ -12,10 +12,10 @@ module Lain
       NOTED = "[ran: in the workspace sandbox; %<notes>s]"
 
       # @param inner [::Lain::Exec::Local] takes `launch:`
-      # @param unit [Unit]
-      def initialize(inner:, unit:)
+      # @param units [Units] answers the unit a call's env names, or the chat's
+      def initialize(inner:, units:)
         @inner = inner
-        @unit = unit
+        @units = units
       end
 
       # @param term [Shell::Term]
@@ -35,11 +35,15 @@ module Lain
       # @raise [Error] when the sandbox does not show the cwd, with nothing spawned
       def call(command:, cwd:, env:, timeout:, **rest)
         current = CallContext.current
-        landing = shown(cwd)
-        ran(current) { @inner.call(**rest, command:, cwd: landing, env:, timeout:, launch: launch(current, landing)) }
+        unit = @units.for(env)
+        landing = shown(unit, cwd)
+        plain = env.except(Units::KEY)
+        ran(unit, current) do
+          @inner.call(**rest, command:, cwd: landing, env: plain, timeout:, launch: launch(unit, current, landing))
+        end
       rescue Pinning::Refused => e
-        ::Lain::Exec::Sandboxed::Displaced.capture(e, @unit.root, ceiling: Tool::Bounds::CEILINGS.fetch("bash"),
-                                                                  **rest.slice(:stdout_sink, :stderr_sink))
+        ::Lain::Exec::Sandboxed::Displaced.capture(e, unit.root, ceiling: Tool::Bounds::CEILINGS.fetch("bash"),
+                                                                 **rest.slice(:stdout_sink, :stderr_sink))
       end
 
       private
@@ -47,22 +51,22 @@ module Lain
       # In the root of what it shows a hidden directory reads as `/`, where a relative path reaches the checkout.
       # A directory swapped between this check and the spawn is the race any bash call has, and what it can reach is
       # the same sandbox.
-      def shown(cwd)
+      def shown(unit, cwd)
         landing = Confine::Profile.landing(cwd)
-        raise Error, format(ELSEWHERE, cwd:, root: @unit.root) if @unit.hidden.hides?(landing)
+        raise Error, format(ELSEWHERE, cwd:, root: unit.root) if unit.hidden.hides?(landing)
 
         landing
       end
 
       # A timeout is a result to report, so it unwinds nothing while the parts run.
-      def ran(current, &block)
+      def ran(unit, current, &block)
         begin
           outcome = reported(&block)
         rescue Exception => e # rubocop:disable Lint/RescueException
           crash = e
           raise
         ensure
-          notes = after(current, crash)
+          notes = after(unit, current, crash)
         end
         outcome.is_a?(::Lain::Exec::Timeout) ? timed_out(outcome, notes) : noted(outcome, notes)
       end
@@ -85,11 +89,11 @@ module Lain
         ::Lain::Exec::Capture.new(**capture.to_h, stderr: ended(capture.stderr, notes))
       end
 
-      def launch(current, landing)
+      def launch(unit, current, landing)
         lambda do |term|
           Shell::Term.new(pipelines: term.pipelines.map do |pipeline|
             Shell::Term::Pipeline.new(stages: pipeline.stages.map do |stage|
-              Shell::Term::Stage.new(argv: argv(current, landing, stage.argv), discards: stage.discards)
+              Shell::Term::Stage.new(argv: argv(unit, current, landing, stage.argv), discards: stage.discards)
             end)
           end).tap { checked(_1) }
         end
@@ -100,12 +104,12 @@ module Lain
         term.pipelines.flat_map(&:stages).take(1).each { Pinning.check(_1.argv) }
       end
 
-      def argv(current, landing, term)
-        Argv.for(@unit.parts, current, term:, home: @unit.home, masks: @unit.masks, chdir: landing)
+      def argv(unit, current, landing, term)
+        Argv.for(unit.parts, current, term:, home: unit.home, masks: unit.masks, chdir: landing)
       end
 
-      def after(current, crash)
-        @unit.in_turn(@unit.parts, unwinding: crash) { _1.after(current, journal: @unit.journal) }.compact.flatten
+      def after(unit, current, crash)
+        unit.in_turn(unit.parts, unwinding: crash) { _1.after(current, journal: unit.journal) }.compact.flatten
       end
 
       # Shaped as {::Lain::Exec::Sandboxed::Tier}'s line and left out of the size, as that is: a result that spills

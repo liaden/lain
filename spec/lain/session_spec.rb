@@ -1448,6 +1448,14 @@ RSpec.describe Lain::Session do
       expect(scope.lend(lent)).to be(lent)
     end
 
+    it "answers its own environment for a session's, keeping the sandbox unit a lease named" do
+      leased = Lain::WorkerEnv.new(cwd: @base, env: { "L" => "1", Lain::Sandbox::Units::KEY => "u1" })
+      bare = Lain::WorkerEnv.new(cwd: @base, env: { "L" => "1" })
+
+      expect(scope.env_over(leased).env).to eq(scope.worker_env.env.merge(Lain::Sandbox::Units::KEY => "u1"))
+      expect(scope.env_over(bare)).to be(scope.worker_env)
+    end
+
     it "lends its environment in place, in the lender's lane", :seam do
       lane = Lain::Isolation::Leases::Lane.named("issue.x.1")
       lent = scope.lend(Lain::Isolation::Leases.new(lane:))
