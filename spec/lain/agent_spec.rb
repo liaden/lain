@@ -1184,6 +1184,29 @@ RSpec.describe Lain::Agent do
       expect(response.failure.message).to include("malformed_response journal record")
     end
 
+    # Two calls sharing an id cannot be answered one block each, and the turn
+    # is committed before the runner sees it, so refusing at the runner left
+    # both calls on the timeline with no result.
+    it "fails a turn whose calls share an id, with no call left unanswered on the timeline" do
+      a = agent(tool_response(["dup", "echo", { "text" => "a" }], ["dup", "echo", { "text" => "b" }]))
+
+      response = a.ask("hi")
+
+      expect(a).to be_failed
+      expect(response.failure.message).to include("shared one id")
+      expect(Lain::EventLog::Guards.pending_tool_use?(a.timeline.head)).to be(false)
+    end
+
+    it "fails a turn whose call has a blank or non-String id instead of raising, with nothing pending" do
+      [["", "echo", {}], [5, "echo", {}]].each do |call|
+        a = agent(tool_response(call))
+
+        a.ask("hi")
+
+        expect([a.state, Lain::EventLog::Guards.pending_tool_use?(a.timeline.head)]).to eq([:failed, false])
+      end
+    end
+
     # A server-side tool is mid-flight; resend and let it continue.
     it "re-requests on pause_turn rather than settling" do
       provider = CoreGraph.provider(text_response("", stop_reason: :pause_turn), text_response("finished"))

@@ -173,6 +173,64 @@ RSpec.describe Lain::Provider::Ollama::Decoding do
     end
   end
 
+  describe "a reply no Timeline could carry" do
+    def call(name: "bash", arguments: {}, **rest)
+      { "function" => { "name" => name, "arguments" => arguments } }.merge(rest.transform_keys(&:to_s))
+    end
+
+    def malformed_kind(*calls) = decode(body(content: "", tool_calls: calls)).malformed
+
+    it "makes a non-finite number in the arguments malformed, and runs no call" do
+      response = decode(body(content: "", tool_calls: [call(arguments: { "n" => [Float::NAN] })]))
+
+      expect(response).to stop_with(Lain::StopReason::MALFORMED)
+      expect([response.malformed, response.tool_uses]).to eq([:unparsable_tool_arguments, []])
+    end
+
+    it "makes arguments that are invalid UTF-8 malformed" do
+      bad = (+"caf\xE9").force_encoding(Encoding::UTF_8)
+
+      expect(malformed_kind(call(arguments: { "text" => bad }))).to eq(:unparsable_tool_arguments)
+    end
+
+    it "makes arguments that are a String and not JSON malformed instead of raising" do
+      expect(malformed_kind(call(arguments: "{nope"))).to eq(:unparsable_tool_arguments)
+    end
+
+    it "makes arguments that parse to something other than an object malformed" do
+      expect([malformed_kind(call(arguments: [1])), malformed_kind(call(arguments: nil))])
+        .to eq(%i[unparsable_tool_arguments unparsable_tool_arguments])
+    end
+
+    it "makes a wire id that is blank or not a String an unusable call" do
+      expect([malformed_kind(call(id: "")),
+              malformed_kind(call(id: 5))]).to eq(%i[unusable_tool_call unusable_tool_call])
+    end
+
+    it "makes a tool name that is invalid UTF-8 an unusable call" do
+      expect(malformed_kind(call(name: (+"ba\xFFsh").force_encoding(Encoding::UTF_8)))).to eq(:unusable_tool_call)
+    end
+
+    it "makes two calls carrying one wire id malformed, and runs neither" do
+      response = decode(body(content: "", tool_calls: [call(id: "x"), call(id: "x")]))
+
+      expect(response).to stop_with(Lain::StopReason::MALFORMED)
+      expect([response.malformed, response.tool_uses]).to eq([:duplicate_tool_call, []])
+    end
+
+    it "scrubs text and reasoning that are invalid UTF-8 so the Timeline can carry them" do
+      bad = (+"caf\xE9").force_encoding(Encoding::UTF_8)
+      response = decode(body(content: bad, thinking: bad, tool_calls: [call]))
+
+      expect(response.content.filter_map { |block| block["text"] || block["thinking"] })
+        .to all(eq("caf\uFFFD"))
+    end
+
+    it "still reads a clean tool turn as one" do
+      expect(decode(body(content: "", tool_calls: [call, call]))).to stop_with(Lain::StopReason::TOOL_USE)
+    end
+  end
+
   # A model that stops on its own just after opening a call has written markup
   # no parser will act on, and left in the text it is replayed as speech.
   describe "a bare tool_call opener at a normal stop" do

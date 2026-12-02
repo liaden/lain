@@ -20,6 +20,22 @@ module Lain
       # tool's name. Loud, at the first place the ambiguity is observable.
       class DuplicateToolUse < Error; end
 
+      # The runner refuses a shared id, and a result cannot be paired to a blank
+      # or non-String one, but only after the turn is committed, which would
+      # leave its calls unanswered on the Timeline. Read before the commit, the
+      # turn settles as malformed; its calls stay in the content and
+      # commit_reply removes them. Only a tool turn is dispatched, so only it is read.
+      # @return [Lain::Response] the response itself, or its malformed reading
+      def self.screen(response)
+        return response unless response.tool_use?
+
+        ids = response.content.select { |block| block["type"] == "tool_use" }.map { |block| block["id"] }
+        kind = if ids.any? { |id| !(id.is_a?(String) && !Blankness.blank?(id)) } then :unusable_tool_call
+               elsif ids.uniq.size < ids.size then :duplicate_tool_call
+               end
+        kind ? response.with(stop_reason: ::Lain::StopReason::MALFORMED, malformed: kind) : response
+      end
+
       # The post-dispatch observers a {ToolRunner} accepts: one message,
       # `#observe(tool_result_block, tool_name)`, sent once per completed result.
       # Deliberately narrow, so nothing about oracles or summaries leaks into the

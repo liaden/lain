@@ -129,6 +129,9 @@ module Lain
         # non-blank one is the reasoning.
         REASONING_FIELDS = %w[thinking reasoning reasoning_content].freeze
 
+        # The speech fields only: a tool call's strings are judged, not repaired.
+        SCRUBBED_FIELDS = (%w[content] + REASONING_FIELDS).freeze
+
         # The one precedence rule, shared with the stream assembler. `usable`
         # differs because a whole body must carry words but a stream fragment
         # may be spacing that belongs in the trace.
@@ -142,19 +145,32 @@ module Lain
         # `ceiling` is the generation cap the request sent, which is what tells
         # a spent cap from a full window: both arrive as done_reason "length".
         def build_response(body, ceiling, journal)
-          message = body["message"] || {}
+          message = scrubbed(body["message"])
           envelope = prose_tool_call(message)
           stray = stray_markup(body, message, envelope)
           spoken = withheld(without_stray(message, stray), envelope)
           silent = said_nothing?(heard(message, spoken, stray))
-          response = Response.new(id: nil, model: body["model"], content: decode_content(spoken),
-                                  stop_reason: decode_stop_reason(body, message, envelope, silent, ceiling),
-                                  usage: build_usage(body), raw: body, malformed: finding(envelope, silent, stray))
+          calls, defect = decode_calls(message)
+          response = Response.new(id: nil, model: body["model"], content: decode_content(spoken, calls),
+                                  stop_reason: decode_stop_reason(body, message, envelope || defect, silent, ceiling),
+                                  usage: build_usage(body), raw: body,
+                                  malformed: finding(defect, envelope, silent, stray))
           note_prose_tool_call(journal, body, envelope) unless envelope.nil?
           note_stray_markup(journal, body, stray) unless stray.nil?
           note_empty_answer(journal, body) if silent
           response
         end
+
+        # The Timeline is canonical and refuses a String that is not valid UTF-8,
+        # so what a model said is scrubbed on the way in; the regexes below
+        # would raise on one too. Tool calls are judged, not scrubbed.
+        def scrubbed(message)
+          return {} unless message.is_a?(Hash)
+
+          message.to_h { |key, value| [key, SCRUBBED_FIELDS.include?(key) ? scrub(value) : value] }
+        end
+
+        def scrub(value) = value.is_a?(String) ? value.dup.force_encoding(::Encoding::UTF_8).scrub("\uFFFD") : value
 
         # Markup no parser will act on, and left in the text it would be
         # replayed to the model as something it said.
@@ -185,7 +201,8 @@ module Lain
 
         # The one kind the Response carries, so a reader of a stripped text can
         # still tell a withheld call from silence.
-        def finding(envelope, silent, stray)
+        def finding(defect, envelope, silent, stray)
+          return defect if defect
           return :prose_tool_call unless envelope.nil?
 
           silent ? :empty_answer : stray&.kind
@@ -247,13 +264,53 @@ module Lain
         # Order mirrors what a mixed assistant turn carries: reasoning first, then
         # visible text, then the calls -- thinking and text ride their own message
         # fields, tool_calls its own array.
-        def decode_content(message)
+        def decode_content(message, calls)
           blocks = []
           reasoning = reasoning_of(message)
           blocks << { "type" => "thinking", "thinking" => reasoning } if reasoning
           blocks << { "type" => "text", "text" => message["content"] } unless Blankness.blank?(message["content"])
-          Array(message["tool_calls"]).each_with_index { |call, index| blocks << tool_use_block(call, index) }
-          blocks
+          blocks + calls
+        end
+
+        # Every call of the turn as a tool_use block, or none and the kind of
+        # the first defect: one bad call takes the turn's others with it, since
+        # a call left on the Timeline with no result is sent back unanswered.
+        # @return [Array(Array<Hash>, Symbol, nil)]
+        def decode_calls(message)
+          calls = Array(message["tool_calls"])
+          return [[], :unusable_tool_call] unless calls.all? { |call| shaped?(call) }
+
+          blocks = calls.each_with_index.map { |call, index| tool_use_block(call, index) }
+          defect = defect_in(blocks)
+          [defect ? [] : blocks, defect]
+        rescue JSON::ParserError
+          [[], :unparsable_tool_arguments]
+        end
+
+        def defect_in(blocks)
+          return :duplicate_tool_call if blocks.map { |block| block["id"] }.uniq.size < blocks.size
+
+          :unparsable_tool_arguments unless blocks.all? { |block| block["input"].is_a?(Hash) && plain?(block["input"]) }
+        end
+
+        # A wire id is optional here, but one that is sent must be usable.
+        def shaped?(call)
+          function = call.is_a?(Hash) ? call["function"] : nil
+          function.is_a?(Hash) && named?(function["name"]) && (call["id"].nil? || named?(call["id"]))
+        end
+
+        def named?(value) = value.is_a?(String) && value.valid_encoding? && !Blankness.blank?(value)
+
+        # Finite numbers and valid-UTF-8 strings, String keys included, all the way down.
+        def plain?(value)
+          case value
+          when Hash then value.all? { |key, item| key.is_a?(String) && plain?(key) && plain?(item) }
+          when Array then value.all? { |item| plain?(item) }
+          when String then value.valid_encoding?
+          when Float then value.finite?
+          when Integer, true, false, nil then true
+          else false
+          end
         end
 
         # Ollama has no tool-call id, so one is synthesized from the call's
@@ -284,18 +341,19 @@ module Lain
         #   half-received turn must not act.
         # - A `"length"` cut wins over the calls it holds, so none of them runs;
         #   the arguments may be whole and the turn still was not finished.
+        # - A prose envelope, or a call the Timeline could not carry, reads
+        #   :malformed whatever done_reason says, since "stop" is exactly the
+        #   lie it tells.
         # - Presence of tool_calls otherwise forces :tool_use, since done_reason
         #   stays "stop" on a tool turn.
-        # - A prose envelope reads :malformed whatever done_reason says, since
-        #   "stop" is exactly the lie it tells.
         # - Silence may not settle as an answer.
         # - Every other reason is left saying what it said, because a spent
         #   ceiling already names a cause a caller can act on.
         def decode_stop_reason(body, message, envelope, silent, ceiling)
           return StopReason::TRUNCATED if body["done"] == false
           return wire_stop_reason(body, ceiling) if body["done_reason"] == "length"
+          return StopReason::MALFORMED if envelope
           return StopReason::TOOL_USE unless Array(message["tool_calls"]).empty?
-          return StopReason::MALFORMED unless envelope.nil?
 
           reason = wire_stop_reason(body, ceiling)
           silent && SETTLES_AS_ANSWER.include?(reason) ? StopReason::MALFORMED : reason

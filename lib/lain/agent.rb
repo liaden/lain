@@ -703,7 +703,7 @@ module Lain
         claimed = inbox
         render_request(inbox)
       }
-      call_model(on_stream_started, render).tap { |response| commit_and_account(response, claimed) }
+      ToolRunner.screen(call_model(on_stream_started, render)).tap { |response| commit_and_account(response, claimed) }
     end
 
     # The commit, its record and its TurnUsage, shielded as ONE atom against
