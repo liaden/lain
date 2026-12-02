@@ -387,9 +387,12 @@ module Lain
         # contained.
         #
         # @return [Hash{Symbol=>Object}] `masks:`, an {Approval::Judgement::Masking},
-        #   {Approval::Judgement::Unmasked} or {Lain::Sandbox::Hidden}, and `containment:`, a {Confine::Sandbox::Containment}
-        #   or its {Confine::Sandbox::Containment::Deferred}
-        def board_inputs = { masks: board_masks, containment: }
+        #   {Approval::Judgement::Unmasked} or {Lain::Sandbox::Hidden}, `containment:`, a {Confine::Sandbox::Containment}
+        #   or its {Confine::Sandbox::Containment::Deferred}, and what the sandbox's decision gates bash by:
+        #   `sandbox_grants:`, the unit's, and `sandbox_boundary:`
+        def board_inputs
+          { masks: board_masks, containment:, sandbox_grants: @unit.grants, sandbox_boundary: boundary_local? }
+        end
 
         private
 

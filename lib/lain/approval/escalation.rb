@@ -243,42 +243,18 @@ module Lain
         end
       end
 
-      # The deterministic rungs first, the asking rung last.
-      #
-      # BOTH deterministic rungs are inert as this repo wires them TODAY -- a
-      # fact about the wiring, not the mechanism. `rules:` is empty because
-      # remembered answers need a project root the switchboard does not hold,
-      # and `triage:` defaults to a verdict permitting every program over a
-      # classifier protecting no path. So both of {Triage}'s deny arms, the only
-      # things here that refuse on their own, wait on a call site. Both are
-      # seams, so wiring either is a call-site change rather than an edit here.
-      #
-      # This is `ask` approval's ladder: what the deterministic rungs leave
-      # open parks on the queue.
-      #
-      # `asking` is the rung a call the deterministic rungs leave open parks through, the queue's own by default.
-      def self.for(queue:, tools:, journal:, rules: [], triage: Triage.new, containment: UNSTATED,
-                   asking: Surfaces.new(queue))
-        over(asking, label: "ask", tools:, journal:, rules:, triage:, containment:, asking:)
-      end
-
       # `bypass` approval's ladder: the same deterministic rungs, so a triage deny
       # or a rule deny still decides, and {Bypass} where the queue would be.
       def self.bypass(tools:, journal:, rules: [], triage: Triage.new, containment: UNSTATED,
                       asking: Uncontained.new(containment))
-        over(Bypass.new, label: "bypass", tools:, journal:, rules:, triage:, containment:, asking:)
+        deciding = Rules.new(rules:, tools:, faults: Faults.new(journal))
+        new([triage, deciding, Bypass.new], journal:, label: "bypass", containment:, asking:, tools:)
       end
 
       # Whether the context a call is judged in bars it from automatic approval.
       def self.barred?(context)
         context.respond_to?(:automatic_approval_barred?) && context.automatic_approval_barred?
       end
-
-      def self.over(bottom, label:, tools:, journal:, rules:, triage:, containment:, asking:)
-        new([triage, Rules.new(rules:, tools:, faults: Faults.new(journal)), bottom], journal:, label:, containment:,
-                                                                                      asking:, tools:)
-      end
-      private_class_method :over
 
       include Enumerable
 

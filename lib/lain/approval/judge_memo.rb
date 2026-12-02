@@ -24,6 +24,10 @@ module Lain
       # @return [Off] remembers nothing
       def self.off = Off
 
+      # @param context [Object, nil] as the judged rung is handed it
+      # @return [Boolean] whether the context bars an approval of the judge's from being replayed
+      def self.barred?(context) = context.respond_to?(:memo_barred?) && context.memo_barred?
+
       # @param tool [String]
       # @param input [Object] digested in its canonical form, so a Symbol and a String key match
       # @param place [Judge::Place] where the judge was told the call runs

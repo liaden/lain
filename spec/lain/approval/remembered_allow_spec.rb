@@ -32,6 +32,14 @@ RSpec.describe Lain::Approval::RememberedAllow do
     expect(ruling.reason).to eq(described_class::REMEMBERED)
   end
 
+  it "answers nothing where the context bars a replay" do
+    approved_by_human(in_dir("/srv/p"))
+    barred = in_dir("/srv/p")
+    def barred.replay_barred? = true
+
+    expect(described_class.new(queue:, ledger:).call(effect, barred)).to be_nil
+  end
+
   describe "an answer typed at the chat's prompt, the judge deferring every call" do
     let(:journal_io) { StringIO.new }
     let(:journal) { Lain::Journal.new(io: journal_io) }

@@ -330,8 +330,8 @@ RSpec.describe Lain::Middleware::Sensitivity do
       parked = StringIO.new
       queue = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: parked), timeout: 0.05)
       shell = Lain::Toolset.new([Lain::Tools::Bash.new])
-      ladder = Lain::Approval::Escalation.for(queue:, tools: shell, journal: [],
-                                              triage: Lain::Approval::Escalation::Triage.new(policy:))
+      ladder = asking_ladder(queue, tools: shell, journal: [],
+                                    triage: Lain::Approval::Escalation::Triage.new(policy:))
       layers = [layer, Lain::Middleware::Gate.new(policy: ladder, sensitivity: policy)]
 
       result = dispatch_call("bash", { "command" => "cat notes.txt" }, toolset: shell, layers:,
@@ -394,7 +394,7 @@ RSpec.describe Lain::Middleware::Sensitivity do
     it "parks nothing for a human under the asking ladder, since no answer could lift it" do
       parked = StringIO.new
       queue = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: parked), timeout: 0.05)
-      layers = [layer, gate(Lain::Approval::Escalation.for(queue:, tools: readers, journal: []), sensitivity: policy)]
+      layers = [layer, gate(asking_ladder(queue, tools: readers, journal: []), sensitivity: policy)]
 
       result = dispatch_call("read_file", { "path" => "/etc/shadow" }, toolset: readers, layers:,
                                                                        context: Lain::Session.new)

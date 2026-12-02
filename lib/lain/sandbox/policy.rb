@@ -1,0 +1,419 @@
+# frozen_string_literal: true
+
+require "delegate"
+
+module Lain
+  module Sandbox
+    # The approval rung of a session whose bash runs in the sandbox, after triage and the rules' denies and ahead of
+    # everything that approves. A bash call that stays inside is approved here. One that needs a grant it does not
+    # hold is left to the rungs below, except that a grant asked for every time, and any call this rung cannot
+    # decide, goes to the human at every approval level.
+    #
+    # What it judges is the command's words, so a path that leaves the checkout through a link in it is inside: the box
+    # holds what such a path opens.
+    #
+    # A call's grants are read from the store alone, never from the CallContext: that was minted when the round
+    # began, and a revoke since then has to bite.
+    class Policy
+      NAME = "sandbox"
+      BASH = "bash"
+      INSIDE = "the sandbox holds everything this call names"
+      OTHER_TOOL = "this rung judges only bash"
+      # On a row, how long an answer holds comes first: the subject is the model's words, and must not be able to push
+      # it out of a cut row or write another after it.
+      NEEDS = "%<lasts>s: leaving the sandbox needs the grant %<subject>s"
+      NEEDED = "it needs the grant %s"
+      CHANGED = "the call changed while its answer was awaited, so the answer is not about it and it stands " \
+                "unanswered: now %s"
+      HUMAN = "human"
+      ONCE = "for this call only"
+      KEPT = "for this project"
+      SHOWN = 120
+      SHOWN_ERROR = 300
+      HELD = 32
+      UNDECIDED = "the sandbox cannot tell what this call needs: %<why>s"
+      NO_COMMAND = "it carries no command"
+      UNPARSED = "its command does not parse"
+      ELSEWHERE = "it does not run in the checkout"
+      UNROOTED = "its checkout is not an absolute path"
+      UNKNOWN = "its decision was %s"
+      TOO_MANY = "it needs more than #{HELD} grants".freeze
+
+      # What `inspect` leaves raw and a terminal acts on or draws as a space.
+      UNSEEN = /\p{Cf}|[\u2028\u2029]|(?! )\p{Zs}/
+      TAIL = /\\+\z/
+      private_constant :UNSEEN, :TAIL
+
+      # @param text [String] the model's, or an error's that may repeat it
+      # @param most [Integer] the characters of it shown
+      # @return [String] as 1 quoted line, cut after it is escaped so nothing in it can outgrow the bound
+      def self.shown(text, most: SHOWN)
+        line = Utf8.escaped(Utf8.legible(text).inspect[1..-2], also: UNSEEN)
+        return "\"#{line}\"" if line.length <= most
+
+        "\"#{line[0, most].sub(TAIL, "")}\" (cut at #{most} of #{line.length} characters)"
+      end
+
+      # What a call was decided to be, and who answers it: `:inside` nobody, `:judge` the rungs below, `:human` only
+      # a person.
+      # `kept` is whether a plain yes to it holds for the project.
+      Decided = Data.define(:route, :leave, :why, :kept) do
+        def self.inside = new(route: :inside, leave: nil, why: INSIDE, kept: false)
+        def self.undecided(why) = new(route: :human, leave: nil, why: format(UNDECIDED, why:), kept: false)
+
+        def self.leaving(leave, keepable:)
+          session = leave.scope == :session
+          kept = session && keepable
+          new(route: session ? :judge : :human, leave:, kept:,
+              why: format(NEEDS, lasts: kept ? KEPT : ONCE, subject: Policy.shown(leave.subject)))
+        end
+
+        def inside? = route == :inside
+        def judge? = route == :judge
+        def human? = route == :human
+
+        # What a refusal says of it, where how long a yes would have held is beside the point.
+        def refusal = leave ? format(NEEDED, Policy.shown(leave.subject)) : why
+
+        def ruling
+          return Approval::Escalation::Ruling.allow(rung: NAME, because: why) if inside?
+
+          Approval::Escalation::Ruling.abstain(rung: NAME, because: why, note: (why if leave))
+        end
+      end
+      # A call as it was when an answer was asked for, which is all the answer is about.
+      Shown = Data.define(:call, :decided) do
+        def still?(now) = call == now.call && (now.decided.inside? || now.decided == decided)
+      end
+      private_constant :Decided, :Shown
+
+      # A context barring automatic approval, so a park is a person's alone.
+      class HumansOnly < SimpleDelegator
+        # @return [String] what a refusal of the call says
+        attr_reader :refusal
+
+        # @param context [Object, nil]
+        # @param refusal [String]
+        def initialize(context, refusal:)
+          super(context)
+          @refusal = refusal
+        end
+
+        # @return [Boolean]
+        def automatic_approval_barred? = true
+      end
+
+      # Who a call is sent to in a session with nobody to ask: refused, naming what it needs.
+      module Unasked
+        TOLD = "%s; this session has no human to ask, so retrying will be refused again"
+
+        # @param _effect [Effect::ToolCall]
+        # @param context [HumansOnly]
+        # @return [Approval::Escalation::Ruling]
+        def self.call(_effect, context)
+          why = context.refusal
+          Approval::Escalation::Ruling.deny(rung: NAME, because: why, final: true, told: format(TOLD, why))
+        end
+      end
+
+      # The context of a bash call this rung left. A human's earlier yes is never replayed, since the grant it gave may
+      # have been revoked; the judge's is not replayed where 1 was.
+      class Left < SimpleDelegator
+        # @param context [Object, nil]
+        # @param revoked [Boolean] whether a leave the call needs was granted and then revoked
+        def initialize(context, revoked:)
+          super(context)
+          @revoked = revoked
+        end
+
+        # @return [Boolean]
+        def replay_barred? = true
+
+        # @return [Boolean]
+        def memo_barred? = @revoked
+      end
+      private_constant :Left
+
+      # A rung below this one, which is handed each bash call as {Policy#below} answers, and whose automatic allow
+      # holds only for the call it was asked about: a judge takes seconds, and the session can move meanwhile.
+      class Unreplayed
+        # @param rung [#call, #name]
+        # @param policy [Policy]
+        def initialize(rung, policy:)
+          @rung = rung
+          @policy = policy
+          freeze
+        end
+
+        # @return [String] the rung's own
+        def name = @rung.name
+
+        # @param cell [Sensitivity::Bounds::Cell] one agent's bounds
+        # @return [Unreplayed] over the rung as that agent asks through it
+        def holding(cell) = self.class.new(@rung.holding(cell), policy: @policy)
+
+        # @param effect [Effect::ToolCall]
+        # @param context [Object, nil]
+        # @return [Approval::Escalation::Ruling, Approval::Ladder::Outcome] the rung's
+        def call(effect, context)
+          return @rung.call(effect, context) unless @policy.bash?(effect)
+
+          shown = @policy.shown(effect, context)
+          ruling = @rung.call(effect, @policy.below(effect, context))
+          automatic?(ruling) ? @policy.unchanged(ruling, shown, effect, context) : ruling
+        end
+
+        private
+
+        # An outcome carries a fault, over which the ladder lets no automatic allow stand.
+        def automatic?(ruling) = ruling.is_a?(Approval::Escalation::Ruling) && ruling.allow? && !ruling.human?
+      end
+
+      # @param decision [#for] {Decision}
+      # @param grants [Grants, Grants::None] the chat unit's
+      # @param asking [#call] where a call only a human may answer goes; refused with nobody to ask
+      def initialize(decision:, grants:, asking: Unasked)
+        @decision = decision
+        @grants = grants
+        @asking = asking
+        freeze
+      end
+
+      # @return [String]
+      def name = NAME
+
+      # @param effect [Effect::ToolCall]
+      # @param context [Object, nil] as the ladder threads it through, which is not the CallContext
+      # @return [Approval::Escalation::Ruling]
+      def call(effect, context)
+        current = CallContext.current
+        return rule(effect, current, context) unless bash?(effect)
+
+        decided = decide(effect, current, context)
+        return decided.ruling unless decided.human?
+
+        noted = Approval::Escalation::Noted.new(context, Approval::Parked::Queue::Reason.own(decided.why))
+        @asking.call(effect, HumansOnly.new(noted, refusal: decided.refusal))
+      end
+
+      # @param effect [Effect::ToolCall]
+      # @param call [CallContext]
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [Approval::Escalation::Ruling] an allow for a call that stays inside, else an abstention
+      def rule(effect, call, context)
+        return Approval::Escalation::Ruling.abstain(rung: NAME, because: OTHER_TOOL) unless bash?(effect)
+
+        decide(effect, call, context).ruling
+      end
+
+      # @param effect [Effect::ToolCall]
+      # @param call [CallContext]
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [Boolean] whether the rungs below are to be asked about a leave
+      def judged_leave?(effect, call, context) = bash?(effect) && decide(effect, call, context).judge?
+
+      # @param effect [Effect::ToolCall]
+      # @return [Boolean] whether this rung judges the call
+      def bash?(effect) = effect.name == BASH
+
+      # Whatever breaks here sends the call to the human: a fault would have the ladder refuse it, or let a rung
+      # below answer for a call nobody decided.
+      #
+      # @param effect [Effect::ToolCall]
+      # @param call [CallContext]
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [Object] what the call needs, and who answers it
+      def decide(effect, call, context)
+        why = undecidable(effect, call, context)
+        why ? Decided.undecided(why) : settled(effect, call, at_root: directory(effect, context) == landed(call.root))
+      rescue StandardError, SystemStackError => e
+        Decided.undecided(Policy.shown("#{e.class}: #{e.message}", most: SHOWN_ERROR))
+      end
+
+      # Where the call runs, resolved as {Tools::Bash} does and then through its links.
+      #
+      # @param effect [Effect::ToolCall]
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [String]
+      # @raise [SystemCallError] when it is not on disk
+      def directory(effect, context)
+        landed(Session.worker_env_of(context).resolve(Shell::Named.field_of(effect.input, "cwd")))
+      end
+
+      # @param effect [Effect::ToolCall]
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [Object, nil] the context a rung below is handed, marked where the call is bash
+      def below(effect, context)
+        return context unless bash?(effect)
+
+        Left.new(context, revoked: revoked?(effect, CallContext.current))
+      end
+
+      # @param effect [Effect::ToolCall]
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [Object] the call as it is now, which {#unchanged} holds an answer to
+      def shown(effect, context)
+        Shown.new(call: bound(effect, context), decided: decide(effect, CallContext.current, context))
+      end
+
+      # @param ruling [Approval::Escalation::Ruling] an allow
+      # @param shown [Object] as {#shown} answered when the allow was asked for
+      # @param effect [Effect::ToolCall]
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [Approval::Escalation::Ruling] the allow, or a denial where the call is no longer the one shown; not a
+      #   final one, since the call may be asked about again
+      def unchanged(ruling, shown, effect, context)
+        now = shown(effect, context)
+        return ruling if shown.still?(now)
+
+        told = format(CHANGED, now.decided.refusal)
+        Approval::Escalation::Ruling.deny(rung: NAME, because: told, said: told)
+      end
+
+      # Keeps the grant of a leave a human answered.
+      #
+      # @param leave [Leave]
+      # @param call [CallContext]
+      # @return [void]
+      def grant(leave, call)
+        @grants.grant(kind: leave.kind, subject: bare(leave), requester: call.origin.requester, by: HUMAN)
+      end
+
+      private
+
+      def undecidable(effect, call, context)
+        command = Shell::Named.field_of(effect.input, "command")
+        return NO_COMMAND unless command.is_a?(String)
+        return UNROOTED unless call.root.start_with?(File::SEPARATOR)
+        return UNPARSED if Shell::Parse.new.call(command).broken?
+
+        # Raises for an input no answer could be bound to.
+        Canonical.digest(effect.input)
+        ELSEWHERE unless Landing.under?(directory(effect, context), landed(call.root))
+      end
+
+      def landed(path) = File.realpath(path)
+
+      # The call itself where it has no digest, or no directory: a person is asked all the same.
+      def bound(effect, context)
+        parts = [effect.input, Session.cwd_of(context)]
+        Canonical.digest([*parts, directory(effect, context)])
+      rescue StandardError
+        parts
+      end
+
+      # Each leave is asked about, since the judge's yes was to the whole call. What cannot be told counts as revoked.
+      def revoked?(effect, call, held = [])
+        decision = @decision.for(effect, call.with(grants: held))
+        return false if decision.is_a?(Decision::Inside)
+        return true if held.include?(decision.subject) || held.size >= HELD
+
+        @grants.revoked?(decision.kind, bare(decision), call.origin.requester) ||
+          revoked?(effect, call, [*held, decision.subject])
+      rescue StandardError, SystemStackError
+        true
+      end
+
+      # Asked of the store's own entry, so what a row promises is what the store would take.
+      def holdable?(leave, call)
+        Grants::Entry.new(id: "x", kind: leave.kind, subject: bare(leave), requester: call.origin.requester, at: "x",
+                          by: HUMAN)
+        true
+      rescue ArgumentError
+        false
+      end
+
+      # A held grant only uncovers the next leave, so the decision is asked again with it. The decision places the
+      # call at the root whatever its directory, so a leave of 1 run elsewhere is not named well enough to keep.
+      def settled(effect, call, at_root:, held: [])
+        decision = @decision.for(effect, call.with(grants: held))
+        case decision
+        when Decision::Inside then unplaced(effect)
+        when Leave then left(decision, effect, call, at_root:, held:)
+        else Decided.undecided(format(UNKNOWN, Policy.shown(decision.inspect)))
+        end
+      end
+
+      def left(leave, effect, call, at_root:, held:)
+        if held.include?(leave.subject) || !held?(leave, call)
+          return Decided.leaving(leave, keepable: at_root && holdable?(leave, call))
+        end
+        return Decided.undecided(TOO_MANY) if held.size >= HELD
+
+        settled(effect, call, at_root:, held: [*held, leave.subject])
+      end
+
+      def held?(leave, call)
+        leave.scope == :session && @grants.granted?(leave.kind, bare(leave), requester: call.origin.requester)
+      end
+
+      # The decision reads no danger in a command 1 word of which it cannot place, so its words are read as written.
+      def unplaced(effect)
+        found = Danger.of(Shell::Parse.new.call(Shell::Named.field_of(effect.input, "command")).stages)
+        return Decided.inside unless found.named?
+
+        Decided.leaving(Leave.new(kind: :danger, subject: "danger:#{found.name}", scope: :once), keepable: false)
+      end
+
+      def bare(leave) = leave.subject.delete_prefix("#{leave.kind}:")
+
+      # The asking rung of a sandboxed session. A human's answer is to what they were shown: it holds for that input,
+      # that directory and that grant, checked again once it lands, and a plain yes keeps the grant.
+      class Answers
+        NAME = Approval::Escalation::Surfaces::NAME
+        UNKEPT = "%<reason>s -- the grant was not kept: %<why>s"
+
+        # The queue, holding the pending an ask settled, which says whether the yes was for this call alone.
+        class Witness < SimpleDelegator
+          # @return [Approval::Parked::Queue::Pending]
+          attr_reader :pending
+
+          # @return [Approval::Parked::Queue::Pending]
+          def adjudicate(...) = @pending = super
+        end
+        private_constant :Witness
+
+        # @return [Approval::Parked::Queue] the session's one queue
+        attr_reader :queue
+
+        # @param queue [Approval::Parked::Queue]
+        # @param policy [Policy]
+        def initialize(queue, policy:)
+          @queue = queue
+          @policy = policy
+          freeze
+        end
+
+        # @return [String]
+        def name = NAME
+
+        # @param effect [Effect::ToolCall]
+        # @param context [Object, nil] as the ladder threads it through
+        # @return [Approval::Escalation::Ruling]
+        def call(effect, context)
+          return Approval::Escalation::Surfaces.new(queue).call(effect, context) unless @policy.bash?(effect)
+
+          shown = @policy.shown(effect, context)
+          witness = Witness.new(queue)
+          ruling = Approval::Escalation::Surfaces.new(witness).call(effect, context)
+          return ruling unless ruling.allow?
+
+          held = @policy.unchanged(ruling, shown, effect, context)
+          held.allow? && plain?(witness.pending) ? kept(held, shown.decided) : held
+        end
+
+        private
+
+        def plain?(pending) = pending.human? && !(pending.once? || pending.network? || pending.unmasked?)
+
+        # The human's yes is to this call whether or not the store can hold it for the next.
+        def kept(ruling, decided)
+          @policy.grant(decided.leave, CallContext.current) if decided.kept
+          ruling
+        rescue StandardError => e
+          ruling.with(reason: format(UNKEPT, reason: ruling.reason, why: Policy.shown(e.message, most: SHOWN_ERROR)))
+        end
+      end
+    end
+  end
+end

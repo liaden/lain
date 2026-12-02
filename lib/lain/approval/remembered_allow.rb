@@ -41,6 +41,10 @@ module Lain
         def self.call(_effect, _context) = nil
       end
 
+      # @param context [Object, nil] as {#call} is handed it
+      # @return [Boolean] whether the context bars a human's earlier answer from being replayed
+      def self.barred?(context) = context.respond_to?(:replay_barred?) && context.replay_barred?
+
       # @param queue [Parked::Queue] the session's one queue, which holds the human's answers
       # @param ledger [Sensitivity::Ledger] the run's one ledger, which the asking rung writes a human's file
       #   releases into when the human answers
@@ -54,7 +58,7 @@ module Lain
       # @param context [Object, nil] as {Middleware::Gate} threads it through
       # @return [Escalation::Ruling, nil] the human's allow, or nil when none stands for this call
       def call(effect, context)
-        return if Escalation.barred?(context)
+        return if Escalation.barred?(context) || RememberedAllow.barred?(context)
 
         exact(effect, context) || released(effect, context)
       end

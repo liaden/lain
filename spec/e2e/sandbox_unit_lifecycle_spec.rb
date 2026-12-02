@@ -45,6 +45,8 @@ RSpec.describe "the sandbox unit of a chat, from launch to exit", :e2e do
     chat = E2E::PlainChat.start(sandbox, upstream.url, *flags, "--approval", "bypass")
 
     chat.type("sweep")
+    # Where the call runs is outside the checkout, so even bypass asks a person; the yes is not what holds it.
+    chat.answer("y")
     chat.session.wait_for("turn_usage", timeout: 20) { |record| record["stop_reason"] == "end_turn" }
 
     expect(%w[victim.tmp ran].map { |name| sandbox.project.join(name).exist? }).to eq([true, false])

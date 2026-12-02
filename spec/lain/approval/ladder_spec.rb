@@ -262,8 +262,8 @@ RSpec.describe Lain::Approval::Ladder do
     let(:effect) { Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "ls" }) }
 
     it "parks a call for a human when a rule faults and a later rule allows" do
-      chat = Lain::Approval::Escalation.for(queue:, tools:, journal:,
-                                            rules: [support::Raising.new, support::Allowing.new])
+      chat = asking_ladder(queue, tools:, journal:,
+                                  rules: [support::Raising.new, support::Allowing.new])
       parked = nil
       answer = Sync do |task|
         asked = task.async { chat.call(effect, nil) }

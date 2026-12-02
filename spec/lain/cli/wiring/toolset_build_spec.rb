@@ -1751,7 +1751,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         def answered(exec, board)
           Sync do |task|
             watching = task.async { human.watch(board.approvals) }
-            dispatch_call("bash", { "command" => "cat .env > copied; echo ran" },
+            dispatch_call("bash", { "command" => "cat .env > copied; echo ran; touch /opt/lain-elsewhere" },
                           toolset: Lain::Toolset.new([Lain::Tools::Bash.new(exec:)]), layers: layers(board),
                           context: Lain::Session.new(worker_env: Lain::WorkerEnv.default.with(cwd: root)))
           ensure

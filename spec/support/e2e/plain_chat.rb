@@ -48,7 +48,7 @@ module E2E
     end
 
     def answer(text)
-      wait_for_screen(%r{\[y/N\]|human>}, since: screen.size)
+      wait_for_screen(%r{\[y/[^\]]*N\]|human>}, since: screen.size)
       type(text)
     end
 

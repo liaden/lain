@@ -68,6 +68,10 @@ module Lain
         # @param resolver [#for] the session's ONE resolver, the instance the bash tool holds: the classifiers
         #   resolve each stage through it, and the call's disclosure asks it whether `ls` is the system's; one
         #   that trusts no program by default
+        # @param sandbox_grants [Lain::Sandbox::Grants, Lain::Sandbox::Grants::None] what the project was granted to
+        #   leave its sandbox for, as {ToolsetBuild#board_inputs} answers; none by default
+        # @param sandbox_boundary [Boolean] whether bash runs in the sandbox, so its decision gates bash; false by
+        #   default
         # @param human [Human] who answers this session, handed on to {Switchboard.for}
         # @option options [String] :approval the session's starting approval level,
         #   read by {Switchboard.for}, never here
@@ -79,7 +83,8 @@ module Lain
                 child_env: Lain::Exec::ChildEnv::DEFAULT, stops: Lain::Tripwire::Stops::None,
                 masks: Lain::Approval::Judgement::Unmasked, containment: Lain::Confine::Sandbox::Containment::NONE,
                 fresh: Lain::Shell::Executable::Fresh::Unmarked,
-                resolver: Lain::Shell::Executable::Resolver::NULL, **identity)
+                resolver: Lain::Shell::Executable::Resolver::NULL,
+                sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false, **identity)
           # Compiled once: the exemption check stats the disk.
           table = rules(project:, paths:)
           # The SAME factory reaches both the triage rung and the approving
@@ -95,7 +100,7 @@ module Lain
                           test_layout: test_layout(project:, paths:, file_facts: sensitivity.file_facts),
                           approval_timeout: Config.approval_timeout(root: project.root, paths:),
                           silence: Lain::Approval::Silence.from(config), judge:, display:, arms:,
-                          request:, containment:, fresh:,
+                          request:, containment:, fresh:, sandbox_grants:, sandbox_boundary:,
                           secrets: secrets(project:, sensitivity:, child_env:, journal: chronicle.record_journal,
                                            paths:),
                           denied_tools: config.approval.deny_tools, stops:, masks:, memo: judge_memo(config))

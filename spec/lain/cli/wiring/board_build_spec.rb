@@ -182,6 +182,209 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     end
   end
 
+  describe "the sandbox rung" do
+    let(:asked) { [] }
+    let(:judge) { ->(**) { asked.push(:judge) && :approve } }
+
+    def rungs(board, level) = board.send(:ladders, board.instance_variable_get(:@classifiers)).fetch(level).map(&:name)
+
+    def boxed(root, home, approval: "auto", **)
+      grants = Lain::Sandbox::Grants.for(root:, paths: paths_at(home))
+      board_over(root, home, options: { approval: }, judge:, sandbox_boundary: true, sandbox_grants: grants, **)
+    end
+
+    def ruled(board, command, root)
+      call = Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu_1", root:)
+      session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
+      Lain::CallContext.within(call) { board.policy_switch.rule(bash_of(command), session) }
+    end
+
+    it "is in no ladder, and answers nothing, for a board handed no boundary" do
+      in_tree do |root, home|
+        board = board_over(root, home, options: { approval: "auto" }, judge:)
+
+        expect(%i[ask auto bypass].map { rungs(board, _1) })
+          .to eq([%w[triage rules surfaces], %w[triage rules auto], %w[triage rules bypass]])
+        expect(ruled(board, "cargo build", root).rung).to eq("auto")
+        expect(ruled(board, "git push", root).rung).to eq("auto")
+        expect(rulings.map { _1.fetch("rung") }.uniq).to contain_exactly("triage", "rules", "auto")
+      end
+    end
+
+    it "sits in every ladder after triage and the rules' denies, before the rules approve" do
+      in_tree do |root, home|
+        board = boxed(root, home)
+
+        expect(%i[ask auto bypass].map { rungs(board, _1) })
+          .to eq(%w[surfaces auto bypass].map { ["triage", "rules", "sandbox", "rules", _1] })
+        plan = board.send(:plan_ladders, board.instance_variable_get(:@classifiers), root)
+        expect(plan.values.map { |ladder| ladder.map(&:name).first(4) })
+          .to all(eq(%w[triage rules sandbox rules]))
+      end
+    end
+
+    it "is one object in every ladder, a leased worker's included" do
+      in_tree do |root, home|
+        board = boxed(root, home)
+        classifiers = board.instance_variable_get(:@classifiers)
+        ladders = [*board.send(:ladders, classifiers).values, *board.send(:plan_ladders, classifiers, root).values]
+
+        expect(ladders.flat_map { _1.grep(Lain::Sandbox::Policy) }.uniq(&:object_id).size).to eq(1)
+      end
+    end
+
+    it "approves an in-checkout build at every level, asking no judge and parking nothing" do
+      in_tree do |root, home|
+        %w[ask auto bypass].each do |approval|
+          expect(ruled(boxed(root, home, approval:), "cargo build", root)).to have_attributes(verdict: :allow,
+                                                                                              rung: "sandbox")
+        end
+        expect(asked).to be_empty
+      end
+    end
+
+    it "reads the store it is handed" do
+      in_tree do |root, home|
+        board = boxed(root, home)
+        Lain::Sandbox::Grants.for(root:, paths: paths_at(home))
+                             .grant(kind: :write, subject: "/opt/lain-elsewhere", requester: Lain::Requester.main,
+                                    by: "human")
+
+        expect(ruled(board, "touch /opt/lain-elsewhere", root).rung).to eq("sandbox")
+        expect(ruled(board, "touch /opt/lain-other", root).rung).to eq("auto")
+      end
+    end
+
+    it "lets a project's rule refuse before it is asked" do
+      in_tree(config: "approval do\n  deny \"bash\", command: \"rm -rf build\"\nend\n") do |root, home|
+        board = boxed(root, home)
+
+        expect(ruled(board, "rm -rf build", root)).to have_attributes(verdict: :deny, rung: "rules")
+        expect(rulings.map { _1.fetch("rung") }).to eq(%w[triage rules])
+        expect(asked).to be_empty
+      end
+    end
+
+    it "never lets a remembered allow answer for a push" do
+      in_tree(config: "approval do\n  allow \"bash\", command: \"git push\"\nend\n") do |root, home|
+        board = boxed(root, home)
+        Sync do |task|
+          call = task.async { ruled(board, "git push", root) }
+          parked = task.with_timeout(5) { board.approvals.dequeue }
+          parked.deny(surface: "tty", authority: :human)
+
+          expect(call.wait.allow?).to be(false)
+        end
+      end
+    end
+
+    it "lets triage refuse first" do
+      in_tree do |root, home|
+        expect(ruled(boxed(root, home), "cat /etc/shadow", root)).to have_attributes(verdict: :deny, rung: "triage")
+      end
+    end
+
+    it "writes a human's secrets answer into the run's ledger at ask, as the ladder arm does" do
+      in_tree do |root, home|
+        [true, false].each do |sandbox_boundary|
+          board = board_over(root, home, options: { approval: "ask" }, judge:, sandbox_boundary:)
+          bottom = board.send(:ladders, board.instance_variable_get(:@classifiers)).fetch(:ask).to_a.last
+
+          expect(bottom).to be_a(Lain::Approval::Escalation::Releasing)
+          expect(bottom.queue).to be(board.approvals)
+        end
+      end
+    end
+
+    it "asks the sandbox before a judge's preview of bash, and of no other tool" do
+      in_tree do |root, home|
+        board = boxed(root, home)
+        read = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "write_file",
+                                          input: { "path" => File.join(root, "x"), "content" => "y" })
+        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
+        call = Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu_1", root:)
+        previewed = [read, bash_of("cargo build"), bash_of("touch /opt/lain-elsewhere")].map do |effect|
+          Lain::CallContext.within(call) { board.send(:judge_inquiry, effect, session) }
+        end
+
+        expect(previewed.map(&:nil?)).to eq([false, true, false])
+      end
+    end
+
+    describe "a leave the judge approved before" do
+      def repeated(root, home)
+        grants = Lain::Sandbox::Grants.for(root:, paths: paths_at(home))
+        board = board_over(root, home, options: { approval: "auto" }, judge:, sandbox_boundary: true,
+                                       sandbox_grants: grants)
+        call = Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu_1", root:)
+        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
+        repeat = -> { ruled(board, "touch /opt/lain-elsewhere", root) }
+        preview = lambda do
+          Lain::CallContext.within(call) { board.send(:judge_inquiry, bash_of("touch /opt/lain-elsewhere"), session) }
+        end
+        yield grants, repeat, preview
+      end
+
+      it "is remembered: 3 identical calls make 1 judge request, and no preview asks again" do
+        in_tree do |root, home|
+          repeated(root, home) do |_grants, repeat, preview|
+            3.times { expect(repeat.call.allow?).to be(true) }
+
+            expect([asked.size, preview.call]).to eq([1, nil])
+          end
+        end
+      end
+
+      it "is remembered on the ladder arm as it always was, with no mark on what its preview reads" do
+        allow(Lain::Sandbox::Decision).to receive(:for).and_call_original
+        in_tree do |root, home|
+          board = board_over(root, home, options: { approval: "auto" }, judge:)
+          2.times { ruled(board, "touch /opt/lain-elsewhere", root) }
+          session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
+          call = Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu_1", root:)
+          preview = Lain::CallContext.within(call) do
+            board.send(:judge_inquiry, bash_of("touch /opt/lain-elsewhere"), session)
+          end
+
+          expect([asked.size, preview]).to eq([1, nil])
+          expect(Lain::Sandbox::Decision).not_to have_received(:for)
+        end
+      end
+
+      it "is asked about again, and previewed, once a grant of it was revoked" do
+        in_tree do |root, home|
+          repeated(root, home) do |grants, repeat, preview|
+            repeat.call
+            main = Lain::Requester.main
+            grants.revoke(grants.grant(kind: :write, subject: "/opt/lain-elsewhere", requester: main, by: "human").id)
+            previewed = preview.call
+            repeat.call
+
+            expect([asked.size, previewed.nil?]).to eq([2, false])
+          end
+        end
+      end
+    end
+
+    it "keeps an unattended ask refusing every call" do
+      in_tree do |root, home|
+        board = boxed(root, home, approval: "ask", human: Lain::CLI::Human.new(kind: :none))
+
+        expect(ruled(board, "cargo build", root)).to have_attributes(verdict: :deny, rung: "unattended")
+      end
+    end
+
+    it "refuses an unattended push by name, at auto and bypass" do
+      in_tree do |root, home|
+        %w[auto bypass].each do |approval|
+          ruling = ruled(boxed(root, home, approval:, human: Lain::CLI::Human.new(kind: :none)), "git push", root)
+
+          expect(ruling).to have_attributes(verdict: :deny, told: start_with('it needs the grant "danger:git push"'))
+        end
+      end
+    end
+  end
+
   describe ".classifier" do
     it "anchors the home-relative table at the INJECTED home, not the process's" do
       in_tree do |root, home|

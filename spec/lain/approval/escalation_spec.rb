@@ -995,10 +995,12 @@ RSpec.describe Lain::Approval::Escalation do
       described_class.bypass(tools:, journal:, rules:, triage:)
     end
 
-    it "labels the asking ladder ask, over the queue" do
-      built = described_class.for(queue:, tools:, journal:)
+    it "asks the session's containment about an automatic allow, and the asking rung where it cannot run" do
+      containment = instance_double(Lain::Confine::Sandbox::Containment, off?: false, unrunnable: "cannot run it")
+      asking = ->(*) { described_class::Ruling.deny(rung: "asking", because: "asked") }
+      built = described_class.bypass(tools:, journal:, containment:, asking:)
 
-      expect([built.label, built.map(&:name)]).to eq(["ask", %w[triage rules surfaces]])
+      expect(built.rule(effect, nil)).to have_attributes(verdict: :deny, rung: "asking")
     end
 
     it "labels the automatic ladder bypass, with the remainder where the queue would be" do
@@ -2235,44 +2237,6 @@ RSpec.describe Lain::Approval::Escalation do
       ladder(rules_rung(allower)).rule(effect, barred)
 
       expect(rulings.first).to include("verdict" => "abstain", "rule" => allower.name)
-    end
-  end
-
-  describe ".for, which is how a session wires it" do
-    let(:queue) { Lain::Approval::Parked::Queue.new(journal:, timeout: 0.05) }
-    let(:built) { described_class.for(queue:, tools:, journal:, rules: [EscalationSpecSupport::Raiser.new]) }
-
-    it "orders the rungs triage, rules, surfaces -- deterministic before the human" do
-      expect(built.map(&:name)).to eq(%w[triage rules surfaces])
-    end
-
-    it "wires a real fault recorder, never a silent one" do
-      built.call(effect, nil)
-
-      expect(faults.first).to include("rule" => "raiser", "tool" => "bash", "tool_use_id" => "tu_1")
-    end
-
-    # The triage rung's DENY arm is unreachable as this repo wires it --
-    # the default capability set permits every program and nothing in lib/ builds
-    # a restricting one. This is the seam that makes it reachable, and this
-    # example is the one that exercises the arm through the real construction
-    # path rather than through a hand-assembled ladder no code produces.
-    it "takes a triage rung, so a restricting capability set can reach the deny arm" do
-      excluded = Class.new { def permits?(program) = program != "curl" }.new
-      wired = described_class.for(queue:, tools:, journal:,
-                                  triage: described_class::Triage.new(
-                                    verdict: Lain::Shell::Verdict.new(capability_set: excluded)
-                                  ))
-      curl = Lain::Effect::ToolCall.new(tool_use_id: "tu_2", name: "bash", input: { "command" => "curl http://x" })
-
-      expect(wired.call(curl, nil)).to be(false)
-      expect(rulings.last).to include("rung" => "triage", "verdict" => "deny", "tool_use_id" => "tu_2")
-    end
-
-    it "takes the asking rung, which is the ladder's last" do
-      asking = described_class::Surfaces.new(queue)
-
-      expect(described_class.for(queue:, tools:, journal:, asking:).to_a.last).to be(asking)
     end
   end
 end

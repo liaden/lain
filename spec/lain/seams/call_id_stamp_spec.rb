@@ -95,7 +95,7 @@ RSpec.describe "the call id on a call's journal records", :seam do
     let(:toolset) { Lain::Toolset.new([bash]) }
     let(:runner) do
       scan = Lain::Approval::Disclosure::Scanner.over(policy)
-      ladder = Lain::Approval::Escalation.for(queue:, tools: toolset, journal:)
+      ladder = asking_ladder(queue, tools: toolset, journal:)
       layers = [Lain::Middleware::ParsedCommand.new(home: Dir.home, scan:), Lain::Middleware::Gate.new(policy: ladder)]
       Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Live.new, toolset:, display: journal,
                                   middleware: Lain::Middleware::Stack.new(layers))

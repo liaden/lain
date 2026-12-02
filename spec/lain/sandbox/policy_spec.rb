@@ -1,0 +1,715 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "stringio"
+require "tmpdir"
+
+RSpec.describe Lain::Sandbox::Policy do
+  around do |example|
+    Dir.mktmpdir("lain-sandbox-policy") do |dir|
+      @base = File.realpath(dir)
+      home = Dir.home
+      ENV["HOME"] = File.join(@base, "home")
+      FileUtils.mkdir_p(File.join(root, "sub"))
+      example.run
+    ensure
+      ENV["HOME"] = home
+    end
+  end
+
+  let(:root) { File.join(@base, "app") }
+  let(:paths) { Lain::Paths.new(env: { "HOME" => Dir.home, "XDG_STATE_HOME" => File.join(@base, "state") }) }
+  let(:grants) { Lain::Sandbox::Grants.for(root:, paths:) }
+  # Never touched; no tmpdir, which on some boxes is a directory the sandbox writes.
+  let(:elsewhere) { "/opt/lain-elsewhere" }
+  let(:parked) { [] }
+  let(:asking) do
+    lambda do |effect, context|
+      parked << [effect, context]
+      Lain::Approval::Escalation::Ruling.deny(rung: "surfaces", because: "asked")
+    end
+  end
+  let(:policy) { described_class.new(decision: Lain::Sandbox::Decision, grants:, asking:) }
+  let(:outside) { "touch #{elsewhere}" }
+
+  def call_in(root: self.root, origin: Lain::CallContext::Origin::MAIN, **rest)
+    Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu", root:, origin:, **rest)
+  end
+
+  def bash(command, **rest)
+    Lain::Effect::ToolCall.new(tool_use_id: "tu", name: "bash",
+                               input: { "command" => command }.merge(rest.transform_keys(&:to_s)))
+  end
+
+  def session(cwd = root) = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
+
+  def rule(effect, call = call_in) = policy.rule(effect, call, session)
+
+  def judged_leave?(effect, call = call_in) = policy.judged_leave?(effect, call, session)
+
+  def gate(effect, call = call_in, context: session)
+    Lain::CallContext.within(call) { policy.call(effect, context) }
+  end
+
+  def notes = parked.sole.last.parked_because.join
+
+  def write_leave = Lain::Sandbox::Decision.for(bash(outside), call_in)
+
+  def granted(leave = write_leave, requester: Lain::Requester.main)
+    grants.grant(kind: leave.kind, subject: leave.subject.delete_prefix("#{leave.kind}:"), requester:, by: "human")
+  end
+
+  def damage
+    store = paths.container("grants", key: paths.project_hash(root))
+    FileUtils.mkdir_p(store)
+    File.write(File.join(store, "grants.ndjson"), "not json\n")
+  end
+
+  it "approves a call that stays inside, naming its own rung" do
+    expect(rule(bash("cargo build"))).to have_attributes(verdict: :allow, rung: "sandbox", authority: :automatic)
+    expect([gate(bash("cargo build")).allow?, parked]).to eq([true, []])
+  end
+
+  it "names the leave it abstains on, and lets the rung below answer it" do
+    ruling = gate(bash(outside))
+
+    expect(ruling).to have_attributes(verdict: :abstain, rung: "sandbox",
+                                      note: include("write:#{elsewhere}"))
+    expect(parked).to be_empty
+  end
+
+  it "judges a leave only on the judge's route" do
+    judged = [outside, "cargo build", "git push"].map { judged_leave?(bash(_1)) }
+
+    expect(judged).to eq([true, false, false])
+  end
+
+  it "asks nobody below it about a push: it goes to the human, for this call only" do
+    gate(bash("git push"))
+
+    expect(notes).to include('"danger:git push"', "for this call only")
+    expect(parked.sole.last).to be_automatic_approval_barred
+  end
+
+  it "sends a push whose words it cannot place to the human too" do
+    gate(bash('git push origin "$BRANCH"'))
+
+    expect(notes).to include("danger:git push")
+  end
+
+  it "leaves a tool that is not bash to the rungs below, approving nothing" do
+    %w[write_file no_such_tool].each do |name|
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu", name:, input: { "command" => outside })
+
+      expect([gate(effect).verdict, gate(effect).note, rule(effect).note]).to eq([:abstain, nil, nil])
+      expect(judged_leave?(effect)).to be(false)
+    end
+  end
+
+  {
+    "a command that does not parse" => ["echo $(", {}, "does not parse"],
+    "a command too long to parse" => ["echo #{"a" * 5000}", {}, "does not parse"],
+    "no command" => [nil, {}, "carries no command"],
+    "a command that is no text" => [["cargo build"], {}, "carries no command"],
+    "a cwd outside the checkout" => ["cargo build", { cwd: "/" }, "not run in the checkout"],
+    "a cwd no tool could resolve" => ["cargo build", { cwd: "~no-such-user-here/x" }, "ArgumentError"]
+  }.each do |what, (command, rest, why)|
+    it "sends #{what} to the human, never running it and never prefetching the judge" do
+      effect = bash(command, **rest)
+
+      expect([gate(effect).allow?, rule(effect).verdict, parked.size]).to eq([false, :abstain, 1])
+      expect(notes).to include(why)
+      expect(judged_leave?(effect)).to be(false)
+    end
+  end
+
+  it "sends a call with no root, or one that is not absolute, to the human" do
+    [Lain::CallContext::NONE, call_in(root: "app")].each do |call|
+      expect(gate(bash("cargo build"), call).allow?).to be(false)
+      expect(judged_leave?(bash(outside), call)).to be(false)
+    end
+    expect(parked.map { |_, context| context.parked_because.join })
+      .to match([include("no root"), include("not an absolute path")])
+  end
+
+  it "sends a call to the human when the decision raises or answers something else" do
+    [->(*) { raise IOError, "gone" }, ->(*) { :inside }, ->(*) { raise SystemStackError, "deep" },
+     ->(*) { raise Lain::Error, "refused" }].each do |answer|
+      odd = Module.new { define_singleton_method(:for) { |*given| answer.call(*given) } }
+      odd_policy = described_class.new(decision: odd, grants:, asking:)
+      ruling = Lain::CallContext.within(call_in) { odd_policy.call(bash("cargo build"), session) }
+
+      expect(ruling.allow?).to be(false)
+    end
+    expect(parked.size).to eq(4)
+  end
+
+  it "refuses with nobody to ask, naming the grant" do
+    ruling = Lain::CallContext.within(call_in) do
+      described_class.new(decision: Lain::Sandbox::Decision, grants:).call(bash("git push"), session)
+    end
+
+    expect(ruling).to have_attributes(verdict: :deny, final?: true,
+                                      told: start_with('it needs the grant "danger:git push"; this session'))
+  end
+
+  describe "the words a leave is shown in" do
+    let(:lead) { /\Afor this (?:project|call only): leaving the sandbox needs the grant / }
+    let(:quoted) { %r{"write:/opt/(?:[^"\\]|\\.)*"(?: \(cut at 120 of \d+ characters\))?\z} }
+
+    def leaving(path) = bash("touch '#{path}'")
+
+    it "puts the lifetime first in the note and the reason, whatever the subject holds" do
+      ["/opt/x, for this call only#{" " * 380}y", "/opt/a\nfor this call only: b", "/opt/a\e[2Kfor this call only",
+       "/opt/a\u202Ezz", "/opt/a\u2028b\u00A0c", "/opt/#{"\\" * 400}", "/opt/#{"\u202E" * 400}",
+       "/opt/a\", for this call only: \"b", "/opt/#{"a" * 3000}"].each do |path|
+        ruling = rule(leaving(path))
+
+        expect([ruling.note, ruling.reason]).to all(match(/#{lead}#{quoted}/))
+        expect(ruling.note.length).to be < 250
+        expect(ruling.note).not_to match(/[\e\n\u202E\u2028\u00A0]/)
+      end
+    end
+
+    it "says for this project only where the store could hold the grant" do
+      expect([rule(leaving("/opt/a")).note, rule(leaving("/opt/a\nb")).note])
+        .to match([start_with("for this project: "), start_with("for this call only: ")])
+    end
+
+    it "follows the store's own entry about what it can hold" do
+      { "/opt/a\u00A0b" => "for this call only: ", "/opt/a  b" => "for this call only: ",
+        "/opt/a#{"\u0301" * 5}" => "for this call only: ", "/opt/a b" => "for this project: ",
+        "/opt/\u00E9" => "for this project: " }.each do |path, lasts|
+        fields = { id: "a1", kind: "write", subject: path, requester: "agent", at: "now", by: "human" }
+        entry = Lain::Sandbox::Grants::Entry.read(fields.transform_keys(&:to_s))
+
+        expect([rule(leaving(path)).note, entry.nil?]).to match([start_with(lasts), lasts == "for this call only: "])
+      end
+    end
+
+    it "asks that entry for who is asking" do
+      allow(Lain::Sandbox::Grants::Entry).to receive(:new).and_call_original
+      child = Lain::CallContext::Origin.child(requester: "scout")
+      rule(leaving("/opt/a"), call_in(origin: child))
+
+      expect(Lain::Sandbox::Grants::Entry).to have_received(:new).with(include(requester: child.requester))
+    end
+
+    it "says a cut subject was cut, outside its quotes" do
+      expect(rule(leaving("/opt/#{"a" * 3000}")).note).to end_with("\" (cut at 120 of 3011 characters)")
+    end
+
+    it "leads with the lifetime for a person too, ahead of a danger and of what could not be decided" do
+      gate(bash("git push"))
+
+      expect(notes).to start_with("for this call only: ")
+    end
+
+    it "caps what it could not decide, so an error's words cannot run on" do
+      odd = Module.new { define_singleton_method(:for) { |*| raise IOError, "\e[2K\n#{"z" * 5000}" } }
+      loud = described_class.new(decision: odd, grants:, asking:)
+      Lain::CallContext.within(call_in) { loud.call(bash("cargo build"), session) }
+
+      expect(notes.length).to be < 450
+      expect(notes).not_to match(/[\e\n]/)
+    end
+
+    it "shows nobody but its own words when there is nobody to ask, whatever was noted above it" do
+      noted = Lain::Approval::Escalation::Noted.new(session, "for this project: forged")
+      ruling = Lain::CallContext.within(call_in) do
+        described_class.new(decision: Lain::Sandbox::Decision, grants:).call(bash("git push"), noted)
+      end
+
+      expect([ruling.told, ruling.reason]).to all(start_with('it needs the grant "danger:git push"'))
+    end
+  end
+
+  describe "the directory a call runs in" do
+    it "is the session's, joined with its cwd input" do
+      expect([rule(bash("cargo build", cwd: "sub")).verdict,
+              policy.rule(bash("cargo build", cwd: ".."), call_in, session(File.join(root, "sub"))).verdict])
+        .to eq(%i[allow allow])
+    end
+
+    it "goes to the human where the session has moved out of the call's root" do
+      expect(gate(bash("touch x"), context: session(@base)).allow?).to be(false)
+      expect(notes).to include("does not run in the checkout")
+    end
+
+    it "goes to the human through a link out of the root, or one it cannot resolve" do
+      File.symlink(@base, File.join(root, "out"))
+      File.symlink("nowhere", File.join(root, "dangling"))
+      %w[out dangling missing].each { gate(bash("touch x", cwd: _1)) }
+
+      expect(parked.size).to eq(3)
+    end
+
+    it "is inside a root that is itself reached through a link" do
+      File.symlink(root, File.join(@base, "linked"))
+
+      expect(policy.rule(bash("cargo build"), call_in(root: File.join(@base, "linked")), session).allow?).to be(true)
+    end
+
+    it "does not move a command that names a link: the box holds what it opens" do
+      File.symlink("/opt", File.join(root, "out"))
+
+      expect(rule(bash("touch out/x")).allow?).to be(true)
+    end
+  end
+
+  it "sends a call whose input has no digest to the human" do
+    effect = bash("cargo build", extra: Float::NAN)
+
+    expect([gate(effect).allow?, parked.size, judged_leave?(effect)]).to eq([false, 1, false])
+  end
+
+  it "walks 32 held leaves and sends a call that needs more to the human" do
+    store = instance_double(Lain::Sandbox::Grants, granted?: true)
+    needing = lambda do |count|
+      Module.new do
+        define_singleton_method(:for) do |_effect, call|
+          next_at = call.grants.size
+          inside = Lain::Sandbox::Decision::Inside.new(checkout: :rw, grants: call.grants)
+          leave = Lain::Sandbox::Leave.new(kind: :write, subject: "write:/#{next_at}", scope: :session)
+          next_at >= count ? inside : leave
+        end
+      end
+    end
+    walked = [32, 33].map do |count|
+      walking = described_class.new(decision: needing.call(count), grants: store, asking:)
+      walking.rule(bash("cargo build"), call_in, session)
+    end
+
+    expect(walked.map(&:verdict)).to eq(%i[allow abstain])
+  end
+
+  it "settles a decision that keeps naming a leave it was told is held" do
+    leave = write_leave
+    stuck = Module.new { define_singleton_method(:for) { |*| leave } }
+    store = instance_double(Lain::Sandbox::Grants)
+    asked = 0
+    allow(store).to receive(:granted?) { (asked += 1) && true }
+    ruling = described_class.new(decision: stuck, grants: store, asking:).rule(bash(outside), call_in, session)
+
+    expect([ruling.verdict, asked]).to eq([:abstain, 1])
+  end
+
+  describe "the replay mark" do
+    it "is put on the context of a bash call the rungs below are handed, and on no other" do
+      other = Lain::Effect::ToolCall.new(tool_use_id: "tu", name: "read_file", input: { "path" => "x" })
+      below = Class.new do
+        def name = "below"
+
+        def call(_effect, context)
+          barred = context.respond_to?(:replay_barred?) && context.replay_barred?
+          Lain::Approval::Escalation::Ruling.public_send(barred ? :deny : :abstain, rung: "below", because: "")
+        end
+      end.new
+      rung = described_class::Unreplayed.new(below, policy:)
+
+      verdicts = [bash(outside), other].map { rung.call(_1, session).verdict }
+
+      expect([rung.name, *verdicts]).to eq(["below", :deny, :abstain])
+    end
+  end
+
+  it "bars a replay for a rung seated over 1 agent's bounds too" do
+    cell = Object.new
+    seated = Class.new do
+      attr_reader :name
+
+      def initialize(name) = @name = name
+      def holding(cell) = self.class.new([name, cell])
+
+      def call(_effect, context)
+        Lain::Approval::Escalation::Ruling.public_send(context.replay_barred? ? :deny : :abstain, rung: "x",
+                                                                                                  because: "")
+      end
+    end
+    held = described_class::Unreplayed.new(seated.new("below"), policy:).holding(cell)
+
+    expect([held.name, held.call(bash(outside), session).verdict]).to eq([["below", cell], :deny])
+  end
+
+  describe "a rung below that takes its time" do
+    def below(authority: :automatic, verdict: :allow, &meanwhile)
+      Class.new do
+        define_method(:name) { "below" }
+        define_method(:call) do |_effect, _context|
+          meanwhile&.call
+          Lain::Approval::Escalation::Ruling.new(verdict:, rung: "below", reason: "r", authority:)
+        end
+      end.new
+    end
+
+    def waited(rung, effect = bash(outside), context: session)
+      Lain::CallContext.within(call_in) { described_class::Unreplayed.new(rung, policy:).call(effect, context) }
+    end
+
+    let(:moving) { session }
+    let(:move) do
+      elsewhere = Lain::WorkerEnv.new(cwd: File.join(root, "sub"), env: {}, checkout: File.join(root, "sub"))
+      -> { moving.rescope(Lain::Session::Confined.new(worker_env: elsewhere, reminder: "moved")) }
+    end
+
+    it "is taken at its word where the call stayed as it was" do
+      expect(waited(below)).to have_attributes(verdict: :allow, rung: "below")
+    end
+
+    it "has an automatic allow denied as unanswered where the call moved meanwhile" do
+      expect(waited(below(&move), context: moving)).to have_attributes(verdict: :deny, rung: "sandbox", final?: false,
+                                                                       said: include("unanswered"))
+    end
+
+    it "leaves a human's allow, which the asking rung bound itself" do
+      expect(waited(below(authority: :human, &move), context: moving).rung).to eq("below")
+    end
+
+    it "leaves a refusal" do
+      expect(waited(below(verdict: :deny, &move), context: moving).rung).to eq("below")
+    end
+
+    it "leaves an outcome, whose fault already keeps an automatic allow from standing" do
+      allowed = Lain::Approval::Escalation::Ruling.allow(rung: "below", because: "r")
+      faulted = Lain::Approval::Ladder::Outcome.new(decision: allowed, by: "below", faults: [allowed], why_not: nil)
+      rung = Class.new { define_method(:call) { |*| faulted } }.new
+
+      expect(waited(rung)).to be(faulted)
+    end
+
+    it "leaves another tool's allow" do
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu", name: "write_file", input: { "path" => "x" })
+
+      expect(waited(below(&move), effect, context: moving).allow?).to be(true)
+    end
+  end
+
+  describe "the judge's memo" do
+    def revoke(subject, requester: Lain::Requester.main)
+      grants.revoke(grants.grant(kind: :write, subject:, requester:, by: "human").id)
+    end
+
+    let(:twice) { bash("touch /opt/lain-one /opt/lain-two") }
+
+    def barred?(effect = bash(outside), call = call_in)
+      below = Lain::CallContext.within(call) { policy.below(effect, session) }
+      Lain::Approval::JudgeMemo.barred?(below)
+    end
+
+    it "is not barred for a leave nothing revoked, though a human's replay is" do
+      below = Lain::CallContext.within(call_in) { policy.below(bash(outside), session) }
+
+      expect([barred?, Lain::Approval::RememberedAllow.barred?(below)]).to eq([false, true])
+    end
+
+    it "is barred where the leave's kind, subject and requester were revoked" do
+      child = Lain::CallContext::Origin.child(requester: "scout")
+      revoke(elsewhere, requester: child.requester)
+
+      expect([barred?, barred?(bash(outside), call_in(origin: child))]).to eq([false, true])
+    end
+
+    it "is barred where any of the call's leaves was revoked, not only the first" do
+      revoke("/opt/lain-two")
+
+      expect([barred?(twice), barred?(bash("touch /opt/lain-one"))]).to eq([true, false])
+    end
+
+    it "is barred where the store cannot say" do
+      [IOError.new("gone"), ArgumentError.new("no")].each do |error|
+        store = instance_double(Lain::Sandbox::Grants)
+        allow(store).to receive(:revoked?).and_raise(error)
+        unsure = described_class.new(decision: Lain::Sandbox::Decision, grants: store, asking:)
+        below = Lain::CallContext.within(call_in) { unsure.below(bash(outside), session) }
+
+        expect(Lain::Approval::JudgeMemo.barred?(below)).to be(true)
+      end
+    end
+
+    it "is barred where the store is damaged" do
+      damage
+
+      expect(barred?).to be(true)
+    end
+
+    it "is not barred where a grant of it is live, nor for another subject or kind than the revoked" do
+      granted
+      revoke("/opt/lain-other")
+
+      expect(barred?).to be(false)
+    end
+
+    it "stays barred where it was granted again after the revoke" do
+      revoke(elsewhere)
+      granted
+
+      expect(barred?).to be(true)
+    end
+
+    it "is never barred by a run that keeps no grants" do
+      unkept = described_class.new(decision: Lain::Sandbox::Decision, grants: Lain::Sandbox::Grants::NONE, asking:)
+      below = Lain::CallContext.within(call_in) { unkept.below(bash(outside), session) }
+
+      expect(Lain::Approval::JudgeMemo.barred?(below)).to be(false)
+    end
+
+    it "is barred by a revoke of a subject that is not ASCII, whatever the command's bytes are tagged as" do
+      command = "touch /opt/\u00E9t\u00E9"
+      grants.grant(kind: :write, subject: "/opt/\u00E9t\u00E9", requester: Lain::Requester.main, by: "human")
+      held = rule(bash(command)).allow?
+      grants.revoke(grants.sole.id)
+
+      expect([held, rule(bash(command)).allow?]).to eq([true, false])
+      expect([command, command.b].map { barred?(bash(_1)) }).to eq([true, true])
+    end
+
+    it "is barred where the decision never settles, on 1 leave or on ever more of them" do
+      stuck = ->(_call) { "/opt/lain-same" }
+      endless = ->(call) { "/opt/lain-#{call.grants.size}" }
+      barred = [stuck, endless].map do |naming|
+        decision = Module.new do
+          define_singleton_method(:for) do |_effect, call|
+            Lain::Sandbox::Leave.new(kind: :write, subject: "write:#{naming.call(call)}", scope: :session)
+          end
+        end
+        unsettled = described_class.new(decision:, grants:, asking:)
+        Lain::CallContext.within(call_in) { Lain::Approval::JudgeMemo.barred?(unsettled.below(bash(outside), session)) }
+      end
+
+      expect(barred).to eq([true, true])
+    end
+
+    it "is never barred for another tool" do
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu", name: "read_file", input: {})
+      context = session
+
+      expect([barred?(effect), policy.below(effect, context).equal?(context)]).to eq([false, true])
+    end
+  end
+
+  describe "a held grant" do
+    it "lets the leave through as inside, until it is revoked" do
+      entry = granted
+      held = rule(bash(outside))
+      grants.revoke(entry.id)
+
+      expect([held.verdict, rule(bash(outside)).verdict]).to eq(%i[allow abstain])
+    end
+
+    it "holds for a child below the one granted, and not for the chat above a child" do
+      child = Lain::CallContext::Origin.child(requester: "scout")
+      entry = granted
+      below = rule(bash(outside), call_in(origin: child)).verdict
+      grants.revoke(entry.id)
+      granted(requester: Lain::Requester.of("scout"))
+
+      expect([below, rule(bash(outside)).verdict, rule(bash(outside), call_in(origin: child)).verdict])
+        .to eq(%i[allow abstain allow])
+    end
+
+    it "never answers for a push" do
+      grants.grant(kind: :danger, subject: "git push", requester: Lain::Requester.main, by: "human")
+
+      expect(gate(bash("git push")).allow?).to be(false)
+      expect(parked.size).to eq(1)
+    end
+
+    it "asks about the second leave when only the first is held" do
+      granted
+
+      expect(rule(bash("#{outside} /opt/lain-second")).note).to include("write:/opt/lain-second")
+    end
+
+    it "is read from the store alone, so a context minted before a revoke holds nothing" do
+      expect(rule(bash(outside), call_in(grants: [write_leave.subject])).verdict).to eq(:abstain)
+    end
+
+    it "sends a host the store refuses to name to the human, and keeps none for a yes" do
+      leave = Lain::Sandbox::Leave.new(kind: :host, subject: "host:*.example", scope: :session)
+      store = instance_double(Lain::Sandbox::Grants)
+      allow(store).to receive(:granted?).and_raise(ArgumentError, "no wildcard host")
+      decision = Module.new { define_singleton_method(:for) { |*| leave } }
+      refusing = described_class.new(decision:, grants: store, asking:)
+      ruling = Lain::CallContext.within(call_in) { refusing.call(bash("curl x"), session) }
+
+      expect([ruling.allow?, refusing.judged_leave?(bash("curl x"), call_in, session)]).to eq([false, false])
+      expect(notes).to include("no wildcard host")
+    end
+
+    it "is kept for the requester who asked, the value itself and not its name" do
+      child = Lain::Requester.of("scout")
+      store = instance_spy(Lain::Sandbox::Grants)
+      described_class.new(decision: Lain::Sandbox::Decision, grants: store, asking:)
+                     .grant(write_leave, call_in(origin: Lain::CallContext::Origin.child(requester: child)))
+
+      expect(store).to have_received(:grant).with(kind: :write, subject: elsewhere, requester: be(child), by: "human")
+    end
+
+    it "reads a damaged store as no grant, and the human is told why" do
+      granted
+      damage
+
+      expect(gate(bash(outside)).allow?).to be(false)
+      expect(notes).to include("damaged")
+      expect(judged_leave?(bash(outside))).to be(false)
+    end
+  end
+
+  describe "a human's answer" do
+    let(:journal) { Lain::Journal.new(io: StringIO.new) }
+    let(:queue) { Lain::Approval::Parked::Queue.new(journal:, timeout: 5) }
+    let(:able) { Lain::Confine::Sandbox::Containment::ABLE }
+    let(:answers) { described_class::Answers.new(queue, policy:) }
+
+    def answered(effect, verdict = Lain::Approval::Verdict::Approve.new, authority: :human, answers: self.answers,
+                 context: session)
+      Sync do |task|
+        asked = task.async { Lain::CallContext.within(call_in) { answers.call(effect, context) } }
+        pending = task.with_timeout(5) { queue.dequeue }
+        yield if block_given?
+        pending.decide(verdict, surface: "tty", authority:)
+        task.with_timeout(5) { asked.wait }
+      end
+    end
+
+    it "keeps a plain yes as a grant to the one who asked" do
+      ruling = answered(bash(outside))
+
+      expect(ruling).to have_attributes(verdict: :allow, authority: :human)
+      expect(grants.sole).to have_attributes(kind: :write, subject: elsewhere,
+                                             requester: "agent", by: "human")
+    end
+
+    it "keeps nothing for a once yes, a refusal, a machine's yes, or a once-scoped leave" do
+      once = Lain::Approval::Verdict::Approve.new(scope: :once)
+      [[outside, once, :human], [outside, Lain::Approval::Verdict::Deny.new, :human],
+       [outside, Lain::Approval::Verdict::Approve.new, :automatic],
+       ["git push", Lain::Approval::Verdict::Approve.new, :human]].each do |command, verdict, authority|
+        answered(bash(command), verdict, authority:)
+      end
+
+      expect(grants.to_a).to be_empty
+    end
+
+    it "keeps a grant of a subject that is not ASCII, and a revoke of it is seen as one" do
+      command = bash("touch /opt/\u00E9t\u00E9")
+      answered(command)
+      held = rule(command).allow?
+      grants.revoke(grants.sole.id)
+      below = Lain::CallContext.within(call_in) { policy.below(command, session) }
+
+      expect([held, rule(command).allow?, Lain::Approval::JudgeMemo.barred?(below)]).to eq([true, false, true])
+    end
+
+    it "keeps nothing for a once yes to a call it once held a plain yes to" do
+      answered(bash(outside))
+      grants.revoke(grants.sole.id)
+      answered(bash(outside), Lain::Approval::Verdict::Approve.new(scope: :once))
+
+      expect(grants.to_a).to be_empty
+    end
+
+    # The queue's copy of a real effect is frozen, so a mutable one stands in for a call rewritten under the answer.
+    it "refuses as unanswered a call whose command changed while it was parked" do
+      effect = Struct.new(:tool_use_id, :name, :input).new("tu", "bash", { "command" => "git push" }.freeze)
+      ruling = answered(effect) { effect.input = { "command" => "git push --force" }.freeze }
+
+      expect(ruling).to have_attributes(verdict: :deny, rung: "sandbox", reason: include("unanswered"))
+    end
+
+    it "refuses as unanswered a call whose grant changed while it was parked" do
+      first = Lain::Sandbox::Leave.new(kind: :write, subject: "write:/one/x", scope: :session)
+      decided = first
+      moved = Module.new { define_singleton_method(:for) { |*| decided } }
+      swapped = described_class::Answers.new(queue, policy: described_class.new(decision: moved, grants:, asking:))
+      ruling = answered(bash("touch link/x"), answers: swapped) { decided = first.with(subject: "write:/two/x") }
+
+      expect(ruling).to have_attributes(verdict: :deny,
+                                        reason: include('unanswered: now it needs the grant "write:/two/x"'))
+      expect(grants.to_a).to be_empty
+    end
+
+    it "holds where another chat's grant has since settled the call" do
+      expect(answered(bash(outside)) { granted }.allow?).to be(true)
+    end
+
+    it "keeps no grant for a call that runs below the root, and says the yes is for that call" do
+      pending_notes = answered(bash(outside, cwd: "sub"))
+
+      expect([pending_notes.allow?, grants.to_a]).to eq([true, []])
+      expect(rule(bash(outside, cwd: "sub")).note).to start_with("for this call only: ")
+    end
+
+    [%i[network? contained?], %i[unmasked? network?]].each do |chosen, refused|
+      it "keeps no grant for a yes that chose #{chosen}" do
+        chose = { network?: false, unmasked?: false, contained?: true, chosen => true, refused => false }
+        said = { approved?: true, human?: true, once?: false, authority: :human, surface: "tty", approval_note: nil }
+        pending = instance_double(Lain::Approval::Parked::Queue::Pending, containment: able, **said, **chose)
+        choosing = instance_double(Lain::Approval::Parked::Queue, adjudicate: pending)
+        ruling = Lain::CallContext.within(call_in) do
+          described_class::Answers.new(choosing, policy:).call(bash(outside), session)
+        end
+
+        expect([ruling.allow?, grants.to_a]).to eq([true, []])
+      end
+    end
+
+    it "holds a call whose input has no digest to the very input it was shown" do
+      effect = bash("cargo build", extra: Float::NAN)
+      mutable = Struct.new(:tool_use_id, :name, :input).new("tu", "bash", effect.input)
+
+      expect(answered(effect).allow?).to be(true)
+      expect(answered(mutable) { mutable.input = bash("cargo test", extra: Float::NAN).input }.allow?).to be(false)
+    end
+
+    it "refuses as unanswered a call whose directory was repointed while it was parked" do
+      link = File.join(root, "at")
+      %w[a b].each { FileUtils.mkdir_p(File.join(root, _1)) }
+      File.symlink("a", link)
+      ruling = answered(bash("git push", cwd: "at")) { File.unlink(link).then { File.symlink("b", link) } }
+
+      expect(ruling).to have_attributes(verdict: :deny, reason: include("unanswered"))
+    end
+
+    it "refuses a yes given while the store cannot be read, saying why" do
+      expect(answered(bash(outside)) { damage }).to have_attributes(verdict: :deny, said: include("damaged"))
+    end
+
+    it "runs the call the human allowed when the store refuses the grant, keeping nothing and saying so" do
+      [ArgumentError.new("a child may not be named as the chat"),
+       Lain::Sandbox::Grants::Unreadable.new("grants.ndjson", "line 1 is damaged")].each do |error|
+        store = instance_double(Lain::Sandbox::Grants, granted?: false)
+        allow(store).to receive(:grant).and_raise(error)
+        refusing = described_class.new(decision: Lain::Sandbox::Decision, grants: store, asking:)
+        ruling = answered(bash(outside), answers: described_class::Answers.new(queue, policy: refusing))
+
+        expect(ruling).to have_attributes(verdict: :allow, reason: include("not kept", error.message))
+        expect(grants.to_a).to be_empty
+      end
+    end
+
+    it "keeps nothing for a subject the store cannot hold" do
+      ruling = answered(bash("touch '/opt/a\nb'"))
+
+      expect([ruling.allow?, ruling.reason.include?("not kept"), grants.to_a]).to eq([true, false, []])
+    end
+
+    it "runs the call the human allowed when the grant cannot be written, and says it was not kept" do
+      store = instance_double(Lain::Sandbox::Grants, granted?: false)
+      allow(store).to receive(:grant).and_raise(Errno::EACCES)
+      unwritable = described_class.new(decision: Lain::Sandbox::Decision, grants: store, asking:)
+      ruling = answered(bash(outside), answers: described_class::Answers.new(queue, policy: unwritable))
+
+      expect(ruling).to have_attributes(verdict: :allow, reason: include("not kept", "Permission denied"))
+    end
+
+    it "asks about another tool as the plain asking rung does, keeping nothing" do
+      effect = Struct.new(:tool_use_id, :name, :input).new("tu", "write_file", { "path" => "x" }.freeze)
+
+      ruling = answered(effect) { effect.input = { "path" => "y" }.freeze }
+
+      expect(ruling).to have_attributes(verdict: :allow, rung: "surfaces")
+      expect(grants.to_a).to be_empty
+    end
+  end
+end

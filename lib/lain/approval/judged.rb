@@ -358,7 +358,7 @@ module Lain
       def inquiry_over(effect, context, facts, verdicts)
         place = place_for(effect, context, facts, verdicts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
-        return if key.nil? || @memo.approved?(key)
+        return if key.nil? || memoized?(key, context)
 
         JudgePrefetch::Inquiry.new(key:, call: format(CALL, tool: effect.name, input: effect.input.inspect),
                                    ask: -> { asked(effect, place) })
@@ -425,12 +425,14 @@ module Lain
       def judged(effect, context, facts, verdicts)
         place = place_for(effect, context, facts, verdicts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
-        return remembered(effect) if @memo.approved?(key)
+        return remembered(effect) if memoized?(key, context)
 
         verdict, cause, read = fetched_or_asked(key, effect, place)
         @memo.approve(key) if verdict == :approve
         ruled(verdict, effect, context, cause, read:)
       end
+
+      def memoized?(key, context) = !JudgeMemo.barred?(context) && @memo.approved?(key)
 
       def fetched_or_asked(key, effect, place)
         begun = @clock.call

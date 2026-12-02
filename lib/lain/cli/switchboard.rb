@@ -130,6 +130,10 @@ module Lain
       #   process default by default
       # @param park_ids [#call] what names each park the queue admits; random by default, since a resumed
       #   session shares its file with the last
+      # @param sandbox_grants [Sandbox::Grants, Sandbox::Grants::None] what the project was granted to leave its
+      #   sandbox for; none by default
+      # @param sandbox_boundary [Boolean] whether bash runs in the sandbox, so its decision gates bash in every
+      #   ladder; false by default
       # @param human [Human] who answers this session, built once by the chat from
       #   its launch flags. Required: a default would hand a headless caller a
       #   queue nobody drains
@@ -148,11 +152,12 @@ module Lain
                    memo: Approval::JudgeMemo.off, containment: Confine::Sandbox::Containment::NONE,
                    fresh: Shell::Executable::Fresh::Unmarked,
                    child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS,
-                   resolver: Shell::Executable::Resolver::NULL)
+                   resolver: Shell::Executable::Resolver::NULL,
+                   sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false)
         new(journal: chronicle.record_journal, model:, toolset:, rules:, approving:, sensitivity:, classifiers:,
             verdict:, test_layout:, spike:, middleware:, approval_timeout:, silence:, judge:, display:, arms:,
             request:, secrets:, denied_tools:, stops:, masks:, memo:, containment:, fresh:, child_env:,
-            park_ids:, resolver:,
+            park_ids:, resolver:, sandbox_grants:, sandbox_boundary:,
             # A resumed session starts at the launch flag's approval, not its last recorded mode.
             attended: !human.ladder_refuses?, approval: options.fetch(:approval, :ask))
       end
@@ -269,6 +274,8 @@ module Lain
       # @param resolver [#for] as on {.for}
       # @param child_env [Exec::ChildEnv] as on {.for}; the process default by default
       # @param park_ids [#call] as on {.for}
+      # @param sandbox_grants [Sandbox::Grants, Sandbox::Grants::None] as on {.for}; none by default
+      # @param sandbox_boundary [Boolean] as on {.for}; false by default
       def initialize(journal:, model:, toolset:, rules: [], approving: REMEMBERED,
                      sensitivity: Sensitivity::Policy::Null.instance,
                      classifiers: Approval::Escalation::Triage::AnyPath.new,
@@ -281,13 +288,14 @@ module Lain
                      silence: Approval::Silence::DEFAULT, memo: Approval::JudgeMemo.off,
                      containment: Confine::Sandbox::Containment::NONE, fresh: Shell::Executable::Fresh::Unmarked,
                      child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS,
-                     resolver: Shell::Executable::Resolver::NULL)
+                     resolver: Shell::Executable::Resolver::NULL,
+                     sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false)
         @child_env = child_env
         @attended = attended
         @journal = journal
         @spike = spike
         hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
-                          masks:, display:, containment:)
+                          masks:, display:, containment:, sandbox_grants:, sandbox_boundary:)
         # A parked call has to be answered by somebody, and a queue with no
         # drain is a wait, not a decision.
         @approvals = queue_over(sensitivity, approval_timeout, silence, containment, park_ids) if @attended
@@ -475,7 +483,8 @@ module Lain
       # workers' included, is built over these two, so `auto` judges alike
       # wherever a call is asked, and a judge's deny is handled alike in each.
       def hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
-                            masks:, display:, containment:)
+                            masks:, display:, containment:, sandbox_grants:, sandbox_boundary:)
+        hold_sandbox_policy(sandbox_grants, sandbox_boundary)
         @masks = masks
         @display = display
         @containment = containment
@@ -491,6 +500,13 @@ module Lain
         @sensitivity = sensitivity
         # The run's one, held before the seed, since a ladder replays a human's file releases from it.
         @ledger = Sensitivity::Ledger.new
+      end
+
+      # One rung for the run, so every ladder, a leased worker's included, reads the one grant store.
+      def hold_sandbox_policy(grants, boundary)
+        @sandbox_boundary = boundary
+        @sandbox_policy = Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:,
+                                                    asking: method(:leave_asking))
       end
 
       # The starting mode's resolution seeds the policy slot DIRECTLY rather
@@ -541,9 +557,24 @@ module Lain
 
       def confined_ladder(label, triage:, rules:, asking:, otherwise:, root:)
         bottom = Unconfinable.new(asking:, otherwise:, root:)
-        Approval::Escalation.new([triage, Approval::Escalation::Rules.new(rules:, tools: @toolset, faults:), bottom],
+        Approval::Escalation.new([*deciding(triage, rules), bottom],
                                  journal: @journal, label:, containment: @containment, asking: uncontained_asking,
                                  tools: @toolset)
+      end
+
+      # The deterministic rungs. Under the sandbox a remembered allow must not answer before its decision does, so
+      # the rules are consulted twice: ahead of it only to refuse.
+      def deciding(triage, rules) = [triage, *boundary_rungs, rules_rung(rules)]
+
+      def boundary_rungs
+        @sandbox_boundary ? [rules_rung(@rules.map { DeniesOnly.new(_1) }), @sandbox_policy] : []
+      end
+
+      def rules_rung(rules) = Approval::Escalation::Rules.new(rules:, tools: @toolset, faults:)
+
+      # A leave only a human may answer, asked of the queue once there is one: the rung is built before it.
+      def leave_asking(effect, context)
+        (attended_asking || Lain::Sandbox::Policy::Unasked).call(effect, context)
       end
 
       def faults = Approval::Escalation::Faults.new(@journal)
@@ -606,8 +637,10 @@ module Lain
                                                             containment: @containment, tools: @toolset)
         end
 
-        Approval::Escalation.for(queue: @approvals, tools: @toolset, journal: @journal, rules:, triage:,
-                                 containment: @containment, asking: releasing(surfaces))
+        asking = releasing(surfaces)
+        Approval::Escalation.new([*deciding(triage, rules), asking], journal: @journal, label: "ask",
+                                                                     containment: @containment, asking:,
+                                                                     tools: @toolset)
       end
 
       # `auto` approval's ladder: the deterministic rungs, then the judge. An
@@ -616,9 +649,13 @@ module Lain
       # not settle is refused.
       def judged_ladder(triage:, rules:, classifiers:)
         Approval::Escalation.new(
-          [triage, Approval::Escalation::Rules.new(rules:, tools: @toolset, faults:), judged(classifiers)],
+          [*deciding(triage, rules), unreplayed(judged(classifiers))],
           journal: @journal, label: "auto", containment: @containment, asking: uncontained_asking, tools: @toolset
         )
+      end
+
+      def unreplayed(rung)
+        @sandbox_boundary ? Lain::Sandbox::Policy::Unreplayed.new(rung, policy: @sandbox_policy) : rung
       end
 
       def judged(classifiers)
@@ -638,6 +675,10 @@ module Lain
       # The context it is asked in is the one the stack builds for the gate, disclosure included, so the
       # request it describes is the one the call's turn makes.
       def judge_inquiry(effect, context)
+        return nil if effect.name == "bash" && @sandbox_boundary &&
+                      !@sandbox_policy.judged_leave?(effect, Lain::CallContext.current, context)
+
+        context = @sandbox_policy.below(effect, context) if @sandbox_boundary
         carried = effect.name == "bash" ? preview_parse.carry(effect, context).last : context
         @previewing.inquiry(effect, carried)
       end
@@ -672,8 +713,9 @@ module Lain
       # alike: the triage and rules rungs still decide first, and nobody is
       # asked but about a call that reads secrets the box cannot contain.
       def bypass_ladder(triage:, rules:)
-        Approval::Escalation.bypass(tools: @toolset, journal: @journal, rules:, triage:, containment: @containment,
-                                    asking: uncontained_asking)
+        Approval::Escalation.new([*deciding(triage, rules), Approval::Escalation::Bypass.new],
+                                 journal: @journal, label: "bypass", containment: @containment,
+                                 asking: uncontained_asking, tools: @toolset)
       end
 
       def attended_asking
@@ -682,7 +724,11 @@ module Lain
 
       def releasing(asking) = Approval::Escalation::Releasing.new(asking, ledger: @ledger)
 
-      def surfaces = Approval::Escalation::Surfaces.new(@approvals)
+      def surfaces
+        return Approval::Escalation::Surfaces.new(@approvals) unless @sandbox_boundary
+
+        Lain::Sandbox::Policy::Answers.new(@approvals, policy: @sandbox_policy)
+      end
 
       def uncontained_asking = attended_asking || Approval::Escalation::Uncontained.new(@containment)
 
