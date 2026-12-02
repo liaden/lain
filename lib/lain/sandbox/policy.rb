@@ -308,10 +308,14 @@ module Lain
         return false if decision.is_a?(Decision::Inside)
         return true if held.include?(decision.subject) || held.size >= HELD
 
-        @grants.revoked?(decision.kind, bare(decision), call.origin.requester) ||
-          revoked?(effect, call, [*held, decision.subject])
+        revoked_for?(decision, call.origin.requester) || revoked?(effect, call, [*held, decision.subject])
       rescue StandardError, SystemStackError
         true
+      end
+
+      # The chat's own grant covered every child, so its revoke ends a child's memo too.
+      def revoked_for?(decision, requester)
+        [requester, Requester.main].any? { @grants.revoked?(decision.kind, bare(decision), _1) }
       end
 
       # Asked of the store's own entry, so what a row promises is what the store would take.

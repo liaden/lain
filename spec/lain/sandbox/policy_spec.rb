@@ -409,6 +409,13 @@ RSpec.describe Lain::Sandbox::Policy do
       expect([barred?, barred?(bash(outside), call_in(origin: child))]).to eq([false, true])
     end
 
+    it "is barred for a child the chat's revoked grant covered" do
+      child = Lain::CallContext::Origin.child(requester: "scout")
+      revoke(elsewhere)
+
+      expect(barred?(bash(outside), call_in(origin: child))).to be(true)
+    end
+
     it "is barred where any of the call's leaves was revoked, not only the first" do
       revoke("/opt/lain-two")
 
