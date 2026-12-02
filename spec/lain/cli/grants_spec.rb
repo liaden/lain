@@ -41,6 +41,35 @@ RSpec.describe Lain::CLI::Grants do
     $stdout, $stderr = saved
   end
 
+  describe "list of what the config declared" do
+    it "shows each declared grant with the file it came from, beside the file's own" do
+      row = grant("crates.io")
+      declared = [Lain::Config::Grants::Row.new(kind: :host, subject: "static.rust-lang.org", source: "user file")]
+      store = Lain::Sandbox::Grants.for(root: @repo, paths: Lain::Paths.new, declared:)
+
+      expect(described_class.listing(store).lines.map(&:chomp))
+        .to eq([[row.id, "host", "crates.io", "agent", "human"].join("\t"),
+                ["-", "host", "static.rust-lang.org", "everyone", "user file"].join("\t")])
+    end
+
+    it "lists a host a made user config declares, from a lain grants run" do
+      Dir.mktmpdir("lain-cli-grants-config") do |config|
+        with_env("XDG_CONFIG_HOME" => File.realpath(config)) do
+          paths = Lain::Paths.new
+          unless File.dirname(paths.user_config).start_with?(File.realpath(config))
+            raise "config home is not the made directory"
+          end
+
+          FileUtils.mkdir_p(File.dirname(paths.user_config))
+          File.write(paths.user_config, "grants hosts: %w[crates.io]\n")
+          Lain::Project::Trust.for_user(paths:).grant!
+
+          expect(run("list")).to eq([0, "#{["-", "host", "crates.io", "everyone", "user file"].join("\t")}\n", ""])
+        end
+      end
+    end
+  end
+
   describe "list" do
     it "prints a row of id, kind, subject, requester and who answered for each live grant, and none revoked" do
       kept = grant("crates.io", by: "judge")

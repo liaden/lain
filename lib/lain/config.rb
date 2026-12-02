@@ -17,8 +17,8 @@ module Lain
   # crashing three call frames deep.
   #
   # The user's `$XDG_CONFIG_HOME/lain/config.rb` is read by {.middleware},
-  # {.keys}, {.theme}, {.attention}, {.roles}, {.github} and {.improve_auto?}, under its own trust, and may
-  # declare nothing but middleware, keys, theme, attention, roles, github and improve.
+  # {.keys}, {.theme}, {.attention}, {.roles}, {.github}, {.grants} and {.improve_auto?}, under its own trust, and may
+  # declare nothing but middleware, keys, theme, attention, roles, github, grants and improve.
   class Config
     # The evaluated file, memoised on its path and trusted bytes: a `lain chat`
     # startup asks the readers below for one file, and an edit is new
@@ -113,6 +113,27 @@ module Lain
     # @raise [Project::Trust::Untrusted] as {.load}
     # @raise [Refusal] as {.load}
     def self.budget(root:, paths:) = built(root, paths:).budget
+
+    # What the user's file and then this project's declare for a sandboxed call to reach without being asked, and
+    # what to always ask about. The project's hosts and devices count only when the user's file sets
+    # `project_grants`; its `always_ask` rows always count. `root:` is REQUIRED, as {.sensitivity}'s is.
+    #
+    # @param root [String] a project root; `.lain/config.rb` is resolved under it
+    # @param paths [Paths] where the user's config.rb lives and the state home the project's trust is kept in
+    # @return [Grants] empty when neither file declares the table
+    # @raise [Project::Trust::Untrusted] as {.load}, for either file
+    # @raise [Refusal] as {.load}, for either file
+    def self.grants(root:, paths:) = user(paths).grants.meet(built(root, paths:).grants)
+
+    # Each host and device the files grant, with the file it came from, for the sandbox's store to read and a
+    # listing to show.
+    #
+    # @param root [String] a project root
+    # @param paths [Paths] as {.grants}
+    # @return [Array<Grants::Row>] the user's first
+    # @raise [Project::Trust::Untrusted] as {.load}, for either file
+    # @raise [Refusal] as {.load}, for either file
+    def self.declared_grants(root:, paths:) = user(paths).grants.declared(built(root, paths:).grants)
 
     # What a project searches beyond the files git shows, and how much one
     # walk may cost. `root:` is REQUIRED, as {.sensitivity}'s is.

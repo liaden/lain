@@ -194,6 +194,7 @@ RSpec.describe Lain::Config::Builder do
                                                        judge_timeout: 30,
                                                        judge_memo: true,
                                                        judge_model: nil, judge_think: nil, judge_max_tokens: nil,
+                                                       grants: Lain::Config::Grants.empty,
                                                        todos: Lain::Config::Todos.empty,
                                                        theme: Lain::Config::Theme.empty,
                                                        attention: Lain::Config::Attention.empty,

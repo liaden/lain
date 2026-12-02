@@ -72,7 +72,7 @@ Everything else, sampling and summarizer settings included, is a CLI flag, docum
 
 ## Project config
 
-`.lain/config.rb` is Ruby, evaluated once per launch, with 15 verbs. Each verb may appear once, and
+`.lain/config.rb` is Ruby, evaluated once per launch, with 16 verbs. Each verb may appear once, and
 every one is optional. Each is read by its own strict reader: an unknown key is refused by name,
 listing the keys that do exist, because a restricting table has to refuse a typo loudly and
 cannot silently leave the restriction off.
@@ -100,6 +100,7 @@ in this one, naming the user's config.rb.
 | [`roles`](#roles) | The model each role's children run under. | project and user |
 | [`middleware`](#middleware) | Your own code, run around what lain does. | project and user |
 | [`github`](#github) | The GitHub account and the review queue's filters. | project and user |
+| [`grants`](#grants) | Hosts and devices a sandboxed call may reach without being asked, and hosts it is always asked about. | project and user |
 
 ```ruby
 epics home: :repo, width: 3 do
@@ -473,6 +474,7 @@ mark, as it can for a project today. Any changed byte asks again.
 | [`roles`](#roles) | The model each role's children run under. | project and user |
 | [`middleware`](#middleware) | Your own code, run around what lain does. | project and user |
 | [`github`](#github) | The GitHub account and the review queue's filters. | project and user |
+| [`grants`](#grants) | Hosts and devices a sandboxed call may reach without being asked, and hosts it is always asked about. | project and user |
 
 ### keys
 
@@ -544,6 +546,22 @@ other value or key is refused by name.
 ```ruby
 # ~/.config/lain/config.rb
 improve auto: false
+```
+
+### grants
+
+`grants hosts: %w[crates.io], devices: %w[/dev/kvm], always_ask: %w[static.crates.io]` names what a sandboxed call
+may reach without being asked: `hosts` and `devices` are granted, and `always_ask` hosts are asked about every first
+contact, whatever a lockfile or a grant says. Each list is an array of non-blank names; an unknown key is refused by
+name. These grants are read from the file and never written to the project's grants file, so `lain grants` shows
+them with the file they came from and a revoke cannot remove them: the config does.
+
+The user's file grants. In a trusted project's `.lain/config.rb` the verb may only tighten: its `always_ask` rows
+always count, and its `hosts` and `devices` count only when the user's file says `project_grants: true`. That key
+belongs to the user's file alone and is off by default; a project that says it is refused.
+
+```ruby
+grants hosts: %w[crates.io index.crates.io], always_ask: %w[static.crates.io]
 ```
 
 ### remote

@@ -32,6 +32,30 @@ RSpec.describe Lain::Sandbox::Unit do
     described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
   end
 
+  # Real config files under a made home and a made project root, so the store is read by the production path.
+  def declaring(user: nil, project: nil, trust: true, &)
+    Dir.mktmpdir("sandbox-project", "/var/tmp") do |root|
+      paths = Lain::Paths.new(env: { "HOME" => @run, "XDG_CONFIG_HOME" => File.join(@run, "config"),
+                                     "XDG_STATE_HOME" => File.join(@run, "state"), "XDG_RUNTIME_DIR" => @run })
+      raise "HOME is not the made directory" unless paths.home == @run
+
+      write_config(paths.user_config, user) { Lain::Project::Trust.for_user(paths:).grant! }
+      dir = Lain::ProjectDir.new(root: File.realpath(root), paths:)
+      write_config(dir.config, project) { Lain::Project::Trust.for(project_dir: dir, paths:).grant! if trust }
+      chat(File.realpath(root), paths, &)
+    end
+  end
+
+  def chat(root, paths) = yield(described_class.for_chat(root:, paths:, journal:, home: @run, mounts:))
+
+  def write_config(path, body)
+    return unless body
+
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, body)
+    yield
+  end
+
   def unit_dirs = Dir.glob(File.join(@run, "lain", "sandbox", "*"))
 
   def part(name, start: -> {}, stop: -> {})
@@ -1283,6 +1307,36 @@ RSpec.describe Lain::Sandbox::Unit do
 
       expect { [none.start, none.stop] }.not_to raise_error
       expect(none.parts).to eq([])
+    end
+  end
+
+  describe "the grants the config declares" do
+    it "grants a host the user's config.rb declares, to any requester, without writing it to the file" do
+      declaring(user: "grants hosts: %w[crates.io]\n") do |unit|
+        expect([unit.grants.granted?(:host, "crates.io", requester: Lain::Requester.main),
+                unit.grants.granted?(:host, "other.io", requester: Lain::Requester.main), unit.grants.to_a])
+          .to eq([true, false, []])
+      end
+    end
+
+    it "does not widen it with a project's host while the user's file leaves project grants off" do
+      declaring(user: "grants hosts: %w[crates.io]\n", project: "grants hosts: %w[paste.example]\n") do |unit|
+        expect([unit.grants.granted?(:host, "paste.example", requester: Lain::Requester.main),
+                unit.grants.declared.map(&:subject)]).to eq([false, %w[crates.io]])
+      end
+    end
+
+    it "stops the start of a unit whose config cannot be trusted, rather than a call after it" do
+      declaring(project: "grants hosts: %w[paste.example]\n", trust: false) do |unit|
+        expect { unit.start }.to raise_error(Lain::Project::Trust::Untrusted)
+        expect(unit_dirs).to eq([])
+      end
+    end
+
+    it "counts the project's host once the user's file allows it" do
+      declaring(user: "grants project_grants: true\n", project: "grants hosts: %w[paste.example]\n") do |unit|
+        expect(unit.grants.granted?(:host, "paste.example", requester: Lain::Requester.main)).to be(true)
+      end
     end
   end
 end

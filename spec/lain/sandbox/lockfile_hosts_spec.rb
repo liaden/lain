@@ -35,6 +35,13 @@ RSpec.describe Lain::Sandbox::LockfileHosts do
       expect(described_class.under(root)).to eq(crates)
     end
 
+    it "leaves out a host the config always asks about, however it is spelled, and keeps the rest" do
+      committed("Cargo.lock" => fixture("crates_io/Cargo.lock"))
+
+      expect(described_class.under(root, always_ask: %w[Static.Crates.io.])).to eq("index.crates.io" => "Cargo.lock")
+      expect(described_class.under(root, always_ask: %w[other.example])).to eq(crates)
+    end
+
     it "pre-grants them for the sparse index name too" do
       committed("Cargo.lock" => sparse("https://index.crates.io/"))
 

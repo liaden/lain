@@ -14,7 +14,7 @@ module Lain
     Built = Data.define(:epics, :approval, :isolation, :sensitivity, :shell, :search, :tests, :middleware,
                         :env_pass, :approval_timeout, :approval_silence, :judge_timeout, :judge_memo, :judge_model,
                         :judge_think, :judge_max_tokens, :keys, :todos, :theme, :attention, :think, :review, :roles,
-                        :budget, :remote_relay, :remote_ntfy, :github, :improve) do
+                        :budget, :remote_relay, :remote_ntfy, :github, :improve, :grants) do
       # @param framework [String, nil] a detected test framework
       # @return [TestLayout] the declared layout, else what the framework implies
       def test_layout(framework: nil) = tests || TestLayout.from(nil, path: nil, framework:)
@@ -29,7 +29,7 @@ module Lain
     # wrote Ruby and a backtrace into this file points nowhere they can edit.
     class Builder
       VERBS = %i[epics approval isolation sensitivity shell search tests middleware env todos think review
-                 roles budget github].freeze
+                 roles budget github grants].freeze
 
       ENV_TABLE = "`env`"
       THINK_TABLE = "`think`"
@@ -52,7 +52,11 @@ module Lain
 
       # The user's config.rb runs in every project, so the tables that rule
       # one project stay in that project's file.
-      USER_VERBS = %i[middleware keys theme attention github remote roles improve approval].freeze
+      USER_VERBS = %i[middleware keys theme attention github remote roles improve approval grants].freeze
+
+      # The tables whose absence reads as the class's own empty value.
+      EMPTY_TABLES = { keys: Keys, todos: Todos, theme: Theme, attention: Attention, review: Review, github: Github,
+                       roles: Roles, improve: Improve, grants: Grants }.freeze
 
       # Records the calls a block makes, so the verb that owns the block can
       # validate them at the line each was written on.
@@ -231,6 +235,11 @@ module Lain
         end
       end
 
+      # `project_grants` is the user's to say: a project must not choose whether its own hosts count.
+      def grants(**table)
+        declare(:grants, Grants::TABLE, table) { |at| Grants.from(shaped(table), path: at, project: @verbs.include?(:epics)) }
+      end
+
       def isolation(**table)
         declare(:isolation, Isolation::TABLE, table) { |at| Isolation.from(shaped(table), path: at) }
       end
@@ -324,11 +333,8 @@ module Lain
       private
 
       def small_tables
-        { keys: @tables.fetch(:keys) { Keys.empty }, todos: @tables.fetch(:todos) { Todos.empty },
-          theme: @tables.fetch(:theme) { Theme.empty }, attention: @tables.fetch(:attention) { Attention.empty },
-          review: @tables.fetch(:review) { Review.empty }, github: @tables.fetch(:github) { Github.empty },
-          roles: @tables.fetch(:roles) { Roles.empty }, improve: @tables.fetch(:improve) { Improve.empty },
-          budget: @tables.fetch(:budget) { Lain::Budget::Table.new } }
+        EMPTY_TABLES.to_h { |name, table| [name, @tables.fetch(name) { table.empty }] }
+                    .merge(budget: @tables.fetch(:budget) { Lain::Budget::Table.new })
       end
 
       def declare(table, label, keywords = {})

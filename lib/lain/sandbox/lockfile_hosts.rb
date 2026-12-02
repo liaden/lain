@@ -38,12 +38,14 @@ module Lain
       #
       # @param root [String] a project root
       # @param checkout [#run] the repository the lockfiles are read from
+      # @param always_ask [Array<String>] hosts the config asks about whatever a lockfile says, so none is named here
       # @return [Hash{String => String}] host => the lockfile that names it, the first to name it keeping it
-      def self.under(root, checkout: Isolation::WalkedCheckout.of(root))
+      def self.under(root, checkout: Isolation::WalkedCheckout.of(root), always_ask: [])
         texts = lockfiles(checkout)
+        asked = always_ask.map { SeenHosts.normalize(_1) }
         NAMES.each_with_object({}) do |name, granted|
           urls(name, texts[name]).flat_map { registry(_1) }.each { |host| granted[host] ||= name }
-        end
+        end.except(*asked)
       end
 
       def self.registry(url)

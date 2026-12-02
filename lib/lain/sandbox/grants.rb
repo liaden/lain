@@ -87,6 +87,9 @@ module Lain
         # @return [nil]
         def revoke(_id) = nil
 
+        # @return [Array<Declared>] none
+        def declared = []
+
         # @return [Array<String>] none, so there is no root it must be kept apart from
         def dirs = []
 
@@ -106,13 +109,19 @@ module Lain
       # Creates nothing: the directory is made by the first grant.
       #
       # @param root [String] the project's
-      # @param paths [Paths] whose state holds the file
+      # @param paths [Paths] whose state holds the file, and whose config files declare the rest
+      # @param declared [#call, Array<Config::Grants::Row>] what the config grants, read on first use by default so
+      #   a store that is only built never opens a config that cannot be trusted yet
       # @return [Grants]
-      def self.for(root:, paths:) = new(paths.container(KIND, key: paths.project_hash(root)))
+      def self.for(root:, paths:, declared: -> { Config.declared_grants(root:, paths:) })
+        new(paths.container(KIND, key: paths.project_hash(root)), declared:)
+      end
 
       # @param dir [String] the directory the file and its lock sit in
       # @param clock [#call] answers now
-      def initialize(dir, clock: -> { Time.now })
+      # @param declared [#call, Array<Config::Grants::Row>] what the config grants, held apart from the file
+      def initialize(dir, clock: -> { Time.now }, declared: [])
+        @declared_rows = declared
         @dir = dir
         @path = File.join(dir, FILE)
         @clock = clock
@@ -123,12 +132,18 @@ module Lain
       #   which lands elsewhere when it is a link
       def dirs = [File.dirname(@dir), @dir]
 
+      # @return [Array<Declared>] what the config grants, which is no entry of the file and is not revoked
+      # @raise [Project::Trust::Untrusted, Config::Refusal] as {Config.declared_grants}, when it is first read
+      def declared = @declared ||= rows.map { Declared.of(_1) }.freeze
+
       # @param kind [Symbol, String]
       # @param subject [String] anything else is granted to no one
       # @param requester [Requester, String] who is asking
-      # @return [Boolean] whether a grant to this requester, or to 1 above it, is live
+      # @return [Boolean] whether the config grants it, or a grant to this requester, or to 1 above it, is live
       # @raise [Unreadable] which a caller treats as a refusal, saying why
-      def granted?(kind, subject, requester:) = any? { _1.covers?(kind, subject, requester) }
+      def granted?(kind, subject, requester:)
+        declared.any? { _1.covers?(kind, subject) } || any? { _1.covers?(kind, subject, requester) }
+      end
 
       # @param kind [Symbol, String]
       # @param subject [String] anything else was revoked from no one
@@ -177,6 +192,8 @@ module Lain
       end
 
       private
+
+      def rows = @declared_rows.respond_to?(:call) ? @declared_rows.call : @declared_rows
 
       # A child wired or labelled with the chat's name is told from the chat by being another object, not by value.
       def check(requester)

@@ -14,15 +14,20 @@ module Lain
 
       NONE = "no grants"
       FIELDS = %i[id kind subject requester by].freeze
-      private_constant :NONE, :FIELDS
+      UNNAMED = "-"
+      EVERYONE = "everyone"
+      private_constant :NONE, :FIELDS, :UNNAMED, :EVERYONE
 
       def self.exit_on_failure? = true
 
       # @param grants [Sandbox::Grants, #each]
-      # @return [String] a row of tab-separated id, kind, subject, requester and who answered for each live grant
+      # @return [String] a row of tab-separated id, kind, subject, requester and who answered for each live grant,
+      #   then one for each the config declares, with a dash for its id, everyone for its requester and its file
+      #   where the answerer goes
       # @raise [Lain::Error] when the file cannot be read whole
       def self.listing(grants)
         rows = grants.map { |entry| FIELDS.map { entry.public_send(_1) }.join("\t") }
+        rows += grants.declared.map { |row| [UNNAMED, row.kind, row.subject, EVERYONE, row.source].join("\t") }
         rows.empty? ? NONE : rows.join("\n")
       end
 

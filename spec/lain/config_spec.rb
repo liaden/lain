@@ -183,6 +183,93 @@ RSpec.describe Lain::Config do
     end
   end
 
+  describe ".grants" do
+    around do |example|
+      Dir.mktmpdir("lain-grants") do |tmp|
+        @tmp = tmp
+        example.run
+      end
+    end
+
+    let(:paths) do
+      Lain::Paths.new(env: { "HOME" => @tmp, "XDG_CONFIG_HOME" => File.join(@tmp, "config"),
+                             "XDG_STATE_HOME" => File.join(@tmp, "state") })
+    end
+    let(:root) { File.join(@tmp, "project") }
+
+    def write_user(body)
+      FileUtils.mkdir_p(File.dirname(paths.user_config))
+      File.write(paths.user_config, body)
+      Lain::Project::Trust.for_user(paths:).grant!
+    end
+
+    def write_project(body)
+      FileUtils.mkdir_p(File.join(root, ".lain"))
+      File.write(File.join(root, ".lain", "config.rb"), body)
+      Lain::Project::Trust.for(project_dir: Lain::ProjectDir.new(root:, paths:), paths:).grant!
+    end
+
+    it "declares nothing when neither file does" do
+      expect(described_class.grants(root:, paths:)).to eq(Lain::Config::Grants.empty)
+    end
+
+    it "grants what the user's file declares" do
+      write_user("grants hosts: %w[crates.io], devices: %w[/dev/kvm]\n")
+
+      expect(described_class.grants(root:, paths:).hosts).to eq(%w[crates.io])
+    end
+
+    it "does not grant a project's host while the user file leaves project grants off" do
+      write_user("grants project_grants: false, hosts: %w[crates.io]\n")
+      write_project("grants hosts: %w[paste.example]\n")
+
+      expect(described_class.grants(root:, paths:).hosts).to eq(%w[crates.io])
+    end
+
+    it "grants a project's host once the user file allows project grants" do
+      write_user("grants project_grants: true\n")
+      write_project("grants hosts: %w[paste.example]\n")
+
+      expect(described_class.grants(root:, paths:).hosts).to eq(%w[paste.example])
+    end
+
+    it "asks about a project's always_ask host whatever the user file says" do
+      write_user("grants hosts: %w[static.crates.io]\n")
+      write_project("grants always_ask: %w[static.crates.io]\n")
+
+      expect(described_class.grants(root:, paths:).always_ask).to eq(%w[static.crates.io])
+    end
+
+    it "refuses project_grants in a project's file, since only the user's file may choose it" do
+      write_project("grants project_grants: true\n")
+
+      expect { described_class.grants(root:, paths:) }
+        .to raise_error(Lain::Config::Refusal,
+                        /config\.rb:1.*project_grants belongs in the user's config\.rb, not a project's/)
+    end
+
+    it "names the file each declared host came from" do
+      write_user("grants project_grants: true, hosts: %w[crates.io]\n")
+      write_project("grants hosts: %w[paste.example]\n")
+
+      expect(described_class.declared_grants(root:, paths:).map { [_1.subject, _1.source] })
+        .to eq([["crates.io", "user file"], ["paste.example", "project file"]])
+    end
+
+    it "refuses an untrusted project file rather than reading its grants" do
+      FileUtils.mkdir_p(File.join(root, ".lain"))
+      File.write(File.join(root, ".lain", "config.rb"), "grants hosts: %w[paste.example]\n")
+
+      expect { described_class.grants(root:, paths:) }.to raise_error(Lain::Project::Trust::Untrusted)
+    end
+
+    it "refuses a malformed table in the user file" do
+      write_user("grants hosts: 3\n")
+
+      expect { described_class.grants(root:, paths:) }.to raise_error(Lain::Config::Refusal, /hosts/)
+    end
+  end
+
   describe ".project_github?" do
     around do |example|
       Dir.mktmpdir("lain-project-github") do |tmp|

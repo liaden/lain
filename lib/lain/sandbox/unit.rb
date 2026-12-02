@@ -347,7 +347,9 @@ module Lain
 
       # @return [void]
       # @raise [Error] when the runtime directory cannot be made
+      # @raise [Project::Trust::Untrusted, Config::Refusal] when a config that grants cannot be read, so no call runs
       def start
+        grants.declared
         [@dir, *parts].each do |part|
           part.start
           @started << part

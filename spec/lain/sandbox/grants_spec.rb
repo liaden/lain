@@ -816,4 +816,44 @@ RSpec.describe Lain::Sandbox::Grants do
       expect([none.each, none.each { nil }]).to match([an_instance_of(Enumerator), none])
     end
   end
+
+  describe "what the config declared" do
+    let(:rows) do
+      [Lain::Config::Grants::Row.new(kind: :host, subject: "Crates.io", source: "user file"),
+       Lain::Config::Grants::Row.new(kind: :device, subject: "/dev/kvm", source: "project file")]
+    end
+    let(:store) { described_class.for(root:, paths:, declared: rows) }
+
+    it "grants a declared host to every requester, however it is spelled" do
+      main = Lain::Requester.main
+
+      expect([granted?, granted?(requester: "child"), store.granted?(:host, "CRATES.IO.", requester: main),
+              store.granted?(:device, "/dev/kvm", requester: "child"),
+              store.granted?(:host, "other.io", requester: "agent")]).to eq([true, true, true, true, false])
+    end
+
+    it "grants a device row to no host, a host row to no device, and nothing for a subject that is no string" do
+      main = Lain::Requester.main
+
+      expect([store.granted?(:host, "/dev/kvm", requester: main), store.granted?(:device, "Crates.io", requester: main),
+              store.granted?(:host, nil, requester: main), store.granted?(:device, nil, requester: main)])
+        .to eq([false, false, false, false])
+    end
+
+    it "never writes a declared grant into the file, and revokes none" do
+      granted?
+
+      expect([File.exist?(file), store.to_a, store.declared.map(&:source)])
+        .to eq([false, [], ["user file", "project file"]])
+      expect { store.revoke("crates.io") }.to raise_error(described_class::Unknown)
+    end
+
+    it "reads its rows from the config by default, and none where nothing is declared" do
+      expect(described_class.for(root:, paths:).declared).to eq([])
+    end
+
+    it "is the null store's too: none declared" do
+      expect(described_class::NONE.declared).to eq([])
+    end
+  end
 end
