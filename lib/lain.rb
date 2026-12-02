@@ -121,3 +121,4 @@ rescue LoadError => e
 end
 
 loader.eager_load
+Lain::IoSelector.pin

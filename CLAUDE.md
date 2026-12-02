@@ -200,7 +200,8 @@ inside a method is allowed for a heavy, rarely used gem (`irb`, `nokogiri`), wit
 returns 0 and stays 0 — a convention, not a gate: neither the suite nor `rubocop` nor pre-commit
 fails on one, so writing one is silent. `lib/lain.rb` is no longer a manifest; it holds the loader,
 its four inflections (`cli` → `CLI`, `http` → `HTTP`, `qa` → `QA`, `tty` → `TTY`), the compiled extension's
-require with its `LoadError` re-raise, and `Lain`'s own five members — `spec/lain_spec.rb` pins
+require with its `LoadError` re-raise, the io-event selector pin (`Lain::IoSelector.pin`, after
+`eager_load`), and `Lain`'s own five members — `spec/lain_spec.rb` pins
 that membership by source location, so a sixth is a deliberate edit. There is no ignore list.
 
 Index files are KEPT and are no longer require lists. A `foo.rb` beside a `foo/` is the namespace's

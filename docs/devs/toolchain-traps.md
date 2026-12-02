@@ -91,6 +91,7 @@ A second `-A` specimen: `Lint/UselessDefaultValueArgument`'s correction deletes 
 - `:model_context_window_exceeded` and `:compaction` are Beta-only stop reasons. The non-beta enum is `:end_turn :max_tokens :stop_sequence :tool_use :pause_turn :refusal`, and it is non-exhaustive, so always have an `else`.
 - Anthropic's minimum cacheable prefix is 4096 tokens. A short system prompt silently will not cache, with no error.
 - `require "active_support/core_ext"` fails unless `require "active_support"` comes first.
+- `IO_EVENT_SELECTOR=URing` is overridden to `EPoll` when lain loads (`Lain::IoSelector`). Under URing, with io-event 1.22.3 on Linux 7.1, a reactor write at an offset onto a full disk reported success for bytes that never landed; append writes were not affected. A program that sets the variable, or builds a reactor before `require "lain"`, still gets URing for that reactor. A plain spawn inherits `EPoll`; `Exec.child_env` withholds it.
 - Constants and nested classes defined inside a `Data.define(...) do ... end` block are lexically scoped to the enclosing module, not the Data class. Reopen the class after the block instead (see `Request::SYSTEM_PREFIX`).
 - A reopened class gets exactly 1 docstring, and it goes on the REOPEN. The `Data.define` assignment above it stays bare. YARD keeps one docstring per namespace and silently discards the rest, so documenting both loses content with no warning at write time; `yard-lint`'s `Documentation/DuplicateNamespaceComment` catches it, at commit.
 
