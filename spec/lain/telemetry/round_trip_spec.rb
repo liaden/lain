@@ -87,6 +87,7 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
                         tier_cost: BigDecimal("2"), decision: :approve },
     ProviderRetry: { attempt: 2, will_retry_in: 1.5, status: 529, reason: "overloaded", path: "/v1/messages" },
     ProviderWait: { kind: :waited, endpoint: "http://x", resolution_seconds: 0.1, in_flight: 1, waited_seconds: 0.25 },
+    ProxyRefused: { host: "paste.example", klass: :ungranted, call: d },
     ReadRefused: { tool_use_id: "tu_1", tool: "read_file", path: ".env", reason: "secret", requester: "agent" },
     ReadReleased: { tool_use_id: "tu_1", path: ".env", regions: 1, requester: "agent", surface: "nvim" },
     RecordingFailed: { error_class: "IOError", message: "closed" },
