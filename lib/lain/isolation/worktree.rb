@@ -170,6 +170,18 @@ module Lain
         end
       end
 
+      # @param path [String] a lease's checkout, as its origin names it
+      # @param target [String] the file wanted, relative to the checkout
+      # @return [String, nil, Draft::UNAVAILABLE] its bytes in the tree {#hold_earlier_work} holds for this lease; nil
+      #   when none is held or it holds no plain file there; {Draft::UNAVAILABLE} where a tree is held and this
+      #   platform cannot walk it
+      def earlier_draft(path, target)
+        held = @monitor.synchronize { @asides.fetch(path, []).first&.path }
+        return unless held
+
+        Draft.available? ? Draft.read(held, target) : Draft::UNAVAILABLE
+      end
+
       protected
 
       # The overridable seam a per-service strategy enriches with extra vars

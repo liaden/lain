@@ -292,6 +292,7 @@ module Lain
         # A backend that moves no earlier checkout aside.
         module NothingAside
           def self.hold_earlier_work(*, **) = []
+          def self.earlier_draft(*) = nil
         end
 
         # A human's deny or hold on an issue's implementation gate. `ruled_on` is the commit it ruled on
@@ -781,9 +782,11 @@ module Lain
         #   earlier attempt's checkout it holds for a lease to read
         # @param ruling [#call] `call(issue_id, shas:) -> Ruling or nil`, the human's last gate ruling
         # @param attempts [#call] `call(lanes) -> Attempts`, what earlier attempts in those lanes left
+        # @param journal [#<<] where a notice that an earlier draft could not be carried lands
         def initialize(slug:, supervisor:, subagent:, tests:, renderer:, home:, plan:, repo_root:, lanes:,
                        shell_out_factory: Lain::Shell::Out.public_method(:new), user_home: Dir.home,
-                       aside: NothingAside, ruling: Unruled, attempts: Unattempted)
+                       aside: NothingAside, ruling: Unruled, attempts: Unattempted,
+                       journal: Lain::Channel::Null.instance)
           @slug = slug
           @supervisor = supervisor
           @subagent = subagent
@@ -798,6 +801,7 @@ module Lain
           @aside = aside
           @ruling = ruling
           @attempts = attempts
+          @journal = journal
         end
 
         # @param issue_id [String] the issue to launch
@@ -849,7 +853,7 @@ module Lain
             kept = @aside.hold_earlier_work(worker_env.cwd, earlier:)
             held = cut(worker_env, id)
             red = red_step(acceptance, criteria, worker_env, held, subject:, level:, lane:, name: id,
-                                                                   previous: attempts.of(TEST_ROLE))
+                                                                   **earlier_test_work(attempts, worker_env))
             launched(worker_env, held, lane, id,
                      lent: [*view.lends(home: @user_home), *kept],
                      prompt: brief(view, held, red, kept, earlier, previous: attempts.of(ROLE)))
@@ -930,6 +934,30 @@ module Lain
 
         def red_step(acceptance, criteria, worker_env, held, **)
           acceptance.red_step(@tests).call(criteria, worker_env, since: held.from, **)
+        end
+
+        def unreadable_tree
+          Lain::Telemetry::CapabilityDegraded.new(capability: :earlier_draft, requirer: self.class.name,
+                                                  provider: "a platform without /proc/self/fd")
+        end
+
+        # What the red step is told of the test_engineer that stopped: its record, and a way to ask for the file it
+        # left uncommitted at the target. The reader runs only when the red step generates tests afresh, so that is
+        # when a platform that cannot look is noted: once, in the journal, and nowhere else the human would see it.
+        def earlier_test_work(attempts, worker_env)
+          { previous: attempts.of(TEST_ROLE), draft: draft_reader(worker_env) }
+        end
+
+        def draft_reader(worker_env)
+          noted = false
+          lambda do |target|
+            found = @aside.earlier_draft(worker_env.cwd, target)
+            if found.equal?(Lain::Isolation::Worktree::Draft::UNAVAILABLE) && !noted
+              noted = true
+              @journal << unreadable_tree
+            end
+            found
+          end
         end
 
         def brief(view, cut, red, kept, earlier, previous:)

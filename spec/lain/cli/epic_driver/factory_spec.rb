@@ -564,6 +564,21 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       expect(asides).to contain_exactly(equal(factory.isolation))
     end
 
+    # Where an issue actor says it could not look for an earlier draft is the run's own journal.
+    it "hands its issue actors the run's record journal" do
+      write_epic([issue("a")])
+      approve_plan("a")
+      journals = []
+      allow(Lain::CLI::EpicDriver::IssueActor).to receive(:new) do |supervisor:, journal:, **|
+        journals << journal
+        FactorySpecActors.new(supervisor, log, repo)
+      end
+
+      factory_over(mount, record: chronicle).run(width: 1)
+
+      expect(journals).to contain_exactly(equal(chronicle.record_journal))
+    end
+
     # A ruling made from the CLI sits in its own session file, and each brief folds the record afresh, so a
     # deny made while the run goes on reaches an issue launched after it. It is on an issue the run does not
     # launch, because the run's own hands-off gate would approve over it.

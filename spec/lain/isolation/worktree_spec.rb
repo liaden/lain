@@ -399,6 +399,72 @@ RSpec.describe Lain::Isolation::Worktree, :seam do
     end
   end
 
+  describe "#earlier_draft" do
+    let(:target) { "spec/unit/models/order_spec.rb" }
+    let(:linux) { File.directory?("/proc/self/fd") }
+
+    # An earlier lane's tree retained with a file left in it, then held by a new lane's lease.
+    def held_by_next_lane
+      first = backend.acquire("issue.demo.a.1")
+      yield first.worker_env.cwd
+      first.release
+      second = backend.acquire("issue.demo.a.2")
+      backend.hold_earlier_work(second.worker_env.cwd, earlier: %w[issue.demo.a.1])
+      second
+    end
+
+    def put(dir, relative, body)
+      FileUtils.mkdir_p(File.dirname(File.join(dir, relative)))
+      File.write(File.join(dir, relative), body)
+    end
+
+    it "reads the named file of the tree held for the lease, with the bytes the attempt left" do
+      skip("needs /proc/self/fd") unless linux
+      lease = held_by_next_lane { |dir| put(dir, target, "RSpec.describe Order do\nend\n") }
+
+      expect(backend.earlier_draft(lease.worker_env.cwd, target)).to eq("RSpec.describe Order do\nend\n")
+    ensure
+      lease&.release
+    end
+
+    it "reads nothing for a lease that holds no earlier tree, or for a file the tree lacks" do
+      skip("needs /proc/self/fd") unless linux
+      lease = held_by_next_lane { |dir| put(dir, "other.rb", "x\n") }
+      alone = backend.acquire("issue.demo.b.1")
+
+      expect([backend.earlier_draft(lease.worker_env.cwd, target), backend.earlier_draft(alone.worker_env.cwd, target)])
+        .to eq([nil, nil])
+    ensure
+      lease&.release
+      alone&.release
+    end
+
+    context "when the platform has no /proc/self/fd" do
+      before { stub_const("Lain::Isolation::Worktree::Draft::DESCRIPTORS", File.join(@root, "no-such-descriptors")) }
+
+      it "says the draft is unavailable when an earlier tree is held, and nothing when none is" do
+        lease = held_by_next_lane { |dir| put(dir, target, "x\n") }
+        alone = backend.acquire("issue.demo.b.1")
+
+        expect([backend.earlier_draft(lease.worker_env.cwd, target),
+                backend.earlier_draft(alone.worker_env.cwd, target)])
+          .to eq([Lain::Isolation::Worktree::Draft::UNAVAILABLE, nil])
+      ensure
+        lease&.release
+        alone&.release
+      end
+    end
+
+    it "reads nothing once the lease has ended, since the tree is no longer held" do
+      skip("needs /proc/self/fd") unless linux
+      lease = held_by_next_lane { |dir| put(dir, target, "x\n") }
+      cwd = lease.worker_env.cwd
+      lease.release
+
+      expect(backend.earlier_draft(cwd, target)).to be_nil
+    end
+  end
+
   describe "a lease cut from the working branch" do
     def commit_on(dir, message)
       File.write(File.join(dir, "README"), "#{message}\n")

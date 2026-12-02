@@ -680,7 +680,7 @@ module Lain
           IssueActor.new(slug:, supervisor: fleet, subagent: @toolset_build.method(:epic_subagent),
                          tests: issue_tests(layout), renderer: @library.renderer, home: @mount.home,
                          plan: ->(issue_id) { submit.ensure_plan_approved!(issue_id, slug) },
-                         repo_root: @root, lanes: child_lanes, aside: isolation,
+                         repo_root: @root, lanes: child_lanes, aside: isolation, journal: record,
                          ruling: IssueActor::LastRuling.new(slug:, journals: method(:signoffs)),
                          attempts: IssueActor::EarlierAttempts.new(journals: method(:attempt_records)))
         end
@@ -1709,13 +1709,14 @@ module Lain
         #   level whose tests mirror no source
         # @param previous [IssueActor::Attempt, nil] what the issue's previous test_engineer left when it
         #   stopped, handed to a fresh generation; nil when none was recorded
+        # @param draft [#call, nil] `call(path) -> String, nil`, the bytes an earlier attempt left uncommitted there
         # @return [Red]
         # @raise [Error] when the project declares no test layout, or declares
         #   no level whose tests mirror their sources; when the test_engineer
         #   child leaves no tests the layout accepts; when the subject's tests
         #   already pass before any work is done, or a carried commit's no
         #   longer fail; or when git refuses the failing tests' commit
-        def call(criteria, worker_env, subject:, since:, lane:, level: nil, name: nil, previous: nil)
+        def call(criteria, worker_env, subject:, since:, lane:, level: nil, name: nil, previous: nil, draft: nil)
           guard = Lain::TestLayout::Guard.new(layout: declared, root: worker_env.cwd)
           level ||= default_level(guard.layout)
           target = guard.layout.mapping.test_path(subject, level:, name:)
@@ -1723,14 +1724,14 @@ module Lain
           return carry(criteria, worker_env, target, carried) unless carried.nil?
 
           @test_layout.declare(root: worker_env.cwd, path: target)
-          fresh(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
+          fresh(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:, draft:)
         end
 
         private
 
-        def fresh(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
+        def fresh(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:, draft:)
           before = dirty(worker_env.cwd)
-          record = generated(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
+          record = generated(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:, draft:)
           harness = @harness.call(worker_env.cwd)
           stray!(dirty(worker_env.cwd) - before - [record.target], harness.adapter)
           registered = register(harness.adapter, worker_env.cwd, subject)
@@ -1765,10 +1766,10 @@ module Lain
                        "no level to generate the issue's tests at"
         end
 
-        def generated(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:)
+        def generated(criteria, worker_env, guard, subject:, level:, lane:, name:, previous:, draft:)
           lent = @role_spawn.within(worker_env, lane:)
           record = Lain::Gherkin::TestGeneration.new(renderer: @renderer, role_spawn: lent, guard:)
-                                                .call(criteria, subject:, level:, name:, previous:)
+                                                .call(criteria, subject:, level:, name:, previous:, draft:)
           return record if record.generated?
 
           raise Error, "the test_engineer child #{ungenerated(record)}, so nothing was committed"

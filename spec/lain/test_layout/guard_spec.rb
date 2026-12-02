@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "tmpdir"
 
 # The mirror guard, over the layout_mini fixture: a test file under a mirrored
@@ -282,6 +283,58 @@ RSpec.describe Lain::TestLayout::Guard do
 
       expect([verdict.rule, verdict.expected]).to eq([:no_source, nil])
       expect(verdict.reason).to include("no Ruby file under app defines Refund", "app/models/refund.rb")
+    end
+  end
+
+  # A child writes the file, so how deep it nests is the child's to choose: reading it must end in a refusal,
+  # never in the stack running out.
+  describe "a file nested too deeply to read" do
+    let(:nested) { "RSpec.describe Order do\n#{"[" * depth}#{"]" * depth}\nend\n" }
+    let(:depth) { 50_000 }
+
+    it "publishes the rule it refuses under" do
+      expect(described_class::REFUSING).to include(:too_deep)
+    end
+
+    it "refuses it as :too_deep, naming the file, rather than raising" do
+      expect(guard.check("spec/unit/models/order_spec.rb", nested))
+        .to have_attributes(outcome: :refused, rule: :too_deep, reason: /order_spec\.rb.*nests or chains deeper than/)
+    end
+
+    it "refuses nesting the parser accepts but the walk of it would not survive" do
+      moderate = "RSpec.describe Order do\n#{"[" * 5_000}#{"]" * 5_000}\nend\n"
+
+      expect(guard.check("spec/unit/models/order_spec.rb", moderate).rule).to eq(:too_deep)
+    end
+
+    it "refuses it when the stack runs out inside the read all the same" do
+      allow(Prism).to receive(:parse).and_raise(SystemStackError)
+
+      expect(guard.check("spec/unit/models/order_spec.rb", spec_for("Order")).rule).to eq(:too_deep)
+    end
+
+    it "refuses it the same way when it is read from disk" do
+      Dir.mktmpdir do |dir|
+        FileUtils.cp_r("#{layout_mini}/.", dir)
+        trust_project(dir)
+        FileUtils.mkdir_p(File.join(dir, "spec/unit/models"))
+        File.write(File.join(dir, "spec/unit/models/order_spec.rb"), nested)
+
+        expect(guard_over(dir).check_file("spec/unit/models/order_spec.rb").rule).to eq(:too_deep)
+      end
+    end
+
+    it "reads a file nested 196 levels and refuses one nested 197, the bound the walk allows" do
+      reader = described_class::Reader.new([])
+      nested = ->(depth) { "RSpec.describe Order do\n#{"[" * depth}#{"]" * depth}\nend\n" }
+
+      expect([reader.read(nested.call(196)).deep, reader.read(nested.call(197)).deep]).to eq([false, true])
+    end
+
+    it "still reads a file nested as deeply as real tests go" do
+      shallow = "RSpec.describe Order do\n#{"describe('x') {\n" * 20}#{"}\n" * 20}end\n"
+
+      expect(guard.check("spec/unit/models/order_spec.rb", shallow).outcome).to eq(:passed)
     end
   end
 

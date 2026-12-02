@@ -38,6 +38,7 @@ class IssueActorSpecJournal
   def initialize = @records = []
 
   def record(event) = @records << event
+  alias << record
 end
 
 # An issue launched as an actor running execute-plan: refused unless its plan is
@@ -637,6 +638,158 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       expect(result_of("d_grep")["content"].to_s).not_to include("zq_env_mark")
       expect(gated & %w[o_lent d_lent d_grep]).to eq([])
       expect(gated).to include("o_beside")
+    end
+  end
+
+  # Scenario: the relaunched role starts from its draft
+  context "when an earlier test_engineer attempt left a spec file uncommitted, and the issue is relaunched" do
+    before do
+      skip("walks through /proc/self/fd, which this platform lacks") unless File.directory?("/proc/self/fd")
+      first = Lain::Isolation::Worktree.new(root: worktrees, repo_root: repo,
+                                            base: @epic).acquire("issue.demo.a.1")
+      cwd = first.worker_env.cwd
+      FileUtils.mkdir_p(File.join(cwd, File.dirname(target)))
+      File.write(File.join(cwd, target), draft)
+      first.release
+    end
+
+    let(:journal) { IssueActorSpecJournal.new }
+    let(:draft) { "RSpec.describe Order do\n  # half done\nend\n" }
+    let(:script) do
+      [tool_response(["r1", "read_file", { "path" => target }]), text_response("looks right as it is"),
+       text_response("plan done")]
+    end
+    let(:earlier) do
+      stopped = Lain::CLI::EpicDriver::IssueActor::Attempt.new(role: "test_engineer", stop: "its run stopped (quota)",
+                                                               todos: [], last_text: "half done", answered: [])
+      ->(_lanes) { Lain::CLI::EpicDriver::IssueActor::Attempts.new(by_role: { "test_engineer" => stopped }) }
+    end
+
+    def issue_actor(supervisor)
+      renderer = backend.library.renderer
+      described_class.new(slug: "demo", supervisor:, subagent: build.method(:epic_subagent), renderer:, home:, plan:,
+                          repo_root: repo, tests: red_step(renderer), lanes: child_lanes, user_home:,
+                          aside: @isolation, attempts: earlier, journal:)
+    end
+
+    def read_result
+      provider.requests.flat_map(&:messages).flat_map { Array(_1["content"]) }.grep(Hash)
+              .find { _1["type"] == "tool_result" && _1["tool_use_id"] == "r1" }["content"].to_s
+    end
+
+    it "gives the new test_engineer the draft with the same bytes and says it is the earlier attempt's, unreviewed" do
+      supervising { |supervisor| launch(supervisor, "a", attempt: 2).actor.settle }
+
+      expect(read_result).to include("half done")
+      expect(first_prompt(provider.requests.first)[/^## Your previous attempt\n.*\z/m]).to include("`#{target}`",
+                                                                                                   "unreviewed")
+    end
+
+    it "accepts the attempt when the test_engineer leaves the carried draft as it was, and commits it" do
+      launched = nil
+      supervising { |supervisor| launched = launch(supervisor, "a", attempt: 2).tap { _1.actor.settle } }
+
+      expect(git(repo, "show", "#{launched.tests.sha}:#{target}")).to eq(draft.strip)
+      expect(journal.records).to be_empty
+    end
+  end
+
+  # One issue's hostile draft is that issue's refusal at most, never the end of the epic's run.
+  context "when the earlier test_engineer's draft is nested too deeply to read, and the issue is relaunched" do
+    let(:script) { test_engineer.then { |responses| [*responses, text_response("plan done")] } }
+
+    before do
+      skip("walks through /proc/self/fd, which this platform lacks") unless File.directory?("/proc/self/fd")
+      first = Lain::Isolation::Worktree.new(root: worktrees, repo_root: repo, base: @epic).acquire("issue.demo.a.1")
+      cwd = first.worker_env.cwd
+      FileUtils.mkdir_p(File.join(cwd, File.dirname(target)))
+      File.write(File.join(cwd, target), "RSpec.describe Order do\n#{"[" * 50_000}#{"]" * 50_000}\nend\n")
+      first.release
+    end
+
+    it "carries nothing, and the test_engineer writes its own tests as on a first attempt" do
+      launched = nil
+      supervising { |supervisor| launched = launch(supervisor, "a", attempt: 2).tap { _1.actor.settle } }
+
+      expect(git(repo, "show", "#{launched.tests.sha}:#{target}")).to eq("RSpec.describe Order do\nend")
+    end
+  end
+
+  context "when an earlier test_engineer attempt left a draft, and the platform has no /proc/self/fd" do
+    let(:journal) { IssueActorSpecJournal.new }
+    let(:script) { test_engineer.then { |responses| [*responses, text_response("plan done")] } }
+    let(:earlier) do
+      stopped = Lain::CLI::EpicDriver::IssueActor::Attempt.new(role: "test_engineer", stop: "its run stopped (quota)",
+                                                               todos: [], last_text: "half done", answered: [])
+      ->(_lanes) { Lain::CLI::EpicDriver::IssueActor::Attempts.new(by_role: { "test_engineer" => stopped }) }
+    end
+
+    def issue_actor(supervisor)
+      renderer = backend.library.renderer
+      described_class.new(slug: "demo", supervisor:, subagent: build.method(:epic_subagent), renderer:, home:, plan:,
+                          repo_root: repo, tests: red_step(renderer), lanes: child_lanes, user_home:,
+                          aside: @isolation, attempts: earlier, journal:)
+    end
+
+    before do
+      stub_const("Lain::Isolation::Worktree::Draft::DESCRIPTORS", File.join(@root, "no-such-descriptors"))
+      first = Lain::Isolation::Worktree.new(root: worktrees, repo_root: repo, base: @epic).acquire("issue.demo.a.1")
+      FileUtils.mkdir_p(File.join(first.worker_env.cwd, File.dirname(target)))
+      File.write(File.join(first.worker_env.cwd, target), "RSpec.describe Order do\nend\n")
+      first.release
+    end
+
+    it "tells the test engineer and the journal, once, that the earlier draft was not carried, and goes on" do
+      launched = nil
+      supervising { |supervisor| launched = launch(supervisor, "a", attempt: 2).tap { _1.actor.settle } }
+
+      expect(first_prompt(provider.requests.first)).to include("could not check for an earlier test_engineer draft")
+      notices = journal.records.grep(Lain::Telemetry::CapabilityDegraded)
+      expect(notices.map(&:capability)).to eq([:earlier_draft])
+      expect(git(repo, "show", "#{launched.tests.sha}:#{target}")).to eq("RSpec.describe Order do\nend")
+    end
+
+    it "says the same of a held tree that holds no draft at all, since the platform cannot look" do
+      File.delete(File.join(worktrees, Lain::Paths.new.project_hash("issue.demo.a.1"), target))
+      supervising { |supervisor| launch(supervisor, "a", attempt: 2).actor.settle }
+
+      expect(first_prompt(provider.requests.first)).to include("could not check for an earlier test_engineer draft")
+      expect(journal.records.grep(Lain::Telemetry::CapabilityDegraded).size).to eq(1)
+    end
+
+    context "when the issue's acceptance is manual, so no tests are generated and no draft is looked for" do
+      let(:script) { [text_response("plan done")] }
+
+      it "writes no record and tells the orchestrator nothing of a draft" do
+        manual = Lain::CLI::EpicDriver::Acceptance::Manual.new(commands: ["true"])
+        supervising do |supervisor|
+          issue_actor(supervisor).call("a", subject: "app/models/order.rb", acceptance: manual, attempt: 2).actor.settle
+        end
+
+        expect(journal.records).to be_empty
+        expect(first_prompt(provider.requests.first)).not_to include("could not check for an earlier")
+      end
+    end
+
+    it "notes it once however often the reader is asked" do
+      aside = Object.new.tap do |backend|
+        backend.define_singleton_method(:earlier_draft) { |*| Lain::Isolation::Worktree::Draft::UNAVAILABLE }
+      end
+      actor = described_class.new(slug: "demo", supervisor: nil, subagent: nil, tests: nil, renderer: nil, home: nil,
+                                  plan: nil, repo_root: repo, lanes: nil, aside:, journal:)
+      reader = actor.send(:draft_reader, Struct.new(:cwd).new("/held"))
+
+      2.times { reader.call(target) }
+
+      expect(journal.records.grep(Lain::Telemetry::CapabilityDegraded).size).to eq(1)
+    end
+
+    it "says nothing to either when no earlier tree is held for the lease" do
+      git(repo, "worktree", "remove", "--force", "--force", File.join(worktrees, Lain::Paths.new.project_hash("issue.demo.a.1")))
+      supervising { |supervisor| launch(supervisor, "a", attempt: 1).actor.settle }
+
+      expect(journal.records).to be_empty
+      expect(first_prompt(provider.requests.first)).not_to include("could not check for an earlier")
     end
   end
 

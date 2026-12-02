@@ -83,10 +83,11 @@ module Lain
       #   mirror no source
       # @param previous [#stop, #last_text, #answered, nil] what a previous test engineer left when it
       #   stopped, already masked by whoever read it; nil for a first attempt
+      # @param draft [#call, nil] `call(path) -> String, nil`, the bytes an earlier attempt left uncommitted at a path
       # @return [Record]
       # @raise [TestLayout::Unplaceable] before anything is spawned, when the
       #   layout has nowhere to put the subject's tests
-      def call(criteria, subject:, level:, name: nil, previous: nil)
+      def call(criteria, subject:, level:, name: nil, previous: nil, draft: nil)
         mechanical, rubric_scenarios = criteria.partition(&:mechanical)
         if mechanical.empty?
           # Raised by {#call} when EVERY scenario in the Criteria is rubric-flagged
@@ -102,7 +103,9 @@ module Lain
 
         target = @guard.layout.mapping.test_path(subject, level:, name:)
         before = digest(target)
-        result = @role_spawn.call(ROLE, :fresh, prompt(mechanical, subject, level, target) + previous_section(previous))
+        carried = carry_draft(draft, target)
+        result = @role_spawn.call(ROLE, :fresh,
+                                  prompt(mechanical, subject, level, target) + previous_section(previous, carried))
         Record.new(result:, criteria_digest: criteria.digest, rubric_scenarios:, target:, before:,
                    after: digest(target), verdict: @guard.check_file(target, declared: target))
       end
@@ -116,15 +119,57 @@ module Lain
 
       # The previous test engineer's words, labelled as its own: nobody reviewed them. The exchanges go last,
       # since they are what the cap may cut.
-      def previous_section(previous)
-        return "" if previous.nil?
+      def previous_section(previous, carried)
+        return "" if previous.nil? && carried.nil?
 
-        stop = Lain::Quotation.line(previous.stop, limit: MAX_LINE)
-        section = ["## Your previous attempt",
-                   "An earlier #{ROLE} started on these tests and stopped. How it ended: #{stop}.",
-                   *last_text(previous.last_text), "Use what it found, but check it before you rely on it.",
-                   *exchanges(previous.answered)]
+        section = ["## Your previous attempt", *(earlier_words(previous) if previous), *draft_note(carried)]
+        if previous
+          section.push("Use what it found, but check it before you rely on it.",
+                       *exchanges(previous.answered))
+        end
         "\n#{Lain::Quotation.capped(section.join("\n\n"), limit: MAX_SECTION)}\n"
+      end
+
+      def earlier_words(previous)
+        stop = Lain::Quotation.line(previous.stop, limit: MAX_LINE)
+        ["An earlier #{ROLE} started on these tests and stopped. How it ended: #{stop}.",
+         *last_text(previous.last_text)]
+      end
+
+      # Only the target is the test engineer's to write. `before` is read first, so a draft left as it was put
+      # still counts as this attempt's work; the red run judges it either way.
+      def carry_draft(draft, target)
+        bytes = draft&.call(target)
+        if bytes.equal?(Lain::Isolation::Worktree::Draft::UNAVAILABLE)
+          return Lain::Isolation::Worktree::Draft::UNAVAILABLE
+        end
+        return if bytes.nil? || !placed?(target, bytes)
+
+        target if Lain::Isolation::Worktree::Draft.write(@guard.root, target, bytes)
+      end
+
+      # A draft the layout refuses is not handed on as a starting point, `:no_source` apart, as for a new test. A
+      # check that cannot read it at all is a refusal too: it is a child's file, never the run's to die of.
+      def placed?(target, bytes)
+        verdict = @guard.check(target, bytes, declared: target)
+        !verdict.refused? || verdict.rule == :no_source
+      rescue StandardError, SystemStackError
+        false
+      end
+
+      def unavailable?(carried) = carried.equal?(Lain::Isolation::Worktree::Draft::UNAVAILABLE)
+
+      def draft_note(carried)
+        return [] if carried.nil?
+        if unavailable?(carried)
+          return ["This platform could not check for an earlier #{ROLE} draft, so none was carried."]
+        end
+
+        name = Lain::Quotation.line(carried, limit: MAX_LINE)
+        fence = "`" * (name.scan(/`+/).map(&:size).max.to_i + 1)
+        pad = " " if fence.size > 1
+        ["An earlier #{ROLE} left #{fence}#{pad}#{name}#{pad}#{fence} uncommitted. The file is in your checkout " \
+         "with the bytes it left: its own work, unreviewed, so read it before you build on it."]
       end
 
       def last_text(text)

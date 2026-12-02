@@ -55,12 +55,14 @@ module Lain
       # setting policy per rule, and a record naming the rule it refused
       # under, read the one list rather than each keeping a copy.
       REFUSING = %i[stray no_describe not_a_constant unparseable source_unparseable no_source elsewhere level
-                    ambiguous missing].freeze
+                    ambiguous missing too_deep].freeze
 
       # What a test file says about itself: the constants its top-level
       # describes name, what any other describe names instead, and every
       # level its groups and examples are tagged with.
-      Described = Data.define(:error, :subjects, :unnamed, :tags) do
+      Described = Data.define(:error, :subjects, :unnamed, :tags, :deep) do
+        def initialize(error:, subjects:, unnamed:, tags:, deep: false) = super
+
         def parsed? = error.nil?
         def described? = !subjects.empty? && unnamed.empty?
       end
@@ -116,12 +118,28 @@ module Lain
         # @return [Described]
         def read(content)
           result = Prism.parse(content)
+          return too_deep if result.errors.any? { _1.type == :nesting_too_deep }
+
           result.failure? ? unreadable(result.errors.first.message) : described_by(result.value)
+        rescue SystemStackError, TooDeep
+          too_deep
         end
 
         private
 
+        # How deep a test file may nest before it is refused unread: real ones stay under a few dozen.
+        MAX_DEPTH = 200
+        private_constant :MAX_DEPTH
+
+        class TooDeep < StandardError; end
+        private_constant :TooDeep
+
         def unreadable(error) = Described.new(error:, subjects: [], unnamed: [], tags: [])
+
+        def too_deep
+          Described.new(error: "it nests or chains deeper than #{MAX_DEPTH} levels, too deep to read", subjects: [],
+                        unnamed: [], tags: [], deep: true)
+        end
 
         def described_by(program)
           named, unnamed = describes(program).partition { |subject| constant_name(subject) }
@@ -157,9 +175,18 @@ module Lain
           calls(program).flat_map { |call| flags(call) }.select { |tag| @levels.include?(tag) }.uniq
         end
 
-        def calls(node)
-          own = node.is_a?(Prism::CallNode) && TAGGED.include?(node.name) ? [node] : []
-          own + node.compact_child_nodes.flat_map { |child| calls(child) }
+        # Walked with a stack of its own, so how deep a child nests the file cannot decide how deep Ruby's goes.
+        def calls(root)
+          found = []
+          pending = [[root, 0]]
+          until pending.empty?
+            node, depth = pending.pop
+            raise TooDeep if depth > MAX_DEPTH
+
+            found << node if node.is_a?(Prism::CallNode) && TAGGED.include?(node.name)
+            node.compact_child_nodes.reverse_each { pending << [_1, depth + 1] }
+          end
+          found
         end
 
         def flags(call)
@@ -388,6 +415,8 @@ module Lain
       end
 
       def described(path, level, spec, declared)
+        return too_deep(path, spec) if spec.deep
+
         unless spec.parsed?
           return Verdict.of(path, :refused, :unparseable, "#{path} could not be parsed: #{spec.error}")
         end
@@ -395,6 +424,10 @@ module Lain
         return mixed(path, spec.tags) if spec.tags.size > 1
 
         @placer.call(path, spec.subjects, spec.tags.first || level, declared:)
+      end
+
+      def too_deep(path, spec)
+        Verdict.of(path, :refused, :too_deep, "#{path} cannot be read: #{spec.error}")
       end
 
       def undescribed(path, spec)

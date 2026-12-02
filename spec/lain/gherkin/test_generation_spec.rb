@@ -243,9 +243,9 @@ RSpec.describe Lain::Gherkin::TestGeneration do
     let(:asked) { Data.define(:question, :answer) }
     let(:probe) { "The toolchain probe found cargo 1.100.0; clippy-driver is not yet confirmed." }
 
-    def prompted(previous)
+    def prompted(previous, draft: nil, subject: "app/models/order.rb")
       provider = mock(text_response("wrote the spec"))
-      generation(role_spawn(provider:)).call(criteria, subject: "app/models/order.rb", level: "unit", previous:)
+      generation(role_spawn(provider:)).call(criteria, subject:, level: "unit", previous:, draft:)
       prompt_of(provider)
     end
 
@@ -298,6 +298,142 @@ RSpec.describe Lain::Gherkin::TestGeneration do
 
     it "adds nothing for a first attempt" do
       expect(prompted(nil)).not_to include("## Your previous attempt")
+    end
+
+    describe "an uncommitted draft the earlier attempt left at the target" do
+      let(:draft) { "RSpec.describe Order do\n  # half done\nend\n" }
+
+      before { skip("walks through /proc/self/fd, which this platform lacks") unless File.directory?("/proc/self/fd") }
+
+      def left(bytes = draft) = ->(path) { bytes if path == target }
+
+      it "puts the file at the target with the same bytes, and names it as the earlier attempt's, unreviewed" do
+        text = section(prompted(stopped, draft: left))
+
+        expect(File.read(File.join(root, target))).to eq(draft)
+        expect(text).to include("An earlier test_engineer left `#{target}` uncommitted", "unreviewed")
+      end
+
+      it "carries a draft with no previous attempt record, and nothing without a reader" do
+        text = section(prompted(nil, draft: left))
+        expect(File.read(File.join(root, target))).to eq(draft)
+        expect(text).to include("`#{target}`", "unreviewed")
+        FileUtils.rm_f(File.join(root, target))
+
+        prompted(stopped)
+        expect(File).not_to exist(File.join(root, target))
+      end
+
+      it "asks only for the target" do
+        asked = []
+        prompted(stopped, draft: ->(path) { (asked << path) && nil })
+
+        expect(asked).to eq([target])
+      end
+
+      it "leaves out a draft the layout guard refuses" do
+        text = section(prompted(stopped, draft: left("this is not ruby (\n")))
+
+        expect(File).not_to exist(File.join(root, target))
+        expect(text).not_to include("unreviewed")
+      end
+
+      it "carries a draft for a class that does not exist yet, as a new test is written before its class" do
+        text = section(prompted(stopped, draft: left("RSpec.describe Nope do\nend\n")))
+
+        expect(File.read(File.join(root, target))).to eq("RSpec.describe Nope do\nend\n")
+        expect(text).to include("unreviewed")
+      end
+
+      # The guard is frozen, so a spy stands in front of it and passes everything else through.
+      def spying_on_check(&block)
+        Class.new(SimpleDelegator) { define_method(:check, &block) }.new(guard)
+      end
+
+      def drafted_through(watching, bytes = draft)
+        provider = mock(text_response("wrote the spec"))
+        described_class.new(renderer:, role_spawn: role_spawn(provider:), guard: watching)
+                       .call(criteria, subject: "app/models/order.rb", level: "unit", previous: stopped,
+                                       draft: left(bytes))
+        prompt_of(provider)
+      end
+
+      it "judges the draft as the declared target" do
+        seen = []
+        drafted_through(spying_on_check { |*args, **kw| (seen << kw) && guard.check(*args, **kw) })
+
+        expect(seen.first).to eq(declared: target)
+      end
+
+      it "carries nothing, and does not raise, when the guard's check raises" do
+        [SystemStackError, ArgumentError, NoMethodError].each do |error|
+          text = section(drafted_through(spying_on_check { |*| raise error }))
+
+          expect(File).not_to exist(File.join(root, target))
+          expect(text).not_to include("unreviewed")
+        end
+      end
+
+      it "carries nothing for a draft nested too deeply to read" do
+        text = section(prompted(stopped, draft: left("RSpec.describe Order do\n#{"[" * 50_000}#{"]" * 50_000}\nend\n")))
+
+        expect(File).not_to exist(File.join(root, target))
+        expect(text).not_to include("unreviewed")
+      end
+
+      it "never overwrites a file already at the target, and says nothing of a draft" do
+        write(target, "already here\n")
+        text = section(prompted(stopped, draft: left))
+
+        expect(File.read(File.join(root, target))).to eq("already here\n")
+        expect(text).not_to include("unreviewed")
+      end
+
+      it "counts a draft the child left as it was as the child's work, and the guard still judges it" do
+        provider = mock(text_response("looks right as it is"))
+        record = generation(role_spawn(provider:)).call(criteria, subject: "app/models/order.rb", level: "unit",
+                                                                  previous: stopped, draft: left)
+
+        expect([record.created?, record.generated?, record.before]).to eq([true, true, nil])
+      end
+
+      it "names a target holding backticks in a fence with more of them than it holds" do
+        name = "app/models/a``b.rb"
+        text = section(prompted(stopped, draft: ->(_path) { "RSpec.describe Nope do\nend\n" }, subject: name))
+
+        expect(text).to include("``` spec/unit/models/a``b_spec.rb ```")
+      end
+
+      it "names the target on one line, cut at a bound" do
+        name = "app/models/#{"x" * 120}/#{"y" * 120}.rb"
+        text = section(prompted(stopped, draft: ->(_path) { "RSpec.describe Nope do\nend\n" }, subject: name))
+
+        expect(text).to include("(cut at #{described_class::MAX_LINE}")
+      end
+    end
+
+    describe "a draft that could not be carried because the platform has no /proc/self/fd" do
+      let(:unavailable) { ->(_path) { Lain::Isolation::Worktree::Draft::UNAVAILABLE } }
+
+      it "tells the test engineer, in a sentence, that this platform could not check for an earlier draft" do
+        text = section(prompted(stopped, draft: unavailable))
+
+        expect(text).to include("could not check for an earlier test_engineer draft")
+        expect(File).not_to exist(File.join(root, target))
+      end
+
+      it "tells it even when no attempt record was kept" do
+        expect(section(prompted(nil,
+                                draft: unavailable))).to include("could not check for an earlier test_engineer draft")
+      end
+
+      it "carries nothing, and says nothing, when the walk itself finds nothing to open its steps through" do
+        stub_const("Lain::Isolation::Worktree::Draft::DESCRIPTORS", File.join(root, "no-such-descriptors"))
+        text = section(prompted(stopped, draft: ->(path) { "RSpec.describe Order do\nend\n" if path == target }))
+
+        expect(File).not_to exist(File.join(root, target))
+        expect(text).not_to include("unreviewed")
+      end
     end
   end
 end

@@ -1216,6 +1216,15 @@ todos), then run again.
   then relaunch: the next brief quotes the reason, names the stage and the commit ruled on, and says when the quote was cut. Only a
   ruling a person made counts (CLI, chat or editor reply, the phone). A timeout, an interrupt, the unattended asker and the
   adjudicator are never quoted. Deny twice: the newest wins, read fresh at each launch.
+- **The relaunched test_engineer starts from its draft.** Leave an uncommitted spec at the test target, then answer `relaunch`:
+  the new checkout holds that file with the same bytes, never replacing a file already there, written with the default mode
+  (0644 less the umask), and the test_engineer's prompt names it as the earlier attempt's, unreviewed. Nothing else the earlier attempt left is
+  carried. A draft that is empty, over 256 KB, not valid UTF-8, nested or chained too deeply for the layout guard (deeper than 196 levels),
+  or refused by the layout guard (except for a class that does not exist yet) is not carried. Only the newest earlier tree held
+  for the lease is looked at; a draft left only in an older attempt's tree is not carried. On a platform without /proc/self/fd
+  (macOS) an earlier draft is never carried: when tests are generated afresh the prompt says in one sentence that the platform
+  could not check for an earlier draft, and the journal gets one `CapabilityDegraded` record naming `earlier_draft`, with or
+  without a draft in the held tree. A manual-acceptance issue and a run that carries its red commit forward write neither.
 - **Unhappy path.** An issue with no earlier attempt has no summary section, and a reply that was never a ruling (the `/stop`) does
   not appear as a quote.
 - **A role child at its ceiling parks the issue.** Script the test engineer past its iteration ceiling (60) on issue `a` while `b` is ready. `b` launches at once; the chat then asks `Issue a: its test_engineer ended at its iterations ceiling ... Reply relaunch ... or stop`. Answer `relaunch`: the test engineer runs again on `a` (its prompt carries how the last one ended) and the run reads `2 landed, 0 left for you`. Answer `stop` (or anything but `relaunch`): `a` is reported with the ceiling sentence and nothing is committed on it. With no human to ask (`--non-interactive`) the question is refused at once and `a` is reported, as before. `/stop` while it waits reports `a` as stopped before an answer.
