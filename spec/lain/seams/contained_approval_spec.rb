@@ -291,7 +291,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
 
     expect(sandbox_records.first).to have_attributes(profile: :workspace)
     expect([prompt, result.content]).to all(include("without network"))
-    expect([prompt, result.content].join).not_to include("443")
+    expect([prompt, result.content].join).not_to include("TCP port")
   end
 
   it "says without network on a fetch's row under --confine reader, where no grant reaches" do
@@ -300,7 +300,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
     prompt, = answered("n\n", exec:, containment: box.containment, command: "git fetch")
 
     expect(prompt).to include("without network")
-    expect(prompt).not_to include("443")
+    expect(prompt).not_to include("TCP port")
   end
 
   describe "a project script, such as bin/rails" do
