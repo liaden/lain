@@ -55,7 +55,8 @@ module Lain
                     "To see a masked file, use read_file."
       DENIED = /^(?:[^:\n]+: )+?(?:'([^']*)'|"([^"]*)"|([^:\n]+?)): Permission denied$/
       PATH_WITHHELD = "[path withheld]"
-      WITHHELD = { path: PATH_WITHHELD, names: "[name withheld]", files: "[names withheld]" }.freeze
+      WITHHELD = { path: PATH_WITHHELD, dest: PATH_WITHHELD, names: "[name withheld]",
+                   files: "[names withheld]" }.freeze
       UNSEALABLE = "REFUSED by the sandbox, not a transient error: %<link>s is a link inside the project, so the " \
                    "file it leads to could be repointed and run later. Retrying, or running the same effect another " \
                    "way, will be refused again. Stop and tell the human to replace the link with the file, or to " \
@@ -198,6 +199,9 @@ module Lain
             masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
           end
         end
+      rescue ::Lain::Sandbox::Pinning::Refused => e
+        Displaced.journal(confinement, profile, e, @journal)
+        Displaced.capture(e, confinement.root, ceiling: @ceiling, **sinks)
       end
 
       def masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
@@ -421,21 +425,15 @@ module Lain
 
       def held(confinement, overmask)
         project = overmask.path == Confine::Profile.landing(confinement.root || overmask.path)
-        phrased(Scanning::HELD, path: project ? "the project" : printable(within(confinement.root, overmask.path)))
+        phrased(Scanning::HELD,
+                path: project ? "the project" : printable(Displaced.within(confinement.root, overmask.path)))
       end
 
       # Named from the root the model works in: a long absolute path reads as high-entropy to the output
       # detector, which would withhold the refusal instead of saying why.
       def unsealable(confinement, error, sinks)
-        link = within(error.root || confinement.root, error.link)
+        link = Displaced.within(error.root || confinement.root, error.link)
         refused_before(confinement, error, format(UNSEALABLE, link: printable(link)), sinks, on: error.link)
-      end
-
-      def within(root, path)
-        landed = root && Confine::Profile.landing(root)
-        return path unless landed && path != landed && Landing.under?(path, landed)
-
-        path.delete_prefix("#{landed.chomp(File::SEPARATOR)}#{File::SEPARATOR}")
       end
 
       def phrased(...) = Scanning.phrased(...)
@@ -451,6 +449,48 @@ module Lain
         Capture::Bounded.new(ceiling: @ceiling, **sinks)
                         .take(:stderr, "#{Shell::Pipeline::PREFIX}#{line}\n")
                         .finish(Shell::Pipeline::NOT_PERMITTED)
+      end
+
+      # A call whose mounts would land somewhere else, or cannot be read.
+      module Displaced
+        # Found as the launch is built, after the call's own record, so this is a second one.
+        #
+        # @param confinement [Confine::Request]
+        # @param profile [Confine::Profile]
+        # @param error [::Lain::Sandbox::Pinning::Refused]
+        # @param journal [#<<]
+        # @return [void]
+        def self.journal(confinement, profile, error, journal)
+          journal << Telemetry::Sandbox.new(tool_use_id: confinement.tool_use_id, profile: profile.name,
+                                            trace: profile.trace, refused: [error.subject])
+        end
+
+        # @param error [::Lain::Sandbox::Pinning::Refused]
+        # @param root [String, nil]
+        # @return [String]
+        def self.told(error, root)
+          paths = error.paths.transform_values { Utf8.escaped(within(root, _1)) }
+          Scanning.phrased(error.template, **paths, **error.words)
+        end
+
+        # @param error [::Lain::Sandbox::Pinning::Refused]
+        # @param root [String, nil]
+        # @param sinks [Hash] as {Capture::Bounded} takes them
+        # @return [Capture] for a call that spawned nothing
+        def self.capture(error, root, **sinks)
+          Capture::Bounded.new(**sinks).take(:stderr, "#{Shell::Pipeline::PREFIX}#{told(error, root)}\n")
+                          .finish(Shell::Pipeline::NOT_PERMITTED)
+        end
+
+        # @param root [String, nil]
+        # @param path [String]
+        # @return [String] the path as it is named in the root
+        def self.within(root, path)
+          landed = root && Confine::Profile.landing(root)
+          return path unless landed && Landing.under?(path.b, landed.b)
+
+          path.b.delete_prefix("#{landed.chomp(File::SEPARATOR)}#{File::SEPARATOR}".b)
+        end
       end
 
       # The project files a secrets answer let a call read, which its note names.

@@ -646,3 +646,77 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     expect([outer.child_env, outer.takes_term?(Lain::Shell::Term.of(%w[a], %w[b]))]).to eq([inner.child_env, true])
   end
 end
+
+# Nothing here starts bwrap: the inner exec only asks for the argv.
+RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
+  around { |example| Dir.mktmpdir("sandbox-check") { |dir| (@home = File.realpath(dir)) && example.run } }
+
+  let(:checkout) { File.join(@home, "dev", "app") }
+  let(:spawned) { [] }
+  let(:inner) do
+    Class.new do
+      def initialize(spawned) = @spawned = spawned
+
+      def call(command:, launch:, **)
+        @spawned << launch.call(command)
+        Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
+      end
+    end.new(spawned)
+  end
+  let(:deep) { File.join(checkout, "a", "b") }
+
+  before do
+    FileUtils.mkdir_p(deep)
+    covers = deep
+    part = Class.new do
+      include Lain::Sandbox::Part
+
+      define_method(:binds) { |_call| ["--tmpfs", covers] }
+    end.new
+    allow(Lain::Sandbox::Parts).to receive(:standard).and_return([Lain::Sandbox::Home.new(root: checkout), part])
+  end
+
+  def run(command: Lain::Shell::Term.of(%w[true]), **)
+    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
+    unit = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, journal: [], home: @home)
+    described_class.new(inner:, unit:).call(command:, cwd: checkout, env: {}, timeout: 5, **)
+  end
+
+  def swap
+    FileUtils.mv(File.join(checkout, "a"), File.join(checkout, "moved"))
+    File.symlink("moved", File.join(checkout, "a"))
+  end
+
+  it "launches what lands where it says" do
+    expect([run.exit_status, spawned.size]).to eq([0, 1])
+  end
+
+  it "judges the mounts once for a pipeline, since every stage mounts the same paths" do
+    allow(Lain::Sandbox::Pinning).to receive(:check).and_call_original
+    run(command: Lain::Shell::Term.of(%w[true], %w[true], %w[true]))
+
+    expect(Lain::Sandbox::Pinning).to have_received(:check).once
+  end
+
+  it "refuses what a command moved, as a result, spawning nothing" do
+    swap
+    sink = +""
+    capture = run(stderr_sink: sink)
+
+    expect([capture.exit_status, spawned]).to eq([Lain::Shell::Pipeline::NOT_PERMITTED, []])
+    expect(capture.stderr).to start_with("lain: REFUSED by the sandbox").and include(" a/b,", " a is a link")
+    expect(sink).to eq(capture.stderr)
+  end
+
+  it "refuses mounts it cannot read the same way" do
+    part = Class.new do
+      include Lain::Sandbox::Part
+
+      def binds(_call) = ["--made-up", "/x"]
+    end.new
+    allow(Lain::Sandbox::Parts).to receive(:standard).and_return([Lain::Sandbox::Home.new(root: checkout), part])
+
+    expect([run.exit_status, run.stderr, spawned])
+      .to match([Lain::Shell::Pipeline::NOT_PERMITTED, /\Alain: REFUSED .*--made-up/, []])
+  end
+end

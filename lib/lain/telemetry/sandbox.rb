@@ -21,8 +21,11 @@ module Lain
     # The profile a bash call ran under: `profile` is its name, `trace` whether
     # its execs were traced, and `refused` the resolved programs it was not
     # started for because the profile may not run them, the granted path a
-    # mask would have hidden, or the TMPDIR a workspace call could not make
-    # its own dir beneath. A call with a refusal ran nothing.
+    # mask would have hidden, the TMPDIR a workspace call could not make
+    # its own dir beneath, the path on the way to a mount that is not what it
+    # was, or why the call's mounts could not be read. A call with a refusal ran
+    # nothing. The last 2 are found as the launch is built, so their record is a
+    # second one, after a first that refused nothing.
     #
     # `created_sealed` names the sealed paths a workspace call found absent and
     # left existing, and `kept_tmpdir` the call's own TMPDIR when it could not be

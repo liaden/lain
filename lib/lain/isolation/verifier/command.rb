@@ -62,7 +62,7 @@ module Lain
               run(candidate, checkout, tmp, note)
             end
           end
-        rescue SystemCallError => e
+        rescue SystemCallError, Sandbox::Pinning::Refused => e
           verification(candidate, :failed, "#{@spelt} could not run: #{e.message}")
         end
 

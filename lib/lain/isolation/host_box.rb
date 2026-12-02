@@ -78,11 +78,14 @@ module Lain
       # @param writable [Array<String>] extra rw binds (a tmp dir, a result dir)
       # @return [Wrapped]
       # @raise [Error] when another mount of the home's files cannot be emptied, or the cwd cannot be compared
+      # @raise [Sandbox::Pinning::Refused] when a command could have moved what a mount is beneath, and has,
+      #   or a mount cannot be read
+      # @raise [ArgumentError] when a writable bind would cover the checkout's git locks, since it is bound after them
       def wrap(argv, cwd:, env:, writable: [])
         parts = [@toolchains, Runtime.new(@env), Sandbox::Home.new(root: cwd), GitDir.new(root: cwd),
                  Writable.new(writable), Inside.new(cwd:, env: inside(env, cwd))]
-        Wrapped.new(argv: Sandbox::Argv.for(parts, CALL, term: argv, home: @home, masks: masks(cwd),
-                                                         nested_userns: true, bwrap: @bwrap), env:)
+        Wrapped.new(argv: checked(Sandbox::Argv.for(parts, CALL, term: argv, home: @home, masks: masks(cwd),
+                                                                 nested_userns: true, bwrap: @bwrap), writable), env:)
       end
 
       # @param cwd [String] the checkout the box will run in
@@ -105,6 +108,19 @@ module Lain
       def confined? = true
 
       private
+
+      def checked(argv, writable)
+        refuse_wide(Sandbox::Pinning.of(argv), writable)
+        Sandbox::Pinning.check(argv)
+        argv
+      end
+
+      # A git dir kept in the checkout is bound over its own read-only bind on purpose, so only the caller's count.
+      def refuse_wide(pinning, writable)
+        covering = pinning.breaches.filter_map(&:buried_by)
+        wide = writable.find { |path| [path, Confine::Profile.landing(path)].intersect?(covering) }
+        raise ArgumentError, "the writable #{wide.inspect} would cover the checkout's git locks" if wide
+      end
 
       # {Sandbox::Unit}'s own text offers the human a --boundary, which nothing here takes.
       def masks(cwd)

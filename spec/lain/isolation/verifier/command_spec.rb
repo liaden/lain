@@ -103,6 +103,19 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
     expect([verification.outcome, verification.detail]).to match([:failed, /killed by a signal.*dying/m])
   end
 
+  { "moved" => Lain::Sandbox::Pinning::Moved.new(dest: "/p/a/b", path: "/p/a", found: "is a link"),
+    "unreadable" => Lain::Sandbox::Pinning::Unreadable.new("bwrap's --made-up cannot be placed") }.each do |what, error|
+    it "fails a candidate whose box was refused as #{what}, with the sentence, and runs nothing" do
+      allow(box).to receive(:wrap).and_raise(error)
+      marker = File.join(@dir, "ran")
+
+      verification = verifier(["touch", marker]).call(candidate)
+
+      expect([verification.outcome, verification.detail, File.exist?(marker)])
+        .to match([:failed, a_string_including("could not run", error.message), false])
+    end
+  end
+
   it "fails a candidate whose path is not a directory, creating nothing there" do
     missing = File.join(@dir, "gone")
 

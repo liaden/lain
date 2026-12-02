@@ -99,6 +99,93 @@ RSpec.describe Lain::Exec::Sandboxed do
       expect([inner.calls, capture.exit_status, recorded("sandbox").sole.refused]).to eq([[], 126, [planted]])
     end
 
+    describe "a workspace whose masked directory was swapped for a link" do
+      let(:writes) { Lain::Confine::Profile.new(name: :workspace, trace: false, exec_dirs: ["/usr"], write_dirs: [root], masks: [mask]) }
+      let(:profiles) { Struct.new(:profile) { def for(_request) = profile }.new(writes) }
+      let(:mask) { File.join(root, "config/master.key") }
+      let(:spawned) { [] }
+
+      before do
+        FileUtils.mkdir_p([File.join(root, "real"), File.dirname(mask)])
+        [mask, File.join(root, "real/master.key")].each { File.write(_1, "x") }
+        inner.behaviour = lambda do |launch:, command:, **|
+          spawned << launch.call(command)
+          Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
+        end
+      end
+
+      def swap
+        FileUtils.mv(File.join(root, "config"), File.join(root, "config-moved"))
+        File.symlink("real", File.join(root, "config"))
+      end
+
+      it "spawns nothing, says which path by its name in the project, and journals it as the other refusals are" do
+        swap
+        capture = run
+
+        expect(spawned).to be_empty
+        expect(capture.exit_status).to eq(Lain::Shell::Pipeline::NOT_PERMITTED)
+        expect(capture.stderr).to start_with("lain: REFUSED by the sandbox")
+          .and include(" config/master.key", " config is a link", "put back")
+        expect(capture.stderr).not_to include(root)
+        expect(capture.stderr.lines.size).to eq(1)
+        expect(recorded("sandbox").map { [_1.profile, _1.refused] })
+          .to eq([[:workspace, []], [:workspace, [File.join(root, "config")]]])
+      end
+
+      it "withholds a path that reads as a token, keeping the sentence" do
+        dir = File.join(root, "home/tara/tmp/lain/wt-T41/t41-unseal20261026-3334363-2ovwkj")
+        FileUtils.mkdir_p(dir)
+        profiles.profile = writes.with(masks: [File.join(dir, "t")])
+        capture = run
+
+        expect(capture.stderr).to include("REFUSED", "mounts over [path withheld]", "put back")
+        expect(Lain::Sensitivity::Regions.detect(capture.stderr)).to be_empty
+      end
+
+      describe "in a project whose own name is not ASCII" do
+        let(:root) { File.join(@base, "caf\u00E9") }
+
+        it "is named from the project to the model, and whole in the record" do
+          swap
+          capture = run
+
+          expect(capture.stderr).to include(" config/master.key", " config is a link")
+          expect(recorded("sandbox").last.refused).to eq([File.join(root, "config")])
+          expect(JSON.generate(recorded("sandbox").last.refused)).to include("caf\u00E9")
+        end
+      end
+
+      it "refuses a launch whose mounts cannot be read, in words, and journals why" do
+        allow(launcher).to receive(:wrap).and_raise(Lain::Sandbox::Pinning::Unreadable,
+                                                    "bwrap's --made-up cannot be placed")
+        capture = run
+
+        expect([capture.exit_status, spawned]).to eq([Lain::Shell::Pipeline::NOT_PERMITTED, []])
+        expect(capture.stderr).to start_with("lain: REFUSED by the sandbox")
+          .and include("--made-up cannot be placed", "Stop and tell the human")
+        expect(recorded("sandbox").map { [_1.profile, _1.refused] })
+          .to eq([[:workspace, []], [:workspace, ["bwrap's --made-up cannot be placed"]]])
+      end
+
+      it "runs again once it is put back" do
+        swap
+        run
+        File.delete(File.join(root, "config"))
+        FileUtils.mv(File.join(root, "config-moved"), File.join(root, "config"))
+
+        expect([run.exit_status, spawned.size]).to eq([0, 1])
+      end
+
+      it "refuses a traced call too, and records no exec of it" do
+        profiles.profile = writes.with(trace: true)
+        swap
+
+        expect([run.exit_status, spawned]).to eq([Lain::Shell::Pipeline::NOT_PERMITTED, []])
+        expect(recorded("exec_record").sole).to have_attributes(execs: [], refusals: [])
+      end
+    end
+
     describe "the tier line" do
       def tail(capture) = capture.stderr.lines.last.chomp
 

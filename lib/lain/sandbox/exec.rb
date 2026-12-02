@@ -37,6 +37,9 @@ module Lain
         current = CallContext.current
         landing = shown(cwd)
         ran(current) { @inner.call(**rest, command:, cwd: landing, env:, timeout:, launch: launch(current, landing)) }
+      rescue Pinning::Refused => e
+        ::Lain::Exec::Sandboxed::Displaced.capture(e, @unit.root, ceiling: Tool::Bounds::CEILINGS.fetch("bash"),
+                                                                  **rest.slice(:stdout_sink, :stderr_sink))
       end
 
       private
@@ -88,8 +91,13 @@ module Lain
             Shell::Term::Pipeline.new(stages: pipeline.stages.map do |stage|
               Shell::Term::Stage.new(argv: argv(current, landing, stage.argv), discards: stage.discards)
             end)
-          end)
+          end).tap { checked(_1) }
         end
+      end
+
+      # Every stage mounts the same paths, so one judgement covers the term, read from the disk at one moment.
+      def checked(term)
+        term.pipelines.flat_map(&:stages).take(1).each { Pinning.check(_1.argv) }
       end
 
       def argv(current, landing, term)

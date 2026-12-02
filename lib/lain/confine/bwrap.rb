@@ -22,6 +22,7 @@ module Lain
       STRING_BYTES = 256
       HOST_TMP = "/tmp"
       RUN = "/run"
+      BWRAP = "bwrap"
       # Holds only the mount points of what a profile grants.
       RUN_BYTES = 1024 * 1024
 
@@ -92,6 +93,7 @@ module Lain
       def wrap(term, profile, trace_fd:, bound:)
         stages = (0..).each
         view = (view_of(profile) if profile.confined?)
+        check(namespace(profile, bound.argv(0), view), profile) if view
         Shell::Term.new(pipelines: term.pipelines.map do |pipeline|
           Shell::Term::Pipeline.new(stages: pipeline.stages.map do |stage|
             index = stages.next
@@ -105,7 +107,7 @@ module Lain
       # @return [Array<String>] the bwrap argv a confined call runs under, through its closing "--"
       def namespace_argv(private_net:)
         profile = Profile.new(name: :reader, trace: false, private_net:)
-        namespace(profile, [], view_of(profile))
+        namespace(profile, [], view_of(profile)).tap { check(_1, profile) }
       end
 
       # @param env [Hash] where HOME and XDG_RUNTIME_DIR are read from
@@ -119,6 +121,16 @@ module Lain
       def hidden_roots = [*@private_mounts, @runtime_root].uniq
 
       private
+
+      # Every stage mounts the same paths, so 1 is checked. What is masked may itself be a link to something: a
+      # deployed app's credentials beside its key, or a link a scan holds for a secret in its own name or target.
+      def check(argv, profile)
+        masked = nil
+        linked = lambda do |dest|
+          Decoys::CREDENTIALS.match?(dest) || (masked ||= profile.masks.to_set(&:b)).include?(dest)
+        end
+        ::Lain::Sandbox::Pinning.check([BWRAP, *argv.drop(1)], linked:)
+      end
 
       # With no XDG_RUNTIME_DIR the parent is /tmp, shared with everything else, so only lain's folder is hidden.
       def runtime_root_of(dir) = [HOST_TMP, File::SEPARATOR].include?(File.dirname(dir)) ? dir : File.dirname(dir)
@@ -136,7 +148,7 @@ module Lain
         writes = writable(profile, landings)
         granted = [*under_tmp(profile, landings), *under_run(profile, landings), *under_home(profile, landings)]
         shown = [*granted, *writes, *@seal_binds.shown(profile.sealed, writes)]
-        View.new(hidden: hidden_mounts, runtime: runtime_mask(shown),
+        View.new(hidden: hidden_mounts, runtime: runtime_mask(shown, writes),
                  binds: granted_binds(profile, granted, writes))
       end
 
@@ -222,17 +234,21 @@ module Lain
       end
 
       # A mask made before the binds lets a grant inside it come back; one a wider bind would undo goes after them.
-      def runtime_mask(shown)
+      def runtime_mask(shown, writes)
         covered = shown.any? { Landing.under?(@runtime_root, _1) }
         return RuntimeMask.none unless covered || @private_mounts.none? { Landing.under?(@runtime_root, _1) }
-        return RuntimeMask.none unless ensure_dir(@runtime_root)
+        return RuntimeMask.none unless ensure_dir(@runtime_root, writes)
 
         RuntimeMask.new(dir: @runtime_root, late: covered)
       end
 
       # One made while the call runs would show through, so a missing one in view is made now, as lain makes it.
-      def ensure_dir(dir)
-        FileUtils.mkdir_p(dir, mode: 0o700) unless File.directory?(dir)
+      # Inside a write a command may have put a link on the way, so there it is made 1 checked directory at a time.
+      def ensure_dir(dir, writes)
+        return true if File.directory?(dir)
+
+        held = writes.select { Landing.under?(dir, _1) && File.directory?(_1) }.min_by(&:size)
+        held ? ::Lain::Sandbox::Pinning.make(dir, beneath: held) : FileUtils.mkdir_p(dir, mode: 0o700)
         true
       rescue SystemCallError
         false
