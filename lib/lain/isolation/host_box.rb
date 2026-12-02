@@ -80,12 +80,15 @@ module Lain
       # @raise [Error] when another mount of the home's files cannot be emptied, or the cwd cannot be compared
       # @raise [Sandbox::Pinning::Refused] when a command could have moved what a mount is beneath, and has,
       #   or a mount cannot be read
-      # @raise [ArgumentError] when a writable bind would cover the checkout's git locks, since it is bound after them
+      # @raise [ArgumentError] when a writable bind would cover the checkout's git locks, or lie at or under a
+      #   sealed entry, since it is bound after them and would reopen what they close
       def wrap(argv, cwd:, env:, writable: [])
-        parts = [@toolchains, Runtime.new(@env), Sandbox::Home.new(root: cwd), GitDir.new(root: cwd),
+        git = GitDir.new(root: cwd)
+        parts = [@toolchains, Runtime.new(@env), Sandbox::Home.new(root: cwd), git,
                  Writable.new(writable), Inside.new(cwd:, env: inside(env, cwd))]
         Wrapped.new(argv: checked(Sandbox::Argv.for(parts, CALL, term: argv, home: @home, masks: masks(cwd),
-                                                                 nested_userns: true, bwrap: @bwrap), writable), env:)
+                                                                 nested_userns: true, bwrap: @bwrap),
+                                  writable, git.sealed_paths), env:)
       end
 
       # @param cwd [String] the checkout the box will run in
@@ -109,17 +112,20 @@ module Lain
 
       private
 
-      def checked(argv, writable)
-        refuse_wide(Sandbox::Pinning.of(argv), writable)
+      def checked(argv, writable, sealed)
+        refuse_wide(Sandbox::Pinning.of(argv), writable, sealed)
         Sandbox::Pinning.check(argv)
         argv
       end
 
       # A git dir kept in the checkout is bound over its own read-only bind on purpose, so only the caller's count.
-      def refuse_wide(pinning, writable)
+      def refuse_wide(pinning, writable, sealed)
         covering = pinning.breaches.filter_map(&:buried_by)
         wide = writable.find { |path| [path, Confine::Profile.landing(path)].intersect?(covering) }
         raise ArgumentError, "the writable #{wide.inspect} would cover the checkout's git locks" if wide
+
+        inside = writable.find { |path| sealed.any? { Landing.under?(Confine::Profile.landing(path), _1) } }
+        raise ArgumentError, "the writable #{inside.inspect} lies in a sealed entry of the checkout's git dir" if inside
       end
 
       # {Sandbox::Unit}'s own text offers the human a --boundary, which nothing here takes.
@@ -256,14 +262,18 @@ module Lain
       # index or `.gitmodules` names, so a boxed command can neither repoint them nor rename `.git` away and put
       # a repo of its own there. Inside, hooks, config, config.worktree, commondir and modules are read-only
       # where they exist at launch, since each can name a command (a hook, `core.fsmonitor`) the human's next
-      # git run executes. A directory `.git` stays writable, because git swaps index and ref files in by rename
-      # and a read-only mount refuses that.
+      # git run executes. A git dir that is its own common dir (a directory `.git`, or a gitfile with no commondir)
+      # also holds `worktrees` read-only, since it is every sibling worktree's admin dir; the price is that a full
+      # `git gc` inside logs "cannot lock ref worktrees/<wt>/HEAD" for the siblings and still exits 0. A
+      # directory `.git` stays writable, because git swaps index and ref files in by rename and a read-only mount
+      # refuses that.
       #
       # The boundary: nothing is created on the host to cover a missing entry, because a file the box did not
       # make is one lain's own clone guard reads as tampering. So a commondir, config.worktree or modules the
       # box creates, and an entry it rewrites that git never rewrites, are writable, and a gitlink or nested
       # repo the box adds (`git update-index --cacheinfo 160000` over a repo with its own config) is too.
-      # {Audit} refuses on each at box exit: config, config.worktree, commondir, hooks, modules, gitdir, info,
+      # {Audit} refuses on each at box exit, except `worktrees` where it is held read-only and so changed only by
+      # the host: config, config.worktree, commondir, hooks, modules, gitdir, info,
       # worktrees, rebase-merge, sequencer and objects/info/alternates, by content digest, plus the objects dir
       # and HEAD being replaced. packed-refs and refs are left out, since they name objects and no command.
       class GitDir
@@ -289,6 +299,12 @@ module Lain
         # is not walked at all.
         # @return [Array<String>] every tracked path and every untracked, unignored one, relative to the root
         def files = listing("-c", "-o", "--exclude-standard")
+
+        # @return [Array<String>] the names inside the git dir {Audit} watches that only the host can change
+        def sealed = (git = git_dir) ? sealed_in(git) : []
+
+        # @return [Array<String>] {#sealed} as absolute paths
+        def sealed_paths = (git = git_dir) ? sealed_in(git).map { File.join(git, _1) } : []
 
         # @return [Array<String>]
         def binds(_call)
@@ -323,7 +339,18 @@ module Lain
           out.split("\0")
         end
 
-        def locked(dir) = LOCKED.flat_map { ro(File.join(dir, _1)) }
+        def git_dir = File.directory?(@marker) ? @marker : GitPointer.target(@marker)
+
+        # Only `worktrees`, and only a real directory: a read-only bind follows a link to its target and leaves
+        # the link itself replaceable, and the other locked names are digested by content because a hardlink
+        # to one is writable through its other name. A git dir that is its own common dir holds every sibling's
+        # admin dir, which a command boxed here has no business writing.
+        def sealed_in(dir)
+          path = File.join(dir, "worktrees")
+          File.directory?(path) && !File.symlink?(path) ? %w[worktrees] : []
+        end
+
+        def locked(dir) = (LOCKED + sealed_in(dir)).flat_map { ro(File.join(dir, _1)) }
       end
 
       # The check at box exit for what the binds cannot stop: the index must stay writable, so a box can still
@@ -353,7 +380,7 @@ module Lain
         # @param quarantine [String] where moved entries go, one dir per refusal
         # @return [Audit]
         def self.launch(root, quarantine:)
-          observer = Observer.new(root)
+          observer = Observer.new(root, sealed: GitDir.new(root:).sealed)
           structure = observer.structure
           new(root, observer:, launched: [structure, observer.listing(structure)], quarantine:)
         end
@@ -464,9 +491,13 @@ module Lain
           IGNORE_FILE = ".gitignore"
 
           # @param root [String]
-          def initialize(root)
+          # @param sealed [Array<String>] git dir entries the box holds read-only: only the host can change them
+          #   (another worktree's index is rewritten by any git run there), so blaming the box for one would
+          #   quarantine a live file it never touched
+          def initialize(root, sealed: [])
             @root = root
             @marker = File.join(root, ".git")
+            @sealed = sealed
           end
 
           # @return [Structure]
@@ -495,6 +526,7 @@ module Lain
 
           def walk(git, name, found)
             path = File.join(git, name)
+            return if @sealed.include?(name.split("/").first)
             return unless File.symlink?(path) || File.exist?(path)
 
             found[name] = digest(path)

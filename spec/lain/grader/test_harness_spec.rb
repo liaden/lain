@@ -95,12 +95,22 @@ RSpec.describe Lain::Grader::TestHarness do
 
   describe "inside a host box", :seam do
     let(:box) { Lain::Isolation::HostBox.detect }
-    let(:unboxed) { described_class.new(rspec_mini).run(worker_env_for(rspec_mini, worker_env_class)) }
+    let(:mini) { File.join(@mini_dir, "rspec_mini") }
+    let(:unboxed) { described_class.new(mini).run(worker_env_for(mini, worker_env_class)) }
 
     before { skip "bwrap cannot make a user namespace here" unless box.confined? }
 
+    # A copy, because the box binds its directory read-write and the fixture is the repo's own.
+    around do |example|
+      Dir.mktmpdir("lain-box-mini") do |dir|
+        @mini_dir = dir
+        FileUtils.cp_r(rspec_mini, dir)
+        example.run
+      end
+    end
+
     it "reads the result file the adapter wrote inside the box, and counts as an unboxed run does" do
-      boxed = described_class.new(rspec_mini, box:).run(worker_env_for(rspec_mini, worker_env_class))
+      boxed = described_class.new(mini, box:).run(worker_env_for(mini, worker_env_class))
 
       expect([boxed.passed, boxed.failed, boxed.errors]).to eq([unboxed.passed, unboxed.failed, unboxed.errors])
       expect(boxed.total).to eq(3)

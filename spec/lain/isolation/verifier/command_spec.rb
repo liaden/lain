@@ -285,17 +285,21 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
         .to match([:passed, "bytes\n", /Invalid cross-device link/, /Invalid cross-device link|EXDEV/])
     end
 
+    # A copy, because the box's audit and quarantine act on the directory it runs in: never the real checkout.
     it "passes lain's own fast spec, counting its examples" do
-      lain = File.expand_path("../../../..", __dir__)
-      counted = File.join(lain, "tmp", "verify-box-count-#{Process.pid}.out")
+      lain = File.join(@dir, "lain-copy")
+      FileUtils.mkdir_p(lain)
+      source = File.expand_path("../../../..", __dir__)
+      %w[lib spec exe Gemfile Gemfile.lock lain.gemspec .rspec .ruby-version].each do |entry|
+        FileUtils.cp_r(File.join(source, entry), File.join(lain, entry))
+      end
+      counted = File.join(lain, "verify-box-count.out")
       script = "bundle exec rspec spec/lain/canonical_spec.rb > #{counted} 2>&1"
 
       verification = verifier(["sh", "-c", script]).call(Lain::Isolation::Candidate.new(sha:, path: lain))
 
       expect([verification.outcome, File.read(counted)[/^\d+ examples?, 0 failures/]])
         .to eq([:passed, "49 examples, 0 failures"])
-    ensure
-      FileUtils.rm_f(counted)
     end
 
     def members(pgid)

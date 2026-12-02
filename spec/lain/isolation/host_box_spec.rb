@@ -240,6 +240,30 @@ RSpec.describe Lain::Isolation::HostBox do
       expect(!shared.nil? && shared < words.each_cons(3).find_index(["--bind", own, own])).to be(true)
     end
 
+    describe "a writable dir that reaches a sealed worktrees" do
+      let(:checkout) { File.join(@dir, "main").tap { system(SeedRepo::SCRUB, "git", "init", "-q", _1, exception: true) } }
+      let(:sealed) { File.join(checkout, ".git", "worktrees") }
+
+      before { FileUtils.mkdir_p(File.join(sealed, "sibling")) }
+
+      it "is refused when it is the sibling's admin dir or a dir under it, which a later bind would reopen" do
+        inside = File.join(sealed, "sibling")
+
+        results = [sealed, inside, File.join(inside, "logs")].map do |writable|
+          box.wrap(%w[true], cwd: checkout, env: {}, writable: [writable])
+        rescue ArgumentError => e
+          e.message
+        end
+
+        expect(results).to all(match(/git locks|sealed entry/))
+      end
+
+      it "is accepted when it lies elsewhere in the checkout" do
+        expect { box.wrap(%w[true], cwd: checkout, env: {}, writable: [File.join(checkout, "out")]) }
+          .not_to raise_error
+      end
+    end
+
     it "refuses loudly when the checkout's git cannot list its index" do
       checkout = File.join(@dir, "broken").tap { FileUtils.mkdir_p(File.join(_1, ".git")) }
 
@@ -459,18 +483,85 @@ RSpec.describe Lain::Isolation::HostBox do
 
       before { git("git worktree add -q #{wt}", plain) }
 
-      it "refuses a worktree's commondir the box rewrote, and quarantines it" do
-        planted = File.join(wt_dir, "commondir")
+      # The box has `.git/worktrees` read-only, so a change there was the host's, and is neither blamed nor moved.
+      it "leaves a sibling worktree's index rewritten by the host, and passes" do
+        index = File.join(wt_dir, "index")
+
+        expect(refusal(plain) { File.write(index, "rewritten by a git run on the host") }).to eq([false, ""])
+        expect(File.read(index)).to eq("rewritten by a git run on the host")
+      end
+
+      it "leaves a sibling worktree's commondir and new config.worktree where the host put them" do
+        commondir = File.join(wt_dir, "commondir")
+        planted = File.join(wt_dir, "config.worktree")
 
         expect(refusal(plain) do
-          File.write(planted, "#{@dir}/elsewhere\n")
-        end).to match([true, /commondir was rewritten/])
+          File.write(commondir, "#{@dir}/elsewhere\n")
+          File.write(planted, "[core]\n")
+        end).to eq([false, ""])
+        expect([File.exist?(commondir), File.exist?(planted)]).to eq([true, true])
+      end
+
+      it "refuses a symlinked hooks dir the box replaced with one holding a hook, and moves it out" do
+        FileUtils.mkdir_p(File.join(@dir, "myhooks"))
+        FileUtils.rm_rf(File.join(plain, ".git", "hooks"))
+        File.symlink(File.join(@dir, "myhooks"), File.join(plain, ".git", "hooks"))
+        hook = File.join(plain, ".git", "hooks", "pre-commit")
+
+        expect(refusal(plain) do
+          FileUtils.rm(File.join(plain, ".git", "hooks"))
+          FileUtils.mkdir_p(File.dirname(hook))
+          File.write(hook, "touch planted\n")
+        end).to match([true, /hooks was rewritten/])
+        expect(File.exist?(hook)).to be(false)
+      end
+
+      it "refuses a symlinked worktrees dir the box replaced with a real one, and moves it out", :aggregate_failures do
+        store = File.join(@dir, "wtstore")
+        FileUtils.mkdir_p(File.join(store, "wt"))
+        FileUtils.rm_rf(File.join(plain, ".git", "worktrees"))
+        File.symlink(store, File.join(plain, ".git", "worktrees"))
+        planted = File.join(plain, ".git", "worktrees", "wt", "config.worktree")
+
+        expect(refusal(plain) do
+          FileUtils.rm(File.join(plain, ".git", "worktrees"))
+          FileUtils.mkdir_p(File.dirname(planted))
+          File.write(planted, "[core]\n\tfsmonitor = touch planted\n")
+        end).to match([true, /worktrees was rewritten/])
         expect(File.exist?(planted)).to be(false)
       end
 
-      it "refuses a new config.worktree inside a worktrees entry that already exists" do
-        expect(refusal(plain) { File.write(File.join(wt_dir, "config.worktree"), "[core]\n") })
-          .to match([true, %r{worktrees/wt/config.worktree was created}])
+      it "refuses a config edited through a hardlink, which the read-only bind of its own name does not cover" do
+        config = File.join(plain, ".git", "config")
+        copy = File.join(plain, "config-copy")
+        File.link(config, copy)
+
+        expect(refusal(plain) { File.write(copy, "[core]\n\tfsmonitor = touch planted\n") })
+          .to match([true, /config was rewritten/])
+      end
+
+      describe "a separate git dir, where the gitfile has no commondir" do
+        let(:store) { File.join(@dir, "store") }
+        let(:separate) { File.join(@dir, "separate") }
+        let(:sibling) { File.join(@dir, "sibling") }
+        let(:sibling_dir) { File.join(store, "worktrees", "sibling") }
+
+        before do
+          git("git init -q --separate-git-dir #{store} #{separate} && cd #{separate} && echo x > f && " \
+              "git add f && git commit -qm s && git worktree add -q #{sibling}")
+        end
+
+        it "leaves a sibling's index the host rewrote, and passes" do
+          index = File.join(sibling_dir, "index")
+
+          expect(refusal(separate) { File.write(index, "rewritten by a git run on the host") }).to eq([false, ""])
+          expect(File.read(index)).to eq("rewritten by a git run on the host")
+        end
+
+        it "still refuses an info file the box wrote there" do
+          expect(refusal(separate) { File.write(File.join(store, "info", "attributes"), "* filter=x\n") })
+            .to match([true, /info/])
+        end
       end
 
       it "refuses an alternates file the box rewrote" do
@@ -485,9 +576,11 @@ RSpec.describe Lain::Isolation::HostBox do
           .to match([true, %r{info/exclude was rewritten}])
       end
 
-      it "refuses a new worktrees entry while worktrees exists" do
-        expect(refusal(plain) { FileUtils.mkdir_p(File.join(plain, ".git", "worktrees", "other")) })
-          .to match([true, %r{worktrees/other was created}])
+      it "leaves a new worktrees entry the host added while worktrees exists" do
+        other = File.join(plain, ".git", "worktrees", "other")
+
+        expect(refusal(plain) { FileUtils.mkdir_p(other) }).to eq([false, ""])
+        expect(File.directory?(other)).to be(true)
       end
 
       it "refuses a dangling symlink planted as config.worktree, and moves the link itself out" do
@@ -673,7 +766,9 @@ RSpec.describe Lain::Isolation::HostBox do
     end
 
     it "runs this checkout's ruby and cargo" do
-      repo = File.expand_path("../../..", __dir__)
+      source = File.expand_path("../../..", __dir__)
+      repo = File.join(@dir, "lain-copy").tap { FileUtils.mkdir_p(_1) }
+      %w[lib Gemfile Gemfile.lock lain.gemspec .ruby-version].each { FileUtils.cp_r(File.join(source, _1), repo) }
       results = ["bundle exec ruby -e 'require \"lain\"'", "cargo --version"].map do |command|
         out, status = run(command, cwd: repo, writable: [Dir.tmpdir])
         [command, status.success? || out]
@@ -911,6 +1006,41 @@ RSpec.describe Lain::Isolation::HostBox do
 
         expect(repoint(superproject, gitfile, "git init -q planted && echo \"gitdir: $PWD/planted/.git\" > ghost/.git"))
           .to eq([false, original])
+      end
+
+      it "keeps a plain checkout's worktrees dir read-only, so a sibling's admin files cannot be written" do
+        sibling = File.join(superproject, ".git", "worktrees", "wt")
+        git("git worktree add -q #{File.join(@dir, "wt")}", superproject)
+        head = File.read(File.join(sibling, "HEAD"))
+        out, = run("echo x > #{sibling}/HEAD; echo rc=$?; touch #{superproject}/.git/worktrees/new; echo new=$?",
+                   cwd: superproject, env: git_env)
+
+        expect([out.scan(/^(?:rc|new)=(\d+)$/).flatten.map { _1 == "0" }, File.read(File.join(sibling, "HEAD"))])
+          .to eq([[false, false], head])
+      end
+
+      it "keeps a linked worktree's own admin dir writable, though the common dir's worktrees is not" do
+        worktree = linked_worktree
+        own = File.read(File.join(worktree, ".git")).delete_prefix("gitdir: ").strip
+        out, = run("touch #{own}/probe; echo own=$?; touch #{File.dirname(own)}/probe; echo sibling=$?",
+                   cwd: worktree, env: git_env)
+
+        results = out.scan(/^(own|sibling)=(\d+)$/).to_h.transform_values { _1 == "0" }
+        expect([results, File.exist?(File.join(own, "probe"))]).to eq([{ "own" => true, "sibling" => false }, true])
+      end
+
+      it "keeps a separate git dir's worktrees read-only, so a sibling's admin files cannot be written" do
+        store = File.join(@dir, "store")
+        checkout = File.join(@dir, "separate")
+        git("git init -q --separate-git-dir #{store} #{checkout} && cd #{checkout} && echo x > f && git add f && " \
+            "git commit -qm s && git worktree add -q #{File.join(@dir, "sibling")}")
+        sibling_head = File.join(store, "worktrees", "sibling", "HEAD")
+        head = File.read(sibling_head)
+        out, = run("echo x > #{sibling_head}; echo rc=$?; touch #{store}/probe; echo own=$?",
+                   cwd: checkout, env: git_env)
+
+        expect([out.scan(/^(?:rc|own)=(\d+)$/).flatten.map { _1 == "0" }, File.read(sibling_head)])
+          .to eq([[false, true], head])
       end
 
       # Guards the reason .git is bound read-write: a read-only .git refuses git's lock-and-rename writes.
