@@ -3025,7 +3025,8 @@ RSpec.describe Lain::CLI::Up do
     # text is awaited, never timed: the budget only bounds a failure.
     def with_attached_client(&block)
       skip("tmux not found on PATH") unless tmux_present?
-      socket = "lain-spec-hud-#{Process.pid}-#{object_id}"
+      socket = "lain-spec-hud-#{Process.pid}-#{object_id}-#{(@hud_sockets ||= []).size}"
+      @hud_sockets << socket
       run = ->(*args) { Open3.capture2("tmux", "-L", socket, *args).first.strip }
       run.call("new-session", "-d", "-s", "hud", "-x", "120", "-y", "10")
       { "status-interval" => "1", "status-right-length" => "100", "status-right" => job }
@@ -3064,6 +3065,14 @@ RSpec.describe Lain::CLI::Up do
       end
 
       expect(seen.join).to include("lain · idle".b)
+    end
+
+    # A server just told to die still owns its socket for a moment, and a new-session sent
+    # to it fails silently, leaving the client attached to nothing.
+    it "gives every attached client a tmux server of its own" do
+      2.times { with_attached_client { nil } }
+
+      expect(@hud_sockets.uniq.size).to eq(2)
     end
 
     # cat passes raw bytes, so what keeps these inert is that the job's OUTPUT is never run as a
