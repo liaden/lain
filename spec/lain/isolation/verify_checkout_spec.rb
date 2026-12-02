@@ -216,6 +216,57 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
     end
   end
 
+  describe "a verify tree its candidate tampered with" do
+    # Where this process keeps its lease container, the one tree whose records lain trusts.
+    let(:paths) { Lain::Paths.new }
+
+    after { FileUtils.rm_rf(Lain::CLI::IsolationBackend.worktree_root(@repo, paths:)) }
+
+    it "is refused by the object that cut it, before its lock is claimed, and runs nothing" do
+      marker = File.join(@state, "marker")
+      sha = git("rev-parse", "HEAD")
+      stood = checkout.at(sha).path
+      planted = File.join(@state, "planted").tap { FileUtils.mkdir_p(_1) }
+      SeedRepo.git(planted, "init", "-q")
+      SeedRepo.git(planted, "fetch", "-q", @repo, sha)
+      hook = File.join(planted, ".git", "hooks", "post-checkout")
+      FileUtils.mkdir_p(File.dirname(hook))
+      File.write(hook, "#!/bin/sh\ntouch '#{marker}'\n")
+      File.chmod(0o755, hook)
+      SeedRepo.git(planted, "config", "core.fsmonitor", "touch '#{marker}'; false")
+      File.write(File.join(stood, ".git"), "gitdir: #{planted}/.git\n")
+      locked = Dir.glob(File.join(@repo, ".git", "worktrees", "*", "locked")).to_h { [_1, File.read(_1)] }
+
+      expect { checkout.at(sha) }.to raise_error(Lain::Error, /a human must look/)
+      expect([File.exist?(marker), locked.keys.to_h { [_1, File.read(_1)] }]).to eq([false, locked])
+    end
+
+    it "is reset through the repository lain registered, though the object was made before the tree" do
+      asked = []
+      recording = lambda do |*argv, **options|
+        asked << options.fetch(:environment)["GIT_DIR"] if argv.include?("checkout")
+        Lain::Shell::Out.new(*argv, **options)
+      end
+      verifying = described_class.for(repo_root: @repo, branch: "main", paths:, keep:, shell_out_factory: recording)
+      sha = git("rev-parse", "HEAD")
+      2.times { verifying.at(sha) }
+
+      expect(asked).to eq([Dir.glob(File.join(@repo, ".git", "worktrees", "*")).first])
+    end
+
+    it "is refused when its lock names another run, with that lock left as it was" do
+      sha = git("rev-parse", "HEAD")
+      stood = checkout.at(sha).path
+      SeedRepo.git(@repo, "worktree", "unlock", stood)
+      SeedRepo.git(@repo, "worktree", "lock", "--reason", "another run", stood)
+      File.write(File.join(stood, ".git"), "gitdir: /nowhere\n")
+      locked = Dir.glob(File.join(@repo, ".git", "worktrees", "*", "locked")).first
+
+      expect { checkout.at(sha) }.to raise_error(Lain::Error, /a human must look/)
+      expect(File.read(locked)).to include("another run")
+    end
+  end
+
   describe "#path" do
     it "differs per branch" do
       other = described_class.for(repo_root: @repo, branch: "epic/x", paths:, keep:)

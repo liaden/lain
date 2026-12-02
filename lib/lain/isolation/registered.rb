@@ -31,6 +31,10 @@ module Lain
       # @return [Anchorage] over this repository
       def anchorage = Worktree::Anchorage.new(repo_root: @repo_root, shell_out_factory: @shell_out_factory)
 
+      # @param path [String] a registered checkout
+      # @return [Checkout] the one lain runs its git through there
+      def checkout(path) = at(path)
+
       # Untracked files count: a file a worker wrote and never added is
       # uncommitted work too. Ignored ones do not, being regenerable by
       # definition. Anything that stops git answering -- a corrupt index, a
@@ -40,8 +44,9 @@ module Lain
       def uncommitted?(path)
         return false unless File.directory?(path)
 
-        shell = at(path).run("status", "--porcelain", "--untracked-files=all")
-        !Shell::Out.ok?(shell) || !shell.stdout.empty?
+        tree = at(path)
+        shell = tree.run(*Changes::STATUS, "--untracked-files=all")
+        !Shell::Out.ok?(shell) || Changes.any?(path, shell.stdout, tree) || submodule_work?(tree, path)
       rescue StandardError
         true
       end
@@ -94,14 +99,33 @@ module Lain
         shell = at(path).run("rev-parse", "--absolute-git-dir")
         return "" unless Shell::Out.ok?(shell)
 
-        REBASES.map { |kind| File.join(shell.stdout.strip, kind, "head-name") }
-               .select { |name| File.file?(name) }.map { |name| File.read(name).strip }.first.to_s
+        rebase_in(shell.stdout.strip)
       end
+
+      # @return [String] the commit lain can say it stands on without one, or ""
+      def recorded_head(_path) = ""
 
       # Whether lain must run no git in the checkout at all.
       def tampered?(_path) = false
 
       private
+
+      def changed?(tree, *)
+        shell = tree.run(*)
+        !Shell::Out.ok?(shell) || !shell.stdout.empty?
+      end
+
+      # {SealedGit} enters no submodule, so a gitlink staged or populated is work `status` did not judge: what it
+      # holds goes with the checkout, its git dir included.
+      def submodule_work?(tree, path)
+        changed?(tree, "diff-index", "--cached", "--raw", "--ignore-submodules=none", "HEAD") ||
+          SealedGit.gitlinks(tree.out("ls-files", "--stage", "-z")).any? { SealedGit.populated?(path, _1) }
+      end
+
+      def rebase_in(git_dir)
+        REBASES.map { |kind| File.join(git_dir, kind, "head-name") }
+               .select { |name| File.file?(name) }.map { |name| File.read(name).strip }.first.to_s
+      end
 
       def sealed?(taken, seal)
         return false unless File.binread(taken).chomp.b == seal.b

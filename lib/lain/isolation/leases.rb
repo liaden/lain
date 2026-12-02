@@ -351,7 +351,7 @@ module Lain
       def snapshot(path)
         return nil if path.nil?
 
-        commit = Gc::Snapshot.new(path, shell_out_factory: @shell_out_factory).commit
+        commit = Gc::Snapshot.new(path, git: checkout(path)).commit
         pin(path, commit)
         commit
       rescue Gc::Unanchored
@@ -382,8 +382,9 @@ module Lain
         return if snapshot.nil? || lease.origin.path.nil?
 
         git = checkout(lease.origin.path)
-        [%W[checkout --quiet --detach #{snapshot}^1], %W[read-tree -u --reset #{snapshot}], %w[reset --quiet]]
-          .each { |args| git.run!(*args, error: Unrestored) }
+        git.run!("checkout", "--quiet", "--detach", "#{snapshot}^1", error: Unrestored)
+        git.run!("read-tree", "-u", "--reset", snapshot, error: Unrestored, **git.raw)
+        git.run!("reset", "--quiet", error: Unrestored)
       end
 
       def checkout(path) = WalkedCheckout.of(path, shell_out_factory: @shell_out_factory)

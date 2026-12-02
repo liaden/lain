@@ -25,6 +25,8 @@ module Lain
         LOCKED = ".locked"
         IDENTITY = %w[user.name user.email].freeze
 
+        UNREADABLE = "a HEAD git cannot read"
+
         Done = Checkout::Done
 
         # @param repo_root [String] upstream: any checkout of the repository
@@ -67,12 +69,30 @@ module Lain
           held = lock(path, reason)
           return held unless Shell::Out.ok?(held)
 
-          made = recorded(path)
-          made = cloned(path) if Shell::Out.ok?(made)
+          made = cloned_at(path)
           return forgotten(path, made) unless Shell::Out.ok?(made)
 
+          cut_into(path, commit)
+        end
+
+        # Anything raised before the clone exists takes back only the lock and record, never a directory that was there.
+        def cloned_at(path)
+          FileUtils.rm_f(Worktree::Registration.record(path))
+          Baseline.forget(path)
+          made = recorded(path)
+          Shell::Out.ok?(made) ? cloned(path) : made
+        rescue StandardError => e
+          Done.refused("#{path} could not be cloned: #{e.message}")
+        end
+
+        def cut_into(path, commit)
           failed = cut(path, commit).find { !Shell::Out.ok?(_1) }
-          failed ? discarded(path, failed) : Done.ok
+          return discarded(path, failed) if failed
+
+          Baseline.take(path, at(path))
+          Done.ok
+        rescue StandardError => e
+          discarded(path, Done.refused("#{path} could not be cut: #{e.message}"))
         end
 
         # Refused when already locked, as `git worktree lock` refuses.
@@ -94,6 +114,7 @@ module Lain
           return Done.refused("#{to} already exists") if File.exist?(to)
 
           File.rename(from, to)
+          Baseline.move(from, to)
           [lock_file(from), Guard.record(from)].zip([lock_file(to), Guard.record(to)])
                                                .select { File.exist?(_1.first) }.each { File.rename(*_1) }
           repin(from, to)
@@ -105,10 +126,11 @@ module Lain
         # a {#claim} stop the removal, and for a clone kept for a human.
         def remove(path)
           return Done.refused("#{path} is locked") if File.exist?(lock_file(path))
-          return Done.refused(Tampered.refusal(Guard.tampered(path))) if tampered?(path)
+          return Done.refused(Tampered.refusal(found(path), path)) if tampered?(path)
 
           FileUtils.rm_rf(path)
           FileUtils.rm_f(Guard.record(path))
+          Baseline.forget(path)
           unpin(path)
           Done.ok
         end
@@ -125,7 +147,9 @@ module Lain
         end
 
         # Its own clones, judged whatever tree its root sits in.
-        def tampered?(path) = File.file?(Guard.record(path)) && Guard.tampered(path).any?
+        def tampered?(path)
+          present?(path) && File.file?(Guard.record(path)) && found(path).any?
+        end
 
         # @param path [String] a clone
         # @param clock [#call] answers now
@@ -147,9 +171,12 @@ module Lain
 
         def dirs = [@root, File.join(@root, Worktree::RETAINED)]
 
+        # A directory lain did not cut has no record, a worktree whose pointer a child replaced with a repository
+        # included: neither is lain's to open or remove.
         def clones
-          dirs.flat_map { Dir.glob(File.join(_1, "*", ".git")) }.select { File.directory?(_1) }
-              .map { File.dirname(_1) }
+          dirs.flat_map { Dir.glob(File.join(_1, ".*#{Guard::RECORD}")) }
+              .map { File.join(File.dirname(_1), File.basename(_1, Guard::RECORD).delete_prefix(".")) }
+              .select { present?(_1) && File.file?(Guard.record(_1)) }
         end
 
         def orphans
@@ -158,18 +185,32 @@ module Lain
               .reject { File.exist?(_1) }
         end
 
-        # A clone that is gone or was tampered with gets no git run in it.
+        # A clone that is gone or was tampered with gets no git run in it, and one whose HEAD git cannot read is
+        # kept for a human rather than stopping the listing of the others.
         def entry_at(path)
+          return entry(path, [], "", "") unless present?(path)
+
+          found = found(path)
+          head, branch = found.empty? ? tip(path) : ["", ""]
+          entry(path, head.nil? ? [UNREADABLE] : found, head.to_s, branch)
+        end
+
+        def present?(path) = File.exist?(path) || File.symlink?(path)
+
+        def found(path) = Guard.whole?(path) ? Guard.tampered(path) : [Guard::NO_REPOSITORY]
+
+        def entry(path, found, head, branch)
           seal = read_lock(path)
-          found = File.directory?(path) ? Guard.tampered(path) : []
-          lock = found.empty? ? LeaseLock.parse(seal) : Tampered.new(found:)
-          head, branch = found.empty? && File.directory?(path) ? tip(path) : ["", ""]
+          lock = found.empty? ? LeaseLock.parse(seal) : Tampered.new(found:, path:)
           Worktree::Registry::Entry.new(path: -path, head: -head, branch: -branch, lock:, seal: -seal.to_s)
         end
 
         def tip(path)
           tree = at(path)
-          [tree.target("HEAD").to_s, tree.symbolic_head]
+          shell = tree.run("rev-parse", "--verify", "--quiet", "HEAD")
+          return [nil, ""] unless [0, 1].include?(shell.exitstatus)
+
+          [shell.stdout.strip, tree.symbolic_head]
         end
 
         def read_lock(path)
@@ -213,10 +254,13 @@ module Lain
         # would be one a retry could check out.
         def cut(path, commit)
           tree = at(path)
-          [-> { tree.run("checkout", "--quiet", "--detach", commit) },
+          [-> { tree.run("checkout", "--quiet", "--detach", commit, pins: hooked(path)) },
            -> { tree.run("update-ref", "--no-deref", "--stdin", input: refs_deleted(tree)) },
            -> { @git.update_ref(pin(path), commit, reason: PINNED) }].lazy.map(&:call)
         end
+
+        # The clone is still only what lain cut, so upstream's post-checkout hook runs as it does for a worktree.
+        def hooked(path) = ["core.hooksPath=#{File.readlines(Guard.record(path), chomp: true)[1]}"]
 
         def refs_deleted(tree) = tree.out("for-each-ref", "--format=delete %(refname)")
 

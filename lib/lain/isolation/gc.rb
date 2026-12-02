@@ -80,8 +80,7 @@ module Lain
         repo = Repo.new(WalkedCheckout.of(repo_root, shell_out_factory:), trunk:)
         # In this order: expiring a checkout writes anchors, which the anchor
         # pass then reports on in the same run, and removing a clone drops its pin.
-        @passes = [Checkouts.new(registry:, repo:, root:, table: process_table, clock:, retain_days:,
-                                 shell_out_factory:),
+        @passes = [Checkouts.new(registry:, repo:, root:, table: process_table, clock:, retain_days:),
                    Anchors.new(repo:), Branches.new(repo:, registry:), Pins.new(repo:, clones:)]
         @journal = journal
       end
@@ -211,12 +210,11 @@ module Lain
 
         STAGED = "lain gc: the staged state of an expired worker checkout"
 
-        # A gitlink entry in `ls-files --stage`, capturing its path.
-        GITLINK = /\A160000 \h+ \d+\t(.+)\z/
-
-        def initialize(dir, shell_out_factory:)
+        # @param dir [String] the checkout
+        # @param git [Checkout] how lain runs git there
+        def initialize(dir, git:)
           @dir = dir
-          @git = WalkedCheckout.of(dir, shell_out_factory:)
+          @git = git
         end
 
         # The working state's first parent is HEAD and its second is the
@@ -229,6 +227,7 @@ module Lain
           Dir.mktmpdir("lain-gc-index") do |tmp|
             env = IDENTITY.merge("GIT_INDEX_FILE" => File.join(tmp, "index"))
             step(env, "read-tree", "HEAD")
+            refuse_nested(env)
             step(env, "add", "--all")
             refuse_nested(env)
             step(env, "commit-tree", step(env, "write-tree"), "-p", "HEAD", "-p", staged, "-m", MESSAGE)
@@ -241,13 +240,13 @@ module Lain
           step(IDENTITY, "commit-tree", step(IDENTITY, "write-tree"), "-p", "HEAD", "-m", STAGED)
         end
 
-        # A gitlink whose repository keeps a `.git` DIRECTORY of its own: its
-        # objects are nowhere this repository can reach. A registered
-        # submodule's `.git` is a file pointing into this repository, so it is
-        # not one.
+        # Asked before the add as well as after: `add` runs `git status` inside
+        # every populated submodule, under a config the worker wrote. What a
+        # nested repository holds is in a `.git` this repository cannot reach,
+        # and a submodule's git dir goes with the checkout.
         def refuse_nested(env)
-          gitlinks = step(env, "ls-files", "--stage").split("\n").filter_map { |line| line[GITLINK, 1] }
-          nested = gitlinks.select { |path| File.directory?(File.join(@dir, path, ".git")) }
+          gitlinks = SealedGit.gitlinks(step(env, "ls-files", "--stage", "-z"))
+          nested = gitlinks.select { SealedGit.populated?(@dir, _1) }.map { Utf8.legible(_1) }
           return if nested.empty?
 
           raise Unanchored, "it holds a nested repository at #{nested.join(", ")}, whose work lives in its own " \
@@ -277,25 +276,41 @@ module Lain
 
         GONE = "its checkout is gone, so its registration was dropped"
 
+        UNANCHORED = "the commit it stood on cannot be read, so nothing could be anchored"
+
         IGNORED = "; ignored files are not kept"
 
-        def initialize(registry:, repo:, root:, table:, clock:, retain_days:, shell_out_factory:)
+        def initialize(registry:, repo:, root:, table:, clock:, retain_days:)
           @registry = registry
           @repo = repo
           @roots = Project::Resolver.spellings(File.expand_path(root), File)
           @table = table
           @clock = clock
           @retain_days = retain_days
-          @shell_out_factory = shell_out_factory
         end
 
         def call
-          @registry.entries.select { |entry| inside?(entry.path) }.map { |entry| judge(entry) }
+          entries = @registry.entries
+          entries.select { |entry| inside?(entry.path) }.map { |entry| judge(entry) } + unlisted(entries)
         rescue Worktree::Registry::Unlisted => e
           [Records.kept(:worktree, @roots.first, "worktree listing failed: #{Records.flat(e.message)}")]
         end
 
         private
+
+        # A tree whose admin dir is gone, or names another tree, is one git does not list, so nothing else would
+        # tell a human it is there.
+        def unlisted(entries)
+          listed = entries.flat_map { |entry| Project::Resolver.spellings(entry.path, File) }
+          Worktree::Registration.under(@roots.first)
+                                .reject { |tree| listed.intersect?(Project::Resolver.spellings(tree.path, File)) }
+                                .select { |tree| File.exist?(tree.path) && !tree.refusal.empty? }
+                                .map { |tree| Records.kept(:worktree, tree.path, unanchorable(tree)) }
+        end
+
+        def unanchorable(tree)
+          tree.recorded_head.empty? ? "#{UNANCHORED}; #{tree.refusal}" : tree.refusal
+        end
 
         def inside?(path)
           Project::Resolver.spellings(path, File).any? do |spelling|
@@ -354,8 +369,7 @@ module Lain
         # or unreadable proves nothing, and what gc cannot judge it keeps,
         # which `retain_days` still bounds.
         def moved?(entry)
-          shell = WalkedCheckout.of(entry.path, shell_out_factory: @shell_out_factory)
-                                .run("reflog", "show", "--format=%H", "HEAD")
+          shell = @registry.checkout(entry.path).run("reflog", "show", "--format=%H", "HEAD")
           Shell::Out.ok?(shell) && shell.stdout.split("\n").any? { |commit| commit != entry.head }
         end
 
@@ -379,7 +393,7 @@ module Lain
           { "head" => (entry.head if landing.empty?), "snapshot" => (snapshot(entry.path) if dirty) }.compact
         end
 
-        def snapshot(path) = Snapshot.new(path, shell_out_factory: @shell_out_factory).commit
+        def snapshot(path) = Snapshot.new(path, git: @registry.checkout(path)).commit
 
         # Named for the checkout, the kind of work and the commit, so a rerun
         # over the same checkout names the same ref rather than a second one.

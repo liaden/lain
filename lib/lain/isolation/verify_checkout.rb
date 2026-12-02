@@ -30,7 +30,6 @@ module Lain
         @path = path
         @keep = keep
         @registry = Worktree::Registry.new(repo_root:, shell_out_factory:)
-        @tree = WalkedCheckout.of(path, shell_out_factory:)
         @process_table = process_table
       end
 
@@ -44,6 +43,9 @@ module Lain
       end
 
       private
+
+      # Asked for at each command: the tree is registered only once it is added, after this object was made.
+      def tree = @registry.checkout(@path)
 
       def standing = Dir.exist?(@path) ? entry : nil
 
@@ -65,8 +67,14 @@ module Lain
       # The first drainer's lock may name a dead process, which gc would read
       # as an abandoned tree under this one.
       def reuse(held, sha)
+        refuse_tampered
         relock(held)
         reset(sha)
+      end
+
+      def refuse_tampered
+        refusal = Worktree::Registration.at(@path)&.refusal.to_s
+        raise Error, "lain will not verify in its own worktree: #{refusal}" unless refusal.empty?
       end
 
       def relock(held)
@@ -81,8 +89,8 @@ module Lain
 
       # `-f` so a tracked file edited in the scratch tree cannot block the reset.
       def reset(sha)
-        refused!(@tree.run("checkout", "-f", "--detach", sha), "reset to #{sha}")
-        refused!(@tree.run("clean", "-ffdx", *@keep.flat_map { |kept| ["-e", kept] }), "clean its worktree")
+        refused!(tree.run("checkout", "-f", "--detach", sha), "reset to #{sha}")
+        refused!(tree.run("clean", "-ffdx", *@keep.flat_map { |kept| ["-e", kept] }), "clean its worktree")
       end
 
       def refused!(shell, what)

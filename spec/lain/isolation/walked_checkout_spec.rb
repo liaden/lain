@@ -107,6 +107,97 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
 
       expect(described_class.of(lease.origin.path)).to be_a(Lain::Isolation::Clone::Guarded)
     end
+
+    it "runs nothing a populated submodule's git dir or the clone's attributes name" do
+      marker = File.join(@base, "marker")
+      program = File.join(@base, "program.sh")
+      File.write(program, "#!/bin/sh\ntouch '#{marker}'\ncat\n")
+      File.chmod(0o755, program)
+      main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
+      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
+      SeedRepo.git(main, "branch", "-M", "main")
+      @leases = [Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")]
+      clone = @leases.first.origin.path
+      sub = File.join(clone, "sub").tap { FileUtils.mkdir_p(_1) }
+      SeedRepo.git(sub, "init", "-q")
+      identity = %w[-c user.name=a -c user.email=a@b]
+      SeedRepo.git(sub, *identity, "commit", "-q", "--allow-empty", "-m", "a")
+      tip = SeedRepo.git(sub, "rev-parse", "HEAD").stdout.strip
+      SeedRepo.git(clone, "update-index", "--add", "--cacheinfo", "160000,#{tip},sub")
+      SeedRepo.git(clone, *identity, "commit", "-q", "-m", "gitlink")
+      SeedRepo.git(sub, "config", "core.fsmonitor", program)
+      SeedRepo.git(clone, "config", "filter.planted.clean", program)
+      FileUtils.mkdir_p(File.join(clone, ".git", "info"))
+      File.write(File.join(clone, ".git", "info", "attributes"), "* filter=planted\n")
+      FileUtils.touch(File.join(clone, "README"), mtime: Time.utc(2020))
+
+      described_class.of(clone).run("status", "--porcelain")
+
+      expect(File.exist?(marker)).to be(false)
+    end
+  end
+
+  # A linked worktree shares its repository's refs, so a replace ref a child wrote reaches every checkout of it.
+  describe "what a child wrote in its lease" do
+    after { Array(@leases).each { _1.release(discard: true) } }
+
+    def replaced(dir)
+      original = SeedRepo.git(dir, "rev-parse", "HEAD:README").stdout.strip
+      File.write(File.join(@base, "swapped"), "swapped\n")
+      swapped = SeedRepo.git(dir, "hash-object", "-w", File.join(@base, "swapped")).stdout.strip
+      SeedRepo.git(dir, "replace", original, swapped)
+    end
+
+    def cut(backend_class)
+      main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
+      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
+      SeedRepo.git(main, "branch", "-M", "main")
+      base = Lain::Isolation::WorkingBranch.checked_out(repo_root: main)
+      leases = Lain::CLI::IsolationBackend.worktree_root(main, paths: Lain::Paths.new)
+      @leases = [backend_class.new(repo_root: main, root: leases, base:).acquire("lease")]
+      [main, @leases.first.origin.path]
+    end
+
+    def readme(checkout) = checkout.run("cat-file", "blob", "HEAD:README").stdout
+
+    it "reads no replace ref in a worktree lease, nor in the repository it shares" do
+      main, lease = cut(Lain::Isolation::Worktree)
+      replaced(lease)
+
+      expect([lease, main].map { readme(checkout(_1)) }).to eq(%W[seed\n seed\n])
+    end
+
+    [Lain::Isolation::Worktree, Lain::Isolation::Clone].each do |backend_class|
+      it "does not follow a link out of a #{backend_class.name.split("::").last.downcase} lease" do
+        _, lease = cut(backend_class)
+        File.symlink(root, File.join(lease, "pkg"))
+
+        expect(toplevel(File.join(lease, "pkg"))).to eq(lease)
+      end
+
+      it "reads a nested repository in a #{backend_class.name.split("::").last.downcase} lease as part of it" do
+        _, lease = cut(backend_class)
+        nested = File.join(lease, "nested").tap { FileUtils.mkdir_p(_1) }
+        SeedRepo.git(nested, "init", "-q")
+
+        expect(toplevel(nested)).to eq(lease)
+      end
+    end
+
+    it "reads no replace ref in a clone lease" do
+      _, lease = cut(Lain::Isolation::Clone)
+      replaced(lease)
+
+      expect(readme(checkout(lease))).to eq("seed\n")
+    end
+
+    it "reads no replace ref by a landing" do
+      main, lease = cut(Lain::Isolation::Worktree)
+      replaced(lease)
+      pinned = Lain::Isolation::GitIdentity.new(name: "Landing Pin", email: "pin@example.test")
+
+      expect([lease, main].map { readme(described_class.landing(_1, identity: pinned)) }).to eq(%W[seed\n seed\n])
+    end
   end
 
   describe ".landing outside a clone" do
@@ -173,7 +264,8 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
 
       shell = described_class.landing(clone, identity: unread).run("status")
 
-      expect([shell.exitstatus.zero?, shell.stderr]).to eq([false, Lain::Isolation::Clone::Tampered.refusal(["modules"])])
+      expect([shell.exitstatus.zero?, shell.stderr])
+        .to eq([false, Lain::Isolation::Clone::Tampered.refusal(["modules"], clone)])
     end
   end
 

@@ -548,7 +548,8 @@ RSpec.describe Lain::Survey::Walk do
       described_class.new(root:, sensitivity:, shell_out_factory: factory)
 
       expect(spawned.size).to eq(1)
-      expect(spawned.first.last).to eq(environment: Lain::GitEnv.scrubbed_spawn,
+      sealed = { "GIT_NO_REPLACE_OBJECTS" => "1", "GIT_GRAFT_FILE" => "/dev/null/grafts" }
+      expect(spawned.first.last).to eq(environment: Lain::GitEnv.scrubbed_spawn.merge(sealed),
                                        timeout: described_class::GIT_TIMEOUT)
       expect(spawned.first.first.first(3)).to eq(["git", "-C", root])
     end

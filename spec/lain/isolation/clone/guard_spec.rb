@@ -135,7 +135,8 @@ RSpec.describe Lain::Isolation::Clone::Guard, :seam do
                    registry.remove(clone).stderr,
                    described_class.refusal(clone)]
 
-      expect(sentences.uniq).to eq(["git dir holds worktrees; lain runs no git here, so a human must look"])
+      expect(sentences.uniq).to eq(["git dir holds worktrees; lain runs no git here, so a human must look: keep what " \
+                                    "you want from it, then run `rm -rf #{clone}`"])
     end
   end
 end

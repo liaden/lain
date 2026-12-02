@@ -164,7 +164,8 @@ RSpec.describe Lain::Forge::Promotion, :seam do
 
       expect(calls).not_to be_empty
       expect(calls.map { |call| call[:kwargs][:environment] })
-        .to all(include(Lain::GitEnv::SPAWN))
+        .to all(include(Lain::GitEnv::SPAWN.merge("GIT_NO_REPLACE_OBJECTS" => "1",
+                                                  "GIT_GRAFT_FILE" => "/dev/null/grafts")))
     end
 
     it "keeps the ssh agent for the push" do

@@ -20,6 +20,15 @@ module Lain
       # pins it off.
       FSMONITOR_OFF = ["core.fsmonitor=false"].freeze
 
+      GRAFTS = File.join(File::NULL, "grafts")
+
+      # A worktree shares its repository's refs and `info/`, so a replace ref or a grafts file a child wrote there
+      # would change what every checkout of it reads, the human's own included: a commit grafted onto a branch reads
+      # as reached, and is left unanchored. lain reads the history the commits name. A shallow file is left alone: a
+      # real shallow clone cannot be read without it, and one a child wrote only hides history, which keeps more.
+      # The grafts file is one no file can be, under a file: git warns on every read of one it can open.
+      NO_REPLACE = { "GIT_NO_REPLACE_OBJECTS" => "1", "GIT_GRAFT_FILE" => GRAFTS }.freeze
+
       # The exit of a git that died, which is how a read meeting an object a partial clone never fetched ends.
       FATAL = 128
 
@@ -27,7 +36,7 @@ module Lain
       # promisor remote in `extensions.partialclone`; newer git marks the remote itself.
       PROMISOR_KEYS = '^(extensions\.partialclone|remote\..*\.promisor)$'
       PROMISOR = /\A(?:extensions\.partialclone (?<remote>.+)|remote\.(?<remote>.+)\.promisor (?:true|yes|on|1))\z/i
-      private_constant :FATAL, :PROMISOR_KEYS, :PROMISOR
+      private_constant :GRAFTS, :NO_REPLACE, :FATAL, :PROMISOR_KEYS, :PROMISOR
 
       # What a step that is not a git command answers, read as a shell is.
       Done = Data.define(:exitstatus, :stdout, :stderr) do
@@ -42,13 +51,18 @@ module Lain
       private_constant :ANY
 
       # A lease's checkout: a clone lain cut is questioned only through the
-      # repository it pins ({Clone::Guard}), and any other is as written.
+      # repository it pins ({Clone::Guard}), a worktree lain cut only through
+      # the one it registered ({Worktree::Registration}), and any other is as
+      # written.
       #
       # @param dir [String]
       # @param shell_out_factory [#call]
       # @return [Checkout]
       def self.of(dir, shell_out_factory: Shell::Out.public_method(:new))
-        Clone::Guard.checkout(dir, shell_out_factory:)
+        registration = Worktree::Registration.enclosing(dir) unless Clone::Guard.enclosing(dir)
+        return Clone::Guard.checkout(dir, shell_out_factory:) unless registration
+
+        Worktree::Leased.new(dir, registration:, shell_out_factory:)
       end
 
       # @param dir [String] the working tree every command runs in
@@ -96,6 +110,20 @@ module Lain
       # @return [String] stdout
       # @raise [Class] `error`
       def out(*, error: Failed, **, &block) = run!(*, error:, **, &block).stdout
+
+      # {SealedGit#raw}, where this checkout is sealed.
+      # @return [Hash] {#run}'s keywords, none for a plain checkout
+      def raw = {}
+
+      # {SealedGit#converted?}, where this checkout is sealed. A plain one reads the attributes itself, so what its
+      # `status` lists is a change.
+      def converted?(_entries) = false
+
+      # {SealedGit#drivers?}, where this checkout is sealed.
+      def drivers? = false
+
+      # {SealedGit#driven}, where this checkout is sealed.
+      def driven(_names) = []
 
       def head = run("rev-parse", "HEAD")
 
@@ -189,7 +217,7 @@ module Lain
         held = run("cat-file", "-e", "#{commit}^{commit}")
         return held if Shell::Out.ok?(held)
 
-        refusal = Clone::Guard.refusal(source)
+        refusal = [Worktree::Registration.enclosing(source)&.refusal, Clone::Guard.refusal(source)].join
         return Done.refused(refusal) unless refusal.empty?
 
         run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", source, commit,
@@ -240,7 +268,7 @@ module Lain
       end
 
       def spawned(*, env: {}, timeout: nil, input: nil, pins: [])
-        options = { environment: GitEnv.scrubbed_spawn.merge(@env, env), timeout:, input: }.compact
+        options = { environment: GitEnv.scrubbed_spawn.merge(NO_REPLACE, @env, env), timeout:, input: }.compact
         shell = @shell_out_factory.call("git", "-C", @dir, *[*@pins, *pins].flat_map { |pin| ["-c", pin] }, *,
                                         **options)
         shell.run_command

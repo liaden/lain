@@ -249,8 +249,11 @@ module Lain
           return level(by) if @tree.level_with?(tip)
 
           anchor
+          from = by == "lain" ? @original : @tree.head
           conflicts = conflicting(@tree.rebase(@strategy, tip))
-          conflicts.zero? ? kept(by) : conflicted(asks:, by:, tip:, conflicts:)
+          return conflicted(asks:, by:, tip:, conflicts:) unless conflicts.zero?
+
+          kept(by).tap { |outcome| @tree.rebased(from) if outcome == :synced }
         end
 
         # A conflicted attempt is put to the worker while asks remain. Ended
@@ -340,13 +343,21 @@ module Lain
         def initialize(dir, shell_out_factory:)
           @dir = dir
           @checkout = rebase_checkout(dir, shell_out_factory)
+          # Read under the user's own config, as the cut was: a landing's reads none, so it knows neither the
+          # driver nor the line endings the user configured for every repository.
+          @read = WalkedCheckout.of(dir, shell_out_factory:)
         end
 
         def head = run!("rev-parse", "HEAD")
 
         # Untracked files count: a file the worker made and never committed
         # is its work as much as an edit is.
-        def dirty? = !run!("status", "--porcelain").empty?
+        def dirty?
+          Changes.any?(@dir, @read.out(*Changes::STATUS, error: Failed, env: EDITORLESS), @read)
+        end
+
+        # What lain's rebase wrote through a filter driver is not the worker's edit.
+        def rebased(from) = Baseline.retake(@dir, @read, from:)
 
         # Git keeps a stopped rebase's state in one of two directories of this
         # worktree's own git dir.

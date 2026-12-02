@@ -32,12 +32,24 @@ module Lain
         # @return [Symbol] `:retained` when it stays on disk, `:removed` when it went
         # @raise [Refused] when git will not remove a clean checkout
         def call(path, discard: false)
-          return retain(path) if @registry.tampered?(path) || (!discard && @registry.uncommitted?(path))
+          return keep_tampered(path) if @registry.tampered?(path)
+          return retain(path) if !discard && @registry.uncommitted?(path)
 
           reclaim(path)
         end
 
         private
+
+        # The commit a tampered tree stood on is read from the admin dir lain recorded, as data, and anchored in the
+        # repository, which holds it: a human clearing the tree would otherwise drop the last thing that names it.
+        def keep_tampered(path)
+          head = @registry.recorded_head(path)
+          entry = Registry::Entry.new(path:, head:, branch: "", lock: LeaseLock::UNLOCKED, seal: "")
+          @registry.anchorage.keep(entry, reason: ANCHORED)
+          retain(path)
+        rescue Anchorage::Unwritten
+          retain(path)
+        end
 
         def retain(path)
           @registry.unlock(path)

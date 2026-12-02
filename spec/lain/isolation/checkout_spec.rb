@@ -326,6 +326,24 @@ RSpec.describe Lain::Isolation::Checkout, :seam do
     end
   end
 
+  describe "under the pins every call takes" do
+    it "writes nothing to stderr for a command that reads commits" do
+      run_git("-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "second")
+      reads = [%w[log -1 --format=%H], %w[rev-list HEAD], %w[merge-base --is-ancestor HEAD~1 HEAD], %w[status],
+               %w[config --get-regexp ^nothing], %w[ls-files -z]]
+
+      expect(reads.map { checkout.run(*_1).stderr }).to all(eq(""))
+    end
+
+    it "writes nothing to stderr for the reads lain's secret scans judge by an empty stderr" do
+      walked = Lain::Isolation::WalkedCheckout.of(@dir)
+      promisor = walked.run("config", "--get-regexp", '^(extensions\.partialclone|remote\..*\.promisor)$')
+      listing = Lain::Confine::MaskList::Listing.listed(@dir, Lain::Shell::Out.method(:new))
+
+      expect([promisor.stderr, listing.stderr.to_s]).to eq(["", ""])
+    end
+  end
+
   describe "#run options" do
     let(:calls) { [] }
     let(:factory) do
@@ -335,7 +353,9 @@ RSpec.describe Lain::Isolation::Checkout, :seam do
       end
     end
     let(:recorded) { described_class.new("/repo", shell_out_factory: factory) }
-    let(:spawn_env) { Lain::GitEnv::SPAWN }
+    let(:spawn_env) do
+      Lain::GitEnv::SPAWN.merge("GIT_NO_REPLACE_OBJECTS" => "1", "GIT_GRAFT_FILE" => "/dev/null/grafts")
+    end
 
     it "sends only the git env when no option is given" do
       recorded.run("status")

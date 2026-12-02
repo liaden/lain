@@ -1,20 +1,26 @@
 # frozen_string_literal: true
 
+require "shellwords"
+
 module Lain
   module Isolation
     class Clone
       # A clone's lock as lain reads it once the clone was tampered with: held
       # against everything, whatever its lock file says.
-      Tampered = Data.define(:found) do
+      Tampered = Data.define(:found, :path) do
         # @param found [Array<String>] the planted names
+        # @param path [String, nil] the clone, which the way out names
         # @return [String] the sentence every refusal of a tampered clone carries
-        def self.refusal(found) = new(found:).why(nil)
+        def self.refusal(found, path = nil)
+          said = "git dir holds #{found.join(", ")}; lain runs no git here, so a human must look"
+          path ? "#{said}: keep what you want from it, then run `rm -rf #{Shellwords.escape(path)}`" : said
+        end
 
         def held?(_table) = true
 
         def abandoned?(_table) = false
 
-        def why(_table) = "git dir holds #{found.join(", ")}; lain runs no git here, so a human must look"
+        def why(_table) = self.class.refusal(found, path)
 
         def aged_from(created) = created
       end

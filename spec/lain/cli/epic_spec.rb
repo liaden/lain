@@ -1452,7 +1452,8 @@ RSpec.describe Lain::CLI::Epic do
 
       expect(rule).to eq(".gitignore:5:/.lain/")
       expect(seen).to eq([["git", "-C", root, "check-ignore", "-v", "--", "/x"],
-                          { environment: Lain::GitEnv.scrubbed_spawn }])
+                          { environment: Lain::GitEnv.scrubbed_spawn.merge("GIT_NO_REPLACE_OBJECTS" => "1",
+                                                                           "GIT_GRAFT_FILE" => "/dev/null/grafts") }])
     end
 
     it "asks git through Shell::Out when no factory is injected", :seam do
@@ -1460,7 +1461,10 @@ RSpec.describe Lain::CLI::Epic do
 
       expect(described_class.new(root).reason("/x")).to be_a(String)
       expect(Lain::Shell::Out).to have_received(:new).with("git", "-C", root, "check-ignore", "-v", "--", "/x",
-                                                           environment: Lain::GitEnv.scrubbed_spawn)
+                                                           environment: Lain::GitEnv.scrubbed_spawn.merge(
+                                                             "GIT_NO_REPLACE_OBJECTS" => "1",
+                                                             "GIT_GRAFT_FILE" => "/dev/null/grafts"
+                                                           ))
     end
 
     it "hands the source field on verbatim, so a pattern holding a colon survives" do

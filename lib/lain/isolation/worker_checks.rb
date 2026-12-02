@@ -248,7 +248,7 @@ module Lain
         end
 
         # Untracked files count: the checks would run on work the handback leaves behind.
-        def dirty? = !@git.run!("status", "--porcelain", error: Error).stdout.empty?
+        def dirty? = Changes.any?(@dir, @git.out(*Changes::STATUS, error: Error), @git)
 
         # Read per run, since a worker's fix may touch more files.
         def changed

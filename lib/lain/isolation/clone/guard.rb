@@ -25,6 +25,13 @@ module Lain
       module Guard
         TAMPERED = %w[commondir config.worktree worktrees modules].freeze
 
+        NO_REPOSITORY = "no repository of its own"
+
+        # What a clone holds, each not a link.
+        PARTS = { [] => :directory?, [".git"] => :directory?, [".git", "HEAD"] => :file?,
+                  [".git", "objects"] => :directory?, [".git", "refs"] => :directory? }.freeze
+        private_constant :PARTS
+
         # Beside the clone, named for it: its mtime is when the clone was cut,
         # its first line the object store lain cut it to read, and its second
         # the hooks dir lain set it to run.
@@ -69,14 +76,26 @@ module Lain
         # @return [Array<String>] each redirecting name present in the clone's git dir
         def self.tampered(path)
           git = File.join(path, ".git")
+          return [NO_REPOSITORY] if (File.exist?(git) || File.symlink?(git)) && !whole?(path)
+
           TAMPERED.select { |name| File.exist?(File.join(git, name)) || File.symlink?(File.join(git, name)) }
+        end
+
+        # Looked at without following a link: git would open whatever repository stands at its end.
+        #
+        # @param path [String] a clone
+        # @return [Boolean] whether a git dir of its own stands there
+        def self.whole?(path)
+          PARTS.all? { |name, kind| File.lstat(File.join(path, *name)).public_send(kind) }
+        rescue SystemCallError
+          false
         end
 
         # @param path [String]
         # @return [String] why lain runs no git there, or "" when nothing stops it
         def self.refusal(path)
           found = cut?(path) ? tampered(path) : []
-          found.empty? ? "" : Tampered.refusal(found)
+          found.empty? ? "" : Tampered.refusal(found, path)
         end
 
         # @param dir [String] any directory, a clone lain cut or one inside it included
@@ -90,24 +109,24 @@ module Lain
           Guarded.new(dir, clone:, shell_out_factory:)
         end
 
-        # A nested repository inside a clone is read as part of the clone, so its own config is never read.
+        # A nested repository inside a clone is read as part of the clone, so its own config is never read; read as
+        # written first, so a link a call made inside the clone cannot lead out of it.
         #
         # @param dir [String]
         # @return [String, nil] the nearest clone lain cut at or above `dir`
         def self.enclosing(dir)
-          expanded = Paths.resolved(dir)
-          return unless inside_container?(expanded)
-
-          Pathname(expanded).ascend.map(&:to_s).find { cut?(_1) }
+          spellings = [File.expand_path(dir), Paths.resolved(dir)].uniq.select { inside_container?(_1) }
+          spellings.filter_map { |spelled| Pathname(spelled).ascend.map(&:to_s).find { cut?(_1) } }.first
         end
 
+        # @param path [String]
+        # @return [Boolean] whether it is under lain's lease container, however that is spelled
         def self.inside_container?(path)
           base = container
           Landing.under?(path, base) || Landing.under?(path, File.realpath(base))
         rescue SystemCallError, ::Lain::Error
           false
         end
-        private_class_method :inside_container?
 
         # What a workspace profile seals in a clone lain cut, from the layout lain made rather than from git's
         # answer, which a plant in the git dir could steer.

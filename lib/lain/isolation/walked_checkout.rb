@@ -21,9 +21,9 @@ module Lain
 
       # @param dir [String]
       # @param shell_out_factory [#call]
-      # @return [Checkout] a clone lain cut keeps the pin it already has; anything else is walked
+      # @return [Checkout] a clone or worktree lain cut keeps the pin it already has; anything else is walked
       def self.of(dir, shell_out_factory: Shell::Out.public_method(:new))
-        return Checkout.of(dir, shell_out_factory:) if Clone::Guard.enclosing(dir)
+        return Checkout.of(dir, shell_out_factory:) if Clone::Guard.enclosing(dir) || registered(dir)
 
         new(dir, shell_out_factory:)
       end
@@ -35,10 +35,16 @@ module Lain
       #   identity is read; anything else is a {Landing}
       def self.landing(dir, identity:, shell_out_factory: Shell::Out.public_method(:new))
         clone = Clone::Guard.enclosing(dir)
-        return Landing.new(dir, identity:, shell_out_factory:) unless clone
+        return ClonedLanding.new(dir, clone:, identity:, shell_out_factory:) if clone
 
-        ClonedLanding.new(dir, clone:, identity:, shell_out_factory:)
+        registration = registered(dir)
+        return Landing.new(dir, identity:, shell_out_factory:) unless registration
+
+        LeasedLanding.new(dir, registration:, identity:, shell_out_factory:)
       end
+
+      def self.registered(dir) = Worktree::Registration.enclosing(dir)
+      private_class_method :registered
 
       # @return [String, nil] the nearest directory above this one holding a `.git`, as the pin names it
       def top = repository_top
@@ -98,6 +104,46 @@ module Lain
 
         def spawned(*, pins: [], **)
           super(*, pins: [*@identity.pins, *SIGNING_OFF, *pins], **)
+        end
+
+        # The clone's config names upstream's hooks by a path no call can write.
+        def hook_pins = []
+      end
+
+      # {Landing}'s config and identity pins inside a worktree lain cut. Hooks run, as they do in a landing, unless
+      # the path to them is relative or inside the tree, where a child writes them.
+      class LeasedLanding < Worktree::Leased
+        # @param dir [String]
+        # @param registration [Worktree::Registration]
+        # @param identity [#pins]
+        # @param shell_out_factory [#call]
+        def initialize(dir, registration:, identity:, shell_out_factory:)
+          super(dir, registration:, shell_out_factory:, env: LANDING_ENV)
+          @identity = identity
+          @top = registration.path
+        end
+
+        private
+
+        def spawned(*, pins: [], **)
+          super(*, pins: [*@identity.pins, *SIGNING_OFF, *pins], **)
+        end
+
+        # Off while the config is asked, which is why the pin itself is the last value answered.
+        def hook_pins
+          return @hook_pins if @hook_pins
+
+          @hook_pins = SealedGit::HOOKS_OFF
+          asked = spawned("config", "--type=path", "-z", "--get-all", "core.hooksPath")
+          return @hook_pins unless Shell::Out.ok?(asked)
+
+          @hook_pins = safe_hooks?(asked.stdout.split("\0")[...-1].last) ? [] : SealedGit::HOOKS_OFF
+        end
+
+        def safe_hooks?(path)
+          return true if path.nil?
+
+          File.absolute_path?(path) && !Lain::Landing.under?(Paths.resolved(path), Paths.resolved(@top))
         end
       end
     end

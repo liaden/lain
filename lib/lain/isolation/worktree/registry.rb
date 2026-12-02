@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "fileutils"
+
 module Lain
   module Isolation
     class Worktree
@@ -47,8 +49,13 @@ module Lain
 
         def add(path, commit, reason:)
           @repo_lock.synchronize do
-            @git.run("worktree", "add", "--lock", "--reason", reason, "--detach", path, commit)
+            # Read first: over a clone, the add makes a `worktrees` the clone's guard refuses from then on.
+            Registration.recordable!(path, common_dir)
+            made = @git.run("worktree", "add", "--lock", "--reason", reason, "--detach", path, commit)
+            Shell::Out.ok?(made) ? registered(path, made) : made
           end
+        rescue Unlisted, Registration::Unrecordable => e
+          Checkout::Done.refused(e.message)
         end
 
         # git refuses to lock a tree that is already locked, so a caller
@@ -59,14 +66,44 @@ module Lain
         # nothing to do.
         def unlock(path) = @git.run("worktree", "unlock", path)
 
-        def move(from, to) = @repo_lock.synchronize { @git.run("worktree", "move", from, to) }
+        # Recorded before it moves, so no moment leaves the moved tree without its record.
+        def move(from, to)
+          @repo_lock.synchronize do
+            record_at(to, Registration.at(from)&.admin.to_s)
+            moved = @git.run("worktree", "move", from, to)
+            Baseline.move(from, to) if Shell::Out.ok?(moved)
+            forget(Shell::Out.ok?(moved) ? from : to)
+            moved
+          end
+        end
 
         # Refuses a locked tree, which is what makes a lock that appears after
         # a {#claim} stop the removal. It also drops the registration of an
         # unlocked checkout whose directory is already gone, and only that one.
-        def remove(path) = @repo_lock.synchronize { @git.run("worktree", "remove", "--force", path) }
+        def remove(path)
+          @repo_lock.synchronize do
+            @git.run("worktree", "remove", "--force", path).tap { forget(path) unless present?(path) }
+          end
+        end
 
         def prune = @repo_lock.synchronize { @git.run("worktree", "prune") }
+
+        # @param path [String] a checkout
+        # @return [Boolean] whether a tree lain cut there no longer matches its registration
+        def tampered?(path) = !mismatch(path).empty?
+
+        # @param path [String] a tampered checkout
+        # @return [String] the commit its admin dir's HEAD names, or ""
+        def recorded_head(path)
+          held = Registration.at(path)&.recorded_head.to_s
+          held.start_with?("refs/") ? @git.target(held).to_s : held
+        rescue Checkout::Failed
+          ""
+        end
+
+        # Read from the registered admin dir when the tree is tampered, since a rebase no one can see would leave
+        # its branch looking free to delete.
+        def rebasing(path) = tampered?(path) ? rebase_in(Registration.at(path).admin) : super
 
         # @param path [String] a registered checkout
         # @param clock [#call] answers now
@@ -83,7 +120,7 @@ module Lain
         # @param path [String] a registered checkout
         # @return [String] the file holding its lock, or "" when git keeps none for it
         def lock_file(path)
-          admin = admin(path)
+          admin = Registration.at(path)&.admin || admin(path)
           admin.empty? ? "" : File.join(admin, "locked")
         end
 
@@ -95,7 +132,45 @@ module Lain
           field = fields(lines)
           locked = field["locked"]
           Entry.new(path: -field.fetch("worktree"), head: -field["HEAD"].to_s, branch: -field["branch"].to_s,
-                    lock: LeaseLock.parse(locked), seal: -locked.to_s)
+                    lock: lock_of(field.fetch("worktree"), locked), seal: -locked.to_s)
+        end
+
+        def lock_of(path, locked)
+          found = mismatch(path)
+          found.empty? ? LeaseLock.parse(locked) : Tampered.new(found:, path:)
+        end
+
+        # A tree that is gone holds nothing a child could have changed.
+        def mismatch(path)
+          present?(path) ? Registration.at(path)&.mismatch.to_s : ""
+        end
+
+        def present?(path) = File.exist?(path) || File.symlink?(path)
+
+        # Anything that stops the record takes the tree away with it, so no registration or lock outlives a refusal.
+        def registered(path, made)
+          admin = admin(path)
+          raise Errno::ENOENT, "no admin directory names #{path}" if admin.empty?
+
+          forget(path)
+          FileUtils.rm_f(Clone::Guard.record(path))
+          record_at(path, admin)
+          Baseline.take(path, at(path)) if Registration.laid_out?(path)
+          made
+        rescue StandardError => e
+          @git.run("worktree", "remove", "--force", "--force", path)
+          forget(path)
+          Checkout::Done.refused("#{path} could not be registered: #{e.message}")
+        end
+
+        # Only where a record is believed; anywhere else it would be a file nothing reads.
+        def record_at(path, admin)
+          Registration.write(path, common: common_dir, admin:) if Registration.laid_out?(path) && !admin.empty?
+        end
+
+        def forget(path)
+          FileUtils.rm_f(Registration.record(path))
+          Baseline.forget(path)
         end
 
         # A key with no value (`detached`, a bare `locked`) reads as "".

@@ -26,6 +26,8 @@ module Lain
 
       def remove(path) = owner(path).remove(path)
 
+      def checkout(path) = owner(path).checkout(path)
+
       def rebasing(path) = owner(path).rebasing(path)
 
       def cut_at(path, clock) = owner(path).cut_at(path, clock)
