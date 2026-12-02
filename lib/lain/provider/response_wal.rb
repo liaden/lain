@@ -94,7 +94,9 @@ module Lain
 
       # What a frame's bytes are, so a reader reassembles them with the parser
       # that wrote them. A header with no `wire` is corrupt to {Reader}.
-      WIRES = %w[anthropic-sse anthropic-json ollama-ndjson ollama-json].freeze
+      WIRES = %w[
+        anthropic-sse anthropic-json ollama-ndjson ollama-json llama-server-sse llama-server-json
+      ].freeze
 
       Entry = Data.define(:request_digest, :bytes, :complete, :wire) do
         def complete? = complete

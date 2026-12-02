@@ -163,6 +163,20 @@ RSpec.describe Lain::Provider::ResponseWal do
       expect(wal.frames.to_a.map(&:wire)).to eq(%w[ollama-ndjson anthropic-json])
     end
 
+    it "accepts and replays the llama-server wires" do
+      subject = wal
+      %w[llama-server-sse llama-server-json].each do |wire|
+        subject.open_frame(request_digest: wire, wire:).tap { _1.append("x") }.close(complete: true)
+      end
+
+      expect(wal.frames.to_a.map(&:wire)).to eq(%w[llama-server-sse llama-server-json])
+    end
+
+    it "refuses a llama-server wire it does not list" do
+      expect { wal.open_frame(request_digest: "d", wire: "llama-server-xml") }
+        .to raise_error(ArgumentError, /llama-server-xml/)
+    end
+
     it "refuses a wire it does not know" do
       expect do
         wal.open_frame(request_digest: "d", wire: "carrier-pigeon")

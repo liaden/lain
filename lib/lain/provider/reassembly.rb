@@ -72,11 +72,30 @@ module Lain
         def body(text) = JSON.parse(text)
       end
 
+      # Shared by the two llama-server wires; like the ollama pair, no record is written.
+      class LlamaServerBody
+        include LlamaServer::Decoding
+
+        def call(text, ceiling) = build_response(body(text), ceiling, Channel::Null::INSTANCE)
+      end
+
+      # `text/event-stream` chunks, as the llama-server transport teed them.
+      class LlamaServerStream < LlamaServerBody
+        def body(text) = LlamaServer::StreamAssembler.new.feed(text).result
+      end
+
+      # The body of a non-streaming request.
+      class LlamaServerSync < LlamaServerBody
+        def body(text) = JSON.parse(text)
+      end
+
       DECODERS = {
         "anthropic-sse" => AnthropicStream.new.freeze,
         "anthropic-json" => AnthropicSync.new.freeze,
         "ollama-ndjson" => OllamaStream.new.freeze,
-        "ollama-json" => OllamaSync.new.freeze
+        "ollama-json" => OllamaSync.new.freeze,
+        "llama-server-sse" => LlamaServerStream.new.freeze,
+        "llama-server-json" => LlamaServerSync.new.freeze
       }.freeze
 
       # @param entry [#bytes, #wire] a {ResponseWal::Entry}; Entry#bytes is

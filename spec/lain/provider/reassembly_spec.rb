@@ -131,6 +131,74 @@ RSpec.describe Lain::Provider::Reassembly do
     end
   end
 
+  describe "a llama-server frame" do
+    let(:fixtures) { Pathname(__dir__).join("../../fixtures/llama_server") }
+    let(:stream) { fixtures.join("chat_tool_stream.sse").binread }
+
+    def spool_llama(bytes, wire:, complete: true)
+      wal.open_frame(request_digest: "blake3:abc", wire:).tap { _1.append(bytes) }.close(complete:)
+    end
+
+    def assembled_body(bytes) = Lain::Provider::LlamaServer::StreamAssembler.new.feed(bytes).result
+
+    it "reassembles a streamed frame into what the folded stream decodes to, tool_use blocks included" do
+      spool_llama(stream, wire: "llama-server-sse")
+      expected = Class.new { include Lain::Provider::LlamaServer::Decoding }.new
+                      .send(:build_response, assembled_body(stream), 64, [])
+
+      response = described_class.call(frame, ceiling: 64)
+
+      expect(response.content.map { _1["type"] }).to include("tool_use")
+      expect([response.content, response.stop_reason, response.usage, response.id, response.model, response.malformed])
+        .to eq([expected.content, expected.stop_reason, expected.usage, expected.id, expected.model,
+                expected.malformed])
+    end
+
+    it "reassembles a non-streaming body" do
+      spool_llama(fixtures.join("chat_tool_sync.json").binread, wire: "llama-server-json")
+
+      response = described_class.call(frame, ceiling: 64)
+
+      expect(response.content.map { _1["type"] }).to eq(%w[tool_use])
+      expect(response.stop_reason).to eq(:tool_use)
+    end
+
+    it "gives a stream cut after whole lines mid tool call the stop_reason truncated" do
+      spool_llama(stream.lines.first(4).join, wire: "llama-server-sse", complete: false)
+
+      response = described_class.call(frame, ceiling: 64)
+
+      expect(response.stop_reason).to eq(:truncated)
+      expect(response.malformed).to eq(:unparsable_tool_arguments)
+    end
+
+    it "refuses a stream cut inside a line rather than decoding it" do
+      spool_llama(stream.lines.first(4).join + stream.lines[4][0, 40], wire: "llama-server-sse", complete: false)
+
+      expect { described_class.call(frame, ceiling: 64) }.to raise_error(JSON::ParserError)
+    end
+
+    describe "a reply that finished on length" do
+      def length_stream
+        chunk = { "choices" => [{ "index" => 0, "delta" => { "content" => "par" }, "finish_reason" => "length" }],
+                  "model" => "m", "usage" => { "completion_tokens" => 10, "prompt_tokens" => 5 } }
+        "data: #{JSON.generate(chunk)}\n\ndata: [DONE]\n\n"
+      end
+
+      it "reads a stream stopping short of the ceiling as a full window and one at the ceiling as a spent cap" do
+        spool_llama(length_stream, wire: "llama-server-sse")
+
+        expect([11, 10].map { described_class.call(frame, ceiling: _1).stop_reason }).to eq(%i[context_full max_tokens])
+      end
+
+      it "reads a non-streaming body the same way" do
+        spool_llama(fixtures.join("chat_length.json").binread, wire: "llama-server-json")
+
+        expect([9, 8].map { described_class.call(frame, ceiling: _1).stop_reason }).to eq(%i[context_full max_tokens])
+      end
+    end
+  end
+
   it "refuses a frame whose wire was never recorded, and says so" do
     entry = Lain::Provider::ResponseWal::Entry.new(request_digest: "d", bytes: "raw".b, complete: true, wire: nil)
 
