@@ -24,7 +24,9 @@ RSpec.describe Lain::LlamaRdna::Container do
 
   it "builds the researched argv exactly" do
     expect(build.run_argv).to eq(
-      ["podman", "run", "--rm", "--name", "rdnaboost", "--network=host",
+      ["podman", "run", "-d", "--pull=never", "--label", "lain=llama-rdna", "--log-driver", "k8s-file",
+       "--log-opt", "max-size=10m",
+       "--name", "rdnaboost", "--network=host",
        "--device", "/dev/kfd", "--device", "/dev/dri", "--group-add", "video",
        "-v", "#{models_dir}/blobs:/models:ro", image,
        "-m", "/models/sha256-abc", "-c", "32768", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
@@ -51,7 +53,7 @@ RSpec.describe Lain::LlamaRdna::Container do
 
   it "refuses a draft depth under the adaptive floor without the matching minimum" do
     expect { build(extra_flags: ["--spec-draft-n-max", "2"]) }
-      .to raise_error(ArgumentError, /--spec-draft-n-max.*--spec-draft-n-min-adaptive/)
+      .to raise_error(ArgumentError, /--spec-draft-n-max.*--spec-draft-n-min-adaptive.*slower than no MTP/m)
   end
 
   it "accepts a low depth that sets the adaptive minimum" do
@@ -129,11 +131,40 @@ RSpec.describe Lain::LlamaRdna::Container do
     expect { build }.to raise_error(Lain::LlamaRdna::Blob::Missing, /sha256-abc/)
   end
 
-  it "stops and addresses the server by name" do
-    container = build
+  it "stops, removes and reads logs by the container's own ID" do
+    id = "a" * 64
 
-    expect(container.stop_argv).to eq(%w[podman stop -t 5 rdnaboost])
-    expect(container.api_base).to eq("http://127.0.0.1:8099")
+    expect(build.stop_argv(id)).to eq(["podman", "stop", "-t", "5", id])
+    expect(build.remove_argv(id)).to eq(["podman", "rm", id])
+    expect(build.logs_argv(id)).to eq(["podman", "logs", "--tail", "5", id])
+    expect(build.api_base).to eq("http://127.0.0.1:8099")
+  end
+
+  it "starts detached, without a pull and without --rm, so a dead container keeps its log" do
+    argv = build.run_argv
+
+    expect(argv).to include("-d", "--pull=never")
+    expect(argv).not_to include("--rm")
+  end
+
+  it "labels the container so stop and the next start can tell it is theirs" do
+    argv = build.run_argv
+
+    expect(argv[argv.index("--label") + 1]).to eq("#{described_class::LABEL_KEY}=#{described_class::LABEL_VALUE}")
+  end
+
+  it "refuses a models dir whose mount a colon or a comma would rewrite" do
+    ["/a:b", "/a,b", "/a:ro,b"].each do |dir|
+      expect { described_class.for(model: "qwen3.8:27b", models_dir: dir) }
+        .to raise_error(ArgumentError, /colon or a comma/)
+    end
+  end
+
+  it "inspects by name or by ID, reading ID, state, image and label, and only a container" do
+    format = "{{.Id}} {{.State.Running}} {{.Image}} {{index .Config.Labels \"lain\"}}"
+
+    expect(build.inspect_argv).to eq(["podman", "container", "inspect", "--format", format, "rdnaboost"])
+    expect(build.inspect_argv("b" * 64).last).to eq("b" * 64)
   end
 
   it "has a namespace file of its own, and no Provider constant" do

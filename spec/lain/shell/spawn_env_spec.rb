@@ -22,6 +22,7 @@ module SpawnEnvScan
     "lain/bench/hot_paths.rb#history_repo" => [4, "lambda-scrubs-via-system"],
     "lain/cli/daemon_command.rb#uptime" => [1, "read-only-ps"],
     "lain/cli/herdr_link.rb#herdr" => [1, "human-step"],
+    "lain/llama_rdna/runner.rb#capture" => [1, "human-step"],
     "lain/cli/tmux_surface.rb#run" => [1, "lain-tmux-no-env"],
     "lain/cli/up.rb#run" => [1, "lain-tmux-no-env"],
     "lain/forge/gh/runner.rb#token_reader" => [1, "human-step"],

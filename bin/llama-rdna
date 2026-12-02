@@ -1,0 +1,46 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+ENV["BUNDLE_GEMFILE"] ||= File.expand_path("../Gemfile", __dir__)
+require "bundler/setup"
+require "lain"
+
+# Starts, stops and reports on the patched llama-server container beside ollama.
+# A human runs it at a shell; no lain code calls it. The work is in
+# Lain::LlamaRdna::Commands, which returns the exit status.
+module LlamaRdnaScript
+  USAGE = "usage: bin/llama-rdna start|stop|status"
+  COMMANDS = %w[start stop status].freeze
+
+  module_function
+
+  def run(argv)
+    return help if argv.include?("--help") || argv.include?("-h")
+    return misuse unless argv.length == 1 && COMMANDS.include?(argv.first)
+
+    commands.public_send(argv.first)
+  end
+
+  def help
+    $stdout.puts USAGE, "image: #{Lain::LlamaRdna::Container::IMAGE}"
+    0
+  end
+
+  def misuse
+    warn USAGE
+    2
+  end
+
+  def commands
+    models = ENV.fetch("OLLAMA_MODELS") { File.join(Dir.home, ".ollama", "models") }
+    klass = Lain::LlamaRdna::Container
+    container = klass.new(models_dir: models, blob: nil, extra_flags: [])
+    Lain::LlamaRdna::Commands.new(
+      container:, build: -> { klass.for(model: klass::SUPPORTED.first, models_dir: models) },
+      runner: Lain::LlamaRdna::Runner.new, gate: Lain::LlamaRdna::VramGate.new,
+      probe: Lain::LlamaRdna::Probe.new(api_base: container.api_base), out: $stdout, err: $stderr
+    )
+  end
+end
+
+exit LlamaRdnaScript.run(ARGV)
