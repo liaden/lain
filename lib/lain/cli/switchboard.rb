@@ -486,7 +486,7 @@ module Lain
       # wherever a call is asked, and a judge's deny is handled alike in each.
       def hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
                             masks:, display:, containment:, sandbox_grants:, sandbox_boundary:)
-        hold_sandbox_policy(sandbox_grants, sandbox_boundary)
+        hold_sandbox_policy(sandbox_grants, sandbox_boundary, sensitivity)
         @masks = masks
         @display = display
         @containment = containment
@@ -505,9 +505,9 @@ module Lain
       end
 
       # One rung for the run, so every ladder, a leased worker's included, reads the one grant store.
-      def hold_sandbox_policy(grants, boundary)
+      def hold_sandbox_policy(grants, boundary, sensitivity)
         @sandbox_boundary = boundary
-        @sandbox_policy = Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:,
+        @sandbox_policy = Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:, sensitivity:,
                                                     asking: method(:leave_asking))
       end
 

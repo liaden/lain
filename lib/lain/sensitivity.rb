@@ -84,6 +84,9 @@ module Lain
       # overrule, and an unreadable path is never waved through. An exempted
       # file is ordinary: the operator lifted its name gate on purpose.
       ORACLE_APPROVABLE = %i[none exempt out_of_scope outside_project checksums].freeze
+      # The reasons that say where a path is or what later runs it, and nothing of what it holds. Every other
+      # reason, one added later included, counts as a secret, because a miss here lets bytes out unasked.
+      NOT_SECRET = %i[none exempt checksums out_of_scope outside_project runs_later].freeze
       # Within a level, stricter first. Every pair the classifier emits has its
       # own rank, because a tie between 2 unequal verdicts would make {#|}
       # answer whichever operand came first. A secret-naming name outranks a
@@ -155,6 +158,9 @@ module Lain
 
       # Whether {Approval::Parked::SecretSurface} may apply an approve to a call this verdict gated.
       def oracle_approvable? = ORACLE_APPROVABLE.include?(reason)
+
+      # @return [Boolean] whether the path holds, or may hold, a secret, where an unreadable one is asked about
+      def secret? = !NOT_SECRET.include?(reason)
     end
 
     Anchors = Data.define(:home, :root, :base)

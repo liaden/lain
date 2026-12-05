@@ -2047,6 +2047,28 @@ RSpec.describe Lain::Sensitivity do
     end
   end
 
+  describe "a verdict that may hold a secret" do
+    def secret?(level, reason) = Lain::Sensitivity::Verdict.new(level:, reason:).secret?
+
+    it "is a path asked about by what it is, an unreadable one and a reason of the future included" do
+      reasons = %i[named credential configured protected malformed system tainted account_database lain_records]
+
+      expect(reasons.map { secret?(:gated, _1) }).to all(be(true))
+    end
+
+    it "is never an ordinary path, or one gated only by where it is or what runs it later" do
+      expect([secret?(:ordinary, :none), secret?(:ordinary, :exempt), secret?(:ordinary, :checksums),
+              secret?(:gated, :out_of_scope), secret?(:gated, :outside_project), secret?(:gated, :runs_later)])
+        .to all(be(false))
+    end
+
+    it "is every reason but the ones that say where a path is, so a new reason is asked about by default" do
+      quiet = Lain::Sensitivity::Verdict::REASONS.reject { secret?(:gated, _1) }
+
+      expect(quiet).to contain_exactly(:none, :exempt, :checksums, :out_of_scope, :outside_project, :runs_later)
+    end
+  end
+
   describe "a verdict the secret oracle may approve" do
     def approvable?(level, reason) = Lain::Sensitivity::Verdict.new(level:, reason:).oracle_approvable?
 
