@@ -22,10 +22,10 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
   end
 
   def build_connection(literals: self.literals, hold: described_class::Unsupervised, max_retries: 0,
-                       identity: described_class::Unaliased)
+                       identity: described_class::Unaliased, known: described_class::NoPaths)
     config = zero_retry_config(max_retries:)
     config.anthropic_api_key = api_key
-    config.http_middleware = [described_class.entry(literals:, journal:, hold:, identity:)]
+    config.http_middleware = [described_class.entry(literals:, journal:, hold:, identity:, known:)]
     provider = Lain::Provider::HTTP::Providers::Anthropic.new(config)
     Lain::Provider::HTTP::Connection.new(provider, config)
   end
@@ -642,6 +642,38 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
       expect(journal.grep(Lain::Telemetry::EgressRefused::Flagged)).to be_empty
     end
 
+    describe "a lease path under a state home holding a non-word segment" do
+      let(:paths) do
+        Lain::Paths.new(env: { "HOME" => "/home/alice", "XDG_STATE_HOME" => "/home/alice/MyProj/state" })
+      end
+      let(:lease) { "#{paths.state_home}/worktrees/3f9a1c7e5b20/9d41e07a6c83" }
+      let(:flags) { journal.grep(Lain::Telemetry::EgressRefused::Flagged) }
+
+      it "is flagged when the session owns no paths" do
+        build_connection(identity:).post("/v1/messages", body("cd #{lease} && ls"))
+
+        expect(flags.size).to eq(1)
+      end
+
+      it "is not flagged when the session owns it, though it is sent aliased" do
+        known = -> { Lain::Sensitivity::KnownPaths.of(paths) }
+
+        build_connection(identity:, known:).post("/v1/messages", body("cd #{lease} && ls"))
+
+        expect(sent.sole).to include("/home/<lain:user>/MyProj/state/lain/worktrees/3f9a1c7e5b20")
+        expect(flags).to be_empty
+      end
+
+      it "still flags a tail glued onto the lease root" do
+        known = -> { Lain::Sensitivity::KnownPaths.of(paths) }
+
+        build_connection(identity:, known:).post("/v1/messages",
+                                                 body("#{paths.state_home}/worktrees+Xk9mP2qR7vL4nT8wZ3bY"))
+
+        expect(flags.size).to eq(1)
+      end
+    end
+
     it "still refuses a secret that spells the account name, judged before the alias" do
       payload = body("the password is alice-#{secret}")
       guarded = build_connection(identity:, literals: source_of(["alice-#{secret}"]))
@@ -685,7 +717,8 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
     entry = described_class.entry(literals:, journal:)
 
     expect(entry).to eq([described_class, { literals:, journal:, hold: described_class::Unsupervised,
-                                            identity: described_class::Unaliased }])
+                                            identity: described_class::Unaliased,
+                                            known: described_class::NoPaths }])
     expect(entry).to be_frozen
   end
 end

@@ -11,7 +11,7 @@ require "tmpdir"
 # ledger from a freshly constructed second one, which is exactly the mistake
 # this file exists to catch.
 class ToolGuardSpecBoard
-  attr_reader :ledger, :approvals, :sensitivity, :test_layout, :policy, :policy_for
+  attr_reader :ledger, :approvals, :sensitivity, :test_layout, :policy, :policy_for, :paths
 
   # `sensitivity` is a REAL {Lain::Sensitivity::Policy} over a REAL classifier
   # for this file's own reason, one slot over: the claim is that the listing
@@ -23,7 +23,8 @@ class ToolGuardSpecBoard
   # it was asked in, so an example can see WHO a call was asked for. A worker is
   # judged by that same policy unless `policy_for` answers another.
   def initialize(approvals: nil, sensitivity: nil, test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
-                 policy: ToolGuardSpecPolicy.new, policy_for: nil)
+                 policy: ToolGuardSpecPolicy.new, policy_for: nil, paths: Lain::Paths.new)
+    @paths = paths
     @ledger = Lain::Sensitivity::Ledger.new
     @approvals = approvals
     @test_layout = test_layout
@@ -37,7 +38,7 @@ class ToolGuardSpecBoard
   # The one value a real {Lain::CLI::Switchboard} holds, over these same slots.
   def guard_inputs
     @guard_inputs ||= Lain::CLI::ToolGuard::Inputs.new(ledger:, approvals:, sensitivity:, test_layout:, policy:,
-                                                       policy_for:, denial: "the spec board refuses %<name>s",
+                                                       policy_for:, denial: "the spec board refuses %<name>s", paths:,
                                                        bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
   end
 end
@@ -255,6 +256,25 @@ RSpec.describe Lain::CLI::ToolGuard do
         expect(content).to include("2:DB_PASSWORD=<redacted:1>")
         expect(content).not_to include(password)
       end
+    end
+
+    it "shows a bash result's lease path under a state home holding a non-word segment", :seam do
+      paths = Lain::Paths.new(env: { "HOME" => "/home/alice", "XDG_STATE_HOME" => "/home/alice/MyProj/state",
+                                     "XDG_RUNTIME_DIR" => "/run/user/1000" })
+      lease = "#{paths.state_home}/worktrees/3f9a1c7e5b20/9d41e07a6c83"
+      human = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "y", authority: :human)
+      board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(ruling: human), paths:)
+      session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {}))
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "pwd" })
+
+      content = Sync do
+        described_class.stack(chronicle,
+                              board).call({ effect:, tool: Lain::Tools::Bash.new, context: session }) do |env|
+          env.merge(result: Lain::Tool::Result.ok("cd #{lease} && ls\n"))
+        end.fetch(:result).content
+      end
+
+      expect(content).to eq("cd #{lease} && ls\n")
     end
 
     describe "a grep through the main agent's stack" do

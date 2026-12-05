@@ -624,9 +624,9 @@ RSpec.describe Lain::CLI::Backend do
                                                   summary: "claude-haiku-5-5 crosses its tier", digest: "blake3:00")
     end
 
-    def board_over(secrets, approvals)
+    def board_over(secrets, approvals, paths: Lain::Paths.new)
       Struct.new(:guard_inputs, :approvals, :ledger, :sensitivity, :model_switch)
-            .new(Struct.new(:secrets).new(secrets), approvals, ledger, Lain::Sensitivity::Policy::Null.instance,
+            .new(Struct.new(:secrets, :paths).new(secrets, paths), approvals, ledger, Lain::Sensitivity::Policy::Null.instance,
                  Lain::Context::ModelSwitch.new("m", journal: instance_double(Lain::Journal, record: nil)))
     end
 
@@ -673,6 +673,18 @@ RSpec.describe Lain::CLI::Backend do
       backend.egress_hold.for(:agent).call(summary)
       expect(backend.price_tier_hold.decide(crossing)).to eq(:approve)
       expect(queue.asked.map(&:kind)).to eq(%w[egress price_tier])
+    end
+
+    it "binds the egress guard to the paths the board's chat owns" do
+      backend = backend_for(provider: "ollama")
+      paths = Lain::Paths.new(env: { "HOME" => "/home/alice", "XDG_STATE_HOME" => "/home/alice/MyProj/state" })
+
+      backend.attach(board_over(secrets, queue, paths:), channel)
+
+      root = "/home/alice/MyProj/state/lain/worktrees"
+      blanked = backend.egress_literals.known.blank("#{root}/3f9a1c7e5b20".b)
+
+      expect(blanked).to eq("#{" " * root.size}/3f9a1c7e5b20")
     end
 
     it "shows a price-tier notice on the channel it was attached with" do
@@ -2896,10 +2908,11 @@ RSpec.describe Lain::CLI::Backend do
       def switched(backend, to)
         switch = Lain::Context::ModelSwitch.new(backend.model, journal: instance_double(Lain::Journal, record: nil))
         egress = Lain::Sensitivity::Secrets::Egress.new(refused: [], flagged: [])
-        backend.attach(Struct.new(:guard_inputs, :approvals, :ledger, :sensitivity, :model_switch)
-                             .new(Struct.new(:secrets).new(Class.new { define_method(:egress) { |**| egress } }.new),
-                                  nil, Lain::Sensitivity::Ledger.new, Lain::Sensitivity::Policy::Null.instance, switch),
-                       [])
+        secrets = Class.new { define_method(:egress) { |**| egress } }.new
+        board = Struct.new(:guard_inputs, :approvals, :ledger, :sensitivity, :model_switch)
+                      .new(Struct.new(:secrets, :paths).new(secrets, Lain::Paths.new), nil,
+                           Lain::Sensitivity::Ledger.new, Lain::Sensitivity::Policy::Null.instance, switch)
+        backend.attach(board, [])
         switch.switch(to, surface: :spec)
       end
 

@@ -263,12 +263,14 @@ module Lain
         #   shape and every other pattern still find it
         # @param hinted [Boolean] true when the content is a value a hinting name
         #   holds whole, so no token in it is excused for its digest shape
+        # @param known [KnownPaths] directories lain owns, stepped over before the scan reads the text
         # @return [Array<Region>] frozen, ascending by offset, no two overlapping
-        def detect(content, checksums: false, hinted: false)
+        def detect(content, checksums: false, hinted: false, known: KnownPaths::NONE)
           bytes = content.b
-          view = View.of(bytes)
+          scanned = known.blank(bytes)
+          view = View.of(scanned)
           found = mapped(view, scan(view.text, checksums, hinted))
-          found += scan(bytes, checksums, hinted) if view.utf16?
+          found += scan(scanned, checksums, hinted) if view.utf16?
 
           # `:rank` makes the sort key TOTAL. No output depends on it -- equal
           # starts always overlap, so they merge, and `coalesced` picks the name

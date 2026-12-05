@@ -25,6 +25,27 @@ RSpec.describe Lain::CLI::Backend::EgressLiterals do
     expect(holder.egress.refused).to eq(%w[first-value-x second-value-y])
   end
 
+  describe "the paths the session owns" do
+    let(:known) { Lain::Sensitivity::KnownPaths.new(["/home/alice/MyProj/state/lain/worktrees"]) }
+
+    it "answers none before it is bound" do
+      expect(holder.known).to be(Lain::Sensitivity::KnownPaths::NONE)
+    end
+
+    it "answers the paths it was bound with" do
+      holder.bind(source_of, ledger:, known:)
+
+      expect(holder.known).to be(known)
+    end
+
+    it "hands a guard built before the bind the paths bound after" do
+      reader = holder.guard([]).last.fetch(:known)
+      holder.bind(source_of, ledger:, known:)
+
+      expect(reader.call).to be(known)
+    end
+  end
+
   it "binds once" do
     source = source_of("first-value-x")
     holder.bind(source, ledger:)

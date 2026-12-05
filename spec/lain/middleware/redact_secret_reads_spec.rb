@@ -1915,6 +1915,72 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(result.content).not_to include(token)
     end
 
+    context "when a lease sits under a state home whose path holds a non-word segment" do
+      subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:, identity:, known_paths:) }
+
+      let(:paths) do
+        Lain::Paths.new(env: { "HOME" => "/home/alice", "XDG_STATE_HOME" => "/home/alice/MyProj/state",
+                               "XDG_RUNTIME_DIR" => "/run/user/1000" })
+      end
+      let(:known_paths) { Lain::Sensitivity::KnownPaths.of(paths) }
+      let(:root) { "/home/alice/MyProj/state/lain/worktrees" }
+      let(:lease) { "#{root}/3f9a1c7e5b20/9d41e07a6c83" }
+      let(:aws) { "AKIAIOSFODNN7EXAMPLE" }
+      let(:tail) { "Xk9mP2qR7vL4nT8wZ3bY" }
+
+      def printing(text) = bash(tool: ->(_input, _invocation) { Lain::Tool::Result.ok(text) }).content
+
+      it "masks the lease path when the session knows no paths" do
+        plain = described_class.new(ledger:, queue:, journal:, secrets:, identity:)
+        call = Lain::Effect::ToolCall.new(tool_use_id: "tu_bash", name: "bash", input: { "command" => "pwd" })
+        out = Sync do
+          Lain::Middleware::Stack.new([plain]).call({ effect: call, context: session }) do |inner|
+            inner.merge(result: Lain::Tool::Result.ok("cd #{lease} && ls\n"))
+          end
+        end
+
+        expect(out.fetch(:result).content).to include("<redacted:")
+      end
+
+      it "shows the lease path the session owns" do
+        expect(printing("cd #{lease} && ls\n")).to eq("cd #{lease} && ls\n")
+      end
+
+      # Each tail is 20 characters, under the entropy arm's 24, so it is shown alone and masked
+      # only as part of the run that the known path would otherwise have cut away.
+      it "masks a tail glued straight onto the lease root" do
+        expect(printing("#{root}#{tail}\n")).to include("<redacted:")
+      end
+
+      it "masks a tail joined to the lease root by a plus, since base64 holds one" do
+        expect(printing("#{root}+#{tail}\n")).to include("<redacted:")
+      end
+
+      it "masks a lease root that another word runs into from before" do
+        expect(printing("other#{root}/#{tail}\n")).to include("<redacted:")
+      end
+
+      it "still masks a secret on the same line after the lease path" do
+        expect(printing("#{lease} #{aws}\n")).not_to include(aws)
+      end
+
+      it "still masks a path that differs from a known one by a character" do
+        expect(printing("cd #{lease.sub("worktrees", "worktreez")} && ls\n")).to include("<redacted:")
+      end
+
+      it "still masks a known path's hex ids under another prefix" do
+        shown = printing("cd /home/alice/MyProj2/state/lain/worktrees/3f9a1c7e5b20/9d41e07a6c83 && ls\n")
+
+        expect(shown).to include("<redacted:")
+      end
+
+      it "shows a researcher's kept checkout under the same state home" do
+        kept = "#{paths.state_home}/research/3f9a1c7e5b20/worktrees/9d41e07a6c83"
+
+        expect(printing("cd #{kept} && ls\n")).to eq("cd #{kept} && ls\n")
+      end
+    end
+
     context "with an identity" do
       subject(:middleware) { described_class.new(ledger:, queue:, journal:, secrets:, identity:) }
 

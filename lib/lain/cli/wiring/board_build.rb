@@ -100,7 +100,7 @@ module Lain
                           test_layout: test_layout(project:, paths:, file_facts: sensitivity.file_facts),
                           approval_timeout: Config.approval_timeout(root: project.root, paths:),
                           silence: Lain::Approval::Silence.from(config), judge:, display:, arms:,
-                          request:, containment:, fresh:, sandbox_grants:, sandbox_boundary:,
+                          request:, containment:, fresh:, sandbox_grants:, sandbox_boundary:, paths:,
                           secrets: secrets(project:, sensitivity:, child_env:, journal: chronicle.record_journal,
                                            paths:),
                           denied_tools: config.approval.deny_tools, stops:, masks:, memo: judge_memo(config))

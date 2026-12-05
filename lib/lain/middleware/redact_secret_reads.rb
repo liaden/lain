@@ -192,9 +192,11 @@ module Lain
       # @param file_facts [FileFacts::Live, FileFacts::Recorded] what tells a searched directory from a
       #   file, from {Sensitivity::Policy#file_facts}
       # @param identity [Sensitivity::Secrets::Identity] whose account name is aliased inside a command's output
+      # @param known_paths [Sensitivity::KnownPaths] the directories lain owns, which a command's output may name
       # @raise [ArgumentError] on a nil ledger or queue
       def initialize(ledger:, queue:, identity:, journal: Channel::Null.instance, related: Unrelated,
-                     secrets: ::Lain::Sensitivity::Secrets::Source::DEFAULT, file_facts: FileFacts::LIVE)
+                     secrets: ::Lain::Sensitivity::Secrets::Source::DEFAULT, file_facts: FileFacts::LIVE,
+                     known_paths: ::Lain::Sensitivity::KnownPaths::NONE)
         # A missing KEYWORD is Ruby's error; a nil VALUE is not, and nil is
         # exactly what `Switchboard#approvals` carries in an unattended run -- so
         # without this the argument that "no default means no silent approval"
@@ -209,6 +211,7 @@ module Lain
         @secrets = secrets
         @file_facts = file_facts
         @identity = identity
+        @known_paths = known_paths
         # Kept apart from the ledger's declines because a row mask is not a ruling: a
         # file masked in a search must still park on its next `read_file`. Two
         # parallel searches can both journal the same mask, the race
@@ -354,7 +357,8 @@ module Lain
         command = Shell::Named.field_of(effect.input, Shell::Named::COMMAND)
         parse = ParsedCommand.carried(command, context) || (Shell::Parse.new.call(command) if command.is_a?(String))
         ::Lain::Sensitivity::ScanInput.of_bash("", parse:, named: ParsedCommand.named_in(effect, context, home: nil),
-                                                   policy: @related, secrets: @secrets.for(context))
+                                                   policy: @related, secrets: @secrets.for(context),
+                                                   known: @known_paths)
       end
 
       # One record per shape, so the count a projection reads is how many results held one, not how many bytes.

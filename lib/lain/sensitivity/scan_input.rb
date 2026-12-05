@@ -2,8 +2,8 @@
 
 module Lain
   class Sensitivity
-    ScanInput = Data.define(:text, :checksums, :literals, :detected) do
-      def initialize(text:, checksums:, literals:, detected: nil) = super
+    ScanInput = Data.define(:text, :checksums, :literals, :detected, :known) do
+      def initialize(text:, checksums:, literals:, detected: nil, known: KnownPaths::NONE) = super
     end
 
     # What one command's output is scanned as, so the mask the model is shown
@@ -16,6 +16,8 @@ module Lain
     #   @return [Boolean] whether every file the command reads is one the policy calls checksums
     # @!attribute [r] literals
     #   @return [Array<String>] the known values masked wherever they recur
+    # @!attribute [r] known
+    #   @return [KnownPaths] the directories lain owns, which the scan steps over
     # @!attribute [r] detected
     #   @return [Array<Regions::Region>, nil] the regions already found in the text, when {#detecting} ran
     class ScanInput
@@ -28,10 +30,11 @@ module Lain
       # @param named [Shell::Named] the paths the command names
       # @param policy [#checksums?] the session's path policy
       # @param secrets [#to_a] the values the call's worker knows
+      # @param known [KnownPaths] the directories lain owns
       # @return [ScanInput]
-      def self.of_bash(result, parse:, named:, policy:, secrets:)
+      def self.of_bash(result, parse:, named:, policy:, secrets:, known: KnownPaths::NONE)
         checksums = !named.opaque? && !parse.nil? && !prints_environment?(parse) && lockfiles?(named, policy)
-        new(text: result, checksums:, literals: secrets.to_a.map(&:-@).freeze)
+        new(text: result, checksums:, literals: secrets.to_a.map(&:-@).freeze, known:)
       end
 
       def self.lockfiles?(named, policy)
@@ -50,7 +53,7 @@ module Lain
       private_class_method :lockfiles?, :prints_environment?
 
       # @return [Array<Regions::Region>]
-      def regions = detected || Regions.detect(text, checksums:)
+      def regions = detected || Regions.detect(text, checksums:, known:)
 
       # @return [ScanInput] this scan carrying its regions, so asking again does not detect again
       def detecting = with(detected: regions)

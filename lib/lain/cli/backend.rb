@@ -437,7 +437,8 @@ module Lain
       # @raise [Rebound] when already attached to another board, channel or spend
       def attach(board, channel, spend: Budget::Shared::Null)
         attachment.admit!(board, channel, spend)
-        egress_literals.bind(board.guard_inputs.secrets, ledger: board.ledger, sensitivity: board.sensitivity)
+        egress_literals.bind(board.guard_inputs.secrets, ledger: board.ledger, sensitivity: board.sensitivity,
+                                                         known: Sensitivity::KnownPaths.of(board.guard_inputs.paths))
         egress_hold.bind(board.approvals)
         price_tier_hold.bind(board.approvals, channel)
         @attachment = Attachment.new(board:, channel:, spend:)

@@ -120,16 +120,17 @@ module Lain
       # run with no tripwire stop stops no one. `fresh` is the lineage the
       # sandbox reads; a run with no lineage bars no build. `identity` restores the placeholders
       # a model was sent: the process's one {Sensitivity::Secrets::Identity.session}. `resolver` is the run's one,
-      # which the disclosure asks whether `ls` is the system's.
+      # which the disclosure asks whether `ls` is the system's. `paths` is the chat's, whose state
+      # home and runtime dir hold the directories a command's output may name without being a secret.
       Inputs = Data.define(:ledger, :approvals, :sensitivity, :test_layout, :policy, :policy_for, :denial, :bar,
                            :scope, :middleware, :secrets, :denied_tools, :stops, :mode, :fresh,
-                           :identity, :resolver) do
+                           :identity, :resolver, :paths) do
         def initialize(scope: UNSCOPED, middleware: Config::Middleware.empty,
                        secrets: Lain::Sensitivity::Secrets::Source::DEFAULT, denied_tools: Set[].freeze,
                        stops: Tripwire::Stops::None,
                        mode: Middleware::TripwireStop::NoMode, fresh: Shell::Executable::Fresh::Unmarked,
                        identity: Lain::Sensitivity::Secrets::Identity.session,
-                       resolver: Shell::Executable::Resolver::NULL, **)
+                       resolver: Shell::Executable::Resolver::NULL, paths: Lain::Paths.new, **)
           super
         end
       end
@@ -747,7 +748,8 @@ module Lain
         { ledger: inputs.ledger,
           queue: inputs.approvals || Middleware::RedactSecretReads::Unqueued,
           journal: chronicle.instrumentation.journal, related: inputs.sensitivity,
-          secrets: inputs.secrets, file_facts: inputs.sensitivity.file_facts, identity: inputs.identity }
+          secrets: inputs.secrets, file_facts: inputs.sensitivity.file_facts, identity: inputs.identity,
+          known_paths: Lain::Sensitivity::KnownPaths.of(inputs.paths) }
       end
 
       # The journal is READ off the chronicle's {Agent::Instrumentation}, whose

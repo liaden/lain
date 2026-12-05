@@ -134,6 +134,7 @@ module Lain
       #   sandbox for; none by default
       # @param sandbox_boundary [Boolean] whether bash runs in the sandbox, so its decision gates bash in every
       #   ladder; false by default
+      # @param paths [Paths] the chat's, whose state home and runtime dir hold what output may name
       # @param human [Human] who answers this session, built once by the chat from
       #   its launch flags. Required: a default would hand a headless caller a
       #   queue nobody drains
@@ -153,11 +154,11 @@ module Lain
                    fresh: Shell::Executable::Fresh::Unmarked,
                    child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS,
                    resolver: Shell::Executable::Resolver::NULL,
-                   sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false)
+                   sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false, paths: Paths.new)
         new(journal: chronicle.record_journal, model:, toolset:, rules:, approving:, sensitivity:, classifiers:,
             verdict:, test_layout:, spike:, middleware:, approval_timeout:, silence:, judge:, display:, arms:,
             request:, secrets:, denied_tools:, stops:, masks:, memo:, containment:, fresh:, child_env:,
-            park_ids:, resolver:, sandbox_grants:, sandbox_boundary:,
+            park_ids:, resolver:, sandbox_grants:, sandbox_boundary:, paths:,
             # A resumed session starts at the launch flag's approval, not its last recorded mode.
             attended: !human.ladder_refuses?, approval: options.fetch(:approval, :ask))
       end
@@ -276,6 +277,7 @@ module Lain
       # @param park_ids [#call] as on {.for}
       # @param sandbox_grants [Sandbox::Grants, Sandbox::Grants::None] as on {.for}; none by default
       # @param sandbox_boundary [Boolean] as on {.for}; false by default
+      # @param paths [Paths] the chat's, as on {.for}
       def initialize(journal:, model:, toolset:, rules: [], approving: REMEMBERED,
                      sensitivity: Sensitivity::Policy::Null.instance,
                      classifiers: Approval::Escalation::Triage::AnyPath.new,
@@ -289,7 +291,7 @@ module Lain
                      containment: Confine::Sandbox::Containment::NONE, fresh: Shell::Executable::Fresh::Unmarked,
                      child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS,
                      resolver: Shell::Executable::Resolver::NULL,
-                     sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false)
+                     sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false, paths: Paths.new)
         @child_env = child_env
         @attended = attended
         @journal = journal
@@ -307,7 +309,7 @@ module Lain
                                               test_layout:, policy: @policy_switch, policy_for: method(:policy_for),
                                               denial:, bar: Middleware::WithholdAutomaticOutput::Bar.new,
                                               scope: @scoping, middleware:, secrets:, denied_tools:,
-                                              stops:, mode: @mode_switch, fresh:, resolver:)
+                                              stops:, mode: @mode_switch, fresh:, resolver:, paths:)
       end
 
       # The main agent's context grafted over the live model slot -- the ONLY

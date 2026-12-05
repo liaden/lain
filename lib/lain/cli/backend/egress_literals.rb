@@ -25,16 +25,18 @@ module Lain
         # @param source [#egress] read on every ask, never copied
         # @param ledger [Sensitivity::Ledger] the run's one region ledger
         # @param sensitivity [#classify] what marks a path secret; the default marks none
+        # @param known [Sensitivity::KnownPaths] the directories the chat owns, which a request may name
         # @return [self]
         # @raise [ArgumentError] on a nil ledger
         # @raise [Rebound] when already bound to a different source, ledger or policy
-        def bind(source, ledger:, sensitivity: Sensitivity::Policy::Null.instance)
+        def bind(source, ledger:, sensitivity: Sensitivity::Policy::Null.instance, known: Sensitivity::KnownPaths::NONE)
           raise ArgumentError, "a ledger is required: the run's one region ledger, never a fresh one" if ledger.nil?
           raise Rebound, REBOUND unless unbound_or?(source, ledger, sensitivity)
 
           @source = source
           @ledger = ledger
           @sensitivity = sensitivity
+          @known = known
           self
         end
 
@@ -49,6 +51,9 @@ module Lain
           bind(Sensitivity::Secrets::Source.new(child_env:, history: Sensitivity::HistoryLiterals::Null),
                ledger: @ledger || Sensitivity::Ledger.new)
         end
+
+        # @return [Sensitivity::KnownPaths] what {#bind} was given; none before it
+        def known = @known || Sensitivity::KnownPaths::NONE
 
         # @return [Sensitivity::Secrets::Egress]
         # @raise [Provider::HTTP::EgressGuard::NotBound] before {#bind}
@@ -73,7 +78,7 @@ module Lain
         # @param hold [#supervises?, #call] what the guard asks before a request leaves
         # @return [Array] the guard's http middleware entry
         def guard(journal, hold: Provider::HTTP::EgressGuard::Unsupervised)
-          Provider::HTTP::EgressGuard.entry(literals: self, journal:, hold:, identity: @identity)
+          Provider::HTTP::EgressGuard.entry(literals: self, journal:, hold:, identity: @identity, known: -> { known })
         end
 
         private

@@ -139,8 +139,9 @@ RSpec.describe Lain::Approval::Judge do
     let(:board) do
       egress = Lain::Sensitivity::Secrets::Egress.new(refused: [], flagged: [])
       switch = Lain::Context::ModelSwitch.new("claude-opus-5-5", journal: instance_double(Lain::Journal, record: nil))
+      secrets = Class.new { define_method(:egress) { |**| egress } }.new
       Struct.new(:guard_inputs, :approvals, :ledger, :sensitivity, :model_switch)
-            .new(Struct.new(:secrets).new(Class.new { define_method(:egress) { |**| egress } }.new), nil,
+            .new(Struct.new(:secrets, :paths).new(secrets, Lain::Paths.new), nil,
                  Lain::Sensitivity::Ledger.new, Lain::Sensitivity::Policy::Null.instance, switch)
     end
 

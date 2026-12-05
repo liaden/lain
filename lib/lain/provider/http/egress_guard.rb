@@ -78,13 +78,17 @@ module Lain
           def self.alias(text) = text
         end
 
+        # The default known paths: the guard has no session behind it.
+        NoPaths = -> { Sensitivity::KnownPaths::NONE }
+
         # @param literals [#egress] answers a {Sensitivity::Secrets::Egress}; read per request
         # @param journal [#<<] takes each {Telemetry::EgressRefused} and its Flagged sibling
         # @param hold [#supervises?, #call] asked with a summary, never the body, when it supervises
         # @param identity [#alias] turns the home path, account and host into placeholders
+        # @param known [#call] answers the {Sensitivity::KnownPaths} the session owns, read per request
         # @return [Array] frozen, the entry the configured-middleware seat takes
-        def self.entry(literals:, journal:, hold: Unsupervised, identity: Unaliased)
-          [self, { literals:, journal:, hold:, identity: }.freeze].freeze
+        def self.entry(literals:, journal:, hold: Unsupervised, identity: Unaliased, known: NoPaths)
+          [self, { literals:, journal:, hold:, identity:, known: }.freeze].freeze
         end
 
         # @param app [#call] the rest of the stack
@@ -93,12 +97,15 @@ module Lain
         # @option options [#<<] :journal takes each refusal and flag record
         # @option options [#supervises?, #call] :hold asked with a summary, never the body, when it supervises
         # @option options [#alias] :identity turns the home path, account and host into placeholders
+        # @option options [#call] :known answers the {Sensitivity::KnownPaths} the session owns
         def initialize(app, options = {})
           super
           @literals = options.fetch(:literals)
           @journal = options.fetch(:journal)
           @hold = options.fetch(:hold, Unsupervised)
           @identity = options.fetch(:identity, Unaliased)
+          @known = options.fetch(:known, NoPaths)
+          @spelled = nil
           @refused = Pattern.new
           @flagged = Pattern.new
           @sent = Sent.new
@@ -163,6 +170,14 @@ module Lain
           nil
         end
 
+        # The session's directories as the body names them once aliased, which is how the scan reads it.
+        def sent_paths
+          owned = @known.call
+          return @spelled.last if @spelled&.first.equal?(owned)
+
+          (@spelled = [owned, owned.map { @identity.alias(_1) }]).last
+        end
+
         def floored(values) = values.select { _1.bytesize >= Sensitivity::Literals::FLOOR }
 
         def refuse(host, scan, pattern)
@@ -181,7 +196,8 @@ module Lain
         # Over what this provider has not sent before only, so a flagged value
         # is told once rather than on every request that resends it.
         def flag(host, places, pattern)
-          found = places.map { [_1, Sensitivity::Regions.detect(_1.text)] }
+          known = sent_paths
+          found = places.map { [_1, Sensitivity::Regions.detect(_1.text, known:)] }
           regions = found.flat_map(&:last)
           values = carried(places.map(&:text).join("\0"), pattern)
           return if (regions.size + values).zero?
@@ -219,7 +235,7 @@ module Lain
         def summary(env, dumped, digest, scan, flagged)
           whole = scan.texts.join("\0")
           { endpoint: "#{env.url.host}#{env.url.path}", bytes: dumped.bytesize, body_digest: digest,
-            literal_hits: carried(whole, flagged), flagged: Sensitivity::Regions.detect(whole).size }
+            literal_hits: carried(whole, flagged), flagged: Sensitivity::Regions.detect(whole, known: sent_paths).size }
         end
 
         # How a set of values is looked for in a text. One `include?` per value

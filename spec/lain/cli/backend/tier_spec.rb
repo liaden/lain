@@ -10,8 +10,9 @@ RSpec.describe Lain::CLI::Backend::Tier do
   let(:model_switch) { Lain::Context::ModelSwitch.new("qwen3:4b", journal: instance_double(Lain::Journal, record: nil)) }
   let(:board) do
     egress = Lain::Sensitivity::Secrets::Egress.new(refused: [], flagged: [])
+    secrets = Class.new { define_method(:egress) { |**| egress } }.new
     Struct.new(:guard_inputs, :approvals, :ledger, :sensitivity, :model_switch)
-          .new(Struct.new(:secrets).new(Class.new { define_method(:egress) { |**| egress } }.new), nil,
+          .new(Struct.new(:secrets, :paths).new(secrets, Lain::Paths.new), nil,
                Lain::Sensitivity::Ledger.new, Lain::Sensitivity::Policy::Null.instance, model_switch)
   end
   let(:request) do
