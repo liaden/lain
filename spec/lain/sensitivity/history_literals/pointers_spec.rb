@@ -4,7 +4,7 @@ require "json"
 require "tmpdir"
 
 RSpec.describe Lain::Sensitivity::HistoryLiterals::Pointers do
-  let(:dir) { File.join(@base, "state", "history", "key") }
+  let(:dir) { File.join(@base, "state", "history-pointers", "key") }
   let(:policy) { Struct.new(:digest).new("policy-digest-1") }
   let(:history) do
     Lain::Sensitivity::HistoryLiterals::Pointers::History.new(
@@ -172,8 +172,27 @@ RSpec.describe Lain::Sensitivity::HistoryLiterals::Pointers do
     root = File.join(@base, "repo")
     described_class.at(paths, root).write(policy, kept)
 
-    container = paths.container("history", key: paths.project_hash(root))
+    container = paths.container("history-pointers", key: paths.project_hash(root))
     expect(Dir.glob(File.join(container, "pointers-*.json")).size).to eq(1)
+  end
+
+  it "leaves state_home/history to the prompt history file already there" do
+    paths = Lain::Paths.new(env: { "HOME" => @base, "XDG_STATE_HOME" => File.join(@base, "state") })
+    prompt_history = File.join(paths.state_home, "history")
+    FileUtils.mkdir_p(paths.state_home)
+    File.write(prompt_history, "earlier prompt\n")
+
+    described_class.at(paths, File.join(@base, "repo")).write(policy, kept)
+
+    expect(File.read(prompt_history)).to eq("earlier prompt\n")
+    expect(Dir.glob(File.join(paths.state_home, "history-pointers", "*", "pointers-*.json")).size).to eq(1)
+  end
+
+  it "does not occupy state_home/history on a fresh home" do
+    paths = Lain::Paths.new(env: { "HOME" => @base, "XDG_STATE_HOME" => File.join(@base, "state") })
+    described_class.at(paths, File.join(@base, "repo")).write(policy, kept)
+
+    expect(File.exist?(File.join(paths.state_home, "history"))).to be(false)
   end
 
   it "stamps the source the built-in classifier tables live in, so an upgrade that changes a rule rescans" do

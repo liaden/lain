@@ -529,7 +529,7 @@ RSpec.describe Lain::CLI::Improve do
 
       described_class.secrets_of(project, paths).to_a
 
-      container = paths.container("history", key: paths.project_hash(root))
+      container = paths.container("history-pointers", key: paths.project_hash(root))
       expect(Dir.glob(File.join(container, "pointers-*.json"))).not_to be_empty
     end
 

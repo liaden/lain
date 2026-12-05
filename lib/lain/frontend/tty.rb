@@ -729,6 +729,9 @@ module Lain
       # typed there is held and kept when `you>` takes it, so keeping the
       # `command>` line too would write that prose twice.
       class History
+        POINTER_KEY = /\A[0-9a-f]{12}\z/
+        POINTER_FILE = /\Apointers-[0-9a-f]{16}\.json(?:\.\d+-[0-9a-f]{16}\.partial)?\z/
+
         # @param path [String] the durable history file
         # @param notify [#call] renders a degraded-path warning line
         #   ({TTY#render_warning}) -- presentation stays out of this class
@@ -749,6 +752,7 @@ module Lain
         def append(line)
           return unless @writable
 
+          reclaim_legacy_directory
           FileUtils.mkdir_p(File.dirname(@path))
           File.open(@path, File::WRONLY | File::CREAT | File::APPEND, 0o600) { |f| f.puts(line) }
         rescue SystemCallError => e
@@ -757,6 +761,49 @@ module Lain
         end
 
         private
+
+        # Homes first used while the history pointers shared this path hold a directory
+        # of them here; it is moved aside only when every entry is a pointer file, and
+        # whatever is not recognised is left for the human.
+        def reclaim_legacy_directory
+          return unless File.directory?(@path)
+
+          keys = legacy_pointer_keys
+          keys ? move_pointer_keys(keys) : warn_unavailable(Errno::EISDIR.new(@path))
+        rescue SystemCallError => e
+          warn_unavailable(e)
+        end
+
+        # @return [Array<String>, nil] the key directories, or nil when anything else is there
+        def legacy_pointer_keys
+          return if File.symlink?(@path)
+
+          keys = Dir.children(@path)
+          keys if keys.all? { pointer_key?(File.join(@path, _1)) }
+        end
+
+        def pointer_key?(dir)
+          File.basename(dir).match?(POINTER_KEY) && !File.symlink?(dir) && File.directory?(dir) &&
+            Dir.children(dir).all? { POINTER_FILE.match?(_1) && File.lstat(File.join(dir, _1)).file? }
+        end
+
+        def move_pointer_keys(keys)
+          target = File.join(File.dirname(@path), "history-pointers")
+          FileUtils.mkdir_p(target, mode: 0o700)
+          keys.each { move_pointer_files(_1, target) }
+          Dir.rmdir(@path)
+        end
+
+        # A pointer file is a cache, so the copy a newer launch already wrote wins.
+        def move_pointer_files(key, target)
+          from = File.join(@path, key)
+          FileUtils.mkdir_p(File.join(target, key), mode: 0o700)
+          Dir.children(from).each do |name|
+            kept = File.join(target, key, name)
+            File.exist?(kept) ? File.delete(File.join(from, name)) : File.rename(File.join(from, name), kept)
+          end
+          Dir.rmdir(from)
+        end
 
         def warn_unavailable(error)
           return if @warned

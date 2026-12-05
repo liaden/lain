@@ -16,7 +16,7 @@ module Lain
       # policy digest, since either can change what is sensitive, and
       # classifying reads nothing else.
       class Pointers
-        KIND = "history"
+        KIND = "history-pointers"
         VERSION = 1
         # Files kept per project, the newest first: a chat and a gateway on 1 root hold different
         # policy digests, and a taint moves a chat's.

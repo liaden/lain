@@ -35,7 +35,9 @@ module DupCensus
       "lib/lain/review/queue/pending.rb:keep", # a no-clobber publish: the link fails with EEXIST, AtomicFile replaces
       # These 2 move an existing directory aside under a deletion name; their class writes elsewhere
       "lib/lain/sandbox/caches.rb:raise_up",
-      "lib/lain/sandbox/caches.rb:set_aside"
+      "lib/lain/sandbox/caches.rb:set_aside",
+      # Moves a home's old pointer files to their own directory; it writes nothing new
+      "lib/lain/frontend/tty.rb:move_pointer_files"
     ]
   }.freeze
 

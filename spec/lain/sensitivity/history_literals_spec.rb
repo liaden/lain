@@ -857,7 +857,7 @@ RSpec.describe Lain::Sensitivity::HistoryLiterals, :seam do
   describe "a launch after one that wrote the pointer file" do
     let(:paths) { Lain::Paths.new(env: { "HOME" => File.join(@base, "home"), "XDG_STATE_HOME" => File.join(@base, "state") }) }
     let(:pointer_file) do
-      Dir.glob(File.join(paths.container("history", key: paths.project_hash(root)), "pointers-*.json")).sole
+      Dir.glob(File.join(paths.container("history-pointers", key: paths.project_hash(root)), "pointers-*.json")).sole
     end
     let(:counting) { HistoryLiteralsSpecCounting.new(policy) }
 

@@ -581,6 +581,109 @@ RSpec.describe Lain::Frontend::TTY do
       expect(File.read(history_path)).to eq("one\ntwo\n")
     end
 
+    describe "a history path left as a directory of pointer files" do
+      let(:pointer_name) { "pointers-0123456789abcdef.json" }
+      let(:key) { "0123456789ab" }
+
+      def legacy_pointers
+        FileUtils.mkdir_p(File.join(history_path, key))
+        File.write(File.join(history_path, key, pointer_name), "{}")
+      end
+
+      it "moves the pointer files beside it and keeps the prompt history" do
+        legacy_pointers
+
+        tty_with_history.remember("kept line")
+
+        expect(File.read(history_path)).to eq("kept line\n")
+        expect(File.read(File.join(@history_dir, "history-pointers", key, pointer_name))).to eq("{}")
+        expect(output.string.downcase).not_to include("warning")
+      end
+
+      it "keeps the copy already in history-pointers when both hold the same pointer file" do
+        legacy_pointers
+        FileUtils.mkdir_p(File.join(@history_dir, "history-pointers", key))
+        File.write(File.join(@history_dir, "history-pointers", key, pointer_name), "newer")
+
+        tty_with_history.remember("kept line")
+
+        expect(File.read(history_path)).to eq("kept line\n")
+        expect(File.read(File.join(@history_dir, "history-pointers", key, pointer_name))).to eq("newer")
+        expect(output.string.downcase).not_to include("warning")
+      end
+
+      it "leaves a directory holding anything else alone and warns once" do
+        legacy_pointers
+        File.write(File.join(history_path, "notes.txt"), "mine")
+
+        history_tty = tty_with_history
+        %w[a b].each { |line| history_tty.remember(line) }
+
+        expect(File.read(File.join(history_path, "notes.txt"))).to eq("mine")
+        expect(File.exist?(File.join(history_path, key, pointer_name))).to be(true)
+        expect(output.string.downcase.scan("warning").size).to eq(1)
+      end
+
+      it "leaves a link inside it alone and warns" do
+        FileUtils.mkdir_p(File.join(history_path, key))
+        File.symlink("/nonexistent-target", File.join(history_path, key, pointer_name))
+
+        tty_with_history.remember("x")
+
+        expect(File.symlink?(File.join(history_path, key, pointer_name))).to be(true)
+        expect(File.exist?(File.join(@history_dir, "history-pointers"))).to be(false)
+        expect(output.string.downcase).to include("warning")
+      end
+
+      it "leaves a symlinked key directory alone and warns" do
+        elsewhere = File.join(@history_dir, "elsewhere")
+        FileUtils.mkdir_p(elsewhere)
+        File.write(File.join(elsewhere, pointer_name), "{}")
+        FileUtils.mkdir_p(history_path)
+        File.symlink(elsewhere, File.join(history_path, key))
+
+        tty_with_history.remember("x")
+
+        expect(File.symlink?(File.join(history_path, key))).to be(true)
+        expect(File.exist?(File.join(elsewhere, pointer_name))).to be(true)
+        expect(output.string.downcase).to include("warning")
+      end
+
+      it "appends through a link to a regular file without a warning" do
+        real = File.join(@history_dir, "dotfiles-history")
+        File.write(real, "old\n")
+        File.symlink(real, history_path)
+
+        tty_with_history.remember("new")
+
+        expect(File.read(real)).to eq("old\nnew\n")
+        expect(output.string.downcase).not_to include("warning")
+      end
+
+      it "appends through a dangling link without a warning" do
+        real = File.join(@history_dir, "dotfiles-history")
+        File.symlink(real, history_path)
+
+        tty_with_history.remember("new")
+
+        expect(File.read(real)).to eq("new\n")
+        expect(output.string.downcase).not_to include("warning")
+      end
+
+      it "leaves a link at the path alone and warns" do
+        elsewhere = File.join(@history_dir, "elsewhere")
+        FileUtils.mkdir_p(File.join(elsewhere, key))
+        File.write(File.join(elsewhere, key, pointer_name), "{}")
+        File.symlink(elsewhere, history_path)
+
+        tty_with_history.remember("x")
+
+        expect(File.symlink?(history_path)).to be(true)
+        expect(File.exist?(File.join(elsewhere, key, pointer_name))).to be(true)
+        expect(output.string.downcase).to include("warning")
+      end
+    end
+
     it "degrades loudly-but-usable when the history location is unwritable" do
       blocking_file = File.join(@history_dir, "blocked")
       File.write(blocking_file, "not a directory")

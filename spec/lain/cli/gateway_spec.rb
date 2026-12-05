@@ -164,7 +164,7 @@ RSpec.describe Lain::CLI::Gateway do
 
     gateway.send(:history).to_a
 
-    container = paths.container("history", key: paths.project_hash(dir))
+    container = paths.container("history-pointers", key: paths.project_hash(dir))
     expect(Dir.glob(File.join(container, "pointers-*.json"))).not_to be_empty
   end
 

@@ -144,7 +144,7 @@ that file, since a shebang never applies to a shim that runs `ruby exe/lain`), a
 threads and joins them, journaling after the joins. The daemon's build digest hashes the binary with blake3
 (`Ext.blake3_hex`). `Sensitivity::Policy#digest` is the one digest of what `classify` reads (rules, read roots, epic home, taint and
 the classifier), and with a source stamp over the lain files that hold the built-in tables it keys the history pointer file,
-`$XDG_STATE_HOME/lain/history/<project>/pointers-<digest>.json`: blob ids and names, never a value, written by temp file and rename.
+`$XDG_STATE_HOME/lain/history-pointers/<project>/pointers-<digest>.json`: blob ids and names, never a value, written by temp file and rename.
 A later launch reuses the ids while the tips are unmoved, classifies only new commits' paths when they moved (read from
 `git log --raw`, which sees a blob copied into a new path), and rescans in full for a shallow or partial repository or a damaged file.
 `InputSocket#welcome` nudges its publisher, so a pane that attaches gets its prompt at once instead of at the next tick.
