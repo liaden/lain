@@ -2,7 +2,6 @@
 
 require "fileutils"
 require "json"
-require "open3"
 require "tmpdir"
 
 module Lain
@@ -23,8 +22,55 @@ module Lain
         def supports?(_layer) = false
       end
 
+      # Seconds a probe child may run. A start costs about 15 ms (bwrap) and the fence's status less, so 10 s is some
+      # 600 times that on a box with 12 spec workers going, and a child still alive then is wedged, not slow.
+      BOUND = 10
+
       FenceReport = Data.define(:abi, :gap, :unstartable, :reaps, :private_net)
       private_constant :FenceReport
+
+      # Runs a probe child in its own process group and kills the whole group when the bound passes, so a wedged
+      # bwrap leaves nothing behind. A timeout answers a failed run, which every caller reads as "not supported".
+      # The bound covers the output too: a descendant that outlives its parent holds the pipe open. A child that calls
+      # setsid leaves the group, so the kill cannot reach it, and the verdict still fails closed.
+      #
+      # @param argv [Array<String>]
+      # @param bound [Numeric] seconds
+      # @return [Array(String, Boolean)] the output and whether the child succeeded
+      # @raise [SystemCallError] when the program cannot be started
+      def self.capture(argv, bound: BOUND)
+        reader, writer = IO.pipe
+        pid = Process.spawn(Exec::SecretNames.unset, *argv, %i[out err] => writer, pgroup: true)
+        writer.close
+        text = Thread.new { reader.read }
+        waiter = Process.detach(pid)
+        status = finished(waiter, text, bound)
+        return [text.value, status.success? == true] if status
+
+        expire(pid, waiter, text)
+        ["#{START_FAILED}timed out after #{bound} s", false]
+      ensure
+        [reader, writer].each { _1&.close unless _1&.closed? }
+      end
+
+      # @return [Process::Status, nil] nil when the child or its output outlived the bound
+      def self.finished(waiter, text, bound)
+        deadline = RunClock::MONOTONIC.call + bound
+        status = waiter.join(bound)&.value
+        left = [deadline - RunClock::MONOTONIC.call, 0].max
+        status if status && text.join(left)
+      end
+
+      def self.expire(pid, waiter, text)
+        begin
+          Process.kill("KILL", -pid)
+        rescue Errno::ESRCH
+          nil
+        end
+        waiter.join
+        text.join(1) || text.kill
+      end
+      private_class_method :finished, :expire
 
       # @param fence [String] path to the lain-fence binary
       # @param env [Hash] where PATH is read from
@@ -256,10 +302,7 @@ module Lain
         @journal << Telemetry::CapabilityDegraded.new(capability: layer, requirer: self.class.name, provider: reason)
       end
 
-      def run(argv)
-        out, status = Open3.capture2e(Exec::SecretNames.unset, *argv)
-        [out, status.success?]
-      end
+      def run(argv) = self.class.capture(argv)
 
       def read_ptrace_scope
         File.read(PTRACE_SCOPE)

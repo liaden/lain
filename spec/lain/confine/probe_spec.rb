@@ -507,6 +507,54 @@ RSpec.describe Lain::Confine::Probe do
     end
   end
 
+  describe ".capture" do
+    def leftover(file)
+      pid = Integer(File.read(file), 10)
+      20.times do
+        Process.kill(0, pid)
+        sleep 0.1
+      end
+      true
+    rescue Errno::ESRCH
+      false
+    end
+
+    it "answers the output and whether the child succeeded" do
+      expect(described_class.capture([RbConfig.ruby, "-e", "print 'hi'"])).to eq(["hi", true])
+      expect(described_class.capture([RbConfig.ruby, "-e", "exit 3"]).last).to be(false)
+    end
+
+    it "kills the child's whole group and reads as unsupported when the bound passes" do
+      Dir.mktmpdir do |dir|
+        pidfile = File.join(dir, "pid")
+        out, ok = described_class.capture(["sh", "-c", "sleep 30 & echo $! > #{pidfile}; wait"], bound: 0.5)
+
+        expect([ok, out]).to match([false, /timed out after 0.5 s/])
+        expect(leftover(pidfile)).to be(false)
+      end
+    end
+
+    it "fails closed within the bound when the child exits but a descendant holds its output open" do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      out, ok = described_class.capture(["sh", "-c", "sleep 6 & exit 0"], bound: 1)
+
+      expect([ok, out]).to match([false, /timed out after 1 s/])
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 3
+    end
+
+    it "answers false, never nil, for a child a signal ended" do
+      expect(described_class.capture(["sh", "-c", "kill -9 $$"]).last).to be(false)
+    end
+
+    it "makes a probe that outlives the bound not support the layer" do
+      slow = ->(_argv) { described_class.capture(%w[sleep 30], bound: 0.2) }
+      subject = described_class.new(fence: "/x/lain-fence", bwrap:, runner: slow, ptrace_scope: scope, journal:)
+
+      expect(subject.supports?(:bwrap)).to be(false)
+      expect(journal.map(&:capability)).to include(:bwrap)
+    end
+  end
+
   describe "the default runner" do
     it "starts its child without a secret-shaped name, and with HOME and PATH" do
       out = with_env("LAIN_PLANTED_API_KEY" => "x") do

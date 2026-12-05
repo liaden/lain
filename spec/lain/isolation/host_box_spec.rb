@@ -1209,6 +1209,23 @@ RSpec.describe Lain::Isolation::HostBox do
     end
   end
 
+  describe ".captured" do
+    it "kills a child that outlives the bound and answers a failed capture" do
+      out, status = described_class.captured(%w[sleep 30], bound: 0.2)
+
+      expect([out, status.success?]).to match([/timed out after 0.2 s/, false])
+    end
+
+    it "leaves the host unconfined when bwrap hangs" do
+      Dir.mktmpdir do |dir|
+        FileUtils.cp(Lain::Shell::Path.find("true", path: ENV.fetch("PATH")), File.join(dir, "bwrap"))
+        hung = ->(*) { described_class.captured(%w[sleep 30], bound: 0.2) }
+
+        expect(described_class.detect(env: { "PATH" => dir }, runner: hung).confined?).to be(false)
+      end
+    end
+  end
+
   describe "CAPTURE" do
     it "starts the probe child without a secret-shaped name, and with HOME and PATH" do
       names = with_env("LAIN_PLANTED_API_KEY" => "x") do

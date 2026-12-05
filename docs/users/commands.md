@@ -439,6 +439,22 @@ writer can leave bytes in it. Nothing can be built on the gap: forking such a se
 precisely, naming the record index and both digests. Treat the count as a reason to inspect the
 file.
 
+### lain doctor
+
+What this box can sandbox, what it lacks and how to fix it. Offline, read-only, exits 0 whatever it finds.
+
+It prints each sandbox layer (`bwrap`, `landlock`, `trace`, `reap`, `private_net`, `unix_sockets`, `overlay`)
+as `ok` or `missing: <reason>`. When bwrap cannot build a user namespace or a private network, it names the
+gap and its 2 fixes: the `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` line, or an AppArmor
+profile for bwrap that grants userns and keeps the restriction on everything else.
+
+It also says whether the verifier and the grader's tests run sandboxed, or under the env scrub only, which does
+not block absolute-path reads or the network. Last it lists each project's private package cache with its size.
+Dropping one is safe: it is seeded again at the next start.
+
+The `overlay` row needs `getfattr` on `PATH`. Without it the row reads `missing: getfattr is not on PATH`, and a
+lease undoes a call from its snapshot instead of an overlay.
+
 ### lain watch
 
 Read-only live tail of one actor's lineage. The selector is a spawn digest prefix.

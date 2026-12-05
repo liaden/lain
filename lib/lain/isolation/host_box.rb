@@ -34,8 +34,24 @@ module Lain
 
       PROBED = Concurrent::Map.new
 
-      # bwrap and `true` need no secret, so the probe child loses every secret-shaped name.
-      CAPTURE = ->(*argv) { Open3.capture2e(Exec::SecretNames.unset, *argv) }
+      # What a bounded capture answers where {Process::Status} is not to be had.
+      Ran = Data.define(:ok) do
+        # @return [Boolean]
+        def success? = ok
+      end
+
+      # bwrap and `true` need no secret, so the probe child loses every secret-shaped name. A child that outlives the
+      # bound is killed and read as a failed run, so {.detect} falls back to the env scrub instead of hanging a launch.
+      #
+      # @param argv [Array<String>]
+      # @param bound [Numeric] seconds
+      # @return [Array(String, Ran)]
+      def self.captured(argv, bound: Confine::Probe::BOUND)
+        out, ok = Confine::Probe.capture(argv, bound:)
+        [out, Ran.new(ok:)]
+      end
+
+      CAPTURE = ->(*argv) { captured(argv) }
 
       # @param env [#fetch, #to_h] the process env, where bwrap is looked for and the toolchain names are read
       # @param runner [#call] takes an argv, returns [output, Process::Status]

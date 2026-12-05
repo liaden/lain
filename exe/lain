@@ -328,6 +328,9 @@ class LainCLI < Thor
   method_option :all, type: :boolean, default: false, desc: "Include ephemeral (--btw) sessions"
   def sessions = render { Lain::CLI::Sessions.new.listing(all: options[:all]) }
 
+  desc "doctor", "What this box can sandbox, what it lacks and how to fix it"
+  def doctor = render { Lain::CLI::Doctor.new(paths: Lain::Paths.new).report }
+
   desc "trust [PATH]", "Show this project's .lain/*.rb and, on a yes, let lain run those exact bytes"
   method_option :yes, type: :boolean, default: false, desc: "Trust without asking, for a headless run"
   method_option :user, type: :boolean, default: false,
