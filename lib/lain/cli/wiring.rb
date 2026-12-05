@@ -290,7 +290,7 @@ module Lain
       #
       # Human input has ONE rail: the terminal draws on it, the conductor reads
       # from it, and the pump -- for a chat someone is at -- is what feeds it.
-      def run(backend:, resumed:, nvim:, &notice)
+      def run(backend:, resumed:, nvim:, lines: [], shown: -> {}, &notice)
         # Set BEFORE anything builds the memory store: a `memory_write` that
         # waits on another chat in this project must be able to say who it is
         # waiting on, and this is the seam a startup notice already travels.
@@ -298,7 +298,7 @@ module Lain
         recorder, session = run_state(resumed)
         agent = wire_agent(recorder:, session:, backend:, resumed:, views: nvim, notice:)
         startup = [*resumed&.notices, *memory_notices(recorder, resumed), *@observers.notices, *backend.startup_notices]
-        tty = open_terminal(agent, notice, startup, backend)
+        tty = open_terminal(agent, notice, [*startup, *lines], backend, shown)
         @rail = IntakeBuild.rail(tty:, human: human_input, notes:, on_cycle: approval_key,
                                  surface: -> { @command_surface })
         @conductor = open_conductor(tty, @rail)
@@ -404,22 +404,23 @@ module Lain
 
       # The countdown reads its keys through the pump's terminal, so stdin keeps
       # its one reader.
-      def open_terminal(agent, notice, startup, backend)
+      def open_terminal(agent, notice, startup, backend, shown)
         @skill_catalog = backend.library.catalog
         @herdr.tty_factory.call(**terminal_keywords(agent, notice)).then do |tty|
           @human_line = tty.method(:render_wait)
           startup.each(&(human_input.pane? ? tty.method(:render_warning) : notice))
           screened = human_input.alternate_screen? && Lain::Frontend::StdinPump.terminal?(@stdin)
-          screened ? ScreenNotices.new(tty, startup) : tty
+          screened ? ScreenNotices.new(tty, startup, shown:) : tty.tap { shown.call }
         end
       end
 
       # The alternate screen wipes what was said before it opened, so a startup
       # notice is said again once the screen is up.
       class ScreenNotices < SimpleDelegator
-        def initialize(tty, lines)
+        def initialize(tty, lines, shown:)
           super(tty)
           @lines = lines.dup
+          @shown = shown
           @open = false
         end
 
@@ -427,6 +428,7 @@ module Lain
           __getobj__.run do |screen|
             @open = true
             @lines.each { |line| screen.render_warning(line) }
+            @shown.call
             yield screen
           end
         end

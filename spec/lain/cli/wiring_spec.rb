@@ -5084,6 +5084,20 @@ RSpec.describe Lain::CLI::Wiring do
         notices
       end
 
+      it "says the launch lines it is handed, then reports them shown", :seam do
+        said = []
+        socket_tmpdir do |dir|
+          wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
+                              tty_factory: recording_factory(dir, []), conductor_opener:,
+                              stdin: StringIO.new("quit\n"))
+          wiring.run(backend:, resumed: nil, nvim: nil, lines: ["improve: 1 new suggestion"],
+                     shown: -> { said << :shown }) { |line| said << line }
+          wiring.conductor.close(reason: :exit)
+        end
+
+        expect(said).to eq(["improve: 1 new suggestion", :shown])
+      end
+
       it "tells a cloud chat nothing of its default width at startup", :seam do
         expect(startup_notices_for("ollama-cloud").join).not_to include("cloud requests at once")
       end
@@ -7217,12 +7231,27 @@ RSpec.describe Lain::CLI::Wiring::ScreenNotices do
       said << :opened
       conversation.call(self)
     end
-    notices = described_class.new(screen, ["startup"])
+    notices = described_class.new(screen, ["startup"], shown: -> {})
 
     notices.render_warning("the approval key is off")
     notices.run { notices.render_warning("later") }
 
     expect(said).to eq([:opened, "startup", "the approval key is off", "later"])
+  end
+
+  it "reports the startup notices shown only once the screen has drawn them" do
+    said = []
+    screen = Object.new
+    screen.define_singleton_method(:render_warning) { |line| said << line }
+    screen.define_singleton_method(:run) do |&conversation|
+      said << :opened
+      conversation.call(self)
+    end
+    notices = described_class.new(screen, ["startup"], shown: -> { said << :shown })
+
+    notices.run { said << :conversation }
+
+    expect(said).to eq([:opened, "startup", :shown, :conversation])
   end
 end
 

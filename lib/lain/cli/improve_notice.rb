@@ -11,7 +11,11 @@ module Lain
     # which counts asks a human must answer.
     class ImproveNotice
       # What a launch gets when its directory resolves to no project to key a mark on.
-      NONE = Class.new { def call = nil }.new.freeze
+      NONE = Class.new do
+        def call = nil
+        def line = nil
+        def mark = nil
+      end.new.freeze
 
       # @param root [String] the project whose notes are counted
       # @param paths [Paths] the improvements file and the state dir
@@ -31,21 +35,32 @@ module Lain
         NONE
       end
 
-      # A queue that cannot be read is the improvements command's refusal to give, never the launch's.
-      # @return [String, nil] the line, or nil when nothing is new
+      # Says the line and marks it announced, for a launch that shows it at once.
+      # @return [String, nil]
       def call
-        waiting = unsettled
-        return nil if waiting.empty?
+        line.tap { mark if _1 }
+      end
 
-        seen = announced
-        fresh = waiting - seen
-        return nil if fresh.empty?
+      # A queue that cannot be read is the improvements command's refusal to give, never the launch's.
+      # Writes nothing, so a launch whose screen may hide the line marks it only once it is shown.
+      # @return [String, nil] the line, or nil when nothing is new
+      def line
+        @counted = unsettled - announced
+        return nil if @counted.empty?
 
-        # Marked before the line is shown: a repeat on every launch is worse than one missed after a crash.
-        FileUtils.mkdir_p(File.dirname(mark_path))
-        File.write(mark_path, "#{((seen & waiting) + fresh).join("\n")}\n")
-        "improve: #{fresh.size} new #{fresh.size == 1 ? "suggestion" : "suggestions"} " \
+        "improve: #{@counted.size} new #{@counted.size == 1 ? "suggestion" : "suggestions"} " \
           "for your lain setup (lain improvements)"
+      rescue Error, SystemCallError
+        nil
+      end
+
+      # Holds the notes {#line} counted as announced, so one that lands after it is still told of.
+      # @return [void]
+      def mark
+        return if @counted.to_a.empty?
+
+        FileUtils.mkdir_p(File.dirname(mark_path))
+        File.write(mark_path, "#{((announced & unsettled) + @counted.to_a).join("\n")}\n")
       rescue Error, SystemCallError
         nil
       end

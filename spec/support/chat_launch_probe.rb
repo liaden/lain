@@ -24,7 +24,9 @@ module ChatLaunchProbe
   class Wiring < Lain::CLI::Wiring
     attr_reader :agent
 
-    def run(backend:, resumed:, nvim:)
+    def run(backend:, resumed:, nvim:, lines: [], shown: nil)
+      @lines = lines
+      @shown = shown
       recorder, session = run_state(resumed)
       @agent = wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:, resumed:, views: nvim)
       raise Lain::Error, STOP

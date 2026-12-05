@@ -140,9 +140,9 @@ module Lain
         refuse_isolation!
         refuse_unanswerable!
         resumed = resumed_run(backend)
-        schedule_housekeeping(&notice)
+        improve = schedule_housekeeping
         open_chronicle
-        converse(backend:, resumed:, &notice)
+        converse(backend:, resumed:, improve:, &notice)
       rescue StandardError => e
         @unwinding = e
         raise
@@ -655,19 +655,19 @@ module Lain
 
       # Keyed on the project's root, so it waits for the resolution. A
       # pre-flight never reaches it: that process only checks the flags.
-      def schedule_housekeeping(&notice)
+      def schedule_housekeeping
         @housekeeping.fetch(:schedules).each { _1.call(root: project.root).call }
-        line = @housekeeping.fetch(:notice).call(root: project.root).call
-        notice&.call(line) if line
+        @housekeeping.fetch(:notice).call(root: project.root)
       end
 
       # Instance state, because the ensure in #call closes the wiring's
       # conductor.
-      def converse(backend:, resumed:, &notice)
+      def converse(backend:, resumed:, improve:, &notice)
         @wiring = @wiring_factory.call(options: @options, chronicle:, status_feed:, run_clock:, project:, arms:,
                                        agent_states: teed_agent_states,
                                        herdr: herdr_binding, registration:, human:)
-        @wiring.run(backend:, resumed:, nvim: nvim_views, &notice)
+        @wiring.run(backend:, resumed:, nvim: nvim_views, lines: [*improve.line],
+                    shown: improve.method(:mark), &notice)
       end
     end
   end

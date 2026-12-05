@@ -31,6 +31,31 @@ RSpec.describe Lain::CLI::ImproveNotice do
     expect([first, second]).to eq(["improve: 3 new suggestions for your lain setup (lain improvements)", nil])
   end
 
+  it "gives its line without marking it, until it is marked shown" do
+    note
+    line = notice.line
+
+    expect([line, notice.line, (notice.mark
+                                notice.line)]).to eq([line, line, nil])
+  end
+
+  it "marks only the notes its line counted, so one that lands before the screen opens is still announced" do
+    note
+    notice.line
+    note(change: "approval judge_timeout: 90")
+    notice.mark
+
+    expect(described_class.new(root:, paths:).line).to include("1 new suggestion ")
+  end
+
+  it "writes no mark and makes no directory when nothing was counted" do
+    notice.line
+    before = Dir.glob(File.join(tmp, "state", "**", "*"))
+    notice.mark
+
+    expect(Dir.glob(File.join(tmp, "state", "**", "*"))).to eq(before)
+  end
+
   it "speaks again for a later batch, counting only what it has not announced" do
     note
     notice.call

@@ -112,20 +112,26 @@ RSpec.describe Lain::CLI::ChatLaunch do
   end
 
   describe "the launch line for new improvements" do
-    it "is handed to the notice block once, ahead of the conversation" do
+    it "is handed to the conversation to show, and marked only when the conversation says it was shown" do
       notices = []
+      marks = []
+      handed = nil
       wiring = instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor: instance_spy(Lain::CLI::Conductor),
                                                   exit_status: 0)
-      allow(wiring).to receive(:run)
+      allow(wiring).to receive(:run) do |lines:, shown:, **|
+        handed = [lines.dup, marks.dup]
+        shown.call
+      end
       project = throwaway_project(Dir.tmpdir)
       line = "improve: 3 new suggestions for your lain setup (lain improvements)"
-      factory = ->(root:) { root == project.root ? -> { line } : -> {} }
+      notice = Struct.new(:line, :marks) { def mark = marks << :marked }.new(line, marks)
+      factory = ->(root:) { root == project.root ? notice : Lain::CLI::ImproveNotice::NONE }
 
       launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
                                  gc_schedule_factory: ->(**) { -> {} }, improve_schedule_factory: ->(**) { -> {} },
                                  improve_notice_factory: factory).call { |text| notices << text }
 
-      expect(notices).to eq(["improve: 3 new suggestions for your lain setup (lain improvements)"])
+      expect([handed, marks, notices]).to eq([[[line], []], [:marked], []])
     end
 
     it "never reads a schedule's String answer as a notice" do
@@ -138,7 +144,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
       launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
                                  gc_schedule_factory: ->(**) { -> { "spawned" } },
                                  improve_schedule_factory: ->(**) { -> {} },
-                                 improve_notice_factory: ->(**) { -> {} }).call { |text| notices << text }
+                                 improve_notice_factory: ->(**) { Lain::CLI::ImproveNotice::NONE }).call { |text| notices << text }
 
       expect(notices).to be_empty
     end
@@ -152,7 +158,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
 
       launch({ journal: false }, wiring_factory: ->(**) { wiring }, project_factory: -> { project },
                                  gc_schedule_factory: ->(**) { -> {} }, improve_schedule_factory: ->(**) { -> {} },
-                                 improve_notice_factory: ->(**) { -> {} }).call { |text| notices << text }
+                                 improve_notice_factory: ->(**) { Lain::CLI::ImproveNotice::NONE }).call { |text| notices << text }
 
       expect(notices).to be_empty
     end
