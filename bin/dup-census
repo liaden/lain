@@ -32,7 +32,10 @@ module DupCensus
       "lib/lain/remote/devices.rb:replace", # the relay accepts only `.devices.<hex>` scratch names
       "lib/lain/gateway/token_file.rb:write", # its scratch prefix is swept by name
       "lib/lain/boot/frozen_load_path.rb:write_atomically", # runs before any gem or Lain constant exists
-      "lib/lain/review/queue/pending.rb:keep" # a no-clobber publish: the link fails with EEXIST, AtomicFile replaces
+      "lib/lain/review/queue/pending.rb:keep", # a no-clobber publish: the link fails with EEXIST, AtomicFile replaces
+      # These 2 move an existing directory aside under a deletion name; their class writes elsewhere
+      "lib/lain/sandbox/caches.rb:raise_up",
+      "lib/lain/sandbox/caches.rb:set_aside"
     ]
   }.freeze
 
