@@ -278,14 +278,8 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
     end
 
-    it "approves with secrets on the secrets answer, never with network" do
-      chosen = parked_secret { view.decide(1, "secrets", generation:) }
-
-      expect(chosen).to have_attributes(approved?: true, unmasked?: true, network?: false)
-    end
-
-    ["approve secrets network", "network secrets"].each do |verdict|
-      it "reads #{verdict.inspect} as neither combined answer, and leaves the call parked" do
+    it "reads the old words network and secrets as no answer, and leaves the call parked" do
+      %w[network secrets].each do |verdict|
         said = nil
         chosen = parked_secret { said = view.decide(1, verdict, generation:) }
 
@@ -295,12 +289,10 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
     end
 
-    it "approves with network on the network answer, and plainly on a note asking for it" do
-      chosen = ["network", "approve: network please"].map do |verdict|
-        parked_secret { view.decide(1, verdict, generation:) }
-      end
+    it "approves contained on a y, and plainly on a note asking for network" do
+      chosen = ["y", "approve: network please"].map { |verdict| parked_secret { view.decide(1, verdict, generation:) } }
 
-      expect(chosen.map { [_1.approved?, _1.network?] }).to eq([[true, true], [true, false]])
+      expect(chosen.map { [_1.approved?, _1.network?, _1.contained?] }).to eq([[true, false, true]] * 2)
     end
 
     # The footer is one static line, so what a y does to THIS call has to be on its row, in the terminal prompt's
@@ -329,11 +321,12 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
         end
       end
 
-      it "says on a call that reads secrets what y, network and secrets do, as the terminal does" do
+      it "says on a call that reads secrets what y does, as the terminal does" do
         parked_pendings([["pwd", secret]]) do |(pending)|
           expect(row_text).to include(pending.choice_face)
           expect(terminal_choice(pending)).to include(pending.choice_face)
-          expect(row_text).to include("y runs it contained, without network", "network runs it unconfined")
+          expect(row_text).to include("y runs it contained, without network")
+          expect(row_text).not_to include("network runs it unconfined")
         end
       end
 
@@ -351,11 +344,14 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
         end
       end
 
-      it "names the files a secrets answer would unmask" do
+      it "names the files the unmask grant lifts the masks from, on the row of a call whose contained run failed" do
         unmasking = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[a.env b.env])
         Sync do |task|
           queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: unmasking)
-          asking = task.async { parked_ask(queue, "pwd", 0, secret) }
+          queue.ran_contained("tu_1", requester: "agent", tool: "bash", input: { "command" => "cat a.env" },
+                                      cwd: Dir.pwd)
+          queue.contained_failed("tu_1")
+          asking = task.async { parked_ask(queue, "cat a.env", 0, secret) }
           spun_until { queue.one? }
           view.sweep(queue)
 
@@ -371,7 +367,10 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
         masking = ->(text, _context) { Lain::Sensitivity::TextMask.text(text, secrets: [token]) }
         Sync do |task|
           queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: named, mask: masking)
-          asking = task.async { parked_ask(queue, "pwd", 0, secret) }
+          command = "cat config/#{token}.key"
+          queue.ran_contained("tu_1", requester: "agent", tool: "bash", input: { "command" => command }, cwd: Dir.pwd)
+          queue.contained_failed("tu_1")
+          asking = task.async { parked_ask(queue, command, 0, secret) }
           spun_until { queue.one? }
           view.sweep(queue)
 
@@ -445,13 +444,13 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     context "when lain cannot contain it" do
       let(:containment) { Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap") }
 
-      it "says on the row why, and once, beside that y will not run it" do
+      it "says on the row why, and once, beside that y runs it unconfined this once" do
         parked_secret { nil }
 
         body = full_row
 
         expect(body.scan("lain cannot contain it here").size).to eq(1)
-        expect(body).to include("y will not run it; network runs it unconfined")
+        expect(body).to include("y runs it unconfined, with network, this once")
       end
     end
 
@@ -658,7 +657,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       expect("lain: #{report}".length).to be <= 80
     end
 
-    it "names network and secrets in the remedy only on a row that offers them" do
+    it "names no word beyond y, y once, n and hold in the remedy, on a plain row and a secret-reading one alike" do
       plain = gated { |_queue| view.decide(1, "y looks fine", generation:) }[:outcome].report
       offering = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       reading = Sync do |task|
@@ -671,8 +670,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
         view.decide(1, "y looks fine", generation:).report.tap { asking.stop }
       end
 
-      expect(plain).not_to include("network")
-      expect(reading).to include("network", "secrets")
+      expect([plain, reading]).to all(satisfy { !_1.include?("network") && !_1.include?("secrets") })
       expect("lain: #{plain}".length).to be <= 80
     end
 

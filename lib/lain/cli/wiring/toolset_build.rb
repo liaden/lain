@@ -502,15 +502,21 @@ module Lain
         end
 
         def sandboxed(inner)
-          home = @in_chat.fetch(:paths).home
           taint = -> { @switchboard.call.sensitivity.taint }
           @masks = masks = mask_list(taint)
-          @sandbox = Lain::Confine::Sandbox.new(root: @root, home:, masks:, probe: @probe, fence: @fence,
-                                                journal: seam.journal, notes: @notes, fresh: @fresh, taint:,
-                                                secrets: -> { @switchboard.call.secrets }, snapshots:,
-                                                workspace: @arms.workspace?,
-                                                phone_answered: @human.answers_remotely?)
+          @sandbox = confine_over(masks, taint)
           @confined = @sandbox.wrap(inner, requirer: self.class.name)
+        end
+
+        # The queue that takes a failed contained run back is the board's, which is built after the toolset.
+        def confine_over(masks, taint)
+          Lain::Confine::Sandbox.new(root: @root, home: @in_chat.fetch(:paths).home, masks:, probe: @probe,
+                                     fence: @fence, journal: seam.journal, notes: @notes, fresh: @fresh, taint:,
+                                     secrets: -> { @switchboard.call.secrets }, snapshots:, workspace: @arms.workspace?,
+                                     phone_answered: @human.answers_remotely?,
+                                     ran: lambda { |request, capture|
+                                       @switchboard.call.approvals&.finished(request, capture)
+                                     })
         end
 
         def mask_list(taint)

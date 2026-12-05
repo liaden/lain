@@ -423,7 +423,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView::Row do
     it "names the note before the reasons, and what y does before both" do
       head = row(input: { "command" => "cat .env" }, containment: box.unable("no bwrap"), notes: ["why"]).head
 
-      expect(head.index("y will not run it")).to be < head.index("lain cannot contain it here")
+      expect(head.index("y runs it unconfined")).to be < head.index("lain cannot contain it here")
       expect(head.index("lain cannot contain it here")).to be < head.index("why")
     end
 

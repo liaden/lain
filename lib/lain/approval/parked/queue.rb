@@ -50,6 +50,14 @@ module Lain
           -> { "park-#{lock.synchronize { count += 1 }}" }
         end
 
+        # How many contained runs the queue remembers the call of, oldest first out.
+        CONTAINED_RUNS = 1024
+
+        # What a call's contained runs have come to: how many failed.
+        Failure = Data.define(:count)
+        NO_FAILURE = Failure.new(count: 0)
+        private_constant :Failure, :NO_FAILURE
+
         # What a {Pending} built with no queue does once decided.
         NOT_SETTLED = ->(_pending) {}
 
@@ -244,15 +252,19 @@ module Lain
           # `named` is the paths a bash call names, as its stack read them; absent,
           # they are read off the command when first asked. `containment` is what
           # a plain approval of this call does when it reads secrets; a call that
-          # reads none is handed the unstated one, and is offered no network answer.
+          # reads none is handed the unstated one.
+          # `grant` is the kind of grant the row names, which a human's y takes: asked for by the queue after a
+          # contained run of the call failed, `failed` saying that it did. A row for a call the box cannot contain
+          # names the unconfined grant on its own.
           # `mask` takes the face's text alone and returns it with known secrets masked. `secrets` is what of the
           # call's reads bore secrets when it parked, which a human's yes was shown, as {Queue.secrets_of} names it.
           def initialize(effect:, identity:, clock:, timeout: DEFAULT_TIMEOUT,
                          outstanding: Outstanding::NONE, humans_only: false, cwd: ::Lain::Session.cwd_of(nil),
                          within: cwd, wall: -> { Time.now }, notes: [], file_facts: ::Lain::FileFacts::LIVE,
                          silence: Silence::DENY, spawn: nil, named: nil,
-                         containment: ::Lain::Confine::Sandbox::Containment::NONE, mask: UNMASKED, secrets: [])
-            @secrets = secrets.dup.freeze
+                         containment: ::Lain::Confine::Sandbox::Containment::NONE, mask: UNMASKED, secrets: [],
+                         grant: nil, failed: false)
+            keep_asked(secrets, grant, failed)
             @mask = mask
             @spawn = spawn
             @containment = containment
@@ -269,6 +281,12 @@ module Lain
             begin_asking(clock)
           end
 
+          def keep_asked(secrets, grant, failed)
+            @secrets = secrets.dup.freeze
+            @asked = { grant:, failed: failed == true }.freeze
+          end
+          private :keep_asked
+
           def begin_asking(clock)
             @clock = clock
             @settled = NOT_SETTLED
@@ -278,8 +296,7 @@ module Lain
             @park = nil
             @call = ::Lain::CallContext::NONE
             @offered = nil
-            @network = false
-            @unmasked = false
+            @taken = false
             @scope = :project
           end
           private :begin_asking
@@ -385,9 +402,8 @@ module Lain
             @surface = surface.to_s
             @authority = authority
             @decision = DECISIONS.fetch(verdict.class)
-            @network = verdict.network?
-            @unmasked = verdict.secrets? && authority == :human && offers_secrets?
-            @scope = verdict.scope if authority == :human
+            @taken = verdict.approved? && authority == :human && !grant_kind.nil?
+            @scope = @taken ? :once : verdict.scope if authority == :human
             @reason = flattened(verdict.note) unless verdict.approved?
             @approval_note = flattened(verdict.note) if verdict.approved?
             @latency = @clock.call - @asked_at
@@ -408,17 +424,23 @@ module Lain
           # @return [Array<String>] what of the call's reads bore secrets when it parked
           attr_reader :secrets
 
-          # @return [Boolean] whether a surface offers the network answer: the call reads secrets and the
-          #   session confines such a call
-          def offers_network? = containment.confines?
-
-          # @return [Boolean] whether the approval chose network
-          def network? = @network
-
-          # Only where the call can run contained, since its secrets are read only with the network closed.
+          # The grant a y on this row takes, which a machine's y does not: it is no person's choice.
           #
-          # @return [Boolean] whether a surface offers the secrets answer
-          def offers_secrets? = containment.able?
+          # The id is a label for the human and the journal, never parsed: the kind of a row comes from {#grant_kind}.
+          #
+          # @return [String, nil] the grant's id, `kind:subject`, masked as the row is; nil where y asks for none
+          def grant
+            kind = grant_kind
+            kind && Verdict.grant(kind, @mask.call(grant_subject(kind)))
+          end
+
+          # @return [Symbol, nil] one of {Verdict::GRANTS}
+          def grant_kind
+            @asked.fetch(:grant) || (:unconfined if containment.confines? && !containment.able?)
+          end
+
+          # @return [Boolean] whether a human's y took the unconfined grant, so the call runs with network
+          def network? = @taken && grant_kind == :unconfined
 
           # A release goes into the run's ledger and outlasts the call, so a park that would make one cannot
           # honor an answer meant for this call alone.
@@ -426,10 +448,9 @@ module Lain
           # @return [Boolean] whether a surface offers the once answer
           def offers_once? = tool_call? && outstanding.none?
 
-          # A machine's secrets answer is no person's choice, so it unmasks nothing.
-          #
-          # @return [Boolean] whether a human's approval chose to run the call with the project's masks lifted
-          def unmasked? = @unmasked
+          # @return [Boolean] whether a human's y took the unmask grant, so the call runs contained with the
+          #   project's masks lifted
+          def unmasked? = @taken && grant_kind == :unmask
 
           # Only a person's answer is replayed as an exact-call allow, so only theirs can say it stands for one call.
           #
@@ -443,15 +464,24 @@ module Lain
           #
           # @return [Boolean] whether an approval is to run the call contained, with no network beyond a build
           #   tool's granted ports
-          def contained? = approved? && offers_network? && !network?
+          def contained? = approved? && containment.confines? && !network?
 
           # The row's file list goes through the row's mask, as the call does, since a file's name can hold a token.
           # Both are masked as 1 text, so 2 values on 1 row never share a placeholder's number.
           #
           # @param call [String] how the answer names the call
-          # @return [String, nil] what y, network and secrets do, masked; nil where no answer beyond y is offered
+          # @return [String, nil] what y does, masked; nil where y does nothing worth saying
           def choice_face(call = "it")
-            containment.choice(call)&.then { @mask.call("#{call_text}\n#{_1}").split("\n", 2).last }
+            said = grant_choice(call) || containment.choice(call)
+            said && @mask.call("#{call_text}\n#{said}").split("\n", 2).last
+          end
+
+          # @return [String, nil] what y does in a few words, for a row with no room for the sentence
+          def short_choice
+            case grant_kind
+            when :unconfined then ::Lain::Confine::Sandbox::Containment::SHORT_UNCONFINED
+            when :unmask then ::Lain::Confine::Sandbox::Containment::SHORT_UNMASK
+            end
           end
 
           # @param text [String]
@@ -468,6 +498,24 @@ module Lain
 
           def call_text = ["#{tool}(#{input.inspect})", cwd_face].compact.join(" ")
           private :call_text
+
+          def grant_choice(call)
+            sandbox = ::Lain::Confine::Sandbox::Containment
+            said = case grant_kind
+                   when :unconfined then format(sandbox::UNCONFINED_CHOICE, call:)
+                   when :unmask then sandbox.unmask_choice(call:, files: containment.unmasks)
+                   end
+            said && (@asked.fetch(:failed) ? "#{sandbox::FAILED_LEAD}; #{said}" : said)
+          end
+          private :grant_choice
+
+          GRANT_SHOWN = 120
+          private_constant :GRANT_SHOWN
+
+          def grant_subject(kind) = kind == :unmask ? containment.unmasks.join(", ") : shown(call_face)
+
+          def shown(text) = text.length > GRANT_SHOWN ? "#{text[0, GRANT_SHOWN]}..." : text
+          private :grant_subject
 
           # The command is masked before the cut, and the journal keeps this line instead of the input.
           #
@@ -528,8 +576,10 @@ module Lain
           # @return [Array<Reason>] why the ladder parked this call, in order
           attr_reader :reasons
 
+          # The grant a y takes is said last, so the phone, which shows only these, never answers one unseen.
+          #
           # @return [Array<String>] the words of each reason, for the journal
-          attr_reader :notes
+          def notes = (said = short_choice) ? [*@notes, said] : @notes
 
           # A surface that asks one call at a time says when this one reached the
           # front, and the queue's window then runs from there, not from the park.
@@ -679,8 +729,7 @@ module Lain
             { "type" => "approval_decision", "tool_use_id" => tool_use_id, "requester" => requester,
               "tool" => tool, "surface" => surface, "verdict" => decision.to_s, "timed_out" => timed_out?,
               "latency" => latency }.merge(reason ? { "reason" => reason } : {}, park_entry, digest_entry, kind_entry,
-                                           network? ? { "network" => true } : {},
-                                           unmasked? ? { "secrets" => true } : {}, scope_entry,
+                                           grant_entry, scope_entry,
                                            @approval_note ? { "note" => @approval_note } : {}, call_fields)
           end
 
@@ -694,6 +743,9 @@ module Lain
           def scope_entry = once? ? { "scope" => scope.to_s } : {}
 
           def park_entry = park ? { "park" => park } : {}
+
+          # Written only for the grant a human's y took, since a row that named one and was refused granted nothing.
+          def grant_entry = @taken ? { "grant" => grant } : {}
 
           def digest_entry = input_digest ? { "input_digest" => input_digest } : {}
         end
@@ -875,7 +927,7 @@ module Lain
         def denied_call(requester:, tool:, input:, cwd:) = @calls.fetch(requester, {})[[tool, input, cwd]]
 
         # A human's plain allow of this requester's exact call, run from the same
-        # directory: never a once answer, a network answer or a released secret, and gone once
+        # directory: never a once answer, a y that took a grant or a released secret, and gone once
         # the human denies the same call.
         #
         # @param requester [String] as {.identity_for} names it
@@ -884,6 +936,53 @@ module Lain
         # @param cwd [String] absolute; the session's directory for the call
         # @return [Remembered, nil] nil when no such allow was given
         def allowed_call(requester:, tool:, input:, cwd:) = @allows.fetch(requester, {})[[tool, input, cwd]]
+
+        # The call a contained run belongs to, so its failure can be put against it. Only what a human approved
+        # contained is noted, here and where {Approval::RememberedAllow} replays one.
+        #
+        # @param tool_use_id [String] the id the run's request carries
+        # @param requester [String] as {.identity_for} names it
+        # @param tool [String]
+        # @param input [Object]
+        # @param cwd [String]
+        # @return [void]
+        def ran_contained(tool_use_id, requester:, tool:, input:, cwd:)
+          @contained_runs.shift while @contained_runs.size >= CONTAINED_RUNS
+          @contained_runs[tool_use_id] = [requester, [tool, input, cwd]]
+          nil
+        end
+
+        # A call whose profile was built has run or been refused. A contained one that did not exit 0 has its allow
+        # taken back, so its retry parks a row naming a grant, one rung up each time it fails contained again.
+        #
+        # @param request [Confine::Request]
+        # @param capture [Exec::Capture]
+        # @return [void]
+        def finished(request, capture)
+          ruling = request.ruling
+          failed = ruling.contained? && ruling.human? && !capture.exit_status.zero?
+          failed ? contained_failed(request.tool_use_id) : @contained_runs.delete(request.tool_use_id)
+          nil
+        end
+
+        # @param requester [String] as {.identity_for} names it
+        # @param tool [String]
+        # @param input [Object]
+        # @param cwd [String]
+        # @return [Boolean] whether a contained run of this exact call failed, so its retry asks for a grant
+        def contained_failed?(requester:, tool:, input:, cwd:) = @failures.key?([requester, [tool, input, cwd]])
+
+        # @param tool_use_id [String] a contained run that failed
+        # @return [void]
+        def contained_failed(tool_use_id)
+          requester, key = @contained_runs.delete(tool_use_id)
+          return unless requester
+
+          @allows.fetch(requester, {}).delete(key)
+          seen = @failures.fetch([requester, key], NO_FAILURE)
+          @failures[[requester, key]] = Failure.new(count: seen.count + 1)
+          nil
+        end
 
         # A human's line is the answer the silence rule's denials lacked, so
         # each of them parks again when resent. A human's own denial stays.
@@ -919,6 +1018,8 @@ module Lain
           @denials = {}
           @calls = {}
           @allows = {}
+          @contained_runs = {}
+          @failures = {}
         end
 
         # Journaled BEFORE the pending is parked, never between the two mutations
@@ -935,14 +1036,37 @@ module Lain
                                 notes: notes_of(context, disclosure), named: named_of(effect, context),
                                 cwd: ::Lain::Session.cwd_of(context),
                                 within: ::Lain::Sensitivity::Policy.base_of(context),
-                                file_facts: @file_facts, silence: @silence,
+                                file_facts: @file_facts, silence: @silence, **retry_of(effect, context, containment),
                                 spawn: ::Lain::CallContext.current.spawn, containment:,
                                 secrets: Queue.secrets_of(disclosure),
                                 mask: ->(text) { @mask.call(text, context) })
           park(moor(pending))
         end
 
-        # The containment stays off the reasons: the phone shows them and cannot answer network.
+        # What the row of a call asks for beyond a contained run: unconfined where the sandbox says it cannot run the
+        # call's programs, else what a failed contained run of it calls for. A masked file the command typed is the
+        # likelier cause, and unmasking keeps the network closed, so that is asked first; a second failure, or none
+        # typed, asks to run it unconfined.
+        def retry_of(effect, context, containment)
+          return { grant: :unconfined } if context.respond_to?(:unrunnable)
+
+          failure = @failures[[Queue.identity_for(@requester).name, call_key_of(effect, context)]]
+          return {} unless failure
+
+          unmask = failure.count == 1 && typed_mask?(effect, context, containment)
+          { grant: unmask ? :unmask : :unconfined, failed: true }
+        end
+
+        # The listed names are relative to the checkout, so a typed path ends in one.
+        def typed_mask?(effect, context, containment)
+          typed = named_of(effect, context)&.paths&.map(&:resolved) || []
+          typed.any? { |path| containment.unmasks.any? { path == _1 || path.end_with?("/#{_1}") } }
+        end
+
+        def call_key_of(effect, context) = [effect.name, effect.input, ::Lain::Session.cwd_of(context)]
+
+        # The containment stays off the reasons, which the desk's rows follow with what y does; the phone's only words
+        # for that are the grant's.
         def notes_of(context, disclosure)
           [*(context.parked_because if context.respond_to?(:parked_because)), *disclosure.notes]
         end
@@ -1017,6 +1141,7 @@ module Lain
         # A silence deny or postpone holds only the exact call, in the words the model was
         # told: nobody judged its paths, but resending it would only wait again.
         def remember(pending)
+          track_contained(pending)
           return unless pending.outstanding.none?
 
           if human_allow?(pending)
@@ -1028,6 +1153,13 @@ module Lain
           elsif silence_lapse?(pending)
             remember_call(pending, pending.told)
           end
+        end
+
+        def track_contained(pending)
+          return unless pending.tool_call? && pending.human? && pending.contained?
+
+          ran_contained(pending.tool_use_id, requester: pending.requester, tool: pending.tool, input: pending.input,
+                                             cwd: pending.cwd)
         end
 
         def remember_call(pending, reason)
@@ -1084,8 +1216,8 @@ module Lain
         # these is held against a later call's paths.
         def human_denial?(pending) = pending.tool_call? && pending.human? && pending.decision == :deny
 
-        # A network, secrets or once answer is consent for that run only, so none is replayed as given; the asking
-        # rung keeps a secrets answer's files in the run's ledger instead.
+        # A y that took a grant, or a once answer, is consent for that run only, so none is replayed as given; the
+        # asking rung keeps an unmask grant's files in the run's ledger instead.
         def human_allow?(pending)
           pending.tool_call? && pending.human? && pending.approved? &&
             !(pending.network? || pending.unmasked? || pending.once?)

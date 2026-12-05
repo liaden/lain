@@ -484,7 +484,7 @@ module Lain
 
       def lapsed?(withheld) = withheld.unreleased.all? { @ledger.lapsed?(withheld.key, _1) }
 
-      # A human's secrets answer on a command that read this file whole, unchanged since. A ref's blob is
+      # A human's y on the unmask grant row of a command that read this file whole, unchanged since. A ref's blob is
       # keyed apart from the file and is never covered, and a file past the disclosure cap was never digested.
       def released_whole?(withheld)
         digest = Approval::Disclosure::Scanner.whole_digest(withheld.path) if withheld.key == withheld.path

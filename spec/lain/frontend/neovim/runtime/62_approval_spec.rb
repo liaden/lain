@@ -171,40 +171,44 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
       end
     end
 
-    it "approves with network on :LainAnswer network on a call that reads secrets" do
+    it "takes the unconfined grant on :LainAnswer y where the box cannot contain a call that reads secrets" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
       secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
 
       frontend.run do |handle|
         settled = with_parked_approval(handle, ask: reading,
+                                               containment: Lain::Confine::Sandbox::Containment.unable("no bwrap")) do
+          wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
+          inspector.command("buffer lain://approval")
+          inspector.command("LainAnswer y")
+        end
+
+        expect(settled).to be(true)
+        expect(decisions.last).to include("verdict" => "approve", "grant" => a_string_starting_with("unconfined:"),
+                                          "surface" => "nvim")
+      end
+    end
+
+    it "refuses :LainAnswer network and :LainAnswer secrets, which are no verdicts, and leaves the call parked" do
+      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
+
+      frontend.run do |handle|
+        settled = with_parked_approval(handle, ask: reading, grace: 1.5,
                                                containment: Lain::Confine::Sandbox::Containment::ABLE) do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
           inspector.command("buffer lain://approval")
           inspector.command("LainAnswer network")
-        end
-
-        expect(settled).to be(true)
-        expect(decisions.last).to include("verdict" => "approve", "network" => true, "surface" => "nvim")
-      end
-    end
-
-    it "approves with the secrets answer on :LainAnswer secrets on a call that reads secrets" do
-      frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
-      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
-      reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
-
-      frontend.run do |handle|
-        settled = with_parked_approval(handle, ask: reading,
-                                               containment: Lain::Confine::Sandbox::Containment::ABLE) do
-          wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
-          inspector.command("buffer lain://approval")
+          wait_until_editor { message_history.include?('"network" is not a verdict') }
           inspector.command("LainAnswer secrets")
+          wait_until_editor { message_history.include?('"secrets" is not a verdict') }
         end
 
-        expect(settled).to be(true)
-        expect(decisions.last).to include("verdict" => "approve", "secrets" => true, "surface" => "nvim")
-        expect(decisions.last).not_to have_key("network")
+        expect(settled).to eq(:unsettled)
+        expect(message_history).to include("y, y once, n or hold")
+        expect(decisions.map { |record| record["surface"] }).not_to include("nvim")
       end
     end
 
@@ -221,7 +225,8 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
           wait_until_editor { buffer_lines("lain://approval").join.include?("pwd") }
           shown = buffer_lines("lain://approval").map { _1.delete_prefix(Lain::Frontend::Neovim::ApprovalView::INDENT) }
 
-          expect(shown.join).to include("y runs it contained, without network", "network runs it unconfined")
+          expect(shown.join).to include("y runs it contained, without network")
+          expect(shown.join).not_to include("network runs it unconfined")
           expect(shown.last).to eq(Lain::Frontend::Neovim::ApprovalView::FOOTER)
         end
       end

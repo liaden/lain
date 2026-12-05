@@ -425,7 +425,7 @@ module Lain
       def judged(effect, context, facts, verdicts)
         place = place_for(effect, context, facts, verdicts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
-        return remembered(effect) if memoized?(key, context)
+        return remembered(effect) if memoized?(key, context) && !@allows.retried?(effect, context)
 
         verdict, cause, read = fetched_or_asked(key, effect, place)
         @memo.approve(key) if verdict == :approve
@@ -463,6 +463,7 @@ module Lain
       end
 
       def ruled(verdict, effect, context, cause, read:)
+        verdict = :defer if verdict == :approve && @allows.retried?(effect, context)
         case verdict
         when :approve then approved(effect, read)
         when :deny then @denials.maps_deny? ? escalated(effect, context, read) : denied(effect, read)
@@ -470,8 +471,6 @@ module Lain
         else faulted(effect, context, cause, read)
         end
       end
-
-      def requester_of = Parked::Queue.identity_for.name
 
       def escalated(effect, context, read)
         show(effect, "denied")
@@ -542,7 +541,7 @@ module Lain
       def place_for(effect, context, facts, verdicts)
         root = own_tree(context) || @policy.root || ::Lain::Sensitivity::Policy.base_of(context)
         cwd = ::Lain::Session.cwd_of(context)
-        Judge::Place.new(root:, cwd:, requester: requester_of,
+        Judge::Place.new(root:, cwd:, requester: Parked::Queue.identity_for.name,
                          outside: outside(effect, context, cwd),
                          facts: disclosed(facts, context), request: request_for(effect, context),
                          human_checkout: (@policy.root unless root == @policy.root),

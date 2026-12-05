@@ -63,31 +63,31 @@ module Lain
       # Whether a plain approval of a call that reads secrets can run it
       # contained: under a confined profile with no network beyond a build
       # tool's granted ports. `:able` can,
-      # `:unable` cannot, so such an approval is refused until the human
-      # chooses network, and `:off` confines nothing, by the session's choice.
+      # `:unable` cannot, so its row names the unconfined grant and a plain approval is refused,
+      # and `:off` confines nothing, by the session's choice.
       # `:sandboxed` runs the call in a sandbox that holds every call, so nothing about it is asked: it is off as
       # far as running it contained goes.
       # `:unstated` is a queue nobody told, or a call that reads no secrets: a plain approval of one runs it
       # unconfined, which {UNSTATED_CHOICE} says where a surface shows it.
       # `grants` is whether a contained call runs under the workspace profile,
       # whose build tools keep their ports, and `ports` the ones a parked call could earn.
-      # `unmasks` names the project files a secrets answer would let a parked call read.
+      # `unmasks` names the project files the unmask grant would let a parked call read.
       class Containment
-        NETWORK_CHOICE = "network runs it unconfined, with network"
         ABLE_CHOICE = "y runs %<call>s contained, without network, where files lain masks read as empty or as a " \
-                      "decoy; #{NETWORK_CHOICE}".freeze
+                      "decoy"
         PORTED_CHOICE = "y runs %<call>s contained, where files lain masks read as empty or as a decoy, and its " \
-                        "build tool may reach the host's network on TCP ports %<ports>s; #{NETWORK_CHOICE}".freeze
-        UNABLE_CHOICE = "y will not run %<call>s; #{NETWORK_CHOICE}".freeze
+                        "build tool may reach the host's network on TCP ports %<ports>s"
         UNSTATED_CHOICE = "y runs %<call>s unconfined, with network"
-        SECRETS_CHOICE = "secrets runs %<call>s cut off from the network, with lain's masks lifted from %<files>s, " \
-                         "and gates any file it writes that holds a secret"
-        NOTHING_MASKED_CHOICE = "secrets runs %<call>s cut off from the network, where the project holds no file " \
+        FAILED_LEAD = "its contained run failed"
+        UNCONFINED_CHOICE = "y runs %<call>s unconfined, with network, this once"
+        UNMASK_CHOICE = "y runs %<call>s cut off from the network, with lain's masks lifted from %<files>s, which " \
+                        "stay released for the rest of this session, and gates any file it writes that holds a secret"
+        NOTHING_MASKED_CHOICE = "y runs %<call>s cut off from the network, where the project holds no file " \
                                 "lain masks, and gates any file it writes that holds a secret"
         SHORT_ABLE = "y runs it contained, without network"
         SHORT_PORTED = "y runs it contained, build tool may reach network"
-        SHORT_UNABLE = "y will not run it"
         SHORT_UNCONFINED = "y runs it unconfined, with network"
+        SHORT_UNMASK = "y runs it contained, masks lifted"
         SHORT_SANDBOXED = "y runs it in the sandbox"
         SHOWN = 5
         UNABLE_NOTE = "lain cannot contain it here (%<because>s)"
@@ -121,6 +121,15 @@ module Lain
           more = names.size - shown.size
           items = more.positive? ? [*shown, "#{more} more"] : shown
           items.size > 1 ? "#{items[0...-1].join(", ")} and #{items.last}" : items.first.to_s
+        end
+
+        # @param call [String] how the answer names the call
+        # @param files [Array<String>] what the unmask grant lifts the masks from; none says the project holds none
+        # @return [String] what y does on a row naming the unmask grant
+        def self.unmask_choice(call:, files:)
+          return format(NOTHING_MASKED_CHOICE, call:) if files.empty?
+
+          format(UNMASK_CHOICE, call:, files: listed(files))
         end
 
         def initialize(state:, because: nil, grants: false, ports: [], unmasks: [])
@@ -165,11 +174,10 @@ module Lain
         end
 
         # @param call [String] how the answer names the call, which a list of several rows must spell out
-        # @return [String, nil] what y and network do, where the network answer is offered
+        # @return [String, nil] what a plain y does
         def choice(call = "it")
           case state
-          when :able then "#{ports.empty? ? format(ABLE_CHOICE, call:) : ported(call)}; #{unmasking(call)}"
-          when :unable then format(UNABLE_CHOICE, call:)
+          when :able then ports.empty? ? format(ABLE_CHOICE, call:) : ported(call)
           when :unstated then format(UNSTATED_CHOICE, call:)
           end
         end
@@ -181,8 +189,7 @@ module Lain
         def short_choice
           case state
           when :able then ports.empty? ? SHORT_ABLE : SHORT_PORTED
-          when :unable then SHORT_UNABLE
-          when :unstated, :off then SHORT_UNCONFINED
+          when :unable, :unstated, :off then SHORT_UNCONFINED
           when :sandboxed then SHORT_SANDBOXED
           else note || state.to_s
           end
@@ -200,7 +207,7 @@ module Lain
                    :choice, :short_choice, :to_h, :with,
                    :members, :deconstruct, :deconstruct_keys, :==, :eql?, :hash, to: :resolved
 
-          # @param unmasks [#call] `(root)` to the files a secrets answer would lift the masks from under that root,
+          # @param unmasks [#call] `(root)` to the files the unmask grant would lift the masks from under that root,
           #   relative and in order; read on each park, since the project's files change
           # @param unrunnable [#call] `(ruling, &plan)` to why the call's sandbox would refuse to run it, or nil;
           #   asked before an automatic allow settles, and never of the box's own answer
@@ -220,7 +227,7 @@ module Lain
 
           # @param argvs [Array<Array<String>>]
           # @param root [String, nil] the call's own root; the session's when nil
-          # @return [Containment] as {Containment#over}, naming the files a secrets answer would lift where it can
+          # @return [Containment] as {Containment#over}, naming the files the unmask grant would lift where it can
           def over(argvs, root: nil)
             over = resolved.over(argvs)
             over.able? || over.sandboxed? ? over.with(unmasks: @unmasks.call(root)) : over
@@ -247,12 +254,6 @@ module Lain
         private
 
         def ported(call) = format(PORTED_CHOICE, call:, ports: ports.join(", "))
-
-        def unmasking(call)
-          return format(NOTHING_MASKED_CHOICE, call:) if unmasks.empty?
-
-          format(SECRETS_CHOICE, call:, files: Containment.listed(unmasks))
-        end
       end
 
       # @param probe [Probe]
@@ -302,11 +303,13 @@ module Lain
       # @param taint [#call] returns the {Sensitivity::Taint} an unmasked call's writes are scanned into
       # @param secrets [#call] returns the known values that scan looks for
       # @param snapshots [#call] answers the round's {Agent::SnapshotSlot}, which the exec primes
+      # @param ran [#call] `(confinement, capture)` for each call that finished, as {Exec::Sandboxed} takes it
       def initialize(root:, home:, masks:, probe:, fence:, journal:, notes: journal, workspace: false,
                      tmpdir: Dir.tmpdir, fresh: Profiles::Unread, phone_answered: false,
                      taint: Sensitivity::Taint.new.then { |own| -> { own } },
                      secrets: -> { Sensitivity::Secrets::Source::DEFAULT },
-                     snapshots: -> { Agent::SnapshotSlot::Null })
+                     snapshots: -> { Agent::SnapshotSlot::Null }, ran: ->(_confinement, _capture) {})
+        @ran = ran
         @scanning = { taint:, secrets:, classifier: masks }
         @snapshots = snapshots
         @root = root
@@ -330,7 +333,7 @@ module Lain
 
         @built = true
         Exec::Sandboxed.new(inner:, launcher:, profiles:, journal: @journal, reaps: @probe.supports?(:reap),
-                            net_enforced: @probe.abi >= NET_ABI, masks: @masks, **@scanning)
+                            net_enforced: @probe.abi >= NET_ABI, masks: @masks, ran: @ran, **@scanning)
       end
 
       # @return [Containment::Deferred] whether this box can run a call contained, with no network beyond a build

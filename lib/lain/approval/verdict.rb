@@ -8,37 +8,24 @@ module Lain
     # approve, hold or deny, each with an optional note. A closed sum, so a
     # stray `true` or symbol fails loudly instead of answering in silence.
     #
-    # `network` is the human's choice to let an approved call that reads secrets
-    # reach the network, so it runs unconfined; only an approval can carry it.
-    # `secrets` is the human's choice to let it read the project's masked files,
-    # still contained; the 2 never combine, since secrets are read only where
-    # the network is closed.
-    #
     # `scope` is how far an approval reaches: `:project` lets it stand for
     # calls like it, `:once` for this call alone.
+    #
+    # A row that asks to leave the sandbox names 1 grant, which a plain approval takes; the grant is a string id,
+    # `kind:subject`, a label for the human and the journal that nothing parses.
     module Verdict
       SCOPES = %i[project once].freeze
+      GRANTS = %i[unconfined unmask].freeze
+      GRANT_SEPARATOR = ":"
 
-      Base = Data.define(:note, :network, :secrets, :scope) do
-        def initialize(note: nil, network: false, secrets: false, scope: :project)
-          raise ArgumentError, "only an approval can choose network" if network == true && !approved?
-          raise ArgumentError, "only an approval can choose secrets" if secrets == true && !approved?
-          if network == true && secrets == true
-            raise ArgumentError,
-                  "an approval cannot choose both secrets and network"
-          end
-          if scope == :once && (network == true || secrets == true)
-            raise ArgumentError, "an approval cannot choose once with network or secrets"
-          end
-
-          super(note: clean(note), network: network == true, secrets: secrets == true, scope: checked(scope))
+      Base = Data.define(:note, :scope) do
+        def initialize(note: nil, scope: :project)
+          super(note: clean(note), scope: checked(scope))
         end
 
         def approved? = false
         def held? = false
         def denied? = false
-        def network? = network
-        def secrets? = secrets
         def once? = scope == :once
 
         private
@@ -66,6 +53,16 @@ module Lain
       Deny = Class.new(Base) { def denied? = true }
 
       VARIANTS = [Approve, Hold, Deny].freeze
+
+      # @param kind [Symbol] one of {GRANTS}
+      # @param subject [String] what the grant is for: the call it runs unconfined, or the files it unmasks
+      # @return [String] the grant's id
+      # @raise [ArgumentError] for a kind outside {GRANTS}
+      def self.grant(kind, subject)
+        raise ArgumentError, "a grant is one of #{GRANTS.join(", ")}, got #{kind.inspect}" unless GRANTS.include?(kind)
+
+        "#{kind}#{GRANT_SEPARATOR}#{subject}".freeze
+      end
 
       # @param value [Approve, Hold, Deny]
       # @return [Approve, Hold, Deny] the same value

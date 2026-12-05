@@ -1087,57 +1087,41 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     end
 
     context "when lain can contain it" do
-      it "says once that a y runs it contained, without network, and offers the network and secrets answers" do
+      it "says once that a y runs it contained, without network, and offers no word beyond y, y once and N" do
         seen = shown
-        choice = "y runs it contained, without network, where files lain masks read as empty or as a decoy; " \
-                 "network runs it unconfined, with network; secrets runs it cut off from the network, where the " \
-                 "project holds no file lain masks, and gates any file it writes that holds a secret " \
-                 "[y/y once/N/network/secrets] "
+        choice = "y runs it contained, without network, where files lain masks read as empty or as a decoy " \
+                 "[y/y once/N] "
 
         expect(seen.to_s).to end_with("approve bash(#{effect.input.inspect})? #{choice}")
         expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? #{choice}")
         expect(seen.to_s.scan("contained").size).to eq(1)
       end
 
-      it "takes the network answer" do
-        expect(shown.takes?("network")).to be(true)
+      it "reads the old words network and secrets as no answer, and holds them for the chat" do
+        expect(%w[network secrets].map { shown.takes?(_1) }).to eq([false, false])
+        expect(["network", "secrets", "approve network"].map { answered(_1).approved? }).to eq([false, false, false])
       end
 
-      it "approves with network on the network answer, and plainly on a y" do
-        expect([answered("network"), answered("approve network"), answered("y")].map { [_1.approved?, _1.network?] })
-          .to eq([[true, true], [true, true], [true, false]])
+      it "approves contained on a y, taking no grant" do
+        expect(answered("y")).to have_attributes(approved?: true, network?: false, unmasked?: false, grant: nil)
       end
 
       it "reads a note asking for network as a plain approval" do
         expect(answered("approve: network please")).to have_attributes(approved?: true, network?: false)
       end
 
-      it "names the network answer when it refuses a line" do
+      it "names the words it takes when it refuses a line" do
         said = []
         described_class::Asked.new("approve? ", secret).refused { |note| said << note }
 
-        expect(said).to eq(["this prompt takes y, y once, n, network or secrets"])
-      end
-
-      it "takes the secrets answer, and approves with secrets on it, never with network" do
-        expect(shown.takes?("secrets")).to be(true)
-        expect([answered("secrets"), answered("approve secrets")].map { [_1.approved?, _1.unmasked?, _1.network?] })
-          .to eq([[true, true, false], [true, true, false]])
-      end
-
-      it "names the files the secrets answer lifts the masks from" do
-        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[.env config/master.key])
-        held = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
-                                                          containment: named)
-
-        expect(shown(held).parts.tail).to include("masks lifted from .env and config/master.key, and gates")
+        expect(said).to eq(["this prompt takes y, y once, n, hold"])
       end
 
       it "numbers the masked values of the call and of the file list as 1 line, so 2 values never share a number" do
         called, named = %w[A B].map { "ghp_#{_1 * 36}" }
         held = Lain::Approval::Parked::Queue::Pending.new(
           effect: Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { command: "echo #{called}" }),
-          identity: Lain::Requester.main, clock: -> { 0.0 },
+          identity: Lain::Requester.main, clock: -> { 0.0 }, grant: :unmask,
           containment: Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: ["config/#{named}.key"]),
           mask: ->(text) { Lain::Sensitivity::TextMask.text(text, secrets: [called, named]) }
         )
@@ -1146,45 +1130,56 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
 
         expect(prompt).to include("echo <redacted:1>", "lifted from <redacted:2>")
       end
+    end
 
-      it "masks a token in a file name on the prompt, as it masks the call" do
-        token = "ghp_#{"Q" * 36}"
-        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: ["config/#{token}.key"])
-        held = Lain::Approval::Parked::Queue::Pending.new(
-          effect:, identity: Lain::Requester.main, clock: -> { 0.0 }, containment: named,
-          mask: ->(text) { Lain::Sensitivity::TextMask.text(text, secrets: [token]) }
-        )
+    context "when a contained run of it failed on masked files" do
+      it "names the unmask grant, the files, and that y takes it once" do
+        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[.env config/master.key])
+        held = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
+                                                          containment: named, grant: :unmask, failed: true)
 
-        expect(shown(held).to_s).to include("masks lifted from <redacted").and(satisfy { !_1.include?(token) })
+        expect(shown(held).parts.tail).to include("its contained run failed; y runs it cut off from the network, " \
+                                                  "with lain's masks lifted from .env and config/master.key, which " \
+                                                  "stay released for the rest of this session", "[y/y once/N] ")
       end
 
-      ["secrets network", "network, secrets"].each do |line|
-        it "reads #{line.inspect} as neither combined answer, and holds it for the chat" do
-          answer = answered(line)
-
-          expect(answer).to have_attributes(approved?: false, unmasked?: false, network?: false)
-          expect(shown.takes?(line)).to be(false)
+      it "takes the grant on a y, once, and nothing on a n" do
+        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[.env])
+        held = lambda do |line|
+          Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
+                                                     containment: named, grant: :unmask, failed: true)
+                                                .tap do |row|
+            described_class.new(output:, pastel: Pastel.new(enabled: false), reader: ->(_prompt) { "#{line}\n" })
+                           .decide(row)
+          end
         end
+
+        expect(held.call("y")).to have_attributes(unmasked?: true, contained?: true, network?: false, once?: true)
+        expect(held.call("n")).to have_attributes(unmasked?: false, approved?: false)
       end
     end
 
     context "when lain cannot contain it" do
       let(:containment) { Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap") }
 
-      it "says why, that a y will not run it, and that network runs it unconfined" do
+      it "says why and that a y runs it unconfined this once, naming the grant on the row" do
         seen = shown
 
         expect(seen.to_s).to include("lain cannot contain it here (the box lacks bwrap)")
-        expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? y will not run it; " \
-                                      "network runs it unconfined, with network [y/y once/N/network] ")
+        expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? y runs it unconfined, with network, this once " \
+                                      "[y/y once/N] ")
         expect(seen.to_s).not_to include("y runs it contained")
       end
 
-      it "names once and network, but not secrets, when it refuses a line" do
+      it "takes the unconfined grant on a y, for this run alone" do
+        expect(answered("y")).to have_attributes(approved?: true, network?: true, contained?: false, once?: true)
+      end
+
+      it "names the words it takes when it refuses a line" do
         said = []
         shown.refused { |note| said << note }
 
-        expect(said).to eq(["this prompt takes y, y once, n or network"])
+        expect(said).to eq(["this prompt takes y, y once, n, hold"])
       end
     end
 
@@ -1294,13 +1289,13 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       end
     end
 
-    it "offers once beside network and secrets on a call that reads secrets" do
+    it "offers once and no other word on a call that reads secrets" do
       secret = Lain::Approval::Parked::Queue::Pending.new(
         effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
         containment: Lain::Confine::Sandbox::Containment::ABLE
       )
 
-      expect(drawn(secret).parts.tail).to end_with("[y/y once/N/network/secrets] ")
+      expect(drawn(secret).parts.tail).to end_with("[y/y once/N] ")
     end
   end
 
@@ -1314,12 +1309,12 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     expect(seen.parts.tail).to eq("auto-denies in 5:00, approve? [y/y once/N] ")
   end
 
-  it "neither offers nor takes the network answer on an ordinary call" do
+  it "neither offers nor takes the old network word on an ordinary call" do
     seen = nil
     described_class.new(output:, pastel: Pastel.new(enabled: false),
                         reader: ->(prompt) { (seen = prompt) && "n\n" }).decide(pending)
 
-    expect(seen.to_s).not_to include("[y/y once/N/network")
+    expect(seen.to_s).not_to include("/network")
     expect(seen.takes?("network")).to be(false)
   end
 
@@ -1361,7 +1356,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       said = []
       asked.refused { |note| said << note }
 
-      expect(said).to eq(["this prompt takes y, y once, n"])
+      expect(said).to eq(["this prompt takes y, y once, n, hold"])
     end
 
     it "says the word is not an answer, then what the prompt takes" do
@@ -1369,7 +1364,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       asked.refusing("network") { |note| said << note }
 
       expect(said).to eq(['The reply "network" decides nothing, so nothing was decided. ' \
-                          "This prompt takes y, y once, n"])
+                          "This prompt takes y, y once, n, hold"])
     end
 
     it "clips a long refused line to one line" do
@@ -1384,14 +1379,14 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       asked.refusing("sk-#{"a" * 24}") { |note| said << note }
 
       expect(said).to eq(["The reply (withheld, it looks like a credential) decides nothing, so nothing was decided. " \
-                          "This prompt takes y, y once, n"])
+                          "This prompt takes y, y once, n, hold"])
     end
 
-    it "says a /command is held for you>, where the prompt takes y, y once, n" do
+    it "says a /command is held for you>, where the prompt takes y, y once, n, hold" do
       said = []
       asked.refusing("/goal off") { |note| said << note }
 
-      expect(said).to eq(['"/goal off" is held for you>, so nothing was decided. This prompt takes y, y once, n'])
+      expect(said).to eq(['"/goal off" is held for you>, so nothing was decided. This prompt takes y, y once, n, hold'])
     end
 
     it "words an unread reply as Epic::GateReply.again words an unheard one" do
@@ -1637,7 +1632,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       expect([answer, rail.held_lines, screen.said])
         .to eq(["n", [],
                 [[:note, 'The reply "network" decides nothing, so nothing was decided. ' \
-                         "This prompt takes y, y once, n"]]])
+                         "This prompt takes y, y once, n, hold"]]])
     end
 
     # Scenario: a slash command still works

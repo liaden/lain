@@ -1334,6 +1334,23 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       expect(degraded).to be_empty
     end
 
+    it "tells the board's approval queue when a contained call a human approved fails, so its retry parks a grant" do
+      queue = Lain::Approval::Parked::Queue.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
+      board = Struct.new(:approvals).new(queue)
+      exec = bash_exec(built(reader, switchboard: -> { board }))
+      input = { "command" => "git push" }
+      queue.ran_contained("tu_9", requester: Lain::Approval::Parked::Queue.identity_for.name, tool: "bash", input:,
+                                  cwd: Dir.pwd)
+      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "x", authority: :human,
+                                                        contained: true)
+      request = Lain::Confine::Request.new(ruling:, executables: [], cwd: Dir.pwd, root: Dir.pwd, tool_use_id: "tu_9")
+
+      exec.instance_variable_get(:@ran).call(request, Lain::Exec::Capture.new(exit_status: 1, stdout: "", stderr: ""))
+
+      expect(queue.contained_failed?(requester: Lain::Approval::Parked::Queue.identity_for.name, tool: "bash", input:,
+                                     cwd: Dir.pwd)).to be(true)
+    end
+
     # Defaulted, a caller that forgot it would read the flags a second time and
     # could hand a phone's run a sandbox that runs unconfined calls.
     it "refuses to build without the Human the launch read" do

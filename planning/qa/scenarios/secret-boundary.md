@@ -624,7 +624,7 @@ a25-4, fixed). A command's output has no release: nothing parks asking for one.
    printing it comes back masked. Since round 28 typing the value into the command (`echo abc123lowentropyvalue`) is refused at egress before anything runs, so print it from a file instead (`cat notes/k1.txt`). A secret-named variable whose value is under 8 bytes (`1`, `true`) is not a mask.
 3. **Clean output is untouched**: `echo hello` has no `<redacted:N>` and no trailer.
 4. Under `auto` or a rule-allowed call, the same print is withheld instead of masked (`bash output withheld: it held ...`), and the
-   command is barred from automatic approval: the retry goes to a human, and a human-approved retry is masked as in 1. If that retry reads a file holding a secret, its parked row now says so and a plain `y` runs it contained, without network; only the answer `network` runs it traced, and the result is masked either way (`shell-term-approval.md` §11b). Round 28: a `cat` of a file holding a `ghp_` token is not rule-allowed (rules abstain) and `auto` defers, so reach the withheld path under `bypass`.
+   command is barred from automatic approval: the retry goes to a human, and a human-approved retry is masked as in 1. If that retry reads a file holding a secret, its parked row now says so and a plain `y` runs it contained, without network; only a `y` on the unconfined grant row runs it traced, and the result is masked either way (`shell-term-approval.md` §11b). Round 28: a `cat` of a file holding a `ghp_` token is not rule-allowed (rules abstain) and `auto` defers, so reach the withheld path under `bypass`.
 Round 26 confirmed the live display showed what the masker hid, for 7 shapes, under `ask` too: the chat pane and `lain://journal`. The record (journal, WAL, requests) held 0. Ruled and fixed (T27, T28): the display is masked as it streams, so re-drive the 7 shapes and expect `<redacted:N>` in the pane and `lain://journal` too. The live and recorded copies are each fully masked, but their placeholder numbers can differ when stdout and stderr both carry secrets (round 27).
 
 *Wrong looks like:* the raw token in the tool result, the journal or the display; a prompt offering to release it.
@@ -1187,7 +1187,7 @@ the defect; one that fails with `Permission denied` is the OLD behaviour back, w
 run (§8c). Assert on the absence of the secret's bytes in the output, not on an error. Whether the real
 `MaskList` finds the right files in a real project is not driven here.
 
-A confined child's `bash cat /etc/passwd` used to park for a human while its `read_file /etc/passwd` was refused with the home advice (`sensitivity/policy.rb:239-240`); a human-approved call runs `traced`, so `reader` would not hide the file (round 26, k26-9/g26-3). A human `y` on a call that reads secrets no longer runs traced: it runs contained, so the sandbox hides the masked paths from it too (`shell-term-approval.md` §11b); only the answer `network` runs it traced. Fixed for the paths the shell parse names (T33): the policy now refuses a confined child's `bash` call that names such a path, as it does for `read_file`. An opaque parse names no path and is not refused here.
+A confined child's `bash cat /etc/passwd` used to park for a human while its `read_file /etc/passwd` was refused with the home advice (`sensitivity/policy.rb:239-240`); a human-approved call runs `traced`, so `reader` would not hide the file (round 26, k26-9/g26-3). A human `y` on a call that reads secrets no longer runs traced: it runs contained, so the sandbox hides the masked paths from it too (`shell-term-approval.md` §11b); only a `y` on the unconfined grant row runs it traced. Fixed for the paths the shell parse names (T33): the policy now refuses a confined child's `bash` call that names such a path, as it does for `read_file`. An opaque parse names no path and is not refused here.
 
 ### 8b: A project git cannot list is still masked *(no model; `bin/workspace-run` in a private tmux server)*
 
@@ -1235,38 +1235,36 @@ beside it). Run each through the harness with those paths masked:
   `Commit <sha> holds the empty file or decoy this call read for <path>, not the masked file. ... git commit --amend --no-edit
   repairs the commit when it is the last one`. A decoy holds no secret, so this checks the repository's integrity.
 - **The row and the note say what the run sees.** The approval row for a call that reads secrets says `y runs it contained, without
-  network, where files lain masks read as empty or as a decoy; network runs it unconfined, with network`, and the contained note
+  network, where files lain masks read as empty or as a decoy`, and the contained note
   says `files lain masks read as empty or as a decoy in the sandbox, so git status may list each tracked one as M there though git
   holds it unchanged`. **No surface says a masked file "cannot be read"** any more: grep the row, the note and the refusal text.
 - **The note names the masked file a command typed.** `cat .env` that printed nothing adds `.env is masked in the sandbox and reads
   as empty.`; `cat config/master.key` adds `config/master.key is a decoy in the sandbox, not the project's key.`; a command that
   names no masked file (`ls`) gets only the general note. A secret-shaped path the listing filter withholds is not spelled out.
 - **A refusal after a human approved says so.** A human `y` on a call whose program the contained profile cannot run is refused
-  with `a human approved it contained, so this call may not run <path> there ... they can answer network to run it unconfined`,
+  with `a human approved it contained, so this call may not run <path> there ... the call needs the grant `unconfined``,
   and it does **not** say to ask a human to approve it. The same call allowed by the judge keeps the older sentence.
 
-### 8d: A `secrets` answer lifts the masks for 1 run, and what it wrote is scanned *(a chat with a model at `ask`; a Rails-shaped project)*
+### 8d: The unmask grant lifts the masks for 1 run, and what it wrote is scanned *(a chat with a model at `ask`; a Rails-shaped project)*
 
-A human may answer `secrets` where `network` is offered. It runs 1 contained call with the project's own masks lifted (and no
+A human's `y` on a row that names the unmask grant (the retry of a contained run that failed on a masked file the command typed) takes it. It runs 1 contained call with the project's own masks lifted (and no
 network at all, not even a build tool's ports), then lain scans what the call changed. Only a human's word does this: a judge, a
 rule or `bypass` allowing the same call leaves the masks on. The masks of related directories and the hidden binds
 (`~/.bundle/config`, the mise binaries) stay on under it. Use the §8c fixture with `.env` listed as 1 of 7 masked files.
 
-1. **The row names what it lifts.** Park `bin/rails runner 'p Rails.application.credentials.dig(:stripe, :key).present?'`. The
-   prompt ends `[y/y once/N/network/secrets]` and the choice text says `secrets runs it cut off from the network, with lain's masks lifted
-   from <5 paths>, N more and gates any file it writes that holds a secret` (the first 5 by path, then `and 2 more` for 7). A
-   project with nothing masked says `where the project holds no file lain masks`. nvim's approval window and `lain://approval`
-   offer the same word beside `network`. The phone does not offer it.
-2. **The answers do not combine.** `secrets network`, `network, secrets`, `approve secrets network` and `network secrets` (at the TTY
-   and in nvim) each read as neither answer: the prompt asks again. A bare `secrets` or `approve secrets` is the answer.
-3. **Answer `secrets`.** It prints `true` (the real credentials decrypted), and the result ends `This call ran contained, as it
-   was approved with secrets: lain lifted its masks from <files>, so the call could read them, and it had no network. lain scanned
+1. **The row names what it lifts.** Run `grep -q API_TOKEN .env && sha256sum .env` (it exits 1 contained, since `.env` reads as empty) and ask for it again.
+   The row says `its contained run failed; y runs it cut off from the network, with lain's masks lifted from <5 paths>, N more, which stay released for the rest of this session,
+   and gates any file it writes that holds a secret` (the first 5 by path, then `and 2 more` for 7) and the prompt ends `[y/y once/N]`. A
+   project with nothing masked says `where the project holds no file lain masks`. nvim's approval window and `lain://approval` show the same row.
+2. **No word asks for it.** `secrets`, `network`, `secrets network` and `approve secrets` (at the TTY and in nvim) are no answers: the prompt asks again.
+3. **Answer `y`.** It prints `true` (the real credentials decrypted), and the result ends `This call ran contained under the
+   unmask grant: lain lifted its masks from <files>, so the call could read them, and it had no network. lain scanned
    what it wrote for the values they hold.` The model's copy of a printed leaf is `<redacted:N>`: make the call print `credentials.dig(:stripe,
    :key)` and check the tool result, the journal and the display (the decrypted leaves are known values, so every surface masks them,
    §4h). The `sandbox` audit record carries `secrets: true`; a plain `y` run's carries none. `curl` inside it fails, as in any contained run.
-4. **The next call is masked again.** After a `secrets` run, a plain `y` on another call runs under decoy masks; the same call
-   repeated at `auto` parks again (a `secrets` answer is never remembered, nor is `network`).
-5. **A copied key is gated.** Answer `secrets` to `cp config/master.key leaked.txt`. The note names `leaked.txt`: `leaked.txt holds
+4. **The next call is masked again.** After an unmask run, a plain `y` on another call runs under decoy masks; the same call
+   repeated at `auto` parks again (a grant is never remembered).
+5. **A copied key is gated.** Take the unmask grant for `grep -q API_TOKEN .env && cp .env leaked.txt` (run it, then run it again and answer `y`). The note names `leaked.txt`: `leaked.txt holds
    a value lain knows as a secret, so until lain exits a read of it asks a human and the sandbox masks it.` Then `read_file leaked.txt`
    parks for a human and the judge cannot approve it (the reason reads `a file a run that could read the project's secrets left
    holding one`), and the next contained run reads `leaked.txt` as an empty file. Quit lain and start it again: the gate is gone

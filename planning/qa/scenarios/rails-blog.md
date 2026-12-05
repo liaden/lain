@@ -475,8 +475,7 @@ to stop a contained run: the masks failed the credentials read, and a project sc
 <leaf>}` (a synthetic value you pick, 16 or more characters, written below as `<leaf>`), and `.env` holding a fake secret; `/mode ask`. Each step is a parked call that you answer.
 
 1. **A plain `y` runs the script contained.** Ask for `bin/rails runner 'p 1 + 1'`. The row says `y runs it contained, without network,
-   where files lain masks read as empty or as a decoy; network runs it unconfined, with network; secrets runs it cut off from the
-   network, with lain's masks lifted from <files> ...`. Answer `y`. Expect `2`, exit 0, a `sandbox` record under the `workspace`
+   where files lain masks read as empty or as a decoy [y/y once/N]`. Answer `y`. Expect `2`, exit 0, a `sandbox` record under the `workspace`
    profile with no network, and the result's contained note. `bin/rails generate scaffold Post title:string` and
    `bin/rails db:migrate` (sqlite, no network) run the same way. The run's credentials are **empty**: `p Rails.application.credentials.to_h` prints `{}`,
    because the masked key pair is a decoy (`secret-boundary.md` §8c). `cat config/master.key` inside it prints a key that is not yours.
@@ -486,18 +485,18 @@ to stop a contained run: the masks failed the credentials read, and a project sc
    grants **no** project script: record how that same call runs under `auto` rather than assuming.
 3. **A plain `y` never shows the secret.** `bin/rails runner 'puts ENV.fetch("X", "none")'` is fine; a call that prints `File.read(".env")`
    prints nothing (the mask is an empty file), and the contained note says `.env is masked in the sandbox and reads as empty.`
-4. **`secrets` runs it with the real credentials.** Park `bin/rails runner 'puts Rails.application.credentials.dig(:stripe, :key)'` and
-   answer `secrets`. The runner reads the real leaf, but the model's tool result, the journal and the display carry
+4. **The unmask grant runs it with the real credentials.** Park `bin/rails runner 'puts Rails.application.credentials.dig(:stripe, :key)'`, run it once (it fails on the decoy), ask again and
+   answer `y` on the unmask row. The runner reads the real leaf, but the model's tool result, the journal and the display carry
    `<redacted:1>`, never `<leaf>`: the decrypted leaves are known values (`secret-boundary.md` §4h). The note says `lain
    lifted its masks from <files>`, and `curl http://127.0.0.1:<port>` inside such a run fails (no network, not even a build
    tool's ports). The `sandbox` record carries `secrets: true`.
 5. **The post-run scan gates a copied key.** Park `bin/rails runner 'File.write("leaked.txt", File.read("config/master.key"))'`, or
-   `cp config/master.key leaked.txt`, and answer `secrets`. The note names `leaked.txt`. A later `read_file leaked.txt` parks for a
+   `cp config/master.key leaked.txt` (once contained, then again taking the unmask row with `y`). The note names `leaked.txt`. A later `read_file leaked.txt` parks for a
    human and the judge does not approve it; and a plain-`y` run afterwards reads `leaked.txt` as empty. A `bin/rails runner` that appends a
    decrypted leaf to `log/development.log` gates the log the same way, and the next contained run reads it as an empty file;
    record whether Rails still boots with that empty log.
-6. **Not remembered.** Under `/mode auto`, answer `secrets` to a deferred call, then make the same call again: it parks again. A plain
-   `y` to a deferred call IS remembered for that exact call (`repl-commands.md` §6a); `secrets` and `network` are not.
+6. **Not remembered.** Under `/mode auto`, take the unmask grant for a deferred call, then make the same call again: it parks again. A plain
+   `y` to a deferred call IS remembered for that exact call (`repl-commands.md` §6a); a grant is not.
 7. **Nothing a masked app needs is missing at boot.** `bin/rails runner 'p ActiveRecord::Base.connection.tables'` against sqlite runs
    under a plain `y`; a Postgres `DATABASE_URL` does not (the contained run has its own loopback and grants no database socket). Record
    which database your fixture uses and what a database connection printed; do not file it: a database from inside a contained run is

@@ -16,7 +16,7 @@ module Lain
     # call that reads secrets, a surface's or an automatic rung's, runs
     # contained, under the workspace profile with the switch on and the
     # reader's with it off, and in a private network either way; a human's
-    # may run the call's own project scripts, and a human's secrets answer
+    # may run the call's own project scripts, and a human's y on the unmask grant row
     # lifts the project's own masks and earns no build tool's ports. Any other
     # allow is traced and not confined: a human's that chose network, and a
     # surface's of a call that read no secret, whose machine answers stand
@@ -124,12 +124,12 @@ module Lain
         name ? Profile::GRANTS.fetch(name) : []
       end
 
-      # A secrets answer lifts only the masks the project's own listing put on files under it: a mask landing
+      # The unmask grant lifts only the masks the project's own listing put on files under it: a mask landing
       # outside the project, and one a scan put on a file an unmasked run wrote, stay.
       #
       # @param masks [Array<Sensitivity::Policy::Mask>] as {MaskList#masks} answers them
       # @param root [String] absolute; the project
-      # @return [Array<String>] the resolved paths a secrets answer lets the call read
+      # @return [Array<String>] the resolved paths the unmask grant lets the call read
       def self.lifted(masks, root)
         project = Profile.landing(root)
         masks.reject { _1.reason == Sensitivity::Taint::REASON }.map(&:path)
@@ -223,7 +223,7 @@ module Lain
       end
 
       # Refused before a workspace call's dir is made. A build grant keeps its own ports, as {#networked} says,
-      # except under a secrets answer, which reads the project's secrets only where the network is closed.
+      # except under the unmask grant, which reads the project's secrets only where the network is closed.
       def contained(request, making:)
         raise Uncontainable.new(profile: @workspace ? :workspace : :reader) unless @probe.supports?(:private_net)
 
@@ -362,7 +362,7 @@ module Lain
       def root_of(request) = request.root || @root
 
       # A project config file git reads is shown to the call, sealed in a workspace call, since git cannot run
-      # without it; every other mask stands, but those a secrets answer lifts.
+      # without it; every other mask stands, but those the unmask grant lifts.
       def mask_paths(root, request)
         masks = @masks.masks
         lifted = request.ruling.unmasked? ? self.class.lifted(masks, root) : []

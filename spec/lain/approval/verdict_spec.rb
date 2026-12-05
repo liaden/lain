@@ -52,47 +52,25 @@ RSpec.describe Lain::Approval::Verdict do
     end
   end
 
-  describe "an approval with network" do
-    it "is not chosen by default" do
-      expect(described_class::Approve.new.network?).to be(false)
-    end
-
-    it "is chosen only when asked for" do
-      expect(described_class::Approve.new(note: "x", network: true).network?).to be(true)
-    end
-
-    it "differs from a plain approval with the same note" do
-      expect(described_class::Approve.new(network: true)).not_to eq(described_class::Approve.new)
-    end
-
-    it "is refused on a hold or a deny" do
-      [described_class::Hold, described_class::Deny].each do |kind|
-        expect { kind.new(network: true) }.to raise_error(ArgumentError, /network/)
-      end
+  describe "the words network and secrets" do
+    it "are no member of a verdict, so a record of one carries a grant id instead" do
+      expect(described_class::Approve.members).to eq(%i[note scope])
+      expect { described_class::Approve.new(network: true) }.to raise_error(ArgumentError)
+      expect { described_class::Approve.new(secrets: true) }.to raise_error(ArgumentError)
     end
   end
 
-  describe "an approval with secrets" do
-    it "is not chosen by default" do
-      expect(described_class::Approve.new.secrets?).to be(false)
+  describe "a grant id" do
+    it "names a kind and a subject, as a label for the human" do
+      expect(described_class.grant(:unconfined, "bash(ls)")).to eq("unconfined:bash(ls)")
     end
 
-    it "is chosen only when asked for, and differs from a plain approval" do
-      chosen = described_class::Approve.new(note: "x", secrets: true)
-
-      expect(chosen.secrets?).to be(true)
-      expect(chosen).not_to eq(described_class::Approve.new(note: "x"))
+    it "refuses a kind it does not know" do
+      expect { described_class.grant(:network, "x") }.to raise_error(ArgumentError, /unconfined, unmask/)
     end
 
-    it "is refused on a hold or a deny" do
-      [described_class::Hold, described_class::Deny].each do |kind|
-        expect { kind.new(secrets: true) }.to raise_error(ArgumentError, /secrets/)
-      end
-    end
-
-    it "cannot be chosen together with network" do
-      expect { described_class::Approve.new(secrets: true, network: true) }
-        .to raise_error(ArgumentError, /secrets.*network|network.*secrets/)
+    it "has no parser, since the kind of a row comes from the queue and never from the id's text" do
+      expect(described_class).not_to respond_to(:grant_kind, :grant_subject)
     end
   end
 
@@ -117,13 +95,6 @@ RSpec.describe Lain::Approval::Verdict do
     it "refuses a scope that is neither project nor once" do
       [:forever, "once", nil].each do |scope|
         expect { described_class::Approve.new(scope:) }.to raise_error(ArgumentError, /scope/)
-      end
-    end
-
-    it "cannot be once together with network or secrets" do
-      [{ network: true }, { secrets: true }].each do |chosen|
-        expect { described_class::Approve.new(**chosen, scope: :once) }
-          .to raise_error(ArgumentError, /an approval cannot choose once with network or secrets/)
       end
     end
 

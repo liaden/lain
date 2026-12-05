@@ -16,14 +16,14 @@ module Lain
     # walk, which ran contained when confinement is on, and the replay runs the
     # same way under the session's masks. An opaque command can mean another
     # call on each run, so it never replays. A once answer was for that run alone,
-    # so it is not kept for replay.
+    # so it is not kept for replay, and a call whose contained run failed is asked about again, naming a grant.
     #
     # The context bar is checked here rather than left to {Escalation}, which
     # lets a human's allow through it, and a call that now reads a secret the
     # human's yes was not shown is asked again. The replay is the human's,
     # contained as their answer ran, so the sandbox treats it as the first.
     #
-    # A human's secrets answer is replayed for another call of the same
+    # A human's release of files by the unmask grant is replayed for another call of the same
     # requester too, but only a pure read: every stage a known reader with
     # flags that keep it to its own operands, so nothing is written, deleted,
     # run or sent, and every file read whole and released with the same
@@ -39,6 +39,8 @@ module Lain
       # A session with no queue has no human whose answer could be replayed.
       module None
         def self.call(_effect, _context) = nil
+
+        def self.retried?(_effect, _context) = false
       end
 
       # @param context [Object, nil] as {#call} is handed it
@@ -63,6 +65,15 @@ module Lain
         exact(effect, context) || released(effect, context)
       end
 
+      # @param effect [Effect::ToolCall]
+      # @param context [Object, nil]
+      # @return [Boolean] whether a contained run of this exact call failed, so a judge may refuse its retry but
+      #   never let it out of the sandbox
+      def retried?(effect, context)
+        @queue.contained_failed?(requester: Parked::Queue.identity_for.name, tool: effect.name, input: effect.input,
+                                 cwd: ::Lain::Session.cwd_of(context))
+      end
+
       private
 
       def exact(effect, context)
@@ -70,8 +81,17 @@ module Lain
                                          input: effect.input, cwd: ::Lain::Session.cwd_of(context))
         return unless remembered && shown?(remembered, context)
 
+        noted_run(remembered, effect, context)
         Escalation::Ruling.allow(rung: Judged::NAME, because: REMEMBERED, authority: :human,
                                  contained: remembered.contained)
+      end
+
+      # A replayed contained run can fail as the first did, and the retry is then asked about again.
+      def noted_run(remembered, effect, context)
+        return unless remembered.contained
+
+        @queue.ran_contained(effect.tool_use_id, requester: Parked::Queue.identity_for.name, tool: effect.name,
+                                                 input: effect.input, cwd: ::Lain::Session.cwd_of(context))
       end
 
       def released(effect, context)

@@ -160,9 +160,9 @@ module Lain
         # profile that can write.
         #
         # `contained` is a plain allow of a call that reads secrets, a surface's or an automatic rung's, which the
-        # sandbox runs confined with no network beyond a build tool's granted ports; `network` is a human's choice
-        # to run it unconfined. `unmasked` is a human's choice to run it contained with the project's own masks
-        # lifted, which no machine may make.
+        # sandbox runs confined with no network beyond a build tool's granted ports; `network` is a human's y on a
+        # row naming the unconfined grant, to run it unconfined. `unmasked` is a human's y on a row naming the unmask
+        # grant, to run it contained with the project's own masks lifted, which no machine may make.
         def initialize(verdict:, rung:, reason:, fault: false, authority: :automatic, final: false, told: nil,
                        said: nil, rule: nil, note: nil, liftable: false, builds: false, contained: false,
                        network: false, unmasked: false, shown: nil)
@@ -199,11 +199,15 @@ module Lain
         def record
           { "verdict" => verdict.to_s, "rung" => rung, "reason" => reason,
             "faulted" => fault, "authority" => authority.to_s, "final" => final }
-            .merge(note ? { "note" => note } : {}, contained ? { "contained" => true } : {},
-                   network ? { "network" => true } : {}, unmasked ? { "secrets" => true } : {}).freeze
+            .merge(note ? { "note" => note } : {}, contained ? { "contained" => true } : {}, grant_entry).freeze
         end
 
         private
+
+        def grant_entry
+          kind = ("unconfined" if network) || ("unmask" if unmasked)
+          kind ? { "grant" => kind } : {}
+        end
 
         def unmasking(authority, contained, network)
           raise Error, "only a human may unmask a call" unless authority == :human
@@ -377,7 +381,7 @@ module Lain
       end
 
       # An automatic allow of a call that reads a file holding a region runs as a human's plain approval does,
-      # since only a human's network answer may send what it read. A read lain cannot name or scan whole does
+      # since only a human's unconfined grant may send what it read. A read lain cannot name or scan whole does
       # not count here, though it does for a human's approval: most of a build or a commit is such reads. The
       # queue settles its own answers. With confinement off nothing confines the run, so the ruling must not
       # say it was, and the files are never scanned.
@@ -995,7 +999,7 @@ module Lain
       end
 
       # Where an automatic allow the box cannot contain goes when nobody is attended. It refuses for good, and
-      # never names the network answer, since no human is there to give it.
+      # never names a grant, since no human is there to give it.
       class Uncontained
         NAME = "uncontained"
         TOLD = "not run: it reads secrets and lain cannot run it contained on this box (%<because>s)"
@@ -1041,8 +1045,8 @@ module Lain
         LAPSED = "the window closed with no answer, and the silence rule %<did>s this call"
         UNCONTAINED = "a surface approved this call, but lain cannot contain it here"
         UNCONTAINED_TOLD = "not run: it was approved, but it reads secrets and lain cannot run it contained " \
-                           "here (%<because>s); it runs only if the human answers network, which runs it " \
-                           "unconfined, with network"
+                           "here (%<because>s); running it again asks the human for the grant `unconfined`, which " \
+                           "runs it unconfined, with network, this once"
 
         # The SAME object `/approve` drains, readable here so "the gate asks
         # through the session's one queue" stays an identity a caller can check
@@ -1081,7 +1085,7 @@ module Lain
                        said: pending.approval_note)
         end
 
-        # Liftable, since the next issue parks again and the human may then answer network.
+        # Liftable, since the next issue parks again and the human may then take the unconfined grant.
         def uncontained(pending)
           because = pending.containment.because
           Ruling.deny(rung: NAME, because: "#{UNCONTAINED} (#{pending.surface}): #{because}",

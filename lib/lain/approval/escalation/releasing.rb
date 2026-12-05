@@ -3,9 +3,9 @@
 module Lain
   module Approval
     class Escalation
-      # The asking rung, writing a human's secrets answer into the run's ledger as a release of the files the call
-      # read whole. The queue holds no ledger, so the release is the settling caller's to write. Written when the
-      # human answers, so a later read of those files finds it whichever tool makes the read.
+      # The asking rung, writing a human's y on the unmask grant row into the run's ledger as a release of the files
+      # the call read whole. The queue holds no ledger, so the release is the settling caller's to write. Written
+      # when the human answers, so a later read of those files finds it whichever tool makes the read.
       class Releasing
         # @param asking [#call, #name, #queue] the rung that parks the call, {Surfaces}
         # @param ledger [Sensitivity::Ledger] the run's one ledger

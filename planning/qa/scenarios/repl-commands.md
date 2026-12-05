@@ -560,10 +560,10 @@ gated `bash` that no rung refuses and no rule approves first (`git status --shor
    answer `y`, and have the model make the **same** call again in the same directory. Expect the repeat to run with nothing
    parking and no judge child for it: the journal carries an `escalation` record at rung `auto` whose authority is the human's
    earlier answer, and a contained call runs contained again exactly as the first one did. Then the limits, each a fresh park:
-   a different command; the same command from a child agent (another requester is asked); a call you answered `network` (never
-   remembered) or `secrets`; an approval that released detected regions; and the same call after you answered `n` or `/deny`
+   a different command; the same command from a child agent (another requester is asked); a call whose `y` took a grant (unconfined or unmask: never
+   remembered); an approval that released detected regions; and the same call after you answered `n` or `/deny`
    to it (a denial wins). Under `/mode ask` and `/mode bypass` the repeat parks again as before: this memory is the `auto`
-   ladder's alone. **Wrong looks like:** a repeat that asks twice at `auto`, a remembered `network` or `secrets`, or a child
+   ladder's alone. **Wrong looks like:** a repeat that asks twice at `auto`, a remembered grant, or a child
    running on its parent's answer.
 5. **Headless.** `lain chat --non-interactive --prompt '<a gated call>'` with no `--approval` decides
    through the judge, and a call it is unsure of is refused, with the reason naming

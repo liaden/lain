@@ -19,7 +19,7 @@ RSpec.describe Lain::Frontend::InputPane::PromptFit do
   end
 
   it "keeps the longest answers tail whole, and short enough for one row, when the call is cut" do
-    answers = Lain::Frontend::ApprovalPolicy.tail(network: true, secrets: true, scope: true)
+    answers = Lain::Frontend::ApprovalPolicy.tail(scope: true)
     tail = "auto-denies in 5:00, approve? #{answers}"
     cut = fit.call(parts.merge("tail" => tail), whole)
 

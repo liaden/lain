@@ -727,6 +727,13 @@ RSpec.describe Lain::CLI::Switchboard do
         Lain::Approval::Disclosure.new(holdings: { "whisper.h" => 7 }, unnameable: false,
                                        digests: { File.join(Dir.pwd, "whisper.h") => "blake3:#{"c" * 64}" })
       end
+      # What a contained run of the command that failed on the file it typed leaves, so the retry's row names the
+      # unmask grant.
+      let(:masking) do
+        Lain::Confine::Sandbox::Containment::Deferred.new(unmasks: ->(_root) { [File.join(Dir.pwd, "whisper.h")] }) do
+          Lain::Confine::Sandbox::Containment::ABLE
+        end
+      end
 
       def reading_whole
         held = whole
@@ -746,16 +753,22 @@ RSpec.describe Lain::CLI::Switchboard do
         end
       end
 
+      def failed_before(board, command)
+        board.approvals.ran_contained("tu_w", requester: "agent", tool: "bash", input: { "command" => command },
+                                              cwd: Dir.pwd)
+        board.approvals.contained_failed("tu_w")
+        board
+      end
+
       def board(asked = [])
-        switchboard(approval: :auto, judge: judge_answering(:defer, asked),
-                    containment: Lain::Confine::Sandbox::Containment::ABLE)
+        switchboard(approval: :auto, judge: judge_answering(:defer, asked), containment: masking)
       end
 
       it "replays for another call reading only those files, contained with the masks standing" do
         asked = []
-        released = board(asked)
+        released = failed_before(board(asked), "grep -n x whisper.h")
         ruled(released, bash("grep -n x whisper.h")) do |pending|
-          pending.decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
+          pending.approve(surface: "spec", authority: :human)
         end
 
         replayed = ruled(released, bash("sed -n '1,50p' whisper.h"))
@@ -766,10 +779,10 @@ RSpec.describe Lain::CLI::Switchboard do
 
       it "is written into the board's one ledger when the human answers, under each approval level that asks" do
         held = %i[auto ask].map do |approval|
-          released = switchboard(approval:, judge: judge_answering(:defer),
-                                 containment: Lain::Confine::Sandbox::Containment::ABLE)
+          released = failed_before(switchboard(approval:, judge: judge_answering(:defer), containment: masking),
+                                   "grep -n x whisper.h")
           ruled(released, bash("grep -n x whisper.h")) do |pending|
-            pending.decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
+            pending.approve(surface: "spec", authority: :human)
           end
           released.ledger.released_files?(whole.whole_files, requester: "agent")
         end

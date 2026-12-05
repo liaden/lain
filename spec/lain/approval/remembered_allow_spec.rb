@@ -32,6 +32,39 @@ RSpec.describe Lain::Approval::RememberedAllow do
     expect(ruling.reason).to eq(described_class::REMEMBERED)
   end
 
+  it "answers nothing for a call whose contained run failed, so the retry parks again" do
+    contained = Lain::Approval::Parked::Queue.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
+    context = reading_secrets(in_dir("/srv/p"))
+    Sync do |task|
+      run = task.async { contained.adjudicate(effect, context) }
+      task.with_timeout(1) { contained.dequeue }.approve(surface: "spec", authority: :human)
+      run.wait
+    end
+    replay = described_class.new(queue: contained, ledger:)
+    expect(replay.call(effect, context)).to have_attributes(verdict: :allow, contained?: true)
+
+    contained.contained_failed(effect.tool_use_id)
+
+    expect(replay.call(effect, context)).to be_nil
+  end
+
+  it "counts a replayed contained run's own failure against the call, whatever id the retry carries" do
+    contained = Lain::Approval::Parked::Queue.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
+    context = reading_secrets(in_dir("/srv/p"))
+    Sync do |task|
+      run = task.async { contained.adjudicate(effect, context) }
+      task.with_timeout(1) { contained.dequeue }.approve(surface: "spec", authority: :human)
+      run.wait
+    end
+    replay = described_class.new(queue: contained, ledger:)
+    again = effect.with(tool_use_id: "tu_2")
+    replay.call(again, context)
+
+    contained.contained_failed("tu_2")
+
+    expect(replay.call(again, context)).to be_nil
+  end
+
   it "answers nothing where the context bars a replay" do
     approved_by_human(in_dir("/srv/p"))
     barred = in_dir("/srv/p")
@@ -149,7 +182,13 @@ RSpec.describe Lain::Approval::RememberedAllow do
   end
 
   describe "a human's secrets release of files, replayed for another call" do
-    let(:queue) { Lain::Approval::Parked::Queue.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE) }
+    let(:masked) { %w[whisper.h other.h .env] }
+    let(:able) do
+      Lain::Confine::Sandbox::Containment::Deferred.new(unmasks: ->(_root) { masked.map { File.join(@dir, _1) } }) do
+        Lain::Confine::Sandbox::Containment::ABLE
+      end
+    end
+    let(:queue) { Lain::Approval::Parked::Queue.new(journal:, containment: able) }
     let(:token) { "ghp_#{SecureRandom.alphanumeric(36)}" }
     let(:replay) { described_class.new(queue:, ledger:) }
     let(:whisper) { Array.new(7) { |at| "#define K#{at} \"ghp_#{SecureRandom.alphanumeric(36)}\"\n" }.join }
@@ -175,13 +214,23 @@ RSpec.describe Lain::Approval::RememberedAllow do
                      .tap { |context| context.define_singleton_method(:disclosure) { held } }
     end
 
+    # A contained run of the call that failed on a masked file, so the retry parks a row naming the unmask grant.
+    def failing_on_a_mask(command, requester)
+      as(requester) do
+        queue.ran_contained("tu_r", requester: Lain::Approval::Parked::Queue.identity_for.name, tool: "bash",
+                                    input: { "command" => command }, cwd: @dir)
+        queue.contained_failed("tu_r")
+      end
+    end
+
     # Through the board's asking rung, which is what writes the release into the ledger.
     def released_by_human(command, requester: nil)
+      failing_on_a_mask(command, requester)
       asking = Lain::Approval::Escalation::Releasing.new(Lain::Approval::Escalation::Surfaces.new(queue), ledger:)
       Sync do |task|
         run = task.async { as(requester) { asking.call(bash(command), reading(command)) } }
         task.with_timeout(1) { queue.dequeue }
-            .decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
+            .approve(surface: "spec", authority: :human)
         run.wait
       end
     end

@@ -247,13 +247,11 @@ module Lain
       # must be spelled "hold".
       #
       # @param line [String]
-      # @param network [Boolean] whether the prompt offers the network answer
-      # @param secrets [Boolean] whether the prompt offers the secrets answer
       # @param scope [Boolean] whether the prompt offers the once answer
       # @return [Approval::Verdict::Approve, Approval::Verdict::Hold, Approval::Verdict::Deny,
       #   Approval::Reply::Unrecognised]
-      def self.read(line, network: false, secrets: false, scope: false)
-        verdict = Approval::Reply.parse(line, network:, secrets:, scope:)
+      def self.read(line, scope: false)
+        verdict = Approval::Reply.parse(line, scope:)
         return verdict unless verdict.is_a?(Approval::Verdict::Hold) && !line.match?(HOLD)
 
         Approval::Reply::Unrecognised.new(text: line.dup.freeze)
@@ -262,29 +260,20 @@ module Lain
       # The answers a prompt names, in the one order its tail and its refusal both read them.
       #
       # @return [Array<String>]
-      def self.words(network:, secrets:, scope:)
-        ["y", ("y once" if scope), "N", ("network" if network), ("secrets" if secrets)].compact
-      end
+      def self.words(scope:) = ["y", ("y once" if scope), "N"].compact
 
       # @return [String] what ends the question, e.g. `[y/y once/N] `
-      def self.tail(network: false, secrets: false, scope: false)
-        "[#{words(network:, secrets:, scope:).join("/")}] "
-      end
+      def self.tail(scope: false) = "[#{words(scope:).join("/")}] "
 
       # @return [String] the sentence naming what the prompt takes, lowercase as {REFUSED_LEAD} reads it
-      def self.refusal(network: false, secrets: false, scope: false)
-        taken = words(network:, secrets:, scope:).map(&:downcase)
-        return "#{REFUSED_LEAD}#{taken.join(", ")}" if scope && !network
-
-        "#{REFUSED_LEAD}#{taken[0...-1].join(", ")} or #{taken.last}"
+      def self.refusal(scope: false)
+        taken = words(scope:).map(&:downcase)
+        scope ? "#{REFUSED_LEAD}#{[*taken, "hold"].join(", ")}" : "#{REFUSED_LEAD}#{taken.join(" or ")}"
       end
 
       # @param pending [Approval::Parked::Queue::Pending]
       # @return [Hash{Symbol => Boolean}] the answers beyond y, n and hold its prompt offers, as {.read} takes them
-      def self.offered(pending)
-        network = pending.offers_network?
-        { network:, secrets: network && pending.offers_secrets?, scope: pending.offers_once? }
-      end
+      def self.offered(pending) = { scope: pending.offers_once? }
 
       # A line a surface did not understand, as it may be said back: a credential shape is withheld and anything
       # else is quoted and cut, on one line.
@@ -298,13 +287,13 @@ module Lain
         ::Lain::Epic::GateReply.clipped(line.strip, limit:).inspect
       end
 
-      # What a plain y does to this call, said by the terminal prompt and the editor row alike: where network is
-      # offered the choice the box allows, and for a bash call that reads no secrets that it runs unconfined.
+      # What a plain y does to this call, said by the terminal prompt and the editor row alike: the grant a row names,
+      # else the run the box allows, and for a bash call that reads no secrets that it runs unconfined.
       #
       # @param pending [Approval::Parked::Queue::Pending]
       # @return [String, nil] nil where a plain y does nothing worth saying
       def self.choice(pending)
-        return pending.choice_face if pending.offers_network?
+        return pending.choice_face if pending.containment.confines? || pending.grant_kind
 
         pending.containment.choice if pending.tool == Approval::Parked::Queue::BASH && pending.containment.unstated?
       end
@@ -316,7 +305,7 @@ module Lain
       # @return [String, nil] nil where a plain y does nothing worth saying
       def self.short_choice(pending)
         containment = pending.containment
-        return containment.short_choice if pending.offers_network?
+        return pending.short_choice || containment.short_choice if pending.containment.confines? || pending.grant_kind
 
         containment.short_choice if pending.tool == Approval::Parked::Queue::BASH && !containment.confines?
       end
@@ -440,7 +429,7 @@ module Lain
         [ApprovalPolicy.choice(pending), ApprovalPolicy.tail(**ApprovalPolicy.offered(pending))].compact.join(" ")
       end
 
-      # Why a call does not run contained ends the reasons; the phone never shows it, since it cannot answer network.
+      # Why a call does not run contained ends the reasons; the phone is told a grant by the row's notes instead.
       def reasons_of(pending)
         [*pending.reasons, *pending.containment.note&.then { Approval::Parked::Queue::Reason.own(_1) }]
       end

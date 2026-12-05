@@ -399,7 +399,8 @@ RSpec.describe Lain::Frontend::Intake do
       end
 
       expect([answer, screen.said]).to eq(
-        ["n", [[:note, 'The reply "network" decides nothing, so nothing was decided. This prompt takes y, y once, n']]]
+        ["n",
+         [[:note, 'The reply "network" decides nothing, so nothing was decided. This prompt takes y, y once, n, hold']]]
       )
     end
   end

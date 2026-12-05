@@ -482,12 +482,13 @@ RSpec.describe Lain::Exec::Sandboxed do
           end.new
         end
 
-        it "runs nothing, and the refusal names the network answer" do
+        it "runs nothing, and the refusal names the grant the call needs" do
           capture = run(confinement: human(contained: true))
 
           expect(inner.calls).to be_empty
           expect(capture.stderr).to include(described_class::UNCONTAINABLE)
-          expect(described_class::UNCONTAINABLE).to include("network")
+          expect(described_class::UNCONTAINABLE).to include("grant `unconfined`")
+          expect(described_class::UNCONTAINABLE).not_to include("answer")
           expect(recorded("sandbox").sole).to have_attributes(profile: :reader, refused: [])
         end
       end
@@ -856,6 +857,52 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
+    describe "a call that finished" do
+      let(:ran) { [] }
+      let(:sandboxed) do
+        described_class.new(inner:, launcher:, profiles:, journal:, ceiling: 4096,
+                            ran: ->(request, capture) { ran << [request.tool_use_id, capture.exit_status] })
+      end
+
+      def approved(contained: true)
+        ruled = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority: :human,
+                                                         contained:)
+        Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:, tool_use_id: "toolu_9")
+      end
+
+      def exiting(status)
+        inner.behaviour = ->(**) { Lain::Exec::Capture.new(exit_status: status, stdout: "", stderr: "") }
+      end
+
+      it "is reported with its request and its exit status, whatever the status was" do
+        exiting(1)
+        run(confinement: approved)
+        exiting(0)
+        run(confinement: approved)
+
+        expect(ran).to eq([["toolu_9", 1], ["toolu_9", 0]])
+      end
+
+      it "is reported when the sandbox refused it, with the sandbox's own status" do
+        planted = File.join(root, "bin/x")
+        run(confinement: Lain::Confine::Request.new(ruling: approved.ruling,
+                                                    executables: [executable("x", planted, :project)],
+                                                    cwd: root, root:, tool_use_id: "toolu_9"))
+
+        expect(ran).to eq([["toolu_9", 126]])
+      end
+
+      it "is not reported when no profile could be built for it" do
+        refusing = Class.new { def for(_request) = raise(Lain::Confine::Profiles::Uncontainable.new(profile: :reader)) }
+        described_class.new(inner:, launcher:, profiles: refusing.new, journal:, ceiling: 4096,
+                            ran: ->(*) { ran << :called })
+                       .call(command: Lain::Shell::Term.of(%w[cat a]), cwd: root, env: {}, timeout: 5,
+                             confinement: approved)
+
+        expect(ran).to be_empty
+      end
+    end
+
     describe "a refusal after a human approved the call contained" do
       let(:planted) { "/srv/project/bin/x" }
 
@@ -867,10 +914,11 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       def refused_exec = %(10 execve("#{planted}", ["x"], 0x0 /* 0 vars */) = -1 EACCES (Permission denied))
 
-      it "says the human approved it contained, names what cannot run, and offers network" do
+      it "says the human approved it contained, names what cannot run, and names the grant it needs" do
         stderr = run(confinement: approved(:human, executables: [executable("x", planted, :project)])).stderr
 
-        expect(stderr).to include("approved it contained", as_shown(planted), "answer `network`")
+        expect(stderr).to include("approved it contained", as_shown(planted), "grant `unconfined`")
+        expect(stderr).not_to include("answer")
         expect(stderr).not_to include("ask the human to approve it")
       end
 
@@ -878,7 +926,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         writing(refused_exec)
         stderr = run(confinement: approved(:human)).stderr
 
-        expect(stderr).to include("approved it contained", "answer `network`")
+        expect(stderr).to include("approved it contained", "grant `unconfined`")
         expect(stderr).not_to include("ask the human to approve it")
       end
 

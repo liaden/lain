@@ -565,9 +565,36 @@ RSpec.describe Lain::Approval::Escalation do
       expect(plain.record).not_to have_key("contained")
     end
 
-    it "runs as a human approval does today when the human chose network" do
-      expect(answered(Lain::Approval::Verdict::Approve.new(network: true)))
-        .to have_attributes(verdict: :allow, contained?: false, network?: true)
+    # Through the ladder, which is what journals the ruling.
+    def laddered(verdict)
+      Sync do |task|
+        ruled = task.async { ladder(described_class::Surfaces.new(queue)).rule(effect, context) }
+        task.with_timeout(1) { queue.dequeue }.decide(verdict, surface: "tty", authority: :human)
+        task.with_timeout(1) { ruled.wait }
+      end
+    end
+
+    context "when its contained run failed, so the retry's row names the unconfined grant" do
+      before do
+        answered(Lain::Approval::Verdict::Approve.new)
+        queue.contained_failed(effect.tool_use_id)
+      end
+
+      it "runs as a human approval does today when the human takes the grant with a y" do
+        expect(answered(Lain::Approval::Verdict::Approve.new))
+          .to have_attributes(verdict: :allow, contained?: false, network?: true)
+      end
+
+      it "journals the grant's network on the escalation record" do
+        laddered(Lain::Approval::Verdict::Approve.new)
+
+        expect(rulings.find { _1["rung"] == "surfaces" }).to include("grant" => "unconfined")
+      end
+
+      it "is contained again when a machine surface answers the row, since only a human takes a grant" do
+        expect(answered(Lain::Approval::Verdict::Approve.new, authority: :automatic))
+          .to have_attributes(verdict: :allow, contained?: true, network?: false)
+      end
     end
 
     it "is contained when a note asks for network, which is never consent to it" do
@@ -581,40 +608,54 @@ RSpec.describe Lain::Approval::Escalation do
       expect(answered(Lain::Approval::Verdict::Approve.new, context: plain)).to have_attributes(contained?: false)
     end
 
-    it "journals the human's choice of network on the escalation record" do
-      Sync do |task|
-        ruled = task.async { ladder(described_class::Surfaces.new(queue)).rule(effect, context) }
-        task.with_timeout(1) { queue.dequeue }
-            .decide(Lain::Approval::Verdict::Approve.new(network: true), surface: "tty", authority: :human)
-        task.with_timeout(1) { ruled.wait }
+    # Pinned as it is: bypass asks nobody, so the retry of a failed contained run is run contained again.
+    describe "the retry of a failed contained run when approval is bypass" do
+      it "runs contained again, never unconfined and never parked" do
+        queue.ran_contained(effect.tool_use_id, requester: Lain::Approval::Parked::Queue.identity_for.name,
+                                                tool: effect.name, input: effect.input,
+                                                cwd: Lain::Session.cwd_of(context))
+        queue.contained_failed(effect.tool_use_id)
+        bypass = described_class.bypass(tools:, journal:, containment:, asking: described_class::Surfaces.new(queue))
+
+        ruling = bypass.rule(effect, context)
+
+        expect(ruling).to have_attributes(verdict: :allow, contained?: true, network?: false, unmasked?: false)
+        expect(queue.count).to eq(0)
+      end
+    end
+
+    context "when its contained run failed on a file it typed that lain masks" do
+      let(:effect) { Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "cat .env" }) }
+      let(:containment) do
+        Lain::Confine::Sandbox::Containment::Deferred.new(unmasks: ->(_root) { [File.join(Dir.pwd, ".env")] }) do
+          Lain::Confine::Sandbox::Containment::ABLE
+        end
       end
 
-      expect(rulings.find { _1["rung"] == "surfaces" }).to include("network" => true)
-    end
+      before do
+        answered(Lain::Approval::Verdict::Approve.new)
+        queue.contained_failed(effect.tool_use_id)
+      end
 
-    it "is contained and unmasked, with no network, when the human answered secrets" do
-      expect(answered(Lain::Approval::Verdict::Approve.new(secrets: true)))
-        .to have_attributes(verdict: :allow, contained?: true, network?: false, unmasked?: true)
-    end
+      it "is contained and unmasked, with no network, when the human takes the unmask grant with a y" do
+        expect(answered(Lain::Approval::Verdict::Approve.new))
+          .to have_attributes(verdict: :allow, contained?: true, network?: false, unmasked?: true)
+      end
 
-    it "keeps the masks when a machine surface carries a secrets answer, since only a human gives it" do
-      expect(answered(Lain::Approval::Verdict::Approve.new(secrets: true), authority: :automatic))
-        .to have_attributes(verdict: :allow, contained?: true, unmasked?: false)
+      it "keeps the masks when a machine surface answers the row, since only a human gives the grant" do
+        expect(answered(Lain::Approval::Verdict::Approve.new, authority: :automatic))
+          .to have_attributes(verdict: :allow, contained?: true, unmasked?: false)
+      end
+
+      it "journals the unmasking on the escalation record" do
+        laddered(Lain::Approval::Verdict::Approve.new)
+
+        expect(rulings.find { _1["rung"] == "surfaces" }).to include("grant" => "unmask", "contained" => true)
+      end
     end
 
     it "keeps the masks on a plain approval" do
       expect(answered(Lain::Approval::Verdict::Approve.new)).to have_attributes(unmasked?: false)
-    end
-
-    it "journals the human's secrets answer on the escalation record" do
-      Sync do |task|
-        ruled = task.async { ladder(described_class::Surfaces.new(queue)).rule(effect, context) }
-        task.with_timeout(1) { queue.dequeue }
-            .decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "tty", authority: :human)
-        task.with_timeout(1) { ruled.wait }
-      end
-
-      expect(rulings.find { _1["rung"] == "surfaces" }).to include("secrets" => true, "contained" => true)
     end
 
     it "refuses a ruling that unmasks a call no human approved, or one that is not contained or chose network" do
@@ -629,15 +670,16 @@ RSpec.describe Lain::Approval::Escalation do
     context "when the box cannot contain the call" do
       let(:containment) { Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap") }
 
-      it "refuses a plain approval, naming why and the network answer" do
-        ruling = answered(Lain::Approval::Verdict::Approve.new)
+      it "refuses a machine's approval, naming why and the grant a human would take" do
+        ruling = answered(Lain::Approval::Verdict::Approve.new, authority: :automatic)
 
-        expect(ruling).to have_attributes(verdict: :deny, authority: :human, final?: true, liftable?: true)
-        expect(ruling.told).to include("the box lacks bwrap", "network")
+        expect(ruling).to have_attributes(verdict: :deny, authority: :automatic, final?: true, liftable?: true)
+        expect(ruling.told).to include("the box lacks bwrap", "grant `unconfined`")
       end
 
-      it "runs the call when the human chose network" do
-        expect(answered(Lain::Approval::Verdict::Approve.new(network: true))).to have_attributes(verdict: :allow)
+      it "runs the call when the human's y took the row's unconfined grant" do
+        expect(answered(Lain::Approval::Verdict::Approve.new))
+          .to have_attributes(verdict: :allow, contained?: false, network?: true)
       end
     end
 
@@ -714,7 +756,7 @@ RSpec.describe Lain::Approval::Escalation do
     context "when the box cannot contain the call" do
       let(:unable) { Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap") }
 
-      it "parks it for the human where one is attended, who may answer network" do
+      it "parks it for the human where one is attended, who may take the unconfined grant" do
         queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 1, containment: unable)
         judge = EscalationSpecSupport::Fixed.new(Lain::Approval::Judged::NAME, :allow)
         attended = described_class.new([judge], journal:, tools:, containment: unable,
@@ -723,7 +765,7 @@ RSpec.describe Lain::Approval::Escalation do
         ruling = Sync do |task|
           ruled = task.async { attended.rule(effect, context) }
           parked = task.with_timeout(1) { queue.dequeue }
-          parked.decide(Lain::Approval::Verdict::Approve.new(network: true), surface: "tty", authority: :human)
+          parked.decide(Lain::Approval::Verdict::Approve.new, surface: "tty", authority: :human)
           task.with_timeout(1) { ruled.wait }
         end
 
@@ -838,8 +880,8 @@ RSpec.describe Lain::Approval::Escalation do
     end
 
     # Scenario: a program the sandbox hides parks with a reason instead of a dead-end refusal
-    it "parks a contained call for a human, naming the program, and the human may answer network" do
-      parked, ruling = parked_and_answered(attended(judge), Lain::Approval::Verdict::Approve.new(network: true))
+    it "parks a contained call for a human, naming the program, and the human may take the unconfined grant" do
+      parked, ruling = parked_and_answered(attended(judge), Lain::Approval::Verdict::Approve.new)
 
       expect(held).to include("this call's sandbox cannot run ~/.local/bin/uv")
       expect(parked.reasons.map(&:to_s)).to include(held)
@@ -849,13 +891,13 @@ RSpec.describe Lain::Approval::Escalation do
     end
 
     it "asks the sandbox about the ruling it would run, contained when the call reads secrets" do
-      parked_and_answered(attended(judge), Lain::Approval::Verdict::Approve.new(network: true))
+      parked_and_answered(attended(judge), Lain::Approval::Verdict::Approve.new)
 
       expect(asked.sole.first).to have_attributes(verdict: :allow, contained?: true)
     end
 
     it "plans the call through the tool that runs it, the request carrying the ruling it would run under" do
-      parked_and_answered(attended(judge), Lain::Approval::Verdict::Approve.new(network: true))
+      parked_and_answered(attended(judge), Lain::Approval::Verdict::Approve.new)
 
       request, programs = asked.sole.last
       expect(request).to have_attributes(tool_use_id: effect.tool_use_id, cwd: "ls")

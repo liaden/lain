@@ -253,13 +253,22 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
   end
 
-  # A whole-file secrets answer on a command is consent to read the file contained with its masks standing,
-  # never a release of its regions to the model, so a read_file it covers is masked without asking.
-  describe "a file a human's secrets answer on a command released whole" do
+  # A whole-file unmask grant on a command is consent to read the file contained with its masks lifted, never a
+  # release of its regions to the model, so a read_file it covers is masked without asking.
+  describe "a file a human's unmask grant on a command released whole" do
     let(:file) { write("whisper.h", dotenv) }
-    let(:queue) do
-      Lain::Approval::Parked::Queue.new(journal: queue_journal, timeout: 0.1,
-                                        containment: Lain::Confine::Sandbox::Containment::ABLE)
+    let(:containment) do
+      Lain::Confine::Sandbox::Containment::Deferred.new(unmasks: ->(_root) { [file] }) do
+        Lain::Confine::Sandbox::Containment::ABLE
+      end
+    end
+    let(:queue) { Lain::Approval::Parked::Queue.new(journal: queue_journal, timeout: 0.1, containment:) }
+
+    # A contained run of the command that failed on the file it typed, so the retry's row names the unmask grant.
+    def failed_contained(call, context)
+      queue.ran_contained(call.tool_use_id, requester: Lain::Approval::Parked::Queue.identity_for.name,
+                                            tool: call.name, input: call.input, cwd: Lain::Session.cwd_of(context))
+      queue.contained_failed(call.tool_use_id)
     end
 
     def grep_context(command)
@@ -271,23 +280,25 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     # Through the board's asking rung, which writes the release into the ledger as the human answers.
-    def answered_secrets(command, requester: nil)
+    def answered_unmask(command, requester: nil)
       asking = Lain::Approval::Escalation::Releasing.new(Lain::Approval::Escalation::Surfaces.new(queue), ledger:)
       call = Lain::Effect::ToolCall.new(tool_use_id: "tu_g", name: "bash", input: { "command" => command })
       Sync do |task|
         run = task.async do
           Lain::CallContext.within(requester ? a_child_call(requester:) : a_call) do
-            asking.call(call, grep_context(command))
+            context = grep_context(command)
+            failed_contained(call, context)
+            asking.call(call, context)
           end
         end
         task.with_timeout(1) { queue.dequeue }
-            .decide(Lain::Approval::Verdict::Approve.new(secrets: true), surface: "spec", authority: :human)
+            .decide(Lain::Approval::Verdict::Approve.new, surface: "spec", authority: :human)
         run.wait
       end
     end
 
     it "does not ask again, and keeps every region masked" do
-      answered_secrets("grep -n API #{File.basename(file)}")
+      answered_unmask("grep -n API #{File.basename(file)}")
 
       content = read(file).fetch(:result).content
 
@@ -301,7 +312,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     it "is checked under the reading child's name, not the main chat's" do
-      answered_secrets("grep -n API #{File.basename(file)}")
+      answered_unmask("grep -n API #{File.basename(file)}")
 
       read_as("researcher")
 
@@ -309,7 +320,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     it "covers a child's read of a file released to that child" do
-      answered_secrets("grep -n API #{File.basename(file)}", requester: "researcher")
+      answered_unmask("grep -n API #{File.basename(file)}", requester: "researcher")
 
       content = read_as("researcher")
 
@@ -318,7 +329,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     it "leaves another requester asked after the releasing one read the file" do
-      answered_secrets("grep -n API #{File.basename(file)}")
+      answered_unmask("grep -n API #{File.basename(file)}")
       read(file)
 
       read_as("researcher")
@@ -327,7 +338,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     it "asks again for another requester" do
-      answered_secrets("grep -n API #{File.basename(file)}", requester: "researcher")
+      answered_unmask("grep -n API #{File.basename(file)}", requester: "researcher")
 
       read(file)
 
@@ -335,7 +346,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     it "asks again once the file changed" do
-      answered_secrets("grep -n API #{File.basename(file)}")
+      answered_unmask("grep -n API #{File.basename(file)}")
       File.write(file, "#{dotenv}EXTRA=1\n")
 
       read(file)
@@ -354,7 +365,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     end
 
     it "asks again for a git_show blob of the file" do
-      answered_secrets("grep -n API #{File.basename(file)}")
+      answered_unmask("grep -n API #{File.basename(file)}")
       blob = ->(_input, _invocation) { Lain::Tool::Result.ok(dotenv) }
       shown = Lain::Effect::ToolCall.new(tool_use_id: "tu_b", name: "git_show",
                                          input: { "ref" => "main", "path" => file })

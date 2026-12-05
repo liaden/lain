@@ -236,7 +236,7 @@ Checks:
    `this prompt takes y or n`, and the approval stays parked with no `approval_decision`. Nothing is held: `/held`
    lists nothing for it, and answering `n` afterwards prints no `dropped N held line` note. The text is in history, so
    Up recalls it at the next `you>`. A pasted block of several lines is asked again whole, even when its first line is
-   `y`. At `[y/N/network]` the sentence reads `this prompt takes y, n or network`. The accepted answers are `y`, `yes`,
+   `y`. At a row that offers `y once` the sentence reads `this prompt takes y, y once, n, hold`. The accepted answers are `y`, `yes`,
    `n`, `no`, `nope`, `nah`, `hold` in any case, each with trailing punctuation (`yes!`), an empty line, and `n <reason>`
    (check 4). Nothing else decides it. A `/command` is the exception: `/held` runs and the prompt stays open, and a
    `/command` nothing runs is held for `you>` (`held as your next prompt: /goal off`). Detail: `cockpit-surfaces.md` §5.

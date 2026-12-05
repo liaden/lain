@@ -1242,24 +1242,23 @@ gives the bare sentence.
 
 A call that reads secrets (a file holding a sensitive region, or files lain cannot name or scan
 whole) runs contained on a plain `y`, where files lain masks read as empty (a Rails key pair as a
-decoy that decrypts to empty credentials) and it has no network, and its `[y/N/network]` prompt
+decoy that decrypts to empty credentials) and it has no network, and its `[y/y once/N]` prompt
 says so. Under `--confine workspace`, a build tool's fetch that earns its ports (such as `cargo
 fetch`) keeps them while contained, and the prompt names those ports instead of saying it has no
 network.
 
-Answer `network` (or `approve network`, or `:LainAnswer network` in nvim) to run it unconfined as
-before, with network, which a `git push` needs. A note never chooses network. Where lain cannot
-contain the call, a plain `y` is refused and the row says to answer `network`; with `--confine off`
-or `--confine classes` the row says the call will run unconfined. The phone keeps approve, hold and
-deny, and its approve runs contained.
-
-Where the call can run contained, the prompt also offers `secrets` (`[y/N/network/secrets]`, or
-`:LainAnswer secrets` in nvim) and names the project files it would unmask, the first 5 then
-"and N more". It runs that one call contained with no network at all and the project's own masked
-files readable; masks in related directories stay. A decrypted value the call prints still reaches
-the model masked, and anything the call writes is scanned: a file, name or link holding a known
-value is gated until lain exits. Only your answer gives `secrets`; it is never remembered, and it
-cannot be combined with `network`.
+When that contained run fails (a `git push` needs the network, a read needs a masked file), run the
+call again: its row now says `its contained run failed` and names one grant, which a plain `y`
+takes and never remembers. If the command typed a file lain masks, the first row is `y runs it cut
+off from the network, with lain's masks lifted from <files>, which stay released for the rest of this
+session` (the first 5, then "and N more"): the run is contained again, and the files' values stay
+shown to what reads them until the session ends. Otherwise, and after a second failure, the row is
+`y runs it unconfined, with network, this once`. Only a human answers such a row: under `auto` the judge may refuse it but never allow it, and
+under `bypass` the retry runs contained again. Where lain cannot contain the call, or its sandbox
+cannot run a program the call names, the row names the unconfined grant at once; with `--confine
+off` or `--confine classes` the row says the call will run unconfined. A grant is never
+remembered, a note never takes one, and `network` and `secrets` are no longer answers. The phone's
+approve takes the grant the row names, which its notes say.
 
 ### /deny
 

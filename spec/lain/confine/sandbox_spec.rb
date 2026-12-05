@@ -324,7 +324,8 @@ RSpec.describe Lain::Confine::Sandbox do
               described_class::Containment::NONE, described_class::Containment::OFF,
               described_class::Containment.sandboxed("the workspace sandbox")].map(&:short_choice))
         .to eq(["y runs it contained, without network", "y runs it contained, build tool may reach network",
-                "y will not run it", "y runs it unconfined, with network", "y runs it unconfined, with network",
+                "y runs it unconfined, with network", "y runs it unconfined, with network",
+                "y runs it unconfined, with network",
                 "y runs it in the sandbox"])
     end
 
@@ -353,8 +354,7 @@ RSpec.describe Lain::Confine::Sandbox do
 
       expect(states.map { [_1.note, _1.choice] }).to match(
         [[nil, a_string_including("y runs it contained, without network", "masks read as empty or as a decoy")],
-         [a_string_including("lain cannot contain it here", "private network"),
-          "y will not run it; network runs it unconfined, with network"],
+         [a_string_including("lain cannot contain it here", "private network"), nil],
          ["it will run unconfined, with network, because bash is not sandboxed", nil]]
       )
     end
@@ -393,11 +393,13 @@ RSpec.describe Lain::Confine::Sandbox do
     end
   end
 
-  describe "what the secrets answer says it unmasks" do
+  describe "what the unmask grant says it unmasks" do
     let(:netted) { ->(argv) { [argv.include?("--status") ? '{"abi":3,"reap":true,"private_net":false}' : "", true] } }
     let(:netting) { Lain::Confine::Probe.new(fence:, journal:, runner: netted, ptrace_scope: -> { "0" }) }
 
     def mask(path, reason = :credential) = Lain::Sensitivity::Policy::Mask.new(path:, reason:)
+
+    def unmasking(over) = described_class::Containment.unmask_choice(call: "it", files: over.unmasks)
 
     def containment_over(listed, root: nil)
       described_class.new(root: "/srv/project", home: "/home/h", masks: Struct.new(:masks).new(listed),
@@ -409,23 +411,25 @@ RSpec.describe Lain::Confine::Sandbox do
       listed = [*names.map { mask("/srv/project/#{_1}") }, mask("/home/h/.ssh/id_ed25519"),
                 mask("/srv/project/leaked.txt", :tainted)]
 
-      choice = containment_over(listed).choice
+      choice = unmasking(containment_over(listed))
 
-      expect(choice).to include("; secrets runs it cut off from the network, with lain's masks lifted from " \
-                                ".env, a.env, b.pem, config/master.key, d/.env and 2 more, and gates")
+      expect(choice).to include("y runs it cut off from the network, with lain's masks lifted from " \
+                                ".env, a.env, b.pem, config/master.key, d/.env and 2 more, which stay released for " \
+                                "the rest of this session")
       expect(choice).not_to include("f.key", "g.key", "id_ed25519", "leaked.txt")
     end
 
     it "names every file when there are 5 or fewer, with and before the last" do
-      expect(containment_over([mask("/srv/project/.env")]).choice).to include("masks lifted from .env, and gates")
-      expect(containment_over(%w[b.env a.env c.env].map { mask("/srv/project/#{_1}") }).choice)
-        .to include("masks lifted from a.env, b.env and c.env, and gates")
+      expect(unmasking(containment_over([mask("/srv/project/.env")])))
+        .to include("masks lifted from .env, which stay released for the rest of this session, and gates")
+      expect(unmasking(containment_over(%w[b.env a.env c.env].map { mask("/srv/project/#{_1}") })))
+        .to include("masks lifted from a.env, b.env and c.env, which stay released for the rest of this session")
     end
 
     it "escapes a control character in a file name, so the row cannot move the terminal's cursor" do
-      choice = containment_over([mask("/srv/project/.env\e[2Jx")]).choice
+      choice = unmasking(containment_over([mask("/srv/project/.env\e[2Jx")]))
 
-      expect(choice).to include('masks lifted from .env\\e[2Jx, and gates')
+      expect(choice).to include('masks lifted from .env\\e[2Jx, which stay released for the rest of this session')
       expect(choice).not_to include("\e")
     end
 
@@ -435,8 +439,13 @@ RSpec.describe Lain::Confine::Sandbox do
       expect(containment_over(listed, root: "/srv/project/child").unmasks).to eq(%w[.env config/k.key])
     end
 
-    it "is not offered where the box cannot contain the call" do
-      expect(sandbox.containment.over([]).choice).not_to include("secrets")
+    it "says nothing of it on the contained row, which names no grant, and nothing where the box cannot contain" do
+      expect(containment_over([mask("/srv/project/.env")]).choice).not_to include("masks lifted")
+      expect(sandbox.containment.over([]).choice).to be_nil
+    end
+
+    it "says the project holds no masked file where none is listed" do
+      expect(unmasking(containment_over([]))).to include("where the project holds no file lain masks, and gates")
     end
   end
 

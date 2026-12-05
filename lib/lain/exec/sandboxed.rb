@@ -42,8 +42,8 @@ module Lain
                 "program the call needs, then wait for the answer."
       REFUSED_CONTAINED = "REFUSED by the sandbox, not a transient error: a human approved it contained, " \
                           "so this call may not run %<path>s there. Retrying, or running the same effect " \
-                          "another way, will be refused again. Stop and tell the human they can answer `network` to " \
-                          "run it unconfined, then wait for the answer."
+                          "another way, will be refused again. Stop and tell the human this call needs the grant " \
+                          "`unconfined` (unconfined, with network, once); running it again asks them. Then wait."
       OVERMASKED = "REFUSED by the sandbox, not a transient error: the listed link %<names>s lands on %<path>s, " \
                    "which this call needs to run, so hiding it would leave the call nothing to run on. Retrying " \
                    "will be refused again. Stop and tell the human to remove or rename the link, then wait for the " \
@@ -73,8 +73,8 @@ module Lain
                     "TMPDIR elsewhere and restart, then wait for the answer."
       UNCONTAINABLE = "REFUSED by the sandbox, not a transient error: this call was approved, but it reads " \
                       "secrets and this box cannot give it a private network, so it cannot run contained. Retrying " \
-                      "will be refused again. Stop and tell the human that only the answer `network`, which runs " \
-                      "it unconfined, can run it, then wait for the answer."
+                      "will be refused again. Stop and tell the human this call needs the grant `unconfined` " \
+                      "(unconfined, with network, once); running it again asks them. Then wait."
       UNCONFINED = "REFUSED by the sandbox, not a transient error: this chat runs under --human remote, where a " \
                    "phone answers its calls, so a bash call runs outside the sandbox only when a human approved it " \
                    "and lain can trace it, and this call would run outside it otherwise. Retrying will be refused " \
@@ -132,11 +132,13 @@ module Lain
       # @param secrets [#call] returns the known values, a {Sensitivity::Secrets::Source}, read likewise
       # @param classifier [#classify] the session's policy on a path, so the note leaves out what its name gates
       # @param masks [#masks] the session's {Confine::MaskList}, so a secrets run's note names what it could read
+      # @param ran [#call] `(confinement, capture)` once a call that built its profile has finished or been refused;
+      #   the approval queue takes back the allow of a contained call that failed
       # @param net_enforced [Boolean] whether the kernel bounds a call's network at all, which Landlock does only
       #   from ABI 4; when false a confined profile without a private network is recorded and worded as networked
       def initialize(inner:, launcher:, profiles:, journal:, ceiling: Tool::Bounds::CEILINGS.fetch("bash"),
                      reaps: true, taint: Sensitivity::Taint.new.then { |own| -> { own } },
-                     secrets: -> { Sensitivity::Secrets::Source::DEFAULT },
+                     secrets: -> { Sensitivity::Secrets::Source::DEFAULT }, ran: ->(*) {},
                      classifier: Sensitivity::Policy::Null.instance, masks: Lifting::UNLISTED, net_enforced: true)
         @scanning = Scanning.new(taint:, secrets:, classifier:, journal:)
         @lifting = Lifting.new(masks)
@@ -147,6 +149,7 @@ module Lain
         @ceiling = ceiling
         @reaps = reaps
         @tier = Tier.new(net_enforced:)
+        @ran = ran
       end
 
       # @param term [Shell::Term]
@@ -294,10 +297,10 @@ module Lain
 
       def finishing(confinement, profile)
         leftovers = Leftovers.new(profile)
-        ran = false
-        yield.tap { ran = true }
+        done = false
+        yield.tap { done = true }.tap { @ran.call(confinement, _1) }
       ensure
-        journal_leftovers(confinement, profile, leftovers&.settle, in_flight: !ran)
+        journal_leftovers(confinement, profile, leftovers&.settle, in_flight: !done)
       end
 
       def unreaped?(profile) = !profile.confined? && !@reaps
@@ -493,12 +496,12 @@ module Lain
         end
       end
 
-      # The project files a secrets answer let a call read, which its note names.
+      # The project files the unmask grant let a call read, which its note names.
       class Lifting
-        CONTAINED_SECRETS = "This call ran contained, as it was approved with secrets: lain lifted its masks from " \
+        CONTAINED_SECRETS = "This call ran contained under the unmask grant: lain lifted its masks from " \
                             "%<files>s, so the call could read them, and it had no network. lain scanned what it " \
                             "wrote for the values they hold."
-        NOTHING_MASKED = "This call ran contained, as it was approved with secrets, and it had no network; the " \
+        NOTHING_MASKED = "This call ran contained under the unmask grant, and it had no network; the " \
                          "project holds no file lain masks."
         UNLISTED = Struct.new(:masks).new([].freeze).freeze
 

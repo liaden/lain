@@ -295,7 +295,7 @@ function lain_approval.approve_opening()
 end
 
 -- ONE COMMAND, whose words are the ones the terminal prompt takes (`y`, `y once`,
--- `n [note]`, `hold [note]`, and `network` or `secrets` where a park offers them),
+-- `n [note]`, `hold [note]`),
 -- because what a human types under a running clock is the word itself.
 --
 -- `spec/plugin/nvim_plugin_spec.rb` reads the runtime's command list by scanning

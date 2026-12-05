@@ -117,73 +117,21 @@ RSpec.describe Lain::Approval::Reply do
     expect(parsed("approve, ! x")).to eq(verdict::Approve.new(note: "! x"))
   end
 
-  describe "the network answer" do
-    def offered(line) = described_class.parse(line, network: true)
+  describe "the words a network or secrets answer used" do
+    it "are unrecognised on every asker, whatever it offers" do
+      lines = ["network", "NETWORK", "approve network", "network, push to origin", "secrets", "approve secrets",
+               "secrets, boot rails", "network secrets"]
 
-    it "reads network and approve network as an approval with network" do
-      expect(%w[network NETWORK].push("approve network").map { offered(_1) })
-        .to all(eq(verdict::Approve.new(network: true)))
+      expect(lines.map { described_class.parse(_1, scope: true) }).to all(be_a(described_class::Unrecognised))
     end
 
-    it "takes a note after a separator, as an approval does" do
-      expect(offered("network, push to origin")).to eq(verdict::Approve.new(note: "push to origin", network: true))
+    it "is no keyword of parse, since a grant rides the row and not the line" do
+      expect { described_class.parse("network", network: true) }.to raise_error(ArgumentError, /network/)
+      expect { described_class.parse("secrets", secrets: true) }.to raise_error(ArgumentError, /secrets/)
     end
 
-    it "takes a note only after a comma, colon or dash, and nothing after a bare space or a question" do
-      expect(["network: push", "network - push", "approve network, push"].map { offered(_1) })
-        .to all(eq(verdict::Approve.new(note: "push", network: true)))
-      expect(["network please", "network?", "approve network please"].map { offered(_1) })
-        .to all(be_a(described_class::Unrecognised))
-    end
-
-    it "never reads a note as consent to network" do
-      expect(offered("approve: network please")).to eq(verdict::Approve.new(note: "network please"))
-    end
-
-    it "is unrecognised where it is not offered, as at an epic gate" do
-      expect(["network", "approve network"].map { parsed(_1) }).to all(be_a(described_class::Unrecognised))
-    end
-
-    it "renders a form that reads back where it is offered" do
-      [verdict::Approve.new(network: true), verdict::Approve.new(note: "a, b", network: true)].each do |chosen|
-        expect(offered(described_class.render(chosen))).to eq(chosen)
-      end
-    end
-  end
-
-  describe "the secrets answer" do
-    def offered(line) = described_class.parse(line, network: true, secrets: true)
-
-    it "reads secrets and approve secrets as an approval with secrets" do
-      expect(%w[secrets SECRETS].push("approve secrets").map { offered(_1) })
-        .to all(eq(verdict::Approve.new(secrets: true)))
-    end
-
-    it "takes a note only after a comma, colon or dash" do
-      expect(offered("secrets, boot rails")).to eq(verdict::Approve.new(note: "boot rails", secrets: true))
-      expect(["secrets please", "secrets?"].map { offered(_1) }).to all(be_a(described_class::Unrecognised))
-    end
-
-    it "never reads a note as consent to secrets" do
-      expect(offered("approve: secrets please")).to eq(verdict::Approve.new(note: "secrets please"))
-    end
-
-    it "is unrecognised where it is not offered, though network is" do
-      expect(["secrets", "approve secrets"].map { described_class.parse(_1, network: true) })
-        .to all(be_a(described_class::Unrecognised))
-    end
-
-    it "reads no line naming both answers as either, whichever leads" do
-      lines = ["secrets network", "network secrets", "network, secrets", "secrets, network", "approve secrets network",
-               "approve network, secrets", "secrets: and network too"]
-
-      expect(lines.map { offered(_1) }).to all(be_a(described_class::Unrecognised))
-    end
-
-    it "renders a form that reads back where it is offered" do
-      [verdict::Approve.new(secrets: true), verdict::Approve.new(note: "a, b", secrets: true)].each do |chosen|
-        expect(offered(described_class.render(chosen))).to eq(chosen)
-      end
+    it "cannot be rendered, since a verdict no longer carries them" do
+      expect(described_class.constants).not_to include(:NETWORK_WORD, :SECRETS_WORD, :CHOSEN, :BOTH)
     end
   end
 

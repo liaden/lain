@@ -243,8 +243,7 @@ the refused file is one the call's own unchanged toolchain resolves to.
 **The wording follows the ruling.** The harness of §4 with a ruling from a human (`Ruling.allow(authority: :human, contained: true,
 ...)` in place of the rules rung) and the same planted program ends with a different final sentence: `REFUSED by the sandbox, not a
 transient error: a human approved it contained, so this call may not run <root>/planted there. Retrying, or running the same
-effect another way, will be refused again. Stop and tell the human they can answer network to run it unconfined, then wait for the
-answer.` It must **not** say `ask the human to approve it`: the human already did. The judge's or a rule's ruling keeps §4's text. A
+effect another way, will be refused again. Stop and tell the human this call needs the grant `unconfined` (unconfined, with network, once); running it again asks them. Then wait.` It must **not** say `ask the human to approve it`: the human already did. The judge's or a rule's ruling keeps §4's text. A
 refusal that matches neither is a third wording to record.
 
 **A human `y` exec-grants the call's own project script.** Under the workspace profile, a parked `bin/tool` the human answered `y`

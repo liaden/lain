@@ -2125,6 +2125,53 @@ RSpec.describe Lain::Approval::Judged do
       expect([repeat.verdict, asked_human.size]).to eq([:deny, 2])
     end
 
+    describe "a call whose contained run failed, retried" do
+      def failed_contained(effect = bash, within: context)
+        queue.ran_contained(effect.tool_use_id, requester: Lain::Approval::Parked::Queue.identity_for.name,
+                                                tool: effect.name, input: effect.input,
+                                                cwd: Lain::Session.cwd_of(within))
+        queue.contained_failed(effect.tool_use_id)
+      end
+
+      it "parks for a human when the judge approves it, since only a human may let it leave the sandbox" do
+        scripted = answering("approve")
+        failed_contained
+
+        retried = denied_by_human(remembering(scripted))
+
+        expect([retried.verdict, retried.authority, asked_human.size, scripted.prompts.size])
+          .to eq([:deny, :human, 1, 1])
+      end
+
+      it "parks for a human when the judge approved this exact call before, which its memo would repeat" do
+        scripted = answering("approve")
+        subject = remembering(scripted, memo: Lain::Approval::JudgeMemo.new)
+        expect(ruled(subject, bash)).to have_attributes(verdict: :allow, authority: :automatic)
+        expect(ruled(subject, bash)).to have_attributes(verdict: :allow, authority: :automatic)
+        expect(scripted.prompts.size).to eq(1)
+        failed_contained
+
+        retried = denied_by_human(subject)
+
+        expect([retried.verdict, asked_human.size, scripted.prompts.size]).to eq([:deny, 1, 2])
+      end
+
+      it "still denies when the judge denies it, asking no human" do
+        scripted = answering("deny")
+        failed_contained
+
+        retried = ruled(remembering(scripted), bash)
+
+        expect([retried.verdict, retried.authority, asked_human.size]).to eq([:deny, :automatic, 0])
+      end
+
+      it "leaves a call whose contained run did not fail to the judge" do
+        scripted = answering("approve")
+
+        expect(ruled(remembering(scripted), bash)).to have_attributes(verdict: :allow, authority: :automatic)
+      end
+    end
+
     it "tells the display the human's earlier yes ran it, never the judge" do
       told = []
       scripted = answering("defer")
