@@ -12,10 +12,11 @@ RSpec.describe Lain::Sandbox::ProxyPart, :seam do
                                     routes: [], own: -> { [] })
   end
   let(:journal) { RecordingChannel.new }
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
   let(:checkout) { File.join(@home, "dev", "app") }
   let(:unit) do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    Lain::Sandbox::Unit.for_chat(root: checkout, paths:, journal:, home: @home)
+    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home)
   end
   let(:dialled) { Hash.new { |hash, key| hash[key] = [] } }
   let(:servers) { {} }

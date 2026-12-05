@@ -1,0 +1,429 @@
+# frozen_string_literal: true
+
+require "open3"
+
+RSpec.describe Lain::Sandbox::Granted do
+  let(:home) { File.join(base, "home") }
+  let(:root) { File.join(home, "dev", "app") }
+  let(:other) { File.join(home, "dev", "other") }
+  let(:journal) { [] }
+  let(:env) do
+    { "HOME" => home, "XDG_RUNTIME_DIR" => File.join(base, "run"), "XDG_CONFIG_HOME" => File.join(base, "cfg"),
+      "XDG_STATE_HOME" => File.join(base, "state") }
+  end
+  let(:paths) { Lain::Paths.new(env:) }
+  let(:rules) { Lain::Sensitivity::Rules.empty }
+  let(:chat_sensitivity) do
+    Lain::Sensitivity.new(home:, cwd: root, rules:, records: Lain::Sensitivity::Records.of(paths))
+  end
+  let(:sensitivity) { -> { chat_sensitivity } }
+  let(:permissive) { -> { Struct.new(:x) { def exposes?(_dir) = false }.new } }
+  let(:rootfs) { "31 2 8:2 / / rw - ext4 /dev/disk rw\n" }
+  let(:mounts) { Lain::Sandbox::Mountinfo.new(rootfs) }
+  let(:dri) { File.join(base, "dri") }
+  let(:call) { ->(*grants) { Lain::CallContext::NONE.with(checkout: :rw, grants:) } }
+  let(:base) { @base }
+
+  around do |example|
+    Dir.mktmpdir do |dir|
+      @base = File.realpath(dir)
+      FileUtils.mkdir_p([root, other, dri, File.join(home, ".ssh"), File.join(home, ".gnupg"),
+                         File.join(home, ".config", "gh"), File.join(home, ".local", "state"),
+                         File.join(base, "run", "lain"), File.join(base, "cfg", "lain"), File.join(base, "srv", "app")])
+      example.run
+    end
+  end
+
+  def build(**over)
+    described_class.new(root:, home:, journal:, paths:, sensitivity:, mounts:, devices: [dri], **over)
+  end
+
+  def binds(*grants, **over) = build(**over).binds(call.call(*grants))
+
+  def refusals = journal.map { _1.provider.split(":").first }
+
+  def landing(path) = File.exist?(path) ? File.realpath(path) : path
+
+  describe "a device grant" do
+    it "binds a path under the device list" do
+      node = File.join(dri, "renderD128").tap { FileUtils.touch(_1) }
+
+      expect(binds("device:#{dri}", "device:#{node}")).to eq(["--dev-bind-try", dri, dri, "--dev-bind-try", node, node])
+    end
+
+    it "binds a named device of the plan's list, whether or not this host has it" do
+      expect(binds("device:/dev/dri", devices: Lain::Sandbox::Decision::DEVICES))
+        .to eq(["--dev-bind-try", landing("/dev/dri"), landing("/dev/dri")])
+    end
+
+    it "binds nvidia's siblings by their bare prefix" do
+      expect(binds("device:/dev/nvidiactl", devices: Lain::Sandbox::Decision::DEVICES).first).to eq("--dev-bind-try")
+    end
+
+    it "refuses any path that is no device, naming the rule" do
+      expect([binds("device:#{other}", "device:/dev/null", "device:/etc", "device:/dev/dri/../../etc"), refusals])
+        .to eq([[], %w[device] * 4])
+    end
+
+    it "refuses a link that leads out of the device list" do
+      link = File.join(dri, "out").tap { File.symlink(other, _1) }
+
+      expect([binds("device:#{link}"), refusals]).to eq([[], %w[device]])
+    end
+  end
+
+  describe "a read or write grant" do
+    it "adds a writable bind for write and a read-only one for read, at where they land" do
+      cache = File.join(home, "cache").tap { FileUtils.mkdir_p(_1) }
+
+      expect(binds("read:#{other}", "write:#{cache}"))
+        .to eq(["--ro-bind-try", other, other, "--bind-try", cache, cache])
+    end
+
+    it "keeps a colon in the path it names" do
+      colon = File.join(home, "dev", "a:b").tap { FileUtils.mkdir_p(_1) }
+
+      expect(binds("read:#{colon}")).to eq(["--ro-bind-try", colon, colon])
+    end
+
+    it "binds a link at the directory it leads to" do
+      link = File.join(home, "dev", "alias").tap { File.symlink(other, _1) }
+
+      expect(binds("read:#{link}")).to eq(["--ro-bind-try", other, other])
+    end
+
+    it "reads a home-relative subject against the home" do
+      expect(binds("read:~/dev/other")).to eq(["--ro-bind-try", other, other])
+    end
+
+    it "binds a path that does not exist yet, where it will be" do
+      missing = File.join(home, "dev", "later")
+
+      expect(binds("read:#{missing}")).to eq(["--ro-bind-try", missing, missing])
+    end
+
+    it "adds nothing for a host grant, a danger, an unknown kind or no grant" do
+      expect([binds("host:crates.io", "danger:rm", "nonsense", "teleport:/tmp"), binds]).to eq([[], []])
+    end
+
+    it "allows a write to a sibling project, which is no parent of the checkout" do
+      expect([binds("write:#{other}"), refusals]).to eq([["--bind-try", other, other], []])
+    end
+  end
+
+  describe "a grant it refuses" do
+    it "refuses a credential directory written by hand with a tilde" do
+      expect(binds("read:~/.ssh", "read:~/.gnupg", "read:~/.config/gh")).to eq([])
+    end
+
+    it "journals the refusal once, naming the grant and the rule" do
+      held = build
+      2.times { held.binds(call.call("read:~/.ssh")) }
+
+      expect(journal.map { [_1.capability, _1.requirer, _1.provider] })
+        .to eq([[:sandbox_grant, "read:~/.ssh", "credential: #{described_class::REFUSED.fetch(:credential)}"]])
+    end
+
+    it "refuses a link that leads to a credential directory" do
+      link = File.join(home, "dev", "innocent").tap { File.symlink(File.join(home, ".ssh"), _1) }
+
+      expect([binds("read:#{link}"), refusals]).to eq([[], %w[credential]])
+    end
+
+    it "refuses a name inside a credential directory though it leads elsewhere" do
+      link = File.join(home, ".ssh", "out").tap { File.symlink(other, _1) }
+
+      expect([binds("read:#{link}"), refusals]).to eq([[], %w[credential]])
+    end
+
+    it "refuses a credential directory reached through a symlinked parent" do
+      File.symlink(home, File.join(base, "linked"))
+
+      expect([binds("read:#{base}/linked/.ssh"), refusals]).to eq([[], %w[credential]])
+    end
+
+    context "with a project that denies a directory" do
+      let(:rules) { Lain::Sensitivity::Rules.from({ "denied" => ["~/dev/other"] }) }
+
+      it "refuses what the chat's own rules name" do
+        expect([binds("read:#{other}"), refusals]).to eq([[], %w[credential]])
+      end
+    end
+
+    it "refuses lain's config directory wherever XDG_CONFIG_HOME puts it" do
+      expect([binds("read:#{File.join(base, "cfg", "lain", "other")}"), refusals]).to eq([[], %w[own]])
+    end
+
+    it "refuses a subject that is no path that can be read" do
+      expect([binds("read:/a\0b", "read:/a\xFFb", "read:~/\xFFb", "read:dev/other"),
+              refusals]).to eq([[], %w[unreadable unreadable unreadable relative]])
+    end
+
+    it "journals a grant of bytes that are no text as text" do
+      binds("read:/a\xFFb")
+
+      expect(journal.map { _1.requirer.valid_encoding? }).to eq([true])
+    end
+  end
+
+  describe "with the secret rules out of the way" do
+    let(:sensitivity) { permissive }
+
+    it "refuses the checkout, the home and every parent of either, for every kind" do
+      held = [root, File.join(home, "dev"), home, base, "/"].product(%w[read write]).map do |dir, kind|
+        "#{kind}:#{dir}"
+      end
+
+      expect([binds(*held), refusals.size]).to eq([[], held.size])
+    end
+
+    it "refuses the home even for a checkout that lies outside it" do
+      srv = File.join(base, "srv", "app")
+
+      expect([binds("write:#{home}", "read:#{home}", root: srv), refusals]).to eq([[], %w[above above]])
+    end
+
+    it "judges a checkout and a home given as links by where they land" do
+      File.symlink(root, File.join(base, "root-link"))
+      File.symlink(home, File.join(base, "home-link"))
+      srv = File.join(base, "srv", "app")
+
+      expect([binds("read:#{root}", root: File.join(base, "root-link")),
+              binds("read:#{home}", root: srv, home: File.join(base, "home-link"))]).to eq([[], []])
+    end
+
+    it "refuses lain's state, config, runtime and the system's runtime, at, above and under" do
+      held = [paths.state_home, File.join(paths.state_home, "sessions"), File.dirname(paths.state_home),
+              paths.runtime_dir,
+              File.join(paths.runtime_dir, "daemon"), File.join(base, "run", "bus"), File.join(base, "cfg", "lain"),
+              File.join(base, "cfg", "lain", "x"), "/run/user/1000", "/run", "/sys/kernel", "/proc/self"]
+
+      expect([binds(*held.map { "read:#{_1}" }), refusals.size]).to eq([[], held.size])
+    end
+
+    it "names each rule that refused" do
+      binds("read:#{File.join(home, "dev")}", "read:/run/x")
+
+      expect(refusals).to eq(%w[above own])
+    end
+
+    it "names the checkout rule for the checkout, and for a parent that lies in no directory of lain's" do
+      binds("write:#{root}", "write:#{File.join(home, "dev")}")
+
+      expect(refusals).to eq(%w[above above])
+    end
+  end
+
+  describe "a name it is given for the home or the checkout that no path comparison sees" do
+    let(:sensitivity) { permissive }
+    let(:alias_row) { "300 31 8:2 #{home} /alias rw - ext4 /dev/disk rw\n" }
+    let(:mounts) { Lain::Sandbox::Mountinfo.new(rootfs + alias_row) }
+
+    it "refuses a bind alias of the home and of a parent of it" do
+      expect([binds("write:/alias", "read:/alias", "write:/alias/dev"), refusals]).to eq([[], %w[above] * 3])
+    end
+
+    it "refuses a credential directory seen through the alias, with the secret rules asked" do
+      expect([binds("read:/alias/.ssh", "read:/alias/.config/gh", sensitivity: -> { chat_sensitivity }), refusals])
+        .to eq([[], %w[credential] * 2])
+    end
+
+    it "keeps a sibling project through the alias" do
+      expect(binds("read:/alias/dev/other")).to eq(["--ro-bind-try", "/alias/dev/other", "/alias/dev/other"])
+    end
+  end
+
+  describe "a parent of the mount point where the home or the checkout is also mounted" do
+    let(:sensitivity) { permissive }
+    let(:alias_row) { "300 31 8:2 #{home} /disk/nvme/tara rw - ext4 /dev/disk rw\n" }
+    let(:checkout_row) { "301 31 8:2 #{root} /srv/work/app rw - ext4 /dev/disk rw\n" }
+    let(:mounts) { Lain::Sandbox::Mountinfo.new(rootfs + alias_row + checkout_row) }
+
+    it "is refused, at every level above the mount point, for every kind" do
+      held = %w[/disk /disk/nvme /disk/nvme/tara /srv /srv/work /srv/work/app].product(%w[read write])
+
+      expect([binds(*held.map { |dir, kind| "#{kind}:#{dir}" }), refusals.size]).to eq([[], held.size])
+    end
+
+    context "with the checkout outside the home" do
+      let(:root) { File.join(base, "srv", "app") }
+      let(:mounts) { Lain::Sandbox::Mountinfo.new(rootfs + alias_row) }
+
+      it "refuses a parent of the home's mount point all the same" do
+        expect([binds("read:/disk", "write:/disk/nvme"), refusals]).to eq([[], %w[above above]])
+      end
+    end
+
+    it "leaves a directory beside the mount point alone" do
+      expect(binds("read:/disk/other")).to eq(["--ro-bind-try", "/disk/other", "/disk/other"])
+    end
+  end
+
+  describe "a call holding no grant" do
+    let(:sensitivity) { -> { raise "the chat's rules were asked for no grant" } }
+
+    it "does not ask for the chat's rules" do
+      expect(binds).to eq([])
+    end
+  end
+
+  describe "the system's temporary directory" do
+    let(:sensitivity) { permissive }
+
+    it "is refused with the runtime directory set, at, above and under" do
+      expect([binds("read:/tmp", "write:/tmp/tmux-1000", "read:/tmp/x/y"), refusals]).to eq([[], %w[own] * 3])
+    end
+
+    context "with no runtime directory in the environment" do
+      let(:env) { super().except("XDG_RUNTIME_DIR") }
+
+      it "is refused all the same" do
+        expect([binds("read:/tmp", "write:/tmp/tmux-1000"), refusals]).to eq([[], %w[own] * 2])
+      end
+    end
+  end
+
+  describe "a state directory given as a link" do
+    let(:sensitivity) { permissive }
+    let(:target) { File.join(base, "elsewhere") }
+    let(:env) { super().merge("XDG_STATE_HOME" => File.join(base, "statelink")) }
+
+    before do
+      FileUtils.mkdir_p(File.join(target, "lain"))
+      File.symlink(target, File.join(base, "statelink"))
+    end
+
+    it "is refused by the directory it leads to" do
+      expect([binds("read:#{File.join(target, "lain")}", "write:#{File.join(target, "lain", "sessions")}"), refusals])
+        .to eq([[], %w[own own]])
+    end
+  end
+
+  describe "in the parts a unit is built with" do
+    let(:unit) { Lain::Sandbox::Unit.for_chat(root:, paths:, journal:, home:, sensitivity:) }
+
+    def unit_binds(*grants) = unit.parts.flat_map { _1.binds(call.call(*grants)) }
+
+    it "binds a granted device and refuses a granted credential directory, journaling the refusal" do
+      device = ["--dev-bind-try", landing("/dev/dri"), landing("/dev/dri")]
+      bound = unit_binds("device:/dev/dri", "read:~/.ssh")
+
+      expect([bound.each_cons(3).include?(device), bound.include?(File.join(home, ".ssh"))]).to eq([true, false])
+      expect(refusals).to eq(%w[credential])
+    end
+  end
+
+  describe "with a mount table that knows no other name for a file" do
+    let(:sensitivity) { permissive }
+
+    let(:mounts) do
+      Struct.new(:none) do
+        def shown(_path) = []
+
+        def holds?(_above, _path) = false
+      end.new
+    end
+
+    it "judges by the names alone" do
+      expect([binds("write:#{root}", "write:#{File.join(home, "dev")}", "read:#{home}"),
+              refusals]).to eq([[], %w[above] * 3])
+    end
+
+    it "asks the table whether one directory holds another, since that is how a bind alias of the home reads" do
+      table = Struct.new(:aliased) do
+        def shown(_path) = []
+
+        def holds?(above, path) = [above, path] == aliased
+      end
+      alias_of_home = table.new(["/elsewhere", home])
+
+      expect([binds("write:/elsewhere", mounts: alias_of_home), refusals]).to eq([[], %w[above]])
+    end
+  end
+
+  describe "a path that is not there yet" do
+    it "is judged after a `..` that follows a missing name has climbed" do
+      expect([binds("device:#{dri}/missing/../../elsewhere"), refusals]).to eq([[], %w[device]])
+    end
+
+    it "is judged where its deepest directory leads, whatever its own name" do
+      File.symlink(other, File.join(dri, "out2"))
+
+      expect([binds("device:#{dri}/out2/newnode"), refusals]).to eq([[], %w[device]])
+    end
+  end
+
+  describe "inside the sandbox", :seam do
+    before do
+      absent_binary("bwrap cannot make a user namespace on this host") unless
+        system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    end
+
+    def run(script, *grants)
+      parts = [Lain::Sandbox::Home.new(root:), build]
+      argv = Lain::Sandbox::Argv.for(parts, call.call(*grants), term: ["/bin/sh", "-c", script], home:)
+      out, = Open3.capture3(*argv)
+      out
+    end
+
+    it "shows a granted device directory and a granted sibling project" do
+      FileUtils.touch(File.join(dri, "renderD128"))
+      FileUtils.touch(File.join(other, "README"))
+
+      out = run("ls #{dri}; ls #{other}", "device:#{dri}", "read:#{other}")
+
+      expect(out.lines(chomp: true)).to eq(%w[renderD128 README])
+    end
+
+    it "shows a read-granted sibling's .env whole, and masks a secret that command prints as all output is" do
+      token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
+      File.write(File.join(other, ".env"), "GITHUB_TOKEN=#{token}\n")
+      printed = run("cat #{other}/.env", "read:#{other}")
+      shell = Class.new do
+        define_method(:call) { |**| Lain::Exec::Capture.new(exit_status: 0, stdout: printed, stderr: "") }
+        define_method(:takes_term?) { |_term| false }
+      end.new
+
+      expect(printed).to include(token)
+      expect(masked_output(shell)).to include("<redacted:1>").and(satisfy { !_1.include?(token) })
+    end
+
+    def masking
+      Lain::Middleware::RedactSecretReads.new(
+        identity: Lain::Sensitivity::Secrets::Identity.new(pairs: []), ledger: Lain::Sensitivity::Ledger.new,
+        queue: Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new), timeout: 0.1),
+        journal: [], secrets: Lain::Sensitivity::Secrets::Source.new(
+          child_env: Lain::Exec::ChildEnv.new(env: {}), history: Lain::Sensitivity::HistoryLiterals::Null
+        )
+      )
+    end
+
+    def masked_output(shell)
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_bash", name: "bash", input: { "command" => "cat .env" })
+      env = { effect:, context: Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {})),
+              call_context: a_call }
+      Sync do
+        Lain::CallContext.within(a_call) do
+          Lain::Middleware::Stack.new([masking]).call(env) do |inner|
+            invocation = Lain::Tool::Invocation.new(tool_use_id: "tu_bash", context: inner.fetch(:context))
+            inner.merge(result: Lain::Tools::Bash.new(exec: shell).call(effect.input, invocation))
+          end
+        end
+      end.fetch(:result).content
+    end
+
+    it "keeps a refused credential directory out of the sandbox" do
+      FileUtils.touch(File.join(home, ".ssh", "id_ed25519"))
+
+      out = run("ls -A #{home}/.ssh 2>&1; test -e #{home}/.ssh || echo gone", "read:~/.ssh")
+
+      expect(out).to end_with("gone\n")
+    end
+
+    it "leaves the checkout writable when a grant at the checkout is refused" do
+      run("touch #{root}/made", "read:#{root}")
+
+      expect(File).to exist(File.join(root, "made"))
+    end
+  end
+end

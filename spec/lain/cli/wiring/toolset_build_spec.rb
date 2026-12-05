@@ -1833,6 +1833,28 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         expect(unit_dirs).to be_empty
       end
 
+      # /tmp is refused whatever the rules say, so a base there would pass without the project's rule.
+      context "with a base outside /tmp" do
+        let(:base) { File.realpath(Dir.mktmpdir("boundary")) }
+
+        it "refuses a grant the project's own denied rule names, through the chat's board" do
+          other = File.join(home, "dev", "other").tap { FileUtils.mkdir_p(_1) }
+          rules = Lain::Sensitivity::Rules.from({ "denied" => ["~/dev/other"] })
+          board = Data.define(:guard_inputs).new(
+            guard_inputs: Data.define(:sensitivity).new(
+              sensitivity: Lain::Sensitivity.new(home:, cwd: root, rules:, records: Lain::Sensitivity::Records.of(paths))
+            )
+          )
+          _, exec = opened_boundary(switchboard: -> { board })
+          call = Lain::CallContext::NONE.with(checkout: :rw, grants: ["read:#{other}"])
+
+          bound = exec.__getobj__.instance_variable_get(:@units).for({}).parts.flat_map { _1.binds(call) }
+
+          expect([bound.include?(other),
+                  degraded.map(&:capability).grep(:sandbox_grant)]).to eq([false, [:sandbox_grant]])
+        end
+      end
+
       it "starts no unit, and wraps bash as before, under the default arm" do
         build, exec = opened_boundary(Lain::CLI::Arms::DEFAULT)
 

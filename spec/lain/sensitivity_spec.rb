@@ -1773,6 +1773,54 @@ RSpec.describe Lain::Sensitivity do
     end
   end
 
+  describe "#exposes?" do
+    let(:home) { SensitivitySpecSupport::HOME }
+    let(:classifier) { described_class.new(home:, cwd: SensitivitySpecSupport::CWD) }
+
+    it "is true for every directory that holds or lies inside what a denied or gated rule names" do
+      held = ["#{home}/.ssh", "#{home}/.ssh/keys", "#{home}/.gnupg", "#{home}/.config/gh", "#{home}/.config", home,
+              File.dirname(home), "/", "/etc"]
+
+      expect(held.reject { classifier.exposes?(_1) }).to eq([])
+    end
+
+    it "is false for a directory no rule reaches" do
+      free = ["#{home}/dev/other-project", "/dev/dri", "/srv/other", "#{home}/.config/nvim"]
+
+      expect(free.select { classifier.exposes?(_1) }).to eq([])
+    end
+
+    it "changes its answer for a new denied rule with nothing else edited" do
+      denied = described_class::Rules.from({ "denied" => ["~/.vault/keys"] })
+      strict = described_class.new(home:, cwd: SensitivitySpecSupport::CWD, rules: denied)
+
+      expect([classifier.exposes?("#{home}/.vault"), strict.exposes?("#{home}/.vault")]).to eq([false, true])
+    end
+
+    it "judges a path where a `..` leaves it, not by the names it passed" do
+      expect(classifier.exposes?("#{home}/.ssh/../dev/other-project")).to be(false)
+    end
+
+    it "is false inside a directory whose rule names only some of its files" do
+      expect(classifier.exposes?("#{home}/.kube/contexts")).to be(false)
+    end
+
+    it "is false above a path only an exemption names, since an exemption lifts and hides nothing" do
+      exempt = described_class::Rules.from({ "exempt" => ["~/.config/foo/server.key"] })
+      lifted = described_class.new(home:, cwd: SensitivitySpecSupport::CWD, rules: exempt)
+
+      expect(lifted.exposes?("#{home}/.config/foo")).to be(false)
+    end
+
+    it "does not mistake a sibling that shares a prefix for the directory" do
+      expect(classifier.exposes?("#{home}/.ssh-backup-notes")).to be(false)
+    end
+
+    it "refuses a path it cannot read, rather than allowing it" do
+      expect(classifier.exposes?("/tmp/\xFF".b)).to be(true)
+    end
+  end
+
   describe "a related directory" do
     def related(*entries) = Lain::Sensitivity::Rules.from({ "related" => entries })
 

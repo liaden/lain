@@ -8,12 +8,13 @@ require "tmpdir"
 # the one Sandbox::Exec that every child's bash shares.
 RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam do
   let(:journal) { RecordingChannel.new }
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
   let(:key) { Lain::Sandbox::Units::KEY }
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
                            "XDG_STATE_HOME" => File.join(@home, "state") })
   end
-  let(:chat) { Lain::Sandbox::Unit.for_chat(root: @repo, paths:, journal:, home: @home) }
+  let(:chat) { Lain::Sandbox::Unit.for_chat(sensitivity:, root: @repo, paths:, journal:, home: @home) }
   let(:units) { Lain::Sandbox::Units.new(chat: -> { chat }) }
   let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units:) }
   let(:bash) { Lain::Tools::Bash.new(exec:, spill: Lain::Tool::Spill.new(dir: @spill)) }

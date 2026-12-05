@@ -515,7 +515,13 @@ module Lain
           unit.start
         end
 
-        def unit = @unit ||= Sandbox::Unit.for_chat(root: @scratch, paths: Paths.new, journal: @journal, home: Dir.home)
+        def unit
+          @unit ||= begin
+            paths = Paths.new
+            sensitivity = -> { Sensitivity.new(home: Dir.home, cwd: @scratch, records: Sensitivity::Records.of(paths)) }
+            Sandbox::Unit.for_chat(root: @scratch, paths:, journal: @journal, home: Dir.home, sensitivity:)
+          end
+        end
 
         def proxied_gap
           ("no bwrap" unless @probe.supports?(:bwrap)) || fence_gap || unproxied || socket_gap

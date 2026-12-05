@@ -8,15 +8,17 @@ module Lain
       # @param unit [Unit] whose paths, journal and runtime directory the parts use
       # @param root [String] the checkout, absolute
       # @param home [String] the user's home, which the sandbox hides
+      # @param sensitivity [#call] answers the chat's own {Sensitivity}, asked once the board exists
       # @return [Array<Part>]
-      def self.standard(unit:, root:, home:, **)
+      def self.standard(unit:, root:, home:, sensitivity:, **)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
         tools = Toolchains.discover(env: ENV, root:, home:)
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
         [Scope.for(limits:, journal: unit.journal), Home.new(root:),
-         Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools, proxy(unit)]
+         Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools, proxy(unit),
+         Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
       end
 
       # The runtime dir is a slot: {Unit#start} makes it after the parts are built.

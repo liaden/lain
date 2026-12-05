@@ -3424,7 +3424,9 @@ RSpec.describe Lain::Tools::Subagent do
         let(:chat) do
           sandbox_paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => run_dir })
           mounts = Lain::Sandbox::Mountinfo.new("31 2 8:2 / / rw - ext4 /dev/disk rw\n")
-          Lain::Sandbox::Unit.for_chat(root: "/srv/app", paths: sandbox_paths, journal:, home: "/home/tester", mounts:)
+          sensitivity = -> { Lain::Sensitivity.new(home: "/home/tester", cwd: "/srv/app") }
+          Lain::Sandbox::Unit.for_chat(root: "/srv/app", paths: sandbox_paths, sensitivity:, journal:,
+                                       home: "/home/tester", mounts:)
         end
         let(:units) { Lain::Sandbox::Units.new(chat: -> { chat }) }
         let(:named) { [] }

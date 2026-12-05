@@ -14,9 +14,10 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
   end
   let(:overlay) { described_class.new(lease:, probe:, tmp: @tmp, **(settling ? {} : { keep: false })) }
   let(:journal) { [] }
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
   let(:exec) do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    unit = Lain::Sandbox::Unit.for_chat(root: leased, paths:, journal:, home: @home)
+    unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: leased, paths:, journal:, home: @home)
     allow(Lain::Sandbox::Parts).to receive(:standard)
       .and_return([Lain::Sandbox::Home.new(root: leased), overlay])
     Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit }))
@@ -325,7 +326,7 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
     let(:real_probe) { Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:) }
     let(:chat) do
       paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-      Lain::Sandbox::Unit.for_chat(root: chat_root, paths:, journal:, home: @home, probe: chosen_probe)
+      Lain::Sandbox::Unit.for_chat(sensitivity:, root: chat_root, paths:, journal:, home: @home, probe: chosen_probe)
     end
     let(:chosen_probe) { real_probe }
     let(:units) { Lain::Sandbox::Units.new(chat: -> { chat }) }
@@ -433,8 +434,8 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => run })
     unit = instance_double(Lain::Sandbox::Unit, journal:, runtime_dir: File.join(run, "unit"), paths:,
                                                 grants: Lain::Sandbox::Grants.new(File.join(@home, "grants")),
-                                                remake_runtime_dir: nil)
-    parts = Lain::Sandbox::Parts.standard(unit:, root: leased, home: @home)
+                                                remake_runtime_dir: nil, mounts: Lain::Sandbox::Mountinfo::IDENTITY)
+    parts = Lain::Sandbox::Parts.standard(unit:, root: leased, home: @home, sensitivity:)
 
     expect(parts.map(&:class)).not_to include(described_class)
     expect(Lain::Sandbox::Argv.for(parts, Lain::CallContext::NONE, term: %w[true], home: @home)).not_to include(

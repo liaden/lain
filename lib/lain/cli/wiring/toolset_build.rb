@@ -481,6 +481,7 @@ module Lain
           paths = @in_chat.fetch(:paths)
           @masks = mask_list(-> { @switchboard.call.sensitivity.taint })
           @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
+                                               sensitivity: -> { @switchboard.call.guard_inputs.sensitivity },
                                                probe: @probe)
           Lain::Sandbox::Exec.new(inner:, units: @units)
         end

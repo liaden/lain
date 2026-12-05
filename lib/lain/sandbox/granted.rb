@@ -1,0 +1,123 @@
+# frozen_string_literal: true
+
+module Lain
+  module Sandbox
+    # What a grant the call holds adds to the one profile: a device, a writable path or a sibling project, bound at
+    # the path it names. A `host` grant is the proxy's and binds nothing. A grant whose bind would show a secret,
+    # lain's own directories, or the checkout or the home or a parent of either is journaled and left out, whoever
+    # wrote it into the grants file.
+    #
+    # Every path is judged as each name it has: as written, where it lands, and wherever a mount shows the same
+    # files, since a bind mount of the home is the home under another spelling.
+    class Granted
+      include Part
+
+      # Each rule that refuses a grant, in the order they are asked. What the secret rules name is
+      # {Sensitivity#exposes?}'s, so there is no second list of them. The rest are structural: lain's directories are
+      # no secret and belong to {Lain::Paths}, and a bind of the checkout, the home or a parent of either gives back
+      # what the sandbox hides.
+      REFUSED = {
+        unreadable: "the subject is not a path that can be read",
+        relative: "the subject is not an absolute path",
+        device: "a device grant must name a device path",
+        credential: "the bind would show a path the secret rules name",
+        own: "the bind would show lain's own state, config or runtime directory, or a directory of the system's " \
+             "sockets or kernel",
+        above: "the bind would be the checkout, the home or a parent of either, and give back what the box hides"
+      }.freeze
+      OPTIONS = { "device" => "--dev-bind-try", "write" => "--bind-try", "read" => "--ro-bind-try" }.freeze
+      DEVICE = "device"
+      TILDE = "~"
+      NUL = "\0"
+      # Where a session bus and the agents' sockets are (/run, and /tmp for tmux), and what the kernel shows of
+      # itself, which no grant may reach.
+      SYSTEM = %w[/run /tmp /sys /proc].freeze
+
+      # @param root [String] the checkout, absolute
+      # @param home [String] the user's home, which the sandbox hides
+      # @param journal [#<<] where a refused grant is said, once
+      # @param paths [Paths] whose state and config directories are lain's own, and whose runtime directory's parent
+      #   holds the session bus and the agents' sockets
+      # @param sensitivity [#call] answers the chat's own {Sensitivity}, asked at each call: its board is built later
+      # @param mounts [Mountinfo, Mountinfo::Identity]
+      # @param devices [Array<String>] the paths a device grant may name, or lie under
+      def initialize(root:, home:, journal:, paths:, sensitivity:, mounts: Mountinfo.read, devices: Decision::DEVICES)
+        @root = real(root)
+        @home = real(home)
+        @homes = [@root, @home].flat_map { [_1, *mounts.shown(_1)] }
+        @own = [*SYSTEM, paths.state_home, paths.config_home, File.dirname(paths.runtime_dir)].map { real(_1) }
+        @sensitivity = sensitivity
+        @mounts = mounts
+        @devices = devices
+        @journal = journal
+        @told = Set.new
+        @lock = Mutex.new
+      end
+
+      # @param call [#grants] each grant as `kind:subject`
+      # @return [Array<String>]
+      def binds(call)
+        return [] if call.grants.empty?
+
+        chat = @sensitivity.call
+        call.grants.flat_map { bind(_1, chat) }
+      end
+
+      private
+
+      def bind(grant, chat)
+        kind, subject = grant.b.split(":", 2).map { _1.force_encoding(Encoding::UTF_8) }
+        option = OPTIONS[kind]
+        return [] unless option
+
+        path = expand(subject.to_s)
+        rule = refusal(kind, path, chat)
+        rule ? refuse(grant.scrub, rule) : [option, *[real(path)] * 2]
+      end
+
+      def expand(subject)
+        subject.start_with?(TILDE) ? File.join(@home, subject.delete_prefix(TILDE)) : subject
+      end
+
+      def refusal(kind, path, chat)
+        return :unreadable if path.include?(NUL) || !path.valid_encoding?
+        return :relative unless path.start_with?(File::SEPARATOR)
+
+        landing = real(path)
+        kind == DEVICE && !device?(landing) ? :device : exposure([path, landing, *@mounts.shown(landing)].uniq, chat)
+      end
+
+      def exposure(seen, chat)
+        return :credential if seen.any? { chat.exposes?(_1) }
+        return :above if seen.any? { |name| @homes.any? { holds?(name, _1) } }
+
+        :own if seen.any? { |name| @own.any? { holds?(name, _1) || holds?(_1, name) } }
+      end
+
+      def device?(path)
+        @devices.any? { Landing.under?(path, _1) || (_1 == Decision::BARE_PREFIX && path.start_with?(_1)) }
+      end
+
+      def holds?(above, path) = Landing.under?(path.b, above.b) || @mounts.holds?(above, path)
+
+      def refuse(grant, rule)
+        say(grant, rule) if @lock.synchronize { @told.add?(grant) }
+        []
+      end
+
+      def say(grant, rule)
+        @journal << Telemetry::CapabilityDegraded.new(capability: :sandbox_grant, requirer: grant,
+                                                      provider: "#{rule}: #{REFUSED.fetch(rule)}")
+      end
+
+      # The path where it lands, and where it is not there yet, its deepest directory that is there landed and the
+      # rest cleaned, so a `..` after a missing name cannot climb out of what the name suggests.
+      def real(path)
+        File.realpath(path)
+      rescue SystemCallError
+        clean = File.expand_path(path)
+        File.join(real(File.dirname(clean)), File.basename(clean))
+      end
+    end
+  end
+end

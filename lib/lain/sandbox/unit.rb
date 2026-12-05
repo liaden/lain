@@ -316,13 +316,15 @@ module Lain
       attr_reader :grants
       # @return [#supports?] what the box offers
       attr_reader :probe
+      # @return [Mountinfo, Mountinfo::Identity] the one read when the unit was built
+      attr_reader :mounts
 
       # @param root [String] the checkout, absolute; bound where it lands, since a call's cwd is read there too
-      # @param paths [Paths]
       # @param dir [RuntimeDir]
       # @param journal [#<<]
-      # @param grants [#call] answers the {Grants}, asked once the root is known to be one that can be bound
+      # @param grants [#call] answers the project's grants, asked once the root is known to be one that can be bound
       # @param home [String] the user's home, which the sandbox hides
+      # @param paths [Paths] lain's own directories, which no grant may bind
       # @param mounts [Mountinfo, Mountinfo::Identity] read once, so a mount made after the launch is not known
       # @param lease [Isolation::Lease, nil] the one this unit runs the calls of, which {Parts.for_lease} builds for
       # @param probe [#supports?] what the box offers; shared with a lease's unit, which asks it for an overlay

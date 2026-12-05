@@ -11,6 +11,7 @@ RSpec.describe Lain::Sandbox::Caches do
   let(:registry) { "index.crates.io-1949cf8c6b5b557f" }
   let(:made) { [] }
   let(:journal) { RecordingChannel.new }
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
   let(:caches) { build }
   let(:cargo_home) { File.join(@home, ".cargo") }
   let(:leaves) { %w[registry git .package-cache .package-cache-mutate] }
@@ -616,7 +617,7 @@ RSpec.describe Lain::Sandbox::Caches do
     it "is told at the unit's start" do
       started.stop
       allow(Lain::Sandbox::Parts).to receive(:standard).and_return([build(budget: budget(most: 1))])
-      unit = Lain::Sandbox::Unit.for_chat(root: checkout, home: @home, journal: RecordingChannel.new,
+      unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, home: @home, journal: RecordingChannel.new,
                                           paths: Lain::Paths.new(env: env.merge("XDG_RUNTIME_DIR" => @state)))
 
       expect { unit.start }.to raise_error(described_class::Full, /#{Regexp.escape(private_dir)}/)
@@ -771,7 +772,7 @@ RSpec.describe Lain::Sandbox::Caches do
   describe "the standard parts" do
     def unit(**env)
       paths = Lain::Paths.new(env: self.env.merge({ "XDG_RUNTIME_DIR" => @state }, env))
-      Lain::Sandbox::Unit.for_chat(root: checkout, home: @home, journal:, paths:)
+      Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, home: @home, journal:, paths:)
     end
 
     it "put the caches in the state home the unit was built with, and journal to its journal" do
@@ -876,7 +877,7 @@ RSpec.describe Lain::Sandbox::Caches do
     def argv(env)
       env = moved_env(env)
       with_env(env) do
-        unit = Lain::Sandbox::Unit.for_chat(root: checkout, home: @home, journal:, paths: Lain::Paths.new(env:))
+        unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, home: @home, journal:, paths: Lain::Paths.new(env:))
         unit.parts.grep(described_class).each { |part| (made << part) && part.start }
         parts = unit.parts.grep_v(Lain::Sandbox::Scope)
         Lain::Sandbox::Argv.for(parts, call, term: ["true"], home: @home, masks: unit.masks)

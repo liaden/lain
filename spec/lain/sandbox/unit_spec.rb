@@ -3,6 +3,7 @@
 RSpec.describe Lain::Sandbox::Unit do
   let(:journal) { RecordingChannel.new }
   let(:events) { [] }
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: "/home/tester", cwd: "/srv/app") } }
   # 1 filesystem, so no example depends on what is mounted on the box it runs on.
   let(:mounts) { mountinfo }
 
@@ -30,7 +31,7 @@ RSpec.describe Lain::Sandbox::Unit do
   def new_unit
     paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run,
                                    "XDG_STATE_HOME" => File.join(@run, "state") })
-    described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
+    described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
   end
 
   # Real config files under a made home and a made project root, so the store is read by the production path.
@@ -47,7 +48,7 @@ RSpec.describe Lain::Sandbox::Unit do
     end
   end
 
-  def chat(root, paths) = yield(described_class.for_chat(root:, paths:, journal:, home: @run, mounts:))
+  def chat(root, paths) = yield(described_class.for_chat(sensitivity:, root:, paths:, journal:, home: @run, mounts:))
 
   def write_config(path, body)
     return unless body
@@ -74,7 +75,8 @@ RSpec.describe Lain::Sandbox::Unit do
   it "holds the standard parts over itself, built once" do
     expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Scope), an_instance_of(Lain::Sandbox::Home),
                                  an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains),
-                                 an_instance_of(Lain::Sandbox::ProxyPart)])
+                                 an_instance_of(Lain::Sandbox::ProxyPart),
+                                 an_instance_of(Lain::Sandbox::Granted)])
     expect(unit.parts).to equal(unit.parts)
   end
 
@@ -84,7 +86,7 @@ RSpec.describe Lain::Sandbox::Unit do
     allow(Lain::Sandbox::Scope).to receive(:for).and_call_original
 
     with_env("XDG_RUNTIME_DIR" => "/run/user/9", "DBUS_SESSION_BUS_ADDRESS" => "unix:path=/x") do
-      Lain::Sandbox::Parts.standard(unit:, root: "/srv/app", home: "/home/tester")
+      Lain::Sandbox::Parts.standard(unit:, root: "/srv/app", home: "/home/tester", sensitivity:)
     end
 
     no_bus = satisfy { |env| !env.key?("DBUS_SESSION_BUS_ADDRESS") }
@@ -97,11 +99,20 @@ RSpec.describe Lain::Sandbox::Unit do
     parts
     unit.parts
 
-    expect(Lain::Sandbox::Parts).to have_received(:standard).with(unit:, root: "/srv/app", home: "/home/tester")
+    expect(Lain::Sandbox::Parts).to have_received(:standard).with(unit:, root: "/srv/app", home: "/home/tester",
+                                                                  sensitivity:)
   end
 
   it "answers the root and journal a part reads" do
     expect([unit.root, unit.journal]).to eq(["/srv/app", journal])
+  end
+
+  it "keeps the paths it was built with, which the parts read" do
+    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+
+    expect(described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester",
+                                    mounts:).paths)
+      .to equal(paths)
   end
 
   it "creates its runtime dir, for its user alone, and then starts each part in order" do
@@ -172,14 +183,15 @@ RSpec.describe Lain::Sandbox::Unit do
       unit.for_lease(lease).parts
 
       expect(Lain::Sandbox::Parts).to have_received(:for_lease)
-        .with(unit: an_instance_of(described_class), root: "/srv/lease-7", home: "/home/tester", lease:,
+        .with(unit: an_instance_of(described_class), root: "/srv/lease-7", home: "/home/tester", lease:, sensitivity:,
               probe: unit.probe)
     end
 
     it "hands a lease the probe the chat's unit was given, and a chat given none offers no overlay" do
       given = instance_double(Lain::Confine::Probe)
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
-      chat = described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:, probe: given)
+      chat = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:,
+                                      probe: given)
 
       expect([chat.for_lease(lease).probe, unit.probe.supports?(:overlay)]).to eq([given, false])
     end
@@ -216,7 +228,7 @@ RSpec.describe Lain::Sandbox::Unit do
         twin = File.join(File.dirname(home), "twin").tap { FileUtils.mkdir_p(_1) }
         held = File.join(home, "lease").tap { FileUtils.mkdir_p(_1) }
         seen = mountinfo([61, 31, "259:1", "/me", home], [62, 31, "259:1", "/me", twin])
-        made = described_class.for_chat(root: File.join(home, "app"), journal:, home:, mounts: seen,
+        made = described_class.for_chat(sensitivity:, root: File.join(home, "app"), journal:, home:, mounts: seen,
                                         paths: Lain::Paths.new(env: { "HOME" => home, "XDG_RUNTIME_DIR" => @run }))
         allow(Lain::Sandbox::Mountinfo).to receive(:read).and_return(mountinfo)
         origin = Lain::Isolation::Lease::Origin.new(path: held)
@@ -239,7 +251,7 @@ RSpec.describe Lain::Sandbox::Unit do
       real = File.join(@run, "app").tap { FileUtils.mkdir_p(_1) }
       link = File.join(@run, "link").tap { File.symlink(real, _1) }
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
-      chat = described_class.for_chat(root: real, paths:, journal:, home: "/home/tester", mounts:)
+      chat = described_class.for_chat(sensitivity:, root: real, paths:, journal:, home: "/home/tester", mounts:)
       held = Lain::Isolation::Lease.new(worker_env: lease.worker_env,
                                         origin: Lain::Isolation::Lease::Origin.new(path: link))
 
@@ -302,14 +314,14 @@ RSpec.describe Lain::Sandbox::Unit do
 
   it "keeps the runtime dir in lain's state dir when there is no XDG_RUNTIME_DIR" do
     paths = Lain::Paths.new(env: { "HOME" => @run })
-    dir = described_class.for_chat(root: "/srv/app", paths:, journal:, home: @run, mounts:).runtime_dir
+    dir = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: @run, mounts:).runtime_dir
 
     expect(File.dirname(dir)).to eq(File.join(@run, ".local/state/lain/sandbox"))
   end
 
   it "refuses a state dir too long for a socket beneath it" do
     paths = Lain::Paths.new(env: { "HOME" => File.join(@run, "h" * 80) })
-    long = described_class.for_chat(root: "/srv/app", paths:, journal:, home: @run, mounts:)
+    long = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: @run, mounts:)
 
     expect { long.start }.to raise_error(Lain::Error, /too long for a socket.*XDG_RUNTIME_DIR/)
   end
@@ -531,7 +543,7 @@ RSpec.describe Lain::Sandbox::Unit do
     # Only ever built: no example starts bwrap over one of these.
     def build(root, home: self.home)
       paths = Lain::Paths.new(env: { "HOME" => home, "XDG_RUNTIME_DIR" => @run })
-      described_class.for_chat(root:, paths:, journal:, home:, mounts:)
+      described_class.for_chat(sensitivity:, root:, paths:, journal:, home:, mounts:)
     end
 
     def linked(target) = File.join(@run, "link#{target.hash}").tap { File.symlink(target, _1) }
@@ -749,14 +761,14 @@ RSpec.describe Lain::Sandbox::Unit do
 
       expect { described_class.bindable("/srv/app", "/home/tester") }.to raise_error(Lain::Error, /mountinfo/)
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
-      expect { described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester") }
+      expect { described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester") }
         .to raise_error(Lain::Error, /mountinfo/)
     end
 
     it "reads the mounts once for a unit, however many calls it is asked about" do
       allow(Lain::Sandbox::Mountinfo).to receive(:read).and_return(mounts)
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
-      made = described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester")
+      made = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester")
       2.times { [made.parts, made.masks, made.hidden] }
 
       expect(Lain::Sandbox::Mountinfo).to have_received(:read).once
@@ -816,7 +828,7 @@ RSpec.describe Lain::Sandbox::Unit do
     def built(*rows, root: "/srv/app")
       paths = Lain::Paths.new(env: { "HOME" => "/users/me", "XDG_RUNTIME_DIR" => @run })
       home = [210, 31, "259:1", "/me", "/users/me"]
-      described_class.for_chat(root:, paths:, journal:, home: "/users/me", mounts: mountinfo(home, *rows))
+      described_class.for_chat(sensitivity:, root:, paths:, journal:, home: "/users/me", mounts: mountinfo(home, *rows))
     end
 
     it "is emptied where the home reads there, and nothing else of that mount is" do
@@ -1077,7 +1089,7 @@ RSpec.describe Lain::Sandbox::Unit do
       run = FileUtils.mkdir_p(File.join(@run, "r" * 80)).first
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => run,
                                      "XDG_STATE_HOME" => File.join(@run, "state") })
-      long = described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
+      long = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
 
       expect { long.start }.not_to raise_error
     end
@@ -1108,7 +1120,8 @@ RSpec.describe Lain::Sandbox::Unit do
     app = FileUtils.mkdir_p(File.join(@run, "app")).first
     File.symlink(app, File.join(@run, "link"))
     paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
-    linked = described_class.for_chat(root: File.join(@run, "link"), paths:, journal:, home: "/home/tester", mounts:)
+    linked = described_class.for_chat(sensitivity:, root: File.join(@run, "link"), paths:, journal:,
+                                      home: "/home/tester", mounts:)
 
     expect(linked.root).to eq(app)
   end
@@ -1118,7 +1131,7 @@ RSpec.describe Lain::Sandbox::Unit do
       home = FileUtils.mkdir_p(File.join(File.realpath(dir), "real")).first
       link = File.join(File.dirname(home), "link").tap { File.symlink(home, _1) }
       paths = Lain::Paths.new(env: { "HOME" => link, "XDG_RUNTIME_DIR" => @run })
-      made = described_class.for_chat(root: "/srv/app", paths:, journal:, home: link, mounts:)
+      made = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: link, mounts:)
 
       expect(made.hidden.hidden).to include(home)
       expect(made.hidden.hidden).not_to include(link)
@@ -1133,7 +1146,7 @@ RSpec.describe Lain::Sandbox::Unit do
   describe "its grants" do
     def build(root)
       paths = Lain::Paths.new(env: { "HOME" => @run, "XDG_RUNTIME_DIR" => @run })
-      described_class.for_chat(root:, paths:, journal:, home: "/home/tester", mounts:)
+      described_class.for_chat(sensitivity:, root:, paths:, journal:, home: "/home/tester", mounts:)
     end
 
     it "are the project's, as another chat of it recorded them" do
@@ -1171,7 +1184,7 @@ RSpec.describe Lain::Sandbox::Unit do
       def build(root, state:, mounts: self.mounts)
         paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run,
                                        "XDG_STATE_HOME" => state })
-        described_class.for_chat(root:, paths:, journal:, home: "/home/tester", mounts:)
+        described_class.for_chat(sensitivity:, root:, paths:, journal:, home: "/home/tester", mounts:)
       end
 
       def dir_of(state) = File.join(state, "lain", "grants")
@@ -1313,7 +1326,8 @@ RSpec.describe Lain::Sandbox::Unit do
       parts
       unit.parts
 
-      expect(Lain::Sandbox::Parts).to have_received(:standard).with(unit:, root: "/srv/app", home: "/home/tester")
+      expect(Lain::Sandbox::Parts).to have_received(:standard)
+        .with(unit:, root: "/srv/app", home: "/home/tester", sensitivity:)
     end
   end
 

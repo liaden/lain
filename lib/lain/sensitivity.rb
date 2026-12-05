@@ -1101,6 +1101,21 @@ module Lain
                        added: @added.transform_values { |rules| rules.map(&:to_h) })
     end
 
+    # Whether binding a directory would make visible a path a denied or gated rule names: the directory is one such
+    # path, lies inside it, or is an ancestor holding it. Read from the same rules {#classify} walks, so a rule added
+    # there changes this answer too. A whole-subtree rule or one that reads a segment reaches what lies inside it; a
+    # rule that names a file or a name glob reaches only the directories above it.
+    #
+    # @param dir [String, Pathname] an absolute directory, as written
+    # @return [Boolean] true for a path that cannot be read, which fails closed
+    def exposes?(dir)
+      clean = lexical(Sensitivity.text_of(text!(dir)))
+      segments = clean.split(File::SEPARATOR)
+      @rules.any? { |rule| !rule.verdict.ordinary? && shows?(rule, clean, segments) }
+    rescue ArgumentError, EncodingError
+      true
+    end
+
     def denied?(path) = classify(path).denied?
     def gated?(path) = classify(path).gated?
 
@@ -1134,6 +1149,14 @@ module Lain
     def added(rules, records)
       { denied: rules.denied, gated: rules.gated, exempt: rules.exempt, state: records.state,
         config: records.config }.freeze
+    end
+
+    def shows?(rule, clean, segments)
+      case rule.mark(clean, @anchors, segments)
+      when :ancestor, :segment then true
+      when :under then rule.name.nil?
+      else false
+      end
     end
 
     def marked(path)

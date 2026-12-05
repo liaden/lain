@@ -2,6 +2,7 @@
 
 RSpec.describe Lain::Sandbox::Units do
   let(:journal) { RecordingChannel.new }
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: "/home/tester", cwd: "/home/tester") } }
   let(:key) { described_class::KEY }
   let(:shield) { ->(&block) { block.call } }
 
@@ -24,8 +25,8 @@ RSpec.describe Lain::Sandbox::Units do
   def chat
     @chat ||= begin
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
-      Lain::Sandbox::Unit.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts: mountinfo,
-                                   probe: instance_double(Lain::Confine::Probe, supports?: false))
+      Lain::Sandbox::Unit.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester",
+                                   mounts: mountinfo, probe: instance_double(Lain::Confine::Probe, supports?: false))
     end
   end
 
