@@ -35,6 +35,13 @@ module Lain
 
       DEFAULT_MODEL = "qwen3.8:27b"
 
+      BLOB_PREFIX = "sha256-"
+
+      THINKING_SWITCH = "enable_thinking"
+
+      # The template's switch is on or off, never a graded level.
+      LEVELS = %w[on off].freeze
+
       # Exactly `.new`, but a deployment is refused: the factory names the loopback one.
       #
       # @param options [Hash] forwarded verbatim to {#initialize}
@@ -74,11 +81,55 @@ module Lain
         @retries = retries || RetryTap.new(channel:, journal:, spool: spool || Spool::Null.new)
         @config = journaled_retries(config || build_config(api_base:))
         @transport = transport || Transport.new(@config, sink:)
+        @props = nil
       end
 
       def capabilities = @deployment.capabilities
 
       def cache_profile = @deployment.cache_profile
+
+      # The window the one slot was started with, from `/props`. Health is asked first
+      # because a server still loading answers 503 there, which is nothing resident and
+      # not an unreachable host. Never memoized: it is asked on the render path and a
+      # restarted server may serve another window.
+      #
+      # @return [WindowProbe]
+      def window_probe(_model)
+        wrapping_errors { @transport.health }
+        WindowProbe.of(served_window(wrapping_errors { @transport.props.body }))
+      rescue APIError => e
+        Ollama::UNANSWERED.any? { |failure| e.cause.is_a?(failure) } ? WindowProbe::UNREACHABLE : WindowProbe::NONE_RESIDENT
+      end
+
+      def context_window_tokens(model) = window_probe(model).window_tokens
+
+      # The server names the blob it loaded, never a tag, so only a blob reference can
+      # be told apart from the served one; a tag the server cannot match is no answer.
+      #
+      # @param model [String]
+      # @return [Serving]
+      def serves?(model)
+        wanted = File.basename(model.to_s)
+        return Serving::UNKNOWN unless wanted.start_with?(BLOB_PREFIX)
+
+        served = served_ids(asked(nil) { wrapping_errors { @transport.models.body } })
+        return Serving::UNKNOWN if served.empty?
+
+        served.include?(wanted) ? Serving::SERVED : Serving::NOT_SERVED
+      end
+
+      # @return [ModelIdentity]
+      def model_identity(_model)
+        body = props_body
+        ModelIdentity.new(digest: readable(body["model_path"]) { File.basename(_1) },
+                          quant: readable(body["model_ftype"]) { _1 })
+      end
+
+      # @return [Array<String>, nil] nil is "the server did not say"
+      def thinking_levels(_model)
+        template = props_body["chat_template"]
+        template.is_a?(String) && template.include?(THINKING_SWITCH) ? LEVELS : nil
+      end
 
       # One round trip into a neutral Response. Streaming and non-streaming
       # converge on the same body Hash, so both decode through one #build_response.
@@ -97,6 +148,45 @@ module Lain
       end
 
       private
+
+      def served_window(body)
+        window = body.is_a?(Hash) ? body.dig("default_generation_settings", "n_ctx") : nil
+        window.is_a?(Integer) && window.positive? ? window : nil
+      end
+
+      def served_ids(body)
+        listed = body.is_a?(Hash) ? body["data"] : nil
+        return [] unless listed.is_a?(Array)
+
+        listed.filter_map do |entry|
+          entry["id"] && File.basename(entry["id"]) if entry.is_a?(Hash) && entry["id"].is_a?(String)
+        end
+      end
+
+      # A good read is kept, because a model file's identity and template do not change under
+      # a running server. A failed one is not, or a server still loading at launch would leave
+      # the chat with no thinking levels and no identity.
+      def props_body
+        return @props if @props
+
+        body = asked(nil) { wrapping_errors { @transport.props.body } }
+        body.is_a?(Hash) ? (@props = body) : {}
+      end
+
+      def readable(value)
+        value.is_a?(String) && !value.empty? ? yield(value) : ModelIdentity::UNRECORDED
+      end
+
+      # A refused or slow server is no answer; a transport that cannot answer at all stays loud.
+      def asked(fallback)
+        yield
+      rescue APIError
+        fallback
+      rescue NoMethodError => e
+        raise if e.receiver.equal?(@transport)
+
+        fallback
+      end
 
       # A streamed failure leaves the response body empty, so the counts fall back to the
       # sentence llama.cpp words them in.
