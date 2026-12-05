@@ -92,7 +92,7 @@ RSpec.describe Lain::CLI::EpicQueue do
   # Scenario: the overnight queue still finds parked gates
   describe ".human?" do
     it "counts the desk and the phone, with or without its device, and nothing that merely starts alike" do
-      surfaces = ["human", "remote", "remote:pixel", "remotely", "timeout", "eof", nil]
+      surfaces = ["human", "remote", "remote:pixel", "remotely", "timeout", "unanswered", nil]
 
       expect(surfaces.map { described_class.human?(_1) }).to eq([true, true, true, false, false, false, false])
     end

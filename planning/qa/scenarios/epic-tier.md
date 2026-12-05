@@ -337,7 +337,7 @@ itself, and with none the tools still exist). Ask for each in turn, and read the
    `issue` (required for `issue_plan`). With the default `interactive` policy the question arrives at
    `lain://inbox` and the tool waits; answer it. The tool result is the same text `lain epic submit` prints,
    starting `approved blake3:… by policy interactive`; the session file holds a `gate_decision` with
-   `policy: interactive` and `answered_by` that is not `eof`. The chat's HUD and prompts keep updating while the
+   `policy: interactive` and `answered_by` that is not `unanswered`. The chat's HUD and prompts keep updating while the
    gate waits. If nobody answers within the gate's window the gate is held under the default `approval silence: :hold` (denied under `silence: :deny`), and either way nothing advances (§14b). With
    `gate :research, :hands_off` the result says `by policy hands_off` and no question appears.
    **Wrong looks like:** a result with no policy named, a hang that freezes the HUD, or an answer given in a
@@ -393,8 +393,8 @@ lain epic submit research`; an interactive gate refuses a stdin that is not a te
 asks anything, so every piped line tests the refusal below and none tests an answer. **Drive `y`,
 `n` and end-of-input in a tmux pane** (type `y`, `n`, and Ctrl-D at the prompt, one submit each),
 and read the `gate_decision` after each. **End-of-input is not a human's answer** since 2026-09-14:
-it journals `answered_by: eof`, where round 17 found `answered_by: human` (fork E3). *(Driven in round
-22: `n` gives human and false, Ctrl-D gives `answered_by: eof`, `yes` gives human and true.)*
+it journals `answered_by: unanswered`, where round 17 found `answered_by: human` (fork E3). *(Driven in round
+22: `n` gives human and false, Ctrl-D gave `answered_by: eof`, named `unanswered` since 2026-12-02, `yes` gives human and true.)*
 
 Then the refusal, which is what a pipe or `< /dev/null` reaches. It used to print a backtrace, then
 the jargon `… but this session is missing asker` (round 17). *Driven 2026-09-14*, both

@@ -1122,6 +1122,75 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
     end
   end
 
+  # The terminal going away is a HUP no ask hears, which the chat's conductor reads as closed.
+  describe "a hangup while the run drives" do
+    let(:statuses) { { "a" => "in_flight", "b" => "in_flight", "c" => "in_flight" } }
+    let(:live) { { now: 0 } }
+    let(:chronicle) do
+      Class.new do
+        def catch_up(_timeline) = self
+        def interrupted(**) = self
+        def close(**) = self
+      end.new
+    end
+    let(:tty) do
+      Class.new do
+        def render_warning(_text) = self
+        def render_countdown(**) = self
+        def stop_countdown = self
+        def prompt_drawn? = false
+      end.new
+    end
+    let(:conductor) { Lain::CLI::Conductor.open(tty:, chronicle:, rail: Lain::Frontend::Intake.new) }
+
+    def hangup_run(supervisor, actors, landing, ids: %w[a b c])
+      described_class.new(slug: "demo", progress: progress_over(ids.map { issue(_1) }, statuses), plans:, actors:,
+                          supervisor:, gate: RunSpecGate.new, landing:, width: 1,
+                          red_only: described_class::Identical, reread: RunSpecGate.method(:reread),
+                          interrupt: -> { conductor.closed? })
+    end
+
+    it "launches nothing after the hangup and says the run was interrupted" do
+      reports = %w[a b c].to_h { |id| [id, anchored("sha-#{id}")] }
+      supervisor = RunSpecSupervisor.new(reports, live)
+      actors = RunSpecActors.new(supervisor, live)
+      landing = RunSpecLanding.new(statuses)
+      launched_at_hangup = nil
+      allow(landing).to receive(:call).and_wrap_original do |original, *args, **options|
+        Process.kill("HUP", Process.pid)
+        sleep 0.05
+        launched_at_hangup = actors.launched.size
+        original.call(*args, **options)
+      end
+
+      result = conductor.guard { Sync { hangup_run(supervisor, actors, landing).call } }
+
+      expect([launched_at_hangup, actors.launched.size,
+              result.stopped]).to match([1, 1, a_string_including("interrupt")])
+    end
+
+    it "stops an actor mid-turn at once, so no further model call is made" do
+      supervisor = RunSpecMidTurnSupervisor.new({ "a" => anchored("sha-a") }, live)
+      actors = RunSpecActors.new(supervisor, live, actor: RunSpecWorkingActor)
+      run = hangup_run(supervisor, actors, RunSpecLanding.new(statuses), ids: %w[a])
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+      result = conductor.guard do
+        Sync do |task|
+          task.async do
+            sleep 0.01 until supervisor.retiring?
+            Process.kill("HUP", Process.pid)
+          end
+          task.with_timeout(5) { run.call }
+        end
+      end
+
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      expect([supervisor.find { true }.actor.stopped?, actors.launched.size, result.stopped, elapsed < 3])
+        .to match([true, 1, a_string_including("interrupt"), true])
+    end
+  end
+
   # A human's /stop reaches the issues the run carries, not only the gap
   # between them: each actor is stopped where it stands, its checkout anchored
   # and released by its retirement, and nothing it did is put before a gate.

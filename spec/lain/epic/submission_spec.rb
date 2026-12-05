@@ -373,8 +373,8 @@ RSpec.describe Lain::Epic::Submission do
       expect([answer("  \n").approved?, answer("  \n").surface]).to eq([false, "human"])
     end
 
-    it "denies the end of input as nobody's answer" do
-      expect(answer(nil).surface).to eq(described_class::EOF)
+    it "denies the end of input as nobody's answer, journaled as unanswered" do
+      expect(answer(nil).surface).to eq(described_class::UNANSWERED)
     end
 
     ["yes but trim the scope", "approve it", "nothing to add", "lgtm", "holding on", "waiter"].each do |reply|

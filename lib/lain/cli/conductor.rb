@@ -50,6 +50,9 @@ module Lain
       # How often an open read looks whether the countdown has started or ended.
       ASIDE_TICK = 0.05
 
+      # Said once, when a read ends on a hangup while a command is still driving work.
+      TERMINAL_GONE = "the terminal went away, so the command in progress ended and nothing more will be asked"
+
       # What a read withdrawn for the countdown hands back, to be asked again.
       STEPPED_ASIDE = Object.new.freeze
       private_constant :STEPPED_ASIDE
@@ -331,7 +334,10 @@ module Lain
         @closed ? self : closing(reason, **detail)
       end
 
-      def closed? = @closed
+      # A HUP no coordinator heard counts as closed: the terminal is gone, and a slash command still
+      # driving work would otherwise read nil from every later prompt and deny it. Asking routes a pending
+      # signal, but only while no ask is in flight, so polling it never steals one an ask is waiting for.
+      def closed? = @closed || @hangup.between_asks?
 
       # Whether an ask is in flight here at all -- which is only ever inside
       # {#supervise}. A slash command drives its own work in the repl's
@@ -438,6 +444,14 @@ module Lain
         @supervising = false
         @shutdown = Unsupervised
         @hangup = Hangup.new(@signals)
+        @gone_told = false
+      end
+
+      # Said once: every later read of the same command ends the same way.
+      def terminal_gone
+        @tty.render_warning(TERMINAL_GONE) unless @gone_told
+        @gone_told = true
+        nil
       end
 
       def aside_of_countdown(kind, text)
@@ -451,8 +465,8 @@ module Lain
       # read waits to be stopped with the surface it belongs to, rather than
       # putting a `[y/N]` back on a screen the chat has finished with.
       def read_unless_counting_down(kind, text)
-        park_while { counting_down? || closed? }
-        return if @hangup.between_asks?
+        park_while { counting_down? || @closed }
+        return terminal_gone if @hangup.between_asks?
 
         @ticker.stop
         reading = Async::Task.current.async(finished: false) { @rail.read(kind, text) }

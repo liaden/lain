@@ -1516,10 +1516,10 @@ RSpec.describe Lain::CLI::EpicSubmit do
         end
 
         # Scenario: end of input is not a human's answer
-        it "records end of input at the reply prompt as eof" do
+        it "records end of input at the reply prompt as unanswered" do
           submitted_while { |question| asker.reply(Lain::Tools::AskHuman::Unanswered.new, question.digest) }
 
-          expect(verdicts).to eq([%w[deny eof]])
+          expect(verdicts).to eq([%w[deny unanswered]])
         end
       end
 
@@ -1986,11 +1986,11 @@ RSpec.describe Lain::CLI::EpicSubmit do
     end
 
     # Scenario: end of input is not a human's answer
-    it "fails closed on end of input, and records nobody's answer as eof" do
+    it "fails closed on end of input, and records nobody's answer as unanswered" do
       said = command(gates: hands_off.merge("research" => "interactive"), input: tty(nil)).submit("research").text
 
       expect(said).to include("denied")
-      expect(gate_decisions.map { |record| record.values_at("verdict", "answered_by") }).to eq([%w[deny eof]])
+      expect(gate_decisions.map { |record| record.values_at("verdict", "answered_by") }).to eq([%w[deny unanswered]])
     end
 
     # Scenario: latency is measured from the question's write, not from

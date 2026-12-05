@@ -1550,7 +1550,7 @@ RSpec.describe Lain::CLI::Conductor do
         conductor.read_reply("[y/N] ")
       end
 
-      expect([heard, conductor.closed?]).to eq([nil, false])
+      expect([heard, conductor.closed?]).to eq([nil, true])
     end
 
     # Sends HUP at the nth step of the conductor's own code, any of which a trap can land between.
@@ -1647,6 +1647,26 @@ RSpec.describe Lain::CLI::Conductor do
         expect(between_asks(read, "HUP")).to eq([nil, nil, [%i[close exit]]])
       end
 
+      it "reads as closed from a HUP that ended it, so a command driving work stops (#{read})" do
+        closed = conductor.guard do
+          before = conductor.closed?
+          arrive("HUP")
+          Sync { |task| task.with_timeout(3) { conductor.public_send(read, "[y/N] ") } }
+          [before, conductor.closed?]
+        end
+
+        expect(closed).to eq([false, true])
+      end
+
+      it "tells the human once that the command ended because the terminal went away (#{read})" do
+        conductor.guard do
+          arrive("HUP")
+          Sync { |task| task.with_timeout(3) { 2.times { conductor.public_send(read, "[y/N] ") } } }
+        end
+
+        expect(tty.warnings).to eq([described_class::TERMINAL_GONE])
+      end
+
       it "ends on a HUP kept from before it opened (#{read})" do
         heard = conductor.guard do
           arrive("HUP")
@@ -1671,7 +1691,7 @@ RSpec.describe Lain::CLI::Conductor do
         end
       end
 
-      expect([heard, conductor.closed?]).to eq([nil, false])
+      expect([heard, conductor.closed?]).to eq([nil, true])
     end
 
     # A surface's own read, which its owner stops: ended instead, it would answer a call with the terminal's nil.

@@ -928,6 +928,26 @@ module Lain
           def self.untouched?(base, tip) = base == tip
         end
 
+        # Stops the run the moment its interrupt says it is over, which no loop step reads while a retirement
+        # waits on an actor's turn.
+        class InterruptWatch
+          def initialize(interrupt:, on_interrupt:, poll: POLL)
+            @interrupt = interrupt
+            @on_interrupt = on_interrupt
+            @poll = poll
+          end
+
+          def over
+            watcher = Async::Task.current?&.async do
+              sleep(@poll) until @interrupt.call
+              @on_interrupt.call
+            end
+            yield
+          ensure
+            watcher&.stop
+          end
+        end
+
         # Asking one issue's gate, in a way a human can interrupt.
         #
         # A gate parks on a person, and a person may be asleep. Asked straight,
@@ -1204,7 +1224,8 @@ module Lain
           @audited = []
           @live = []
           @stopped = nil
-          drive
+          halting = -> { (@interrupted = true) && stop }
+          InterruptWatch.new(interrupt: @bounds.interrupt, on_interrupt: halting).over { drive }
           result
         rescue JournalUnreadable => e
           unreadable(e)
@@ -1276,13 +1297,10 @@ module Lain
         end
 
         def stop_reason
+          return INTERRUPTED.tap { stop } if @bounds.interrupt.call
           return HALTED if @halted
 
-          budget = @bounds.budget
-          return format(BUDGET_SPENT, budget:) if budget && @landed.size >= budget
-          return INTERRUPTED if @bounds.interrupt.call
-
-          nil
+          format(BUDGET_SPENT, budget: @bounds.budget) if @bounds.budget && @landed.size >= @bounds.budget
         end
 
         def unreadable(error)
@@ -1528,8 +1546,8 @@ module Lain
         def gated(entry, report, kept)
           landing = @split.call(entry.issue_id, report, lane: entry.launch.worker_id)
           tests = tested(entry, landing)
+          return reported(entry, TESTS_STOPPED) if cut_short?(tests)
           return halted(entry, report, kept) if @halted
-          return reported(entry, TESTS_STOPPED) if tests == Asking::STOPPED
 
           opened = @asking.call(entry.issue_id, sha: landing.sha, tests:)
           return reported(entry, abandoned(entry, report, kept)) if @halted
@@ -1538,6 +1556,9 @@ module Lain
 
           reported(entry, @summary.reason(entry.issue_id, landing.sha, opened))
         end
+
+        # An interrupt is remembered, because the marker it read may be gone with the suite it stopped.
+        def cut_short?(tests) = tests == Asking::STOPPED && (@interrupted || !@halted)
 
         def halted(entry, report, kept)
           reported(entry, report.sha.nil? ? HUMAN_STOPPED_BARE : stopped(entry, report, kept).to_s)

@@ -795,7 +795,7 @@ RSpec.describe Lain::Epic::Gate do
       decide(words_in_turn(nil))
 
       expect(decisions.map { |record| record.values_at("verdict", "answered_by") })
-        .to eq([["deny", Lain::Epic::GateReply::EOF]])
+        .to eq([["deny", Lain::Epic::GateReply::UNANSWERED]])
     end
 
     it "holds on a hold word, with the words after it as the note" do

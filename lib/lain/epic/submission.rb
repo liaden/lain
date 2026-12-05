@@ -131,9 +131,9 @@ module Lain
     # A reply the grammar cannot read is no verdict, so it is {Gate::Unheard}
     # and the gate asks again: "the human denied this" would be a claim
     # nobody made. A blank reply denies, as the prompt's cue says, and the end
-    # of input is {EOF}, because nobody typed the denial it stands for.
+    # of input is {UNANSWERED}, because nobody typed the denial it stands for.
     module GateReply
-      EOF = "eof"
+      UNANSWERED = "unanswered"
 
       def self.words(kind)
         *leading, last = Approval::Reply::WORDS.fetch(kind)
@@ -160,7 +160,7 @@ module Lain
       # @param surface [String] who is credited with a recognised verdict
       # @return [Gate::Answer, Gate::Unheard]
       def self.answer(words, surface:)
-        return Gate::Answer.deny(EOF) if words.nil?
+        return Gate::Answer.deny(UNANSWERED) if words.nil?
         return Gate::Answer.deny(surface) if words.strip.empty?
 
         verdict = read(words)

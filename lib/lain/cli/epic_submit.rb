@@ -54,7 +54,7 @@ module Lain
       # journaled latency read as instant no matter how long a human took to
       # answer. The fail-closed default still holds for every reply that is
       # not affirmative, EOF included -- and EOF is journaled as
-      # {Lain::Epic::GateReply::EOF}, because nobody typed the denial it
+      # {Lain::Epic::GateReply::UNANSWERED}, because nobody typed the denial it
       # stands for.
       class Prompt
         # Spelled the way {CLI::EpicQueue} already spells a human sign-off: one

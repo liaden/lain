@@ -1520,7 +1520,8 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       let(:gate) { Lain::Epic::Gate }
 
       it "quotes no deny the end of input stood for" do
-        ruled(verdicts::Deny.new, first_sha, answered_by: Lain::Epic::GateReply::EOF, policy: gate::DEFAULT_POLICY)
+        ruled(verdicts::Deny.new, first_sha, answered_by: Lain::Epic::GateReply::UNANSWERED,
+                                             policy: gate::DEFAULT_POLICY)
 
         expect(ruling_of).to be_nil
       end
