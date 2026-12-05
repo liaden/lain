@@ -267,14 +267,18 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       answers[host] = ["198.41.0.4", "198.41.0.9"]
       socket = nil
       dialling = Thread::Queue.new
+      # As in the example below: the close waits for the spec thread's write to return.
+      written = Thread::Queue.new
       options[:connect] = lambda do |address, port, **|
         dialled << [address, port]
+        written.pop(timeout: 10)
         socket.close
         dialling << true
         raise Errno::ECONNREFUSED
       end
       socket = client
       connect_to("#{host}:443", to: socket)
+      written << true
       dialling.pop
       server.close(call)
 
