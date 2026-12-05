@@ -1079,6 +1079,96 @@ RSpec.describe Lain::Friction::CacheWaste do
         expect(waste_between(first, grown).causes).to eq(render_changed: 1)
       end
 
+      def rewound_record = { "type" => "rewound", "from" => grown.head_digest, "to" => first.head_digest }
+
+      def waste_around_rewind(chains, anchors: [first, first])
+        requests = chains.zip(anchors).map { |chain, anchor| sent(chain).merge("stands_on" => anchor.head_digest) }
+        described_class.from_journal([requests[0], paid, rewound_record, requests[1], paid], store:)
+      end
+
+      it "reads a rewind and a new prompt on the same anchor as rewound, not a changed render" do
+        waste = waste_around_rewind([[[0, "blake3:a"], [7, "blake3:b"]], [[0, "blake3:a"], [7, "blake3:c"]]])
+
+        expect(waste.map(&:cause)).to eq(%i[rewound])
+      end
+
+      it "finds a rewind that left no shared position differing" do
+        waste = waste_around_rewind([[[0, "blake3:a"], [7, "blake3:b"], [14, "blake3:c"]],
+                                     [[0, "blake3:a"], [7, "blake3:b"], [12, "blake3:d"]]])
+
+        expect(waste.map(&:cause)).to eq(%i[rewound])
+        expect(waste.rebilled_tokens).to eq(100)
+      end
+
+      it "does not invent a break from a rewind when the final marker only moved along" do
+        waste = waste_around_rewind([[[0, "blake3:a"], [7, "blake3:b"]], [[0, "blake3:a"], [9, "blake3:c"]]])
+
+        expect(waste.count).to eq(0)
+      end
+
+      it "makes no break when the later chain is empty, having no digest to pair" do
+        expect(waste_around_rewind([[[0, "blake3:a"]], []]).count).to eq(0)
+      end
+
+      it "dates the break at the smallest of several lost markers" do
+        waste = waste_around_rewind([[[0, "blake3:a"], [7, "blake3:b"], [14, "blake3:c"], [20, "blake3:e"]],
+                                     [[0, "blake3:a"], [7, "blake3:b"], [12, "blake3:d"]]])
+
+        expect(waste.first).to have_attributes(depth: 14, digests: %w[blake3:c blake3:d], rewritten: false)
+      end
+
+      def anchored(*chains) = chains.map { |chain| sent(chain).merge("stands_on" => first.head_digest) }
+
+      def fold_record = rewound_record.merge("then" => "blake3:#{"f" * 64}")
+
+      it "stops reading a rewind once a call has followed it" do
+        requests = anchored([[0, "blake3:a"], [7, "blake3:b"], [14, "blake3:c"]],
+                            [[0, "blake3:a"], [7, "blake3:b"], [12, "blake3:d"]],
+                            [[0, "blake3:a"], [7, "blake3:b"], [10, "blake3:e"]])
+        entries = [requests[0], paid, rewound_record, requests[1], paid, requests[2], paid]
+
+        expect(described_class.from_journal(entries, store:).count).to eq(1)
+      end
+
+      it "does not read a folded resend as a rewind, whose record names the turn that replaces it" do
+        requests = anchored([[0, "blake3:a"], [7, "blake3:b"], [14, "blake3:c"]],
+                            [[0, "blake3:a"], [7, "blake3:b"], [12, "blake3:d"]])
+
+        expect(described_class.from_journal([requests[0], paid, fold_record, requests[1], paid], store:).count).to eq(0)
+      end
+
+      it "does not read a failed request then a new question as a break when the markers only moved along" do
+        requests = anchored([[-1, "blake3:s"], [0, "blake3:a"]], [[-1, "blake3:s"], [2, "blake3:c"]],
+                            [[-1, "blake3:s"], [2, "blake3:d"]])
+        entries = [requests[0], paid, fold_record, requests[1], requests[2], paid]
+
+        expect(described_class.from_journal(entries, store:).count).to eq(0)
+      end
+
+      it "keeps a rewind across a failed request and the fold that resends it" do
+        requests = anchored([[0, "blake3:a"], [7, "blake3:b"], [14, "blake3:c"]],
+                            [[0, "blake3:a"], [7, "blake3:b"], [12, "blake3:d"]],
+                            [[0, "blake3:a"], [7, "blake3:b"], [12, "blake3:d"]])
+        entries = [requests[0], paid, rewound_record, requests[1], fold_record, requests[2], paid]
+
+        expect(described_class.from_journal(entries, store:).map(&:cause)).to eq(%i[rewound])
+      end
+
+      it "finds no break when a rewind is followed by the same final marker and digest" do
+        same = [[0, "blake3:a"], [7, "blake3:b"], [14, "blake3:c"]]
+
+        expect(waste_around_rewind([same, same]).count).to eq(0)
+      end
+
+      it "names an expired cache over a rewind" do
+        early = sent([[0, "blake3:a"], [7, "blake3:b"], [14, "blake3:c"]]).merge("stands_on" => first.head_digest)
+        late = sent([[0, "blake3:a"], [7, "blake3:b"], [12, "blake3:d"]], stamp: "2026-10-23T10:06:00Z")
+               .merge("stands_on" => first.head_digest)
+
+        expect(described_class.from_journal([early, paid, rewound_record, late, paid], store:).map(&:cause))
+          .to eq(%i[ttl_expired])
+      end
+
       it "reads a branch as a rewind and names where to" do
         grown
         rebill = waste_between(grown, other).first
@@ -1117,7 +1207,9 @@ RSpec.describe Lain::Friction::CacheWaste do
     end
 
     it "refuses a rebill whose cause is not a named one" do
-      expect { described_class::Rebill.new(model: "m", depth: 0, rebilled_tokens: 1, cost: nil, cause: :bogus) }
+      expect do
+        described_class::Rebill.new(model: "m", depth: 0, rebilled_tokens: 1, cost: nil, cause: :bogus, rewritten: true)
+      end
         .to raise_error(ArgumentError, /bogus/)
     end
 

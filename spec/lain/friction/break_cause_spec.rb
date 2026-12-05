@@ -115,6 +115,18 @@ RSpec.describe Lain::Friction::BreakCause do
       expect(cause(record, record, from: anchor, to: anchor, store:)).to eq(:history_edited)
     end
 
+    it "answers rewound when a rewind lies between the requests, whatever the anchors" do
+      expect(cause(record, record, from: anchor, to: anchor, store:, rewound: true)).to eq(:rewound)
+    end
+
+    it "names an expired cache before a rewind" do
+      expect(cause(record, record(stamp: "2026-10-23T10:06:00Z"), rewound: true)).to eq(:ttl_expired)
+    end
+
+    it "still reports a changed layer before a rewind" do
+      expect(cause(record, record(system: "other"), rewound: true)).to eq(:system_changed)
+    end
+
     it "names the two new causes and labels the render change" do
       expect(described_class::CAUSES).to include(:render_changed, :rewound)
       expect(described_class::LABELS.fetch(:render_changed))

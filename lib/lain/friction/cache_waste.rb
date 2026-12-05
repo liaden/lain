@@ -128,7 +128,7 @@ module Lain
 
       # One model round trip the Journal actually BILLED: the request that went
       # out, paired with the usage that came back.
-      Call = Data.define(:model, :chain, :chain_version, :usage, :at, :shape, :stands_on) do
+      Call = Data.define(:model, :chain, :chain_version, :usage, :at, :shape, :stands_on, :rewound) do
         # ROADMAP.md:221-225's cache-aware compaction scheduler sensor,
         # verbatim: "run only when the cache is already cold ... confirmed by
         # `cache_read_input_tokens == 0`". Reachable from a single record
@@ -136,21 +136,21 @@ module Lain
         # a journal to ask it.
         def cold? = usage.cache_read_input_tokens.zero?
 
-        def initialize(model:, chain:, chain_version:, usage:, at: nil, shape: nil, stands_on: nil)
+        def initialize(model:, chain:, chain_version:, usage:, at: nil, shape: nil, stands_on: nil, rewound: false)
           super(model: -model.to_s, chain: Canonical.normalize(chain), chain_version:, usage:, at:, shape:,
-                stands_on: stands_on && -stands_on.to_s)
+                stands_on: stands_on && -stands_on.to_s, rewound:)
         end
       end
 
       # One attributed re-billing: the prefix broke at `depth`, and the call
       # after the break re-bought `rebilled_tokens` at cache-creation rates.
       # `digests` are the prefix-chain digests the break moved from and to.
-      Rebill = Data.define(:model, :depth, :rebilled_tokens, :cost, :cause, :digests, :detail) do
-        def initialize(model:, depth:, rebilled_tokens:, cost:, cause: :unknown, digests: [], detail: nil)
+      Rebill = Data.define(:model, :depth, :rebilled_tokens, :cost, :cause, :digests, :detail, :rewritten) do
+        def initialize(model:, depth:, rebilled_tokens:, cost:, rewritten:, cause: :unknown, digests: [], detail: nil)
           raise ArgumentError, "unknown break cause #{cause.inspect}" unless BreakCause::CAUSES.include?(cause)
 
           super(model: -model.to_s, depth: Integer(depth), rebilled_tokens: Integer(rebilled_tokens), cost:, cause:,
-                digests: digests.map { -_1.to_s }.freeze, detail: detail && -detail.to_s)
+                digests: digests.map { -_1.to_s }.freeze, detail: detail && -detail.to_s, rewritten:)
         end
       end
 
@@ -211,10 +211,12 @@ module Lain
           @refused = 0
           @capabilities = []
           @pending = nil
+          @rewound = false
         end
 
         def observe(record)
           case record["type"]
+          when SessionRecord::REWOUND_TYPE then @rewound = true unless record.key?("then")
           when "request_sent" then @pending = record if Telemetry::RequestSent.agent?(record)
           when "turn_usage" then pair(record) if record["spawn"].nil? && Telemetry::TurnUsage.agent?(record)
           when "capability_degraded" then @capabilities << record["capability"]
@@ -251,6 +253,7 @@ module Lain
 
           @calls << call
           @pending = nil
+          @rewound = false
         end
 
         # nil means REFUSE: either the models disagree outright (a
@@ -269,7 +272,7 @@ module Lain
 
           Call.new(model: CacheWaste.safe_name(requested || entry.model), chain: request["prefix_digests"],
                    chain_version: request["prefix_chain_version"], usage: entry.usage, at: entry.at,
-                   shape: BreakCause.shape_of(request), stands_on: request["stands_on"])
+                   shape: BreakCause.shape_of(request), stands_on: request["stands_on"], rewound: @rewound)
         rescue ArgumentError
           nil
         end
@@ -392,6 +395,12 @@ module Lain
         BreakCause::CAUSES.filter_map { |cause| [cause, tally[cause]] if tally.key?(cause) }.to_h
       end
 
+      # @return [Integer] breaks found only through a journaled rewind, which {Bench::Rewrites} does not count
+      def unrewritten_breaks = unrewritten.size
+
+      # @return [Integer] tokens those breaks re-bought
+      def unrewritten_tokens = unrewritten.sum(&:rebilled_tokens)
+
       # @return [Array<String>] where each rewound break went back to, in journal order
       def rewinds = @rebills.filter_map(&:detail)
 
@@ -437,6 +446,8 @@ module Lain
       # Only for {#model_switches}: a switch is by definition a CONSECUTIVE
       # change. Comparison groups come from `group_by` instead -- see the class
       # comment on why per-arm and per-run are different questions.
+      def unrewritten = @rebills.reject(&:rewritten)
+
       def consecutive_runs
         @calls.chunk_while { |before, after| before.model == after.model }.to_a
       end
@@ -482,19 +493,33 @@ module Lain
       def rebill_between(before, after, store)
         rewrite = Bench::Rewrites.new(chains: [[before.chain_version, before.chain],
                                                [after.chain_version, after.chain]]).first
-        rewrite && rebill_for(rewrite, before, after, store)
+        return rebill_for(rewrite, before, after, store, rewritten: true) if rewrite
+
+        lost = after.rewound && rewind_rewrite(before, after)
+        lost && rebill_for(lost, before, after, store, rewritten: false)
       end
 
-      def rebill_for(rewrite, before, after, store)
+      # A rewind can leave every shared position identical while the cache entry at the
+      # earlier call's last markers is gone, so {Bench::Rewrites} sees no break there. Only a marker
+      # past the later chain's end is gone: a shorter earlier chain inside it is plain growth.
+      #
+      # @return [Bench::Rewrites::Rewrite, nil] nil when no marker was lost or the later chain has no digest to pair
+      def rewind_rewrite(before, after)
+        landing = after.chain.max_by(&:first)
+        lost = before.chain.select { |position, _| landing && position > landing.first }.min_by(&:first)
+        lost && Bench::Rewrites::Rewrite.new(depth: lost.first, from_digest: lost.last, to_digest: landing.last)
+      end
+
+      def rebill_for(rewrite, before, after, store, rewritten:)
         cause = cause_between(before, after, store)
         Rebill.new(model: after.model, depth: rewrite.depth, rebilled_tokens: after.usage.cache_creation_input_tokens,
                    cost: rebill_cost(after), digests: [rewrite.from_digest, rewrite.to_digest], cause:,
-                   detail: rewind_detail(cause, before, after, store))
+                   detail: rewind_detail(cause, before, after, store), rewritten:)
       end
 
       def cause_between(before, after, store)
         BreakCause.between(before.shape, after.shape, from: before.stands_on, to: after.stands_on,
-                                                      store:, cold: after.cold?)
+                                                      store:, cold: after.cold?, rewound: after.rewound)
       end
 
       def rewind_detail(cause, before, after, store)

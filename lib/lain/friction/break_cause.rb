@@ -42,13 +42,21 @@ module Lain
       # @param store [Ext::Store] where both anchors live; an anchor it lacks is nothing to go on
       # @param ttl [Numeric] seconds a cache entry lives
       # @param cold [Boolean] whether the later call read nothing from the cache
+      # @param rewound [Boolean] whether the journal holds a `rewound` record between the two requests;
+      #   both then stand on the last journaled turn, so equal anchors cannot tell a rewind from growth
       # @return [Symbol] one of {CAUSES}
-      def self.between(before, after, from: nil, to: nil, store: Dag::Factory.store, ttl: DEFAULT_TTL, cold: true)
+      def self.between(before, after, from: nil, to: nil, store: Dag::Factory.store, ttl: DEFAULT_TTL, cold: true,
+                       rewound: false)
         return :unknown if before.nil? || after.nil?
 
         changed_layer(before, after) ||
-          (expired?(before, after, ttl, cold) ? :ttl_expired : history_cause(from, to, store))
+          (expired?(before, after, ttl, cold) ? :ttl_expired : unexpired_cause(rewound, from, to, store))
       end
+
+      def self.unexpired_cause(rewound, from, to, store)
+        rewound ? :rewound : history_cause(from, to, store)
+      end
+      private_class_method :unexpired_cause
 
       # @return [String, nil] where a rewound session went back to, or that the two anchors share no
       #   turn; nil when the store lacks an anchor

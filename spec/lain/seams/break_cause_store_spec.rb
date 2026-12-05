@@ -37,6 +37,15 @@ RSpec.describe "BreakCause x Ext::Store", :seam do
     expect(cause(third, branch)).to eq(:rewound)
   end
 
+  it "names an expired cache over a branch" do
+    third
+    branch = say(first, "other")
+    later = shape(stamp: "2026-10-23T10:06:00Z")
+    named = Lain::Friction::BreakCause.between(shape, later, from: third.head_digest, to: branch.head_digest, store:)
+
+    expect(named).to eq(:ttl_expired)
+  end
+
   it "names where the session rewound to, and which turn that was" do
     third
     branch = say(first, "other")

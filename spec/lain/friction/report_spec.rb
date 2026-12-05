@@ -320,6 +320,51 @@ RSpec.describe Lain::Friction::Report do
       expect(line).not_to include("earlier messages edited", "PREFIX")
     end
 
+    describe "a break only the rewind found" do
+      def chain(*marks) = marks.map { |position| [position, "blake3:p#{position}"] }
+
+      def paid(create) = turn_usage("claude-opus-4-8", create:)
+
+      def rewind_entries(create:, rewrites: 0, last: create)
+        churn = (1..rewrites).flat_map { |n| [sent("x#{n}", first), paid(create)] }
+        [*churn, sent("a", first).merge("prefix_digests" => chain(0, 7, 14)), paid(create),
+         { "type" => "rewound", "from" => "x", "to" => "y" },
+         sent("b", first).merge("prefix_digests" => chain(0, 7, 12)), paid(last)]
+      end
+
+      def render_of(entries) = described_class.new(entries, store:).render
+
+      it "says in words that a break came from a /rewind when no rewrites line is printed" do
+        report = render_of(rewind_entries(create: 1_000))
+
+        expect(report).to include("including 1 found from a /rewind")
+        expect(report).not_to include("not in the cache_rewrites count")
+      end
+
+      it "names no rewind on a break line when the rewind break re-billed nothing" do
+        [2, 4].each do |rewrites|
+          report = render_of(rewind_entries(create: 1_000, rewrites:, last: 0))
+
+          expect(report).to include("at most")
+          expect(report).not_to include("rewind break(s)", "/rewind")
+        end
+      end
+
+      it "points at the rewrites line only when it is printed and the break re-billed tokens" do
+        report = render_of(rewind_entries(create: 1_000, rewrites: 4))
+
+        expect(report).to include("1 rewind break(s) are not in the cache_rewrites count")
+        expect(report).not_to include("found from a /rewind")
+      end
+
+      it "says nothing of a rewind on the none line, whatever the rewrites line does" do
+        none = render_of(rewind_entries(create: 0, rewrites: 4)).lines.grep(/\Acache_waste: none/).join
+
+        expect(none).to include("no prefix break was re-billed")
+        expect(none).not_to include("rewind")
+      end
+    end
+
     it "keeps the prefix-edit knob when the history was rewound" do
       grown
       line = rendered(grown, branch).lines.grep(/\Acache_waste: at most/).first

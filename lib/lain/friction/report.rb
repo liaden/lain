@@ -255,7 +255,8 @@ module Lain
         @cache_waste_section ||= CacheWasteSection.new(CacheWaste.from_journal(@entries, store: @store),
                                                        knob: KNOBS.fetch(:cache_waste),
                                                        render_knob: KNOBS.fetch(:cache_waste_render),
-                                                       switch_note: MODEL_SWITCH_NOTE)
+                                                       switch_note: MODEL_SWITCH_NOTE,
+                                                       rewrites_printed: !rewrite_findings.empty?)
       end
 
       def waste_digests = cache_waste_section.rebill_digests
@@ -281,7 +282,9 @@ module Lain
         # @param knob [String] the guidance this section proposes
         # @param render_knob [String] the guidance when a changed render caused most of the breaks
         # @param switch_note [String] why a model switch is not charged
-        def initialize(waste, knob:, render_knob:, switch_note:)
+        # @param rewrites_printed [Boolean] whether the report prints its cache_rewrites line
+        def initialize(waste, knob:, render_knob:, switch_note:, rewrites_printed:)
+          @rewrites_printed = rewrites_printed
           @waste = waste
           @knob = knob
           @render_knob = render_knob
@@ -336,8 +339,18 @@ module Lain
         # words put the error's DIRECTION in the number itself.
         def rebilled
           "at most #{@waste.rebilled_tokens} tokens re-billed across " \
-            "#{@waste.count} prefix break(s), #{cost_phrase(@waste.rebilled_cost)}#{cause_phrase}"
+            "#{@waste.count} prefix break(s)#{rewind_phrase}, #{cost_phrase(@waste.rebilled_cost)}#{cause_phrase}"
         end
+
+        # Rewind breaks the rewrites line cannot count are named in the sentence that counts them, unless that
+        # line is printed and gets its own note.
+        def rewind_phrase
+          return "" if @rewrites_printed || !rewind_rebilled?
+
+          " (including #{@waste.unrewritten_breaks} found from a /rewind)"
+        end
+
+        def rewind_rebilled? = @waste.unrewritten_tokens.positive?
 
         # The 5 minute TTL is assumed because the journal does not record which was used.
         def cause_phrase
@@ -358,7 +371,14 @@ module Lain
         # into the main Agent alone, so a subagent's turns are outside every
         # figure here, and a reader of the output alone cannot know that.
         def context
-          [bought] + unread_notes + switch_notes + unpriced_notes + refusal_notes
+          [bought] + unread_notes + switch_notes + unpriced_notes + refusal_notes + rewind_notes
+        end
+
+        def rewind_notes
+          return [] unless @rewrites_printed && rewind_rebilled?
+
+          ["#{@waste.unrewritten_breaks} rewind break(s) are not in the cache_rewrites count, " \
+           "which reads only changed prefix positions"]
         end
 
         def unread_notes
