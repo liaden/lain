@@ -1362,6 +1362,23 @@ RSpec.describe Lain::Config do
       expect(described_class.improve_auto?(paths:)).to be(true)
     end
 
+    it "reads host_ask from the user's file" do
+      write_user("boundary host_ask: true\n")
+
+      expect(described_class.host_ask?(paths:)).to be(true)
+    end
+
+    it "has host_ask off when the user has no config.rb" do
+      expect(described_class.host_ask?(paths:)).to be(false)
+    end
+
+    it "refuses boundary in a project's config.rb, naming the user's file" do
+      write_config(root, "boundary host_ask: true\n", paths:)
+
+      expect { described_class.middleware(root:, paths:) }
+        .to raise_error(Lain::Config::Refusal, /boundary belongs in the user's config\.rb/)
+    end
+
     it "refuses attention in a project's config.rb" do
       write_config(root, "attention delay: 5\n", paths:)
 

@@ -204,7 +204,8 @@ RSpec.describe Lain::Config::Builder do
                                                        github: Lain::Config::Github.empty,
                                                        budget: Lain::Budget::Table.new,
                                                        remote_relay: nil, remote_ntfy: nil,
-                                                       improve: Lain::Config::Improve.empty)
+                                                       improve: Lain::Config::Improve.empty,
+                                                       boundary: Lain::Config::Boundary.empty)
     end
 
     it "refuses a judge key in a project file, saying it belongs in the user's config.rb" do
@@ -587,6 +588,33 @@ RSpec.describe Lain::Config::Builder do
       expect { build("\nimprove auto: false\n", user_config: "/home/me/.config/lain/config.rb") }
         .to raise_error(Lain::Config::Refusal,
                         %r{config\.rb:2: .*improve belongs in the user's config\.rb, /home/me/\.config/lain/config\.rb})
+    end
+  end
+
+  describe "the boundary verb" do
+    let(:user_config) { "/home/me/.config/lain/config.rb" }
+
+    it "has host_ask off when the file does not declare it" do
+      expect(build("", verbs: described_class::USER_VERBS).boundary.host_ask?).to be(false)
+    end
+
+    it "turns host_ask on in the user's file" do
+      expect(build("boundary host_ask: true\n", verbs: described_class::USER_VERBS).boundary.host_ask?).to be(true)
+    end
+
+    it "refuses a host_ask that is neither true nor false, at its line" do
+      expect { build("\nboundary host_ask: \"yes\"\n", verbs: described_class::USER_VERBS) }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*host_ask must be true or false, got "yes"/)
+    end
+
+    it "refuses an unknown key by name" do
+      expect { build("\nboundary host_asks: true\n", verbs: described_class::USER_VERBS) }
+        .to raise_error(Lain::Config::Refusal, /config\.rb:2: .*host_asks/)
+    end
+
+    it "refuses the verb in a project's file, naming the user's config.rb" do
+      expect { build("\nboundary host_ask: true\n", user_config:) }
+        .to raise_error(Lain::Config::Refusal, %r{config\.rb:2: .*boundary belongs in the user's config\.rb, /home/me/})
     end
   end
 

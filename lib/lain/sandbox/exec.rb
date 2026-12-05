@@ -10,12 +10,24 @@ module Lain
                   "so nothing ran there. It shows the checkout %<root>s. Retrying will be refused again. Run the " \
                   "command from the checkout, or stop and tell the human which directory the call needs."
       NOTED = "[ran: in the workspace sandbox; %<notes>s]"
+      BARE = "[ran: unsandboxed, no limits; %<notes>s]"
+      DECLINED = "REFUSED: the human declined to run this call unsandboxed (%<reason>s), so nothing ran."
+      NOBODY = "REFUSED: nobody could be asked to run this call unsandboxed (%<reason>s), so nothing ran."
 
       # @param inner [::Lain::Exec::Local] takes `launch:`
       # @param units [Units] answers the unit a call's env names, or the chat's
-      def initialize(inner:, units:)
+      # @param gap [Gap::Missing, nil] what the box lacks, found once at launch
+      # @param host_ask [#call, nil] takes the one sentence and the command's digest, and answers whether the human
+      #   allows this call to run bare: true, false, or nil when nobody could be asked;
+      #   no host_ask under a gap refuses every call
+      # @param secrets [#call] takes the call's env and answers every value known secret for that call, to mask in
+      #   what the human is asked
+      def initialize(inner:, units:, gap: nil, host_ask: nil, secrets: ->(_env) { [] })
         @inner = inner
         @units = units
+        @gap = gap
+        @host_ask = host_ask
+        @secrets = secrets
       end
 
       # @param term [Shell::Term]
@@ -34,6 +46,8 @@ module Lain
       # @raise [::Lain::Exec::Timeout] when the deadline passed and the group was killed
       # @raise [Error] when the sandbox does not show the cwd, with nothing spawned
       def call(command:, cwd:, env:, timeout:, **rest)
+        return bare(command:, cwd:, env:, timeout:, **rest) if @gap
+
         current = CallContext.current
         unit = @units.for(env)
         landing = shown(unit, cwd)
@@ -47,6 +61,27 @@ module Lain
       end
 
       private
+
+      # The limits are absent because this box cannot build the sandbox, so the inner exec is given no launch;
+      # the "no limits" marker is how the human sees that afterwards.
+      def bare(command:, cwd:, env:, timeout:, **rest)
+        allowed = allowed_bare?(command, env)
+        raise Error, format(DECLINED, reason: @gap.reason) unless allowed
+
+        capture = @inner.call(**rest, command:, cwd:, env: env.except(Units::KEY), timeout:)
+        noted(capture, [@gap.reason], BARE)
+      end
+
+      def allowed_bare?(command, env)
+        raise Error, @gap.refusal if @host_ask.nil?
+
+        known = @secrets.call(env.except(Units::KEY))
+
+        answer = @host_ask.call(@gap.unsandboxed(command, secrets: known), @gap.digest(command, secrets: known))
+        raise Error, format(NOBODY, reason: @gap.reason) if answer.nil?
+
+        answer
+      end
 
       # In the root of what it shows a hidden directory reads as `/`, where a relative path reaches the checkout.
       # A directory swapped between this check and the spawn is the race any bash call has, and what it can reach is
@@ -84,10 +119,10 @@ module Lain
         raise ::Lain::Exec::Timeout, ended(timeout.message, notes), cause: timeout
       end
 
-      def noted(capture, notes)
+      def noted(capture, notes, line = NOTED)
         return capture if notes.empty?
 
-        ::Lain::Exec::Capture.new(**capture.to_h, stderr: ended(capture.stderr, notes))
+        ::Lain::Exec::Capture.new(**capture.to_h, stderr: ended(capture.stderr, notes, line))
       end
 
       def launch(unit, current, landing)
@@ -116,8 +151,8 @@ module Lain
       # Shaped as {::Lain::Exec::Sandboxed::Tier}'s line and left out of the size, as that is: a result that spills
       # ends with the line, and the line never moves a result across the spill. Joined as bytes, because what the
       # command printed need not be text, and left for the tool to judge as it would have been.
-      def ended(text, notes)
-        line = format(NOTED, notes: notes.map { Utf8.escaped(_1) }.join("; "))
+      def ended(text, notes, template = NOTED)
+        line = format(template, notes: notes.map { Utf8.escaped(_1) }.join("; "))
         "#{text.b}#{"\n" unless text.empty? || text.end_with?("\n")}#{line.b}\n".force_encoding(text.encoding)
       end
     end

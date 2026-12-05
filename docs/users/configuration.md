@@ -471,6 +471,7 @@ mark, as it can for a project today. Any changed byte asks again.
 | [`attention`](#attention) | How long an agent waits before lain notifies you. | user |
 | [`remote`](#remote) | The phone's approval surface. | user |
 | [`improve`](#improve) | Whether a launch reviews the last session when it showed friction. | user |
+| [`boundary`](#boundary) | Whether bash may run unsandboxed, asking you each time, on a box without user namespaces. | user |
 | [`roles`](#roles) | The model each role's children run under. | project and user |
 | [`middleware`](#middleware) | Your own code, run around what lain does. | project and user |
 | [`github`](#github) | The GitHub account and the review queue's filters. | project and user |
@@ -546,6 +547,21 @@ other value or key is refused by name.
 ```ruby
 # ~/.config/lain/config.rb
 improve auto: false
+```
+
+### boundary
+
+`boundary host_ask: true` makes each bash call on a box that cannot build the sandbox (no bwrap user namespaces, as on a
+default Ubuntu 24.04) a question to you, in one sentence saying the call runs unsandboxed and why. Left off, such a box
+refuses every bash call, names `lain doctor` and the 2 fixes (the sysctl `kernel.apparmor_restrict_unprivileged_userns=0`,
+or an AppArmor profile granting `userns` to bwrap), and in-process tools keep working. Only a terminal is asked: a phone
+cannot say the call is unsandboxed, so a chat answered from the phone refuses. It is a verb of the user's
+`$XDG_CONFIG_HOME/lain/config.rb` only, after `lain trust --user`, so a project's `.lain/config.rb` that says `boundary`
+is refused naming the user's config.rb. `host_ask` is `true` or `false`; any other value or key is refused by name.
+
+```ruby
+# ~/.config/lain/config.rb
+boundary host_ask: true
 ```
 
 ### grants

@@ -956,3 +956,23 @@ budget table; a fresh chat starts under that row (25 unless the project sets ano
    grants nothing. Run a different named skill: its row replaces the last grant, journaled again.
 3. `lain chat --resume <session>`: the newest `run_allowance` is read back and the resumed chat starts under it, not under 25.
    **Wrong looks like:** the re-ask after an interrupt dropping to 25, or a resumed chat that forgot the grant.
+
+## 13 — Bash on a box that cannot build the sandbox *(sandbox arm)*
+
+**Status:** written from the code in `sandbox/gap.rb`, `sandbox/exec.rb` and `cli/wiring/toolset_build.rb`. Not yet driven. This
+box has no AppArmor userns sysctl, so the refusal is specced with a probe double only; drive it on an Ubuntu 24.04 guest, where
+`kernel.apparmor_restrict_unprivileged_userns=1` is the default.
+
+1. `lain chat --boundary sandbox` on the guest with no `boundary` verb: ask the model to run `echo hi`. The call is refused
+   naming `lain doctor` and both fixes (the sysctl, an AppArmor profile granting `userns` to bwrap), and nothing ran. In-process
+   tools (`read_file`, `grep`) keep working.
+2. Add `boundary host_ask: true` to the user's config.rb and repeat at a terminal: each bash call parks to you with one sentence
+   showing the whole command and saying it runs unsandboxed and why. Allow runs it, and its stderr ends with
+   `[ran: unsandboxed, no limits; no user namespaces]`; deny
+   refuses it.
+3. Put the same verb in the project's `.lain/config.rb`: loading refuses it, naming the user's config.rb.
+4. Run headless with `--human remote` and `host_ask: true`: the call is refused, nobody is asked, because a phone cannot say
+   "unsandboxed".
+5. Apply the fix (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`) and repeat 1: bash runs under bwrap, and the
+   park row names the sandbox again.
+   **Wrong looks like:** a call that ran bare with no park, or a park row that still says the call is sandboxed.

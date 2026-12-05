@@ -9,7 +9,7 @@ require "pathname"
 RSpec.describe "docs/users/configuration.md examples" do
   doc = Pathname.new(File.expand_path("..", __dir__)).join("docs/users/configuration.md").read
   section = doc
-  user_sections = %w[theme improve].map { |name| section[/^### #{name}\n(.*?)(?=^\#{2,3} |\z)/m, 1].to_s }
+  user_sections = %w[theme improve boundary].map { |name| section[/^### #{name}\n(.*?)(?=^\#{2,3} |\z)/m, 1].to_s }
   user_blocks = user_sections.flat_map { |text| text.scan(/^```ruby\n(.*?)^```$/m).flatten }
   blocks = section.scan(/^```ruby\n(.*?)^```$/m).flatten - user_blocks
 

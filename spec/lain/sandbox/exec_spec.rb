@@ -806,3 +806,83 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
       .to match([Lain::Shell::Pipeline::NOT_PERMITTED, /\Alain: REFUSED .*--made-up/, []])
   end
 end
+
+RSpec.describe Lain::Sandbox::Exec, "on a box with no user namespaces" do
+  around { |example| Dir.mktmpdir("sandbox-gap") { |dir| (@home = File.realpath(dir)) && example.run } }
+
+  let(:gap) do
+    Lain::Sandbox::Gap::Missing.new(reason: "no user namespaces",
+                                    lead: "needs bwrap with user namespaces: run lain doctor",
+                                    fixes: ["the sysctl", "the profile"])
+  end
+  let(:marker) { File.join(@home, "ran") }
+  let(:command) { "touch #{marker}; echo hi" }
+
+  def gapped(host_ask: nil, **)
+    described_class.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units::NONE, gap:, host_ask:, **)
+  end
+
+  def gapped_run(**) = gapped(**).call(command:, cwd: @home, env: {}, timeout: 10)
+
+  it "refuses bash naming lain doctor and the fixes, and runs nothing" do
+    expect { gapped_run }
+      .to raise_error(Lain::Error, /needs bwrap with user namespaces: run lain doctor.*the sysctl.*the profile/m)
+    expect(File.exist?(marker)).to be(false)
+  end
+
+  it "refuses when the human declines the unsandboxed run, and runs nothing" do
+    asked = []
+    host_ask = lambda { |sentence, _digest|
+      asked << sentence
+      false
+    }
+
+    expect { gapped_run(host_ask:) }.to raise_error(Lain::Error, /declined/)
+    expect([asked.size, File.exist?(marker)]).to eq([1, false])
+  end
+
+  it "says nobody could be asked, not that the human declined, when the answer is nil" do
+    expect { gapped_run(host_ask: ->(_sentence, _digest) {}) }
+      .to raise_error(Lain::Error, /nobody could be asked/)
+    expect(File.exist?(marker)).to be(false)
+  end
+
+  it "puts the command in what it asks" do
+    asked = []
+    gapped_run(host_ask: ->(sentence, _digest) { asked << sentence })
+
+    expect(asked.first).to include("; echo hi")
+  end
+
+  it "masks what the call's own env makes secret, in what it asks and in the digest it hands over" do
+    known = "plainvalue-7731"
+    asked = []
+    host_ask = lambda { |sentence, digest|
+      asked << [sentence, digest]
+      true
+    }
+    gapped(host_ask:, secrets: ->(env) { [env.fetch("WORKER_TOKEN")] })
+      .call(command: "echo #{known}", cwd: @home, env: { "WORKER_TOKEN" => known }, timeout: 10)
+
+    expect(asked.first.first).not_to include(known)
+    expect(asked.first.last).to eq(gap.digest("echo #{known}", secrets: [known]))
+  end
+
+  it "runs the call bare, saying so with the reason, when the human approves" do
+    capture = gapped_run(host_ask: ->(_sentence, _digest) { true })
+
+    expect([capture.stdout, File.exist?(marker)]).to eq(["hi\n", true])
+    expect(capture.stderr).to end_with("[ran: unsandboxed, no limits; no user namespaces]\n")
+  end
+
+  it "asks once for each call" do
+    asked = 0
+    host_ask = lambda { |_sentence, _digest|
+      asked += 1
+      true
+    }
+    2.times { gapped_run(host_ask:) }
+
+    expect(asked).to eq(2)
+  end
+end

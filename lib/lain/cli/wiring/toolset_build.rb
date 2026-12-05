@@ -407,8 +407,9 @@ module Lain
           boundary_local? ? Lain::Sandbox::Units.new(chat: -> { @unit }) : Lain::Sandbox::Units::NONE
         end
 
-        # The one test for "bash runs in a Sandbox::Exec".
-        def boundary_local? = @arms.sandbox_boundary? && @exec.is_a?(Lain::Exec::Local)
+        # The one test for "bash runs in a Sandbox::Exec". A box with a gap refuses or runs bash bare, so the board
+        # must take the unsandboxed path there, not trust a sandbox that is not holding the call.
+        def boundary_local? = @arms.sandbox_boundary? && @exec.is_a?(Lain::Exec::Local) && @gap.nil?
 
         def boundary_containment
           Lain::Confine::Sandbox::Containment::Deferred.new(
@@ -480,11 +481,34 @@ module Lain
         def boundary(inner)
           paths = @in_chat.fetch(:paths)
           @masks = mask_list(-> { @switchboard.call.sensitivity.taint })
-          @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
-                                               sensitivity: -> { @switchboard.call.guard_inputs.sensitivity },
-                                               probe: @probe,
-                                               env_pass: @in_chat.fetch(:config).env_pass)
-          Lain::Sandbox::Exec.new(inner:, units: @units)
+          @gap = Lain::Sandbox::Gap.of(@probe)
+          unless @gap
+            @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
+                                                 sensitivity: -> { @switchboard.call.guard_inputs.sensitivity },
+                                                 probe: @probe,
+                                                 env_pass: @in_chat.fetch(:config).env_pass)
+          end
+          Lain::Sandbox::Exec.new(inner:, units: @units, gap: @gap, host_ask:,
+                                  secrets: method(:secrets_lent))
+        end
+
+        # What the bash tool's own row masks, so the call's worker env is masked here as there.
+        def secrets_lent(env)
+          worker = Lain::WorkerEnv.new(cwd: @root, env:)
+          @switchboard.call.guard_inputs.secrets.for(Struct.new(:worker_env).new(worker))
+        end
+
+        # A phone cannot say that a call runs unsandboxed, so only a terminal's human is asked.
+        def host_ask
+          return unless @gap && @human.answers_at_terminal? && Lain::Config.host_ask?(paths: @in_chat.fetch(:paths))
+
+          ->(sentence, digest) { @switchboard.call.approvals&.ask_decision(unsandboxed_decision(sentence, digest)) }
+        end
+
+        def unsandboxed_decision(sentence, digest)
+          Lain::Approval::Parked::Queue::Decision.new(requester: Lain::Approval::Parked::Queue.identity_for,
+                                                      kind: "unsandboxed", summary: sentence,
+                                                      digest:)
         end
 
         # The board's slot, read at each call: the board is built after this toolset.

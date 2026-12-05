@@ -14,7 +14,7 @@ module Lain
     Built = Data.define(:epics, :approval, :isolation, :sensitivity, :shell, :search, :tests, :middleware,
                         :env_pass, :approval_timeout, :approval_silence, :judge_timeout, :judge_memo, :judge_model,
                         :judge_think, :judge_max_tokens, :keys, :todos, :theme, :attention, :think, :review, :roles,
-                        :budget, :remote_relay, :remote_ntfy, :github, :improve, :grants) do
+                        :budget, :remote_relay, :remote_ntfy, :github, :improve, :grants, :boundary) do
       # @param framework [String, nil] a detected test framework
       # @return [TestLayout] the declared layout, else what the framework implies
       def test_layout(framework: nil) = tests || TestLayout.from(nil, path: nil, framework:)
@@ -52,11 +52,11 @@ module Lain
 
       # The user's config.rb runs in every project, so the tables that rule
       # one project stay in that project's file.
-      USER_VERBS = %i[middleware keys theme attention github remote roles improve approval grants].freeze
+      USER_VERBS = %i[middleware keys theme attention github remote roles improve approval grants boundary].freeze
 
       # The tables whose absence reads as the class's own empty value.
       EMPTY_TABLES = { keys: Keys, todos: Todos, theme: Theme, attention: Attention, review: Review, github: Github,
-                       roles: Roles, improve: Improve, grants: Grants }.freeze
+                       roles: Roles, improve: Improve, grants: Grants, boundary: Boundary }.freeze
 
       # Records the calls a block makes, so the verb that owns the block can
       # validate them at the line each was written on.
@@ -284,6 +284,8 @@ module Lain
       def github(**table) = declare(:github, Github::TABLE, table) { |at| Github.from(shaped(table), path: at) }
 
       def improve(**table) = declare(:improve, Improve::TABLE, table) { |at| Improve.from(shaped(table), path: at) }
+
+      def boundary(host_ask: false) = declare(:boundary, Boundary::TABLE) { |at| Boundary.from(host_ask, path: at) }
 
       def keys(**table) = declare(:keys, Keys::TABLE, table) { |at| Keys.from(shaped(table), path: at) }
 

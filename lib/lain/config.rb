@@ -18,7 +18,7 @@ module Lain
   #
   # The user's `$XDG_CONFIG_HOME/lain/config.rb` is read by {.middleware},
   # {.keys}, {.theme}, {.attention}, {.roles}, {.github}, {.grants} and {.improve_auto?}, under its own trust, and may
-  # declare nothing but middleware, keys, theme, attention, roles, github, grants and improve.
+  # declare nothing but middleware, keys, theme, attention, roles, github, grants, boundary and improve.
   class Config
     # The evaluated file, memoised on its path and trusted bytes: a `lain chat`
     # startup asks the readers below for one file, and an edit is new
@@ -178,6 +178,13 @@ module Lain
     # @raise [Project::Trust::Untrusted] as {.load}
     # @raise [Refusal] naming the user's file and line
     def self.improve_auto?(paths:) = user(paths).improve.auto
+
+    # Whether bash may run unsandboxed, one human answer per call, on a box without user namespaces. Only the
+    # user's config.rb may declare it, because a project must not choose to loosen its own sandbox.
+    #
+    # @param paths [Paths]
+    # @return [Boolean]
+    def self.host_ask?(paths:) = user(paths).boundary.host_ask?
 
     # Whether the user's config.rb has a `github` verb that sets any key, even to its default.
     # A bare `github` with no keys reads the same as no verb.

@@ -1637,6 +1637,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
                                "XDG_RUNTIME_DIR" => File.join(base, "run") })
       end
       let(:docker) { Lain::Exec::Docker.new(image: "img:1", project: "/srv/project") }
+      let(:runner) do
+        ->(argv) { [argv.include?("--status") ? '{"abi":3,"reap":true,"private_net":true}' : "", true] }
+      end
 
       before do
         FileUtils.mkdir_p([root, File.join(home, ".ssh"), File.join(base, "s"), File.join(base, "run")])
@@ -1797,6 +1800,115 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         expect(unit_dirs.size).to eq(1)
         build.stop_boundary
         expect(unit_dirs).to be_empty
+      end
+
+      describe "on a box without user namespaces" do
+        let(:runner) { bare_box }
+        let(:asked) { [] }
+        let(:approvals) do
+          instance_double(Lain::Approval::Parked::Queue).tap do |queue|
+            allow(queue).to receive(:ask_decision) do |decision|
+              asked << decision
+              true
+            end
+          end
+        end
+        let(:known) { "plainvalue-7731" }
+        let(:source) do
+          Lain::Sensitivity::Secrets::Source.new(child_env: Lain::Exec::ChildEnv::DEFAULT,
+                                                 history: Lain::Sensitivity::HistoryLiterals::Null)
+        end
+        let(:inputs) { instance_double(Lain::CLI::ToolGuard::Inputs, secrets: source) }
+        let(:board) { instance_double(Lain::CLI::Switchboard, approvals:, guard_inputs: inputs) }
+
+        def gapped(human: Lain::CLI::Human.new(kind: :terminal), host_ask: false)
+          allow(Lain::Config).to receive(:host_ask?).with(paths:).and_return(host_ask)
+          build = build_with(options, arms: boundary, probe:, fence:, root:, paths:, human:, switchboard: -> { board })
+          bash = bash_exec(build.build(recorder, ask_human:)).__getobj__
+          [build, bash]
+        end
+
+        def call(bash) = bash.call(command: "echo hi", cwd: root, env: {}, timeout: 5)
+
+        it "refuses bash naming lain doctor" do
+          _, bash = gapped
+
+          expect { call(bash) }.to raise_error(Lain::Error, /run lain doctor.*sysctl/m)
+        end
+
+        it "hands the board the unsandboxed path: no boundary, no hidden home, no sandbox claim" do
+          build, = gapped
+          inputs = build.board_inputs
+
+          expect([inputs.fetch(:sandbox_boundary), inputs.fetch(:masks), inputs.fetch(:containment).sandboxed?])
+            .to eq([false, Lain::Approval::Judgement::Unmasked, false])
+          expect(inputs.fetch(:sandbox_grants)).to eq(Lain::Sandbox::Unit::NONE.grants)
+        end
+
+        it "makes no unit, so no runtime directory, when the record opens" do
+          build, = gapped
+          build.record_opened
+
+          expect(unit_dirs).to be_empty
+          build.stop_boundary
+        end
+
+        it "parks one sentence naming the command to the human and runs bare when host_ask is on at a terminal" do
+          _, bash = gapped(host_ask: true)
+
+          expect(call(bash).stdout).to eq("hi\n")
+          expect(asked.map(&:summary)).to match([/echo hi.*unsandboxed.*no user namespaces/])
+        end
+
+        it "gives 2 commands 2 faces and 2 digests, masking a secret in the command" do
+          _, bash = gapped(host_ask: true)
+          token = "ghp_#{"a1" * 18}"
+          [["echo one"], ["echo two"], ["echo #{token}"]].each do |(command)|
+            bash.call(command:, cwd: root, env: {}, timeout: 5)
+          end
+
+          expect([asked.map(&:summary).uniq.size, asked.map(&:digest).uniq.size]).to eq([3, 3])
+          expect(asked.map(&:summary).join).not_to include(token)
+        end
+
+        it "gives 2 long commands with the same prefix and length 2 digests, so a yes for one is not the other's" do
+          _, bash = gapped(host_ask: true)
+          prefix = "echo #{"x" * 200} "
+          %w[one two].each do |tail|
+            bash.call(command: "#{prefix}#{tail}", cwd: root, env: {}, timeout: 5)
+          end
+
+          expect(asked.map(&:digest).uniq.size).to eq(2)
+        end
+
+        it "masks a secret only the call's worker env holds out of the row and the digest" do
+          _, bash = gapped(host_ask: true)
+          bash.call(command: "echo #{known}", cwd: root, env: { "API_TOKEN" => known }, timeout: 5)
+
+          expect(asked.first.summary).not_to include(known)
+          expect(asked.first.digest).to eq(Lain::Sandbox::Gap.of(probe).digest("echo #{known}", secrets: [known]))
+        end
+
+        it "says nobody could be asked when there is no approval queue" do
+          allow(board).to receive(:approvals).and_return(nil)
+          _, bash = gapped(host_ask: true)
+
+          expect { call(bash) }.to raise_error(Lain::Error, /nobody could be asked/)
+        end
+
+        it "refuses with host_ask on when a phone answers, asking nobody" do
+          _, bash = gapped(human: Lain::CLI::Human.new(kind: :remote), host_ask: true)
+
+          expect { call(bash) }.to raise_error(Lain::Error, /run lain doctor/)
+          expect(asked).to be_empty
+        end
+      end
+
+      it "claims the sandboxed containment on a box that has the namespaces" do
+        build, = opened_boundary
+
+        expect(build.board_inputs.fetch(:containment).sandboxed?).to be(true)
+        build.stop_boundary
       end
 
       it "refuses to build over a home or what holds it, before any record opens, and the ladder does not" do
