@@ -382,7 +382,8 @@ RSpec.describe Lain::Sandbox::Caches do
 
     it "is deeper than a path can name" do
       started
-      command = "i=0; while [ $i -lt 1500 ]; do mkdir dddddddddd; cd -P dddddddddd; i=$((i+1)); done; echo x > f"
+      name = "d" * 255 # 20 levels of the longest name pass PATH_MAX; 1500 short ones made the shell setup quadratic
+      command = "i=0; while [ $i -lt 20 ]; do mkdir #{name}; cd -P #{name}; i=$((i+1)); done; echo x > f"
       system("/bin/sh", "-c", command, chdir: within("tmp"), exception: true)
       restarted
 
