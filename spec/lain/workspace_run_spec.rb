@@ -27,6 +27,11 @@ RSpec.describe "bin/workspace-run", :seam do
 
   def root = File.join(@base, "root")
 
+  # By full path: a bare python3 can be a mise shim, which the sandbox refuses before the call runs.
+  def python
+    "/usr/bin/python3".tap { skip("no python3 at #{_1}") unless File.executable?(_1) }
+  end
+
   # The fixture home is the only home the run sees, so a read of its .ssh/config can never be a real one. This
   # ruby runs the script, since its `env ruby` could reach a mise shim on some PATH.
   def run(*argv, root: self.root)
@@ -90,7 +95,7 @@ RSpec.describe "bin/workspace-run", :seam do
     server = UNIXServer.new(sock = File.join(@base, "other", "s.sock"))
     connect = %(import socket; socket.socket(socket.AF_UNIX).connect("#{sock}"))
 
-    _out, err, status = run("--", "python3", "-c", connect)
+    _out, err, status = run("--", python, "-c", connect)
 
     expect(status.success?).to be(false)
     expect(err).to include("workspace-run: refused connect #{sock}:").and include("EACCES")
@@ -126,7 +131,7 @@ RSpec.describe "bin/workspace-run", :seam do
   it "gives a plain call a loopback of its own to bind" do
     bind = %(import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); print("bound"))
 
-    out, err, status = run("--", "python3", "-c", bind)
+    out, err, status = run("--", python, "-c", bind)
 
     expect([out, status.exitstatus]).to eq(["bound\n", 0]), err
   end
