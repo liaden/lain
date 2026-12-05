@@ -28,7 +28,8 @@ RSpec.describe Lain::Sandbox::Unit do
   def unit = @unit ||= new_unit
 
   def new_unit
-    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run,
+                                   "XDG_STATE_HOME" => File.join(@run, "state") })
     described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
   end
 
@@ -72,7 +73,7 @@ RSpec.describe Lain::Sandbox::Unit do
 
   it "holds the standard parts over itself, built once" do
     expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Scope), an_instance_of(Lain::Sandbox::Home),
-                                 an_instance_of(Lain::Sandbox::Toolchains)])
+                                 an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains)])
     expect(unit.parts).to equal(unit.parts)
   end
 
@@ -1056,7 +1057,8 @@ RSpec.describe Lain::Sandbox::Unit do
 
     it "is the human's own choice under XDG_RUNTIME_DIR" do
       run = FileUtils.mkdir_p(File.join(@run, "r" * 80)).first
-      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => run })
+      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => run,
+                                     "XDG_STATE_HOME" => File.join(@run, "state") })
       long = described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
 
       expect { long.start }.not_to raise_error
@@ -1064,6 +1066,7 @@ RSpec.describe Lain::Sandbox::Unit do
   end
 
   it "says nothing when its directory has already gone" do
+    parts
     unit.start
     FileUtils.rm_r(unit.runtime_dir)
     unit.stop
@@ -1072,6 +1075,7 @@ RSpec.describe Lain::Sandbox::Unit do
   end
 
   it "journals a directory it cannot remove" do
+    parts
     unit.start
     File.write(File.join(unit.runtime_dir, "held"), "")
     File.chmod(0o500, unit.runtime_dir)
@@ -1139,8 +1143,9 @@ RSpec.describe Lain::Sandbox::Unit do
 
     it "are asked of whoever builds a unit" do
       dir = described_class::RuntimeDir.new(File.join(@run, "unit"))
+      paths = Lain::Paths.new(env: { "HOME" => @run })
 
-      expect { described_class.new(root: "/srv/app", dir:, journal:, home: "/home/tester", mounts:) }
+      expect { described_class.new(root: "/srv/app", paths:, dir:, journal:, home: "/home/tester", mounts:) }
         .to raise_error(ArgumentError, /grants/)
     end
 
@@ -1258,8 +1263,9 @@ RSpec.describe Lain::Sandbox::Unit do
       it "are judged for a unit built with any store, with no word from its builder" do
         app = made("app")
         dir = described_class::RuntimeDir.new(File.join(@run, "unit"))
+        paths = Lain::Paths.new(env: { "HOME" => @run })
         built = lambda do |store|
-          described_class.new(root: app, dir:, journal:, home: "/home/tester", mounts:, grants: -> { store })
+          described_class.new(root: app, paths:, dir:, journal:, home: "/home/tester", mounts:, grants: -> { store })
         end
         inside = Lain::Sandbox::Grants.new(File.join(app, "grants", "x"))
         beside = Lain::Sandbox::Grants.new(File.join(@run, "kept", "x"))

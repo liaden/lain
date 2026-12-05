@@ -293,11 +293,13 @@ module Lain
       # @param parts [Hash] the keywords {Parts.standard} takes past `unit:` and `root:`
       # @return [Unit]
       def self.for_chat(root:, paths:, journal:, **parts)
-        new(root:, dir: RuntimeDir.for(paths), journal:, grants: -> { Grants.for(root:, paths:) }, **parts)
+        new(root:, paths:, dir: RuntimeDir.for(paths), journal:, grants: -> { Grants.for(root:, paths:) }, **parts)
       end
 
       # @return [String]
       attr_reader :root, :home
+      # @return [Paths]
+      attr_reader :paths
       # @return [#<<]
       attr_reader :journal
       # @return [Array<String>] each directory emptied beside {Argv.roots}, since files of the home read there
@@ -306,6 +308,7 @@ module Lain
       attr_reader :grants
 
       # @param root [String] the checkout, absolute; bound where it lands, since a call's cwd is read there too
+      # @param paths [Paths]
       # @param dir [RuntimeDir]
       # @param journal [#<<]
       # @param grants [#call] answers the {Grants}, asked once the root is known to be one that can be bound
@@ -313,10 +316,11 @@ module Lain
       # @param mounts [Mountinfo, Mountinfo::Identity] read once, so a mount made after the launch is not known
       # @param rest [Hash] what else {Parts.standard} takes
       # @raise [Error] as {.bindable} and {Apart#check}, so no argv is ever built over such a root
-      def initialize(root:, dir:, journal:, grants:, home:, mounts: Mountinfo.read, **rest)
+      def initialize(root:, paths:, dir:, journal:, grants:, home:, mounts: Mountinfo.read, **rest)
         bindable = Bindable.new(root, home, mounts:)
         @root = bindable.bound
         @masks = bindable.masks
+        @paths = paths
         @dir = dir
         @journal = journal
         @grants = grants.call
@@ -332,7 +336,7 @@ module Lain
       # @raise [Error] as {#initialize}
       def for_lease(lease)
         path = refuse_overlap(lease.origin.path)
-        self.class.new(root: path, dir: @dir.sibling, journal:, grants: -> { grants }, home:,
+        self.class.new(root: path, paths: @paths, dir: @dir.sibling, journal:, grants: -> { grants }, home:,
                        mounts: @mounts, **@rest)
       end
 
