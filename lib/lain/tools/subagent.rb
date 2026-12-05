@@ -1409,10 +1409,24 @@ module Lain
         #
         # @param dir [String]
         # @param cwd [String, nil] where in it the child worked; `dir` itself when nil
+        # @param units [Sandbox::Units] the sandbox units the spike's commands run in
         # @return [Kept::Reopened]
-        def self.reopened(dir, cwd: nil)
-          Kept::Reopened.at(dir, cwd:, reminder: format(Kept::RESUMED, dir: cwd || dir),
+        def self.reopened(dir, cwd: nil, units: Sandbox::Units::NONE)
+          Kept::Reopened.at(dir, cwd:, reminder: format(Kept::RESUMED, dir: cwd || dir), units:,
                                  refusal: "its spike, #{dir}, is gone, so its work cannot be resumed")
+        end
+
+        # @param units [Sandbox::Units] the sandbox units a reopened spike's commands run in
+        # @return [Sandboxed] this spawner's place, reopening spikes into those units
+        def self.on(units) = Sandboxed.new(units:)
+
+        # {Unkept}, whose resumed children run in a sandbox unit of their own, as a fresh one's do.
+        Sandboxed = Data.define(:units) do
+          def input_model = Unkept.input_model
+
+          def lease_for(extends) = Unkept.lease_for(extends)
+
+          def reopened(dir, cwd: nil) = Unkept.reopened(dir, cwd:, units:)
         end
       end
 
@@ -1529,12 +1543,6 @@ module Lain
         # @return [String] the refusal of a resume in that directory
         def self.refused(dir) = "#{gone(dir)}, so it cannot be resumed"
 
-        # A cancel must not land between a unit starting and being tracked, or its stop would be skipped.
-        SHIELD = lambda do |&block|
-          task = Async::Task.current?
-          task ? task.defer_stop(&block) : block.call
-        end
-
         # What the parent is told beside the handback: the files the child left.
         Written = Data.define(:report, :listing) do
           def summary
@@ -1549,7 +1557,7 @@ module Lain
 
           def hold(role, **)
             held = lent.hold(role, **) do |worker_env, *rest|
-              units.holding(leased(worker_env), worker_env, shield: SHIELD) { |env| yield env, *rest }
+              units.holding(leased(worker_env), worker_env, shield: Sandbox::Units::SHIELD) { |env| yield env, *rest }
             end
             held.with(report: Written.new(report: held.report, listing:))
           ensure

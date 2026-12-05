@@ -329,7 +329,8 @@ module Lain
         synced = nil
         kept = nil
         keep = ->(lasting: true) { kept = retain(lease, worker, journal, lasting) }
-        value = @units.holding(lease, @sync.editorless(lease.worker_env), shield: method(:shielded)) do |worker_env|
+        value = @units.holding(lease, @sync.editorless(lease.worker_env),
+                               shield: Sandbox::Units::SHIELD) do |worker_env|
           yield(worker_env, ->(asked) { synced = @sync.call(lease, worker: asked, worker_id: worker) }, worker, keep,
                 lease.origin)
         end
@@ -345,7 +346,7 @@ module Lain
       # its lease may be a cancel already unwinding.
       def retain(lease, worker, journal, lasting)
         retained = Retained.new(leases: self, lease:, worker:, journal:, lasting:,
-                                snapshot: shielded { snapshot(lease.origin.path) })
+                                snapshot: Sandbox::Units::SHIELD.call { snapshot(lease.origin.path) })
         @monitor.synchronize { @retained << retained }
         retained
       end
@@ -417,15 +418,10 @@ module Lain
       # the lease unreleased and nothing on the record. `defer_stop` holds off
       # that one cancel.
       def surrender(lease, worker, journal, synced)
-        shielded do
+        Sandbox::Units::SHIELD.call do
           synced ||= unasked(lease, worker)
           tolerated(worker, journal) { @handoff.surrender(lease, worker_id: worker, sync: synced) }
         end
-      end
-
-      def shielded(&block)
-        task = Async::Task.current?
-        task ? task.defer_stop(&block) : yield
       end
 
       # The sync a dispatch that never reached its own gets on the way out. It

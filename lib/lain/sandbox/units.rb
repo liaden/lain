@@ -6,6 +6,12 @@ module Lain
     # unit a call runs in is named in the env its lease handed it: a command has no field to set it from.
     class Units
       KEY = "LAIN_SANDBOX_UNIT"
+      # A cancel must not land between a unit starting and being tracked, or its stop would be skipped.
+      SHIELD = lambda do |&block|
+        task = Async::Task.current?
+        task ? task.defer_stop(&block) : block.call
+      end
+
       GONE = "the sandbox unit %<name>s of this call has stopped, so nothing ran; the call's lease was given back"
 
       # The units of a run whose bash is in no sandbox, or in the chat's alone.

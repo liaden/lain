@@ -359,7 +359,7 @@ module Lain
                                                            supervisor: seam.supervisor),
                                     policy: backend.spawn_policy(ISSUE_ORCHESTRATOR), budget: orchestrator_budget,
                                     persona: persona(ISSUE_ORCHESTRATOR), mode: :actor,
-                                    announces_as: orchestrator, answer:,
+                                    announces_as: orchestrator, answer:, kept: Lain::Tools::Subagent::Unkept.on(@units),
                                     model: roles.choice_for(ISSUE_ORCHESTRATOR))
         end
 
@@ -610,7 +610,8 @@ module Lain
           placed = { RESEARCHER => Lain::Skill::RoleSpawn::Placed.new(seam:, kept: research_leases) }
           Lain::Skill::RoleSpawn.new(seam:, toolset: base, slots: library.slots, compaction: @parent_view, placed:,
                                      worker_env: @session.method(:worker_env), answer:,
-                                     roles:, toolchain:, budget: @in_chat.fetch(:config).budget)
+                                     roles:, toolchain:, budget: @in_chat.fetch(:config).budget,
+                                     units: @units)
         end
 
         # The chat's held cuts, read by a child at its spawn, over a Source of
@@ -716,7 +717,8 @@ module Lain
         def spawner(role, issue, answer: self.answer)
           Lain::Tools::Subagent.new(seam: issue, toolset: @floor,
                                     policy: backend.spawn_policy(role), persona: persona(role), announces_as: role.to_s,
-                                    budget: role_budget(role), answer:, model: roles.choice_for(role))
+                                    budget: role_budget(role), answer:, model: roles.choice_for(role),
+                                    kept: Lain::Tools::Subagent::Unkept.on(@units))
         end
 
         # Read once, so a refusal in either config file stops the launch rather than a later spawn.

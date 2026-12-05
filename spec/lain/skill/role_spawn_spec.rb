@@ -771,6 +771,22 @@ RSpec.describe Lain::Skill::RoleSpawn do
       end
     end
 
+    it "reopens an unplaced role's resumed spike in the sandbox units it was given" do
+      Dir.mktmpdir do |root|
+        spike = File.realpath(root)
+        named = []
+        units = Class.new do
+          define_method(:holding) { |_lease, env, **, &block| block.call(env.with(env: env.env.merge("unit" => "u1"))) }
+        end.new
+        kept = seam(provider: mock, units:).send(:placed, Lain::Role::Catalog.fetch(:dev)).kept
+
+        kept.reopened(spike).relet.call.lend(Lain::Isolation::Leases.new)
+            .hold("dev") { |env, *| named << env.env["unit"] }
+
+        expect(named).to eq(["u1"])
+      end
+    end
+
     it "leaves a role with no place spawning over the held seam" do
       Dir.mktmpdir do |root|
         provider = mock(tool_response(["r1", "read_file", { "path" => "/nowhere/at/all" }]), text_response("done"))

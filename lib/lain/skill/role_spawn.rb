@@ -76,10 +76,11 @@ module Lain
       # @param toolchain [#to_s] the project's toolchain card, told to every role child
       # @param budget [Budget::Table] the ceilings a role's children run under; the configured table, so a
       #   `budget` row reaches every child
+      # @param units [Sandbox::Units] the sandbox units a role child's resumed spike runs its commands in
       # @param spawn_over [Hash] the loose seam members, when no seam is given
       def initialize(toolset:, slots:, roles:, toolchain:, seam: nil, compaction: Tools::Subagent::ParentView::None,
                      placed: {}, worker_env: WorkerEnv.method(:default), answer: Tools::Subagent::ANSWER,
-                     budget: Budget::Table.new, **spawn_over)
+                     budget: Budget::Table.new, units: Sandbox::Units::NONE, **spawn_over)
         @seam = Tools::Subagent::Seam.resolve(seam, **spawn_over)
         @answer = answer
         @roles = roles
@@ -90,6 +91,7 @@ module Lain
         @compaction = compaction
         @toolchain = toolchain
         @budget = budget
+        @units = units
       end
 
       # `context_mode` names the prefix strategy directly (`:inherit` -> inherit
@@ -170,7 +172,7 @@ module Lain
 
       def unplaceable = @placed.to_h { |name, _| [name, Unplaceable.new(name)] }
 
-      def placed(role) = @placed.fetch(role.name) { Placed.new(seam: @seam, kept: Tools::Subagent::Unkept) }
+      def placed(role) = @placed.fetch(role.name) { Placed.new(seam: @seam, kept: Tools::Subagent::Unkept.on(@units)) }
     end
   end
 end

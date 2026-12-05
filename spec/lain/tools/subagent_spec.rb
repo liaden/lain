@@ -3472,6 +3472,32 @@ RSpec.describe Lain::Tools::Subagent do
           expect(unit_dirs).to eq([File.basename(chat.runtime_dir)])
         end
 
+        it "runs a reopened plan-scope spike in a sandbox unit of its own, stopped when the child ends" do
+          dir = File.realpath(FileUtils.mkdir_p(File.join(leases_root, "spike")).first)
+          lent = described_class::Unkept.on(units).reopened(dir).relet.call.lend(leases)
+
+          lent.hold("researcher") do |env, *|
+            named << env.env[units_key]
+            live << units.for(env.env).root
+          end
+
+          expect(named.size).to eq(1)
+          expect(live).to eq([dir])
+          expect(unit_dirs).to eq([File.basename(chat.runtime_dir)])
+        end
+
+        it "shields a unit's start with the one shared shield" do
+          shields = []
+          recorder = Class.new do
+            define_method(:holding) { |_lease, env, shield:, **, &block| block.call(shields.push(shield) && env) }
+          end.new
+          dir = File.realpath(FileUtils.mkdir_p(File.join(leases_root, "spike")).first)
+
+          described_class::Unkept.on(recorder).reopened(dir).relet.call.lend(leases).hold("researcher") { nil }
+
+          expect(shields).to eq([Lain::Sandbox::Units::SHIELD])
+        end
+
         it "names no unit when the spawner is given none" do
           unit_tool_for(self.kept).call({ "prompt" => "go" }, invocation)
 

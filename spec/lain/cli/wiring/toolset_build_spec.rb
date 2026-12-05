@@ -1701,6 +1701,57 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         build.stop_boundary
       end
 
+      def seeded_worktrees
+        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+        Lain::Isolation::Worktree.new(repo_root: root, root: File.join(paths.state_home, "worktrees"), paths:,
+                                      base: Lain::Isolation::WorkingBranch.checked_out(repo_root: root))
+      end
+
+      def bash_in(scope, exec, command)
+        bash = Lain::Tools::Bash.new(exec:, spill: Lain::Tool::Spill.new(dir: File.join(base, "spill")))
+        scope.lend(Lain::Isolation::Leases.new).hold("dev", journal:) do |worker_env, *|
+          session = Lain::Session.new(worker_env:, scope:)
+          shown = dispatch_call("bash", { "command" => command }, toolset: Lain::Toolset.new([bash]), context: session)
+          [shown.content.to_s, unit_dirs.size]
+        end.value
+      end
+
+      # The spike a stopped child worked in, reopened through the kept a wiring hands its spawner.
+      def resumed_in_unit
+        spike = File.realpath(FileUtils.mkdir_p(File.join(base, "spike")).first)
+        build, exec = opened_boundary
+        issue = build.epic_subagent(isolation: seeded_worktrees, handoff: ToolsetBuildHandoff.new,
+                                    lane: "issue.demo.a", issue_id: "a", epic_slug: "demo")
+        scope = yield(build, issue).reopened(spike).relet.call
+        [spike, bash_in(scope, exec, "pwd; ls #{root}"), unit_dirs.size].tap { build.stop_boundary }
+      end
+
+      def expect_resumed_in_unit(&)
+        spike, (shown, during), after = resumed_in_unit(&)
+
+        expect(shown).to include("--- stdout ---\n#{spike}\n").and include("No such file or directory")
+        expect([during, after]).to eq([2, 1])
+      end
+
+      it "runs a resumed epic orchestrator's spike bash in a unit of its own, not refused in its directory" do
+        bwrapped
+        expect_resumed_in_unit { |_build, issue| issue.instance_variable_get(:@kept) }
+      end
+
+      it "runs a resumed epic role child's spike bash in a unit of its own" do
+        bwrapped
+        expect_resumed_in_unit do |build, issue|
+          build.send(:spawner, Lain::CLI::Wiring::ToolsetBuild::IMPLEMENTER, issue.seam).instance_variable_get(:@kept)
+        end
+      end
+
+      it "runs a resumed skill role child's spike bash in a unit of its own" do
+        bwrapped
+        expect_resumed_in_unit do |build, _issue|
+          build.send(:role_spawn_seam, Lain::Toolset.new([])).send(:placed, Lain::Role::Catalog.fetch(:dev)).kept
+        end
+      end
+
       it "runs an epic issue child's bash in its lease's own unit" do
         bwrapped
         FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
