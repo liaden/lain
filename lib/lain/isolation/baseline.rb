@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "tmpdir"
+
 module Lain
   module Isolation
     # What a filter driver wrote into a fresh cut, so that can be told from a worker's edit without running the
@@ -38,7 +40,7 @@ module Lain
       # @param tree [Checkout] how lain runs git there
       # @param from [String] the commit HEAD was at before the rebase
       def self.retake(path, tree, from:)
-        found = driven(path, tree)
+        found = Dir.mktmpdir("lain-index") { |dir| driven(path, tree, unstatted(dir, tree)) }
         return if found.empty?
 
         shell = tree.run("diff-tree", "-r", "-z", "--name-only", "--no-renames", from, "HEAD")
@@ -83,11 +85,20 @@ module Lain
         false
       end
 
-      # Taken with no optional lock, so the index a worker starts from is the one the cut left.
-      def self.driven(path, tree)
+      # An index read from HEAD holds no stat, so git hashes every file rather than trusting one the rebase wrote
+      # before the index's own timestamp; only a file the clock's tick left racy would be looked at otherwise.
+      def self.unstatted(dir, tree)
         return {} unless tree.drivers?
 
-        shell = tree.run(*Changes::STATUS, "--untracked-files=no", env: { "GIT_OPTIONAL_LOCKS" => "0" })
+        env = { "GIT_INDEX_FILE" => File.join(dir, "index") }
+        Shell::Out.ok?(tree.run("read-tree", "HEAD", env:)) ? env : {}
+      end
+
+      # Taken with no optional lock, so the index a worker starts from is the one the cut left.
+      def self.driven(path, tree, env = {})
+        return {} unless tree.drivers?
+
+        shell = tree.run(*Changes::STATUS, "--untracked-files=no", env: { "GIT_OPTIONAL_LOCKS" => "0", **env })
         listed = Shell::Out.ok?(shell) ? Changes.entries(shell.stdout).to_h { [_1.name, _1] } : {}
         listed.slice(*tree.driven(listed.keys)).to_h { |name, entry| [name, seen(path, entry)] }
       end
@@ -102,7 +113,7 @@ module Lain
       rescue SystemCallError
         nil
       end
-      private_class_method :driven, :write, :written, :unwritten?, :stands?
+      private_class_method :driven, :unstatted, :write, :written, :unwritten?, :stands?
 
       # @param path [String] a lease's checkout
       # @return [Baseline] what was recorded for it, which is nothing when no record can be read

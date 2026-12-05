@@ -159,6 +159,12 @@ RSpec.describe Lain::Isolation::SealedGit, :seam do
             git(@path, "commit", "-q", "-m", "w")
             File.binwrite(File.join(@repo, "new.txt"), body)
             commit("new")
+            # A rebase that outlasts the clock's tick leaves its files older than the index, so git trusts their stat.
+            allow(Lain::Isolation::Baseline).to receive(:retake).and_wrap_original do |original, *args, **options|
+              index = git(@path, "rev-parse", "--path-format=absolute", "--git-path", "index").stdout.strip
+              File.utime(Time.now + 60, Time.now + 60, index)
+              original.call(*args, **options)
+            end
             outcome = Lain::Isolation::SelfSync.new(base:).unasked(@lease, worker_id: "worker-1").outcome
 
             expect([outcome, kept_at_release?]).to eq([:synced, false])

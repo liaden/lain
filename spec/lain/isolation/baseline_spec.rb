@@ -24,7 +24,7 @@ RSpec.describe Lain::Isolation::Baseline do
   # A lease's checkout, scripted: the subject is what is recorded, not git.
   def tree(drivers: true, exitstatus: 0, listed: line, rebased: "", written: nil)
     done = ->(stdout) { Lain::Isolation::Checkout::Done.new(exitstatus:, stdout:, stderr: "") }
-    answers = { "status" => -> { listed }, "diff-tree" => -> { rebased },
+    answers = { "read-tree" => -> { "" }, "status" => -> { listed }, "diff-tree" => -> { rebased },
                 "ls-files" => -> { written || recorded("f") } }
     asked = self.asked
     Class.new do
@@ -171,12 +171,28 @@ RSpec.describe Lain::Isolation::Baseline do
   it "does not ask what a rebase changed or wrote where nothing is filtered" do
     described_class.retake(@path, tree(listed: ""), from: "x")
 
-    expect(asked).to eq(["status"])
+    expect(asked).to eq(%w[read-tree status])
+  end
+
+  it "reads what a rebase wrote against an index read from HEAD, which holds no stat for git to trust" do
+    envs = []
+    scripted = tree(rebased: "f\0")
+    scripted.define_singleton_method(:run) do |command, *, env: {}, **|
+      envs << [command, env.key?("GIT_INDEX_FILE")] if %w[read-tree status].include?(command)
+      Lain::Isolation::Checkout::Done.new(exitstatus: 0, stderr: "",
+                                          stdout: { "status" => "1 .M N... 100644 100644 100644 #{"1" * 40} " \
+                                                                "#{"1" * 40} f\0", "diff-tree" => "f\0" }
+                                                    .fetch(command, ""))
+    end
+    described_class.retake(@path, scripted, from: "x")
+
+    expect(envs).to eq([["read-tree", true], ["status", true]])
   end
 
   it "takes nothing in from a rebase git cannot name the paths of" do
     done = Lain::Isolation::Checkout::Done
-    answers = { "status" => done.new(exitstatus: 0, stdout: line, stderr: ""),
+    answers = { "read-tree" => done.new(exitstatus: 0, stdout: "", stderr: ""),
+                "status" => done.new(exitstatus: 0, stdout: line, stderr: ""),
                 "diff-tree" => done.new(exitstatus: 128, stdout: "f\0", stderr: ""),
                 "ls-files" => done.new(exitstatus: 0, stdout: recorded("f"), stderr: "") }
     failing = tree
