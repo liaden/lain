@@ -24,7 +24,8 @@ RSpec.describe Lain::Sandbox::Units do
   def chat
     @chat ||= begin
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
-      Lain::Sandbox::Unit.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts: mountinfo)
+      Lain::Sandbox::Unit.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts: mountinfo,
+                                   probe: instance_double(Lain::Confine::Probe, supports?: false))
     end
   end
 
@@ -99,6 +100,19 @@ RSpec.describe Lain::Sandbox::Units do
 
     expect(names[0]).not_to eq(names[1])
     expect(names[2..]).to eq(%w[/srv/lease-1 /srv/lease-2])
+  end
+
+  it "writes at once for an env that names no unit, and holds a named unit's overlay still while it writes" do
+    chat.start
+    seen = hold do |env|
+      lease_unit = units.for(env.env)
+      allow(lease_unit).to receive(:writing).and_yield
+      [units.writing({}) { :bare }, units.writing(env.env) { :held }, lease_unit]
+    end
+
+    expect(seen.first(2)).to eq(%i[bare held])
+    expect(seen.last).to have_received(:writing).once
+    expect(described_class::NONE.writing({}) { :none }).to eq(:none)
   end
 
   it "answers the chat's unit for an env that names none" do

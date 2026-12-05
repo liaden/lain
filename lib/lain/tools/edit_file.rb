@@ -113,7 +113,7 @@ module Lain
 
       def perform(input, invocation)
         path = target(invocation, input.path)
-        failing("edit", path) { replacing(input, invocation, path) }
+        failing("edit", path) { holding_lease(invocation) { replacing(input, invocation, path) } }
       end
 
       private

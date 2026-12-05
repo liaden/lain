@@ -445,6 +445,68 @@ RSpec.describe Lain::Confine::Probe do
     end
   end
 
+  describe "the overlay row" do
+    let(:seen) { [] }
+    let(:true_on_path) { Lain::Shell::Path.find("true", path: ENV.fetch("PATH", "")) }
+    let(:recording) { ->(argv) { (seen << argv) && runner.call(argv) } }
+
+    def overlay_probe(run = recording)
+      described_class.new(fence: "/x/lain-fence", bwrap:, runner: run, ptrace_scope: scope, journal:)
+    end
+
+    it "mounts an overlay under the namespace a call runs in, and offers the row when bwrap does" do
+      expect(overlay_probe.supports?(:overlay)).to be(true)
+      tried = seen.find { _1.include?("--overlay-src") }
+      at = tried.index("--overlay")
+      expect(tried[at - 2, 2]).to eq(%w[--overlay-src /usr])
+      expect(tried[at + 1, 2].map { File.dirname(_1) }.uniq.map { File.dirname(_1) }).to eq([Dir.tmpdir])
+      expect(File.basename(File.dirname(tried[at + 1]))).to start_with("lain-overlay")
+      expect(tried[at + 3]).to eq("/mnt")
+      expect(tried.last(2)).to eq(["--", true_on_path])
+      expect(journal).to be_empty
+    end
+
+    it "mounts its upper and work directory where the overlay of a lease makes its own, and leaves nothing there" do
+      Dir.mktmpdir("probe-tmp", "/tmp") do |tmp|
+        allow(Dir).to receive(:tmpdir).and_return(tmp)
+        overlay_probe.supports?(:overlay)
+
+        expect(seen.find { _1.include?("--overlay") }).to include(a_string_starting_with("#{tmp}/lain-overlay"))
+        expect(Dir.children(tmp)).to be_empty
+      end
+    end
+
+    it "journals bwrap's refusal once, and leaves the other layers alone" do
+      refusing = lambda do |argv|
+        argv.include?("--overlay-src") ? ["bwrap: overlay: Operation not permitted\n", false] : runner.call(argv)
+      end
+      subject = overlay_probe(refusing)
+
+      expect([subject.supports?(:overlay), subject.supports?(:overlay), subject.supports?(:bwrap)])
+        .to eq([false, false, true])
+      expect(journal.map(&:capability)).to eq([:overlay])
+      expect(journal.first.provider).to eq("bwrap cannot mount an overlay: overlay: Operation not permitted")
+    end
+
+    it "is not offered where getfattr is not on PATH, since keeping the writes of a call reads their attributes" do
+      Dir.mktmpdir do |bin|
+        File.symlink(true_on_path, File.join(bin, "true"))
+        subject = described_class.new(fence: "/x/lain-fence", bwrap:, runner:, ptrace_scope: scope, journal:,
+                                      env: { "PATH" => bin })
+
+        expect([subject.supports?(:overlay), subject.supports?(:bwrap)]).to eq([false, true])
+        expect(journal.map(&:capability)).to eq([:overlay])
+        expect(journal.first.provider).to eq("getfattr is not on PATH")
+      end
+    end
+
+    it "asks nothing of the layers before it is asked" do
+      overlay_probe.supports?(:landlock)
+
+      expect(seen.flatten).not_to include("--overlay-src")
+    end
+  end
+
   describe "the default runner" do
     it "starts its child without a secret-shaped name, and with HOME and PATH" do
       out = with_env("LAIN_PLANTED_API_KEY" => "x") do

@@ -21,6 +21,9 @@ module Lain
 
         # @return [Unit::None]
         def for(_env) = Unit::NONE
+
+        # @return [Object] the block's value, at once
+        def writing(_env) = yield
       end
 
       NONE = None.new.freeze
@@ -51,6 +54,17 @@ module Lain
 
         unit = @chat.call.for_lease(lease)
         lit(unit, shield, worker_env.with(env: worker_env.env.merge(KEY => unit.id)), &block)
+      end
+
+      # Runs a write of a lease's checkout once no call holds the checkout's overlay, and holds the next call out
+      # until it ends.
+      #
+      # @param env [Hash] the lease's worker env, which names its unit
+      # @yield
+      # @return [Object] the block's value; run at once where the env names no unit
+      def writing(env, &block)
+        unit = @monitor.synchronize { @live[env[KEY]] }
+        unit ? unit.writing(&block) : yield
       end
 
       # @param env [Hash] a call's

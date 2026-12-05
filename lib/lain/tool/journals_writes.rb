@@ -9,12 +9,20 @@ module Lain
       # @param journal [#<<] where each write's {Telemetry::FileWritten} lands.
       #   Null by default, so a tool built with no session around it writes
       #   nowhere and no caller guards on nil.
-      def initialize(journal: Channel::Null.instance)
+      # @param units [Sandbox::Units] holds a lease's checkout still while a write changes it; the
+      #   null one holds nothing
+      def initialize(journal: Channel::Null.instance, units: Sandbox::Units::NONE)
         super()
         @journal = journal
+        @units = units
       end
 
       private
+
+      # A lease's checkout is the lower of an overlay while a call runs, and no write may land in it then.
+      def holding_lease(invocation, &block)
+        @units.writing(session_of(invocation).worker_env.env, &block)
+      end
 
       # Writes `content` to `path`, yields for the caller's bookkeeping, then
       # journals. The stat is taken through the descriptor that wrote, so the

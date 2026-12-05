@@ -147,13 +147,17 @@ module Lain
         #   one resolves nothing, for a floor built with no session
         # @param spill [Lain::Tool::Spill, Lain::Tool::Spill::Null] where bash and
         #   web_fetch keep a result over the ceiling; the null one keeps nothing
+        # @param units [Lain::Sandbox::Units] the sandbox units of the chat's leases, which the write
+        #   tools ask to hold a lease's checkout still while they write it
         def build(recorder, exec: Lain::Exec::Local.new, verdict: Lain::Shell::Verdict.new,
                   journal: Lain::Channel::Null.instance, search: Lain::SearchRules.empty,
-                  resolver: Lain::Shell::Executable::Resolver::NULL, spill: Lain::Tool::Spill::Null)
+                  resolver: Lain::Shell::Executable::Resolver::NULL, spill: Lain::Tool::Spill::Null,
+                  units: Lain::Sandbox::Units::NONE)
           walking = { walk_limit: search.limit, include: search.include }
           [Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new(**walking), Lain::Tools::Glob.new(**walking),
            Lain::Tools::Grep.new(**walking),
-           Lain::Tools::EditFile.new(journal:), Lain::Tools::WriteFile.new(journal:), Lain::Tools::TodoWrite.new,
+           Lain::Tools::EditFile.new(journal:, units:), Lain::Tools::WriteFile.new(journal:, units:),
+           Lain::Tools::TodoWrite.new,
            Lain::Tools::MemoryWrite.new(recorder:, author: Lain::Memory::Author.chat),
            Lain::Tools::MemoryRead.new(index: recorder),
            Lain::Tools::Bash.new(exec:, verdict:, journal:, resolver:, spill:), Lain::Tools::WebFetch.new(spill:),

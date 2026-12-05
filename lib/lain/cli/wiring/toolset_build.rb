@@ -452,7 +452,7 @@ module Lain
         # constructor, so a second ivar would be a second thing to keep in step.
         def capability_floor(recorder)
           Lain::Toolset.new(BaseTools.build(recorder, exec: bash_exec, verdict: @verdict, journal: seam.journal,
-                                                      resolver: @resolver, spill:,
+                                                      resolver: @resolver, spill:, units: @units,
                                                       search: Lain::Config.search(root: @root,
                                                                                   paths: @in_chat.fetch(:paths))))
         end
@@ -480,7 +480,8 @@ module Lain
         def boundary(inner)
           paths = @in_chat.fetch(:paths)
           @masks = mask_list(-> { @switchboard.call.sensitivity.taint })
-          @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home)
+          @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
+                                               probe: @probe)
           Lain::Sandbox::Exec.new(inner:, units: @units)
         end
 

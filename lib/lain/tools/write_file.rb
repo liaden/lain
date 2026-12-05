@@ -90,6 +90,12 @@ module Lain
       protected
 
       def perform(input, invocation)
+        holding_lease(invocation) { written(input, invocation) }
+      end
+
+      private
+
+      def written(input, invocation)
         path = target(invocation, input.path)
         session = session_of(invocation)
         refusal = make_parents(path, session)
@@ -107,8 +113,6 @@ module Lain
           end
         end
       end
-
-      private
 
       # Judged where the parent really lands, and made one segment at a time
       # from there, so a link planted between the check and the mkdir is met

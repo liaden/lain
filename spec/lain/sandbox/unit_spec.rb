@@ -167,12 +167,29 @@ RSpec.describe Lain::Sandbox::Unit do
       expect(leased).to have_attributes(root: "/srv/lease-7", journal:, grants: unit.grants, home: "/home/tester")
     end
 
-    it "builds its parts over the lease's checkout, not the chat's" do
-      parts
+    it "builds its parts over the lease's checkout, with the lease and the chat's probe, not the chat's" do
+      allow(Lain::Sandbox::Parts).to receive(:for_lease).and_return([])
       unit.for_lease(lease).parts
 
-      expect(Lain::Sandbox::Parts).to have_received(:standard)
-        .with(unit: an_instance_of(described_class), root: "/srv/lease-7", home: "/home/tester")
+      expect(Lain::Sandbox::Parts).to have_received(:for_lease)
+        .with(unit: an_instance_of(described_class), root: "/srv/lease-7", home: "/home/tester", lease:,
+              probe: unit.probe)
+    end
+
+    it "hands a lease the probe the chat's unit was given, and a chat given none offers no overlay" do
+      given = instance_double(Lain::Confine::Probe)
+      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+      chat = described_class.for_chat(root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:, probe: given)
+
+      expect([chat.for_lease(lease).probe, unit.probe.supports?(:overlay)]).to eq([given, false])
+    end
+
+    it "puts an overlay of the lease after the home, and gives the chat's unit none" do
+      parts(part(:scope), Lain::Sandbox::Home.new(root: "/srv/app"), part(:toolchains))
+      leased = unit.for_lease(lease).parts
+
+      expect(leased.map { _1.class.name }).to eq([nil, "Lain::Sandbox::Home", "Lain::Sandbox::Overlay", nil])
+      expect(unit.parts.map { _1.class.name }).not_to include("Lain::Sandbox::Overlay")
     end
 
     it "keeps a runtime directory of its own beside the chat's, named by its id" do

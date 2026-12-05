@@ -314,6 +314,8 @@ module Lain
       attr_reader :masks
       # @return [Grants] the project's
       attr_reader :grants
+      # @return [#supports?] what the box offers
+      attr_reader :probe
 
       # @param root [String] the checkout, absolute; bound where it lands, since a call's cwd is read there too
       # @param paths [Paths]
@@ -322,9 +324,12 @@ module Lain
       # @param grants [#call] answers the {Grants}, asked once the root is known to be one that can be bound
       # @param home [String] the user's home, which the sandbox hides
       # @param mounts [Mountinfo, Mountinfo::Identity] read once, so a mount made after the launch is not known
+      # @param lease [Isolation::Lease, nil] the one this unit runs the calls of, which {Parts.for_lease} builds for
+      # @param probe [#supports?] what the box offers; shared with a lease's unit, which asks it for an overlay
       # @param rest [Hash] what else {Parts.standard} takes
       # @raise [Error] as {.bindable} and {Apart#check}, so no argv is ever built over such a root
-      def initialize(root:, paths:, dir:, journal:, grants:, home:, mounts: Mountinfo.read, **rest)
+      def initialize(root:, paths:, dir:, journal:, grants:, home:, mounts: Mountinfo.read, lease: nil,
+                     probe: Confine::Probe::None.new, **rest)
         bindable = Bindable.new(root, home, mounts:)
         @root = bindable.bound
         @masks = bindable.masks
@@ -336,6 +341,8 @@ module Lain
         @home = home
         @mounts = mounts
         @rest = rest
+        @lease = lease
+        @probe = probe
         @started = []
       end
 
@@ -345,7 +352,7 @@ module Lain
       def for_lease(lease)
         path = refuse_overlap(lease.origin.path)
         self.class.new(root: path, paths: @paths, dir: @dir.sibling, journal:, grants: -> { grants }, home:,
-                       mounts: @mounts, **@rest)
+                       mounts: @mounts, lease:, probe:, **@rest)
       end
 
       # @return [String] what its runtime directory is named by
@@ -359,7 +366,7 @@ module Lain
       def remake_runtime_dir = @dir.remake
 
       # @return [Array<Part>] built once
-      def parts = @parts ||= Parts.standard(unit: self, root:, home:, **@rest).freeze
+      def parts = @parts ||= built.freeze
 
       # @return [void]
       # @raise [Error] when the runtime directory cannot be made
@@ -379,6 +386,15 @@ module Lain
       # @return [void]
       def stop(crash = nil)
         in_turn(@started.slice!(0..).reverse, unwinding: crash, &:stop)
+      end
+
+      # Holds the lease's overlay still while the block writes the checkout it is mounted over.
+      #
+      # @yield
+      # @return [Object] the block's value
+      def writing(&block)
+        overlay = parts.grep(Overlay).first
+        overlay ? overlay.writing(&block) : yield
       end
 
       # @return [Hidden]
@@ -401,6 +417,12 @@ module Lain
       end
 
       private
+
+      def built
+        return Parts.standard(unit: self, root:, home:, **@rest) unless @lease
+
+        Parts.for_lease(unit: self, root:, home:, lease: @lease, probe:, **@rest)
+      end
 
       # A lease that holds the chat's checkout or the home would show a call what the chat's sandbox hides.
       def refuse_overlap(path)

@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require "open3"
+require "tmpdir"
 
 module Lain
   module Confine
@@ -12,6 +14,15 @@ module Lain
       START_FAILED = "\0start-failed:"
       # A bare `true` is looked up by bwrap and strace, which take an empty PATH entry as the cwd.
       NO_TRUE = "true is not on PATH"
+      # A lower of / itself is refused with EINVAL where mounts lie beneath it, so /usr stands in.
+      OVERLAY_LOWER = "/usr"
+      # The probe of a unit built without one, which offers nothing, so a lease runs with no overlay.
+      class None
+        # @param _layer [Symbol]
+        # @return [Boolean] false
+        def supports?(_layer) = false
+      end
+
       FenceReport = Data.define(:abi, :gap, :unstartable, :reaps, :private_net)
       private_constant :FenceReport
 
@@ -26,12 +37,14 @@ module Lain
         @fence = fence
         @bwrap = bwrap
         @true = Shell::Path.find("true", path: env.fetch("PATH", ""))
+        @getfattr = Shell::Path.find("getfattr", path: env.fetch("PATH", ""))
         @journal = journal
         @runner = runner
         @ptrace_scope = ptrace_scope
         @private_net_lock = Mutex.new
         @fence_report_lock = Mutex.new
         @unix_sockets_lock = Mutex.new
+        @overlay_lock = Mutex.new
       end
 
       # @return [Integer] the Landlock ABI the fence reported, 0 when none
@@ -49,16 +62,17 @@ module Lain
         fence_report.unstartable
       end
 
-      # `:reap`, `:private_net` and `:unix_sockets` are asked apart from the layers, because a fence lacking any
-      # of them still confines.
+      # `:reap`, `:private_net`, `:unix_sockets` and `:overlay` are asked apart from the layers, because a fence
+      # lacking any of them still confines.
       #
-      # @param layer [Symbol] one of :bwrap, :landlock, :trace, :reap, :private_net, :unix_sockets
+      # @param layer [Symbol] one of :bwrap, :landlock, :trace, :reap, :private_net, :unix_sockets, :overlay
       # @return [Boolean]
       def supports?(layer)
         case layer
         when :reap then reaps?
         when :private_net then private_net?
         when :unix_sockets then unix_sockets?
+        when :overlay then overlay?
         else layers.fetch(layer)
         end
       end
@@ -109,6 +123,40 @@ module Lain
         end
       end
 
+      # Only a lease undoes a call by an overlay, so a box without one still runs; the lease falls back to the
+      # snapshot. Locked for the same reason as the private network.
+      def overlay?
+        @overlay_lock.synchronize do
+          return @overlay unless @overlay.nil?
+
+          reason = overlay_gap
+          degrade(:overlay, reason) if reason
+          @overlay = reason.nil?
+        end
+      end
+
+      # Keeping a call's writes reads which directories the call replaced from the upper's attributes.
+      def overlay_gap
+        return "getfattr is not on PATH" unless @getfattr
+
+        # The upper lives where a lease's overlay makes its own, since a tmpdir some filesystems refuse an upper on
+        # is a refusal a call would meet.
+        Dir.mktmpdir("lain-overlay-probe") do |dir|
+          upper, work = %w[upper work].map { File.join(dir, _1) }.each { FileUtils.mkdir(_1) }
+          namespace_gap(private_net: false, reason: "bwrap cannot mount an overlay",
+                        extra: ["--overlay-src", OVERLAY_LOWER, "--overlay", upper, work, "/mnt"])
+        ensure
+          release(work)
+        end
+      end
+
+      # The kernel leaves a directory in the work one that nobody may enter, which the tmpdir's removal cannot pass.
+      def release(work)
+        FileUtils.chmod_R(0o700, work) if work
+      rescue SystemCallError
+        nil
+      end
+
       def unix_sockets_gap
         out, ok = attempt([@fence, "--status", "--no-unix-sockets"])
         return "#{@fence} cannot refuse a new Unix socket: rebuild it with bundle exec rake compile" unless ok
@@ -138,16 +186,19 @@ module Lain
       def bwrap_gap = namespace_gap(private_net: false, reason: "bwrap cannot build the reader namespace")
 
       # bwrap's first line names what the kernel refused, which the journal keeps beside the reason.
-      def namespace_gap(private_net:, reason:)
+      def namespace_gap(private_net:, reason:, extra: [])
         return "bwrap is not on PATH" unless @bwrap.bwrap
         return NO_TRUE unless @true
 
-        out, ok = attempt([*@bwrap.namespace_argv(private_net:), @true])
+        out, ok = attempt([*options_before_separator(@bwrap.namespace_argv(private_net:), extra), @true])
         return if ok
 
         detail = out.delete_prefix(START_FAILED).lines.first.to_s.strip.delete_prefix("bwrap: ")
         detail.empty? ? reason : "#{reason}: #{detail}"
       end
+
+      # The namespace's argv closes with the `--` that ends bwrap's own options, so a word for bwrap goes before it.
+      def options_before_separator(argv, words) = [*argv.first(argv.size - 1), *words, argv.last]
 
       def trace_gap
         return "strace is not on PATH" unless @bwrap.strace

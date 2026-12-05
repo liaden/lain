@@ -32,6 +32,18 @@ module Lain
       # @param words [Array<String>] a part's
       # @return [Array<String>] what they mount at
       def self.targets(words) = words.select { _1.start_with?(File::SEPARATOR) }.uniq
+
+      # A lease's parts, which add an {Overlay} of the lease after the {Home} that binds its checkout, since the
+      # overlay is mounted over that bind.
+      #
+      # @param lease [Isolation::Lease]
+      # @param probe [#supports?] answers whether bwrap mounts an overlay here
+      # @param rest [Hash] what {.standard} takes
+      # @return [Array<Part>]
+      def self.for_lease(lease:, probe:, **rest)
+        parts = standard(**rest)
+        [*parts.first(2), Overlay.new(lease:, probe:), *parts.drop(2)]
+      end
     end
   end
 end
