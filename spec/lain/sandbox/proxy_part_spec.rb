@@ -25,8 +25,7 @@ RSpec.describe Lain::Sandbox::ProxyPart, :seam do
   let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units:) }
 
   before do
-    absent_binary("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    SandboxGate.require!(:userns)
     absent_binary("no curl") unless system("curl", "--version", %i[out err] => File::NULL)
     allow(Lain::Sandbox::Parts).to receive(:standard) do |unit:, root:, **|
       [Lain::Sandbox::Home.new(root:), part_for(unit)]

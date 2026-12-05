@@ -164,8 +164,7 @@ RSpec.describe Lain::Isolation::HostBox do
       end
 
       it "runs a command that reads them through the link", :seam do
-        absent_binary("bwrap cannot make a user namespace on this host") unless
-          system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+        SandboxGate.require!(:userns)
         stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", %w[/home /run /mnt /root])
         Dir.mktmpdir("host-box-link", "/tmp") do |dir|
           made = File.realpath(dir)
@@ -354,8 +353,7 @@ RSpec.describe Lain::Isolation::HostBox do
       end
 
       it "reads as empty to a command", :seam do
-        absent_binary("bwrap cannot make a user namespace on this host") unless
-          system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+        SandboxGate.require!(:userns)
         stub_const("Lain::Sandbox::Argv::TMPFS_ROOTS", %w[/home /run /mnt /root])
         Dir.mktmpdir("host-box-masks", "/tmp") do |dir|
           made_home, other, cwd = %w[home other app].map { FileUtils.mkdir_p(File.join(File.realpath(dir), _1)).first }

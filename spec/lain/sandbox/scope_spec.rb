@@ -317,8 +317,7 @@ RSpec.describe Lain::Sandbox::Scope do
 
     before do
       absent_binary("no user bus for systemd-run --user") unless Lain::Limits.detect.is_a?(Lain::Limits::Scope)
-      absent_binary("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      SandboxGate.require!(:userns)
     end
 
     def argv(script, **who)

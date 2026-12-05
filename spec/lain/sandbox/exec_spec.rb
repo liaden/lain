@@ -11,8 +11,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
   let(:exec) { described_class.new(inner: Lain::Exec::Local.new, units: units_of(unit)) }
 
   before do
-    absent_binary("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    SandboxGate.require!(:userns)
   end
 
   # RSpec does not rescue these, so 1 let out would end the run with every later example unrun and 0 failures.

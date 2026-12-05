@@ -25,8 +25,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
   let(:leases) { Lain::Isolation::Leases.new(backend:, units:) }
 
   before do
-    absent_binary("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    SandboxGate.require!(:userns)
     # Nothing is built before HOME is the directory this example made.
     raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
   end

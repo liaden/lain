@@ -1650,8 +1650,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       after { FileUtils.rm_rf(base) }
 
       def bwrapped
-        absent_binary("bwrap cannot make a user namespace on this host") unless
-          system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+        SandboxGate.require!(:userns)
       end
 
       def unit_dirs = Dir.glob(File.join(base, "run", "lain", "sandbox", "*"))

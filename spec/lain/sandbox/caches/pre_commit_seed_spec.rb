@@ -299,9 +299,7 @@ RSpec.describe Lain::Sandbox::Caches::PreCommitSeed do
     def program(path, text) = File.chmod(0o755, put(path, text))
 
     before do
-      absent_binary("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib64", "/lib64",
-               "/usr/bin/true", %i[out err] => File::NULL)
+      SandboxGate.require!(:userns)
     end
 
     it "runs a python hook" do

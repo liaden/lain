@@ -65,6 +65,8 @@ jobs:
           restore-keys: rspec-runtime-
       - name: Install the editor and multiplexer the suite drives
         uses: ./.github/actions/spec-binaries
+        with:
+          overlay: 'true'
       # Why nproc and not a pin or the Rakefile fallback: docs/devs/spec-suite-performance.md, "CI worker count".
       - name: Size the parallel suite from the runner's own cores
         run: echo "LAIN_SPEC_WORKERS=$(nproc)" >> "$GITHUB_ENV"
@@ -75,7 +77,11 @@ jobs:
       # green run proves only the seccomp layer.
       - name: Report the kernel's confinement layers
         run: uname -r; cat /sys/kernel/security/lsm; target/release/lain-fence --status
+      # A sandbox seam whose kernel feature is missing fails instead of skipping. Narrower than LAIN_REQUIRE_BINARIES,
+      # which would also fail the :daemon examples before the daemon is built.
       - name: Run the parallel suite
+        env:
+          LAIN_REQUIRE_SANDBOX: '1'
         run: bundle exec rake pspec
       # The suite excludes :core and skips :daemon without a binary; LAIN_REQUIRE_BINARIES makes an absent one a failure.
       - name: Run the daemon tier

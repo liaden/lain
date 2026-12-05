@@ -355,8 +355,7 @@ RSpec.describe Lain::Sandbox::Granted do
 
   describe "inside the sandbox", :seam do
     before do
-      absent_binary("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      SandboxGate.require!(:userns)
     end
 
     def run(script, *grants)

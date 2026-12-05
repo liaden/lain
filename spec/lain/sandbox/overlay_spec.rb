@@ -33,9 +33,7 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
   end
 
   before do
-    absent_binary("bwrap cannot make an overlay on this host") unless
-      system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--overlay-src", "/usr",
-             "--tmp-overlay", "/mnt", "--", "true", %i[out err] => File::NULL)
+    SandboxGate.require!(:overlay)
   end
 
   def run(command, id: "call-1", checkout: :rw)

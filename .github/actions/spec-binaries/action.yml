@@ -12,6 +12,10 @@ inputs:
       drifts away from every dev box. Pin it if a release ever breaks the suite.
     required: false
     default: stable
+  overlay:
+    description: Also assert that bwrap mounts an overlay in a user namespace, which the sandbox seam specs need.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -20,4 +24,8 @@ runs:
       shell: bash
       env:
         NEOVIM_VERSION: ${{ inputs.neovim-version }}
-      run: bin/ci/install-spec-binaries "$NEOVIM_VERSION"
+        OVERLAY: ${{ inputs.overlay }}
+      run: |
+        flags=()
+        if [ "$OVERLAY" = true ]; then flags+=(--overlay); fi
+        bin/ci/install-spec-binaries "${flags[@]}" "$NEOVIM_VERSION"

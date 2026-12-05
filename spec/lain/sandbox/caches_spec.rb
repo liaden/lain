@@ -1014,8 +1014,7 @@ RSpec.describe Lain::Sandbox::Caches do
 
   describe "in the sandbox", :seam do
     before do
-      absent_binary("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      SandboxGate.require!(:userns)
     end
 
     def run(script, *after, caches: self.caches)

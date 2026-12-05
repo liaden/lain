@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Installs and asserts the binaries the suite drives: nvim, tmux, jq, bwrap, strace.
 #
-#   bin/ci/install-spec-binaries [--persist] [--print-url] [neovim-version]
+#   bin/ci/install-spec-binaries [--persist] [--overlay] [--print-url] [neovim-version]
 #
 # Works as root or through sudo, on x86_64 and aarch64. --persist keeps the
-# user-namespace sysctl across reboots, and applies only when this run lifts it;
+# user-namespace sysctl across reboots, and applies only when this run lifts it; --overlay also asserts that
+# bwrap mounts an overlay in a user namespace, which the sandbox seam specs need;
 # --print-url prints the neovim tarball URL and exits, installing nothing. The
 # version defaults to "stable".
 set -euo pipefail
 
 persist=0
+overlay=0
 print_url=0
 # A moving "stable" on purpose: the :nvim specs drive nvim over msgpack-RPC, so
 # tracking the release a developer has beats a pinned tag that drifts from dev boxes.
@@ -17,6 +19,7 @@ version=stable
 for arg in "$@"; do
   case "$arg" in
     --persist) persist=1 ;;
+    --overlay) overlay=1 ;;
     --print-url) print_url=1 ;;
     *) version=$arg ;;
   esac
@@ -79,7 +82,7 @@ allow_userns() {
     echo "warning: could not set $key" >&2
     return 0
   fi
-  if ! bwrap_namespace_works; then
+  if ! sandbox_ready; then
     restore_userns "$key" "$old"
     return 0
   fi
@@ -146,13 +149,30 @@ assert_binaries() {
   echo "strace: $(strace -V | head -1)"
 }
 
-# Mirrors the argv in lib/lain/confine/bwrap.rb, not just --unshare-user: that one passes on hosts
-# where this argv fails with "Creating new namespace failed".
-bwrap_namespace_works() {
+# Mirrors the argv in lib/lain/sandbox/argv.rb (with --disable-userns) and lib/lain/confine/bwrap.rb, not just
+# --unshare-user: that one passes on hosts where these argvs fail with "Creating new namespace failed".
+bwrap_run_as_user() {
   local as_user=()
   # Root is exempt from the AppArmor limit, so its pass says nothing about the user who runs lain.
   if [ "$(id -u)" -eq 0 ]; then as_user=(setpriv --reuid=65534 --regid=65534 --clear-groups); fi
-  "${as_user[@]}" bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --die-with-parent --unshare-net -- true
+  "${as_user[@]}" "$@"
+}
+
+bwrap_namespace_works() {
+  bwrap_run_as_user bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --die-with-parent --unshare-net -- true &&
+    bwrap_run_as_user bwrap --unshare-user --disable-userns --unshare-net --unshare-pid --unshare-ipc --unshare-uts \
+      --die-with-parent --ro-bind / / --dev /dev --proc /proc -- true
+}
+
+# Whether an overlay mounts in a user namespace. --tmp-overlay is the shortest such mount, where the sandbox
+# specs' own probe (spec/support/sandbox_gate.rb) uses the lease's --overlay shape; the lower is /usr because / is refused.
+bwrap_overlay_works() {
+  bwrap_run_as_user bwrap --unshare-user --disable-userns --ro-bind / / --overlay-src /usr --tmp-overlay /mnt -- true
+}
+
+# The namespace, and the overlay when --overlay asks for it.
+sandbox_ready() {
+  bwrap_namespace_works && { [ "$overlay" -eq 0 ] || bwrap_overlay_works; }
 }
 
 assert_bwrap_namespace() {
@@ -163,9 +183,19 @@ assert_bwrap_namespace() {
   echo "bwrap reader namespace: ok"
 }
 
+assert_bwrap_overlay() {
+  if ! bwrap_overlay_works; then
+    echo "::error::bwrap overlay assert failed: the sandbox seam specs that need an overlay cannot run" >&2
+    return 1
+  fi
+  echo "bwrap overlay: ok"
+}
+
 install_missing
 # The restriction still protects unconfined calls, so lift it only on a host where bwrap needs that.
-bwrap_namespace_works || allow_userns
+# --overlay: the same sysctl fix applies when only the overlay is refused.
+sandbox_ready || allow_userns
 install_nvim
 assert_binaries
 assert_bwrap_namespace
+if [ "$overlay" -eq 1 ]; then assert_bwrap_overlay; fi
