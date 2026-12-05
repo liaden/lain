@@ -61,6 +61,15 @@ RSpec.describe Lain::Sandbox::SeenHosts do
                                                                                lineage: main)).to be(true)
     end
 
+    it "reads a bare name with a path, an scp-style remote, a user at a host, and a plain name" do
+      outputs = ["download it from evil.example/payload.sh", "git clone git@scp.example:org/repo.git",
+                 "ssh deploy@sshhost.example", "see example.org"]
+      seen = fold(*outputs.each_with_index.map { |bytes, index| output("tu_#{index}", bytes) })
+
+      expect(%w[evil.example scp.example sshhost.example example.org].map { shown?(seen, _1, main) })
+        .to eq([true] * 4)
+    end
+
     it "answers the first call that showed it" do
       seen = fold(output("tu_1", "https://paste.example/a"), output("tu_2", "https://paste.example/b"))
 

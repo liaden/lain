@@ -193,6 +193,12 @@ module Lain
           @phone = phone
         end
 
+        # What {ToolsetBuild} takes of the lineage. The hostnames are a slot, since the fold waits on a resumed
+        # chain's history.
+        #
+        # @return [Hash{Symbol=>Object}]
+        def lineage_reads = { fresh:, seen: method(:seen_hosts) }
+
         # Waits for a resumed chain's history to be read.
         #
         # @return [Sandbox::SeenHosts] the fold up to the last record the chronicle told it

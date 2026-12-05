@@ -790,7 +790,7 @@ module Lain
         @toolset_build.build(recorder, ask_human:, stops:)
       end
 
-      def lineage_reads = { resolver: exec_resolver, fresh: observers.fresh }
+      def lineage_reads = { resolver: exec_resolver, **observers.lineage_reads, tell: notes.mailbox.method(:post) }
 
       # Memoized: the toolset's exec and the resolver must come from one build.
       def exec_backend

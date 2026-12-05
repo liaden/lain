@@ -2528,6 +2528,68 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(queue.denied_call(requester: "egress", tool: "egress", input: decision.summary, cwd: Dir.pwd)).to be_nil
     end
 
+    describe "held without waiting" do
+      def held(answered = ->(_pending) {})
+        Thread.new { queue.hold_decision(decision, &answered) }.value
+      end
+
+      it "returns at once from a thread with no reactor, with the pending parked for a surface" do
+        pending = held
+
+        expect([pending.decided?, queue.to_a, pending_records.size]).to eq([false, [pending], 1])
+      end
+
+      it "runs the callable with the settled pending, on whatever answered it, and takes it off the queue" do
+        seen = []
+        pending = held(->(settled) { seen << [settled.approved?, settled.human?, Thread.current] })
+
+        pending.approve(surface: "tty", authority: :human)
+
+        expect(seen).to eq([[true, true, Thread.current]])
+        expect(queue.to_a).to be_empty
+        park = pending_records.sole
+        expect(park.dig("subject", "decision")).to eq("egress")
+        expect(decision_records).to contain_exactly(a_hash_including("park_id" => park.fetch("park_id"),
+                                                                     "verdict" => "approve"))
+      end
+
+      it "runs it for a refusal as well" do
+        seen = []
+        held(->(settled) { seen << settled.approved? }).deny(surface: "tty", authority: :human)
+
+        expect(seen).to eq([false])
+      end
+
+      it "has no deadline: it journals none and no surface is told a lapse is coming" do
+        pending = held
+
+        expect(pending_records.sole).to include("deadline" => nil)
+        expect([pending.deadline, pending.silence_face, pending.settles_at_face])
+          .to eq([nil, "waits for an answer", "waits for an answer"])
+        expect(pending.remaining_face).to eq("no limit")
+      end
+
+      it "keeps every hold when many threads park while a fiber answers" do
+        answered = Thread::Queue.new
+        Sync do |task|
+          answering = task.async { 24.times { queue.dequeue.approve(surface: "tty", authority: :human) } }
+          holds = Array.new(24) do |index|
+            Thread.new { queue.hold_decision(decision.with(digest: "b3_#{index}")) { |settled| answered << settled } }
+          end
+          holds.each(&:join)
+          task.with_timeout(5) { answering.wait }
+        end
+
+        expect([answered.size, queue.to_a]).to eq([24, []])
+      end
+
+      it "is offered to a surface as any parked decision is" do
+        pending = held
+
+        expect(Sync { |task| task.with_timeout(1) { queue.dequeue } }).to be(pending)
+      end
+    end
+
     describe "with no human to ask" do
       let(:queue) { described_class::Unattended.new(journal:) }
 

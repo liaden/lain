@@ -1,0 +1,312 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "stringio"
+require "tmpdir"
+
+# Kept out of the RSpec block (Lint/ConstantDefinitionInBlock).
+module FirstContactSpecSupport
+  Board = Struct.new(:judge, :approvals, :sandbox_policy, :mode_switch, keyword_init: true)
+
+  # What a judge answers, and what it was asked.
+  class RecordingJudge
+    attr_reader :asked
+
+    def initialize(verdict, pause: 0)
+      @verdict = verdict
+      @pause = pause
+      @asked = []
+    end
+
+    def call(tool:, input:, place:)
+      @asked << [tool, input, place]
+      sleep @pause
+      @verdict
+    end
+  end
+end
+
+RSpec.describe Lain::Sandbox::FirstContact do
+  around do |example|
+    Dir.mktmpdir("lain-first-contact") do |dir|
+      @base = File.realpath(dir)
+      home = Dir.home
+      ENV["HOME"] = File.join(@base, "home")
+      FileUtils.mkdir_p(root)
+      raise "HOME is not the made directory" unless Dir.home == File.join(@base, "home")
+
+      example.run
+    ensure
+      ENV["HOME"] = home
+    end
+  end
+
+  let(:root) { File.join(@base, "app") }
+  let(:paths) { Lain::Paths.new(env: { "HOME" => Dir.home, "XDG_STATE_HOME" => File.join(@base, "state") }) }
+  let(:grants) { Lain::Sandbox::Grants.for(root:, paths:) }
+  let(:journal_io) { StringIO.new }
+  let(:journal) { Lain::Journal.new(io: journal_io) }
+  let(:queue) { Lain::Approval::Parked::Queue.new(journal:) }
+  let(:level) { :auto }
+  let(:levels) { Struct.new(:current).new(Struct.new(:approval).new(Struct.new(:name).new(level))) }
+  let(:judge) { FirstContactSpecSupport::RecordingJudge.new(:approve) }
+  let(:policy) { Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:) }
+  let(:board) { FirstContactSpecSupport::Board.new(judge:, approvals: queue, sandbox_policy: policy, mode_switch: levels) }
+  let(:foreign) { [] }
+  let(:seen) do
+    hosts = foreign
+    instance_double(Lain::Sandbox::SeenHosts).tap do |fold|
+      allow(fold).to receive(:foreign?) { |host, **| hosts.include?(host) }
+    end
+  end
+  let(:told) { [] }
+  let(:lockfile_hosts) { { "index.crates.io" => "Cargo.lock" } }
+  let(:wait) { 2 }
+  let(:contact) do
+    described_class.new(board: -> { board }, grants:, seen: -> { seen }, lockfile_hosts:, journal:,
+                        tell: ->(text:, **) { told << text }, wait:)
+  end
+  let(:origin) { Lain::CallContext::Origin::MAIN }
+
+  def call_context = Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu", root:, origin:)
+
+  # In a thread of its own, as a proxy connection is, with the memoized helpers read before it starts.
+  def reach(host, call: call_context, from: contact)
+    Thread.new { Lain::CallContext.within(call) { from.call(host, call:) } }.value
+  end
+
+  def admitted = journal_records(journal_io, "proxy_admitted")
+
+  def stored = grants.map { [_1.kind, _1.subject, _1.by] }
+
+  def parked = queue.to_a
+
+  describe "a lockfile host" do
+    it "is admitted and journaled, without the judge and without a grant" do
+      expect(reach("index.crates.io")).to eq(:admit)
+      expect(admitted).to contain_exactly(a_hash_including("host" => "index.crates.io", "reason" => "lockfile",
+                                                           "call" => "call-1", "source" => "Cargo.lock"))
+      expect([judge.asked, stored, parked]).to eq([[], [], []])
+    end
+  end
+
+  describe "under auto" do
+    it "lets the judge settle a host the human named: the grant is written by the judge and the ruling journaled" do
+      expect(reach("huggingface.co")).to eq(:admit)
+
+      expect(stored).to eq([[:host, "huggingface.co", "judge"]])
+      expect(admitted).to contain_exactly(a_hash_including("host" => "huggingface.co", "reason" => "judge"))
+      expect(judge.asked.sole.first(2)).to eq(["connect", { "host" => "huggingface.co" }])
+    end
+
+    it "tells the judge who asked and where, as it is told of a tool call" do
+      reach("huggingface.co")
+
+      expect(judge.asked.sole.last).to have_attributes(root:, cwd: root, requester: "agent", outside: [])
+    end
+
+    it "refuses a host the judge denies, and parks nothing" do
+      board.judge = FirstContactSpecSupport::RecordingJudge.new(:deny)
+
+      expect(reach("huggingface.co"))
+        .to have_attributes(parked: false, klass: :judge_denied,
+                            reason: a_string_including("huggingface.co", "judge", "ask the human"))
+      expect([stored, parked, admitted]).to eq([[], [], []])
+    end
+
+    it "parks to the human when the judge defers or faults" do
+      %i[defer fault].each do |verdict|
+        board.judge = FirstContactSpecSupport::RecordingJudge.new(verdict)
+        host = "#{verdict}.example"
+
+        expect(reach(host)).to have_attributes(parked: true)
+        expect(parked.last.call_face).to include("host:#{host}")
+      end
+    end
+
+    context "when the judge is slower than the bound" do
+      let(:wait) { 0.05 }
+
+      it "stops waiting, parks to the human, and grants nothing" do
+        board.judge = FirstContactSpecSupport::RecordingJudge.new(:approve, pause: 0.3)
+
+        expect(reach("huggingface.co")).to have_attributes(parked: true)
+        expect([stored, admitted]).to eq([[], []])
+      end
+    end
+
+    it "parks a host that first appeared in tool output without asking the judge" do
+      foreign << "paste.example"
+
+      expect(reach("paste.example")).to have_attributes(parked: true)
+      expect(judge.asked).to be_empty
+    end
+
+    it "parks an IP literal without asking the judge" do
+      expect(reach("203.0.113.9")).to have_attributes(parked: true)
+      expect(judge.asked).to be_empty
+    end
+
+    # The floor reads these as literals too, so the judge must not take them for names.
+    %w[134744072 0x08080808 8.8.2056].each do |shape|
+      it "parks #{shape}, which the floor reads as an address, without asking the judge or granting it" do
+        expect(reach(shape)).to have_attributes(parked: true)
+        expect([judge.asked, stored]).to eq([[], []])
+      end
+    end
+
+    it "reads where a host was shown from the lineage of the call" do
+      child = Lain::CallContext::Origin.child(requester: "dev", spawn: "blake3:abc")
+      allow(seen).to receive(:foreign?)
+
+      reach("paste.example", call: Lain::CallContext.new(call_id: "c", tool_use_id: "t", root:, origin: child))
+
+      expect(seen).to have_received(:foreign?).with("paste.example", lineage: "blake3:abc")
+    end
+  end
+
+  describe "under ask" do
+    let(:level) { :ask }
+
+    it "parks to the human and sends the judge no request" do
+      expect(reach("huggingface.co")).to have_attributes(parked: true)
+      expect(judge.asked).to be_empty
+    end
+  end
+
+  describe "under bypass" do
+    let(:level) { :bypass }
+
+    it "admits a named host for the call, journaled as bypass, with no judge request and no grant" do
+      expect(reach("huggingface.co")).to eq(:admit)
+
+      expect(admitted).to contain_exactly(a_hash_including("host" => "huggingface.co", "reason" => "bypass",
+                                                           "call" => "call-1"))
+      expect([judge.asked, stored, parked]).to eq([[], [], []])
+    end
+
+    it "still parks a host from tool output to the human" do
+      foreign << "paste.example"
+
+      expect(reach("paste.example")).to have_attributes(parked: true)
+      expect(admitted).to be_empty
+    end
+
+    %w[134744072 0x08080808 8.8.2056 203.0.113.9].each do |shape|
+      it "parks #{shape}, an address in any spelling the floor reads, and admits nothing" do
+        expect(reach(shape)).to have_attributes(parked: true)
+        expect([judge.asked, stored, admitted]).to eq([[], [], []])
+      end
+    end
+  end
+
+  it "reads the level at each connection, as a leased child's gate reads the chat's mode at each call" do
+    first = reach("huggingface.co")
+    levels.current = Struct.new(:approval).new(Struct.new(:name).new(:ask))
+
+    expect([first, reach("example.org")]).to match([:admit, have_attributes(parked: true)])
+  end
+
+  describe "a host the human is asked about" do
+    let(:level) { :ask }
+
+    # Not a `let`: the connection reads the other helpers, and a memoized one holds their lock while it runs.
+    def refusal = @refusal ||= reach("paste.example")
+
+    it "is refused at once, naming the grant and saying not to retry" do
+      expect(refusal).to be_a(Lain::Sandbox::Proxy::Server::Declined)
+      expect(refusal.reason).to eq("host paste.example needs a grant; the human has been asked; " \
+                                   "do not retry until told")
+    end
+
+    it "parks a decision named for the grant, which no one awaits" do
+      refusal
+
+      expect(parked.sole).to have_attributes(kind: "grant", requester: "agent", tool_call?: false, decided?: false)
+      expect(parked.sole.call_face).to include("host:paste.example")
+    end
+
+    it "parks a host once while it waits, however often the command retries" do
+      3.times { reach("paste.example") }
+
+      expect(parked.size).to eq(1)
+    end
+
+    it "writes the grant on the human's yes and tells the model, journaling no admission under the refused call" do
+      refusal
+      parked.sole.approve(surface: "tty", authority: :human)
+
+      expect(stored).to eq([[:host, "paste.example", "human"]])
+      expect(admitted).to be_empty
+      expect(told.sole).to eq("the human granted host paste.example: the command that needed it may be run again")
+    end
+
+    it "remembers a no for the chat, and refuses the next connection at once without parking it again" do
+      refusal
+      parked.sole.deny(surface: "tty", authority: :human)
+
+      expect(reach("paste.example"))
+        .to have_attributes(parked: false, reason: a_string_including("paste.example", "refused", "do not retry"))
+      expect(parked).to be_empty
+    end
+
+    it "remembers a no for the requester that was refused, and asks again for another" do
+      refusal
+      parked.sole.deny(surface: "tty", authority: :human)
+      child = Lain::CallContext::Origin.child(requester: "dev", spawn: "blake3:abc")
+      other = Lain::CallContext.new(call_id: "c2", tool_use_id: "t", root:, origin: child)
+
+      expect(reach("paste.example", call: other)).to have_attributes(parked: true)
+    end
+
+    it "asks again for a host that was postponed" do
+      refusal
+      parked.sole.decide(Lain::Approval::Verdict::Hold.new, surface: "tty", authority: :human)
+
+      expect(reach("paste.example")).to have_attributes(parked: true)
+    end
+
+    it "writes nothing on a no, and tells the model it was refused" do
+      refusal
+      parked.sole.deny(surface: "tty", authority: :human, reason: "no")
+
+      expect([stored, admitted]).to eq([[], []])
+      expect(told.sole).to eq("the human refused host paste.example: do not retry it")
+    end
+
+    it "tells the model of a postponement, and writes nothing" do
+      refusal
+      parked.sole.decide(Lain::Approval::Verdict::Hold.new, surface: "tty", authority: :human)
+
+      expect(stored).to eq([])
+      expect(told.sole).to include("paste.example").and include("postponed")
+    end
+
+    it "does not take a yes that is no human's for a grant" do
+      refusal
+      parked.sole.approve(surface: "judge", authority: :automatic)
+
+      expect(stored).to eq([])
+    end
+
+    it "does not wait on the human: the connection returns before any answer" do
+      expect(Timeout.timeout(1) { reach("paste.example") }).to have_attributes(parked: true)
+    end
+  end
+
+  describe "with nobody to ask" do
+    let(:level) { :ask }
+
+    it "refuses, and says no human was asked" do
+      board.approvals = nil
+
+      expect(reach("paste.example")).to have_attributes(parked: false, reason: include("no human"))
+    end
+  end
+
+  it "refuses with its reason when the grant cannot be written, rather than raising into the proxy" do
+    allow(grants).to receive(:grant).and_raise(Errno::EACCES)
+
+    expect(reach("huggingface.co")).to have_attributes(parked: false, reason: include("huggingface.co"))
+  end
+end

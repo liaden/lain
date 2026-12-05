@@ -4,6 +4,7 @@ require "active_support/core_ext/object/blank"
 require "active_support/core_ext/string/filters"
 require "active_support/core_ext/string/inflections"
 require "async"
+require "monitor"
 require "async/queue"
 require "securerandom"
 
@@ -735,6 +736,24 @@ module Lain
           def ask_face = call_face
         end
 
+        # A decision parked by {Queue#hold_decision}: nothing awaits it, so no clock settles it, and it says so where
+        # a surface would count a lapse down.
+        class HeldDecisionPending < DecisionPending
+          WAITS = "waits for an answer"
+
+          # @return [nil]
+          def deadline = nil
+
+          # @return [String]
+          def remaining_face = "no limit"
+
+          # @return [String]
+          def silence_face = WAITS
+
+          # @return [String]
+          def settles_at_face = WAITS
+        end
+
         # The queue of a run with nobody to ask: every decision is refused at
         # once and the refusal journaled, so the record still shows it was asked.
         class Unattended
@@ -801,13 +820,7 @@ module Lain
           @clock = clock
           @wall = wall
           @arrivals = Async::Queue.new
-          # A plain Array with NO LOCK, on purpose: every @parked mutation is
-          # straight-line Ruby with no yield point, and a fiber only interleaves
-          # at an IO yield -- the parks in #call/#dequeue sit BETWEEN mutations,
-          # never inside one. So N gated fibers admit N independent pendings. If
-          # queue_concurrency_spec.rb can only pass by adding a lock here, the
-          # claim has failed -- escalate, don't patch.
-          @parked = []
+          open_parking
           remember_nothing
         end
 
@@ -848,6 +861,18 @@ module Lain
           park(moor(pending))
           settle(pending)
           pending.approved?
+        end
+
+        # Parks a decision and returns it at once: nothing awaits it, so the silence rule never settles it and it holds
+        # until a surface answers. The caller may be a thread with no reactor, which must never wait on a human.
+        #
+        # @param decision [Decision]
+        # @yieldparam pending [DecisionPending] the settled pending, run on whatever answered it
+        # @return [DecisionPending]
+        def hold_decision(decision, &answered)
+          pending = HeldDecisionPending.new(decision:, identity: Requester.of(decision.requester), clock: @clock,
+                                            timeout: @timeout, wall: @wall, silence: @silence)
+          park(pending.bind(park: @park_ids.call, settled: ->(settled) { answered_hold(settled, &answered) }))
         end
 
         # ONE queue serves the whole fleet, so a queue-level constant journals and
@@ -970,7 +995,7 @@ module Lain
 
         # Oldest first -- what a second surface, or the bench, inspects without
         # draining the arrival queue.
-        def each(&block) = @parked.each(&block)
+        def each(&block) = @park_lock.synchronize { @parked.dup }.each(&block)
 
         # @return [FileFacts::Live, FileFacts::Recorded] what a remembered denial's landing is read off
         attr_reader :file_facts
@@ -1077,8 +1102,10 @@ module Lain
           record_evidence(Telemetry::Park) do
             Telemetry::Park.approval(pending, prompt: ::Lain::Frontend::ApprovalPolicy.prompt(pending))
           end
-          @parked << pending
-          @arrivals.enqueue(pending)
+          @park_lock.synchronize do
+            @parked << pending
+            @arrivals.enqueue(pending)
+          end
           pending
         end
 
@@ -1091,9 +1118,27 @@ module Lain
           await_decision(pending, pending.timeout)
         ensure
           pending.deny(surface: ABANDONED_SURFACE)
-          @parked.delete(pending)
+          @park_lock.synchronize { @parked.delete(pending) }
           remember(pending)
           retire_arrivals
+        end
+
+        # Guarded only against threads: {#hold_decision} parks from a proxy thread while fibers park and settle. A
+        # Monitor, so a fiber that holds it and is switched out cannot deadlock a fiber that asks again.
+        #
+        # The parked list is a plain Array with no lock between FIBERS, on purpose: every mutation is straight-line
+        # Ruby with no yield point, and a fiber only interleaves at an IO yield -- the parks in #call/#dequeue sit
+        # BETWEEN mutations, never inside one. So N gated fibers admit N independent pendings. If
+        # queue_concurrency_spec.rb can only pass by adding a lock between fibers, the claim has failed -- escalate.
+        def open_parking
+          @park_lock = Monitor.new
+          @parked = []
+        end
+
+        def answered_hold(pending, &answered)
+          record_decision(pending)
+          @park_lock.synchronize { @parked.delete(pending) }
+          yield(pending)
         end
 
         # Written when the answer lands, not when the requester resumes, so a reader counting what waits
@@ -1203,8 +1248,10 @@ module Lain
         # yield between them, so no park or settle interleaves, and a live
         # pending keeps its place in line.
         def retire_arrivals
-          buffered = Array.new(@arrivals.size) { @arrivals.dequeue(timeout: 0) }
-          @arrivals.enqueue(*buffered.compact.reject(&:decided?))
+          @park_lock.synchronize do
+            buffered = Array.new(@arrivals.size) { @arrivals.dequeue(timeout: 0) }
+            @arrivals.enqueue(*buffered.compact.reject(&:decided?))
+          end
         end
 
         # Evidence about a turn must never COST the turn. Both writes sit on

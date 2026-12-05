@@ -835,4 +835,24 @@ RSpec.describe Lain::Sandbox::Policy do
       expect(guarded.rule(bash("cp a.txt out.txt"), call_in, session)).to have_attributes(verdict: :abstain)
     end
   end
+
+  describe "#route_leave" do
+    def route(foreign: false, level: :auto) = policy.route_leave("host:huggingface.co", foreign:, level:)
+
+    it "routes a host the human named by level: the judge, the human, or a grant for the call" do
+      expect(%i[auto ask bypass].map { route(level: _1) }).to eq(%i[judge human grant_for_call])
+    end
+
+    it "sends a foreign host to the human at every level, bypass included" do
+      expect(%i[auto ask bypass].map { route(foreign: true, level: _1) }).to eq(%i[human human human])
+    end
+
+    it "refuses a level it has no route for, so a new one is a deliberate edit" do
+      expect { route(level: :unattended) }.to raise_error(ArgumentError, /unattended/)
+    end
+
+    it "refuses a subject that is no String" do
+      expect { policy.route_leave(nil, foreign: false, level: :auto) }.to raise_error(ArgumentError, /subject/)
+    end
+  end
 end

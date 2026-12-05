@@ -54,7 +54,7 @@ module Lain
       # silently releases nothing. Constructed for a queueless session too: the
       # approval level decides who is asked, not whether the run has somewhere to
       # record an answer.
-      attr_reader :approvals, :ladder, :policy_switch, :model_switch, :mode_switch, :toolset
+      attr_reader :approvals, :ladder, :policy_switch, :model_switch, :mode_switch, :toolset, :judge, :sandbox_policy
 
       # Who a mode the session STARTED in is attributed to: the command line
       # that launched it, which no surface of the running session can be.

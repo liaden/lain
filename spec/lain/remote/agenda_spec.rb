@@ -134,6 +134,21 @@ RSpec.describe Lain::Remote::Agenda do
     Dir[File.join(paths.filing_dir(root:), "*")].flat_map { journal_records(Pathname(_1), "gate_decision") }
   end
 
+  describe "a host first contact parked" do
+    it "lists the named grant the human is asked for, and an answer to it reaches the callable that holds it" do
+      decision = Lain::Approval::Parked::Queue::Decision.new(requester: "main", kind: "grant",
+                                                             summary: "host:paste.example", digest: "b3_host")
+      answers = []
+      held = Thread.new { queue.hold_decision(decision) { answers << _1.approved? } }.value
+
+      item = listed("ParkedCall")
+      agenda.answer(item.id, Lain::Approval::Verdict::Approve.new, surface: "remote")
+
+      expect(item).to have_attributes(tool: "grant", input: "host:paste.example")
+      expect([held.decided?, answers]).to eq([true, [true]])
+    end
+  end
+
   describe "the agenda lists every kind" do
     it "lists a parked call, a deferred wave gate and an ask_human question" do
       defer_wave

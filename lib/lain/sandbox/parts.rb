@@ -5,6 +5,10 @@ module Lain
     # What a unit's sandbox is made of, in the one order its parts are folded: a later part's bind shadows an
     # earlier one's at the same path.
     module Parts
+      # The board of a unit built with none: its first contact has no one to ask, so no host is let in.
+      NO_BOARD = -> { raise Error, "this sandbox was built with no switchboard to ask about a host" }
+      private_constant :NO_BOARD
+
       # @param unit [Unit] whose paths, journal and runtime directory the parts use
       # @param root [String] the checkout, absolute
       # @param home [String] the user's home, which the sandbox hides
@@ -12,8 +16,12 @@ module Lain
       # @param env_pass [Array<String>] the project's `env pass:` names, the host variables a command is given beside
       #   the toolchain and cache locations the parts derive from the host
       # @param env [#to_h] the host env the toolchains are looked for in and the passed names are read from
+      # @param board [#call] answers the switchboard, which is built after the parts
+      # @param seen [#call] answers the chat's {SeenHosts}
+      # @param tell [#call] `(from:, text:)`, posts a note to the chat's live mailbox
       # @return [Array<Part>]
-      def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, **)
+      def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
+                        seen: -> { SeenHosts.unknown }, tell: ->(**) {}, **)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
@@ -21,18 +29,28 @@ module Lain
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
         [Scope.for(limits:, journal: unit.journal), Home.new(root:),
          Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools,
-         Environment.from(env, pass: env_pass), proxy(unit),
+         Environment.from(env, pass: env_pass), proxy(unit, first_contact: contact(unit, root:, board:, seen:, tell:)),
          Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
       end
 
       # The runtime dir is a slot: {Unit#start} makes it after the parts are built.
       #
       # @param unit [Unit] whose grants the proxy answers by, and whose runtime dir holds its socket
+      # @param first_contact [#call] what the proxy asks of a host no grant covers
       # @return [ProxyPart]
-      def self.proxy(unit)
+      def self.proxy(unit, first_contact: Proxy::Server::REFUSE)
         server = Proxy::Server.new(grants: unit.grants, floor: Proxy::Floor.new, journal: unit.journal,
-                                   dir: -> { unit.runtime_dir })
+                                   dir: -> { unit.runtime_dir }, first_contact:)
         ProxyPart.new(server:, journal: unit.journal, remake: unit.method(:remake_runtime_dir))
+      end
+
+      # The lockfiles are read once, here, since a commit made in the chat would change what they name.
+      #
+      # @return [FirstContact]
+      def self.contact(unit, root:, board:, seen:, tell:)
+        asked = Config.grants(root:, paths: unit.paths).always_ask
+        hosts = LockfileHosts.under(root, always_ask: asked)
+        FirstContact.new(board:, grants: unit.grants, seen:, lockfile_hosts: hosts, journal: unit.journal, tell:)
       end
 
       # @param words [Array<String>] a part's

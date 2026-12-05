@@ -37,6 +37,12 @@ module Lain
       ELSEWHERE = "it does not run in the checkout"
       UNROOTED = "its checkout is not an absolute path"
       UNKNOWN = "its decision was %s"
+      NO_ROUTE = "the sandbox has no route for a leave at the approval level %s"
+      NOT_NAMED = "a leave's subject must be a String, got %s"
+      # Who answers a first contact at each approval level, for a host the human named. `ask` is the human's alone so
+      # that no judge request is sent; `bypass` grants for the call and never writes a grant, since a bypass chat has
+      # said it wants no questions but must not leave a standing hole behind it.
+      FIRST_CONTACT = { auto: :judge, ask: :human, bypass: :grant_for_call }.freeze
       TOO_MANY = "it needs more than #{HELD} grants".freeze
       NAMES_SECRET = "it names the secret path %<path>s and %<ways>s"
 
@@ -289,6 +295,21 @@ module Lain
       # @param effect [Effect::ToolCall]
       # @return [Boolean] whether this rung judges the call
       def bash?(effect) = effect.name == BASH
+
+      # Who answers a host a sandboxed command connects to without a grant. A host that first appeared in a tool result,
+      # or an IP literal, is a person's at every level, since neither the judge nor a bypass has the task's word for it.
+      #
+      # @param subject [String] the leave, such as `host:huggingface.co`
+      # @param foreign [Boolean] whether the host is one the human never named
+      # @param level [Symbol] the approval level in force: `:auto`, `:ask` or `:bypass`
+      # @return [Symbol] `:judge`, `:human` or `:grant_for_call`
+      # @raise [ArgumentError] for a subject that is no String, or a level with no route
+      def route_leave(subject, foreign:, level:)
+        raise ArgumentError, format(NOT_NAMED, subject.class) unless subject.is_a?(String)
+        return :human if foreign
+
+        FIRST_CONTACT.fetch(level) { raise ArgumentError, format(NO_ROUTE, level.inspect) }
+      end
 
       # Whatever breaks here sends the call to the human: a fault would have the ladder refuse it, or let a rung
       # below answer for a call nobody decided.

@@ -22,7 +22,11 @@ module Lain
       URL = %r{[a-z][a-z0-9+.-]*://(?:[^/\s?#@]*@)?(?<host>[a-z0-9.-]+)}i
       HOST_PORT = %r{(?<![\w.@/-])(?<host>(?:[a-z0-9-]+\.)+[a-z0-9-]+):\d{1,5}\b}i
       BARE = %r{(?<![\w.@/-])(?<host>(?:[a-z0-9-]+\.)+[a-z]{2,})\b}i
-      SHOWN = [URL, HOST_PORT].freeze
+      # A name a tool result shows with no scheme: `user@host` and an scp-style remote, which BARE's lookbehind skips.
+      USER_AT = /(?<![\w.-])[\w.+-]+@(?<host>(?:[a-z0-9-]+\.)+[a-z]{2,})\b/i
+      # A word that merely looks like a name is shown too: it matters only if a command CONNECTs to it, and then a
+      # human is asked.
+      SHOWN = [URL, HOST_PORT, USER_AT, BARE].freeze
       TYPED = [URL, HOST_PORT, BARE].freeze
 
       # What a record or a file may raise as it is folded, each of which leaves the fold unknown.

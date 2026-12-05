@@ -235,6 +235,9 @@ module Lain
         #   workspace (the default)
         # @param fresh [#any_under?] the lineage's freshness, which a build tool's port grant reads; by
         #   default every root counts as fresh, so nothing is granted
+        # @param seen [#call] answers the chat's {Lain::Sandbox::SeenHosts}, which first contact with a host reads
+        # @param tell [#call] `(from:, text:)`, posts a note to the chat's live mailbox, where the model learns of
+        #   a human's late answer about a host
         # @param human [Lain::CLI::Human] who answers the run; outside the sandbox a phone's run runs only
         #   what a human approved, traced. Required, so a caller that forgets it is loud rather than unconfined
         # @option options [String] :exec the transport the `exec:` default
@@ -254,13 +257,14 @@ module Lain
                                                  child_env: Lain::Exec::ChildEnv.from(ENV, pass: config.env_pass)),
                        arms: Lain::CLI::Arms::OFF, resolver: Lain::Shell::Executable::Resolver::NULL,
                        notes: Lain::Journal::Held.new, fence: Lain::Confine::Bwrap.fence_binary,
-                       probe: Lain::Confine::Probe.new(fence:, journal: notes), fresh: Lain::Confine::Profiles::Unread)
+                       probe: Lain::Confine::Probe.new(fence:, journal: notes), fresh: Lain::Confine::Profiles::Unread,
+                       seen: -> { Lain::Sandbox::SeenHosts.unknown }, tell: ->(**) {})
           @arms = arms
           @library = library
           @backend = backend
           @attachments = attachments
           @root = root
-          bash_inputs(exec:, verdict:, resolver:, fence:, probe:, notes:, fresh:, human:)
+          bash_inputs(exec:, verdict:, resolver:, fence:, probe:, notes:, fresh:, human:, seen:, tell:)
           @epic = epic
           @in_chat = { chronicle:, root:, paths:, config: }.freeze
           @askers = askers
@@ -432,8 +436,10 @@ module Lain
 
         attr_reader :backend, :library, :seam, :epic, :askers
 
-        def bash_inputs(exec:, verdict:, resolver:, fence:, probe:, notes:, fresh:, human:)
+        def bash_inputs(exec:, verdict:, resolver:, fence:, probe:, notes:, fresh:, human:, seen:, tell:)
           @unit = Lain::Sandbox::Unit::NONE
+          @seen = seen
+          @tell = tell
           @human = human
           @fresh = fresh
           @fence = fence
@@ -482,14 +488,16 @@ module Lain
           paths = @in_chat.fetch(:paths)
           @masks = mask_list(-> { @switchboard.call.sensitivity.taint })
           @gap = Lain::Sandbox::Gap.of(@probe)
-          unless @gap
-            @unit = Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
-                                                 sensitivity: -> { @switchboard.call.guard_inputs.sensitivity },
-                                                 probe: @probe,
-                                                 env_pass: @in_chat.fetch(:config).env_pass)
-          end
+          @unit = chat_unit(paths) unless @gap
           Lain::Sandbox::Exec.new(inner:, units: @units, gap: @gap, host_ask:,
                                   secrets: method(:secrets_lent))
+        end
+
+        def chat_unit(paths)
+          Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
+                                       sensitivity: -> { @switchboard.call.guard_inputs.sensitivity },
+                                       probe: @probe, env_pass: @in_chat.fetch(:config).env_pass,
+                                       board: -> { @switchboard.call }, seen: @seen, tell: @tell)
         end
 
         # What the bash tool's own row masks, so the call's worker env is masked here as there.

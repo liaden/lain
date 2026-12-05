@@ -573,6 +573,14 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect(server.close(call).map(&:reason)).to eq(["the human was asked"])
     end
 
+    it "refuses with the class it answers, so a judge's no is not journaled as a plain missing grant" do
+      options[:first_contact] = lambda do |*, **|
+        described_class::Declined.new(reason: "the judge refused", parked: false, klass: :judge_denied)
+      end
+
+      expect_refused(connect_to("#{host}:443"), 403, :judge_denied)
+    end
+
     [nil, true, :admitted, "admit"].each do |word|
       it "refuses when it answers #{word.inspect}" do
         options[:first_contact] = ->(*, **) { word }

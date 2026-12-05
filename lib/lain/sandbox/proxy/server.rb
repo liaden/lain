@@ -20,8 +20,10 @@ module Lain
         # What a tool result names. host is nil for a request that named none that could be read.
         Refusal = Data.define(:host, :klass, :reason)
 
-        # A first contact's no. parked says whether a human was asked.
-        Declined = Data.define(:reason, :parked)
+        # A first contact's no. parked says whether a human was asked, and klass how the refusal is journaled.
+        Declined = Data.define(:reason, :parked, :klass) do
+          def initialize(reason:, parked:, klass: :ungranted) = super
+        end
 
         # The first contact of a server given none: no host is ever let in by it.
         REFUSE = lambda do |host, **|
@@ -251,10 +253,14 @@ module Lain
             answer = @first_contact.call(host, call:)
             return if answer == :admit
 
-            raise answer.respond_to?(:reason) ? ungranted(host, answer.reason) : ungranted(host)
+            raise answer.respond_to?(:reason) ? ungranted(host, answer.reason, klass_of(answer)) : ungranted(host)
           end
 
-          def ungranted(host, reason = format(UNGRANTED, host:)) = Turned.new(403, host, :ungranted, reason)
+          def klass_of(answer) = answer.respond_to?(:klass) ? answer.klass : :ungranted
+
+          def ungranted(host, reason = format(UNGRANTED, host:), klass = :ungranted)
+            Turned.new(403, host, klass, reason)
+          end
 
           def addresses(host, granted)
             case @floor.check(host)
