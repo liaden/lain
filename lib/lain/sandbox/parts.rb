@@ -16,7 +16,17 @@ module Lain
         tools = Toolchains.discover(env: ENV, root:, home:)
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
         [Scope.for(limits:, journal: unit.journal), Home.new(root:),
-         Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools]
+         Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools, proxy(unit)]
+      end
+
+      # The runtime dir is a slot: {Unit#start} makes it after the parts are built.
+      #
+      # @param unit [Unit] whose grants the proxy answers by, and whose runtime dir holds its socket
+      # @return [ProxyPart]
+      def self.proxy(unit)
+        server = Proxy::Server.new(grants: unit.grants, floor: Proxy::Floor.new, journal: unit.journal,
+                                   dir: -> { unit.runtime_dir })
+        ProxyPart.new(server:, journal: unit.journal, remake: unit.method(:remake_runtime_dir))
       end
 
       # @param words [Array<String>] a part's

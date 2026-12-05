@@ -53,6 +53,7 @@ module HotPathBench
     "bash_true_reader" => 20.5,
     "bash_true_workspace" => 28.4,
     "bash_true_sandbox" => nil,
+    "bash_true_sandbox_proxied" => nil,
     "bash_true_workspace_masked" => 27.1,
     "request_100000" => 1.17,
     "request_1000000" => 2.98,

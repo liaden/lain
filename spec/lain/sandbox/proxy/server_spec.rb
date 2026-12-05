@@ -1017,6 +1017,22 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect(tried).to eq([Errno::ECONNREFUSED])
     end
 
+    it "is named without being made, the same until the call is closed and another after" do
+      named = server.path(call)
+
+      expect([server.path(call), Dir.children(@dir)]).to eq([named, []])
+      expect(server.listen(call)).to eq(named)
+      server.close(call)
+      expect(server.path(call)).not_to eq(named)
+    end
+
+    it "forgets the name of a call that was asked about and never listened" do
+      named = server.path(call)
+      server.close(call)
+
+      expect(server.path(call)).not_to eq(named)
+    end
+
     it "is never made for a call outside any dispatch" do
       expect { server.listen(Lain::CallContext::NONE) }.to raise_error(Lain::Error, /call/)
       expect(Dir.children(@dir).grep(/\A\h{16}\z/)).to eq([])

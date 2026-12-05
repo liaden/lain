@@ -69,15 +69,13 @@ module Lain
 
         # @return [void]
         # @raise [Error] when the directory cannot be made, or one above it is another user's
-        def start
-          refuse_long
-          FileUtils.mkdir_p(File.dirname(path), mode: 0o700)
-          [lain, parent].each { refuse_foreign(_1) }
-          File.chmod(0o700, parent)
-          Dir.mkdir(path, 0o700)
-        rescue SystemCallError => e
-          raise Error, format(UNMADE, path:, reason: Error.reason_of(e))
-        end
+        def start = made { Dir.mkdir(path, 0o700) }
+
+        # Makes the directory again after something removed it, as a started one is not made twice.
+        #
+        # @return [void]
+        # @raise [Error] as {#start}, and when what is at the path is no directory
+        def remake = made { Dir.mkdir(path, 0o700) unless File.directory?(path) }
 
         # @return [void]
         def stop
@@ -87,6 +85,16 @@ module Lain
         end
 
         private
+
+        def made
+          refuse_long
+          FileUtils.mkdir_p(File.dirname(path), mode: 0o700)
+          [lain, parent].each { refuse_foreign(_1) }
+          File.chmod(0o700, parent)
+          yield
+        rescue SystemCallError => e
+          raise Error, format(UNMADE, path:, reason: Error.reason_of(e))
+        end
 
         def parent = File.dirname(path)
 
@@ -345,6 +353,10 @@ module Lain
 
       # @return [String]
       def runtime_dir = @dir.path
+
+      # @return [void]
+      # @raise [Error] as {RuntimeDir#remake}
+      def remake_runtime_dir = @dir.remake
 
       # @return [Array<Part>] built once
       def parts = @parts ||= Parts.standard(unit: self, root:, home:, **@rest).freeze

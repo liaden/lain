@@ -73,7 +73,8 @@ RSpec.describe Lain::Sandbox::Unit do
 
   it "holds the standard parts over itself, built once" do
     expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Scope), an_instance_of(Lain::Sandbox::Home),
-                                 an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains)])
+                                 an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains),
+                                 an_instance_of(Lain::Sandbox::ProxyPart)])
     expect(unit.parts).to equal(unit.parts)
   end
 

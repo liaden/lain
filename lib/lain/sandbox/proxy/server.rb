@@ -80,6 +80,21 @@ module Lain
           @calls = {}
           @lock = Mutex.new
           @opening = Mutex.new
+          @naming = Mutex.new
+          @names = {}
+        end
+
+        # Where the call's socket is, or will be: the same path until the call is closed, and nothing made. The name
+        # is chosen once and kept, since it is not to be guessed and a question must not open a socket.
+        #
+        # @param call [CallContext]
+        # @return [String]
+        # @raise [Error] when the call is none, or the dir slot answers no directory
+        def path(call)
+          raise Error, NO_CALL if call.none?
+
+          dir = placed
+          @naming.synchronize { File.join(dir, @names[call.call_id] ||= SecureRandom.hex(8)) }
         end
 
         # A call that has spent its socket, by its refusals or its connections, is answered the same path, which
@@ -107,7 +122,7 @@ module Lain
         def close(call)
           listeners = [calls { _1[call.call_id] }].compact
           shut(listeners)
-          listeners.flat_map { settled(_1, ending) }
+          listeners.flat_map { settled(_1, ending) }.tap { @naming.synchronize { @names.delete(call.call_id) } }
         end
 
         # Closes every call's socket and then waits for what they began. A later {#listen} opens a new socket.
@@ -118,6 +133,7 @@ module Lain
           shut(listeners)
           ends = ending
           listeners.each { settled(_1, ends) }
+          @naming.synchronize { @names.clear }
           nil
         end
 
@@ -151,19 +167,20 @@ module Lain
 
         def ending = RunClock::MONOTONIC.call + @bounds.grace
 
+        # File.join refuses the nil of a slot that answers nothing, which is then named.
+        def placed
+          File.join(@dir.call)
+        rescue StandardError => e
+          raise Error, format(UNPLACED, error: "#{e.class}: #{e.message}")
+        end
+
         def opened(call)
-          path = placed
+          path = path(call)
           Listener.new(call:, path:, admission: @admission, journal: @journal, bounds: @bounds).tap(&:start)
         rescue SystemCallError => e
           raise Error, format(UNBOUND, path:, reason: Error.reason_of(e))
         rescue ArgumentError, ThreadError => e
           raise Error, format(UNBOUND, path:, reason: e.message)
-        end
-
-        def placed
-          File.join(@dir.call, SecureRandom.hex(8))
-        rescue StandardError => e
-          raise Error, format(UNPLACED, error: "#{e.class}: #{e.message}")
         end
 
         # A request that ends here, with the status it is answered.

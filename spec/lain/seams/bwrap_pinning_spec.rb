@@ -35,9 +35,11 @@ RSpec.describe Lain::Sandbox::Pinning, :seam do
   describe Lain::Sandbox::Argv do
     def breaches_of(checkout:, masks: [])
       paths = Lain::Paths.new(env: { "HOME" => home, "XDG_RUNTIME_DIR" => File.join(@dir, "run") })
-      unit = instance_double(Lain::Sandbox::Unit, journal: [], paths:, runtime_dir: File.join(@dir, "run", "unit"))
+      unit = instance_double(Lain::Sandbox::Unit, journal: [], paths:, runtime_dir: File.join(@dir, "run", "unit"),
+                                                  grants: Lain::Sandbox::Grants.new(File.join(@dir, "grants")),
+                                                  remake_runtime_dir: nil)
       parts = Lain::Sandbox::Parts.standard(unit:, root:, home:)
-      call = Lain::CallContext::NONE.with(checkout:)
+      call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1").with(checkout:)
       breaches(described_class.for(parts, call, term: %w[true], home:, masks:, chdir: root))
     end
 

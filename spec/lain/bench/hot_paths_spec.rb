@@ -4,7 +4,7 @@ RSpec.describe Lain::Bench::HotPaths do
   let(:row_names) do
     %w[
       render_chat_10 render_cold_10 bash_true_none bash_true_traced bash_true_reader bash_true_workspace
-      bash_true_sandbox mask_list_warm request_1000 request_guarded_1000
+      bash_true_sandbox bash_true_sandbox_proxied mask_list_warm request_1000 request_guarded_1000
       journal_small journal_1000 journal_chained_small journal_chained_1000 mask_first_output wire_ready
       snapshot_reader_round secrets_for_warm history_scan_launch history_scan_relaunch journal_turn
       journal_records_typed
@@ -137,12 +137,13 @@ RSpec.describe Lain::Bench::HotPaths do
       end
     end
 
-    it "skips the reader, workspace and sandbox rows by name and measures none of their time", :seam do
+    it "skips the reader, workspace and both sandbox rows by name and measures none of their time", :seam do
       rows = NetworkAccess.permit { described_class.new(turns: 10, reps: 1, sizes: [1_000], probe:).send(:bash_rows) }
-      confined = rows.select { %w[bash_true_reader bash_true_workspace bash_true_sandbox].include?(_1.name) }
+      names = %w[bash_true_reader bash_true_workspace bash_true_sandbox bash_true_sandbox_proxied]
+      confined = rows.select { |row| names.include?(row.name) }
 
       expect(confined).to all(have_attributes(skipped: "no bwrap", median_ms: nil))
-      expect(confined.size).to eq(3)
+      expect(confined.size).to eq(4)
     end
 
     it "skips the snapshot round, which runs its call under the reader profile", :seam do
@@ -175,7 +176,7 @@ RSpec.describe Lain::Bench::HotPaths do
     # Without the fence every bash row would time an exit of 127, which reads as fast.
     it "skips every bash row when the fence is missing", :seam do
       expect(bash_rows).to all(have_attributes(skipped: /no lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(5)
+      expect(bash_rows.size).to eq(6)
     end
 
     # An older fence rejects a flag the launcher passes and exits 125, which reads as fast too.
@@ -187,7 +188,7 @@ RSpec.describe Lain::Bench::HotPaths do
       File.utime(Time.at(0), Time.at(0), fence)
 
       expect(bash_rows).to all(have_attributes(skipped: /stale lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(5)
+      expect(bash_rows.size).to eq(6)
     end
   end
 
@@ -207,6 +208,73 @@ RSpec.describe Lain::Bench::HotPaths do
         expect(capture.exit_status).to eq(0)
         expect(argv.sole).to include("/usr/bin/bwrap", scratch).and end_with("/bin/sh", "-c", "true")
       end
+    end
+  end
+
+  describe "the proxied sandbox row", :seam do
+    def bash_for(scratch) = described_class.const_get(:Bash).new(probe: described_class::Corpus.probe, scratch:)
+
+    def argvs
+      argv = []
+      allow(Lain::Sandbox::Argv).to receive(:for).and_wrap_original do |original, *args, **given|
+        original.call(*args, **given).tap { argv << _1 }
+      end
+      argv
+    end
+
+    def units_left = Dir.glob(File.join(@run, "lain", "sandbox", "*"))
+
+    around do |example|
+      socket_tmpdir("hot-path-proxied") do |dir|
+        @scratch = File.realpath(File.join(dir, "checkout").tap { Dir.mkdir(_1) })
+        @run = File.join(dir, "run").tap { Dir.mkdir(_1, 0o700) }
+        with_env("XDG_RUNTIME_DIR" => @run) { example.run }
+      end
+    end
+
+    it "is skipped by name while no proxy part is among the unit's parts" do
+      allow(Lain::Sandbox::Parts).to receive(:standard) { |root:, **| [Lain::Sandbox::Home.new(root:)] }
+      bash = bash_for(@scratch)
+      skip(bash.unavailable("sandbox")) if bash.unavailable("sandbox")
+
+      expect(bash.unavailable("sandbox_proxied")).to include("no proxy part")
+      expect(bash.unavailable("sandbox")).to be_nil
+    end
+
+    it "is skipped by name when the runtime dir is too long for a socket beneath it" do
+      long = File.join(@run, "d" * 80).tap { FileUtils.mkdir_p(_1) }
+      bash = bash_for(@scratch)
+      skip(bash.unavailable("sandbox")) if bash.unavailable("sandbox")
+
+      with_env("XDG_RUNTIME_DIR" => long) do
+        expect(bash_for(@scratch).unavailable("sandbox_proxied")).to include("too long for a socket")
+      end
+    end
+
+    it "runs true with the forwarder up, and leaves nothing of the unit once closed" do
+      bash = bash_for(@scratch)
+      skip(bash.unavailable("sandbox_proxied")) if bash.unavailable("sandbox_proxied")
+      argv = argvs
+
+      capture = bash.caller_for("sandbox_proxied").call
+      running = units_left.size
+      bash.close
+
+      expect(capture.exit_status).to eq(0)
+      expect(argv.sole).to include("--forward", "--no-unix-sockets")
+      expect([running, units_left]).to eq([1, []])
+    end
+
+    it "runs the plain sandbox row in no call, with no forwarder and no unit started" do
+      bash = bash_for(@scratch)
+      skip(bash.unavailable("sandbox")) if bash.unavailable("sandbox")
+      argv = argvs
+
+      capture = bash.caller_for("sandbox").call
+
+      expect(capture.exit_status).to eq(0)
+      expect(argv.sole).not_to include("--forward")
+      expect(units_left).to eq([])
     end
   end
 

@@ -78,7 +78,7 @@ module Lain
         Dir.mktmpdir("hot-path-workspace") do |scratch|
           git_init(scratch)
           bash = @bash.call(probe: @probe || Corpus.probe, scratch: File.realpath(scratch))
-          %w[none traced reader workspace sandbox].map do |profile|
+          %w[none traced reader workspace sandbox sandbox_proxied].map do |profile|
             reason = bash.unavailable(profile)
             if reason
               skipped("bash_true_#{profile}", reason)
@@ -87,6 +87,8 @@ module Lain
               measure(@reps, name: "bash_true_#{profile}") { call.call }
             end
           end
+        ensure
+          bash&.close
         end
       end
 
@@ -447,7 +449,11 @@ module Lain
           @scratch = scratch
           @root = root || Dir.pwd
           @journal = journal
+          @started = []
         end
+
+        # @return [void]
+        def close = @started.slice!(0..).each(&:stop)
 
         # Every profile runs under the fence, and a missing or stale one exits 127 or 125 at once,
         # which would read as a fast row.
@@ -458,6 +464,7 @@ module Lain
                 when "traced" then ("no strace" unless @probe.supports?(:trace))
                 when "reader", "workspace" then reader_gap
                 when "sandbox" then ("no bwrap" unless @probe.supports?(:bwrap))
+                when "sandbox_proxied" then proxied_gap
                 end
           gap || fence_gap
         end
@@ -466,7 +473,8 @@ module Lain
         # @param snapshots [#call] answers the slot the call primes when its profile can write the root
         # @return [#call] one `true` through the profile
         def caller_for(profile, snapshots: -> { Agent::SnapshotSlot::Null })
-          return boundary_caller if profile == "sandbox"
+          return boundary_caller(proxied: false) if profile == "sandbox"
+          return boundary_caller(proxied: true) if profile == "sandbox_proxied"
 
           sandboxed = Exec::Sandboxed.new(inner: Exec::Local.new, launcher: Confine::Bwrap.new(fence: Confine::Bwrap.fence_binary),
                                           profiles: Exec::Priming::ByProfile.new(profiles(profile), snapshots:),
@@ -490,11 +498,37 @@ module Lain
 
         private
 
-        # The unit's parts and the exec a `--boundary sandbox` chat runs bash through, with no unit started.
-        def boundary_caller
-          unit = Sandbox::Unit.for_chat(root: @scratch, paths: Paths.new, journal: @journal, home: Dir.home)
+        # The plain row runs in no call, where the proxy part adds nothing; the proxied row starts the unit and runs
+        # in a call, so its command has the forwarder and its socket.
+        def boundary_caller(proxied:)
           exec = Sandbox::Exec.new(inner: Exec::Local.new, units: Sandbox::Units.new(chat: -> { unit }))
-          -> { exec.call(command: "true", cwd: @scratch, env: {}, timeout: 10) }
+          run = -> { exec.call(command: "true", cwd: @scratch, env: {}, timeout: 10) }
+          return run unless proxied
+
+          start(unit)
+          call = CallContext.mint(turn: "bench", index: 0, tool_use_id: "bench")
+          -> { CallContext.within(call, &run) }
+        end
+
+        def start(unit)
+          @started << unit
+          unit.start
+        end
+
+        def unit = @unit ||= Sandbox::Unit.for_chat(root: @scratch, paths: Paths.new, journal: @journal, home: Dir.home)
+
+        def proxied_gap
+          ("no bwrap" unless @probe.supports?(:bwrap)) || fence_gap || unproxied || socket_gap
+        end
+
+        def unproxied = ("no proxy part in the sandbox's parts" unless unit.parts.any?(Sandbox::ProxyPart))
+
+        # A call's socket is named beneath the runtime dir, and a path past sun_path cannot be bound.
+        def socket_gap
+          dir = Sandbox::Unit::RuntimeDir
+          return unless unit.runtime_dir.bytesize > dir::SUN_PATH - dir::SOCKET
+
+          "the runtime dir is too long for a socket beneath it"
         end
 
         def reader_gap

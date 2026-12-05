@@ -61,6 +61,7 @@ module Lain
       # A timeout is a result to report, so it unwinds nothing while the parts run.
       def ran(unit, current, &block)
         begin
+          unit.parts.each { _1.arm(current) }
           outcome = reported(&block)
         rescue Exception => e # rubocop:disable Lint/RescueException
           crash = e

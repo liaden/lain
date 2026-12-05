@@ -7,7 +7,7 @@ RSpec.describe Lain::Sandbox::Caches do
   let(:env) { { "HOME" => @home, "TMPDIR" => File.join(@home, "tmp"), "XDG_STATE_HOME" => @state } }
   let(:paths) { Lain::Paths.new(env:) }
   let(:private_dir) { paths.container("sandbox-cache", key: paths.project_hash(checkout)) }
-  let(:call) { Data.define(:checkout).new(checkout: :rw) }
+  let(:call) { Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1").with(checkout: :rw) }
   let(:registry) { "index.crates.io-1949cf8c6b5b557f" }
   let(:made) { [] }
   let(:journal) { RecordingChannel.new }

@@ -21,6 +21,12 @@ module Lain
       # @return [Array<String>] lain-fence flags
       def fence_args(_call) = []
 
+      # Called with the call just before its command is spawned, and {#after} follows it whatever happens, so
+      # what a part makes here is what {#after} ends. Building the argv makes nothing.
+      # @param _call [#checkout]
+      # @return [void]
+      def arm(_call) = nil
+
       # Callers pass journal:, where a part may record what it found.
       # @param _call [#checkout]
       # @return [Array<String>] notes for the tool result, read once the command has ended
