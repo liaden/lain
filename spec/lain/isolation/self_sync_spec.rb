@@ -150,6 +150,39 @@ RSpec.describe Lain::Isolation::SelfSync, :seam do
     end
   end
 
+  describe "a line-ending conversion only the user's global git config sets" do
+    around do |example|
+      Dir.mktmpdir("lain-sync-conversion") do |dir|
+        file = File.join(dir, "gitconfig")
+        File.write(file, "#{IsolatedGitConfig::CONTENT}[core]\n\tautocrlf = #{autocrlf}\n")
+        prior = ENV.fetch("GIT_CONFIG_GLOBAL", nil)
+        ENV["GIT_CONFIG_GLOBAL"] = file
+        begin
+          example.run
+        ensure
+          ENV["GIT_CONFIG_GLOBAL"] = prior
+        end
+      end
+    end
+
+    let(:autocrlf) { "true" }
+
+    it "rebases a worktree cut with the user's line endings, which the rebase must not read as an edit" do
+      commit(tree, "work.txt", "c1\n")
+      commit(@repo, "notes.txt", "tip moved\n")
+
+      expect(synced.outcome).to eq(:synced)
+    end
+
+    it "leaves a setting the repository makes itself as the repository made it" do
+      git(@repo, "config", "core.autocrlf", "input")
+      commit(tree, "work.txt", "c1\n")
+      commit(@repo, "notes.txt", "tip moved\n")
+
+      expect(synced.outcome).to eq(:synced)
+    end
+  end
+
   describe "a worker in a clone lain cut" do
     let(:global_marker) { File.join(@root, "global-hook-ran") }
     let(:clone_backend) { Lain::CLI::IsolationBackend.resolve("worktree", root: @repo) }

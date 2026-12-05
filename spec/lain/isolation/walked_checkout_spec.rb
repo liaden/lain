@@ -218,6 +218,97 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
     end
   end
 
+  describe ".landing and what only the user's global config sets" do
+    let(:pinned) { Lain::Isolation::GitIdentity.new(name: "Landing Pin", email: "pin@example.test") }
+    let(:spawned) { [] }
+    let(:recording) do
+      lambda do |*argv, **options|
+        spawned << argv
+        Lain::Shell::Out.new(*argv, **options)
+      end
+    end
+    let(:landing) { described_class.landing(root, identity: pinned, shell_out_factory: recording) }
+    let(:filter_lines) do
+      "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n" \
+        "\tprocess = git-lfs filter-process\n"
+    end
+
+    def globally(body)
+      file = File.join(@base, "global-gitconfig")
+      File.write(file, "#{IsolatedGitConfig::CONTENT}#{body}")
+      prior = ENV.fetch("GIT_CONFIG_GLOBAL", nil)
+      ENV["GIT_CONFIG_GLOBAL"] = file
+      yield
+    ensure
+      ENV["GIT_CONFIG_GLOBAL"] = prior
+    end
+
+    def pins_of(argv) = argv.each_cons(2).filter_map { |flag, pin| pin if flag == "-c" }
+
+    def failing = landing.run("rev-parse", "--verify", "--quiet", "refs/heads/none")
+
+    def landed_pins
+      landing.run("status")
+      pins_of(spawned.last)
+    end
+
+    it "pins core.eol lf" do
+      expect(globally("[core]\n\teol = lf\n") { landed_pins }).to include("core.eol=lf")
+    end
+
+    it "pins core.eol crlf" do
+      expect(globally("[core]\n\teol = crlf\n") { landed_pins }).to include("core.eol=crlf")
+    end
+
+    %w[yes 1 TRUE on].each do |spelling|
+      it "pins core.autocrlf #{spelling} as git reads it, true" do
+        expect(globally("[core]\n\tautocrlf = #{spelling}\n") { landed_pins }).to include("core.autocrlf=true")
+      end
+    end
+
+    it "pins nothing for core.autocrlf when the repository sets it itself" do
+      SeedRepo.git(root, "config", "core.autocrlf", "input")
+
+      expect(globally("[core]\n\tautocrlf = true\n") { landed_pins }.grep(/core\.autocrlf/)).to eq([])
+    end
+
+    it "pins core.autocrlf input" do
+      expect(globally("[core]\n\tautocrlf = input\n") { landed_pins }).to include("core.autocrlf=input")
+    end
+
+    it "leaves a value git would refuse unpinned, runs on without it and names it when a command fails" do
+      shell = nil
+      pins = globally("[core]\n\tautocrlf = banana\n\teol = sideways\n") do
+        shell = failing
+        [landed_pins, Lain::Shell::Out.ok?(landing.run("status"))]
+      end
+
+      expect([pins.first.grep(/core\.(autocrlf|eol)/), pins.last, shell.stderr])
+        .to match([[], true, include("core.autocrlf=banana").and(include("core.eol=sideways"))])
+    end
+
+    it "says nothing more of a command that succeeds" do
+      expect(globally("[core]\n\tautocrlf = banana\n#{filter_lines}") { landing.run("status") }.stderr).to eq("")
+    end
+
+    it "names a filter driver only the global config sets when a command fails, and what to do" do
+      shell = globally(filter_lines) { failing }
+
+      expect(shell.stderr).to include("filter.lfs").and include("repository's own config")
+        .and include("outside lain")
+    end
+
+    it "says nothing of a driver the repository's own config sets as well" do
+      SeedRepo.git(root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+
+      expect(globally(filter_lines) { failing }.stderr).not_to include("filter.lfs")
+    end
+
+    it "keeps the failure's exit status" do
+      expect(globally(filter_lines) { failing }.exitstatus).to eq(1)
+    end
+  end
+
   describe ".landing inside a clone lain cut" do
     after { Array(@leases).each { _1.release(discard: true) } }
 

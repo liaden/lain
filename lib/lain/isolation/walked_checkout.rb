@@ -19,6 +19,73 @@ module Lain
       SIGNING_OFF = %w[commit.gpgsign=false tag.gpgsign=false].freeze
       private_constant :LANDING_ENV, :SIGNING_OFF
 
+      # The line-ending settings the user's own git config holds, which a landing otherwise cannot read. The tree it
+      # rebases was cut under them, so without them every file reads as edited. Both are built-in settings that run
+      # nothing. A filter driver is not passed on, since it runs a program: a landing leaves it unset, which can stop
+      # a rebase on its own, so a failure says so when a driver is set only in the global config. A key the
+      # repository sets itself is left to it. The global file is read alone, so an `include.path` in it is not
+      # followed and a setting in an included file is missed. The system config is neither read nor pinned.
+      # git normalizes the boolean spellings (yes, 1, on) to true on the read.
+      module UserConversion
+        KEYS = '^(core\.(autocrlf|eol)|filter\..*\.(clean|smudge|process))$'
+        DRIVER = /\Afilter\.(.*)\.(?:clean|smudge|process)\z/m
+        # The only values passed on: git fails every command on one it cannot read.
+        VALID = { "core.autocrlf" => %w[true false input], "core.eol" => %w[lf crlf native] }.freeze
+        # The landing's own env blanks both, so the read puts the caller's back.
+        USER_CONFIG = %w[GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM].freeze
+        DRIVER_NOTE = "a filter driver (%s) is set only in your global git config, which a landing does not read: " \
+                      "if it is what stopped this, set the same filter in the repository's own config, or run the " \
+                      "landing outside lain"
+        Settings = Data.define(:pins, :bad, :drivers)
+        private_constant :KEYS, :DRIVER, :VALID, :USER_CONFIG, :DRIVER_NOTE
+
+        def run(*, **)
+          shell = super
+          note = Shell::Out.ok?(shell) ? "" : failure_note
+          return shell if note.empty?
+
+          Checkout::Done.new(exitstatus: shell.exitstatus, stdout: shell.stdout,
+                             stderr: "#{shell.stderr.chomp}\n#{note}")
+        end
+
+        private
+
+        def failure_note
+          bad = conversion.bad.map do |key, value|
+            "lain ignored #{key}=#{value} from your global git config: git refuses it"
+          end
+          drivers = conversion.drivers
+          bad << (DRIVER_NOTE % drivers.join(", ")) unless drivers.empty?
+          bad.map { "#{_1}\n" }.join
+        end
+
+        def conversion_pins = conversion.pins
+
+        def conversion
+          @conversion ||= begin
+            global = scoped("--global")
+            local = scoped("--local")
+            good, bad = global.slice(*VALID.keys).except(*local.keys).partition do |key, value|
+              VALID.fetch(key).include?(value.downcase)
+            end
+            Settings.new(pins: good.map { |key, value| "#{key}=#{value}" }, bad: bad.to_h,
+                         drivers: driver_names(global) - driver_names(local))
+          end
+        end
+
+        def driver_names(settings) = settings.keys.filter_map { |key| key[DRIVER, 1] }.uniq.map { "filter.#{_1}" }
+
+        def scoped(scope)
+          shell = Checkout.instance_method(:spawned).bind_call(self, "config", scope, "--type=bool-or-str", "-z",
+                                                               "--get-regexp", KEYS,
+                                                               env: USER_CONFIG.to_h { [_1, ENV.fetch(_1, nil)] })
+          return {} unless Shell::Out.ok?(shell)
+
+          shell.stdout.split("\0").to_h { |entry| entry.split("\n", 2).then { |key, value| [key, value || "true"] } }
+        end
+      end
+      private_constant :UserConversion
+
       # @param dir [String]
       # @param shell_out_factory [#call]
       # @return [Checkout] a clone or worktree lain cut keeps the pin it already has; anything else is walked
@@ -72,6 +139,8 @@ module Lain
       # read, and the identity is pinned on the command line with signing off, so a global hook, signing program
       # or merge setting cannot change a landing. The repository's own config and hooks still apply.
       class Landing < WalkedCheckout
+        include UserConversion
+
         # @param dir [String]
         # @param identity [#pins]
         # @param shell_out_factory [#call]
@@ -84,13 +153,15 @@ module Lain
 
         # Asked at each command, so a missing identity stops it before git is spawned.
         def spawned(*, pins: [], **)
-          super(*, pins: [*@identity.pins, *SIGNING_OFF, *pins], **)
+          super(*, pins: [*@identity.pins, *SIGNING_OFF, *conversion_pins, *pins], **)
         end
       end
 
       # {Landing}'s config and identity pins inside a clone lain cut, where {Clone::Guarded} still pins the
       # clone's own git dir and refuses a tampered clone before the identity is asked for.
       class ClonedLanding < Clone::Guarded
+        include UserConversion
+
         # @param dir [String]
         # @param clone [String] the clone lain cut
         # @param identity [#pins]
@@ -103,7 +174,7 @@ module Lain
         private
 
         def spawned(*, pins: [], **)
-          super(*, pins: [*@identity.pins, *SIGNING_OFF, *pins], **)
+          super(*, pins: [*@identity.pins, *SIGNING_OFF, *conversion_pins, *pins], **)
         end
 
         # The clone's config names upstream's hooks by a path no call can write.
@@ -113,6 +184,8 @@ module Lain
       # {Landing}'s config and identity pins inside a worktree lain cut. Hooks run, as they do in a landing, unless
       # the path to them is relative or inside the tree, where a child writes them.
       class LeasedLanding < Worktree::Leased
+        include UserConversion
+
         # @param dir [String]
         # @param registration [Worktree::Registration]
         # @param identity [#pins]
@@ -126,7 +199,7 @@ module Lain
         private
 
         def spawned(*, pins: [], **)
-          super(*, pins: [*@identity.pins, *SIGNING_OFF, *pins], **)
+          super(*, pins: [*@identity.pins, *SIGNING_OFF, *conversion_pins, *pins], **)
         end
 
         # Off while the config is asked, which is why the pin itself is the last value answered.
