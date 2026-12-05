@@ -45,7 +45,7 @@ module Lain
 
         # @return [Hash{String => String}] the homes the host moved, which no default inside would find
         def moved
-          %w[CARGO_HOME RUSTUP_HOME].to_h { |name| [name, value(name)&.then { Toolchains.landed(_1) }] }.compact
+          Toolchains::HOMES.to_h { |name| [name, value(name)&.then { Toolchains.landed(_1) }] }.compact
         end
 
         private

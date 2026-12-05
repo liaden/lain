@@ -15,6 +15,10 @@ module Lain
     class Caches
       include Part
 
+      # What {Environment} must not let a passed name replace, so it reads these rather than a list of its own.
+      PRE_COMMIT_HOME = "PRE_COMMIT_HOME"
+      ENV_NAMES = ["CARGO_HOME", PRE_COMMIT_HOME, "MISE_CACHE_DIR", "TMPDIR"].freeze
+
       # @!attribute [r] most
       #   @return [Integer] the bytes the private caches may hold
       # @!attribute [r] free
@@ -365,7 +369,7 @@ module Lain
         def cargo = @host.cargo
 
         # @return [String] absolute
-        def pre_commit = absolute("PRE_COMMIT_HOME") || File.join(cache, "pre-commit")
+        def pre_commit = absolute(PRE_COMMIT_HOME) || File.join(cache, "pre-commit")
 
         # @return [Array<Place>] those that can be mounted over, none under another
         def to_a
@@ -377,7 +381,7 @@ module Lain
 
         def all
           [place("cargo", cargo, "CARGO_HOME", CARGO),
-           place("pre-commit", pre_commit, "PRE_COMMIT_HOME"),
+           place("pre-commit", pre_commit, PRE_COMMIT_HOME),
            place("mise", absolute("MISE_CACHE_DIR") || File.join(cache, "mise"), "MISE_CACHE_DIR"),
            place("tmp", absolute("TMPDIR") || "/tmp", "TMPDIR")]
         end

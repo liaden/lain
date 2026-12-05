@@ -1775,6 +1775,21 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         build.stop_boundary
       end
 
+      it "hands a bash call the names `env pass:` declares and none the host merely exports" do
+        bwrapped
+        config = Lain::Config.new(epics: Lain::Config::Epics.new(home: :repo), env_pass: %w[SKIP])
+        shown = with_env("SKIP" => "ruby-checks", "ANTHROPIC_API_KEY" => "sk-live") do
+          build, exec = opened_boundary(config:)
+          bash = Lain::Tools::Bash.new(exec:, spill: Lain::Tool::Spill.new(dir: File.join(base, "spill")))
+          command = %(echo "skip=$SKIP"; tr '\\0' '\\n' </proc/self/environ | grep -c ANTHROPIC)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.default.with(cwd: root))
+          dispatch_call("bash", { "command" => command }, toolset: Lain::Toolset.new([bash]), context:)
+            .content.to_s.tap { build.stop_boundary }
+        end
+
+        expect(shown).to include("skip=ruby-checks").and match(/^0$/)
+      end
+
       it "runs bash in a sandbox whose unit starts when the record opens and stops when told" do
         build, exec = opened_boundary
 

@@ -10,6 +10,11 @@ module Lain
     class Toolchains
       include Part
 
+      # The homes the host may have moved, which a command inside would not find at their defaults.
+      HOMES = %w[CARGO_HOME RUSTUP_HOME].freeze
+      # Every name {#env} can set.
+      ENV_NAMES = [*HOMES, "PATH", "RUSTUP_TOOLCHAIN"].freeze
+
       # A toolchain the project names, or a dir the host does, that cannot be bound as it is named.
       class Refused < Error
         # What ends a line in some terminals, beyond the controls.
