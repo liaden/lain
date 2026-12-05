@@ -1471,14 +1471,16 @@ module Lain
           # @param kept [#call] records the lease kept
           # @param listing [#call] the files the child wrote, as text; empty for none
           # @param acquired [#call] records the lease acquired again, for a resume
-          def initialize(worker_env:, reminder:, kept:, listing: -> { "" }, acquired: -> {})
+          # @param units [Sandbox::Units] the sandbox units the directory's commands run in
+          def initialize(worker_env:, reminder:, kept:, listing: -> { "" }, acquired: -> {}, units: Sandbox::Units::NONE)
             @kept = kept
+            @units = units
             @listing = listing
             @acquired = acquired
             super(worker_env:, reminder:)
           end
 
-          def lend(leases) = Lent.new(lent: super, kept: @kept, listing: @listing)
+          def lend(leases) = Lent.new(lent: super, kept: @kept, listing: @listing, units: @units)
 
           # This directory, for a resume of the child that stopped in it. Checked now, as an
           # `extends` is, so a resume whose directory is gone starts no child.
@@ -1501,11 +1503,14 @@ module Lain
           # @param recorded [#call] `kind -> void`, records the lease kept or acquired
           # @param listing [#call] the files the child wrote, as text; empty for none
           # @param refusal [String] why a resume is refused when the directory is gone
+          # @param units [Sandbox::Units] the sandbox units the directory's commands run in
           # @return [Reopened]
-          def self.at(dir, reminder:, cwd: nil, recorded: ->(_kind) {}, listing: -> { "" }, refusal: Kept.refused(dir))
+          def self.at(dir, reminder:, cwd: nil, recorded: ->(_kind) {}, listing: -> { "" }, refusal: Kept.refused(dir),
+                      units: Sandbox::Units::NONE)
             new(confined: lambda do
               Confined.new(worker_env: WorkerEnv.new(cwd: cwd || dir, env: ENV.to_h, checkout: dir), reminder:,
-                           listing:, kept: -> { recorded.call(:kept) }, acquired: -> { recorded.call(:acquired) })
+                           listing:, kept: -> { recorded.call(:kept) }, acquired: -> { recorded.call(:acquired) },
+                           units:)
             rescue SystemCallError
               raise Refused, refusal
             end)
@@ -1524,6 +1529,12 @@ module Lain
         # @return [String] the refusal of a resume in that directory
         def self.refused(dir) = "#{gone(dir)}, so it cannot be resumed"
 
+        # A cancel must not land between a unit starting and being tracked, or its stop would be skipped.
+        SHIELD = lambda do |&block|
+          task = Async::Task.current?
+          task ? task.defer_stop(&block) : block.call
+        end
+
         # What the parent is told beside the handback: the files the child left.
         Written = Data.define(:report, :listing) do
           def summary
@@ -1532,15 +1543,23 @@ module Lain
           end
         end
 
-        # A lent checkout whose every hold ends by recording the lease kept.
-        Lent = Data.define(:lent, :kept, :listing) do
+        # A lent checkout whose every hold ends by recording the lease kept, and runs in a sandbox unit of its own.
+        Lent = Data.define(:lent, :kept, :listing, :units) do
           def lane = lent.lane
 
-          def hold(role, **, &)
-            held = lent.hold(role, **, &)
+          def hold(role, **)
+            held = lent.hold(role, **) do |worker_env, *rest|
+              units.holding(leased(worker_env), worker_env, shield: SHIELD) { |env| yield env, *rest }
+            end
             held.with(report: Written.new(report: held.report, listing:))
           ensure
             kept.call
+          end
+
+          private
+
+          def leased(worker_env)
+            Isolation::Lease.new(worker_env:, origin: Isolation::Lease::Origin.new(path: worker_env.checkout))
           end
         end
 
@@ -1570,13 +1589,15 @@ module Lain
         #   `extends` works
         # @param journal [#<<] where each lease's {Telemetry::IsolationLease}
         #   records land, as a fleet lease's do
-        def initialize(root:, paths:, related:, journal: Channel::Null.instance,
+        # @param units [Sandbox::Units] the sandbox units each lease's commands run in
+        def initialize(root:, paths:, related:, journal: Channel::Null.instance, units: Sandbox::Units::NONE,
                        scratch: Isolation::Scratch.new(root: File.join(Kept.home(paths, root), "scratch"),
                                                        prefix: "research-"))
           @root = File.expand_path(root)
           @paths = paths
           @related = related
           @journal = journal
+          @units = units
           @scratch = scratch
         end
 
@@ -1608,7 +1629,7 @@ module Lain
           record = Recorded.new(journal: @journal, origin: Isolation::Lease::Origin.new(path: dir),
                                 backend: backend.name)
           Reopened.at(dir, cwd:, reminder: format("#{RESUMED} #{PROJECT}", dir: cwd || dir, root: @root),
-                           recorded: record, listing: spike ? -> { "" } : listed(dir))
+                           recorded: record, listing: spike ? -> { "" } : listed(dir), units: @units)
         end
 
         private
@@ -1617,7 +1638,7 @@ module Lain
           record = Recorded.new(journal: @journal, origin: lease.origin, backend: from.class.name)
           record.call(:acquired)
           Confined.new(worker_env: lease.worker_env, reminder: yield(lease.worker_env), listing:,
-                       kept: -> { record.call(:kept) }, acquired: -> { record.call(:acquired) })
+                       kept: -> { record.call(:kept) }, acquired: -> { record.call(:acquired) }, units: @units)
         end
 
         # A scratch directory names what was written in it, as {#scratched} does; a spike's commits say that.

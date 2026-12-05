@@ -1666,6 +1666,24 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         build.stop_boundary
       end
 
+      it "runs a researcher's kept scratch directory in a unit of its own, with the chat's checkout absent" do
+        bwrapped
+        build, exec = opened_boundary
+        bash = Lain::Tools::Bash.new(exec:, spill: Lain::Tool::Spill.new(dir: File.join(base, "spill")))
+        scope = build.send(:research_leases).lease_for(nil).call
+
+        held = scope.lend(Lain::Isolation::Leases.new).hold("researcher", journal:) do |worker_env, *|
+          session = Lain::Session.new(worker_env:, scope:)
+          shown = dispatch_call("bash", { "command" => "pwd; ls #{root}" }, toolset: Lain::Toolset.new([bash]),
+                                                                            context: session)
+          [shown.content.to_s, worker_env.checkout, unit_dirs.size]
+        end.value
+
+        expect(held[0]).to include("--- stdout ---\n#{held[1]}\n").and include("No such file or directory")
+        expect([held[2], unit_dirs.size]).to eq([2, 1])
+        build.stop_boundary
+      end
+
       it "runs an epic issue child's bash in its lease's own unit" do
         bwrapped
         FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)

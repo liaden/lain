@@ -3417,6 +3417,68 @@ RSpec.describe Lain::Tools::Subagent do
         expect(File.directory?(seen.first)).to be(true)
       end
 
+      describe "with sandbox units" do
+        let(:units_key) { Lain::Sandbox::Units::KEY }
+        let(:journal) { RecordingChannel.new }
+        let(:run_dir) { File.join(File.realpath(leases_root), "run") }
+        let(:chat) do
+          sandbox_paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => run_dir })
+          mounts = Lain::Sandbox::Mountinfo.new("31 2 8:2 / / rw - ext4 /dev/disk rw\n")
+          Lain::Sandbox::Unit.for_chat(root: "/srv/app", paths: sandbox_paths, journal:, home: "/home/tester", mounts:)
+        end
+        let(:units) { Lain::Sandbox::Units.new(chat: -> { chat }) }
+        let(:named) { [] }
+        let(:live) { [] }
+        let(:unit_tool) do
+          names = named
+          alive = live
+          sandbox = units
+          Class.new(Lain::Tool) do
+            define_method(:name) { "unit" }
+            define_method(:description) { "Reports the sandbox unit this call runs in." }
+            define_method(:input_schema) { { type: :object, properties: {} } }
+            define_method(:perform) do |_input, invocation|
+              env = session_of(invocation).worker_env.env
+              names << env[Lain::Sandbox::Units::KEY]
+              alive << sandbox.for(env).root
+              Lain::Tool::Result.ok("reported")
+            end
+          end.new
+        end
+
+        before do
+          FileUtils.mkdir_p(run_dir)
+          allow(Lain::Sandbox::Parts).to receive(:standard).and_return([])
+          chat.start
+        end
+
+        def unit_tool_for(kept)
+          build_subagent(provider: mock(tool_response(["c1", "unit", {}]), text_response("done")),
+                         toolset: cwd_only(unit_tool), policy: spawn_policy(only: %i[cwd unit]),
+                         isolation: leases, kept:)
+        end
+
+        def unit_dirs = Dir.glob(File.join(run_dir, "lain", "sandbox", "*")).map { File.basename(_1) }
+
+        it "runs a researcher's scratch directory in a sandbox unit of its own, stopped when it ends" do
+          kept = described_class::Kept.new(root: project, paths:, related: ->(_path) { false }, units:,
+                                           scratch: Lain::Isolation::Scratch.new(root: scratch_root,
+                                                                                 prefix: "research-"))
+
+          expect(unit_tool_for(kept).call({ "prompt" => "go" }, invocation)).to be_ok
+
+          expect(named.size).to eq(1)
+          expect(live.first).to start_with("#{scratch_root}/research-")
+          expect(unit_dirs).to eq([File.basename(chat.runtime_dir)])
+        end
+
+        it "names no unit when the spawner is given none" do
+          unit_tool_for(self.kept).call({ "prompt" => "go" }, invocation)
+
+          expect(named).to eq([nil])
+        end
+      end
+
       def recording_kept
         described_class::Kept.new(root: project, paths:, related: ->(_path) { false }, journal: leasing,
                                   scratch: Lain::Isolation::Scratch.new(root: scratch_root, prefix: "research-"))

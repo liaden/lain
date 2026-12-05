@@ -669,7 +669,8 @@ module Lain
         # since the board is built after this toolset.
         def research_leases
           related = ->(dir) { @switchboard.call.guard_inputs.sensitivity.in_related_tree?(dir) }
-          Lain::Tools::Subagent::Kept.new(root: @root, paths: @in_chat.fetch(:paths), related:, journal: seam.journal)
+          Lain::Tools::Subagent::Kept.new(root: @root, paths: @in_chat.fetch(:paths), related:,
+                                          journal: seam.journal, units: @units)
         end
 
         # The floor plus the three names only the orchestrator holds: one spawner
