@@ -260,4 +260,17 @@ RSpec.describe Lain::Isolation::Clone::Registry, :seam do
 
     expect(SeedRepo.git(@upstream, "rev-parse", anchor).stdout.strip).to eq(entry.head)
   end
+
+  it "refuses to remove a clone holding a ref upstream cannot take, and leaves it whole" do
+    registry.add(path, tip, reason: "held")
+    tree = SeedRepo.git(path, "rev-parse", "HEAD^{tree}").stdout.strip
+    bad = SeedRepo.git(path, "hash-object", "-t", "commit", "--literally", "-w", "--stdin",
+                       input: "tree #{tree}\nauthor n 0 +0000\ncommitter n 0 +0000\n\nbad\n").stdout.strip
+    SeedRepo.git(path, "update-ref", "refs/heads/bad", bad)
+    registry.unlock(path)
+
+    shell = registry.remove(path)
+
+    expect([Lain::Shell::Out.ok?(shell), File.directory?(path), pins.size]).to eq([false, true, 1])
+  end
 end

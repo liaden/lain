@@ -213,6 +213,8 @@ RSpec.describe Lain::CLI::Land, :seam do
 
         expect { land(cwd: clone).queued("refs/heads/bad", id: "chore-3") }
           .to raise_error(Lain::Error, /\A#{bad} could not be fetched from #{Regexp.escape(clone)}: /)
+      ensure
+        git(clone, "update-ref", "-d", "refs/heads/bad")
       end
 
       it "refuses a clone whose git dir holds a planted name, and queues nothing" do

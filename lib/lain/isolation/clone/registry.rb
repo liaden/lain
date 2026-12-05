@@ -128,6 +128,9 @@ module Lain
           return Done.refused("#{path} is locked") if File.exist?(lock_file(path))
           return Done.refused(Tampered.refusal(found(path), path)) if tampered?(path)
 
+          kept = refs_kept(path)
+          return kept unless Shell::Out.ok?(kept)
+
           FileUtils.rm_rf(path)
           FileUtils.rm_f(Guard.record(path))
           Baseline.forget(path)
@@ -168,6 +171,13 @@ module Lain
         def at(path) = Guarded.new(path, clone: path, shell_out_factory: @shell_out_factory)
 
         private
+
+        def refs_kept(path)
+          RefAnchors.new(repo_root: @repo_root, shell_out_factory: @shell_out_factory).keep(path)
+          Done.ok
+        rescue Worktree::Anchorage::Unwritten => e
+          Done.refused("#{path} holds refs that could not be anchored: #{e.message}")
+        end
 
         def dirs = [@root, File.join(@root, Worktree::RETAINED)]
 

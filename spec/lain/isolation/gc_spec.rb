@@ -969,6 +969,18 @@ RSpec.describe Lain::Isolation::Gc, :seam do
         .to eq([:kept, true, "expired, but left on disk: #{head} could not be fetched from #{dir}: nope"])
     end
 
+    it "keeps a crashed clone holding a ref upstream cannot take, and says it would not be removed" do
+      dir = clones.acquire("w1").worker_env.cwd
+      tree = run_git(dir, "rev-parse", "HEAD^{tree}").strip
+      bad = SeedRepo.git(dir, "hash-object", "-t", "commit", "--literally", "-w", "--stdin",
+                         input: "tree #{tree}\nauthor n 0 +0000\ncommitter n 0 +0000\n\nbad\n").stdout.strip
+      run_git(dir, "update-ref", "refs/heads/bad", bad)
+
+      record = record_for(gc, dir)
+
+      expect([record.action, File.directory?(dir), record.reason]).to match([:kept, true, /would not remove it/])
+    end
+
     it "keeps the live pin of a lease under another root of the same repository" do
       other = Lain::Isolation::Clone.new(repo_root: @repo_root, root: "#{@root}-other", base: branch("main"))
       live = other.acquire("w1")

@@ -222,5 +222,81 @@ RSpec.describe Lain::Isolation::Clone, :seam do
       expect([backend.retained?(path), File.read(File.join(path, "new.txt"))]).to eq([true, "written\n"])
       expect([locked, pins.size]).to match([[/\Alain-retained since=/], 1])
     end
+
+    describe "refs that exist only in the clone" do
+      def held_upstream?(commit)
+        in_upstream?(commit) &&
+          !git(@upstream, "for-each-ref", "--contains", commit, "--format=%(refname)", "refs/lain/").empty?
+      end
+
+      def release_after
+        lease = backend.acquire("worker-1")
+        path = lease.worker_env.cwd
+        yield path
+        lease.release
+        path
+      end
+
+      it "keeps a stash's commit reachable in upstream after the clone is removed" do
+        stash = nil
+        path = release_after do |dir|
+          File.write(File.join(dir, "README"), "stashed\n")
+          git(dir, *identity, "stash", "push", "-q")
+          stash = git(dir, "rev-parse", "refs/stash")
+        end
+
+        expect([File.exist?(path), held_upstream?(stash)]).to eq([false, true])
+      end
+
+      it "keeps another branch's commit reachable in upstream" do
+        commit = nil
+        path = release_after do |dir|
+          commit = commit_in(dir)
+          git(dir, "branch", "topic")
+          git(dir, "reset", "-q", "--hard", base.tip)
+        end
+
+        expect([File.exist?(path), held_upstream?(commit)]).to eq([false, true])
+      end
+
+      it "keeps a tagged commit reachable in upstream" do
+        commit = nil
+        release_after do |dir|
+          commit = commit_in(dir)
+          git(dir, "tag", "mark")
+          git(dir, "reset", "-q", "--hard", base.tip)
+        end
+
+        expect(held_upstream?(commit)).to be(true)
+      end
+
+      it "keeps a commit that a reset moved HEAD away from reachable in upstream" do
+        commit = nil
+        release_after do |dir|
+          commit = commit_in(dir)
+          git(dir, "reset", "-q", "--hard", base.tip)
+        end
+
+        expect(held_upstream?(commit)).to be(true)
+      end
+    end
+
+    describe "a ref the clone holds that upstream cannot take" do
+      def plant_unfetchable_ref(dir)
+        tree = git(dir, "rev-parse", "HEAD^{tree}")
+        bad = SeedRepo.git(dir, "hash-object", "-t", "commit", "--literally", "-w", "--stdin",
+                           input: "tree #{tree}\nauthor n 0 +0000\ncommitter n 0 +0000\n\nbad\n").stdout.strip
+        git(dir, "update-ref", "refs/heads/bad", bad)
+      end
+
+      it "refuses the release and keeps the clone, rather than removing what could not be anchored" do
+        lease = backend.acquire("worker-1")
+        path = lease.worker_env.cwd
+        plant_unfetchable_ref(path)
+
+        expect { lease.release }.to raise_error(Lain::Isolation::Worktree::Refused)
+        expect([File.directory?(path), git(path, "rev-parse", "refs/heads/bad").empty?]).to eq([true, false])
+      end
+    end
   end
 end
