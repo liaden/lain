@@ -45,8 +45,7 @@ module Lain
         return false unless File.directory?(path)
 
         tree = at(path)
-        shell = tree.run(*Changes::STATUS, "--untracked-files=all")
-        !Shell::Out.ok?(shell) || Changes.any?(path, shell.stdout, tree) || submodule_work?(tree, path)
+        Changes.pending?(path, tree) || submodule_work?(tree, path)
       rescue StandardError
         true
       end

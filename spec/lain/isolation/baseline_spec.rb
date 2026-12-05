@@ -16,9 +16,9 @@ RSpec.describe Lain::Isolation::Baseline do
   let(:asked) { [] }
 
   # The stat git records for a file it wrote, as `ls-files --debug` prints it.
-  def recorded(name, stat = File.lstat(File.join(@path, name)))
+  def recorded(name, stat = File.lstat(File.join(@path, name)), flags: "0")
     times = "  ctime: #{stat.ctime.to_i}:#{stat.ctime.nsec}\n  mtime: #{stat.mtime.to_i}:#{stat.mtime.nsec}\n"
-    "#{name}\0#{times}  dev: #{stat.dev}\tino: #{stat.ino}\n  uid: 0\tgid: 0\n  size: #{stat.size}\tflags: 0\n"
+    "#{name}\0#{times}  dev: #{stat.dev}\tino: #{stat.ino}\n  uid: 0\tgid: 0\n  size: #{stat.size}\tflags: #{flags}\n"
   end
 
   # A lease's checkout, scripted: the subject is what is recorded, not git.
@@ -79,6 +79,14 @@ RSpec.describe Lain::Isolation::Baseline do
     described_class.retake(@path, tree(rebased: "f\0", written: stale), from: "x")
 
     expect(entries).to eq([])
+  end
+
+  { "skip-worktree" => "40000000", "assume-valid" => "8000" }.each do |what, flags|
+    it "takes in no path whose entry is flagged #{what}, which a rebase does not write" do
+      described_class.retake(@path, tree(rebased: "f\0", written: recorded("f", flags:)), from: "x")
+
+      expect(entries).to eq([])
+    end
   end
 
   it "takes in a path git zeroed the recorded size of, when the rest of its stat stands" do

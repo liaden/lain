@@ -52,7 +52,7 @@ module Lain
       # an entry it could not trust by its stat alone. Each record is read through its last line, so the next name
       # starts where it ended and never carries its tail.
       STAT = Regexp.new('([^\0]+)\0  ctime: (\d+):(\d+)\n  mtime: (\d+):(\d+)\n  dev: \d+\tino: (\d+)\n[^\n]*\n  ' \
-                        'size: (\d+)\tflags: \h+\n', Regexp::NOENCODING)
+                        'size: (\d+)\tflags: (\h+)\n', Regexp::NOENCODING)
       private_constant :STAT
 
       def self.written(path, tree, names)
@@ -60,10 +60,22 @@ module Lain
 
         shell = tree.run("ls-files", "--debug", "-z", "--", *names.map { ":(literal)".b + _1 })
         recorded = Shell::Out.ok?(shell) ? shell.stdout.b.scan(STAT) : []
-        recorded.select { |name, *stat| unwritten?(File.join(path.b, name), stat.map(&:to_i)) }.map(&:first)
+        recorded.select { |name, *stat| unwritten?(File.join(path.b, name), *stat) }.map(&:first)
       end
 
-      def self.unwritten?(file, (ctime, ctime_ns, mtime, mtime_ns, ino, size))
+      # An entry flagged skip-worktree or assume-valid was not written by the rebase, whatever stat is on it.
+      SKIP_WORKTREE = 0x4000_0000
+      ASSUME_VALID = 0x8000
+      UNTRUSTED_FLAGS = SKIP_WORKTREE | ASSUME_VALID
+      private_constant :SKIP_WORKTREE, :ASSUME_VALID, :UNTRUSTED_FLAGS
+
+      def self.unwritten?(file, *stat, flags)
+        return false unless flags.to_i(16).nobits?(UNTRUSTED_FLAGS)
+
+        stands?(file, stat.map(&:to_i))
+      end
+
+      def self.stands?(file, (ctime, ctime_ns, mtime, mtime_ns, ino, size))
         now = File.lstat(file)
         stands = [now.ctime.to_i, now.ctime.nsec, now.mtime.to_i, now.mtime.nsec, now.ino]
         stands == [ctime, ctime_ns, mtime, mtime_ns, ino] && (size.zero? || size == now.size % (2**32))
@@ -90,7 +102,7 @@ module Lain
       rescue SystemCallError
         nil
       end
-      private_class_method :driven, :write, :written, :unwritten?
+      private_class_method :driven, :write, :written, :unwritten?, :stands?
 
       # @param path [String] a lease's checkout
       # @return [Baseline] what was recorded for it, which is nothing when no record can be read
