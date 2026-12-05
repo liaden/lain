@@ -68,7 +68,7 @@ module Lain
 
       # The providers `--provider` selects between. The unknown-name guard names
       # this set, matching Capability::Policy.for's voice.
-      PROVIDERS = %w[anthropic ollama ollama-cloud].freeze
+      PROVIDERS = ["anthropic", *OllamaTier::NAMES, LlamaServerTier::NAME].freeze
 
       # The SUMMARIZER tier for a run whose chat names no provider. Otherwise an
       # unflagged summarizer follows the chat's own provider; an eager summary
@@ -180,7 +180,7 @@ module Lain
       #   command declares, so a header names it as that rather than as typed
       # @option options [String] :provider name of the chat tier's provider
       # @option options [String] :model model id for the chat tier
-      # @option options [String] :api_base base URL override, ollama only
+      # @option options [String] :api_base base URL override, for the ollama and llama-server arms
       # @option options [Integer] :max_tokens ceiling on a chat completion; unset takes the model's own
       # @option options [Float] :temperature sampler temperature, 0 for determinism
       # @option options [Integer] :seed sampler seed, paired with temperature 0
@@ -220,7 +220,7 @@ module Lain
         # says, so `lain up` cannot open a pane that dies at the first
         # compaction. It also evaluates {#api_base} on the way in, so that flag
         # stays validated for EVERY provider.
-        [profile.provider, summarizer_name].each { |name| ollama_tier(name) }
+        [profile.provider, summarizer_name].each { |name| tier_for(name) }
         # `--num-ctx`'s SHAPE only: the trained-maximum half needs a probe, and
         # a constructor that probes is one {ChatLaunch#preflight} cannot run.
         # Still AFTER {#api_base}, unchanged: a base URL the probe will talk to
@@ -295,6 +295,8 @@ module Lain
         case name
         when *OllamaTier::NAMES
           ollama_tier(name).provider(channel:, queue:, journal:, spool:, http_middleware: egress)
+        when LlamaServerTier::NAME
+          llama_server_tier(name).provider(channel:, queue:, journal:, spool:, http_middleware: egress)
         else
           anthropic_provider(spool, channel, journal, egress, queue:, flag: OllamaTier.flag_for(chat: chat_name?(name)))
         end
@@ -457,7 +459,7 @@ module Lain
       # @return [Hash{String=>Object}] frozen; empty unless the runner is shared
       def arm_tier_options(model, arm: nil)
         name = arm || provider_name
-        tier_options(provider: name, model:, api_base: ollama_base(name))
+        tier_options(provider: name, model:, api_base: claimed_base(name))
       end
 
       # `--model` defaults to the SELECTED provider's own default (resolved here,
@@ -886,11 +888,15 @@ module Lain
 
       # WHOSE arm a tier is -- which decides the flag a refusal names -- and,
       # separately, whether `--api-base` is this tier's to use. NOT the same
-      # question: {OllamaTier.claims_base?} carries the case that proves it. The
+      # question: {BaseClaim.claims?} carries the case that proves it. The
       # base is filtered HERE, so the tier is never handed one it will drop.
-      def ollama_tier(name) = OllamaTier.new(name:, chat: chat_name?(name), api_base: ollama_base(name))
+      def ollama_tier(name) = OllamaTier.new(name:, chat: chat_name?(name), api_base: claimed_base(name))
 
-      def ollama_base(name) = OllamaTier.claims_base?(name, run_profile.provider) ? api_base : nil
+      def llama_server_tier(name) = LlamaServerTier.new(api_base: claimed_base(name))
+
+      def tier_for(name) = name == LlamaServerTier::NAME ? llama_server_tier(name) : ollama_tier(name)
+
+      def claimed_base(name) = BaseClaim.claims?(name, run_profile.provider) ? api_base : nil
 
       def max_cost
         cost = @options[:max_cost]
@@ -914,6 +920,7 @@ module Lain
       # collaborators.
       def default_model(name)
         return OllamaTier.default_model(name) if OllamaTier::NAMES.include?(name)
+        return LlamaServerTier.default_model if name == LlamaServerTier::NAME
 
         Provider::Anthropic::DEFAULT_MODEL
       end
@@ -1086,7 +1093,7 @@ module Lain
       def ollama_chat? = OllamaTier::NAMES.include?(run_profile.provider)
 
       # The chat's own endpoint is `--provider` at `--api-base`, since
-      # {OllamaTier.claims_base?} always gives the chat's arm the base. Ordered
+      # {BaseClaim.claims?} always gives the chat's arm the base. Ordered
       # so {#model} is read last: it refuses an option hash naming no provider.
       def shares_chat_runner?(provider, model, base)
         ollama_chat? && provider == run_profile.provider &&

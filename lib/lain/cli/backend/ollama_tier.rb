@@ -6,7 +6,7 @@ module Lain
   module CLI
     class Backend
       # An `--api-base` that WOULD work and must not be used. Separate from
-      # {InvalidEndpoint}, which refuses a URL nothing could send a request to;
+      # `InvalidEndpoint`, which refuses a URL nothing could send a request to;
       # this refuses a URL something could send a SUBSCRIPTION KEY to in the
       # clear. {Endpoint} validates shape and knows nothing about which arm is
       # asking, so the refusal lives beside the object that does know.
@@ -70,7 +70,7 @@ module Lain
       # sent somewhere the operator did not choose for it is an exfiltrated key,
       # and plaintext is only the loudest way to arrive there.
       #
-      # {.claims_base?} owns which arm it belongs to. Backend applies that rule
+      # {BaseClaim.claims?} owns which arm it belongs to. Backend applies that rule
       # and passes only the base that survives it, so this class never holds one
       # it will not use.
       class OllamaTier
@@ -88,38 +88,6 @@ module Lain
         SUMMARIZER_FLAG = "--summarizer-provider"
 
         class << self
-          # WHICH tier `--api-base` belongs to, and the rule is NOT "the tier
-          # whose name is the chat's". That answer was too broad, because
-          # {Backend::DEFAULT_SUMMARIZER_PROVIDER} is "ollama": under it,
-          # `--provider anthropic --api-base http://my-ollama:11434` stopped
-          # reaching the summarizer that flag was obviously for and the
-          # summarizer quietly ran against loopback -- a silent wrong host, on
-          # the LOCAL path this arm promised not to touch.
-          #
-          # The rule is: the base reaches an ollama tier when that tier is the
-          # ONLY ollama-shaped arm the operator could have meant. So either the
-          # tier IS what `--provider` names, or `--provider` names nothing
-          # ollama-shaped at all and the summarizer is the only candidate left.
-          # Five cases, all pinned in the specs:
-          #
-          #   chat            summarizer        reaches it?
-          #   ollama          ollama (default)  yes -- one arm, and it is the chat's
-          #   anthropic       ollama (default)  yes -- the only ollama arm there is
-          #   nil / ""        ollama (default)  yes -- same, for a hand-built Backend
-          #   ollama          ollama-cloud      no  -- the chat's, and it has it
-          #   ollama-cloud    ollama (default)  no  -- likewise; the base is the cloud arm's
-          #
-          # The two "no" rows lose nothing: in both, `--provider` names an
-          # ollama arm and that arm receives the base. This is a rule about
-          # WHOSE the base is, not a refusal.
-          #
-          # @param name [String] the tier's own provider name
-          # @param chat_provider [String, nil] whatever `--provider` said
-          # @return [Boolean]
-          def claims_base?(name, chat_provider)
-            name == chat_provider || !NAMES.include?(chat_provider)
-          end
-
           # Shared with {Backend#anthropic_provider}: one definition, so the two
           # arms cannot come to disagree about what a tier's own flag is called.
           def flag_for(chat:) = chat ? CHAT_FLAG : SUMMARIZER_FLAG
@@ -146,9 +114,9 @@ module Lain
         # @param chat [Boolean] whether this is the CHAT's own arm (`--provider`)
         #   rather than the summarizer tier's (`--summarizer-provider`). It
         #   decides ONE thing: which flag a refusal names. It does NOT decide
-        #   `--api-base` -- {.claims_base?} records what that cost.
+        #   `--api-base` -- {BaseClaim.claims?} records what that cost.
         # @param api_base [String, nil] the base that applies to THIS arm,
-        #   already decided by {.claims_base?}. Taken as given and never
+        #   already decided by {BaseClaim.claims?}. Taken as given and never
         #   discarded: a keyword a constructor accepts and then ignores is how
         #   the caller's mistake becomes invisible at the one site that could
         #   have caught it, so the filtering happens before the call, not here.

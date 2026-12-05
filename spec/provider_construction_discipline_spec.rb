@@ -93,7 +93,7 @@ require "pathname"
 # parser in the way, and it follows `bin/spec-census`, which carries five
 # cooperating modules for the same reason.
 module ProviderConstruction
-  ENDPOINT_PROVIDERS = %w[Anthropic Ollama].freeze
+  ENDPOINT_PROVIDERS = %w[Anthropic Ollama LlamaServer].freeze
 
   # The decorator that records a round trip. Constructing THIS is the fix, never
   # the defect -- so it needs no approval, only its own rule below.
@@ -396,6 +396,11 @@ module ProviderConstructionDiscipline
         "attached to either. It moved OUT of cli/backend.rb rather than being added beside it: " \
         "two files allowed to build the same provider is the drift this list exists to refuse."
     }.freeze,
+    "lain/cli/backend/llama_server_tier.rb" => {
+      "Provider::LlamaServer" =>
+        "--provider llama-server. The tier is where the name becomes a provider, so it is also where " \
+        "the run's journal is attached; no other file may build one."
+    }.freeze,
     "lain/oracle/secret_read.rb" => {
       "Provider::Ollama" =>
         "the secret-read judge is a LOCAL model, or a model reached only through a verified lain " \
@@ -610,7 +615,8 @@ RSpec.describe "provider construction discipline" do
                  "the fix is a collaborator that owns provider construction, not one more line " \
                  "here. Raise these ceilings only alongside that argument."
 
-      expect(approved.keys.size).to(be <= 3, escalate)
+      # 4th file: llama-server's tier, a third endpoint provider with its own tier object, as ollama's has.
+      expect(approved.keys.size).to(be <= 4, escalate)
       expect(approved.values.sum(&:size)).to(be <= 6, escalate)
     end
 
@@ -684,6 +690,7 @@ RSpec.describe "provider construction discipline" do
       expect(live).to include(
         %w[lain/cli/backend.rb Provider::Anthropic],
         %w[lain/cli/backend/ollama_tier.rb Provider::Ollama],
+        %w[lain/cli/backend/llama_server_tier.rb Provider::LlamaServer],
         %w[lain/oracle/secret_read.rb Provider::Ollama],
         %w[lain/oracle/secret_read.rb Provider::Anthropic]
       )
@@ -695,6 +702,8 @@ RSpec.describe "provider construction discipline" do
       # to refuse. They collapse to one APPROVED entry (the list normalizes a
       # class to one constant); they must not collapse to one SITE.
       expect(live.count(%w[lain/cli/backend/ollama_tier.rb Provider::Ollama])).to eq(2)
+      expect(live.select { |_, constant| constant == "Provider::LlamaServer" })
+        .to eq([%w[lain/cli/backend/llama_server_tier.rb Provider::LlamaServer]])
     end
   end
 

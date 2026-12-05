@@ -73,7 +73,7 @@ RSpec.describe Lain::CLI::Backend do
     it "refuses --provider bedrock, naming the providers that are supported" do
       expect { backend_for(provider: "bedrock").provider }
         .to raise_error(Lain::CLI::UnknownProvider,
-                        /unknown provider "bedrock", expected one of.*anthropic.*ollama.*ollama-cloud/m)
+                        /unknown provider "bedrock", expected one of.*anthropic.*ollama.*ollama-cloud.*llama-server/m)
     end
 
     it "does not offer bedrock among the providers --provider selects between" do
@@ -184,6 +184,26 @@ RSpec.describe Lain::CLI::Backend do
   describe "#startup_notices for --api-base" do
     let(:base) { "http://h:11434" }
 
+    it "says nothing for a llama-server chat, where the base is used" do
+      expect(backend_for(provider: "llama-server", api_base: base).startup_notices.join).not_to include("--api-base")
+    end
+
+    it "says nothing for a llama-server chat beside an ollama summarizer, which keeps its default" do
+      notices = backend_for(provider: "llama-server", api_base: base, summarizer_provider: "ollama").startup_notices
+      expect(notices.join).not_to include("--api-base")
+    end
+
+    it "says the base reaches only the llama-server summarizer when the chat is anthropic" do
+      notices = backend_for(provider: "anthropic", api_base: base, summarizer_provider: "llama-server")
+                .startup_notices
+      expect(notices.join).to include("--api-base reaches the llama-server summarizer only, not the anthropic chat")
+    end
+
+    it "says the base reaches nothing, without naming ollama, when no summarizer runs locally" do
+      expect(backend_for(provider: "anthropic", api_base: base).startup_notices.join)
+        .to include("no summarizer runs locally")
+    end
+
     it "says the base reaches only the ollama summarizer when the chat is anthropic" do
       notices = backend_for(provider: "anthropic", api_base: base, summarizer_provider: "ollama").startup_notices
       expect(notices.join).to include("--api-base reaches the ollama summarizer only, not the anthropic chat")
@@ -205,6 +225,75 @@ RSpec.describe Lain::CLI::Backend do
 
     it "says nothing when no base was given" do
       expect(backend_for(provider: "anthropic").startup_notices).to eq([])
+    end
+  end
+
+  describe "the llama-server arm" do
+    def endpoint_of(provider) = provider.admission_endpoint
+
+    it "is a name --provider and --summarizer-provider accept" do
+      expect(Lain::CLI::Backend::PROVIDERS).to eq(%w[anthropic ollama ollama-cloud llama-server])
+    end
+
+    it "builds a Provider::LlamaServer dialling the loopback port" do
+      provider = backend_for(provider: "llama-server", model: "qwen3.8:27b").provider
+
+      expect(provider).to be_a(Lain::Provider::LlamaServer)
+      expect(endpoint_of(provider)).to eq("http://127.0.0.1:8099")
+    end
+
+    it "forwards the chat's journal and the egress guard" do
+      provider = backend_for(provider: "llama-server").provider
+
+      expect(provider.send(:wait_journal)).to be_a(Lain::CLI::Backend::Summarizer::RunJournal)
+      expect(provider.instance_variable_get(:@config).http_middleware.map(&:first))
+        .to include(Lain::Provider::HTTP::EgressGuard)
+    end
+
+    it "forwards the chat's spool" do
+      spool = Lain::Provider::Spool::Null.new
+      provider = backend_for(provider: "llama-server").provider(spool:)
+
+      expect(provider.instance_variable_get(:@retries).instance_variable_get(:@spool)).to equal(spool)
+    end
+
+    it "defaults the model to the server's own" do
+      expect(backend_for(provider: "llama-server").model).to eq("qwen3.8:27b")
+    end
+
+    it "keeps an explicit --model" do
+      expect(backend_for(provider: "llama-server", model: "other:1b").model).to eq("other:1b")
+    end
+
+    it "gives a custom base to its own arm and the ollama summarizer its default" do
+      backend = backend_for(provider: "llama-server", api_base: "http://127.0.0.1:9000",
+                            summarizer_provider: "ollama")
+
+      expect(endpoint_of(backend.provider)).to eq("http://127.0.0.1:9000")
+      expect(endpoint_of(backend.summarizer_provider)).to eq("http://localhost:11434")
+    end
+
+    it "gives an ollama chat its base and the llama-server summarizer its default" do
+      backend = backend_for(provider: "ollama", api_base: "http://box:11434", summarizer_provider: "llama-server")
+
+      expect(endpoint_of(backend.provider)).to eq("http://box:11434")
+      expect(endpoint_of(backend.summarizer_provider)).to eq("http://127.0.0.1:8099")
+    end
+
+    it "lets an unflagged summarizer follow a llama-server chat" do
+      backend = backend_for(provider: "llama-server")
+
+      expect(endpoint_of(backend.summarizer_provider)).to eq("http://127.0.0.1:8099")
+    end
+
+    it "refuses a base with no scheme at construction, naming --api-base" do
+      expect { backend_for(provider: "llama-server", api_base: "localhost:8099") }
+        .to raise_error(Lain::CLI::Backend::InvalidEndpoint, /--api-base/)
+    end
+
+    it "lists all four providers for a near-miss name" do
+      expect { backend_for(provider: "llama-srv").provider }
+        .to raise_error(Lain::CLI::UnknownProvider, /anthropic.*ollama.*ollama-cloud.*llama-server/m)
     end
   end
 

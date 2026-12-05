@@ -53,7 +53,7 @@ const ORPHAN_POLL: Duration = Duration::from_secs(1);
 const MAX_ANCESTORS: usize = 64;
 
 /// `CLI::Backend::PROVIDERS`: a headless chat refuses any other only in a log nobody reads.
-const PROVIDERS: [&str; 3] = ["anthropic", "ollama", "ollama-cloud"];
+const PROVIDERS: [&str; 4] = ["anthropic", "ollama", "ollama-cloud", "llama-server"];
 
 /// `CLI::EnvDefaults::READ`, provider first, in [`RunProfile`]'s field order.
 const PROFILE_NAMES: [&str; 5] = [

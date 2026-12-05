@@ -67,15 +67,17 @@ module Lain
           "--effort #{profile.effort} is ignored by #{who} and is not sent"
         end
 
-        # Only a non-ollama chat can strand the flag, so the ollama arm never
-        # reaches this.
+        # Only a chat that owns no base can strand the flag; whether the
+        # summarizer receives it is {BaseClaim.claims?}'s answer, so this
+        # cannot disagree with what the tiers were handed.
         def stranded_base
           return unless profile.api_base
+          return if BaseClaim::ARMS.include?(provider)
 
-          if compacting && OllamaTier::NAMES.include?(summarizer)
+          if compacting && BaseClaim::ARMS.include?(summarizer) && BaseClaim.claims?(summarizer, provider)
             "--api-base reaches the #{summarizer} summarizer only, not the #{provider} chat"
           else
-            "--api-base reaches nothing: the #{provider} chat does not use it and no summarizer runs on ollama"
+            "--api-base reaches nothing: the #{provider} chat does not use it and no summarizer runs locally"
           end
         end
       end

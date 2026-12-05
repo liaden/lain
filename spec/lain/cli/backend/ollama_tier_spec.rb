@@ -287,36 +287,6 @@ RSpec.describe Lain::CLI::Backend::OllamaTier do
   # BLOCKER 1. There is one --api-base flag and two tiers that can be ollama;
   # handing the chat's base to a tier built for the summarizer's name sent
   # OLLAMA_API_KEY, as a bearer token, to a host the other arm's flag chose.
-  # WHOSE --api-base it is. The rule lives here as a pure function of two
-  # names; Backend applies it and passes only the base that survives, so the
-  # tier is never handed one it would drop. The first version of the rule --
-  # "the tier whose name is the chat's" -- is the one this table exists to stop
-  # coming back: it reads as obviously right and silently moved every LOCAL
-  # summarizer beside an anthropic chat off the host --api-base named.
-  describe ".claims_base?" do
-    [
-      ["ollama", "ollama", true, "one ollama arm, and it is the chat's"],
-      ["ollama", "anthropic", true, "the only ollama arm there is"],
-      ["ollama", nil, true, "no chat provider named at all"],
-      ["ollama", "", true, "an empty chat provider is not ollama-shaped either"],
-      ["ollama-cloud", "ollama-cloud", true, "the cloud arm IS the chat's"],
-      ["ollama-cloud", "ollama", false, "--provider named the other ollama arm, and it has the base"],
-      ["ollama", "ollama-cloud", false, "likewise, the other way round"]
-    ].each do |name, chat_provider, expected, why|
-      it "is #{expected} for #{name.inspect} beside --provider #{chat_provider.inspect} (#{why})" do
-        expect(described_class.claims_base?(name, chat_provider)).to be(expected)
-      end
-    end
-
-    # The property behind the table, and the one that makes the rule safe: the
-    # base is never NOBODY's. Whenever a tier is denied it, --provider names an
-    # ollama arm -- which is the arm that claims it.
-    it "always leaves the base claimed by some ollama arm when it denies one" do
-      denied = [%w[ollama-cloud ollama], %w[ollama ollama-cloud]]
-      expect(denied.map { |_, chat| described_class.claims_base?(chat, chat) }).to all(be(true))
-    end
-  end
-
   # SHOULD-FIX. A constructor that accepts a keyword and silently drops it is
   # how the caller's mistake becomes invisible at the one site that could have
   # caught it -- and it is how the regression above stayed hidden. Fixed by
