@@ -380,10 +380,10 @@ RSpec.describe Lain::Approval::Escalation do
         expect(parked_notes(noting)).to eq([note])
       end
 
-      it "reaches the awaiting_human record" do
+      it "reaches the park record" do
         parked_notes(noting)
 
-        expect(Lain::Journal.records(journal_io.string.lines, type: "awaiting_human").sole["notes"]).to eq([note])
+        expect(Lain::Journal.records(journal_io.string.lines, type: "park").sole["notes"]).to eq([note])
       end
 
       it "gathers the notes of every abstaining rung, in order" do
@@ -398,7 +398,7 @@ RSpec.describe Lain::Approval::Escalation do
 
       it "leaves a park with no note carrying none, and journals no notes key" do
         expect(parked_notes(EscalationSpecSupport::Silent.new)).to eq([])
-        expect(Lain::Journal.records(journal_io.string.lines, type: "awaiting_human").sole).not_to have_key("notes")
+        expect(Lain::Journal.records(journal_io.string.lines, type: "park").sole).not_to have_key("notes")
       end
 
       it "never reaches the model's refusal text" do
@@ -429,17 +429,17 @@ RSpec.describe Lain::Approval::Escalation do
     # The surfaces rung's ruling and the queue's decision are two records of one
     # call, and the call's id is what joins them: a person's allow honoured over
     # a fault is read off the pair.
-    it "joins the queue's decision to the ladder's ruling by the call's id" do
+    it "joins the queue's park to the ladder's ruling by the call's id" do
       Sync do |task|
         parked = task.async { over(EscalationSpecSupport::Silent.new).call(effect, nil) }
         task.with_timeout(1) { queue.dequeue }.approve(surface: "tty")
         parked.wait
       end
 
-      decision = Lain::Journal.records(journal_io.string.lines, type: "approval_decision").first
+      park = Lain::Journal.records(journal_io.string.lines, type: "park").first
       surfaced = rulings.find { |record| record["rung"] == described_class::Surfaces::NAME }
-      expect(decision.fetch("tool_use_id")).to eq("tu_1")
-      expect(surfaced.fetch("tool_use_id")).to eq(decision.fetch("tool_use_id"))
+      expect(park.dig("subject", "tool_use_id")).to eq("tu_1")
+      expect(surfaced.fetch("tool_use_id")).to eq(park.dig("subject", "tool_use_id"))
     end
   end
 

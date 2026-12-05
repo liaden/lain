@@ -98,7 +98,7 @@ RSpec.describe "bash gated by the sandbox decision", :seam do
   it "runs an in-checkout build with no judge request, from the prefetch or the gate, and no park" do
     ask
 
-    expect([ran.size, judge_requests.size, journal_records(journal_io, "awaiting_human").size]).to eq([1, 0, 0])
+    expect([ran.size, judge_requests.size, journal_records(journal_io, "park").size]).to eq([1, 0, 0])
     expect(rulings.last).to include("rung" => "sandbox", "verdict" => "allow")
   end
 

@@ -49,7 +49,7 @@ module ApprovalSpecSupport
     def open = @open.resolve(true)
 
     def record(entry)
-      @open.await if entry.is_a?(Lain::Approval::Parked::Queue::Pending)
+      @open.await if entry.is_a?(Lain::Telemetry::Answer)
       @journal.record(entry)
     end
   end
@@ -69,17 +69,19 @@ RSpec.describe Lain::Approval::Parked::Queue do
   end
 
   def decision_records
-    journal_records(journal_io, "approval_decision")
+    journal_records(journal_io, "answer")
   end
 
   def pending_records
-    journal_records(journal_io, "awaiting_human")
+    journal_records(journal_io, "park")
   end
+
+  def subjects = pending_records.map { _1.fetch("subject") }
 
   # The approval records in the order they were written, so "announced before
   # decided" is read off the journal itself rather than inferred.
   def approval_types
-    approval = %w[awaiting_human approval_decision]
+    approval = %w[park answer]
     Lain::Journal.records(journal_io.string.lines)
                  .map { |record| record["type"] }
                  .select { |type| approval.include?(type) }
@@ -403,9 +405,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
 
       expect(decision_records).to contain_exactly(
-        a_hash_including("type" => "approval_decision", "requester" => "the-agent",
-                         "tool" => "dangerous", "surface" => "tty", "verdict" => "approve",
-                         "latency" => 2.5, "timed_out" => false)
+        a_hash_including("type" => "answer", "surface" => "tty", "verdict" => "approve", "latency" => 2.5)
       )
     end
 
@@ -464,7 +464,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         expect(run.wait).to be(false)
       end
 
-      expect(decision_records).to contain_exactly(a_hash_including("verdict" => "deny", "timed_out" => false))
+      expect(decision_records).to contain_exactly(a_hash_including("verdict" => "deny"))
       expect(decision_records.first).not_to have_key("reason")
     end
 
@@ -504,18 +504,18 @@ RSpec.describe Lain::Approval::Parked::Queue do
         expect(decision_records.sole).to include("verdict" => "approve", "scope" => "once", "note" => "just this time")
       end
 
-      it "adds no key to the record of a human's plain yes" do
+      it "names the project scope in the record of a human's plain yes" do
         pending = decided
 
         expect([pending.scope, pending.once?]).to eq([:project, false])
-        expect(decision_records.sole).not_to have_key("scope")
+        expect(decision_records.sole).to include("scope" => "project")
       end
 
       it "is the project's for a machine, whatever scope its verdict carried" do
         machines = [decided(authority: :automatic), decided(authority: :automatic, scope: :once)]
 
         expect(machines.map(&:scope)).to eq(%i[project project])
-        expect(decision_records.to_a).to all(satisfy { !_1.key?("scope") })
+        expect(decision_records.to_a).to all(include("scope" => "project"))
       end
 
       it "records the grant a y took, and that it held for this call alone, in place of the old flags" do
@@ -528,7 +528,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
     end
 
-    it "pairs the pending and the decision with the digest of the input approved, never the input" do
+    it "names the digest of the input approved in the park, never the input" do
       call = tool_call("bash", { "command" => "rm -rf build" })
 
       Sync do |task|
@@ -538,8 +538,8 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
 
       records = pending_records.to_a + decision_records.to_a
-      expect(records.map { _1["input_digest"] }).to eq([Lain::Canonical.digest(call.input)] * 2)
-      expect(records).to all(satisfy { !_1.key?("input") })
+      expect(subjects.map { _1["input_digest"] }).to eq([Lain::Canonical.digest(call.input)])
+      expect(records).to all(satisfy { !_1.key?("input") && !_1.fetch("subject", {}).key?("input") })
     end
   end
 
@@ -615,7 +615,26 @@ RSpec.describe Lain::Approval::Parked::Queue do
   # an approval's life was the post-hoc decision, so nothing could render "a
   # call is waiting on you" -- the state a human is actually asked to act on.
   describe "parking announces itself" do
-    it "journals an awaiting_human approval naming the requester and the tool" do
+    it "writes one park and one answer for a bash call answered y once on the line editor" do
+      bash = tool_call("bash", { "command" => "make" })
+      Sync do |task|
+        run = task.async { queue.call(bash, nil) }
+        queue.dequeue.decide(Lain::Approval::Verdict::Approve.new(scope: :once), surface: "line_editor",
+                                                                                 authority: :human)
+        run.wait
+      end
+
+      parks = journal_records(journal_io, "park")
+      answers = journal_records(journal_io, "answer")
+      expect([parks.size, answers.size]).to eq([1, 1])
+      expect(answers.first).to include("park_id" => parks.first["park_id"], "surface" => "line_editor",
+                                       "scope" => "once")
+      expect(parks.first["subject"]).to include("tool" => "bash", "tool_use_id" => "tu_1")
+      expect(journal_records(journal_io, "awaiting_human") + journal_records(journal_io, "approval_decision"))
+        .to be_empty
+    end
+
+    it "journals a park naming the requester and the tool in its subject" do
       queue = described_class.new(journal:, requester: "the-agent")
 
       Sync do |task|
@@ -625,8 +644,8 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
 
       expect(pending_records).to contain_exactly(
-        a_hash_including("type" => "awaiting_human", "kind" => "approval", "requester" => "the-agent",
-                         "tool" => "dangerous")
+        a_hash_including("type" => "park", "kind" => "approval",
+                         "subject" => a_hash_including("requester" => "the-agent", "tool" => "dangerous"))
       )
     end
 
@@ -656,22 +675,23 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
 
       expect(pending_records)
-        .to contain_exactly(a_hash_including("ref" => "tu_1", "deadline" => "2026-11-02T09:05:00Z"))
+        .to contain_exactly(a_hash_including("subject" => a_hash_including("tool_use_id" => "tu_1"),
+                                             "deadline" => "2026-11-02T09:05:00Z"))
     end
 
     it "announces the park BEFORE any decision is made" do
       Sync do |task|
         run = task.async { queue.call(tool_call, nil) }
-        expect(approval_types).to eq(%w[awaiting_human])
+        expect(approval_types).to eq(%w[park])
 
         queue.dequeue.approve(surface: "tty")
         run.wait
       end
 
-      expect(approval_types).to eq(%w[awaiting_human approval_decision])
+      expect(approval_types).to eq(%w[park answer])
     end
 
-    it "stamps the parked call's id on a decision answered from another fiber" do
+    it "names the parked call's id in the park's subject, whichever fiber answers" do
       call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1")
 
       Sync do |task|
@@ -680,10 +700,11 @@ RSpec.describe Lain::Approval::Parked::Queue do
         run.wait
       end
 
-      expect(decision_records).to contain_exactly(a_hash_including("tool_use_id" => "tu_1", "call_id" => call.call_id))
+      expect(subjects).to contain_exactly(a_hash_including("tool_use_id" => "tu_1", "call_id" => call.call_id))
+      expect(decision_records.map { _1["park_id"] }).to eq(pending_records.map { _1["park_id"] })
     end
 
-    it "stamps the spawn of a child's call on its decision" do
+    it "stamps the spawn of a child's call on its park" do
       origin = Lain::CallContext::Origin.child(requester: "kid", spawn: "spawn-digest")
       call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1", origin:)
 
@@ -693,36 +714,19 @@ RSpec.describe Lain::Approval::Parked::Queue do
         run.wait
       end
 
-      expect(decision_records).to contain_exactly(a_hash_including("call_id" => call.call_id,
-                                                                   "spawn" => "spawn-digest"))
-    end
-
-    it "stamps nothing on a decision parked outside any call" do
-      Sync do |task|
-        run = task.async { queue.call(tool_call, nil) }
-        queue.dequeue.approve(surface: "tty")
-        run.wait
-      end
-
-      expect(decision_records.first).not_to have_key("call_id")
-    end
-
-    it "leaves the decision record exactly as it was" do
-      now = 100.0
-      queue = described_class.new(journal:, requester: "the-agent", clock: -> { now })
-
-      Sync do |task|
-        run = task.async { queue.call(tool_call, nil) }
-        now = 102.5
-        queue.dequeue.approve(surface: "tty")
-        run.wait
-      end
-
-      expect(decision_records).to contain_exactly(
-        a_hash_including("type" => "approval_decision", "requester" => "the-agent",
-                         "tool" => "dangerous", "surface" => "tty", "verdict" => "approve",
-                         "latency" => 2.5, "timed_out" => false)
+      expect(pending_records).to contain_exactly(
+        a_hash_including("spawn" => "spawn-digest", "subject" => a_hash_including("call_id" => call.call_id))
       )
+    end
+
+    it "names no call in the subject of a park outside any call" do
+      Sync do |task|
+        run = task.async { queue.call(tool_call, nil) }
+        queue.dequeue.approve(surface: "tty")
+        run.wait
+      end
+
+      expect(subjects.first).not_to have_key("call_id")
     end
 
     # The correlation id the decision record does not carry. Without it the
@@ -737,7 +741,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         run.wait
       end
 
-      expect(pending_records).to contain_exactly(a_hash_including("tool_use_id" => "tu_1", "tool" => "dangerous"))
+      expect(subjects).to contain_exactly(a_hash_including("tool_use_id" => "tu_1", "tool" => "dangerous"))
     end
 
     # Parallel calls park together and are answered in whatever order a person
@@ -755,10 +759,11 @@ RSpec.describe Lain::Approval::Parked::Queue do
         runs.each(&:wait)
       end
 
-      expect(pending_records.map { |record| record.fetch("tool_use_id") }).to eq(%w[tu_first tu_second])
-      expect(decision_records.to_h { |record| [record.fetch("tool_use_id"), record.fetch("verdict")] })
-        .to eq("tu_second" => "deny", "tu_first" => "approve")
-      expect(decision_records.map { |record| record.fetch("tool_use_id") }).to eq(%w[tu_second tu_first])
+      expect(subjects.map { |subject| subject.fetch("tool_use_id") }).to eq(%w[tu_first tu_second])
+      first, second = pending_records.map { |record| record.fetch("park_id") }
+      expect(decision_records.to_h { |record| [record.fetch("park_id"), record.fetch("verdict")] })
+        .to eq(second => "deny", first => "approve")
+      expect(decision_records.map { |record| record.fetch("park_id") }).to eq([second, first])
     end
 
     it "says on the announcement whether only a person may decide the call" do
@@ -777,9 +782,9 @@ RSpec.describe Lain::Approval::Parked::Queue do
         task.async { queue.call(tool_call, nil) }.stop
       end
 
-      expect(pending_records).to contain_exactly(a_hash_including("tool" => "dangerous"))
+      expect(subjects).to contain_exactly(a_hash_including("tool" => "dangerous"))
       expect(decision_records).to contain_exactly(a_hash_including("surface" => "abandoned", "verdict" => "deny"))
-      expect(approval_types).to eq(%w[awaiting_human approval_decision])
+      expect(approval_types).to eq(%w[park answer])
     end
   end
 
@@ -804,11 +809,10 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
     end
 
-    it "names the role a spawn announces as, on both halves of the record" do
+    it "names the role a spawn announces as in the park's subject" do
       parked(asked_by("researcher"))
 
-      expect(pending_records).to contain_exactly(a_hash_including("requester" => "researcher"))
-      expect(decision_records).to contain_exactly(a_hash_including("requester" => "researcher"))
+      expect(subjects).to contain_exactly(a_hash_including("requester" => "researcher"))
     end
 
     # The separation, in one session and one queue: a parent's own turn parks
@@ -818,7 +822,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       parked(asked_by("researcher"))
       parked(a_call)
 
-      expect(pending_records.map { |record| record.fetch("requester") }).to eq(%w[researcher agent])
+      expect(subjects.map { |subject| subject.fetch("requester") }).to eq(%w[researcher agent])
     end
 
     it "keeps the key on the record and the label a surface shows on the pending" do
@@ -832,7 +836,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
       expect([@pending.requester, @pending.label]).to eq(["dev", "dev (gherkin-tests)"])
       expect(@pending.identity).to eq(child)
-      expect(pending_records).to contain_exactly(a_hash_including("requester" => "dev"))
+      expect(subjects).to contain_exactly(a_hash_including("requester" => "dev"))
     end
 
     it "resolves the call to the identity it carries, and to the fallback when it names nobody" do
@@ -856,7 +860,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     it "carries the queue's default requester when the context names nobody" do
       parked(nil)
 
-      expect(pending_records).to contain_exactly(a_hash_including("requester" => "agent"))
+      expect(subjects).to contain_exactly(a_hash_including("requester" => "agent"))
     end
   end
 
@@ -920,7 +924,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     it "journals a requester with a role under its name, a String" do
       denied_by_human(lists("/home"), in_dir("/"), requester: Lain::Requester.new(name: "dev-2", role: "dev"))
 
-      expect(decision_records).to contain_exactly(a_hash_including("requester" => "dev-2"))
+      expect(subjects).to contain_exactly(a_hash_including("requester" => "dev-2"))
     end
 
     it "resolves a relative path against the call's own cwd, cleaned" do
@@ -1581,7 +1585,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         pending = decided
 
         expect(pending).to have_attributes(grant: nil, contained?: true, network?: false, unmasked?: false)
-        expect(journal_records(journal_io, "approval_decision").last).not_to have_key("grant")
+        expect(journal_records(journal_io, "answer").last).not_to have_key("grant")
       end
 
       it "is unconfined where the box cannot contain the call, and a y takes it for this run alone" do
@@ -1743,7 +1747,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
           expect(unmasking.grant_kind).to eq(:unmask)
           expect(unmasking.grant).to include("/srv/p/.env")
           expect(unmasking).to have_attributes(unmasked?: true, network?: false, contained?: true, once?: true)
-          expect(journal_records(journal_io, "approval_decision").last).to include("grant" => unmasking.grant)
+          expect(journal_records(journal_io, "answer").last).to include("grant" => unmasking.grant)
           expect(replayed).to be_nil
 
           within.contained_failed("tu_1")
@@ -1782,7 +1786,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         run.wait
       end
 
-      expect(journal_records(journal_io, "approval_decision").last).to include("note" => "network please")
+      expect(journal_records(journal_io, "answer").last).to include("note" => "network please")
         .and(satisfy { !_1.key?("network") })
     end
 
@@ -1926,7 +1930,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     it "still denies -- and does not raise -- when the announcement cannot be written" do
-      queue = queue_over(ApprovalSpecSupport::BrittleJournal.new(journal, fails_on: Lain::Telemetry::AwaitingHuman))
+      queue = queue_over(ApprovalSpecSupport::BrittleJournal.new(journal, fails_on: Lain::Telemetry::Park))
       verdict = nil
 
       expect { verdict = Sync { queue.call(tool_call, nil) } }.not_to raise_error
@@ -1934,12 +1938,12 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     it "records the unwritable announcement as the Journal's own journal_error, and still parks" do
-      queue = queue_over(ApprovalSpecSupport::BrittleJournal.new(journal, fails_on: Lain::Telemetry::AwaitingHuman))
+      queue = queue_over(ApprovalSpecSupport::BrittleJournal.new(journal, fails_on: Lain::Telemetry::Park))
 
       Sync { queue.call(tool_call, nil) }
 
       expect(error_records).to contain_exactly(
-        a_hash_including("entry_class" => "Lain::Telemetry::AwaitingHuman",
+        a_hash_including("entry_class" => "Lain::Telemetry::Park",
                          "error" => "IOError: no space left on device")
       )
       expect(decision_records).to contain_exactly(a_hash_including("verdict" => "deny", "surface" => "timeout"))
@@ -1948,13 +1952,13 @@ RSpec.describe Lain::Approval::Parked::Queue do
     # The same hazard on the settle path, which predates the announcement: a
     # raise inside `ensure` replaces the verdict with an exception.
     it "still answers the verdict when the DECISION record cannot be written" do
-      queue = queue_over(ApprovalSpecSupport::BrittleJournal.new(journal, fails_on: described_class::Pending))
+      queue = queue_over(ApprovalSpecSupport::BrittleJournal.new(journal, fails_on: Lain::Telemetry::Answer))
       verdict = nil
 
       expect { verdict = Sync { queue.call(tool_call, nil) } }.not_to raise_error
       expect(verdict).to be(false)
       expect(error_records).to contain_exactly(
-        a_hash_including("entry_class" => "Lain::Approval::Parked::Queue::Pending")
+        a_hash_including("entry_class" => "Lain::Telemetry::Answer")
       )
     end
 
@@ -1972,10 +1976,10 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
       expect { verdict = Sync { queue.call(nameless, nil) } }.not_to raise_error
       expect(verdict).to be(false)
-      expect(approval_types).to eq(%w[approval_decision])
+      expect(approval_types).to eq(%w[answer])
       expect(error_records).to contain_exactly(
-        a_hash_including("entry_class" => "Lain::Telemetry::AwaitingHuman",
-                         "error" => /\AArgumentError: tool_use_id must name the gated call/)
+        a_hash_including("entry_class" => "Lain::Telemetry::Park",
+                         "error" => /\AArgumentError: subject must name its tool_use_id/)
       )
     end
 
@@ -2013,7 +2017,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       Sync { queue.call(tool_call, nil) }
 
       expect(decision_records).to contain_exactly(
-        a_hash_including("verdict" => "deny", "surface" => "timeout", "timed_out" => true)
+        a_hash_including("verdict" => "deny", "surface" => "timeout")
       )
     end
 
@@ -2053,7 +2057,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       Sync { queue.call(tool_call, nil) }
 
       expect(decision_records).to contain_exactly(
-        a_hash_including("verdict" => "postpone", "surface" => "timeout", "timed_out" => true)
+        a_hash_including("verdict" => "postpone", "surface" => "timeout")
       )
     end
 
@@ -2166,7 +2170,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       end
 
       expect(decision_records).to contain_exactly(
-        a_hash_including("verdict" => "deny", "surface" => "abandoned", "timed_out" => false)
+        a_hash_including("verdict" => "deny", "surface" => "abandoned")
       )
     end
 
@@ -2334,7 +2338,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(verdict).to be(true)
     end
 
-    # Telemetry::AwaitingHuman leaves the Pending's `input` off because tool
+    # Telemetry::Park leaves the Pending's `input` off because tool
     # arguments may carry credential bytes; regions ARE those bytes, so the same
     # rule binds harder. The whole journal is searched, not one record type.
     it "keeps the regions' bytes out of the journal entirely" do
@@ -2475,27 +2479,28 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(pending.call_face).to include("egress").and include("send 12 bytes to api.example.com")
     end
 
-    it "journals the wait and approval_decision with the kind and the digest, and nothing tool shaped" do
+    it "journals the park with a decision subject naming the kind and the digest, and nothing tool shaped" do
       asked { |pending| pending.approve(surface: "tty", authority: :human) }
 
-      expect(pending_records).to contain_exactly(a_hash_including("tool" => "egress", "tool_use_id" => "b3_abc"))
-      expect(decision_records).to contain_exactly(a_hash_including("kind" => "egress", "tool_use_id" => "b3_abc"))
+      expect(subjects).to contain_exactly({ "type" => "decision", "decision" => "egress", "ref" => "b3_abc",
+                                            "requester" => "egress" })
+      expect(decision_records).to contain_exactly(a_hash_including("park_id" => pending_records.first["park_id"]))
     end
 
-    it "journals a tool call's wait as an approval, and its decision with no kind" do
+    it "journals a tool call's wait as an approval over a call subject" do
       Sync do |task|
         task.async { queue.call(tool_call, nil) }
         queue.dequeue.approve(surface: "spec")
       end
 
-      expect(pending_records.first).to include("kind" => "approval", "tool" => "dangerous")
-      expect(decision_records.first).not_to have_key("kind")
+      expect(pending_records.first)
+        .to include("kind" => "approval", "subject" => a_hash_including("type" => "call", "tool" => "dangerous"))
     end
 
     it "journals no input digest for a decision, whose digest is already its tool_use_id" do
       asked { |pending| pending.approve(surface: "tty", authority: :human) }
 
-      expect(pending_records.to_a + decision_records.to_a).to all(satisfy { !_1.key?("input_digest") })
+      expect(subjects).to all(satisfy { !_1.key?("input_digest") })
     end
 
     it "denies on its own timeout rather than the queue's" do
@@ -2530,8 +2535,10 @@ RSpec.describe Lain::Approval::Parked::Queue do
         verdict = queue.ask_decision(decision)
 
         expect(verdict).to be(false)
+        expect(subjects).to contain_exactly(a_hash_including("type" => "decision", "decision" => "egress"))
         expect(decision_records).to contain_exactly(
-          a_hash_including("kind" => "egress", "verdict" => "deny", "reason" => a_string_including("no human"))
+          a_hash_including("park_id" => pending_records.first["park_id"], "verdict" => "deny",
+                           "reason" => a_string_including("no human"))
         )
       end
     end

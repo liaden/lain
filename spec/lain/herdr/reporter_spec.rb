@@ -27,10 +27,13 @@ RSpec.describe Lain::Herdr::Reporter do
                            payload: { "lifecycle" => "stopped" }, causal_parents: [id], correlation: nil)
   end
   wait_of = lambda do |id, spawn, summary|
-    telemetry::AwaitingHuman.new(kind: "approval", ref: id, summary:, requester: "reviewer", tool: "bash",
-                                 tool_use_id: id, spawn:)
+    subject = { "type" => "call", "tool_use_id" => id, "tool" => "bash", "requester" => "reviewer" }
+    telemetry::Park.new(park_id: "park-#{id}", kind: "approval", summary:, subject:, spawn:)
   end
-  decided = ->(id) { { "type" => "approval_decision", "tool_use_id" => id } }
+  decided = lambda do |id|
+    telemetry::Answer.new(park_id: "park-#{id}", verdict: "approve", surface: "line_editor", answered_by: "human",
+                          latency: 0.0, scope: "project")
+  end
 
   # main works, a child blocks on approval of bash, and the approval is the last thing to close.
   let(:blocks_then_done) do
@@ -114,11 +117,11 @@ RSpec.describe Lain::Herdr::Reporter do
   def parked(tool, input: {}, id: "tu_1")
     effect = Lain::Effect::ToolCall.new(tool_use_id: id, name: tool, input:)
     pending = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 })
-    Lain::Telemetry::AwaitingHuman.approval(pending)
+    Lain::Telemetry::Park.approval(pending.bind(park: "park-#{id}"))
   end
 
   def asked(kind, ref: "a")
-    Lain::Telemetry::AwaitingHuman.new(kind:, ref: "blake3:#{ref * 64}", summary: "go?", requester: "main")
+    Lain::Telemetry::Park.public_send(kind, ref: "blake3:#{ref * 64}", summary: "go?")
   end
 
   describe "state changes" do

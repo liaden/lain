@@ -48,7 +48,7 @@ module Lain
     # config fault, so every call in the session denies, each rendered as the
     # same `"approval denied for tool ..."`, and the operator's only escape is a
     # MORE permissive posture. It also corrupts the record: an
-    # `approval_decision` reading `approve` beside an `escalation` reading
+    # `answer` reading `approve` beside an `escalation` reading
     # `deny` under the same `tool_use_id`, contradicting each other.
     #
     # So a HUMAN surface's allow is honoured and journaled `verdict: allow,
@@ -143,7 +143,7 @@ module Lain
         #
         # `said` is kept apart from `told` because the gate appends it to its
         # own sentence rather than replacing that sentence, and off {#record}
-        # because the queue's `approval_decision` already journals it.
+        # because the queue's `answer` already journals it.
         #
         # `rule` names the `Rule` behind a ruling the rules rung made, so two
         # allows from one rung can be told apart; nil for any other rung. Off

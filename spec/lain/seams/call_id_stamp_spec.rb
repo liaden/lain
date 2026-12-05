@@ -44,24 +44,30 @@ RSpec.describe "the call id on a call's journal records", :seam do
 
   def records = Lain::Journal.records(io.string.lines).to_a
 
-  it "gives the call's awaiting_human and approval_decision records one call id and no spawn" do
-    run_parked("tu_a")
-    about = records.select { _1["tool_use_id"] == "tu_a" || _1["ref"] == "tu_a" }
+  def parks_of(id) = records.select { _1["type"] == "park" && _1.dig("subject", "tool_use_id") == id }
 
-    expect(about.map { _1["type"] }).to include("awaiting_human", "approval_decision")
-    expect(about.filter_map { _1["call_id"] }.uniq.size).to eq(1)
-    expect(about.select { _1["type"] == "approval_decision" }).to all(include("call_id"))
-    expect(about).to all(satisfy { |record| !record.key?("spawn") })
+  def answers_to(parks)
+    records.select { _1["type"] == "answer" && parks.map { |park| park["park_id"] }.include?(_1["park_id"]) }
+  end
+
+  it "names one call id in the call's park, no spawn, and answers it by the park's id" do
+    run_parked("tu_a")
+    parks = parks_of("tu_a")
+
+    expect(parks.map { _1.dig("subject", "call_id") }.compact.uniq.size).to eq(1)
+    expect(parks).to all(satisfy { |record| !record.key?("spawn") })
+    expect(answers_to(parks).size).to eq(1)
   end
 
   it "separates a parent's call from a child's call that repeats its tool_use_id" do
     run_parked("ollama-tool-0")
     child = Lain::CallContext::Origin.child(requester: "kid", spawn: "spawn-digest")
     run_parked("ollama-tool-0", head: "child-head", origin: child)
-    decisions = records.select { _1["type"] == "approval_decision" }
+    parks = parks_of("ollama-tool-0")
 
-    expect(decisions.map { _1["call_id"] }.uniq.size).to eq(2)
-    expect(decisions.map { _1["spawn"] }).to eq([nil, "spawn-digest"])
+    expect(parks.map { _1.dig("subject", "call_id") }.uniq.size).to eq(2)
+    expect(parks.map { _1["spawn"] }).to eq([nil, "spawn-digest"])
+    expect(answers_to(parks).size).to eq(2)
   end
 
   describe "one parked bash call run contained" do
@@ -125,9 +131,11 @@ RSpec.describe "the call id on a call's journal records", :seam do
       about = records.select { (_1["tool_use_id"] || _1["ref"]) == "tu_bash" }
 
       types = about.map { _1["type"] }.uniq
+      parks = parks_of("tu_bash")
 
-      expect(types).to include("tool_called", "escalation", "awaiting_human", "approval_decision", "sandbox",
-                               "exec_resolution", "shell_arm", "exec_record")
+      expect(types).to include("tool_called", "escalation", "sandbox", "exec_resolution", "shell_arm", "exec_record")
+      expect(parks.map { _1.dig("subject", "call_id") }).to eq([about.first["call_id"]])
+      expect(answers_to(parks).size).to eq(1)
       expect(about.map { _1["call_id"] }.uniq.size).to eq(1)
       expect(about).to all(include("call_id" => a_string_starting_with("blake3:")))
       expect(about).to all(satisfy { |record| !record.key?("spawn") })
@@ -174,7 +182,8 @@ RSpec.describe "the call id on a call's journal records", :seam do
       end
       about = records.select { (_1["tool_use_id"] || _1["ref"]) == "tu_read" }
 
-      expect(about.map { _1["type"] }).to include("awaiting_human", "approval_surface_deferred")
+      expect(parks_of("tu_read")).not_to be_empty
+      expect(about.map { _1["type"] }).to include("approval_surface_deferred")
       expect(about.map { _1["call_id"] }.uniq.size).to eq(1)
       expect(about).to all(include("call_id" => a_string_starting_with("blake3:")))
     end

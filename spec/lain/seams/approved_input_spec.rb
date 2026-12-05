@@ -84,7 +84,7 @@ RSpec.describe "a parked call runs the bytes the human was shown", :seam do
     journal_io.flush
 
     expect([attempt, ran]).to eq([:refused, "rewritten\n"])
-    expect(journal_records(File.readlines(journal_path), "approval_decision").map { _1["input_digest"] })
+    expect(journal_records(File.readlines(journal_path), "park").map { _1.dig("subject", "input_digest") })
       .to eq([Lain::Canonical.digest({ "command" => "echo rewritten > out.txt" })])
   end
 end

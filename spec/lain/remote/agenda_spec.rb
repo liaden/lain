@@ -267,7 +267,7 @@ RSpec.describe Lain::Remote::Agenda do
 
   describe "when a gate was asked" do
     def gate_waits
-      Dir[File.join(paths.filing_dir(root:), "*")].flat_map { journal_records(Pathname(_1), "awaiting_human") }
+      Dir[File.join(paths.filing_dir(root:), "*")].flat_map { journal_records(Pathname(_1), "park") }
     end
 
     def deferral(digest, issue_id, at)

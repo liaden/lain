@@ -64,8 +64,8 @@ RSpec.describe Lain::CLI::Wiring::HerdrBinding do
   def report(subject, tool)
     tracker = Lain::AgentStates::Tracker.new(clock:)
     tracker.on_change(&subject)
-    tracker << Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "c1", summary: "bash", requester: "agent",
-                                                  tool:, tool_use_id: "c1", spawn: nil)
+    parked = { "type" => "call", "tool_use_id" => "c1", "tool" => tool, "requester" => "agent" }
+    tracker << Lain::Telemetry::Park.new(park_id: "park-c1", kind: "approval", summary: "bash", subject: parked)
     subject.release
   end
 

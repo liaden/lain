@@ -269,7 +269,7 @@ module PlainChatPromptGuards
       path = File.join(@dir, "journal.ndjson")
       return [] unless File.exist?(path)
 
-      Lain::Journal.records(File.readlines(path), type: "approval_decision").map do |record|
+      Lain::Journal.records(File.readlines(path), type: "answer").map do |record|
         record.values_at("surface", "verdict")
       end.to_a
     end
@@ -1029,7 +1029,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
       expect(output.string).to match(%r{! agent asks to run \(bash\):\n    rm -rf build\n  -- its y/N is asked next})
       expect(output.string)
         .to match(/! agent asks to run \(bash\):\n    rm -rf build\n  -- denied after 0:01 with no answer/)
-      expect(Lain::Journal.records(journal_io.string.lines, type: "approval_decision").map { |r| r["surface"] }.to_a)
+      expect(Lain::Journal.records(journal_io.string.lines, type: "answer").map { |r| r["surface"] }.to_a)
         .to eq(["timeout"])
     end
   end

@@ -106,14 +106,14 @@ RSpec.describe Lain::Approval::RememberedAllow do
       end
     end
 
-    def scopes = journal_records(journal_io, "approval_decision").map { _1["scope"] }.to_a
+    def scopes = journal_records(journal_io, "answer").map { _1["scope"] }.to_a
 
     it "replays a plain y for the exact call with no new park" do
       rulings = Array.new(2) { ruled_with("y") }
 
       expect(rulings.map { [_1.verdict, _1.authority] }).to eq([%i[allow human], %i[allow human]])
       expect(asked.size).to eq(1)
-      expect(scopes).to eq([nil])
+      expect(scopes).to eq(["project"])
     end
 
     it "parks the exact call again after y once, and asks the human each time" do
@@ -121,7 +121,7 @@ RSpec.describe Lain::Approval::RememberedAllow do
 
       expect(rulings.map { [_1.verdict, _1.authority] }).to eq([%i[allow human], %i[allow human], %i[deny human]])
       expect(asked.size).to eq(3)
-      expect(scopes).to eq(["once", "once", nil])
+      expect(scopes).to eq(%w[once once project])
     end
   end
 

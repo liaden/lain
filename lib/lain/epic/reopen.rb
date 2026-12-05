@@ -103,8 +103,8 @@ module Lain
         @journal.record(GateDecision.new(artifact_digest: digest, epic_slug:, stage: STAGE, issue_id:,
                                          verdict: GateDecision::Deferred.new(note: NOTE), answered_by: SURFACE,
                                          policy: SignoffQueue::DEFERRED_POLICY, latency: 0))
-        @journal.record(Telemetry::AwaitingHuman.new(kind: "gate", ref: digest, deferred: true, epic_slug:,
-                                                     stage: STAGE, issue_id:, summary: SUMMARY % issue_id))
+        @journal.record(Telemetry::Park.gate(ref: digest, deferred: true, epic_slug:, stage: STAGE, issue_id:,
+                                             summary: SUMMARY % issue_id))
       end
     end
   end

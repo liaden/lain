@@ -232,7 +232,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
 
       implementation = gate_decisions.find { |record| record["stage"] == "implementation" }
       expect(implementation).to include("verdict" => "deferred", "policy" => "deferred")
-      expect(session_records.select { |record| record["type"] == "awaiting_human" && record["issue_id"] == "a" })
+      expect(session_records.select { |record| record["type"] == "park" && record.dig("subject", "issue_id") == "a" })
         .to include(include("deferred" => true, "summary" => /manual acceptance/))
     end
 
@@ -248,7 +248,9 @@ RSpec.describe Lain::CLI::EpicSubmit do
 
       command.submit("implementation", issue: "a", digest: commit_sha)
 
-      summaries = session_records.select { |record| record["type"] == "awaiting_human" && record["issue_id"] == "a" }
+      summaries = session_records.select do |record|
+        record["type"] == "park" && record.dig("subject", "issue_id") == "a"
+      end
       expect(summaries.map { _1["summary"] }.join)
         .to include("a human runs", "- the human opens the battery doc", "- runs row 1 by hand")
     end
@@ -266,7 +268,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
 
       command.submit("implementation", issue: "a", digest: commit_sha)
 
-      summary = session_records.find { |record| record["type"] == "awaiting_human" && record["issue_id"] == "a" }
+      summary = session_records.find { |record| record["type"] == "park" && record.dig("subject", "issue_id") == "a" }
       expect(summary["summary"]).to include("review read 3 files at c0ffee")
       expect(summary["summary"]).not_to include("review read nothing")
     end
@@ -282,7 +284,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
       home.issue("a").write("the prose for a\n")
       command.submit("issue_plan", issue: "a")
       command.submit("implementation", issue: "a", digest:)
-      session_records.find { |record| record["type"] == "awaiting_human" && record["issue_id"] == "a" }["summary"]
+      session_records.find { |record| record["type"] == "park" && record.dig("subject", "issue_id") == "a" }["summary"]
     end
 
     def commit_changing(*paths)
@@ -718,7 +720,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
 
       command(gates: hands_off.merge("issue_plan" => "deferred")).submit("issue_plan", wave: 2, review:)
 
-      waits = session_records.select { |record| record["type"] == "awaiting_human" }
+      waits = session_records.select { |record| record["type"] == "park" }
       expect(waits.map { |record| record["summary"] }).to all(include(review.id))
       expect(waits.size).to eq(3)
     end

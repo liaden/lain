@@ -24,8 +24,12 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
   settled = telemetry::AskSettled.new(head: digest.call("f"), stop_reason: "end_turn", turns: 1, seconds: 1.0)
   interrupted = telemetry::RunInterrupted.new(head: nil, reason: :interrupted)
   wait_of = lambda do |id, spawn, summary: "bash"|
-    telemetry::AwaitingHuman.new(kind: "approval", ref: id, summary:, requester: "reviewer", tool: "bash",
-                                 tool_use_id: id, spawn:)
+    subject = { "type" => "call", "tool_use_id" => id, "tool" => "bash", "requester" => "reviewer" }
+    telemetry::Park.new(park_id: "park-#{id}", kind: "approval", summary:, subject:, spawn:)
+  end
+  answer = lambda do |id|
+    telemetry::Answer.new(park_id: "park-#{id}", verdict: "approve", surface: "line_editor", answered_by: "human",
+                          latency: 0.0, scope: "project")
   end
   states = ->(*records) { described_class.over(records).agents.to_h { [_1.id, _1.state] } }
 
@@ -301,12 +305,8 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
   end
 
   it "unblocks an agent whose wait is decided" do
-    decided = Lain::Approval::Parked::Queue::Pending.new(
-      effect: Lain::Effect::ToolCall.new(tool_use_id: "call_c1", name: "bash", input: {}),
-      identity: Lain::Requester.main, clock: -> { 0.0 }
-    )
-
-    expect(states.call(spawn_of.call(child), wait_of.call("call_c1", child), decided)[child]).to eq(:working)
+    expect(states.call(spawn_of.call(child), wait_of.call("call_c1", child), answer.call("call_c1"))[child])
+      .to eq(:working)
   end
 
   it "clears one done agent on Seen and every done agent on a nil Seen" do
@@ -332,10 +332,7 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
 
     it "folds the same states as the live objects" do
       live = [spawn_of.call(child), progress.call(child), wait_of.call("call_c1", child),
-              Lain::Approval::Parked::Queue::Pending.new(
-                effect: Lain::Effect::ToolCall.new(tool_use_id: "call_c1", name: "bash", input: {}),
-                identity: Lain::Requester.main, clock: -> { 0.0 }
-              ),
+              answer.call("call_c1"),
               completion.call(child, "stopped"), request.call, interrupted, request.call, settled]
 
       expect(described_class.over([*read.call(t2), *read.call(fixture)]).agents)

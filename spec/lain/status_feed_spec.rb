@@ -56,18 +56,15 @@ RSpec.describe Lain::StatusFeed do
   end
 
   # The two records Approval::Parked::Queue writes around one gated call: the park
-  # (an approval's Telemetry::AwaitingHuman) and the decision (the Pending itself,
-  # whose #to_journal is the "approval_decision" record).
+  # and the answer naming it.
   def approval_park(tool: "bash", tool_use_id: "tu_1")
-    Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: tool_use_id, summary: tool, requester: "agent", tool:,
-                                       tool_use_id:)
+    subject = { "type" => "call", "tool_use_id" => tool_use_id, "tool" => tool, "requester" => "agent" }
+    Lain::Telemetry::Park.new(park_id: "park-#{tool_use_id}", kind: "approval", summary: tool, subject:)
   end
 
-  def approval_decision(tool: "bash", tool_use_id: "tu_1", verdict: Lain::Approval::Verdict::Approve.new)
-    effect = Lain::Effect::ToolCall.new(tool_use_id:, name: tool, input: {})
-    pending = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 })
-    pending.decide(verdict, surface: "tty")
-    pending
+  def approval_decision(tool_use_id: "tu_1", verdict: "approve")
+    Lain::Telemetry::Answer.new(park_id: "park-#{tool_use_id}", verdict:, surface: "line_editor",
+                                answered_by: "human", latency: 0.0, scope: "project")
   end
 
   # A RunClock whose clock does not move, so an example pinning the
@@ -627,9 +624,9 @@ RSpec.describe Lain::StatusFeed do
 
   # Scenario: the waiting count falls when each wait closes
   describe "waiting" do
-    def gate_wait(digest) = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest, summary: "Approve?")
+    def gate_wait(digest) = Lain::Telemetry::Park.gate(ref: digest, summary: "Approve?")
 
-    def question_wait(digest) = Lain::Telemetry::AwaitingHuman.new(kind: "question", ref: digest, summary: "Which?")
+    def question_wait(digest) = Lain::Telemetry::Park.question(ref: digest, summary: "Which?")
 
     def gate_decision(digest, verdict: Lain::Approval::Verdict::Approve.new)
       Lain::Epic::GateDecision.new(artifact_digest: digest, epic_slug: "alpha", stage: "research", verdict:,
@@ -661,8 +658,8 @@ RSpec.describe Lain::StatusFeed do
     it "counts a wave's waits as the one question they share" do
       feed = described_class.new(path:)
       %w[b c d].each do |id|
-        feed << Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:#{id}", summary: "Approve the wave?",
-                                                   question_key: "blake3:wave", issue_id: id)
+        feed << Lain::Telemetry::Park.gate(ref: "blake3:#{id}", summary: "Approve the wave?",
+                                           question_key: "blake3:wave", issue_id: id)
       end
       feed << approval_park(tool_use_id: "tu_1")
       counts = [published["waiting"]]
@@ -712,7 +709,7 @@ RSpec.describe Lain::StatusFeed do
     it "does not count a gate parked for the morning review" do
       feed = described_class.new(path:)
 
-      feed << Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:plan", summary: "Approve?", deferred: true)
+      feed << Lain::Telemetry::Park.gate(ref: "blake3:plan", summary: "Approve?", deferred: true)
 
       expect(published["waiting"]).to eq(0)
     end
@@ -838,7 +835,7 @@ RSpec.describe Lain::StatusFeed do
     it "counts a park whose announcement could not be journaled" do
       feed = described_class.new(path:)
 
-      feed << degraded(Lain::Telemetry::AwaitingHuman)
+      feed << degraded(Lain::Telemetry::Park)
 
       expect(published["approvals_pending"]).to eq(1)
     end
@@ -847,7 +844,7 @@ RSpec.describe Lain::StatusFeed do
       feed = described_class.new(path:)
       feed << approval_park
 
-      feed << degraded(Lain::Approval::Parked::Queue::Pending)
+      feed << degraded(Lain::Telemetry::Answer)
 
       expect(published["approvals_pending"]).to eq(0)
     end
@@ -2152,9 +2149,9 @@ RSpec.describe Lain::StatusFeed do
     it "publishes every agent's state, a blocked child with what it is asked" do
       tee(Lain::Telemetry::Message.new(digest: child, kind: :spawn, from: "main", to: "reviewer",
                                        payload: { "role" => "reviewer" }, causal_parents: [], correlation: nil))
-      tee(Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "call_c1", summary: "rm -rf build",
-                                             requester: "reviewer", tool: "bash", tool_use_id: "call_c1",
-                                             spawn: child))
+      tee(Lain::Telemetry::Park.new(park_id: "park-c1", kind: "approval", summary: "rm -rf build", spawn: child,
+                                    subject: { "type" => "call", "tool_use_id" => "call_c1", "tool" => "bash",
+                                               "requester" => "reviewer" }))
 
       expect(published["agents"]).to eq(
         "rollup" => "blocked",

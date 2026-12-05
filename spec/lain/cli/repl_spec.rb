@@ -224,7 +224,7 @@ class ReplGoalTerminal
 
   def iterations = records("goal_iteration").count
 
-  def verdicts = records("approval_decision").map { |record| record.values_at("surface", "verdict") }
+  def verdicts = records("answer").map { |record| record.values_at("surface", "verdict") }
 
   def dispatched
     path = File.join(@dir, "dispatched")

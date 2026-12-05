@@ -134,9 +134,9 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
   def releases = journal.grep(Lain::Telemetry::ReadReleased)
 
-  def decisions = journal_records(journal_io, "approval_decision")
+  def decisions = journal_records(journal_io, "answer")
 
-  def parks = journal_records(journal_io, "awaiting_human")
+  def parks = journal_records(journal_io, "park")
 
   shared_context "with a chat's guard stack" do
     let(:chronicle) do
@@ -798,17 +798,18 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
   describe "a release asked for a child" do
     let(:asked_call) { a_child_call(requester: "researcher") }
 
-    it "names the child on the park, the decision and the release" do
+    it "names the child on the park and the release, and the park on the decision" do
       read(write("notes.txt", one_secret)) { |q| approve(q) }
 
-      expect(parks).to contain_exactly(a_hash_including("requester" => "researcher"))
-      expect(decisions).to contain_exactly(a_hash_including("requester" => "researcher", "tool_use_id" => "tu_1"))
+      expect(parks).to contain_exactly(a_hash_including("subject" => a_hash_including("requester" => "researcher",
+                                                                                      "tool_use_id" => "tu_1")))
+      expect(decisions).to contain_exactly(a_hash_including("park_id" => parks.first["park_id"]))
       expect(releases).to contain_exactly(an_object_having_attributes(requester: "researcher"))
     end
 
     # A gated file is asked about twice for one call: at the path gate, then at
-    # the release. So a call's id is not unique to one park, and a reader pairs
-    # its records in order within the id.
+    # the release. So a call's id is not unique to one park, and each answer
+    # names the park it closes.
     it "parks twice under one call's id behind a path gate, and each decision follows its own park" do
       sensitivity = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: "/home/nobody", cwd: dir))
       gate = Lain::Middleware::Gate.new(policy: asking_ladder(queue), sensitivity:, denial: "denied %<name>s")
@@ -827,9 +828,9 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
         run.wait
       end
 
-      approvals = Lain::Journal.records(journal_io.string.lines).select { _1["tool_use_id"] == "tu_env" }.to_a
-      expect(approvals.map { |record| record["type"] })
-        .to eq(%w[awaiting_human approval_decision awaiting_human approval_decision])
+      approvals = Lain::Journal.records(journal_io.string.lines).select { %w[park answer].include?(_1["type"]) }.to_a
+      expect(approvals.map { |record| record["type"] }).to eq(%w[park answer park answer])
+      expect(approvals.map { |record| record["park_id"] }.uniq.size).to eq(2)
       expect(releases).to contain_exactly(an_object_having_attributes(tool_use_id: "tu_env", surface: "spec"))
     end
 

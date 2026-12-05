@@ -979,7 +979,10 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     thread
   end
 
-  def decisions = journal_records(journal_io, "approval_decision")
+  def decisions
+    parks = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record["subject"]] }
+    journal_records(journal_io, "answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+  end
 
   def approval_state
     inspector.exec_lua(<<~LUA, %w[buftype filetype modifiable])

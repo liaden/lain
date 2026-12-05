@@ -361,7 +361,7 @@ RSpec.describe Lain::SessionRecord::Replay do
 
         through(guard(queue), "read_file", { "path" => path }, Lain::Tools::ReadFile.new, resumed)
 
-        expect(journal_records(approvals_io, "awaiting_human").length).to eq(1)
+        expect(journal_records(approvals_io, "park").length).to eq(1)
       end
     end
 

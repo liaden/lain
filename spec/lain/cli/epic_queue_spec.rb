@@ -67,8 +67,8 @@ RSpec.describe Lain::CLI::EpicQueue do
   end
 
   def deferred_wait(digest:, stage:, sha:, question:, at: "2026-07-28T06:20:00.000000Z", issue_id: "a", slug: "alpha")
-    Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest, summary: question, deferred: true, epic_slug: slug,
-                                       stage:, issue_id:, sha:).to_journal.merge("ts" => at)
+    Lain::Telemetry::Park.gate(ref: digest, summary: question, deferred: true, epic_slug: slug, stage:, issue_id:, sha:)
+                         .to_journal.merge("ts" => at)
   end
 
   # A String goes down verbatim, so a fixture can write a genuinely damaged line
@@ -136,8 +136,8 @@ RSpec.describe Lain::CLI::EpicQueue do
 
   # An interactive gate's wait is closed by its own decision, and parks nothing.
   it "takes no question from a gate that was waiting on a human rather than parked" do
-    open_wait = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest_c, summary: "the live question",
-                                                   epic_slug: "alpha", stage: "research").to_journal
+    open_wait = Lain::Telemetry::Park.gate(ref: digest_c, summary: "the live question", epic_slug: "alpha",
+                                           stage: "research").to_journal
     records = [decision(digest: digest_c, at: "2026-07-28T06:20:00.000000Z", policy: "deferred",
                         answered_by: "deferred"), open_wait.merge("ts" => "2026-07-28T06:20:00.000000Z")]
 
@@ -264,10 +264,10 @@ RSpec.describe Lain::CLI::EpicQueue do
 
     context "when the gate was live and its own wait journaled the question" do
       before do
-        wait = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest_a, summary: "Approve the research?",
-                                                  epic_slug: "alpha", stage: "research").to_journal
-        other = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest_b, summary: "another gate's question",
-                                                   epic_slug: "alpha", stage: "research").to_journal
+        wait = Lain::Telemetry::Park.gate(ref: digest_a, summary: "Approve the research?", epic_slug: "alpha",
+                                          stage: "research").to_journal
+        other = Lain::Telemetry::Park.gate(ref: digest_b, summary: "another gate's question", epic_slug: "alpha",
+                                           stage: "research").to_journal
         write_journal("20260728T055900-100.ndjson",
                       [wait.merge("ts" => "2026-07-28T05:59:00.000000Z"),
                        other.merge("ts" => "2026-07-28T05:59:30.000000Z")])

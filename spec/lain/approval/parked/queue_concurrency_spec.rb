@@ -94,12 +94,12 @@ RSpec.describe "Approval::Parked::Queue pendings under concurrent gather" do
     expect(timed_out).to include("is_error" => true)
     expect(timed_out["content"]).to include("denied")
 
-    # Two approval_decision records, distinct verdicts, each pending settled
+    # Two answer records, distinct verdicts, each pending settled
     # on its own terms: the approve by the surface, the deny by the clock.
-    decisions = journal_records(journal_io, "approval_decision")
-    expect(decisions.map { |record| record.values_at("tool", "verdict", "surface", "timed_out") })
-      .to contain_exactly(["gated_a", "approve", "spec", false],
-                          ["gated_b", "deny", "timeout", true])
+    tools = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record.dig("subject", "tool")] }
+    decisions = journal_records(journal_io, "answer")
+    expect(decisions.map { |record| [tools.fetch(record["park_id"]), *record.values_at("verdict", "surface")] })
+      .to contain_exactly(%w[gated_a approve spec], %w[gated_b deny timeout])
     expect(queue.count).to eq(0)
   end
 end

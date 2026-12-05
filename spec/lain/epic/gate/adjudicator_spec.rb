@@ -163,7 +163,7 @@ RSpec.describe Lain::Epic::Gate::Adjudicator do
       subject_under_test = stalled(verdict)
       Sync do |task|
         asking = task.async { subject_under_test.call(plan, stage: "epic_plan", epic_slug: "alpha") }
-        task.yield until asking.finished? || journal_records(journal_io, "awaiting_human").any?
+        task.yield until asking.finished? || journal_records(journal_io, "park").any?
         asking.stop
       end
       decisions.map { _1.values_at("verdict", "answered_by") }

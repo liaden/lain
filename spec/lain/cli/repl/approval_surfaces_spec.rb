@@ -102,7 +102,10 @@ RSpec.describe Lain::CLI::Repl::ApprovalSurfaces do
 
   def effect = ApprovalSurfacesSpecSupport::Effect.new("bash", { "command" => "ls" }, "tu_1")
 
-  def decisions = journal_records(journal_io, "approval_decision")
+  def decisions
+    parks = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record["subject"]] }
+    journal_records(journal_io, "answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+  end
 
   # Spawn the fan-out and drive ONE real gated call through it. Returns the
   # verdict the gated fiber received and the tasks `watch` handed back; the

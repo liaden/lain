@@ -421,6 +421,9 @@ module Lain
 
           def humans_only? = @humans_only
 
+          # @return [Boolean] whether a human's y took the grant this row names
+          def taken? = @taken
+
           # @return [Array<String>] what of the call's reads bore secrets when it parked
           attr_reader :secrets
 
@@ -607,7 +610,7 @@ module Lain
           def fires_at_face = (@wall.call + remaining).strftime("%H:%M:%S")
 
           # @return [String] {#fires_at_face}'s moment, whole, for the journal
-          def deadline = ::Lain::Telemetry::AwaitingHuman.deadline(remaining, from: @wall.call)
+          def deadline = ::Lain::Telemetry::Park.deadline(remaining, from: @wall.call)
 
           # @return [String] the whole window, in {#remaining_face}'s spelling
           def window_face = Queue.face(@timeout)
@@ -707,47 +710,9 @@ module Lain
           # Park the calling fiber until decided (see Promise#await).
           def await = @promise.await
 
-          # `outstanding` is ABSENT and must stay absent, and `input` with it.
-          # This pending may hold the sensitive regions a yes would release, bytes
-          # included, and the only thing keeping them off disk is that this
-          # hand-maintained list does not name them. Adding the field writes real
-          # credentials into the Journal with no test to notice, since every test
-          # here asserts the fields that ARE listed.
-          # {Telemetry::AwaitingHuman.approval} carries the identical note, and
-          # the command's text reaches the record only as its masked, cut `summary`.
-          #
-          # `tool_use_id` is what pairs this decision with its `awaiting_human`:
-          # parallel calls park together and are decided in any order, so a count
-          # pairs the wrong ones. It is not unique: one `read_file` can park twice
-          # under one id, at the path gate and again at the release, one after the
-          # other, so within an id the records pair IN ORDER. Who released a
-          # secret is `read_released`'s `surface`, not a join onto a decision.
-          #
-          # `reason` is written only when a human gave one, so a session recorded
-          # before reasons existed reads the same as a bare denial does now.
-          def to_journal
-            { "type" => "approval_decision", "tool_use_id" => tool_use_id, "requester" => requester,
-              "tool" => tool, "surface" => surface, "verdict" => decision.to_s, "timed_out" => timed_out?,
-              "latency" => latency }.merge(reason ? { "reason" => reason } : {}, park_entry, digest_entry, kind_entry,
-                                           grant_entry, scope_entry,
-                                           @approval_note ? { "note" => @approval_note } : {}, call_fields)
-          end
-
           private
 
           def flattened(words) = words.to_s.gsub(/[[:cntrl:]]/, " ").squish.presence
-
-          def kind_entry = tool_call? ? {} : { "kind" => kind }
-
-          # Written only for once, so a record from before scopes existed reads as a plain yes.
-          def scope_entry = once? ? { "scope" => scope.to_s } : {}
-
-          def park_entry = park ? { "park" => park } : {}
-
-          # Written only for the grant a human's y took, since a row that named one and was refused granted nothing.
-          def grant_entry = @taken ? { "grant" => grant } : {}
-
-          def digest_entry = input_digest ? { "input_digest" => input_digest } : {}
         end
 
         # Reuses Pending's park, journal and surface machinery so no surface
@@ -776,17 +741,19 @@ module Lain
           REASON = "no human is attached to answer"
           SURFACE = "unattended"
 
-          def initialize(journal:, clock: RunClock::MONOTONIC)
+          def initialize(journal:, clock: RunClock::MONOTONIC, park_ids: RANDOM_PARKS)
             @journal = journal
             @clock = clock
+            @park_ids = park_ids
           end
 
           # @return [Boolean] false
           def ask_decision(decision, timeout: nil)
             pending = DecisionPending.new(decision:, identity: Requester.of(decision.requester), clock: @clock,
-                                          timeout: timeout || DEFAULT_TIMEOUT)
+                                          timeout: timeout || DEFAULT_TIMEOUT).bind(park: @park_ids.call)
+            @journal.record(Telemetry::Park.approval(pending))
             pending.deny(surface: SURFACE, reason: REASON)
-            @journal.record(pending.to_journal)
+            @journal.record(Telemetry::Answer.of(pending))
             false
           rescue StandardError
             false
@@ -1107,8 +1074,8 @@ module Lain
 
         # Rendered here, before any surface draws it: everything the prompt reads is fixed when the pending is built.
         def park(pending)
-          record_evidence(Telemetry::AwaitingHuman) do
-            Telemetry::AwaitingHuman.approval(pending, prompt: ::Lain::Frontend::ApprovalPolicy.prompt(pending))
+          record_evidence(Telemetry::Park) do
+            Telemetry::Park.approval(pending, prompt: ::Lain::Frontend::ApprovalPolicy.prompt(pending))
           end
           @parked << pending
           @arrivals.enqueue(pending)
@@ -1131,7 +1098,7 @@ module Lain
 
         # Written when the answer lands, not when the requester resumes, so a reader counting what waits
         # on a human sees it close at once.
-        def record_decision(pending) = record_evidence(Pending) { pending }
+        def record_decision(pending) = record_evidence(Telemetry::Answer) { Telemetry::Answer.of(pending) }
 
         # Straight-line with no yield, as every @parked mutation is, so it can
         # sit in {#settle}'s `ensure` without opening a gap between fibers; a

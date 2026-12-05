@@ -5,22 +5,20 @@ RSpec.describe Lain::Journal::Projection::Waits do
   main = described_class::MAIN
   child = "blake3:#{"c" * 64}"
 
-  # Each closing record in this file reads back as Untyped, as a reader of a closed file steps it.
+  # A closed file is read back leniently, as a reader of one steps it.
   fixture = File.join(__dir__, "../../../fixtures/waits/closing_records.ndjson")
   read = -> { File.readlines(fixture).map { |line| Lain::Telemetry.read(JSON.parse(line), strict: false) } }
 
   approval_park = lambda do |tool_use_id, spawn: nil|
-    Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: tool_use_id, summary: "bash", requester: "agent",
-                                       tool: "bash", tool_use_id:, spawn:)
+    subject = { "type" => "call", "tool_use_id" => tool_use_id, "tool" => "bash", "requester" => "agent" }
+    Lain::Telemetry::Park.new(park_id: "park-#{tool_use_id}", kind: "approval", summary: "bash", subject:, spawn:)
   end
   decision = lambda do |tool_use_id|
-    effect = Lain::Effect::ToolCall.new(tool_use_id:, name: "bash", input: {})
-    pending = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 })
-    pending.decide(Lain::Approval::Verdict::Approve.new, surface: "tty")
-    pending
+    Lain::Telemetry::Answer.new(park_id: "park-#{tool_use_id}", verdict: "approve", surface: "line_editor",
+                                answered_by: "human", latency: 0.0, scope: "project")
   end
   gate_wait = lambda do |ref, deferred: false|
-    Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref:, summary: "Approve the plan?", deferred:)
+    Lain::Telemetry::Park.gate(ref:, summary: "Approve the plan?", deferred:)
   end
   gate_decision = lambda do |ref, verdict|
     Lain::Epic::GateDecision.new(artifact_digest: ref, epic_slug: "alpha", stage: "research", verdict:,
@@ -35,15 +33,15 @@ RSpec.describe Lain::Journal::Projection::Waits do
   end
 
   describe "closing records read back from a file" do
-    it "reads every closing record as Untyped" do
-      closers = read.call.grep_v(Lain::Telemetry::AwaitingHuman)
+    it "reads a gate decision and a consumed question as Untyped, and an answer as itself" do
+      closers = read.call.grep_v(Lain::Telemetry::Park)
 
-      expect(closers.map(&:class).uniq).to eq([Lain::Telemetry::Untyped])
+      expect(closers.map(&:class).uniq).to contain_exactly(Lain::Telemetry::Answer, Lain::Telemetry::Untyped)
     end
 
     it "closes every wait the file opened" do
       records = read.call
-      opened = records.grep(Lain::Telemetry::AwaitingHuman)
+      opened = records.grep(Lain::Telemetry::Park)
 
       expect([described_class.over(opened).open.size, described_class.over(records).open])
         .to eq([3, []])
@@ -57,7 +55,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
     end
 
     it "counts a degraded park read back from a file" do
-      untyped = Lain::Telemetry::Untyped.new(fields: degraded.call(Lain::Telemetry::AwaitingHuman))
+      untyped = Lain::Telemetry::Untyped.new(fields: degraded.call(Lain::Telemetry::Park))
 
       expect(described_class.over([untyped]).approvals_pending).to eq(1)
     end
@@ -65,8 +63,8 @@ RSpec.describe Lain::Journal::Projection::Waits do
 
   describe "#open" do
     it "carries a gate's epic, stage and issue" do
-      gate = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:g", summary: "Approve?",
-                                                epic_slug: "m0-spike", stage: "implementation", issue_id: "i1")
+      gate = Lain::Telemetry::Park.gate(ref: "blake3:g", summary: "Approve?", epic_slug: "m0-spike",
+                                        stage: "implementation", issue_id: "i1")
 
       expect(described_class.over([gate]).open)
         .to eq([wait.new(ref: "blake3:g", kind: "gate", agent: main, summary: "Approve?", epic_slug: "m0-spike",
@@ -74,7 +72,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
     end
 
     it "names each wait's ref, kind, agent and summary" do
-      question = Lain::Telemetry::AwaitingHuman.new(kind: "question", ref: "blake3:q", summary: "Which?", spawn: child)
+      question = Lain::Telemetry::Park.question(ref: "blake3:q", summary: "Which?", spawn: child)
 
       expect(described_class.over([approval_park.call("tu_1"), question]).open)
         .to eq([wait.new(ref: "tu_1", kind: "approval", agent: main, summary: "bash", requester: "agent", tool: "bash"),
@@ -100,8 +98,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
 
     it "lists a wave's waits as the one question they share" do
       wave = %w[b c].map do |id|
-        Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:#{id}", summary: "Approve the wave?",
-                                           question_key: "blake3:wave")
+        Lain::Telemetry::Park.gate(ref: "blake3:#{id}", summary: "Approve the wave?", question_key: "blake3:wave")
       end
 
       expect(described_class.over(wave).open)
@@ -109,22 +106,21 @@ RSpec.describe Lain::Journal::Projection::Waits do
     end
 
     it "lists an approval that carries the prompt it showed exactly as one that does not" do
-      park = Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "tu_1", summary: "bash", requester: "agent",
-                                                tool: "bash", tool_use_id: "tu_1", prompt: "approve bash? [y/N] ")
+      park = Lain::Telemetry::Park.new(park_id: "park-tu_1", kind: "approval", summary: "bash",
+                                       prompt: "approve bash? [y/N] ", subject: approval_park.call("tu_1").subject)
 
       expect(described_class.over([park]).open.map { [_1.ref, _1.summary] }).to eq([%w[tu_1 bash]])
     end
 
     it "lists an approval by its tool_use_id, never by a question key it carries" do
-      park = Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "tu_1", summary: "bash", requester: "agent",
-                                                tool: "bash", tool_use_id: "tu_1", question_key: "blake3:wave")
+      park = Lain::Telemetry::Park.new(park_id: "park-tu_1", kind: "approval", summary: "bash",
+                                       question_key: "blake3:wave", subject: approval_park.call("tu_1").subject)
 
       expect(described_class.over([park]).open.map(&:ref)).to eq(["tu_1"])
     end
 
     it "replaces a deferred gate with a live ask for the same artifact, naming the new agent and summary" do
-      live = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:plan", summary: "Approve the rework?",
-                                                spawn: child)
+      live = Lain::Telemetry::Park.gate(ref: "blake3:plan", summary: "Approve the rework?", spawn: child)
       waits = described_class.over([gate_wait.call("blake3:plan", deferred: true), live])
 
       expect([waits.open, waits.waiting])
@@ -133,8 +129,8 @@ RSpec.describe Lain::Journal::Projection::Waits do
 
     it "keeps a wave's count when a deferred park lands on it, so the last live decision still closes it" do
       wave = %w[b c].map do |id|
-        Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:#{id}", summary: "Approve the wave?",
-                                           question_key: "blake3:wave", deferred: id == "c")
+        Lain::Telemetry::Park.gate(ref: "blake3:#{id}", summary: "Approve the wave?", question_key: "blake3:wave",
+                                   deferred: id == "c")
       end
       waits = described_class.over([*wave, gate_decision.call("blake3:b", Lain::Approval::Verdict::Approve.new)])
 
@@ -143,8 +139,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
 
     it "closes a live wave on its decisions though a deferred gate holds one of its refs" do
       in_wave = lambda do |ref|
-        Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref:, summary: "Approve the wave?",
-                                           question_key: "blake3:wave")
+        Lain::Telemetry::Park.gate(ref:, summary: "Approve the wave?", question_key: "blake3:wave")
       end
       approve = Lain::Approval::Verdict::Approve.new
       waits = described_class.over([gate_wait.call("blake3:x", deferred: true), in_wave.call("blake3:x"),
@@ -156,8 +151,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
 
     it "puts a live ask that replaces a deferred one after the asks opened since" do
       in_wave = lambda do |ref|
-        Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref:, summary: "Approve the wave?",
-                                           question_key: "blake3:wave")
+        Lain::Telemetry::Park.gate(ref:, summary: "Approve the wave?", question_key: "blake3:wave")
       end
       waits = described_class.over([gate_wait.call("blake3:x", deferred: true), in_wave.call("blake3:x"),
                                     in_wave.call("blake3:y"), gate_wait.call("blake3:x"),
@@ -180,24 +174,24 @@ RSpec.describe Lain::Journal::Projection::Waits do
                                             .bind(park: "park-#{command}")
     end
     approve = lambda do |pending|
-      pending.decide(Lain::Approval::Verdict::Approve.new, surface: "tty")
-      pending
+      pending.decide(Lain::Approval::Verdict::Approve.new, surface: "line_editor")
+      Lain::Telemetry::Answer.of(pending)
     end
 
     it "leaves the park that was not decided open, whichever order they were decided in" do
       path_gate = parked_read.call("cat a")
       release = parked_read.call("cat b")
-      waits = described_class.over([Lain::Telemetry::AwaitingHuman.approval(path_gate),
-                                    Lain::Telemetry::AwaitingHuman.approval(release), approve.call(release)])
+      waits = described_class.over([Lain::Telemetry::Park.approval(path_gate),
+                                    Lain::Telemetry::Park.approval(release), approve.call(release)])
 
       expect([waits.approvals_pending, waits.open.map(&:summary)])
-        .to eq([1, [Lain::Telemetry::AwaitingHuman.approval(path_gate).summary]])
+        .to eq([1, [Lain::Telemetry::Park.approval(path_gate).summary]])
     end
 
     it "closes a park whose records were read back from a file by the park they name" do
       path_gate = parked_read.call("cat a")
       release = parked_read.call("cat b")
-      parks = [path_gate, release].map { Lain::Telemetry::AwaitingHuman.approval(_1) }
+      parks = [path_gate, release].map { Lain::Telemetry::Park.approval(_1) }
       closing = Lain::Telemetry.read(JSON.parse(JSON.generate(approve.call(release).to_journal)), strict: false)
 
       expect(described_class.over([*parks, closing]).open.map(&:summary)).to eq([parks.first.summary])
@@ -211,7 +205,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
 
       Sync do |task|
         run = task.async { queue.call(effect, nil) }
-        queue.dequeue.approve(surface: "tty")
+        queue.dequeue.approve(surface: "line_editor")
 
         expect(described_class.over(records).approvals_pending).to eq(0)
         run.wait
@@ -229,7 +223,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
       Sync do |task|
         earlier = task.async { queues.first.call(effect.call("tu_1"), nil) }
         resumed = task.async { queues.last.call(effect.call("tu_2"), nil) }
-        queues.last.dequeue.approve(surface: "tty")
+        queues.last.dequeue.approve(surface: "line_editor")
         resumed.wait
 
         expect(described_class.over(records).open.map(&:ref)).to eq(["tu_1"])
@@ -249,7 +243,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
         Thread.new do
           Sync do |task|
             run = task.async { queue.call(effect, nil) }
-            queue.dequeue.tap { _1.approve(surface: "tty") }.park.tap { run.wait }
+            queue.dequeue.tap { _1.approve(surface: "line_editor") }.park.tap { run.wait }
           end
         end
       end.map(&:value)
@@ -272,10 +266,10 @@ RSpec.describe Lain::Journal::Projection::Waits do
       effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "make" })
 
       Sync do |task|
-        task.async { queue.call(effect, nil) }.tap { queue.dequeue.approve(surface: "tty") }.wait
+        task.async { queue.call(effect, nil) }.tap { queue.dequeue.approve(surface: "line_editor") }.wait
       end
 
-      expect(records.grep(Lain::Approval::Parked::Queue::Pending).size).to eq(1)
+      expect(records.grep(Lain::Telemetry::Answer).size).to eq(1)
     end
   end
 
@@ -295,7 +289,7 @@ RSpec.describe Lain::Journal::Projection::Waits do
     end
 
     it "releases a degraded park before the oldest approval for a decision naming none it holds" do
-      degraded_park = Lain::Telemetry::Untyped.new(fields: degraded.call(Lain::Telemetry::AwaitingHuman))
+      degraded_park = Lain::Telemetry::Untyped.new(fields: degraded.call(Lain::Telemetry::Park))
       waits = described_class.over([approval_park.call("tu_1"), degraded_park, decision.call("tu_other")])
 
       expect([waits.approvals_pending, waits.open.map(&:ref)]).to eq([1, ["tu_1"]])

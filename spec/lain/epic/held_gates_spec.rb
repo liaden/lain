@@ -11,8 +11,8 @@ RSpec.describe Lain::Epic::HeldGates do
                                  policy:, latency: 0.1).to_journal.merge("ts" => at)
   end
   wait = lambda do |digest, summary, at: "2026-11-04T08:00:05.000000Z"|
-    Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: digest, summary:, deferred: true, epic_slug: "alpha",
-                                       stage: "research").to_journal.merge("ts" => at)
+    Lain::Telemetry::Park.gate(ref: digest, summary:, deferred: true, epic_slug: "alpha", stage: "research")
+                         .to_journal.merge("ts" => at)
   end
 
   describe "the laws" do
@@ -78,8 +78,8 @@ RSpec.describe Lain::Epic::HeldGates do
     it "folds a typed record as it folds its journal line" do
       typed = [Lain::Epic::GateDecision.new(artifact_digest: "blake3:t", epic_slug: "alpha", stage: "research",
                                             verdict: parked, answered_by: "deferred", policy: deferred, latency: 0.0),
-               Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:t", summary: "Typed?", deferred: true,
-                                                  epic_slug: "alpha", stage: "research")]
+               Lain::Telemetry::Park.gate(ref: "blake3:t", summary: "Typed?", deferred: true, epic_slug: "alpha",
+                                          stage: "research")]
 
       expect(described_class.over(typed).parked.map { [_1.artifact_digest, _1.question] })
         .to eq([["blake3:t", "Typed?"]])

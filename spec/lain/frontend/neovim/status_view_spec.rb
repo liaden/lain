@@ -297,8 +297,8 @@ RSpec.describe Lain::Frontend::Neovim::StatusView do
 
     describe "each agent's state" do
       def awaiting(spawn, summary)
-        Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "call_1", summary:, requester: "child", tool: "bash",
-                                           tool_use_id: "call_1", spawn: spawn.digest)
+        subject = { "type" => "call", "tool_use_id" => "call_1", "tool" => "bash", "requester" => "child" }
+        Lain::Telemetry::Park.new(park_id: "park-1", kind: "approval", summary:, subject:, spawn: spawn.digest)
       end
 
       def asked
@@ -317,6 +317,20 @@ RSpec.describe Lain::Frontend::Neovim::StatusView do
         lines = view.update(awaiting(spawn, "bash"))
 
         expect(lines).to include(a_string_matching(/\A- subagent  blocked: bash\b/))
+      end
+
+      it "moves a child out of blocked once the answer to its park arrives" do
+        view = described_class.new
+        view.initial
+        spawn = spawn_event("one")
+        view.update(spawn)
+        view.update(awaiting(spawn, "bash"))
+        answer = Lain::Telemetry::Answer.new(park_id: "park-1", verdict: "approve", surface: "nvim",
+                                             answered_by: "human", latency: 0.0, scope: "project")
+
+        lines = view.update(answer)
+
+        expect(lines.join("\n")).not_to include("blocked")
       end
 
       it "gives the main chat a row once it is done and unseen" do

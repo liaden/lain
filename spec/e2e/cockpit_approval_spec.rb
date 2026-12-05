@@ -59,11 +59,16 @@ RSpec.describe "approving and denying a parked call in a real cockpit", :e2e do
     last.fetch("content").filter_map { |block| block["text"] if block["type"] == "text" }.join(" ")
   end
 
+  def answered(cockpit)
+    parks = cockpit.session.records("park").to_h { |record| [record["park_id"], record["subject"]] }
+    cockpit.session.records("answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+  end
+
   def observed(cockpit, sandbox, upstream)
     approval = cockpit.editor.evaluate("getbufline(bufnr('lain://approval'), 1, '$')")
     { requests: chats(upstream.requests), approval:,
       made: sandbox.project.join("made-by-agent.txt").exist?,
-      decisions: cockpit.session.records("approval_decision"),
+      decisions: answered(cockpit),
       reply: final_reply(cockpit), chat: cockpit.capture(:chat),
       input: cockpit.capture(:input), input_height: cockpit.input_height }
   end

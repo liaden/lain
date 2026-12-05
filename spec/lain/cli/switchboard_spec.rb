@@ -1689,7 +1689,10 @@ RSpec.describe Lain::CLI::Switchboard do
       task.async { dispatch_call(name, input, toolset: board.toolset, layers: tool_stack(board), handler:) }
     end
 
-    def decisions = journal_records(journal_io, "approval_decision")
+    def decisions
+      parks = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record["subject"]] }
+      journal_records(journal_io, "answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+    end
 
     # Scenario: the launch flag shows its lighter
     it "seeds the approval from --approval, so the first prompt carries BYPASS" do

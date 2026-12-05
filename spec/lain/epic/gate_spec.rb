@@ -205,13 +205,13 @@ RSpec.describe Lain::Epic::Gate do
       subject_gate = gate(timeout: 30)
       call(subject_gate, asker: approve_asker, stage: "research", epic_slug: "demo")
 
-      waits = journal_records(journal_io, "awaiting_human").size
+      waits = journal_records(journal_io, "park").size
       Sync do |task|
         asking = task.async do
           subject_gate.call(plan, asker: silent_asker, stage: "research", epic_slug: "demo", policy: "deferred",
                                   interrupted: Lain::Epic::GateDecision::Deferred.new)
         end
-        task.yield until asking.finished? || journal_records(journal_io, "awaiting_human").size > waits
+        task.yield until asking.finished? || journal_records(journal_io, "park").size > waits
         asking.stop
       end
 
@@ -541,7 +541,7 @@ RSpec.describe Lain::Epic::Gate do
       call(gate(timeout: 0.02), asker:, stage: "implementation")
 
       expect(Lain::Journal.records(journal_io.string.lines).map { |record| record["type"] }.to_a)
-        .to eq(%w[awaiting_human gate_decision questions_consumed])
+        .to eq(%w[park gate_decision questions_consumed])
     end
 
     # The CLI's own prompt and every standing answer write no question into any
@@ -557,7 +557,7 @@ RSpec.describe Lain::Epic::Gate do
   describe "a gate that asks a human journals the wait it opens" do
     let(:opened_at) { Time.utc(2026, 11, 2, 9, 0, 0) }
 
-    def waits = journal_records(journal_io, "awaiting_human")
+    def waits = journal_records(journal_io, "park")
 
     it "journals the whole gate question as the wait's prompt, beyond its lead sentence" do
       issue = Data.define(:digest, :gate_question, :changeset)
@@ -578,7 +578,7 @@ RSpec.describe Lain::Epic::Gate do
       end
     end
 
-    it "journals an awaiting_human of kind gate with the deadline before the answer" do
+    it "journals a park of kind gate with the deadline before the answer" do
       issue = Data.define(:digest, :gate_question, :changeset)
                   .new(digest: "blake3:issue-a", gate_question: "Approve the issue_plan?", changeset: nil)
       answered = []
@@ -591,9 +591,9 @@ RSpec.describe Lain::Epic::Gate do
         end
         task.yield until answered.any?
         expect(waits).to contain_exactly(
-          include("kind" => "gate", "ref" => "blake3:issue-a", "deadline" => "2026-11-02T09:15:00Z",
-                  "summary" => "Approve the issue_plan?", "epic_slug" => "alpha", "stage" => "issue_plan",
-                  "issue_id" => "a")
+          include("kind" => "gate", "deadline" => "2026-11-02T09:15:00Z", "summary" => "Approve the issue_plan?",
+                  "subject" => include("ref" => "blake3:issue-a", "epic_slug" => "alpha", "stage" => "issue_plan",
+                                       "issue_id" => "a"))
         )
         expect(decisions).to be_empty
         answered.first.resolve(described_class::Answer.approve("human"))
@@ -601,7 +601,7 @@ RSpec.describe Lain::Epic::Gate do
       end
 
       expect(Lain::Journal.records(journal_io.string.lines).map { |record| record["type"] }.to_a)
-        .to eq(%w[awaiting_human gate_decision])
+        .to eq(%w[park gate_decision])
     end
 
     it "journals a null deadline for a window only a cancellation ends" do
@@ -617,7 +617,7 @@ RSpec.describe Lain::Epic::Gate do
 
       Sync { gate.call(wave, asker: approve_asker, stage: "issue_plan", epic_slug: "frugirl") }
 
-      expect(waits.map { |record| record.values_at("ref", "issue_id") })
+      expect(waits.map { |record| record.fetch("subject").values_at("ref", "issue_id") })
         .to eq(decisions.map { |record| record.values_at("artifact_digest", "issue_id") })
     end
 

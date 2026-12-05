@@ -5,12 +5,11 @@ module Lain
     class Projection
       # Every wait on a human that no later record has closed: parked approvals, gates and the
       # model's questions. The chat's tee steps it with live objects, and a reader of a closed file
-      # with lines read back leniently, where every closing record arrives as {Telemetry::Untyped},
-      # so each is matched both ways.
+      # with lines read back leniently, where a gate's decision and a consumed question arrive as
+      # {Telemetry::Untyped}, so those are matched both ways.
       #
-      # An approval closes on the park its decision names, since one `tool_use_id` can park twice; a
-      # record from before parks carried an identity pairs on the `tool_use_id` in order. A gate or a
-      # question closes on `ref`.
+      # An approval closes on the {Telemetry::Answer} naming its park, since one `tool_use_id` can park
+      # twice. A gate or a question closes on `ref`.
       # A wave asked under one `question_key` is one wait until every issue in it is decided. A
       # hold closes nothing: the work waits until the human speaks again.
       #
@@ -59,12 +58,12 @@ module Lain
         # @return [Waits]
         def self.unit = new({ approvals: [], degraded_parks: 0, asks: {} })
 
-        # @param record [Telemetry::Journalable, Telemetry::Untyped, Approval::Parked::Queue::Pending, Hash]
+        # @param record [Telemetry::Journalable, Telemetry::Untyped, Hash]
         # @return [Waits] self for a record that opens or closes nothing
         def step(record)
           case record
-          when Telemetry::AwaitingHuman then opened(record)
-          when Approval::Parked::Queue::Pending then released(record.tool_use_id, record.park)
+          when Telemetry::Park then opened(record)
+          when Telemetry::Answer then released(record.park_id)
           when Epic::GateDecision then record.held? ? self : closed("gate", [record.artifact_digest])
           when Telemetry::QuestionsConsumed then closed("question", record.digests)
           when Telemetry::Untyped, Hash then read_back(record)
@@ -101,7 +100,6 @@ module Lain
         # Hash and {Telemetry::Untyped} both answer `[]` by the journal's own field names.
         def read_back(record)
           case record["type"]
-          when "approval_decision" then released(record["tool_use_id"], record["park"])
           when "gate_decision" then record["verdict"] == HOLD ? self : closed("gate", [record["artifact_digest"]])
           when "questions_consumed" then closed("question", Array(record["digests"]))
           when JOURNAL_ERROR then degraded(record["entry_class"])
@@ -115,7 +113,7 @@ module Lain
                           epic_slug: record.epic_slug, stage: record.stage, issue_id: record.issue_id)
           return asked(record, wait) unless record.kind == "approval"
 
-          with(approvals: [*approvals, Parked.new(wait.with(ref: record.ref), record.park)])
+          with(approvals: [*approvals, Parked.new(wait.with(ref: record.ref), record.park_id)])
         end
 
         # A deferred gate is journaled after the decision that parked it and only the morning review
@@ -133,22 +131,16 @@ module Lain
           with(asks: asks.except(key).merge(key => Ask.new(wait:, refs: [record.ref], counted: live)))
         end
 
-        # A decision naming no open park still releases one, because the two halves of a park can
+        # An answer naming no open park still releases one, because the two halves of a park can
         # come apart: the queue's degrade path writes a `journal_error` in place of either, and a
-        # lost decision would hold the count high for the rest of the run. A degraded park goes
-        # first, since it names nothing a later decision could match, then the oldest approval.
-        def released(tool_use_id, park = nil)
-          index = approval_index(tool_use_id, park)
+        # lost answer would hold the count high for the rest of the run. A degraded park goes
+        # first, since it names nothing a later answer could match, then the oldest approval.
+        def released(park = nil)
+          index = approvals.index { |approval| approval.park == park }
           return with(approvals: approvals.reject.with_index { |_, at| at == index }) if index
           return with(degraded_parks: degraded_parks - 1) if degraded_parks.positive?
 
           with(approvals: approvals.drop(1))
-        end
-
-        # A park that names itself closes by that name; one from before parks carried one, by its call.
-        def approval_index(tool_use_id, park)
-          approvals.index { |approval| park && approval.park == park } ||
-            approvals.index { |approval| approval.park.nil? && approval.wait.ref == tool_use_id }
         end
 
         def closed(kind, refs) = refs.inject(self) { |waits, ref| waits.answered(kind, ref) }
@@ -156,8 +148,8 @@ module Lain
         # A degraded park names no ref or agent, so it is counted but not listed.
         def degraded(entry_class)
           case entry_class
-          when Telemetry::AwaitingHuman.name then with(degraded_parks: degraded_parks + 1)
-          when Approval::Parked::Queue::Pending.name then released(nil, nil)
+          when Telemetry::Park.name then with(degraded_parks: degraded_parks + 1)
+          when Telemetry::Answer.name then released
           else self
           end
         end

@@ -62,7 +62,7 @@ RSpec.describe Lain::CLI::Wiring::Askers do
       run.wait
     end
 
-    expect(journal.grep(Lain::Telemetry::AwaitingHuman)).to contain_exactly(have_attributes(spawn: "blake3:child"))
+    expect(journal.grep(Lain::Telemetry::Park)).to contain_exactly(have_attributes(spawn: "blake3:child"))
   end
 
   describe "recording an answered question" do

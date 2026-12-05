@@ -205,7 +205,7 @@ RSpec.describe Lain::AgentStates::Notices do
       identity: Lain::Requester.new(name: "main"), clock: -> { 0.0 }
     )
     subject = notices
-    tracker << request << telemetry::AwaitingHuman.approval(pending)
+    tracker << request << telemetry::Park.approval(pending.bind(park: "park-1"))
     now[0] += 31
     subject.tick
 
@@ -219,7 +219,7 @@ RSpec.describe Lain::AgentStates::Notices do
         effect: Lain::Effect::ToolCall.new(tool_use_id: "tu_#{at}", name: "bash", input: { "command" => "make #{at}" }),
         identity: Lain::Requester.new(name: "main"), clock: -> { 0.0 }
       )
-      tracker << telemetry::AwaitingHuman.approval(pending)
+      tracker << telemetry::Park.approval(pending.bind(park: "park-#{at}"))
     end
     now[0] += 31
     subject.tick
@@ -229,8 +229,8 @@ RSpec.describe Lain::AgentStates::Notices do
 
   it "says a gate is held, names its epic and stage, and how to answer" do
     subject = notices
-    tracker << telemetry::AwaitingHuman.new(kind: "gate", ref: digest.call("a"), summary: "Approve?",
-                                            epic_slug: "m0-spike", stage: "implementation")
+    tracker << telemetry::Park.gate(ref: digest.call("a"), summary: "Approve?", epic_slug: "m0-spike",
+                                    stage: "implementation")
     now[0] += 31
     subject.tick
 

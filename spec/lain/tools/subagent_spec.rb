@@ -4421,7 +4421,7 @@ RSpec.describe Lain::Tools::Subagent do
                                            guard_inputs: inputs)
       end
 
-      def waits = journal_records(journal_io, "awaiting_human")
+      def waits = journal_records(journal_io, "park")
 
       it "journals the child's parked read with the child's spawn digest" do
         tool = build_subagent(provider: mock(tool_response(["r1", "read_file", { "path" => secret }]),
@@ -4434,7 +4434,7 @@ RSpec.describe Lain::Tools::Subagent do
           run.wait
         end
 
-        expect(waits).to contain_exactly(a_hash_including("requester" => "subagent",
+        expect(waits).to contain_exactly(a_hash_including("subject" => a_hash_including("requester" => "subagent"),
                                                           "spawn" => record.spawn.digest))
       end
     end
@@ -4771,7 +4771,7 @@ RSpec.describe Lain::Tools::Subagent do
         run.wait
       end
 
-      waits = journal.grep(Lain::Telemetry::AwaitingHuman)
+      waits = journal.grep(Lain::Telemetry::Park)
       expect(waits).to contain_exactly(have_attributes(spawn: record.spawn.digest))
     end
 

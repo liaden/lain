@@ -37,9 +37,10 @@ RSpec.describe Lain::Epic::Reopen do
     it "journals the wait beside it, as a deferral does" do
       reopened
 
-      expect(journal_records(io, "awaiting_human")).to contain_exactly(
-        a_hash_including("kind" => "gate", "ref" => "blake3:new", "deferred" => true, "epic_slug" => "alpha",
-                         "stage" => "issue_plan", "issue_id" => "a")
+      expect(journal_records(io, "park")).to contain_exactly(
+        a_hash_including("kind" => "gate", "deferred" => true,
+                         "subject" => a_hash_including("ref" => "blake3:new", "epic_slug" => "alpha",
+                                                       "stage" => "issue_plan", "issue_id" => "a"))
       )
     end
 

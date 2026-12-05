@@ -452,7 +452,10 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
 
     def queue = @queue ||= Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal_io), timeout: 1.0)
 
-    def decisions = journal_records(journal_io, "approval_decision")
+    def decisions
+      parks = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record["subject"]] }
+      journal_records(journal_io, "answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+    end
 
     # Raises on the FIRST prompt only, so an example can ask the question that
     # matters: is this surface still answering afterwards?
@@ -583,7 +586,10 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       tty.drain_and_render
     end
 
-    def decisions = journal_records(journal_io, "approval_decision")
+    def decisions
+      parks = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record["subject"]] }
+      journal_records(journal_io, "answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+    end
 
     around do |example|
       Dir.mktmpdir { |dir| (@dir = dir) && example.run }
@@ -607,7 +613,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       _, verdicts = turn_of_two_gated_calls(answer: "n\n")
 
       expect(verdicts).to eq([false, false])
-      expect(decisions.last).to include("surface" => "line_editor", "verdict" => "deny", "timed_out" => false)
+      expect(decisions.last).to include("surface" => "line_editor", "verdict" => "deny")
     end
   end
 
@@ -662,7 +668,10 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       })
     end
 
-    def decisions = journal_records(journal_io, "approval_decision")
+    def decisions
+      parks = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record["subject"]] }
+      journal_records(journal_io, "answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+    end
 
     # What the terminal would end the prompt's line with, as the sentences the
     # prompt yields.

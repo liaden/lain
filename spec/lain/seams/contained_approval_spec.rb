@@ -109,9 +109,9 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
 
   def escalations = journal.events.select { _1.is_a?(Hash) && _1["type"] == "escalation" }
 
-  def decision = journal_records(decisions, "approval_decision").to_a.last
+  def decision = journal_records(decisions, "answer").to_a.last
 
-  def decisions_made = journal_records(decisions, "approval_decision").to_a
+  def decisions_made = journal_records(decisions, "answer").to_a
 
   # One queue for the box's calls, as the model's retries meet it.
   def queue_over(containment)

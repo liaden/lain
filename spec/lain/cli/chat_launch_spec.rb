@@ -751,9 +751,9 @@ RSpec.describe Lain::CLI::ChatLaunch do
               digest: spawn, kind: :spawn, from: "main", to: "reviewer", payload: { "role" => "reviewer" },
               causal_parents: [], correlation: nil
             )
-            chronicle.instrumentation.journal << Lain::Telemetry::AwaitingHuman.new(
-              kind: "approval", ref: "call_c1", summary: "rm -rf build", requester: "reviewer", tool: "bash",
-              tool_use_id: "call_c1", spawn:
+            chronicle.instrumentation.journal << Lain::Telemetry::Park.new(
+              park_id: "park-c1", kind: "approval", summary: "rm -rf build", spawn:,
+              subject: { "type" => "call", "tool_use_id" => "call_c1", "tool" => "bash", "requester" => "reviewer" }
             )
             chronicle.close
 
@@ -898,9 +898,8 @@ RSpec.describe Lain::CLI::ChatLaunch do
       allow(Lain::Shell::Out).to receive(:new) { |*argv, **| runner.new(argv).tap { ran << _1.argv } }
       instance = launch({ journal: false, provider: "ollama", model: "qwen3:4b", max_tokens: 64 })
 
-      instance.status_feed << Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: "tu_1", summary: "bash",
-                                                                 requester: "agent", tool: "bash",
-                                                                 tool_use_id: "tu_1")
+      subject = { "type" => "call", "tool_use_id" => "tu_1", "tool" => "bash", "requester" => "agent" }
+      instance.status_feed << Lain::Telemetry::Park.new(park_id: "park-1", kind: "approval", summary: "bash", subject:)
 
       expect(ran).to eq([%w[tmux refresh-client -S]])
     end

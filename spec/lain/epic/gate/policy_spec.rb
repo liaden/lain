@@ -259,8 +259,9 @@ RSpec.describe Lain::Epic::Gate::Policy do
       expect(manual_decision).to be(false)
 
       expect(decisions.first).to include("verdict" => "deferred", "policy" => "deferred")
-      expect(journal_records(journal_io, "awaiting_human"))
-        .to contain_exactly(include("deferred" => true, "issue_id" => "a", "summary" => /manual acceptance/))
+      expect(journal_records(journal_io, "park"))
+        .to contain_exactly(include("deferred" => true, "subject" => include("issue_id" => "a"),
+                                    "summary" => /manual acceptance/))
     end
 
     it "refuses, before deciding anything, to park with no journal to record the wait in" do
@@ -341,9 +342,10 @@ RSpec.describe Lain::Epic::Gate::Policy do
       end
 
       expect(approved).to be(false)
-      expect(journal_records(journal_io, "awaiting_human")).to contain_exactly(
-        include("kind" => "gate", "deferred" => true, "ref" => "blake3:impl", "epic_slug" => "alpha",
-                "stage" => "epic_plan", "sha" => "8b6b677", "summary" => "Approve the commit?")
+      expect(journal_records(journal_io, "park")).to contain_exactly(
+        include("kind" => "gate", "deferred" => true, "summary" => "Approve the commit?",
+                "subject" => include("ref" => "blake3:impl", "epic_slug" => "alpha", "stage" => "epic_plan",
+                                     "sha" => "8b6b677"))
       )
       expect(decisions.size).to eq(1)
     end
@@ -354,7 +356,7 @@ RSpec.describe Lain::Epic::Gate::Policy do
                                                                                        epic_slug: "alpha")
       end
 
-      expect(journal_records(journal_io, "awaiting_human")).to contain_exactly(satisfy { !_1.key?("sha") })
+      expect(journal_records(journal_io, "park")).to contain_exactly(satisfy { !_1.fetch("subject").key?("sha") })
     end
 
     it "approves nothing, so the partition reads parked and nothing lands" do

@@ -146,4 +146,36 @@ RSpec.describe Lain::Bench::ApprovalReplay::Call do
       expect(decided({ "verdict" => "deny", "scope" => "once" })).to eq(["deny"])
     end
   end
+
+  describe "a decision a chat writes today, as a park and the answer naming it" do
+    def lined(verdict: "approve", surface: "line_editor", scope: "project", **answer)
+      call = { "type" => "escalation", "tool_use_id" => "x", "tool" => "bash", "rung" => "surfaces",
+               "verdict" => "ask" }
+      subject = { "type" => "call", "tool_use_id" => "x", "tool" => "bash", "requester" => "agent" }
+      park = { "type" => "park", "park_id" => "park-1", "kind" => "approval", "subject" => subject }
+      said = { "type" => "answer", "park_id" => "park-1", "verdict" => verdict, "surface" => surface,
+               "scope" => scope }.merge(answer)
+      described_class.joined([call, park, said], session: "s").first.decisions
+    end
+
+    it "reads an answer by the call its park names" do
+      expect(lined).to eq(["approve"])
+    end
+
+    it "reads a once answer as once" do
+      expect(lined(scope: "once")).to eq(["once"])
+    end
+
+    it "does not read an answer the clock or a stopped requester gave" do
+      expect([lined(surface: "timeout"), lined(surface: "abandoned")]).to eq([[], []])
+    end
+
+    it "reads the answer to no park as nobody's" do
+      call = { "type" => "escalation", "tool_use_id" => "x", "tool" => "bash", "rung" => "surfaces",
+               "verdict" => "ask" }
+      orphan = { "type" => "answer", "park_id" => "park-9", "verdict" => "approve", "surface" => "line_editor" }
+
+      expect(described_class.joined([call, orphan], session: "s").first.decisions).to eq([])
+    end
+  end
 end

@@ -852,8 +852,8 @@ module Lain
       # journals its own wait. Total, as {#retired} is: the set is already
       # claimed, and a raise here would skip the park that releases it.
       def waiting(announcement, pending)
-        @journal << Telemetry::AwaitingHuman.new(kind: "question", ref: pending.digest, summary: announcement.summary,
-                                                 requester: @agent, spawn: @spawn, prompt: announcement.to_s)
+        @journal << Telemetry::Park.question(ref: pending.digest, summary: announcement.summary, requester: @agent,
+                                             spawn: @spawn, prompt: announcement.to_s)
       rescue StandardError
         nil
       end

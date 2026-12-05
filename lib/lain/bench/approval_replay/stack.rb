@@ -143,7 +143,7 @@ module Lain
         end
 
         def lapsed?(records)
-          records.any? { _1["type"] == "approval_decision" && _1["timed_out"] == true }
+          records.any? { _1["type"] == "answer" && _1["surface"] == Approval::Parked::Queue::TIMEOUT_SURFACE }
         end
 
         def ruled(call)

@@ -494,7 +494,7 @@ RSpec.describe Lain::Approval::RemoteSurface do
       end
 
       expect([outcome, runs]).to eq([Lain::Tool::Result.ok("ran ls -la"), [{ "command" => "ls -la" }]])
-      expect(records("approval_decision").last).to include("surface" => "remote:pixel")
+      expect(records("answer").last).to include("surface" => "remote:pixel")
     end
 
     it "republishes every open item from cursor 0 when the registration reconnects, and does not degrade" do
@@ -944,7 +944,7 @@ RSpec.describe Lain::Approval::RemoteSurface do
         end
 
         expect([result, runs]).to eq([Lain::Tool::Result.ok("ran make deploy"), [{ "command" => "make deploy" }]])
-        expect(records("approval_decision").last).to include("surface" => "remote:pixel")
+        expect(records("answer").last).to include("surface" => "remote:pixel")
         expect(records("escalation").last).to include("verdict" => "allow", "authority" => "human")
       end
 
@@ -990,7 +990,7 @@ RSpec.describe Lain::Approval::RemoteSurface do
       end
 
       expect([result, runs]).to eq([Lain::Tool::Result.ok("ran ls -la"), [{ "command" => "ls -la" }]])
-      expect(records("approval_decision").last).to include("surface" => "remote:pixel")
+      expect(records("answer").last).to include("surface" => "remote:pixel")
       expect(records("escalation").last)
         .to include("verdict" => "allow", "authority" => "human", "reason" => a_string_including("(remote:pixel)"))
     end
@@ -1016,7 +1016,7 @@ RSpec.describe Lain::Approval::RemoteSurface do
       end
 
       expect(refusal).to include("already settled")
-      expect(records("approval_decision").map { _1["surface"] }).to eq(["desk"])
+      expect(records("answer").map { _1["surface"] }).to eq(["desk"])
     end
 
     it "writes a line naming the item and the device when the phone's answer loses to the desk" do
@@ -1027,7 +1027,7 @@ RSpec.describe Lain::Approval::RemoteSurface do
       end
 
       expect(records(described_class::LOST_TYPE)).to contain_exactly(a_hash_including("id" => "1", "device" => "pixel"))
-      expect(records("approval_decision").map { _1["surface"] }).to eq(["desk"])
+      expect(records("answer").map { _1["surface"] }).to eq(["desk"])
     end
 
     it "shows the phone why a wrong-typed answer was refused, and keeps the item open for another" do

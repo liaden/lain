@@ -201,9 +201,9 @@ module Lain
 
         def state_types
           @state_types ||= [Telemetry::RequestSent, Telemetry::AskSettled, Telemetry::RunInterrupted,
-                            Telemetry::Message, Telemetry::ChildProgress, Telemetry::AwaitingHuman,
+                            Telemetry::Message, Telemetry::ChildProgress, Telemetry::Park, Telemetry::Answer,
                             Telemetry::QuestionsConsumed, Telemetry::Untyped, Lain::Epic::GateDecision,
-                            Approval::Parked::Queue::Pending, ::Lain::AgentStates::Seen, Hash].freeze
+                            ::Lain::AgentStates::Seen, Hash].freeze
         end
 
         # A live spawn or completion is an event; the fold reads the journal's record of it.
@@ -239,7 +239,7 @@ module Lain
           [heading, "", "it failed with #{error.class}:", *message.split(Text::NEWLINES).map { |line| "    #{line}" }]
         end
 
-        # Matched by class, as {StatusFeed}'s own arms are. Memoized, so the
+        # Matched by class, as StatusFeed's own arms are. Memoized, so the
         # list costs one Array per view rather than a fresh four-element one per
         # event.
         def refold_types

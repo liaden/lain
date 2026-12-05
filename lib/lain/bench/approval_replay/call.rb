@@ -12,6 +12,10 @@ module Lain
       # the human's `approval_decision` verdicts in order, and where its `exec_resolution` says
       # each program landed.
       #
+      # `approval_decision` is the shape the attempt 3 and 4 journals hold. A chat writes a `park` and an
+      # `answer` now, and {.placed} lifts each answer into that shape before the join, so the one reader
+      # serves both until the ladder half of the replay goes.
+      #
       # A ruled call whose block is missing is kept, with no input, so a report can say it was
       # not replayed rather than lose it; so is an id {Join} could not split between the calls
       # sharing it.
@@ -25,7 +29,15 @@ module Lain
         def self.joined(records, session:)
           records = records.to_a
           place = Place.recorded(records.find { _1["type"] == SessionRecord::HEADER_TYPE })
-          Join.new(records).shares.map { of(_1, session:, place:) }
+          Join.new(placed(records)).shares.map { of(_1, session:, place:) }
+        end
+
+        # An answer names its park, and the park names the call, its input and who asked: lifted so the
+        # join places it as it places an `approval_decision`. An answer to no park in the file stays out.
+        def self.placed(records)
+          parks = records.select { _1["type"] == "park" && _1["kind"] == "approval" }
+                         .to_h { [_1["park_id"], _1["subject"]] }
+          records.filter_map { |record| record["type"] == "answer" ? lifted_if_parked(record, parks) : record }
         end
 
         # The last ruling that was not an abstention: what decided the call.
@@ -53,6 +65,14 @@ module Lain
               ambiguous: share.ambiguous)
         end
 
+        def self.lifted_if_parked(answer, parks) = parks[answer["park_id"]]&.then { lifted(answer, _1) }
+
+        def self.lifted(answer, subject)
+          answer.merge("type" => "approval_decision", "tool_use_id" => subject["tool_use_id"],
+                       "requester" => subject["requester"], "input_digest" => subject["input_digest"],
+                       "timed_out" => answer["surface"] == Approval::Parked::Queue::TIMEOUT_SURFACE).compact
+        end
+
         # A decision the clock or a stopped requester made is nobody's answer, so it is not replayed as one.
         def self.verdicts(said)
           said.select { _1["type"] == "approval_decision" && answered?(_1) }.map { word(_1) }
@@ -74,7 +94,8 @@ module Lain
 
         def self.programs(stages) = Array(stages).flat_map { [*programs(_1["wrappers"]), _1] }
 
-        private_class_method :ruling, :of, :verdicts, :word, :answered?, :landings, :programs
+        private_class_method :placed, :lifted_if_parked, :lifted, :ruling, :of, :verdicts, :word, :answered?,
+                             :landings, :programs
 
         def initialize(session:, tool:, input:, tool_use_id:, requester: MAIN, child: false, place: nil, rulings: [],
                        decisions: [], landings: {}, ambiguous: false)

@@ -879,8 +879,9 @@ RSpec.describe Lain::CLI::Watch do
     end
 
     def blocked_on_bash(spawn, id)
-      Lain::Telemetry::AwaitingHuman.new(kind: "approval", ref: id, summary: "bash: make", requester: "dev",
-                                         tool: "bash", tool_use_id: id, spawn:).to_journal
+      subject = { "type" => "call", "tool_use_id" => id, "tool" => "bash", "requester" => "dev" }
+      Lain::Telemetry::Park.new(park_id: "park-#{id}", kind: "approval", summary: "bash: make", subject:, spawn:)
+                           .to_journal
     end
 
     def main_request
@@ -888,7 +889,10 @@ RSpec.describe Lain::CLI::Watch do
                                        prefix_digests: nil, prefix_chain_version: nil, requester: nil).to_journal
     end
 
-    def decided(id) = { "type" => "approval_decision", "tool_use_id" => id }
+    def decided(id)
+      Lain::Telemetry::Answer.new(park_id: "park-#{id}", verdict: "approve", surface: "line_editor",
+                                  answered_by: "human", latency: 0.0, scope: "project").to_journal
+    end
 
     def child_done
       message_record(digest: "blake3:9#{child[8..]}", from: child, to: parent_correlation, text: "done",

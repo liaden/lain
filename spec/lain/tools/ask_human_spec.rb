@@ -1609,7 +1609,7 @@ RSpec.describe Lain::Tools::AskHuman do
       end
     end
 
-    def waits = journal.grep(Lain::Telemetry::AwaitingHuman)
+    def waits = journal.grep(Lain::Telemetry::Park)
 
     it "journals the model's question as a wait before it is answered, naming the set and no deadline" do
       Sync do |task|

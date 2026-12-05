@@ -211,7 +211,7 @@ RSpec.describe Lain::CLI::Conductor do
         driver.wait
       end
 
-      decisions = journal_io.string.lines.map { JSON.parse(_1) }.select { _1["type"] == "approval_decision" }
+      decisions = journal_io.string.lines.map { JSON.parse(_1) }.select { _1["type"] == "answer" }
                             .map { _1.values_at("verdict", "surface") }
       expect([approved, decisions]).to eq([:never_returned, [%w[deny abandoned]]])
     ensure

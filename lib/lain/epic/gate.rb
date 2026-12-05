@@ -346,15 +346,14 @@ module Lain
       def waiting(artifact, asker, epic_slug:, stage:, issue_id:, **)
         return if asker.respond_to?(:standing?) && asker.standing?
 
-        deadline = Telemetry::AwaitingHuman.deadline(@window.seconds, from: @wall.call)
+        deadline = Telemetry::Park.deadline(@window.seconds, from: @wall.call)
         items = asked_items(artifact, issue_id)
         question_key = Canonical.digest(items.map { |item, _id| item.digest }) if items.size > 1
         items.each do |item, id|
-          @journal.record(Telemetry::AwaitingHuman.new(kind: "gate", ref: item.digest, deadline:, epic_slug:, stage:,
-                                                       summary: Telemetry::AwaitingHuman.lead(item.gate_question),
-                                                       prompt: item.gate_question,
-                                                       issue_id: id, question_key:,
-                                                       sha: (item.changeset if item.respond_to?(:changeset))))
+          @journal.record(Telemetry::Park.gate(ref: item.digest, deadline:, epic_slug:, stage:,
+                                               summary: Telemetry::Park.lead(item.gate_question),
+                                               prompt: item.gate_question, issue_id: id, question_key:,
+                                               sha: (item.changeset if item.respond_to?(:changeset))))
         end
       rescue StandardError
         nil

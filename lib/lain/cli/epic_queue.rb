@@ -73,7 +73,7 @@ module Lain
       # against a real record's `#journal_type`, so the two cannot drift.
       EVIDENCE_TYPE = "gate_evidence"
 
-      PARKED_TYPE = "awaiting_human"
+      PARKED_TYPE = "park"
       TESTS_TYPE = "tests_ran"
 
       DEFAULT_CLOCK = -> { Time.now.utc }
@@ -456,7 +456,7 @@ module Lain
 
           def admits?(record) = super && record["kind"] == "gate" && record["deferred"] == true
 
-          def key_of(record) = [record["ref"].to_s, record["epic_slug"].to_s, record["stage"].to_s]
+          def key_of(record) = record.fetch("subject").values_at("ref", "epic_slug", "stage").map(&:to_s)
         end
 
         # A live gate's own wait, the only record of its question once a timeout holds it.
@@ -467,7 +467,7 @@ module Lain
 
           def admits?(record) = super && record["kind"] == "gate" && record["deferred"] != true
 
-          def key_of(record) = [record["ref"].to_s, record["epic_slug"].to_s, record["stage"].to_s]
+          def key_of(record) = record.fetch("subject").values_at("ref", "epic_slug", "stage").map(&:to_s)
         end
 
         class Evidence < LatestBy
@@ -533,7 +533,7 @@ module Lain
         end
 
         def tests_of(item)
-          sha = parks.dig(address(item), "sha")
+          sha = parks.dig(address(item), "subject", "sha")
           ran = sha && test_runs[[item.issue_id.to_s, sha]]
           ran && Lain::Epic::Submission.tests_said(Telemetry::TestsRan.new(**tests_ran_fields(ran)))
         end

@@ -29,8 +29,8 @@ RSpec.describe Lain::Frontend::Neovim::PlanningView do
   end
 
   def asked(id, deferred: false)
-    { "type" => "awaiting_human", "kind" => "gate", "epic_slug" => "demo", "stage" => "issue_plan",
-      "issue_id" => id, "ref" => "blake3:#{id}", "deferred" => deferred }
+    Lain::Telemetry::Park.gate(ref: "blake3:#{id}", summary: "ok?", epic_slug: "demo", stage: "issue_plan",
+                               issue_id: id, deferred:).to_journal
   end
 
   def denial
@@ -225,8 +225,8 @@ RSpec.describe Lain::Frontend::Neovim::PlanningView do
       records << asked("a")
 
       expect(view.update(Lain::Telemetry::ToolOutput.new(tool_use_id: "t", stream: :stdout, bytes: "x"))).to be_nil
-      waiting = Lain::Telemetry::AwaitingHuman.new(kind: "gate", ref: "blake3:a", summary: "ok?", epic_slug: "demo",
-                                                   stage: "issue_plan", issue_id: "a")
+      waiting = Lain::Telemetry::Park.gate(ref: "blake3:a", summary: "ok?", epic_slug: "demo", stage: "issue_plan",
+                                           issue_id: "a")
       expect(view.update(waiting)).to include(a_string_matching(/`a`.*waiting/))
     end
 

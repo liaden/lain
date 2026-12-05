@@ -18,7 +18,7 @@ module Lain
       #   @return [Time, nil] its wait's time, else its earliest decision's
       Gate = Data.define(:artifact_digest, :epic_slug, :stage, :issue_id, :question, :asked_at)
 
-      WAIT_TYPE = "awaiting_human"
+      WAIT_TYPE = "park"
       private_constant :WAIT_TYPE
 
       # @return [HeldGates]
@@ -65,7 +65,7 @@ module Lain
         return self unless fields["kind"] == "gate" && fields["deferred"] == true
 
         wait = { question: fields["summary"], at: moment(at) }
-        self.class.new(state.merge(waits: state.fetch(:waits).merge(address(fields, "ref") => wait)))
+        self.class.new(state.merge(waits: state.fetch(:waits).merge(address(fields.fetch("subject"), "ref") => wait)))
       end
 
       def gates(listing)

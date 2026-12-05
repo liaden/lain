@@ -478,8 +478,9 @@ RSpec.describe Lain::CLI::ToolGuard do
         parked.wait
       end
 
-      awaiting = Lain::Journal.records(journal_io.string.lines, type: "awaiting_human").to_a
-      expect(awaiting).to include(a_hash_including("requester" => "test_engineer", "spawn" => "blake3:spawn-s"))
+      awaiting = Lain::Journal.records(journal_io.string.lines, type: "park").to_a
+      expect(awaiting).to include(a_hash_including("subject" => a_hash_including("requester" => "test_engineer"),
+                                                   "spawn" => "blake3:spawn-s"))
       expect(journal_records(journal_io, "escalation").map { _1["requester"] }.uniq).to eq(["test_engineer"])
     end
 
@@ -576,7 +577,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       end
 
       expect(later).to have_attributes(is_error: true, content: end_with("not your business"))
-      parked = Lain::Journal.records(journal_io.string.lines, type: "awaiting_human").map { |r| r["requester"] }
+      parked = Lain::Journal.records(journal_io.string.lines, type: "park").map { |r| r.dig("subject", "requester") }
       expect(parked.to_a).to eq(["researcher"])
       expect(journal_records(journal_io, "escalation"))
         .to include(a_hash_including("rung" => "remembered", "requester" => "researcher", "verdict" => "deny"))
@@ -735,9 +736,12 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
       end
 
-      records = Lain::Journal.records(journal_io.string.lines).select { |record| record["requester"] }.to_a
-      expect(records.map { |record| [record["type"], record["requester"]] })
-        .to eq([%w[awaiting_human researcher], %w[approval_decision researcher], %w[read_released researcher]])
+      records = Lain::Journal.records(journal_io.string.lines).select do |record|
+        record["requester"] || record["subject"]
+      end.to_a
+      expect(records.map { |record| [record["type"], record["requester"] || record.dig("subject", "requester")] })
+        .to eq([%w[park researcher], %w[read_released researcher]])
+      expect(Lain::Journal.records(journal_io.string.lines, type: "answer").count).to eq(1)
     end
 
     it "asks the board's policy from the chat's stack and from a child's" do
@@ -919,7 +923,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(refused).to have_attributes(is_error: true, content: start_with("write_file refused"))
       expect(refused.content).to include(@lease)
       expect(refused.content).not_to include("plan scope", "/mode")
-      expect(journal_records(journal_io, "awaiting_human")).to be_empty
+      expect(journal_records(journal_io, "park")).to be_empty
     end
 
     it "lets a write inside it through to the gate" do

@@ -17,7 +17,7 @@ module Lain
         # No TurnUsage: every refold reads each session journal of the project,
         # and a gate answered in another terminal shows on the next record of its own.
         REFOLD_TYPES = [Lain::Epic::IssueTransition, Lain::Epic::StageTransition, Lain::Epic::GateDecision,
-                        Telemetry::AwaitingHuman].freeze
+                        Telemetry::Park].freeze
 
         # @!attribute [r] gate
         #   @return [String] draft, waiting, parked, approved (or approved at other bytes, or with its file gone),
@@ -39,7 +39,7 @@ module Lain
         # issue's partition, read against the artifact's digest now, so this row
         # and every other reader agree.
         module Roadmap
-          GATE_TYPES = %w[gate_decision awaiting_human].freeze
+          GATE_TYPES = %w[gate_decision park].freeze
 
           module_function
 
@@ -75,10 +75,21 @@ module Lain
           def gates_of(records, graph, slug, digests)
             signoff = Lain::Epic::Signoff.from_journal(records)
             queue = Lain::Epic::SignoffQueue.from_journal(records)
-            gated = records.select { |record| GATE_TYPES.include?(record["type"]) && record["epic_slug"] == slug }
-                           .select { |record| record["issue_id"] && record.fetch("kind", "gate") == "gate" }
-            newest = gated.to_h { |record| [record["issue_id"], record] }.slice(*graph.ids)
+            newest = gated(records, slug).to_h { |record| [record["issue_id"], record] }.slice(*graph.ids)
             newest.transform_values { |record| [record["stage"].to_s, state(record, signoff, queue, digests)] }
+          end
+
+          def gated(records, slug)
+            records.select { |record| GATE_TYPES.include?(record["type"]) }.map { gate_fields(_1) }
+                   .select { |record| record["epic_slug"] == slug && record["issue_id"] }
+                   .select { |record| record.fetch("kind", "gate") == "gate" }
+          end
+
+          # A park keeps what it waits on in its subject, which a decision names at the top.
+          def gate_fields(record)
+            return record unless record["type"] == "park"
+
+            record.slice("type", "kind", "deferred").merge(record.fetch("subject"))
           end
 
           def state(record, signoff, queue, digests)

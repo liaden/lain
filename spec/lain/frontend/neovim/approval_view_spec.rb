@@ -65,7 +65,10 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     ApprovalViewSpecSupport::Effect.new(name, input, id)
   end
 
-  def decisions = journal_records(journal_io, "approval_decision")
+  def decisions
+    parks = journal_records(journal_io, "park").to_h { |record| [record["park_id"], record["subject"]] }
+    journal_records(journal_io, "answer").map { |answer| answer.merge(parks.fetch(answer["park_id"]).except("type")) }
+  end
 
   # A call whose row says nothing about what y does, so a row stays the one line these examples count.
   def quiet(path = "a.rb", id = "tu_1") = effect("write", { "path" => path }, id)

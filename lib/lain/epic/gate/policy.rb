@@ -211,7 +211,7 @@ module Lain
           end
 
           # An issue judged by a human is never approved unseen: it is deferred, so its park and its
-          # `awaiting_human` record come from the one policy that owns them.
+          # `park` record come from the one policy that owns them.
           def decide(artifact, **scope)
             return super unless artifact.respond_to?(:manual_acceptance?) && artifact.manual_acceptance?
 
@@ -243,7 +243,7 @@ module Lain
 
           # @param queue [#park] see {Policy#initialize}
           # @param digests [#digest] see {Policy#initialize}
-          # @param journal [#record] where the deferred `awaiting_human` lands; required, and it must be
+          # @param journal [#record] where the deferred `park` lands; required, and it must be
           #   the journal the gate decides into, so the two records sit together
           def initialize(queue:, digests:, journal:)
             super(queue:, digests:)
@@ -276,9 +276,8 @@ module Lain
 
           def journal_park(artifact, stage:, epic_slug:, issue_id:)
             sha = artifact.changeset if artifact.respond_to?(:changeset)
-            @journal.record(Telemetry::AwaitingHuman.new(kind: "gate", ref: artifact.digest, deferred: true,
-                                                         summary: artifact.gate_question, epic_slug:, stage:,
-                                                         issue_id:, sha:))
+            @journal.record(Telemetry::Park.gate(ref: artifact.digest, deferred: true, summary: artifact.gate_question,
+                                                 epic_slug:, stage:, issue_id:, sha:))
           end
         end
 
