@@ -161,6 +161,106 @@ RSpec.describe Lain::Provider::AnthropicWire do
       expect(includer.new.respond(assembled(content: blocks)).content).to eq(blocks)
     end
 
+    it "scrubs invalid UTF-8 in text and thinking to the replacement character" do
+      bad = (+"ab\xFFcd").force_encoding(Encoding::UTF_8)
+      blocks = [{ "type" => "thinking", "thinking" => bad.dup, "signature" => "sig" },
+                { "type" => "text", "text" => bad.dup }]
+
+      response = includer.new.respond(assembled(content: blocks))
+
+      expect(response.content.map { |block| block["text"] || block["thinking"] }).to eq(["ab\uFFFDcd"] * 2)
+    end
+
+    describe "every other field a block carries" do
+      let(:bad) { (+"ab\xFFcd").force_encoding(Encoding::UTF_8) }
+
+      def swap_bad(value)
+        case value
+        when :bad then bad.dup
+        when Hash then value.transform_values { |item| swap_bad(item) }
+        when Array then value.map { |item| swap_bad(item) }
+        else value
+        end
+      end
+
+      def decode(blocks, **extra) = includer.new.respond(assembled(content: blocks, **extra))
+
+      [["a thinking signature", { "type" => "thinking", "thinking" => "x", "signature" => :bad }],
+       ["redacted thinking data", { "type" => "redacted_thinking", "data" => :bad }],
+       ["a citation's cited_text", { "type" => "text", "text" => "x", "citations" => [{ "cited_text" => :bad }] }],
+       ["a text block's extra field",
+        { "type" => "text", "text" => "x", "extra" => { "k" => [:bad] } }]].each do |label, block|
+        it "repairs invalid UTF-8 in #{label}" do
+          repaired = decode([swap_bad(block)]).content
+
+          expect(Lain::Provider::Plain.plain?(repaired)).to be(true)
+          expect(repaired.to_s).to include("ab\uFFFDcd")
+        end
+      end
+
+      it "drops a NaN float in a field outside a tool input" do
+        response = decode([{ "type" => "text", "text" => "x", "extra" => Float::NAN }])
+
+        expect(response.content.first["extra"]).to be_nil
+      end
+
+      it "repairs the stop_details" do
+        response = decode([], stop_reason: "refusal", stop_details: { "explanation" => bad.dup })
+
+        expect(response.stop_details).to eq({ "explanation" => "ab\uFFFDcd" })
+      end
+
+      %w[name id].each do |field|
+        it "reads a tool call whose #{field} is invalid UTF-8 as an unusable call" do
+          block = { "type" => "tool_use", "id" => "tu_1", "name" => "t", "input" => {}, field => bad.dup }
+
+          response = decode([block], stop_reason: "tool_use")
+
+          expect(response).to have_attributes(stop_reason: :malformed, malformed: :unusable_tool_call)
+          expect(response.tool_uses).to be_empty
+        end
+      end
+
+      it "reads a tool call with no name as an unusable call" do
+        response = decode([{ "type" => "tool_use", "id" => "tu_1", "input" => {} }], stop_reason: "tool_use")
+
+        expect(response).to have_attributes(stop_reason: :malformed, malformed: :unusable_tool_call)
+      end
+
+      it "keeps max_tokens for a turn cut inside a tool call, with the call dropped" do
+        cut = { "type" => "tool_use", "id" => "tu_1", "name" => "t", "input" => '{"cmd": "ec' }
+
+        response = decode([{ "type" => "text", "text" => "ok" }, cut], stop_reason: "max_tokens")
+
+        expect(response).to have_attributes(stop_reason: :max_tokens, malformed: nil)
+        expect(response.content).to eq([{ "type" => "text", "text" => "ok" }])
+      end
+    end
+
+    [["a non-finite number", { "n" => Float::INFINITY }],
+     ["invalid UTF-8", { "s" => (+"\xFF").force_encoding(Encoding::UTF_8) }],
+     ["a non-object", [1]]].each do |label, input|
+      it "reads a tool call carrying #{label} as a malformed turn, with no call left on it" do
+        blocks = [{ "type" => "text", "text" => "ok" },
+                  { "type" => "tool_use", "id" => "tu_1", "name" => "t", "input" => input }]
+
+        response = includer.new.respond(assembled(content: blocks, stop_reason: "tool_use"))
+
+        expect(response).to have_attributes(stop_reason: :malformed, malformed: :unparsable_tool_arguments)
+        expect(response.tool_uses).to be_empty
+      end
+    end
+
+    ['{"n":NaN}', '{"n":1e999}', '{"n":'].each do |json|
+      it "reads a tool input String #{json} the same way" do
+        blocks = [{ "type" => "tool_use", "id" => "tu_1", "name" => "t", "input" => json }]
+
+        response = includer.new.respond(assembled(content: blocks, stop_reason: "tool_use"))
+
+        expect(response).to have_attributes(stop_reason: :malformed, malformed: :unparsable_tool_arguments)
+      end
+    end
+
     it "decodes usage through the one Anthropic-wire decoder" do
       wire = { "input_tokens" => 7, "output_tokens" => 3, "cache_read_input_tokens" => 11 }
 

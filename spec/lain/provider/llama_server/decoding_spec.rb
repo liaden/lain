@@ -336,6 +336,10 @@ RSpec.describe Lain::Provider::LlamaServer::Decoding do
                                       { "type" => "text", "text" => "a\uFFFDb" }])
     end
 
+    it "reads a finish_reason that is not valid UTF-8 as an unseen reason" do
+      expect(decode(body(content: "x", finish_reason: bad("s\xFF")))).to stop_with(Lain::StopReason::UNKNOWN)
+    end
+
     it "scrubs the body's model and id, and journals the scrubbed model" do
       journal = []
       response = decode({ "id" => bad("i\xFF"), "model" => bad("m\xFF"),

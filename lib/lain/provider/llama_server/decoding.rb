@@ -48,7 +48,7 @@ module Lain
 
         # A String that is not valid UTF-8 cannot be canonicalized, and the
         # Timeline is canonical, so what a model said is scrubbed on the way in.
-        def clean_text(value) = value.is_a?(String) ? value.dup.force_encoding(::Encoding::UTF_8).scrub("\uFFFD") : nil
+        def clean_text(value) = value.is_a?(String) ? Plain.scrub(value) : nil
 
         def text_of(message, key) = clean_text(message[key])
 
@@ -107,25 +107,13 @@ module Lain
           raw = call.dig("function", "arguments")
           parsed = raw.is_a?(String) ? parse_object(raw) : raw
           parsed = {} if parsed.nil? && !raw.is_a?(String)
-          parsed if parsed.is_a?(Hash) && plain?(parsed)
+          parsed if parsed.is_a?(Hash) && Plain.plain?(parsed)
         end
 
         def parse_object(text)
           Blankness.blank?(text) ? {} : JSON.parse(text)
         rescue JSON::ParserError
           nil
-        end
-
-        # Finite numbers and valid-UTF-8 strings, String keys included, all the way down.
-        def plain?(value)
-          case value
-          when Hash then value.all? { |key, item| key.is_a?(String) && plain?(key) && plain?(item) }
-          when Array then value.all? { |item| plain?(item) }
-          when String then value.valid_encoding?
-          when Float then value.finite?
-          when Integer, true, false, nil then true
-          else false
-          end
         end
 
         # One reason per arm, in the order they win:
@@ -151,7 +139,7 @@ module Lain
           case choice["finish_reason"]
           when "stop" then StopReason::END_TURN
           when "length" then window_cut?(body, ceiling) ? StopReason::CONTEXT_FULL : StopReason::MAX_TOKENS
-          else StopReason.normalize(choice["finish_reason"].to_s)
+          else StopReason.normalize(clean_text(choice["finish_reason"]).to_s)
           end
         end
 

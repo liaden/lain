@@ -14,6 +14,19 @@ RSpec.describe Lain::Provider::Anthropic::StreamAssembler do
       "message" => { "id" => "msg_1", "model" => "claude-opus-4-8", "usage" => usage } }
   end
 
+  it "keeps a tool input it cannot parse as the raw String rather than raising" do
+    result = feed(described_class.new, [
+                    message_start,
+                    { "type" => "content_block_start", "index" => 0,
+                      "content_block" => { "type" => "tool_use", "id" => "tu_1", "name" => "t", "input" => {} } },
+                    { "type" => "content_block_delta", "index" => 0,
+                      "delta" => { "type" => "input_json_delta", "partial_json" => '{"n":NaN}' } },
+                    { "type" => "content_block_stop", "index" => 0 }
+                  ])
+
+    expect(result.content.first["input"]).to eq('{"n":NaN}')
+  end
+
   it "retains every block in wire order -- thinking, text, and tool_use" do
     result = feed(described_class.new, [
                     message_start,

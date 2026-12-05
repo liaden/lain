@@ -182,7 +182,15 @@ module Lain
           buffer = @input_buffers.delete(data["index"])
           return if buffer.nil?
 
-          @blocks[data["index"]]["input"] = buffer.empty? ? {} : JSON.parse(buffer)
+          @blocks[data["index"]]["input"] = buffer.empty? ? {} : parsed_or_raw(buffer)
+        end
+
+        # The decoder reads a String left here as a malformed call, rather than
+        # the stream dying on arguments the model garbled.
+        def parsed_or_raw(buffer)
+          JSON.parse(buffer)
+        rescue JSON::ParserError
+          buffer
         end
 
         def on_message_delta(data)

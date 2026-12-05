@@ -167,10 +167,8 @@ module Lain
         def scrubbed(message)
           return {} unless message.is_a?(Hash)
 
-          message.to_h { |key, value| [key, SCRUBBED_FIELDS.include?(key) ? scrub(value) : value] }
+          message.to_h { |key, value| [key, SCRUBBED_FIELDS.include?(key) ? Plain.scrub(value) : value] }
         end
-
-        def scrub(value) = value.is_a?(String) ? value.dup.force_encoding(::Encoding::UTF_8).scrub("\uFFFD") : value
 
         # Markup no parser will act on, and left in the text it would be
         # replayed to the model as something it said.
@@ -290,8 +288,10 @@ module Lain
         def defect_in(blocks)
           return :duplicate_tool_call if blocks.map { |block| block["id"] }.uniq.size < blocks.size
 
-          :unparsable_tool_arguments unless blocks.all? { |block| block["input"].is_a?(Hash) && plain?(block["input"]) }
+          :unparsable_tool_arguments unless blocks.all? { |block| plain_input?(block["input"]) }
         end
+
+        def plain_input?(input) = input.is_a?(Hash) && Plain.plain?(input)
 
         # A wire id is optional here, but one that is sent must be usable.
         def shaped?(call)
@@ -300,18 +300,6 @@ module Lain
         end
 
         def named?(value) = value.is_a?(String) && value.valid_encoding? && !Blankness.blank?(value)
-
-        # Finite numbers and valid-UTF-8 strings, String keys included, all the way down.
-        def plain?(value)
-          case value
-          when Hash then value.all? { |key, item| key.is_a?(String) && plain?(key) && plain?(item) }
-          when Array then value.all? { |item| plain?(item) }
-          when String then value.valid_encoding?
-          when Float then value.finite?
-          when Integer, true, false, nil then true
-          else false
-          end
-        end
 
         # Ollama has no tool-call id, so one is synthesized from the call's
         # position -- deterministic and unique within the response, which is all

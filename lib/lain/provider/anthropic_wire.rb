@@ -5,7 +5,7 @@ require "time"
 
 module Lain
   class Provider
-    # {AnthropicEncoding}'s counterpart on the wire side, for the backend that
+    # `AnthropicEncoding`'s counterpart on the wire side, for the backend that
     # speaks the Anthropic Messages API over the vendored Faraday transport:
     # {Provider::Anthropic} (api.anthropic.com). It stays a module rather than
     # collapsing into that class because the split it draws is the one below --
@@ -73,24 +73,54 @@ module Lain
       # The FULL, ordered block list with every extended-thinking signature
       # intact -- never the SDK's or RubyLLM's flattened text.
       def build_response(assembled)
-        Response.new(id: assembled.id, model: assembled.model,
-                     content: normalize_tool_inputs(assembled.content),
-                     stop_reason: assembled.stop_reason,
+        blocks = assembled.content.map { |block| parsed_input(block) }
+        defect = blocks.filter_map { |block| call_defect(block) }.first
+        defect = nil if cut?(assembled)
+        Response.new(id: Plain.scrub(assembled.id), model: Plain.scrub(assembled.model),
+                     content: settled(blocks), stop_reason: defect ? StopReason::MALFORMED : assembled.stop_reason,
                      usage: Usage.from_anthropic_wire(assembled.usage), raw: assembled,
-                     stop_details: assembled.stop_details)
+                     stop_details: Plain.scrub(assembled.stop_details), malformed: defect)
       end
 
-      def normalize_tool_inputs(content)
-        content.map { |block| normalize_tool_input(block) }
+      # Calls go whenever any one is bad: a call left on the Timeline with no
+      # result is sent back to the model unanswered.
+      def settled(blocks)
+        kept = blocks.any? { |block| call_defect(block) } ? blocks.reject { |block| tool_use?(block) } : blocks
+        kept.map { |block| scrubbed(block) }
       end
 
-      # Belt-and-suspenders on the Response#tool_uses contract: the streaming
-      # assembler already parses tool inputs and the sync body arrives parsed, but
-      # a String must never reach the Timeline.
-      def normalize_tool_input(block)
-        return block unless block.is_a?(Hash) && block["type"] == "tool_use" && block["input"].is_a?(String)
+      # A turn cut at the token ceiling is continued, so a call cut with it is
+      # dropped and the turn keeps its stop reason rather than reading as malformed.
+      def cut?(assembled) = assembled.stop_reason.to_s == "max_tokens"
+
+      # The Timeline is canonical and refuses what Plain.plain? refuses, so every
+      # field is repaired on the way in; a call's input is judged by #call_defect instead.
+      def scrubbed(block)
+        return Plain.scrub(block) unless tool_use?(block)
+
+        block.to_h { |key, value| [key, key == "input" ? value : Plain.scrub(value)] }
+      end
+
+      def tool_use?(block) = block.is_a?(Hash) && block["type"] == "tool_use"
+
+      # A max_tokens cut leaves an input String the assembler could not parse.
+      def call_defect(block)
+        return unless tool_use?(block)
+        return :unusable_tool_call unless named?(block["name"]) && named?(block["id"])
+
+        :unparsable_tool_arguments unless block["input"].is_a?(Hash) && Plain.plain?(block["input"])
+      end
+
+      def named?(value) = value.is_a?(String) && value.valid_encoding? && !Blankness.blank?(value)
+
+      # The Response#tool_uses contract is a parsed Hash. A String the assembler
+      # could not parse stays one, which #call_defect then refuses.
+      def parsed_input(block)
+        return block unless tool_use?(block) && block["input"].is_a?(String)
 
         block.merge("input" => JSON.parse(block["input"]))
+      rescue JSON::ParserError
+        block
       end
     end
   end
