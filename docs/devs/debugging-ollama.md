@@ -458,6 +458,214 @@ is still required. `qwen3-coder:30b` still emits about half its tool calls as li
 the ollama library, not the server version.
 
 
+## 2026-11-26: the patched llama-server on the 27b
+
+**Symptom.** On ollama 0.34.4 (Vulkan) the 27b prefills at 223 tok/s, so a 7.5k prompt waits
+about 34 s for its first token, and a prompt past about 15k tokens kills the request:
+`decode() failed: vk::Queue::submit: ErrorDeviceLost`, which the client sees as an HTTP 500 or an
+empty reply, 3 attempts out of 3. The 30b has no such problem. The question was whether the
+patched llama.cpp build in
+[`llama-cpp-rdna-boosts`](https://github.com/stew675/llama-cpp-rdna-boosts) fixes the 27b, and
+whether heat or the power cap skewed any of it.
+
+**Diagnosis.** It does fix the 27b. Same box, same GGUF blobs (ollama's, mounted read-only),
+same context (32,768), flash attention on and a q8_0 KV cache. Prefill is 5.3x ollama's
+(1,188 vs 223 tok/s at 7.5k), and 30k works at 1,045. The report is
+`planning/rdna-boosts-research-2026-11.md`; its raw data and logs are under
+`planning/rdna-boosts-research-2026-11/`, and its tuning round under `.../sweep/`
+(`results-sweep.md`).
+
+First spike, 2 interleaved rounds, medians in tok/s with the spread, `(max - min) / median`, in
+brackets. A is ollama Vulkan, B is the stock `llama-server` that ships inside ollama
+(Vulkan), C is the rdna-boosts ROCm image, all at `-ub 512` (from `results.md`):
+
+| | A: ollama Vulkan | B: stock llama-server | C: rdna-boosts ROCm |
+|---|---|---|---|
+| 30b prefill 7.5k | 3,432 (1%) | 2,881 (3%) | 3,991 (19%) |
+| 30b prefill 30k | 1,599 (8%) | 1,169 (3%) | 2,118 (2%) |
+| 30b decode | 132 (2%) | 161 (2%) | 175 (22%) |
+| 30b decode, repetitive | 129 (1%) | 158 (2%) | 170 (15%) |
+| 27b prefill 7.5k | 223 (5%) | 239 (0%) | 1,188 (5%) |
+| 27b prefill 30k | fails | 221 (2%) | 1,045 (2%) |
+| 27b decode | 68.9 (11%) | 16.1 (1%) | 41.8 (4%) |
+| 27b decode, repetitive | 106 (1%) | 16.2 (1%) | 41.9 (2%) |
+| 27b decode, C with MTP | | | 76.0 (7%) |
+| 27b decode repetitive, C with MTP | | | 108 (0%) |
+
+"Repetitive" is a chat that quotes a 1k-token Ruby file and asks for it back with 1 edit. The
+wide C spreads on the 30b are a warm-up rep (the first rep of every fresh C session read about
+3,250 against about 4,000 for the rest) and one 138 tok/s decode rep in the first of the 2 rounds; the second read
+174 to 175. On the 27b, B decodes at a quarter of A because ollama serves that model's `qwen35`
+architecture through its own engine, so B is not a control for "ollama vs llama-server" there.
+With n-gram speculation B reached 256 (30b) and 36.8 (27b), and C 410 (30b, 50% spread)
+and nothing usable on the 27b (see the hang below). Treat the n-gram figures as an upper bound:
+the first round repeated one prompt and the n-gram map learned its own earlier output.
+
+The sweep tuned the 27b alone, 3 reps a cell (2 for prefill 30k), every session started on a
+quiet box. These cells are the sweep's (`results-sweep.md`), and where it differs from the first
+spike by more than rounding the sweep's figure is the one used:
+
+| 27b, tok/s | prefill 7.5k | prefill 30k | decode | decode, repetitive |
+|---|---|---|---|---|
+| A: ollama, 3 control sessions | 222 / 218 / 224 | fails | 68.7 / 68.3 / 69.0 | 106 / 105 / 106 |
+| C `-ub 512`, start of sweep | 1,193 | 1,052 | 42.0 | 42.1 |
+| C `-ub 1024` | 1,278 | 1,139 | 42.2 | 42.0 |
+| C `-ub 2048` | 1,304 | 1,157 | 42.0 | 41.9 |
+| C `-ub 4096` | 1,287 | 1,144 | 41.9 | 42.0 |
+| C `-ub 8192` | 1,264 | 1,114 | 41.8 | 41.9 |
+| C `-ub 2048` on `rocm-7.14.1` | 1,267 | 1,144 | 42.5 | 42.3 |
+| C `-ub 2048` + MTP depth 3 | 1,206 | 1,101 | 77.7 | 108 |
+| C `-ub 2048` + MTP depth 3 on `rocm-7.14.1` | 1,240 | 1,090 | 77.4 | 109 |
+| C best: `-ub 2048`, MTP depth 5, `--spec-draft-mtp-vocab 65536` | 1,244 / 1,239 | 1,097 | 75.4 / 80.2 | 128 / 128 |
+| C `rocm-7.14.1`, MTP + n-gram flags (combo) | | | 67.7 | 136 |
+| D: llama.cpp-rdna3, q4_0 KV, MTP | 1,182 / 1,178 | 1,101 / 1,099 | 82.7 / 75.6 | 106 / 106 |
+| D with q8_0 KV (our serving setting) | 131 | 127 | 80.0 | 119 |
+| D without MTP | 1,217 | 1,149 | 28.5 | 27.9 |
+
+Paired figures in a row are the sweep's 2 rounds, first / second. The control sessions at the start and end
+of the sweep agree within 2%, and with the first spike.
+
+**The 27b result.** The best C reads 1,239 to 1,244 tok/s prefill at 7.5k, 1,097 at 30k, decode
+75 to 80, 128 on repetitive text, and 20,527 MiB on the card (the research reports it as about
+20.5 GiB; the figure includes about 1.8 GiB the desktop holds). Without MTP, C decodes at 42 against ollama's 69, so MTP is what
+brings decode level with or above ollama. On the 30b the patched build wins by 16 to 33% on
+prefill and 33% on decode, but ollama's 132 tok/s is already fast and `draft-mtp-adaptive`
+aborts at start on it ("context type MTP requested but model doesn't contain MTP layers"), so
+the 30b stays on ollama.
+
+**Fix: the serving recipe.** One container beside ollama, for the 27b only, started by
+`bin/llama-rdna start`. `bin/llama-rdna stop` stops it and `bin/llama-rdna status` reports it. A
+`switch` subcommand that frees the card from ollama first is not built yet. Until then, stop the
+resident ollama model by hand: 2 large models do not fit at once (the 27b with MTP uses 19,311 MiB
+of the card's 24 GiB), and `start` refuses while the card is held. The argv, from
+`Lain::LlamaRdna::Container#run_argv`, with `<models>` the ollama models dir and `<blob>` the
+model layer of the `qwen3.8:27b` manifest:
+
+```bash
+podman run -d --pull=never --label lain=llama-rdna \
+  --log-driver k8s-file --log-opt max-size=10m --name rdnaboost --network=host \
+  --device /dev/kfd --device /dev/dri --group-add video \
+  -v <models>/blobs:/models:ro \
+  ghcr.io/stew675/llama-cpp-rdna-boosts:server-rocm-10.2-v18-919794500-r366 \
+  -m /models/<blob> \
+  -c 32768 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 -np 1 \
+  --port 8099 --host 127.0.0.1 --no-webui -b 2048 -ub 2048 \
+  --spec-type draft-mtp-adaptive --spec-draft-n-max 5 --spec-draft-mtp-vocab 65536
+```
+
+Why each flag that differs from the fork's defaults is there:
+- **`-ub 2048`.** Adds about 9% to prefill over 512 (1,304 vs 1,193 at 7.5k), and 30k gains
+  about 10%. `-ub` 1024 to 4096 sit within each other's 3 to 9% spread, and 8192 is no better
+  and costs 1,426 MiB more VRAM than 2048 (20,601 vs 19,175 MiB). The tripling that issue
+  [#368](https://github.com/stew675/llama-cpp-rdna-boosts/issues/368) reports for `-ub 8192` on an R9700
+  does not show on this card.
+- **`--spec-draft-n-max 5`.** Ties depth 3 on ordinary decode and wins on repetitive text (119
+  vs 108 at `-ub 2048` without the vocab flag).
+- **`--spec-draft-mtp-vocab 65536`.** Repetitive decode 119 to 128; ordinary decode is within
+  noise. Verification is untouched, so accepted tokens cannot change. A subset of 32768 lowers
+  acceptance (0.54 vs 0.61).
+- **`--spec-type draft-mtp-adaptive` alone.** No `ngram-mod`, see below.
+
+The rest is not tuning. `-d` returns the container ID and leaves no client process to kill the
+server by accident. `--pull=never` makes a missing pinned image fail instead of fetching
+whatever a tag now names. The label is how `stop` and the next `start` recognise the container
+as theirs. `GGML_CUDA_RMS_NORM_VEC=1` had no effect (77.0 / 129 / 1,209 vs 75.4 / 128 / 1,244)
+and is not set. Load takes 15 to 17 s, and no `HSA_OVERRIDE_GFX_VERSION` is needed.
+
+**The MTP-only decision.** The README's flags, `--spec-type draft-mtp-adaptive,ngram-mod`
+(`--spec-draft-n-max 9`), decoded 56 tok/s once on 10.2, then the identical second request ran
+over 340 s at 96% GPU for 300 tokens, and the driver was killed. MTP alone ran 12 of 12 reps
+clean. The same combo ran clean on `rocm-7.14.1`, 3 of 3 decode and 3 of 3 repetitive, but at 68
+tok/s on ordinary text (against 77 to 80 for MTP alone) for 136 on repetitive text (against
+128). That is 15% of ordinary decode for 6% on repetitive text, so the recipe uses MTP alone.
+10.2 was not rerun on the combo with varied prompts, so "7.14.1 fixes the hang" is an
+inference. The combo's output quality was not checked.
+
+**The draft-depth trap.** Below depth 3, drafting silently stops. `--spec-draft-n-max 1` or 2
+gave 39 tok/s, under the 42 of no MTP, because the default `--spec-draft-n-min-adaptive` of 3 sits
+above the ceiling. Set it equal to `--spec-draft-n-max` and depth 1 gives 59.3 (65.3 repetitive)
+and depth 2 gives 71.4 (89.0). `Container` refuses an extra-flag depth under 3 that lacks a
+matching floor.
+
+**The ROCm line.** `server-rocm-7.14.1-v18-919794500-r366` ties 10.2 on every cell, with and
+without MTP, and the fork's maintainer recommends 7.14.1 for speculative decoding
+(`CONTAINERS.md`). It stays the documented alternative, not a second code path. Its manifest
+digest is `sha256:ba64e21c6d5dea71c0b25101f35bc64cccea276d1d1ba32ae824960d119f711c` (22.9 GB,
+image ID `f0ff6b1ca58b`). Pin the release form, never the moving `server-rocm-10.2` tag:
+`CONTAINERS.md` says the moving tags are overwritten each release. On 2026-11-26 both 10.2 tags
+resolved to the same image config, `sha256:2074100bb502a861fe7d5edc4cdb6a4babaa87e72c4a65dd531bc577551b526f`,
+which is what `podman image inspect --format '{{.Id}}'` prints and what `status` compares. The
+moving tag's manifest digest, `sha256:55f08a939e7800ad1dd5c79b3c99820a6c3b51926f646262f0fadff5401eb58e`,
+is not the check, because a manifest digest can differ between tags of one image.
+
+**Restart variance.** Five fresh starts of the best C agreed within 1%: decode 80.3 to 81.1, prefill
+1,246 to 1,247 at 7.5k. Issue #368 shows an R9700 settling into a good state (prefill about
+2,950, decode about 52) or a slow one (about 1,620 and 31) depending on the start. This card shows
+none of that 2-state behaviour on ROCm 10.2. The first-spike C cells also agree across 2 fresh
+sessions within 5%.
+
+**Issue #373.** A gfx1100 MTP regression since r353: the RDNA3 arm of the verify-band gate was
+removed, and the maintainer says it is still in r366, the release we run. The reporter read 64.8
+to 79.5 tok/s as released and 67.6 to 81.7 with the arm restored, so our MTP decode is probably
+about 3 to 4% low. Watch for the fix release, then re-pin and re-measure rather than assume.
+
+**Power and heat.** Every C arm sits at the 290 W cap (the power-limit bits are set in 93 to
+100% of busy samples, median clocks about 2,350 to 2,470 MHz), so its gains are what 291 W buys,
+and with more headroom they would probably be larger. A and B ran at 233 to 256 W and about
+3,000 MHz because they leave the GPU partly idle. On 27b prefill C does 4.6 tok/J against A's
+0.95. Hotspot peaked at 98C of 110C in the first spike (VRAM 94C of 108C, fan 1,972 of 3,000
+RPM) and at 84 to 96C in the sweep, with no drift from start to end (C `-ub 512` gfxclk 2,472
+to 2,467 MHz, 290 W both, junction 92 to 94C). For every kept cell, the 2 rounds agree within
+5%, so heat build-up did not penalise later rounds. The firmware's hotspot throttle flag (bit
+36 of `indep_throttle_status`) is set on every sample, idle ones at 58C included, and reads 0
+after the run, so it says nothing. The thermal figures cover only 15:17 to 16:01 of the first
+spike; the 30b cells have 4 to 8 one-second samples each, so their clock and power medians are
+rough.
+
+**The fallback.** D is [llama.cpp-rdna3](https://github.com/osahum/llama.cpp-rdna3), a
+Vulkan build with no ROCm, tuned by 1 author for this model on a 7900 XTX. It builds first try in
+an Arch container from `sweep/scripts/D-Containerfile` at commit
+`40e0958e5103369ee67ccec4e23824d191cde761` (about 20 min, Mesa 26.3.1), and its MTP uses the
+head already inside our ollama blob, so nothing is downloaded. It ties the best C only with a
+q4_0 KV cache: prefill 5% under C at 7.5k, level at 30k, decode level, repetitive decode 17%
+under, and 1.5 GiB less VRAM. With q8_0 its prefill drops to 131. Without MTP it decodes at 28.5
+against C's 42. It falls short of its README (about 1,180 vs 1,350 to 1,430 prefill, about 80 vs
+89 to 101 decode), probably because it runs pinned at our 291 W cap and the README's figures are at
+303 to 350 W. It also has 2 stars, no releases and says "Vibe coded. No support."
+
+The q4_0 cache has a second cost. The
+[Level1Techs study](https://forum.level1techs.com/t/why-your-local-llm-feels-dumber-than-it-is/253917)
+(vLLM on NVIDIA, MTP off, so it says nothing about C directly) found int8 KV recovering from its
+token flips and int4 KV not recovering from a tool-call error, in a 100k-token agent transcript.
+Use D only if C fails the quality check or the fork goes stale, and then only after a KL check of
+q4_0 against q8_0.
+
+**What the quality check was and was not.** It was 5 greedy short prompts (`17*23`, `144/12+7`, a
+Ruby fizzbuzz, the capital of Australia, the symbol for gold), on the chat path only, no tool
+calls. All 5 were right with identical text on A, B and C on both models, on C with MTP on the
+27b, and on every sweep arm that ran them (the combo did not). That is a smoke test. It would not
+catch subtle degradation, and it says nothing about long contexts. The check that settles it is
+`llama-perplexity --kl-divergence` of C against a stock llama.cpp build on the same GGUF, run on
+20k to 32k-token agent transcripts, counting top-1 flips as well as mean KL, because the damage
+the study found grows with context. That check has not run.
+
+**The pinned risks.** The fork is pinned to llama.cpp `919794500`, release
+`v18-919794500-r366`, image ID `sha256:2074100bb502...`. If the fork stops tracking llama.cpp,
+the container is a dead end, and nothing in ollama picks these kernels up. Issue
+[#374](https://github.com/stew675/llama-cpp-rdna-boosts/issues/374) says RDNA3 has no dense decode
+path for Q5_K and that Q6_K prefill falls back to dequant plus rocBLAS above 128 tokens. The
+Q4_K_M 27b may pay part of that.
+
+**How these were measured.** The traps from § *How these were measured* above applied and were
+kept. Every prefill prompt carried a unique nonce with `cache_prompt` off, rounds interleaved A,
+B, C per model, and ollama was stopped between arms. The research dropped 2 rows: A decode
+in the first round, taken while `podman pull` was extracting (30b read 104 vs 132), and every `-ub 1024`
+row of the first spike, because another session's `rake pspec` ran during each attempt (load 10
+to 26). Sweep sessions started behind the box gate (no suite, no pre-commit hook, load under 3)
+and a watcher found no contamination. Run-to-run spread is about 2% once the setup is right, so
+a gap under about 5% is noise: the `-ub` 1024 to 4096 ordering and D's decode against C's are
+not resolved.
+
 ## Window probe cost
 
 Measured 2026-08-17 on loopback: about 0.27 ms warm, about 0.3 ms with the server down. That is
