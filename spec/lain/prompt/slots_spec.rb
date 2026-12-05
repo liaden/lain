@@ -330,9 +330,9 @@ RSpec.describe Lain::Prompt::Slots do
 
   describe "legitimate fills still render, digests pinned" do
     # Recorded from `Slots.load(root: <empty dir>).digests` / `#render_role`
-    # against shipped templates only (no project overrides), before the fix.
+    # against shipped templates only (no project overrides): the shipped bytes.
     # The escalation bar: if fixing the binding moves any of these, stop.
-    let(:shipped_system_digest) { "blake3:c066466e44a8514e53a8a4faa4208bb706a14b69ade2b78ce61398a34856551e" }
+    let(:shipped_system_digest) { "blake3:08c7bfbc06b1572f7a5d0d93545399ba5efc75bf56787732fb50c2ebd3fd31d4" }
     let(:shipped_role_digests) do
       {
         "court_clerk" => "blake3:4879b45773658d7cac5285a0bffc53ee79e7249d461df494fb8a579d3e00ed50",

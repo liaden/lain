@@ -114,10 +114,10 @@ RSpec.describe Lain::Prompt::Environment do
   end
 
   describe "#to_s placeholders" do
-    it "says /home/<lain:user>/... works as written and not to rebuild it with $(whoami) or $HOME" do
+    it "does not tell the model to copy a placeholder path back as written" do
       text = FixedEnvironment.call.to_s
 
-      expect(text).to include("/home/<lain:user>/", "as written in tool input", "$(whoami)", "$HOME")
+      expect(text).not_to include("Do not rebuild them", "work as written")
     end
 
     it "says nothing of placeholders when there is no project" do

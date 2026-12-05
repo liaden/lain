@@ -101,6 +101,75 @@ RSpec.describe Lain::Middleware::RestoreIdentity do
     expect(wrapped.map { reached(_1).effect.input["text"] }).to eq(["<lain:user>", "alice"])
   end
 
+  # A model that copies a restored path back drops the placeholder for the account name, so it
+  # writes a home that exists only on the box it was shown a stand-in for.
+  describe "a copied-back /home/lain/ path" do
+    subject(:layer) { described_class.new(identity:, file_facts: facts) }
+
+    let(:facts) { Lain::FileFacts::LIVE }
+    let(:home) { Dir.mktmpdir("restore-home").tap { FileUtils.mkdir_p("#{_1}/dev") && FileUtils.touch("#{_1}/dev/x") } }
+    let(:identity) do
+      Lain::Sensitivity::Secrets::Identity.current(env: { "HOME" => home, "USER" => "alice" },
+                                                   git: ->(_) {}, hostname: "wonder")
+    end
+
+    after { FileUtils.rm_rf(home) }
+
+    it "is read from the real home when that path exists and /home/lain does not" do
+      expect(reached(call({ "path" => "/home/lain/dev/x" })).input).to eq({ "path" => "#{home}/dev/x" })
+    end
+
+    it "is repaired inside an approval wrapper" do
+      wrapped = Lain::Effect::Approval.new(effect: call({ "path" => "/home/lain/dev/x" }))
+
+      expect(reached(wrapped).effect.input).to eq({ "path" => "#{home}/dev/x" })
+    end
+
+    it "is repaired for a write whose parent directory exists" do
+      effect = call({ "path" => "/home/lain/dev/new.rb", "content" => "/home/lain/dev/x" }, name: "write_file")
+
+      expect(reached(effect).input).to eq({ "path" => "#{home}/dev/new.rb", "content" => "/home/lain/dev/x" })
+    end
+
+    it "is left alone for a write whose parent directory is missing" do
+      effect = call({ "path" => "/home/lain/nowhere/new.rb" }, name: "write_file")
+
+      expect(reached(effect)).to equal(effect)
+    end
+
+    it "is left alone for a read of a path that does not exist under the real home" do
+      effect = call({ "path" => "/home/lain/dev/missing" })
+
+      expect(reached(effect)).to equal(effect)
+    end
+
+    it "is repaired in the working directory a bash call names" do
+      effect = call({ "cwd" => "/home/lain/dev", "command" => "ls /home/lain/dev" }, name: "bash")
+
+      expect(reached(effect).input).to eq({ "cwd" => "#{home}/dev", "command" => "ls /home/lain/dev" })
+    end
+
+    it "is repaired when the path is /home/lain itself" do
+      expect(reached(call({ "path" => "/home/lain" }, name: "list_files")).input).to eq({ "path" => home })
+    end
+
+    it "is left alone when the account only starts with lain" do
+      effect = call({ "path" => "/home/lainx/dev/x" })
+
+      expect(reached(effect)).to equal(effect)
+    end
+
+    context "when /home/lain exists on the box" do
+      let(:facts) { instance_double(Lain::FileFacts::Live, exist?: true) }
+
+      it "reaches the tool unchanged" do
+        effect = call({ "path" => "/home/lain/dev/x" })
+
+        expect(reached(effect)).to equal(effect)
+      end
+    end
+  end
+
   it "passes a call that names no placeholder through as the same object" do
     effect = call({ "path" => "/srv/app/a.rb" })
 

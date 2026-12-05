@@ -62,7 +62,6 @@ module Lain
           - Project root: #{Environment.tilde(root, home)}#{git ? " (a git repository)" : " (not a git repository)"}
           - Working directory: #{Environment.tilde(cwd, home)}
           - Related directories: #{related.empty? ? "none" : related.map { Environment.tilde(_1, home) }.join(", ")}
-          - Paths shown as /home/<lain:user>/... work as written in tool input and commands. Do not rebuild them with $(whoami) or $HOME.
         TEXT
       end
     end
