@@ -19,9 +19,11 @@ module Lain
       # @param board [#call] answers the switchboard, which is built after the parts
       # @param seen [#call] answers the chat's {SeenHosts}
       # @param tell [#call] `(from:, text:)`, posts a note to the chat's live mailbox
+      # @param first_contact [#call, nil] answers the chat unit's {FirstContact}, which a lease's proxy asks too, so a
+      #   no to a host is a no to every tool; asked when the proxy is built, and built here when none is given
       # @return [Array<Part>]
       def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
-                        seen: -> { SeenHosts.unknown }, tell: ->(**) {}, **)
+                        seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, **)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
@@ -29,7 +31,8 @@ module Lain
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
         [Scope.for(limits:, journal: unit.journal), Home.new(root:),
          Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools,
-         Environment.from(env, pass: env_pass), proxy(unit, first_contact: contact(unit, root:, board:, seen:, tell:)),
+         Environment.from(env, pass: env_pass),
+         proxy(unit, first_contact: contact(unit, root:, board:, seen:, tell:, given: first_contact)),
          Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
       end
 
@@ -37,17 +40,26 @@ module Lain
       #
       # @param unit [Unit] whose grants the proxy answers by, and whose runtime dir holds its socket
       # @param first_contact [#call] what the proxy asks of a host no grant covers
-      # @return [ProxyPart]
+      # @return [ProxyPart] holding the floor and first contact the server asks, which the unit answers to a fetch
       def self.proxy(unit, first_contact: Proxy::Server::REFUSE)
-        server = Proxy::Server.new(grants: unit.grants, floor: Proxy::Floor.new, journal: unit.journal,
+        floor = Proxy::Floor.new
+        server = Proxy::Server.new(grants: unit.grants, floor:, journal: unit.journal,
                                    dir: -> { unit.runtime_dir }, first_contact:)
-        ProxyPart.new(server:, journal: unit.journal, remake: unit.method(:remake_runtime_dir))
+        ProxyPart.new(server:, floor:, first_contact:, journal: unit.journal, remake: unit.method(:remake_runtime_dir))
       end
 
       # The lockfiles are read once, here, since a commit made in the chat would change what they name.
       #
+      # @param unit [Unit]
+      # @param root [String]
+      # @param board [#call]
+      # @param seen [#call]
+      # @param tell [#call]
+      # @param given [#call, nil] answers the chat unit's, which is used as it is instead of building one
       # @return [FirstContact]
-      def self.contact(unit, root:, board:, seen:, tell:)
+      def self.contact(unit, root:, board:, seen:, tell:, given: nil)
+        return given.call if given
+
         asked = Config.grants(root:, paths: unit.paths).always_ask
         hosts = LockfileHosts.under(root, always_ask: asked)
         FirstContact.new(board:, grants: unit.grants, seen:, lockfile_hosts: hosts, journal: unit.journal, tell:)

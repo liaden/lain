@@ -30,7 +30,42 @@ module Lain
       DENIED = "the human refused host %s: do not retry it"
       POSTPONED = "the human postponed host %s: do not retry it until told"
       # Every spelling of an address the floor reads as one, since a name the judge takes for a host is a literal there.
-      LITERALS = [Resolv::AddressRegex, Tools::WebFetch::NonRoutable::ADDRESS_SHAPED].freeze
+      LITERALS = [Resolv::AddressRegex, AddressClass::ADDRESS_SHAPED].freeze
+
+      # The board of a run with no chat. What refuses a host is that {SeenHosts.unknown} calls every host foreign, so
+      # the policy sends it to a human, and that there is no queue to hold the question. The level decides nothing; it
+      # is here because {FirstContact#call} reads it before the policy is asked.
+      class Unattended
+        # What {FirstContact} reads of the level: `mode_switch.current.approval.name`.
+        Level = Data.define(:name) do
+          def current = self
+
+          def approval = self
+        end
+        ASK = Level.new(:ask)
+        private_constant :ASK
+
+        # @return [Policy]
+        attr_reader :sandbox_policy
+
+        # @param grants [Grants]
+        def initialize(grants) = @sandbox_policy = Policy.new(decision: Decision, grants:)
+
+        # @return [nil] there is no queue
+        def approvals = nil
+
+        # @return [Level]
+        def mode_switch = ASK
+      end
+
+      # @param grants [Grants]
+      # @param journal [#<<]
+      # @return [FirstContact] that settles a host by its grant alone
+      def self.unattended(grants:, journal:)
+        board = Unattended.new(grants)
+        new(board: -> { board }, grants:, seen: -> { SeenHosts.unknown }, lockfile_hosts: {}, journal:,
+            tell: ->(**) {})
+      end
 
       # @param board [#call] answers the switchboard, read at each connection since it is built after the parts
       # @param grants [Grants] the unit's

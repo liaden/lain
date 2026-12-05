@@ -149,10 +149,12 @@ module Lain
         #   web_fetch keep a result over the ceiling; the null one keeps nothing
         # @param units [Lain::Sandbox::Units] the sandbox units of the chat's leases, which the write
         #   tools ask to hold a lease's checkout still while they write it
+        # @param admission [Lain::Tools::WebFetch::Admission, nil] what web_fetch asks of each host it reaches; nil
+        #   resolves it and holds it to the address floor alone
         def build(recorder, exec: Lain::Exec::Local.new, verdict: Lain::Shell::Verdict.new,
                   journal: Lain::Channel::Null.instance, search: Lain::SearchRules.empty,
                   resolver: Lain::Shell::Executable::Resolver::NULL, spill: Lain::Tool::Spill::Null,
-                  units: Lain::Sandbox::Units::NONE)
+                  units: Lain::Sandbox::Units::NONE, admission: nil)
           walking = { walk_limit: search.limit, include: search.include }
           [Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new(**walking), Lain::Tools::Glob.new(**walking),
            Lain::Tools::Grep.new(**walking),
@@ -160,8 +162,8 @@ module Lain
            Lain::Tools::TodoWrite.new,
            Lain::Tools::MemoryWrite.new(recorder:, author: Lain::Memory::Author.chat),
            Lain::Tools::MemoryRead.new(index: recorder),
-           Lain::Tools::Bash.new(exec:, verdict:, journal:, resolver:, spill:), Lain::Tools::WebFetch.new(spill:),
-           Lain::Tools::WebSearch.new,
+           Lain::Tools::Bash.new(exec:, verdict:, journal:, resolver:, spill:),
+           Lain::Tools::WebFetch.new(spill:, admission:), Lain::Tools::WebSearch.new,
            Lain::Tools::AstDump.new, Lain::Tools::TestPattern.new, Lain::Tools::AstSearch.new(**walking),
            Lain::Tools::FileSymbols.new]
         end
@@ -185,7 +187,7 @@ module Lain
       # behind it is read at CALL time.
       #
       # It is the seam `request_review` hands a waiting file over on, and it is
-      # now the ONLY one -- production wires no editor ({EpicMount#request_review}
+      # now the ONLY one -- production wires no editor (`EpicMount#request_review`
       # says why), so a review nobody is told about parks on an unbounded await
       # with nothing anywhere naming the file. Public for the reason the notifier
       # reader it replaces was public: a spec asking what a wired chat can say to
@@ -762,7 +764,7 @@ module Lain
       # what the build discovered.
       attr_reader :toolset_build
 
-      # The epic mount resolves to {EpicMount} or its NoEpic, which is why
+      # The epic mount resolves to `EpicMount` or its NoEpic, which is why
       # nothing here or in the build asks whether there is one. The bindings
       # thunk is late for a sharper reason than the `parent` one above:
       # {HumanReplies} is built in #build_repl, strictly AFTER this, so the tool
@@ -860,7 +862,7 @@ module Lain
 
       # Which epic this chat is seated in, resolved ONCE and read twice: the
       # toolset takes the mount's tools, and an attached editor's lain://status
-      # takes its slug. One mount rather than two because {EpicMount} builds the
+      # takes its slug. One mount rather than two because `EpicMount` builds the
       # one {Epic::Review} per slug, and a second mount would be a second guard
       # over one journal.
       #
@@ -882,7 +884,7 @@ module Lain
                                       bindings: replies, **ReviewSeams.for(replies, root:))
       end
 
-      # What lain://status draws. {EpicMount::NoEpic} answers only `tools` and `mounted?` --
+      # What lain://status draws. `EpicMount::NoEpic` answers only `tools` and `mounted?` --
       # which epic this is has no honest null -- so the CLI's null becomes the
       # frontend's here, once. The fold reads the same root and default state
       # home the mount resolved against, so the buffer folds the epic the mount

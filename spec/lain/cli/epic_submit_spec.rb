@@ -2523,6 +2523,51 @@ RSpec.describe Lain::CLI::EpicSubmit do
       content.is_a?(String) ? content : content.filter_map { |block| block["text"] }.join("\n")
     end
 
+    describe "the admission of its web_fetch" do
+      before { allow(Lain::Tools::WebFetch).to receive(:new).and_call_original }
+
+      it "is the one it is handed" do
+        pair(admission: :admission)
+
+        expect(Lain::Tools::WebFetch).to have_received(:new).with(admission: :admission)
+      end
+
+      def from_flags
+        Lain::CLI::EpicSubmit.from_options({}, input: StringIO.new, output: StringIO.new, root:, paths:,
+                                               config: config(adjudicating),
+                                               backend: -> { spike_backend("the evidence") })
+      end
+
+      it "is an unattended admission when the launch default is the sandbox arm" do
+        stub_const("Lain::CLI::Arms::DEFAULT", Lain::CLI::Arms::DEFAULT.with(boundary: :sandbox))
+        from_flags
+
+        expect(Lain::Tools::WebFetch)
+          .to have_received(:new).with(admission: an_instance_of(Lain::Tools::WebFetch::Admission))
+      end
+
+      it "reaches the real command: `epic submit` with the sandbox arm as the launch default" do
+        load File.expand_path("../../../exe/lain", __dir__) unless defined?(LainCLI)
+        stub_const("Lain::CLI::Arms::DEFAULT", Lain::CLI::Arms::DEFAULT.with(boundary: :sandbox))
+        here = { root:, paths:, config: config(adjudicating), input: StringIO.new, output: StringIO.new,
+                 backend: -> { spike_backend("the evidence") } }
+        allow(Lain::CLI::EpicSubmit).to receive(:from_options).and_wrap_original do |original, options, **kept|
+          original.call(options, **kept, **here)
+        end
+
+        expect { LainCLI::Epic.start(%w[submit research alpha --provider ollama], debug: true) }
+          .to raise_error(Thor::Error, /no epic "alpha"/)
+        expect(Lain::Tools::WebFetch)
+          .to have_received(:new).with(admission: an_instance_of(Lain::Tools::WebFetch::Admission))
+      end
+
+      it "is none under the ladder arm" do
+        from_flags
+
+        expect(Lain::Tools::WebFetch).to have_received(:new).with(admission: nil)
+      end
+    end
+
     describe "built lazily" do
       it "builds no backend when no stage is adjudicated" do
         built = pair(interactive, backend: -> { raise "a backend was built for a session with nothing to adjudicate" })

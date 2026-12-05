@@ -1523,4 +1523,31 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
 
     expect(answered).to eq(["HTTP/1.1 403", [["paste.example", :ungranted]]])
   end
+
+  describe "the admission a fetch asks too" do
+    let(:contact) { ->(_host, call:) { call && :admit } }
+    let(:admission) { described_class::Admission.new(grants:, floor:, first_contact: contact) }
+    let(:request) { Lain::Sandbox::Proxy::ConnectLine::Connect.new(host:, port: 443) }
+
+    it "answers the addresses the floor checked for a granted host, with no dial" do
+      grant
+
+      expect(admission.admit(request, call)).to have_attributes(addresses: [public_address], granted: true)
+      expect(dialled).to be_empty
+    end
+
+    it "answers the addresses of a host first contact lets in, as not granted" do
+      expect(admission.admit(request, call)).to have_attributes(addresses: [public_address], granted: false)
+    end
+
+    it "raises the refusal, with its class and sentence, for a host first contact turns away" do
+      turned = Lain::Sandbox::Proxy::Server::Declined.new(reason: "no human here", parked: false)
+      refusing = described_class::Admission.new(grants:, floor:, first_contact: ->(*, **) { turned })
+
+      expect { refusing.admit(request, call) }
+        .to raise_error(described_class::Turned, "no human here") { |error|
+          expect(error.refusal).to have_attributes(host:, klass: :ungranted)
+        }
+    end
+  end
 end

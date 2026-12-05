@@ -45,7 +45,7 @@ module Lain
         def check(target)
           host = host_of(target)
           return human(answer([host])) if literal?(host)
-          return human(answer(addresses(host))) if Tools::WebFetch::NonRoutable::ADDRESS_SHAPED.match?(host)
+          return human(answer(addresses(host))) if AddressClass::ADDRESS_SHAPED.match?(host)
 
           answer(addresses(host))
         end

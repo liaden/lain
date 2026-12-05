@@ -21,14 +21,23 @@ module Lain
       AGAIN = "was restarted once already"
       UNRESTARTED = "could not be restarted (%<error>s)"
 
+      # @return [Proxy::Floor] the one the server checks addresses with
+      attr_reader :floor
+      # @return [#call] the one the server asks of a host no grant covers
+      attr_reader :first_contact
+
       # @param server [Proxy::Server] one for the unit, which this part stops
+      # @param floor [Proxy::Floor] the server's, kept so a fetch is checked by the same one
+      # @param first_contact [#call] the server's, kept for the same reason
       # @param fence [String] the lain-fence binary {Argv} runs the command under, which the sandbox must show
       # @param journal [#<<] where a proxy found down is said, since the call that finds it is refused before its
       #   `after` has anything to say
       # @param remake [#call] makes the unit's runtime directory again, which a restart needs when it was removed
-      def initialize(server:, journal: Channel::Null.instance, fence: ::Lain::Confine::Bwrap.fence_binary,
-                     remake: -> {})
+      def initialize(server:, floor: Proxy::Floor.new, first_contact: Proxy::Server::REFUSE,
+                     journal: Channel::Null.instance, fence: ::Lain::Confine::Bwrap.fence_binary, remake: -> {})
         @server = server
+        @floor = floor
+        @first_contact = first_contact
         @journal = journal
         @fence = fence
         @remake = remake

@@ -804,10 +804,27 @@ module Lain
                             backend: -> { Backend.headless(options, profile:, root:) })
         spike_journal = Adjudication::Destination.new
         tool_guard = HomedGuard.new(root:)
-        pair = Adjudication.pair(config:, paths:, root:, backend:, tool_middleware: tool_guard, journal: spike_journal)
+        admission = unattended_admission(root:, paths:, journal: spike_journal)
+        pair = Adjudication.pair(config:, paths:, root:, backend:, tool_middleware: tool_guard, journal: spike_journal,
+                                 admission:)
         new(root:, paths:, config:, input:, output:, role_spawn: pair.role_spawn, brief: pair.brief, spike_journal:,
             tool_guard:)
       end
+
+      # Out of chat there is no unit, so the sandbox arm settles a host by its grant alone: grants are the project's,
+      # and a host with none is refused, since nobody can be asked. The arm is the launch default a fresh chat starts
+      # from, since this command takes no flag for it.
+      #
+      # @param root [String]
+      # @param paths [Paths]
+      # @param journal [#<<]
+      # @return [Tools::WebFetch::Admission, nil]
+      def self.unattended_admission(root:, paths:, journal:)
+        return unless Arms::DEFAULT.sandbox_boundary?
+
+        Lain::Tools::WebFetch::Admission.unattended(root:, paths:, journal:)
+      end
+      private_class_method :unattended_admission
 
       # Which policy decides the submitted stage. The command resolves the
       # whole pipeline, so a stage configured wrong refuses before any is
@@ -1204,14 +1221,17 @@ module Lain
         # @param journal [#<<] where the provider's own records land (a malformed
         #   answer, a wait); the backend's run journal is unbound out of chat, so
         #   without this a spike's failure message points at a record never written
+        # @param admission [Tools::WebFetch::Admission, nil] what the researcher's web_fetch asks of each host; nil
+        #   holds it to the address floor alone
         # @return [Pair]
-        def self.pair(config:, paths:, root:, backend:, tool_middleware:, journal: Channel::Null.instance)
+        def self.pair(config:, paths:, root:, backend:, tool_middleware:, journal: Channel::Null.instance,
+                      admission: nil)
           return NONE unless wanted?(config)
 
           built = backend.call
           spawner = new(provider: built.provider(journal:), context_factory: -> { built.context }, slots: built.slots,
                         tool_middleware:, attachments: Lain::Attachment::Store.for(root:, paths:),
-                        roles: Lain::Config.roles(root:, paths:), budget: config.budget)
+                        roles: Lain::Config.roles(root:, paths:), budget: config.budget, admission:)
           Pair.new(role_spawn: spawner.role_spawn, brief: Brief.new(config:, paths:, root:))
         end
 
@@ -1246,7 +1266,8 @@ module Lain
         #
         # `roles` is REQUIRED for the same reason: the model a role is configured to run on reaches
         # a child only when it is handed in here; `budget` likewise, for the ceilings.
-        def initialize(provider:, context_factory:, slots:, tool_middleware:, attachments:, roles:, budget:)
+        def initialize(provider:, context_factory:, slots:, tool_middleware:, attachments:, roles:, budget:,
+                       admission: nil)
           # {Tools::Subagent::NoAskers} is NAMED here, not inherited from a
           # default: this command runs out of chat, so there is no queue a
           # child's escalation could reach and no directory an answer could
@@ -1258,6 +1279,7 @@ module Lain
           @slots = slots
           @roles = roles
           @budget = budget
+          @admission = admission
         end
 
         # @return [Skill::RoleSpawn]
@@ -1273,7 +1295,8 @@ module Lain
         # the union lacks, so it holds every one either names.
         def union
           Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new, Lain::Tools::Glob.new,
-                             Lain::Tools::Grep.new, Lain::Tools::WebFetch.new, Lain::Tools::WebSearch.new])
+                             Lain::Tools::Grep.new, Lain::Tools::WebFetch.new(admission: @admission),
+                             Lain::Tools::WebSearch.new])
         end
 
         # What the spike is told to read. The gate's artifact duck is `#digest`

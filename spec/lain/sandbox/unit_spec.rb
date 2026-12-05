@@ -103,6 +103,16 @@ RSpec.describe Lain::Sandbox::Unit do
                                                                   sensitivity:)
   end
 
+  it "keeps the floor and first contact its proxy asks, so a fetch is asked what a command is asked" do
+    allow(Lain::Sandbox::Proxy::Server).to receive(:new).and_call_original
+    unit.parts
+
+    expect(unit.floor).to be_a(Lain::Sandbox::Proxy::Floor)
+    expect(unit.first_contact).to be_a(Lain::Sandbox::FirstContact)
+    expect(Lain::Sandbox::Proxy::Server)
+      .to have_received(:new).with(hash_including(floor: unit.floor, first_contact: unit.first_contact))
+  end
+
   it "answers the root and journal a part reads" do
     expect([unit.root, unit.journal]).to eq(["/srv/app", journal])
   end
@@ -184,7 +194,17 @@ RSpec.describe Lain::Sandbox::Unit do
 
       expect(Lain::Sandbox::Parts).to have_received(:for_lease)
         .with(unit: an_instance_of(described_class), root: "/srv/lease-7", home: "/home/tester", lease:, sensitivity:,
-              probe: unit.probe)
+              probe: unit.probe, first_contact: an_instance_of(Method))
+    end
+
+    it "asks the chat's first contact, so a no to a leased child's host is a no to every tool of the chat" do
+      leased = unit.for_lease(lease)
+      allow(Lain::Sandbox::Proxy::Server).to receive(:new).and_call_original
+      leased.parts
+
+      expect(leased.first_contact).to equal(unit.first_contact)
+      expect(Lain::Sandbox::Proxy::Server)
+        .to have_received(:new).with(hash_including(first_contact: unit.first_contact)).at_least(:once)
     end
 
     it "hands a lease the probe the chat's unit was given, and a chat given none offers no overlay" do
@@ -197,10 +217,12 @@ RSpec.describe Lain::Sandbox::Unit do
     end
 
     it "puts an overlay of the lease after the home, and gives the chat's unit none" do
-      parts(part(:scope), Lain::Sandbox::Home.new(root: "/srv/app"), part(:toolchains))
+      parts(part(:scope), Lain::Sandbox::Home.new(root: "/srv/app"), part(:toolchains),
+            Lain::Sandbox::ProxyPart.new(server: Object.new))
       leased = unit.for_lease(lease).parts
 
-      expect(leased.map { _1.class.name }).to eq([nil, "Lain::Sandbox::Home", "Lain::Sandbox::Overlay", nil])
+      expect(leased.map { _1.class.name })
+        .to eq([nil, "Lain::Sandbox::Home", "Lain::Sandbox::Overlay", nil, "Lain::Sandbox::ProxyPart"])
       expect(unit.parts.map { _1.class.name }).not_to include("Lain::Sandbox::Overlay")
     end
 

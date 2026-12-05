@@ -141,15 +141,6 @@ module Lain
         # cloud convention and a reserved TLD.
         NAMES = %w[localhost internal local].freeze
 
-        # A host whose every dot-separated part is numeric is what the C
-        # resolver hands to inet_aton, and inet_aton accepts spellings IPAddr
-        # does not: measured through getaddrinfo, `2130706433`, `0177.0.0.1` and
-        # `127.1` are all 127.0.0.1, while IPAddr raises on all three. Where the
-        # resolver and the parse disagree it is the parse that is wrong, so an
-        # address-shaped host that will not canonicalise is refused rather than
-        # passed.
-        ADDRESS_SHAPED = /\A(0[xX]\h+|\d+)(\.(0[xX]\h+|\d+))*\z/
-
         class << self
           # nil when the host is one the open web can legitimately serve.
           #
@@ -166,7 +157,7 @@ module Lain
 
             address = address_of(name)
             return blocked_range(host, address) if address
-            return ambiguous(host) if ADDRESS_SHAPED.match?(name)
+            return ambiguous(host) if AddressClass::ADDRESS_SHAPED.match?(name)
 
             blocked_name(host, name) || single_label(host, name)
           end
@@ -511,19 +502,106 @@ module Lain
         end
       end
 
+      # The ladder's answer for a hop: resolve the name once and refuse a blocked address. It is the admission of a
+      # chat with no sandbox.
+      class Resolving
+        # @param resolver [#call] name -> Array of addresses
+        def initialize(resolver)
+          @resolver = resolver
+        end
+
+        # @return [Array(Array<String>, String, #call)] the addresses, the refusal if any, and what is asked before
+        #   each address after the first: the refusal if the hop is no longer admitted, which here it always is
+        def check(host, _port, **)
+          addresses = @resolver.call(host).map(&:to_s)
+          [addresses, NonRoutable.resolved_problem(host, addresses), -> {}]
+        end
+      end
+
+      # The sandbox's admission of a hop, which is the proxy's own: the grant store, the first contact of a host with
+      # none, and the floor. A refusal is journaled as the proxy journals its own, so one record serves a fetch and a
+      # command.
+      class Admission
+        # @param grants [Sandbox::Grants]
+        # @param floor [Sandbox::Proxy::Floor]
+        # @param first_contact [#call] `(host, call:)`, as the proxy is given it
+        # @param journal [#<<]
+        def initialize(grants:, floor:, first_contact:, journal:)
+          @admission = Sandbox::Proxy::Server::Admission.new(grants:, floor:, first_contact:)
+          @journal = journal
+        end
+
+        # @param unit [Sandbox::Unit] the chat's, whose proxy's floor and first contact the fetch is asked by too
+        # @return [Admission]
+        def self.of(unit)
+          new(grants: unit.grants, floor: unit.floor, first_contact: unit.first_contact, journal: unit.journal)
+        end
+
+        # Settles a host by its grant alone, for a run with no chat: a host without one is refused, since no human
+        # can be asked.
+        #
+        # @param root [String] the project's
+        # @param paths [Paths]
+        # @param journal [#<<]
+        # @return [Admission]
+        def self.unattended(root:, paths:, journal:)
+          grants = Sandbox::Grants.for(root:, paths:)
+          new(grants:, floor: Sandbox::Proxy::Floor.new, journal:,
+              first_contact: Sandbox::FirstContact.unattended(grants:, journal:))
+        end
+
+        # @param host [String]
+        # @param port [Integer]
+        # @param call [CallContext]
+        # @return [Array(Array<String>, String, #call)] the checked addresses in the resolver's order, or the refusal;
+        #   and what is asked before each address after the first, as the proxy asks before each dial: the refusal
+        #   if a grant that let the host in has been revoked since
+        def check(host, port, call:)
+          request = Sandbox::Proxy::ConnectLine::Connect.new(host: Sandbox::SeenHosts.normalize(host), port:)
+          admitted = @admission.admit(request, call)
+          [admitted.addresses, nil, -> { still(admitted, request, call) }]
+        rescue Sandbox::Proxy::Server::Turned => e
+          [nil, refused(e, call), nil]
+        end
+
+        private
+
+        def still(admitted, request, call)
+          return if @admission.held?(admitted, request, call)
+
+          host = request.host
+          refused(Sandbox::Proxy::Server::Turned.new(403, host, :ungranted,
+                                                     format(Sandbox::Proxy::Server::Admission::UNGRANTED, host:)), call)
+        rescue Sandbox::Proxy::Server::Turned => e
+          refused(e, call)
+        end
+
+        def refused(turned, call)
+          @journal << Telemetry::ProxyRefused.new(host: turned.refusal.host, klass: turned.refusal.klass,
+                                                  call: call.call_id)
+          "web_fetch: #{turned.message}"
+        end
+      end
+
+      # The admission of a hop was taken back between 2 of its addresses.
+      class Withdrawn < Lain::Error
+      end
+
       # +connection+ is a per-hop factory, called with the checked address and
       # answering a Faraday-shaped client; the default is {#pinned_connection}.
       # It and +resolver+ are injected so specs never touch the network. The
       # caps and allowlist are constructor config, not model input: the model
-      # must not be able to widen its own bounds.
+      # must not be able to widen its own bounds. +admission+ answers each hop's
+      # addresses or refusal, and is {Admission} under the sandbox arm; nil
+      # resolves the hop here and holds it to the floor alone.
       #
       # A result over {BOUND} is kept whole in `spill` and handed back as its
       # head and where the rest is; the Null keeps nothing, so it is refused.
       def initialize(connection: nil, byte_cap: DEFAULT_BYTE_CAP, redirect_cap: DEFAULT_REDIRECT_CAP, allowlist: nil,
-                     spill: Tool::Spill::Null, resolver: SYSTEM_RESOLVER)
+                     spill: Tool::Spill::Null, resolver: SYSTEM_RESOLVER, admission: nil)
         super()
         @connection = connection || method(:pinned_connection)
-        @resolver = resolver
+        @admission = admission || Resolving.new(resolver)
         @byte_cap = byte_cap
         @redirect_cap = redirect_cap
         @allowlist = allowlist
@@ -574,16 +652,18 @@ module Lain
       # and because a redirect recurses through here, it is re-applied to every
       # hop.
       def follow(url, budget, raw)
-        addresses, problem = destination(url)
+        addresses, problem, held = destination(url)
         return Tool::Result.error(problem) if problem
 
-        status, headers, cap = fetch(url, addresses)
+        status, headers, cap = fetch(url, addresses, held)
         return redirect(url, headers, budget, raw) if redirect?(status, headers)
         return Tool::Result.error("web_fetch: #{status} for #{url}") unless success?(status)
 
         bounded(url, cap, ContentType.of(headers), raw)
       rescue ByteCap::Refused => e
         Tool::Result.error("web_fetch: refusing #{e.message} for #{url}")
+      rescue Withdrawn => e
+        Tool::Result.error(e.message)
       end
 
       def bounded(url, cap, type, raw)
@@ -633,14 +713,17 @@ module Lain
 
       # Every address has passed the floor, so moving on is safe; a dual-stack
       # name whose first answer is AAAA on a box with no v6 route needs it.
-      def fetch(url, addresses)
-        address, *fallbacks = addresses
+      def fetch(url, addresses, held)
+        address, *fallbacks = addresses.first(Sandbox::Proxy::Server::Admission::MOST)
         fetch_from(url, address)
       # A mid-body reset is ConnectionFailed too; resending the GET is safe: it changes nothing, all addresses passed.
       rescue Faraday::ConnectionFailed
         raise if fallbacks.empty?
 
-        fetch(url, fallbacks)
+        withdrawn = held.call
+        raise Withdrawn, withdrawn if withdrawn
+
+        fetch(url, fallbacks, held)
       end
 
       # Streams the body through the byte cap. On a normal completion the
@@ -721,9 +804,8 @@ module Lain
         problem = egress_problem(url)
         return [nil, problem] if problem
 
-        host = URI.parse(url).hostname
-        addresses = @resolver.call(host).map(&:to_s)
-        [addresses, NonRoutable.resolved_problem(host, addresses)]
+        uri = URI.parse(url)
+        @admission.check(uri.hostname, uri.port, call: CallContext.current)
       rescue SocketError => e
         [nil, "web_fetch: could not resolve the host of #{url}: #{e.message}"]
       end

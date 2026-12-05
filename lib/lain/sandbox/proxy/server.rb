@@ -201,7 +201,7 @@ module Lain
         class Gone < Error; end
 
         # Whether a host is reached, and how. The grant is known before anything is resolved, so no name a call made
-        # up leaves the box as a lookup.
+        # up leaves the box as a lookup. A fetch asks it too, through {#admit}, and dials for itself.
         class Admission
           FLOORED = "%<host>s is refused: its address is %<klass>s, and the sandbox reaches public addresses only"
           UNRESOLVED = "%<host>s does not resolve"
@@ -214,7 +214,16 @@ module Lain
           # The most of a name's addresses that are dialled.
           MOST = 8
 
-          def initialize(grants:, floor:, first_contact:, connect:, seconds:)
+          # What a host is let in as: the addresses the floor passed, in the resolver's order, and whether a grant
+          # (rather than a first contact) let it in, which the dial reads again before each address.
+          Admitted = Data.define(:addresses, :granted)
+
+          # @param grants [Grants]
+          # @param floor [Floor]
+          # @param first_contact [#call] `(host, call:)`
+          # @param connect [#call] `(address, port, timeout:)`; a caller that only {#admit}s never dials
+          # @param seconds [Numeric] what all the dials of 1 request have
+          def initialize(grants:, floor:, first_contact:, connect: DIAL, seconds: 10)
             @grants = grants
             @floor = floor
             @first_contact = first_contact
@@ -229,14 +238,35 @@ module Lain
           # @raise [Turned]
           def upstream(request, call)
             host = request.host
+            admitted = admit(request, call)
+            dial(host, request.port, admitted.addresses) do
+              yield
+              raise ungranted(host) unless held?(admitted, request, call)
+            end
+          end
+
+          # Whether a host let in by a grant still has it, which a revoke between 2 addresses ends.
+          #
+          # @param admitted [Admitted]
+          # @param request [ConnectLine::Connect]
+          # @param call [CallContext]
+          # @return [Boolean]
+          # @raise [Turned] when the grants cannot be read
+          def held?(admitted, request, call) = !admitted.granted || granted?(request, call)
+
+          # Grant, then first contact, then the floor, with nothing dialled.
+          #
+          # @param request [ConnectLine::Connect]
+          # @param call [CallContext]
+          # @return [Admitted]
+          # @raise [Turned]
+          def admit(request, call)
+            host = request.host
             raise Turned.new(403, host, :literal, format(V6_LITERAL, host:)) if host.include?(":")
 
             granted = granted?(request, call)
             met(host, call) unless granted
-            dial(host, request.port, addresses(host, granted)) do
-              yield
-              raise ungranted(host) if granted && !granted?(request, call)
-            end
+            Admitted.new(addresses: addresses(host, granted), granted:)
           end
 
           private
@@ -723,7 +753,7 @@ module Lain
           def now = RunClock::MONOTONIC.call
         end
 
-        private_constant :Turned, :Gone, :Admission, :Listener, :Connection, :Tunnel
+        private_constant :Gone, :Listener, :Connection, :Tunnel
       end
     end
   end

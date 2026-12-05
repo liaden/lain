@@ -458,8 +458,10 @@ module Lain
         # what it was given -- the member IS the object handed to this
         # constructor, so a second ivar would be a second thing to keep in step.
         def capability_floor(recorder)
-          Lain::Toolset.new(BaseTools.build(recorder, exec: bash_exec, verdict: @verdict, journal: seam.journal,
+          exec = bash_exec
+          Lain::Toolset.new(BaseTools.build(recorder, exec:, verdict: @verdict, journal: seam.journal,
                                                       resolver: @resolver, spill:, units: @units,
+                                                      admission: web_admission,
                                                       search: Lain::Config.search(root: @root,
                                                                                   paths: @in_chat.fetch(:paths))))
         end
@@ -492,6 +494,9 @@ module Lain
           Lain::Sandbox::Exec.new(inner:, units: @units, gap: @gap, host_ask:,
                                   secrets: method(:secrets_lent))
         end
+
+        # The chat unit's own floor and first contact, read once the unit exists: it is made with the bash exec.
+        def web_admission = (Lain::Tools::WebFetch::Admission.of(@unit) if boundary_local?)
 
         def chat_unit(paths)
           Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,

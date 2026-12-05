@@ -1325,6 +1325,13 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       build.build(recorder, ask_human:).tap { build.record_opened }
     end
 
+    it "gives web_fetch no admission on the ladder arm" do
+      allow(Lain::Tools::WebFetch).to receive(:new).and_call_original
+      built(reader)
+
+      expect(Lain::Tools::WebFetch).to have_received(:new).with(hash_including(admission: nil))
+    end
+
     it "wraps Exec::Local in the sandbox when the probe offers every layer" do
       exec = bash_exec(built(reader))
 
@@ -1658,6 +1665,30 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       def opened_boundary(arms = boundary, **)
         build = build_with(options, arms:, probe:, fence:, root:, paths:, **)
         [build, bash_exec(build.build(recorder, ask_human:))].tap { build.record_opened }
+      end
+
+      it "asks the chat unit's own first contact of a host web_fetch reaches" do
+        build = build_with(options, arms: boundary, probe:, fence:, root:, paths:)
+        toolset = build.build(recorder, ask_human:)
+        build.record_opened
+        contact = build.instance_variable_get(:@unit).first_contact
+        allow(contact).to receive(:call).and_call_original
+        call = Lain::CallContext.new(call_id: "c", tool_use_id: "t", root:)
+
+        result = Lain::CallContext.within(call) { toolset.fetch("web_fetch").call({ url: "https://unlisted.example/" }, nil) }
+
+        expect(result).to be_error
+        expect(contact).to have_received(:call).with("unlisted.example", call:)
+        build.stop_boundary
+      end
+
+      it "gives web_fetch the chat unit's admission" do
+        allow(Lain::Tools::WebFetch).to receive(:new).and_call_original
+        build, = opened_boundary
+
+        expect(Lain::Tools::WebFetch).to have_received(:new)
+          .with(hash_including(admission: an_instance_of(Lain::Tools::WebFetch::Admission)))
+        build.stop_boundary
       end
 
       it "runs a leased child's bash in the lease's own unit, with the chat's checkout absent" do

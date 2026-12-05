@@ -354,7 +354,7 @@ module Lain
       def for_lease(lease)
         path = refuse_overlap(lease.origin.path)
         self.class.new(root: path, paths: @paths, dir: @dir.sibling, journal:, grants: -> { grants }, home:,
-                       mounts: @mounts, lease:, probe:, **@rest)
+                       mounts: @mounts, lease:, probe:, **@rest, first_contact: method(:first_contact))
       end
 
       # @return [String] what its runtime directory is named by
@@ -369,6 +369,12 @@ module Lain
 
       # @return [Array<Part>] built once
       def parts = @parts ||= built.freeze
+
+      # @return [Proxy::Floor] the one the unit's proxy checks addresses with
+      def floor = proxy.floor
+
+      # @return [#call] what the unit's proxy asks of a host no grant covers
+      def first_contact = proxy.first_contact
 
       # @return [void]
       # @raise [Error] when the runtime directory cannot be made
@@ -419,6 +425,8 @@ module Lain
       end
 
       private
+
+      def proxy = parts.grep(ProxyPart).first
 
       def built
         return Parts.standard(unit: self, root:, home:, **@rest) unless @lease

@@ -67,6 +67,12 @@ module Lain
     PAIRS = ROWS.map { |row| [row, IPAddr.new(row.cidr).freeze] }.freeze
     private_constant :PAIRS
 
+    # A host whose every dot-separated part is numeric is what the C resolver hands to inet_aton, and inet_aton
+    # accepts spellings IPAddr does not: measured through getaddrinfo, `2130706433`, `0177.0.0.1` and `127.1` are
+    # all 127.0.0.1, while IPAddr raises on all three. Where the resolver and the parse disagree it is the parse that
+    # is wrong, so an address-shaped host is held to be an address rather than a name.
+    ADDRESS_SHAPED = /\A(0[xX]\h+|\d+)(\.(0[xX]\h+|\d+))*\z/
+
     # @param address [IPAddr, String] a literal address, any spelling IPAddr reads; never a name
     # @return [Symbol] a member of CLASSES; :public when no row holds it
     # @raise [ArgumentError] when a String is not an address

@@ -75,4 +75,16 @@ RSpec.describe Lain::AddressClass do
       expect(described_class::ROWS.map(&:klass)).to all(satisfy { |k| described_class::CLASSES.include?(k) })
     end
   end
+
+  describe "ADDRESS_SHAPED" do
+    it "matches every dotted or whole-number spelling the C resolver reads as an address" do
+      expect(%w[2130706433 0177.0.0.1 127.1 0x7f000001 8.8.2056].map { described_class::ADDRESS_SHAPED.match?(_1) })
+        .to all(be(true))
+    end
+
+    it "leaves a name alone" do
+      expect(%w[example.com 1.example.com localhost].map { described_class::ADDRESS_SHAPED.match?(_1) })
+        .to all(be(false))
+    end
+  end
 end

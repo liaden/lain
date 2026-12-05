@@ -309,4 +309,17 @@ RSpec.describe Lain::Sandbox::FirstContact do
 
     expect(reach("huggingface.co")).to have_attributes(parked: false, reason: include("huggingface.co"))
   end
+
+  describe ".unattended" do
+    let(:unattended) { described_class.unattended(grants:, journal:) }
+
+    # Nothing is known of what any tool result showed, so every host not granted is foreign and goes to a human; with
+    # no queue to hold the question, the human is nobody.
+    it "refuses a host no grant names because its sightings are unread and there is no queue" do
+      expect(Lain::Sandbox::SeenHosts.unknown.foreign?("docs.example", lineage: "main")).to be(true)
+      expect(reach("docs.example", from: unattended))
+        .to have_attributes(parked: false, reason: a_string_including("docs.example", "no human can be asked"))
+      expect(parked).to be_empty
+    end
+  end
 end

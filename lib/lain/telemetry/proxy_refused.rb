@@ -13,8 +13,9 @@ module Lain
       end
     end
 
-    # A connection the sandbox's proxy refused: the host it asked for, nil where the request named none that could be
-    # read, why, and the id of the call it came from. Never the rest of the request, which may hold a token.
+    # A connection the sandbox refused, whether the proxy turned a command's away or web_fetch was refused a hop: the
+    # host it asked for, nil where the request named none that could be read, why, and the id of the call it came from.
+    # Never the rest of the request, which may hold a token.
     ProxyRefused = Data.define(:host, :klass, :call) do
       include Journalable
 

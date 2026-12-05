@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "async"
+require "fileutils"
 require "socket"
+require "stringio"
 require "tmpdir"
 
 # A minimal Faraday-response duck: status, headers, body -- what the tool reads
@@ -1276,6 +1278,235 @@ RSpec.describe Lain::Tools::WebFetch do
       expect(seen.value).to include("Host: pin.invalid:#{port}\r\n")
     ensure
       server&.close
+    end
+  end
+
+  # The admission the proxy asks of a sandboxed command, asked of a fetch: grant, first contact, then the floor, with
+  # the connection pinned to an address the floor passed.
+  describe "under the sandbox arm" do
+    let(:base) { @base }
+    let(:root) { File.join(base, "app") }
+    let(:paths) { Lain::Paths.new(env: { "HOME" => Dir.home, "XDG_STATE_HOME" => File.join(base, "state") }) }
+    let(:grants) { Lain::Sandbox::Grants.for(root:, paths:) }
+    let(:journal_io) { StringIO.new }
+    let(:journal) { Lain::Journal.new(io: journal_io) }
+    let(:queue) { Lain::Approval::Parked::Queue.new(journal:) }
+    let(:level) { :auto }
+    let(:board) do
+      levels = Struct.new(:current).new(Struct.new(:approval).new(Struct.new(:name).new(level)))
+      policy = Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:)
+      Struct.new(:judge, :approvals, :sandbox_policy, :mode_switch, keyword_init: true)
+            .new(judge: ->(**) { :defer }, approvals: queue, sandbox_policy: policy, mode_switch: levels)
+    end
+    let(:foreign) { [] }
+    let(:seen) do
+      hosts = foreign
+      instance_double(Lain::Sandbox::SeenHosts).tap do |fold|
+        allow(fold).to receive(:foreign?) { |host, **| hosts.include?(host) }
+      end
+    end
+    let(:contact) do
+      Lain::Sandbox::FirstContact.new(board: -> { board }, grants:, seen: -> { seen }, lockfile_hosts: {}, journal:,
+                                      tell: ->(**) {})
+    end
+    let(:table) { { "public.example" => ["93.184.216.34"], "paste.example" => ["93.184.216.35"] } }
+    let(:lookups) { [] }
+    let(:resolver) do
+      lambda do |host|
+        lookups << host
+        table.fetch(host).dup
+      end
+    end
+    let(:floor) { Lain::Sandbox::Proxy::Floor.new(resolver:, routes: [], own: -> { [] }) }
+    let(:admission) { described_class::Admission.new(grants:, floor:, first_contact: contact, journal:) }
+    let(:opened) { [] }
+    let(:factory) do
+      lambda do |address|
+        opened << address
+        WebFetchStubConnection.new { |_url| WebFetchStubResponse.new(status: 200, headers: {}, body: "public") }
+      end
+    end
+    let(:call_context) { Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu", root:) }
+    # The fetch's own resolver would answer 10.0.0.5 for everything: the sandbox arm must not ask it.
+    let(:tool) { described_class.new(admission:, connection: factory, resolver: ->(_host) { ["10.0.0.5"] }) }
+
+    around do |example|
+      Dir.mktmpdir("lain-web-fetch-admission") do |dir|
+        @base = File.realpath(dir)
+        home = Dir.home
+        ENV["HOME"] = File.join(@base, "home")
+        FileUtils.mkdir_p(root)
+        raise "HOME is not the made directory" unless Dir.home == File.join(@base, "home")
+
+        example.run
+      ensure
+        ENV["HOME"] = home
+      end
+    end
+
+    def fetch(url) = Lain::CallContext.within(call_context) { tool.call({ url: }, nil) }
+
+    def grant(host) = grants.grant(kind: :host, subject: host, requester: call_context.origin.requester, by: "human")
+
+    def refused = journal_records(journal_io, "proxy_refused")
+
+    it "never connects to the private address a name rebinds to after its first answer" do
+      answers = [["93.184.216.34"], ["10.0.0.5"]]
+      rebinding = ->(_host) { answers.shift || ["10.0.0.5"] }
+      grant("rebind.example")
+      floor = Lain::Sandbox::Proxy::Floor.new(resolver: rebinding, routes: [], own: -> { [] })
+      rebound = described_class::Admission.new(grants:, floor:, first_contact: contact, journal:)
+      result = Lain::CallContext.within(call_context) do
+        described_class.new(admission: rebound, connection: factory).call({ url: "https://rebind.example/" }, nil)
+      end
+
+      expect(result).to be_ok
+      expect(opened).to eq(["93.184.216.34"])
+    end
+
+    it "connects a granted host to the address the floor checked, resolving it once" do
+      grant("public.example")
+
+      expect(fetch("https://public.example/")).to be_ok
+      expect([opened, lookups]).to eq([["93.184.216.34"], ["public.example"]])
+    end
+
+    it "refuses a granted name that resolves to a private address, journaling the refusal the proxy journals" do
+      grant("inner.example")
+      table["inner.example"] = ["10.0.0.5"]
+      result = fetch("https://inner.example/")
+
+      expect(result).to be_error
+      expect(result.content).to include("inner.example", "private")
+      expect(opened).to be_empty
+      expect(refused).to contain_exactly(a_hash_including("host" => "inner.example", "klass" => "private",
+                                                          "call" => "call-1"))
+    end
+
+    it "parks a redirect to a host found only in tool output, and returns the refusal sentence" do
+      grant("public.example")
+      foreign << "paste.example"
+      redirecting = lambda do |address|
+        opened << address
+        WebFetchStubConnection.new do |_url|
+          WebFetchStubResponse.new(status: 302, headers: { "location" => "https://paste.example/raw" }, body: "")
+        end
+      end
+      result = Lain::CallContext.within(call_context) do
+        described_class.new(admission:, connection: redirecting).call({ url: "https://public.example/" }, nil)
+      end
+
+      expect(result).to be_error
+      expect(result.content).to include("paste.example", "needs a grant", "do not retry")
+      expect(queue.to_a.map(&:call_face)).to include(a_string_including("host:paste.example"))
+      expect(opened).to eq(["93.184.216.34"])
+      expect(refused).to contain_exactly(a_hash_including("host" => "paste.example", "klass" => "ungranted"))
+    end
+
+    it "asks first contact of an ungranted host with the call it is made in" do
+      asked = []
+      contact = lambda do |host, call:|
+        asked << [host, call.call_id]
+        :admit
+      end
+      admitting = described_class::Admission.new(grants:, floor:, first_contact: contact, journal:)
+      result = Lain::CallContext.within(call_context) do
+        described_class.new(admission: admitting, connection: factory).call({ url: "https://public.example/" }, nil)
+      end
+
+      expect(result).to be_ok
+      expect(asked).to eq([["public.example", "call-1"]])
+    end
+
+    it "refuses a host no human can be asked about, which is how an unattended role is answered" do
+      board.approvals = Object.new
+      result = fetch("https://public.example/")
+
+      expect(result).to be_error
+      expect(result.content).to include("no human can be asked")
+      expect(opened).to be_empty
+    end
+
+    it "stops at the next address when the grant is revoked after the first one failed" do
+      grant("public.example")
+      table["public.example"] = ["2606:4700:4700::1111", "93.184.216.34"]
+      revoking = lambda do |address|
+        opened << address
+        grants.revoke(grants.first.id) if opened.one?
+        raise Faraday::ConnectionFailed, "Network is unreachable"
+      end
+      result = Lain::CallContext.within(call_context) do
+        described_class.new(admission:, connection: revoking).call({ url: "https://public.example/" }, nil)
+      end
+
+      expect(result).to be_error
+      expect(result.content).to include("public.example", "not granted")
+      expect(opened).to eq(["2606:4700:4700::1111"])
+    end
+
+    it "counts a granted host as granted however it is spelled, and never asks first contact" do
+      grant("docs.example")
+      table["docs.example"] = ["93.184.216.34"]
+      contact = ->(*, **) { raise "asked first contact of a granted host" }
+      granted = described_class::Admission.new(grants:, floor:, first_contact: contact, journal:)
+      result = Lain::CallContext.within(call_context) do
+        described_class.new(admission: granted, connection: factory).call({ url: "https://Docs.Example./" }, nil)
+      end
+
+      expect(result).to be_ok
+      expect(opened).to eq(["93.184.216.34"])
+    end
+
+    it "dials at most 8 of the addresses a host resolves to, as the proxy does" do
+      grant("many.example")
+      table["many.example"] = Array.new(10) { |i| "93.184.216.#{i + 1}" }
+      unreachable = lambda do |address|
+        opened << address
+        raise Faraday::ConnectionFailed, "Network is unreachable"
+      end
+      result = Lain::CallContext.within(call_context) do
+        described_class.new(admission:, connection: unreachable).call({ url: "https://many.example/" }, nil)
+      end
+
+      expect(result).to be_error
+      expect(opened.size).to eq(8)
+    end
+
+    it "refuses an IP literal no grant names" do
+      result = fetch("https://93.184.216.34/")
+
+      expect(result).to be_error
+      expect(opened).to be_empty
+    end
+
+    it "refuses a host the floor cannot resolve" do
+      grant("gone.example")
+      table["gone.example"] = []
+      result = fetch("https://gone.example/")
+
+      expect(result.content).to include("gone.example", "does not resolve")
+    end
+  end
+
+  describe "an admission built for a run with no chat" do
+    let(:base) { File.realpath(Dir.mktmpdir("lain-web-fetch-unattended")) }
+    let(:paths) { Lain::Paths.new(env: { "HOME" => File.join(base, "home"), "XDG_STATE_HOME" => File.join(base, "s") }) }
+    let(:journal_io) { StringIO.new }
+    let(:journal) { Lain::Journal.new(io: journal_io) }
+    let(:admission) { described_class::Admission.unattended(root: File.join(base, "app"), paths:, journal:) }
+
+    after { FileUtils.rm_rf(base) }
+
+    it "refuses a host no grant names with the sentence that says nobody can be asked, and journals it" do
+      raise "HOME is not the made directory" unless paths.home == File.join(base, "home")
+
+      tool = described_class.new(admission:, connection: ->(_address) { raise "connected" })
+      result = tool.call({ url: "https://docs.example/page" }, nil)
+
+      expect(result).to be_error
+      expect(result.content).to include("docs.example", "no human can be asked")
+      expect(journal_records(journal_io, "proxy_refused"))
+        .to contain_exactly(a_hash_including("host" => "docs.example", "klass" => "ungranted"))
     end
   end
 end
