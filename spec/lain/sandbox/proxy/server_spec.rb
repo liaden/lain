@@ -367,13 +367,18 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
 
     it "gives the place back of a client that left as it was about to be answered" do
       socket = nil
+      # Closing the spec's own socket from the server thread while its write is
+      # still returning raises in the spec thread, so the close waits for it.
+      written = Thread::Queue.new
       options[:connections] = 1
       options[:connect] = lambda do |*, **|
+        written.pop(timeout: 10)
         socket.close
         TCPSocket.new("127.0.0.1", @upstream.addr[1])
       end
       socket = client
       connect_to("#{host}:443", to: socket)
+      written << true
       upstream_side
 
       wait_until(reason: "the place given back") { place? }
