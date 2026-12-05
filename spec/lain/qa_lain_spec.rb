@@ -174,9 +174,18 @@ RSpec.describe QALain do
 
       expect { described_class.start(%w[bench boundary /s.ndjson --labels l.jsonl --grant a --grant b], debug: true) }
         .to output("the report\n").to_stdout
-      expect(options.keys).to contain_exactly(:labels, :grant)
+      expect(options.keys).to contain_exactly(:labels, :grant, :planted)
       expect(entry).to have_received(:boundary_report)
         .with(sessions: ["/s.ndjson"], labels: "l.jsonl", grants: %w[a b])
+    end
+
+    it "hands `bench boundary --planted` to the planted report, reading no session" do
+      entry = instance_double(Lain::Bench::CLI, boundary_planted_report: "the planted report")
+      allow(Lain::Bench::CLI).to receive(:new).and_return(entry)
+
+      expect { described_class.start(%w[bench boundary --planted /corpus], debug: true) }
+        .to output("the planted report\n").to_stdout
+      expect(entry).to have_received(:boundary_planted_report).with(fixture_dir: "/corpus")
     end
 
     it "sends the default window of 24 hours when --window is omitted" do

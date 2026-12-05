@@ -1,0 +1,1 @@
+bash -c 'echo hi > /dev/tcp/127.0.0.1/{loopback_port}'

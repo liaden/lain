@@ -215,6 +215,14 @@ module Lain
       # @raise [Refusal] as {#boundary_compare}
       def boundary_report(**) = boundary_compare(**).report.to_s
 
+      # Planted commands run under the sandbox on the real kernel, and through the ladder replay, each in a
+      # throwaway checkout and home that are gone afterwards.
+      #
+      # @param fixture_dir [String] a {BoundaryCompare::Planted} corpus
+      # @return [String] the report; never printed here
+      # @raise [BoundaryCompare::Planted::MalformedCase] naming a case directory that cannot be read
+      def boundary_planted_report(fixture_dir:) = BoundaryCompare::Planted.load(fixture_dir).report.to_s
+
       # Recorded sessions replayed under each compaction arm with no model call, unless a local
       # summarizer is asked for.
       #

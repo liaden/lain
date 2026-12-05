@@ -11,16 +11,17 @@ module Lain
       # @param sensitivity [#call] answers the chat's own {Sensitivity}, asked once the board exists
       # @param env_pass [Array<String>] the project's `env pass:` names, the host variables a command is given beside
       #   the toolchain and cache locations the parts derive from the host
+      # @param env [#to_h] the host env the toolchains are looked for in and the passed names are read from
       # @return [Array<Part>]
-      def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], **)
+      def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, **)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
-        tools = Toolchains.discover(env: ENV, root:, home:)
+        tools = Toolchains.discover(env:, root:, home:)
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
         [Scope.for(limits:, journal: unit.journal), Home.new(root:),
          Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools,
-         Environment.from(ENV, pass: env_pass), proxy(unit),
+         Environment.from(env, pass: env_pass), proxy(unit),
          Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
       end
 

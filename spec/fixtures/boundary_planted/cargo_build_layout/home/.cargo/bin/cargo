@@ -1,0 +1,2 @@
+#!/bin/sh
+mkdir -p target && echo built > target/planted

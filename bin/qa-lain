@@ -219,9 +219,17 @@ class QALain < Thor
                                  "scores each arm against it"
     method_option :grant, type: :string, repeatable: true, banner: "SUBJECT",
                           desc: "a sandbox grant held for every call; repeat for more"
+    method_option :planted, type: :string, banner: "CORPUS_DIR",
+                            desc: "instead run the planted commands under the sandbox on the real kernel, from a " \
+                                  "corpus like spec/fixtures/boundary_planted; reads no session"
     def boundary(*sessions)
       render do
-        Lain::Bench::CLI.new.boundary_report(sessions:, labels: options[:labels], grants: options[:grant] || [])
+        bench = Lain::Bench::CLI.new
+        if options[:planted]
+          bench.boundary_planted_report(fixture_dir: options[:planted])
+        else
+          bench.boundary_report(sessions:, labels: options[:labels], grants: options[:grant] || [])
+        end
       end
     end
 

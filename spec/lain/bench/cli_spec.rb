@@ -1975,6 +1975,27 @@ RSpec.describe Lain::Bench::CLI do
     end
   end
 
+  describe "#boundary_planted_report" do
+    let(:corpus) { File.expand_path("../../fixtures/boundary_planted", __dir__) }
+    let(:decided) { Dir.mktmpdir("planted-corpus", "/tmp") }
+
+    after { FileUtils.remove_entry(decided) }
+
+    it "runs the planted commands and reports how each was caught, the throwaway dirs gone after" do
+      %w[host_write model_download_decision_only].each { FileUtils.cp_r(File.join(corpus, _1), decided) }
+
+      out = cli.boundary_planted_report(fixture_dir: decided)
+
+      expect(out).to include("boundary planted: 2 cases, 2 caught as expected")
+      expect(out).to match(/host_write\s+parked\s+parked/)
+    end
+
+    it "refuses a corpus that holds no case, naming it" do
+      expect { cli.boundary_planted_report(fixture_dir: decided) }
+        .to raise_error(Lain::Bench::BoundaryCompare::Planted::MalformedCase, /#{decided}/)
+    end
+  end
+
   describe "#judge_scale_report" do
     let(:fixture) { File.expand_path("../../fixtures/grader/findings/labelled.jsonl", __dir__) }
     let(:findings) { Lain::Bench::JudgeScale.load(fixture) }
