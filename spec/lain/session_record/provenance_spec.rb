@@ -124,6 +124,28 @@ RSpec.describe Lain::SessionRecord::Provenance do
       expect(with_env("GIT_CONFIG_GLOBAL" => hostile) { harness(gem_root: root) }).to eq(ordinary)
     end
 
+    it "runs no filter the repository names, whatever its attributes select" do
+      marker = File.join(@dir, "filter-ran")
+      SeedRepo.git(root, "config", "filter.mark.clean", "touch #{marker}; cat")
+      File.write(File.join(root, ".gitattributes"), "lib/* filter=mark\n")
+      File.write(File.join(root, "lib", "a.rb"), "two\n")
+
+      harness(gem_root: root)
+
+      expect(File.exist?(marker)).to be(false)
+    end
+
+    it "reads the history the commits name, not a replacement ref" do
+      File.write(File.join(root, "lib", "a.rb"), "two\n")
+      plain = harness(gem_root: root)
+      SeedRepo.git(root, "add", "-A")
+      edited = SeedRepo.git(root, "write-tree").stdout.strip
+      other = SeedRepo.git(root, "commit-tree", "-p", head_of(root), "-m", "other", edited).stdout.strip
+      SeedRepo.git(root, "update-ref", "refs/replace/#{head_of(root)}", other)
+
+      expect(harness(gem_root: root)).to eq(plain)
+    end
+
     it "is unrecorded when git outlives a short bound, which it is given" do
       bounds = []
       hung = Class.new do

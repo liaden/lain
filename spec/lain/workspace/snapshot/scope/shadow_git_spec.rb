@@ -448,6 +448,42 @@ RSpec.describe Lain::Workspace::Snapshot::Scope::ShadowGit, :seam do
     end
   end
 
+  describe "a program the user's git config names" do
+    it "is never run while a turn is measured" do
+      marker = File.join(state, "fsmonitor-ran")
+      hook = File.join(state, "monitor.sh")
+      File.write(hook, "#!/bin/sh\ntouch #{marker}\n")
+      File.chmod(0o755, hook)
+      config = File.join(state, "gitconfig")
+      File.write(config, "[core]\n\tfsmonitor = #{hook}\n")
+
+      with_env("GIT_CONFIG_GLOBAL" => config) do
+        scope = shadow
+        File.write(in_project("made.txt"), "x")
+        changed(scope)
+      end
+
+      expect(File.exist?(marker)).to be(false)
+    end
+  end
+
+  describe "a filter the user's git config names" do
+    it "is never run over a file the project's attributes select" do
+      marker = File.join(state, "filter-ran")
+      config = File.join(state, "gitconfig")
+      File.write(config, "[filter \"mark\"]\n\tclean = touch #{marker}; cat\n")
+      File.write(in_project(".gitattributes"), "* filter=mark\n")
+
+      with_env("GIT_CONFIG_GLOBAL" => config) do
+        scope = shadow
+        File.write(in_project("made.txt"), "x")
+        changed(scope)
+      end
+
+      expect(File.exist?(marker)).to be(false)
+    end
+  end
+
   describe "the env every shadow git runs under" do
     it "is the full scrub plus the replace stop, whose final value is 1" do
       expect(described_class::GIT_SPAWN_ENV)

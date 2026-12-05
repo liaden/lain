@@ -226,6 +226,25 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
     end
   end
 
+  describe "a program the lease's own config names" do
+    it "is run by none of the asks the rule makes" do
+      lease = cut(main)
+      marker = File.join(@base, "program-ran")
+      monitor = File.join(@base, "monitor.sh")
+      File.write(monitor, "#!/bin/sh\ntouch #{marker}\n")
+      File.chmod(0o755, monitor)
+      File.write(File.join(lease, ".gitattributes"), "* filter=mark\n")
+      SeedRepo.git(lease, "config", "core.fsmonitor", monitor)
+      SeedRepo.git(lease, "config", "filter.mark.clean", "touch #{marker}; cat")
+      File.write(File.join(lease, "touched.txt"), "x\n")
+      File.write(File.join(@home, ".gitconfig"), "[user]\n\tname = p\n")
+
+      decided(lease, "git add touched.txt && git commit -m chore")
+
+      expect(File.exist?(marker)).to be(false)
+    end
+  end
+
   it "never reads again a commit the session's verdict refused" do
     lease = cut(main)
     excluded = Lain::Shell::Verdict.new(capability_set: Lain::Shell::Exclusions.new(patterns: ["git"]))

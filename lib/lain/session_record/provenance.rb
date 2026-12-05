@@ -139,9 +139,10 @@ module Lain
 
         def readable_digest(full) = File.readable?(full) ? Digest::SHA256.file(full).hexdigest : "unreadable"
 
+        # The checkout may be a clone whose config names a program, so git runs sealed, as it does in a lease.
         def run(git, gem_root, *)
-          out = git.new("git", "-C", gem_root, *, environment: GitEnv::SPAWN,
-                                                  timeout: GIT_TIMEOUT).run_command
+          sealed = Isolation::Checkout.sealed(gem_root, shell_out_factory: git.method(:new))
+          out = sealed.run(*, timeout: GIT_TIMEOUT)
           Shell::Out.ok?(out) ? out : nil
         end
       end

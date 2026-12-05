@@ -46,7 +46,7 @@ module Lain
         # judge's driver check does: lain already trusts that binary to say
         # what a repository holds.
         QUIET = %w[core.fsmonitor=false core.untrackedCache=false core.pager=cat].flat_map { ["-c", _1] }.freeze
-        SETTINGS = [*QUIET, "-c", "core.hooksPath=/dev/null"].freeze
+        SETTINGS = [*QUIET, *Isolation::SealedGit.pins.flat_map { ["-c", _1] }].freeze
         KEPT_ENV = %w[GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM].freeze
         TIMEOUT = 10
 
@@ -56,7 +56,8 @@ module Lain
         # @return [String, nil] stdout of a clean exit; nil for anything else
         def self.git(*arguments, directory:, settings: SETTINGS)
           argv = ["git", "--no-pager", *settings, *arguments]
-          out = Shell::Out.new(*argv, environment:, cwd: directory.to_s, timeout: TIMEOUT).run_command
+          out = Shell::Out.new(*argv, environment: environment.merge(sealed(directory)), cwd: directory.to_s,
+                                      timeout: TIMEOUT).run_command
           out.stdout if Shell::Out.ok?(out)
         rescue Shell::Out::Timeout, SystemCallError
           nil
@@ -64,6 +65,14 @@ module Lain
 
         def self.environment
           GitEnv.ambient(except: KEPT_ENV).merge("GIT_OPTIONAL_LOCKS" => "0", **GitEnv::NO_LAZY_FETCH)
+        end
+
+        # An attribute source that is the wrong format's empty tree makes git fail, so it is asked for first.
+        def self.sealed(directory)
+          asked = Shell::Out.new("git", "rev-parse", "--show-object-format", environment:, cwd: directory.to_s,
+                                                                             timeout: TIMEOUT)
+          format = asked.run_command.then { Shell::Out.ok?(_1) ? _1.stdout.strip : "sha1" }
+          Isolation::SealedGit.env(format:)
         end
 
         # @param directory [String] absolute, where the git stage runs
@@ -155,7 +164,7 @@ module Lain
           entry = line.match(ENTRY)
           !entry.nil? && !keys.include?(entry[1].downcase)
         end
-        private_class_method :environment
+        private_class_method :environment, :sealed
         private_class_method :dirs_at, :pointed, :plain?, :configs, :submodules, :absorbed?, :absorbed_link?,
                              :under?, :plain_file?, :plain_line?
 

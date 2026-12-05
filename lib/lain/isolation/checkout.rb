@@ -4,8 +4,8 @@ module Lain
   module Isolation
     # One git working tree, questioned: a parent checkout and a leased worktree
     # are the same kind of thing here, so they are one object. One invocation
-    # shape, scrubbed exactly as {Worktree} scrubs, always answering with the
-    # shell instead of raising -- {Worktree::Handback} lives inside a promise
+    # shape, scrubbed exactly as `Worktree` scrubs, always answering with the
+    # shell instead of raising -- `Worktree::Handback` lives inside a promise
     # that nothing escapes it, and {WorkingBranch} names its own refusals.
     class Checkout
       # All three marker shapes, in order, is what tells a real unresolved
@@ -65,6 +65,19 @@ module Lain
         Worktree::Leased.new(dir, registration:, shell_out_factory:)
       end
 
+      # @return [Hash{String => String}] the env that stops git reading a replace ref or a graft
+      def self.unreplaced = NO_REPLACE
+
+      # A checkout of a tree that is not a lease, whose git runs the way a lease's does: no filter, hook,
+      # fsmonitor or replace ref the repository names is honoured.
+      #
+      # @param dir [String]
+      # @param shell_out_factory [#call]
+      # @return [Checkout]
+      def self.sealed(dir, shell_out_factory: Shell::Out.public_method(:new))
+        new(dir, shell_out_factory:).extend(SealedGit)
+      end
+
       # @param dir [String] the working tree every command runs in
       # @param shell_out_factory [#call] builds the subprocess runner
       # @param env [Hash] merged beneath each call's own env
@@ -113,7 +126,7 @@ module Lain
 
       # {SealedGit#raw}, where this checkout is sealed.
       # @return [Hash] {#run}'s keywords, none for a plain checkout
-      def raw = {}
+      def raw(**) = {}
 
       # {SealedGit#converted?}, where this checkout is sealed. A plain one reads the attributes itself, so what its
       # `status` lists is a change.

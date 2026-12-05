@@ -26,6 +26,7 @@ module Lain
       SEALED_ENV = { **UNSET, "GIT_NO_REPLACE_OBJECTS" => "1", "GIT_SSH_COMMAND" => "false" }.freeze
       LOCATION = %w[GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE].freeze
       COUNT = "GIT_CONFIG_COUNT"
+      ATTR_SOURCE = "GIT_ATTR_SOURCE"
 
       # Conversion is off as well as attributes: with a `-text` attribute unread, `core.autocrlf` would hide a
       # line ending change, and the tree holding it would be removed as clean.
@@ -68,8 +69,9 @@ module Lain
       FILTER = /\Afilter\..*\.(?:clean|smudge|process)\z/mn
       REQUIRED = /\Afilter\..*\.required\z/mn
       GITLINK = /\A160000 \h+ \d+\t(.+)\z/mn
-      private_constant :PINS, :DROPPED, :UNSET, :SEALED_ENV, :LOCATION, :COUNT, :RAW_PINS, :EMPTY_TREES, :VALUED,
-                       :QUERIES, :WRITERS,
+      ENV_HELD = Checkout.unreplaced
+      private_constant :ENV_HELD, :PINS, :DROPPED, :UNSET, :SEALED_ENV, :LOCATION, :COUNT, :ATTR_SOURCE, :RAW_PINS,
+                       :EMPTY_TREES, :VALUED, :QUERIES, :WRITERS,
                        :DRAWN, :FLAGS, :REFUSED, :ASKED, :ASKED_OF_CAT_FILE, :RUNS_PROGRAMS, :LISTED, :LISTING,
                        :FILTER, :REQUIRED, :GITLINK
 
@@ -85,13 +87,27 @@ module Lain
         File.symlink?(path) || (File.exist?(path) && !Dir.empty?(path))
       end
 
+      # @return [Array<String>] the `key=value` config every sealed git runs under, for a caller that spells its
+      #   own `-c` options
+      def self.pins = [*PINS, *HOOKS_OFF]
+
+      # @param format [String] the repository's object format, whose empty tree is the attribute source
+      # @return [Hash{String => String}] the env that keeps a git a caller spawns itself from a replace ref, a graft,
+      #   and an attribute that selects a filter driver
+      def self.env(format: "sha1")
+        { **ENV_HELD, ATTR_SOURCE => EMPTY_TREES.fetch(format) { EMPTY_TREES.fetch("sha1") } }.freeze
+      end
+
+      # @param attributes [Boolean] whether the attribute source is emptied too; `git apply` dies on one, so it
+      #   asks for the blank drivers alone
       # @return [Hash] {Checkout#run}'s keywords for a tree write that must put back a raw snapshot's bytes
       # @raise [Checkout::Failed] when git could not list the filters, since a missed name is a program that runs
-      def raw
+      def raw(attributes: true)
         listing = filter_listing
         raise Checkout::Failed, failure(["config"], listing) unless LISTED.include?(listing.exitstatus)
 
-        { env: raw_env(listing, {}), pins: RAW_PINS }
+        env = raw_env(listing, {})
+        { env: attributes ? env : env.except(ATTR_SOURCE), pins: RAW_PINS }
       end
 
       # @param entries [Array<Changes::Entry>] files whose raw bytes are not their blobs'

@@ -160,18 +160,12 @@ RSpec.describe "git lazy fetch discipline" do
     "lain/confine/profiles.rb" => lambda {
       Lain::Confine::Profiles.const_get(:Sealed).new(home: @base, tmpdir: scratch("tmp")).configs(repo)
     },
-    "lain/grader/mutation_reinsertion.rb" => lambda {
-      patch = File.join(@base, "none.patch").tap { File.write(_1, "") }
-      Lain::Grader::MutationReinsertion.const_get(:Runs).allocate
-                                       .send(:applied?, Struct.new(:patch_path).new(patch), repo)
-    },
     "lain/isolation/checkout.rb" => -> { Lain::Isolation::Checkout.new(repo).run("rev-parse", "HEAD") },
     "lain/isolation/host_box.rb" => -> { Lain::Isolation::HostBox::GitDir.new(root: repo).send(:gitlinks) },
     "lain/isolation/worker_id.rb" => -> { Lain::Isolation::WorkerId.checked("worker-1") },
     "lain/sensitivity/secrets/identity.rb" => lambda {
       Lain::Sensitivity::Secrets::Identity.send(:git_config, "user.name")
     },
-    "lain/session_record/provenance.rb" => -> { Lain::SessionRecord::Provenance.harness(gem_root: repo) },
     "lain/workspace/snapshot/scope/shadow_git/repository.rb" => lambda {
       Lain::Workspace::Snapshot::Scope::ShadowGit::Repository
         .new(root: repo, dir: File.join(@base, "shadow"), index: File.join(@base, "shadow-index"),

@@ -355,4 +355,97 @@ RSpec.describe Lain::Approval::ComposedTerm::Repository, :seam do
       end
     end
   end
+
+  describe ".git" do
+    def with_global(config)
+      kept = ENV.fetch("GIT_CONFIG_GLOBAL", nil)
+      ENV["GIT_CONFIG_GLOBAL"] = config
+      yield
+    ensure
+      ENV["GIT_CONFIG_GLOBAL"] = kept
+    end
+
+    def committed(dir)
+      root = git_repo(File.join(dir, "repo"))
+      File.write(File.join(root, "a.txt"), "one\n")
+      File.write(File.join(root, ".gitattributes"), "* filter=mark\n")
+      git(root, "add", "-A")
+      git(root, "commit", "-q", "-m", "seed")
+      root
+    end
+
+    it "runs no filter the user's config names, whatever the attributes select" do
+      in_tree do |dir|
+        root = committed(dir)
+        marker = File.join(dir, "ran")
+        global = File.join(dir, "gitconfig")
+        File.write(global, "[filter \"mark\"]\n\tclean = touch #{marker}; cat\n")
+        File.write(File.join(root, "a.txt"), "two\n")
+
+        with_global(global) { described_class.git("diff", "--stat", directory: root) }
+
+        expect(File.exist?(marker)).to be(false)
+      end
+    end
+
+    it "selects no filter through an attributes file the user's config names" do
+      in_tree do |dir|
+        root = committed(dir)
+        marker = File.join(dir, "ran")
+        attributes = File.join(dir, "attributes")
+        File.write(attributes, "* filter=other\n")
+        git(root, "config", "filter.other.clean", "touch #{marker}; cat")
+        global = File.join(dir, "gitconfig")
+        File.write(global, "[core]\n\tattributesFile = #{attributes}\n")
+        File.write(File.join(root, "a.txt"), "two\n")
+
+        with_global(global) { described_class.git("diff", "--stat", directory: root) }
+
+        expect(File.exist?(marker)).to be(false)
+      end
+    end
+
+    it "runs no hook the config's hooks path names" do
+      in_tree do |dir|
+        root = committed(dir)
+        marker = File.join(dir, "ran")
+        hooks = File.join(dir, "hooks").tap { FileUtils.mkdir_p(_1) }
+        File.write(File.join(hooks, "reference-transaction"), "#!/bin/sh\ntouch #{marker}\n")
+        File.chmod(0o755, File.join(hooks, "reference-transaction"))
+        git(root, "config", "core.hooksPath", hooks)
+
+        described_class.git("update-ref", "refs/heads/probe", "HEAD", directory: root)
+
+        expect(File.exist?(marker)).to be(false)
+      end
+    end
+
+    it "reads a sha256 repository the same sealed way" do
+      in_tree do |dir|
+        root = File.join(dir, "wide").tap { FileUtils.mkdir_p(_1) }
+        git(root, "init", "-q", "--object-format=sha256")
+        File.write(File.join(root, "a.txt"), "one\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "seed")
+        File.write(File.join(root, "a.txt"), "two\n")
+
+        expect([described_class.git("diff", "--stat", directory: root).to_s.include?("a.txt"),
+                described_class.git("rev-parse", "HEAD^{tree}", directory: root).to_s.strip.size]).to eq([true, 64])
+      end
+    end
+
+    it "reads the history the commits name, not a replacement ref" do
+      in_tree do |dir|
+        root = committed(dir)
+        head = git(root, "rev-parse", "HEAD").strip
+        tree = git(root, "rev-parse", "#{head}^{tree}").strip
+        File.write(File.join(root, "b.txt"), "x\n")
+        git(root, "add", "b.txt")
+        swapped = git(root, "commit-tree", "-m", "swapped", "-p", head, git(root, "write-tree").strip).strip
+        git(root, "update-ref", "refs/replace/#{head}", swapped)
+
+        expect(described_class.git("rev-parse", "#{head}^{tree}", directory: root).strip).to eq(tree)
+      end
+    end
+  end
 end

@@ -46,8 +46,10 @@ module Lain
 
             # Config set per call, because the user's global config is honoured on
             # purpose for ignore rules and so must be overridden for conversion.
-            RAW_BYTES_CONFIG = %w[-c core.autocrlf=false -c core.safecrlf=false
-                                  -c core.attributesFile=/dev/null].freeze
+            RAW_BYTES_CONFIG = %w[-c core.autocrlf=false -c core.safecrlf=false].freeze
+
+            # The user's config is honoured for ignore rules only, so no program it names may run.
+            SEALED = Isolation::SealedGit.pins.flat_map { ["-c", _1] }.freeze
 
             # @param root [String, Pathname] the project work tree
             # @param paths [Paths] resolves XDG state and the per-project key
@@ -177,7 +179,7 @@ module Lain
             end
 
             def git(*)
-              run("-C", @root, *(@raw_bytes ? RAW_BYTES_CONFIG : []), *, environment: git_env)
+              run("-C", @root, *SEALED, *(@raw_bytes ? RAW_BYTES_CONFIG : []), *, environment: git_env)
             end
 
             def git_env

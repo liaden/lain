@@ -961,6 +961,25 @@ RSpec.describe Lain::Isolation::SealedGit, :seam do
     expect(%w[link fifo absent].map { Lain::Isolation::Changes.seen(@repo, _1, 40) }).to eq([nil, nil, nil])
   end
 
+  describe ".pins" do
+    it "turns off the programs a repository's config can name, hooks included" do
+      expect(described_class.pins).to include("core.fsmonitor=false", "core.hooksPath=/dev/null",
+                                              "core.attributesFile=/dev/null")
+    end
+  end
+
+  describe "Checkout.sealed" do
+    it "runs no filter in a tree that is no lease" do
+      File.write(File.join(@repo, ".gitattributes"), "* filter=mark\n")
+      git(@repo, "config", "filter.mark.clean", "touch #{marker}; cat")
+      File.write(File.join(@repo, "README"), "edited\n")
+
+      Lain::Isolation::Checkout.sealed(@repo).run("diff", "--stat")
+
+      expect(File.exist?(marker)).to be(false)
+    end
+  end
+
   describe ".populated?" do
     {
       "a link to nowhere" => [->(path) { File.symlink("nowhere", path) }, true],

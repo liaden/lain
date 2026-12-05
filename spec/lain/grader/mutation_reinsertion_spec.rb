@@ -338,4 +338,30 @@ RSpec.describe Lain::Grader::MutationReinsertion do
       end
     end
   end
+
+  describe "applying a mutation in a tree that holds a repository", :seam do
+    it "runs no program the repository's config names" do
+      Dir.mktmpdir("lain-mutation-apply") do |base|
+        repo = File.join(base, "repo")
+        marker = File.join(base, "ran")
+        FileUtils.mkdir_p(repo)
+        SeedRepo.git(repo, "init", "-q")
+        SeedRepo.git(repo, "config", "user.name", "spec")
+        SeedRepo.git(repo, "config", "user.email", "spec@lain.test")
+        File.write(File.join(repo, "a.txt"), "one\n")
+        File.write(File.join(repo, ".gitattributes"), "* filter=mark\n")
+        SeedRepo.git(repo, "add", "-A")
+        SeedRepo.git(repo, "commit", "-q", "-m", "seed")
+        SeedRepo.git(repo, "config", "filter.mark.clean", "touch #{marker}; cat")
+        SeedRepo.git(repo, "config", "filter.mark.smudge", "touch #{marker}; cat")
+        patch = File.join(base, "m.patch")
+        File.write(patch, "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n")
+
+        applied = described_class.const_get(:Runs).allocate
+                                 .send(:applied?, described_class::Mutation.new(name: "m", patch_path: patch), repo)
+
+        expect([applied, File.exist?(marker), File.read(File.join(repo, "a.txt"))]).to eq([true, false, "two\n"])
+      end
+    end
+  end
 end

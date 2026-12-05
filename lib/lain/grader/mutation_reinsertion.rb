@@ -135,10 +135,13 @@ module Lain
           end
         end
 
+        # A pristine copy can hold a repository whose config names a filter, so the apply runs sealed.
         def applied?(mutation, dir)
-          environment = GIT_ENV.merge("GIT_CEILING_DIRECTORIES" => File.dirname(dir))
-          Shell::Out.ok?(Shell::Out.new("git", "apply", "--", mutation.patch_path, environment:, cwd: dir,
-                                                                                   timeout: APPLY_TIMEOUT).run_command)
+          sealed = Isolation::Checkout.sealed(dir)
+          held = sealed.raw(attributes: false)
+          env = GIT_ENV.merge(held.fetch(:env), "GIT_CEILING_DIRECTORIES" => File.dirname(dir))
+          Shell::Out.ok?(sealed.run("apply", "--", mutation.patch_path, env:, pins: held.fetch(:pins),
+                                                                        timeout: APPLY_TIMEOUT))
         end
 
         def verdict(by_outcome)
