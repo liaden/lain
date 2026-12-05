@@ -46,6 +46,7 @@ module Lain
                     "remove them from env pass".freeze
       SCRUBBED_PASS = "pass names %<names>s, which every child has deleted whatever the pass list says; " \
                       "remove them from env pass"
+      RUNS_CODE_PASS = "pass names %<names>s, which make a shell or loader run code; remove them from env pass"
       MALFORMED_PASS = "pass names %<names>s, each not a variable name; " \
                        "a name is letters, digits and underscores, not starting with a digit"
       VARIABLE_NAME = /\A[A-Za-z_][A-Za-z0-9_]*\z/
@@ -401,6 +402,7 @@ module Lain
 
         names = table.fetch("pass", [])
         refuse_env("pass must be a list of variable names, got #{names.inspect}", at) unless names_list?(names)
+        refuse_names(Exec::ChildEnv.runs_code(names), RUNS_CODE_PASS, at)
         refuse_names(names.grep(Exec::ChildEnv::SCRUB), SCRUBBED_PASS, at)
         refuse_names(names.grep_v(VARIABLE_NAME), MALFORMED_PASS, at)
         refuse_names(names.grep(Exec::ChildEnv::SECRET), SECRET_PASS, at)

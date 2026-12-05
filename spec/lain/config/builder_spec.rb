@@ -258,7 +258,15 @@ RSpec.describe Lain::Config::Builder do
       end
     end
 
-    %w[LD_PRELOAD BASH_FUNC_x%% CDPATH RUBYOPT].each do |name|
+    %w[BASH_ENV ENV SHELLOPTS BASHOPTS PS4 PROMPT_COMMAND LD_PRELOAD LD_AUDIT BASH_FUNC_x%%
+       LAIN_CHAT_RESTART].each do |name|
+      it "refuses #{name} as a pass name at its line, saying it makes a shell or loader run code" do
+        expect { build("\nenv pass: [#{name.inspect}]\n") }
+          .to raise_error(Lain::Config::Refusal, /config\.rb:2: `env` .*#{Regexp.escape(name)}.*run code.*env pass/)
+      end
+    end
+
+    %w[CDPATH RUBYOPT].each do |name|
       it "refuses #{name} as a pass name at its line, saying every child has it deleted" do
         expect { build("\nenv pass: [#{name.inspect}]\n") }
           .to raise_error(Lain::Config::Refusal, /config\.rb:2: `env` .*#{Regexp.escape(name)}.*deleted/)

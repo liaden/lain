@@ -41,17 +41,16 @@ RSpec.describe Lain::Sandbox::Environment do
       expect(described_class.from(host, pass: %w[PATH SKIP]).env(call)).to eq("SKIP" => "ruby-checks")
     end
 
-    it "drops a loader variable even when it is passed" do
+    it "refuses a loader variable that is passed, so it never reaches a command" do
       env = host.merge("LD_PRELOAD" => "/evil.so")
 
-      expect(described_class.from(env, pass: %w[LD_PRELOAD SKIP]).env(call)).to eq("SKIP" => "ruby-checks")
+      expect { described_class.from(env, pass: %w[LD_PRELOAD SKIP]) }.to raise_error(Lain::Exec::ChildEnv::Refused)
     end
   end
 
   describe "the names it withholds" do
     let(:parts_names) do
-      [*Lain::Sandbox::Toolchains::ENV_NAMES, *Lain::Sandbox::Caches::ENV_NAMES, *Lain::Sandbox::ProxyPart::ENV_NAMES,
-       "LD_PRELOAD"]
+      [*Lain::Sandbox::Toolchains::ENV_NAMES, *Lain::Sandbox::Caches::ENV_NAMES, *Lain::Sandbox::ProxyPart::ENV_NAMES]
     end
 
     def extra_parts = []

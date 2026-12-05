@@ -278,7 +278,8 @@ under, reaches every command the bash tool runs.
 env pass: %w[DATABASE_URL RAILS_ENV]
 ```
 
-The check reads the name and never the value. A name that matches the secret shape, a name every child
+The check reads the name and never the value. A name that matches the secret shape, a name that makes a shell or loader run code (`BASH_ENV`, `ENV`,
+`SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`, `LD_PRELOAD`, `LD_AUDIT`, `BASH_FUNC_*`, `LAIN_CHAT_RESTART`), a name every child
 has deleted whatever the list says, and a string that is not a variable name (letters, digits and
 underscores, not starting with a digit) are each refused. `DATABASE_URL` passes and can carry a
 password inside its value, so passing a name is your decision about what that value holds.

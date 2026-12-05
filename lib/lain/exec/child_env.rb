@@ -13,10 +13,10 @@ module Lain
     # the allowlist like any inherited one, which is what keeps
     # {WorkerEnv.default}, a full snapshot of ENV, from handing on every secret.
     #
-    # The four scrubs on {Exec} hold over both: a framework, shell, loader or
-    # function variable is deleted whether inherited or passed.
+    # The four scrubs on {Exec} hold over what is inherited or lent; a name
+    # that runs code is refused at launch when passed.
     class ChildEnv
-      # The human named a secret-shaped variable to pass to every child.
+      # The human named a secret-shaped variable, or one that runs code, to pass to every child.
       class Refused < Lain::Error; end
 
       # Names the child always gets from the process, each a toolchain fact a
@@ -40,25 +40,38 @@ module Lain
 
       SCRUB = Regexp.union(FRAMEWORK_ENV, SHELL_ENV, LOADER_ENV, FUNCTION_ENV)
 
+      # Names a shell or loader runs code from, so a host value passed on would run inside every command.
+      # LD_LIBRARY_PATH is not here: CLAUDE.md documents passing it.
+      RUNS_CODE = Regexp.union(LOADER_ENV, FUNCTION_ENV,
+                               /\A(?:BASH_ENV|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND)\z/)
+
+      REFUSED_PASS = Regexp.union(SECRET, RUNS_CODE)
+
       PASS_VARIABLE = "LAIN_ENV_PASS"
 
-      REFUSAL = "#{PASS_VARIABLE} names secret-shaped variables (%<names>s), which would reach every command " \
-                "lain runs; remove them from #{PASS_VARIABLE}".freeze
+      REFUSAL = "#{PASS_VARIABLE} names variables that would reach every command lain runs (%<names>s), " \
+                "secret-shaped or run as code by a shell or loader; remove them from #{PASS_VARIABLE}".freeze
 
       # @param env [#[], #to_h] the process environment the child would inherit
       # @param pass [Array<String>] the names a project's `env pass:` lists
       # @return [ChildEnv] passing those and the names {PASS_VARIABLE} lists
-      # @raise [Refused] when one of them is secret-shaped
+      # @raise [Refused] when one of them is secret-shaped or runs code
       def self.from(env, pass: [])
         new(pass: pass + Listed.comma(env.fetch(PASS_VARIABLE, "")), env:)
       end
 
+      # The cockpit names run code too: a child that held one could restart the chat.
+      #
+      # @param names [Array<String>]
+      # @return [Array<String>] those that a shell, loader or the cockpit would run as code
+      def self.runs_code(names) = names.grep(RUNS_CODE) | (names & COCKPIT)
+
       # @param pass [Array<String>] names to keep from the process beyond {KEEP}
       # @param env [#[], #to_h] the process environment the child would
       #   inherit, read on every call so a later change is seen
-      # @raise [Refused] when a passed name is secret-shaped
+      # @raise [Refused] when a passed name is secret-shaped or runs code
       def initialize(pass: [], env: ENV)
-        refused = pass.grep(SECRET)
+        refused = pass.grep(REFUSED_PASS) | self.class.runs_code(pass)
         raise Refused, format(REFUSAL, names: refused.join(", ")) if refused.any?
 
         @pass = pass.to_set.freeze

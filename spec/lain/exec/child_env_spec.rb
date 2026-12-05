@@ -182,6 +182,42 @@ RSpec.describe Lain::Exec::ChildEnv do
     end
   end
 
+  describe "names that make a shell or loader run code" do
+    refused = %w[BASH_ENV ENV SHELLOPTS BASHOPTS PS4 PROMPT_COMMAND BASH_FUNC_deploy%% LAIN_CHAT_RESTART
+                 LD_PRELOAD LD_AUDIT]
+
+    refused.each do |name|
+      it "refuses #{name} in a project's pass list, with the same refusal a secret gets" do
+        expect { described_class.from({}, pass: [name]) }
+          .to raise_error(described_class::Refused, format(described_class::REFUSAL, names: name))
+      end
+
+      it "refuses #{name} in LAIN_ENV_PASS" do
+        expect { described_class.from({ "LAIN_ENV_PASS" => "RAILS_ENV,#{name}" }) }
+          .to raise_error(described_class::Refused, /#{Regexp.escape(name)}/)
+      end
+    end
+
+    it "names every refused entry of one pass list" do
+      expect { described_class.new(pass: %w[RAILS_ENV BASH_ENV GITHUB_TOKEN PS4], env: {}) }
+        .to raise_error(described_class::Refused, /BASH_ENV, GITHUB_TOKEN, PS4/)
+    end
+
+    it "still lets LD_LIBRARY_PATH and an ordinary name through" do
+      env = { "LD_LIBRARY_PATH" => "/opt/lib", "RAILS_ENV" => "test" }
+
+      expect(described_class.new(pass: %w[LD_LIBRARY_PATH RAILS_ENV], env:).call(env)).to eq(env)
+    end
+
+    it "refuses before a sandbox exec over the launch's env is built, so nothing spawns" do
+      expect do
+        launched = described_class.from({}, pass: %w[BASH_ENV])
+        Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new(child_env: launched),
+                                units: instance_double(Lain::Sandbox::Units))
+      end.to raise_error(described_class::Refused, /LAIN_ENV_PASS names variables.*BASH_ENV.*run as code/)
+    end
+  end
+
   describe "the scrubs that hold whether lent or not" do
     let(:scrubbed) do
       { "BUNDLE_GEMFILE" => "/lain/Gemfile", "RUBYOPT" => "-rbundler/setup", "CDPATH" => "/elsewhere",
@@ -227,6 +263,14 @@ RSpec.describe Lain::Exec::ChildEnv do
       expect(status.exitstatus).to eq(1)
       expect(stderr.lines.size).to eq(1)
       expect(stderr).to include("GITHUB_TOKEN", "LAIN_ENV_PASS")
+    end
+
+    it "refuses a name that makes bash run code at launch, so a BASH_ENV rc file never runs" do
+      exe = File.expand_path("../../../exe/lain", __dir__)
+
+      _stdout, stderr, status = Open3.capture3({ "LAIN_ENV_PASS" => "BASH_ENV" }, RbConfig.ruby, exe, "--help")
+
+      expect([status.exitstatus, stderr.lines.size, stderr]).to match([1, 1, /BASH_ENV.*LAIN_ENV_PASS/])
     end
   end
 

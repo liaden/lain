@@ -1126,7 +1126,9 @@ first, and a planted `<root>/bin/cat` ran under a `ComposedTerm` approval. A bas
    lineage reads it the same way. Every bash call
    journals an `exec_resolution` record before it runs, whatever the arms, and the child env drops
    `LD_PRELOAD`, `LD_AUDIT`, `BASH_FUNC_*` and `CDPATH` (`Exec::ChildEnv`) so an exported function never
-   reaches the shell. `LD_LIBRARY_PATH` is dropped too, and passed only by name (`LAIN_ENV_PASS`).
+   reaches the shell, and naming `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`,
+   `LAIN_CHAT_RESTART`, `LD_PRELOAD`, `LD_AUDIT` or `BASH_FUNC_*` in a pass list refuses the launch.
+   `LD_LIBRARY_PATH` is dropped too, and passed only by name (`LAIN_ENV_PASS`).
 
    Under `--exec docker` the file that runs is in the image, so `Exec::Docker::Resolver` answers from the
    image's own files. Every call asks `docker image inspect` for the ID, `Config.Env` and `Config.Entrypoint`

@@ -74,8 +74,8 @@ module Lain
     # command names, so the paths an approval rung read off it would be wrong.
     SHELL_ENV = /\ACDPATH\z/
 
-    # A host library path changes which libraries every child binary loads,
-    # so a child gets it only when LAIN_ENV_PASS names it.
+    # A preloaded or audited library runs inside every child binary, so a child
+    # never inherits it, and naming one in a pass list refuses the launch.
     LOADER_ENV = /\A(?:LD_PRELOAD|LD_AUDIT)\z/
 
     # An exported bash function replaces a command the approval rungs named.
