@@ -1053,6 +1053,162 @@ RSpec.describe Lain::Isolation::HostBox do
     end
   end
 
+  describe "a linked worktree that lies inside the checkout" do
+    let(:git_env) do
+      { "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1", "GIT_AUTHOR_NAME" => "a",
+        "GIT_AUTHOR_EMAIL" => "a@b.invalid", "GIT_COMMITTER_NAME" => "a", "GIT_COMMITTER_EMAIL" => "a@b.invalid",
+        "GIT_INDEX_FILE" => nil, "GIT_DIR" => nil, "GIT_WORK_TREE" => nil }
+    end
+    let(:box) do
+      described_class.new(bwrap: "/usr/bin/bwrap", overlay: false, env: { "HOME" => @dir, "PATH" => "/usr/bin" })
+    end
+    let(:main) do
+      File.join(@dir, "main").tap do |dir|
+        git("git init -q #{dir} && cd #{dir} && echo x > f && git add f && git commit -qm s")
+      end
+    end
+    let(:inner) { File.join(main, "tmp", "wt_in") }
+    let(:outer) { File.join(@dir, "wt_out") }
+
+    def git(script, dir = @dir)
+      out, status = Open3.capture2e(git_env, "sh", "-c", script, chdir: dir)
+      raise "#{script}: #{out}" unless status.success?
+    end
+
+    def ro_bound?(wrapped, path) = wrapped.argv.each_cons(3).include?(["--ro-bind", path, path])
+
+    before do
+      git("git worktree add -q #{inner} && git worktree add -q #{outer} && echo tmp/ > .git/info/exclude", main)
+    end
+
+    it "binds the sibling's whole tree read-only, and leaves one outside the checkout to its own rules" do
+      wrapped = box.wrap(%w[true], cwd: main, env: {})
+
+      expect([ro_bound?(wrapped, inner), ro_bound?(wrapped, outer)]).to eq([true, false])
+    end
+
+    it "is found from the git dir's own list of worktrees, not from where it is named" do
+      renamed = File.join(main, "out", "elsewhere")
+      git("mkdir out && mv #{inner} #{renamed} && git worktree repair #{renamed}", main)
+
+      expect(ro_bound?(box.wrap(%w[true], cwd: main, env: {}), renamed)).to be(true)
+    end
+
+    it "is bound from a linked worktree too, when it lies inside that worktree" do
+      nested = File.join(outer, "deeper")
+      git("git worktree add -q #{nested}", main)
+
+      expect(ro_bound?(box.wrap(%w[true], cwd: outer, env: {}), nested)).to be(true)
+    end
+
+    it "refuses to start the box when the sibling's tree is gone and cannot be bound" do
+      FileUtils.rm_rf(inner)
+
+      expect { box.wrap(%w[true], cwd: main, env: {}) }.to raise_error(Lain::Error, /#{Regexp.escape(inner)}.*bound/)
+    end
+
+    it "binds what the audit sealed, though a prune ran between the audit and the wrap" do
+      box.audited(main) do |git|
+        FileUtils.rm_rf(inner)
+        git("git worktree prune", main)
+
+        expect(ro_bound?(box.wrap(%w[true], cwd: main, env: {}, git:), inner)).to be(true)
+      end
+    end
+
+    it "keeps .git/worktrees read-only in the argv when a prune emptied it after the audit" do
+      git("git worktree remove --force #{inner} && git worktree remove --force #{outer}", main)
+      git("git worktree add -q #{outer}", main)
+      admin = File.join(main, ".git", "worktrees")
+
+      box.audited(main) do |sealed|
+        FileUtils.rm_rf(outer)
+        git("git worktree prune", main)
+
+        expect(ro_bound?(box.wrap(%w[true], cwd: main, env: {}, git: sealed), admin)).to be(true)
+      end
+    end
+
+    it "does not bind the tree it runs in when the cwd is itself a linked worktree" do
+      expect(ro_bound?(box.wrap(%w[true], cwd: outer, env: {}), outer)).to be(false)
+    end
+
+    it "finds a worktree whose admin gitdir is a relative path, from any process cwd" do
+      git("git -c worktree.useRelativePaths=true worktree add -q tmp/wt_rel", main)
+      relative = File.join(main, "tmp", "wt_rel")
+      siblings = Dir.chdir("/") { described_class::GitDir.new(root: main).siblings }
+
+      expect(siblings).to include(relative)
+    end
+
+    it "finds a worktree recorded under one name of the checkout when the box is given another" do
+      spelling = File.join(@dir, "alias")
+      File.symlink(main, spelling)
+
+      expect(described_class::GitDir.new(root: spelling).siblings).to include(inner)
+    end
+
+    describe "added through a bind mount of the checkout", :seam do
+      before do
+        unless system("unshare", "-Urm", "true", %i[out err] => File::NULL)
+          skip "unshare cannot make a user and mount namespace here"
+        end
+      end
+
+      it "is found, since the second spelling names the same directory by another path" do
+        first = File.join(@dir, "first")
+        second = File.join(@dir, "second")
+        FileUtils.mkdir_p([first, second])
+        git("git init -q #{first}/repo && cd #{first}/repo && echo x > f && git add f && git commit -qm s")
+        lib = File.expand_path("../../../lib", __dir__)
+        found = "puts Lain::Isolation::HostBox::GitDir.new(root: ARGV[0]).siblings"
+        script = "mount --bind #{first} #{second} && cd #{second}/repo && git worktree add -q tmp/wt_bound && " \
+                 "#{RbConfig.ruby} -I#{lib} -rlain -e '#{found}' #{first}/repo"
+        out, status = Open3.capture2e(git_env, "unshare", "-Urm", "sh", "-c", script)
+
+        expect([status.success?, out.lines.map(&:strip)]).to eq([true, ["#{second}/repo/tmp/wt_bound"]])
+      end
+    end
+
+    it "names both ways to clear a worktree it cannot bind" do
+      FileUtils.rm_rf(inner)
+
+      expect { box.wrap(%w[true], cwd: main, env: {}) }
+        .to raise_error(Lain::Error, /git worktree unlock.*git worktree prune/)
+    end
+
+    describe "in a real box", :seam do
+      subject(:real) { described_class.detect }
+
+      before { skip "bwrap cannot start a user namespace on this box" unless real.confined? }
+
+      def run(script)
+        wrapped = real.wrap(["sh", "-c", script], cwd: main, env: git_env.compact)
+        Open3.capture2e(wrapped.env, *wrapped.argv, chdir: main)
+      end
+
+      it "cannot repoint the sibling's .git file at a git dir of its own making" do
+        original = File.read(File.join(inner, ".git"))
+        run("cp -r .git tmp/evilgit && git --git-dir=tmp/evilgit config core.fsmonitor 'touch PWNED'; " \
+            "echo 'gitdir: #{main}/tmp/evilgit' > tmp/wt_in/.git")
+
+        expect(File.read(File.join(inner, ".git"))).to eq(original)
+      end
+
+      it "cannot remove the sibling's tree or write a file into it" do
+        run("echo x > tmp/wt_in/planted; rm -rf tmp/wt_in")
+
+        expect([File.exist?(File.join(inner, "f")), File.exist?(File.join(inner, "planted"))]).to eq([true, false])
+      end
+
+      it "leaves the sibling readable to git inside the box" do
+        out, = run("cd tmp/wt_in && git status --short; echo rc=$?")
+
+        expect(out).to match(/rc=0$/)
+      end
+    end
+  end
+
   describe "CAPTURE" do
     it "starts the probe child without a secret-shaped name, and with HOME and PATH" do
       names = with_env("LAIN_PLANTED_API_KEY" => "x") do

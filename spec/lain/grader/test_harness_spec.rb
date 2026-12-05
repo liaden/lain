@@ -93,6 +93,25 @@ RSpec.describe Lain::Grader::TestHarness do
     end
   end
 
+  describe "the git dir the audit sealed" do
+    let(:sentinel) { Object.new }
+    let(:box) { instance_double(Lain::Isolation::HostBox) }
+
+    it "is the one the box is asked to wrap with" do
+      allow(box).to receive(:audited).and_yield(sentinel)
+      allow(box).to receive(:wrap) { |argv, env:, **| Lain::Isolation::HostBox::EnvOnly.wrap(argv, env:) }
+      probe = Lain::Grader::TestHarness::Adapter::Command.new(
+        out_argv: ->(out) { ["sh", "-c", "echo 'PASS x' > #{Shellwords.escape(out)}"] },
+        passed: /\APASS (.+)/, failed: /\AFAIL (.+)/
+      )
+      Dir.mktmpdir do |dir|
+        described_class.new(dir, adapter: probe, box:).run(worker_env_for(dir, worker_env_class))
+      end
+
+      expect(box).to have_received(:wrap).with(anything, hash_including(git: sentinel))
+    end
+  end
+
   describe "inside a host box", :seam do
     let(:box) { Lain::Isolation::HostBox.detect }
     let(:mini) { File.join(@mini_dir, "rspec_mini") }

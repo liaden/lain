@@ -409,6 +409,21 @@ RSpec.describe Lain::Isolation::WorkerChecks, :seam do
     end
   end
 
+  describe "the git dir the audit sealed" do
+    let(:sentinel) { Object.new }
+    let(:box) { instance_double(Lain::Isolation::HostBox) }
+
+    it "is the one the box is asked to wrap with" do
+      allow(box).to receive(:audited).and_yield(sentinel)
+      allow(box).to receive(:wrap) { |argv, env:, **| Lain::Isolation::HostBox::EnvOnly.wrap(argv, env:) }
+      break_foo
+
+      run_checks
+
+      expect(box).to have_received(:wrap).with(anything, hash_including(git: sentinel)).at_least(:once)
+    end
+  end
+
   describe "inside the host box" do
     let(:box) { Lain::Isolation::HostBox.detect }
     let(:check) do

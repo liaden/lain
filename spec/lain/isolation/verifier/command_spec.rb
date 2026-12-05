@@ -103,6 +103,22 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
     expect([verification.outcome, verification.detail]).to match([:failed, /killed by a signal.*dying/m])
   end
 
+  describe "the git dir the audit sealed" do
+    let(:sentinel) { Object.new }
+    let(:box) { instance_double(Lain::Isolation::HostBox, confined?: true) }
+
+    before do
+      allow(box).to receive(:audited).and_yield(sentinel)
+      allow(box).to receive(:wrap) { |argv, env:, **| Lain::Isolation::HostBox::Wrapped.new(argv:, env:) }
+    end
+
+    it "is the one the box is asked to wrap with" do
+      verifier(["true"]).call(candidate)
+
+      expect(box).to have_received(:wrap).with(anything, hash_including(git: sentinel))
+    end
+  end
+
   { "moved" => Lain::Sandbox::Pinning::Moved.new(dest: "/p/a/b", path: "/p/a", found: "is a link"),
     "unreadable" => Lain::Sandbox::Pinning::Unreadable.new("bwrap's --made-up cannot be placed") }.each do |what, error|
     it "fails a candidate whose box was refused as #{what}, with the sentence, and runs nothing" do

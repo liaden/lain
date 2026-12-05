@@ -103,8 +103,8 @@ module Lain
         Dir.mktmpdir("lain-test-harness") do |dir|
           out_path = File.join(dir, "result")
           argv = @adapter.command(out_path:, paths:)
-          shell = @box.audited(worker_env.cwd) do
-            boxed = @box.wrap(argv, cwd: worker_env.cwd, env: Exec.child_env(worker_env.env), writable: [dir])
+          shell = @box.audited(worker_env.cwd) do |git|
+            boxed = @box.wrap(argv, cwd: worker_env.cwd, env: Exec.child_env(worker_env.env), writable: [dir], git:)
             @shell_out_factory.call(*boxed.argv, cwd: worker_env.cwd, environment: boxed.env, timeout: @timeout)
                               .tap { capture(_1, argv) }
           end

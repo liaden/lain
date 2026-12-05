@@ -57,18 +57,18 @@ module Lain
         private
 
         def attempted(candidate, checkout, note)
-          @box.audited(checkout) do
+          @box.audited(checkout) do |git|
             @scratch.within(checkout) do |tmp|
-              run(candidate, checkout, tmp, note)
+              run(candidate, checkout, tmp, note, git)
             end
           end
         rescue SystemCallError, Sandbox::Pinning::Refused => e
           verification(candidate, :failed, "#{@spelt} could not run: #{e.message}")
         end
 
-        def run(candidate, checkout, tmp, note)
+        def run(candidate, checkout, tmp, note, git)
           @notice.call(@box.notice.provider) unless @box.confined?
-          wrapped = @box.wrap(@argv, cwd: checkout, env: environment(tmp), writable: [tmp])
+          wrapped = @box.wrap(@argv, cwd: checkout, env: environment(tmp), writable: [tmp], git:)
           shell = @shell_out_factory.call(*wrapped.argv, cwd: checkout, environment: wrapped.env, timeout: @timeout)
           judged(candidate, shell, note)
         end

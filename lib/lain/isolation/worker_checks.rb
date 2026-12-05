@@ -264,9 +264,10 @@ module Lain
         #
         # @return [Failure, nil] nil when the command passed
         def run(argv)
-          shell = @box.audited(@dir) do
+          shell = @box.audited(@dir) do |git|
             Dir.mktmpdir("lain-checks-", @dir) do |scratch|
-              boxed = @box.wrap(argv, cwd: @dir, env: Exec.child_env(GitEnv::SCRUB.merge("TMPDIR" => scratch)))
+              boxed = @box.wrap(argv, cwd: @dir, env: Exec.child_env(GitEnv::SCRUB.merge("TMPDIR" => scratch)),
+                                      git:)
               spawn(*boxed.argv, environment: boxed.env)
             end
           end
