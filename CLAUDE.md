@@ -48,11 +48,12 @@ cargo test && cargo clippy --all-targets -- -D warnings
 pre-commit run --all-files     # what the git hook runs
 ```
 
-Eight tiers are excluded by default (`:api_integration`, `:spike`, `:services`, `:core`, `:live`, `:slow`, `:ollama`, `:ollama_cloud`); gated in `spec/support/tags.rb` and its two `ollama_*_tag.rb` siblings:
+Nine tiers are excluded by default (`:api_integration`, `:spike`, `:services`, `:core`, `:live`, `:slow`, `:ollama`, `:ollama_cloud`, `:llama_server`); gated in `spec/support/tags.rb` and its three siblings (`ollama_tag.rb`, `ollama_cloud_tag.rb`, `llama_server_tag.rb`):
 
 ```bash
 LAIN_INTEGRATION=1 ANTHROPIC_API_KEY=sk-... bundle exec rspec   # :api_integration -- costs money
 bundle exec rake daemon:build && bundle exec rspec --tag core   # :core -- the one real-binary wire seam; needs the built lain-daemon
+LAIN_LLAMA_SERVER=1 bundle exec rspec spec/integration/provider/llama_server_spec.rb   # :llama_server -- needs bin/llama-rdna start
 ```
 
 Spec git reads a spec-owned global config (`spec/support/isolated_git_config.rb`); a lib site that

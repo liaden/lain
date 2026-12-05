@@ -26,8 +26,9 @@ INTEGRATION_ENABLED = ENV["LAIN_INTEGRATION"] == "1" && !ENV["ANTHROPIC_API_KEY"
 # Whether ONE example may take the blunt network permission -- which is a
 # different question once a CASSETTE is in play.
 #
-# Three tags reach for `NetworkAccess.permit`: :api_integration and :live here,
-# :ollama in ollama_tag.rb. All three register an `around`, all three are in
+# Four tags reach for `NetworkAccess.permit`: :api_integration and :live here,
+# :ollama in ollama_tag.rb, :llama_server in llama_server_tag.rb. All four
+# register an `around`, all four are in
 # files that sort before vcr_configuration.rb in `Dir[]` order, and VCR 6.4.0
 # inserts a cassette from a `before(:each, :vcr)` -- NOT an `around`
 # (vcr/test_frameworks/rspec.rb:36). So for a cassette-backed example in any of
