@@ -214,7 +214,7 @@ repos:
       # `types: [ruby]` keeps it out of the way of commits touching no Ruby.
       - id: yard-lint
         name: yard-lint (staged ruby files)
-        entry: bundle exec yard-lint --staged
+        entry: bin/yard-lint-staged
         language: system
         types: [ruby]
         pass_filenames: false

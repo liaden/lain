@@ -1,0 +1,79 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# `yard-lint --staged`, with ReferenceTypo's verdicts re-checked against the whole lib.
+#
+# `--staged` builds its YARD registry from the staged files alone, so a `{Link}` to a class in a file
+# the commit does not touch is unresolved, and ReferenceTypo calls it a typo of whatever near-named
+# constant IS staged. The plain run is the fast path; only when it flags a reference
+# is the whole lib parsed, and the flagged references are judged again against it. That pass reads the
+# working tree, so an untracked file can make a reference resolve that the commit alone would not.
+#
+# Usage: bin/yard-lint-staged   (run from the repository root, as pre-commit does)
+
+require "bundler/setup"
+require "yard-lint"
+
+TYPO = "Documentation/ReferenceTypo"
+
+def staged_ruby(config)
+  Yard::Lint::Git.staged_files(".").reject { |file| config.excluded_path?(file, config.exclude) }
+end
+
+def staged_run(config)
+  Yard::Lint.run(path: ".", config:, progress: false, diff: { mode: :staged })
+end
+
+def parse_whole_lib(config, staged)
+  lib = Dir.glob(File.join(Yard::Lint::Git.repository_root, "lib/**/*.rb"))
+
+  YARD::Logger.instance.level = 4
+  YARD::Registry.clear
+  YARD.parse((lib + staged).uniq.reject { |file| config.excluded_path?(file, config.exclude) })
+end
+
+def typo_output(config, staged)
+  validator = Yard::Lint::Validators::Documentation::ReferenceTypo::Validator.new(config, staged)
+  collector = Yard::Lint::Executor::ResultCollector.new
+  in_staged = ->(object) { object.file && object.line && staged.include?(File.expand_path(object.file)) }
+  YARD::Registry.all.select(&in_staged).each { |object| validator.in_process_query(object, collector) }
+  collector.to_stdout
+end
+
+# The offenses ReferenceTypo finds in `staged`, resolved against every file under lib/.
+def typo_offenses(config, staged)
+  parse_whole_lib(config, staged)
+  id = Yard::Lint::ConfigLoader.validator_config(TYPO).id
+  stdout = typo_output(config, staged)
+  return [] if stdout.empty?
+
+  raw = { id => { stdout:, stderr: "", exit_code: 0 } }
+  built = Yard::Lint::ResultBuilder.new(config).build(TYPO, raw)
+  return built.offenses if built
+
+  warn "yard-lint-staged: no #{TYPO} result built for the staged files; refusing to pass them"
+  exit 1
+end
+
+config = Yard::Lint::Config.load || Yard::Lint::Config.new
+staged = staged_ruby(config).map { |file| File.expand_path(file) }
+exit 0 if staged.empty?
+
+offenses = staged_run(config).offenses
+typo, other = offenses.partition { |offense| offense[:validator] == TYPO }
+offenses = other + typo_offenses(config, staged) unless typo.empty?
+
+SEVERITY_CHAR = { "error" => "E", "warning" => "W", "convention" => "C", "never" => "C" }.freeze
+
+if offenses.empty?
+  puts "No offenses found"
+  exit 0
+end
+
+puts "Found #{offenses.size} offense(s):\n\n"
+offenses.each do |offense|
+  puts "[#{SEVERITY_CHAR.fetch(offense[:severity].to_s, "?")}] #{offense[:location]}:#{offense[:location_line]}"
+  puts "    #{offense[:validator]}: #{offense[:message]}\n\n"
+end
+reported = Struct.new(:offenses).new(offenses)
+exit Yard::Lint::Results::Aggregate.new([reported], config).exit_code
