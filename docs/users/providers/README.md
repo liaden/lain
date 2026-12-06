@@ -6,8 +6,8 @@ byte-diffed and reasoned about for caching), and completes a request into a prov
 response. `Lain::Request` and `Lain::Response` are the value objects each provider translates to and
 from.
 
-Three live backends ship on that seam, plus `Provider::Mock` for specs. They are the
-3 `--provider` values below; the 2 ollama rows are one backend under 2 deployments. Each doc covers setup, that
+Four live backends ship on that seam, plus `Provider::Mock` for specs. They are the
+4 `--provider` values below; the 2 ollama rows are one backend under 2 deployments. Each doc covers setup, that
 provider's capability mask, and the wire quirks that cost real debugging.
 
 | Provider | `--provider` | Default model | Doc |
@@ -15,6 +15,7 @@ provider's capability mask, and the wire quirks that cost real debugging.
 | Anthropic | `anthropic` | `claude-opus-4-8` | [docs/users/providers/anthropic.md](anthropic.md) |
 | Ollama (local) | `ollama` | `qwen3:4b` | [docs/users/providers/ollama.md](ollama.md) |
 | Ollama Cloud | `ollama-cloud` | `gpt-oss:20b-cloud` | [references/ollama/cloud.md](../../../references/ollama/cloud.md) |
+| llama-server (patched, local) | `llama-server` | `qwen3.8:27b` | [docs/users/providers/llama-server.md](llama-server.md) |
 
 The 2 ollama rows are one backend with 2 deployments. `ollama.com`
 serves the same native `/api/chat` a local `ollama serve` does, so `Provider::Ollama` picks a

@@ -45,7 +45,7 @@ lain --fork 20260725-1a2b@blake3:9f3c  # branch a recorded session at a digest
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--provider` | `anthropic` | `anthropic`, `ollama`, or `ollama-cloud`. |
+| `--provider` | `anthropic` | `anthropic`, `ollama`, `ollama-cloud`, or `llama-server`. |
 | `--model` | the provider's own | Model id. Free-form string, not validated against a list. |
 | `--api-base` | Ollama's localhost | Overrides the Ollama base URL, for whichever of the chat and the summarizer is on Ollama (see [Compaction](#compaction-flags)). |
 | `--max-tokens` | the model's own | Per model turn. Unset, the ceiling comes from the model; a typed value overrides it and survives a resume. See [Token ceiling](#token-ceiling). |
@@ -168,7 +168,7 @@ tiers work.
 | `--compact-keep` | `20` | Trailing messages a compaction leaves verbatim. About the last 10 exchanges. |
 | `--compact-strategy` | none | `summarizing`, `elide`, `summarize-conversation`, `elide-tools`, `truncate-cumulative`, `summarizing-flat`, or a `+`-joined composition of them. Which policy collapses a span; see [Collapse strategies](#collapse-strategies). Unset is its own case and a synonym for none of them. |
 | `--compact-schedule` | `idle` | When a compaction runs. `idle` commits the cut while you are away (a fresh chat ticks every 5 seconds, and a prepare runs once the chat has sat idle past the provider's cache TTL, or at least 120 seconds where there is none), so your next line pays no summarizer wait. `turn` compacts at the next ask. Recorded in the session header as `compact_schedule`; a bad name is refused before the journal opens, and `--resume` inherits the recorded one. Runs under different schedules do not pool in study comparisons. |
-| `--summarizer-provider` | the chat's `--provider` | `anthropic`, `ollama`, or `ollama-cloud`. The summarizer is a tier, chosen independently of `--provider`; `ollama` is the local tier. |
+| `--summarizer-provider` | the chat's `--provider` | `anthropic`, `ollama`, `ollama-cloud`, or `llama-server`. The summarizer is a tier, chosen independently of `--provider`; `ollama` is the local tier. |
 | `--summarizer-model` | the chat's model when the providers match, else the summarizer provider's own | Inherits the chat's `--model` only while both tiers share a provider. |
 | `--summarizer-max-tokens` | `1024` | Ceiling per summary. A truncated summary replaces the result it compressed, so the ceiling is sized for a paragraph. |
 
