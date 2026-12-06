@@ -66,15 +66,25 @@ module Lain
         def vouched(change, facts, call)
           board = @board.call
           level = board.mode_switch.current.approval.name
-          case board.sandbox_policy.route_leave("package:#{change.name}", foreign: false, level:)
+          policy = board.sandbox_policy
+          case policy.route_leave("package:#{change.name}", foreign: false, level:, call:)
           when :grant_for_call then outcome(:approved, :bypass, :popular)
           when :judge then answered(approves?(board.judge, JUDGED, change, facts, call), :judge, :popular)
+          when :refuse then parked_for_nobody(policy, change, call)
           else outcome(:parked, :lain, :asked)
           end
         end
 
         def reviewed(change, facts, call)
-          answered(approves?(@board.call.judge, REVIEWED, change, facts, call), :reviewer, :reviewed)
+          board = @board.call
+          reviewed = answered(approves?(board.judge, REVIEWED, change, facts, call), :reviewer, :reviewed)
+          reviewed.verdict == :parked ? parked_for_nobody(board.sandbox_policy, change, call, reviewed) : reviewed
+        end
+
+        # Nobody can be asked about it, so the grant it needs is written down for whoever sweeps what was refused.
+        def parked_for_nobody(policy, change, call, given = outcome(:parked, :lain, :asked))
+          policy.refuse("package:#{change.name}", call:) if policy.nobody_answers?(call)
+          given
         end
 
         def approves?(judge, tool, change, facts, call)

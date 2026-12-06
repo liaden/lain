@@ -171,4 +171,45 @@ RSpec.describe Lain::Sandbox::Packages::Ruling do
       expect(judge.asked).to be_empty
     end
   end
+
+  describe "a session nobody answers" do
+    let(:journal) { [] }
+    let(:policy) do
+      Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants: [], journal:,
+                                human: Lain::CLI::Human.new(kind: :none))
+    end
+
+    it "refuses a well known package without a judge request, and records the grant it needs" do
+      expect(rule).to have_attributes(verdict: :parked, by: :lain, reason: :asked)
+      expect(judge.asked).to be_empty
+      expect(journal.sole).to have_attributes(kind: :package, subject: "serde", refused: true)
+    end
+
+    it "records the grant of a package the reviewer is doubtful of" do
+      board.judge = PackagesRulingSpecSupport::RecordingJudge.new(:defer)
+
+      expect(ruling.call(change, facts.with(downloads: 1_000), call:)).to have_attributes(verdict: :parked)
+      expect(journal.sole).to have_attributes(kind: :package, subject: "serde", refused: true)
+    end
+
+    it "records nothing for a package the reviewer approves" do
+      expect(ruling.call(change, facts.with(downloads: 1_000), call:)).to have_attributes(verdict: :approved)
+      expect(journal).to be_empty
+    end
+  end
+
+  describe "a session a person sits at" do
+    let(:journal) { [] }
+    let(:policy) do
+      Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants: [], journal:,
+                                human: Lain::CLI::Human.new(kind: :terminal))
+    end
+
+    it "records nothing for a package the reviewer is doubtful of, since the person is asked" do
+      board.judge = PackagesRulingSpecSupport::RecordingJudge.new(:defer)
+
+      expect(ruling.call(change, facts.with(downloads: 1_000), call:)).to have_attributes(verdict: :parked)
+      expect(journal).to be_empty
+    end
+  end
 end

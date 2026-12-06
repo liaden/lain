@@ -316,6 +316,45 @@ RSpec.describe Lain::Sandbox::FirstContact do
     end
   end
 
+  describe "a call of a role that runs unattended" do
+    let(:policy_journal) { [] }
+    let(:human) { Lain::CLI::Human.new(kind: :terminal) }
+    let(:policy) { Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:, human:, journal: policy_journal) }
+    let(:origin) do
+      Lain::CallContext::Origin.child(requester: Lain::Requester.new(name: "evidence_researcher",
+                                                                     role: "evidence_researcher"))
+    end
+
+    it "refuses the host, with no judge request and nothing parked, and records the grant it needs" do
+      expect(reach("huggingface.co")).to have_attributes(parked: false, reason: include("huggingface.co"))
+      expect([judge.asked, parked, stored]).to eq([[], [], []])
+      expect(policy_journal.sole).to have_attributes(tool_use_id: "tu", kind: :host, subject: "huggingface.co",
+                                                     refused: true)
+    end
+
+    context "when the phone answers" do
+      let(:human) { Lain::CLI::Human.new(kind: :remote) }
+
+      it "refuses it as well rather than parking it for the phone" do
+        expect(reach("huggingface.co")).to have_attributes(parked: false)
+        expect([parked, policy_journal.size]).to eq([[], 1])
+      end
+    end
+  end
+
+  describe "with no human attached" do
+    let(:policy_journal) { [] }
+    let(:policy) do
+      Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:, journal: policy_journal,
+                                human: Lain::CLI::Human.new(kind: :none))
+    end
+
+    it "refuses the host and records the grant it needs" do
+      expect(reach("huggingface.co")).to have_attributes(parked: false, reason: include("no human"))
+      expect(policy_journal.sole).to have_attributes(kind: :host, subject: "huggingface.co", refused: true)
+    end
+  end
+
   it "refuses with its reason when the grant cannot be written, rather than raising into the proxy" do
     allow(grants).to receive(:grant).and_raise(Errno::EACCES)
 
@@ -332,6 +371,13 @@ RSpec.describe Lain::Sandbox::FirstContact do
       expect(reach("docs.example", from: unattended))
         .to have_attributes(parked: false, reason: a_string_including("docs.example", "no human can be asked"))
       expect(parked).to be_empty
+    end
+
+    it "records the refusal in the journal it was given, as 1 refused leave" do
+      reach("docs.example", from: unattended)
+
+      expect(journal_records(journal_io, "leave_requested").map { _1.slice("kind", "subject", "refused") })
+        .to eq([{ "kind" => "host", "subject" => "docs.example", "refused" => true }])
     end
   end
 end

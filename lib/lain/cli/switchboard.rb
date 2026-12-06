@@ -158,7 +158,7 @@ module Lain
         new(journal: chronicle.record_journal, model:, toolset:, rules:, approving:, sensitivity:, classifiers:,
             verdict:, test_layout:, spike:, middleware:, approval_timeout:, silence:, judge:, display:, arms:,
             request:, secrets:, denied_tools:, stops:, masks:, memo:, containment:, fresh:, child_env:,
-            park_ids:, resolver:, sandbox_grants:, sandbox_boundary:, paths:,
+            park_ids:, resolver:, sandbox_grants:, sandbox_boundary:, paths:, human:,
             # A resumed session starts at the launch flag's approval, not its last recorded mode.
             attended: !human.ladder_refuses?, approval: options.fetch(:approval, :ask))
       end
@@ -278,6 +278,8 @@ module Lain
       # @param sandbox_grants [Sandbox::Grants, Sandbox::Grants::None] as on {.for}; none by default
       # @param sandbox_boundary [Boolean] as on {.for}; false by default
       # @param paths [Paths] the chat's, as on {.for}
+      # @param human [Human] who answers this session, as on {.for}; the sandbox policy reads whether a leave is
+      #   judged, parked for the phone or refused
       def initialize(journal:, model:, toolset:, rules: [], approving: REMEMBERED,
                      sensitivity: Sensitivity::Policy::Null.instance,
                      classifiers: Approval::Escalation::Triage::AnyPath.new,
@@ -291,13 +293,14 @@ module Lain
                      containment: Confine::Sandbox::Containment::NONE, fresh: Shell::Executable::Fresh::Unmarked,
                      child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS,
                      resolver: Shell::Executable::Resolver::NULL,
-                     sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false, paths: Paths.new)
+                     sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false, paths: Paths.new,
+                     human: Human.new(kind: :terminal))
         @child_env = child_env
         @attended = attended
         @journal = journal
         @spike = spike
         hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
-                          masks:, display:, containment:, sandbox_grants:, sandbox_boundary:)
+                          masks:, display:, containment:, sandbox_grants:, sandbox_boundary:, human:)
         # A parked call has to be answered by somebody, and a queue with no
         # drain is a wait, not a decision.
         @approvals = queue_over(sensitivity, approval_timeout, silence, containment, park_ids) if @attended
@@ -485,8 +488,8 @@ module Lain
       # workers' included, is built over these two, so `auto` judges alike
       # wherever a call is asked, and a judge's deny is handled alike in each.
       def hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
-                            masks:, display:, containment:, sandbox_grants:, sandbox_boundary:)
-        hold_sandbox_policy(sandbox_grants, sandbox_boundary, sensitivity)
+                            masks:, display:, containment:, sandbox_grants:, sandbox_boundary:, human:)
+        hold_sandbox_policy(sandbox_grants, sandbox_boundary, sensitivity, human)
         @masks = masks
         @display = display
         @containment = containment
@@ -505,10 +508,10 @@ module Lain
       end
 
       # One rung for the run, so every ladder, a leased worker's included, reads the one grant store.
-      def hold_sandbox_policy(grants, boundary, sensitivity)
+      def hold_sandbox_policy(grants, boundary, sensitivity, human)
         @sandbox_boundary = boundary
         @sandbox_policy = Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:, sensitivity:,
-                                                    asking: method(:leave_asking))
+                                                    asking: method(:leave_asking), human:, journal: @journal)
       end
 
       # The starting mode's resolution seeds the policy slot DIRECTLY rather

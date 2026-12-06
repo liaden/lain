@@ -49,7 +49,10 @@ module Lain
         attr_reader :sandbox_policy
 
         # @param grants [Grants]
-        def initialize(grants) = @sandbox_policy = Policy.new(decision: Decision, grants:)
+        # @param journal [#<<] where a refused leave is recorded, so the refusal is not written into nothing
+        def initialize(grants, journal)
+          @sandbox_policy = Policy.new(decision: Decision, grants:, human: CLI::Human.new(kind: :none), journal:)
+        end
 
         # @return [nil] there is no queue
         def approvals = nil
@@ -62,7 +65,7 @@ module Lain
       # @param journal [#<<]
       # @return [FirstContact] that settles a host by its grant alone
       def self.unattended(grants:, journal:)
-        board = Unattended.new(grants)
+        board = Unattended.new(grants, journal)
         new(board: -> { board }, grants:, seen: -> { SeenHosts.unknown }, lockfile_hosts: {}, journal:,
             tell: ->(**) {})
       end
@@ -94,8 +97,10 @@ module Lain
         return admit(host, call, :lockfile, source: @lockfile_hosts.fetch(host)) if @lockfile_hosts.key?(host)
 
         board = @board.call
-        case board.sandbox_policy.route_leave("host:#{host}", foreign: foreign?(host, call), level: level(board))
+        policy = board.sandbox_policy
+        case policy.route_leave("host:#{host}", foreign: foreign?(host, call), level: level(board), call:)
         when :grant_for_call then admit(host, call, :bypass)
+        when :refuse then refuse(policy, host, call)
         when :judge then judged(board, host, call)
         else park(board, host, call)
         end
@@ -117,6 +122,11 @@ module Lain
       def admit(host, call, reason, source: nil)
         @journal << Telemetry::ProxyAdmitted.new(host:, reason:, call: call.call_id, source:)
         :admit
+      end
+
+      def refuse(policy, host, call)
+        policy.refuse("host:#{host}", call:)
+        Proxy::Server::Declined.new(reason: format(NOBODY, host), parked: false)
       end
 
       def judged(board, host, call)

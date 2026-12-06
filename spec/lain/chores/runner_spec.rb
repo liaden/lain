@@ -63,11 +63,11 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
   # Stands in for `lain chat`: files a session where the chat would, does the chat's work in
   # the spec process, then leaves a real process in its own group to answer for it.
-  def chat(exit: 0, commit: false, command: nil, files: true, stderr: nil)
+  def chat(exit: 0, commit: false, command: nil, files: true, stderr: nil, filed: "{}\n")
     lambda do |*argv, **options|
       root = options.fetch(:chdir)
       spawns << { argv:, options:, line:, todos_in_lease: File.exist?(File.join(root, "TODOS.md")) }
-      File.write(File.join(session_dir(root), "2026-10-28T00-00-00-chat.ndjson"), "{}\n") if files
+      File.write(File.join(session_dir(root), "2026-10-28T00-00-00-chat.ndjson"), filed) if files
       if commit
         File.write(File.join(root, "foo_spec.rb"), "# spec\n")
         git(root, "add", "foo_spec.rb")
@@ -175,6 +175,68 @@ RSpec.describe Lain::Chores::Runner, :seam do
     expect(lander).not_to have_received(:queued)
     expect(releases).to eq([false])
     expect(notes.sole.last).to eq("failed: chat exited 1 #{session}")
+  end
+
+  describe "a chat that was refused a grant" do
+    before { chores("- [ ] add a spec for Foo#bar") }
+
+    def leave(kind, subject, refused: true, type: "leave_requested")
+      "#{JSON.generate({ "type" => type, "tool_use_id" => "tu_1", "kind" => kind, "subject" => subject,
+                         "refused" => refused, "told" => "" })}\n"
+    end
+
+    def failed_with(filed, **)
+      runner(spawner: chat(filed:, **)).to_a.sole
+    end
+
+    it "ends the chore's line naming the grant, so a sweep can grant it and requeue" do
+      outcome = failed_with(leave("host", "huggingface.co"))
+
+      expect(outcome.status).to eq(:failed)
+      expect(line).to eq("- [!] add a spec for Foo#bar  <!-- needs grant host:huggingface.co #{session} -->")
+      expect(notes.sole.last).to eq("failed: needs grant host:huggingface.co #{session}")
+      expect(lander).not_to have_received(:queued)
+    end
+
+    it "names every grant asked for once, in the order asked" do
+      filed = [leave("host", "a.example"), leave("write", "/opt/x"), leave("host", "a.example")].join
+
+      expect(failed_with(filed).note).to eq("needs grant host:a.example, write:/opt/x")
+    end
+
+    it "keeps how the chat ended when it did not exit cleanly" do
+      expect(failed_with(leave("host", "huggingface.co"), exit: 1).note)
+        .to eq("needs grant host:huggingface.co; chat exited 1")
+    end
+
+    it "quotes a subject that holds more than a name, so a line of the chore file cannot be forged" do
+      subject = "/opt/x\n- [x] forged"
+
+      expect(failed_with(leave("write", subject)).note).to eq('needs grant "write:/opt/x\\n- [x] forged"')
+    end
+
+    it "says a danger leave was refused, since no grant would let it run" do
+      filed = [leave("danger", "git push"), leave("host", "a.example")].join
+
+      expect(failed_with(filed).note).to eq('needs grant host:a.example; refused "danger:git push"')
+    end
+
+    it "names a package the same way a host is named" do
+      expect(failed_with(leave("package", "left-pad")).note).to eq("needs grant package:left-pad")
+    end
+
+    it "ignores a leave the sandbox let through, a run-later write, and a record that is not a leave" do
+      filed = [leave("host", "a.example", refused: false), leave("host_run_write", ".envrc"),
+               leave("host", "b.example", type: "park"), "not json\n"].join
+
+      expect(failed_with(filed).note).to eq("no commit")
+    end
+
+    it "still lands what the chat committed" do
+      outcome = failed_with(leave("host", "huggingface.co"), commit: true)
+
+      expect(outcome.status).to eq(:landed)
+    end
   end
 
   describe Lain::Chores::Runner::Tail do

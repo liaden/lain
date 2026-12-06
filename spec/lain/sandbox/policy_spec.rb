@@ -837,7 +837,9 @@ RSpec.describe Lain::Sandbox::Policy do
   end
 
   describe "#route_leave" do
-    def route(foreign: false, level: :auto) = policy.route_leave("host:huggingface.co", foreign:, level:)
+    def route(foreign: false, level: :auto)
+      policy.route_leave("host:huggingface.co", foreign:, level:, call: call_in)
+    end
 
     it "routes a host the human named by level: the judge, the human, or a grant for the call" do
       expect(%i[auto ask bypass].map { route(level: _1) }).to eq(%i[judge human grant_for_call])
@@ -852,7 +854,151 @@ RSpec.describe Lain::Sandbox::Policy do
     end
 
     it "refuses a subject that is no String" do
-      expect { policy.route_leave(nil, foreign: false, level: :auto) }.to raise_error(ArgumentError, /subject/)
+      expect { policy.route_leave(nil, foreign: false, level: :auto, call: call_in) }
+        .to raise_error(ArgumentError, /subject/)
+    end
+  end
+
+  describe "a session nobody answers" do
+    let(:journal) { [] }
+    let(:human) { Lain::CLI::Human.new(kind: :none) }
+    let(:policy) { described_class.new(decision: Lain::Sandbox::Decision, grants:, asking:, human:, journal:) }
+    let(:needed) { "write:#{elsewhere}" }
+
+    it "refuses a leave naming the grant, parks nothing and records the ask" do
+      ruling = gate(bash(outside))
+
+      expect(ruling).to have_attributes(verdict: :deny, rung: "sandbox", final?: true,
+                                        told: a_string_including(needed, "no human"))
+      expect(parked).to be_empty
+      expect(journal.sole).to have_attributes(tool_use_id: "tu", kind: :write, subject: elsewhere, refused: true)
+    end
+
+    it "records a danger leave under its own kind" do
+      gate(bash("git push"))
+
+      expect(journal.sole).to have_attributes(kind: :danger, subject: "git push", refused: true)
+    end
+
+    it "records nothing for a call that stays inside, and approves it" do
+      expect([gate(bash("cargo build")).allow?, journal]).to eq([true, []])
+    end
+
+    it "is not asked to judge a leave" do
+      expect(judged_leave?(bash(outside))).to be(false)
+    end
+
+    it "does not record a refusal that names no leave" do
+      expect([gate(bash("echo $(")).allow?, journal]).to eq([false, []])
+    end
+  end
+
+  describe "a session the phone answers" do
+    let(:journal) { [] }
+    let(:human) { Lain::CLI::Human.new(kind: :remote) }
+    let(:policy) { described_class.new(decision: Lain::Sandbox::Decision, grants:, asking:, human:, journal:) }
+
+    it "parks a leave as the named grant, and records nothing" do
+      gate(bash(outside))
+
+      expect(notes).to include("write:#{elsewhere}")
+      expect(journal).to be_empty
+    end
+
+    it "is not asked to judge a leave" do
+      expect(judged_leave?(bash(outside))).to be(false)
+    end
+  end
+
+  describe "an unattended role" do
+    let(:journal) { [] }
+    let(:policy) { described_class.new(decision: Lain::Sandbox::Decision, grants:, asking:, journal:) }
+    let(:adjudicator) { Lain::Requester.new(name: "gate_adjudicator", role: "gate_adjudicator") }
+    let(:call) { call_in(origin: Lain::CallContext::Origin.child(requester: adjudicator)) }
+
+    it "is refused a leave with the unattended sentence, and nothing parks" do
+      ruling = gate(bash(outside), call)
+
+      told = a_string_including("write:#{elsewhere}", "gate_adjudicator", "unattended")
+      expect(ruling).to have_attributes(verdict: :deny, final?: true, told:)
+      expect(parked).to be_empty
+      expect(journal.sole).to have_attributes(kind: :write, refused: true)
+    end
+
+    it "is refused a call it cannot place as well, without a record" do
+      expect([gate(bash("echo $("), call).allow?, parked, journal]).to eq([false, [], []])
+    end
+
+    it "is not asked to judge a leave" do
+      expect(judged_leave?(bash(outside), call)).to be(false)
+    end
+
+    it "does not bar a role that waits on a person" do
+      dev = Lain::Requester.new(name: "dev", role: "dev")
+
+      gate(bash("git push"), call_in(origin: Lain::CallContext::Origin.child(requester: dev)))
+
+      expect([parked.size, journal]).to eq([1, []])
+    end
+
+    it "approves a call that stays inside" do
+      expect(gate(bash("cargo build"), call).allow?).to be(true)
+    end
+  end
+
+  describe "#route_leave with nobody to ask" do
+    let(:journal) { [] }
+    let(:policy) do
+      described_class.new(decision: Lain::Sandbox::Decision, grants:, human: Lain::CLI::Human.new(kind: human),
+                          journal:)
+    end
+    let(:human) { :none }
+    let(:researcher) { Lain::Requester.new(name: "evidence_researcher", role: "evidence_researcher") }
+    let(:researching) { call_in(origin: Lain::CallContext::Origin.child(requester: researcher)) }
+
+    def route(foreign: false, level: :auto, call: call_in)
+      policy.route_leave("host:huggingface.co", foreign:, level:, call:)
+    end
+
+    it "refuses at every level that would judge or ask, and writes nothing itself" do
+      expect(%i[auto ask].map { route(level: _1) }).to eq(%i[refuse refuse])
+      expect(route(foreign: true, level: :bypass)).to eq(:refuse)
+      expect(journal).to be_empty
+    end
+
+    it "still grants a bypass chat's host for the call" do
+      expect(route(level: :bypass)).to eq(:grant_for_call)
+    end
+
+    it "records a refusal by the grant's kind and name, under the call's tool use" do
+      policy.refuse("host:huggingface.co", call: call_in)
+
+      expect(journal.sole).to have_attributes(tool_use_id: "tu", kind: :host, subject: "huggingface.co", refused: true)
+    end
+
+    context "when the phone answers" do
+      let(:human) { :remote }
+
+      it "parks a host the judge would have settled" do
+        expect(route).to eq(:human)
+      end
+
+      it "refuses it for a role that runs unattended, at every level" do
+        expect(%i[auto ask bypass].map { route(level: _1, call: researching) }).to eq(%i[refuse refuse refuse])
+      end
+    end
+
+    context "when a person sits at the terminal" do
+      let(:human) { :terminal }
+
+      it "refuses a role that runs unattended, which web_fetch reaches, at every level" do
+        expect(%i[auto ask bypass].map { route(level: _1, call: researching) }).to eq(%i[refuse refuse refuse])
+        expect(route(call: call_in)).to eq(:judge)
+      end
+
+      it "says nobody answers for that role alone" do
+        expect([policy.nobody_answers?(researching), policy.nobody_answers?(call_in)]).to eq([true, false])
+      end
     end
   end
 end

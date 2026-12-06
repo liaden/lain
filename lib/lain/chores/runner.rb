@@ -40,6 +40,10 @@ module Lain
       DRAIN = 2
       READS_PER_DRAIN = 16
       UNREADABLE = "cannot read the lease's HEAD, so nothing is landed from it"
+      LEAVE_TYPE = '"leave_requested"'
+      GRANT_NAME = %r{\A[\w.:/@+-]{1,120}\z}
+      LEAVE_KINDS = [*Sandbox::Leave::KINDS, :package].freeze
+      GRANTS_NAMED = 5
 
       # @param queue [Queue] the chore file
       # @param backend [#acquire] cuts a lease per item, as {CLI::IsolationBackend.resolve} answers
@@ -241,11 +245,35 @@ module Lain
       end
 
       def unmoved(item, ran, session)
-        return failed(item, session, ran.failure) unless ran.success?
+        needed = grants_needed(session)
+        return failed(item, session, needed ? ended(needed, ran) : ran.failure) unless ran.success?
         return Outcome.new(item:, status: :researched, session:, sha: nil, note: "researched") if research?(item)
 
-        failed(item, session, "no commit")
+        failed(item, session, needed || "no commit")
       end
+
+      # What a sweep must grant before the chore can run again: the chat's own journal says which leaves its sandbox
+      # refused, since a chat that was refused one ends like any other that did nothing. A danger leave is asked every
+      # time and never held, so no grant would let the chore through, and it is said as refused.
+      def grants_needed(session)
+        danger, grants = (session ? refused_leaves(session) : []).partition { _1.kind == :danger }
+        notes = { "needs grant" => grants, "refused" => danger }.reject { _2.empty? }
+        notes.map { |lead, leaves| "#{lead} #{named(leaves)}" }.join("; ").presence
+      rescue SystemCallError
+        nil
+      end
+
+      def refused_leaves(path)
+        File.foreach(path).lazy.select { _1.include?(LEAVE_TYPE) }.filter_map { Journal.parse(_1.scrub) }
+            .map { Telemetry.read(_1, strict: false) }
+            .select { _1.is_a?(Telemetry::LeaveRequested) && _1.refused && LEAVE_KINDS.include?(_1.kind) }
+            .to_a
+      end
+
+      def named(leaves) = leaves.map { shown_grant("#{_1.kind}:#{_1.subject}") }.uniq.first(GRANTS_NAMED).join(", ")
+
+      # The subject is the model's words, and the note is a line of the chore file.
+      def shown_grant(name) = GRANT_NAME.match?(name) ? name : Sandbox::Policy.shown(name)
 
       def head_of(lease)
         Isolation::Checkout.of(lease.origin.path).target("HEAD")

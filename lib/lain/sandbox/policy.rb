@@ -45,11 +45,14 @@ module Lain
       FIRST_CONTACT = { auto: :judge, ask: :human, bypass: :grant_for_call }.freeze
       TOO_MANY = "it needs more than #{HELD} grants".freeze
       NAMES_SECRET = "it names the secret path %<path>s and %<ways>s"
+      ROLE_TOLD = "%<why>s; the role %<role>s runs unattended, so nothing is parked for it and retrying will be " \
+                  "refused again"
 
       # What `inspect` leaves raw and a terminal acts on or draws as a space.
       UNSEEN = /\p{Cf}|[\u2028\u2029]|(?! )\p{Zs}/
       TAIL = /\\+\z/
-      private_constant :UNSEEN, :TAIL
+      UNATTENDED_ROLES = Role::Catalog.all.select(&:unattended).to_set { _1.name.to_s }.freeze
+      private_constant :UNSEEN, :TAIL, :UNATTENDED_ROLES
 
       # @param text [String] the model's, or an error's that may repeat it
       # @param most [Integer] the characters of it shown
@@ -69,10 +72,10 @@ module Lain
         def self.undecided(why) = new(route: :human, leave: nil, why: format(UNDECIDED, why:), kept: false)
         def self.guarded(why) = new(route: :human, leave: nil, why:, kept: false)
 
-        def self.leaving(leave, keepable:)
+        def self.leaving(leave, keepable:, judged: true)
           session = leave.scope == :session
           kept = session && keepable
-          new(route: session ? :judge : :human, leave:, kept:,
+          new(route: session && judged ? :judge : :human, leave:, kept:,
               why: format(NEEDS, lasts: kept ? KEPT : ONCE, subject: Policy.shown(leave.subject)))
         end
 
@@ -123,6 +126,25 @@ module Lain
           Approval::Escalation::Ruling.deny(rung: NAME, because: why, final: true, told: format(TOLD, why))
         end
       end
+
+      # Who a call of an unattended role is sent to: refused, naming what it needs.
+      class UnattendedRole
+        # @param role [String]
+        def initialize(role)
+          @role = role
+          freeze
+        end
+
+        # @param _effect [Effect::ToolCall]
+        # @param context [HumansOnly]
+        # @return [Approval::Escalation::Ruling]
+        def call(_effect, context)
+          why = context.refusal
+          Approval::Escalation::Ruling.deny(rung: NAME, because: why, final: true,
+                                            told: format(ROLE_TOLD, why:, role: @role))
+        end
+      end
+      private_constant :UnattendedRole
 
       # The context of a bash call this rung left. A human's earlier yes is never replayed, since the grant it gave may
       # have been revoked; the judge's is not replayed where 1 was.
@@ -251,10 +273,16 @@ module Lain
       # @param grants [Grants, Grants::None] the chat unit's
       # @param asking [#call] where a call only a human may answer goes; refused with nobody to ask
       # @param sensitivity [#judge] the session's path policy, which says what a secret path is
-      def initialize(decision:, grants:, asking: Unasked, sensitivity: Sensitivity::Policy::Null.instance)
+      # @param human [CLI::Human] who answers the session: only a person at its terminal has a leave judged, the
+      #   phone is asked about the named grant, and with nobody a leave is refused
+      # @param journal [#<<] where a refused leave is recorded
+      def initialize(decision:, grants:, asking: Unasked, sensitivity: Sensitivity::Policy::Null.instance,
+                     human: CLI::Human.new(kind: :terminal), journal: Channel::Null.instance)
         @decision = decision
         @grants = grants
         @asking = asking
+        @human = human
+        @journal = journal
         @secrets = Secrets.new(sensitivity)
         freeze
       end
@@ -273,7 +301,11 @@ module Lain
         return decided.ruling unless decided.human?
 
         noted = Approval::Escalation::Noted.new(context, Approval::Parked::Queue::Reason.own(decided.why))
-        @asking.call(effect, HumansOnly.new(noted, refusal: decided.refusal))
+        barred = HumansOnly.new(noted, refusal: decided.refusal)
+        return @asking.call(effect, barred) unless nobody_answers?(current)
+
+        record(decided.leave.kind, bare(decided.leave), current) if decided.leave
+        refusal(current).call(effect, barred)
       end
 
       # @param effect [Effect::ToolCall]
@@ -302,13 +334,32 @@ module Lain
       # @param subject [String] the leave, such as `host:huggingface.co`
       # @param foreign [Boolean] whether the host is one the human never named
       # @param level [Symbol] the approval level in force: `:auto`, `:ask` or `:bypass`
-      # @return [Symbol] `:judge`, `:human` or `:grant_for_call`
+      # @param call [CallContext] the call that reached the host, whose role may run unattended
+      # @return [Symbol] `:judge`, `:human`, `:grant_for_call`, or `:refuse` where nobody can answer, which the caller
+      #   records with {#refuse}
       # @raise [ArgumentError] for a subject that is no String, or a level with no route
-      def route_leave(subject, foreign:, level:)
+      def route_leave(subject, foreign:, level:, call:)
         raise ArgumentError, format(NOT_NAMED, subject.class) unless subject.is_a?(String)
-        return :human if foreign
 
-        FIRST_CONTACT.fetch(level) { raise ArgumentError, format(NO_ROUTE, level.inspect) }
+        route = foreign ? :human : first_contact(level)
+        return :refuse if unattended_role?(call) || (route == :human && @human.ladder_refuses?)
+
+        route
+      end
+
+      # @param call [CallContext]
+      # @return [Boolean] whether a leave of this call can be put to nobody: no human is attached, or its role runs
+      #   unattended
+      def nobody_answers?(call) = @human.ladder_refuses? || unattended_role?(call)
+
+      # Writes down a leave that was refused because nobody could answer it.
+      #
+      # @param subject [String] the leave, such as `host:huggingface.co`
+      # @param call [CallContext]
+      # @return [void]
+      def refuse(subject, call:)
+        kind, name = subject.split(":", 2)
+        record(kind, name, call)
       end
 
       # Whatever breaks here sends the call to the human: a fault would have the ladder refuse it, or let a rung
@@ -376,6 +427,23 @@ module Lain
 
       private
 
+      # Only a person at the terminal has a first contact judged: the phone is asked about the grant itself.
+      def first_contact(level)
+        route = FIRST_CONTACT.fetch(level) { raise ArgumentError, format(NO_ROUTE, level.inspect) }
+        route == :judge && !@human.answers_at_terminal? ? :human : route
+      end
+
+      def unattended_role?(call) = UNATTENDED_ROLES.include?(call.origin.requester.role)
+
+      def refusal(call) = unattended_role?(call) ? UnattendedRole.new(call.origin.requester.role) : Unasked
+
+      def judging?(call) = @human.answers_at_terminal? && !unattended_role?(call)
+
+      # Keyed as the tripwire's marks key a refused ask: the kind, and the subject without it.
+      def record(kind, subject, call)
+        @journal << Telemetry::LeaveRequested.new(tool_use_id: call.tool_use_id, kind:, subject:, refused: true)
+      end
+
       def undecidable(effect, call, context)
         command = Shell::Named.field_of(effect.input, "command")
         return NO_COMMAND unless command.is_a?(String)
@@ -435,7 +503,7 @@ module Lain
 
       def left(leave, effect, call, at_root:, held:)
         if held.include?(leave.subject) || !held?(leave, call)
-          return Decided.leaving(leave, keepable: at_root && holdable?(leave, call))
+          return Decided.leaving(leave, keepable: at_root && holdable?(leave, call), judged: judging?(call))
         end
         return Decided.undecided(TOO_MANY) if held.size >= HELD
 
