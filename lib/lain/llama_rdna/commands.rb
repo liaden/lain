@@ -51,6 +51,16 @@ module Lain
       # @return [Integer] the exit status
       def start = guarded { begin_start }
 
+      # @return [Symbol] :absent, :dead (ours, stopped) or :running (ours)
+      # @raise [Failed] another container holds the name, or podman could not say
+      def container_state
+        found = inspect_named
+        return :absent unless found
+        raise Failed, foreign(found) unless found.ours?
+
+        found.running ? :running : :dead
+      end
+
       # @return [Integer] the exit status
       def stop = guarded { end_stop }
 

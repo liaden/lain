@@ -9,8 +9,8 @@ require "lain"
 # A human runs it at a shell; no lain code calls it. The work is in
 # Lain::LlamaRdna::Commands, which returns the exit status.
 module LlamaRdnaScript
-  USAGE = "usage: bin/llama-rdna start|stop|status"
-  COMMANDS = %w[start stop status].freeze
+  USAGE = "usage: bin/llama-rdna start|stop|status|switch"
+  COMMANDS = %w[start stop status switch].freeze
 
   module_function
 
@@ -18,11 +18,20 @@ module LlamaRdnaScript
     return help if argv.include?("--help") || argv.include?("-h")
     return misuse unless argv.length == 1 && COMMANDS.include?(argv.first)
 
+    return switch if argv.first == "switch"
+
     commands.public_send(argv.first)
   end
 
+  def switch
+    Lain::LlamaRdna::Switch.new(
+      ollama: Lain::LlamaRdna::Switch::Ollama.new, gate: Lain::LlamaRdna::VramGate.new,
+      commands:, out: $stdout, err: $stderr
+    ).call
+  end
+
   def help
-    $stdout.puts USAGE, "image: #{Lain::LlamaRdna::Container::IMAGE}"
+    $stdout.puts USAGE, Lain::LlamaRdna::Switch::HELP, "image: #{Lain::LlamaRdna::Container::IMAGE}"
     0
   end
 

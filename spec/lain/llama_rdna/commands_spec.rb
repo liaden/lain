@@ -335,6 +335,37 @@ RSpec.describe Lain::LlamaRdna::Commands do
     end
   end
 
+  describe "#container_state" do
+    it "is :absent when podman knows no such container" do
+      expect(commands.container_state).to eq(:absent)
+      expect(host.calls).to eq([container.inspect_argv])
+    end
+
+    it "is :running for our running container" do
+      host.existing = ours
+
+      expect(commands.container_state).to eq(:running)
+    end
+
+    it "is :dead for our stopped container, which start removes" do
+      host.existing = ours(running: false)
+
+      expect(commands.container_state).to eq(:dead)
+    end
+
+    it "raises Failed naming the image when another container holds the name" do
+      host.existing = ours(image: "sha256:other")
+
+      expect { commands.container_state }.to raise_error(described_class::Failed, /not the one.*sha256:other/)
+    end
+
+    it "raises Failed when podman fails some other way" do
+      host.inspect_failure = "boom"
+
+      expect { commands.container_state }.to raise_error(described_class::Failed, /podman inspect failed: boom/)
+    end
+  end
+
   describe "#stop" do
     it "exits 0 and says nothing was running when no container answers" do
       expect(commands.stop).to eq(0)
