@@ -85,7 +85,9 @@ module Lain
       # The pane client, when a spawner could be listening, asks it to fork the program onto the
       # pane, and execs today's command when none does. Ruby and the client are named by absolute
       # path, since the pane's PATH is whatever tmux handed it; and a shell exits on an exec that
-      # fails, so the test before it is what leaves today's command to run.
+      # fails, so the test before it is what leaves today's command to run. The socket is tested
+      # too: with none the client would only boot Ruby to fall back, and that boot delays how soon
+      # a command that cannot start dies.
       #
       # @param program [String] the launching binary
       # @param argv [Array<String>] its arguments
@@ -103,8 +105,9 @@ module Lain
 
         ruby = Shellwords.escape(RbConfig.ruby)
         socket = Paths.new(env:).spawner_socket
-        "test -x #{ruby} && test -f #{Shellwords.escape(client)} && " \
-          "exec #{ruby} #{Shellwords.join([client, socket, "--", program, *argv])}#{forwarded}; #{today}"
+        asking = Shellwords.join([client, socket, "--", program, *argv])
+        "test -x #{ruby} && test -f #{Shellwords.escape(client)} && test -S #{Shellwords.escape(socket)} && " \
+          "exec #{ruby} #{asking}#{forwarded}; #{today}"
       end
 
       # A spawner forks only the program at its own exe/lain's path, so a bare name never could.

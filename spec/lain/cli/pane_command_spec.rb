@@ -166,7 +166,8 @@ RSpec.describe Lain::CLI::PaneCommand do
     it "execs the pane client by absolute paths, with today's command as its fallback and the shell's" do
       expect(described_class.launch("/opt/my lain/exe/lain", %w[chat --fork], env: on, host_os: "linux-gnu"))
         .to eq("test -x #{esc(RbConfig.ruby)} && test -f #{esc(client)} && " \
-               "exec #{esc(RbConfig.ruby)} #{esc(client)} #{esc(socket)} -- /opt/my\\ lain/exe/lain chat --fork; " \
+               "test -S #{esc(socket)} && exec #{esc(RbConfig.ruby)} #{esc(client)} #{esc(socket)} " \
+               "-- /opt/my\\ lain/exe/lain chat --fork; " \
                "exec /opt/my\\ lain/exe/lain chat --fork")
     end
 
@@ -210,6 +211,39 @@ RSpec.describe Lain::CLI::PaneCommand do
                               unsetenv_others: true)
 
         expect(out).to eq("today\n")
+      end
+    end
+
+    # A pane with no spawner to ask would boot Ruby only to fall back, and that boot is what a
+    # command that cannot start has to outlive before the pane dies.
+    context "with a stand-in client that says it ran" do
+      let(:stand_in) { File.join(Dir.mktmpdir("pane client"), "client.rb") }
+
+      before { File.write(stand_in, "puts 'client'\n") }
+
+      after { FileUtils.remove_entry(File.dirname(stand_in)) }
+
+      it "execs today's command directly when no spawner socket exists" do
+        Dir.mktmpdir("pane launch") do |dir|
+          line = described_class.launch("/bin/echo", %w[today], env: { "XDG_RUNTIME_DIR" => dir },
+                                                                host_os: "linux-gnu", client: stand_in)
+
+          expect(Open3.capture2("/bin/sh", "-c", line).first).to eq("today\n")
+        end
+      end
+
+      it "goes through the pane client when a spawner socket is there" do
+        Dir.mktmpdir("pane launch") do |dir|
+          env = { "XDG_RUNTIME_DIR" => dir }
+          path = Lain::Paths.new(env:).spawner_socket
+          FileUtils.mkdir_p(File.dirname(path))
+          server = UNIXServer.new(path)
+          line = described_class.launch("/bin/echo", %w[today], env:, host_os: "linux-gnu", client: stand_in)
+
+          expect(Open3.capture2("/bin/sh", "-c", line).first).to eq("client\n")
+        ensure
+          server&.close
+        end
       end
     end
 

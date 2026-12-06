@@ -941,15 +941,21 @@ RSpec.describe Lain::CLI::FleetWindows do
     # under rspec it is the rspec binary, so the program a pane would exec has
     # to be named; and PATH has to become the one a pane really gets, per
     # {#lainless_path}. Both are process-global and both are put back.
+    #
+    # The runtime directory is a made one too: a developer's own spawner socket under the real
+    # one would send every pane through the pane client, a Ruby boot, before its command died.
     def as_a_pane_would(program:)
       program_was = $PROGRAM_NAME
       path_was = ENV.fetch("PATH", "")
+      runtime_was = ENV.fetch("XDG_RUNTIME_DIR", nil)
       $PROGRAM_NAME = program
       ENV["PATH"] = lainless_path
+      ENV["XDG_RUNTIME_DIR"] = pane_state_home
       yield
     ensure
       $PROGRAM_NAME = program_was
       ENV["PATH"] = path_was
+      ENV["XDG_RUNTIME_DIR"] = runtime_was
     end
 
     # The lain a pane would exec.
