@@ -143,6 +143,60 @@ RSpec.describe E2E::Cassette, :e2e do
     end
   end
 
+  describe "a streamed reply as it is recorded" do
+    def frame(**message)
+      JSON.generate("model" => "m", "created_at" => "<RECORDED>", "message" => { "role" => "assistant", **message },
+                    "done" => false)
+    end
+
+    def stats
+      JSON.generate("model" => "m", "created_at" => "<RECORDED>", "done" => true, "eval_count" => 4,
+                    "message" => { "role" => "assistant", "content" => "" })
+    end
+
+    def recorded(*lines) = described_class::Ollama.scrub("#{lines.join("\n")}\n")
+
+    def parts(body, key) = body.lines.filter_map { JSON.parse(_1).dig("message", key) }
+
+    let(:call) do
+      frame(content: "", tool_calls: [{ "function" => { "name" => "bash", "arguments" => { "command" => "ls" } } }])
+    end
+
+    it "keeps every reply's thinking and content text byte for byte while merging its frames" do
+      lines = %w[a b c].map { frame(content: "", thinking: _1) } + %w[x y].map { frame(content: _1) } + [stats]
+      body = recorded(*lines)
+
+      expect([parts(body, "thinking").join, parts(body, "content").join]).to eq(%w[abc xy])
+      expect(body.lines.size).to eq(3)
+    end
+
+    it "never merges across a change of kind" do
+      body = recorded(frame(content: "", thinking: "a"), frame(content: "b"), frame(content: "", thinking: "c"), stats)
+
+      expect(parts(body, "thinking")).to eq(%w[a c])
+      expect(body.lines.size).to eq(4)
+    end
+
+    it "leaves a tool call frame and the done frame exactly as they were" do
+      body = recorded(frame(content: "", thinking: "a"), frame(content: "", thinking: "b"), call, stats)
+
+      expect(body.lines.drop(1).map { JSON.parse(_1) }).to eq([JSON.parse(call), JSON.parse(stats)])
+    end
+
+    it "caps a merged frame so a long reply still streams as several" do
+      body = recorded(*Array.new(1200) { frame(content: "", thinking: "w") }, stats)
+
+      expect(parts(body, "thinking").map(&:bytesize).max).to be <= 512
+      expect(parts(body, "thinking").join).to eq("w" * 1200)
+    end
+
+    it "leaves a reply that is not a stream of message frames alone" do
+      whole = "{\"models\":[{\"name\":\"qwen3:4b\"}]}\n"
+
+      expect(recorded(whole.chomp)).to eq(whole)
+    end
+  end
+
   describe "a tool result ending in the tier line" do
     def tool_fingerprint(content)
       last = { "role" => "tool", "content" => content }
@@ -219,6 +273,27 @@ RSpec.describe E2E::Cassette, :e2e do
       E2E::Sandbox.create.reap
 
       expect(fingerprint("cwd: #{E2E::Sandbox.create.project}").last_message.last).to eq("cwd: <SANDBOX1>/proj")
+    end
+
+    def noted(id) = { "role" => "tool", "content" => "recorded config improvement blake3:#{id * 64} for project p" }
+
+    def tool_fingerprint(last) = described_class::Fingerprint.of(chat_request(tools: %w[bash], last:).body)
+
+    it "fingerprints alike a recorded improvement whose id moved between runs" do
+      expect(tool_fingerprint(noted("a"))).to eq(tool_fingerprint(noted("b")))
+    end
+
+    it "reads a cassette recorded with the raw id as the same as a replay's" do
+      raw = { model: "qwen3:4b", tools: ["bash"], option_keys: ["num_predict"], last_message: noted("a").values }
+      recorded = described_class::Fingerprint.from(raw)
+
+      expect(recorded).to eq(tool_fingerprint(noted("b")))
+    end
+
+    it "keeps a digest that is not an improvement id apart" do
+      other = ->(id) { { "role" => "tool", "content" => "turn blake3:#{id * 64}" } }
+
+      expect(tool_fingerprint(other.call("a"))).not_to eq(tool_fingerprint(other.call("b")))
     end
 
     def leased(sandbox, id)

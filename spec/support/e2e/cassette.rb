@@ -22,6 +22,10 @@ module E2E
     # ABI, the profile the approval earned), so a cassette recorded on another box would go stale on it.
     TIER_LINE = /\n?\[ran: [^\]\n]*\]\n\z/
 
+    # A project note's id is a digest of the project's path, so it moves with every sandbox's random root.
+    IMPROVEMENT_ID = /(recorded config improvement )blake3:\h{64}/
+    IMPROVEMENT_ID_PLACEHOLDER = '\1<ID>'
+
     # Read from the stand-in's thread, so it is shared state rather than a thread local.
     SERVING_SINCE = Concurrent::Array.new
 
@@ -73,6 +77,8 @@ module E2E
 
     def self.live(text) = swapped(text, volatile.invert)
 
+    def self.unkeyed(text) = text.is_a?(String) ? text.gsub(IMPROVEMENT_ID, IMPROVEMENT_ID_PLACEHOLDER) : text
+
     def self.swapped(text, pairs)
       pairs.sort_by { |found, _| -found.size }.reduce(text) { |swapping, (found, held)| swapping.gsub(found, held) }
     end
@@ -92,11 +98,17 @@ module E2E
       def self.of(body, volatile: Cassette.volatile)
         role, content = (body.fetch("messages", []).last || {}).values_at("role", "content")
         steady = content.is_a?(String) ? Cassette.steady(content, volatile).sub(TIER_LINE, "\n") : content
+        steady = Cassette.unkeyed(steady)
         new(model: body["model"], tools: body.fetch("tools", []).map { |tool| tool.dig("function", "name") }.sort,
             option_keys: body.fetch("options", {}).keys.sort, last_message: [role, steady])
       end
 
-      def self.from(hash) = new(**hash.transform_keys(&:to_sym))
+      # A cassette recorded before ids were swapped holds the raw one, so the recorded side is swapped too.
+      def self.from(hash)
+        fingerprint = new(**hash.transform_keys(&:to_sym))
+        role, content = fingerprint.last_message
+        fingerprint.with(last_message: [role, Cassette.unkeyed(content)])
+      end
 
       def differences(other) = members.reject { |member| public_send(member) == other.public_send(member) }
     end
@@ -154,8 +166,79 @@ module E2E
       end
 
       def self.scrub(text)
-        CassetteHygiene.redact(String.new(text.to_s, encoding: Encoding::UTF_8))
-                       .gsub(TIMESTAMPS) { "\"#{Regexp.last_match(1)}\":\"#{TIMESTAMP_PLACEHOLDER}\"" }
+        steady = CassetteHygiene.redact(String.new(text.to_s, encoding: Encoding::UTF_8))
+                                .gsub(TIMESTAMPS) { "\"#{Regexp.last_match(1)}\":\"#{TIMESTAMP_PLACEHOLDER}\"" }
+        Coalesced.new(steady).to_s
+      end
+
+      # A model streams one frame per token, and the envelope around each costs more than its text, which
+      # makes a reply the size of a cassette. Neighbouring frames of one kind carry their text in one
+      # frame instead; the tool call and the closing stats frames are left exactly as they came.
+      # This applies to every future recording: a streamed reply under the cap becomes 1 frame, so a spec
+      # that needs per-token frames must use a held or scripted reply instead of a cassette.
+      class Coalesced
+        TEXT_CAP = 512
+        KINDS = %w[thinking content].freeze
+        ENVELOPE = %w[model created_at message done].freeze
+
+        def initialize(text)
+          @text = text
+          @lines = text.lines
+          @frames = @lines.map { |line| parsed(line) }
+        end
+
+        def to_s
+          return @text unless @frames.any? && @frames.all?
+
+          @frames.zip(@lines).each_with_object([]) { |pair, runs| extend_or_start(runs, pair) }.map { merged(_1) }.join
+        end
+
+        private
+
+        def parsed(line)
+          frame = JSON.parse(line)
+          frame if frame.is_a?(Hash) && frame["message"].is_a?(Hash)
+        rescue JSON::ParserError
+          nil
+        end
+
+        def text_frame?(frame)
+          frame["done"] == false && (frame.keys - ENVELOPE).empty? &&
+            (frame["message"].keys - %w[role content thinking]).empty?
+        end
+
+        def kind(frame)
+          return unless text_frame?(frame)
+
+          message = frame["message"]
+          KINDS.find { |name| message[name].to_s != "" && (KINDS - [name]).all? { message[_1].to_s == "" } }
+        end
+
+        def extend_or_start(runs, pair)
+          runs.last && fits?(runs.last, pair.first) ? runs.last << pair : runs << [pair]
+        end
+
+        def fits?(run, frame)
+          head = run.first.first
+          name = kind(head)
+          return false unless name && name == kind(frame) && same_envelope?(head, frame)
+
+          run.sum { |held, _| held.dig("message", name).bytesize } + frame.dig("message", name).bytesize <= TEXT_CAP
+        end
+
+        def same_envelope?(before, after)
+          before.except("message") == after.except("message") &&
+            before["message"].except(*KINDS) == after["message"].except(*KINDS)
+        end
+
+        def merged(run)
+          return run.first.last if run.one?
+
+          first = run.first.first
+          name = kind(first)
+          text = run.sum("") { |frame, _| frame.dig("message", name) }
+          "#{JSON.generate(first.merge("message" => first["message"].merge(name => text)))}\n"
+        end
       end
     end
 

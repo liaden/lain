@@ -16,6 +16,7 @@ module SlowFiles
     spec/e2e/first_prompt_spec.rb
     spec/e2e/fork_resume_spec.rb
     spec/e2e/forked_panes_spec.rb
+    spec/e2e/improve_notice_spec.rb
     spec/e2e/sandbox_unit_lifecycle_spec.rb
     spec/e2e/session_passes_spec.rb
     spec/e2e/stop_while_busy_spec.rb
