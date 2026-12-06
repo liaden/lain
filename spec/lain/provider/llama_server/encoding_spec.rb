@@ -88,6 +88,19 @@ RSpec.describe Lain::Provider::LlamaServer::Encoding do
     expect(kwargs).to eq([{ "enable_thinking" => true }, { "enable_thinking" => false }, nil])
   end
 
+  it "maps the on and off levels onto the template switch" do
+    kwargs = %w[on off].map do |level|
+      encoder.encode(request(extra: { "think" => level }))["chat_template_kwargs"]
+    end
+
+    expect(kwargs).to eq([{ "enable_thinking" => true }, { "enable_thinking" => false }])
+  end
+
+  it "refuses any other think value, naming it" do
+    expect { encoder.encode(request(extra: { "think" => "high" })) }
+      .to raise_error(ArgumentError, /"high"/)
+  end
+
   it "withholds the knobs a llama-server cannot take per request" do
     encoded = encoder.encode(request(extra: { "num_batch" => 2048, "num_ctx" => 8192, "keep_alive" => -1 }))
 

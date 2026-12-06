@@ -225,7 +225,7 @@ module Lain
         # a constructor that probes is one {ChatLaunch#preflight} cannot run.
         # Still AFTER {#api_base}, unchanged: a base URL the probe will talk to
         # has to be a usable one before a window is judged against it.
-        num_ctx_request.requested
+        checked_num_ctx
         keep_alive
       end
 
@@ -477,8 +477,9 @@ module Lain
                                 effort: sent_effort)
       end
 
-      # Ollama never puts effort on its wire, so only a model Anthropic would 400 on loses it here.
-      def sent_effort = (run_profile.effort unless effort_rejected?)
+      # Ollama never puts effort on its wire, so only a model Anthropic would 400 on loses it here;
+      # a llama-server has no effort field to put it in, so the Request carries none.
+      def sent_effort = (run_profile.effort unless llama_chat? || effort_rejected?)
 
       def effort_rejected?
         run_profile.effort && !ollama_chat? && !Provider::AnthropicEncoding.effort_accepted?(model, run_profile.effort)
@@ -514,9 +515,9 @@ module Lain
         notices = StartupNotices.new(provider: provider_name, model:, profile: run_profile,
                                      max_cost: @options[:max_cost], effort_rejected: effort_rejected?,
                                      compacting: compaction?, summarizer: summarizer_name, summarizer_model:)
-        return notices.ollama(ollama_tier(provider_name).startup_notices) if ollama_chat?
+        return notices.ollama(tier_notices) if ollama_chat? || llama_chat?
 
-        notices.hosted(hosted_sampling_flags.keys - hosted_sampler_extra.keys)
+        notices.hosted(arm_flags.dropped)
       end
 
       # The chat's ceilings: `--max-cost` is the root's dollar ceiling, which
@@ -778,7 +779,7 @@ module Lain
         WindowBook::Unresolved.new(e)
       end
 
-      def skill_locals = SkillLocals.new(@root, @paths, method(:epic_home)) { ollama_tier(provider_name) }.to_h
+      def skill_locals = SkillLocals.new(@root, @paths, method(:epic_home)) { tier_for(provider_name) }.to_h
 
       def epic_home
         @epic_home ||= ::Lain::Epic::Home.container(config: Config.load(root: @root, paths: @paths), paths: @paths,
@@ -906,13 +907,6 @@ module Lain
 
         BigDecimal(cost.to_s)
       end
-
-      def hosted_sampler_extra
-        given = hosted_sampling_flags
-        given.except(*Provider::AnthropicEncoding.refused_sampling(model, given))
-      end
-
-      def hosted_sampling_flags = { "temperature" => @options[:temperature], "seed" => @options[:seed] }.compact
 
       # The ollama arms answer from {OllamaTier}'s CLASS rather than an
       # instance: this must not build a tier, read ENV, or be able to raise
@@ -1050,38 +1044,13 @@ module Lain
                                      catalog: Lain::Summarizer::Catalog.load(root: @root))
       end
 
-      # Only the sampler flags the caller actually set, String-keyed to match
-      # Request's normalized `extra` and Ollama's `options`. `Hash#compact`
-      # (never `select(&:itself)` or a truthiness filter) so `--temperature 0`
-      # -- the determinism recipe -- and a `--seed 0` are KEPT: an unset flag
-      # arrives as nil, and nil is the only absence there is here.
-      #
-      # `num_ctx` is resolved HERE and not defaulted inside
-      # {Provider::Ollama::Encoding}, because it is tuning an operator opts
-      # into: a flag nobody set must add nothing to the payload. `num_batch` is
-      # the opposite case now -- {DEFAULT_NUM_BATCH} fills it in when neither a
-      # flag nor the environment did, so an ollama chat always sends one. The
-      # generation cap is a third case again and lives in the encoder for its
-      # own reason -- every Request already declares a max_tokens, so that one
-      # is on every ollama payload rather than waiting for a flag. Only an
-      # ollama chat gets any of it: Anthropic's sampling set is temperature,
-      # top_p and top_k, which some models refuse, and seed is no Anthropic
-      # parameter at all; {Provider::AnthropicEncoding} forwards any other
-      # unknown `extra` key onto a wire that defines none. The runner knobs
-      # come off the {#run_profile} and the sampling pair off the flags.
-      #
-      # `keep_alive` joins outside the loop, being no SAMPLER_KEY: it lives
-      # outside `options` on the wire, follows `num_ctx`'s opt-in rule rather
-      # than `num_batch`'s default, and reaches only an ollama chat.
-      def sampler_extra
-        return hosted_sampler_extra unless ollama_chat?
+      def sampler_extra = arm_flags.sampler_extra
 
-        keys = Provider::Ollama::Encoding::SAMPLER_KEYS
-        runner = run_profile.to_options
-        extra = keys.to_h { |key| [key, runner.fetch(key.to_sym) { @options[key.to_sym] }] }
-        extra["num_batch"] = DEFAULT_NUM_BATCH if ollama_chat? && extra["num_batch"].nil?
-        extra.merge(Provider::Ollama::Encoding::KEEP_ALIVE_KEY => keep_alive, **thinking.extra).compact
-      end
+      def tier_notices = ollama_chat? ? ollama_tier(provider_name).startup_notices : []
+
+      def arm_flags = @arm_flags ||= ArmFlags.new(options: @options, backend: self)
+
+      def checked_num_ctx = num_ctx_request.requested.tap { arm_flags.refuse_num_ctx(_1) }
 
       def duration(raw)
         return raw if KEEP_ALIVE_DURATION.match?(raw)
@@ -1091,6 +1060,8 @@ module Lain
       end
 
       def ollama_chat? = OllamaTier::NAMES.include?(run_profile.provider)
+
+      def llama_chat? = run_profile.provider == LlamaServerTier::NAME
 
       # The chat's own endpoint is `--provider` at `--api-base`, since
       # {BaseClaim.claims?} always gives the chat's arm the base. Ordered

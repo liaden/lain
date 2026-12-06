@@ -45,6 +45,24 @@ RSpec.describe Lain::CLI::Backend::Thinking do
       .to raise_error(Lain::CLI::Backend::Thinking::Invalid, /no thinking metadata.*glm-5.3/)
   end
 
+  describe "on a llama-server whose template takes enable_thinking" do
+    let(:server) do
+      Class.new do
+        def thinking_levels(_model) = Lain::Provider::LlamaServer::LEVELS
+      end.new
+    end
+
+    it "answers the on and off levels as the think extra" do
+      expect(%w[on off].map { thinking(_1, provider: server).extra })
+        .to eq([{ "think" => "on" }, { "think" => "off" }])
+    end
+
+    it "refuses a graded level, naming on and off" do
+      expect { thinking("high", provider: server).extra }
+        .to raise_error(Lain::CLI::Backend::Thinking::Invalid, /accepts on, off/)
+    end
+  end
+
   describe "a cloud /api/show that errors" do
     let(:failing) do
       Class.new { define_method(:model_details) { |_model| raise Faraday::ConnectionFailed, "down" } }.new

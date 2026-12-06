@@ -73,8 +73,8 @@ module Lain
                                               "#{help("$LAIN_PROVIDER, else #{Lain::CLI::RunProfile::DEFAULT_PROVIDER}",
                                                       recorded)}"
           thor.method_option :api_base, type: :string,
-                                        desc: "Override the Ollama API base (ollama arms only; https " \
-                                              "required on ollama-cloud) #{help("$LAIN_API_BASE", recorded)}"
+                                        desc: "Override the API base (the ollama arms and llama-server; " \
+                                              "https required on ollama-cloud) #{help("$LAIN_API_BASE", recorded)}"
           thor.method_option :model, type: :string,
                                      desc: "Model id; defaults to the selected provider's own default when unset " \
                                            "#{help("$LAIN_MODEL", recorded)}"

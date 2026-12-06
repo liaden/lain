@@ -80,9 +80,11 @@ module ChatFlags
   # pinning the known site is that a NEW hole fails this spec rather than
   # quietly widening the blind spot.
   DYNAMIC = {
-    "lib/lain/cli/backend.rb" =>
+    "lib/lain/cli/backend/arm_flags.rb" =>
       "the %i[temperature seed num_batch num_ctx] sampler set, read by key so one loop covers all four; " \
-      "every one of them is declared on chat"
+      "every one of them is declared on chat",
+    "lib/lain/cli/backend.rb" =>
+      "`knob(flag, default)`, whose every caller passes a literal flag"
   }.freeze
 
   # One resolved option read. A nil `key` means the index was not a literal.

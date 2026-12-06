@@ -24,6 +24,18 @@ module Lain
           @api_base = api_base
         end
 
+        # What a fan-out may assume: the width of the admission gate on this
+        # server's endpoint, which is one for a local server unless declared.
+        #
+        # @return [String]
+        def concurrency
+          width = Provider::Admission.for(endpoint: admission_endpoint).width
+          return "has no concurrency limit that lain enforces" if width.infinite?
+          return "serves 1 request at a time (one server, one model), so spawn researchers one at a time" if width == 1
+
+          "runs #{width} requests at once, so spawn at most #{width} researchers at a time"
+        end
+
         # @param channel [Lain::Channel] where retries and stalls are narrated
         # @param queue [Boolean] the caller's willingness to wait for a slot
         # @param journal [#<<] where a {Telemetry::ProviderWait} lands
@@ -32,6 +44,12 @@ module Lain
         # @return [Provider::LlamaServer]
         def provider(channel:, queue:, journal:, spool: Provider::Spool::Null.new, http_middleware: [])
           Provider::LlamaServer.local(api_base: @api_base, channel:, queue:, journal:, spool:, http_middleware:)
+        end
+
+        private
+
+        def admission_endpoint
+          provider(channel: Channel::Null.instance, queue: true, journal: Channel::Null.instance).admission_endpoint
         end
       end
     end

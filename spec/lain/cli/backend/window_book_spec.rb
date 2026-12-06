@@ -26,6 +26,33 @@ RSpec.describe Lain::CLI::Backend::WindowBook do
   let(:probe) { Lain::Provider::WindowProbe }
   let(:costly) { Lain::CLI::Backend::WindowBook::Lookup::COSTLY_SECONDS }
 
+  describe "on a llama-server chat, through the real book" do
+    let(:json) { { "Content-Type" => "application/json" } }
+    let(:model) { "qwen3.8:27b" }
+
+    def backend = Lain::CLI::Backend.new({ provider: "llama-server", model:, max_tokens: 64 }, root: Dir.pwd)
+
+    def serving(window)
+      stub_request(:get, "http://127.0.0.1:8099/health").to_return(status: 200, headers: json, body: "{}")
+      stub_request(:get, "http://127.0.0.1:8099/props")
+        .to_return(status: 200, headers: json,
+                   body: JSON.generate("default_generation_settings" => { "n_ctx" => window }))
+    end
+
+    it "answers the window the server was started with, probed" do
+      serving(32_768)
+      resolution = backend.context_window.resolve(model)
+
+      expect([resolution.window_tokens, resolution.provenance]).to eq([32_768, Lain::ContextWindow::PROBED])
+    end
+
+    it "answers the conservative fallback, not a trained maximum, when the server is down" do
+      stub_request(:get, "http://127.0.0.1:8099/health").to_raise(Errno::ECONNREFUSED)
+
+      expect(backend.context_window.resolve(model).window_tokens).to eq(Lain::ContextWindow::CONSERVATIVE_FALLBACK)
+    end
+  end
+
   describe Lain::CLI::Backend::WindowBook::Served do
     # The narrower book underneath, carrying its own fallback, so an example can
     # tell "delegated and matched" from "delegated and guessed" without leaning

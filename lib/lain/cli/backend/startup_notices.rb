@@ -28,7 +28,7 @@ module Lain
                                    :summarizer, :summarizer_model) do
         # @param tier [Array<String>] what the ollama tier itself says
         # @return [Array<String>]
-        def ollama(tier) = [*tier, *unpriced_cost, *effort, *summarizer_tier]
+        def ollama(tier) = [*tier, *unpriced_cost, *effort, *ignored_runner_flags, *summarizer_tier]
 
         # @param dropped [Array<String>] the sampling flags the model refuses
         # @return [Array<String>]
@@ -44,6 +44,8 @@ module Lain
 
         def ollama? = OllamaTier::NAMES.include?(provider)
 
+        def local? = ollama? || provider == LlamaServerTier::NAME
+
         def unpriced_cost
           return if max_cost.nil?
 
@@ -51,6 +53,19 @@ module Lain
           nil
         rescue PriceBook::UnknownModel
           "--max-cost cannot bind: #{model} has no price, so its turns count as free"
+        end
+
+        # A llama-server fixes its runner when the container starts, so these two ride nowhere.
+        def ignored_runner_flags
+          return [] unless provider == LlamaServerTier::NAME
+
+          [(if profile.num_batch
+              "--num-batch #{profile.num_batch} is ignored by the #{provider} chat: " \
+                "the container sets the batch size when it starts"
+            end),
+           (if profile.keep_alive
+              "--keep-alive #{profile.keep_alive} is ignored by the #{provider} chat: it has no keep_alive"
+            end)].compact
         end
 
         def sampling(dropped)
@@ -61,9 +76,9 @@ module Lain
         end
 
         def effort
-          return unless profile.effort && (ollama? || effort_rejected)
+          return unless profile.effort && (local? || effort_rejected)
 
-          who = ollama? ? "the #{provider} chat" : model
+          who = local? ? "the #{provider} chat" : model
           "--effort #{profile.effort} is ignored by #{who} and is not sent"
         end
 

@@ -297,6 +297,111 @@ RSpec.describe Lain::CLI::Backend do
     end
   end
 
+  describe "a llama-server chat's own rules" do
+    let(:base) { "http://127.0.0.1:8099" }
+    let(:json) { { "Content-Type" => "application/json" } }
+
+    def llama(**options) = backend_for(provider: "llama-server", max_tokens: 64, **options)
+
+    def props(template: "{% if enable_thinking %}...{% endif %}")
+      stub_request(:get, "#{base}/health").to_return(status: 200, headers: json, body: "{}")
+      stub_request(:get, "#{base}/props")
+        .to_return(status: 200, headers: json, body: JSON.generate("chat_template" => template))
+    end
+
+    def encoded(backend)
+      request = backend.context.render(timeline: CoreGraph.timeline, toolset: Lain::Toolset.new)
+      Class.new { include Lain::Provider::LlamaServer::Encoding }.new.encode(request)
+    end
+
+    it "carries temperature and seed as typed and no runner knob" do
+      backend = llama(temperature: 0, seed: 42, num_batch: 1024, keep_alive: "5m")
+
+      expect(backend.context.extra).to eq("temperature" => 0, "seed" => 42)
+      expect(encoded(backend)).to include("temperature" => 0, "seed" => 42)
+    end
+
+    it "never refuses or sends an effort" do
+      backend = llama(effort: "high")
+
+      expect([backend.effort_rejected?, backend.context.effort]).to eq([false, nil])
+    end
+
+    it "says once that the chat ignores --effort" do
+      expect(llama(effort: "high").startup_notices)
+        .to eq(["--effort high is ignored by the llama-server chat and is not sent"])
+    end
+
+    it "says nothing for a llama-server chat that sets no flag" do
+      expect(llama.startup_notices).to eq([])
+    end
+
+    it "reads the research skill's provider width from the llama-server tier, not an ollama one" do
+      allow(Lain::CLI::Backend::OllamaTier).to receive(:new).and_call_original
+      rendered = llama.library.renderer.render("research-epic")
+
+      expect(rendered).to include("Your provider serves 1 request at a time")
+      expect(Lain::CLI::Backend::OllamaTier).not_to have_received(:new).with(hash_including(name: "llama-server"))
+    end
+
+    it "tells the operator through Backend that a llama-server chat ignores --num-batch and --keep-alive" do
+      expect(llama(num_batch: 512, keep_alive: "5m").startup_notices).to eq(
+        ["--num-batch 512 is ignored by the llama-server chat: the container sets the batch size when it starts",
+         "--keep-alive 5m is ignored by the llama-server chat: it has no keep_alive"]
+      )
+    end
+
+    it "gives a secondary tier on the same server and model no runner key" do
+      backend = llama(num_batch: 1024)
+
+      expect(backend.tier_options(provider: "llama-server", model: backend.model)).to eq({})
+    end
+
+    it "refuses --num-ctx, naming the launch flag that fixes the window" do
+      expect { llama(num_ctx: 65_536) }
+        .to raise_error(Lain::CLI::Backend::ArmFlags::UnsendableNumCtx, /--num-ctx.*fixed at launch by its -c flag/)
+    end
+
+    it "still accepts --num-ctx on an ollama chat" do
+      expect { backend_for(provider: "ollama", num_ctx: 65_536) }.not_to raise_error
+    end
+
+    it "sends enable_thinking true for --think on, and no top-level think" do
+      props
+      body = encoded(llama(think: "on"))
+
+      expect(body).to include("chat_template_kwargs" => { "enable_thinking" => true })
+      expect(body).not_to have_key("think")
+    end
+
+    it "sends enable_thinking false for --think off, and no top-level think" do
+      props
+      body = encoded(llama(think: "off"))
+
+      expect(body).to include("chat_template_kwargs" => { "enable_thinking" => false })
+      expect(body).not_to have_key("think")
+    end
+
+    it "names the arm in --api-base's help text" do
+      declared = {}
+      thor = Object.new.tap { |t| t.define_singleton_method(:method_option) { |name, **opts| declared[name] = opts } }
+      Lain::CLI::Exe::ModelFlags.endpoint(thor, nil)
+
+      expect(declared.fetch(:api_base).fetch(:desc)).to include("ollama arms and llama-server")
+    end
+
+    it "sends no enable_thinking when no --think is given" do
+      expect(encoded(llama)).not_to have_key("chat_template_kwargs")
+    end
+
+    it "refuses a graded --think before any request is sent, naming what the model accepts" do
+      props
+
+      expect { llama(think: "high").thinking.extra }
+        .to raise_error(Lain::CLI::Backend::Thinking::Invalid, /accepts on, off/)
+    end
+  end
+
   # The arm is selected by a PROVIDER NAME rather than by a boolean `--cloud`,
   # and that is what makes it reachable from `qa-lain bench arms` / `qa-lain bench
   # record`: both build their Backend from the model flag band, whose profile

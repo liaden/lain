@@ -105,6 +105,20 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
       expect(provider.requests.sole.extra).to include("think" => false, "num_batch" => 1024)
     end
 
+    it "asks with think off when the model lists only on and off, as a llama-server's template does" do
+      levelled(%w[on off])
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).to include("think" => "off")
+    end
+
+    it "still prefers false over off, and the lowest graded name over neither" do
+      levelled([false, "low", "high"])
+      built.call(**question)
+
+      expect(provider.requests.sole.extra).to include("think" => false)
+    end
+
     it "asks with the lowest level a model lists when none of them is off" do
       levelled(%w[high low medium])
       built.call(**question)

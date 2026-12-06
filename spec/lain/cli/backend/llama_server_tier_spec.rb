@@ -21,6 +21,13 @@ RSpec.describe Lain::CLI::Backend::LlamaServerTier do
     expect(described_class.default_model).to eq("qwen3.8:27b")
   end
 
+  describe "#concurrency" do
+    it "says one server answers one request at a time, as its admission does" do
+      expect(described_class.new.concurrency)
+        .to eq("serves 1 request at a time (one server, one model), so spawn researchers one at a time")
+    end
+  end
+
   it "builds a Provider::LlamaServer on the loopback port" do
     provider = build
 

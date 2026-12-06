@@ -65,12 +65,13 @@ module Lain
         # A thinking model can spend the judge's whole output budget reasoning
         # before it names a verdict, which parks the call as unaskable. Only a
         # model that lists `false` is sent it, since a levels-only model refuses
-        # `false` with a 400; one listing graded names alone gets its lowest, and
-        # a name no one grades sends nothing.
+        # `false` with a 400; one listing `off` (a llama-server's template switch) gets that,
+        # one listing graded names alone gets its lowest, and a name no one grades sends nothing.
         def self.thinking_off(tier)
           levels = tier.thinking_levels.to_a
           named = levels.grep(String)
           level = if levels.include?(false) then false
+                  elsif levels.include?("off") then "off"
                   elsif named.any? && (named - GRADED_LEVELS).empty? then named.min_by { GRADED_LEVELS.index(_1) }
                   end
           level.nil? ? tier.extra : tier.extra.merge(Provider::Ollama::Encoding::THINK_KEY => level)

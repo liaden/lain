@@ -33,6 +33,43 @@ RSpec.describe Lain::CLI::Backend::StartupNotices do
     end
   end
 
+  describe "#ollama on a llama-server chat" do
+    def llama(**) = notices(provider: "llama-server", model: "qwen3.8:27b", **)
+
+    it "says nothing for a plain chat" do
+      expect(llama.ollama([])).to eq([])
+    end
+
+    it "says the chat ignores --effort, by provider name" do
+      expect(llama(effort: "high").ollama([]))
+        .to eq(["--effort high is ignored by the llama-server chat and is not sent"])
+    end
+
+    it "says --num-batch is ignored, because the container sets the batch size at start" do
+      expect(llama(num_batch: 512).ollama([]))
+        .to eq(["--num-batch 512 is ignored by the llama-server chat: " \
+                "the container sets the batch size when it starts"])
+    end
+
+    it "says --keep-alive is ignored, because a llama-server has no keep_alive" do
+      expect(llama(keep_alive: "5m").ollama([]))
+        .to eq(["--keep-alive 5m is ignored by the llama-server chat: it has no keep_alive"])
+    end
+
+    it "says nothing about --num-batch on an ollama chat, which sends it" do
+      expect(notices(provider: "ollama", model: "qwen3:4b", num_batch: 512).ollama([])).to eq([])
+    end
+
+    it "says nothing about --api-base, which the chat's own arm uses" do
+      expect(llama(api_base: "http://127.0.0.1:9000").ollama([])).to eq([])
+    end
+
+    it "names a differing summarizer" do
+      expect(llama(summarizer: "ollama", summarizer_model: "qwen3:4b").ollama([]))
+        .to eq(["summaries run on ollama (qwen3:4b), not the llama-server chat's qwen3.8:27b"])
+    end
+  end
+
   describe "the summarizer line" do
     it "names the tier when it differs from the chat's provider" do
       expect(notices(summarizer: "ollama", summarizer_model: "qwen3:4b").hosted([]))

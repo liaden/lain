@@ -21,6 +21,8 @@ module Lain
         # field the server would ignore.
         THINK_KEY = "think"
 
+        THINK_LEVELS = { "on" => true, "off" => false }.freeze
+
         STRUCTURED_OUTPUT_KEY = "structured_output"
 
         # `response_format` needs a name and the neutral marker may carry none.
@@ -76,7 +78,15 @@ module Lain
         def thinking_fields(extra)
           return {} if extra[THINK_KEY].nil?
 
-          { "chat_template_kwargs" => { "enable_thinking" => extra[THINK_KEY] } }
+          { "chat_template_kwargs" => { "enable_thinking" => thinking_switch(extra[THINK_KEY]) } }
+        end
+
+        def thinking_switch(level)
+          return level if [true, false].include?(level)
+
+          THINK_LEVELS.fetch(level) do
+            raise ArgumentError, "think must be on, off, true or false, got #{level.inspect}"
+          end
         end
 
         def encode_messages(request)
