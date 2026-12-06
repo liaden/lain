@@ -347,7 +347,7 @@ RSpec.describe Lain::CLI::FleetWindows do
       fleet.drain_pending
 
       expect(deaths).to be_empty
-      expect(check_argvs.size).to eq(1)
+      expect(check_argvs.uniq.size).to eq(1)
     end
 
     it "carries the command that was attempted and the status the pane died with" do
@@ -423,7 +423,7 @@ RSpec.describe Lain::CLI::FleetWindows do
 
         live << usage_record
         sleep(0)
-        expect(check_argvs.size).to eq(1)
+        expect(check_argvs.uniq.size).to eq(1)
       end
     end
 
@@ -436,7 +436,7 @@ RSpec.describe Lain::CLI::FleetWindows do
       fleet << usage_record
       fleet.drain_pending
 
-      expect(check_argvs.size).to eq(1)
+      expect(check_argvs.uniq.size).to eq(1)
       expect(deaths.size).to eq(1)
     end
 
@@ -452,7 +452,7 @@ RSpec.describe Lain::CLI::FleetWindows do
       fleet << usage_record
       fleet.drain_pending
 
-      expect(check_argvs.size).to eq(1)
+      expect(check_argvs.uniq.size).to eq(1)
       expect(deaths.map(&:digest)).to eq([spawn_digest])
     end
 
@@ -507,7 +507,7 @@ RSpec.describe Lain::CLI::FleetWindows do
       fleet << usage_record
       fleet.drain_pending
 
-      expect(check_argvs.size).to eq(described_class::CAP_PER_TURN)
+      expect(check_argvs.uniq.size).to eq(described_class::CAP_PER_TURN)
     end
   end
 
@@ -1043,6 +1043,27 @@ RSpec.describe Lain::CLI::FleetWindows do
             digest: spawn_digest, status: 127, command: Lain::CLI::PaneCommand.call("watch", spawn_digest)
           )
         end
+      end
+    end
+
+    # The slack a check is owed starts when its window ACTUALLY opened. A pump
+    # that was late to open (load) performs the open and the check back to
+    # back, and the server has not yet reaped the pane.
+    it "reports the death even when the check runs right behind the open, as a late pump performs them" do
+      as_a_pane_would(program: "/nonexistent/lain") do
+        misses = Array.new(12) do
+          fleet = described_class.new(child_argv:, surface: real_surface, role_for: ->(_record) { "researcher" },
+                                      notice: notices, session: "lain", spawner:)
+          fleet << spawn_record
+          fleet << usage_record
+          fleet.drain_pending
+          deaths_seen.empty?.tap do
+            notices.clear
+            system("tmux", "-L", socket, "kill-window", "-t", "lain:=researcher-5aaa1111", out: File::NULL, err: File::NULL)
+          end
+        end
+
+        expect(misses.count(true)).to eq(0)
       end
     end
 

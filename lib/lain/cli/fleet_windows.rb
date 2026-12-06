@@ -167,13 +167,31 @@ module Lain
         # command exits non-zero -- a pane that cannot start is destroyed in
         # milliseconds, and holding it is the only thing that leaves {Check}
         # anything to read.
-        Open = Data.define(:command, :name, :session, :cwd) do
+        Open = Data.define(:command, :name, :session, :cwd, :opened) do
           def perform(pump)
             pump.surface.window(command:, name:, target_session: session, cwd:, keep_failed: true)
+            opened.stamp
+            self
           rescue TmuxSurface::TmuxUnavailable
             self
           end
         end
+
+        # When a window's open actually returned. The slack a pane is owed
+        # runs from here and not from when the open was queued: a pump that was
+        # late to start performs the open and its check back to back.
+        Opened = Struct.new(:at) do
+          def stamp = self.at = RunClock::MONOTONIC.call
+
+          # A full SETTLE while the open has not returned, so a check never waits on
+          # a window that was refused.
+          def age = at ? RunClock::MONOTONIC.call - at : SETTLE
+        end
+
+        # Longer than the server takes to reap a pane whose command cannot be
+        # found, which is milliseconds; asking inside it reads a pane that has
+        # not died yet and loses the record for good.
+        SETTLE = 0.25
 
         # One queued liveness question, and the record it may produce. Held
         # back a whole turn by {FleetWindows#release_checks} before it is
@@ -193,13 +211,26 @@ module Lain
         # which is the same as no record -- and {FleetWindows#drain_pending}
         # performs on the CALLER's stack, which at teardown is an `ensure`
         # that may already be unwinding another exception.
-        Check = Data.define(:target, :digest, :window, :command) do
+        Check = Data.define(:target, :digest, :window, :command, :opened) do
           def perform(pump)
             status = pump.surface.window_state(target:).status
+            status ||= settled_state(pump)
             pump.notice << WindowDied.new(digest:, window:, command:, status:) if status
             self
           rescue TmuxSurface::TmuxUnavailable
             self
+          end
+
+          private
+
+          # An undead pane reads alive, so a pane read inside {SETTLE} of its
+          # open is read again once that has passed.
+          def settled_state(pump)
+            wait = SETTLE - opened.age
+            return unless wait.positive?
+
+            sleep(wait)
+            pump.surface.window_state(target:).status
           end
         end
 
@@ -453,8 +484,9 @@ module Lain
         command = PaneCommand.call(*@child_argv.watch, digest).freeze
         @windows[digest] = name
         @opened += 1
-        @pump.enqueue(Pump::Open.new(command:, name:, session: @session, cwd: @cwd))
-        @unverified << Pump::Check.new(target: window_target(name), digest:, window: name, command:)
+        opened = Pump::Opened.new
+        @pump.enqueue(Pump::Open.new(command:, name:, session: @session, cwd: @cwd, opened:))
+        @unverified << Pump::Check.new(target: window_target(name), digest:, window: name, command:, opened:)
       end
 
       # The spawn record names no role, so a window opened without a role seam
