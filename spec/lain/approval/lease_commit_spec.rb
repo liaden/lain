@@ -42,7 +42,8 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
   # under the workspace arm the rule is built for. Freshness is by write record alone, so a file is fresh only
   # where an example says it was written. HOME and the XDG config dir are the example's own, and the process
   # env the child env inherits is `inherited`, empty unless an example says otherwise.
-  def chain(root, cwd: root, written: [], remembered: [], env: {}, inherited: {}, pass: [])
+  def chain(root, cwd: root, written: [], remembered: [], env: {}, inherited: {}, pass: [],
+            blocking: Lain::Sandbox::Units::NONE)
     fresh = Lain::Shell::Executable::Fresh.new(start: Time.now + 3600, written:, stat: Lain::Shell::Executable::Stat.new)
     resolver = Lain::Shell::Executable::Resolver.new(root:, fresh:)
     lent = { "PATH" => "/usr/bin", "HOME" => @home, "XDG_CONFIG_HOME" => File.join(@home, "xdg") }.merge(env)
@@ -52,7 +53,8 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
     )
     child_env = Lain::Exec::ChildEnv.new(pass:, env: inherited)
     Lain::Approval::Escalation::Rules.ladder(Lain::CLI::Wiring::BoardBuild.approving(remembered, factory,
-                                                                                     workspace: true, child_env:))
+                                                                                     workspace: true, child_env:,
+                                                                                     blocking:))
   end
 
   def call_of(command, cwd:, verdict: Lain::Shell::Verdict.new)
@@ -644,6 +646,79 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
       outcome = child_decision(lease, "git add chore.txt && git commit -m chore")
 
       expect(outcome.decision).to have_attributes(verdict: :allow, rule: "lease_commit")
+    end
+  end
+
+  describe "a lockfile change that holds a package waiting on the human or refused" do
+    let(:reader_class) do
+      Class.new do
+        attr_reader :asked
+
+        def initialize(found) = (@found = found) && (@asked = [])
+
+        def blocking(root, landing: nil)
+          @asked << root
+          landing ? [] : @found
+        end
+      end
+    end
+    let(:waiting) do
+      Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0", state: :waiting,
+                                         raw: "rexml", pin_version: "2.0.0")
+    end
+    let(:refused) { waiting.with(state: :refused) }
+    let(:lease) { cut(main) }
+
+    def pending(*found) = reader_class.new(found)
+
+    def lock_in(lease) = File.write(File.join(lease, "Gemfile.lock"), "GEM\n  specs:\n    rexml (2.0.0)\n")
+
+    it "denies a commit that adds the lockfile, naming the package, its version, its state and what unblocks it" do
+      reader = pending(waiting)
+      lock_in(lease)
+
+      decision = decided(lease, "git add Gemfile.lock && git commit -m deps", blocking: reader)
+
+      expect(decision).to have_attributes(verdict: :deny, rule: "lease_commit")
+      expect(decision.reason).to include("rexml 2.0.0 in Gemfile.lock is waiting for the human",
+                                         "it unblocks when the human approves it or it is removed from Gemfile.lock")
+      expect(reader.asked).to eq([lease])
+    end
+
+    it "denies a refused package's commit by `commit -a` over a modified lockfile, and one whose lockfile is staged" do
+      File.write(File.join(lease, "Gemfile.lock"), "GEM\n")
+      SeedRepo.git(lease, "add", "Gemfile.lock")
+      SeedRepo.git(lease, "commit", "-q", "-m", "lock")
+      lock_in(lease)
+
+      all = decided(lease, "git commit -a -m deps", blocking: pending(refused))
+      SeedRepo.git(lease, "add", "Gemfile.lock")
+      staged = decided(lease, "git commit -m deps", blocking: pending(refused))
+
+      expect([all,
+              staged]).to all(have_attributes(verdict: :deny, reason: a_string_including("was refused by the human")))
+    end
+
+    it "denies when git cannot be run to say what is staged, rather than reading nothing as nothing carried" do
+      lock_in(lease)
+      File.write(File.join(lease, "chore.txt"), "done\n")
+      allow(Open3).to receive(:capture2).and_wrap_original do |original, *args, **options|
+        args.include?("diff") ? raise(Errno::ENOENT, "git") : original.call(*args, **options)
+      end
+
+      decision = decided(lease, "git add chore.txt && git commit -m chore", blocking: pending(waiting))
+
+      expect(decision).to have_attributes(verdict: :deny, reason: a_string_including("rexml 2.0.0"))
+    end
+
+    it "approves a commit that carries no lockfile, and one when nothing blocks" do
+      lock_in(lease)
+      File.write(File.join(lease, "chore.txt"), "done\n")
+
+      other = decided(lease, "git add chore.txt && git commit -m chore", blocking: pending(waiting))
+      clear = decided(lease, "git add Gemfile.lock && git commit -m deps", blocking: pending)
+
+      expect([other, clear]).to all(have_attributes(verdict: :allow, rule: "lease_commit"))
     end
   end
 end

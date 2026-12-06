@@ -26,12 +26,12 @@ module Lain
       # WHY THAT NAMESPACE, EXACTLY. Not because git cannot check such a ref out
       # -- `git worktree add --detach <path> refs/lain/worker/x` exits 0, and
       # believing otherwise is how the protection gets dropped. The guarantee is
-      # narrower and mechanical: {Worktree#add} passes only a full SHA read from
+      # narrower and mechanical: {Worktree::Registry#add} passes only a full SHA read from
       # its working branch, never a NAME, and the DWIM that invents a checkout
       # from a name consults `refs/heads/` and remote branches alone. Outside
       # `refs/heads/` these refs are unreachable by any add the backend makes
       # and invisible to `git branch`. The corollary is the thing to guard: a
-      # NAME reaching {Worktree#add} would reintroduce the bleed -- refuse
+      # NAME reaching {Worktree::Registry#add} would reintroduce the bleed -- refuse
       # that, not this namespace.
       #
       # THE REF WITHOUT THE MERGE. {#anchor} is that first half alone, for a
@@ -346,6 +346,52 @@ module Lain
           def outcome(kind, key, **) = Outcome.new(kind:, worker_key: key, **)
         end
 
+        # Whether the packages a worker's lockfile change brings in may leave its checkout: asked of whoever judged
+        # them, over what the landing carries beyond the base it lands on. Its own object because reading a commit's
+        # lockfiles is a different job from merging it.
+        class Blocked
+          REFUSAL = "its lockfile change holds packages that block it: %<blocks>s"
+
+          # @param parent [Checkout] the checkout the work is landed in, which holds the commit once it is anchored
+          # @param reader [#call] answers the reader of blocking packages, asked at each landing since the chat that
+          #   holds it is built after the handback
+          # @param onto [String] the revision the work lands on, which its base is found against
+          def initialize(parent:, reader:, onto:)
+            @parent = parent
+            @reader = reader
+            @onto = onto
+          end
+
+          # @param lease [#origin] the worker's, whose root the packages were judged under
+          # @param sha [String] the commit the work is anchored at
+          # @return [String, nil] what blocks the landing, nil when nothing does
+          def call(lease, sha)
+            root = lease.origin.path if lease.respond_to?(:origin)
+            reader = @reader.call
+            return if reader.blocking(root).empty?
+
+            held = reader.blocking(root, landing: landing(sha))
+            format(REFUSAL, blocks: held.join("; ")) unless held.empty?
+          end
+
+          private
+
+          def landing(sha)
+            base = @parent.run("merge-base", @onto, sha)
+            Sandbox::Packages::Changes.landing(base: texts(Shell::Out.ok?(base) ? base.stdout.strip : nil),
+                                               work: texts(sha))
+          end
+
+          def texts(rev)
+            Sandbox::Packages::Lockfile::ECOSYSTEMS.keys.to_h { |file| [file, rev && blob(rev, file)] }
+          end
+
+          def blob(rev, file)
+            read = @parent.run("cat-file", "blob", "#{rev}:#{file}")
+            read.stdout.dup.force_encoding(Encoding::UTF_8).scrub if Shell::Out.ok?(read)
+          end
+        end
+
         # @param repo_root [String] the parent checkout the work comes back to --
         #   the same repository {Worktree} branches its worktrees from
         # @param journal [#<<] where the {Telemetry::Handback} record lands
@@ -359,14 +405,21 @@ module Lain
         #   factory exactly as {Worktree} takes one, defaulting to {Shell::Out}
         #   for the reason {Worktree#initialize} gives: this object spawns git a
         #   dozen times per handback
+        # @param blocking [#call] answers a reader of the packages that block a landing, as
+        #   {Sandbox::Units#blocking}; none blocks by default
+        # @param onto [String, nil] the revision the work lands on, which the lockfile change it carries is taken
+        #   against; the working branch, or the parent's HEAD with none
         def initialize(base:, repo_root: Dir.pwd, journal: Channel::Null.instance, strategy: MergeStrategy::DEFAULT,
-                       shell_out_factory: Shell::Out.public_method(:new))
+                       shell_out_factory: Shell::Out.public_method(:new), blocking: -> { Sandbox::Units::NONE },
+                       onto: nil)
           root = File.expand_path(repo_root)
           identity = GitIdentity.lazy(root, shell_out_factory:)
           @parent = WalkedCheckout.landing(root, identity:, shell_out_factory:)
           @journal = journal
           @strategy = strategy
           @merge = Merge.new(parent: @parent, strategy:, base:)
+          @blocked = Blocked.new(parent: @parent, reader: blocking,
+                                 onto: onto || (base.name.empty? ? "HEAD" : "refs/heads/#{base.name}"))
           @shell_out_factory = shell_out_factory
         end
 
@@ -383,7 +436,7 @@ module Lain
         # @return [Outcome] always -- nothing raises past here
         def call(lease, worker_id:, synced: {})
           named = Naming.new(worker_id)
-          journaled(preserve(checkout(lease), named.key, named.ref), synced)
+          journaled(preserve(lease, named.key, named.ref), synced)
         rescue StandardError => e
           journaled(broke(Naming.new(worker_id).key, nil, e), synced)
         end
@@ -427,6 +480,15 @@ module Lain
         rescue Exception => e # rubocop:disable Lint/RescueException
           journaled(broke(Naming.new(worker_id).key, nil, e))
         end
+
+        # Why work anchored at `sha` may not land: the packages its lockfile change holds that wait on the human, were
+        # refused, or are not approved. Asked while the work is anchored and before it is merged or queued.
+        #
+        # @param lease [#origin] the worker's
+        # @param sha [String] what {#anchor} wrote to the ref
+        # @return [String, nil] naming each package, its version, its state and what unblocks it; nil when none does
+        # @raise [StandardError] when it cannot be asked, which the caller reads as a refusal
+        def refusal(lease, sha) = @blocked.call(lease, sha)
 
         # Conclude a merge a `:conflicted` outcome left in progress, once its
         # paths have been resolved. Stages exactly the paths git still reports
@@ -502,9 +564,12 @@ module Lain
         # whether the write happened -- so a raise from the merge reported the
         # work as lost while it sat safely on disk. This level watched the
         # write, so this is the level that can say where the work is.
-        def preserve(worktree, key, ref)
-          pinned = pin(worktree, key, ref)
-          pinned.ref.nil? ? pinned : @merge.call(ref, key)
+        def preserve(lease, key, ref)
+          pinned = pin(checkout(lease), key, ref)
+          return pinned if pinned.ref.nil?
+
+          blocked = @blocked.call(lease, pinned.sha)
+          blocked ? outcome(:declined, key, ref:, detail: blocked) : @merge.call(ref, key)
         rescue StandardError => e
           broke(key, pinned&.ref, e)
         end

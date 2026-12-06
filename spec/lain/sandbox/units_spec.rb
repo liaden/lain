@@ -131,7 +131,7 @@ RSpec.describe Lain::Sandbox::Units do
   end
 
   it "hands the unit's stop what is unwinding past the block" do
-    leased = instance_double(Lain::Sandbox::Unit, id: "u9", start: nil, stop: nil)
+    leased = instance_double(Lain::Sandbox::Unit, id: "u9", root: "/srv/lease-1", parts: [], start: nil, stop: nil)
     allow(chat).to receive(:for_lease).and_return(leased)
 
     expect { hold { raise ArgumentError, "boom" } }.to raise_error(ArgumentError)
@@ -170,6 +170,55 @@ RSpec.describe Lain::Sandbox::Units do
       bare = Lain::WorkerEnv.new(cwd: "/a", env: {})
 
       expect(described_class.carry(from: bare, onto:)).to be(onto)
+    end
+  end
+
+  describe "#blocking" do
+    let(:found) do
+      [Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0", state: :waiting,
+                                          raw: "rexml", pin_version: "2.0.0")]
+    end
+    let(:landing) { Lain::Sandbox::Packages::Changes::Landing.new(pins: [], unread: []) }
+    let(:packages) do
+      blocks = found
+      Class.new(Lain::Sandbox::Packages) do
+        define_method(:initialize) { nil }
+        define_method(:start) { nil }
+        define_method(:stop) { nil }
+        define_method(:blocking) { |landing: nil| landing ? [] : blocks }
+      end.new
+    end
+
+    before { allow(Lain::Sandbox::Parts).to receive(:standard).and_return([packages]) }
+
+    it "answers what the packages of the unit that owns a lease's root hold, while the lease runs" do
+      chat.start
+
+      expect(hold { units.blocking("/srv/lease-1") }).to eq(found)
+    end
+
+    it "keeps answering it once the lease's unit has stopped, since the landing comes after the run" do
+      chat.start
+      hold { nil }
+
+      expect([units.blocking("/srv/lease-1"), units.blocking("/srv/lease-1", landing:)]).to eq([found, []])
+    end
+
+    it "forgets what an earlier lease at the same root held when the next one's unit has no packages" do
+      allow(Lain::Sandbox::Parts).to receive(:standard).and_return([packages], [packages], [])
+      chat.start
+      hold { nil }
+      hold { nil }
+
+      expect(units.blocking("/srv/lease-1")).to eq([])
+    end
+
+    it "answers nothing for a root no lease owns, and NONE answers nothing for any" do
+      chat.start
+      hold { nil }
+
+      expect([units.blocking("/srv/other"), units.blocking(nil), described_class::NONE.blocking("/srv/lease-1")])
+        .to eq([[], [], []])
     end
   end
 

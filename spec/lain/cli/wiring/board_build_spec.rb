@@ -1510,6 +1510,38 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
+    # The reader reaches the rule through the board's own construction, and a leased worker's chain
+    # is composed again by the same lambda, so one reader answers both.
+    it "hands the lease commit rule the reader of the packages that block a commit" do
+      in_tree do |root, home|
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", root)
+        SeedRepo.git(root, "branch", "-M", "main")
+        lease = Lain::CLI::IsolationBackend.resolve("worktree", root:).acquire("board")
+        path = lease.origin.path
+        File.write(File.join(path, "Gemfile.lock"), "GEM\n")
+        lent = { "PATH" => "/usr/bin", "HOME" => home.tap { FileUtils.mkdir_p(_1) } }
+        block = Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0",
+                                                   state: :waiting, raw: "rexml", pin_version: "2.0.0")
+        reader = Object.new.tap { |one| one.define_singleton_method(:blocking) { |_root, **| [block] } }
+        call = Lain::Approval::Rule::Call.for(tool: Lain::Tools::Bash.new(verdict: Lain::Shell::Verdict.new),
+                                              input: { "command" => "git add Gemfile.lock && git commit -m x",
+                                                       "cwd" => path })
+        board = board_over(path, home, arms: Lain::CLI::Arms.from(confine: "workspace"), blocking: reader,
+                                       masks: Lain::Approval::Judgement::Masking.new(Object.new),
+                                       child_env: Lain::Exec::ChildEnv.new(pass: [], env: lent),
+                                       resolver: Lain::Shell::Executable::Resolver.new(
+                                         root: path, fresh: Lain::Shell::Executable::Resolver::NeverFresh
+                                       ),
+                                       worker_env: Lain::WorkerEnv.new(cwd: path, env: lent))
+
+        decision = board.ladder.to_a[1].instance_variable_get(:@rules).find { _1.name == "lease_commit" }.decide(call)
+
+        expect(decision).to have_attributes(verdict: :deny, reason: a_string_including("rexml 2.0.0"))
+      ensure
+        lease&.release(discard: true)
+      end
+    end
+
     it "approves a reader of a file in the XDG epic home, a read root of the session" do
       in_tree do |root, home|
         board = board_over(root, home)

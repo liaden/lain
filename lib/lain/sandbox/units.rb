@@ -24,6 +24,9 @@ module Lain
 
         # @return [Object] the block's value, at once
         def writing(_env) = yield
+
+        # @return [Array] nothing, since no lease has a unit to hold a package
+        def blocking(_root, **) = []
       end
 
       NONE = None.new.freeze
@@ -41,6 +44,7 @@ module Lain
       def initialize(chat:)
         @chat = chat
         @live = {}
+        @packages = {}
         @monitor = Monitor.new
       end
 
@@ -53,7 +57,7 @@ module Lain
         return yield(worker_env) if lease.origin.path.nil?
 
         unit = @chat.call.for_lease(lease)
-        lit(unit, shield, worker_env.with(env: worker_env.env.merge(KEY => unit.id)), &block)
+        lit(unit, lease, shield, worker_env.with(env: worker_env.env.merge(KEY => unit.id)), &block)
       end
 
       # Runs a write of a lease's checkout once no call holds the checkout's overlay, and holds the next call out
@@ -67,6 +71,17 @@ module Lain
         unit ? unit.writing(&block) : yield
       end
 
+      # What a lease's checkout holds that a commit or a landing of it must wait on. A lease's unit is gone by the time
+      # its work is landed, so the packages it held are kept, as they stood.
+      #
+      # @param root [String, nil] a lease's root, as the lease names it or as its checkout lands
+      # @param landing [Packages::Changes::Landing, nil] as {Packages#blocking}
+      # @return [Array<Packages::Block>]
+      def blocking(root, landing: nil)
+        held = @monitor.synchronize { @packages[root] }
+        held ? held.blocking(landing:) : []
+      end
+
       # @param env [Hash] a call's
       # @return [Unit] the one it names, or the chat's when it names none
       # @raise [Error] when it names a unit that is gone, since the chat's checkout is not that call's to read
@@ -78,11 +93,21 @@ module Lain
 
       private
 
-      def lit(unit, shield, worker_env)
+      # Kept past the unit's stop, since the landing of what it ran comes after. A lease whose unit has no Packages
+      # (the ladder boundary judges none) blocks nothing, so a root it reuses must not keep the last unit's blocks.
+      def track(unit, lease)
+        @monitor.synchronize do
+          @live[unit.id] = unit
+          packages = unit.parts.grep(Packages).first
+          [unit.root, lease.origin.path].each { packages ? @packages[_1] = packages : @packages.delete(_1) }
+        end
+      end
+
+      def lit(unit, lease, shield, worker_env)
         crash = nil
         shield.call do
           unit.start
-          @monitor.synchronize { @live[unit.id] = unit }
+          track(unit, lease)
         end
         yield worker_env
       rescue Exception => e # rubocop:disable Lint/RescueException

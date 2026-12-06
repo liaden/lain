@@ -171,8 +171,9 @@ module Lain
 
       attr_reader :ask_human, :askers, :supervisor, :conductor, :command_surface, :project, :arms
 
-      # {ToolsetBuild}'s discoveries, not this object's state.
-      delegate :role_spawn, to: :toolset_build
+      # {ToolsetBuild}'s discoveries, not this object's state. `blocking` is asked at each landing, since the build that
+      # holds the leases' units is made after the handback.
+      delegate :role_spawn, :blocking, to: :toolset_build
 
       # The arrival queue the Repl's replier parks on, and the routing table an
       # answer names its set through.
@@ -847,9 +848,9 @@ module Lain
         strategy = Isolation::MergeStrategy.from(settings)
         sync = Isolation::SelfSync.new(base:, strategy:, retries: settings.rebase_retries)
         checks = Isolation::Checked.configured(base:, layout: Config.test_layout(root:, paths: @paths), settings:)
-        Handback.new(handoff: Isolation::MergeCoordinator::Handoff.over(repo_root: fleet_isolation.repo_root,
-                                                                        branch: base.name, journal: durable_journal),
-                     sync: Isolation::Checked.new(checks:, sync:))
+        handoff = Isolation::MergeCoordinator::Handoff.over(repo_root: fleet_isolation.repo_root, branch: base.name,
+                                                            journal: durable_journal, blocking: -> { blocking })
+        Handback.new(handoff:, sync: Isolation::Checked.new(checks:, sync:))
       end
 
       def isolation_settings = config.isolation

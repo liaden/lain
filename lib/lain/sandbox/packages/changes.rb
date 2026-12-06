@@ -38,6 +38,19 @@ module Lain
         #   @return [Array<Change>] what the lockfiles pin that the approved set does not hold
         Reading = Data.define(:changes)
 
+        # @!attribute [r] pins
+        #   @return [Array<Array(String, String, String)>] file, name and version of each pin the work holds that the
+        #     base does not
+        # @!attribute [r] unread
+        #   @return [Array<String>] each lockfile the work holds that cannot be read, and that differs from its base
+        Landing = Data.define(:pins, :unread) do
+          # @param block [Packages::Block]
+          # @return [Boolean] whether the landing carries what the block stands for
+          def holds?(block)
+            block.pin_version ? pins.include?([block.file, block.raw, block.pin_version]) : unread.include?(block.file)
+          end
+        end
+
         # @param root [String] a project root
         # @param checkout [#run] the repository HEAD is read from, when there is no approved set
         # @param approved [Approved, nil] what may be held; none means HEAD's pins now
@@ -45,6 +58,17 @@ module Lain
         # @raise [Failed] when git failed or timed out and HEAD was needed
         def self.under(root, checkout: Isolation::WalkedCheckout.of(root), approved: nil)
           read(root, approved: approved || Approved.new.tap { _1.start(head(root, checkout:)) }).changes
+        end
+
+        # What a landing carries over the commit it lands on, as that commit holds it and not as the chat's HEAD did
+        # when the part started, since a chat's own commits move HEAD.
+        #
+        # @param base [Hash{String => String, nil}] each lockfile's text at the landing's base
+        # @param work [Hash{String => String, nil}] each lockfile's text at the commit landed
+        # @return [Landing]
+        def self.landing(base:, work:)
+          found = Lockfile::ECOSYSTEMS.each_key.map { |file| carried(file, base[file], work[file]) }
+          Landing.new(pins: found.flat_map(&:first), unread: found.flat_map(&:last))
         end
 
         # Reads no git: HEAD is the part's start, and {Approved} holds it.
@@ -84,6 +108,17 @@ module Lain
           raise Failed, "git exited #{done.exitstatus.inspect}"
         rescue Shell::Out::Timeout
           raise Failed, "git timed out"
+        end
+
+        # @return [Array(Array, Array)] the pins the work adds to the base's, or the file itself when it is unreadable
+        def self.carried(file, before, now)
+          known = readable(file, before)
+          added = Lockfile.parse(file, now).flat_map do |name, pins|
+            pins.reject { |pin| known.fetch(name, []).any? { _1.to_h == pin.to_h } }.map { [file, name, _1.version] }
+          end
+          [added, []]
+        rescue Lockfile::Unreadable
+          [[], (before == now ? [] : [file])]
         end
 
         # @return [Array<Change>]
@@ -232,9 +267,9 @@ module Lain
         rescue SystemCallError
           "unreachable"
         end
-        private_class_method :head?, :on_disk, :parsed, :compared, :unread, :digest, :stat_of, :held, :readable, :added,
-                             :change, :shown, :own_crates, :listed, :directories, :manifest, :package_name,
-                             :previous, :current
+        private_class_method :carried, :head?, :on_disk, :parsed, :compared, :unread, :digest, :stat_of, :held,
+                             :readable, :added, :change, :shown, :own_crates, :listed, :directories, :manifest,
+                             :package_name, :previous, :current
       end
     end
   end

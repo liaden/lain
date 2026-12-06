@@ -1131,4 +1131,52 @@ RSpec.describe Lain::Isolation::WorkerHandoff, :seam do
       expect(queued.moved?).to be(false)
     end
   end
+
+  describe ".over, a landing whose lockfile change holds a package that waits on the human or was refused" do
+    let(:lock) { "GEM\n  remote: https://rubygems.org/\n  specs:\n    rexml (2.0.0)\n" }
+    let(:block) do
+      Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0", state: :refused,
+                                         raw: "rexml", pin_version: "2.0.0")
+    end
+    let(:reader) do
+      found = [block]
+      Object.new.tap do |one|
+        one.define_singleton_method(:blocking) do |_root, landing: nil|
+          found.select { |held| landing.nil? || landing.holds?(held) }
+        end
+      end
+    end
+    let(:checked_out) { Lain::Isolation::WorkingBranch.checked_out(repo_root: @repo_root) }
+    let(:guarded) { described_class.over(repo_root: @repo_root, base: checked_out, blocking: -> { reader }) }
+
+    def locked_lease(body)
+      backend.acquire("worker-1").tap do |lease|
+        File.write(File.join(lease.worker_env.cwd, "Gemfile.lock"), body)
+        commit_all(lease.worker_env.cwd, "lock")
+      end
+    end
+
+    it "is refused with the package, its version, its state and what unblocks it, the parent untouched" do
+      before = run_git(@repo_root, "rev-parse", "HEAD")
+
+      report = guarded.reclaim(locked_lease(lock), worker_id: "worker-1")
+
+      expect(report.kind).to eq(:declined)
+      expect(report.detail).to include("rexml 2.0.0 in Gemfile.lock was refused by the human",
+                                       "it unblocks when it is removed from Gemfile.lock")
+      expect(run_git(@repo_root, "rev-parse", "HEAD")).to eq(before)
+    end
+
+    it "lands when nothing blocks" do
+      none = described_class.over(repo_root: @repo_root, base: checked_out)
+
+      expect(none.reclaim(locked_lease(lock), worker_id: "worker-1").kind).to eq(:merged)
+    end
+
+    it "lands when the lockfile it carries holds another package than the one that blocks" do
+      report = guarded.reclaim(locked_lease(lock.sub("rexml (2.0.0)", "rack (3.0.8)")), worker_id: "worker-1")
+
+      expect(report.kind).to eq(:merged)
+    end
+  end
 end

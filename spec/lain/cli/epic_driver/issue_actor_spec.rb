@@ -1925,6 +1925,38 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       end
     end
   end
+
+  describe "the lanes' handoff, over a lockfile change that holds a blocked package" do
+    let(:reader) do
+      found = [Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0",
+                                                  state: :waiting, raw: "rexml", pin_version: "2.0.0")]
+      Object.new.tap do |one|
+        one.define_singleton_method(:blocking) do |_root, landing: nil|
+          found.select { |held| landing.nil? || landing.holds?(held) }
+        end
+      end
+    end
+
+    def landing_of(lanes, body)
+      checkout = repo
+      branch = git(checkout, "branch", "--show-current")
+      over = lanes.over(Lain::WorkerEnv.new(cwd: checkout, env: {}), branch)
+      lease = over.fetch(:isolation).acquire("child-1")
+      File.write(File.join(lease.worker_env.cwd, "Gemfile.lock"), body)
+      git(lease.worker_env.cwd, "add", "-A")
+      git(lease.worker_env.cwd, "commit", "-q", "-m", "lock")
+      over.fetch(:handoff).reclaim(lease, worker_id: "child-1")
+    end
+
+    it "refuses the landing the reader names, and lands one it does not" do
+      guarded = described_class::Lanes.new(root: File.join(@root, "children"), role_spawn: build.role_spawn,
+                                           blocking: -> { reader })
+      blocked = landing_of(guarded, "GEM\n  remote: https://rubygems.org/\n  specs:\n    rexml (2.0.0)\n")
+      other = landing_of(guarded, "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.8)\n")
+
+      expect([blocked.kind, other.kind]).to eq(%i[declined merged])
+    end
+  end
 end
 
 # The reader alone, over records journaled and parsed back as a session file holds them: which spawn and

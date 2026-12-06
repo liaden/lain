@@ -7433,6 +7433,23 @@ RSpec.describe Lain::CLI::Wiring, "the handback a worker's work comes home on", 
     expect(handback_of_chat.handoff).not_to equal(Lain::Isolation::WorkerHandoff::Null)
   end
 
+  it "asks the toolset build's units whether a landing is blocked" do
+    block = Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0", state: :waiting,
+                                               raw: "rexml", pin_version: "2.0.0")
+    reader = Object.new
+    reader.define_singleton_method(:blocking) { |_root, **| [block] }
+    wiring = wiring_over(options: { grace: 5, isolation: "worktree" }, chronicle: Lain::CLI::Chronicle::Null.new,
+                         status_feed: instance_double(Lain::StatusFeed),
+                         project: Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag))
+    wiring.instance_variable_set(:@toolset_build, instance_double(Lain::CLI::Wiring::ToolsetBuild, blocking: reader))
+    handback = wiring.send(:handback).handoff.instance_variable_get(:@handback)
+    lease = wiring.send(:fleet_isolation).acquire("dev-1")
+
+    expect(handback.refusal(lease, "0" * 40)).to include("rexml 2.0.0 in Gemfile.lock is waiting for the human")
+  ensure
+    lease&.release
+  end
+
   # THE DIVERGENCE. `--isolation worktree` launched from a SUBDIRECTORY of the
   # repository, under GIT_CEILING_DIRECTORIES pointed at the repository root
   # itself: git's own discovery walk stops BEFORE reaching that root when it

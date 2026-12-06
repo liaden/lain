@@ -524,4 +524,33 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
       end
     end
   end
+
+  describe ".landing" do
+    def landing(base, work)
+      described_class.landing(base: { "Gemfile.lock" => base }, work: { "Gemfile.lock" => work })
+    end
+
+    it "names the pins the work holds that its base does not, by file, name and version" do
+      found = landing(lock("rack (3.0.8)"), lock("rack (3.1.0)", "rexml (3.2.6)"))
+
+      expect(found.pins).to contain_exactly(["Gemfile.lock", "rack", "3.1.0"], ["Gemfile.lock", "rexml", "3.2.6"])
+    end
+
+    it "holds nothing for a pin the base already holds, and for a lockfile the work dropped" do
+      expect(landing(lock("rack (3.0.8)", "racc (1.7.3)"), lock("rack (3.0.8)")).pins).to eq([])
+      expect(described_class.landing(base: { "Gemfile.lock" => lock("rack (3.0.8)") }, work: {}).pins).to eq([])
+    end
+
+    it "names every pin of a lockfile the base has none of" do
+      found = described_class.landing(base: {}, work: { "Gemfile.lock" => lock("rack (3.0.8)") })
+
+      expect(found.pins).to eq([["Gemfile.lock", "rack", "3.0.8"]])
+    end
+
+    it "names a lockfile it cannot read, when it differs from the base, as unread" do
+      found = described_class.landing(base: { "Cargo.lock" => "" }, work: { "Cargo.lock" => "[[package" })
+
+      expect([found.pins, found.unread]).to eq([[], ["Cargo.lock"]])
+    end
+  end
 end

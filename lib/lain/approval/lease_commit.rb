@@ -26,6 +26,10 @@ module Lain
     # dangerous ones would be only as good as its author. Git is asked what it
     # reads rather than its files matched as text. A leased worker rooted at
     # its own clone commits by this rule too.
+    #
+    # A commit that carries a lockfile whose change holds a package still
+    # waiting on the human, refused or not approved is denied rather than left
+    # to abstain, since another rule must not approve what this one names.
     class LeaseCommit < Rule
       TOOL = "bash"
       GIT = "git"
@@ -52,6 +56,10 @@ module Lain
       INDEX_ASKS = %w[-c core.fsmonitor=false ls-files --stage -z].freeze
       GITLINK = "160000 "
       ORIGIN = "file:"
+      STAGED = %w[-c core.fsmonitor=false diff --cached --name-only -z].freeze
+      SWEPT = %w[-c core.fsmonitor=false diff --name-only -z].freeze
+      SWEEPING = %w[-a --all].freeze
+      BLOCKED = "a commit carrying %<files>s holds packages that block it: %<blocks>s"
       APPROVED = "a commit inside the clone lease lain cut for this chat, running only hooks this lineage " \
                  "did not write"
 
@@ -60,19 +68,27 @@ module Lain
       #   git runs, its environment what the call is lent and its run file how a file git reads is classed
       # @param child_env [Lain::Exec::ChildEnv] what a bash child inherits, and so what lain's own git asks run with
       # @param leases [#enclosing, #tampered] which clone lain cut a directory lies in, and what was planted there
-      def initialize(sensitivity:, child_env: Exec::ChildEnv::DEFAULT, leases: Isolation::Clone::Guard)
+      # @param blocking [#blocking] what the packages of a lease's root hold that a commit of its lockfile waits on, as
+      #   {Sandbox::Units#blocking}; nothing by default
+      def initialize(sensitivity:, child_env: Exec::ChildEnv::DEFAULT, leases: Isolation::Clone::Guard,
+                     blocking: Sandbox::Units::NONE)
         super()
         @sensitivity = sensitivity
         @child_env = child_env
         @leases = leases
+        @blocking = blocking
         freeze
       end
 
       # @param call [Rule::Call]
-      # @return [Rule::Decision, nil] an allow, or nil for every other call
+      # @return [Rule::Decision, nil] an allow, a deny for a commit that carries a blocked lockfile change, or nil
+      #   for every other call
       def decide(call)
         commit = commit_of(call)
-        commit && failed_check(*commit).nil? ? allow(call, because: APPROVED) : nil
+        return unless commit && failed_check(*commit).nil?
+
+        blocked = blocked_by(*commit)
+        blocked ? deny(call, because: blocked) : allow(call, because: APPROVED)
       end
 
       # @param call [Rule::Call] a call this rule abstained on
@@ -105,6 +121,36 @@ module Lain
         return "own_lease" unless clone
 
         added_inside?(term, clone, landing) ? untouched_failure(clone, landing, cwd, term) : "added_inside"
+      end
+
+      # Asked only once every other check held, so the git it runs here is the one the commit would run.
+      def blocked_by(term, cwd)
+        clone, landing = own_lease(cwd)
+        held = @blocking.blocking(clone)
+        held = held.select { carries?(term, clone, landing, cwd, _1.file) } unless held.empty?
+        format(BLOCKED, files: held.map(&:file).uniq.join(", "), blocks: held.join("; ")) unless held.empty?
+      end
+
+      # A lockfile is carried when an add names it, when it is already staged, or when `-a` sweeps up a change to it.
+      def carries?(term, clone, landing, cwd, file)
+        adds = term.stages[...-1].flat_map { |stage| stage.argv.drop(2) }
+        adds.any? { |path| File.expand_path(path, landing) == File.join(clone, file) } ||
+          changing(term, clone, cwd).include?(file)
+      end
+
+      def changing(term, clone, cwd)
+        git = @sensitivity.executables(term, cwd).last
+        asks = SWEEPING.intersect?(term.stages.last.argv.drop(2)) ? [STAGED, SWEPT] : [STAGED]
+        asks.flat_map { listed(_1, git, clone) }
+      end
+
+      # A git that cannot say what is staged is read as saying it is the lockfile, so nothing slips through.
+      def listed(asks, git, clone)
+        out, status = Open3.capture2(asking(git_env), git.resolved, *asks, chdir: clone, unsetenv_others: true,
+                                                                           err: File::NULL)
+        status.success? ? out.split("\0") : Sandbox::Packages::Lockfile::ECOSYSTEMS.keys
+      rescue SystemCallError
+        Sandbox::Packages::Lockfile::ECOSYSTEMS.keys
       end
 
       # Every bash call reaches this rule, and a commit names both words, so the rest pay nothing more.

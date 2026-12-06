@@ -501,6 +501,17 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       expect(factory.supervisor).not_to be_running
     end
 
+    it "hands the children's lanes the toolset build's units to ask whether a landing is blocked" do
+      units = Object.new
+      build = toolset_build
+      allow(build).to receive(:blocking).and_return(units)
+      allow(self).to receive(:toolset_build).and_return(build)
+
+      lanes = factory_over(mount).send(:child_lanes)
+
+      expect(lanes.instance_variable_get(:@blocking).call).to be(units)
+    end
+
     it "builds a fresh supervisor per run" do
       expect(factory_over(mount).supervisor).not_to equal(factory_over(mount).supervisor)
     end

@@ -11,9 +11,37 @@ module Lain
     #
     # The install, and any install script, has already run inside the sandbox when this is told of it, so a package
     # that parks stays installed: the model is told not to rely on it until the human answers, and is reminded by each
-    # call's result while the question stands. Nothing here stops the change reaching a commit.
+    # call's result while the question stands. Nothing here stops the install itself; {#blocking} is what a commit or a
+    # landing that carries the lockfile asks, so the change cannot leave the checkout while a package still stands.
     class Packages
       include Part
+
+      Block = Data.define(:file, :name, :version, :state, :raw, :pin_version)
+
+      # One package that stands between a lockfile change and a commit or a landing, in words a refusal can carry.
+      #
+      # @!attribute [r] state
+      #   @return [Symbol] `:judging`, `:waiting` on the human, `:refused` by them, or `:other` for one left unapproved
+      # @!attribute [r] raw
+      #   @return [String] the name as the lockfile gives it, which a landing's pins are named by
+      # @!attribute [r] pin_version
+      #   @return [String, nil] the version the lockfile pins; none for an unreadable lockfile, which stands for the
+      #     whole file
+      class Block
+        UNBLOCKS = "it unblocks when the human approves it or it is removed from %<file>s"
+        WORDS = {
+          judging: ["is being judged", "it unblocks when it is approved or it is removed from %<file>s"],
+          waiting: ["is waiting for the human", UNBLOCKS],
+          refused: ["was refused by the human", "it unblocks when it is removed from %<file>s"],
+          other: ["is not approved", UNBLOCKS]
+        }.freeze
+
+        # @return [String] the package, its version, its state and what unblocks it
+        def to_s
+          state_words, unblock = WORDS.fetch(state)
+          "#{name} #{version} in #{file} #{state_words}; #{format(unblock, file:)}"
+        end
+      end
 
       KIND = "dependency"
       MAX_READ = 40
@@ -99,6 +127,18 @@ module Lain
 
       # @return [void]
       def stop = retry_writes
+
+      # What stands between this checkout's lockfile change and a commit or a landing: each package that is being
+      # judged, waits on the human, was refused or was left unapproved. It is read from what this part has settled, in
+      # memory, so a package stays here when the approvals file could not be written.
+      #
+      # @param landing [Changes::Landing, nil] the pins a landing carries over its base; none asks about the checkout's
+      #   own lockfile as it stands
+      # @return [Array<Block>]
+      def blocking(landing: nil)
+        held = @lock.synchronize { @standing.blocking }
+        landing ? held.select { landing.holds?(_1) } : held
+      end
 
       private
 

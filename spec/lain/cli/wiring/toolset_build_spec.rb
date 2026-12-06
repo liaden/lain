@@ -2038,6 +2038,13 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           .to eq([false, true, false])
       end
 
+      it "hands the board the sandbox units, whose packages a lease's commit and landing are asked of" do
+        build, = opened_boundary
+
+        expect(build.board_inputs.fetch(:blocking)).to be_a(Lain::Sandbox::Units)
+        build.stop_boundary
+      end
+
       describe "a call that reads a masked file, at approval ask", :seam do
         let(:project) { Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag) }
         let(:tools) { Lain::Toolset.new([Lain::Tools::Bash.new(exec: Lain::Exec::Local.new)]) }

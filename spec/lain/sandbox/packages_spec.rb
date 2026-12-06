@@ -839,4 +839,96 @@ RSpec.describe Lain::Sandbox::Packages do
 
     expect(parked.sole.requester).to eq("dev")
   end
+
+  describe "#blocking" do
+    let(:judge) { PackagesSpecSupport::RecordingJudge.new(:defer) }
+    let(:landing) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rexml", "2.0.0"]], unread: []) }
+    let(:elsewhere) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rack", "3.0.8"]], unread: []) }
+
+    before { versions("rexml", downloads: 40, first: now - (900 * 86_400), latest: now - (30 * 86_400)) }
+
+    it "is empty before any call has judged anything" do
+      expect(part.blocking).to eq([])
+    end
+
+    context "with a judge that approves" do
+      let(:judge) { PackagesSpecSupport::RecordingJudge.new(:approve) }
+
+      it "is empty for a package the judge approved" do
+        after_call
+
+        expect([judged.sole.fetch("verdict"), part.blocking]).to eq(["approved", []])
+      end
+    end
+
+    it "names a package waiting on the human, with its version, its state and what unblocks it" do
+      after_call
+
+      expect(part.blocking.map(&:to_s)).to eq(
+        ["rexml 2.0.0 in Gemfile.lock is waiting for the human; it unblocks when the human approves it " \
+         "or it is removed from Gemfile.lock"]
+      )
+    end
+
+    it "names a package the human refused, which only removing it unblocks" do
+      after_call
+      parked.sole.deny(surface: "tty", authority: :human)
+
+      expect(part.blocking.map(&:to_s)).to eq(
+        ["rexml 2.0.0 in Gemfile.lock was refused by the human; it unblocks when it is removed from Gemfile.lock"]
+      )
+    end
+
+    it "names a package no human could be asked about, as not approved" do
+      after_call
+      parked.sole.approve(surface: "judge", authority: :automatic)
+
+      expect(part.blocking.sole.to_s).to start_with("rexml 2.0.0 in Gemfile.lock is not approved")
+    end
+
+    it "stops naming a package once the human approves it, and once it is removed from the lockfile" do
+      after_call
+      parked.sole.approve(surface: "tty", authority: :human)
+
+      expect(part.blocking).to eq([])
+
+      install(lock("rack (3.0.8)", "rexml (2.0.0)", "rake (1.0.0)"))
+      versions("rake", downloads: 40, first: now - (900 * 86_400), latest: now - (30 * 86_400))
+      after_call
+      expect(part.blocking.map(&:name)).to eq(["rake"])
+
+      install(lock("rack (3.0.8)", "rexml (2.0.0)"))
+      after_call
+      expect(part.blocking).to eq([])
+    end
+
+    it "names a package parked at one version by the version the lockfile holds now, and a landing of that one" do
+      after_call
+      install(lock("rack (3.0.8)", "rexml (2.1.0)"))
+      versions("rexml", downloads: 40, first: now - (900 * 86_400), latest: now - (30 * 86_400), number: "2.1.0")
+      after_call
+      carries = ->(version) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rexml", version]], unread: []) }
+
+      expect(part.blocking.map(&:version)).to eq(["2.1.0"])
+      expect([part.blocking(landing: carries.call("2.1.0")).size, part.blocking(landing: carries.call("2.0.0"))])
+        .to eq([1, []])
+    end
+
+    it "still names a refusal when the approvals file cannot be written, since the commit is in the same chat" do
+      part
+      FileUtils.chmod(0o500, root_state)
+      after_call
+      parked.sole.deny(surface: "tty", authority: :human)
+
+      expect(part.blocking.map(&:name)).to eq(["rexml"])
+    ensure
+      FileUtils.chmod(0o700, root_state)
+    end
+
+    it "names only what a landing carries over its base, not what the chat's own lockfile holds" do
+      after_call
+
+      expect([part.blocking(landing:).map(&:name), part.blocking(landing: elsewhere)]).to eq([["rexml"], []])
+    end
+  end
 end

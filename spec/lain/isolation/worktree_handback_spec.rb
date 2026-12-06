@@ -1529,6 +1529,60 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
     end
   end
 
+  describe "a landing whose lockfile change holds a package that waits on the human or was refused" do
+    let(:lock) { "GEM\n  remote: https://rubygems.org/\n  specs:\n    rexml (2.0.0)\n" }
+    let(:block) do
+      Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0", state: :waiting,
+                                         raw: "rexml", pin_version: "2.0.0")
+    end
+    let(:asked) { [] }
+    let(:reader) do
+      asked = self.asked
+      found = [block]
+      Object.new.tap do |one|
+        one.define_singleton_method(:blocking) do |root, landing: nil|
+          asked << root
+          found.select { landing.nil? || landing.holds?(_1) }
+        end
+      end
+    end
+    let(:guarded) { described_class.new(repo_root: @repo_root, base: no_target, journal:, blocking: -> { reader }) }
+
+    it "is anchored and declined, naming the package and what unblocks it, and the parent is left as it was" do
+      lease = backend.acquire("worker-1")
+      before = head_commit(@repo_root)
+      commit_in(lease.worker_env.cwd, lock, "lock", file: "Gemfile.lock")
+
+      outcome = guarded.call(lease, worker_id: "worker-1")
+
+      expect(outcome).to have_attributes(kind: :declined, parent_state: :untouched, ref: worker_ref("worker-1"))
+      expect(outcome.detail).to include("rexml 2.0.0 in Gemfile.lock is waiting for the human",
+                                        "it unblocks when the human approves it or it is removed from Gemfile.lock")
+      expect([head_commit(@repo_root), asked.uniq]).to eq([before, [lease.origin.path]])
+    ensure
+      lease&.release
+    end
+
+    it "merges when the parent's own branch already holds the pin" do
+      commit_in(@repo_root, lock, "lock", file: "Gemfile.lock")
+      lease = backend.acquire("worker-1")
+      commit_in(lease.worker_env.cwd, "worker\n", "worker work")
+
+      expect(guarded.call(lease, worker_id: "worker-1").kind).to eq(:merged)
+    ensure
+      lease&.release
+    end
+
+    it "merges when nothing blocks, and when what blocks is a package this landing does not carry" do
+      lease = backend.acquire("worker-1")
+      commit_in(lease.worker_env.cwd, lock.sub("rexml (2.0.0)", "rack (3.0.8)"), "lock", file: "Gemfile.lock")
+
+      expect(guarded.call(lease, worker_id: "worker-1").kind).to eq(:merged)
+    ensure
+      lease&.release
+    end
+  end
+
   describe "#continue under a hostile global git config" do
     let(:global_marker) { File.join(@root, "global-hook-ran") }
     let(:project_marker) { File.join(@root, "project-hook-ran") }

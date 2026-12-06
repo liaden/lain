@@ -393,10 +393,16 @@ module Lain
         # @return [Hash{Symbol=>Object}] `masks:`, an {Approval::Judgement::Masking},
         #   {Approval::Judgement::Unmasked} or {Lain::Sandbox::Hidden}, `containment:`, a {Confine::Sandbox::Containment}
         #   or its {Confine::Sandbox::Containment::Deferred}, and what the sandbox's decision gates bash by:
-        #   `sandbox_grants:`, the unit's, and `sandbox_boundary:`
+        #   `sandbox_grants:`, the unit's, and `sandbox_boundary:`; and `blocking:`, the units of the chat's leases,
+        #   which a commit of a lease's lockfile is asked of
         def board_inputs
-          { masks: board_masks, containment:, sandbox_grants: @unit.grants, sandbox_boundary: boundary_local? }
+          { masks: board_masks, containment:, sandbox_grants: @unit.grants, sandbox_boundary: boundary_local?,
+            blocking: }
         end
+
+        # @return [Lain::Sandbox::Units, Lain::Sandbox::Units::None] what holds the packages of each lease's checkout,
+        #   which a landing is asked of; none where bash is in no sandbox
+        def blocking = @units || Lain::Sandbox::Units::NONE
 
         private
 

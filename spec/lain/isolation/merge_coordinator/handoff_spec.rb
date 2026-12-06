@@ -6,7 +6,8 @@ require "tmpdir"
 RSpec.describe Lain::Isolation::MergeCoordinator::Handoff, :seam do
   subject(:handoff) do
     described_class.new(handback: Lain::Isolation::Worktree::Handback.new(
-      repo_root: @repo, base: Lain::Isolation::WorkingBranch::NONE
+      repo_root: @repo, base: Lain::Isolation::WorkingBranch::NONE, onto: "refs/heads/feat",
+      blocking: -> { reader }
     ), repo_root: @repo, branch: "feat", journal:, spawner:)
   end
 
@@ -44,6 +45,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Handoff, :seam do
   end
 
   let(:spawner) { spawner_class.new }
+  let(:reader) { Lain::Sandbox::Units::NONE }
   let(:journal) { [] }
   let(:paths) { Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => @state, "XDG_STATE_HOME" => @state })) }
   let(:backend) do
@@ -170,7 +172,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Handoff, :seam do
         kind: :declined, worker_key: "dev-1", ref: ref_for("dev-1"), sha: @c1,
         detail: Lain::Isolation::Worktree::Handback::ANCHOR_ONLY
       )
-      handback = instance_double(Lain::Isolation::Worktree::Handback, anchor:)
+      handback = instance_double(Lain::Isolation::Worktree::Handback, anchor:, refusal: nil)
 
       described_class.new(handback:, repo_root: @repo, branch: "feat", spawner:).reclaim(lease, worker_id: "dev-1")
 
@@ -299,6 +301,101 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Handoff, :seam do
     end
   end
 
+  describe "a child whose lockfile change holds a package that waits on the human or was refused" do
+    let(:reader_class) do
+      Class.new do
+        attr_reader :asked
+
+        def initialize(found)
+          @found = found
+          @asked = []
+        end
+
+        def blocking(root, landing: nil)
+          @asked << root
+          landing ? @found.select { landing.holds?(_1) } : @found
+        end
+      end
+    end
+    let(:reader) { reader_class.new([block]) }
+    let(:block) do
+      Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0", state: :refused,
+                                         raw: "rexml", pin_version: "2.0.0")
+    end
+    let(:lock) { "GEM\n  remote: https://rubygems.org/\n  specs:\n    rexml (2.0.0)\n" }
+
+    def committed_lock(base_holds: false)
+      held_by_base if base_holds
+      backend.acquire("dev-1").tap do |lease|
+        File.write(File.join(lease.worker_env.cwd, base_holds ? "f" : "Gemfile.lock"), "#{lock}\n")
+        git("add", "-A", dir: lease.worker_env.cwd)
+        git("commit", "-q", "-m", "c1", dir: lease.worker_env.cwd)
+      end
+    end
+
+    def held_by_base
+      File.write(File.join(@repo, "Gemfile.lock"), lock)
+      git("add", "Gemfile.lock")
+      git("commit", "-q", "-m", "base lock")
+    end
+
+    it "is anchored and not queued, and says which package, at which version, in which state, and how to unblock" do
+      lease = committed_lock
+      worked = git("rev-parse", "HEAD", dir: lease.worker_env.cwd)
+
+      report = handoff.reclaim(lease, worker_id: "dev-1")
+
+      expect(report).to have_attributes(kind: :declined, ref: ref_for("dev-1"))
+      expect(report.detail).to include("not queued", "rexml 2.0.0 in Gemfile.lock was refused by the human",
+                                       "it unblocks when it is removed from Gemfile.lock",
+                                       "or the package is removed from the lockfile and the change committed",
+                                       "a human can still land it by hand with `lain land enqueue",
+                                       "knowing it carries an unapproved package")
+      expect([spool.pending, reader.asked.uniq]).to eq([[], [lease.origin.path]])
+      expect(git("rev-parse", ref_for("dev-1"))).to eq(worked)
+    end
+
+    it "queues the work when the landing's base already holds the pin, whatever HEAD of the chat said" do
+      report = handoff.reclaim(committed_lock(base_holds: true), worker_id: "dev-1")
+
+      expect(report.kind).to eq(:queued)
+    end
+
+    it "takes the base from the branch it lands on, not from whatever the parent checkout has checked out" do
+      lease = committed_lock(base_holds: true)
+      git("switch", "-q", "-c", "elsewhere", "HEAD~1")
+
+      expect(handoff.reclaim(lease, worker_id: "dev-1").kind).to eq(:queued)
+    end
+
+    it "queues the work when nothing blocks, and when what blocks is no part of this landing" do
+      other = block.with(name: "rack", raw: "rack", version: "3.0.8", pin_version: "3.0.8")
+      cleared = [described_class.new(handback: handoff_handback(reader_class.new([])), repo_root: @repo,
+                                     branch: "feat", spawner:),
+                 described_class.new(handback: handoff_handback(reader_class.new([other])), repo_root: @repo,
+                                     branch: "feat", spawner:)]
+
+      kinds = cleared.each_with_index.map do |each, index|
+        each.reclaim(committed_lock_for("dev-#{index}"), worker_id: "dev-#{index}").kind
+      end
+
+      expect(kinds).to eq(%i[queued queued])
+    end
+
+    def handoff_handback(found)
+      Lain::Isolation::Worktree::Handback.new(repo_root: @repo, base: Lain::Isolation::WorkingBranch::NONE,
+                                              onto: "refs/heads/feat", blocking: -> { found })
+    end
+
+    def committed_lock_for(id)
+      backend.acquire(id).tap do |lease|
+        File.write(File.join(lease.worker_env.cwd, "Gemfile.lock"), lock)
+        git("add", "-A", dir: lease.worker_env.cwd)
+        git("commit", "-q", "-m", id, dir: lease.worker_env.cwd)
+      end
+    end
+  end
+
   describe ".over, the production construction" do
     it "queues into the main worktree's spool for the branch, and names the repository it anchors in" do
       built = described_class.over(repo_root: @repo, branch: "feat")
@@ -308,6 +405,24 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Handoff, :seam do
       expect(built.repo_root).to eq(@repo)
       expect(report.kind).to eq(:queued)
       expect(spool.pending.map { |entry| entry.worker.sha }).to eq([@c1])
+    end
+
+    it "takes the reader of the packages a landing is blocked by, asked of the branch it lands on" do
+      block = Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0",
+                                                 state: :waiting, raw: "rexml", pin_version: "2.0.0")
+      reader = Object.new
+      reader.define_singleton_method(:blocking) do |_root, landing: nil|
+        [block].select { |held| landing.nil? || landing.holds?(held) }
+      end
+      built = described_class.over(repo_root: @repo, branch: "feat", blocking: -> { reader })
+      lease = backend.acquire("dev-1")
+      File.write(File.join(lease.worker_env.cwd, "Gemfile.lock"), "GEM\n  specs:\n    rexml (2.0.0)\n")
+      git("add", "-A", dir: lease.worker_env.cwd)
+      git("commit", "-q", "-m", "lock", dir: lease.worker_env.cwd)
+
+      report = built.reclaim(lease, worker_id: "dev-1")
+
+      expect([report.kind, spool.pending]).to eq([:declined, []])
     end
   end
 end

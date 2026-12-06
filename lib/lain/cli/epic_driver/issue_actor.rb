@@ -254,9 +254,13 @@ module Lain
           # @param journal [#<<] where the handback records land
           # @param strategy [Isolation::MergeStrategy] how a handback merges
           # @param shell_out_factory [#call] builds the git subprocess runner
+          # @param blocking [#call] answers the reader of the packages that block a landing, which the chat's sandbox
+          #   units are
           def initialize(root:, role_spawn:, journal: Lain::Channel::Null.instance,
                          strategy: Lain::Isolation::MergeStrategy::DEFAULT,
-                         shell_out_factory: Lain::Shell::Out.public_method(:new))
+                         shell_out_factory: Lain::Shell::Out.public_method(:new),
+                         blocking: -> { Lain::Sandbox::Units::NONE })
+            @blocking = blocking
             @root = root
             @role_spawn = role_spawn
             @journal = journal
@@ -275,7 +279,7 @@ module Lain
             { isolation: Lain::Isolation::Worktree.new(root: @root, repo_root: checkout, base:,
                                                        shell_out_factory: @shell_out_factory),
               handoff: Lain::Isolation::WorkerHandoff.over(repo_root: checkout, base:, journal: @journal,
-                                                           strategy: @strategy,
+                                                           strategy: @strategy, blocking: @blocking,
                                                            resolver: @role_spawn.within(worker_env)) }
           end
 

@@ -246,9 +246,11 @@ module Lain
       #   read it off the fleet's isolation (`isolation.base`). REQUIRED, as
       #   {Worktree::Handback#initialize}'s is: {WorkingBranch::NONE} is the
       #   explicit opt-out, never a default.
+      # @param blocking [#call] answers the reader of the packages that block a landing, as
+      #   {Worktree::Handback#initialize} takes it; none blocks by default
       def self.over(repo_root:, base:, journal: Channel::Null.instance, resolver: Resolver::Null,
-                    strategy: MergeStrategy::DEFAULT)
-        new(handback: Worktree::Handback.new(repo_root:, journal:, strategy:, base:), repo_root:, resolver:)
+                    strategy: MergeStrategy::DEFAULT, blocking: -> { Sandbox::Units::NONE })
+        new(handback: Worktree::Handback.new(repo_root:, journal:, strategy:, base:, blocking:), repo_root:, resolver:)
       end
 
       # @param handback [#call, #anchor, #continue, #abandon] {Worktree::Handback}

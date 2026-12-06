@@ -72,6 +72,8 @@ module Lain
         #   leave its sandbox for, as {ToolsetBuild#board_inputs} answers; none by default
         # @param sandbox_boundary [Boolean] whether bash runs in the sandbox, so its decision gates bash; false by
         #   default
+        # @param blocking [#blocking] what the packages of a lease hold that a commit of its lockfile waits on, as
+        #   {ToolsetBuild#board_inputs} answers; nothing by default
         # @param human [Human] who answers this session, handed on to {Switchboard.for}
         # @option options [String] :approval the session's starting approval level,
         #   read by {Switchboard.for}, never here
@@ -84,7 +86,8 @@ module Lain
                 masks: Lain::Approval::Judgement::Unmasked, containment: Lain::Confine::Sandbox::Containment::NONE,
                 fresh: Lain::Shell::Executable::Fresh::Unmarked,
                 resolver: Lain::Shell::Executable::Resolver::NULL,
-                sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false, **identity)
+                sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false,
+                blocking: Lain::Sandbox::Units::NONE, **identity)
           # Compiled once: the exemption check stats the disk.
           table = rules(project:, paths:)
           # The SAME factory reaches both the triage rung and the approving
@@ -94,7 +97,7 @@ module Lain
           factory = session_classifiers(project:, paths:, table:, sensitivity:, resolver:, **identity)
           Switchboard.for(chronicle:, options:, human:, model:, toolset:, verdict:,
                           rules: [Lain::Approval::Remembered.from(config)].reject(&:empty?),
-                          approving: approving_under(arms, masks, child_env),
+                          approving: approving_under(arms, masks, child_env, blocking),
                           sensitivity:, spike: PlanSpike.new(project:, paths:),
                           classifiers: factory, middleware:, child_env:, resolver:,
                           test_layout: test_layout(project:, paths:, file_facts: sensitivity.file_facts),
@@ -223,11 +226,12 @@ module Lain
         # @param arms [Lain::CLI::Arms] the bench arms the run was started with
         # @param masks [#on?] what {ToolsetBuild#board_inputs} says of the sandbox it built
         # @param child_env [Lain::Exec::ChildEnv] what a bash child inherits and is lent
+        # @param blocking [#blocking] as {.approving}
         # @return [#call] `(remembered, factory) -> rules`, {.approving} as those arms build it
-        def approving_under(arms, masks, child_env)
+        def approving_under(arms, masks, child_env, blocking)
           classes = arms.classes?
           workspace = arms.workspace? && masks.on?
-          ->(remembered, each) { approving(remembered, each, classes:, workspace:, child_env:) }
+          ->(remembered, each) { approving(remembered, each, classes:, workspace:, child_env:, blocking:) }
         end
 
         # The deterministic rung's chain: this root's remembered answers, and
@@ -254,9 +258,11 @@ module Lain
         #   be approved by rule
         # @param child_env [Lain::Exec::ChildEnv] what a bash child inherits and is lent, which the lease commit
         #   rule judges git's env by
+        # @param blocking [#blocking] what the packages of a lease's root hold that a commit of its lockfile waits on
         # @return [Array<Lain::Approval::Rule>]
-        def approving(remembered, factory, classes: false, workspace: false, child_env: Lain::Exec::ChildEnv::DEFAULT)
-          [*remembered, *(Lain::Approval::LeaseCommit.new(sensitivity: factory, child_env:) if workspace),
+        def approving(remembered, factory, classes: false, workspace: false, child_env: Lain::Exec::ChildEnv::DEFAULT,
+                      blocking: Lain::Sandbox::Units::NONE)
+          [*remembered, *(Lain::Approval::LeaseCommit.new(sensitivity: factory, child_env:, blocking:) if workspace),
            Lain::Approval::ComposedTerm.new(sensitivity: factory, classes:)].freeze
         end
 
