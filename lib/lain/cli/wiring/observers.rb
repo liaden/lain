@@ -7,6 +7,7 @@ module Lain
       # each sees every record the chat writes, durable or teed.
       class Observers
         UNSAID = ->(_line) {}
+        NO_BUILD = -> {}
         # Wall time, so a live hit and a replayed record's `ts` sit on the same line.
         WALL_CLOCK = -> { Process.clock_gettime(Process::CLOCK_REALTIME) }
         DEGRADED_NOTICE = "write records could not be read, so every user or project binary counts as changed this " \
@@ -26,6 +27,121 @@ module Lain
           def <<(event)
             @ledger.fold(event, at: @clock.call)
             self
+          end
+        end
+
+        # The fold of what each lineage has done that makes a later leave worth a human's eye: the chain a resumed chat
+        # continues from, then each record as it arrives. A lineage's marks are read once per record written, not once
+        # per call, since reading replays every fact the fold holds.
+        class Marked
+          UNUSED = -> { Tripwire::Marks.unit }
+          # A chain that cannot be read may hold any mark, so every lineage is marked, and a human is asked.
+          UNREAD = Telemetry::SourceMasked.new(tool_use_id: "", kind: :file, regions: 1,
+                                               key: "the resumed chain could not be read, so leaves to a new host park")
+          CAPABILITY = :marks
+
+          # A file of the chain that could not be read, and the line it stopped at.
+          class Unreadable < Lain::Error; end
+
+          # The records of a resumed chain's files, which a chat reads when the first call asks. A line that is no
+          # record is skipped, as {Journal.records} does everywhere.
+          class History
+            # @param chain [Array<String>] the chain's session files, oldest first
+            def initialize(chain) = @chain = chain
+
+            # @return [Tripwire::Marks]
+            # @raise [Unreadable] naming the file and line a read stopped at
+            def call = @chain.inject(Tripwire::Marks.unit) { |marks, file| fold(marks, file) }
+
+            private
+
+            def fold(marks, file)
+              line = 0
+              lines = File.foreach(file).lazy.map { |text| (line += 1) && text }
+              Journal.records(lines, typed: true).inject(marks) { |folded, record| folded.step(record) }
+            rescue StandardError => e
+              raise Unreadable, "#{file}:#{line} (#{e.class})"
+            end
+          end
+
+          # @param history [#call] answers the {Tripwire::Marks} the chain left, read once
+          # @param journal [#<<] where a history that cannot be read is said
+          def initialize(history: UNUSED, journal: Channel::Null.instance)
+            @history = history
+            @journal = journal
+            @live = Tripwire::Marks.unit
+            @held = {}
+            @lock = Mutex.new
+            @reading = Mutex.new
+          end
+
+          # @return [Tripwire::Marks]
+          def projection
+            seeded
+            @lock.synchronize { whole }
+          end
+
+          # @param lineage [String] {Tripwire::Marks::MAIN} or a child's spawn digest
+          # @return [Hash{Symbol=>Telemetry::Journalable}]
+          def for(lineage)
+            seeded
+            @lock.synchronize { @held[lineage] ||= whole.for(lineage) }
+          end
+
+          # @param entry [Hash, #to_journal]
+          # @return [self]
+          def <<(entry)
+            @lock.synchronize { advance(@live.step(entry.is_a?(Hash) ? Telemetry.read(entry, strict: false) : entry)) }
+            self
+          end
+
+          private
+
+          def whole = @whole ||= @seeded.combine(@live)
+
+          # Read under a lock of its own, so a journal write never waits for the chain.
+          def seeded
+            @reading.synchronize { @seeded ||= read }
+          end
+
+          def read
+            @history.call
+          rescue StandardError => e
+            @journal << Telemetry::CapabilityDegraded.new(capability: CAPABILITY, requirer: self.class.name,
+                                                          provider: unread(e))
+            Tripwire::Marks.unit.step(UNREAD)
+          end
+
+          def unread(error)
+            where = error.is_a?(Unreadable) ? error.message : error.class
+            "the resumed chain could not be read (#{where}), so every lineage counts as touched_secret " \
+              "and a leave to a new host parks for a human"
+          end
+
+          def advance(stepped)
+            return if stepped.equal?(@live)
+
+            @live = stepped
+            @whole = nil
+            @held = {}
+          end
+        end
+
+        # The grants a project holds for a requester, as the subjects a call's context names them, read from the store
+        # at each call. A store that cannot be read holds nothing here, which only asks more of the human; the gate
+        # reads it again and says why.
+        class Granted
+          # @param store [#call] answers the {Sandbox::Grants} or {Sandbox::Grants::None}, which a chat builds late
+          def initialize(store) = @store = store
+
+          # @param origin [CallContext::Origin]
+          # @return [Array<String>] e.g. "host:crates.io": what the config grants and what was granted this requester
+          def call(origin)
+            store = @store.call
+            held = [*store.declared, *store.select { _1.covers?(_1.kind, _1.subject, origin.requester) }]
+            held.map { "#{_1.kind}:#{_1.subject}" }.uniq.freeze
+          rescue Sandbox::Grants::Unreadable, Project::Trust::Untrusted, Config::Refusal
+            [].freeze
           end
         end
 
@@ -143,13 +259,15 @@ module Lain
         #   it trips the {Tripwire::Stops} the observers hold
         # @param say [#call] shows a line in the chat while it runs
         # @param clock [#call] answers the epoch seconds each record reaches the ledger at
+        # @param build [#call] answers the chat's {ToolsetBuild}, which is made after the observers, or nil
         # @return [Observers]
-        def self.register(chronicle:, paths:, project:, resumed:, arms:, say: UNSAID, clock: WALL_CLOCK)
+        def self.register(chronicle:, paths:, project:, resumed:, arms:, say: UNSAID, clock: WALL_CLOCK,
+                          build: NO_BUILD)
           stops = arms.tripwire_stops? ? Tripwire::Stops.new : Tripwire::Stops::None
-          fresh, seen_hosts = lineage(paths, project, resumed, chronicle.durable_journal)
-          new(fresh:, seen_hosts:,
+          fresh, seen_hosts, marks = lineage(paths, project, resumed, chronicle.durable_journal)
+          new(fresh:, seen_hosts:, marks:,
               unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say),
-              run_later: RunLaterWrites.new(say)).tap do |observers|
+              run_later: RunLaterWrites.new(say), build:).tap do |observers|
             observers.register(chronicle)
             ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:,
                                           hidden: Confine::Profile.hidden(paths.home))
@@ -165,14 +283,19 @@ module Lain
         # @param resumed [Resume::Result, nil] nil for a fresh chat
         # @param journal [#<<] the durable journal, where a fault lands and the lineage records what the sandbox
         #   made
-        # @return [Array(Shell::Executable::Fresh, #projection)]
+        # @return [Array(Shell::Executable::Fresh, #projection, Marked)]
         def self.lineage(paths, project, resumed, journal)
-          return [Shell::Executable::Fresh.for_lineage([], journal:), Sandbox::SeenHosts::Live.new] if resumed.nil?
+          return begun(journal) if resumed.nil?
 
           continued(chain(paths, project, resumed), resumed, journal)
         rescue StandardError => e
           Sandbox::SeenHosts::Seeding.degrade(journal, e)
-          [Shell::Executable::Fresh.unknown(e, journal:), Sandbox::SeenHosts::Live.new(Sandbox::SeenHosts.unknown)]
+          [Shell::Executable::Fresh.unknown(e, journal:), Sandbox::SeenHosts::Live.new(Sandbox::SeenHosts.unknown),
+           Marked.new(history: -> { raise e }, journal:)]
+        end
+
+        def self.begun(journal)
+          [Shell::Executable::Fresh.for_lineage([], journal:), Sandbox::SeenHosts::Live.new, Marked.new]
         end
 
         def self.chain(paths, project, resumed)
@@ -182,10 +305,11 @@ module Lain
 
         def self.continued(chain, resumed, journal)
           [Shell::Executable::Fresh.for_lineage(chain, journal:),
-           Sandbox::SeenHosts::Seeding.new(Sandbox::SeenHosts::History.new(chain, said: resumed.written), journal:)]
+           Sandbox::SeenHosts::Seeding.new(Sandbox::SeenHosts::History.new(chain, said: resumed.written), journal:),
+           Marked.new(history: Marked::History.new(chain), journal:)]
         end
 
-        private_class_method :lineage, :chain, :continued
+        private_class_method :lineage, :begun, :chain, :continued
 
         # @return [Shell::Executable::Fresh] which files changed during this lineage
         attr_reader :fresh
@@ -201,9 +325,11 @@ module Lain
         # @param stops [Tripwire::Stops, Tripwire::Stops::None]
         # @param phone [PhoneSurface] tells the chat when its phone surface goes off
         # @param run_later [RunLaterWrites] tells the chat when a command touched a file that runs later
+        # @param marks [Marked] the fold of what each lineage has done that a later leave answers to
+        # @param build [#call] answers the chat's {ToolsetBuild}, which is made after the observers, or nil
         def initialize(fresh:, unconfined: Unconfined.new, unsealed: Unsealed::Unasked, stops: Tripwire::Stops::None,
                        phone: PhoneSurface.new(UNSAID), seen_hosts: Sandbox::SeenHosts::Live.new,
-                       run_later: RunLaterWrites.new(UNSAID))
+                       run_later: RunLaterWrites.new(UNSAID), marks: Marked.new, build: NO_BUILD)
           @fresh = fresh
           @seen_hosts = seen_hosts
           @unconfined = unconfined
@@ -211,13 +337,28 @@ module Lain
           @stops = stops
           @phone = phone
           @run_later = run_later
+          @marks = marks
+          @call_sources = CallContext::Sources.new(grants: Granted.new(-> { grants_of(build.call) }),
+                                                   marks: method(:marked_for))
         end
 
         # What {ToolsetBuild} takes of the lineage. The hostnames are a slot, since the fold waits on a resumed
         # chain's history.
         #
         # @return [Hash{Symbol=>Object}]
-        def lineage_reads = { fresh:, seen: method(:seen_hosts) }
+        def lineage_reads = { fresh:, seen: method(:seen_hosts), call_sources: }
+
+        # What a call's grants and marks are read from, for the chat and every child it spawns.
+        #
+        # @return [CallContext::Sources]
+        attr_reader :call_sources
+
+        # @return [Tripwire::Marks] the fold up to the last record the chronicle told it
+        def marks = @marks.projection
+
+        # @param lineage [String] {Tripwire::Marks::MAIN} or a child's spawn digest
+        # @return [Hash{Symbol=>Telemetry::Journalable}] each mark the lineage holds, with the record that set it
+        def marks_for(lineage) = @marks.for(lineage)
 
         # Waits for a resumed chain's history to be read.
         #
@@ -241,8 +382,15 @@ module Lain
           chronicle.observe(@phone)
           chronicle.observe(@run_later)
           chronicle.observe(@seen_hosts)
+          chronicle.observe(@marks)
           self
         end
+
+        private
+
+        def grants_of(build) = build&.sandbox_grants || Sandbox::Grants::NONE
+
+        def marked_for(origin) = Set.new(marks_for(origin.spawn || Tripwire::Marks::MAIN).keys).freeze
       end
     end
   end

@@ -6029,6 +6029,12 @@ RSpec.describe Lain::Tools::Subagent do
         .to eq(Lain::Tools::Subagent::Seam.new(**members))
     end
 
+    it "defaults call_sources to the one null, so two seams over the same members stay equal" do
+      members = { provider: :p, context_factory: :cf, parent: :pa, tool_middleware: ToolRegistry::UNGUARDED }
+
+      expect(Lain::Tools::Subagent::Seam.new(**members).call_sources).to be(Lain::CallContext::Sources::NULL)
+    end
+
     it "requires the four that have no Null: provider, context factory, parent, and tool middleware" do
       expect { Lain::Tools::Subagent::Seam.new(provider: mock, context_factory: -> { child_context }) }
         .to raise_error(ArgumentError, /parent.*tool_middleware/)
@@ -6078,6 +6084,30 @@ RSpec.describe Lain::Tools::Subagent do
         [Lain::CallContext::Origin.child(requester: "reviewer_code", task: "go", spawn: record.spawn.digest)]
       )
       expect(guard.calls.first).not_to be_none
+    end
+
+    it "reads a child call's grants and marks from the seam's call sources, by the child's own origin" do
+      asked = []
+      sources = Lain::CallContext::Sources.new(grants: ->(origin) { (asked << origin) && ["host:crates.io"] },
+                                               marks: ->(_) { Set[:touched_secret] })
+      guard = Class.new(Lain::Middleware::Base) do
+        attr_reader :calls
+
+        def call(env, &app)
+          (@calls ||= []) << env.call_context
+          downstream(env, &app)
+        end
+      end.new
+      tool = build_subagent(provider: mock(tool_response(["r1", "read_file", { "path" => "/nowhere/at/all" }]),
+                                           text_response("done")),
+                            announces_as: "reviewer_code", call_sources: sources,
+                            tool_middleware: ToolRegistry.guarded_by(guard))
+
+      tool.call({ "prompt" => "go" }, invocation)
+
+      expect(guard.calls).to all(have_attributes(grants: ["host:crates.io"], marks: Set[:touched_secret]))
+      expect(asked.uniq).to eq([Lain::CallContext::Origin.child(requester: "reviewer_code", task: "go",
+                                                                spawn: record.spawn.digest)])
     end
 
     it "marks a main chat call through the same middleware as the main origin" do

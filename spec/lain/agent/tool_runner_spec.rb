@@ -439,7 +439,7 @@ RSpec.describe Lain::Agent::ToolRunner do
         sources = Lain::CallContext::Sources.new(grants: ->(who) { who == child ? ["host:crates.io"] : [] },
                                                  marks: ->(who) { who == child ? Set[:injection] : Set[] })
 
-        run_with(origin: child, sources:)
+        run_with(origin: child, call_sources: sources)
 
         expect(seen).to all(have_attributes(grants: ["host:crates.io"], marks: Set[:injection]))
       end
@@ -458,7 +458,7 @@ RSpec.describe Lain::Agent::ToolRunner do
                                                  marks: ->(_) { Set[:injection] })
         heard = Lain::Approval::Judge::Heard.new.tap { _1.remember(+"build it") }
 
-        run_with(context: session_at("/work/app"), checkout: -> { :ro }, sources:, intent: heard)
+        run_with(context: session_at("/work/app"), checkout: -> { :ro }, call_sources: sources, intent: heard)
 
         expect(seen.map { Ractor.shareable?(_1) }).to eq([true, true])
       end

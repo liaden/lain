@@ -22,6 +22,11 @@ RSpec.describe Lain::Sandbox::Granted do
   let(:mounts) { Lain::Sandbox::Mountinfo.new(rootfs) }
   let(:dri) { File.join(base, "dri") }
   let(:call) { ->(*grants) { Lain::CallContext::NONE.with(checkout: :rw, grants:) } }
+  let(:held) { [] }
+  let(:asked) { [] }
+  let(:live) do
+    Lain::CallContext::Sources.new(grants: ->(origin) { held.dup.tap { asked << origin } }, marks: ->(_) { Set[] })
+  end
   let(:base) { @base }
 
   around do |example|
@@ -35,14 +40,39 @@ RSpec.describe Lain::Sandbox::Granted do
   end
 
   def build(**over)
-    described_class.new(root:, home:, journal:, paths:, sensitivity:, mounts:, devices: [dri], **over)
+    described_class.new(root:, home:, journal:, paths:, sensitivity:, mounts:, devices: [dri], sources: live, **over)
   end
 
-  def binds(*grants, **over) = build(**over).binds(call.call(*grants))
+  def binds(*grants, **over) = build(**over).binds(call.call.tap { held.replace(grants) })
 
   def refusals = journal.map { _1.provider.split(":").first }
 
   def landing(path) = File.exist?(path) ? File.realpath(path) : path
+
+  describe "the grants a call is bound with" do
+    let(:sensitivity) { permissive }
+
+    it "are the ones held when the bind is made, so a grant revoked since the call was minted binds nothing" do
+      minted = call.call("write:#{other}")
+
+      expect(build.binds(minted)).to eq([])
+    end
+
+    it "include a grant kept since the call was minted" do
+      minted = call.call
+      held.replace(["write:#{other}"])
+
+      expect(build.binds(minted)).to eq(["--bind-try", other, other])
+    end
+
+    it "are asked of the call's own requester" do
+      child = Lain::CallContext::Origin.child(requester: Lain::Requester.new(name: "researcher"), task: "t",
+                                              spawn: "abc")
+      build.binds(call.call.with(origin: child))
+
+      expect(asked).to eq([child])
+    end
+  end
 
   describe "a device grant" do
     it "binds a path under the device list" do
@@ -117,8 +147,9 @@ RSpec.describe Lain::Sandbox::Granted do
     end
 
     it "journals the refusal once, naming the grant and the rule" do
-      held = build
-      2.times { held.binds(call.call("read:~/.ssh")) }
+      granted = build
+      held.replace(["read:~/.ssh"])
+      2.times { granted.binds(call.call) }
 
       expect(journal.map { [_1.capability, _1.requirer, _1.provider] })
         .to eq([[:sandbox_grant, "read:~/.ssh", "credential: #{described_class::REFUSED.fetch(:credential)}"]])
@@ -300,9 +331,9 @@ RSpec.describe Lain::Sandbox::Granted do
   end
 
   describe "in the parts a unit is built with" do
-    let(:unit) { Lain::Sandbox::Unit.for_chat(root:, paths:, journal:, home:, sensitivity:) }
+    let(:unit) { Lain::Sandbox::Unit.for_chat(root:, paths:, journal:, home:, sensitivity:, sources: live) }
 
-    def unit_binds(*grants) = unit.parts.flat_map { _1.binds(call.call(*grants)) }
+    def unit_binds(*grants) = unit.parts.flat_map { _1.binds(call.call.tap { held.replace(grants) }) }
 
     it "binds a granted device and refuses a granted credential directory, journaling the refusal" do
       device = ["--dev-bind-try", landing("/dev/dri"), landing("/dev/dri")]
@@ -360,7 +391,8 @@ RSpec.describe Lain::Sandbox::Granted do
 
     def run(script, *grants)
       parts = [Lain::Sandbox::Home.new(root:), build]
-      argv = Lain::Sandbox::Argv.for(parts, call.call(*grants), term: ["/bin/sh", "-c", script], home:)
+      held.replace(grants)
+      argv = Lain::Sandbox::Argv.for(parts, call.call, term: ["/bin/sh", "-c", script], home:)
       out, = Open3.capture3(*argv)
       out
     end

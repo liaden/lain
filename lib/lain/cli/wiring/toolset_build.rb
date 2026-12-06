@@ -236,6 +236,8 @@ module Lain
         # @param fresh [#any_under?] the lineage's freshness, which a build tool's port grant reads; by
         #   default every root counts as fresh, so nothing is granted
         # @param seen [#call] answers the chat's {Lain::Sandbox::SeenHosts}, which first contact with a host reads
+        # @param call_sources [Lain::CallContext::Sources] where a call's grants and marks are read from, which the
+        #   spawn seam hands every child
         # @param tell [#call] `(from:, text:)`, posts a note to the chat's live mailbox, where the model learns of
         #   a human's late answer about a host
         # @param sandbox_gh [Hash] `gh_runner:`, what a sandboxed gh is run by on the host, and
@@ -260,7 +262,8 @@ module Lain
                        arms: Lain::CLI::Arms::OFF, resolver: Lain::Shell::Executable::Resolver::NULL,
                        notes: Lain::Journal::Held.new, fence: Lain::Confine::Bwrap.fence_binary,
                        probe: Lain::Confine::Probe.new(fence:, journal: notes), fresh: Lain::Confine::Profiles::Unread,
-                       seen: -> { Lain::Sandbox::SeenHosts.unknown }, tell: ->(**) {}, sandbox_gh: {})
+                       seen: -> { Lain::Sandbox::SeenHosts.unknown }, tell: ->(**) {}, sandbox_gh: {},
+                       call_sources: Lain::CallContext::Sources::NULL)
           @arms = arms
           @library = library
           @backend = backend
@@ -273,7 +276,7 @@ module Lain
           @usage = agent && -> { agent.call&.spent&.usage }
           @switchboard = switchboard
           @seam = spawn_seam(backend:, provider:, parent:, journal:, supervisor:, switchboard:, chronicle:,
-                             isolation:, handback:, middleware:, display:).with(**held_by(agent))
+                             isolation:, handback:, middleware:, display:).with(**held_by(agent), call_sources:)
           @session = session
           @parent_view = parent_view(backend, session)
         end
@@ -398,9 +401,13 @@ module Lain
         #   `sandbox_grants:`, the unit's, and `sandbox_boundary:`; and `blocking:`, the units of the chat's leases,
         #   which a commit of a lease's lockfile is asked of
         def board_inputs
-          { masks: board_masks, containment:, sandbox_grants: @unit.grants, sandbox_boundary: boundary_local?,
-            blocking: }
+          { masks: board_masks, containment:, sandbox_grants:, sandbox_boundary: boundary_local?, blocking: }
         end
+
+        # Apart from {#board_inputs}, which builds the masks and the containment too: this is read at every call.
+        #
+        # @return [Lain::Sandbox::Grants, Lain::Sandbox::Grants::None] the chat unit's
+        def sandbox_grants = @unit.grants
 
         # @return [Lain::Sandbox::Units, Lain::Sandbox::Units::None] what holds the packages of each lease's checkout,
         #   which a landing is asked of; none where bash is in no sandbox
@@ -509,7 +516,7 @@ module Lain
           Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
                                        sensitivity: -> { @switchboard.call.guard_inputs.sensitivity },
                                        probe: @probe, env_pass: @in_chat.fetch(:config).env_pass,
-                                       board: -> { @switchboard.call }, **@chat_unit)
+                                       board: -> { @switchboard.call }, sources: @seam.call_sources, **@chat_unit)
         end
 
         # What the bash tool's own row masks, so the call's worker env is masked here as there.

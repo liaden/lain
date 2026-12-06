@@ -1691,6 +1691,17 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         build.stop_boundary
       end
 
+      it "answers the chat unit's grants alone, without building what the rest of the board's inputs hold" do
+        build, = opened_boundary
+        allow(Lain::Sandbox::Hidden).to receive(:new).and_call_original
+
+        grants = build.sandbox_grants
+
+        expect(Lain::Sandbox::Hidden).not_to have_received(:new)
+        expect(grants).to be(build.board_inputs.fetch(:sandbox_grants))
+        build.stop_boundary
+      end
+
       it "runs a leased child's bash in the lease's own unit, with the chat's checkout absent" do
         bwrapped
         FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
@@ -2045,13 +2056,12 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         it "refuses a grant the project's own denied rule names, through the chat's board" do
           other = File.join(home, "dev", "other").tap { FileUtils.mkdir_p(_1) }
           rules = Lain::Sensitivity::Rules.from({ "denied" => ["~/dev/other"] })
-          board = Data.define(:guard_inputs).new(
-            guard_inputs: Data.define(:sensitivity).new(
-              sensitivity: Lain::Sensitivity.new(home:, cwd: root, rules:, records: Lain::Sensitivity::Records.of(paths))
-            )
-          )
-          _, exec = opened_boundary(switchboard: -> { board })
-          call = Lain::CallContext::NONE.with(checkout: :rw, grants: ["read:#{other}"])
+          classifier = Lain::Sensitivity.new(home:, cwd: root, rules:, records: Lain::Sensitivity::Records.of(paths))
+          policy = Lain::Sensitivity::Policy.new(sensitivity: classifier, home:, root:)
+          board = Data.define(:guard_inputs).new(guard_inputs: Data.define(:sensitivity).new(sensitivity: policy))
+          held = Lain::CallContext::Sources.new(grants: ->(_origin) { ["read:#{other}"] }, marks: ->(_origin) { Set[] })
+          _, exec = opened_boundary(switchboard: -> { board }, call_sources: held)
+          call = Lain::CallContext::NONE.with(checkout: :rw)
 
           bound = exec.__getobj__.instance_variable_get(:@units).for({}).parts.flat_map { _1.binds(call) }
 

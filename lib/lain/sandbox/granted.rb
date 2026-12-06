@@ -2,10 +2,13 @@
 
 module Lain
   module Sandbox
-    # What a grant the call holds adds to the one profile: a device, a writable path or a sibling project, bound at
-    # the path it names. A `host` grant is the proxy's and binds nothing. A grant whose bind would show a secret,
-    # lain's own directories, or the checkout or the home or a parent of either is journaled and left out, whoever
-    # wrote it into the grants file.
+    # What a grant the project holds for the call's requester adds to the one profile: a device, a writable path or a
+    # sibling project, bound at the path it names. A `host` grant is the proxy's and binds nothing. A grant whose bind
+    # would show a secret, lain's own directories, or the checkout or the home or a parent of either is journaled and
+    # left out, whoever wrote it into the grants file.
+    #
+    # The grants are read from the store as each bind is made, never from the {CallContext}, which was minted when the
+    # round began: a revoke since then has to bite, and a grant kept while the call was parked has to bind.
     #
     # Every path is judged as each name it has: as written, where it lands, and wherever a mount shows the same
     # files, since a bind mount of the home is the home under another spelling.
@@ -41,7 +44,9 @@ module Lain
       # @param sensitivity [#call] answers the chat's own {Sensitivity}, asked at each call: its board is built later
       # @param mounts [Mountinfo, Mountinfo::Identity]
       # @param devices [Array<String>] the paths a device grant may name, or lie under
-      def initialize(root:, home:, journal:, paths:, sensitivity:, mounts: Mountinfo.read, devices: Decision::DEVICES)
+      # @param sources [CallContext::Sources] where each requester's grants are read from; none holds none
+      def initialize(root:, home:, journal:, paths:, sensitivity:, mounts: Mountinfo.read, devices: Decision::DEVICES,
+                     sources: CallContext::Sources::NULL)
         @root = real(root)
         @home = real(home)
         @homes = [@root, @home].flat_map { [_1, *mounts.shown(_1)] }
@@ -49,18 +54,20 @@ module Lain
         @sensitivity = sensitivity
         @mounts = mounts
         @devices = devices
+        @sources = sources
         @journal = journal
         @told = Set.new
         @lock = Mutex.new
       end
 
-      # @param call [#grants] each grant as `kind:subject`
+      # @param call [#origin] whose requester's grants are bound, each as `kind:subject`
       # @return [Array<String>]
       def binds(call)
-        return [] if call.grants.empty?
+        held = @sources.grants_for(call.origin)
+        return [] if held.empty?
 
         chat = @sensitivity.call
-        call.grants.flat_map { bind(_1, chat) }
+        held.flat_map { bind(_1, chat) }
       end
 
       private

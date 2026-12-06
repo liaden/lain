@@ -42,6 +42,186 @@ RSpec.describe Lain::CLI::Wiring::Observers do
     expect(observers.fresh.fresh?(file)).to be(true)
   end
 
+  describe "the marks of each lineage" do
+    def masked(id) = Lain::Telemetry::SourceMasked.new(tool_use_id: id, kind: :file, key: "/repo/.env", regions: 1)
+
+    it "holds none before a record is written" do
+      observers = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
+
+      expect(observers.marks.for(Lain::Tripwire::Marks::MAIN)).to be_empty
+    end
+
+    it "marks the main lineage by the moment a masked read is written" do
+      observers = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
+
+      chronicle.durable_journal << masked("tu_1")
+
+      expect(observers.marks.for(Lain::Tripwire::Marks::MAIN).keys).to eq([:touched_secret])
+      expect(observers.marks_for(Lain::Tripwire::Marks::MAIN).keys).to eq([:touched_secret])
+    end
+
+    it "answers a lineage again without folding anew until another record is written" do
+      observers = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
+      chronicle.durable_journal << masked("tu_1")
+      first = observers.marks_for(Lain::Tripwire::Marks::MAIN)
+
+      expect(observers.marks_for(Lain::Tripwire::Marks::MAIN)).to be(first)
+      chronicle.durable_journal << masked("tu_2")
+      expect(observers.marks_for(Lain::Tripwire::Marks::MAIN)).not_to be(first)
+    end
+  end
+
+  describe "the marks a resumed chain held" do
+    let(:main) { Lain::Tripwire::Marks::MAIN }
+    let(:io) { StringIO.new }
+    let(:chronicle) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:)) }
+    let(:masked) do
+      { "type" => "source_masked", "tool_use_id" => "tu_1", "kind" => "file", "key" => "/repo/.env", "regions" => 1,
+        "released" => 0, "arms" => [] }
+    end
+
+    def filed(name, *records, from: nil, torn: false)
+      stamp = { "ts" => "2099-01-01T00:00:00.000000Z" }
+      header = { "type" => "session" }
+      header["resumed_from"] = { "file" => from, "head" => "blake3:#{"0" * 64}" } if from
+      lines = [header, *records].map { |record| JSON.generate(stamp.merge(record)) }
+      lines.insert(1, '{"type":"tool_called","tool_use') if torn
+      File.write(File.join(paths.filing_dir(root: project.root), name), "#{lines.join("\n")}\n")
+    end
+
+    def register(name) = described_class.register(chronicle:, paths:, project:, resumed: resumed(name), arms:)
+
+    def degraded = journal_records(io, "capability_degraded").select { _1["capability"] == "marks" }
+
+    it "are held again, so a resumed chat still knows a secret was read" do
+      filed("a.ndjson", masked)
+
+      expect(register("a.ndjson").marks_for(main).keys).to eq([:touched_secret])
+    end
+
+    it "are held from an older file of the chain, not only the newest" do
+      filed("a.ndjson", masked)
+      filed("b.ndjson", from: "a.ndjson")
+
+      expect(register("b.ndjson").marks_for(main).keys).to eq([:touched_secret])
+    end
+
+    it "are read past a torn line, which the journal's own reading skips, with no fault" do
+      filed("a.ndjson", masked, torn: true)
+
+      expect([register("a.ndjson").marks_for(main).keys, degraded]).to eq([[:touched_secret], []])
+    end
+
+    it "keep the record that set a mark in the chain before one written since" do
+      filed("a.ndjson", masked)
+      observers = register("a.ndjson")
+      chronicle.durable_journal << Lain::Telemetry::SourceMasked.new(tool_use_id: "tu_2", kind: :file,
+                                                                     key: "/repo/.key", regions: 1)
+
+      expect(observers.marks_for(main).fetch(:touched_secret).key).to eq("/repo/.env")
+    end
+
+    it "are all held when the chain cannot be read, and the fault is journaled" do
+      observers = register("missing.ndjson")
+
+      expect([observers.marks_for(main).keys, journal_records(io, "capability_degraded").map { _1["capability"] }])
+        .to eq([[:touched_secret], %w[seen_hosts marks]])
+    end
+  end
+
+  describe Lain::CLI::Wiring::Observers::Marked do
+    let(:main) { Lain::Tripwire::Marks::MAIN }
+    let(:told) { [] }
+    let(:read) do
+      { "type" => "source_masked", "tool_use_id" => "tu_1", "kind" => "file", "key" => "/repo/.env", "regions" => 1 }
+    end
+
+    it "folds a record told as a hash" do
+      marked = described_class.new
+
+      marked << read
+
+      expect(marked.for(main).keys).to eq([:touched_secret])
+    end
+
+    it "names the file and line of a chain it cannot read, and says every lineage is marked and leaves will park" do
+      marked = described_class.new(history: described_class::History.new(["/no/such/a.ndjson"]), journal: told)
+
+      expect([marked.for(main).keys, told.sole.provider]).to match([[:touched_secret], %r{/no/such/a\.ndjson.*park}])
+    end
+
+    it "takes a journal write while the chain is still being read" do
+      entered = Queue.new
+      release = Queue.new
+      marked = described_class.new(history: -> { (entered << :in) && release.pop && Lain::Tripwire::Marks.unit })
+      reader = Thread.new { marked.for(main) }
+      entered.pop
+      writer = Thread.new { marked << read }
+
+      expect(writer.join(10)).to be_truthy
+      release << :go
+      reader.join(10)
+      expect(marked.for(main).keys).to eq([:touched_secret])
+    end
+  end
+
+  describe "the grants and marks a call is read with" do
+    let(:main) { Lain::CallContext::Origin::MAIN }
+    let(:researcher) { Lain::Requester.new(name: "researcher") }
+    let(:child) { Lain::CallContext::Origin.child(requester: researcher, task: "t", spawn: "kid") }
+    let(:sibling) { Lain::CallContext::Origin.child(requester: Lain::Requester.new(name: "writer"), task: "t", spawn: "sib") }
+    let(:declared) { [] }
+    let(:store) { Lain::Sandbox::Grants.for(root: project.root, paths:, declared:) }
+    let(:observers) do
+      build = Struct.new(:sandbox_grants).new(store)
+      described_class.register(chronicle:, paths:, project:, resumed: nil, arms:, build: -> { build })
+    end
+
+    def started(id, spawn)
+      Lain::Telemetry::ToolCalled.new(tool_use_id: id, tool: "read_file", summary: "x", phase: "start", outcome: nil,
+                                      seconds: nil, who: "kid", spawn:)
+    end
+
+    def masked(id) = Lain::Telemetry::SourceMasked.new(tool_use_id: id, kind: :file, key: "/repo/.env", regions: 1)
+
+    def marks(origin) = observers.call_sources.marks_for(origin)
+
+    def grants(origin) = observers.call_sources.grants_for(origin)
+
+    it "are the marks of the lineage the origin names, so a child reads its own and not its parent's or a sibling's" do
+      observers
+      [started("c1", "kid"), masked("c1")].each { chronicle.durable_journal << _1 }
+
+      expect([marks(child), marks(main), marks(sibling)]).to eq([Set[:touched_secret], Set[], Set[]])
+    end
+
+    it "are the grants the origin's requester holds, so a child's grant shows for no one else" do
+      store.grant(kind: :device, subject: "/dev/dri", requester: researcher, by: "human")
+
+      expect([grants(child), grants(main), grants(sibling)]).to eq([["device:/dev/dri"], [], []])
+    end
+
+    it "are none from an observer that was given no toolset build" do
+      fresh = Lain::Shell::Executable::Fresh.unknown(Lain::Error.new("none"), journal: Lain::Channel::Null.instance)
+
+      expect(described_class.new(fresh:).call_sources.grants_for(main)).to eq([])
+    end
+
+    it "include the grants the config declares, for every requester" do
+      declared << Lain::Config::Grants::Row.new(kind: :host, subject: "crates.io", source: "config")
+
+      expect([grants(main), grants(child)]).to eq([["host:crates.io"]] * 2)
+    end
+
+    it "are none for a grants store that cannot be read, rather than a raise" do
+      dir = store.dirs.last
+      FileUtils.mkdir_p(dir)
+      File.write(File.join(dir, Lain::Sandbox::Grants::FILE), "not a record\n")
+
+      expect(grants(main)).to eq([])
+    end
+  end
+
   describe "a command that touched a file that runs later as the human" do
     def leave(told)
       Lain::Telemetry::LeaveRequested.new(tool_use_id: "tu_1", kind: :host_run_write, subject: ".envrc", refused: true,

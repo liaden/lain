@@ -70,7 +70,7 @@ module Lain
     # because the clash rule is keyed on what a caller actually wrote.
     INGREDIENTS = { model_caller: %i[provider model_middleware],
                     tool_runner: %i[handler tool_middleware tool_observer round_budget before_effect judge_prefetch
-                                    origin],
+                                    origin call_sources],
                     accounting: %i[journal spend] }.freeze
 
     # The ingredient vocabulary, flat. Public because {#initialize} splits its
@@ -168,6 +168,8 @@ module Lain
     #   stopped by it has one last turn to write its handoff; none by default
     # @param origin [CallContext::Origin] who the calls this agent makes are made by; the chat's own
     #   agent by default, a spawn for a child
+    # @param call_sources [CallContext::Sources] where each call's grants and marks are read from at dispatch;
+    #   none held by default
     # @param round_budget [Tool::RoundBudget] what a tool round's results may
     #   cost together, asked each round with this Agent's window and the turn
     #   that made the calls. Defaults to {Tool::RoundBudget::NONE}.
@@ -219,7 +221,7 @@ module Lain
     def initialize(toolset:, context:, instrumentation: OMITTED,
                    model_caller: OMITTED, provider: OMITTED,
                    tool_runner: OMITTED, handler: OMITTED, round_budget: OMITTED,
-                   before_effect: OMITTED, judge_prefetch: OMITTED, origin: OMITTED,
+                   before_effect: OMITTED, judge_prefetch: OMITTED, origin: OMITTED, call_sources: OMITTED,
                    accounting: OMITTED, spend: OMITTED, timeline: nil, workspace: Workspace.empty,
                    session: Session.new, mailbox: Context::Mailbox::Null,
                    budget: Budget.ceilings, progress: Progress::DEFAULT, request_override: RequestOverride::None,
@@ -236,7 +238,7 @@ module Lain
       @display = display
       @secrets = secrets
       @turn_landed = turn_landed
-      wire_callers(request_override:, instrumentation:, instrumented:, judge_prefetch:, origin:,
+      wire_callers(request_override:, instrumentation:, instrumented:, judge_prefetch:, origin:, call_sources:,
                    model_caller:, tool_runner:, accounting:, spend:, provider:, handler:, round_budget:, before_effect:)
       seed_run_state(session, snapshot_slot, budget, progress, grace:, display:, display_as:)
     end
@@ -619,7 +621,7 @@ module Lain
                      judge_prefetch: given.fetch(:judge_prefetch) { Approval::JudgePrefetch::NONE },
                      origin: given.fetch(:origin) { CallContext::Origin::MAIN },
                      room: method(:round_room), head: -> { @timeline.head_digest }, journal: @instrumentation.journal,
-                     display: @display, secrets: @secrets)
+                     display: @display, secrets: @secrets, **given.slice(:call_sources))
     end
 
     # The input reading is Accounting's, which survives a provider that

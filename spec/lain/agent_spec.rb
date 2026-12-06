@@ -3195,6 +3195,7 @@ RSpec.describe Lain::Agent do
         before_effect: Lain::Agent::BeforeEffect::NONE,
         judge_prefetch: Lain::Approval::JudgePrefetch::NONE,
         origin: Lain::CallContext::Origin::MAIN,
+        call_sources: Lain::CallContext::Sources::NULL,
         journal: RecordingChannel.new, spend: Lain::Budget::Shared.new }.fetch(keyword)
     end
 
@@ -3272,7 +3273,7 @@ RSpec.describe Lain::Agent do
     it "names the ingredient vocabulary its refusals are keyed on" do
       expect(described_class::KEYWORDS)
         .to contain_exactly(:provider, :model_middleware, :handler, :tool_middleware, :tool_observer, :round_budget,
-                            :before_effect, :judge_prefetch, :origin, :journal, :spend)
+                            :before_effect, :judge_prefetch, :origin, :call_sources, :journal, :spend)
       expect(described_class::OMITTED).to be_frozen
     end
 
@@ -3732,6 +3733,14 @@ RSpec.describe Lain::Agent do
       run_round(origin: child)
 
       expect(seen.map { |_, call| [call.spawn, call.origin.name] }.uniq).to eq([["blake3:spawn", "reviewer_code"]])
+    end
+
+    it "reads each call's grants and marks from the call sources the agent was given" do
+      sources = Lain::CallContext::Sources.new(grants: ->(_) { ["host:crates.io"] },
+                                               marks: ->(_) { Set[:touched_secret] })
+      run_round(call_sources: sources)
+
+      expect(seen.map { |_, call| [call.grants, call.marks] }.uniq).to eq([[["host:crates.io"], Set[:touched_secret]]])
     end
 
     it "is empty outside a call" do

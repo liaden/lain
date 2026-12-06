@@ -1264,6 +1264,18 @@ RSpec.describe Lain::Sensitivity::Policy do
     end
   end
 
+  describe "#exposes?" do
+    let(:policy) { described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: home), home:) }
+
+    it "asks its classifier whether binding a directory would show a secret" do
+      expect([policy.exposes?("#{home}/.ssh"), policy.exposes?("#{home}/dev/app")]).to eq([true, false])
+    end
+
+    it "answers false on the Null, which names no secret" do
+      expect(described_class::Null.instance.exposes?("#{home}/.ssh")).to be(false)
+    end
+  end
+
   describe "#checksums?" do
     around do |example|
       Dir.mktmpdir("lain-policy-checksums") do |dir|

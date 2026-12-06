@@ -247,11 +247,11 @@ module Lain
                      head: HEADLESS, journal: Channel::Null.instance, display: Channel::Null.instance,
                      secrets: Sensitivity::Secrets::Source::DEFAULT, clock: RunClock::MONOTONIC,
                      before_effect: BeforeEffect::NONE, judge_prefetch: Approval::JudgePrefetch::NONE,
-                     origin: CallContext::Origin::MAIN, sources: CallContext::Sources::NULL,
+                     origin: CallContext::Origin::MAIN, call_sources: CallContext::Sources::NULL,
                      intent: Approval::Judge::Unrequested, checkout: READ_WRITE)
         @handler = handler
         @origin = origin
-        @sources = sources
+        @call_sources = call_sources
         @intent = intent
         @checkout = checkout
         @judge_prefetch = judge_prefetch
@@ -397,8 +397,8 @@ module Lain
       end
 
       def sandbox_inputs(context)
-        { checkout: @checkout.call, grants: @sources.grants_for(@origin), marks: @sources.marks_for(@origin),
-          intent: @intent.call(context), root: root_of(context) }
+        { checkout: @checkout.call, grants: @call_sources.grants_for(@origin),
+          marks: @call_sources.marks_for(@origin), intent: @intent.call(context), root: root_of(context) }
       end
 
       # A context that cannot name its environment still gets its call run; only reading the root fails.

@@ -25,10 +25,11 @@ module Lain
       #   no to a host is a no to every tool; asked when the proxy is built, and built here when none is given
       # @param gh_runner [Forge::Gh::Runner, nil] runs a sandboxed gh on the host; a unit given none has no gh
       # @param gh_account [String, nil] the account that runner acts as, as the questions about it name it
+      # @param sources [CallContext::Sources] where a call's grants are read from as its binds are made
       # @return [Array<Part>]
       def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
                         seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, overlaid: -> { false },
-                        gh_runner: nil, gh_account: nil, **)
+                        gh_runner: nil, gh_account: nil, sources: CallContext::Sources::NULL, **)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
@@ -37,15 +38,16 @@ module Lain
                  GitIdentity.for(root:, paths: unit.paths, journal: unit.journal), caches(unit, root:, home:, tools:),
                  tools, *gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
                  Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
-                 *granted_and_held(unit, root:, home:, sensitivity:, tell:)]
+                 *granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:)]
         [*parts, run_later(unit, root, overlaid, parts)]
       end
 
       # {GitDir} comes after {Granted}, so no write grant over the git dir makes its hooks or config writable.
       #
       # @return [Array<Part>]
-      def self.granted_and_held(unit, root:, home:, sensitivity:, tell:)
-        [Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts),
+      def self.granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:)
+        [Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts,
+                     sources:),
          GitDir.for(root:, journal: unit.journal, tell:)]
       end
 

@@ -1888,7 +1888,8 @@ module Lain
       # {Ext::Event}/{Canonical} sense.
       Seam = Data.define(:provider, :context_factory, :parent, :tool_middleware, :journal, :telemetry, :display_channel,
                          :supervisor, :observer, :askers, :isolation, :escalation, :scope, :attachments, :middleware,
-                         :twins, :holder, :spend, :bounds, :command, :context_window, :before_effect) do
+                         :twins, :holder, :spend, :bounds, :command, :context_window, :before_effect,
+                         :call_sources) do
         # Everything after `tool_middleware` defaults to its Null object. The
         # first four stay required, so Data's own missing-keyword error is the
         # loud failure, unwritten.
@@ -1971,6 +1972,9 @@ module Lain
         # `before_effect` is the parent's {Agent::BeforeEffect}, carried so a child's call with
         # side effects runs the same hooks the parent's does; a grandchild inherits it with the seam.
         #
+        # `call_sources` is where a call's grants and marks are read from, the chat's own, so a child's call reads
+        # the project's grants and the marks of its own lineage; the null holds none.
+        #
         # `bounds` is the holder's {Sensitivity::Bounds::Cell}, or a thunk
         # answering it: where each checkout leased to a child is taken as a
         # lease the holder may read. It is late-bound because the holder's tool
@@ -1986,7 +1990,8 @@ module Lain
                        attachments: Middleware::ResolveAttachments::Unwired,
                        middleware: NO_MIDDLEWARE, twins: Lineage::Twins::Null, holder: Holder::ROOT,
                        spend: Budget::Shared::Null, bounds: NO_BOUNDS, command: nil,
-                       context_window: ContextWindow.default, before_effect: Agent::BeforeEffect::NONE)
+                       context_window: ContextWindow.default, before_effect: Agent::BeforeEffect::NONE,
+                       call_sources: CallContext::Sources::NULL)
           Seam.refuse_unbuildable(tool_middleware)
 
           super
@@ -2353,6 +2358,7 @@ module Lain
             session:, budget: @budget, grace: Subagent::GRACE_TURNS,
             accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
             context_window: @seam.context_window, before_effect: @seam.before_effect,
+            call_sources: @seam.call_sources,
             origin: CallContext::Origin.child(requester: @payer, task:, spawn: chain.spawn),
             display: child_display, display_as: @name
           )

@@ -352,6 +352,9 @@ module Lain
         def marks(_path) = NONE
         def lifts(_path) = NONE
 
+        # No rule names a path, so no directory shows one.
+        def exposes?(_dir) = false
+
         # A run's writes are still scanned, so a sandbox over this policy masks what one tainted, though
         # this policy gates none of it.
         #
@@ -445,7 +448,7 @@ module Lain
         end
 
         def classify(path, within: nil) = @policy.classify(path, within:)
-        delegate :related?, :in_related_tree?, :related_directories, :filter, :mask_paths, :marks, :lifts,
+        delegate :related?, :in_related_tree?, :related_directories, :filter, :mask_paths, :marks, :lifts, :exposes?,
                  :checksums?, :read_roots, :taint, :write_verdict, to: :@policy
 
         # Asked by where a path lands, never by the reason its name is judged
@@ -670,7 +673,12 @@ module Lain
       # @!method lifts(path)
       #   @param path [String] an absolute directory, as spelled
       #   @return [Array] frozen; see {Sensitivity#lifts}
-      delegate :related?, :in_related_tree?, :related_directories, :marks, :lifts, to: :@sensitivity
+      #
+      # @!method exposes?(dir)
+      #   @param dir [String, Pathname] an absolute directory, as written
+      #   @return [Boolean] whether binding it would show a path a denied or gated rule names, as
+      #     {Sensitivity#exposes?} answers
+      delegate :related?, :in_related_tree?, :related_directories, :marks, :lifts, :exposes?, to: :@sensitivity
 
       # Asked by {Middleware::RedactSecretReads} before it scans a file's
       # bytes. Judged where the path lands, so a link named `go.sum` that opens

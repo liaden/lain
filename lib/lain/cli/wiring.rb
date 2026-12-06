@@ -382,7 +382,7 @@ module Lain
       private
 
       def register_observers(resumed)
-        Observers.register(chronicle:, paths: @paths, project:, resumed:, arms:, say: told)
+        Observers.register(chronicle:, paths:, project:, resumed:, arms:, say: told, build: method(:toolset_build))
       end
 
       # The process's one GitHub account and the runner over it, built when first asked, while `.lain/config.rb` holds
@@ -591,7 +591,7 @@ module Lain
         Lain::Agent.new(toolset: board.toolset, context: board.graft(backend.context),
                         handler: live_handler(board, channel, views), session:,
                         timeline:, request_override: Lain::Agent::RequestOverride.new, # ResendBridge's slot
-                        round_budget: Lain::Tool::RoundBudget.window,
+                        round_budget: Lain::Tool::RoundBudget.window, **sourced,
                         budget: backend.ceilings.with(depth: 1), # one level of children below the chat
                         **shown(board, channel), mailbox: notes.mailbox, judge_prefetch: board.judge_prefetch,
                         **snapshotting(board, session:, journal: chronicle.record_journal, channel:),
@@ -603,6 +603,9 @@ module Lain
       def live_handler(board, channel, views)
         Effect::Handler::Live.new(channel: LiveViews.tool_output(channel, views), display: board.live_display)
       end
+
+      # The observers are asked, not read as the ivar: it is nil until the chat has registered them.
+      def sourced = { call_sources: observers.call_sources }
 
       def shown(board, channel) = { display: channel, secrets: board.secrets, workspace: epic_mount.workspace }
 
@@ -837,7 +840,7 @@ module Lain
       def handback
         @handback ||= begin
           base = fleet_isolation.base
-          base.name.empty? ? Handback.none : handback_over(base, isolation_settings)
+          base.name.empty? ? Handback.none : handback_over(base, config.isolation)
         end
       end
 
@@ -852,8 +855,6 @@ module Lain
                                                             journal: durable_journal, blocking: -> { blocking })
         Handback.new(handoff:, sync: Isolation::Checked.new(checks:, sync:))
       end
-
-      def isolation_settings = config.isolation
 
       def judging = @judging ||= Judging.new(arms:, chronicle:, config:, paths: @paths, build: -> { @toolset_build })
 
