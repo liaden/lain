@@ -54,6 +54,8 @@ end
 def run(env, argv, restart_file)
   FileUtils.rm_f(restart_file)
   chat = fork do
+    # A pane started with the hang-up ignored would otherwise hand that to the chat through exec.
+    trap("HUP", "SYSTEM_DEFAULT")
     Process.setsid
     claim_terminal
     exec(env, *argv)

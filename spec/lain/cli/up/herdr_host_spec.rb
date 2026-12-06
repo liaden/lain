@@ -915,6 +915,15 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
       expect(File).not_to exist(held_path(leaf))
     end
 
+    it "hangs up a chat even when the pane was started with the hang-up ignored" do
+      leaf = chat_leaf
+      ignoring = ["sh", "-c", 'trap "" HUP; exec "$@"', "sh", *wrapper(leaf, "kill -HUP $$")]
+
+      status, said = finished(*HerdrHostSpecHold.spawn(ignoring))
+
+      expect([status, said]).to eq([129, ""])
+    end
+
     it "lets the program a spawner forks for the chat claim the pane's terminal", :seam do
       leaf = chat_leaf
       socket = File.join(@dir, "spawner.sock")
