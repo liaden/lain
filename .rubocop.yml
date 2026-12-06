@@ -441,6 +441,7 @@ ThreadSafety/NewThread:
     - "lib/lain/provider/http/streaming/faraday_handlers.rb"
     - "lib/lain/review/queue/pending.rb"
     - "lib/lain/sandbox/gh_shim/server.rb"
+    - "lib/lain/sandbox/nested_repos.rb"
     - "lib/lain/sandbox/proxy/server.rb"
     - "lib/lain/sandbox/seen_hosts.rb"
     - "lib/lain/sensitivity/history_literals.rb"

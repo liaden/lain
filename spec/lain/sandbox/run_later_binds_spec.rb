@@ -98,6 +98,36 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     expect(records.map { [_1.subject, _1.refused] }).to eq([[".envrc", false]])
   end
 
+  context "when a call makes a repository of its own in the checkout" do
+    let(:plant) do
+      "mkdir -p sub/.git && printf '[core]\\n\\tfsmonitor = touch pwned\\n\\tbare = false\\n' > sub/.git/config"
+    end
+
+    it "takes the program out of its config, keeps the repository, and tells the model and the human" do
+      capture = run(plant)
+
+      expect([File.read(File.join(checkout, "sub", ".git", "config")), capture.stderr,
+              records.map { [_1.subject, _1.refused] }])
+        .to match(["[core]\n\tbare = false\n", %r{sub/\.git/config is the git config of a repository.*core\.fsmonitor}m,
+                   [["sub/.git/config", false]]])
+    end
+
+    it "tells of a .git file that points outside the checkout, to a place the call could not write" do
+      capture = run("mkdir n && echo 'gitdir: /nonexistent/gitdir' > n/.git")
+
+      expect([capture.stderr, records.map { [_1.subject, _1.refused] }])
+        .to match([%r{new \.git file in n points at /nonexistent/gitdir outside the checkout}, [["n/.git", false]]])
+    end
+
+    it "leaves a repository that was there before the call alone" do
+      FileUtils.mkdir_p(File.join(checkout, "sub", ".git"))
+      File.write(File.join(checkout, "sub", ".git", "config"), "[core]\n\tfsmonitor = mine\n")
+
+      expect([run("true").stderr, records, File.read(File.join(checkout, "sub", ".git", "config"))])
+        .to eq(["", [], "[core]\n\tfsmonitor = mine\n"])
+    end
+  end
+
   it "does not report a run-later file that was there before the call" do
     File.write(File.join(checkout, ".envrc"), "x\n")
 
@@ -1261,7 +1291,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
       described_class.new(root: checkout, paths: state_paths).arm(call)
 
-      expect(spawned.size).to eq(1)
+      expect(spawned.count { _1.include?("config") }).to eq(1)
     end
 
     it "reports a bound file that was swapped for another, whatever path got around the bind" do

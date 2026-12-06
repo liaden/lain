@@ -17,6 +17,9 @@ module Lain
     # in a lease cannot read its objects to write any. A `commondir` or `config.worktree` is a name that cannot be
     # bound while absent, and git reads either as a redirect to a config a call chose, so one a call made is removed.
     #
+    # A repository a call made in the checkout, which the human's git would run a program of, has that program taken
+    # out of its config at the end of the call: see {NestedRepos}.
+    #
     # A refusal is journaled by the bound path it matched and never by text cut from stderr, which a command writes.
     class RunLaterBinds
       include Part
@@ -39,8 +42,10 @@ module Lain
       # @param paths [Paths] whose state directory holds the census
       # @param census [Census] the calls alive on this checkout in every process, and the links as the human left them
       # @param links [Links] the links above the files git reads or runs
+      # @param nested [NestedRepos] looks for the repositories a call made
       def initialize(root:, paths:, overlaid: -> { false }, earlier: ->(_call) { [] }, audit: Mutex.new,
-                     census: Census.for(root, paths:), links: Links.new(root:, store: census))
+                     census: Census.for(root, paths:), links: Links.new(root:, store: census),
+                     nested: NestedRepos.new(root:))
         @root = root
         @overlaid = overlaid
         @earlier = earlier
@@ -49,7 +54,9 @@ module Lain
         @audit = audit
         @census = census
         @links = links
+        @nested = nested
         @pending = {}
+        @watching = {}
         @known = []
       end
 
@@ -68,11 +75,13 @@ module Lain
         @audit.synchronize do
           refuse_unreadable_includes
           scan = scanned_or_unreadable
+          watching = @nested.watch
           @census.enter(call.call_id) do |alone, *owed|
             begin_call(call, scan, alone, owed)
           end
           @known = scan.layout&.includes || []
           @seen_lock.synchronize { @seen[call.call_id] = scan }
+          @seen_lock.synchronize { @watching[call.call_id] = watching }
         end
         nil
       end
@@ -112,13 +121,20 @@ module Lain
         created = created_names(before) - put.keys
         [*pending(call, journal), *dropped(call, journal, before), *restored(call, journal, put),
          *report(call, journal, refusals(before, capture), true, before),
-         *report(call, journal, created, false, before)]
+         *report(call, journal, created, false, before), *nested_repos(call, journal)]
+      end
+
+      def nested_repos(call, journal)
+        watching = @seen_lock.synchronize { @watching.delete(call.call_id) }
+        found = watching ? @nested.audit(watching, binds: @earlier.call(call)) : []
+        found.map { tell(call, journal, _1.config, false, _1.told) }
       end
 
       # What is at the path is not what the call ran in, so nothing it did or found there is judged by what was
       # adopted for the one that was: the debt is owed to the census of the directory the call did run in.
       def moved(call, journal, before)
         @census.owe(Census::MOVED)
+        @seen_lock.synchronize { @watching.delete(call.call_id) }
         links = before.trail.map { relative(_1) }
         text = moved_text(links)
         [*pending(call, journal), tell(call, journal, DROPPED_SUBJECT, false, text)]
