@@ -29,10 +29,13 @@ module Lain
           #   so a spec needs no cargo
           # @param mapping [#package_dir, nil] the project's test layout mapping; without one, or for a
           #   path it places in no package, a package is the directory above the path's `src/` or `tests/`
-          def initialize(root, metadata: -> { read_metadata(root) }, mapping: nil)
+          # @param box [#wrap, #audited] what `cargo metadata` runs in: the checkout is agent-written, and a
+          #   `rust-toolchain.toml` with a `path` would make a host run execute the checkout's own cargo
+          def initialize(root, metadata: -> { read_metadata(root) }, mapping: nil, box: Isolation::HostBox.detect)
             @root = root.to_s
             @mapping = mapping
             @metadata = metadata
+            @box = box
           end
 
           def stdout? = true
@@ -208,8 +211,10 @@ module Lain
 
           def read_metadata(root)
             argv = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
-            shell = Shell::Out.new(*argv, cwd: root, environment: Exec::SecretNames.unset)
-            shell.run_command
+            shell = @box.audited(root) do |git|
+              boxed = @box.wrap(argv, cwd: root, env: Exec.child_env({}), git:)
+              Shell::Out.new(*boxed.argv, cwd: root, environment: boxed.env).tap(&:run_command)
+            end
             raise Error, "cargo metadata failed in #{root}: #{shell.stderr}" unless Shell::Out.ok?(shell)
 
             shell.stdout

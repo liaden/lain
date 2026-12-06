@@ -339,21 +339,68 @@ RSpec.describe Lain::Grader::TestHarness::Adapter::Cargo do
   end
 
   describe "asking cargo metadata" do
-    it "gives the spawn an environment that unsets a token the process holds" do
+    def box_recording(calls)
+      Class.new do
+        define_method(:audited) do |cwd, &block|
+          calls << [:audited, cwd]
+          block.call(:sealed_git)
+        end
+        define_method(:wrap) do |argv, **options|
+          calls << [argv, options]
+          Lain::Isolation::HostBox::Wrapped.new(argv: ["boxed", *argv], env: { "BOXED" => "1" })
+        end
+      end.new
+    end
+
+    it "runs through the box it is given, in the checkout, and spawns what the box answers" do
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "Cargo.toml"), "")
         metadata = %({"packages":[{"name":"scratch","manifest_path":"#{dir}/Cargo.toml"}]})
         shell = instance_double(Lain::Shell::Out, run_command: nil, exitstatus: 0, stdout: metadata, stderr: "")
+        calls = []
         seen = nil
-        allow(Lain::Shell::Out).to receive(:new) { |*_argv, **options| (seen = options) && shell }
-        saved = ENV.fetch("GH_TOKEN", nil)
-        ENV["GH_TOKEN"] = "gh-x"
+        allow(Lain::Shell::Out).to receive(:new) { |*argv, **options| (seen = [argv, options]) && shell }
 
-        described_class.new(dir).command(paths: ["#{dir}/src/lib.rs"])
+        described_class.new(dir, box: box_recording(calls)).command(paths: ["#{dir}/src/lib.rs"])
 
-        expect(seen.fetch(:environment)).to include("GH_TOKEN" => nil)
-      ensure
-        ENV["GH_TOKEN"] = saved
+        expect([calls.first, calls.last.first.take(2), calls.last.last.slice(:cwd, :git), seen])
+          .to eq([[:audited, dir], %w[cargo metadata], { cwd: dir, git: :sealed_git },
+                  [["boxed", "cargo", "metadata", "--no-deps", "--format-version", "1"],
+                   { cwd: dir, environment: { "BOXED" => "1" } }]])
+      end
+    end
+
+    it "never runs the checkout's own cargo on the host, though its rust-toolchain.toml names one by path" do
+      Dir.mktmpdir("cargo-metadata-home") do |scratch|
+        home = File.realpath(scratch)
+        Dir.mktmpdir("cargo-metadata-checkout") do |made|
+          checkout = File.realpath(made)
+          sentinel = File.join(home, "host-only")
+          File.write(sentinel, "")
+          bin = File.join(checkout, "toolchain", "bin")
+          proxy = File.join(home, ".cargo", "bin")
+          FileUtils.mkdir_p([bin, proxy])
+          File.write(File.join(checkout, "rust-toolchain.toml"), %([toolchain]\npath = "#{File.dirname(bin)}"\n))
+          File.write(File.join(checkout, "Cargo.toml"), "")
+          File.write(File.join(proxy, "cargo"), <<~SH, perm: 0o755)
+            #!/bin/sh
+            tc=$(grep '^path' rust-toolchain.toml | cut -d'"' -f2)
+            exec "$tc/bin/cargo" "$@"
+          SH
+          File.write(File.join(bin, "cargo"), <<~SH, perm: 0o755)
+            #!/bin/sh
+            if [ -e "#{sentinel}" ]; then echo host > "#{checkout}/ran"; else echo boxed > "#{checkout}/ran"; fi
+            echo '{"packages":[{"name":"scratch","manifest_path":"#{checkout}/Cargo.toml"}]}'
+          SH
+          env = { "HOME" => home, "PATH" => "#{proxy}:/usr/bin:/bin", "CARGO_HOME" => File.join(home, ".cargo"),
+                  "RUSTUP_HOME" => File.join(home, ".rustup") }
+          box = Lain::Isolation::HostBox.detect(env:)
+          skip "no bwrap with a user namespace here" unless box.confined?
+
+          with_env(env) { described_class.new(checkout, box:).command(paths: ["#{checkout}/src/lib.rs"]) }
+
+          expect(File.read(File.join(checkout, "ran")).strip).to eq("boxed")
+        end
       end
     end
   end

@@ -1631,8 +1631,10 @@ module Lain
           return ->(_root) { raise Lain::Error, UNDECLARED } unless layout.in_force?
 
           lambda do |root|
-            adapter = Lain::Grader::TestHarness::Adapter.for(layout.preset.name).call(root, mapping: layout.mapping)
-            Lain::Grader::TestHarness.new(root, adapter:, timeout: layout.timeout, box: Lain::Isolation::HostBox.detect)
+            box = Lain::Isolation::HostBox.detect
+            adapter = Lain::Grader::TestHarness::Adapter.for(layout.preset.name)
+                                                        .call(root, mapping: layout.mapping, box:)
+            Lain::Grader::TestHarness.new(root, adapter:, timeout: layout.timeout, box:)
           end
         end
       end

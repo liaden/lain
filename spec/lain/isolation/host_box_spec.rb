@@ -775,6 +775,16 @@ RSpec.describe Lain::Isolation::HostBox do
       expect(results.to_h.values).to eq([true, true])
     end
 
+    it "runs cargo metadata offline on a workspace the spec made" do
+      File.write(File.join(checkout, "Cargo.toml"),
+                 %([package]\nname = "scratch"\nversion = "0.1.0"\nedition = "2021"\n))
+      FileUtils.mkdir_p(File.join(checkout, "src"))
+      File.write(File.join(checkout, "src", "lib.rs"), "")
+      out, status = run("cargo metadata --no-deps --format-version 1 --offline")
+
+      expect([status.success?, out[/"name":"scratch"/]]).to eq([true, '"name":"scratch"'])
+    end
+
     it "shows a write into each writable dir on the host once the command exits" do
       tmp = File.join(@dir, "tmp").tap { FileUtils.mkdir_p(_1) }
       result = File.join(@dir, "result").tap { FileUtils.mkdir_p(_1) }
