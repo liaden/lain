@@ -23,16 +23,18 @@ module Lain
       # @param tell [#call] `(from:, text:)`, posts a note to the chat's live mailbox
       # @param first_contact [#call, nil] answers the chat unit's {FirstContact}, which a lease's proxy asks too, so a
       #   no to a host is a no to every tool; asked when the proxy is built, and built here when none is given
+      # @param gh_runner [Forge::Gh::Runner, nil] runs a sandboxed gh on the host; a unit given none has no gh
+      # @param gh_account [String, nil] the account that runner acts as, as the questions about it name it
       # @return [Array<Part>]
       def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
-                        seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, overlaid: -> { false }, **)
+                        seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, overlaid: -> { false },
+                        gh_runner: nil, gh_account: nil, **)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
         tools = Toolchains.discover(env:, root:, home:)
-        shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
-        parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:),
-                 Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools,
+        parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:), caches(unit, root:, home:, tools:), tools,
+                 *gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
                  Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
                  Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
         [*parts, run_later(unit, root, overlaid, parts)]
@@ -46,6 +48,22 @@ module Lain
       def self.run_later(unit, root, overlaid, parts)
         RunLaterBinds.new(root:, overlaid:, earlier: ->(call) { parts.flat_map { _1.binds(call) } },
                           paths: unit.paths)
+      end
+
+      def self.caches(unit, root:, home:, tools:)
+        shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
+        Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:)
+      end
+
+      # The stub is put in front of the toolchains' PATH, which nothing after it may set again.
+      #
+      # @return [Array<GhShim>] none for a unit with no runner to reach gh by
+      def self.gh(unit, tools:, runner:, account:, root:, board:, tell:)
+        return [] unless runner
+
+        policy = GhShim::Park.new(board:, grants: unit.grants, tell:)
+        [GhShim.new(runner:, grants: unit.grants, policy:, dir: -> { unit.runtime_dir }, root:, account:,
+                    path: tools.env(CallContext::NONE)["PATH"])]
       end
 
       # The runtime dir is a slot: {Unit#start} makes it after the parts are built.

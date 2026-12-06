@@ -385,11 +385,9 @@ module Lain
         Observers.register(chronicle:, paths: @paths, project:, resumed:, arms:, say: told)
       end
 
-      # The process's one GitHub account, so every gh it runs asks for the token once. Read when
-      # the command surface is built, while `.lain/config.rb` holds the bytes the launch trusted.
-      def gh_account
-        @gh_account ||= Lain::Forge::Gh::Account.configured(root: project.root, paths: @paths, notes: @herdr.notes)
-      end
+      # The process's one GitHub account and the runner over it, built when first asked, while `.lain/config.rb` holds
+      # the bytes the launch trusted.
+      def gh_site = @gh_site ||= GhSite.new(root: project.root, paths: @paths, notes: @herdr.notes)
 
       attr_reader :options, :chronicle, :run_clock, :paths
 
@@ -795,7 +793,9 @@ module Lain
         @toolset_build.build(recorder, ask_human:, stops:)
       end
 
-      def lineage_reads = { resolver: exec_resolver, **observers.lineage_reads, tell: notes.mailbox.method(:post) }
+      def lineage_reads
+        { resolver: exec_resolver, **observers.lineage_reads, tell: notes.mailbox.method(:post), **gh_site.sandbox_gh }
+      end
 
       # Memoized: the toolset's exec and the resolver must come from one build.
       def exec_backend
@@ -1014,8 +1014,8 @@ module Lain
       def assemble_surface(agent:, library:, window:, endpoint:, middleware:, profile:)
         Command::Surface.new(agent:, replies: @replies, supervisor:, role_spawn:, approvals:, goal_driver:, library:,
                              window:, chronicle: @chronicle, status_feed: @status_feed, root: project.root,
-                             cwd: project.cwd, middleware:, rail: @rail, herdr: @herdr, profile:, gh_account:,
-                             paths: @paths,
+                             cwd: project.cwd, middleware:, rail: @rail, herdr: @herdr, profile:,
+                             paths: @paths, gh_account: gh_site.account,
                              epic: EpicDriver::Seams.new(mount: epic_mount, paths: @paths, journal: durable_journal,
                                                          toolset_build:, asker: @ask_human, conductor: @conductor,
                                                          endpoint:),

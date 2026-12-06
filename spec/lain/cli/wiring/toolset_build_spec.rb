@@ -1734,6 +1734,54 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         build.stop_boundary
       end
 
+      context "with a gh runner wired, as the chat's forge sites have one" do
+        let(:ran) { [] }
+        let(:shell) { instance_double(Lain::Shell::Out, stdout: "#12 fix the thing\n", stderr: "", exitstatus: 0) }
+        let(:gh) do
+          instance_double(Lain::Forge::Gh::Runner, secrets: [], search_path: "/usr/bin:/bin").tap do |double|
+            allow(double).to receive(:run) { |argv, **options| shell.tap { ran << [argv, options] } }
+          end
+        end
+        let(:call) { Lain::CallContext.new(call_id: "call-gh", tool_use_id: "tu_gh", root:) }
+
+        def gh_in_the_chat_unit(command)
+          bwrapped
+          system(SeedRepo::SCRUB, "git", "init", "-q", root, exception: true)
+          system(SeedRepo::SCRUB, "git", "-C", root, "remote", "add", "origin", "https://github.com/octo/app.git",
+                 exception: true)
+          build, exec = opened_boundary(sandbox_gh: { gh_runner: gh, gh_account: "octo" })
+          unit = build.instance_variable_get(:@unit)
+          capture = Lain::CallContext.within(call) { exec.call(command:, cwd: root, env: {}, timeout: 20) }
+          [capture, unit.parts.map(&:class)]
+        ensure
+          build&.stop_boundary
+        end
+
+        it "holds the shim in the chat's parts, after the toolchains and before the proxy" do
+          _capture, classes = gh_in_the_chat_unit("true")
+
+          expect(classes.index(Lain::Sandbox::GhShim)).to eq(classes.index(Lain::Sandbox::Toolchains) + 1)
+          expect(classes).to include(Lain::Sandbox::ProxyPart)
+        end
+
+        it "reaches the runner from a sandboxed gh pr list, once the project granted the read" do
+          Lain::Sandbox::Grants.for(root:, paths:).grant(kind: :gh, subject: "read as octo",
+                                                         requester: Lain::Requester.main, by: "human")
+
+          capture, = gh_in_the_chat_unit("gh pr list")
+
+          expect(capture.stdout).to eq("#12 fix the thing\n")
+          expect(ran.sole).to match([%w[pr list -R octo/app], a_hash_including(role: :model)])
+        end
+
+        it "refuses a gh read no one granted, with the runner never reached" do
+          capture, = gh_in_the_chat_unit("gh pr list")
+
+          expect(capture.stderr).to include("REFUSED").and include("gh read as octo")
+          expect(ran).to be_empty
+        end
+      end
+
       def seeded_worktrees
         FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
         Lain::Isolation::Worktree.new(repo_root: root, root: File.join(paths.state_home, "worktrees"), paths:,
