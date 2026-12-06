@@ -47,6 +47,9 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
   end
   let(:slots) { Lain::Prompt::Slots.load(root: repo) }
   let(:renderer) { Lain::Skill::Renderer.new(catalog: Lain::Skill::Catalog.load, slots:) }
+  # The cargo and command-adapter harnesses read a canned file or the cargo cache outside the checkout, which a box
+  # hides.
+  let(:unboxed) { Lain::Isolation::HostBox::EnvOnly }
   let(:rspec) { ->(root) { Lain::Grader::TestHarness.new(root, adapter: Lain::Grader::TestHarness::Adapter::Rspec.new) } }
   let(:unrun) { ->(_root) { raise "no suite should run once generation has failed" } }
 
@@ -429,7 +432,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
       adapter = Class.new(Lain::Grader::TestHarness::Adapter::Cargo) do
         define_method(:command) { |**| ["cat", canned] }
       end.new(held)
-      ->(root) { Lain::Grader::TestHarness.new(root, adapter:) }
+      ->(root) { Lain::Grader::TestHarness.new(root, adapter:, box: unboxed) }
     end
 
     def cargo_step(harness, extra: nil)
@@ -497,7 +500,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
       adapter = Class.new(Lain::Grader::TestHarness::Adapter::Cargo) do
         define_method(:command) { |**| ["cat", canned] }
       end.new(held)
-      ->(root) { Lain::Grader::TestHarness.new(root, adapter:) }
+      ->(root) { Lain::Grader::TestHarness.new(root, adapter:, box: unboxed) }
     end
 
     def integration_step(since: git(repo, "rev-parse", "HEAD"))
@@ -557,7 +560,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
       adapter = Class.new(Lain::Grader::TestHarness::Adapter::Cargo) do
         define_method(:command) { |**| ["cat", canned] }
       end.new(held)
-      ->(root) { Lain::Grader::TestHarness.new(root, adapter:) }
+      ->(root) { Lain::Grader::TestHarness.new(root, adapter:, box: unboxed) }
     end
 
     def cargo_step(subject: meeting, path: subject, content: body)
@@ -636,7 +639,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueTests, :seam do
           root, adapter: Lain::Grader::TestHarness::Adapter::Command.new(
             out_argv: ->(out) { ["sh", "-c", "cp #{File.join(@root, "report.txt")} #{out}"] },
             passed: /^ok (.+)/, failed: /^fail (.+)/, errors: /^error (.+)/
-          )
+          ), box: unboxed
         )
       end
     end

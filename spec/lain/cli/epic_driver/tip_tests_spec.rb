@@ -21,7 +21,13 @@ RSpec.describe Lain::CLI::EpicDriver::TipTests, :seam do
   let(:layout_mini) { File.expand_path("../../../fixtures/projects/layout_mini", __dir__) }
   let(:io) { StringIO.new }
   let(:journal) { Lain::Journal.new(io:) }
-  let(:rspec) { ->(root) { Lain::Grader::TestHarness.new(root, adapter: Lain::Grader::TestHarness::Adapter::Rspec.new) } }
+  # Unboxed: these examples are about git and the env, and one writes a file outside the checkout, which a box hides.
+  let(:rspec) do
+    lambda do |root|
+      Lain::Grader::TestHarness.new(root, adapter: Lain::Grader::TestHarness::Adapter::Rspec.new,
+                                          box: Lain::Isolation::HostBox::EnvOnly)
+    end
+  end
   let(:target) { "spec/unit/models/order_spec.rb" }
 
   def repo = File.join(@root, "repo")

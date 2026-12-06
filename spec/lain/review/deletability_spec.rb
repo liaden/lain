@@ -410,17 +410,14 @@ module TreeSweep
 end
 
 # A capability removed from a throwaway copy of `lib/`, so the tree can be
-# booted without it. Hardlinked, so every write here is unlink-then-rewrite,
-# never open-in-place: `cp -al` makes the copy share an inode with the real
-# tree for every file it did not just create, and an in-place open or an
-# overwriting copy onto an existing path would edit the real file through
-# that shared inode rather than the copy alone.
+# booted without it. A real copy, not hard links: a hard link shares an inode with the
+# real tree, and a link across the bind mounts a boxed run has fails with EXDEV.
 class BootWithout
   Boot = Data.define(:ok, :output)
 
   def initialize(capabilities)
     @dir = Dir.mktmpdir("lain-deletability")
-    system("cp", "-al", DeletionMap::ROOT.join("lib").to_s, File.join(@dir, "lib"), exception: true)
+    system("cp", "-a", "--reflink=auto", DeletionMap::ROOT.join("lib").to_s, File.join(@dir, "lib"), exception: true)
     capabilities.each { |cap| apply(cap) }
   end
 

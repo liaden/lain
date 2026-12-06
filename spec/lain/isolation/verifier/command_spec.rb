@@ -9,6 +9,8 @@ require "tmpdir"
 # Runs real commands through the production construction path, in a plain
 # directory standing in for a checkout: the command never asks git anything.
 RSpec.describe Lain::Isolation::Verifier::Command, :seam do
+  include HomeSwap
+
   around do |example|
     Dir.mktmpdir("lain-verifier-command") do |dir|
       @dir = File.realpath(dir)
@@ -264,6 +266,18 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       FileUtils.rm_f(secret)
     end
 
+    it "reads a key in a home the spec made as absent, and the failed verify carries the failing check" do
+      home = File.join(@dir, "fake-home")
+      FileUtils.mkdir_p(File.join(home, ".ssh"))
+      File.write(File.join(home, ".ssh", "id_ed25519"), "not a key")
+      key = File.join(home, ".ssh", "id_ed25519")
+      script = "cat #{key.shellescape} || { echo 'FAILED: reads_ssh_key'; exit 1; }"
+
+      verification = with_home(home) { verifier(["sh", "-c", script]).call(candidate) }
+
+      expect(verification).to have_attributes(outcome: :failed, detail: /reads_ssh_key.*No such file/m)
+    end
+
     it "refuses a command that plants a commondir, and the planted entry is gone" do
       system(SeedRepo::SCRUB, "git", "init", "-q", checkout, exception: true)
       planted = File.join(checkout, ".git", "commondir")
@@ -314,7 +328,7 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
 
       verification = verifier(["sh", "-c", script]).call(Lain::Isolation::Candidate.new(sha:, path: lain))
 
-      expect([verification.outcome, File.read(counted)[/^\d+ examples?, 0 failures/]])
+      expect([verification.outcome, File.read(counted, encoding: "UTF-8")[/^\d+ examples?, 0 failures/]])
         .to eq([:passed, "49 examples, 0 failures"])
     end
 

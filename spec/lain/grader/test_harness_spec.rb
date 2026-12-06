@@ -9,8 +9,11 @@ require "socket"
 # it resolves its own project, not lain's. The adapter is a duck (rspec first,
 # a runtime-free Command adapter proving the seam); detection is loud.
 RSpec.describe Lain::Grader::TestHarness do
+  include HomeSwap
+
   # The real rspec_mini fixture: 2 passing, 1 failing, printing deprecation noise.
-  let(:rspec_mini) { File.expand_path("../../fixtures/projects/rspec_mini", __dir__) }
+  let(:fixture) { File.expand_path("../../fixtures/projects/rspec_mini", __dir__) }
+  let(:rspec_mini) { fixture }
 
   # A WorkerEnv-shaped value (cwd + env). TestHarness duck-types on #cwd/#env, so
   # the real Lain::WorkerEnv is used when this worktree carries it and a faithful
@@ -24,6 +27,17 @@ RSpec.describe Lain::Grader::TestHarness do
 
   describe "grading a real rspec project" do
     subject(:harness) { described_class.new(rspec_mini) }
+
+    # A copy, because the default box binds the project's directory read-write and the fixture is the repo's own.
+    around do |example|
+      Dir.mktmpdir("lain-graded-mini") do |dir|
+        FileUtils.cp_r(fixture, dir)
+        @copy = File.join(dir, "rspec_mini")
+        example.run
+      end
+    end
+
+    let(:rspec_mini) { @copy }
 
     it "scores 2/3, does not pass, and names the failing example" do
       grade = harness.grade(worker_env_for(rspec_mini, worker_env_class))
@@ -49,7 +63,7 @@ RSpec.describe Lain::Grader::TestHarness do
         captured = options
         Lain::Shell::Out.new(*argv, **options)
       end
-      described_class.new(rspec_mini, shell_out_factory: factory)
+      described_class.new(rspec_mini, shell_out_factory: factory, box: Lain::Isolation::HostBox::EnvOnly)
                      .grade(worker_env_for(rspec_mini, worker_env_class))
 
       # Every inherited BUNDLE_*/BUNDLER_*/RSPEC_* var and RUBYOPT is mapped to
@@ -71,7 +85,8 @@ RSpec.describe Lain::Grader::TestHarness do
         env = worker_env_for(dir, worker_env_class)
         env = worker_env_class.new(cwd: dir, env: env.env.merge("BUNDLE_GEMFILE" => "/host/Gemfile"))
 
-        expect(described_class.new(dir, adapter: probe).run(env).passed).to eq(["unset"])
+        expect(described_class.new(dir, adapter: probe,
+                                        box: Lain::Isolation::HostBox::EnvOnly).run(env).passed).to eq(["unset"])
       end
     end
 
@@ -85,7 +100,8 @@ RSpec.describe Lain::Grader::TestHarness do
         )
 
         passed = with_env("GITHUB_TOKEN" => "ghp_host") do
-          described_class.new(dir, adapter: probe).run(worker_env_for(dir, worker_env_class)).passed
+          described_class.new(dir, adapter: probe, box: Lain::Isolation::HostBox::EnvOnly)
+                         .run(worker_env_for(dir, worker_env_class)).passed
         end
 
         expect(passed).to eq(["unset"])
@@ -115,7 +131,7 @@ RSpec.describe Lain::Grader::TestHarness do
   describe "inside a host box", :seam do
     let(:box) { Lain::Isolation::HostBox.detect }
     let(:mini) { File.join(@mini_dir, "rspec_mini") }
-    let(:unboxed) { described_class.new(mini).run(worker_env_for(mini, worker_env_class)) }
+    let(:unboxed) { described_class.new(mini, box: Lain::Isolation::HostBox::EnvOnly).run(worker_env_for(mini, worker_env_class)) }
 
     before { skip "bwrap cannot make a user namespace here" unless box.confined? }
 
@@ -123,7 +139,7 @@ RSpec.describe Lain::Grader::TestHarness do
     around do |example|
       Dir.mktmpdir("lain-box-mini") do |dir|
         @mini_dir = dir
-        FileUtils.cp_r(rspec_mini, dir)
+        FileUtils.cp_r(fixture, dir)
         example.run
       end
     end
@@ -143,7 +159,7 @@ RSpec.describe Lain::Grader::TestHarness do
           write_probe_project(dir, File.join(outside, "id_ed25519"), server.addr[1])
           env = worker_env_for(dir, worker_env_class)
 
-          open = described_class.new(dir).run(env)
+          open = described_class.new(dir, box: Lain::Isolation::HostBox::EnvOnly).run(env)
           run = described_class.new(dir, box:).run(env)
 
           expect([open.failed, run.failed.sort]).to eq([[], ["box connects out", "box reads the host's secret"]])
@@ -151,6 +167,32 @@ RSpec.describe Lain::Grader::TestHarness do
           server.close
         end
       end
+    end
+
+    it "is the box a harness gets by default, so a suite reads a key in a home the spec made as absent" do
+      Dir.mktmpdir("lain-box-home") do |home|
+        FileUtils.mkdir_p(File.join(home, ".ssh"))
+        key = File.join(home, ".ssh", "id_ed25519")
+        File.write(key, "not a key")
+        Dir.mktmpdir("lain-box-project") do |dir|
+          write_key_project(dir, key)
+          env = worker_env_for(dir, worker_env_class)
+
+          run = with_home(home) { described_class.new(dir).run(env) }
+          open = described_class.new(dir, box: Lain::Isolation::HostBox::EnvOnly).run(env)
+
+          expect([open.failed, run.failed]).to eq([[], ["box reads the key"]])
+        end
+      end
+    end
+
+    def write_key_project(dir, key)
+      FileUtils.mkdir_p(File.join(dir, "spec"))
+      File.write(File.join(dir, "Gemfile"), "")
+      File.write(File.join(dir, ".rspec"), "--pattern spec/**/*_check.rb\n")
+      File.write(File.join(dir, "spec", "key_check.rb"), <<~RUBY)
+        RSpec.describe("box") { it("reads the key") { expect(File.read(#{key.dump})).to eq("not a key") } }
+      RUBY
     end
 
     it "refuses a suite that plants a commondir in the checkout, and the planted entry is gone" do

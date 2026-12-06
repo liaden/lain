@@ -57,10 +57,10 @@ module Lain
       # @param timeout [Numeric] seconds the child suite may run before {Timeout}
       # @param shell_out_factory [#call] the subprocess runner, injected as a
       #   factory as {Tools::Bash} and the isolation backends do
-      # @param box [#wrap, #audited] wraps the suite's command and audits the checkout around it;
-      #   the env scrub alone unless a caller passes {Isolation::HostBox.detect}, so the bench keeps its unboxed default
+      # @param box [#wrap, #audited] wraps the suite's command and audits the checkout around it; the suite is
+      #   agent-written code, so it is boxed wherever bwrap and a user namespace work, and only the env scrub elsewhere
       def initialize(root, adapter: nil, timeout: DEFAULT_TIMEOUT,
-                     shell_out_factory: Shell::Out.public_method(:new), box: Isolation::HostBox::EnvOnly)
+                     shell_out_factory: Shell::Out.public_method(:new), box: Isolation::HostBox.detect)
         @root = File.expand_path(root.to_s)
         @adapter = adapter || Adapter.detect(@root)
         @timeout = timeout
