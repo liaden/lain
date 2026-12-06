@@ -137,7 +137,8 @@ module Lain
 
       def park(board, host, call)
         requester = call.origin.requester
-        held = @parking.hold(board.approvals, requester:, kind: GRANT, subject: "host:#{host}") do |pending|
+        held = @parking.hold(board.approvals, requester:, kind: GRANT, subject: "host:#{host}", spawn: call.spawn,
+                                              foreign: foreign?(host, call)) do |pending|
           answered(pending, host, call)
         end
         Proxy::Server::Declined.new(reason: format(REASONS.fetch(held), host), parked: held == :held)

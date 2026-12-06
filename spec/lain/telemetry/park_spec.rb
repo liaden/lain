@@ -16,6 +16,15 @@ RSpec.describe Lain::Telemetry::Park do
                          **fields)
   end
 
+  describe "a record written before the subject, spawn and foreign fields" do
+    it "reads, with none of them" do
+      old = { "type" => "park", "park_id" => "park-1", "kind" => "approval", "summary" => "grant",
+              "subject" => { "type" => "decision", "decision" => "grant", "ref" => "d", "requester" => "agent" } }
+
+      expect(Lain::Telemetry.read(old)).to have_attributes(grant_subject: nil, foreign: false, spawn: nil)
+    end
+  end
+
   describe ".approval" do
     subject(:record) { described_class.approval(pending, prompt: "the-agent asks: approve bash? [y/N] ") }
 

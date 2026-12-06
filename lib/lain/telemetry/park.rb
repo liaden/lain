@@ -27,6 +27,8 @@ module Lain
         attribute :deferred, default: false
         attribute :question_key
         attribute :spawn
+        attribute :grant_subject
+        attribute :foreign, default: false
         validates :kind, inclusion: { in: KINDS, message: "must be approval, gate or question, got %<value>s" }
         validates :park_id, raw_present: { message: "must name the park, so its answer can" }
         validates :summary, presence: { message: "must say what the human is asked, got nil" }
@@ -74,8 +76,12 @@ module Lain
     #   @return [String, nil] what the waits of one question share, so a reader counts a wave asked as one question once
     # @!attribute [r] spawn
     #   @return [String, nil] the digest of the :spawn a child's wait belongs to; nil for the main chat's
+    # @!attribute [r] grant_subject
+    #   @return [String, nil] what a held decision asks a grant of, such as `host:example.org`, masked as `summary` is
+    # @!attribute [r] foreign
+    #   @return [Boolean] whether a held decision is about a host that first appeared in tool output
     Park = Data.define(:park_id, :kind, :subject, :deadline, :summary, :prompt, :notes, :humans_only, :deferred,
-                       :question_key, :spawn) do
+                       :question_key, :spawn, :grant_subject, :foreign) do
       include Journalable
 
       # The parked call's `input` and its `outstanding` regions are ABSENT and must stay absent: both
@@ -91,7 +97,7 @@ module Lain
       def self.approval(pending, prompt: nil)
         new(park_id: pending.park, kind: "approval", subject: call_subject(pending), deadline: pending.deadline,
             summary: pending.summary_face, humans_only: pending.humans_only?, notes: pending.notes,
-            spawn: pending.spawn, prompt:)
+            spawn: pending.spawn, grant_subject: pending.held_grant, foreign: pending.foreign?, prompt:)
       end
 
       # @return [Park] a gate's wait on one artifact; a live one and a deferred one are two parks
@@ -145,11 +151,12 @@ module Lain
       private_class_method :call_subject, :decision_subject
 
       def initialize(park_id:, kind:, subject:, summary:, deadline: nil, prompt: nil, notes: [], humans_only: false,
-                     deferred: false, question_key: nil, spawn: nil)
-        named = { deadline:, summary:, prompt:, question_key:, spawn: }
+                     deferred: false, question_key: nil, spawn: nil, grant_subject: nil, foreign: false)
+        named = { deadline:, summary:, prompt:, question_key:, spawn:, grant_subject: }
                 .transform_values { |value| value.presence && -value.to_s }
         super(**Carriers::Park.settle!(park_id:, kind:, subject:, humans_only: humans_only == true,
-                                       deferred: deferred == true, notes: notes.map { -_1.to_s }, **named))
+                                       deferred: deferred == true, foreign: foreign == true,
+                                       notes: notes.map { -_1.to_s }, **named))
       end
 
       # The id of what is waited on: the call's, the artifact's or the question's.
@@ -170,7 +177,8 @@ module Lain
       def sha = subject["sha"]
 
       def to_journal
-        omitting_defaults(super, Carriers::Park, :prompt, :notes, :humans_only, :deferred, :question_key, :spawn)
+        omitting_defaults(super, Carriers::Park, :prompt, :notes, :humans_only, :deferred, :question_key, :spawn,
+                          :grant_subject, :foreign)
       end
     end
   end

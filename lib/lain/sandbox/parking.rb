@@ -20,16 +20,19 @@ module Lain
       # @param requester [Requester] who the question is for, and so whose refusal is remembered
       # @param kind [String] what the decision is named
       # @param subject [String] what is asked, such as `host:example.org`; one question per requester and subject
+      # @param spawn [String, nil] the lineage that asked, which a reader of the park places it by
+      # @param foreign [Boolean] whether the subject came from tool output
       # @yieldparam pending [#approved?, #human?, #postponed?] the settled decision
       # @return [Symbol] `:nobody` for no queue, `:refused` for a subject this requester was refused before,
       #   otherwise `:held`, whether this call parked it or an earlier one is still waiting
-      def hold(queue, requester:, kind:, subject:, &answered)
+      def hold(queue, requester:, kind:, subject:, spawn: nil, foreign: false, &answered)
         return :nobody unless queue.respond_to?(:hold_decision)
 
         key = [requester.name, subject]
         return :refused if @lock.synchronize { @refused.include?(key) }
 
-        park(queue, decision(requester, kind, subject), key, answered) if @lock.synchronize { @parked.add?(key) }
+        fresh = @lock.synchronize { @parked.add?(key) }
+        park(queue, decision(requester, kind, subject, spawn, foreign), key, answered) if fresh
         :held
       end
 
@@ -52,8 +55,8 @@ module Lain
 
       private
 
-      def decision(requester, kind, subject)
-        Approval::Parked::Queue::Decision.new(requester:, kind:, summary: subject,
+      def decision(requester, kind, subject, spawn, foreign)
+        Approval::Parked::Queue::Decision.new(requester:, kind:, summary: subject, grant: subject, spawn:, foreign:,
                                               digest: Canonical.digest([kind, subject, requester.name]))
       end
 

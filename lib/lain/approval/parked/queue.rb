@@ -101,7 +101,14 @@ module Lain
         # A yes or no wanted on something that is not a tool call, so it never
         # passes for one: the secret oracle and the judge read tool calls.
         # `digest` is the bytes' hash and correlates the journal records.
-        Decision = Data.define(:requester, :kind, :summary, :digest)
+        #
+        # `grant` is the subject a yes would grant, `spawn` the lineage that asked and `foreign` whether what is asked
+        # about came from tool output; they ride onto the park record for a reader that places the question.
+        Decision = Data.define(:requester, :kind, :summary, :digest, :grant, :spawn, :foreign) do
+          def initialize(requester:, kind:, summary:, digest:, grant: nil, spawn: nil, foreign: false)
+            super
+          end
+        end
 
         # Lets a {Decision} ride the same Pending machinery without being an
         # Effect::ToolCall, which the secret oracle and the judge would read.
@@ -521,6 +528,12 @@ module Lain
           def shown(text) = text.length > GRANT_SHOWN ? "#{text[0, GRANT_SHOWN]}..." : text
           private :grant_subject
 
+          # @return [String, nil] nil: only a held decision names the subject it asks a grant of
+          def held_grant = nil
+
+          # @return [Boolean] false: only a held decision is asked about a host taken from tool output
+          def foreign? = false
+
           # The command is masked before the cut, and the journal keeps this line instead of the input.
           #
           # @return [String] the tool and, for a shell call, its command, in one bounded line
@@ -723,15 +736,26 @@ module Lain
           attr_reader :kind
 
           def initialize(decision:, **)
-            super(effect: Asked.new(decision.kind, decision.digest, decision.summary), humans_only: true, **)
+            super(effect: Asked.new(decision.kind, decision.digest, decision.summary), humans_only: true,
+                  spawn: decision.spawn, **)
             @kind = decision.kind
             @summary = decision.summary
+            @asked_grant = decision.grant
+            @foreign = decision.foreign == true
           end
+
+          # Masked but never cut, so it stays the key a proxy refusal of the same host names.
+          #
+          # @return [String, nil]
+          def held_grant = @asked_grant && @mask.call(@asked_grant)
+
+          # @return [Boolean]
+          def foreign? = @foreign
 
           def tool_call? = false
 
-          # `inspect`ed because the summary can carry model-influenced text.
-          def call_face = "#{kind}: #{@summary.inspect}"
+          # `inspect`ed because the summary can carry model-influenced text, and masked because it can carry a secret.
+          def call_face = @mask.call("#{kind}: #{@summary.inspect}")
 
           def ask_face = call_face
         end
@@ -871,7 +895,8 @@ module Lain
         # @return [DecisionPending]
         def hold_decision(decision, &answered)
           pending = HeldDecisionPending.new(decision:, identity: Requester.of(decision.requester), clock: @clock,
-                                            timeout: @timeout, wall: @wall, silence: @silence)
+                                            timeout: @timeout, wall: @wall, silence: @silence,
+                                            mask: ->(text) { @mask.call(text, nil) })
           park(pending.bind(park: @park_ids.call, settled: ->(settled) { answered_hold(settled, &answered) }))
         end
 

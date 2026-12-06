@@ -226,6 +226,18 @@ RSpec.describe Lain::Sandbox::FirstContact do
       expect(parked.sole.call_face).to include("host:paste.example")
     end
 
+    context "when the host first appeared in tool output" do
+      let(:foreign) { ["paste.example"] }
+
+      it "journals the host, the spawn that asked and the foreign mark on the park" do
+        child = Lain::CallContext::Origin.child(requester: "dev", spawn: "blake3:abc")
+        reach("paste.example", call: Lain::CallContext.new(call_id: "c2", tool_use_id: "t", root:, origin: child))
+
+        expect(journal_records(journal_io, "park").sole)
+          .to include("grant_subject" => "host:paste.example", "spawn" => "blake3:abc", "foreign" => true)
+      end
+    end
+
     it "parks a host once while it waits, however often the command retries" do
       3.times { reach("paste.example") }
 

@@ -3,7 +3,8 @@
 require "stringio"
 
 RSpec.describe Lain::Sandbox::Parking do
-  let(:queue) { Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new)) }
+  let(:journal_io) { StringIO.new }
+  let(:queue) { Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal_io)) }
   let(:parking) { described_class.new }
   let(:requester) { Lain::Requester.of("agent") }
   let(:answers) { [] }
@@ -19,6 +20,62 @@ RSpec.describe Lain::Sandbox::Parking do
 
     expect(queue.to_a.sole).to have_attributes(kind: "grant", requester: "agent", tool_call?: false, decided?: false)
     expect(queue.to_a.sole.call_face).to include("host:a.example")
+  end
+
+  describe "the park record" do
+    def park_record = journal_records(journal_io, "park").sole
+
+    it "names the subject asked, the spawn that asked and whether the host was foreign" do
+      parking.hold(queue, requester:, kind: "grant", subject: "host:a.example", spawn: "blake3:child",
+                          foreign: true) { |pending| answers << pending }
+
+      expect(park_record).to include("summary" => "grant", "grant_subject" => "host:a.example",
+                                     "spawn" => "blake3:child", "foreign" => true)
+    end
+
+    it "leaves the new fields out for the main chat's park of a host the human named" do
+      hold
+
+      expect(park_record).to include("grant_subject" => "host:a.example")
+      expect(park_record).not_to include("spawn", "foreign")
+    end
+
+    it "reads back as a Park carrying them" do
+      parking.hold(queue, requester:, kind: "grant", subject: "host:a.example", spawn: "blake3:child",
+                          foreign: true) { |pending| answers << pending }
+      read = Lain::Telemetry.read(park_record)
+
+      expect(read).to have_attributes(grant_subject: "host:a.example", spawn: "blake3:child", foreign: true)
+    end
+
+    it "masks the subject as the summary is masked" do
+      secret = "ghp_#{"a1B2" * 9}"
+      masked = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal_io),
+                                                 mask: ->(text, _context) { text.gsub(secret, "[masked]") })
+      parking.hold(masked, requester:, kind: "grant", subject: "host:#{secret}.example") do |pending|
+        answers << pending
+      end
+
+      expect(park_record.fetch("grant_subject")).to eq("host:[masked].example")
+    end
+
+    it "masks the prompt the human was shown, so no secret host is journaled" do
+      secret = "ghp_#{"a1B2" * 9}"
+      masked = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal_io),
+                                                 mask: ->(text, _context) { text.gsub(secret, "[masked]") })
+      parking.hold(masked, requester:, kind: "grant", subject: "host:#{secret}.example") do |pending|
+        answers << pending
+      end
+
+      expect(journal_io.string).not_to include(secret)
+    end
+
+    it "keeps a long host's subject byte for byte the key the proxy names" do
+      host = "#{"a" * 60}.#{"b" * 60}.#{"c" * 60}.#{"d" * 60}.example"
+      parking.hold(queue, requester:, kind: "grant", subject: "host:#{host}") { |pending| answers << pending }
+
+      expect(park_record.fetch("grant_subject")).to eq("host:#{host}")
+    end
   end
 
   it "runs the block on the answer, and parks the subject again afterwards" do
