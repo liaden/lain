@@ -37,8 +37,16 @@ module Lain
                  GitIdentity.for(root:, paths: unit.paths, journal: unit.journal), caches(unit, root:, home:, tools:),
                  tools, *gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
                  Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
-                 Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
+                 *granted_and_held(unit, root:, home:, sensitivity:, tell:)]
         [*parts, run_later(unit, root, overlaid, parts)]
+      end
+
+      # {GitDir} comes after {Granted}, so no write grant over the git dir makes its hooks or config writable.
+      #
+      # @return [Array<Part>]
+      def self.granted_and_held(unit, root:, home:, sensitivity:, tell:)
+        [Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts),
+         GitDir.for(root:, journal: unit.journal, tell:)]
       end
 
       # @param unit [Unit] whose paths hold its census of calls

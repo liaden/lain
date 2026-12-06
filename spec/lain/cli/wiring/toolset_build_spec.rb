@@ -1707,7 +1707,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
             dispatch_call("bash", { "command" => command }, toolset: Lain::Toolset.new([bash]),
                                                             context: Lain::Session.new(worker_env:)).content.to_s
           }
-          [run.call("pwd"), run.call("ls #{root}"), worker_env.checkout, unit_dirs.size]
+          [run.call("pwd"), run.call("ls #{root}/README"), worker_env.checkout, unit_dirs.size]
         end.value
 
         expect(held[0]).to include("--- stdout ---\n#{held[2]}\n")
@@ -1846,8 +1846,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         bash = Lain::Tools::Bash.new(exec:, spill: Lain::Tool::Spill.new(dir: File.join(base, "spill")))
 
         held = issue.seam.isolation.hold("dev", journal:) do |worker_env, *|
-          shown = dispatch_call("bash", { "command" => "pwd; ls #{root}" }, toolset: Lain::Toolset.new([bash]),
-                                                                            context: Lain::Session.new(worker_env:))
+          shown = dispatch_call("bash", { "command" => "pwd; ls #{root}/README" }, toolset: Lain::Toolset.new([bash]),
+                                                                                   context: Lain::Session.new(worker_env:))
           [shown.content.to_s, worker_env.checkout, unit_dirs.size]
         end.value
 

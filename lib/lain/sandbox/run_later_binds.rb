@@ -81,7 +81,7 @@ module Lain
           end
           @known = scan.layout&.includes || []
           @seen_lock.synchronize { @seen[call.call_id] = scan }
-          @seen_lock.synchronize { @watching[call.call_id] = watching }
+          @seen_lock.synchronize { @watching[call.call_id] = [watching, @earlier.call(call)] }
         end
         nil
       end
@@ -125,8 +125,8 @@ module Lain
       end
 
       def nested_repos(call, journal)
-        watching = @seen_lock.synchronize { @watching.delete(call.call_id) }
-        found = watching ? @nested.audit(watching, binds: @earlier.call(call)) : []
+        watching, binds = @seen_lock.synchronize { @watching.delete(call.call_id) }
+        found = watching ? @nested.audit(watching, binds:) : []
         found.map { tell(call, journal, _1.config, false, _1.told) }
       end
 

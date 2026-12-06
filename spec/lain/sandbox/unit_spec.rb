@@ -78,7 +78,7 @@ RSpec.describe Lain::Sandbox::Unit do
                                  an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains),
                                  an_instance_of(Lain::Sandbox::Environment), an_instance_of(Lain::Sandbox::ProxyPart),
                                  an_instance_of(Lain::Sandbox::Packages),
-                                 an_instance_of(Lain::Sandbox::Granted),
+                                 an_instance_of(Lain::Sandbox::Granted), an_instance_of(Lain::Sandbox::GitDir::None),
                                  an_instance_of(Lain::Sandbox::RunLaterBinds)])
     expect(unit.parts).to equal(unit.parts)
   end

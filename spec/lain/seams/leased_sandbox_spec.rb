@@ -74,7 +74,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
   it "runs in the lease's checkout, with the chat's checkout absent" do
     chat.start
     out = leases.hold("dev", journal:) do |worker_env, *|
-      [stdout_of(worker_env, "pwd"), run_bash(worker_env, "ls #{@repo}"), worker_env.checkout]
+      [stdout_of(worker_env, "pwd"), run_bash(worker_env, "ls #{@repo}/README"), worker_env.checkout]
     end.value
 
     expect(out[0]).to eq(out[2])
@@ -257,7 +257,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
 
     it "runs its bash in its lease's unit, at the lease path, with the chat's checkout absent" do
       probe = "case \"$(pwd)\" in */worktrees/*) echo in-lease;; esac; " \
-              "test -e #{@repo} && echo chat-visible || echo chat-absent"
+              "test -e #{@repo}/README && echo chat-visible || echo chat-absent"
       out = spawn_child(probe)
 
       expect(out).to include("in-lease").and include("chat-absent")
