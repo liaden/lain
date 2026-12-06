@@ -1188,7 +1188,7 @@ RSpec.describe Lain::CLI::Wiring do
         [result, journal_records(journal_io)]
       end
 
-      def exec_record_of(records) = records.find { _1["type"] == "exec_record" }
+      def exec_record_of(records) = records.find { _1["type"] == "exec" }.fetch("observed")
 
       def tripwires_of(records) = records.select { _1["type"] == "tripwire" }
 
@@ -2794,7 +2794,7 @@ RSpec.describe Lain::CLI::Wiring do
     it "lands the bash tool's arm record for that call in the session record" do
       converse("run it")
 
-      expect(of_type("shell_arm").map { |arm| arm["tool_use_id"] }).to eq(["tu_bash"])
+      expect(of_type("exec").map { |arm| arm["tool_use_id"] }).to eq(["tu_bash"])
     end
 
     # A chat launched without --nvim still tees onto the status feed whenever it
@@ -2807,8 +2807,8 @@ RSpec.describe Lain::CLI::Wiring do
 
       converse("run it")
 
-      expect(of_type("shell_arm").size).to eq(1)
-      expect(feed.events.grep(Lain::Telemetry::ShellArm)).to be_empty
+      expect(of_type("exec").size).to eq(1)
+      expect(feed.events.grep(Lain::Telemetry::Exec)).to be_empty
     end
 
     context "when the model spawns a one-shot subagent" do
@@ -7297,8 +7297,8 @@ RSpec.describe Lain::CLI::Wiring::BaseTools do
     it "lands the bash tool's arm record in that session's journal" do
       live_bash.call({ command: "ls -la" }, Lain::Tool::Invocation.new(tool_use_id: "tu_live", channel:))
 
-      expect(journal.events.grep(Lain::Telemetry::ShellArm).map { |arm| [arm.tool_use_id, arm.verdict] })
-        .to eq([["tu_live", :allow]])
+      expect(journal.events.grep(Lain::Telemetry::Exec).map { |arm| [arm.tool_use_id, arm.plan["verdict"]] })
+        .to eq([%w[tu_live allow]])
     end
   end
 

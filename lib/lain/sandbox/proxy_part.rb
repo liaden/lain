@@ -44,6 +44,7 @@ module Lain
         @lock = Mutex.new
         @restarted = false
         @restarted_for = Set.new
+        @refused = {}
       end
 
       # Names the call's socket and makes nothing, since an argv is built to be asked about as often as to be run. A
@@ -78,10 +79,19 @@ module Lain
       # @param call [CallContext]
       # @return [Array<String>]
       def after(call, **)
-        refused = @server.close(call).map { refusal_note(_1) }
+        closed = @server.close(call)
+        @lock.synchronize { @refused[call.call_id] = closed.map { { host: _1.host, class: _1.klass }.freeze }.freeze }
+        refused = closed.map { refusal_note(_1) }
         restarted = @lock.synchronize { @restarted_for.delete?(call.call_id) }
         [*(RESTARTED if restarted), *refused]
       end
+
+      # What the call's {#after} found refused, as data rather than as the prose the model is told, and forgotten once
+      # taken so a long chat holds no call's refusals for good.
+      #
+      # @param call [CallContext]
+      # @return [Array<Hash{Symbol => Object}>] frozen `{host:, class:}` items; host is nil when none was read
+      def take_refusals(call) = @lock.synchronize { @refused.delete(call.call_id) } || []
 
       # @return [void]
       def start = @lock.synchronize { @restarted = false }

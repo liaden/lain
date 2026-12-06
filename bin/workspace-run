@@ -114,26 +114,26 @@ module WorkspaceRun
   end
 
   def report(journal)
-    journal.each do |record|
-      case record.journal_type
-      when "sandbox" then sandbox_lines(record)
-      when "exec_record" then exec_lines(record)
-      end
+    journal.grep(Lain::Telemetry::Exec).each do |record|
+      sandbox_lines(record.plan, record.observed)
+      exec_lines(record.observed)
     end
   end
 
-  def sandbox_lines(record)
-    note("profile #{record.profile}") if record.refused.empty? && record.created_sealed.empty?
-    record.refused.each { note("refused #{_1}") }
-    record.created_sealed.each { note("created sealed #{_1}") }
+  def sandbox_lines(plan, observed)
+    refused = observed.fetch("unrunnable", [])
+    created = observed.fetch("created_sealed", [])
+    note("profile #{plan["profile"]}") if refused.empty? && created.empty?
+    refused.each { note("refused #{_1}") }
+    created.each { note("created sealed #{_1}") }
   end
 
-  def exec_lines(record)
-    record.refusals.map { _1[:path] }.uniq.each { note("refused #{_1}") }
-    record.connects.each do |connect|
-      address = "#{connect[:address]}:#{connect[:port]}"
-      note("#{connect[:call]} #{address} rc=#{connect[:rc]}")
-      note("refused #{connect[:call]} #{address} #{connect[:errno]}") if REFUSING.include?(connect[:errno])
+  def exec_lines(observed)
+    observed.fetch("refusals", []).map { _1["path"] }.uniq.each { note("refused #{_1}") }
+    observed.fetch("connects", []).each do |connect|
+      address = "#{connect["address"]}:#{connect["port"]}"
+      note("#{connect["call"]} #{address} rc=#{connect["rc"]}")
+      note("refused #{connect["call"]} #{address} #{connect["errno"]}") if REFUSING.include?(connect["errno"])
     end
   end
 

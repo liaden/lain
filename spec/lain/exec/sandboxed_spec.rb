@@ -40,7 +40,19 @@ RSpec.describe Lain::Exec::Sandboxed do
     Lain::Confine::Request.new(ruling: ruling("judge"), executables: [], cwd: root, root:, tool_use_id: "toolu_1")
   end
 
-  def recorded(type) = journal.select { _1.journal_type == type }
+  def execs = journal.grep(Lain::Telemetry::Exec)
+
+  def halves
+    %i[tool_use_id profile trace granted network secrets held created_sealed kept_tmpdir execs refusals
+       fd_execs connects connects_dropped truncated incomplete unrunnable]
+  end
+
+  # The one record a call leaves, its two halves read as one; a field it did not set reads nil.
+  def recorded
+    record = execs.sole
+    fields = record.plan.merge(record.observed, "tool_use_id" => record.tool_use_id).transform_keys(&:to_sym)
+    Struct.new(*halves, keyword_init: true).new(**fields.slice(*halves))
+  end
 
   describe "with its collaborators doubled" do
     let(:profile) { Lain::Confine::Profile.reader(root:, home:) }
@@ -86,8 +98,8 @@ RSpec.describe Lain::Exec::Sandboxed do
       expect(inner.calls).to be_empty
       expect(capture).to have_attributes(exit_status: 126, stdout: "")
       expect(capture.stderr).to include(format(described_class::REFUSED, path: as_shown(planted)))
-      expect(recorded("exec_record").sole).to have_attributes(execs: [], refusals: [], fd_execs: [])
-      expect(recorded("sandbox").sole).to have_attributes(profile: :reader, refused: [planted])
+      expect(recorded).to have_attributes(execs: [], refusals: [], fd_execs: [])
+      expect(recorded).to have_attributes(profile: "reader", unrunnable: [planted])
     end
 
     it "runs nothing when a wrapper the call resolved to lies outside what the profile may run" do
@@ -96,7 +108,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       capture = run(confinement: composed(executables: [wrapped]))
 
-      expect([inner.calls, capture.exit_status, recorded("sandbox").sole.refused]).to eq([[], 126, [planted]])
+      expect([inner.calls, capture.exit_status, recorded.unrunnable]).to eq([[], 126, [planted]])
     end
 
     describe "a workspace whose masked directory was swapped for a link" do
@@ -129,8 +141,7 @@ RSpec.describe Lain::Exec::Sandboxed do
           .and include(" config/master.key", " config is a link", "put back")
         expect(capture.stderr).not_to include(root)
         expect(capture.stderr.lines.size).to eq(1)
-        expect(recorded("sandbox").map { [_1.profile, _1.refused] })
-          .to eq([[:workspace, []], [:workspace, [File.join(root, "config")]]])
+        expect([recorded.profile, recorded.unrunnable]).to eq(["workspace", [File.join(root, "config")]])
       end
 
       it "withholds a path that reads as a token, keeping the sentence" do
@@ -151,8 +162,8 @@ RSpec.describe Lain::Exec::Sandboxed do
           capture = run
 
           expect(capture.stderr).to include(" config/master.key", " config is a link")
-          expect(recorded("sandbox").last.refused).to eq([File.join(root, "config")])
-          expect(JSON.generate(recorded("sandbox").last.refused)).to include("caf\u00E9")
+          expect(recorded.unrunnable).to eq([File.join(root, "config")])
+          expect(JSON.generate(recorded.unrunnable)).to include("caf\u00E9")
         end
       end
 
@@ -164,8 +175,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         expect([capture.exit_status, spawned]).to eq([Lain::Shell::Pipeline::NOT_PERMITTED, []])
         expect(capture.stderr).to start_with("lain: REFUSED by the sandbox")
           .and include("--made-up cannot be placed", "Stop and tell the human")
-        expect(recorded("sandbox").map { [_1.profile, _1.refused] })
-          .to eq([[:workspace, []], [:workspace, ["bwrap's --made-up cannot be placed"]]])
+        expect([recorded.profile, recorded.unrunnable]).to eq(["workspace", ["bwrap's --made-up cannot be placed"]])
       end
 
       it "runs again once it is put back" do
@@ -182,7 +192,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         swap
 
         expect([run.exit_status, spawned]).to eq([Lain::Shell::Pipeline::NOT_PERMITTED, []])
-        expect(recorded("exec_record").sole).to have_attributes(execs: [], refusals: [])
+        expect(recorded).to have_attributes(execs: [], refusals: [])
       end
     end
 
@@ -285,7 +295,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         it "records network true" do
           run
 
-          expect(recorded("sandbox").sole).to have_attributes(network: true)
+          expect(recorded).to have_attributes(network: true)
         end
       end
 
@@ -314,7 +324,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         it "records network true and the traced profile" do
           run(confinement: judged)
 
-          expect(recorded("sandbox").sole).to have_attributes(network: true, profile: :traced)
+          expect(recorded).to have_attributes(network: true, profile: "traced")
         end
       end
 
@@ -324,7 +334,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         it "records no network even when the ruling named it" do
           run(confinement: human(network: true))
 
-          expect(recorded("sandbox").sole).to have_attributes(network: false)
+          expect(recorded).to have_attributes(network: false)
         end
       end
 
@@ -334,14 +344,14 @@ RSpec.describe Lain::Exec::Sandboxed do
         it "records the granted ports" do
           run(confinement: human(contained: true))
 
-          expect(recorded("sandbox").sole).to have_attributes(network: ["443"])
+          expect(recorded).to have_attributes(network: ["443"])
         end
       end
 
       it "records no choice of network on a contained call" do
         run(confinement: human(contained: true))
 
-        expect(recorded("sandbox").sole).to have_attributes(network: false)
+        expect(recorded).to have_attributes(network: false)
       end
 
       it "tells the model a contained call ran with masked files hidden and no network" do
@@ -453,14 +463,14 @@ RSpec.describe Lain::Exec::Sandboxed do
         it "records that the run had the project's secrets" do
           run(confinement: secrets)
 
-          expect(recorded("sandbox").sole).to have_attributes(secrets: true, network: false)
+          expect(recorded).to have_attributes(secrets: true, network: false)
         end
       end
 
       it "records no secrets on a plain contained call" do
         run(confinement: human(contained: true))
 
-        expect(recorded("sandbox").sole).to have_attributes(secrets: false)
+        expect(recorded).to have_attributes(secrets: false)
       end
 
       context "when the contained call earned a build tool's ports" do
@@ -489,7 +499,7 @@ RSpec.describe Lain::Exec::Sandboxed do
           expect(capture.stderr).to include(described_class::UNCONTAINABLE)
           expect(described_class::UNCONTAINABLE).to include("grant `unconfined`")
           expect(described_class::UNCONTAINABLE).not_to include("answer")
-          expect(recorded("sandbox").sole).to have_attributes(profile: :reader, refused: [])
+          expect(recorded).to have_attributes(profile: "reader", unrunnable: [])
         end
       end
 
@@ -506,7 +516,7 @@ RSpec.describe Lain::Exec::Sandboxed do
           expect(inner.calls).to be_empty
           expect(capture.exit_status).to eq(Lain::Shell::Pipeline::NOT_PERMITTED)
           expect(capture.stderr).to include(described_class::UNCONFINED).and include("--human remote")
-          expect(recorded("sandbox").sole).to have_attributes(profile: :traced, refused: [])
+          expect(recorded).to have_attributes(profile: "traced", unrunnable: [])
         end
       end
     end
@@ -528,7 +538,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       it "names only the grants the profile runs because they were granted, not what /usr runs anyway" do
         run(confinement: granting(grants))
 
-        expect(recorded("sandbox").sole.granted).to eq([tool])
+        expect(recorded.granted).to eq([tool])
       end
 
       it "names no grant for a call it does not confine" do
@@ -538,7 +548,7 @@ RSpec.describe Lain::Exec::Sandboxed do
                        .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
                              confinement: granting(grants))
 
-        expect(recorded("sandbox").sole.granted).to eq([])
+        expect(recorded.granted).to eq([])
       end
     end
 
@@ -641,8 +651,8 @@ RSpec.describe Lain::Exec::Sandboxed do
         allow(taint).to receive(:scan).and_raise(ArgumentError, "a bug in the scan")
 
         expect { run }.to raise_error(ArgumentError)
-        expect(recorded("sandbox")).to include(have_attributes(tool_use_id: "toolu_1", profile: :reader,
-                                                               held: [root], secrets: true))
+        expect(recorded).to have_attributes(profile: "reader",
+                                            held: [root], secrets: true)
       end
 
       def refused_over_hold(path, names: [])
@@ -659,7 +669,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
         expect(stderr).to include("so until lain exits the project is held")
         expect(stderr).not_to include("listed link")
-        expect(recorded("sandbox").sole).to have_attributes(refused: [root])
+        expect(recorded).to have_attributes(unrunnable: [root])
       end
 
       it "names a listed link that lands on a held path, as any overmask, since a link made that mask" do
@@ -826,8 +836,8 @@ RSpec.describe Lain::Exec::Sandboxed do
 
         expect(inner.calls.sole).not_to include(:fds)
         expect(inner.calls.sole[:launch]).to be(Lain::Shell::Pipeline::AS_WRITTEN)
-        expect(recorded("sandbox").sole).to have_attributes(profile: :none, trace: false)
-        expect(recorded("exec_record")).to be_empty
+        expect(recorded).to have_attributes(profile: "none", trace: false)
+        expect(recorded.execs).to be_nil
       end
 
       it "still confines a reader call" do
@@ -836,7 +846,7 @@ RSpec.describe Lain::Exec::Sandboxed do
                        .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
                              confinement: composed)
 
-        expect(recorded("sandbox").sole).to have_attributes(profile: :reader)
+        expect(recorded).to have_attributes(profile: "reader")
       end
     end
 
@@ -845,7 +855,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       expect { run }.to raise_error(Lain::Exec::Timeout, /\Atoo slow\n\[ran: [^\n]+\]\n\z/)
       expect(inner.calls.sole[:fds].fetch(3)).to be_closed
-      expect(recorded("exec_record").sole).to have_attributes(truncated: false, incomplete: false)
+      expect(recorded).to have_attributes(truncated: false, incomplete: false)
     end
 
     def capture = Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
@@ -942,8 +952,8 @@ RSpec.describe Lain::Exec::Sandboxed do
       writing('10 execve("/usr/bin/cat", ["cat"], 0x0 /* 0 vars */) = 0')
       run
 
-      expect(recorded("exec_record").sole)
-        .to have_attributes(execs: [{ path: "/usr/bin/cat", argv0: "cat", rc: 0 }], incomplete: false)
+      expect(recorded)
+        .to have_attributes(execs: [{ "path" => "/usr/bin/cat", "argv0" => "cat", "rc" => 0 }], incomplete: false)
     end
 
     describe "wording a refusal the trace recorded" do
@@ -1136,8 +1146,8 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
       run(command: Lain::Shell::Term.of(%w[cat a], %w[head -1]))
 
-      expect(recorded("exec_record").sole).to have_attributes(connects: [a_hash_including(count: 2)],
-                                                              connects_dropped: 0)
+      expect(recorded).to have_attributes(connects: [a_hash_including("count" => 2)],
+                                          connects_dropped: 0)
     end
 
     it "hands each stage its own descriptor and merges their records in stage order" do
@@ -1149,7 +1159,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       run(command: Lain::Shell::Term.of(%w[cat README.md], %w[head -1]))
 
       expect(inner.calls.sole[:fds].keys).to eq([3, 4])
-      expect(recorded("exec_record").sole.execs.map { _1[:path] }).to eq(%w[/usr/bin/cat /usr/bin/head])
+      expect(recorded.execs.map { _1["path"] }).to eq(%w[/usr/bin/cat /usr/bin/head])
     end
 
     # Truncated keeps meaning the cap; an exec whose line never closed is a different fact.
@@ -1160,7 +1170,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       run(timeout: 30)
 
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 2
-      expect(recorded("exec_record").sole).to have_attributes(truncated: false, incomplete: true)
+      expect(recorded).to have_attributes(truncated: false, incomplete: true)
     end
 
     it "waits a bounded time for an exec to close after the call, and journals it complete when it does" do
@@ -1180,7 +1190,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       run
       late.each(&:join)
 
-      expect(recorded("exec_record").sole).to have_attributes(incomplete: false, execs: [a_hash_including(rc: 0)])
+      expect(recorded).to have_attributes(incomplete: false, execs: [a_hash_including("rc" => 0)])
     end
 
     describe "a workspace call that creates a sealed path it found absent", :seam do
@@ -1195,19 +1205,18 @@ RSpec.describe Lain::Exec::Sandboxed do
         end
       end
 
-      it "journals the created path on a sandbox record after the call, and leaves the path where it is" do
+      it "journals the created path on the call's record, and leaves the path where it is" do
         creating(envrc)
         run
 
-        expect(recorded("sandbox").map(&:created_sealed)).to eq([[], [envrc]])
-        expect(recorded("sandbox").last).to have_attributes(tool_use_id: "toolu_1", profile: :workspace)
+        expect(recorded).to have_attributes(created_sealed: [envrc], profile: "workspace")
         expect(File.exist?(envrc)).to be(true)
       end
 
-      it "journals one sandbox record when the call created no sealed path" do
+      it "journals no created path when the call created no sealed path" do
         run
 
-        expect(recorded("sandbox").sole.created_sealed).to eq([])
+        expect(recorded.created_sealed).to be_nil
       end
 
       it "checks after a call that timed out, and leaves the timeout to reach the caller" do
@@ -1217,7 +1226,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         end
 
         expect { run }.to raise_error(Lain::Exec::Timeout, /\Atoo slow\n\[ran: [^\n]+\]\n\z/)
-        expect(recorded("sandbox").last.created_sealed).to eq([envrc])
+        expect(recorded.created_sealed).to eq([envrc])
       end
 
       it "names a sealed path created as a dangling link" do
@@ -1227,7 +1236,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         end
         run
 
-        expect(recorded("sandbox").last.created_sealed).to eq([envrc])
+        expect(recorded.created_sealed).to eq([envrc])
       end
 
       it "never flags a sealed path that was already there as a dangling link before the call" do
@@ -1235,14 +1244,14 @@ RSpec.describe Lain::Exec::Sandboxed do
         File.symlink(File.join(@base, "nowhere"), envrc)
         run
 
-        expect(recorded("sandbox").map(&:created_sealed)).to eq([[]])
+        expect(recorded.created_sealed).to be_nil
       end
 
       describe "when journalling what the call created fails" do
         let(:journal) do
           Class.new(Array) do
             def <<(record)
-              raise IOError, "journal is gone" if record.journal_type == "sandbox" && record.created_sealed.any?
+              raise IOError, "journal is gone" if record.journal_type == "exec" && record.observed["created_sealed"]
 
               super
             end
@@ -1302,7 +1311,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         run
 
         expect([File.exist?(call_dir), File.stat(outside).mode & 0o777]).to eq([false, 0o500])
-        expect(recorded("sandbox").map(&:kept_tmpdir)).to eq([nil])
+        expect(recorded.kept_tmpdir).to be_nil
       ensure
         File.chmod(0o700, outside)
       end
@@ -1311,7 +1320,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         allow(FileUtils).to receive(:rm_rf)
         run
 
-        expect(recorded("sandbox").last).to have_attributes(kept_tmpdir: call_dir, created_sealed: [])
+        expect(recorded).to have_attributes(kept_tmpdir: call_dir, created_sealed: nil)
       ensure
         FileUtils.remove_entry(call_dir)
       end
@@ -1428,7 +1437,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       it "journals an overmask under the profile that was refused" do
         refused_by(Lain::Confine::Profiles::Overmasked.new(path: root, names: ["link"], profile: :workspace))
 
-        expect(recorded("sandbox").sole).to have_attributes(profile: :workspace, refused: [root])
+        expect(recorded).to have_attributes(profile: "workspace", unrunnable: [root])
       end
 
       it "withholds an overmasked path that reads as a token, keeping the sentence and the record" do
@@ -1437,7 +1446,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
         expect(capture.stderr).to include("lands on [path withheld]", "Stop and tell the human")
         expect(capture.stderr).not_to include(store)
-        expect(recorded("sandbox").sole).to have_attributes(refused: [store])
+        expect(recorded).to have_attributes(unrunnable: [store])
       end
 
       it "withholds a listed link's name that reads as a token, keeping the sentence" do
@@ -1461,7 +1470,7 @@ RSpec.describe Lain::Exec::Sandboxed do
           expect(capture.stderr).to include("the TMPDIR [path withheld]", "Retrying will be refused again")
           expect(capture.stderr).not_to include(tmp)
           expect(Lain::Sensitivity::Regions.detect(capture.stderr)).to be_empty
-          expect(recorded("sandbox").sole).to have_attributes(refused: [tmp])
+          expect(recorded).to have_attributes(unrunnable: [tmp])
         end
       end
 
@@ -1479,7 +1488,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         expect(inner.calls).to be_empty
         expect(capture.exit_status).to eq(Lain::Shell::Pipeline::NOT_PERMITTED)
         expect(capture.stderr).to start_with("lain: REFUSED").and include(gone)
-        expect(recorded("sandbox").sole).to have_attributes(profile: :workspace, refused: [gone])
+        expect(recorded).to have_attributes(profile: "workspace", unrunnable: [gone])
       end
 
       it "refuses a call whose seal is reached through a link, naming the link and the reader arm" do
@@ -1491,7 +1500,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         expect(capture.stderr).to start_with("lain: REFUSED")
           .and include(" .envrc is a link", "Stop and tell the human", "--confine reader")
         expect(capture.stderr).not_to include(root)
-        expect(recorded("sandbox").sole).to have_attributes(profile: :workspace, refused: [link])
+        expect(recorded).to have_attributes(profile: "workspace", unrunnable: [link])
       end
 
       it "refuses a call whose TMPDIR is home or holds it, naming it" do
@@ -1499,7 +1508,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
         expect(inner.calls).to be_empty
         expect(capture.stderr).to start_with("lain: REFUSED").and include("/home/alice", "Stop and tell the human")
-        expect(recorded("sandbox").sole).to have_attributes(profile: :workspace, refused: ["/home/alice"])
+        expect(recorded).to have_attributes(profile: "workspace", unrunnable: ["/home/alice"])
       end
     end
 
@@ -1507,7 +1516,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       let(:journal) do
         Class.new(Array) do
           def <<(record)
-            raise IOError, "journal is gone" if record.journal_type == "exec_record"
+            raise IOError, "journal is gone" if record.journal_type == "exec"
 
             super
           end
@@ -1592,8 +1601,8 @@ RSpec.describe Lain::Exec::Sandboxed do
 
     it "runs a ComposedTerm approval under the reader profile, and journals what it ran" do
       expect(run(term(%w[cat README.md]))).to have_attributes(exit_status: 0, stdout: "the readme\n")
-      expect(recorded("sandbox").sole).to have_attributes(tool_use_id: "toolu_1", profile: :reader, trace: true)
-      expect(recorded("exec_record").sole.execs).to include(a_hash_including(path: "/usr/bin/cat", rc: 0))
+      expect(recorded).to have_attributes(tool_use_id: "toolu_1", profile: "reader", trace: true)
+      expect(recorded.execs).to include(a_hash_including("path" => "/usr/bin/cat", "rc" => 0))
     end
 
     it "hides a secret that appeared after the sandbox was built" do
@@ -1617,7 +1626,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         capture = run("cat README.md", env: path)
 
         expect(capture.stdout).not_to include("planted")
-        expect(recorded("exec_record").sole.refusals).to include({ path: planted, errno: "EACCES" })
+        expect(recorded.refusals).to include({ "path" => planted, "errno" => "EACCES" })
       end
 
       it "tells the model the refusal is final when the program had no other copy to fall through to" do
@@ -1627,14 +1636,14 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       it "is refused when a term's stage execs it, which then falls through to the next PATH entry" do
         expect(run(term(%w[cat README.md]), env: path).stdout).to eq("the readme\n")
-        expect(recorded("exec_record").sole.refusals).to include({ path: planted, errno: "EACCES" })
+        expect(recorded.refusals).to include({ "path" => planted, "errno" => "EACCES" })
       end
     end
 
     it "traces a judge's approval without confining it" do
       expect(run(term(["cat", __FILE__]), confinement: judged).exit_status).to eq(0)
-      expect(recorded("sandbox").sole).to have_attributes(profile: :traced, trace: true)
-      expect(recorded("exec_record").sole.execs).to include(a_hash_including(path: "/usr/bin/cat"))
+      expect(recorded).to have_attributes(profile: "traced", trace: true)
+      expect(recorded.execs).to include(a_hash_including("path" => "/usr/bin/cat"))
     end
 
     describe "a call that reaches the network" do
@@ -1650,22 +1659,23 @@ RSpec.describe Lain::Exec::Sandboxed do
       it "records a connect with its address, port and rc" do
         run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: judged)
 
-        expect(recorded("exec_record").sole.connects)
-          .to include({ call: "connect", family: "AF_INET", address: "127.0.0.1", port:, rc: 0, errno: nil, count: 1 })
+        expect(recorded.connects)
+          .to include({ "call" => "connect", "family" => "AF_INET", "address" => "127.0.0.1", "port" => port, "rc" => 0,
+                        "errno" => nil, "count" => 1 })
       end
 
       it "records a refused connect under the reader profile with its errno" do
         run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: composed)
 
-        expect(recorded("exec_record").sole.connects)
-          .to include(a_hash_including(call: "connect", port:, rc: -1, errno: "EACCES"))
+        expect(recorded.connects)
+          .to include(a_hash_including("call" => "connect", "port" => port, "rc" => -1, "errno" => "EACCES"))
       end
 
       it "folds a burst of datagrams to one address into one counted entry" do
         run(ruby_run("s = UDPSocket.new; 2000.times { s.send(%q(x), 0, %q(127.0.0.1), #{udp_port}) }"),
             confinement: judged)
 
-        expect(recorded("exec_record").sole.connects.sole).to include(call: "sendto", port: udp_port, count: 2000)
+        expect(recorded.connects.sole).to include("call" => "sendto", "port" => udp_port, "count" => 2000)
       end
 
       it "records a sendto that names an address and nothing for a send on a connected socket" do
@@ -1673,9 +1683,9 @@ RSpec.describe Lain::Exec::Sandboxed do
                "TCPSocket.new(%q(127.0.0.1), #{port}).send(%q(y), 0)"
         run(ruby_run(code), confinement: judged)
 
-        expect(recorded("exec_record").sole.connects.select { _1[:call] == "sendto" })
-          .to eq([{ call: "sendto", family: "AF_INET", address: "127.0.0.1", port: udp_port, rc: 1, errno: nil,
-                    count: 1 }])
+        expect(recorded.connects.select { _1["call"] == "sendto" })
+          .to eq([{ "call" => "sendto", "family" => "AF_INET", "address" => "127.0.0.1", "port" => udp_port, "rc" => 1,
+                    "errno" => nil, "count" => 1 }])
       end
     end
 
@@ -1710,15 +1720,16 @@ RSpec.describe Lain::Exec::Sandboxed do
                                    tool_use_id: "toolu_1")
       end
 
-      def connects = recorded("exec_record").sole.connects.select { _1[:call] == "connect" && _1[:family] == "AF_INET" }
+      def connects = recorded.connects.select { _1["call"] == "connect" && _1["family"] == "AF_INET" }
 
       it "connects on the granted port, and is refused and recorded on another" do
         run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}; exec 4<>/dev/tcp/127.0.0.1/#{other.addr[1]}"),
             confinement: granted(%w[git fetch origin], "/usr/bin/git"))
 
-        expect(recorded("sandbox").map(&:profile)).to include(:grant)
-        expect(connects).to contain_exactly(a_hash_including(port:, rc: 0),
-                                            a_hash_including(port: other.addr[1], rc: -1, errno: "EACCES"))
+        expect(recorded.profile).to eq("grant")
+        expect(connects).to contain_exactly(a_hash_including("port" => port, "rc" => 0),
+                                            a_hash_including("port" => other.addr[1], "rc" => -1,
+                                                             "errno" => "EACCES"))
       end
 
       it "opens no datagram socket" do
@@ -1746,9 +1757,9 @@ RSpec.describe Lain::Exec::Sandboxed do
         run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: granted(%w[git fetch origin], "/usr/bin/git"))
 
         # The plain workspace call has a loopback of its own, where nothing listens on the host's port.
-        expect(recorded("sandbox").map(&:profile)).to include(:workspace)
-        expect(connects).to contain_exactly(a_hash_including(port:, rc: -1,
-                                                             errno: a_string_matching(/EACCES|ECONNREFUSED/)))
+        expect(recorded.profile).to eq("workspace")
+        expect(connects).to contain_exactly(a_hash_including("port" => port, "rc" => -1,
+                                                             "errno" => a_string_matching(/EACCES|ECONNREFUSED/)))
       end
     end
 
@@ -1799,7 +1810,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       forged = %(printf 'execve("/usr/lib/forged", ["forged"], 0x0 /* 0 vars */) = 0\\n' >&3)
       run("#{forged}; printf x >&3; /usr/bin/id -u", confinement: judged)
 
-      paths = recorded("exec_record").sole.execs.map { _1[:path] }
+      paths = recorded.execs.map { _1["path"] }
       expect(paths).to include("/usr/bin/id")
       expect(paths).not_to include("/usr/lib/forged")
     end
@@ -1847,7 +1858,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
         expect(seconds).to be < 2
         expect(alive?("^sleep #{marker}$")).to be(true)
-        expect(recorded("exec_record").sole.execs).to include(a_hash_including(path: "/usr/bin/true", rc: 0))
+        expect(recorded.execs).to include(a_hash_including("path" => "/usr/bin/true", "rc" => 0))
       end
 
       it "returns once the traced command exits, even while its child holds the output open" do
@@ -1883,7 +1894,7 @@ RSpec.describe Lain::Exec::Sandboxed do
             .to raise_error(Lain::Exec::Timeout)
           sleep 0.5
 
-          expect(recorded("sandbox").sole).to have_attributes(profile: :none, trace: false)
+          expect(recorded).to have_attributes(profile: "none", trace: false)
           expect(alive?("^sleep #{marker}$")).to be(false)
         end
       end
@@ -1896,7 +1907,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         lost = Array.new(20) do
           journal.clear
           run(term(%w[cat f], %w[head -1], %w[wc -l]), confinement:)
-          paths = recorded("exec_record").sole.execs.select { _1[:rc].zero? }.map { _1[:path] }
+          paths = recorded.execs.select { _1["rc"].zero? }.map { _1["path"] }
           programs - paths
         end
         expect(lost.flatten).to be_empty
@@ -1909,7 +1920,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       run(term([long]), confinement: judged)
 
-      expect(recorded("exec_record").sole.execs).to include(a_hash_including(path: long, rc: 0))
+      expect(recorded.execs).to include(a_hash_including("path" => long, "rc" => 0))
     end
 
     # An unlinked file is invisible to a listing, so ask which process still holds one.
@@ -1965,8 +1976,8 @@ RSpec.describe Lain::Exec::Sandboxed do
       it "still confines a reader call, and records that it ran untraced" do
         expect(run(term(%w[cat README.md])).stdout).to eq("the readme\n")
         expect(run(term(["cat", __FILE__])).exit_status).not_to eq(0)
-        expect(recorded("sandbox").map(&:trace)).to eq([false, false])
-        expect(recorded("exec_record")).to be_empty
+        expect(execs.map { _1.plan["trace"] }).to eq([false, false])
+        expect(execs.map { _1.observed["execs"] }).to eq([nil, nil])
       end
     end
   end

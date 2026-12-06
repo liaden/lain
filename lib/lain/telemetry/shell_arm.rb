@@ -83,7 +83,7 @@ module Lain
     # `verdict` is what {Shell::Verdict} DECIDED about the command; `arm` is what
     # actually ran. Only an allow ever authorises a term, but an allow does not
     # mean one was taken: {Tools::Bash} offers the term only where the backend
-    # has a shape for it, and {Exec::Docker#takes_term?} takes one stage only --
+    # has a shape for it, and {Lain::Exec::Docker#takes_term?} takes one stage only --
     # so under `--exec docker` every allowed PIPE, `cat README.md | head -20`
     # included, falls back to the model's own string and runs as
     # `["sh", "-c", command]` inside the container. A record carrying the verdict

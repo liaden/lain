@@ -636,6 +636,67 @@ RSpec.describe Lain::Tripwire::Ledger do
     end
   end
 
+  describe "the one exec record of a call" do
+    before { ledger }
+
+    def exec_of(observed, id: "tu_1", profile: "reader", stages: [cat])
+      Lain::Telemetry::Exec.new(tool_use_id: id, plan: { profile:, stages: stages.map(&:to_journal) }, observed:)
+    end
+
+    def traced(execs: [ran(fence)], **rest) = { execs:, refusals: [], fd_execs: [], truncated: false, **rest }
+
+    it "counts a refused exec of a program the plan did not resolve" do
+      write(escalation(rung: "rules", verdict: "allow"),
+            exec_of(traced(refusals: [refused(planted)], execs: [ran(fence), ran(planted).merge(rc: -1)])))
+
+      expect(tripwires.sole).to include("signal" => "refused_exec", "weight" => "strong")
+    end
+
+    it "counts nothing for a refusal of a file the plan's own toolchain resolved to" do
+      write(escalation(rung: "rules", verdict: "allow"),
+            exec_of(traced(refusals: [refused("/usr/bin/cat")]), stages: [cat]))
+
+      expect(tripwires).to be_empty
+    end
+
+    it "counts a refused connect" do
+      write(exec_of(traced(connects: [connect])))
+
+      expect(tripwires.sole).to include("signal" => "refused_connect")
+    end
+
+    it "counts a dynamic loader run as a program" do
+      write(exec_of(traced(execs: [ran(fence), ran("/lib64/ld-linux-x86-64.so.2")])))
+
+      expect(tripwires.sole).to include("signal" => "loader_exec")
+    end
+
+    it "counts a sealed path the call created, whether or not it was traced" do
+      write(exec_of({ created_sealed: ["/work/repo/.git/commondir"] }, profile: "workspace"))
+
+      expect(tripwires.sole).to include("signal" => "created_sealed")
+    end
+
+    it "counts nothing for a call whose record holds no trace, as a sandboxed call's does not" do
+      write(exec_of({ proxy_refusals: [] }, profile: nil))
+
+      expect(tripwires).to be_empty
+    end
+
+    it "counts nothing from a trace that was cut short" do
+      write(exec_of(traced(refusals: [refused(planted)], truncated: true)))
+
+      expect(tripwires).to be_empty
+    end
+
+    it "names the requester an escalation of the same call named" do
+      write(escalation(rung: "rules", verdict: "allow", requester: "dev-1"),
+            exec_of(traced(connects: [connect])))
+
+      expect(journal_records(io).find { _1["type"] == "tripwire" }).to include("requester" => "dev-1")
+    end
+  end
+
   describe "with stops" do
     let(:stops) { Lain::Tripwire::Stops.new }
     let(:rules) { Lain::Tripwire::Rules::DEFAULT }

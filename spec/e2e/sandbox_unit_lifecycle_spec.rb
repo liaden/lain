@@ -50,7 +50,7 @@ RSpec.describe "the sandbox unit of a chat, from launch to exit", :e2e do
     chat.session.wait_for("turn_usage", timeout: 20) { |record| record["stop_reason"] == "end_turn" }
 
     expect(%w[victim.tmp ran].map { |name| sandbox.project.join(name).exist? }).to eq([true, false])
-    expect(chat.session.records("shell_arm").size).to eq(1)
+    expect(chat.session.records("exec").size).to eq(1)
     chat.quit
   ensure
     upstream&.stop

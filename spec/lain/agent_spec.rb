@@ -1070,7 +1070,7 @@ RSpec.describe Lain::Agent do
                                 journal:)
         a.ask("hi")
 
-        expect(journal.grep(Lain::Telemetry::ExecRecord)).to be_empty
+        expect(journal.grep(Lain::Telemetry::Exec)).to be_empty
         results = a.timeline.to_a.flat_map(&:content).select { |block| block["type"] == "tool_result" }
         expect(results).to all(include("is_error" => true, "content" => include("never ran")))
       end

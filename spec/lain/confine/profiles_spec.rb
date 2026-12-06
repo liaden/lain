@@ -1512,7 +1512,8 @@ RSpec.describe Lain::Confine::Profiles do
           expect(result.stderr).to include("Failed to install aqua:jqlang/jq@1.8.1")
             .and(satisfy { !_1.include?("trusted") }), result.stderr
 
-          expect(journal.grep(Lain::Telemetry::Sandbox).map { [_1.profile, _1.network] }).to eq([[:grant, ["443"]]])
+          plans = journal.grep(Lain::Telemetry::Exec).map(&:plan)
+          expect(plans.map { |plan| plan.values_at("profile", "network") }).to eq([["grant", ["443"]]])
           expect(Dir.children(marks)).to eq([])
         end
       end
@@ -2318,10 +2319,10 @@ RSpec.describe Lain::Confine::Profiles do
 
       linted = exec.call(command: "bash -n s.sh && shellcheck s.sh", cwd: root, env: { "PATH" => "#{bin}:/usr/bin" },
                          timeout: 30, confinement: request(contained))
-      record = journal.find { _1.is_a?(Lain::Telemetry::Sandbox) }
+      record = journal.find { _1.is_a?(Lain::Telemetry::Exec) }
 
       expect(linted).to have_attributes(exit_status: 1, stdout: a_string_including("SC2086"))
-      expect(record).to have_attributes(network: false)
+      expect(record.plan).to include("network" => false)
     end
   end
 

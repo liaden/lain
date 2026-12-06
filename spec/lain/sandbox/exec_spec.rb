@@ -54,6 +54,47 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     expect([capture.exit_status, capture.stdout]).to eq([0, "#{checkout}\nno .ssh\n"])
   end
 
+  describe "the proxy's refusals in the call's exec record" do
+    let(:refusal) { Lain::Sandbox::Proxy::Server::Refusal.new(host: "evil.example", klass: :no_grant, reason: "no") }
+    let(:server) do
+      Struct.new(:refusals) do
+        def listen(_call) = nil
+        def close(_call) = refusals
+        def stop = nil
+      end.new([refusal])
+    end
+    let(:proxy) do
+      Class.new(Lain::Sandbox::ProxyPart) do
+        def binds(_call) = []
+        def arm(_call) = nil
+        def env(_call) = {}
+        def fence_args(_call) = []
+
+        private
+
+        def refusal_note(_refusal) = "worded some other way"
+      end.new(server:)
+    end
+
+    it "holds the host and class of each refusal, and not the notes parts say beside them" do
+      with_parts(proxy, recording([], notes: ["proxy refused other.example (no_grant): not the proxy's"]))
+      draft = Lain::Telemetry::Exec::Draft.new(tool_use_id: "tu_1")
+      Lain::Telemetry::Exec::Draft.within(draft) { run("true") }
+
+      expect(draft.record.observed["proxy_refusals"]).to eq([{ "host" => "evil.example", "class" => "no_grant" }])
+    end
+  end
+
+  it "adds the boundary and the parts that bound the call to the call's exec record" do
+    draft = Lain::Telemetry::Exec::Draft.new(tool_use_id: "tu_1")
+    Lain::Telemetry::Exec::Draft.within(draft) { run("true") }
+
+    expect(draft.record).to have_attributes(
+      plan: a_hash_including("boundary" => "sandbox", "parts" => include("home", "proxy_part")),
+      observed: { "proxy_refusals" => [] }
+    )
+  end
+
   describe "a call whose env names a lease's unit" do
     let(:leased) { File.join(@home, "dev", "lease").tap { FileUtils.mkdir_p(_1) } }
     let(:lease) do
@@ -897,6 +938,18 @@ RSpec.describe Lain::Sandbox::Exec, "on a box with no user namespaces" do
 
     expect([capture.stdout, File.exist?(marker)]).to eq(["hi\n", true])
     expect(capture.stderr).to end_with("[ran: unsandboxed, no limits; no user namespaces]\n")
+  end
+
+  it "journals the one exec record of an approved bash call as unsandboxed, with the reason" do
+    journal = RecordingChannel.new
+    bash = Lain::Tools::Bash.new(exec: gapped(host_ask: ->(_sentence, _digest) { true }), journal:)
+
+    bash.call({ command: "echo hi", cwd: @home }, Lain::Tool::Invocation.new(tool_use_id: "tu_gap"))
+
+    expect(journal.events.grep(Lain::Telemetry::Exec).sole)
+      .to have_attributes(tool_use_id: "tu_gap",
+                          plan: a_hash_including("boundary" => "sandbox", "sandbox" => "none",
+                                                 "reason" => "no user namespaces"))
   end
 
   it "asks once for each call" do

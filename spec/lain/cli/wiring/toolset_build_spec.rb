@@ -1550,7 +1550,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "tu_judged")
         exec.call(command: Lain::Shell::Term.of(%w[true]), cwd: root, env: {}, timeout: 10, confinement: request)
       end
-      journal.events.grep(Lain::Telemetry::Sandbox).select { _1.tool_use_id == "tu_judged" }.last.profile
+      journal.events.grep(Lain::Telemetry::Exec).select { _1.tool_use_id == "tu_judged" }.last.plan["profile"].to_sym
     end
 
     it "runs a judge-approved call in the workspace profile under --confine workspace, and traced under reader",
@@ -2198,9 +2198,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         end
       end
 
-      sandbox = io.string.lines.map { JSON.parse(_1) }.find { _1["type"] == "sandbox" }
+      sandbox = io.string.lines.map { JSON.parse(_1) }.find { _1["type"] == "exec" }
       expect(result.content).to include("2")
-      expect(sandbox).to include("tool_use_id" => "tu_seam", "profile" => "reader")
+      expect(sandbox).to include("tool_use_id" => "tu_seam", "plan" => a_hash_including("profile" => "reader"))
     end
   end
 
@@ -2252,7 +2252,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     def ran
       [journal_records(io, "session").first.fetch("arms").fetch("confine"),
-       journal_records(io, "sandbox").map { _1.slice("tool_use_id", "profile") },
+       journal_records(io, "exec").map do |record|
+         { "tool_use_id" => record["tool_use_id"], "profile" => record.dig("plan", "profile") }
+       end,
        File.exist?(File.join(project_root, "x"))]
     end
 
@@ -2309,7 +2311,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
         expect(told).to include("REFUSED", ".envrc is a link", "Stop and tell the human", "--confine reader")
         expect(ran).to eq(["workspace", [{ "tool_use_id" => "tu_touch", "profile" => "workspace" }], false])
-        expect(journal_records(io, "sandbox").sole).to include("refused" => [envrc])
+        expect(journal_records(io, "exec").sole["observed"]).to include("unrunnable" => [envrc])
       end
 
       it "tells the human once at start which link it is and that --confine reader runs" do
@@ -2369,11 +2371,11 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         end
       end
 
-      resolved = journal.events.grep(Lain::Telemetry::ExecResolution)
+      resolved = journal.events.grep(Lain::Telemetry::Exec)
       expect(result).to be_ok
       expect(requests).to contain_exactly(have_attributes(ruling: have_attributes(allow?: true, rule: "composed_term"),
                                                           tool_use_id: "tu_prod"))
-      expect(requests.first.executables.map(&:to_journal)).to eq(resolved.fetch(0).stages)
+      expect(requests.first.executables.map(&:to_journal)).to eq(resolved.fetch(0).plan["stages"])
     end
   end
 

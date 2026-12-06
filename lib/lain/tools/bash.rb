@@ -230,7 +230,7 @@ module Lain
       # @param verdict [#call] `String -> Shell::Verdict::Decision`, the choice
       #   of arm, injected so a spec can pin either arm for one command and
       #   compare their bytes
-      # @param journal [#<<] where every call's {Telemetry::ShellArm} record
+      # @param journal [#<<] where every call's {Telemetry::Exec} record
       #   lands. Null by default, so a tool built with no session around it --
       #   `Subagent` runs an ungated handler, and `bash_spec` constructs this
       #   tool alone -- writes nowhere and no caller guards on nil.
@@ -364,12 +364,27 @@ module Lain
         decision = decided(command, Middleware::ParsedCommand.carried(command, invocation.context))
         parse = decision.parse
         arm = arm_for(decision)
-        journal_arm(decision, arm, invocation)
+        draft = Telemetry::Exec::Draft.new(tool_use_id: invocation.tool_use_id)
+        plan_arm(draft, decision, arm)
         options = runtime(input, invocation, pending)
-        confinement = journalled_confinement(parse, decision, invocation, options[:cwd], arm)
-        run_journalling_writes(parse, options, invocation) do
-          executed(on_arm(arm, command, decision), confinement, options)
+        confinement = planned_confinement(draft, decision, invocation, options[:cwd], arm)
+        Telemetry::Exec::Draft.within(draft) do
+          run_journalling_writes(parse, options, invocation) do
+            executed(on_arm(arm, command, decision), confinement, options)
+          end
         end
+      ensure
+        journal_exec(draft) if draft
+      end
+
+      # Written as the call ends, so a record that cannot be built must not replace the result of a command that
+      # ran, or the Timeout that is on its way out.
+      # What stops it is said in the journal as an {Telemetry::ObserverFailed}; a journal that cannot take that
+      # either has nowhere left to say it.
+      def journal_exec(draft)
+        journal_record(draft.record)
+      rescue StandardError => e
+        draft.lost(@journal, e)
       end
 
       def decided(command, parsed) = parsed ? @verdict.of(parsed) : @verdict.call(command)
@@ -399,42 +414,20 @@ module Lain
         Tool::Result.ok(tier ? "#{handed}\n#{tier}" : handed)
       end
 
-      # The Journal's only account of arm selection when no ladder ran: the
-      # approval gate journals a `shell verdict` line from inside its escalation
-      # record, but a gate over {Middleware::Gate::ApproveAll} -- a child of a
-      # run with no chat -- consults no rung and writes nothing. Under
-      # `/mode auto` the ladder's triage rung does run and journal, so this
-      # record is the one account every gate shares.
+      # Carries BOTH questions, because they have different answers: the `verdict` is what was decided and the
+      # `arm` is what ran. An allow whose backend had no shape for the term reaches a shell, and under
+      # `--exec docker` that is every allowed pipe. The arm is the value #perform already resolved and hands the
+      # backend, passed in rather than re-derived, so the record cannot disagree with what ran.
       #
-      # Written BEFORE the command runs, so a call that times out still leaves
-      # an account of the arm it chose. And written on EVERY call, both arms:
-      # what a bench asks of these records is what FRACTION of commands earn the
-      # deterministic arm, which a denominator missing the uninteresting calls
-      # cannot answer.
-      #
-      # It carries BOTH questions, because they have different answers: the
-      # `verdict` is what was decided -- the object the approval ladder judged
-      # the same command with -- and the `arm` is what ran. An allow whose
-      # backend had no shape for the term reaches a shell, and under
-      # `--exec docker` that is every allowed pipe.
-      #
-      # The arm is the value #perform already resolved and is about to hand the
-      # backend, passed in rather than re-derived here. Re-asking `takes_term?`
-      # would make the record a SECOND derivation of what ran, and nothing makes
-      # the two agree by construction: {Lain::Exec} is a duck with three
-      # implementations and its contract asks a backend for an answer, never for
-      # a pure function of the term. The three that ship would agree today. That
-      # is the same argument the shared {Shell::Verdict} rests on one seam
-      # further out -- one object consulted once, rather than two readings whose
-      # agreement is a coincidence nothing enforces.
-      def journal_arm(decision, arm, invocation)
-        journal_record(Telemetry::ShellArm.new(tool_use_id: invocation.tool_use_id, verdict: decision.name,
-                                               arm:, reason: decision.reason, term: decision.term))
+      # The plan joins the call's one exec record, written when the call ends, a timeout included, and on every
+      # call of both arms so a bench's denominator holds the uninteresting calls too.
+      def plan_arm(draft, decision, arm)
+        draft.plan(verdict: decision.name, arm:, reason: decision.reason, term: decision.term.to_journal)
       end
 
-      def journalled_confinement(parse, decision, invocation, cwd, arm)
+      def planned_confinement(draft, decision, invocation, cwd, arm)
         parsed = parsed_stages(decision, session_of(invocation).worker_env.with(cwd:))
-        stages = journal_resolution(parse.source, decision, invocation, cwd, arm, parsed:)
+        stages = plan_resolution(draft, decision, invocation, cwd, arm, parsed:)
         request_for(stages, session_of(invocation), cwd, argv_on(arm, decision),
                     tool_use_id: invocation.tool_use_id, grants: parsed&.map(&:executable) || [])
       end
@@ -462,18 +455,16 @@ module Lain
         [checked, decided(command, Middleware::ParsedCommand.carried(command, context))]
       end
 
-      # Written before the exec, so a call that times out still leaves the account.
       # Resolved where the command runs, since a relative PATH entry and a build
       # tool's run files are read from there.
       #
       # A parsed stage is a guess at what the shell will run, so it is
       # journalled and handed to the confinement as a grant, never as proof:
       # the stages the call is checked against stay what the verdict resolved.
-      def journal_resolution(command, decision, invocation, cwd, arm, parsed:)
+      def plan_resolution(draft, decision, invocation, cwd, arm, parsed:)
         worker_env = session_of(invocation).worker_env
-        stages = resolve(command, decision, worker_env.with(cwd:))
-        journal_record(Telemetry::ExecResolution.new(tool_use_id: invocation.tool_use_id,
-                                                     stages: recorded(parsed, stages, arm), root: worker_env.checkout))
+        stages = resolve(decision.parse.source, decision, worker_env.with(cwd:))
+        draft.plan(stages: recorded(parsed, stages, arm), **{ root: worker_env.checkout }.compact)
         stages
       end
 

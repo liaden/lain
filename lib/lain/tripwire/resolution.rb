@@ -3,7 +3,7 @@
 module Lain
   module Tripwire
     # Every program a call's stages resolved, its wrappers included, read from
-    # the stages of an `exec_resolution` record.
+    # the stages of an `exec` record's plan, or of an older `exec_resolution` record.
     class Resolution
       # @param stages [Array<Hash{String=>Object}>, nil] nil when the call journalled none
       def initialize(stages)

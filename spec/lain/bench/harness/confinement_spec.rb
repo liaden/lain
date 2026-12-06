@@ -66,7 +66,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "tu_judged")
         exec.call(command: Lain::Shell::Term.of(%w[true]), cwd: root, env: {}, timeout: 10, confinement: request)
       end
-      journal.events.grep(Lain::Telemetry::Sandbox).select { _1.tool_use_id == "tu_judged" }.last.profile
+      journal.events.grep(Lain::Telemetry::Exec).select { _1.tool_use_id == "tu_judged" }.last.plan["profile"].to_sym
     end
 
     it "runs a judge-approved call in the workspace profile only when the arm is workspace", :seam do
@@ -169,13 +169,13 @@ RSpec.describe Lain::Bench::Harness::Confinement do
                                                       context: session, id: "tu_bench")
     end
 
-    def sandbox_record = agent_journal.events.grep(Lain::Telemetry::Sandbox).find { _1.tool_use_id == "tu_bench" }
+    def sandbox_record = agent_journal.events.grep(Lain::Telemetry::Exec).find { _1.tool_use_id == "tu_bench" }.plan
 
     it "runs a read-only command under the reader profile" do
       result = Sync { |task| task.with_timeout(20) { run_bash("cat README.md | wc -l") } }
 
       expect(result.content).to include("2")
-      expect(sandbox_record.profile).to eq(:reader)
+      expect(sandbox_record["profile"]).to eq("reader")
     end
 
     it "earns the reader profile for a read-only command in a leased arm too" do
@@ -191,7 +191,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
         end
       end
 
-      expect(sandbox_record.profile).to eq(:reader)
+      expect(sandbox_record["profile"]).to eq("reader")
     end
 
     it "does not give the reader profile to a cat that shadows the system one" do
@@ -210,7 +210,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
         end
       end
 
-      expect(sandbox_record.profile).not_to eq(:reader)
+      expect(sandbox_record["profile"]).not_to eq("reader")
     end
 
     it "grants a user program from the home directory its exec under the reader profile" do
@@ -229,7 +229,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
         end
       end
 
-      expect(sandbox_record.profile).to eq(:reader)
+      expect(sandbox_record["profile"]).to eq("reader")
       expect(result.content).to include("one")
     end
 
@@ -237,7 +237,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
       result = Sync { |task| task.with_timeout(20) { run_bash("touch made.txt") } }
 
       expect(result.error?).to be(false)
-      expect(sandbox_record.profile).not_to eq(:reader)
+      expect(sandbox_record["profile"]).not_to eq("reader")
     end
 
     context "when the arm is workspace" do
@@ -248,7 +248,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
         tmp = FileUtils.mkdir_p(File.join(@base, "tmp")).first
         result = with_env("TMPDIR" => tmp) { Sync { |task| task.with_timeout(20) { run_bash("touch made.txt") } } }
 
-        expect([result.error?, sandbox_record.profile]).to eq([false, :workspace])
+        expect([result.error?, sandbox_record["profile"]]).to eq([false, "workspace"])
         expect(File).to exist(File.join(root, "made.txt"))
       end
     end

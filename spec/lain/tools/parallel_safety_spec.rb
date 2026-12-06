@@ -159,7 +159,7 @@ RSpec.describe "Tool#parallel_safe? across the shipped toolset" do
       original_pwd = Dir.pwd
 
       # Named, where this once passed a bare Invocation: the tool now writes a
-      # {Lain::Telemetry::ShellArm} record on every call, and that record refuses
+      # {Lain::Telemetry::Exec} record on every call, and that record refuses
       # to be built without the call it is about. The bare form is a fixture
       # shape -- the one place `lib/` builds an {Lain::Effect::ToolCall}
       # ({Lain::Agent::ToolRunner}) names it from the provider's `tool_use.id`,

@@ -119,7 +119,7 @@ RSpec.describe Lain::CLI::Wiring, "the journal routing discipline" do
     converse
     drain_a_parked_fleet
 
-    expect(record.events.map(&:class)).to include(Lain::Telemetry::ShellArm, Lain::Telemetry::IsolationLease,
+    expect(record.events.map(&:class)).to include(Lain::Telemetry::Exec, Lain::Telemetry::IsolationLease,
                                                   Lain::Supervisor::DrainTimedOut)
   end
 

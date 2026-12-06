@@ -288,10 +288,10 @@ RSpec.describe "A reader call's egress", :seam do
       confined(:get, "127.0.0.1", port(relay), exec: granted(port(relay)))
       forwarder.join(5)
       posted = sink.accept_nonblock(exception: false)
-      record = journal.events.grep(Lain::Telemetry::ExecRecord).last
+      record = journal.events.grep(Lain::Telemetry::Exec).last
 
       expect(posted).not_to eq(:wait_readable)
-      expect(record.connects.map { _1[:port] }).to include(port(relay))
+      expect(record.observed["connects"].map { _1["port"] }).to include(port(relay))
     ensure
       forwarder&.kill
     end

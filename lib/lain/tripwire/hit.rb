@@ -81,6 +81,20 @@ module Lain
         [strong("created_sealed", record["tool_use_id"], record.fetch("created_sealed", []))].compact
       end
 
+      # The signals of the one `exec` record a call journals: the sealed paths it created, and what its trace saw
+      # when it was traced, judged against the stages its plan resolved.
+      #
+      # @param record [Hash{String=>Object}] an `exec` record
+      # @param hidden [Array<String>] as {.of_exec_record}
+      # @param roots [Array<String>] as {.of_exec_record}
+      # @return [Array<Hit>]
+      def self.of_exec(record, hidden: [], roots: Confine::Bwrap.hidden_roots)
+        plan = record.fetch("plan")
+        seen = record.fetch("observed").merge("tool_use_id" => record["tool_use_id"], "profile" => plan["profile"])
+        traced = seen.key?("execs") ? of_exec_record(seen, Resolution.new(plan["stages"]), hidden:, roots:) : []
+        [*of_sandbox(seen), *traced]
+      end
+
       # A loader or descriptor exec is a bypass shape under any trace, but any
       # process of the same user can write into a trace that does not confine,
       # so there it is medium. A refusal, and a program the call never

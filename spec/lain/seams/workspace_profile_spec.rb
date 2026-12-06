@@ -159,8 +159,8 @@ RSpec.describe "A string-arm call allowed automatically, inside the workspace pr
     result = call("bundle exec ruby -e 'puts 42'", rung: Lain::Approval::Judged::NAME)
 
     expect(result.content).to start_with("exit status: 0").and(include("42")), result.content
-    sandbox = journal.events.grep(Lain::Telemetry::Sandbox).sole
-    expect([sandbox.profile, sandbox.granted]).to match([:workspace, include(end_with("/bundle"))])
+    sandbox = journal.events.grep(Lain::Telemetry::Exec).sole.plan
+    expect(sandbox.values_at("profile", "granted")).to match(["workspace", include(end_with("/bundle"))])
   end
 
   it "runs a command a rule allowed every time it is called" do
@@ -169,7 +169,7 @@ RSpec.describe "A string-arm call allowed automatically, inside the workspace pr
     results = Array.new(3) { call("ruby hello.rb", rung: Lain::Approval::Escalation::Rules::NAME) }
 
     expect(results.map(&:content)).to all(start_with("exit status: 0").and(include("hello")))
-    expect(journal.events.grep(Lain::Telemetry::Sandbox).map(&:profile)).to eq(%i[workspace] * 3)
+    expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"] }).to eq(%w[workspace] * 3)
   end
 
   it "runs a rustup proxy linked in ~/.cargo/bin though a later PATH entry holds another of its name" do

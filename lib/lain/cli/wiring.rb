@@ -130,7 +130,7 @@ module Lain
         #   -c`": the rung after it is a deny that does not fall through to the
         #   string arm.
         # @param journal [#<<] the session's journal, where {Lain::Tools::Bash}
-        #   writes the {Lain::Telemetry::ShellArm} record of every call's arm,
+        #   writes the {Lain::Telemetry::Exec} record of every call,
         #   and the write tools the {Lain::Telemetry::FileWritten} of every
         #   write. A child's tools are these same instances, so its writes land
         #   here too.

@@ -36,6 +36,7 @@ module Lain
     # since Landlock refuses that write.
     class Sandboxed
       TRACE_FD = 3
+      BOUNDARY = "ladder"
       TRACE_GRACE = 0.5
       REFUSED = "REFUSED by the sandbox, not a transient error: this call may not run %<path>s. Retrying, or " \
                 "running the same effect another way, will be refused again. Stop and tell the human which " \
@@ -122,8 +123,8 @@ module Lain
       # @param inner [Local]
       # @param launcher [Confine::Launcher]
       # @param profiles [#for] chooses a `Confine::Profile` for a {Confine::Request}
-      # @param journal [#<<] receives a {Telemetry::Sandbox} per call, a second one after a
-      #   call that created a sealed path or whose scan held a path, and a {Telemetry::ExecRecord} per traced call
+      # @param journal [#<<] receives the call's one {Telemetry::Exec}, when no bash call opened a draft of it and
+      #   the request names the call
       # @param ceiling [Integer] the output ceiling a refusal is bound for, as {Local}'s is
       # @param reaps [Boolean] whether the fence can run an unconfined call as its reaper; when it
       #   cannot, such a call runs as written, untraced, since the fence would refuse it outright
@@ -140,7 +141,7 @@ module Lain
                      reaps: true, taint: Sensitivity::Taint.new.then { |own| -> { own } },
                      secrets: -> { Sensitivity::Secrets::Source::DEFAULT }, ran: ->(*) {},
                      classifier: Sensitivity::Policy::Null.instance, masks: Lifting::UNLISTED, net_enforced: true)
-        @scanning = Scanning.new(taint:, secrets:, classifier:, journal:)
+        @scanning = Scanning.new(taint:, secrets:, classifier:)
         @lifting = Lifting.new(masks)
         @inner = inner
         @launcher = launcher
@@ -168,6 +169,16 @@ module Lain
       # @return [Capture]
       # @raise [Timeout] when the deadline passed and the group was killed
       def call(command:, cwd:, env:, timeout:, confinement: Confine::Request::NONE, **sinks)
+        return called(command:, cwd:, env:, timeout:, confinement:, **sinks) if confinement.tool_use_id.empty?
+
+        Telemetry::Exec::Draft.joined(confinement.tool_use_id, @journal) do
+          called(command:, cwd:, env:, timeout:, confinement:, **sinks)
+        end
+      end
+
+      private
+
+      def called(command:, cwd:, env:, timeout:, confinement:, **sinks)
         begin
           profile = reaped(@profiles.for(confinement))
         rescue Confine::Profiles::Overmasked => e
@@ -175,35 +186,33 @@ module Lain
         rescue Confine::Profile::Unsealable => e
           return unsealable(confinement, e, sinks)
         rescue Confine::Profiles::Uncontainable => e
-          return refused_before(confinement, e, UNCONTAINABLE, sinks, on: nil)
+          return refused_before(e, UNCONTAINABLE, sinks, on: nil)
         rescue Confine::Sandbox::Unconfined => e
-          return refused_before(confinement, e, UNCONFINED, sinks, on: nil)
+          return refused_before(e, UNCONFINED, sinks, on: nil)
         rescue *UNBUILT.keys => e
-          return refused_before(confinement, e, phrased(unbuilt(e), path: printable(e.path)), sinks)
+          return refused_before(e, phrased(unbuilt(e), path: printable(e.path)), sinks)
         end
         finishing(confinement, profile) { run_under(profile, confinement, command:, cwd:, env:, timeout:, **sinks) }
       end
-
-      private
 
       # By kind, so a refusal subclassed later still gets its sentence.
       def unbuilt(error) = UNBUILT.find { |klass, _| error.is_a?(klass) }.last
 
       def run_under(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
         refused = unrunnable(profile, confinement.executables)
-        @journal << Telemetry::Sandbox.new(tool_use_id: confinement.tool_use_id, profile: profile.name,
-                                           trace: profile.trace, refused:, granted: granted(profile, confinement),
-                                           network: profile.network(net_enforced: @tier.net_enforced),
-                                           secrets: profile.unmasked?)
+        network = profile.network(net_enforced: @tier.net_enforced)
+        Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, profile: profile.name, trace: profile.trace,
+                                            granted: granted(profile, confinement), network:,
+                                            secrets: profile.unmasked?).observe(unrunnable: refused)
         return refuse(confinement, profile, refused.first, sinks) if refused.any?
 
         @tier.over(profile) do
-          scanned(profile, confinement.tool_use_id, cwd) do
+          scanned(profile, cwd) do
             masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
           end
         end
       rescue ::Lain::Sandbox::Pinning::Refused => e
-        Displaced.journal(confinement, profile, e, @journal)
+        Displaced.journal(profile, e)
         Displaced.capture(e, confinement.root, ceiling: @ceiling, **sinks)
       end
 
@@ -216,10 +225,10 @@ module Lain
         end
       end
 
-      def scanned(profile, tool_use_id, cwd, &block)
+      def scanned(profile, cwd, &block)
         return yield unless profile.unmasked?
 
-        capture, told = @scanning.over(profile.read_dirs.first, cwd, profile:, tool_use_id:, &block)
+        capture, told = @scanning.over(profile.read_dirs.first, cwd, profile:, &block)
         line = told.map { |template, values| "#{phrased(template, **values.transform_values { printable(_1) })}\n" }
         line.empty? ? capture : appended(capture, line.join)
       end
@@ -297,10 +306,9 @@ module Lain
 
       def finishing(confinement, profile)
         leftovers = Leftovers.new(profile)
-        done = false
-        yield.tap { done = true }.tap { @ran.call(confinement, _1) }
+        yield.tap { @ran.call(confinement, _1) }
       ensure
-        journal_leftovers(confinement, profile, leftovers&.settle, in_flight: !done)
+        journal_leftovers(leftovers&.settle)
       end
 
       def unreaped?(profile) = !profile.confined? && !@reaps
@@ -315,14 +323,7 @@ module Lain
 
       def stages(command) = command.is_a?(String) ? 1 : command.stages.size
 
-      def journal_leftovers(confinement, profile, left, in_flight:)
-        return if left.nil? || left.empty?
-
-        @journal << Telemetry::Sandbox.new(tool_use_id: confinement.tool_use_id, profile: profile.name,
-                                           trace: profile.trace, refused: [], **left)
-      rescue StandardError
-        raise unless in_flight
-      end
+      def journal_leftovers(left) = Telemetry::Exec::Draft.current.observe(**left.to_h)
 
       def traced(confinement, profile, run, stages)
         channels = Channels.new(stages, first_fd: TRACE_FD)
@@ -341,7 +342,10 @@ module Lain
       # A failure reading the trace must not replace the call's own, a
       # {Timeout} above all, which the caller tells apart from every other error.
       def journal_trace(channels, confinement, profile, in_flight)
-        channels.record(tool_use_id: confinement.tool_use_id, profile: profile.name).tap { @journal << _1 }
+        channels.record(tool_use_id: confinement.tool_use_id, profile: profile.name).tap do |record|
+          Telemetry::Exec::Draft.current.observe(**record.to_journal.except("type", "tool_use_id", "profile")
+                                                         .transform_keys(&:to_sym))
+        end
       rescue StandardError
         raise unless in_flight
       end
@@ -406,10 +410,7 @@ module Lain
       end
 
       def refuse(confinement, profile, path, sinks)
-        if profile.trace
-          @journal << Telemetry::ExecRecord.new(tool_use_id: confinement.tool_use_id, profile: profile.name,
-                                                execs: [], refusals: [], fd_execs: [], truncated: false)
-        end
+        Telemetry::Exec::Draft.current.observe(execs: [], refusals: [], fd_execs: [], truncated: false) if profile.trace
         refusal(phrased(refused_text(confinement), path:), sinks)
       end
 
@@ -420,10 +421,10 @@ module Lain
 
       # A path no listed link landed on is masked because a scan could not finish there, not by a link.
       def overmasked(confinement, overmask, sinks)
-        return refused_before(confinement, overmask, held(confinement, overmask), sinks) if @scanning.held?(overmask)
+        return refused_before(overmask, held(confinement, overmask), sinks) if @scanning.held?(overmask)
 
         names = overmask.names.map { printable(_1) }.join(", ")
-        refused_before(confinement, overmask, phrased(OVERMASKED, names:, path: printable(overmask.path)), sinks)
+        refused_before(overmask, phrased(OVERMASKED, names:, path: printable(overmask.path)), sinks)
       end
 
       def held(confinement, overmask)
@@ -436,15 +437,15 @@ module Lain
       # detector, which would withhold the refusal instead of saying why.
       def unsealable(confinement, error, sinks)
         link = Displaced.within(error.root || confinement.root, error.link)
-        refused_before(confinement, error, format(UNSEALABLE, link: printable(link)), sinks, on: error.link)
+        refused_before(error, format(UNSEALABLE, link: printable(link)), sinks, on: error.link)
       end
 
       def phrased(...) = Scanning.phrased(...)
 
       # The profile refused the call before it was built, so the record names the path it refused on.
-      def refused_before(confinement, error, line, sinks, on: error.path)
-        @journal << Telemetry::Sandbox.new(tool_use_id: confinement.tool_use_id, profile: error.profile, trace: false,
-                                           refused: [on].compact)
+      def refused_before(error, line, sinks, on: error.path)
+        Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, profile: error.profile, trace: false)
+                              .observe(unrunnable: [on].compact)
         refusal(line, sinks)
       end
 
@@ -456,16 +457,14 @@ module Lain
 
       # A call whose mounts would land somewhere else, or cannot be read.
       module Displaced
-        # Found as the launch is built, after the call's own record, so this is a second one.
+        # Found as the launch is built, after the plan was drafted, so it joins what the plan already refused.
         #
-        # @param confinement [Confine::Request]
         # @param profile [Confine::Profile]
         # @param error [::Lain::Sandbox::Pinning::Refused]
-        # @param journal [#<<]
         # @return [void]
-        def self.journal(confinement, profile, error, journal)
-          journal << Telemetry::Sandbox.new(tool_use_id: confinement.tool_use_id, profile: profile.name,
-                                            trace: profile.trace, refused: [error.subject])
+        def self.journal(profile, error)
+          Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, profile: profile.name, trace: profile.trace)
+                                .observe(unrunnable: [error.subject])
         end
 
         # @param error [::Lain::Sandbox::Pinning::Refused]
@@ -556,9 +555,7 @@ module Lain
         # @param taint [#call]
         # @param secrets [#call]
         # @param classifier [#classify]
-        # @param journal [#<<] receives a {Telemetry::Sandbox} naming each path a scan holds
-        def initialize(taint:, secrets:, classifier:, journal:)
-          @journal = journal
+        def initialize(taint:, secrets:, classifier:)
           @taint = taint
           @secrets = secrets
           @classifier = classifier
@@ -571,10 +568,9 @@ module Lain
         # @param root [String] the project the call writes
         # @param cwd [String] what each path is named from
         # @param profile [Confine::Profile] the call's, which a hold's record names
-        # @param tool_use_id [String] the call's, likewise
         # @yieldreturn [Capture]
         # @return [Array(Capture, Array)] the capture, and each sentence's template and values to say
-        def over(root, cwd, profile:, tool_use_id:)
+        def over(root, cwd, profile:)
           since = Sensitivity::Taint.mark(root)
           refs = Sensitivity::Taint.refs(root)
           ran = false
@@ -582,7 +578,7 @@ module Lain
             capture = yield
             ran = true
           ensure
-            scan = scanned(root, since, refs, raises: ran, profile:, tool_use_id:)
+            scan = scanned(root, since, refs, raises: ran, profile:)
           end
           [capture, told(scan, cwd)]
         end
@@ -592,22 +588,21 @@ module Lain
         # A call that removed its own project leaves nothing to scan, and its result must still come back. Any
         # other failure holds the whole project, so a defect in the scan gates what the run wrote; it is raised,
         # its message naming the hold, unless the call's own error is already on its way out.
-        def scanned(root, since, refs, raises:, profile:, tool_use_id:)
+        def scanned(root, since, refs, raises:, profile:)
           @taint.call.scan(root:, since:, refs:, secrets: @secrets.call)
         rescue StandardError => e
           return Sensitivity::Taint::NOTHING if e.is_a?(SystemCallError) && !File.directory?(root)
 
           @taint.call.hold_whole(root)
-          record_hold(root, profile, tool_use_id)
+          record_hold(root, profile)
           raise e.exception("#{e.message}\n#{Scanning.phrased(HELD_SCAN, path: Utf8.escaped(root))}") if raises
 
           Sensitivity::Taint::NOTHING
         end
 
         # A hold lasts until lain exits, so the session file says where, beside the error the model reads.
-        def record_hold(path, profile, tool_use_id)
-          @journal << Telemetry::Sandbox.new(tool_use_id:, profile: profile.name, trace: profile.trace, refused: [],
-                                             held: [path], secrets: profile.unmasked?)
+        def record_hold(path, profile)
+          Telemetry::Exec::Draft.current.plan(held: [path], secrets: profile.unmasked?)
         end
 
         def told(scan, cwd)

@@ -17,15 +17,16 @@ module Lain
     # under a lock of this object's and the record written once it is released;
     # a thread asking for a standing then never waits on the journal.
     #
-    # A call that runs untraced journals a resolution no exec record follows,
-    # so what is kept per call is bounded: past {CALLS} the oldest is dropped.
+    # A call of an older session that ran untraced journalled a resolution no exec record followed,
+    # so what is kept per call is bounded: past {CALLS} the oldest is dropped. A session of today holds
+    # one `exec` record per call, and the three older record types are still read.
     #
     # The score counts only the hits of the last {WINDOW}, so a long session's
     # friction does not add up to `would_stop`. The ledger reads no clock: a
     # hit's time is what its caller hands {#fold}, or a replayed record's `ts`.
     class Ledger
       UNKNOWN = "unknown"
-      FOLDED = %w[escalation exec_resolution exec_record sandbox].freeze
+      FOLDED = %w[escalation exec exec_resolution exec_record sandbox].freeze
       CALLS = 256
       # Seconds a hit counts toward the score: long enough that a burst of probing within one task still adds up, short
       # enough that a day of ordinary friction does not.
@@ -171,6 +172,7 @@ module Lain
         id = record["tool_use_id"]
         case record["type"]
         when "escalation" then escalated(record, id)
+        when "exec" then attributed(id, Hit.of_exec(record, hidden: @hidden, roots: @roots))
         when "exec_resolution" then keep(@resolutions, id, resolved(record)).then { [] }
         when "sandbox" then attributed(id, Hit.of_sandbox(record))
         else attributed(id, Hit.of_exec_record(record, @resolutions.delete(id) || resolved(record),

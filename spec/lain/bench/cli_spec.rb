@@ -892,10 +892,10 @@ RSpec.describe Lain::Bench::CLI do
       expect(journal.events.grep(Lain::Telemetry::RunArms)).to be_empty
     end
 
-    it "writes no sandbox record to the run journal with every arm off" do
+    it "writes no exec record to the run journal with every arm off" do
       report(Lain::CLI::Arms::OFF)
 
-      expect(journal.events.grep(Lain::Telemetry::Sandbox)).to be_empty
+      expect(journal.events.grep(Lain::Telemetry::Exec)).to be_empty
     end
 
     it "refuses classes, a chat's approval arm, before anything is paid for" do
@@ -916,12 +916,12 @@ RSpec.describe Lain::Bench::CLI do
           execs.compact.each_with_index.map do |exec, i|
             request = Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "tu_#{i}")
             exec.call(command: Lain::Shell::Term.of(%w[true]), cwd: root, env: {}, timeout: 10, confinement: request)
-            sandboxes.find { _1.tool_use_id == "tu_#{i}" }&.profile
+            sandboxes.find { _1.tool_use_id == "tu_#{i}" }.then { _1.plan["profile"].to_sym if _1 }
           end
         end
       end
 
-      def sandboxes = journal.events.grep(Lain::Telemetry::Stamped).map(&:record).grep(Lain::Telemetry::Sandbox)
+      def sandboxes = journal.events.grep(Lain::Telemetry::Stamped).map(&:record).grep(Lain::Telemetry::Exec)
 
       it "hands every arm's tools a sandbox with the workspace switch on, and says so in the report" do
         text = report(workspace)

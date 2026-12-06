@@ -9,6 +9,7 @@ module Lain
       ELSEWHERE = "REFUSED by the sandbox, not a transient error: the sandbox does not show the directory %<cwd>s, " \
                   "so nothing ran there. It shows the checkout %<root>s. Retrying will be refused again. Run the " \
                   "command from the checkout, or stop and tell the human which directory the call needs."
+      BOUNDARY = "sandbox"
       NOTED = "[ran: in the workspace sandbox; %<notes>s]"
       BARE = "[ran: unsandboxed, no limits; %<notes>s]"
       DECLINED = "REFUSED: the human declined to run this call unsandboxed (%<reason>s), so nothing ran."
@@ -50,6 +51,7 @@ module Lain
 
         current = CallContext.current
         unit = @units.for(env)
+        Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, parts: unit.parts.map { named(_1) })
         landing = shown(unit, cwd)
         plain = env.except(Units::KEY)
         ran(unit, current) do
@@ -65,6 +67,7 @@ module Lain
       # The limits are absent because this box cannot build the sandbox, so the inner exec is given no launch;
       # the "no limits" marker is how the human sees that afterwards.
       def bare(command:, cwd:, env:, timeout:, **rest)
+        Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, sandbox: "none", reason: @gap.reason)
         allowed = allowed_bare?(command, env)
         raise Error, format(DECLINED, reason: @gap.reason) unless allowed
 
@@ -107,6 +110,10 @@ module Lain
         outcome.is_a?(::Lain::Exec::Timeout) ? timed_out(outcome, notes) : noted(outcome, notes)
       end
 
+      def refused_by(unit, current) = unit.parts.grep(ProxyPart).flat_map { |part| part.take_refusals(current) }
+
+      def named(part) = (part.class.name || "anonymous").demodulize.underscore
+
       def reported
         yield
       rescue ::Lain::Exec::Timeout => e
@@ -146,8 +153,12 @@ module Lain
 
       def after(unit, current, crash, outcome)
         capture = outcome if outcome.is_a?(::Lain::Exec::Capture)
-        unit.in_turn(unit.parts, unwinding: crash) { |part| part.after(current, journal: unit.journal, capture:) }
-            .compact.flatten
+        unit.in_turn(unit.parts, unwinding: crash) do |part|
+          part.after(current, journal: unit.journal, capture:)
+        end.compact.flatten
+      ensure
+        # Taken even when a later part's after leaves, or the proxy keeps this call's refusals for the unit's life.
+        Telemetry::Exec::Draft.current.observe(proxy_refusals: refused_by(unit, current))
       end
 
       # Shaped as {::Lain::Exec::Sandboxed::Tier}'s line and left out of the size, as that is: a result that spills

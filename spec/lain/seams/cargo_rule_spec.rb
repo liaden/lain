@@ -114,7 +114,7 @@ RSpec.describe "A cargo build the composed_term rule approves", :seam do
     end
   end
 
-  def profiles = journal.events.grep(Lain::Telemetry::Sandbox).map(&:profile)
+  def profiles = journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }
 
   # Quiet, since the TMPDIR is the runner's and may still be long enough to withhold the path cargo prints.
   it "runs a locked cargo check under the workspace profile, writing target/ from the cached registry" do

@@ -206,6 +206,6 @@ RSpec.describe "The XDG epic home inside the reader sandbox", :seam do
     expect([read.exit_status, read.stdout]).to eq([0, "zq_epic_mark\n"]), read.stderr
     expect(written.exit_status).not_to eq(0)
     expect(File.read(epic_md)).to eq("zq_epic_mark\n")
-    expect(journal.events.grep(Lain::Telemetry::Sandbox).map(&:profile)).to eq(%i[reader reader])
+    expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq(%i[reader reader])
   end
 end

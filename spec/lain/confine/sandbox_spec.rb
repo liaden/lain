@@ -134,8 +134,8 @@ RSpec.describe Lain::Confine::Sandbox do
           expect(capture).to have_attributes(exit_status: Lain::Shell::Pipeline::NOT_PERMITTED, stdout: "")
           expect(capture.stderr).to start_with("lain: REFUSED").and include("--human remote")
           expect(File.exist?(marker)).to be(false)
-          expect(journal.events.grep(Lain::Telemetry::Sandbox).last)
-            .to have_attributes(profile: :traced, tool_use_id: "toolu_1")
+          expect(journal.events.grep(Lain::Telemetry::Exec).sole)
+            .to have_attributes(tool_use_id: "toolu_1", plan: a_hash_including("profile" => "traced"))
         end
       end
 
@@ -236,11 +236,14 @@ RSpec.describe Lain::Confine::Sandbox do
 
       it "runs an unconfined call as written, untraced, and journals the reaper as degraded" do
         capture = sandbox.wrap(inner, requirer: "Spec")
-                         .call(command: "echo hi", cwd: Dir.pwd, env: {}, timeout: 5)
+                         .call(command: "echo hi", cwd: Dir.pwd, env: {}, timeout: 5,
+                               confinement: Lain::Confine::Request.new(ruling: Lain::Confine::Request::UNRULED,
+                                                                       executables: [], cwd: Dir.pwd, root: nil,
+                                                                       tool_use_id: "toolu_1"))
 
         expect(capture).to have_attributes(exit_status: 0, stdout: "hi\n")
         expect(degraded.map(&:capability)).to eq([:reap])
-        expect(journal.events.grep(Lain::Telemetry::Sandbox).sole).to have_attributes(profile: :none, trace: false)
+        expect(journal.events.grep(Lain::Telemetry::Exec).sole.plan).to include("profile" => "none", "trace" => false)
       end
     end
 
@@ -545,7 +548,9 @@ RSpec.describe Lain::Confine::Sandbox do
       workspace(tmpdir).call(command:, cwd: repo, env: {}, timeout: 10, confinement: request)
     end
 
-    def sandbox_records = journal.events.grep(Lain::Telemetry::Sandbox)
+    def sandbox_records = journal.events.grep(Lain::Telemetry::Exec)
+
+    def created_sealed = sandbox_records.map { _1.observed["created_sealed"] }
 
     def exec_in(root)
       judging = policy
@@ -573,7 +578,7 @@ RSpec.describe Lain::Confine::Sandbox do
       File.symlink(File.join(worktree, "landing-b"), hooks)
       judged_in(exec, worktree, "mkdir landing-b")
 
-      expect(sandbox_records.map(&:created_sealed)).to eq([[], [], [File.join(worktree, "landing-b")]])
+      expect(created_sealed).to eq([nil, [File.join(worktree, "landing-b")]])
     end
 
     it "runs a judge's approval under the workspace profile, which writes the project" do
@@ -581,7 +586,8 @@ RSpec.describe Lain::Confine::Sandbox do
 
       expect(capture.exit_status).to eq(0)
       expect(File.read(File.join(repo, "out.txt"))).to eq("hi\n")
-      expect(sandbox_records.sole).to have_attributes(profile: :workspace, created_sealed: [])
+      expect(sandbox_records.sole.plan).to include("profile" => "workspace")
+      expect(created_sealed).to eq([nil])
     end
 
     it "flags the new landing of a hooks link to /dev/null the human repointed between calls" do
@@ -593,7 +599,7 @@ RSpec.describe Lain::Confine::Sandbox do
       File.symlink(File.join(repo, "landing-b"), link)
       judged_in(exec, repo, "mkdir landing-b")
 
-      expect(sandbox_records.map(&:created_sealed).last).to eq([File.join(repo, "landing-b")])
+      expect(created_sealed.last).to eq([File.join(repo, "landing-b")])
     end
 
     it "refuses a call whose hooks link outside the writes leads to a link inside them, so no hook is planted" do
@@ -630,7 +636,7 @@ RSpec.describe Lain::Confine::Sandbox do
       File.symlink(File.join(repo, "landing-b"), second)
       judged_in(exec, repo, "mkdir landing-b")
 
-      expect(sandbox_records.map(&:created_sealed).last).to eq([File.join(repo, "landing-b")])
+      expect(created_sealed.last).to eq([File.join(repo, "landing-b")])
     end
 
     it "refuses a call whose hooks path meets a link inside the writes through a parent folder linked outside" do
@@ -657,7 +663,7 @@ RSpec.describe Lain::Confine::Sandbox do
       File.symlink(File.join(repo, "landing"), second)
       judged_in(exec, repo, "mkdir -p landing/hooks")
 
-      expect(sandbox_records.map(&:created_sealed).last).to eq([File.join(repo, "landing", "hooks")])
+      expect(created_sealed.last).to eq([File.join(repo, "landing", "hooks")])
     end
 
     it "seals the hooks dir git really runs when core.hooksPath climbs a .. after a link" do
@@ -677,7 +683,7 @@ RSpec.describe Lain::Confine::Sandbox do
       system(SeedRepo::SCRUB, "git", "-C", repo, "config", "core.hooksPath", File.join(@base, "h"), exception: true)
       judged("mkdir hooks && echo planted > hooks/pre-commit")
 
-      expect(sandbox_records.map(&:created_sealed).last).to eq([File.join(repo, "hooks")])
+      expect(created_sealed.last).to eq([File.join(repo, "hooks")])
     end
 
     it "flags the missing component the call made, when core.hooksPath climbs a .. after it" do
@@ -685,7 +691,7 @@ RSpec.describe Lain::Confine::Sandbox do
       system(SeedRepo::SCRUB, "git", "-C", repo, "config", "core.hooksPath", "missing/../hooks", exception: true)
       judged("mkdir missing && echo planted > hooks/pre-commit")
 
-      expect(sandbox_records.map(&:created_sealed).last).to eq([File.join(repo, "missing")])
+      expect(created_sealed.last).to eq([File.join(repo, "missing")])
     end
 
     it "refuses a hook planted where a .. after a missing component spells, even with the missing name removed" do
@@ -701,7 +707,7 @@ RSpec.describe Lain::Confine::Sandbox do
       system(SeedRepo::SCRUB, "git", "-C", repo, "config", "core.hooksPath", "missing/../hooks", exception: true)
       judged("mkdir -p a/b a/hooks && ln -s a/b missing && echo planted > a/hooks/pre-commit")
 
-      expect(sandbox_records.map(&:created_sealed).last).to eq([File.join(repo, "missing")])
+      expect(created_sealed.last).to eq([File.join(repo, "missing")])
     end
 
     it "runs git in a repository whose core.hooksPath is /dev/null" do
@@ -742,14 +748,14 @@ RSpec.describe Lain::Confine::Sandbox do
       judged('mkdir "$TMPDIR/d" && touch "$TMPDIR/d/f" && chmod 000 "$TMPDIR/d"')
 
       expect(Dir.children(scratch)).to be_empty
-      expect(sandbox_records.map(&:kept_tmpdir)).to eq([nil])
+      expect(sandbox_records.map { _1.observed["kept_tmpdir"] }).to eq([nil])
     end
 
     it "flags a sealed path the call created where it was absent, and leaves it in place" do
       commondir = File.join(repo, ".git/commondir")
       judged(": > .git/commondir")
 
-      expect(sandbox_records.map(&:created_sealed)).to eq([[], [commondir]])
+      expect(created_sealed).to eq([[commondir]])
       expect(File.exist?(commondir)).to be(true)
     end
   end
@@ -852,7 +858,7 @@ RSpec.describe Lain::Confine::Sandbox do
       expect(File.read(File.join(clone, ".git", "objects", "info", "alternates")).strip)
         .to eq(File.join(upstream, ".git", "objects"))
       expect([upstream_refs, File.exist?(File.join(upstream, ".git", "objects", "planted"))]).to eq([before, false])
-      expect(journal.events.grep(Lain::Telemetry::Sandbox).last.created_sealed)
+      expect(journal.events.grep(Lain::Telemetry::Exec).last.observed["created_sealed"])
         .to eq([File.join(clone, ".git", "objects", "info", "http-alternates")])
     end
 
@@ -1061,7 +1067,7 @@ RSpec.describe Lain::Confine::Sandbox do
                                            tool_use_id: "toolu_1")
       remote_exec(workspace: profile == :workspace)
         .call(command:, cwd: repo, env: {}, timeout: 10, confinement: request)
-        .tap { expect(journal.events.grep(Lain::Telemetry::Sandbox).last.profile).to eq(profile) }
+        .tap { expect(journal.events.grep(Lain::Telemetry::Exec).last.plan["profile"]).to eq(profile.to_s) }
     end
 
     def accepted?

@@ -903,37 +903,39 @@ RSpec.describe Lain::Tools::Bash do
       tool.call({ command: input.command }, invocation)
 
       expect(tool.decision_for(input).name)
-        .to eq(recorder.events.grep(Lain::Telemetry::ShellArm).map(&:verdict).last)
+        .to eq(recorder.events.grep(Lain::Telemetry::Exec).map { _1.plan["verdict"].to_sym }.last)
     end
   end
 
   describe "journalling which arm ran" do
     let(:journal) { RecordingChannel.new }
 
-    def arms = journal.events.grep(Lain::Telemetry::ShellArm)
+    def arms = journal.events.grep(Lain::Telemetry::Exec)
+
+    def plans = arms.map(&:plan)
 
     it "records the allow verdict, the call it belongs to, and the term it authorised" do
       described_class.new(journal:).call({ command: "cat README.md | head -20" },
                                          invocation(tool_use_id: "tu_term"))
 
-      expect(arms.map { |arm| [arm.tool_use_id, arm.verdict, arm.arm, arm.term] })
-        .to eq([["tu_term", :allow, :term, term_of(%w[cat README.md], %w[head -20])]])
+      expect(arms.map { |arm| [arm.tool_use_id, arm.plan.values_at("verdict", "arm", "term")] })
+        .to eq([["tu_term", ["allow", "term", term_of(%w[cat README.md], %w[head -20]).to_journal]]])
     end
 
     it "runs a && sequence as a term on the production backend, stopping at the first failure" do
       result = described_class.new(journal:).call({ command: "false && echo no" }, invocation)
 
       expect(result.content).to eq("exit status: 1\n--- stdout ---\n--- stderr ---\n")
-      expect(arms.map(&:arm)).to eq([:term])
-      expect(arms.last.term.pipelines.size).to eq(2)
+      expect(plans.map { _1["arm"] }).to eq(["term"])
+      expect(plans.last["term"]["pipelines"].size).to eq(2)
     end
 
     it "runs a pipeline as a term on the production backend, journalling 1 pipeline of 2 stages" do
       result = described_class.new(journal:).call({ command: "ls -la | wc -l" }, invocation)
 
       expect(result).to be_ok
-      expect(arms.map(&:arm)).to eq([:term])
-      expect(arms.last.to_journal.dig("term", "pipelines").map { |stages| stages.map { |stage| stage["argv"] } })
+      expect(plans.map { _1["arm"] }).to eq(["term"])
+      expect(plans.last.dig("term", "pipelines").map { |stages| stages.map { |stage| stage["argv"] } })
         .to eq([[%w[ls -la], %w[wc -l]]])
     end
 
@@ -944,13 +946,14 @@ RSpec.describe Lain::Tools::Bash do
     it "carries the decision's own reason" do
       described_class.new(journal:).call({ command: "ls -la" }, invocation)
 
-      expect(arms.map(&:reason)).to eq([Lain::Shell::Verdict.new.call("ls -la").reason])
+      expect(plans.map { _1["reason"] }).to eq([Lain::Shell::Verdict.new.call("ls -la").reason])
     end
 
     it "records an abstention, which carries no term because no arm chose one" do
       described_class.new(journal:).call({ command: "echo a || echo b" }, invocation)
 
-      expect(arms.map { |arm| [arm.verdict, arm.arm, arm.term] }).to eq([[:abstain, :string, Lain::Shell::Term::NONE]])
+      expect(plans.map { _1.values_at("verdict", "arm", "term") })
+        .to eq([["abstain", "string", Lain::Shell::Term::NONE.to_journal]])
     end
 
     # What a bench asks of these records is what FRACTION of commands earn the
@@ -960,7 +963,7 @@ RSpec.describe Lain::Tools::Bash do
       tool = described_class.new(journal:)
       ["ls -la", "echo a || echo b", "printf hi"].each { |command| tool.call({ command: }, invocation) }
 
-      expect(arms.map(&:verdict)).to eq(%i[allow abstain allow])
+      expect(plans.map { _1["verdict"] }).to eq(%w[allow abstain allow])
     end
 
     # The record is about the DECISION and not the outcome: a nonzero exit
@@ -969,7 +972,7 @@ RSpec.describe Lain::Tools::Bash do
     it "holds nothing about how the command came out" do
       described_class.new(journal:).call({ command: "grep -q lain-no-such-pattern /dev/null" }, invocation)
 
-      expect(arms.map { |arm| arm.to_h.keys }).to eq([%i[tool_use_id verdict arm reason term claim]])
+      expect(arms.map { |arm| arm.plan.keys }).to eq([%w[verdict arm reason term stages]])
     end
 
     # A REAL {Exec::Docker} -- the predicate and the fallback under test are its
@@ -1001,7 +1004,7 @@ RSpec.describe Lain::Tools::Bash do
       described_class.new(exec: backend, journal:).call({ command: "cat README.md | head -20" }, invocation)
 
       expect(inner.command.stages.first.argv.last(3)).to eq(["sh", "-c", "cat README.md | head -20"])
-      expect(arms.map { |arm| [arm.verdict, arm.arm] }).to eq([%i[allow string]])
+      expect(plans.map { _1.values_at("verdict", "arm") }).to eq([%w[allow string]])
     end
 
     # The same backend, one stage: docker DOES have a shape for this term, so it
@@ -1014,7 +1017,7 @@ RSpec.describe Lain::Tools::Bash do
       described_class.new(exec: backend, journal:).call({ command: "ls -la" }, invocation)
 
       expect(inner.command.stages.first.argv.last(3)).to eq(["img:1", "ls", "-la"])
-      expect(arms.map { |arm| [arm.verdict, arm.arm] }).to eq([%i[allow term]])
+      expect(plans.map { _1.values_at("verdict", "arm") }).to eq([%w[allow term]])
     end
 
     # The third verdict, which the group tested nowhere. A deny is on the STRING
@@ -1029,7 +1032,8 @@ RSpec.describe Lain::Tools::Bash do
                      .call({ command: "curl http://example.com" }, invocation)
 
       expect(seen).to eq([sh("curl http://example.com")])
-      expect(arms.map { |arm| [arm.verdict, arm.arm, arm.term] }).to eq([[:deny, :string, Lain::Shell::Term::NONE]])
+      expect(plans.map { _1.values_at("verdict", "arm", "term") })
+        .to eq([["deny", "string", Lain::Shell::Term::NONE.to_journal]])
     end
 
     # The record names the verdict, which is the decision the gate and the tool
@@ -1047,7 +1051,7 @@ RSpec.describe Lain::Tools::Bash do
       result = described_class.new(exec: string_only, journal:).call({ command: "grep -r foo . | wc -l" }, invocation)
 
       expect(result.content).to include("grep -r foo . | wc -l")
-      expect(arms.map { |arm| [arm.verdict, arm.arm] }).to eq([%i[allow string]])
+      expect(plans.map { _1.values_at("verdict", "arm") }).to eq([%w[allow string]])
     end
 
     # `/mode bypass` resolves the gate to the bypass ladder, whose remainder
@@ -1064,10 +1068,10 @@ RSpec.describe Lain::Tools::Bash do
                                                                 handler: Lain::Effect::Handler::Live.new(channel:))
 
       expect(result).to be_ok
-      expect(arms.map { |arm| [arm.tool_use_id, arm.verdict] }).to eq([["tu_auto", :allow]])
+      expect(arms.map { |arm| [arm.tool_use_id, arm.plan["verdict"]] }).to eq([%w[tu_auto allow]])
     end
 
-    # {Telemetry::ShellArm} refuses a record that cannot name the call it is
+    # {Telemetry::Exec} refuses a record that cannot name the call it is
     # about, and this tool does not soften that into a dropped record -- which
     # would be the silence the whole card exists to end. It holds with the Null
     # journal too, because the record is BUILT on every call and only its
@@ -1080,7 +1084,7 @@ RSpec.describe Lain::Tools::Bash do
         .to raise_error(ArgumentError, /must name the call this record is about/)
     end
 
-    # The record is written before the command runs, so a call that never
+    # The record is written when the call ends, however it ends, so a call that never
     # produced a result still left an account of the arm it chose -- which is
     # the datapoint a bench most wants for a command that hung.
     it "records the arm of a call that timed out and produced no result" do
@@ -1089,7 +1093,7 @@ RSpec.describe Lain::Tools::Bash do
       result = described_class.new(exec: backend, journal:).call({ command: "sleep 5", timeout: 1 }, invocation)
 
       expect(result).to be_error
-      expect(arms.map(&:verdict)).to eq([:allow])
+      expect(plans.map { _1["verdict"] }).to eq(["allow"])
     end
 
     describe "journalling what a command wrote by name" do
@@ -1338,7 +1342,7 @@ RSpec.describe Lain::Tools::Bash do
       result = described_class.new.call({ command: "ls -la" }, invocation)
 
       expect(result).to be_ok
-      expect(channel.events.grep(Lain::Telemetry::ShellArm)).to be_empty
+      expect(channel.events.grep(Lain::Telemetry::Exec)).to be_empty
     end
   end
 
@@ -1509,14 +1513,63 @@ RSpec.describe Lain::Tools::Bash do
     end
   end
 
+  describe "a program whose path is not valid UTF-8" do
+    let(:journal) { RecordingChannel.new }
+
+    it "keeps the call's result and still journals its one exec record" do
+      Dir.mktmpdir do |dir|
+        odd = File.join(File.realpath(dir), "caf\xE9".b)
+        FileUtils.mkdir_p(odd)
+        File.write(File.join(odd, "hi"), "#!/bin/sh\necho ran\n")
+        File.chmod(0o755, File.join(odd, "hi"))
+        File.symlink(File.join(odd, "hi"), File.join(dir, "run"))
+        resolver = Lain::Shell::Executable::Resolver.new(root: dir,
+                                                         fresh: Lain::Shell::Executable::Resolver::NeverFresh)
+
+        result = described_class.new(journal:, resolver:).call({ command: File.join(dir, "run"), cwd: dir }, invocation)
+
+        expect(result).to be_ok
+        expect(journal.events.grep(Lain::Telemetry::Exec).size).to eq(1)
+      end
+    end
+  end
+
+  describe "a journal that cannot take the exec record" do
+    it "leaves the call's result alone" do
+      broken = Object.new.tap { |sink| sink.define_singleton_method(:<<) { |_| raise ArgumentError, "refused" } }
+
+      result = described_class.new(journal: broken).call({ command: "echo hi" }, invocation)
+
+      expect(result.content).to include("hi")
+    end
+
+    it "says in the journal that the record was lost, and why" do
+      seen = []
+      journal = Object.new
+      journal.define_singleton_method(:<<) do |event|
+        raise ArgumentError, "refused" if event.is_a?(Lain::Telemetry::Exec)
+
+        seen << event
+      end
+
+      described_class.new(journal:).call({ command: "echo hi" }, invocation)
+
+      expect(seen).to include(have_attributes(class: Lain::Telemetry::ObserverFailed, hook: :exec_record,
+                                              message: "ArgumentError: refused"))
+    end
+  end
+
   describe "journalling what each stage resolved to" do
     let(:journal) { RecordingChannel.new }
     let(:resolver) { Lain::Shell::Executable::Resolver.new(root:, fresh: Lain::Shell::Executable::Resolver::NeverFresh) }
     let(:root) { File.realpath(Dir.mktmpdir) }
+    let(:resolved) { Struct.new(:tool_use_id, :stages, :root) }
 
     after { FileUtils.remove_entry(root) }
 
-    def resolutions = journal.events.grep(Lain::Telemetry::ExecResolution)
+    def resolutions
+      journal.events.grep(Lain::Telemetry::Exec).map { resolved.new(_1.tool_use_id, _1.plan["stages"], _1.plan["root"]) }
+    end
 
     # A planted binary: a script's shebang would resolve to its interpreter instead.
     def plant(dir, name)
@@ -1547,21 +1600,20 @@ RSpec.describe Lain::Tools::Bash do
       expect(resolutions.map(&:tool_use_id)).to eq(["tu_r"])
     end
 
-    it "writes the resolution before the command runs" do
-      seen = nil
-      events = journal.events
+    it "hands the exec the plan to add what it saw to, and journals the two as one record" do
       backend = Class.new do
         define_method(:takes_term?) { |_term| true }
         define_method(:child_env) { Lain::Exec::ChildEnv::DEFAULT }
         define_method(:call) do |**|
-          seen = events.grep(Lain::Telemetry::ExecResolution).size
+          Lain::Telemetry::Exec::Draft.current.observe(execs: [{ "path" => "/bin/ls" }])
           Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
         end
       end.new
 
       described_class.new(exec: backend, journal:, resolver:).call({ command: "ls" }, invocation)
 
-      expect(seen).to eq(1)
+      expect(journal.events.grep(Lain::Telemetry::Exec).map { [_1.plan["stages"].size, _1.observed] })
+        .to eq([[1, { "execs" => [{ "path" => "/bin/ls" }] }]])
     end
 
     describe "the confinement its exec is handed" do
@@ -1644,7 +1696,7 @@ RSpec.describe Lain::Tools::Bash do
         call_with(ruled.ruled(ruling))
         call_with(Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: lease, env: ENV.to_h, checkout: lease)))
 
-        expect(resolutions.map { _1.to_journal["root"] }).to eq([nil, lease])
+        expect(resolutions.map(&:root)).to eq([nil, lease])
       ensure
         FileUtils.remove_entry(lease)
       end

@@ -82,7 +82,7 @@ RSpec.describe "the snapshot a round stages", :seam do
 
   def contents(name) = File.exist?(in_project(name)) ? File.binread(in_project(name)) : :absent
 
-  def profiles = journal.events.grep(Lain::Telemetry::Sandbox).map(&:profile).uniq
+  def profiles = journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }.uniq
 
   def results
     @agent.timeline.to_a.select { _1.role == "user" }.flat_map(&:content).grep(Hash)

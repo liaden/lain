@@ -133,7 +133,8 @@ RSpec.describe "the call id on a call's journal records", :seam do
       types = about.map { _1["type"] }.uniq
       parks = parks_of("tu_bash")
 
-      expect(types).to include("tool_called", "escalation", "sandbox", "exec_resolution", "shell_arm", "exec_record")
+      expect(types).to include("tool_called", "escalation", "exec")
+      expect(types & %w[sandbox exec_resolution shell_arm exec_record]).to be_empty
       expect(parks.map { _1.dig("subject", "call_id") }).to eq([about.first["call_id"]])
       expect(answers_to(parks).size).to eq(1)
       expect(about.map { _1["call_id"] }.uniq.size).to eq(1)

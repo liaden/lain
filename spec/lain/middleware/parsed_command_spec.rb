@@ -244,7 +244,7 @@ RSpec.describe Lain::Middleware::ParsedCommand do
       expect(settled_by).to include("rung" => "rules", "verdict" => "allow")
       expect(settled_by).not_to have_key("contained")
       expect(disclosures).to eq(0)
-      expect(journal_records(journal_io, "sandbox").first).to include("profile" => "reader")
+      expect(journal_records(journal_io, "exec").first.dig("plan", "profile")).to eq("reader")
     end
 
     it "parks a call naming a path with a NUL byte rather than faulting" do

@@ -115,6 +115,15 @@ RSpec.describe Lain::Bench::ApprovalReplay::Call do
       .to eq("/usr/bin/env" => "/usr/lib/env", "/usr/bin/ls" => "/usr/lib/ls")
   end
 
+  it "lands the programs an exec record's plan resolved, as the older resolution record's stages did" do
+    stages = [{ "name" => "ls", "resolved" => "/usr/bin/ls", "realpath" => "/usr/lib/ls", "wrappers" => [] }]
+    records = [{ "type" => "exec", "tool_use_id" => "tu_1", "plan" => { "stages" => stages }, "observed" => {} },
+               { "type" => "escalation", "tool_use_id" => "tu_1", "tool" => "bash", "rung" => "rules",
+                 "verdict" => "allow" }]
+
+    expect(described_class.joined(records, session: "s").first.landings).to eq("/usr/bin/ls" => "/usr/lib/ls")
+  end
+
   it "digests the tool, the input and the directory it ran in" do
     call = by_id(joined("ask")).fetch("tu_1")
 

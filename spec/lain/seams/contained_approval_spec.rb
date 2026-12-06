@@ -105,7 +105,14 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
     [seen.sole.to_s, result]
   end
 
-  def sandbox_records = journal.events.grep(Lain::Telemetry::Sandbox)
+  # Each call's exec record, its plan read as the fields a profile earns.
+  def sandbox_records
+    journal.events.grep(Lain::Telemetry::Exec).map do |record|
+      plan = record.plan
+      Struct.new(:profile, :network, :secrets, keyword_init: true)
+            .new(profile: plan["profile"]&.to_sym, network: plan["network"], secrets: plan["secrets"])
+    end
+  end
 
   def escalations = journal.events.select { _1.is_a?(Hash) && _1["type"] == "escalation" }
 
@@ -377,7 +384,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
                .to_h { [_1["signal"], _1["evidence"].last["detail"]] }
     end
 
-    def resolved_stages = journal.events.grep(Lain::Telemetry::ExecResolution).flat_map(&:stages)
+    def resolved_stages = journal.events.grep(Lain::Telemetry::Exec).flat_map { _1.plan["stages"] }
 
     it "runs on a human's y, contained under the workspace profile, with no network and the key masked" do
       plant_rails
@@ -410,7 +417,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
 
       _, result = answered("y\n", exec:, containment: box.containment, command: "bin/rails runner p deploy.conf")
 
-      expect(journal.events.grep(Lain::Telemetry::ShellArm).map(&:arm)).to eq([:term])
+      expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["arm"] }).to eq(["term"])
       expect(sandbox_records.first).to have_attributes(profile: :workspace, network: false)
       expect(result.content).to include("rails ran runner p deploy.conf", "curl exit 7")
     end

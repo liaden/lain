@@ -163,7 +163,7 @@ RSpec.describe "A related directory inside the reader sandbox", :seam do
 
     expect([cat.exit_status, cat.stdout]).to eq([0, "fn m1() {}\n"]), cat.stderr
     expect([log.exit_status, log.stdout]).to eq([0, "seed\n"]), log.stderr
-    expect(journal.events.grep(Lain::Telemetry::Sandbox).map(&:profile)).to eq(%i[reader reader])
+    expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq(%i[reader reader])
   end
 
   # The mask refuses the read where the sibling file beside it is read.

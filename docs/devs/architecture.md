@@ -1124,7 +1124,7 @@ first, and a planted `<root>/bin/cat` ran under a `ComposedTerm` approval. A bas
    while each path keeps its own rule. When the sandbox makes an entry at a project's top, such as a fresh
    crate's `target/`, an `entry_made` record settles that directory's ctime for the lineage, so a resumed
    lineage reads it the same way. Every bash call
-   journals an `exec_resolution` record before it runs, whatever the arms, and the child env drops
+   journals one `exec` record when it ends, whatever the arms (its plan holds the resolved stages), and the child env drops
    `LD_PRELOAD`, `LD_AUDIT`, `BASH_FUNC_*` and `CDPATH` (`Exec::ChildEnv`) so an exported function never
    reaches the shell, and naming `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`,
    `LAIN_CHAT_RESTART`, `LD_PRELOAD`, `LD_AUDIT` or `BASH_FUNC_*` in a pass list refuses the launch.
@@ -1187,15 +1187,21 @@ first, and a planted `<root>/bin/cat` ran under a `ComposedTerm` approval. A bas
    container is its boundary. A refused exec ends the tool output with the `REFUSED by the sandbox` line, so
    the model asks instead of retrying.
 
-Each call journals a `sandbox` record (the profile) and, when traced, an `exec_record` (every execve, the
-refusals, descriptor execs) joined to its escalation by `tool_use_id`. A box that lacks a layer (no user
-namespaces, no Landlock, no `strace` or a `ptrace_scope` that forbids it) journals `capability_degraded` per
-layer through `Confine::Probe`, and when bwrap or Landlock is missing there is no sandbox at all: the exec stays
-`Exec::Local` and the chat prints a startup notice that bash runs unconfined. A missing layer is never read as
-a granted one, and an unsandboxed call writes no `exec_record`, so the tripwire sees nothing of it.
+Each call journals one `exec` record when it ends, joined to its escalation by `tool_use_id`. Its `plan` holds the
+shell verdict, arm, reason and term, the resolved stages and root, and the profile and grants of the ladder arm or the
+boundary and the sandbox arm's parts; a bash call the human let run unsandboxed
+carries `sandbox: none` and the reason. Its `observed` holds what the call did: when traced, every execve, the
+refusals, descriptor execs and connects, plus the sealed paths it created, the programs its profile could not run
+(`unrunnable`), and the sandbox arm's proxy refusals (host and class). A box that
+lacks a layer (no user namespaces, no Landlock, no `strace` or a `ptrace_scope` that forbids it) journals
+`capability_degraded` per layer through `Confine::Probe`, and when bwrap or Landlock is missing there is no sandbox
+at all: the exec stays `Exec::Local` and the chat prints a startup notice that bash runs unconfined. A missing layer
+is never read as a granted one, and an unsandboxed call has no trace in its `observed`, so the tripwire sees nothing
+of its execs. Sessions written before this record hold `sandbox`, `exec_resolution`, `shell_arm` and `exec_record`
+instead, and the tripwire and the approval replay still read them.
 
 The tripwire (`lib/lain/tripwire/`) is a `Journal` observer, so it folds every record, teed or not. It counts
-signals per requester (strong: a `fresh` program or run file, read from `exec_resolution` under any profile, and
+signals per requester (strong: a `fresh` program or run file, read from the `exec` plan's stages (or an old `exec_resolution`) under any profile, and
 under a confining (`reader`) profile only, a refused exec, an exec the call did not resolve, and a descriptor or
 loader exec; under `traced` the descriptor and loader exec count at medium and the other 2 not at all; medium: a final deny on a protected path, a re-ask after a human's deny; weak:
 the judge's own deny) and writes a `tripwire` record per signal. At a score of 10 the record says

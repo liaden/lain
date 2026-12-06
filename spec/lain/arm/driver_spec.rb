@@ -954,16 +954,16 @@ END")
     let(:journal) { Lain::Channel.new }
     let(:sandboxed_seam) do
       lambda do |journal:, **opts|
-        journal << Lain::Telemetry::Sandbox.new(tool_use_id: "tu_1", profile: :reader, trace: false, refused: [])
+        journal << Lain::Telemetry::Exec.new(tool_use_id: "tu_1", plan: { profile: :reader, trace: false })
         spawn_seam.call(journal:, **opts)
       end
     end
 
     def sandbox_copies
-      journal.drain.grep(Lain::Telemetry::Stamped).select { _1.record.is_a?(Lain::Telemetry::Sandbox) }
+      journal.drain.grep(Lain::Telemetry::Stamped).select { _1.record.is_a?(Lain::Telemetry::Exec) }
     end
 
-    it "copies each sandbox record there, stamped with the arm and the task" do
+    it "copies each exec record there, stamped with the arm and the task" do
       described_class.new(arms, tasks:, spawn_seam: sandboxed_seam, grader:, journal:).report
 
       expect(sandbox_copies.map { [_1.arm, _1.task] }).to eq(
@@ -987,24 +987,23 @@ END")
       end
       described_class.new(arms, tasks:, spawn_seam: spying, grader:, journal:).report
 
-      expect(seen).to all(be_a(Lain::Telemetry::Sandbox)).and(satisfy(&:any?))
+      expect(seen).to all(be_a(Lain::Telemetry::Exec)).and(satisfy(&:any?))
     end
 
-    it "copies each exec record there too, naming the refused program, beside the sandbox record" do
+    it "copies an exec record there with the program it refused" do
       refusing = lambda do |journal:, **opts|
-        journal << Lain::Telemetry::Sandbox.new(tool_use_id: "tu_1", profile: :workspace, trace: true, refused: [])
-        journal << Lain::Telemetry::ExecRecord.new(
-          tool_use_id: "tu_1", profile: :workspace, execs: [], fd_execs: [], truncated: false,
-          refusals: [{ path: "/work/bin/cat", errno: "EACCES" }]
+        journal << Lain::Telemetry::Exec.new(
+          tool_use_id: "tu_1", plan: { profile: :workspace, trace: true },
+          observed: { execs: [], fd_execs: [], truncated: false,
+                      refusals: [{ path: "/work/bin/cat", errno: "EACCES" }] }
         )
         spawn_seam.call(journal:, **opts)
       end
       described_class.new(arms, tasks:, spawn_seam: refusing, grader:, journal:).report
-      records = journal.drain.grep(Lain::Telemetry::Stamped).map(&:record)
+      records = journal.drain.grep(Lain::Telemetry::Stamped).map(&:record).grep(Lain::Telemetry::Exec)
 
-      expect(records.grep(Lain::Telemetry::ExecRecord).flat_map(&:refusals).map { _1[:path] }.uniq)
-        .to eq(["/work/bin/cat"])
-      expect(records.grep(Lain::Telemetry::Sandbox).map(&:profile).uniq).to eq([:workspace])
+      expect(records.flat_map { _1.observed["refusals"] }.map { _1["path"] }.uniq).to eq(["/work/bin/cat"])
+      expect(records.map { _1.plan["profile"] }.uniq).to eq(["workspace"])
     end
 
     it "journals nothing extra for a seam that records no sandbox use" do

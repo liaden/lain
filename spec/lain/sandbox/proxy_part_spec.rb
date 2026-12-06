@@ -342,6 +342,23 @@ RSpec.describe Lain::Sandbox::ProxyPart, :seam do
       expect(part.after(call, journal:).first).to start_with("proxy refused a request that named no host (malformed)")
     end
 
+    it "holds what a call's close refused as host and class, frozen, and hands it over once" do
+      refusal = Lain::Sandbox::Proxy::Server::Refusal.new(host: "a.test", klass: :ungranted, reason: "no")
+      none = Lain::Sandbox::Proxy::Server::Refusal.new(host: nil, klass: :malformed, reason: "unreadable")
+      allow(server).to receive(:close).with(call).and_return([refusal, none])
+      part.after(call, journal:)
+
+      taken = part.take_refusals(call)
+
+      expect(taken).to eq([{ host: "a.test", class: :ungranted }, { host: nil, class: :malformed }])
+      expect(taken).to be_frozen.and(all(be_frozen))
+      expect(part.take_refusals(call)).to eq([])
+    end
+
+    it "holds no refusals for a call it never closed" do
+      expect(part.take_refusals(call)).to eq([])
+    end
+
     it "gives a build made in no call nothing: no bind, no env, no forwarder, and no socket asked for" do
       none = Lain::CallContext::NONE
 

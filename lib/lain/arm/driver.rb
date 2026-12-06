@@ -110,7 +110,7 @@ module Lain
         end
 
         def <<(record)
-          @copy << record if record.is_a?(Telemetry::Sandbox) || record.is_a?(Telemetry::ExecRecord)
+          @copy << record if record.is_a?(Telemetry::Exec)
           __getobj__ << record
           self
         end

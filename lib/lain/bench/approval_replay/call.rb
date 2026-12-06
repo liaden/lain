@@ -9,8 +9,8 @@ module Lain
       # One gated call out of a session file, joined to everything the file says about it: the
       # tool_use block that made it (in a main `turn` or a child's `child_turn`), every ruling a
       # rung journaled on it (`escalation`, and `read_refused` from the layer ahead of the gate),
-      # the human's `approval_decision` verdicts in order, and where its `exec_resolution` says
-      # each program landed.
+      # the human's `approval_decision` verdicts in order, and where its `exec` plan, or an older
+      # `exec_resolution`, says each program landed.
       #
       # `approval_decision` is the shape the attempt 3 and 4 journals hold. A chat writes a `park` and an
       # `answer` now, and {.placed} lifts each answer into that shape before the join, so the one reader
@@ -88,14 +88,22 @@ module Lain
         end
 
         def self.landings(said)
-          said.select { _1["type"] == "exec_resolution" }.flat_map { programs(_1["stages"]) }
+          said.filter_map { stages_of(_1) }.flat_map { programs(_1) }
               .select { _1["resolved"] && _1["realpath"] }.to_h { [_1["resolved"], _1["realpath"]] }
+        end
+
+        # Both shapes are read until the older one is deleted.
+        def self.stages_of(record)
+          case record["type"]
+          when "exec" then record.dig("plan", "stages")
+          when "exec_resolution" then record["stages"]
+          end
         end
 
         def self.programs(stages) = Array(stages).flat_map { [*programs(_1["wrappers"]), _1] }
 
         private_class_method :placed, :lifted_if_parked, :lifted, :ruling, :of, :verdicts, :word, :answered?,
-                             :landings, :programs
+                             :landings, :stages_of, :programs
 
         def initialize(session:, tool:, input:, tool_use_id:, requester: MAIN, child: false, place: nil, rulings: [],
                        decisions: [], landings: {}, ambiguous: false)

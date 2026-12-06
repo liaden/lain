@@ -295,7 +295,7 @@ RSpec.describe Lain::Bench::HotPaths do
     it "runs under the workspace profile, as its sandbox record says" do
       bash.caller_for("workspace").call
 
-      expect(journal.events.grep(Lain::Telemetry::Sandbox).map(&:profile)).to eq([:workspace])
+      expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq([:workspace])
     end
 
     # Bound, so the snapshot round's reader call skips its prime by profile rather than for want of a slot.

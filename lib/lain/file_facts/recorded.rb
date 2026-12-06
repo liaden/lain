@@ -5,7 +5,7 @@ require "pathname"
 module Lain
   module FileFacts
     # The disk as a session recorded it, and nothing more: the places its header names (cwd,
-    # root, home), and where its `exec_resolution` records say a path landed. It never asks File
+    # root, home), and where its `exec` records (or older `exec_resolution` ones) say a path landed. It never asks File
     # or Dir.
     #
     # Anything else is a guess, and a guess is the answer that invents least: a path lands on
