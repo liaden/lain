@@ -33,8 +33,9 @@ module Lain
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
         tools = Toolchains.discover(env:, root:, home:)
-        parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:), caches(unit, root:, home:, tools:), tools,
-                 *gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
+        parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:),
+                 GitIdentity.for(root:, paths: unit.paths, journal: unit.journal), caches(unit, root:, home:, tools:),
+                 tools, *gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
                  Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
                  Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
         [*parts, run_later(unit, root, overlaid, parts)]
