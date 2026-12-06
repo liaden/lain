@@ -76,6 +76,7 @@ RSpec.describe Lain::Sandbox::Unit do
     expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Scope), an_instance_of(Lain::Sandbox::Home),
                                  an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains),
                                  an_instance_of(Lain::Sandbox::Environment), an_instance_of(Lain::Sandbox::ProxyPart),
+                                 an_instance_of(Lain::Sandbox::Packages),
                                  an_instance_of(Lain::Sandbox::Granted)])
     expect(unit.parts).to equal(unit.parts)
   end
@@ -123,6 +124,47 @@ RSpec.describe Lain::Sandbox::Unit do
     expect(described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester",
                                     mounts:).paths)
       .to equal(paths)
+  end
+
+  # The only start the Packages part gets in production is the unit's, which Wiring and Units#lit both run before
+  # the first call, so HEAD's snapshot is taken before anything a call commits.
+  it "starts its Packages part with the unit, so a lockfile change committed in the first call is judged" do
+    root = File.join(@run, "app")
+    FileUtils.mkdir_p(root)
+    lock = ->(*gems) { "GEM\n  remote: https://rubygems.org/\n  specs:\n#{gems.map { "    #{_1}\n" }.join}\n" }
+    SeedRepo.derived([:unit_packages], into: root) do |dir|
+      File.write(File.join(dir, "Gemfile.lock"), lock.call("rack (3.0.8)"))
+      SeedRepo.git(dir, "add", "-A")
+      SeedRepo.git(dir, "commit", "-q", "-m", "lock")
+    end
+    queue = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new))
+    board = Struct.new(:approvals).new(queue)
+    paths = Lain::Paths.new(env: { "HOME" => @run, "XDG_STATE_HOME" => File.join(@run, "state"),
+                                   "XDG_RUNTIME_DIR" => @run })
+    chat = described_class.for_chat(sensitivity:, root: File.realpath(root), paths:, journal:, home: @run, mounts:,
+                                    board: -> { board })
+    chat.start
+    File.write(File.join(root, "Gemfile.lock"), lock.call("rack (3.0.8)", "rexml (2.0.0)"))
+    SeedRepo.git(root, "commit", "-qam", "deps")
+    packages = chat.parts.grep(Lain::Sandbox::Packages).sole
+
+    notes = packages.after(a_call(call_id: "call-1", root: File.realpath(root)), journal:)
+    chat.stop
+
+    expect(notes.sole).to include("rexml 2.0.0 needs approval")
+  end
+
+  it "refuses a root that holds the directory the project's approved packages are kept in" do
+    root = File.join(@run, "app")
+    FileUtils.mkdir_p(root)
+    paths = Lain::Paths.new(env: { "HOME" => @run, "XDG_STATE_HOME" => File.join(root, "state"),
+                                   "XDG_RUNTIME_DIR" => @run })
+    bare = Struct.new(:dirs).new([])
+
+    expect do
+      described_class.new(root: File.realpath(root), paths:, dir: described_class::RuntimeDir.for(paths), journal:,
+                          grants: -> { bare }, home: @run, mounts:, sensitivity:)
+    end.to raise_error(Lain::Error, /--boundary sandbox cannot run.*package store/)
   end
 
   it "creates its runtime dir, for its user alone, and then starts each part in order" do
@@ -186,6 +228,10 @@ RSpec.describe Lain::Sandbox::Unit do
       leased = unit.for_lease(lease)
 
       expect(leased).to have_attributes(root: "/srv/lease-7", journal:, grants: unit.grants, home: "/home/tester")
+    end
+
+    it "shares the chat's approved set, so a lease opens no store of its own" do
+      expect(unit.for_lease(lease).approved).to equal(unit.approved)
     end
 
     it "builds its parts over the lease's checkout, with the lease and the chat's probe, not the chat's" do

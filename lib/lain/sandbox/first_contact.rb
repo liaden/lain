@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "async"
 require "resolv"
 
 module Lain
@@ -25,6 +24,7 @@ module Lain
       REFUSED_BY_JUDGE = "host %s was refused by the judge; ask the human to grant it, or stop and say it is needed"
       REFUSED_BEFORE = "the human already refused host %s: do not retry it"
       NOBODY = "host %s is not granted, and no human can be asked, so it is refused"
+      REASONS = { held: PARKED, refused: REFUSED_BEFORE, nobody: NOBODY }.freeze
       UNWRITTEN = "host %<host>s could not be granted (%<error>s)"
       GRANTED = "the human granted host %s: the command that needed it may be run again"
       DENIED = "the human refused host %s: do not retry it"
@@ -83,9 +83,7 @@ module Lain
         @journal = journal
         @tell = tell
         @wait = wait
-        @parked = Set.new
-        @refused = Set.new
-        @lock = Mutex.new
+        @parking = Parking.new
       end
 
       # @param host [String]
@@ -135,63 +133,22 @@ module Lain
         admit(host, call, :judge)
       end
 
-      # A proxy thread has no reactor, so the judge runs in one of its own, which the wait bounds and cancels.
-      def ruling(judge, host, call)
-        Sync do |task|
-          task.with_timeout(@wait) do
-            judge.call(tool: TOOL, input: { "host" => host }, place: place(call))
-          end
-        end
-      rescue Async::TimeoutError
-        :fault
-      end
-
-      def place(call)
-        Approval::Judge::Place.new(root: call.root, cwd: call.root, requester: call.origin.requester.name, outside: [])
-      end
+      def ruling(judge, host, call) = JudgeCall.call(judge, tool: TOOL, input: { "host" => host }, call:, wait: @wait)
 
       def park(board, host, call)
-        queue = board.approvals
-        unless queue.respond_to?(:hold_decision)
-          return Proxy::Server::Declined.new(reason: format(NOBODY, host),
-                                             parked: false)
-        end
-
-        key = [call.origin.requester.name, host]
-        return Proxy::Server::Declined.new(reason: format(REFUSED_BEFORE, host), parked: false) if refused?(key)
-
-        hold(queue, host, call) if @lock.synchronize { @parked.add?(key) }
-        Proxy::Server::Declined.new(reason: format(PARKED, host), parked: true)
-      end
-
-      def refused?(key) = @lock.synchronize { @refused.include?(key) }
-
-      def hold(queue, host, call)
         requester = call.origin.requester
-        key = [requester.name, host]
-        decision = Approval::Parked::Queue::Decision.new(requester:, kind: GRANT, summary: "host:#{host}",
-                                                         digest: Canonical.digest([GRANT, host, requester.name]))
-        queue.hold_decision(decision) do |pending|
-          @lock.synchronize { @parked.delete(key) }
-          answered(pending, host, call, key)
+        held = @parking.hold(board.approvals, requester:, kind: GRANT, subject: "host:#{host}") do |pending|
+          answered(pending, host, call)
         end
-      rescue StandardError
-        @lock.synchronize { @parked.delete(key) }
-        raise
+        Proxy::Server::Declined.new(reason: format(REASONS.fetch(held), host), parked: held == :held)
       end
 
-      def refused(pending, key)
-        @lock.synchronize { @refused << key } if pending.human? && !pending.approved? && !pending.postponed?
-      end
-
-      # The grant store and the approval decision hold a yes; a no is held here, for the chat, since nothing else
-      # would stop a command that retries from asking the human the same question again.
-      def answered(pending, host, call, key)
+      # The grant store and the approval decision hold a yes; the no is held by the Parking it parks through.
+      def answered(pending, host, call)
         if pending.approved? && pending.human?
           @grants.grant(kind: :host, subject: host, requester: call.origin.requester, by: HUMAN)
           tell(format(GRANTED, host))
         else
-          refused(pending, key)
           tell(format(pending.postponed? ? POSTPONED : DENIED, host))
         end
       rescue StandardError => e

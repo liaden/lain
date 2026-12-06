@@ -432,7 +432,8 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => run })
     unit = instance_double(Lain::Sandbox::Unit, journal:, runtime_dir: File.join(run, "unit"), paths:,
                                                 grants: Lain::Sandbox::Grants.new(File.join(@home, "grants")),
-                                                remake_runtime_dir: nil, mounts: Lain::Sandbox::Mountinfo::IDENTITY)
+                                                remake_runtime_dir: nil, mounts: Lain::Sandbox::Mountinfo::IDENTITY,
+                                                approved: Lain::Sandbox::Packages::Approved.new)
     parts = Lain::Sandbox::Parts.standard(unit:, root: leased, home: @home, sensitivity:)
 
     expect(parts.map(&:class)).not_to include(described_class)

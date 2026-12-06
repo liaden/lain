@@ -33,11 +33,16 @@ RSpec.describe Lain::Sandbox::Pinning, :seam do
   end
 
   describe Lain::Sandbox::Argv do
-    def breaches_of(checkout:, masks: [])
+    def chat_unit
       paths = Lain::Paths.new(env: { "HOME" => home, "XDG_RUNTIME_DIR" => File.join(@dir, "run") })
-      unit = instance_double(Lain::Sandbox::Unit, journal: [], paths:, runtime_dir: File.join(@dir, "run", "unit"),
-                                                  grants: Lain::Sandbox::Grants.new(File.join(@dir, "grants")),
-                                                  remake_runtime_dir: nil, mounts: Lain::Sandbox::Mountinfo::IDENTITY)
+      instance_double(Lain::Sandbox::Unit, journal: [], paths:, runtime_dir: File.join(@dir, "run", "unit"),
+                                           grants: Lain::Sandbox::Grants.new(File.join(@dir, "grants")),
+                                           remake_runtime_dir: nil, mounts: Lain::Sandbox::Mountinfo::IDENTITY,
+                                           approved: Lain::Sandbox::Packages::Approved.new)
+    end
+
+    def breaches_of(checkout:, masks: [])
+      unit = chat_unit
       sensitivity = -> { Lain::Sensitivity.new(home:, cwd: root) }
       parts = Lain::Sandbox::Parts.standard(unit:, root:, home:, sensitivity:)
       call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1").with(checkout:)

@@ -93,6 +93,9 @@ module Lain
 
       # name => text, for each lockfile HEAD holds as a plain file. The blobs read are the ones ls-tree listed, so
       # HEAD is resolved once; a link's blob is its target's name and a gitlink is no blob, so neither is read.
+      #
+      # @param checkout [#run]
+      # @return [Hash{String => String}]
       def self.lockfiles(checkout)
         listed = checkout.run("ls-tree", "-l", "HEAD", "--", *NAMES, timeout: TIMEOUT)
         return {} unless Shell::Out.ok?(listed)
@@ -126,7 +129,7 @@ module Lain
           position = listed ? header_end + size + 2 : nil
         end
       end
-      private_class_method :registry, :urls, :gem_remotes, :resolved, :collect, :lockfiles, :plain, :contents
+      private_class_method :registry, :urls, :gem_remotes, :resolved, :collect, :plain, :contents
     end
   end
 end

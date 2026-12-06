@@ -256,10 +256,10 @@ module Lain
 
       # Where every project's grants are kept, which no call may write: compared with the root by spelling and by mount.
       class Apart
-        TOGETHER = "--boundary sandbox cannot run with the root %<root>s and lain's grants in %<dir>s, since " \
-                   "a command could write its own grants. Keep lain's state outside the project (XDG_STATE_HOME), " \
+        TOGETHER = "--boundary sandbox cannot run with the root %<root>s and lain's %<held>s in %<dir>s, since " \
+                   "a command could write its own %<held>s. Keep lain's state outside the project (XDG_STATE_HOME), " \
                    "or run lain with --boundary ladder"
-        UNKNOWN = "--boundary sandbox cannot run with lain's grants in %<dir>s, since it cannot tell where " \
+        UNKNOWN = "--boundary sandbox cannot run with lain's %<held>s in %<dir>s, since it cannot tell where " \
                   "that is: %<reason>s"
 
         # @param root [String] where it lands
@@ -270,17 +270,18 @@ module Lain
         end
 
         # @param dir [String] absolute, there yet or not
+        # @param held [String] what lain keeps there, as the refusal names it
         # @return [void]
         # @raise [Error] when either holds the other, or it cannot be told
-        def check(dir)
+        def check(dir, held: "grants")
           landing = Landing.eventual(dir, cwd: File::SEPARATOR).first
           return unless [[@root, landing], [landing, @root]].any? { |above, path| holds?(above, path) }
 
-          raise Error, format(TOGETHER, root: Utf8.escaped(@root), dir: Utf8.escaped(landing))
+          raise Error, format(TOGETHER, root: Utf8.escaped(@root), dir: Utf8.escaped(landing), held:)
         rescue SystemCallError => e
-          raise Error, format(UNKNOWN, dir: Utf8.escaped(dir), reason: Error.reason_of(e))
+          raise Error, format(UNKNOWN, dir: Utf8.escaped(dir), reason: Error.reason_of(e), held:)
         rescue Landing::Dangling => e
-          raise Error, format(UNKNOWN, dir: Utf8.escaped(dir), reason: e.message)
+          raise Error, format(UNKNOWN, dir: Utf8.escaped(dir), reason: e.message, held:)
         end
 
         private
@@ -328,10 +329,12 @@ module Lain
       # @param mounts [Mountinfo, Mountinfo::Identity] read once, so a mount made after the launch is not known
       # @param lease [Isolation::Lease, nil] the one this unit runs the calls of, which {Parts.for_lease} builds for
       # @param probe [#supports?] what the box offers; shared with a lease's unit, which asks it for an overlay
+      # @param approved [Packages::Approved, nil] the project's, which a lease's unit shares with the chat's; none opens
+      #   the store of this unit's own root
       # @param rest [Hash] what else {Parts.standard} takes
       # @raise [Error] as {.bindable} and {Apart#check}, so no argv is ever built over such a root
       def initialize(root:, paths:, dir:, journal:, grants:, home:, mounts: Mountinfo.read, lease: nil,
-                     probe: Confine::Probe::None.new, **rest)
+                     probe: Confine::Probe::None.new, approved: nil, **rest)
         bindable = Bindable.new(root, home, mounts:)
         @root = bindable.bound
         @masks = bindable.masks
@@ -339,11 +342,12 @@ module Lain
         @dir = dir
         @journal = journal
         @grants = grants.call
-        @grants.dirs.each { Apart.new(@root, mounts:).check(_1) }
+        keep_apart(mounts)
         @home = home
         @mounts = mounts
         @rest = rest
         @lease = lease
+        @approved = approved
         @probe = probe
         @started = []
       end
@@ -354,7 +358,13 @@ module Lain
       def for_lease(lease)
         path = refuse_overlap(lease.origin.path)
         self.class.new(root: path, paths: @paths, dir: @dir.sibling, journal:, grants: -> { grants }, home:,
-                       mounts: @mounts, lease:, probe:, **@rest, first_contact: method(:first_contact))
+                       mounts: @mounts, lease:, probe:, approved:, **@rest,
+                       first_contact: method(:first_contact))
+      end
+
+      # @return [Packages::Approved] what may be held without asking, one for the project and so shared with a lease
+      def approved
+        @approved ||= Packages::Approved.new(path: File.join(store_dir, Packages::Approved::STORE))
       end
 
       # @return [String] what its runtime directory is named by
@@ -427,6 +437,15 @@ module Lain
       private
 
       def proxy = parts.grep(ProxyPart).first
+
+      attr_reader :store_dir
+
+      def keep_apart(mounts)
+        @store_dir = Packages::Approved.dir_for(paths, @root)
+        apart = Apart.new(@root, mounts:)
+        @grants.dirs.each { apart.check(_1) }
+        apart.check(store_dir, held: "package store")
+      end
 
       def built
         return Parts.standard(unit: self, root:, home:, **@rest) unless @lease

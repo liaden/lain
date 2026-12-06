@@ -31,8 +31,7 @@ module Lain
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
         [Scope.for(limits:, journal: unit.journal), Home.new(root:),
          Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools,
-         Environment.from(env, pass: env_pass),
-         proxy(unit, first_contact: contact(unit, root:, board:, seen:, tell:, given: first_contact)),
+         Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
          Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
       end
 
@@ -63,6 +62,20 @@ module Lain
         asked = Config.grants(root:, paths: unit.paths).always_ask
         hosts = LockfileHosts.under(root, always_ask: asked)
         FirstContact.new(board:, grants: unit.grants, seen:, lockfile_hosts: hosts, journal: unit.journal, tell:)
+      end
+
+      # @return [Array<Part>] the proxy and the part that judges what the call left in the lockfiles
+      def self.network(unit, root:, board:, seen:, tell:, first_contact: nil)
+        [proxy(unit, first_contact: contact(unit, root:, board:, seen:, tell:, given: first_contact)),
+         packages(unit, root:, board:, tell:)]
+      end
+
+      # The lookup is lain's own, from this process, so it needs nothing of the unit's proxy or grants.
+      #
+      # @return [Packages]
+      def self.packages(unit, root:, board:, tell:)
+        Packages.new(root:, get: Packages::Lookup.new, ruling: Packages::Ruling.new(board:), board:,
+                     journal: unit.journal, tell:, approved: unit.approved)
       end
 
       # @param words [Array<String>] a part's
