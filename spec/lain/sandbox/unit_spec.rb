@@ -77,7 +77,8 @@ RSpec.describe Lain::Sandbox::Unit do
                                  an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains),
                                  an_instance_of(Lain::Sandbox::Environment), an_instance_of(Lain::Sandbox::ProxyPart),
                                  an_instance_of(Lain::Sandbox::Packages),
-                                 an_instance_of(Lain::Sandbox::Granted)])
+                                 an_instance_of(Lain::Sandbox::Granted),
+                                 an_instance_of(Lain::Sandbox::RunLaterBinds)])
     expect(unit.parts).to equal(unit.parts)
   end
 
@@ -270,6 +271,12 @@ RSpec.describe Lain::Sandbox::Unit do
       expect(leased.map { _1.class.name })
         .to eq([nil, "Lain::Sandbox::Home", "Lain::Sandbox::Overlay", nil, "Lain::Sandbox::ProxyPart"])
       expect(unit.parts.map { _1.class.name }).not_to include("Lain::Sandbox::Overlay")
+    end
+
+    it "folds the run-later binds into a lease's parts after its overlay" do
+      held = unit.for_lease(lease).parts.map(&:class)
+
+      expect(held.index(Lain::Sandbox::RunLaterBinds)).to be > held.index(Lain::Sandbox::Overlay)
     end
 
     it "keeps a runtime directory of its own beside the chat's, named by its id" do

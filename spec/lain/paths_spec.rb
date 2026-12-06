@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "open3"
 require "stringio"
 require "tmpdir"
 
@@ -707,6 +708,43 @@ RSpec.describe Lain::Paths do
       File.write(File.join(listed, "s.ndjson"), "")
 
       expect(store.chain_file("s.ndjson", dir: listed)).to eq(File.join(listed, "s.ndjson"))
+    end
+  end
+
+  describe "#run_later_dir" do
+    around do |example|
+      Dir.mktmpdir("run-later-dir") do |dir|
+        @dir = File.realpath(dir)
+        example.run
+      end
+    end
+
+    let(:paths) { described_class.new(env: { "HOME" => @dir, "XDG_STATE_HOME" => File.join(@dir, "state") }) }
+
+    it "is one directory for a checkout however it is spelled by a link, and another for another checkout" do
+      FileUtils.mkdir_p([File.join(@dir, "one"), File.join(@dir, "two")])
+      File.symlink("one", File.join(@dir, "alias"))
+
+      expect([paths.run_later_dir(File.join(@dir, "alias")) == paths.run_later_dir(File.join(@dir, "one")),
+              paths.run_later_dir(File.join(@dir, "one")) == paths.run_later_dir(File.join(@dir, "two"))])
+        .to eq([true, false])
+    end
+
+    it "is one directory for 2 spellings of a checkout by a bind mount" do
+      skip "no unshare" unless system("unshare", "-Urm", "true", %i[out err] => File::NULL)
+
+      FileUtils.mkdir_p([File.join(@dir, "a", "app"), File.join(@dir, "b")])
+      script = "mount --bind #{@dir}/a #{@dir}/b && ruby -I#{File.expand_path("../../lib", __dir__)} -e " \
+               "'require \"lain\"; pa = Lain::Paths.new(env: {\"HOME\" => ARGV[0], " \
+               "\"XDG_STATE_HOME\" => ARGV[0] + \"/state\"}); " \
+               "puts pa.run_later_dir(ARGV[0] + \"/a/app\"), pa.run_later_dir(ARGV[0] + \"/b/app\")' #{@dir}"
+      out, status = Open3.capture2e("unshare", "-Urm", "sh", "-c", script)
+
+      expect([status.success?, out.lines.map(&:chomp).uniq.size]).to eq([true, 1]), out
+    end
+
+    it "falls back to the resolved path for a checkout that is not there" do
+      expect(paths.run_later_dir(File.join(@dir, "absent"))).to start_with(File.join(@dir, "state"))
     end
   end
 end

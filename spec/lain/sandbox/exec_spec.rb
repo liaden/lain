@@ -39,7 +39,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     Class.new do
       include Lain::Sandbox::Part
 
-      define_method(:after) { |call, journal:| (called << [call, journal]) && notes }
+      define_method(:after) { |call, journal:, **| (called << [call, journal]) && notes }
     end.new
   end
 
@@ -146,6 +146,31 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     Lain::CallContext.within(call) { run("true") }
 
     expect(called).to eq([[call, journal], [call, journal]])
+  end
+
+  it "hands each part's after step the finished capture" do
+    seen = []
+    with_parts(Class.new do
+      include Lain::Sandbox::Part
+
+      define_method(:after) { |_call, **kept| (seen << kept.slice(:capture)) && [] }
+    end.new)
+
+    capture = run("echo out")
+
+    expect(seen).to eq([{ capture: }])
+  end
+
+  it "hands the after step no capture when the call timed out" do
+    seen = []
+    with_parts(Class.new do
+      include Lain::Sandbox::Part
+
+      define_method(:after) { |_call, **kept| (seen << kept.slice(:capture)) && [] }
+    end.new)
+
+    expect { run("sleep 5", timeout: 0.2) }.to raise_error(Lain::Exec::Timeout)
+    expect(seen).to eq([{ capture: nil }])
   end
 
   it "ends the result with the parts' notes on a line of their own, and leaves them out of the size" do

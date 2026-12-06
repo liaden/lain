@@ -80,6 +80,19 @@ RSpec.describe Lain::Sandbox::Pinning do
     end
   end
 
+  describe "a read-only bind beneath an overlay" do
+    lowered = ["--overlay-src", "/p", "--overlay", "/u", "/w", "/p"]
+
+    it "is fine where its source is in the overlay's lower, which the overlay's renames do not move" do
+      expect(judge(root, lowered, ro("/p/a/b"))).to be_ok
+    end
+
+    it "still breaks the rule for a source outside the lower, and for a writable bind" do
+      expect(loose(root, lowered, ro("/p/a/b", "/q/b"))).to eq("/p/a/b" => ["/p/a"])
+      expect(loose(root, lowered, rw("/p/a/b"))).to eq("/p/a/b" => ["/p/a"])
+    end
+  end
+
   describe "what is between" do
     [["--dir"], ["--symlink", "/t"], ["--file", "9"]].each do |before|
       it "is not held by #{before.first}, which makes an entry a command can rename" do

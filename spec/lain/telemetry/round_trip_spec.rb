@@ -69,6 +69,7 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
                     ejected: [], declined: [], verifies: 1, rebuilds: 0, verify_wall_s: 1.5,
                     queue_wait_s: { "w-1" => 0.2 },
                     outcome: :landed },
+    LeaveRequested: { tool_use_id: "tu_1", kind: :host_run_write, subject: ".envrc", refused: true },
     MalformedResponse: { kind: :prose_tool_call, tool_name: "bash", excerpt: "x", model: "m" },
     MemoryLoaded: { version: "v1", items: [{ "key" => "k" }] },
     MemoryRoot: { turn_digest: d, root: d },

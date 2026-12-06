@@ -139,7 +139,7 @@ module Lain
         # The same directory can show at 2 places, and a rename at either moves it at both.
         def loose?(step, mount)
           !step.host.nil? && !pinned?(step.dir, mount) &&
-            @writable.any? { _1.holds?(step.host) && shows?(_1, step) }
+            @writable.any? { _1.holds?(step.host) && shows?(_1, step) && !_1.lower_of?(mount) }
         end
 
         def shows?(writable, step)

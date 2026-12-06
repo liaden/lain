@@ -177,8 +177,11 @@ module Lain
           super(*, pins: [*@identity.pins, *SIGNING_OFF, *conversion_pins, *pins], **)
         end
 
-        # The clone's config names upstream's hooks by a path no call can write.
-        def hook_pins = []
+        # A call writes the clone's config, so only the hooks directory lain's record names may run.
+        def hook_pins
+          hooks = File.readlines(Clone::Guard.record(@clone), chomp: true)[1].to_s
+          hooks.empty? ? SealedGit::HOOKS_OFF : ["core.hooksPath=#{hooks}"]
+        end
       end
 
       # {Landing}'s config and identity pins inside a worktree lain cut. Hooks run, as they do in a landing, unless

@@ -3,7 +3,8 @@
 module Lain
   module Sandbox
     # What a unit's sandbox is made of, in the one order its parts are folded: a later part's bind shadows an
-    # earlier one's at the same path.
+    # earlier one's at the same path. The run-later binds come last, after {Home}, which binds the checkout read-write,
+    # and after {Granted}, so no write grant over a run-later path makes it writable.
     module Parts
       # The board of a unit built with none: its first contact has no one to ask, so no host is let in.
       NO_BOARD = -> { raise Error, "this sandbox was built with no switchboard to ask about a host" }
@@ -13,6 +14,7 @@ module Lain
       # @param root [String] the checkout, absolute
       # @param home [String] the user's home, which the sandbox hides
       # @param sensitivity [#call] answers the chat's own {Sensitivity}, asked once the board exists
+      # @param overlaid [#call] whether a lease's overlay is on, which makes the run-later binds hold `.git` read-only
       # @param env_pass [Array<String>] the project's `env pass:` names, the host variables a command is given beside
       #   the toolchain and cache locations the parts derive from the host
       # @param env [#to_h] the host env the toolchains are looked for in and the passed names are read from
@@ -23,16 +25,27 @@ module Lain
       #   no to a host is a no to every tool; asked when the proxy is built, and built here when none is given
       # @return [Array<Part>]
       def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
-                        seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, **)
+                        seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, overlaid: -> { false }, **)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
         tools = Toolchains.discover(env:, root:, home:)
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
-        [Scope.for(limits:, journal: unit.journal), Home.new(root:),
-         Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools,
-         Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
-         Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
+        parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:),
+                 Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:), tools,
+                 Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
+                 Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts)]
+        [*parts, run_later(unit, root, overlaid, parts)]
+      end
+
+      # @param unit [Unit] whose paths hold its census of calls
+      # @param root [String]
+      # @param overlaid [#call]
+      # @param parts [Array<Part>] the ones before it, whose binds it must not hide
+      # @return [RunLaterBinds]
+      def self.run_later(unit, root, overlaid, parts)
+        RunLaterBinds.new(root:, overlaid:, earlier: ->(call) { parts.flat_map { _1.binds(call) } },
+                          paths: unit.paths)
       end
 
       # The runtime dir is a slot: {Unit#start} makes it after the parts are built.
@@ -90,8 +103,9 @@ module Lain
       # @param rest [Hash] what {.standard} takes
       # @return [Array<Part>]
       def self.for_lease(lease:, probe:, **rest)
-        parts = standard(**rest)
-        [*parts.first(2), Overlay.new(lease:, probe:), *parts.drop(2)]
+        overlay = Overlay.new(lease:, probe:)
+        parts = standard(**rest, overlaid: overlay.method(:active?))
+        [*parts.first(2), overlay, *parts.drop(2)]
       end
     end
   end

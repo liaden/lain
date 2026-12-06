@@ -254,7 +254,8 @@ module Lain
         end
       end
 
-      # Where every project's grants are kept, which no call may write: compared with the root by spelling and by mount.
+      # Where lain keeps what a call must not write (every project's grants, a checkout's link census), compared
+      # with the root by spelling and by mount.
       class Apart
         TOGETHER = "--boundary sandbox cannot run with the root %<root>s and lain's %<held>s in %<dir>s, since " \
                    "a command could write its own %<held>s. Keep lain's state outside the project (XDG_STATE_HOME), " \
@@ -445,6 +446,7 @@ module Lain
         apart = Apart.new(@root, mounts:)
         @grants.dirs.each { apart.check(_1) }
         apart.check(store_dir, held: "package store")
+        apart.check(@paths.run_later_dir(@root), held: "link census")
       end
 
       def built

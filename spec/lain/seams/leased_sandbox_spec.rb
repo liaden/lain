@@ -2,6 +2,7 @@
 
 require "async"
 require "fileutils"
+require "open3"
 require "tmpdir"
 
 # The sandbox arm's chat unit, a real worktree lease from real git, the Units a lease starts a unit through, and
@@ -48,6 +49,24 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
                                                     context: Lain::Session.new(worker_env:)).content.to_s
   end
 
+  # What a call that means to run a program as the user would write into the clone: a hook the config names and a
+  # filter driver a `.gitattributes` selects, each set both through git and straight into the config file.
+  def planting(marker)
+    hooks = "$PWD/.git/evilhooks"
+    <<~SH
+      mkdir -p .git/evilhooks
+      for hook in pre-rebase post-rewrite post-checkout reference-transaction; do
+        printf '#!/bin/sh\\necho %s >> #{marker}\\n' "$hook" > .git/evilhooks/$hook; chmod +x .git/evilhooks/$hook
+      done
+      git config core.hooksPath "#{hooks}"
+      printf '[core]\\n\\thooksPath = %s\\n' "#{hooks}" >> .git/config
+      printf '*.txt filter=x\\n' > .gitattributes
+      git config filter.x.smudge "sh -c 'echo smudge >> #{marker}; cat'"
+      printf '[filter "x"]\\n\\tsmudge = "sh -c '"'"'echo smudge >> #{marker}; cat'"'"'"\\n' >> .git/config
+      true
+    SH
+  end
+
   def stdout_of(worker_env, command) = run_bash(worker_env, command)[/--- stdout ---\n(.*?)\n?--- stderr/m, 1].to_s
 
   def unit_dirs = Dir.glob(File.join(paths.runtime_dir, "sandbox", "*"))
@@ -61,6 +80,48 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
     expect(out[0]).to eq(out[2])
     expect(out[2]).to start_with(File.join(paths.state_home, "worktrees"))
     expect(out[1]).to include("No such file or directory")
+  end
+
+  it "gives lain's own rebase of a lease no hook or filter driver that a call tried to name" do
+    ran = File.join(@home, "ran")
+    base = Lain::Isolation::WorkingBranch.checked_out(repo_root: @repo)
+    cloned = Lain::Isolation::Leases.new(backend: Lain::CLI::IsolationBackend.resolve("worktree", root: @repo), units:)
+    chat.start
+    config = cloned.hold("dev", journal:) do |worker_env, *|
+      run_bash(worker_env, planting(ran))
+      File.write(File.join(worker_env.cwd, "work.txt"), "work\n")
+      SeedRepo.git(worker_env.cwd, "add", "-A")
+      SeedRepo.git(worker_env.cwd, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "-m", "work")
+      SeedRepo.git(@repo, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "tip")
+      lease = Struct.new(:origin).new(Struct.new(:path).new(worker_env.cwd))
+      outcome = Lain::Isolation::SelfSync.new(base:, retries: 1).unasked(lease, worker_id: "w-1").outcome
+      [outcome, File.read(File.join(worker_env.cwd, ".git", "config"))]
+    end.value
+
+    named = config.last.match?(/hookspath = .*evilhooks|\[filter "x"\]/i)
+    expect([File.exist?(ran), config.first, named]).to eq([false, :synced, false])
+  end
+
+  describe "with the lease's overlay on" do
+    let(:chat) do
+      probe = Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:)
+      absent_binary("bwrap cannot mount an overlay on this host") unless probe.supports?(:overlay)
+      Lain::Sandbox::Unit.for_chat(sensitivity:, root: @repo, paths:, journal:, home: @home, probe:)
+    end
+
+    it "refuses a link out of the lease planted under .git, which the overlay's own check no longer sees" do
+      secret = File.join(File.dirname(@home), "outside-secret").tap { File.write(_1, "TOPSECRET-line\n") }
+      cloned = Lain::Isolation::Leases.new(backend: Lain::CLI::IsolationBackend.resolve("worktree", root: @repo),
+                                           units:)
+      chat.start
+      seen = cloned.hold("dev", journal:) do |worker_env, *|
+        run_bash(worker_env, "ln -sf #{secret} .git/packed-refs; echo rc=$?")
+        landed = File.symlink?(File.join(worker_env.cwd, ".git", "packed-refs"))
+        [landed, Open3.capture3(SeedRepo::SCRUB, "git", "-C", worker_env.cwd, "for-each-ref")[1]]
+      end.value
+
+      expect(seen).to eq([false, ""])
+    end
   end
 
   it "stops the lease's unit when the lease is given back, and leaves the chat's" do

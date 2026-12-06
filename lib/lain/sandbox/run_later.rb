@@ -26,7 +26,8 @@ module Lain
 
       # @param relative [String] a path relative to the root
       def self.match?(relative)
-        PATTERNS.any? { _1.match?(relative) } || Confine::Profile::PROJECT_SEALED.include?(relative)
+        shown = relative.scrub
+        PATTERNS.any? { _1.match?(shown) } || Confine::Profile::PROJECT_SEALED.include?(relative)
       end
 
       def self.named_children(root)

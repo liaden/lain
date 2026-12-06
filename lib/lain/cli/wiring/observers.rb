@@ -88,6 +88,22 @@ module Lain
           end
         end
 
+        # Tells the chat the moment a command touched a file that runs later as the human, or put back a link above
+        # one: the model reads it in its tool result, and the human would otherwise only find it in the journal.
+        class RunLaterWrites
+          # @param say [#call] shows a line in the chat
+          def initialize(say)
+            @say = say
+          end
+
+          # @param event [Hash, #to_journal] a journal record
+          # @return [self]
+          def <<(event)
+            @say.call(event.told) if event.is_a?(Telemetry::LeaveRequested) && !event.told.empty?
+            self
+          end
+        end
+
         # A project with a link on the way to a persistence file cannot run a workspace call at all, so under
         # that arm the human hears it once at start rather than from each refused call.
         class Unsealed
@@ -132,7 +148,8 @@ module Lain
           stops = arms.tripwire_stops? ? Tripwire::Stops.new : Tripwire::Stops::None
           fresh, seen_hosts = lineage(paths, project, resumed, chronicle.durable_journal)
           new(fresh:, seen_hosts:,
-              unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say)).tap do |observers|
+              unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say),
+              run_later: RunLaterWrites.new(say)).tap do |observers|
             observers.register(chronicle)
             ledger = Tripwire::Ledger.new(journal: chronicle.durable_journal, stops:,
                                           hidden: Confine::Profile.hidden(paths.home))
@@ -183,14 +200,17 @@ module Lain
         # @param unsealed [#notices] whether the project can run a workspace call
         # @param stops [Tripwire::Stops, Tripwire::Stops::None]
         # @param phone [PhoneSurface] tells the chat when its phone surface goes off
+        # @param run_later [RunLaterWrites] tells the chat when a command touched a file that runs later
         def initialize(fresh:, unconfined: Unconfined.new, unsealed: Unsealed::Unasked, stops: Tripwire::Stops::None,
-                       phone: PhoneSurface.new(UNSAID), seen_hosts: Sandbox::SeenHosts::Live.new)
+                       phone: PhoneSurface.new(UNSAID), seen_hosts: Sandbox::SeenHosts::Live.new,
+                       run_later: RunLaterWrites.new(UNSAID))
           @fresh = fresh
           @seen_hosts = seen_hosts
           @unconfined = unconfined
           @unsealed = unsealed
           @stops = stops
           @phone = phone
+          @run_later = run_later
         end
 
         # What {ToolsetBuild} takes of the lineage. The hostnames are a slot, since the fold waits on a resumed
@@ -219,6 +239,7 @@ module Lain
           chronicle.observe(@fresh)
           chronicle.observe(@unconfined)
           chronicle.observe(@phone)
+          chronicle.observe(@run_later)
           chronicle.observe(@seen_hosts)
           self
         end

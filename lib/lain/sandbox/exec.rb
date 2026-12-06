@@ -102,7 +102,7 @@ module Lain
           crash = e
           raise
         ensure
-          notes = after(unit, current, crash)
+          notes = after(unit, current, crash, outcome)
         end
         outcome.is_a?(::Lain::Exec::Timeout) ? timed_out(outcome, notes) : noted(outcome, notes)
       end
@@ -144,8 +144,10 @@ module Lain
         Argv.for(unit.parts, current, term:, home: unit.home, masks: unit.masks, chdir: landing)
       end
 
-      def after(unit, current, crash)
-        unit.in_turn(unit.parts, unwinding: crash) { _1.after(current, journal: unit.journal) }.compact.flatten
+      def after(unit, current, crash, outcome)
+        capture = outcome if outcome.is_a?(::Lain::Exec::Capture)
+        unit.in_turn(unit.parts, unwinding: crash) { |part| part.after(current, journal: unit.journal, capture:) }
+            .compact.flatten
       end
 
       # Shaped as {::Lain::Exec::Sandboxed::Tier}'s line and left out of the size, as that is: a result that spills

@@ -28,6 +28,8 @@ module Lain
                --userns-block-fd --info-fd --json-status-fd --cap-add --cap-drop].to_h { [_1, 1] },
           "--setenv" => 2, "--chmod" => 2
         }.freeze
+        LOWER = "--overlay-src"
+        OVERLAY = "--overlay"
         BWRAP = "bwrap"
 
         # @param argv [Array<String>]
@@ -47,9 +49,11 @@ module Lain
           named = flags
           return [] if named.none? { |flag, _| PUTS[flag]&.last == :writable }
 
+          lowers = []
           named.each_with_object([]) do |(flag, args), found|
             if flag == REMOUNT then remount(found, rooted(args.first))
-            else found << mount(flag, args)
+            elsif flag == LOWER then lowers << bytes(args.first)
+            else found << mount(flag, args, (lowers.slice!(0..) if flag == OVERLAY))
             end
           end
         end
@@ -64,7 +68,7 @@ module Lain
             size = size(flag)
             raise Unreadable, "bwrap's #{flag} has too few words after it" if at + size >= @words.size
 
-            found << [flag, @words[at + 1, size]] unless PASSED.key?(flag)
+            found << [flag, @words[at + 1, size]] if !PASSED.key?(flag) || flag == LOWER
             at += size + 1
           end
           found
@@ -76,14 +80,14 @@ module Lain
           end
         end
 
-        def mount(flag, args)
+        def mount(flag, args, lowers)
           _, kind = PUTS.fetch(flag)
           dest = rooted(args.last)
           return Mount.new(dest, kind, nil, false, false) unless HOSTED.include?(kind)
 
           source = hosted(flag, args.first)
           lost = !@facts.exist?(source)
-          Mount.new(dest, kind, source, lost, lost && flag.end_with?("-try"))
+          Mount.new(dest, kind, source, lost, lost && flag.end_with?("-try"), lowers&.freeze)
         end
 
         def hosted(flag, source)

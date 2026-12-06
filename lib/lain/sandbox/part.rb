@@ -27,7 +27,6 @@ module Lain
       # @return [void]
       def arm(_call) = nil
 
-      # Callers pass journal:, where a part may record what it found.
       # @param _call [#checkout]
       # @return [Array<String>] notes for the tool result, read once the command has ended
       def after(_call, **) = []

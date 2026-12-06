@@ -349,6 +349,35 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
         .to include("commit.gpgsign=false", "tag.gpgsign=false", "user.name=Landing Pin")
     end
 
+    describe "a clone whose own config a call wrote" do
+      let(:marker) { File.join(@base, "ran") }
+
+      def ran = File.exist?(marker) && File.read(marker)
+
+      it "runs no hook the clone's config names" do
+        hooks = File.join(clone, ".git", "evilhooks").tap { FileUtils.mkdir_p(_1) }
+        File.write(File.join(hooks, "pre-commit"), "#!/bin/sh\necho evil >> #{marker}\n")
+        File.chmod(0o755, File.join(hooks, "pre-commit"))
+        SeedRepo.git(clone, "config", "core.hooksPath", hooks)
+
+        shell = described_class.landing(clone, identity: pinned).run("commit", "--allow-empty", "-m", "x")
+
+        expect([Lain::Shell::Out.ok?(shell), ran]).to eq([true, false])
+      end
+
+      it "runs no hook at all where the record names no hooks directory" do
+        record = Lain::Isolation::Clone::Guard.record(clone)
+        File.write(record, "#{File.readlines(record, chomp: true).first}\n")
+        hook = File.join(clone, ".git", "hooks", "pre-commit")
+        File.write(hook, "#!/bin/sh\necho evil >> #{marker}\n")
+        File.chmod(0o755, hook)
+
+        shell = described_class.landing(clone, identity: pinned).run("commit", "--allow-empty", "-m", "x")
+
+        expect([Lain::Shell::Out.ok?(shell), ran]).to eq([true, false])
+      end
+    end
+
     it "refuses a tampered clone with the guard's words before the identity is read" do
       FileUtils.mkdir_p(File.join(clone, ".git", "modules"))
       unread = Lain::Isolation::GitIdentity::Lazy.new { raise "the identity was read" }

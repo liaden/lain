@@ -303,6 +303,19 @@ module Lain
     # @return [String] an absolute path, creating nothing
     def container(kind, key:) = File.join(state_home, kind, key)
 
+    # Where the calls alive on one checkout and the links above its run-later files are kept, which no call may write.
+    # Keyed on the directory itself (device and inode), not on a spelling of it, so a path through a bind mount and
+    # the path it mounts share one record; a root that is not there is keyed by its resolved path.
+    #
+    # @param root [String] the checkout
+    # @return [String] an absolute path, creating nothing
+    def run_later_dir(root)
+      stat = File.stat(root)
+      container("run-later", key: Digest::SHA256.hexdigest("#{stat.dev}:#{stat.ino}")[0, 12])
+    rescue SystemCallError
+      container("run-later", key: project_hash(root))
+    end
+
     # The one XDG path this harness writes durable state into, so it is the one
     # accessor that ensures the directory exists rather than leaving creation to
     # the caller -- {Journal.open}'s mkdir_p-then-own pattern.

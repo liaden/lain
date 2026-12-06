@@ -42,6 +42,23 @@ RSpec.describe Lain::CLI::Wiring::Observers do
     expect(observers.fresh.fresh?(file)).to be(true)
   end
 
+  describe "a command that touched a file that runs later as the human" do
+    def leave(told)
+      Lain::Telemetry::LeaveRequested.new(tool_use_id: "tu_1", kind: :host_run_write, subject: ".envrc", refused: true,
+                                          told:)
+    end
+
+    it "says what the model was told, the moment its record is written" do
+      said = []
+      described_class.register(chronicle:, paths:, project:, resumed: nil, arms:, say: said.method(:<<))
+
+      chronicle.durable_journal << leave("a write to .envrc was refused")
+      chronicle.durable_journal << leave("")
+
+      expect(said).to eq(["a write to .envrc was refused"])
+    end
+  end
+
   # A resume folds what the sandbox made only if the record reached the session's own journal.
   describe "an entry the sandbox makes" do
     # The crate is made a coarse tick before the lineage starts, so making its target/ is quiet.
