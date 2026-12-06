@@ -31,9 +31,10 @@ module VcrRecording
   # `1` is kept as a spelling of `anthropic` because that is what it has always
   # meant, and it is in the README, in Gemfile's comment, and in whatever
   # anybody has in their shell history.
-  PROVIDERS = { "anthropic" => :anthropic, "ollama" => :ollama, "1" => :anthropic }.freeze
+  PROVIDERS = { "anthropic" => :anthropic, "ollama" => :ollama, "llama-server" => :llama_server,
+                "1" => :anthropic }.freeze
 
-  # Ollama is local and keyless, so it is absent by design rather than by
+  # Ollama and llama-server are local and keyless, so neither appears here by design rather than by
   # omission -- a provider missing from this map needs no credential.
   CREDENTIALS = { anthropic: "ANTHROPIC_API_KEY" }.freeze
 
@@ -61,14 +62,26 @@ module VcrRecording
 
     PROVIDERS.fetch(requested) do
       raise ArgumentError, "LAIN_RECORD=#{requested.inspect} names no provider. " \
-                           "Use one of: #{PROVIDERS.values.uniq.join(", ")} (or the historical 1)."
+                           "Use one of: #{spellings.join(", ")} (or the historical 1)."
     end
   end
+
+  def self.spellings = PROVIDERS.keys - ["1"]
+  private_class_method :spellings
 
   # The mode a cassette OWNED BY `owner` opens with. `:new_episodes` only when
   # this pass named that owner; `:none` for every other cassette in the run.
   def self.record_mode(owner: DEFAULT_OWNER, requested: self.requested)
     provider(requested) == owner ? :new_episodes : :none
+  end
+
+  # A streamed body arrives as ASCII-8BIT, which VCR writes as a base64 `!binary` block that
+  # the YAML check cannot load; the same bytes as UTF-8 are a readable string block.
+  def self.as_text(body)
+    return body unless body.is_a?(String) && body.encoding == Encoding::ASCII_8BIT
+
+    text = body.dup.force_encoding(Encoding::UTF_8)
+    text.valid_encoding? ? text : body
   end
 
   # The modes that can write to a cassette file. `:once` counts: it records
@@ -277,7 +290,7 @@ VCR.configure do |config|
   config.before_record do |interaction|
     interaction.request.body = CassetteHygiene.redact(interaction.request.body)
     CassetteHygiene.correct_content_length(interaction.request.headers, interaction.request.body)
-    interaction.response.body = CassetteHygiene.redact(interaction.response.body)
+    interaction.response.body = VcrRecording.as_text(CassetteHygiene.redact(interaction.response.body))
     interaction.response.update_content_length_header
   end
 

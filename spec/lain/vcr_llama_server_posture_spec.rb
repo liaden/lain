@@ -79,3 +79,63 @@ RSpec.describe "the :llama_server tag's offline default" do
     end
   end
 end
+
+# LAIN_RECORD names a provider and arms only that provider's cassettes; llama-server is
+# the third owner, and a name it does not know still refuses.
+RSpec.describe VcrRecording, "for llama-server" do
+  it "reads llama-server as its own provider" do
+    expect(described_class.provider("llama-server")).to eq(:llama_server)
+  end
+
+  it "arms the cassettes llama-server owns, and nothing else" do
+    expect(described_class.record_mode(owner: :llama_server, requested: "llama-server")).to eq(:new_episodes)
+    expect(%i[anthropic ollama].map { |owner| described_class.record_mode(owner:, requested: "llama-server") })
+      .to eq(%i[none none])
+  end
+
+  it "leaves llama-server's cassettes at :none when another provider is recorded" do
+    expect(%w[ollama 1].map { |requested| described_class.record_mode(owner: :llama_server, requested:) })
+      .to eq(%i[none none])
+  end
+
+  it "hands a llama-server-owned example the mode its pass earns" do
+    expect(described_class.cassette_options({ vcr: {}, records: :llama_server }, "llama-server"))
+      .to include(record: :new_episodes)
+  end
+
+  it "refuses a name it does not know, listing llama-server among the valid ones" do
+    expect { described_class.provider("llama-srv") }
+      .to raise_error(ArgumentError, /llama-srv.*anthropic.*ollama.*llama-server/m)
+  end
+
+  it "lists the historical 1 only as a tail, never among the spellings" do
+    expect { described_class.provider("llama-srv") }
+      .to raise_error(ArgumentError, /llama-server \(or the historical 1\)/)
+  end
+
+  it "asks for no credential, the server being local" do
+    expect(described_class.missing_credential("llama-server", {})).to be_nil
+  end
+end
+
+# llama-server streams `text/event-stream`, which WebMock's recorder hands over as ASCII-8BIT;
+# left alone VCR writes it as a base64 `!binary` block that the repo's YAML check cannot load.
+RSpec.describe "the VCR before_record hook's body encoding" do
+  def recorded(body)
+    request = VCR::Request.new(:post, "http://127.0.0.1:8099/v1/chat/completions", "", {})
+    response = VCR::Response.new(VCR::ResponseStatus.new(200, "OK"), {}, body, "1.1")
+    interaction = VCR::HTTPInteraction::HookAware.new(VCR::HTTPInteraction.new(request, response, Time.now))
+    VCR.configuration.send(:invoke_hook, :before_record, interaction, Struct.new(:tags).new([]))
+    interaction.response.body
+  end
+
+  it "writes a binary body that is valid UTF-8 as UTF-8 text" do
+    body = recorded("data: café — done".b)
+
+    expect([body.encoding, body]).to eq([Encoding::UTF_8, "data: café — done"])
+  end
+
+  it "leaves a body that is not valid UTF-8 binary" do
+    expect(recorded("\xFF\xFE".b).encoding).to eq(Encoding::ASCII_8BIT)
+  end
+end

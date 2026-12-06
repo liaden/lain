@@ -1,0 +1,1262 @@
+---
+http_interactions:
+- request:
+    method: get
+    uri: http://127.0.0.1:8099/health
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      User-Agent:
+      - Faraday v2.15.1
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - llama.cpp
+      Access-Control-Allow-Origin:
+      - ''
+      Content-Type:
+      - application/json; charset=utf-8
+      Keep-Alive:
+      - timeout=5, max=100
+      Content-Length:
+      - '15'
+    body:
+      encoding: UTF-8
+      string: '{"status":"ok"}'
+  recorded_at: Sun, 06 Dec 2026 01:01:54 GMT
+- request:
+    method: get
+    uri: http://127.0.0.1:8099/props
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      User-Agent:
+      - Faraday v2.15.1
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - llama.cpp
+      Access-Control-Allow-Origin:
+      - ''
+      Content-Type:
+      - application/json; charset=utf-8
+      Keep-Alive:
+      - timeout=5, max=100
+      Content-Length:
+      - '11248'
+    body:
+      encoding: UTF-8
+      string: '{"default_generation_settings":{"params":{"seed":4294967295,"temperature":1.0,"dynatemp_range":0.0,"dynatemp_exponent":1.0,"top_k":20,"top_p":0.949999988079071,"min_p":0.05000000074505806,"top_n_sigma":-1.0,"xtc_probability":0.0,"xtc_threshold":0.10000000149011612,"typical_p":1.0,"repeat_last_n":64,"repeat_penalty":1.0,"presence_penalty":0.0,"frequency_penalty":0.0,"dry_multiplier":0.0,"dry_base":1.75,"dry_allowed_length":2,"dry_penalty_last_n":64,"mirostat":0,"mirostat_tau":5.0,"mirostat_eta":0.10000000149011612,"adaptive_target":-1.0,"adaptive_decay":0.8999999761581421,"max_tokens":-1,"n_predict":-1,"n_keep":0,"n_discard":0,"ignore_eos":false,"stream":false,"n_probs":0,"min_keep":0,"chat_format":"Content-only","reasoning_format":"none","reasoning_in_content":false,"generation_prompt":"","samplers":["penalties","dry","top_n_sigma","top_k","typ_p","top_p","min_p","xtc","temperature"],"speculative.types":"none","timings_per_token":false,"post_sampling_probs":false,"backend_sampling":false,"lora":[]},"n_ctx":32768},"total_slots":1,"model_alias":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","model_ftype":"Q4_K
+        - Medium","model_path":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","modalities":{"vision":false,"video":false,"audio":false},"media_marker":"<__media_qRlAK7pNE9CESr71mncQS1daJYqmcB7T__>","endpoint_slots":true,"endpoint_props":false,"endpoint_metrics":false,"ui":false,"ui_settings":{},"chat_template":"{%-
+        set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0)
+        %}\n{%- macro render_content(content, do_vision_count, is_system_content=false)
+        %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif
+        content is iterable and content is not mapping %}\n        {%- for item in
+        content %}\n            {%- if ''image'' in item or ''image_url'' in item
+        or item.type == ''image'' %}\n                {%- if is_system_content %}\n                    {{-
+        raise_exception(''System message cannot contain images.'') }}\n                {%-
+        endif %}\n                {%- if do_vision_count %}\n                    {%-
+        set image_count.value = image_count.value + 1 %}\n                {%- endif
+        %}\n                {%- if add_vision_id %}\n                    {{- ''Picture
+        '' ~ image_count.value ~ '': '' }}\n                {%- endif %}\n                {{-
+        ''<|vision_start|><|image_pad|><|vision_end|>'' }}\n            {%- elif ''video''
+        in item or item.type == ''video'' %}\n                {%- if is_system_content
+        %}\n                    {{- raise_exception(''System message cannot contain
+        videos.'') }}\n                {%- endif %}\n                {%- if do_vision_count
+        %}\n                    {%- set video_count.value = video_count.value + 1
+        %}\n                {%- endif %}\n                {%- if add_vision_id %}\n                    {{-
+        ''Video '' ~ video_count.value ~ '': '' }}\n                {%- endif %}\n                {{-
+        ''<|vision_start|><|video_pad|><|vision_end|>'' }}\n            {%- elif ''text''
+        in item %}\n                {{- item.text }}\n            {%- else %}\n                {{-
+        raise_exception(''Unexpected item type in content.'') }}\n            {%-
+        endif %}\n        {%- endfor %}\n    {%- elif content is none or content is
+        undefined %}\n        {{- '''' }}\n    {%- else %}\n        {{- raise_exception(''Unexpected
+        content type.'') }}\n    {%- endif %}\n{%- endmacro %}\n{%- if not messages
+        %}\n    {{- raise_exception(''No messages provided.'') }}\n{%- endif %}\n{%-
+        set reasoning_instructions = '''' %}\n{%- if enable_thinking is undefined
+        or enable_thinking is true %}\n    {%- set resolved_reasoning_effort = reasoning_effort|default(''xhigh'')
+        %}\n    {%- if resolved_reasoning_effort not in (''xhigh'', ''medium'', ''low'')
+        %}\n        {{- raise_exception(''Unexpected reasoning effort '' ~ reasoning_effort
+        ~ ''. Supported types are xhigh (default), medium, and low.'') }}\n    {%-
+        endif %}\n    {%- if resolved_reasoning_effort == ''xhigh'' %}\n        {%-
+        set reasoning_instructions = ''Reasoning effort is set to xhigh. Please think
+        carefully through the task, validate key assumptions, consider plausible alternatives,
+        and prioritize correctness, consistency, and clarity in the final answer.''
+        %}\n    {%- elif resolved_reasoning_effort == ''low'' %}\n        {%- set
+        reasoning_instructions = ''Reasoning effort is set to low. Keep your thinking
+        brief and focused, moving directly to the conclusion without unnecessary elaboration.''
+        %}\n    {%- endif %}\n{%- endif %}\n{%- if tools and tools is iterable and
+        tools is not mapping %}\n    {{- ''<|im_start|>system\\n'' }}\n    {%- if
+        reasoning_instructions %}\n        {{- reasoning_instructions + ''\\n\\n''
+        }}\n    {%- endif %}\n    {{- \"# Tools\\n\\nYou have access to the following
+        functions:\\n\\n<tools>\" }}\n    {%- for tool in tools %}\n        {{- \"\\n\"
+        }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- \"\\n</tools>\"
+        }}\n    {{- ''\\n\\nIf you choose to call a function ONLY reply in the following
+        format with NO suffix:\\n\\n<tool_call>\\n<function=example_function_name>\\n<parameter=example_parameter_1>\\nvalue_1\\n</parameter>\\n<parameter=example_parameter_2>\\nThis
+        is the value for the second parameter\\nthat can span\\nmultiple lines\\n</parameter>\\n</function>\\n</tool_call>\\n\\n<IMPORTANT>\\nReminder:\\n-
+        Function calls MUST follow the specified format: an inner <function=...></function>
+        block must be nested within <tool_call></tool_call> XML tags\\n- Required
+        parameters MUST be specified\\n- You may provide optional reasoning for your
+        function call in natural language BEFORE the function call, but NOT after\\n-
+        If there is no function call available, answer the question like normal with
+        your current knowledge and do not tell the user about function calls\\n</IMPORTANT>''
+        }}\n    {%- if messages[0].role == ''system'' %}\n        {%- set content
+        = render_content(messages[0].content, false, true)|trim %}\n        {%- if
+        content %}\n            {{- ''\\n\\n'' + content }}\n        {%- endif %}\n    {%-
+        endif %}\n    {{- ''<|im_end|>\\n'' }}\n{%- else %}\n    {%- if messages[0].role
+        == ''system'' %}\n        {%- set content = render_content(messages[0].content,
+        false, true)|trim %}\n        {%- if content %}\n            {{- ''<|im_start|>system\\n''
+        + (reasoning_instructions + ''\\n\\n'' if reasoning_instructions else '''')  +
+        content + ''<|im_end|>\\n'' }}\n        {%- elif reasoning_instructions %}\n            {{-
+        ''<|im_start|>system\\n'' + reasoning_instructions + ''<|im_end|>\\n'' }}\n        {%-
+        endif %}\n    {%- elif reasoning_instructions %}\n        {{- ''<|im_start|>system\\n''
+        + reasoning_instructions + ''<|im_end|>\\n'' }}\n    {%- endif %}\n{%- endif
+        %}\n{%- set ns = namespace(multi_step_tool=true, last_query_index=messages|length
+        - 1) %}\n{%- for message in messages[::-1] %}\n    {%- set index = (messages|length
+        - 1) - loop.index0 %}\n    {%- if ns.multi_step_tool and message.role == \"user\"
+        %}\n        {%- set content = render_content(message.content, false)|trim
+        %}\n        {%- if not(content.startswith(''<tool_response>'') and content.endswith(''</tool_response>''))
+        %}\n            {%- set ns.multi_step_tool = false %}\n            {%- set
+        ns.last_query_index = index %}\n        {%- endif %}\n    {%- endif %}\n{%-
+        endfor %}\n{%- if ns.multi_step_tool %}\n    {{- raise_exception(''No user
+        query found in messages.'') }}\n{%- endif %}\n{%- for message in messages
+        %}\n    {%- set content = render_content(message.content, true)|trim %}\n    {%-
+        if message.role == \"system\" %}\n        {%- if not loop.first %}\n            {{-
+        raise_exception(''System message must be at the beginning.'') }}\n        {%-
+        endif %}\n    {%- elif message.role == \"user\" %}\n        {{- ''<|im_start|>''
+        + message.role + ''\\n'' + content + ''<|im_end|>'' + ''\\n'' }}\n    {%-
+        elif message.role == \"assistant\" %}\n        {%- set reasoning_content =
+        '''' %}\n        {%- if message.reasoning_content is string %}\n            {%-
+        set reasoning_content = message.reasoning_content %}\n        {%- endif %}\n        {%-
+        set reasoning_content = reasoning_content|trim %}\n        {%- if preserve_thinking
+        is undefined or preserve_thinking is true or loop.index0 > ns.last_query_index
+        %}\n            {{- ''<|im_start|>'' + message.role + ''\\n<think>\\n'' +
+        reasoning_content + ''\\n</think>\\n\\n'' + content }}\n        {%- else %}\n            {{-
+        ''<|im_start|>'' + message.role + ''\\n'' + content }}\n        {%- endif
+        %}\n        {%- if message.tool_calls and message.tool_calls is iterable and
+        message.tool_calls is not mapping %}\n            {%- for tool_call in message.tool_calls
+        %}\n                {%- if tool_call.function is defined %}\n                    {%-
+        set tool_call = tool_call.function %}\n                {%- endif %}\n                {%-
+        if loop.first %}\n                    {%- if content|trim %}\n                        {{-
+        ''\\n\\n<tool_call>\\n<function='' + tool_call.name + ''>\\n'' }}\n                    {%-
+        else %}\n                        {{- ''<tool_call>\\n<function='' + tool_call.name
+        + ''>\\n'' }}\n                    {%- endif %}\n                {%- else
+        %}\n                    {{- ''\\n<tool_call>\\n<function='' + tool_call.name
+        + ''>\\n'' }}\n                {%- endif %}\n                {%- if tool_call.arguments
+        is defined and tool_call.arguments != '''' %}\n                    {%- for
+        args_name, args_value in tool_call.arguments|items %}\n                        {{-
+        ''<parameter='' + args_name + ''>\\n'' }}\n                        {%- set
+        args_value = args_value | string if args_value is string else args_value |
+        tojson | safe %}\n                        {{- args_value }}\n                        {{-
+        ''\\n</parameter>\\n'' }}\n                    {%- endfor %}\n                {%-
+        endif %}\n                {{- ''</function>\\n</tool_call>'' }}\n            {%-
+        endfor %}\n        {%- endif %}\n        {{- ''<|im_end|>\\n'' }}\n    {%-
+        elif message.role == \"tool\" %}\n        {%- if loop.previtem and loop.previtem.role
+        != \"tool\" %}\n            {{- ''<|im_start|>user'' }}\n        {%- endif
+        %}\n        {{- ''\\n<tool_response>\\n'' }}\n        {{- content }}\n        {{-
+        ''\\n</tool_response>'' }}\n        {%- if not loop.last and loop.nextitem.role
+        != \"tool\" %}\n            {{- ''<|im_end|>\\n'' }}\n        {%- elif loop.last
+        %}\n            {{- ''<|im_end|>\\n'' }}\n        {%- endif %}\n    {%- else
+        %}\n        {{- raise_exception(''Unexpected message role.'') }}\n    {%-
+        endif %}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- ''<|im_start|>assistant\\n''
+        }}\n    {%- if enable_thinking is defined and enable_thinking is false %}\n        {{-
+        ''<think>\\n\\n</think>\\n\\n'' }}\n    {%- else %}\n        {{- ''<think>\\n''
+        }}\n    {%- endif %}\n{%- endif %}","chat_template_caps":{"supports_object_arguments":true,"supports_parallel_tool_calls":true,"supports_preserve_reasoning":true,"supports_reasoning_effort":true,"supports_string_content":true,"supports_system_role":true,"supports_tool_calls":true,"supports_tools":true,"supports_typed_content":true,"reasoning_effort_levels":["low","medium","xhigh"],"reasoning_effort_rejected":["minimal","high","max"]},"bos_token":"<|endoftext|>","eos_token":"<|im_end|>","build_info":"b0-unknown","is_sleeping":false,"cors_proxy_enabled":false}'
+  recorded_at: Sun, 06 Dec 2026 01:01:54 GMT
+- request:
+    method: get
+    uri: http://127.0.0.1:8099/props
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      User-Agent:
+      - Faraday v2.15.1
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - llama.cpp
+      Access-Control-Allow-Origin:
+      - ''
+      Content-Type:
+      - application/json; charset=utf-8
+      Keep-Alive:
+      - timeout=5, max=100
+      Content-Length:
+      - '11248'
+    body:
+      encoding: UTF-8
+      string: '{"default_generation_settings":{"params":{"seed":4294967295,"temperature":1.0,"dynatemp_range":0.0,"dynatemp_exponent":1.0,"top_k":20,"top_p":0.949999988079071,"min_p":0.05000000074505806,"top_n_sigma":-1.0,"xtc_probability":0.0,"xtc_threshold":0.10000000149011612,"typical_p":1.0,"repeat_last_n":64,"repeat_penalty":1.0,"presence_penalty":0.0,"frequency_penalty":0.0,"dry_multiplier":0.0,"dry_base":1.75,"dry_allowed_length":2,"dry_penalty_last_n":64,"mirostat":0,"mirostat_tau":5.0,"mirostat_eta":0.10000000149011612,"adaptive_target":-1.0,"adaptive_decay":0.8999999761581421,"max_tokens":-1,"n_predict":-1,"n_keep":0,"n_discard":0,"ignore_eos":false,"stream":false,"n_probs":0,"min_keep":0,"chat_format":"Content-only","reasoning_format":"none","reasoning_in_content":false,"generation_prompt":"","samplers":["penalties","dry","top_n_sigma","top_k","typ_p","top_p","min_p","xtc","temperature"],"speculative.types":"none","timings_per_token":false,"post_sampling_probs":false,"backend_sampling":false,"lora":[]},"n_ctx":32768},"total_slots":1,"model_alias":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","model_ftype":"Q4_K
+        - Medium","model_path":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","modalities":{"vision":false,"video":false,"audio":false},"media_marker":"<__media_qRlAK7pNE9CESr71mncQS1daJYqmcB7T__>","endpoint_slots":true,"endpoint_props":false,"endpoint_metrics":false,"ui":false,"ui_settings":{},"chat_template":"{%-
+        set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0)
+        %}\n{%- macro render_content(content, do_vision_count, is_system_content=false)
+        %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif
+        content is iterable and content is not mapping %}\n        {%- for item in
+        content %}\n            {%- if ''image'' in item or ''image_url'' in item
+        or item.type == ''image'' %}\n                {%- if is_system_content %}\n                    {{-
+        raise_exception(''System message cannot contain images.'') }}\n                {%-
+        endif %}\n                {%- if do_vision_count %}\n                    {%-
+        set image_count.value = image_count.value + 1 %}\n                {%- endif
+        %}\n                {%- if add_vision_id %}\n                    {{- ''Picture
+        '' ~ image_count.value ~ '': '' }}\n                {%- endif %}\n                {{-
+        ''<|vision_start|><|image_pad|><|vision_end|>'' }}\n            {%- elif ''video''
+        in item or item.type == ''video'' %}\n                {%- if is_system_content
+        %}\n                    {{- raise_exception(''System message cannot contain
+        videos.'') }}\n                {%- endif %}\n                {%- if do_vision_count
+        %}\n                    {%- set video_count.value = video_count.value + 1
+        %}\n                {%- endif %}\n                {%- if add_vision_id %}\n                    {{-
+        ''Video '' ~ video_count.value ~ '': '' }}\n                {%- endif %}\n                {{-
+        ''<|vision_start|><|video_pad|><|vision_end|>'' }}\n            {%- elif ''text''
+        in item %}\n                {{- item.text }}\n            {%- else %}\n                {{-
+        raise_exception(''Unexpected item type in content.'') }}\n            {%-
+        endif %}\n        {%- endfor %}\n    {%- elif content is none or content is
+        undefined %}\n        {{- '''' }}\n    {%- else %}\n        {{- raise_exception(''Unexpected
+        content type.'') }}\n    {%- endif %}\n{%- endmacro %}\n{%- if not messages
+        %}\n    {{- raise_exception(''No messages provided.'') }}\n{%- endif %}\n{%-
+        set reasoning_instructions = '''' %}\n{%- if enable_thinking is undefined
+        or enable_thinking is true %}\n    {%- set resolved_reasoning_effort = reasoning_effort|default(''xhigh'')
+        %}\n    {%- if resolved_reasoning_effort not in (''xhigh'', ''medium'', ''low'')
+        %}\n        {{- raise_exception(''Unexpected reasoning effort '' ~ reasoning_effort
+        ~ ''. Supported types are xhigh (default), medium, and low.'') }}\n    {%-
+        endif %}\n    {%- if resolved_reasoning_effort == ''xhigh'' %}\n        {%-
+        set reasoning_instructions = ''Reasoning effort is set to xhigh. Please think
+        carefully through the task, validate key assumptions, consider plausible alternatives,
+        and prioritize correctness, consistency, and clarity in the final answer.''
+        %}\n    {%- elif resolved_reasoning_effort == ''low'' %}\n        {%- set
+        reasoning_instructions = ''Reasoning effort is set to low. Keep your thinking
+        brief and focused, moving directly to the conclusion without unnecessary elaboration.''
+        %}\n    {%- endif %}\n{%- endif %}\n{%- if tools and tools is iterable and
+        tools is not mapping %}\n    {{- ''<|im_start|>system\\n'' }}\n    {%- if
+        reasoning_instructions %}\n        {{- reasoning_instructions + ''\\n\\n''
+        }}\n    {%- endif %}\n    {{- \"# Tools\\n\\nYou have access to the following
+        functions:\\n\\n<tools>\" }}\n    {%- for tool in tools %}\n        {{- \"\\n\"
+        }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- \"\\n</tools>\"
+        }}\n    {{- ''\\n\\nIf you choose to call a function ONLY reply in the following
+        format with NO suffix:\\n\\n<tool_call>\\n<function=example_function_name>\\n<parameter=example_parameter_1>\\nvalue_1\\n</parameter>\\n<parameter=example_parameter_2>\\nThis
+        is the value for the second parameter\\nthat can span\\nmultiple lines\\n</parameter>\\n</function>\\n</tool_call>\\n\\n<IMPORTANT>\\nReminder:\\n-
+        Function calls MUST follow the specified format: an inner <function=...></function>
+        block must be nested within <tool_call></tool_call> XML tags\\n- Required
+        parameters MUST be specified\\n- You may provide optional reasoning for your
+        function call in natural language BEFORE the function call, but NOT after\\n-
+        If there is no function call available, answer the question like normal with
+        your current knowledge and do not tell the user about function calls\\n</IMPORTANT>''
+        }}\n    {%- if messages[0].role == ''system'' %}\n        {%- set content
+        = render_content(messages[0].content, false, true)|trim %}\n        {%- if
+        content %}\n            {{- ''\\n\\n'' + content }}\n        {%- endif %}\n    {%-
+        endif %}\n    {{- ''<|im_end|>\\n'' }}\n{%- else %}\n    {%- if messages[0].role
+        == ''system'' %}\n        {%- set content = render_content(messages[0].content,
+        false, true)|trim %}\n        {%- if content %}\n            {{- ''<|im_start|>system\\n''
+        + (reasoning_instructions + ''\\n\\n'' if reasoning_instructions else '''')  +
+        content + ''<|im_end|>\\n'' }}\n        {%- elif reasoning_instructions %}\n            {{-
+        ''<|im_start|>system\\n'' + reasoning_instructions + ''<|im_end|>\\n'' }}\n        {%-
+        endif %}\n    {%- elif reasoning_instructions %}\n        {{- ''<|im_start|>system\\n''
+        + reasoning_instructions + ''<|im_end|>\\n'' }}\n    {%- endif %}\n{%- endif
+        %}\n{%- set ns = namespace(multi_step_tool=true, last_query_index=messages|length
+        - 1) %}\n{%- for message in messages[::-1] %}\n    {%- set index = (messages|length
+        - 1) - loop.index0 %}\n    {%- if ns.multi_step_tool and message.role == \"user\"
+        %}\n        {%- set content = render_content(message.content, false)|trim
+        %}\n        {%- if not(content.startswith(''<tool_response>'') and content.endswith(''</tool_response>''))
+        %}\n            {%- set ns.multi_step_tool = false %}\n            {%- set
+        ns.last_query_index = index %}\n        {%- endif %}\n    {%- endif %}\n{%-
+        endfor %}\n{%- if ns.multi_step_tool %}\n    {{- raise_exception(''No user
+        query found in messages.'') }}\n{%- endif %}\n{%- for message in messages
+        %}\n    {%- set content = render_content(message.content, true)|trim %}\n    {%-
+        if message.role == \"system\" %}\n        {%- if not loop.first %}\n            {{-
+        raise_exception(''System message must be at the beginning.'') }}\n        {%-
+        endif %}\n    {%- elif message.role == \"user\" %}\n        {{- ''<|im_start|>''
+        + message.role + ''\\n'' + content + ''<|im_end|>'' + ''\\n'' }}\n    {%-
+        elif message.role == \"assistant\" %}\n        {%- set reasoning_content =
+        '''' %}\n        {%- if message.reasoning_content is string %}\n            {%-
+        set reasoning_content = message.reasoning_content %}\n        {%- endif %}\n        {%-
+        set reasoning_content = reasoning_content|trim %}\n        {%- if preserve_thinking
+        is undefined or preserve_thinking is true or loop.index0 > ns.last_query_index
+        %}\n            {{- ''<|im_start|>'' + message.role + ''\\n<think>\\n'' +
+        reasoning_content + ''\\n</think>\\n\\n'' + content }}\n        {%- else %}\n            {{-
+        ''<|im_start|>'' + message.role + ''\\n'' + content }}\n        {%- endif
+        %}\n        {%- if message.tool_calls and message.tool_calls is iterable and
+        message.tool_calls is not mapping %}\n            {%- for tool_call in message.tool_calls
+        %}\n                {%- if tool_call.function is defined %}\n                    {%-
+        set tool_call = tool_call.function %}\n                {%- endif %}\n                {%-
+        if loop.first %}\n                    {%- if content|trim %}\n                        {{-
+        ''\\n\\n<tool_call>\\n<function='' + tool_call.name + ''>\\n'' }}\n                    {%-
+        else %}\n                        {{- ''<tool_call>\\n<function='' + tool_call.name
+        + ''>\\n'' }}\n                    {%- endif %}\n                {%- else
+        %}\n                    {{- ''\\n<tool_call>\\n<function='' + tool_call.name
+        + ''>\\n'' }}\n                {%- endif %}\n                {%- if tool_call.arguments
+        is defined and tool_call.arguments != '''' %}\n                    {%- for
+        args_name, args_value in tool_call.arguments|items %}\n                        {{-
+        ''<parameter='' + args_name + ''>\\n'' }}\n                        {%- set
+        args_value = args_value | string if args_value is string else args_value |
+        tojson | safe %}\n                        {{- args_value }}\n                        {{-
+        ''\\n</parameter>\\n'' }}\n                    {%- endfor %}\n                {%-
+        endif %}\n                {{- ''</function>\\n</tool_call>'' }}\n            {%-
+        endfor %}\n        {%- endif %}\n        {{- ''<|im_end|>\\n'' }}\n    {%-
+        elif message.role == \"tool\" %}\n        {%- if loop.previtem and loop.previtem.role
+        != \"tool\" %}\n            {{- ''<|im_start|>user'' }}\n        {%- endif
+        %}\n        {{- ''\\n<tool_response>\\n'' }}\n        {{- content }}\n        {{-
+        ''\\n</tool_response>'' }}\n        {%- if not loop.last and loop.nextitem.role
+        != \"tool\" %}\n            {{- ''<|im_end|>\\n'' }}\n        {%- elif loop.last
+        %}\n            {{- ''<|im_end|>\\n'' }}\n        {%- endif %}\n    {%- else
+        %}\n        {{- raise_exception(''Unexpected message role.'') }}\n    {%-
+        endif %}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- ''<|im_start|>assistant\\n''
+        }}\n    {%- if enable_thinking is defined and enable_thinking is false %}\n        {{-
+        ''<think>\\n\\n</think>\\n\\n'' }}\n    {%- else %}\n        {{- ''<think>\\n''
+        }}\n    {%- endif %}\n{%- endif %}","chat_template_caps":{"supports_object_arguments":true,"supports_parallel_tool_calls":true,"supports_preserve_reasoning":true,"supports_reasoning_effort":true,"supports_string_content":true,"supports_system_role":true,"supports_tool_calls":true,"supports_tools":true,"supports_typed_content":true,"reasoning_effort_levels":["low","medium","xhigh"],"reasoning_effort_rejected":["minimal","high","max"]},"bos_token":"<|endoftext|>","eos_token":"<|im_end|>","build_info":"b0-unknown","is_sleeping":false,"cors_proxy_enabled":false}'
+  recorded_at: Sun, 06 Dec 2026 01:01:54 GMT
+- request:
+    method: post
+    uri: http://127.0.0.1:8099/v1/chat/completions
+    body:
+      encoding: UTF-8
+      string: '{"model":"qwen3.8:27b","messages":[{"role":"system","content":"You
+        are an agent operating inside Lain, a study bench for context strategies,
+        tool\ndesign, and orchestration tactics. Work in small, reversible steps;
+        prefer clarity\nand determinism; state your uncertainty rather than guessing.
+        Use the tools you are\ngiven as capabilities, not permissions — reach for
+        the narrowest one that does the job.\nA <mailbox> block holds messages delivered
+        between turns, one per line as `<from> | <text>`: \"human\" is the\nperson
+        at the keyboard, \"lain\" is the harness, and any other sender is an agent.\nKnow
+        where a bash call ran: the last line of a bash result names its tier as `[ran:
+        ...]`.\n`[ran: unconfined, with network]` means the kernel bounded nothing.
+        Otherwise the line names a confined profile,\n`reader`, `workspace` or `grant`,
+        then the network the call had (`no network`, `with network`, or `network only
+        on\nports`), `no /dev/dri`, and `home masked`. When a command fails for want
+        of a program, a file or a network, read that\nline before retrying.\n\n"},{"role":"user","content":"read_file
+        NOTES.md"}],"max_tokens":400,"stream":true,"stream_options":{"include_usage":true},"tools":[{"type":"function","function":{"name":"ask_human","description":"Asks
+        the human operator and returns their answer as the result. Use it when a decision
+        needs a human -- a missing detail, a judgement call, an approval -- rather
+        than guessing. The call waits for the reply, which stops the run until the
+        human is back, so ask for everything you need in ONE call rather than calling
+        this again later. Count the decisions you are stuck on first: exactly one,
+        and send `question`; more than one, and send `questions` with an entry per
+        decision. Every question body is markdown, and a table, a fenced diff or a
+        list is often what makes a question answerable. `options` is optional -- give
+        it to close the answer to a fixed list (`arity` says whether one may be chosen
+        or several), leave it off for a free-text answer.","parameters":{"additionalProperties":false,"properties":{"question":{"description":"One
+        free-text question, in markdown, when there is nothing to choose between.
+        Send this or `questions`, never both.","type":"string"},"questions":{"description":"Several
+        questions the human answers in ONE reply. Send this or `question`, never both.","items":{"additionalProperties":false,"properties":{"arity":{"description":"Whether
+        one of the options may be chosen or several. Defaults to single, and means
+        nothing when `options` is omitted.","enum":["single","multi"],"type":"string"},"body":{"description":"The
+        question itself, in markdown -- a table, a fenced diff or a list is often
+        what makes a question answerable.","type":"string"},"id":{"description":"A
+        short, stable id for this question; the answer cites it.","type":"string"},"options":{"description":"The
+        closed list this question may be answered from. Optional: leave it off for
+        a free-text answer.","items":{"additionalProperties":false,"properties":{"id":{"description":"A
+        short, stable id for this option.","type":"string"},"label":{"description":"The
+        one line a human reads beside the checkbox.","type":"string"}},"required":["id","label"],"type":"object"},"type":"array"}},"required":["id","body"],"type":"object"},"type":"array"}},"required":[],"type":"object"}}},{"type":"function","function":{"name":"ast_dump","description":"Dumps
+        the concrete syntax tree of a source snippet, one node kind per line, indented
+        by nesting. Use this to discover the exact node kind an ast-grep pattern needs
+        -- especially after test_pattern reports fewer matches than expected, which
+        usually means a construct you assumed shared a node kind (e.g. a singleton
+        method def) actually parses to a different one. A large tree is truncated
+        to its first 16384 bytes, the outer structure, and says so on its last line;
+        a source nested past the depth cap is refused outright, naming that cap.","parameters":{"additionalProperties":false,"properties":{"code":{"description":"The
+        source snippet to parse.","type":"string"},"language":{"description":"The
+        language grammar to parse with, e.g. \"ruby\", \"python\", \"rust\", \"typescript\",
+        \"javascript\".","type":"string"}},"required":["code","language"],"type":"object"}}},{"type":"function","function":{"name":"ast_search","description":"Searches
+        source code for an ast-grep STRUCTURAL pattern (not text/regex) -- matches
+        syntax, so a hit inside a comment or a string literal never counts. Give either
+        a raw `pattern` (ast-grep metavariable syntax) or a named `query` from the
+        built-in catalog. Returns file:line locations plus the matched line and any
+        named captures. Given a directory, searches recursively, restricted to that
+        language''s files. Output is capped at 200 matches; a capped result says so
+        explicitly. No matches is an ok, explicit result, not an error.","parameters":{"additionalProperties":false,"properties":{"language":{"description":"The
+        source language: one of ruby, rust, python, typescript, javascript.","type":"string"},"name":{"description":"A
+        literal to fill the catalog query''s metavariable, e.g. name: \"save\" with
+        query: \"method_call\" finds calls to #save specifically. Only meaningful
+        together with query.","type":"string"},"path":{"description":"File or directory
+        to search. A directory is searched recursively, restricted to that language''s
+        file extensions.","type":"string"},"pattern":{"description":"An ast-grep structural
+        pattern, e.g. \"def $NAME($$$A)\" or \"$RECV.save\". Give this OR query, not
+        both.","type":"string"},"query":{"description":"A named catalog query instead
+        of a raw pattern: one of method_def, class_def, subclass_of, mixin, instance_var,
+        method_call. Give this OR pattern, not both.","type":"string"}},"required":["language","path"],"type":"object"}}},{"type":"function","function":{"name":"bash","description":"Runs
+        a shell command and returns its exit status, stdout, and stderr. A command
+        that is fully understood runs as argv with no shell process at all, wherever
+        the backend running it takes argv; `sh -c` runs the rest. The command''s whole
+        process group is killed if it runs past its timeout, and under a container
+        backend the container itself is stopped and removed, not just the client that
+        started it.","parameters":{"additionalProperties":false,"properties":{"command":{"description":"Shell
+        command to run. A command whose every stage is a literal program with literal
+        words, optionally joined by pipes or `&&` -- `cat README.md | head -20` --
+        can run as argv with no shell process anywhere, and does wherever the backend
+        running it takes argv. So can a stage followed by `2>/dev/null`, by `&>/dev/null`,
+        or by `>/dev/null` when no pipe follows it. Everything else goes through `sh
+        -c`: more than one line, quoting or escaping of any kind, `;`, `||`, `&`,
+        any other redirection, `$` expansion, globs or `~`, and any program that can
+        run a program named in its own arguments or that can drop the user into a
+        shell -- git, tar, rsync, sudo, less, vim, man, psql, and interpreters such
+        as sh, python or awk. Both forms are accepted; the simple one is the one that
+        keeps a shell out of the picture.","type":"string"},"cwd":{"description":"Working
+        directory for the command. Defaults to the current directory.","type":"string"},"timeout":{"description":"Seconds
+        to allow before the command''s whole process group is killed -- and, under
+        a container backend, before its container is stopped and removed too, rather
+        than left running behind the killed client. Defaults to 120, max 600.","exclusiveMinimum":0,"maximum":600,"type":"integer"}},"required":["command"],"type":"object"}}},{"type":"function","function":{"name":"edit_file","description":"Replaces
+        old_string with new_string in the file at path. old_string must occur exactly
+        once in the file''s current contents -- zero or multiple occurrences is refused
+        as an error result, never a guess. Every line of the file must have been read
+        with read_file earlier in this conversation; editing a file that was never
+        read is refused, and so is editing one only partly seen. Windows add up: offset/limit
+        reads that together cover the whole of one version of the file count as a
+        full read. A read undone by a rewind no longer counts.","parameters":{"additionalProperties":false,"properties":{"new_string":{"description":"Text
+        to replace old_string with.","type":"string"},"old_string":{"description":"Exact
+        text to replace. Must occur exactly once in the file.","type":"string"},"path":{"description":"Path
+        to the file to edit.","type":"string"}},"required":["path","old_string","new_string"],"type":"object"}}},{"type":"function","function":{"name":"epic_graph","description":"Edits
+        an epic''s issue graph in epic.md: add an issue, split one into parts, merge
+        2 into 1, link or unlink a blocks or related edge, or retitle, describe or
+        set the subject of an issue. retitle, describe and subject cannot blank a
+        field. Refuses while a review holds epic.md, for an issue that holds a gate
+        (either end of an edge), or for an edit that would make a cycle.","parameters":{"additionalProperties":false,"properties":{"as":{"description":"merge:
+        the merged issue''s id.","type":"string"},"description":{"description":"describe:
+        the issue''s new description.","type":"string"},"discovered_from":{"description":"add:
+        the live issue this one grew out of (optional).","type":"string"},"from":{"description":"link,
+        unlink: the issue that holds the edge.","type":"string"},"id":{"description":"add:
+        the new issue''s id. split, retitle, describe, subject: the issue.","type":"string"},"into":{"description":"split:
+        the parts'' ids, comma-separated, for example cargo-init,ci.","type":"string"},"kind":{"description":"link,
+        unlink: the edge kind, blocks or related.","enum":["blocks","related"],"type":"string"},"left":{"description":"merge:
+        one issue to fold in.","type":"string"},"right":{"description":"merge: the
+        other issue to fold in.","type":"string"},"slug":{"description":"The epic''s
+        slug: lowercase letters, digits and dashes, opening with a letter or a digit,
+        for example frugirl-mvp.","type":"string"},"subject":{"description":"subject:
+        the issue''s test subject path.","type":"string"},"title":{"description":"add:
+        the new issue''s title. merge: the merged title (optional). retitle: the new
+        title.","type":"string"},"to":{"description":"link, unlink: the issue the
+        edge names.","type":"string"},"verb":{"description":"The edit: add, split,
+        merge, link, unlink, retitle, describe, subject.","enum":["add","split","merge","link","unlink","retitle","describe","subject"],"type":"string"}},"required":["verb","slug"],"type":"object"}}},{"type":"function","function":{"name":"epic_review","description":"Has
+        fresh read-only reviewers critique an epic''s documents before its gate and
+        returns their findings, each ending in a verdict. issue_plan reviews the issue
+        files, a reviewer per wave; epic_plan, epic.md.","parameters":{"additionalProperties":false,"properties":{"slug":{"description":"The
+        epic''s slug.","type":"string"},"stage":{"description":"The gate to review
+        before: epic_plan or issue_plan.","enum":["epic_plan","issue_plan"],"type":"string"},"wave":{"description":"issue_plan
+        only: review just this wave; omitted, every wave.","type":"integer"}},"required":["stage","slug"],"type":"object"}}},{"type":"function","function":{"name":"epic_show","description":"Shows
+        an epic''s issue as the implementer will read it: the issue file with the
+        header, acceptance criteria and links lain renders around it.","parameters":{"additionalProperties":false,"properties":{"id":{"description":"The
+        issue''s id, for example store-crate.","type":"string"},"slug":{"description":"The
+        epic''s slug: lowercase letters, digits and dashes, opening with a letter
+        or a digit. Omit it when the project has one epic.","type":"string"}},"required":["id"],"type":"object"}}},{"type":"function","function":{"name":"epic_status","description":"Reports
+        where an epic stands: its stage, its waves with their issue ids, and each
+        gate''s state. Read it for the wave numbers epic_submit takes.","parameters":{"additionalProperties":false,"properties":{"readiness":{"description":"Also
+        check that every issue''s Subject and Level place under the project''s test
+        layout. Defaults to false.","type":"boolean"},"slug":{"description":"The epic''s
+        slug: lowercase letters, digits and dashes, opening with a letter or a digit.
+        Omit it when the project has one epic.","type":"string"}},"required":[],"type":"object"}}},{"type":"function","function":{"name":"epic_submit","description":"Submits
+        an epic stage (research, epic_plan or issue_plan) to its approval gate and
+        returns the verdict. An interactive gate asks the human and waits; if nobody
+        answers in the window, your turn ends and the gate is held or denied. It is
+        held: tell the user, and call epic_submit again only when they ask. Denied:
+        tell the user, and call epic_submit again to reopen it.","parameters":{"additionalProperties":false,"properties":{"issue":{"description":"The
+        issue id. For stage issue_plan, name an issue or a wave.","type":"string"},"review":{"description":"The
+        review id epic_review returned for this gate, as in review-0123456789ab; the
+        human sees that review and whether it read what is gated.","pattern":"\\Areview-\\h{12}\\z","type":"string"},"slug":{"description":"The
+        epic''s slug, for example frugirl-mvp.","type":"string"},"stage":{"description":"Which
+        stage to submit: research (research.md), epic_plan (epic.md) or issue_plan
+        (issues/<issue>.md).","enum":["research","epic_plan","issue_plan"],"type":"string"},"wave":{"description":"For
+        stage issue_plan: a wave number from `lain epic status`. Every issue in the
+        wave is asked about in one question.","minimum":1,"type":"integer"}},"required":["stage","slug"],"type":"object"}}},{"type":"function","function":{"name":"epic_write","description":"Writes
+        one artifact of an epic (research, epic, issue or source) into this project''s
+        epic home, replacing the file. A source is a fact a research cites, kept beside
+        it. Refuses while a review holds the file. An issue file is the authored half
+        of the issue''s view, so its link lines, its own header, a Links heading,
+        a gherkin fence outside Acceptance criteria and restated scenarios are refused.","parameters":{"additionalProperties":false,"properties":{"artifact":{"description":"Which
+        artifact to write: research (research.md), epic (epic.md), issue (issues/<issue>.md)
+        or source (sources/<name>.md).","enum":["research","epic","issue","source"],"type":"string"},"content":{"description":"The
+        whole markdown file; it replaces what is there.","type":"string"},"issue":{"description":"The
+        issue id. Required for artifact issue, ignored otherwise.","type":"string"},"name":{"description":"The
+        source''s name: lowercase letters, digits and dashes, opening with a letter
+        or a digit. Required for artifact source, ignored otherwise.","type":"string"},"slug":{"description":"The
+        epic''s slug: lowercase letters, digits and dashes, opening with a letter
+        or a digit, for example frugirl-mvp.","type":"string"}},"required":["slug","artifact","content"],"type":"object"}}},{"type":"function","function":{"name":"file_symbols","description":"Lists
+        a file''s symbols -- its definitions (namespaces, classes, methods, functions,
+        interfaces, type aliases), each tagged with a role and 1-based line, plus
+        reference occurrences such as call sites. Matching is structural (a tree-sitter
+        query over the parsed syntax tree), so an identifier that only appears in
+        a comment or a string literal is never reported. Supports ruby, typescript,
+        and rust. Each section caps separately, at 200 definitions and 500 references;
+        a capped section says so and names its true count. Returns an error result
+        if the path does not exist, is a directory, cannot be read, or the language
+        is unsupported.","parameters":{"additionalProperties":false,"properties":{"language":{"description":"Source
+        language: one of ruby, typescript, rust (python is not yet supported).","type":"string"},"path":{"description":"Path
+        to the file to read.","type":"string"}},"required":["path","language"],"type":"object"}}},{"type":"function","function":{"name":"glob","description":"Finds
+        paths matching a glob pattern (e.g. \"**/*.rb\") relative to an optional base
+        directory, returned one per line in sorted order. Output is capped at 500
+        paths and 16384 bytes; a capped result says so and names the true match count
+        rather than truncating silently. A trailing \"N symlinks skipped\" counts
+        the links the whole walk left out, not only those matching the pattern. No
+        matches is not an error -- the result names the pattern and says there were
+        no matches, not an empty string.","parameters":{"additionalProperties":false,"properties":{"path":{"description":"Base
+        directory the pattern is matched from. Defaults to the current directory.","type":"string"},"pattern":{"description":"Glob
+        pattern to match, e.g. \"**/*.rb\".","type":"string"}},"required":["pattern"],"type":"object"}}},{"type":"function","function":{"name":"grep","description":"Searches
+        file contents for a regular expression pattern. Returns matching lines as
+        file:line plus the line text. Given a directory, searches recursively, skipping
+        .git and, inside a git repository, files git ignores. A line that is not valid
+        UTF-8 comes back with each invalid byte written as \\xNN; a file whose name
+        is not valid UTF-8 is skipped and counted. Output is capped at 200 matches;
+        a capped result says so explicitly rather than truncating silently. No matches
+        is an ok result naming the pattern, not an error -- and not an empty string.","parameters":{"additionalProperties":false,"properties":{"case_insensitive":{"description":"Match
+        case-insensitively. Defaults to false.","type":"boolean"},"path":{"description":"File
+        or directory to search. A directory is searched recursively.","type":"string"},"pattern":{"description":"Regular
+        expression to search for.","type":"string"}},"required":["pattern","path"],"type":"object"}}},{"type":"function","function":{"name":"list_files","description":"Lists
+        the entries of a directory at the given path, one per line, sorted. Set recursive:
+        true to descend into subdirectories. Output is capped at 500 paths and 16384
+        bytes; a capped listing says so and names the true entry count rather than
+        truncating silently. A non-recursive listing is a plain directory read, so
+        it shows ignored entries and .git; a recursive one lists only what git would
+        show, and a trailing \"N symlinks skipped\" counts the links the whole walk
+        left out. Returns an error result if the path does not exist, is not a directory,
+        or cannot be read. An empty directory is not an error -- the result names
+        it as empty rather than returning blank content.","parameters":{"additionalProperties":false,"properties":{"path":{"description":"Directory
+        to list.","type":"string"},"recursive":{"description":"List nested directories
+        recursively. Defaults to false.","type":"boolean"}},"required":["path"],"type":"object"}}},{"type":"function","function":{"name":"memory_read","description":"Reads
+        the full body of the memory item with the given id, after an author line naming
+        who wrote it. The memory manifest lists one id and description per item; use
+        this to fetch the body behind a manifest line. A body over 16384 bytes is
+        refused rather than truncated. Returns an error result if no item has that
+        id.","parameters":{"additionalProperties":false,"properties":{"id":{"description":"Id
+        of the memory item to read, as listed in the memory manifest.","type":"string"}},"required":["id"],"type":"object"}}},{"type":"function","function":{"name":"memory_write","description":"Writes
+        the memory item with the given id, description, and body. Replaces an existing
+        item at that id, unless another author owns it and the write is refused; the
+        prior version stays reachable by its old root, only no longer the one resolved
+        by memory_read. A body over 16384 bytes is refused rather than stored, because
+        memory_read could not hand it back. Returns the new root alongside the id
+        written.","parameters":{"additionalProperties":false,"properties":{"body":{"description":"The
+        full content to store.","type":"string"},"description":{"description":"One-line
+        summary shown in the memory manifest, at most 512 bytes.","type":"string"},"id":{"description":"Id
+        under which to store the item, at most 128 bytes. Replaces an earlier item
+        at this id unless another author owns it.","type":"string"},"sources":{"description":"Project
+        files this item was derived from. Their digests are recorded so the manifest
+        can flag the item stale once one changes.","items":{"type":"string"},"type":"array"}},"required":["id","description","body"],"type":"object"}}},{"type":"function","function":{"name":"read_file","description":"Reads
+        a text file at the given path. Reads the whole file by default; pass offset
+        (1-based line number) and/or limit (number of lines) to read one window of
+        it instead. A window that does not cover the whole file is labelled as partial;
+        windows add up, so edit_file''s read-before-write requirement is met once
+        the windows you have read cover every line of one version of the file. A whole
+        read of a file over 16384 bytes returns its first lines and says which offset
+        continues; a window that would hand back more than 16384 bytes is refused,
+        and the refusal names what to do instead. Returns an error result if the path
+        does not exist, is a directory, cannot be read, or holds bytes that are not
+        valid UTF-8 text and so could not be recorded.","parameters":{"additionalProperties":false,"properties":{"limit":{"description":"Maximum
+        number of lines to return, counting from offset. Defaults to the rest of the
+        file.","maximum":9007199254740991,"minimum":1,"type":"integer"},"offset":{"description":"1-based
+        line number to start reading at. Defaults to the first line.","maximum":9007199254740991,"minimum":1,"type":"integer"},"path":{"description":"Path
+        to the file to read.","type":"string"}},"required":["path"],"type":"object"}}},{"type":"function","function":{"name":"run_skill","description":"Renders
+        a named skill''s scaffold (with the optional args appended) and returns it
+        as this tool''s result, so the skill''s guidance becomes the next thing you
+        read. Use it to pull a skill''s procedure into your own work mid-task. An
+        unknown skill or an include cycle is returned as an error, an expansion over
+        16384 bytes is refused with something narrower to do, and a per-run budget
+        bounds how many skills one run may invoke.","parameters":{"additionalProperties":false,"properties":{"args":{"description":"Optional
+        concrete input for the skill (e.g. a path or a question), appended to the
+        rendered scaffold.","type":"string"},"name":{"description":"Name of the skill
+        to render and run.","type":"string"}},"required":["name"],"type":"object"}}},{"type":"function","function":{"name":"session_usage","description":"Reports
+        THIS RUN''s cumulative model token usage, read from the running agent''s own
+        accounting, the spend of the subagents it spawned included: input, output,
+        cache-creation and cache-read tokens, the total billed on the way in, the
+        grand total, and the prompt cache hit ratio. Scope is the current run, NOT
+        the lifetime of a resumed session: a session continued with --resume starts
+        a fresh ledger, so tokens spent before the resume are not counted here and
+        must not be reported as if they were. Figures are TOKENS, never dollars --
+        this harness refuses to price a model it has no price book entry for, so no
+        cost estimate is available and none should be invented. It reports no turn
+        count, no latency and no memory figures; the run keeps none. Takes no arguments.","parameters":{"properties":{},"required":[],"type":"object"}}},{"type":"function","function":{"name":"subagent","description":"Spawns
+        a subagent in the role you name (researcher or reviewer_code) to carry out
+        `prompt` on its own, with that role''s tools and its own conversation, and
+        returns only its final answer. Use it to fan out a self-contained subtask
+        to the role that fits it: research, implementing or review. A leased implementing
+        or review subagent works in its own checkout, cut from the committed tip,
+        not in yours: name files relative to its working directory, never by your
+        absolute path, and commit a spec before it can read it. A researcher works
+        in a scratch directory of its own and reads project files by absolute path.
+        researcher can use only read_file, list_files, glob, grep, web_fetch, web_search,
+        bash, write_file; reviewer_code can use only read_file, list_files, glob,
+        grep, git_show.","parameters":{"additionalProperties":false,"properties":{"extends":{"description":"A
+        git repository inside the project or one of its related directories. The subagent
+        works in a new worktree of it on a branch of its own; without it, in an empty
+        scratch directory. Under plan scope it is still checked, but the subagent
+        works in the plan''s spike instead.","type":"string"},"iterations":{"description":"How
+        many iterations the subagent may run, or how many more on a resume. The role''s
+        own ceiling bounds it. Not for actors.","exclusiveMinimum":0,"type":"integer"},"name":{"description":"A
+        short bare word the human sees in place of your role label when this child
+        asks to run something. Optional; one-shot spawns only.","maxLength":24,"type":"string"},"prompt":{"description":"The
+        task for the subagent to carry out on its own.","type":"string"},"resume":{"description":"The
+        label a stopped subagent was given. It carries on from where it stopped, so
+        pass no prompt, name or extends.","type":"string"},"role":{"description":"Which
+        of the roles on offer the subagent takes.","enum":["researcher","reviewer_code"],"type":"string"}},"required":["role"],"type":"object"}}},{"type":"function","function":{"name":"test_pattern","description":"Runs
+        an ast-grep pattern against a source snippet and reports how many structural
+        matches it found, with the line and captures of each. The count is always
+        the true one; the per-match rows are capped at 200 and a capped report says
+        so. A valid pattern can still under-match a construct that looks the same
+        but parses to a different node kind (a singleton method def vs a plain one,
+        for example) -- if the count looks lower than the source warrants, use ast_dump
+        on the same snippet to see the actual node kinds and adjust the pattern.","parameters":{"additionalProperties":false,"properties":{"code":{"description":"The
+        source snippet to match against.","type":"string"},"language":{"description":"The
+        language grammar to parse with, e.g. \"ruby\", \"python\", \"rust\", \"typescript\",
+        \"javascript\".","type":"string"},"pattern":{"description":"An ast-grep pattern,
+        e.g. \"def $NAME($$$A)\".","type":"string"}},"required":["pattern","code","language"],"type":"object"}}},{"type":"function","function":{"name":"todo_write","description":"Replaces
+        the ENTIRE todo list with the given items -- this is a full replacement, not
+        a merge, so include every item that should still be tracked. Each item has
+        a `content` string and a `status` of pending, in_progress, or completed. The
+        list is shown back to you on every following turn until the next todo_write
+        call.","parameters":{"additionalProperties":false,"properties":{"todos":{"description":"The
+        complete replacement todo list, in the order it should be shown.","items":{"additionalProperties":false,"properties":{"content":{"description":"What
+        the todo is.","type":"string"},"status":{"description":"One of pending, in_progress,
+        completed.","enum":["pending","in_progress","completed"],"type":"string"}},"required":["content","status"],"type":"object"},"type":"array"}},"required":["todos"],"type":"object"}}},{"type":"function","function":{"name":"web_fetch","description":"Fetches
+        a single http(s) URL and returns its body text. An HTML page comes back as
+        readable text -- headings as #, list items as -, links as text (url), code
+        verbatim, navigation and scripts dropped -- and raw: true returns the markup
+        instead. A result over 16384 bytes is refused with a narrower fetch to try.
+        The response is streamed and capped in size, redirects are bounded, and a
+        non-2xx status or a network error is returned as an error result.","parameters":{"additionalProperties":false,"properties":{"raw":{"description":"Return
+        an HTML page''s markup instead of its readable text. Defaults to false; any
+        other content type is returned as it is.","type":"boolean"},"url":{"description":"Absolute
+        http(s) URL to fetch. A #fragment naming an element''s id narrows an HTML
+        page''s readable text to that section.","type":"string"}},"required":["url"],"type":"object"}}},{"type":"function","function":{"name":"web_search","description":"Searches
+        the web for a query and returns ranked results, each with a title and a URL.
+        Output is capped at the top 20 results; a capped result says so and names
+        the true count rather than truncating silently. Returns an error result if
+        the search backend fails.","parameters":{"additionalProperties":false,"properties":{"query":{"description":"Search
+        query.","type":"string"}},"required":["query"],"type":"object"}}},{"type":"function","function":{"name":"write_file","description":"Writes
+        content to the file at path, creating it if it does not exist and overwriting
+        it if it does. Creating a new file needs no prior read. Overwriting a file
+        that already exists requires every line of it was read with read_file earlier
+        in this conversation (windows that together cover it count) -- writing over
+        a file that was never read is refused, never a silent clobber.","parameters":{"additionalProperties":false,"properties":{"content":{"description":"Full
+        contents to write to the file.","type":"string"},"path":{"description":"Path
+        to the file to write.","type":"string"}},"required":["path","content"],"type":"object"}}}],"temperature":0,"seed":1}'
+    headers:
+      User-Agent:
+      - Faraday v2.15.1
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - llama.cpp
+      Access-Control-Allow-Origin:
+      - ''
+      X-Accel-Buffering:
+      - 'no'
+      Content-Type:
+      - text/event-stream
+      Keep-Alive:
+      - timeout=5, max=100
+      Transfer-Encoding:
+      - chunked
+    body:
+      encoding: UTF-8
+      string: |+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"The"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" user"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" is"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" asking"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" me"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" to"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" read"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" NOTES"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":".md"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"."}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" Let"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" me"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" do"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" that"}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"."}}],"created":1796518920,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"id":"5GoxjjXZZsQg0Ov7NhIuW41ebGUnqL2D","type":"function","function":{"name":"read_file","arguments":"{"}}]}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"path\":\""}}]}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"NOT"}}]}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ES"}}]}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":".md"}}]}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\""}}]}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":"tool_calls","index":0,"delta":{}}],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[],"created":1796518921,"id":"chatcmpl-nCfVv2IYqbpRBtLeb1zknRvt1mePgQap","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk","usage":{"completion_tokens":45,"prompt_tokens":7660,"total_tokens":7705,"prompt_tokens_details":{"cached_tokens":0}},"timings":{"cache_n":0,"prompt_n":7660,"prompt_ms":6474.583,"prompt_per_token_ms":0.845245822454308,"prompt_per_second":1183.0877756915004,"predicted_n":45,"predicted_ms":497.504,"predicted_per_token_ms":11.306909090909091,"predicted_per_second":88.44149996783946,"draft_n":39,"draft_n_accepted":31}}
+
+        data: [DONE]
+
+  recorded_at: Sun, 06 Dec 2026 01:02:01 GMT
+- request:
+    method: post
+    uri: http://127.0.0.1:8099/v1/chat/completions
+    body:
+      encoding: UTF-8
+      string: '{"model":"qwen3.8:27b","messages":[{"role":"system","content":"You
+        are an agent operating inside Lain, a study bench for context strategies,
+        tool\ndesign, and orchestration tactics. Work in small, reversible steps;
+        prefer clarity\nand determinism; state your uncertainty rather than guessing.
+        Use the tools you are\ngiven as capabilities, not permissions — reach for
+        the narrowest one that does the job.\nA <mailbox> block holds messages delivered
+        between turns, one per line as `<from> | <text>`: \"human\" is the\nperson
+        at the keyboard, \"lain\" is the harness, and any other sender is an agent.\nKnow
+        where a bash call ran: the last line of a bash result names its tier as `[ran:
+        ...]`.\n`[ran: unconfined, with network]` means the kernel bounded nothing.
+        Otherwise the line names a confined profile,\n`reader`, `workspace` or `grant`,
+        then the network the call had (`no network`, `with network`, or `network only
+        on\nports`), `no /dev/dri`, and `home masked`. When a command fails for want
+        of a program, a file or a network, read that\nline before retrying.\n\n"},{"role":"user","content":"read_file
+        NOTES.md"},{"role":"assistant","content":"","tool_calls":[{"id":"5GoxjjXZZsQg0Ov7NhIuW41ebGUnqL2D","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"NOTES.md\"}"}}]},{"role":"tool","tool_call_id":"5GoxjjXZZsQg0Ov7NhIuW41ebGUnqL2D","content":"#
+        Cartogram\n\nA study bench for agent harnesses.\n"}],"max_tokens":400,"stream":true,"stream_options":{"include_usage":true},"tools":[{"type":"function","function":{"name":"ask_human","description":"Asks
+        the human operator and returns their answer as the result. Use it when a decision
+        needs a human -- a missing detail, a judgement call, an approval -- rather
+        than guessing. The call waits for the reply, which stops the run until the
+        human is back, so ask for everything you need in ONE call rather than calling
+        this again later. Count the decisions you are stuck on first: exactly one,
+        and send `question`; more than one, and send `questions` with an entry per
+        decision. Every question body is markdown, and a table, a fenced diff or a
+        list is often what makes a question answerable. `options` is optional -- give
+        it to close the answer to a fixed list (`arity` says whether one may be chosen
+        or several), leave it off for a free-text answer.","parameters":{"additionalProperties":false,"properties":{"question":{"description":"One
+        free-text question, in markdown, when there is nothing to choose between.
+        Send this or `questions`, never both.","type":"string"},"questions":{"description":"Several
+        questions the human answers in ONE reply. Send this or `question`, never both.","items":{"additionalProperties":false,"properties":{"arity":{"description":"Whether
+        one of the options may be chosen or several. Defaults to single, and means
+        nothing when `options` is omitted.","enum":["single","multi"],"type":"string"},"body":{"description":"The
+        question itself, in markdown -- a table, a fenced diff or a list is often
+        what makes a question answerable.","type":"string"},"id":{"description":"A
+        short, stable id for this question; the answer cites it.","type":"string"},"options":{"description":"The
+        closed list this question may be answered from. Optional: leave it off for
+        a free-text answer.","items":{"additionalProperties":false,"properties":{"id":{"description":"A
+        short, stable id for this option.","type":"string"},"label":{"description":"The
+        one line a human reads beside the checkbox.","type":"string"}},"required":["id","label"],"type":"object"},"type":"array"}},"required":["id","body"],"type":"object"},"type":"array"}},"required":[],"type":"object"}}},{"type":"function","function":{"name":"ast_dump","description":"Dumps
+        the concrete syntax tree of a source snippet, one node kind per line, indented
+        by nesting. Use this to discover the exact node kind an ast-grep pattern needs
+        -- especially after test_pattern reports fewer matches than expected, which
+        usually means a construct you assumed shared a node kind (e.g. a singleton
+        method def) actually parses to a different one. A large tree is truncated
+        to its first 16384 bytes, the outer structure, and says so on its last line;
+        a source nested past the depth cap is refused outright, naming that cap.","parameters":{"additionalProperties":false,"properties":{"code":{"description":"The
+        source snippet to parse.","type":"string"},"language":{"description":"The
+        language grammar to parse with, e.g. \"ruby\", \"python\", \"rust\", \"typescript\",
+        \"javascript\".","type":"string"}},"required":["code","language"],"type":"object"}}},{"type":"function","function":{"name":"ast_search","description":"Searches
+        source code for an ast-grep STRUCTURAL pattern (not text/regex) -- matches
+        syntax, so a hit inside a comment or a string literal never counts. Give either
+        a raw `pattern` (ast-grep metavariable syntax) or a named `query` from the
+        built-in catalog. Returns file:line locations plus the matched line and any
+        named captures. Given a directory, searches recursively, restricted to that
+        language''s files. Output is capped at 200 matches; a capped result says so
+        explicitly. No matches is an ok, explicit result, not an error.","parameters":{"additionalProperties":false,"properties":{"language":{"description":"The
+        source language: one of ruby, rust, python, typescript, javascript.","type":"string"},"name":{"description":"A
+        literal to fill the catalog query''s metavariable, e.g. name: \"save\" with
+        query: \"method_call\" finds calls to #save specifically. Only meaningful
+        together with query.","type":"string"},"path":{"description":"File or directory
+        to search. A directory is searched recursively, restricted to that language''s
+        file extensions.","type":"string"},"pattern":{"description":"An ast-grep structural
+        pattern, e.g. \"def $NAME($$$A)\" or \"$RECV.save\". Give this OR query, not
+        both.","type":"string"},"query":{"description":"A named catalog query instead
+        of a raw pattern: one of method_def, class_def, subclass_of, mixin, instance_var,
+        method_call. Give this OR pattern, not both.","type":"string"}},"required":["language","path"],"type":"object"}}},{"type":"function","function":{"name":"bash","description":"Runs
+        a shell command and returns its exit status, stdout, and stderr. A command
+        that is fully understood runs as argv with no shell process at all, wherever
+        the backend running it takes argv; `sh -c` runs the rest. The command''s whole
+        process group is killed if it runs past its timeout, and under a container
+        backend the container itself is stopped and removed, not just the client that
+        started it.","parameters":{"additionalProperties":false,"properties":{"command":{"description":"Shell
+        command to run. A command whose every stage is a literal program with literal
+        words, optionally joined by pipes or `&&` -- `cat README.md | head -20` --
+        can run as argv with no shell process anywhere, and does wherever the backend
+        running it takes argv. So can a stage followed by `2>/dev/null`, by `&>/dev/null`,
+        or by `>/dev/null` when no pipe follows it. Everything else goes through `sh
+        -c`: more than one line, quoting or escaping of any kind, `;`, `||`, `&`,
+        any other redirection, `$` expansion, globs or `~`, and any program that can
+        run a program named in its own arguments or that can drop the user into a
+        shell -- git, tar, rsync, sudo, less, vim, man, psql, and interpreters such
+        as sh, python or awk. Both forms are accepted; the simple one is the one that
+        keeps a shell out of the picture.","type":"string"},"cwd":{"description":"Working
+        directory for the command. Defaults to the current directory.","type":"string"},"timeout":{"description":"Seconds
+        to allow before the command''s whole process group is killed -- and, under
+        a container backend, before its container is stopped and removed too, rather
+        than left running behind the killed client. Defaults to 120, max 600.","exclusiveMinimum":0,"maximum":600,"type":"integer"}},"required":["command"],"type":"object"}}},{"type":"function","function":{"name":"edit_file","description":"Replaces
+        old_string with new_string in the file at path. old_string must occur exactly
+        once in the file''s current contents -- zero or multiple occurrences is refused
+        as an error result, never a guess. Every line of the file must have been read
+        with read_file earlier in this conversation; editing a file that was never
+        read is refused, and so is editing one only partly seen. Windows add up: offset/limit
+        reads that together cover the whole of one version of the file count as a
+        full read. A read undone by a rewind no longer counts.","parameters":{"additionalProperties":false,"properties":{"new_string":{"description":"Text
+        to replace old_string with.","type":"string"},"old_string":{"description":"Exact
+        text to replace. Must occur exactly once in the file.","type":"string"},"path":{"description":"Path
+        to the file to edit.","type":"string"}},"required":["path","old_string","new_string"],"type":"object"}}},{"type":"function","function":{"name":"epic_graph","description":"Edits
+        an epic''s issue graph in epic.md: add an issue, split one into parts, merge
+        2 into 1, link or unlink a blocks or related edge, or retitle, describe or
+        set the subject of an issue. retitle, describe and subject cannot blank a
+        field. Refuses while a review holds epic.md, for an issue that holds a gate
+        (either end of an edge), or for an edit that would make a cycle.","parameters":{"additionalProperties":false,"properties":{"as":{"description":"merge:
+        the merged issue''s id.","type":"string"},"description":{"description":"describe:
+        the issue''s new description.","type":"string"},"discovered_from":{"description":"add:
+        the live issue this one grew out of (optional).","type":"string"},"from":{"description":"link,
+        unlink: the issue that holds the edge.","type":"string"},"id":{"description":"add:
+        the new issue''s id. split, retitle, describe, subject: the issue.","type":"string"},"into":{"description":"split:
+        the parts'' ids, comma-separated, for example cargo-init,ci.","type":"string"},"kind":{"description":"link,
+        unlink: the edge kind, blocks or related.","enum":["blocks","related"],"type":"string"},"left":{"description":"merge:
+        one issue to fold in.","type":"string"},"right":{"description":"merge: the
+        other issue to fold in.","type":"string"},"slug":{"description":"The epic''s
+        slug: lowercase letters, digits and dashes, opening with a letter or a digit,
+        for example frugirl-mvp.","type":"string"},"subject":{"description":"subject:
+        the issue''s test subject path.","type":"string"},"title":{"description":"add:
+        the new issue''s title. merge: the merged title (optional). retitle: the new
+        title.","type":"string"},"to":{"description":"link, unlink: the issue the
+        edge names.","type":"string"},"verb":{"description":"The edit: add, split,
+        merge, link, unlink, retitle, describe, subject.","enum":["add","split","merge","link","unlink","retitle","describe","subject"],"type":"string"}},"required":["verb","slug"],"type":"object"}}},{"type":"function","function":{"name":"epic_review","description":"Has
+        fresh read-only reviewers critique an epic''s documents before its gate and
+        returns their findings, each ending in a verdict. issue_plan reviews the issue
+        files, a reviewer per wave; epic_plan, epic.md.","parameters":{"additionalProperties":false,"properties":{"slug":{"description":"The
+        epic''s slug.","type":"string"},"stage":{"description":"The gate to review
+        before: epic_plan or issue_plan.","enum":["epic_plan","issue_plan"],"type":"string"},"wave":{"description":"issue_plan
+        only: review just this wave; omitted, every wave.","type":"integer"}},"required":["stage","slug"],"type":"object"}}},{"type":"function","function":{"name":"epic_show","description":"Shows
+        an epic''s issue as the implementer will read it: the issue file with the
+        header, acceptance criteria and links lain renders around it.","parameters":{"additionalProperties":false,"properties":{"id":{"description":"The
+        issue''s id, for example store-crate.","type":"string"},"slug":{"description":"The
+        epic''s slug: lowercase letters, digits and dashes, opening with a letter
+        or a digit. Omit it when the project has one epic.","type":"string"}},"required":["id"],"type":"object"}}},{"type":"function","function":{"name":"epic_status","description":"Reports
+        where an epic stands: its stage, its waves with their issue ids, and each
+        gate''s state. Read it for the wave numbers epic_submit takes.","parameters":{"additionalProperties":false,"properties":{"readiness":{"description":"Also
+        check that every issue''s Subject and Level place under the project''s test
+        layout. Defaults to false.","type":"boolean"},"slug":{"description":"The epic''s
+        slug: lowercase letters, digits and dashes, opening with a letter or a digit.
+        Omit it when the project has one epic.","type":"string"}},"required":[],"type":"object"}}},{"type":"function","function":{"name":"epic_submit","description":"Submits
+        an epic stage (research, epic_plan or issue_plan) to its approval gate and
+        returns the verdict. An interactive gate asks the human and waits; if nobody
+        answers in the window, your turn ends and the gate is held or denied. It is
+        held: tell the user, and call epic_submit again only when they ask. Denied:
+        tell the user, and call epic_submit again to reopen it.","parameters":{"additionalProperties":false,"properties":{"issue":{"description":"The
+        issue id. For stage issue_plan, name an issue or a wave.","type":"string"},"review":{"description":"The
+        review id epic_review returned for this gate, as in review-0123456789ab; the
+        human sees that review and whether it read what is gated.","pattern":"\\Areview-\\h{12}\\z","type":"string"},"slug":{"description":"The
+        epic''s slug, for example frugirl-mvp.","type":"string"},"stage":{"description":"Which
+        stage to submit: research (research.md), epic_plan (epic.md) or issue_plan
+        (issues/<issue>.md).","enum":["research","epic_plan","issue_plan"],"type":"string"},"wave":{"description":"For
+        stage issue_plan: a wave number from `lain epic status`. Every issue in the
+        wave is asked about in one question.","minimum":1,"type":"integer"}},"required":["stage","slug"],"type":"object"}}},{"type":"function","function":{"name":"epic_write","description":"Writes
+        one artifact of an epic (research, epic, issue or source) into this project''s
+        epic home, replacing the file. A source is a fact a research cites, kept beside
+        it. Refuses while a review holds the file. An issue file is the authored half
+        of the issue''s view, so its link lines, its own header, a Links heading,
+        a gherkin fence outside Acceptance criteria and restated scenarios are refused.","parameters":{"additionalProperties":false,"properties":{"artifact":{"description":"Which
+        artifact to write: research (research.md), epic (epic.md), issue (issues/<issue>.md)
+        or source (sources/<name>.md).","enum":["research","epic","issue","source"],"type":"string"},"content":{"description":"The
+        whole markdown file; it replaces what is there.","type":"string"},"issue":{"description":"The
+        issue id. Required for artifact issue, ignored otherwise.","type":"string"},"name":{"description":"The
+        source''s name: lowercase letters, digits and dashes, opening with a letter
+        or a digit. Required for artifact source, ignored otherwise.","type":"string"},"slug":{"description":"The
+        epic''s slug: lowercase letters, digits and dashes, opening with a letter
+        or a digit, for example frugirl-mvp.","type":"string"}},"required":["slug","artifact","content"],"type":"object"}}},{"type":"function","function":{"name":"file_symbols","description":"Lists
+        a file''s symbols -- its definitions (namespaces, classes, methods, functions,
+        interfaces, type aliases), each tagged with a role and 1-based line, plus
+        reference occurrences such as call sites. Matching is structural (a tree-sitter
+        query over the parsed syntax tree), so an identifier that only appears in
+        a comment or a string literal is never reported. Supports ruby, typescript,
+        and rust. Each section caps separately, at 200 definitions and 500 references;
+        a capped section says so and names its true count. Returns an error result
+        if the path does not exist, is a directory, cannot be read, or the language
+        is unsupported.","parameters":{"additionalProperties":false,"properties":{"language":{"description":"Source
+        language: one of ruby, typescript, rust (python is not yet supported).","type":"string"},"path":{"description":"Path
+        to the file to read.","type":"string"}},"required":["path","language"],"type":"object"}}},{"type":"function","function":{"name":"glob","description":"Finds
+        paths matching a glob pattern (e.g. \"**/*.rb\") relative to an optional base
+        directory, returned one per line in sorted order. Output is capped at 500
+        paths and 16384 bytes; a capped result says so and names the true match count
+        rather than truncating silently. A trailing \"N symlinks skipped\" counts
+        the links the whole walk left out, not only those matching the pattern. No
+        matches is not an error -- the result names the pattern and says there were
+        no matches, not an empty string.","parameters":{"additionalProperties":false,"properties":{"path":{"description":"Base
+        directory the pattern is matched from. Defaults to the current directory.","type":"string"},"pattern":{"description":"Glob
+        pattern to match, e.g. \"**/*.rb\".","type":"string"}},"required":["pattern"],"type":"object"}}},{"type":"function","function":{"name":"grep","description":"Searches
+        file contents for a regular expression pattern. Returns matching lines as
+        file:line plus the line text. Given a directory, searches recursively, skipping
+        .git and, inside a git repository, files git ignores. A line that is not valid
+        UTF-8 comes back with each invalid byte written as \\xNN; a file whose name
+        is not valid UTF-8 is skipped and counted. Output is capped at 200 matches;
+        a capped result says so explicitly rather than truncating silently. No matches
+        is an ok result naming the pattern, not an error -- and not an empty string.","parameters":{"additionalProperties":false,"properties":{"case_insensitive":{"description":"Match
+        case-insensitively. Defaults to false.","type":"boolean"},"path":{"description":"File
+        or directory to search. A directory is searched recursively.","type":"string"},"pattern":{"description":"Regular
+        expression to search for.","type":"string"}},"required":["pattern","path"],"type":"object"}}},{"type":"function","function":{"name":"list_files","description":"Lists
+        the entries of a directory at the given path, one per line, sorted. Set recursive:
+        true to descend into subdirectories. Output is capped at 500 paths and 16384
+        bytes; a capped listing says so and names the true entry count rather than
+        truncating silently. A non-recursive listing is a plain directory read, so
+        it shows ignored entries and .git; a recursive one lists only what git would
+        show, and a trailing \"N symlinks skipped\" counts the links the whole walk
+        left out. Returns an error result if the path does not exist, is not a directory,
+        or cannot be read. An empty directory is not an error -- the result names
+        it as empty rather than returning blank content.","parameters":{"additionalProperties":false,"properties":{"path":{"description":"Directory
+        to list.","type":"string"},"recursive":{"description":"List nested directories
+        recursively. Defaults to false.","type":"boolean"}},"required":["path"],"type":"object"}}},{"type":"function","function":{"name":"memory_read","description":"Reads
+        the full body of the memory item with the given id, after an author line naming
+        who wrote it. The memory manifest lists one id and description per item; use
+        this to fetch the body behind a manifest line. A body over 16384 bytes is
+        refused rather than truncated. Returns an error result if no item has that
+        id.","parameters":{"additionalProperties":false,"properties":{"id":{"description":"Id
+        of the memory item to read, as listed in the memory manifest.","type":"string"}},"required":["id"],"type":"object"}}},{"type":"function","function":{"name":"memory_write","description":"Writes
+        the memory item with the given id, description, and body. Replaces an existing
+        item at that id, unless another author owns it and the write is refused; the
+        prior version stays reachable by its old root, only no longer the one resolved
+        by memory_read. A body over 16384 bytes is refused rather than stored, because
+        memory_read could not hand it back. Returns the new root alongside the id
+        written.","parameters":{"additionalProperties":false,"properties":{"body":{"description":"The
+        full content to store.","type":"string"},"description":{"description":"One-line
+        summary shown in the memory manifest, at most 512 bytes.","type":"string"},"id":{"description":"Id
+        under which to store the item, at most 128 bytes. Replaces an earlier item
+        at this id unless another author owns it.","type":"string"},"sources":{"description":"Project
+        files this item was derived from. Their digests are recorded so the manifest
+        can flag the item stale once one changes.","items":{"type":"string"},"type":"array"}},"required":["id","description","body"],"type":"object"}}},{"type":"function","function":{"name":"read_file","description":"Reads
+        a text file at the given path. Reads the whole file by default; pass offset
+        (1-based line number) and/or limit (number of lines) to read one window of
+        it instead. A window that does not cover the whole file is labelled as partial;
+        windows add up, so edit_file''s read-before-write requirement is met once
+        the windows you have read cover every line of one version of the file. A whole
+        read of a file over 16384 bytes returns its first lines and says which offset
+        continues; a window that would hand back more than 16384 bytes is refused,
+        and the refusal names what to do instead. Returns an error result if the path
+        does not exist, is a directory, cannot be read, or holds bytes that are not
+        valid UTF-8 text and so could not be recorded.","parameters":{"additionalProperties":false,"properties":{"limit":{"description":"Maximum
+        number of lines to return, counting from offset. Defaults to the rest of the
+        file.","maximum":9007199254740991,"minimum":1,"type":"integer"},"offset":{"description":"1-based
+        line number to start reading at. Defaults to the first line.","maximum":9007199254740991,"minimum":1,"type":"integer"},"path":{"description":"Path
+        to the file to read.","type":"string"}},"required":["path"],"type":"object"}}},{"type":"function","function":{"name":"run_skill","description":"Renders
+        a named skill''s scaffold (with the optional args appended) and returns it
+        as this tool''s result, so the skill''s guidance becomes the next thing you
+        read. Use it to pull a skill''s procedure into your own work mid-task. An
+        unknown skill or an include cycle is returned as an error, an expansion over
+        16384 bytes is refused with something narrower to do, and a per-run budget
+        bounds how many skills one run may invoke.","parameters":{"additionalProperties":false,"properties":{"args":{"description":"Optional
+        concrete input for the skill (e.g. a path or a question), appended to the
+        rendered scaffold.","type":"string"},"name":{"description":"Name of the skill
+        to render and run.","type":"string"}},"required":["name"],"type":"object"}}},{"type":"function","function":{"name":"session_usage","description":"Reports
+        THIS RUN''s cumulative model token usage, read from the running agent''s own
+        accounting, the spend of the subagents it spawned included: input, output,
+        cache-creation and cache-read tokens, the total billed on the way in, the
+        grand total, and the prompt cache hit ratio. Scope is the current run, NOT
+        the lifetime of a resumed session: a session continued with --resume starts
+        a fresh ledger, so tokens spent before the resume are not counted here and
+        must not be reported as if they were. Figures are TOKENS, never dollars --
+        this harness refuses to price a model it has no price book entry for, so no
+        cost estimate is available and none should be invented. It reports no turn
+        count, no latency and no memory figures; the run keeps none. Takes no arguments.","parameters":{"properties":{},"required":[],"type":"object"}}},{"type":"function","function":{"name":"subagent","description":"Spawns
+        a subagent in the role you name (researcher or reviewer_code) to carry out
+        `prompt` on its own, with that role''s tools and its own conversation, and
+        returns only its final answer. Use it to fan out a self-contained subtask
+        to the role that fits it: research, implementing or review. A leased implementing
+        or review subagent works in its own checkout, cut from the committed tip,
+        not in yours: name files relative to its working directory, never by your
+        absolute path, and commit a spec before it can read it. A researcher works
+        in a scratch directory of its own and reads project files by absolute path.
+        researcher can use only read_file, list_files, glob, grep, web_fetch, web_search,
+        bash, write_file; reviewer_code can use only read_file, list_files, glob,
+        grep, git_show.","parameters":{"additionalProperties":false,"properties":{"extends":{"description":"A
+        git repository inside the project or one of its related directories. The subagent
+        works in a new worktree of it on a branch of its own; without it, in an empty
+        scratch directory. Under plan scope it is still checked, but the subagent
+        works in the plan''s spike instead.","type":"string"},"iterations":{"description":"How
+        many iterations the subagent may run, or how many more on a resume. The role''s
+        own ceiling bounds it. Not for actors.","exclusiveMinimum":0,"type":"integer"},"name":{"description":"A
+        short bare word the human sees in place of your role label when this child
+        asks to run something. Optional; one-shot spawns only.","maxLength":24,"type":"string"},"prompt":{"description":"The
+        task for the subagent to carry out on its own.","type":"string"},"resume":{"description":"The
+        label a stopped subagent was given. It carries on from where it stopped, so
+        pass no prompt, name or extends.","type":"string"},"role":{"description":"Which
+        of the roles on offer the subagent takes.","enum":["researcher","reviewer_code"],"type":"string"}},"required":["role"],"type":"object"}}},{"type":"function","function":{"name":"test_pattern","description":"Runs
+        an ast-grep pattern against a source snippet and reports how many structural
+        matches it found, with the line and captures of each. The count is always
+        the true one; the per-match rows are capped at 200 and a capped report says
+        so. A valid pattern can still under-match a construct that looks the same
+        but parses to a different node kind (a singleton method def vs a plain one,
+        for example) -- if the count looks lower than the source warrants, use ast_dump
+        on the same snippet to see the actual node kinds and adjust the pattern.","parameters":{"additionalProperties":false,"properties":{"code":{"description":"The
+        source snippet to match against.","type":"string"},"language":{"description":"The
+        language grammar to parse with, e.g. \"ruby\", \"python\", \"rust\", \"typescript\",
+        \"javascript\".","type":"string"},"pattern":{"description":"An ast-grep pattern,
+        e.g. \"def $NAME($$$A)\".","type":"string"}},"required":["pattern","code","language"],"type":"object"}}},{"type":"function","function":{"name":"todo_write","description":"Replaces
+        the ENTIRE todo list with the given items -- this is a full replacement, not
+        a merge, so include every item that should still be tracked. Each item has
+        a `content` string and a `status` of pending, in_progress, or completed. The
+        list is shown back to you on every following turn until the next todo_write
+        call.","parameters":{"additionalProperties":false,"properties":{"todos":{"description":"The
+        complete replacement todo list, in the order it should be shown.","items":{"additionalProperties":false,"properties":{"content":{"description":"What
+        the todo is.","type":"string"},"status":{"description":"One of pending, in_progress,
+        completed.","enum":["pending","in_progress","completed"],"type":"string"}},"required":["content","status"],"type":"object"},"type":"array"}},"required":["todos"],"type":"object"}}},{"type":"function","function":{"name":"web_fetch","description":"Fetches
+        a single http(s) URL and returns its body text. An HTML page comes back as
+        readable text -- headings as #, list items as -, links as text (url), code
+        verbatim, navigation and scripts dropped -- and raw: true returns the markup
+        instead. A result over 16384 bytes is refused with a narrower fetch to try.
+        The response is streamed and capped in size, redirects are bounded, and a
+        non-2xx status or a network error is returned as an error result.","parameters":{"additionalProperties":false,"properties":{"raw":{"description":"Return
+        an HTML page''s markup instead of its readable text. Defaults to false; any
+        other content type is returned as it is.","type":"boolean"},"url":{"description":"Absolute
+        http(s) URL to fetch. A #fragment naming an element''s id narrows an HTML
+        page''s readable text to that section.","type":"string"}},"required":["url"],"type":"object"}}},{"type":"function","function":{"name":"web_search","description":"Searches
+        the web for a query and returns ranked results, each with a title and a URL.
+        Output is capped at the top 20 results; a capped result says so and names
+        the true count rather than truncating silently. Returns an error result if
+        the search backend fails.","parameters":{"additionalProperties":false,"properties":{"query":{"description":"Search
+        query.","type":"string"}},"required":["query"],"type":"object"}}},{"type":"function","function":{"name":"write_file","description":"Writes
+        content to the file at path, creating it if it does not exist and overwriting
+        it if it does. Creating a new file needs no prior read. Overwriting a file
+        that already exists requires every line of it was read with read_file earlier
+        in this conversation (windows that together cover it count) -- writing over
+        a file that was never read is refused, never a silent clobber.","parameters":{"additionalProperties":false,"properties":{"content":{"description":"Full
+        contents to write to the file.","type":"string"},"path":{"description":"Path
+        to the file to write.","type":"string"}},"required":["path","content"],"type":"object"}}}],"temperature":0,"seed":1}'
+    headers:
+      User-Agent:
+      - Faraday v2.15.1
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - llama.cpp
+      Access-Control-Allow-Origin:
+      - ''
+      X-Accel-Buffering:
+      - 'no'
+      Content-Type:
+      - text/event-stream
+      Keep-Alive:
+      - timeout=5, max=100
+      Transfer-Encoding:
+      - chunked
+    body:
+      encoding: UTF-8
+      string: |+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"The"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" user"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" asked"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" me"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" to"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" read"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" NOTES"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":".md"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"."}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" I"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" read"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" it"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"."}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" It"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"'s"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" a"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" short"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" file"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":":"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\n"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\n```"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\n#"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" Cart"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"ogram"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\n"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\nA"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" study"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" bench"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" for"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" agent"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" harness"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"es"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"."}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\n```"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\n"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"\nI"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" should"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" report"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" what"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"'s"}}],"created":1796518921,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" written"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" in"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" it"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"."}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"NOT"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ES"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":".md"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" contains"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n\n```"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"markdown"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n#"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Cart"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ogram"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n\nA"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" study"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" bench"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" for"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" agent"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" harness"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"es"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n```"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n\nThat"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"'s"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" the"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" whole"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" file"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" —"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" a"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" title"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" and"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" a"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" one"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-line"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" description"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" What"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" would"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" you"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" like"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" to"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" do"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" with"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" it"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"?"}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[{"finish_reason":"stop","index":0,"delta":{}}],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk"}
+
+        data: {"choices":[],"created":1796518922,"id":"chatcmpl-3MH6VvaZR7AufcSeIIb2GBz5qzTq5iPC","model":"/models/sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d","system_fingerprint":"b0-unknown","object":"chat.completion.chunk","usage":{"completion_tokens":97,"prompt_tokens":7716,"total_tokens":7813,"prompt_tokens_details":{"cached_tokens":7656}},"timings":{"cache_n":7656,"prompt_n":60,"prompt_ms":210.82,"prompt_per_token_ms":3.5136666666666665,"prompt_per_second":284.6029788445119,"predicted_n":97,"predicted_ms":1113.825,"predicted_per_token_ms":11.602343750000001,"predicted_per_second":86.18948218975153,"draft_n":90,"draft_n_accepted":67}}
+
+        data: [DONE]
+
+  recorded_at: Sun, 06 Dec 2026 01:02:02 GMT
+recorded_with: VCR 6.4.1
