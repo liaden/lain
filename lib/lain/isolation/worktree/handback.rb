@@ -378,12 +378,24 @@ module Lain
 
           def landing(sha)
             base = @parent.run("merge-base", @onto, sha)
+            found, complete = below_root(sha)
             Sandbox::Packages::Changes.landing(base: texts(Shell::Out.ok?(base) ? base.stdout.strip : nil),
-                                               work: texts(sha))
+                                               work: texts(sha, found), complete:)
           end
 
-          def texts(rev)
-            Sandbox::Packages::Lockfile::ECOSYSTEMS.keys.to_h { |file| [file, rev && blob(rev, file)] }
+          def texts(rev, found = rev ? below_root(rev).first : [])
+            files = Sandbox::Packages::Lockfile::ECOSYSTEMS.keys | found
+            files.to_h { |file| [file, rev && blob(rev, file)] }
+          end
+
+          # @return [Array(Array<String>, Boolean)] the lockfiles below the root the packages part reads, and whether
+          #   they are all there are; a block on one past that is held for want of its text
+          def below_root(rev)
+            listed = @parent.run("ls-tree", "-r", "--name-only", "-z", rev)
+            return [[], false] unless Shell::Out.ok?(listed)
+
+            found = Sandbox::Packages::Changes.lockfiles_in(listed.stdout.split("\0"))
+            [found.first(Sandbox::Packages::Changes::MAX_LOCKFILES), found.size <= Sandbox::Packages::Changes::MAX_LOCKFILES]
           end
 
           def blob(rev, file)

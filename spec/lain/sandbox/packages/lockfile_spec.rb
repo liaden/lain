@@ -224,4 +224,19 @@ RSpec.describe Lain::Sandbox::Packages::Lockfile do
                       "sha512-a")).not_to eq(npm.call("https://npm.corp.example/x.tgz", "sha512-b"))
     end
   end
+
+  describe ".ecosystem_of" do
+    it "names the ecosystem a path's file belongs to, at the root or below it" do
+      expect(%w[Gemfile.lock web/package-lock.json a/b/Cargo.lock].map { described_class.ecosystem_of(_1) })
+        .to eq(%i[bundler npm cargo])
+    end
+
+    it "names none for a file that is no lockfile" do
+      expect(described_class.ecosystem_of("web/yarn.lock")).to be_nil
+    end
+  end
+
+  it "reads a lockfile below the root as it reads the root's, by the name it ends in" do
+    expect(described_class.parse("sub/Gemfile.lock", gemfile).keys).to include("rack", "racc")
+  end
 end

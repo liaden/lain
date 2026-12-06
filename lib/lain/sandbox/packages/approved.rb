@@ -61,7 +61,7 @@ module Lain
             @started = true
             stored = read
             trusting = first_start? && stored != :bad
-            @approved = Lockfile::ECOSYSTEMS.keys.to_h { |file| [file, first(stored, file, head, trusting)] }
+            @approved = (Lockfile::ECOSYSTEMS.keys | head.keys).to_h { |file| [file, first(stored, file, head, trusting)] }
             @refused = stored == :bad ? {} : stored.fetch(:refused)
             save
           end
@@ -105,8 +105,7 @@ module Lain
         # @param change [Changes::Change]
         # @return [Boolean] whether a human refused this pin
         def refused?(change)
-          file = Lockfile::ECOSYSTEMS.key(change.ecosystem)
-          @lock.synchronize { change.pin && file && refused_pin?(file, change.raw, change.pin) }
+          @lock.synchronize { change.pin && refused_pin?(change.file, change.raw, change.pin) }
         end
 
         private
@@ -119,11 +118,10 @@ module Lain
         def refused_pin?(file, name, pin) = @refused.fetch(file, {}).fetch(name, []).include?(pin)
 
         def remember(change, into)
-          file = Lockfile::ECOSYSTEMS.key(change.ecosystem)
-          return unless change.pin && file
+          return unless change.pin
 
           @lock.synchronize do
-            held = (into[file] ||= {})
+            held = (into[change.file] ||= {})
             held[change.raw] = [*held[change.raw], change.pin].uniq
             save
           end
@@ -156,8 +154,14 @@ module Lain
 
         def empty = { approved: {}, refused: {} }
 
+        # A key is a lockfile's path from the root, so a forged one cannot name a file out of it.
+        def inside?(file)
+          parts = file.to_s.split("/", -1)
+          Lockfile.ecosystem_of(file.to_s) && !file.start_with?("/") && !parts.intersect?(["", ".", ".."])
+        end
+
         def revive(sets)
-          sets.slice(*Lockfile::ECOSYSTEMS.keys).transform_values do |rows|
+          sets.select { |file, _| inside?(file) }.transform_values do |rows|
             rows.each_with_object({}) do |(name, version, flaw, source), found|
               (found[String(name)] ||= []) << Lockfile::Pin.new(version: String(version), flaw: flaw&.to_sym,
                                                                 source: source&.to_s)

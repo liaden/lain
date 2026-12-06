@@ -16,7 +16,7 @@ module Lain
         SHOWN = 3
         private_constant :SUMMARIES, :SHOWN
 
-        Entry = Data.define(:state, :file, :name, :kind, :version, :raw, :pin_version)
+        Entry = Data.define(:state, :file, :name, :kind, :version, :raw, :pin_version, :outside)
         private_constant :Entry
 
         def initialize = @entries = {}
@@ -35,9 +35,9 @@ module Lain
         # @param kind [Symbol] `:waiting`, `:refused` or `:other`, which words a summary
         # @return [void]
         def set(key, change, state, kind: :other)
-          @entries[key] = Entry.new(state:, file: Lockfile::ECOSYSTEMS.key(change.ecosystem), name: change.name, kind:,
+          @entries[key] = Entry.new(state:, file: change.file, name: change.name, kind:,
                                     version: change.version, raw: change.raw || change.name,
-                                    pin_version: change.pin&.version)
+                                    pin_version: change.pin&.version, outside: change.outside)
         end
 
         # @param key [String]
@@ -55,7 +55,8 @@ module Lain
         def blocking
           @entries.values.reject { _1.state == :approved }.map do |entry|
             Block.new(file: entry.file, name: entry.name, version: entry.version, raw: entry.raw,
-                      pin_version: entry.pin_version, state: entry.state == :judging ? :judging : entry.kind)
+                      pin_version: entry.pin_version, outside: entry.outside,
+                      state: entry.state == :judging ? :judging : entry.kind)
           end
         end
 

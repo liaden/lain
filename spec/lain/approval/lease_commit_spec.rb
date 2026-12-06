@@ -711,6 +711,60 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
       expect(decision).to have_attributes(verdict: :deny, reason: a_string_including("rexml 2.0.0"))
     end
 
+    describe "when the lockfile is below the root" do
+      let(:waiting) { super().with(file: "web/Gemfile.lock") }
+
+      def nested_lock(lease)
+        FileUtils.mkdir_p(File.join(lease, "web"))
+        File.write(File.join(lease, "web", "Gemfile.lock"), "GEM\n  specs:\n    rexml (2.0.0)\n")
+      end
+
+      it "denies a commit that adds it, naming its path" do
+        nested_lock(lease)
+
+        decision = decided(lease, "git add web/Gemfile.lock && git commit -m deps", blocking: pending(waiting))
+
+        expect(decision).to have_attributes(verdict: :deny,
+                                            reason: a_string_including("rexml 2.0.0 in web/Gemfile.lock"))
+      end
+
+      it "denies a commit of a staged one, and does not mistake the root's for it" do
+        nested_lock(lease)
+        SeedRepo.git(lease, "add", "web/Gemfile.lock")
+        File.write(File.join(lease, "chore.txt"), "done\n")
+
+        staged = decided(lease, "git commit -m deps", blocking: pending(waiting))
+        other = decided(lease, "git add chore.txt && git commit -m chore",
+                        blocking: pending(waiting.with(file: "Gemfile.lock")))
+
+        expect([staged.verdict, other.verdict]).to eq(%i[deny allow])
+      end
+
+      it "denies a commit of any lockfile outside the ones the packages part read, once it read only some" do
+        FileUtils.mkdir_p(File.join(lease, "zzz"))
+        File.write(File.join(lease, "zzz", "package-lock.json"), "{}")
+        File.write(File.join(lease, "chore.txt"), "done\n")
+        overflow = waiting.with(file: "web/Gemfile.lock", outside: %w[Gemfile.lock web/Gemfile.lock])
+
+        later = decided(lease, "git add zzz/package-lock.json && git commit -m deps", blocking: pending(overflow))
+        read = decided(lease, "git add chore.txt && git commit -m chore", blocking: pending(overflow))
+
+        expect([later.verdict, read.verdict]).to eq(%i[deny allow])
+      end
+
+      it "denies when git cannot say what is staged" do
+        nested_lock(lease)
+        File.write(File.join(lease, "chore.txt"), "done\n")
+        allow(Open3).to receive(:capture2).and_wrap_original do |original, *args, **options|
+          args.include?("diff") ? raise(Errno::ENOENT, "git") : original.call(*args, **options)
+        end
+
+        decision = decided(lease, "git add chore.txt && git commit -m chore", blocking: pending(waiting))
+
+        expect(decision.verdict).to eq(:deny)
+      end
+    end
+
     it "approves a commit that carries no lockfile, and one when nothing blocks" do
       lock_in(lease)
       File.write(File.join(lease, "chore.txt"), "done\n")

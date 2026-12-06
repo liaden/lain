@@ -38,14 +38,18 @@ module Lain
         NPM_TARBALL = %r{\Ahttps://registry\.npmjs\.org/(?<name>(?:@[^/]+/)?[^/@][^/]*)/-/[^/]+\z}
         private_constant :MAX_NESTING, :GEM_SPEC, :GEM_PLACE, :GEM_PLACE_KEY, :RUBYGEMS, :CRATE_SOURCE, :NPM_TARBALL
 
-        # @param file [String] a key of {ECOSYSTEMS}
+        # @param path [String] a lockfile's path, at the root or below it
+        # @return [Symbol, nil] the ecosystem its file name belongs to; none for a file that is no lockfile
+        def self.ecosystem_of(path) = ECOSYSTEMS[File.basename(path)]
+
+        # @param file [String] a path whose file name is a key of {ECOSYSTEMS}
         # @param text [String, nil]
         # @return [Hash{String => Array<Pin>}] package name => every version the lockfile pins; empty for no text
         # @raise [Unreadable] for text that is no lockfile of its kind
         def self.parse(file, text)
           return {} if text.nil?
 
-          case file
+          case File.basename(file)
           when "Gemfile.lock" then gems(text)
           when "Cargo.lock" then crates(text)
           else npm(text)

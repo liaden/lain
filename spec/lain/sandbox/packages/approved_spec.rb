@@ -16,7 +16,8 @@ RSpec.describe Lain::Sandbox::Packages::Approved do
 
   def change_for(name, version = "1.0")
     pin = lockfile::Pin.new(version:, flaw: nil, source: "GEM https://rubygems.org")
-    change_class.new(ecosystem: :bundler, name:, version:, previous: nil, source: pin.source, raw: name, pin:)
+    change_class.new(ecosystem: :bundler, file: "Gemfile.lock", name:, version:, previous: nil, source: pin.source,
+                     raw: name, pin:)
   end
 
   def names(approved, file = "Gemfile.lock") = approved.pins(file).keys
@@ -162,8 +163,8 @@ RSpec.describe Lain::Sandbox::Packages::Approved do
   it "ignores an approval of a change with no pin, such as an unreadable lockfile" do
     approved = described_class.new(path:)
     approved.start(head("rack (3.0.8)"))
-    approved.approve(change_class.new(ecosystem: :bundler, name: "Gemfile.lock", version: "unreadable",
-                                      previous: nil, flaw: :unread))
+    approved.approve(change_class.new(ecosystem: :bundler, file: "Gemfile.lock", name: "Gemfile.lock",
+                                      version: "unreadable", previous: nil, flaw: :unread))
 
     expect(names(approved)).to eq(%w[rack])
   end
@@ -325,6 +326,64 @@ RSpec.describe Lain::Sandbox::Packages::Approved do
       approved.start(head("rack (3.0.8)"))
 
       expect(approved.locked?).to be(false)
+    end
+  end
+
+  describe "a lockfile below the root" do
+    let(:row_keys) { %w[../Gemfile.lock /etc/Gemfile.lock a/../../Gemfile.lock web/yarn.lock web/Gemfile.lock] }
+
+    def nested_change(name, file)
+      change_for(name).with(file:)
+    end
+
+    it "is keyed by its path, so approving a package there approves nothing at the root" do
+      approved = described_class.new(path:)
+      approved.start(head("rack (3.0.8)"))
+      approved.approve(nested_change("rexml", "web/Gemfile.lock"))
+
+      expect([names(approved, "web/Gemfile.lock"), names(approved)]).to eq([%w[rexml], %w[rack]])
+    end
+
+    it "holds a refusal for that path alone" do
+      approved = described_class.new(path:)
+      approved.start({})
+      approved.refuse(nested_change("rexml", "web/Gemfile.lock"))
+
+      expect([approved.refused?(nested_change("rexml", "web/Gemfile.lock")), approved.refused?(change_for("rexml"))])
+        .to eq([true, false])
+    end
+
+    it "holds what HEAD has there when it starts, and keeps an approval across a restart" do
+      nested = { "web/Gemfile.lock" => lockfile.parse("Gemfile.lock", lock("rack (3.0.8)")) }
+      first = described_class.new(path:)
+      first.start(nested)
+      first.approve(nested_change("rexml", "web/Gemfile.lock"))
+      again = described_class.new(path:)
+      again.start({})
+
+      expect(names(again, "web/Gemfile.lock")).to contain_exactly("rack", "rexml")
+    end
+
+    it "loads a store that holds root keys only, as an older lain wrote it" do
+      FileUtils.mkdir_p(File.dirname(path))
+      row = [["rack", "3.0.8", nil, "GEM https://rubygems.org"]]
+      File.write(path, JSON.generate(approved: { "Gemfile.lock" => row }, refused: { "Cargo.lock" => [] }))
+      again = described_class.new(path:)
+      again.start({})
+
+      expect(names(again)).to eq(%w[rack])
+    end
+
+    it "drops a stored key that names a file out of the root or no lockfile" do
+      row = [["rack", "3.0.8", nil, "GEM https://rubygems.org"]]
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, JSON.generate(approved: { "../Gemfile.lock" => row, "/etc/Gemfile.lock" => row,
+                                                 "a/../../Gemfile.lock" => row, "web/yarn.lock" => row,
+                                                 "web/Gemfile.lock" => row }, refused: {}))
+      described_class.new(path:).start({})
+
+      kept = JSON.parse(File.read(path)).fetch("approved").keys & row_keys
+      expect(kept).to eq(%w[web/Gemfile.lock])
     end
   end
 end

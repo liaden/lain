@@ -16,7 +16,9 @@ module Lain
     class Packages
       include Part
 
-      Block = Data.define(:file, :name, :version, :state, :raw, :pin_version)
+      Block = Data.define(:file, :name, :version, :state, :raw, :pin_version, :outside) do
+        def initialize(outside: nil, **rest) = super
+      end
 
       # One package that stands between a lockfile change and a commit or a landing, in words a refusal can carry.
       #
@@ -27,6 +29,9 @@ module Lain
       # @!attribute [r] pin_version
       #   @return [String, nil] the version the lockfile pins; none for an unreadable lockfile, which stands for the
       #     whole file
+      # @!attribute [r] outside
+      #   @return [Array<String>, nil] set for the block that stands for the lockfiles past the bound: every lockfile
+      #     that was read, so it stands for any other
       class Block
         UNBLOCKS = "it unblocks when the human approves it or it is removed from %<file>s"
         WORDS = {
@@ -35,6 +40,10 @@ module Lain
           refused: ["was refused by the human", "it unblocks when it is removed from %<file>s"],
           other: ["is not approved", UNBLOCKS]
         }.freeze
+
+        # @param path [String] a lockfile's path relative to the root
+        # @return [Boolean] whether a commit that carries this path is what the block stands between
+        def carries?(path) = path == file || (!outside.nil? && Lockfile.ecosystem_of(path) && !outside.include?(path))
 
         # @return [String] the package, its version, its state and what unblocks it
         def to_s
@@ -226,7 +235,7 @@ module Lain
       end
 
       def park(items, call)
-        items.group_by { file_of(_1.first) }.each do |file, group|
+        items.group_by { _1.first.file }.each do |file, group|
           group.size > Standing::FLOOD ? hold_group(file, group, call) : group.each { hold(*_1, call) }
         end
       end
@@ -334,15 +343,13 @@ module Lain
       def subject_of(changes)
         return subject(changes.first) if changes.one?
 
-        group_subject(file_of(changes.first), changes)
+        group_subject(changes.first.file, changes)
       end
-
-      def file_of(change) = Lockfile::ECOSYSTEMS.key(change.ecosystem)
 
       def say(changes, group_kind, single)
         return tell(format(single, thing: thing(changes.first))) if changes.one?
 
-        tell(format(GROUPS.fetch(group_kind), count: changes.size, file: file_of(changes.first)))
+        tell(format(GROUPS.fetch(group_kind), count: changes.size, file: changes.first.file))
       end
 
       def settle(change, state, kind: :other)
@@ -359,7 +366,9 @@ module Lain
 
       # Two pins are one question only when name, version and source all agree, and the source, which can hold anything
       # a lockfile does, is shown to no one but as a digest.
-      def subject(change) = "package:#{change.ecosystem}:#{change.name}@#{change.version}##{place(change)}"
+      def subject(change)
+        "package:#{change.ecosystem}:#{change.name}@#{change.version}##{place(change)}#{within(change)}"
+      end
 
       # Every package is named, with its version and why it is held, since the human answers for all of them at once.
       def group_subject(file, changes)
@@ -386,7 +395,10 @@ module Lain
 
       def place(change) = Canonical.digest(change.source.to_s)[-16..]
 
-      def label(change) = "#{change.ecosystem} #{change.name} #{change.version}"
+      def label(change) = "#{change.ecosystem} #{change.name} #{change.version}#{within(change)}"
+
+      # A lockfile below the root is a question of its own, so the same package pinned in two is asked about twice.
+      def within(change) = (" in #{change.file}" if change.file.include?("/"))
 
       def thing(change)
         return "the unreadable lockfile #{change.name}" if change.flaw == :unread

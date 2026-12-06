@@ -9,7 +9,14 @@ module Lain
       # never read as a baseline again. A lockfile now that is a link, too large or not parseable cannot be compared,
       # so it is one `:unread` change that parks, never a fall back to HEAD: reading it as absent would let everything
       # new in it through. One absent at start and now is no change.
+      #
+      # The lockfiles are the root's three and every one git lists below the root, bar those of a dependency tree, so
+      # a monorepo's `cd web && npm install` is judged as the root's install is. Each is held by its path relative to
+      # the root. Past {MAX_LOCKFILES} below the root the rest are not read, and that is one `:unread` change that
+      # parks: a count that grows past the bound is never a way to be let through.
       class Changes
+        # @!attribute [r] file
+        #   @return [String] the lockfile's path relative to the project root
         # @!attribute [r] flaw
         #   @return [Symbol, nil] why the change cannot be looked up: `:private`, `:mismatch` or `:malformed`
         # @!attribute [r] source
@@ -19,8 +26,11 @@ module Lain
         #   @return [String, nil] the name as the lockfile gives it, where `name` may be a placeholder
         # @!attribute [r] pin
         #   @return [Lockfile::Pin, nil] what {Approved} holds if this is approved; none for an unreadable lockfile
-        Change = Data.define(:ecosystem, :name, :version, :previous, :flaw, :source, :raw, :pin) do
-          def initialize(flaw: nil, source: nil, raw: nil, pin: nil, **rest) = super
+        # @!attribute [r] outside
+        #   @return [Array<String>, nil] for the change that stands for the lockfiles past the bound, every one that was
+        #     read: any other lockfile is what it stands for
+        Change = Data.define(:ecosystem, :file, :name, :version, :previous, :flaw, :source, :raw, :pin, :outside) do
+          def initialize(flaw: nil, source: nil, raw: nil, pin: nil, outside: nil, **rest) = super
         end
 
         # Raised when git could not say whether there is a HEAD, so that nothing is settled on a guess.
@@ -29,8 +39,16 @@ module Lain
         LARGEST = 4 * 1024 * 1024
         TIMEOUT = 10
         MAX_MEMBERS = 500
+        MAX_LOCKFILES = 200
+        SKIPPED = %w[node_modules target .git].freeze
+        BUNDLE_DIR = %w[vendor bundle].freeze
+        PLAIN_MODES = %w[100644 100755].freeze
         GLOB = /[*?\[{]/
-        private_constant :GLOB
+        OUTSIDE = ["", ".", ".."].freeze
+        GLOBS = Lockfile::ECOSYSTEMS.keys.map { ":(glob)**/#{_1}" }.freeze
+        TREES = %w[node_modules target vendor/bundle].map { ":(exclude,glob)**/#{_1}/**" }.freeze
+        Lockfiles = Data.define(:paths, :past)
+        private_constant :GLOB, :OUTSIDE, :GLOBS, :TREES, :Lockfiles, :PLAIN_MODES, :BUNDLE_DIR, :SKIPPED
 
         # What one reading of the lockfiles found.
         #
@@ -43,10 +61,23 @@ module Lain
         #     base does not
         # @!attribute [r] unread
         #   @return [Array<String>] each lockfile the work holds that cannot be read, and that differs from its base
-        Landing = Data.define(:pins, :unread) do
+        # @!attribute [r] read
+        #   @return [Array<String>] each lockfile whose text was given
+        # @!attribute [r] changed
+        #   @return [Array<String>] each lockfile whose text the work changed from its base
+        # @!attribute [r] complete
+        #   @return [Boolean] whether every lockfile the work holds was read; when not, a block on one that was not
+        #     cannot be said to be absent from it
+        Landing = Data.define(:pins, :unread, :read, :changed, :complete) do
+          def initialize(changed: [], complete: true, **rest) = super
+
           # @param block [Packages::Block]
           # @return [Boolean] whether the landing carries what the block stands for
           def holds?(block)
+            return true unless complete || read.include?(block.file)
+
+            return changed.any? { block.carries?(_1) } || unread.include?(block.file) if block.outside
+
             block.pin_version ? pins.include?([block.file, block.raw, block.pin_version]) : unread.include?(block.file)
           end
         end
@@ -63,13 +94,28 @@ module Lain
         # What a landing carries over the commit it lands on, as that commit holds it and not as the chat's HEAD did
         # when the part started, since a chat's own commits move HEAD.
         #
-        # @param base [Hash{String => String, nil}] each lockfile's text at the landing's base
-        # @param work [Hash{String => String, nil}] each lockfile's text at the commit landed
+        # @param base [Hash{String => String, nil}] each lockfile's text at the landing's base, by path
+        # @param work [Hash{String => String, nil}] each lockfile's text at the commit landed, by path
+        # @param complete [Boolean] whether the texts hold every lockfile the work has
         # @return [Landing]
-        def self.landing(base:, work:)
-          found = Lockfile::ECOSYSTEMS.each_key.map { |file| carried(file, base[file], work[file]) }
-          Landing.new(pins: found.flat_map(&:first), unread: found.flat_map(&:last))
+        def self.landing(base:, work:, complete: true)
+          files = Lockfile::ECOSYSTEMS.keys | base.keys | work.keys
+          found = files.map { |file| carried(file, base[file], work[file]) }
+          Landing.new(pins: found.flat_map(&:first), unread: found.flat_map(&:last), read: files, complete:,
+                      changed: files.reject { base[_1] == work[_1] })
         end
+
+        # @param paths [Array<String>] tracked paths relative to a root, as git lists them
+        # @return [Array<String>] those that are lockfiles below the root, sorted, bar any that names a place outside
+        #   it; what is tracked is the project's own wherever it is
+        def self.lockfiles_in(paths) = paths.select { nested?(_1) }.sort
+
+        # Every lockfile under the root that is the project's own, in a fixed order, the root's three first.
+        #
+        # @param root [String]
+        # @param checkout [#run]
+        # @return [Array<String>] relative paths: the root's names, then at most {MAX_LOCKFILES} below the root
+        def self.paths(root, checkout: Isolation::WalkedCheckout.of(root)) = lockfiles(root, checkout).paths
 
         # Reads no git: HEAD is the part's start, and {Approved} holds it.
         #
@@ -77,8 +123,9 @@ module Lain
         # @param approved [Approved]
         # @return [Reading]
         def self.read(root, approved:)
-          parts = Lockfile::ECOSYSTEMS.map { |file, ecosystem| compared(root, file, ecosystem, approved.pins(file)) }
-          Reading.new(parts.flatten(1))
+          found = lockfiles(root, Isolation::WalkedCheckout.of(root))
+          parts = found.paths.map { |file| compared(root, file, Lockfile.ecosystem_of(file), approved.pins(file)) }
+          Reading.new([*parts.flatten(1), *overflow(found)])
         end
 
         # @param root [String]
@@ -87,16 +134,116 @@ module Lain
         #   repository, or no commit yet), trusted on first use as HEAD's are; nothing for a copy that cannot be read
         # @raise [Failed] when git failed or timed out
         def self.head(root, checkout: Isolation::WalkedCheckout.of(root))
-          held = head?(checkout) ? LockfileHosts.lockfiles(checkout) : on_disk(root)
-          Lockfile::ECOSYSTEMS.keys.to_h { |file| [file, readable(file, held[file])] }
+          held = head?(checkout) ? at_head(checkout) : on_disk(root)
+          (Lockfile::ECOSYSTEMS.keys | held.keys).to_h { |file| [file, readable(file, held[file])] }
         end
 
         def self.on_disk(root)
-          Lockfile::ECOSYSTEMS.keys.to_h do |file|
+          lockfiles(root, Isolation::WalkedCheckout.of(root)).paths.to_h do |file|
             [file, current(root, file)]
           rescue Lockfile::Unreadable
             [file, nil]
           end
+        end
+
+        # The lockfiles HEAD holds as plain files, whose blobs come from the one listing, so HEAD is resolved once; a
+        # link's blob is its target's name and a gitlink is no blob, so neither is read. The tree is listed whole since
+        # `ls-tree` takes no glob.
+        def self.at_head(checkout)
+          listed = checkout.run("ls-tree", "-r", "-l", "-z", "HEAD", timeout: TIMEOUT)
+          files = Shell::Out.ok?(listed) ? plain(listed.stdout) : []
+          return {} if files.empty?
+
+          batch = checkout.run("cat-file", "--batch", input: "#{files.map { _1[1] }.join("\n")}\n", timeout: TIMEOUT)
+          Shell::Out.ok?(batch) ? contents(batch.stdout.b, files) : {}
+        rescue Shell::Out::Timeout, SystemCallError
+          {}
+        end
+
+        # @return [Array<Array(String, String, Integer)>] path, object id and size of each plain lockfile
+        def self.plain(listing)
+          entries = listing.split("\0").filter_map do |entry|
+            info, path = entry.split("\t", 2)
+            mode, _type, sha, size = info.split
+            [path, sha, size.to_i] if PLAIN_MODES.include?(mode) && size.to_i <= LARGEST
+          end
+          roots, rest = entries.partition { |path, *| Lockfile::ECOSYSTEMS.key?(path) }
+          roots + rest.select { |path, *| nested?(path) }.sort.first(MAX_LOCKFILES)
+        end
+
+        # A header that is not the blob listed ends the reading there, since what follows is no longer placed.
+        def self.contents(output, files)
+          position = 0
+          files.each_with_object({}) do |(path, _sha, size), texts|
+            header_end = position && output.index("\n", position)
+            listed = header_end && output.byteslice(position...header_end).split.values_at(1, 2) == ["blob", size.to_s]
+            texts[path] = output.byteslice(header_end + 1, size).force_encoding(Encoding::UTF_8).scrub if listed
+            position = listed ? header_end + size + 2 : nil
+          end
+        end
+
+        # What is tracked, and what is untracked whether or not git ignores it, since a forced add commits an ignored
+        # file; a dependency directory's untracked lockfiles are not the project's, so git is asked to leave them out
+        # of the second list, and a tracked one there is still read. Asked by lockfile name, so an ignored
+        # `node_modules` is never read here. A tree git cannot list is walked on disk instead, so a broken
+        # index hides nothing.
+        def self.lockfiles(root, checkout)
+          nested = lockfiles_in(listing(root, checkout))
+          Lockfiles.new(paths: [*Lockfile::ECOSYSTEMS.keys, *nested.first(MAX_LOCKFILES)],
+                        past: nested.drop(MAX_LOCKFILES))
+        end
+
+        # @return [Array<String>] each path git lists
+        def self.listing(root, checkout)
+          tracked = checkout.run("ls-files", "-z", "--cached", "--", *GLOBS, timeout: TIMEOUT)
+          made = checkout.run("ls-files", "-z", "--others", "--", *GLOBS, *TREES, timeout: TIMEOUT)
+          return walked(root) unless Shell::Out.ok?(tracked) && Shell::Out.ok?(made)
+
+          [tracked, made].flat_map { _1.stdout.split("\0") }
+        rescue Shell::Out::Timeout, SystemCallError
+          walked(root)
+        end
+
+        # Stops once it has one more than the bound, which is all that is needed to know it was passed.
+        def self.walked(root)
+          Enumerator.new { |out| descend(root, "", out) }.lazy.select { nested?(_1) }.first(MAX_LOCKFILES + 1)
+        end
+
+        def self.descend(root, dir, out)
+          Dir.children(File.join(root, dir)).sort.each do |name|
+            path = dir.empty? ? name : "#{dir}/#{name}"
+            if File.directory?(File.join(root, path)) && !File.symlink?(File.join(root, path))
+              descend(root, path, out) unless dependency_tree?(path)
+            else
+              out << path
+            end
+          end
+        rescue SystemCallError
+          nil
+        end
+
+        def self.nested?(path)
+          parts = path.split("/", -1)
+          parts.size > 1 && Lockfile.ecosystem_of(path) && !parts.intersect?(OUTSIDE)
+        end
+
+        # The directories that hold other projects' lockfiles.
+        def self.dependency_tree?(path)
+          parts = path.split("/", -1)
+          parts.intersect?(SKIPPED) || parts.each_cons(2).any?(BUNDLE_DIR)
+        end
+
+        # What is not read is one change that parks, at the first lockfile past the bound, and stands for every
+        # lockfile that was not read, so a commit that carries any of them is held.
+        def self.overflow(found)
+          return [] if found.past.empty?
+
+          first = found.past.first
+          count = found.paths.size - Lockfile::ECOSYSTEMS.size + found.past.size
+          Change.new(ecosystem: Lockfile.ecosystem_of(first), file: first, version: "unreadable", previous: nil,
+                     flaw: :unread, outside: found.paths,
+                     name: "#{first} (#{count} lockfiles found, past the bound of #{MAX_LOCKFILES})",
+                     source: "#{first} #{count} #{digest(found.past.join("\n"))}").then { [_1] }
         end
 
         # Only a clean "no" is no HEAD: a repository with no commit, or a root that is no repository.
@@ -124,7 +271,7 @@ module Lain
         # @return [Array<Change>]
         def self.compared(root, file, ecosystem, before)
           now = parsed(file, current(root, file))
-          added(ecosystem, before, now, root)
+          added(ecosystem, file, before, now, root)
         rescue Lockfile::Unreadable => e
           [unread(ecosystem, file, e.digest)]
         end
@@ -137,7 +284,7 @@ module Lain
 
         # The bytes it holds are part of what it is, so a yes for one unreadable content covers no other.
         def self.unread(ecosystem, file, digest)
-          Change.new(ecosystem:, name: file, version: "unreadable", previous: nil, flaw: :unread,
+          Change.new(ecosystem:, file:, name: file, version: "unreadable", previous: nil, flaw: :unread,
                      source: "#{file} #{digest}")
         end
 
@@ -156,7 +303,7 @@ module Lain
         # @param root [String]
         # @return [Array<Array, nil>] each lockfile's times, inode and size, nil for one that is absent
         def self.stamp(root)
-          Lockfile::ECOSYSTEMS.keys.map do |file|
+          paths(root).map do |file|
             path = File.join(root, file)
             [stat_of(File.lstat(path)), (stat_of(File.stat(path)) if File.symlink?(path))]
           rescue SystemCallError
@@ -171,22 +318,22 @@ module Lain
 
         # A pin is fresh unless HEAD pins the same version from the same source: a move between sources at one
         # version is a change, and is judged by where it now comes from.
-        def self.added(ecosystem, before, now, root)
+        def self.added(ecosystem, file, before, now, root)
           own = nil
           now.flat_map do |name, pins|
             known = before.fetch(name, [])
             fresh = pins.reject do |pin|
               known.any? { _1.to_h == pin.to_h } || (pin.flaw == :local && (own ||= own_crates(root)).include?(name))
             end
-            fresh.map { |pin| change(ecosystem, name, pin, known) }
+            fresh.map { |pin| change(ecosystem, file, name, pin, known) }
           end
         end
 
         # What reaches a prompt, a park, a note or a journal line is a name or version a registry could hold, or a
         # placeholder that keeps two unreadable ones apart; the reason a package was flagged is kept either way.
-        def self.change(ecosystem, name, pin, known)
+        def self.change(ecosystem, file, name, pin, known)
           readable = Names.name?(ecosystem, name) && Names.version?(pin.version)
-          Change.new(ecosystem:, name: shown(Names.name?(ecosystem, name), "name", name),
+          Change.new(ecosystem:, file:, name: shown(Names.name?(ecosystem, name), "name", name),
                      version: shown(Names.version?(pin.version), "version", pin.version), previous: previous(known),
                      source: pin.source, raw: name, pin:,
                      flaw: (pin.flaw == :local ? :private : pin.flaw) || (:malformed unless readable))
@@ -269,7 +416,8 @@ module Lain
         end
         private_class_method :carried, :head?, :on_disk, :parsed, :compared, :unread, :digest, :stat_of, :held,
                              :readable, :added, :change, :shown, :own_crates, :listed, :directories, :manifest,
-                             :package_name, :previous, :current
+                             :package_name, :previous, :current, :at_head, :plain, :contents, :lockfiles, :listing,
+                             :walked, :nested?, :overflow
       end
     end
   end

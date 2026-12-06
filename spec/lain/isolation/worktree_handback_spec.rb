@@ -86,6 +86,7 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
 
   def commit_in(dir, contents, message, file: "README")
     tracked = File.exist?(File.join(dir, file))
+    FileUtils.mkdir_p(File.dirname(File.join(dir, file)))
     File.write(File.join(dir, file), contents)
     run_git(dir, "add", file) unless tracked
     run_git(dir, "commit", "-q", *("-a" if tracked), "-m", message)
@@ -1561,6 +1562,61 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
       expect([head_commit(@repo_root), asked.uniq]).to eq([before, [lease.origin.path]])
     ensure
       lease&.release
+    end
+
+    describe "when the lockfile is below the root" do
+      let(:block) { super().with(file: "web/Gemfile.lock") }
+
+      it "is declined for a pin the landing carries in it, naming its path" do
+        lease = backend.acquire("worker-1")
+        commit_in(lease.worker_env.cwd, lock, "lock", file: "web/Gemfile.lock")
+
+        outcome = guarded.call(lease, worker_id: "worker-1")
+
+        expect(outcome).to have_attributes(kind: :declined, parent_state: :untouched)
+        expect(outcome.detail).to include("rexml 2.0.0 in web/Gemfile.lock is waiting for the human")
+      ensure
+        lease&.release
+      end
+
+      it "is declined when it carries more lockfiles than are read, since it cannot be said to lack the pin" do
+        stub_const("Lain::Sandbox::Packages::Changes::MAX_LOCKFILES", 1)
+        lease = backend.acquire("worker-1")
+        commit_in(lease.worker_env.cwd, "GEM\n", "first", file: "a/Gemfile.lock")
+        commit_in(lease.worker_env.cwd, lock, "lock", file: "web/Gemfile.lock")
+
+        expect(guarded.call(lease, worker_id: "worker-1").kind).to eq(:declined)
+      ensure
+        lease&.release
+      end
+
+      it "reads no more lockfiles than the bound, and says the reading is not complete" do
+        stub_const("Lain::Sandbox::Packages::Changes::MAX_LOCKFILES", 2)
+        seen = []
+        held = block
+        reader = Object.new
+        reader.define_singleton_method(:blocking) { |_root, landing: nil| (seen << landing) && [held] }
+        lease = backend.acquire("worker-1")
+        %w[a b c].each { commit_in(lease.worker_env.cwd, "GEM\n", "lock", file: "#{_1}/Gemfile.lock") }
+        described_class.new(repo_root: @repo_root, base: no_target, journal:, blocking: -> { reader })
+                       .call(lease, worker_id: "worker-1")
+
+        landing = seen.compact.sole
+        expect([landing.read - Lain::Sandbox::Packages::Lockfile::ECOSYSTEMS.keys, landing.complete])
+          .to eq([%w[a/Gemfile.lock b/Gemfile.lock], false])
+      ensure
+        lease&.release
+      end
+
+      it "merges when the parent's own branch already holds the pin there" do
+        commit_in(@repo_root, lock, "lock", file: "web/Gemfile.lock")
+        lease = backend.acquire("worker-1")
+        commit_in(lease.worker_env.cwd, "worker\n", "worker work")
+
+        expect(guarded.call(lease, worker_id: "worker-1").kind).to eq(:merged)
+      ensure
+        lease&.release
+      end
     end
 
     it "merges when the parent's own branch already holds the pin" do

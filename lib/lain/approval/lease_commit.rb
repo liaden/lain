@@ -127,30 +127,32 @@ module Lain
       def blocked_by(term, cwd)
         clone, landing = own_lease(cwd)
         held = @blocking.blocking(clone)
-        held = held.select { carries?(term, clone, landing, cwd, _1.file) } unless held.empty?
+        touched = changing(term, clone, cwd, held.map(&:file)) unless held.empty?
+        held = held.select { carries?(term, clone, landing, touched, _1) } unless held.empty?
         format(BLOCKED, files: held.map(&:file).uniq.join(", "), blocks: held.join("; ")) unless held.empty?
       end
 
       # A lockfile is carried when an add names it, when it is already staged, or when `-a` sweeps up a change to it.
-      def carries?(term, clone, landing, cwd, file)
-        adds = term.stages[...-1].flat_map { |stage| stage.argv.drop(2) }
-        adds.any? { |path| File.expand_path(path, landing) == File.join(clone, file) } ||
-          changing(term, clone, cwd).include?(file)
+      def carries?(term, clone, landing, touched, block)
+        adds = term.stages[...-1].flat_map { |stage| stage.argv.drop(2) }.filter_map do |path|
+          File.expand_path(path, landing).delete_prefix("#{clone}/").then { _1 unless _1.start_with?("/") }
+        end
+        (adds + touched).any? { block.carries?(_1) }
       end
 
-      def changing(term, clone, cwd)
+      # A git that cannot say what is staged is read as saying it is every lockfile held, so nothing slips through.
+      def changing(term, clone, cwd, held)
         git = @sensitivity.executables(term, cwd).last
         asks = SWEEPING.intersect?(term.stages.last.argv.drop(2)) ? [STAGED, SWEPT] : [STAGED]
-        asks.flat_map { listed(_1, git, clone) }
+        asks.flat_map { listed(_1, git, clone, held) }
       end
 
-      # A git that cannot say what is staged is read as saying it is the lockfile, so nothing slips through.
-      def listed(asks, git, clone)
+      def listed(asks, git, clone, held)
         out, status = Open3.capture2(asking(git_env), git.resolved, *asks, chdir: clone, unsetenv_others: true,
                                                                            err: File::NULL)
-        status.success? ? out.split("\0") : Sandbox::Packages::Lockfile::ECOSYSTEMS.keys
+        status.success? ? out.split("\0") : held
       rescue SystemCallError
-        Sandbox::Packages::Lockfile::ECOSYSTEMS.keys
+        held
       end
 
       # Every bash call reaches this rule, and a commit names both words, so the rest pay nothing more.

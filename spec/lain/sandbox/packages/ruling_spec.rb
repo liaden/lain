@@ -27,8 +27,8 @@ RSpec.describe Lain::Sandbox::Packages::Ruling do
   let(:board) { PackagesRulingSpecSupport::Board.new(judge:, sandbox_policy: policy, mode_switch: levels) }
   let(:ruling) { described_class.new(board: -> { board }, now: -> { now }) }
   let(:change) do
-    Lain::Sandbox::Packages::Changes::Change.new(ecosystem: :cargo, name: "serde", version: "1.0.200",
-                                                 previous: "1.0.100")
+    Lain::Sandbox::Packages::Changes::Change.new(ecosystem: :cargo, file: "Cargo.lock", name: "serde",
+                                                 version: "1.0.200", previous: "1.0.100")
   end
   let(:call) { a_call(call_id: "call-1", root: "/work/app") }
   let(:facts) do

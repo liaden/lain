@@ -4,7 +4,9 @@ RSpec.describe Lain::Sandbox::Packages::Standing do
   let(:standing) { described_class.new }
   let(:change_class) { Lain::Sandbox::Packages::Changes::Change }
 
-  def change(name) = change_class.new(ecosystem: :bundler, name:, version: "1.0.0", previous: nil, raw: name)
+  def change(name, file: "Gemfile.lock")
+    change_class.new(ecosystem: :bundler, file:, name:, version: "1.0.0", previous: nil, raw: name)
+  end
 
   def note(name, kind: :waiting) = standing.set(name, change(name), "#{name} waits", kind:)
 
@@ -55,5 +57,18 @@ RSpec.describe Lain::Sandbox::Packages::Standing do
     standing.delete("a")
 
     expect(standing.state("a")).to be_nil
+  end
+
+  it "names a lockfile below the root by its path, in what blocks and in a summary" do
+    standing.set("a", change("a", file: "web/Gemfile.lock"), "a waits", kind: :waiting)
+
+    expect(standing.blocking.sole).to have_attributes(file: "web/Gemfile.lock")
+  end
+
+  it "counts a lockfile below the root apart from the root's" do
+    Array.new(5) { note("gem#{_1}") }
+    Array.new(5) { standing.set("w#{_1}", change("w#{_1}", file: "web/Gemfile.lock"), "w waits", kind: :waiting) }
+
+    expect(standing.notes.size).to eq(10)
   end
 end

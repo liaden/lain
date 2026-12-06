@@ -14,7 +14,7 @@ RSpec.describe Lain::Sandbox::Packages::Registry do
   let(:registry) { described_class.new(get:) }
 
   def change(ecosystem, name, version)
-    Lain::Sandbox::Packages::Changes::Change.new(ecosystem:, name:, version:, previous: nil)
+    Lain::Sandbox::Packages::Changes::Change.new(ecosystem:, file: "Gemfile.lock", name:, version:, previous: nil)
   end
 
   it "reads a gem's downloads and dates from rubygems' versions list, on one request" do

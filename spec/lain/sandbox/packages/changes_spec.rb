@@ -11,7 +11,10 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
 
   def committed(files)
     SeedRepo.derived([:packages_changes, files], into: root) do |dir|
-      files.each { |name, body| File.write(File.join(dir, name), body) }
+      files.each do |name, body|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, name)))
+        File.write(File.join(dir, name), body)
+      end
       SeedRepo.git(dir, "add", "-A")
       SeedRepo.git(dir, "commit", "-q", "-m", "lockfiles")
     end
@@ -551,6 +554,294 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
       found = described_class.landing(base: { "Cargo.lock" => "" }, work: { "Cargo.lock" => "[[package" })
 
       expect([found.pins, found.unread]).to eq([[], ["Cargo.lock"]])
+    end
+  end
+
+  describe "a lockfile below the root" do
+    def npm(*names) = JSON.generate(packages: names.to_h { [%(node_modules/#{_1}), { version: "1.0.0" }] })
+
+    it "is judged like the root's: a new package in it is a change, named by its path" do
+      committed("README" => "x", "sub/Gemfile.lock" => lock("rack (3.0.8)"))
+      write("sub/Gemfile.lock", lock("rack (3.0.8)", "evil (6.6.6)"))
+
+      expect(changes).to contain_exactly(have_attributes(ecosystem: :bundler, name: "evil", file: "sub/Gemfile.lock"))
+    end
+
+    it "is judged when it is untracked, as a call that made it leaves it" do
+      committed("README" => "x")
+      write("web/package-lock.json", JSON.generate(packages: { "node_modules/evil" => { version: "6.6.6" } }))
+
+      expect(changes).to contain_exactly(have_attributes(ecosystem: :npm, name: "evil", file: "web/package-lock.json"))
+    end
+
+    it "holds the pins HEAD has below the root as approved, so only what was added is named" do
+      committed("sub/Gemfile.lock" => lock("rack (3.0.8)"))
+      approved = Lain::Sandbox::Packages::Approved.new.tap { _1.start(described_class.head(root)) }
+      write("sub/Gemfile.lock", lock("rack (3.0.8)", "evil (6.6.6)"))
+
+      expect(described_class.read(root, approved:).changes.map(&:name)).to eq(%w[evil])
+    end
+
+    it "names the same package in the root's lockfile and in one below it as 2 changes" do
+      committed("README" => "x")
+      write("Gemfile.lock", lock("evil (6.6.6)"))
+      write("sub/Gemfile.lock", lock("evil (6.6.6)"))
+
+      expect(changes.map(&:file)).to contain_exactly("Gemfile.lock", "sub/Gemfile.lock")
+    end
+
+    it "reads an unreadable one below the root as one unread change that names its path" do
+      committed("README" => "x")
+      write("sub/Cargo.lock", "[[package]\nname =")
+
+      expect(changes).to contain_exactly(have_attributes(flaw: :unread, name: "sub/Cargo.lock", file: "sub/Cargo.lock"))
+    end
+
+    it "skips node_modules, vendor/bundle and target, which hold other projects' lockfiles" do
+      committed("README" => "x")
+      %w[node_modules/x vendor/bundle/x target/x].each { write("#{_1}/Gemfile.lock", lock("evil (6.6.6)")) }
+
+      expect(changes).to be_empty
+    end
+
+    it "is found in a root that is no repository" do
+      Dir.mktmpdir("no-repo") do |dir|
+        FileUtils.mkdir_p(File.join(dir, "web"))
+        File.write(File.join(dir, "web", "package-lock.json"), npm("evil"))
+        FileUtils.mkdir_p(File.join(dir, "node_modules", "x"))
+        File.write(File.join(dir, "node_modules", "x", "package-lock.json"), npm("skipped"))
+        approved = Lain::Sandbox::Packages::Approved.new.tap { _1.start({}) }
+
+        expect(described_class.read(dir, approved:).changes.map(&:file)).to eq(%w[web/package-lock.json])
+      end
+    end
+
+    it "is found when git cannot list the tree, as a broken index leaves it" do
+      committed("README" => "x")
+      write("sub/Gemfile.lock", lock("evil (6.6.6)"))
+      File.write(File.join(root, ".git", "index"), "not an index")
+
+      expect(changes.map(&:file)).to eq(%w[sub/Gemfile.lock])
+    end
+
+    it "moves the stamp when it is rewritten" do
+      committed("README" => "x")
+      write("sub/Gemfile.lock", "aaaa")
+      before = described_class.stamp(root)
+      write("sub/Gemfile.lock", "bbbbbb")
+
+      expect(described_class.stamp(root)).not_to eq(before)
+    end
+
+    describe "past the bound" do
+      before do
+        stub_const("#{described_class}::MAX_LOCKFILES", 3)
+        committed("README" => "x")
+        5.times { write("pkg#{_1}/Gemfile.lock", lock("evil#{_1} (6.6.6)")) }
+      end
+
+      it "is one unread change that says how many lockfiles there are and what the bound is, never a skip" do
+        unread = changes.select { _1.flaw == :unread }
+
+        expect(unread.sole.name).to include("5 lockfiles found", "bound of 3")
+      end
+
+      it "carries the lockfiles it read, so a block can tell one outside them" do
+        outside = changes.find { _1.flaw == :unread }.outside
+
+        expect([outside.include?("pkg2/Gemfile.lock"), outside.include?("pkg4/Gemfile.lock")]).to eq([true, false])
+      end
+
+      it "names the lockfiles within the bound as it does below it" do
+        expect(changes.reject { _1.flaw == :unread }.size).to eq(3)
+      end
+
+      it "names the one past the bound, so a commit that carries it is held" do
+        expect(changes.select { _1.flaw == :unread }.sole.file).to eq("pkg3/Gemfile.lock")
+      end
+    end
+  end
+
+  describe "a lockfile git ignores below the root" do
+    it "is judged, since a forced add commits it" do
+      committed("README" => "x", ".gitignore" => "web/\n")
+      write("web/package-lock.json", JSON.generate(packages: { "node_modules/evil" => { version: "6.6.6" } }))
+
+      expect(changes).to contain_exactly(have_attributes(name: "evil", file: "web/package-lock.json"))
+    end
+
+    it "is judged for a root with no commit yet" do
+      Dir.mktmpdir("fresh") do |dir|
+        SeedRepo.git(dir, "init", "-q")
+        File.write(File.join(dir, ".gitignore"), "web/\n")
+        FileUtils.mkdir_p(File.join(dir, "web"))
+        File.write(File.join(dir, "web", "Gemfile.lock"), lock("evil (6.6.6)"))
+        approved = Lain::Sandbox::Packages::Approved.new.tap { _1.start({}) }
+
+        expect(described_class.read(dir, approved:).changes.map(&:file)).to eq(%w[web/Gemfile.lock])
+      end
+    end
+  end
+
+  describe "a lockfile tracked under a dependency directory" do
+    it "is read, since what is tracked is the project's own" do
+      committed("target/Gemfile.lock" => lock("rack (3.0.8)"), "vendor/bundle/Gemfile.lock" => lock("rack (3.0.8)"))
+      write("target/Gemfile.lock", lock("rack (3.0.8)", "evil (6.6.6)"))
+      write("vendor/bundle/Gemfile.lock", lock("rack (3.0.8)", "evil (6.6.6)"))
+
+      expect(changes.map(&:file)).to contain_exactly("target/Gemfile.lock", "vendor/bundle/Gemfile.lock")
+    end
+
+    it "is read when git marks it skip-worktree or assume-unchanged, which are still tracked" do
+      committed("node_modules/x/Gemfile.lock" => lock("rack (3.0.8)"), "target/Gemfile.lock" => lock("rack (3.0.8)"))
+      SeedRepo.git(root, "update-index", "--skip-worktree", "node_modules/x/Gemfile.lock")
+      SeedRepo.git(root, "update-index", "--assume-unchanged", "target/Gemfile.lock")
+      write("node_modules/x/Gemfile.lock", lock("rack (3.0.8)", "evil (6.6.6)"))
+      write("target/Gemfile.lock", lock("rack (3.0.8)", "evil (6.6.6)"))
+
+      expect(changes.map(&:file)).to contain_exactly("node_modules/x/Gemfile.lock", "target/Gemfile.lock")
+    end
+
+    it "is read while an untracked one beside it is never returned by git" do
+      committed("node_modules/x/Gemfile.lock" => lock("rack (3.0.8)"))
+      write("node_modules/x/Gemfile.lock", lock("rack (3.0.8)", "evil (6.6.6)"))
+      3.times { write("node_modules/dep#{_1}/package-lock.json", "{}") }
+      write("vendor/bundle/y/Gemfile.lock", lock)
+      seen = []
+      spy = Lain::Isolation::WalkedCheckout.of(root).tap do |real|
+        real.define_singleton_method(:run) { |*args, **opts| super(*args, **opts).tap { seen << _1.stdout.to_s } }
+      end
+
+      expect(described_class.paths(root, checkout: spy)).to include("node_modules/x/Gemfile.lock")
+      expect(seen.join).not_to include("dep0", "vendor/bundle")
+    end
+
+    it "holds the pins HEAD has there as approved" do
+      committed("node_modules/x/Gemfile.lock" => lock("rack (3.0.8)"))
+
+      expect(described_class.head(root).transform_values(&:keys)).to include("node_modules/x/Gemfile.lock" => ["rack"])
+    end
+  end
+
+  describe "a root git cannot list, which is walked on disk" do
+    it "does not descend into a dependency directory, and still sees that the bound was passed" do
+      stub_const("#{described_class}::MAX_LOCKFILES", 2)
+      Dir.mktmpdir("walked") do |dir|
+        %w[a b c node_modules/x].each do |sub|
+          FileUtils.mkdir_p(File.join(dir, sub))
+          File.write(File.join(dir, sub, "Gemfile.lock"), lock)
+        end
+        allow(Dir).to receive(:children).and_call_original
+        approved = Lain::Sandbox::Packages::Approved.new.tap { _1.start({}) }
+
+        found = described_class.read(dir, approved:).changes
+
+        expect(found.sole).to have_attributes(flaw: :unread, file: "c/Gemfile.lock")
+        expect(Dir).not_to have_received(:children).with(File.join(dir, "node_modules"))
+      end
+    end
+
+    def walk(layout)
+      Dir.mktmpdir("walked") do |dir|
+        layout.each do |path, body|
+          FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
+          File.write(File.join(dir, path), body)
+        end
+        yield dir
+      end
+    end
+
+    it "never yields a lockfile under node_modules, target or vendor/bundle" do
+      walk("a/Gemfile.lock" => lock, "node_modules/x/Gemfile.lock" => lock, "target/Cargo.lock" => "",
+           "vendor/bundle/y/Gemfile.lock" => lock) do |dir|
+        expect(described_class.paths(dir)).to eq([*Lain::Sandbox::Packages::Lockfile::ECOSYSTEMS.keys,
+                                                  "a/Gemfile.lock"])
+      end
+    end
+
+    it "stops descending once it has seen one lockfile more than the bound" do
+      stub_const("#{described_class}::MAX_LOCKFILES", 2)
+      walk(%w[a b c d e f].to_h { ["#{_1}/Gemfile.lock", lock] }) do |dir|
+        allow(Dir).to receive(:children).and_call_original
+
+        described_class.paths(dir)
+
+        expect(Dir).to have_received(:children).with(File.join(dir, "c"))
+        expect(Dir).not_to have_received(:children).with(File.join(dir, "d"))
+      end
+    end
+
+    it "does not follow a link to a directory" do
+      Dir.mktmpdir("elsewhere") do |elsewhere|
+        File.write(File.join(elsewhere, "Gemfile.lock"), lock)
+        walk("a/README" => "x") do |dir|
+          File.symlink(elsewhere, File.join(dir, "link"))
+
+          expect(described_class.paths(dir)).to eq(Lain::Sandbox::Packages::Lockfile::ECOSYSTEMS.keys)
+        end
+      end
+    end
+  end
+
+  describe ".head below the root" do
+    it "reads the lockfiles HEAD holds below the root, by path" do
+      committed("sub/Gemfile.lock" => lock("rack (3.0.8)"))
+
+      expect(described_class.head(root).transform_values(&:keys)).to include("sub/Gemfile.lock" => ["rack"])
+    end
+  end
+
+  describe ".landing below the root" do
+    it "names the pins a lockfile below the root adds to its base, by its path" do
+      found = described_class.landing(base: { "sub/Gemfile.lock" => lock("rack (3.0.8)") },
+                                      work: { "sub/Gemfile.lock" => lock("rack (3.0.8)", "evil (6.6.6)") })
+
+      expect(found.pins).to eq([["sub/Gemfile.lock", "evil", "6.6.6"]])
+    end
+
+    it "holds a block for a lockfile it was not given texts for when its reading was not complete" do
+      found = described_class.landing(base: {}, work: {}, complete: false)
+      block = Lain::Sandbox::Packages::Block.new(file: "sub/Gemfile.lock", name: "evil", version: "6.6.6",
+                                                 state: :waiting, raw: "evil", pin_version: "6.6.6")
+
+      expect(found.holds?(block)).to be(true)
+    end
+
+    it "holds no block for a lockfile neither side has when its reading was complete" do
+      found = described_class.landing(base: {}, work: {})
+      block = Lain::Sandbox::Packages::Block.new(file: "sub/Gemfile.lock", name: "evil", version: "6.6.6",
+                                                 state: :waiting, raw: "evil", pin_version: "6.6.6")
+
+      expect(found.holds?(block)).to be(false)
+    end
+
+    it "holds an overflow block for a changed lockfile outside what that block read, and not for one inside" do
+      overflow = Lain::Sandbox::Packages::Block.new(file: "p3/Gemfile.lock", name: "p3/Gemfile.lock", raw: "x",
+                                                    version: "unreadable", state: :waiting, pin_version: nil,
+                                                    outside: %w[Gemfile.lock p1/Gemfile.lock])
+      inside = described_class.landing(base: {}, work: { "p1/Gemfile.lock" => lock("rack (3.0.8)") })
+      beyond = described_class.landing(base: {}, work: { "zz/package-lock.json" => "{}" })
+
+      expect([inside.holds?(overflow), beyond.holds?(overflow)]).to eq([false, true])
+    end
+
+    it "does not hold a block for a lockfile it read and found unchanged" do
+      text = lock("rack (3.0.8)")
+      found = described_class.landing(base: { "sub/Gemfile.lock" => text }, work: { "sub/Gemfile.lock" => text })
+      block = Lain::Sandbox::Packages::Block.new(file: "sub/Gemfile.lock", name: "evil", version: "6.6.6",
+                                                 state: :waiting, raw: "evil", pin_version: "6.6.6")
+
+      expect(found.holds?(block)).to be(false)
+    end
+  end
+
+  describe ".lockfiles_in" do
+    it "keeps the lockfile paths a listing holds below the root, whose directories are tracked, and none out of it" do
+      listing = %w[Gemfile.lock a/b/package-lock.json a/node_modules/c/Cargo.lock vendor/bundle/Gemfile.lock
+                   target/Cargo.lock ../Gemfile.lock /abs/Gemfile.lock a/README]
+
+      expect(described_class.lockfiles_in(listing))
+        .to eq(%w[a/b/package-lock.json a/node_modules/c/Cargo.lock target/Cargo.lock vendor/bundle/Gemfile.lock])
     end
   end
 end

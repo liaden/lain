@@ -178,7 +178,7 @@ RSpec.describe Lain::Sandbox::Units do
       [Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0", state: :waiting,
                                           raw: "rexml", pin_version: "2.0.0")]
     end
-    let(:landing) { Lain::Sandbox::Packages::Changes::Landing.new(pins: [], unread: []) }
+    let(:landing) { Lain::Sandbox::Packages::Changes::Landing.new(pins: [], unread: [], read: []) }
     let(:packages) do
       blocks = found
       Class.new(Lain::Sandbox::Packages) do

@@ -842,8 +842,8 @@ RSpec.describe Lain::Sandbox::Packages do
 
   describe "#blocking" do
     let(:judge) { PackagesSpecSupport::RecordingJudge.new(:defer) }
-    let(:landing) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rexml", "2.0.0"]], unread: []) }
-    let(:elsewhere) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rack", "3.0.8"]], unread: []) }
+    let(:landing) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rexml", "2.0.0"]], unread: [], read: %w[Gemfile.lock]) }
+    let(:elsewhere) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rack", "3.0.8"]], unread: [], read: %w[Gemfile.lock]) }
 
     before { versions("rexml", downloads: 40, first: now - (900 * 86_400), latest: now - (30 * 86_400)) }
 
@@ -907,7 +907,7 @@ RSpec.describe Lain::Sandbox::Packages do
       install(lock("rack (3.0.8)", "rexml (2.1.0)"))
       versions("rexml", downloads: 40, first: now - (900 * 86_400), latest: now - (30 * 86_400), number: "2.1.0")
       after_call
-      carries = ->(version) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rexml", version]], unread: []) }
+      carries = ->(version) { described_class::Changes::Landing.new(pins: [["Gemfile.lock", "rexml", version]], unread: [], read: %w[Gemfile.lock]) }
 
       expect(part.blocking.map(&:version)).to eq(["2.1.0"])
       expect([part.blocking(landing: carries.call("2.1.0")).size, part.blocking(landing: carries.call("2.0.0"))])
@@ -929,6 +929,85 @@ RSpec.describe Lain::Sandbox::Packages do
       after_call
 
       expect([part.blocking(landing:).map(&:name), part.blocking(landing: elsewhere)]).to eq([["rexml"], []])
+    end
+  end
+
+  describe "a lockfile below the root" do
+    let(:judge) { PackagesSpecSupport::RecordingJudge.new(:defer) }
+
+    def nested(path, text)
+      FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+      File.write(File.join(root, path), text)
+    end
+
+    def npm(name) = JSON.generate(packages: { "node_modules/#{name}" => { version: "6.6.6" } })
+
+    before do
+      install(lock("rack (3.0.8)"))
+      versions("rexml", downloads: 40, first: now - (900 * 86_400), latest: now - (30 * 86_400))
+    end
+
+    it "parks a new package in a Gemfile.lock and a package-lock.json below the root" do
+      nested("sub/Gemfile.lock", lock("rexml (2.0.0)"))
+      nested("sub/package-lock.json", npm("evil"))
+
+      expect(after_call.size).to eq(2)
+      expect(part.blocking.map(&:file)).to contain_exactly("sub/Gemfile.lock", "sub/package-lock.json")
+    end
+
+    it "blocks a landing that carries the pin and not one that does not" do
+      nested("sub/Gemfile.lock", lock("rexml (2.0.0)"))
+      after_call
+      carries = Lain::Sandbox::Packages::Changes.landing(base: {},
+                                                         work: { "sub/Gemfile.lock" => lock("rexml (2.0.0)") })
+      bare = Lain::Sandbox::Packages::Changes.landing(base: {}, work: { "sub/Gemfile.lock" => lock("rack (3.0.8)") })
+
+      expect([part.blocking(landing: carries).size, part.blocking(landing: bare).size]).to eq([1, 0])
+    end
+
+    it "lets an approval stand for the path it was given at, and asks again at the root" do
+      nested("sub/Gemfile.lock", lock("rexml (2.0.0)"))
+      after_call
+      parked.sole.approve(surface: "tty", authority: :human)
+      install(lock("rack (3.0.8)", "rexml (2.0.0)"))
+
+      expect(after_call.sole).to include("dependency bundler rexml 2.0.0 needs approval")
+      expect(part.blocking.map(&:file)).to eq(["Gemfile.lock"])
+    end
+
+    it "asks about the same package in two lockfiles as two questions" do
+      install(lock("rack (3.0.8)", "rexml (2.0.0)"))
+      nested("sub/Gemfile.lock", lock("rexml (2.0.0)"))
+      after_call
+
+      expect(parked.size).to eq(2)
+    end
+
+    it "parks, past the bound, what it cannot read, and says how many lockfiles it found" do
+      stub_const("Lain::Sandbox::Packages::Changes::MAX_LOCKFILES", 1)
+      2.times { nested("pkg#{_1}/Gemfile.lock", lock) }
+      nested("pkg9/Gemfile.lock", lock)
+
+      expect(after_call.join).to include("3 lockfiles found", "bound of 1")
+      expect(part.blocking.map(&:file)).to eq(["pkg1/Gemfile.lock"])
+    end
+
+    it "holds a commit of any lockfile past the bound, and none of one it read" do
+      stub_const("Lain::Sandbox::Packages::Changes::MAX_LOCKFILES", 1)
+      %w[pkg0 pkg1 zzz].each { nested("#{_1}/Gemfile.lock", lock) }
+      after_call
+      block = part.blocking.sole
+
+      expect([block.carries?("zzz/package-lock.json"), block.carries?("pkg0/Gemfile.lock")]).to eq([true, false])
+    end
+
+    it "does not ask again, at the next start, about a pin the human approved below the root" do
+      nested("sub/Gemfile.lock", lock("rexml (2.0.0)"))
+      after_call
+      parked.sole.approve(surface: "tty", authority: :human)
+      again = make.tap(&:start)
+
+      expect([again.after(call, journal:), parked.count { !_1.decided? }]).to eq([[], 0])
     end
   end
 end
