@@ -1172,6 +1172,129 @@ RSpec.describe Lain::CLI::Switchboard do
     end
   end
 
+  describe "a file tool's write to a file that runs later" do
+    around do |example|
+      Dir.mktmpdir("lain-board-run-later") do |dir|
+        @base = File.realpath(dir)
+        FileUtils.mkdir_p(%w[home project].map { File.join(@base, _1) })
+        example.run
+      end
+    end
+
+    let(:root) { File.join(@base, "project") }
+    let(:rooted) do
+      home = File.join(@base, "home")
+      Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:), home:, root:)
+    end
+    let(:ran) { [] }
+    let(:inputs) do
+      { "write_file" => ->(path) { { "path" => path, "content" => "x\n" } },
+        "edit_file" => ->(path) { { "path" => path, "old_string" => "a", "new_string" => "b" } } }
+    end
+
+    def in_project = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
+
+    def dispatched(board, tool, name)
+      handler = Lain::Effect::Handler::Mock.new { |effect, _| ran << effect.name }
+      dispatch_call(tool, inputs.fetch(tool).call(File.join(root, name)), toolset: board.toolset,
+                                                                          layers: tool_stack(board),
+                                                                          context: in_project, handler:)
+    end
+
+    def rungs = journal_records(journal_io, "escalation").map { [_1["rung"], _1["verdict"]] }
+
+    def parked_and_denied(board, tool, name)
+      Sync do |task|
+        call = task.async { dispatched(board, tool, name) }
+        task.with_timeout(1) { board.approvals.dequeue }.tap { _1.deny(surface: "tty", authority: :human) }
+      ensure
+        call&.wait
+      end
+    end
+
+    %w[write_file edit_file].product(%w[.envrc mise.toml .pre-commit-config.yaml]).each do |tool, name|
+      it "parks #{tool} of #{name} for the human under bypass, and runs nothing until one answers" do
+        pending = parked_and_denied(switchboard(approval: :bypass, sensitivity: rooted), tool, name)
+
+        expect(pending.notes).not_to be_empty
+        expect(ran).to be_empty
+        expect(rungs).to include(%w[surfaces deny])
+      end
+
+      it "parks #{tool} of #{name} under auto, where the judge approves it" do
+        board = switchboard(approval: :auto, judge: judge_answering(:approve, []), sensitivity: rooted)
+
+        pending = parked_and_denied(board, tool, name)
+
+        expect([pending.tool.to_s, ran]).to eq([tool, []])
+      end
+
+      it "refuses #{tool} of #{name} under an unattended bypass, naming no human" do
+        result = dispatched(switchboard(approval: :bypass, attended: false, sensitivity: rooted), tool, name)
+
+        expect(result).to have_attributes(is_error: true)
+        expect(ran).to be_empty
+        expect(rungs).to include(%w[unattended deny])
+      end
+    end
+
+    it "lets the human's yes through under bypass, and the file tool runs" do
+      board = switchboard(approval: :bypass, sensitivity: rooted)
+
+      Sync do |task|
+        call = task.async { dispatched(board, "write_file", ".envrc") }
+        task.with_timeout(1) { board.approvals.dequeue }.approve(surface: "tty", authority: :human)
+      ensure
+        call&.wait
+      end
+
+      expect(ran).to eq(%w[write_file])
+    end
+
+    it "asks nothing about an ordinary file write under bypass" do
+      dispatched(switchboard(approval: :bypass, sensitivity: rooted), "write_file", "notes.txt")
+
+      expect(ran).to eq(%w[write_file])
+      expect(rungs).to be_empty
+    end
+  end
+
+  describe Lain::CLI::Switchboard::RunLaterHold do
+    let(:seen) { [] }
+    let(:asking) do
+      lambda do |_effect, context|
+        seen << context
+        Lain::Approval::Escalation::Ruling.deny(rung: "asked", because: "a human said no")
+      end
+    end
+    let(:write) do
+      Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "write_file",
+                                 input: { "path" => "mise.toml", "content" => "" })
+    end
+    let(:session) { Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {})) }
+    let(:bottom) { Lain::Approval::Escalation::Bypass.new }
+
+    let(:holding_all) { Class.new { def runs_later?(*, **) = true }.new }
+
+    def hold = described_class.new(asking:, sensitivity: holding_all, otherwise: bottom)
+
+    it "bars an automatic approval of what it asks, so only a human can answer" do
+      hold.call(write, session)
+
+      expect(Lain::Approval::Escalation.barred?(seen.sole)).to be(true)
+    end
+
+    it "tells the human why bypass asked" do
+      hold.call(write, session)
+
+      expect(seen.sole.parked_because).to include(described_class::ASKED)
+    end
+
+    it "names itself as the rung it wraps" do
+      expect(hold.name).to eq(bottom.name)
+    end
+  end
+
   # An earlier card established WHERE the live mode lives; these are the examples that
   # say a flip DOES something -- it re-binds the gate policy the construction-
   # fixed Gate reads, and leaves the capability set the Agent renders alone.
@@ -2051,6 +2174,47 @@ RSpec.describe Lain::CLI::Switchboard do
     def plan!(approval = :ask) = board.mode_switch.switch(Lain::Mode.new(scope: :plan, approval:), surface: "tty")
 
     def spiked = spike.leases.last.worker_env.checkout
+
+    describe "a file tool's write to a file that runs later, under plan bypass" do
+      let(:rooted) do
+        home = File.join(@base, "home").tap { FileUtils.mkdir_p(_1) }
+        Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: @home, root: @home), home:,
+                                      root: @home)
+      end
+
+      def writing(name)
+        Lain::Effect::ToolCall.new(name: "write_file", input: { "path" => File.join(spiked, name), "content" => "x" },
+                                   tool_use_id: "tu_1")
+      end
+
+      it "parks it for a human, who alone may answer" do
+        board(sensitivity: rooted)
+        plan!(:bypass)
+        pending = Sync do |task|
+          call = task.async { board.policy_switch.call(writing("mise.toml"), session) }
+          task.with_timeout(1) { board.approvals.dequeue }.tap { _1.deny(surface: "tty", authority: :human) }
+        ensure
+          call&.wait
+        end
+
+        expect(pending).to be_humans_only
+      end
+
+      it "refuses it where nobody is attended" do
+        unattended = switchboard(spike:, attended: false, sensitivity: rooted).bind_session(session)
+                                                                              .tap { _1.bind_snapshots(slot) }
+        unattended.mode_switch.switch(Lain::Mode.new(scope: :plan, approval: :bypass), surface: "tty")
+
+        expect(unattended.policy_switch.call(writing("mise.toml"), session)).to be(false)
+      end
+
+      it "still approves an ordinary write" do
+        board(sensitivity: rooted)
+        plan!(:bypass)
+
+        expect(board.policy_switch.call(writing("notes.txt"), session)).to be(true)
+      end
+    end
 
     describe "an automatic allow of a secret-bearing call on a box that cannot contain it" do
       it "parks a judge's allow under plan auto where a human is attended" do

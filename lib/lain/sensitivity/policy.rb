@@ -298,6 +298,8 @@ module Lain
         def denial(_effect, **) = nil
         def write_verdict(effect, cwd:, within: cwd) = @writes.verdict(effect, cwd:, within:)
 
+        def runs_later?(effect, cwd:, within: cwd) = write_verdict(effect, cwd:, within:).reason == :runs_later
+
         def classify(_path, **) = ORDINARY.verdict
         def judge(_path, **) = ORDINARY.verdict
 
@@ -449,7 +451,7 @@ module Lain
 
         def classify(path, within: nil) = @policy.classify(path, within:)
         delegate :related?, :in_related_tree?, :related_directories, :filter, :mask_paths, :marks, :lifts, :exposes?,
-                 :checksums?, :read_roots, :taint, :write_verdict, to: :@policy
+                 :checksums?, :read_roots, :taint, :write_verdict, :runs_later?, to: :@policy
 
         # Asked by where a path lands, never by the reason its name is judged
         # for: a home directory gated by name is still outside every root.
@@ -803,6 +805,12 @@ module Lain
       def write_verdict(effect, cwd:, within: cwd)
         @writes.verdict(effect, cwd:, within:)
       end
+
+      # @param effect [Lain::Effect] as {#write_verdict}
+      # @param cwd [String] absolute; the call's own base
+      # @param within [String] absolute; see {.base_of}
+      # @return [Boolean] whether the write is held for what later runs the file, which no approval level lifts
+      def runs_later?(effect, cwd:, within: cwd) = write_verdict(effect, cwd:, within:).reason == :runs_later
 
       # The DENIAL half of the same question, for {Middleware::Sensitivity},
       # which refuses a denied path outright rather than gating it. It reads the

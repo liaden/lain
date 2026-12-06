@@ -554,7 +554,10 @@ module Lain
         { ask: confined_ladder("plan ask", triage:, rules:, asking:, otherwise: asking, root:),
           auto: confined_ladder("plan auto", triage:, rules:, asking:, otherwise: judged(classifiers), root:),
           bypass: confined_ladder("plan bypass", triage:, rules:, asking:, root:,
-                                                 otherwise: Approval::Escalation::Bypass.new) }.freeze
+                                                 otherwise: RunLaterHold.new(
+                                                   asking:, sensitivity: @sensitivity,
+                                                   otherwise: Approval::Escalation::Bypass.new
+                                                 )) }.freeze
       end
 
       def confined_ladder(label, triage:, rules:, asking:, otherwise:, root:)
@@ -713,9 +716,12 @@ module Lain
 
       # `bypass` approval's ladder, built for attended and unattended sessions
       # alike: the triage and rules rungs still decide first, and nobody is
-      # asked but about a call that reads secrets the box cannot contain.
+      # asked but about a call that reads secrets the box cannot contain or a
+      # file tool's write to a file that runs later.
       def bypass_ladder(triage:, rules:)
-        Approval::Escalation.new([*deciding(triage, rules), Approval::Escalation::Bypass.new],
+        bottom = RunLaterHold.new(asking: attended_asking || Unattended.new, sensitivity: @sensitivity,
+                                  otherwise: Approval::Escalation::Bypass.new)
+        Approval::Escalation.new([*deciding(triage, rules), bottom],
                                  journal: @journal, label: "bypass", containment: @containment,
                                  asking: uncontained_asking, tools: @toolset)
       end
@@ -1036,6 +1042,39 @@ module Lain
 
           ruling = @asking.call(effect, HumansOnly.new(context))
           ruling.with(reason: "#{@because} -- #{ruling.reason}")
+        end
+      end
+
+      # The bottom of `bypass`: a file tool's write to a file that runs later as the human goes to a human, as it
+      # does under `ask` and `auto`, so the file tools are no easier a route than a shell the sandbox refuses.
+      # Named as the rung it wraps, so a ladder's rung names read the same.
+      class RunLaterHold
+        ASKED = "approval is bypass, and a write to a file that runs later is asked of a human"
+
+        # @param asking [#call] the human's queue, or the refusing rung of a session with nobody to ask
+        # @param sensitivity [#runs_later?] the session's path policy
+        # @param otherwise [#call, #name] the bottom every other call reaches
+        def initialize(asking:, sensitivity:, otherwise:)
+          @asking = asking
+          @sensitivity = sensitivity
+          @otherwise = otherwise
+          freeze
+        end
+
+        def name = @otherwise.name
+
+        def call(effect, context)
+          return @otherwise.call(effect, context) unless holds?(effect, context)
+
+          ruling = @asking.call(effect, Approval::Escalation::Noted.new(Unconfinable::HumansOnly.new(context), ASKED))
+          ruling.with(reason: "#{ASKED} -- #{ruling.reason}")
+        end
+
+        private
+
+        def holds?(effect, context)
+          @sensitivity.runs_later?(effect, cwd: ::Lain::Session.cwd_of(context),
+                                           within: ::Lain::Sensitivity::Policy.base_of(context))
         end
       end
 

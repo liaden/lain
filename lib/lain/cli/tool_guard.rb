@@ -474,7 +474,7 @@ module Lain
 
         # A landing that cannot be resolved is gated as well, and nothing is known of what it runs.
         def runs_later?(effect, context)
-          @sensitivity.write_verdict(effect, **where(context)).reason == :runs_later
+          @sensitivity.runs_later?(effect, **where(context))
         end
 
         def outside?(effect, context) = @sensitivity.gates?(effect, **where(context))
