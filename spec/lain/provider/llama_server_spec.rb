@@ -58,6 +58,27 @@ RSpec.describe Lain::Provider::LlamaServer do
     end
   end
 
+  describe "a request shaped like a real chat's", :webmock do
+    let(:conversation) do
+      [{ role: "user", content: "read it" },
+       { role: "assistant", content: [{ type: "tool_use", id: "call_1", name: "read", input: { path: "a" } }] },
+       { role: "user", content: [{ type: "tool_result", tool_use_id: "call_1", content: "file body" }] }]
+    end
+
+    it "sends the system prompt, the tool result and the assistant turn in one POST" do
+      sent = []
+      stub_request(:post, chat_url).to_return do |req|
+        sent << JSON.parse(req.body)
+        { status: 200, headers: json, body: fixtures.join("chat_sync.json").read }
+      end
+
+      described_class.new(config: zero_retry_config).complete(request(system: "be brief", messages: conversation))
+
+      expect(sent.sole["messages"].map { _1.values_at("role", "content") })
+        .to eq([["system", "be brief"], ["user", "read it"], ["assistant", ""], ["tool", "file body"]])
+    end
+  end
+
   describe "a prompt refused for not fitting the window", :webmock do
     def refused(stream:)
       described_class.new(config: zero_retry_config).complete(request(stream:))

@@ -81,7 +81,7 @@ module Lain
 
         def encode_messages(request)
           Attachment::Reference.refuse_unresolved!(request.messages)
-          system = request.system.nil? ? [] : [{ "role" => "system", "content" => text_of(request.system) }]
+          system = request.system.nil? ? [] : [{ "role" => "system", "content" => flat_text_of(request.system) }]
           system + request.messages.flat_map { |message| encode_message(message) }
         end
 
@@ -96,13 +96,13 @@ module Lain
         end
 
         def role_message(message, blocks)
-          rebuilt = { "role" => message["role"], "content" => text_of(blocks) }
+          rebuilt = { "role" => message["role"], "content" => flat_text_of(blocks) }
           calls = blocks.select { |block| block_type(block) == TOOL_USE }.map { |block| tool_call(block) }
           calls.empty? ? rebuilt : rebuilt.merge("tool_calls" => calls)
         end
 
         def tool_message(block)
-          { "role" => "tool", "tool_call_id" => block["tool_use_id"], "content" => text_of(block["content"]) }
+          { "role" => "tool", "tool_call_id" => block["tool_use_id"], "content" => flat_text_of(block["content"]) }
         end
 
         # The OpenAI wire carries arguments as a JSON String, not an object.
@@ -119,7 +119,7 @@ module Lain
           end
         end
 
-        def text_of(value)
+        def flat_text_of(value)
           return value if value.is_a?(String)
           return "" unless value.is_a?(Array)
 
