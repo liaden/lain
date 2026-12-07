@@ -122,15 +122,17 @@ module Lain
       # a model was sent: the process's one {Sensitivity::Secrets::Identity.session}. `resolver` is the run's one,
       # which the disclosure asks whether `ls` is the system's. `paths` is the chat's, whose state
       # home and runtime dir hold the directories a command's output may name without being a secret.
+      # `readable` is which paths the chat's sandbox shows the file tools; the ladder arm shows all.
       Inputs = Data.define(:ledger, :approvals, :sensitivity, :test_layout, :policy, :policy_for, :denial, :bar,
                            :scope, :middleware, :secrets, :denied_tools, :stops, :mode, :fresh,
-                           :identity, :resolver, :paths) do
+                           :identity, :resolver, :paths, :readable) do
         def initialize(scope: UNSCOPED, middleware: Config::Middleware.empty,
                        secrets: Lain::Sensitivity::Secrets::Source::DEFAULT, denied_tools: Set[].freeze,
                        stops: Tripwire::Stops::None,
                        mode: Middleware::TripwireStop::NoMode, fresh: Shell::Executable::Fresh::Unmarked,
                        identity: Lain::Sensitivity::Secrets::Identity.session,
-                       resolver: Shell::Executable::Resolver::NULL, paths: Lain::Paths.new, **)
+                       resolver: Shell::Executable::Resolver::NULL, paths: Lain::Paths.new,
+                       readable: Lain::Sandbox::Readable::ALL, **)
           super
         end
       end
@@ -604,7 +606,8 @@ module Lain
       def confined(inputs, bounded, cell)
         held = cell || Lain::Sensitivity::Bounds::Cell.new(Lain::Sensitivity::Bounds::NONE)
         held.swap { _1 | bounded.bounds }
-        inputs.with(sensitivity: inputs.sensitivity.confined(held))
+        inputs.with(sensitivity: inputs.sensitivity.confined(held),
+                    readable: inputs.readable.including(bounded.checkout))
       end
 
       # The configured members, the input check, then the nine guards over one set of inputs,
@@ -645,7 +648,7 @@ module Lain
       end
 
       def gating(inputs, policy, journal, cell)
-        [Middleware::Sensitivity.new(sensitivity: inputs.sensitivity, journal:),
+        [Middleware::Sensitivity.new(sensitivity: inputs.sensitivity, journal:, readable: inputs.readable),
          Middleware::Gate.new(policy:, sensitivity: inputs.sensitivity, denial: inputs.denial,
                               denied_tools: inputs.denied_tools, journal:, cell:)]
       end

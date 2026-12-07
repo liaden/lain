@@ -191,6 +191,39 @@ RSpec.describe Lain::Sandbox::Hidden do
   describe "#hides?" do
     let(:other) { File.join(@home, "dev", "other") }
 
+    it "asks no part with a call when quiet, so a part's per-call state is left alone" do
+      asked = []
+      part = binding_part { |call| (asked << call.none?) && [] }
+      call = Lain::CallContext.new(call_id: "c1", tool_use_id: "tu1")
+
+      Lain::CallContext.within(call) { described_class.new(parts: [part], roots: [@home]).hides?(@home, quiet: true) }
+
+      expect(asked).to eq([true])
+    end
+
+    it "answers many paths from one view, which asked the parts once" do
+      asked = []
+      part = binding_part { |_call| (asked << 1) && [] }
+      view = described_class.new(parts: [part], roots: [@home]).view(quiet: true)
+
+      expect([@home, File.join(@home, "x"), "/usr"].map { view.hides?(_1) }).to eq([true, true, false])
+      expect(asked.size).to eq(1)
+    end
+
+    it "gives a view that is frozen" do
+      expect(described_class.new(parts: [], roots: [@home]).view).to be_frozen
+    end
+
+    it "keeps the call's own grants and checkout when quiet, which only the sockets and stubs are left out of" do
+      seen = []
+      part = binding_part { |call| (seen << [call.checkout, call.origin]) && [] }
+      call = Lain::CallContext.new(call_id: "c1", tool_use_id: "tu1", checkout: :ro)
+
+      Lain::CallContext.within(call) { described_class.new(parts: [part], roots: [@home]).hides?(@home, quiet: true) }
+
+      expect(seen).to eq([[:ro, call.origin]])
+    end
+
     def hides?(path, *parts) = described_class.new(parts:, roots: [@home]).hides?(path)
 
     it "is false in a bound directory and outside every root" do

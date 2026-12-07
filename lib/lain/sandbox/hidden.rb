@@ -135,21 +135,50 @@ module Lain
       # @return [Hidden] itself: what it answers is read afresh for the call this fiber is inside
       def listing = self
 
-      # A directory under an overlay is shown, a `--tmp-overlay` too: a command runs there over the host's files, and
-      # what it writes is in the layer, which a `--tmp-overlay` drops when the call ends.
-      #
-      # @param path [String] absolute
-      # @return [Boolean] whether the sandbox shows something other than the host's directory there
-      # @raise [Error] on a part whose words hold a relative path, or mount a descriptor
-      def hides?(path)
-        mounts = [*@roots, *OWN].map { [land(_1), false] } + mounted(words)
-        _, shown = mounts.reverse.find { |target, _| Landing.under?(land(path), target) }
-        shown == false
+      # What the sandbox shows at one moment, asked of the parts once, for a caller that asks about many paths.
+      class View
+        # @param mounts [Array(String, Boolean)] each directory a part or root mounts at, in order, and whether it
+        #   shows the host's
+        # @param land [#call] where a path lands
+        def initialize(mounts:, land:)
+          @mounts = mounts.freeze
+          @land = land
+          freeze
+        end
+
+        # A directory under an overlay is shown, a `--tmp-overlay` too: a command runs there over the host's files, and
+        # what it writes is in the layer, which a `--tmp-overlay` drops when the call ends.
+        #
+        # @param path [String] absolute
+        # @return [Boolean] whether the sandbox shows something other than the host's directory there
+        def hides?(path)
+          landing = @land.call(path)
+          _, shown = @mounts.reverse.find { |target, _| Landing.under?(landing, target) }
+          shown == false
+        end
       end
+
+      # @param quiet [Boolean] ask the parts as for no call, so a part's socket or stub for a call is never made; the
+      #   call's checkout and grants still count
+      # @return [View] over the call this fiber is inside
+      # @raise [Error] on a part whose words hold a relative path, or mount a descriptor
+      def view(quiet: false)
+        View.new(mounts: [*@roots, *OWN].map { [land(_1), false] } + mounted(words(quiet:)), land: method(:land))
+      end
+
+      # @param path [String] absolute
+      # @param quiet [Boolean] as {#view}
+      # @return [Boolean] whether the sandbox shows something other than the host's directory there
+      # @raise [Error] as {#view}
+      def hides?(path, quiet: false) = view(quiet:).hides?(path)
 
       private
 
-      def words = @parts.flat_map { absolute(_1.binds(CallContext.current)) }
+      def words(quiet: false)
+        call = CallContext.current
+        call = call.with(call_id: CallContext::NONE_ID) if quiet
+        @parts.flat_map { absolute(_1.binds(call)) }
+      end
 
       def absolute(words)
         raise Error, format(UNNAMED, words: words.join(" ")) if words.intersect?(DESCRIPTORS)

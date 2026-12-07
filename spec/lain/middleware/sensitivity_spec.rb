@@ -447,4 +447,164 @@ RSpec.describe Lain::Middleware::Sensitivity do
       expect(Lain::Sensitivity::Policy::Null.instance).to respond_to(:denial, :gates?)
     end
   end
+
+  describe "under the sandbox arm" do
+    around do |example|
+      Dir.mktmpdir("sensitivity-sandbox", "/tmp") do |dir|
+        @sandbox_home = File.join(File.realpath(dir), "home")
+        FileUtils.mkdir_p([File.join(@sandbox_home, "app"), File.join(@sandbox_home, ".config", "other")])
+        example.run
+      end
+    end
+
+    let(:sandbox_hidden) do
+      Lain::Sandbox::Hidden.new(parts: [Lain::Sandbox::Home.new(root: File.join(@sandbox_home, "app"))],
+                                roots: [@sandbox_home])
+    end
+    let(:sandboxed) do
+      described_class.new(readable: Lain::Sandbox::Readable.new(hidden: sandbox_hidden), journal:)
+    end
+
+    it "refuses a read outside every bind, as a sandboxed cat would answer" do
+      path = File.join(@sandbox_home, ".config", "other", "x")
+      result, reached = through(sandboxed, reads(path))
+
+      expect(result).to have_attributes(is_error: true, content: "refused: #{path}: No such file or directory")
+      expect(reached).to be_empty
+    end
+
+    %w[grep glob list_files].each do |tool|
+      it "refuses #{tool} outside every bind" do
+        path = File.join(@sandbox_home, ".config", "other")
+
+        expect(through(sandboxed, call(tool, { "path" => path, "pattern" => "x" })).first)
+          .to have_attributes(is_error: true, content: include("No such file or directory"))
+      end
+    end
+
+    it "refuses a glob whose absolute pattern walks outside every bind, with no path given" do
+      pattern = File.join(@sandbox_home, ".config", "other", "*")
+
+      expect(through(sandboxed, call("glob", { "pattern" => pattern })).first)
+        .to have_attributes(is_error: true, content: include("No such file or directory"))
+    end
+
+    it "refuses a glob whose pattern climbs out of its path" do
+      path = File.join(@sandbox_home, "app")
+
+      expect(through(sandboxed, call("glob", { "path" => path, "pattern" => "../.config/other/*" })).first)
+        .to have_attributes(is_error: true, content: include("No such file or directory"))
+    end
+
+    it "lets a glob over the checkout through" do
+      path = File.join(@sandbox_home, "app")
+
+      expect(through(sandboxed, call("glob", { "path" => path, "pattern" => "lib/**/*.rb" })).first)
+        .to eq(Lain::Tool::Result.ok("downstream ran"))
+    end
+
+    describe "a listing whose rows are links out of every bind" do
+      let(:other) { File.join(@sandbox_home, ".config", "other", "x") }
+      let(:app_dir) { File.join(@sandbox_home, "app") }
+      let(:asked) { [] }
+      let(:counting) do
+        Class.new { include Lain::Sandbox::Part }.new.tap do |part|
+          calls = asked
+          part.define_singleton_method(:binds) { |_call| (calls << 1) && [] }
+        end
+      end
+      let(:counted) do
+        hidden = Lain::Sandbox::Hidden.new(parts: [Lain::Sandbox::Home.new(root: app_dir), counting],
+                                           roots: [@sandbox_home])
+        described_class.new(readable: Lain::Sandbox::Readable.new(hidden:), journal:)
+      end
+
+      def listing(layer, effect, content)
+        env = Lain::Middleware::Stack.new([layer]).call({ effect:, tool: Lain::Toolset::Unheld.new("unused"),
+                                                          context: nil, call_context: a_call }) do |inner|
+          inner.merge(result: Lain::Tool::Result.ok(content))
+        end
+        env.fetch(:result)
+      end
+
+      before do
+        File.write(other, "x\n")
+        3.times { File.symlink(other, File.join(app_dir, "out#{_1}")) }
+        File.write(File.join(app_dir, "a.rb"), "a\n")
+      end
+
+      %w[bash write_file edit_file].each do |tool|
+        it "asks the parts nothing for a #{tool} call, which reads nothing in this process" do
+          input = { "command" => "true", "path" => File.join(app_dir, "f"), "content" => "x" }
+          listing(counted, call(tool, input), "ran")
+
+          expect(asked).to be_empty
+        end
+      end
+
+      it "asks the parts once for a read_file call" do
+        listing(counted, call("read_file", { "path" => File.join(app_dir, "a.rb") }), "a")
+
+        expect(asked.size).to eq(1)
+      end
+
+      it "asks the parts once for the read and every row of its listing" do
+        rows = [*Array.new(3) { File.join(app_dir, "out#{_1}") }, File.join(app_dir, "a.rb")]
+        listing(counted, call("list_files", { "path" => app_dir }), rows.join("\n"))
+
+        expect(asked.size).to eq(1)
+      end
+
+      it "drops the link rows and keeps the others" do
+        rows = [File.join(app_dir, "out0"), File.join(app_dir, "a.rb")]
+
+        expect(listing(counted, call("list_files", { "path" => app_dir }), rows.join("\n")).content)
+          .to eq(File.join(app_dir, "a.rb"))
+      end
+
+      it "says list_files' own sentence when every row was a link" do
+        result = listing(counted, call("list_files", { "path" => app_dir }), File.join(app_dir, "out0"))
+
+        expect(result.content).to eq(Lain::Tools::ListFiles.empty_message(app_dir))
+      end
+
+      it "says glob's own sentence when every row was a link" do
+        result = listing(counted, call("glob", { "path" => app_dir, "pattern" => "out*" }), File.join(app_dir, "out0"))
+
+        expect(result.content).to eq(Lain::Tools::Glob.no_matches_message("out*", app_dir))
+      end
+
+      it "says grep's own sentence when every row was a link" do
+        row = "#{File.join(app_dir, "out0")}:1:x"
+        result = listing(counted, call("grep", { "path" => app_dir, "pattern" => "x" }), row)
+
+        expect(result.content).to eq(Lain::Tools::Grep.no_matches_message("x", app_dir))
+      end
+    end
+
+    it "lets a read in the checkout through" do
+      path = File.join(@sandbox_home, "app", "a.rb")
+
+      expect(through(sandboxed, reads(path)).first).to eq(Lain::Tool::Result.ok("downstream ran"))
+    end
+
+    it "lets a call with no path through" do
+      expect(through(sandboxed,
+                     call("grep", { "pattern" => "x" })).first).to eq(Lain::Tool::Result.ok("downstream ran"))
+    end
+
+    it "keeps the sensitivity denial in front, so a denied path reads as protected and not as absent" do
+      layer = described_class.new(sensitivity: denying(Lain::Sensitivity.new(home: @sandbox_home, cwd: @sandbox_home)),
+                                  readable: Lain::Sandbox::Readable.new(hidden: sandbox_hidden), journal:)
+      result = through(layer, reads(File.join(@sandbox_home, ".ssh", "id_ed25519"))).first
+
+      expect(result.content).to include("protected path")
+    end
+
+    it "answers a read outside the binds as today on the ladder arm" do
+      path = File.join(@sandbox_home, ".config", "other", "x")
+
+      expect(through(described_class.new(journal:), reads(path)).first).to eq(Lain::Tool::Result.ok("downstream ran"))
+    end
+  end
 end

@@ -2553,3 +2553,117 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
   end
 end
+
+# The sandbox arm's file tools, through the board a chat builds and the stack the tool guard builds over it.
+RSpec.describe Lain::CLI::ToolGuard, "reading under the sandbox arm", :seam do
+  let(:journal) { Lain::Journal.new(io: StringIO.new) }
+  let(:chronicle) do
+    instance_double(Lain::CLI::Chronicle, record_journal: journal,
+                                          instrumentation: Lain::Agent::Instrumentation.new(journal:))
+  end
+  let(:toolset) do
+    Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::Glob.new, Lain::Tools::Grep.new,
+                       Lain::Tools::ListFiles.new])
+  end
+
+  around do |example|
+    Dir.mktmpdir("lain-guard-readable") do |dir|
+      @base = File.realpath(dir)
+      @home = File.join(@base, "home")
+      @repo = File.join(@home, "repo")
+      real = Dir.home
+      begin
+        FileUtils.mkdir_p([@repo, File.join(@home, ".config", "other")])
+        File.write(File.join(@home, ".config", "other", "x"), "other\n")
+        File.write(File.join(@repo, "a.rb"), "a\n")
+        ENV["HOME"] = @home
+        example.run
+      ensure
+        ENV["HOME"] = real
+      end
+    end
+  end
+
+  def paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@home, ".local", "state") })
+  def project = Lain::Project.new(root: @repo, cwd: @repo, kind: :project, detected_by: :git)
+  def session = @session ||= Lain::Session.new(worker_env: Lain::WorkerEnv.default.with(cwd: @repo))
+
+  def board(boundary)
+    hidden = Lain::Sandbox::Hidden.new(parts: [Lain::Sandbox::Home.new(root: @repo)], roots: [@home])
+    Lain::CLI::Wiring::BoardBuild.for(
+      human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
+      model: "m", toolset:, project:, paths:, sandbox_boundary: boundary,
+      masks: boundary ? hidden : Lain::Approval::Judgement::Unmasked,
+      verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths:)
+    ).bind_session(session)
+  end
+
+  def use(tool, input, boundary: true)
+    expect(Dir.home).to eq(@home)
+    layers = described_class.stack(chronicle, board(boundary)).to_a
+    dispatch_call(tool, input, toolset:, layers:, context: session)
+  end
+
+  def read(path, boundary:) = use("read_file", { "path" => path }, boundary:)
+
+  it "refuses a read outside every bind as a sandboxed cat would answer" do
+    path = File.join(@home, ".config", "other", "x")
+
+    expect(read(path, boundary: true)).to have_attributes(is_error: true,
+                                                          content: "refused: #{path}: No such file or directory")
+  end
+
+  it "reads a file in the checkout" do
+    expect(read(File.join(@repo, "a.rb"), boundary: true).content).to include("a")
+  end
+
+  it "still reads the spill home, which only lain's own tools read" do
+    spill = Lain::Tool::Spill.home(paths, @repo)
+    FileUtils.mkdir_p(spill)
+    File.write(File.join(spill, "answer.txt"), "spilled\n")
+
+    expect(read(File.join(spill, "answer.txt"), boundary: true).content).to include("spilled")
+  end
+
+  it "reads a child's lease checkout, which the chat's sandbox does not bind" do
+    lease = File.join(@home, "lease")
+    FileUtils.mkdir_p(lease)
+    File.write(File.join(lease, "b.rb"), "leased\n")
+    worker = Lain::WorkerEnv.default.with(cwd: lease, checkout: lease)
+    child = Lain::Session.new(worker_env: worker)
+    layers = described_class.child_stack(chronicle, board(true), worker).to_a
+
+    expect(dispatch_call("read_file", { "path" => File.join(lease, "b.rb") }, toolset:, layers:,
+                                                                              context: child).content)
+      .to include("leased")
+  end
+
+  it "answers a read outside the binds as before on the ladder arm" do
+    expect(read(File.join(@home, ".config", "other", "x"), boundary: false).content).to include("other")
+  end
+
+  describe "a file link out of the checkout to a path the sandbox hides" do
+    before { File.symlink(File.join(@home, ".config", "other", "x"), File.join(@repo, "link")) }
+
+    it "is not searched by grep, as a sandboxed grep sees a dangling link" do
+      expect(use("grep", { "path" => @repo, "pattern" => "other" }).content).not_to include("link")
+    end
+
+    it "is not listed by list_files" do
+      expect(use("list_files", { "path" => @repo }).content).not_to include("link")
+    end
+
+    it "still lists the files beside it" do
+      expect(use("list_files", { "path" => @repo }).content).to include("a.rb")
+    end
+
+    it "is listed on the ladder arm as before" do
+      expect(use("list_files", { "path" => @repo }, boundary: false).content).to include("link")
+    end
+  end
+
+  it "refuses a glob that climbs out of the checkout" do
+    expect(use("glob", { "path" => @repo, "pattern" => "../.config/other/*" }))
+      .to have_attributes(is_error: true, content: include("No such file or directory"))
+  end
+end

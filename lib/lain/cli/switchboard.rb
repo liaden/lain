@@ -308,11 +308,11 @@ module Lain
         @model_switch = Context::ModelSwitch.new(model, journal:)
         seed(Mode.new(approval:, layers:))
         # After the seed, which is what makes the policy switch it carries.
-        @guard_inputs = ToolGuard::Inputs.new(ledger: @ledger, approvals: @approvals, sensitivity:,
-                                              test_layout:, policy: @policy_switch, policy_for: method(:policy_for),
-                                              denial:, bar: Middleware::WithholdAutomaticOutput::Bar.new,
-                                              scope: @scoping, middleware:, secrets:, denied_tools:,
-                                              stops:, mode: @mode_switch, fresh:, resolver:, paths:)
+        @guard_inputs = ToolGuard::Inputs.new(ledger: @ledger, approvals: @approvals, sensitivity:, test_layout:,
+                                              policy: @policy_switch, policy_for: method(:policy_for), denial:,
+                                              bar: Middleware::WithholdAutomaticOutput::Bar.new, scope: @scoping,
+                                              middleware:, secrets:, denied_tools:, stops:, mode: @mode_switch, fresh:,
+                                              resolver:, paths:, readable: Sandbox::Readable.over(masks).including(*sensitivity.read_roots))
       end
 
       # The main agent's context grafted over the live model slot -- the ONLY

@@ -48,6 +48,18 @@ module Lain
       FINAL = "no approval can lift this, so name a different path rather than retrying this one in another form"
       private_constant :FINAL
 
+      # Tools whose `path` is read in this process, so the sandbox arm tells them what the sandbox shows.
+      IN_PROCESS_READERS = %w[read_file grep glob list_files].freeze
+      LISTERS = %w[grep glob list_files].freeze
+      EMPTY = {
+        "grep" => lambda { |effect, _base|
+          ::Lain::Tools::Grep.no_matches_message(effect.input["pattern"], effect.input["path"])
+        },
+        "glob" => ->(effect, base) { ::Lain::Tools::Glob.no_matches_message(effect.input["pattern"], base) },
+        "list_files" => ->(_effect, base) { ::Lain::Tools::ListFiles.empty_message(base) }
+      }.freeze
+      private_constant :IN_PROCESS_READERS, :LISTERS, :EMPTY
+
       # @param sensitivity [#denial] the session's ONE path policy, answering
       #   `(effect, cwd:) -> Lain::Sensitivity::Denial | nil`. Injected, never built
       #   here: building a {Lain::Sensitivity} raises on an unusable cwd, and a
@@ -56,9 +68,12 @@ module Lain
       #   ROOT-QUALIFIED, because inside this class body a bare `Sensitivity`
       #   is THIS CLASS.
       # @param journal [#<<] where {Telemetry::ReadRefused} lands
-      def initialize(sensitivity: ::Lain::Sensitivity::Policy::Null.instance, journal: Channel::Null.instance)
+      # @param readable [#absent?] which paths the chat's sandbox shows; the ladder arm shows them all
+      def initialize(sensitivity: ::Lain::Sensitivity::Policy::Null.instance, journal: Channel::Null.instance,
+                     readable: ::Lain::Sandbox::Readable::ALL)
         @sensitivity = sensitivity
         @journal = journal
+        @readable = readable
         super()
         freeze
       end
@@ -69,12 +84,67 @@ module Lain
       def call(env, &app)
         denial = @sensitivity.denial(env.fetch(:effect), cwd: ::Lain::Session.cwd_of(env[:context]),
                                                          named: env[:named])
-        return downstream(env, &app) if denial.nil?
+        return env.merge(result: refuse(denial, Telemetry::Escalation.requester_of(env.call_context))) if denial
 
-        env.merge(result: refuse(denial, Telemetry::Escalation.requester_of(env.call_context)))
+        effect = ::Lain::Sensitivity::Policy.unwrapped(env.fetch(:effect))
+        return downstream(env, &app) unless effect.tool_call? && IN_PROCESS_READERS.include?(effect.name)
+
+        reading(env, effect, &app)
       end
 
       private
+
+      # The binds are read once the tool is known to read here: asking the parts costs a scan of the checkout.
+      def reading(env, effect, &app)
+        readable = @readable.settled
+        absent = absent_path(effect, env, readable)
+        return env.merge(result: Tool::Result.error("refused: #{readable.sentence(absent)}")) if absent
+
+        unlinked(downstream(env, &app), effect, readable)
+      end
+
+      def absent_path(effect, env, readable)
+        path = walked(effect, ::Lain::Session.cwd_of(env[:context]))
+        path if path && readable.absent?(path)
+      end
+
+      # A glob walks from where its pattern's fixed directories lead, which an absolute or climbing pattern takes
+      # away from its path, as {Lain::Sensitivity::Policy::Confined} judges it.
+      def walked(effect, cwd)
+        named = ::Lain::Sensitivity::Policy.path_in(effect)
+        pattern = effect.input["pattern"] if effect.name == "glob"
+        return named && File.expand_path(named, cwd) unless pattern.is_a?(String)
+
+        ::Lain::Tools::Glob.walk_root(pattern, File.expand_path(named || ".", cwd))
+      end
+
+      # A link in a walked tree leads out of it, and the tool reads or names what it leads to, where a sandboxed
+      # command would find the link dangling. Only links are asked of the binds.
+      def unlinked(carried, effect, readable)
+        result = carried.fetch(:result)
+        return carried if readable.reads_all? || !listing?(effect, result)
+
+        base = File.expand_path(::Lain::Sensitivity::Policy.path_in(effect) || ".",
+                                ::Lain::Session.cwd_of(carried[:context]))
+        rows = result.content.split("\n")
+        kept = seen_rows(effect, rows, base, readable)
+        kept.size == rows.size ? carried : carried.merge(result: Tool::Result.ok(told(effect, kept, base)))
+      end
+
+      def told(effect, kept, base) = kept.empty? ? EMPTY.fetch(effect.name).call(effect, base) : kept.join("\n")
+
+      def listing?(effect, result)
+        effect.tool_call? && LISTERS.include?(effect.name) && !result.error? && result.content.is_a?(String)
+      end
+
+      def seen_rows(effect, rows, base, readable)
+        shape = WithholdSecretPaths::GUARDED_TOOLS.fetch(effect.name)
+        rows.reject { |row| shape.paths_in(row).any? { unseen?(_1, base, readable) } }
+      end
+
+      def unseen?(path, base, readable)
+        readable.absent_link?(path.start_with?(File::SEPARATOR) ? path : File.join(base, path))
+      end
 
       def refuse(denial, requester)
         @journal << Telemetry::ReadRefused.new(tool_use_id: denial.tool_use_id, tool: denial.tool,
