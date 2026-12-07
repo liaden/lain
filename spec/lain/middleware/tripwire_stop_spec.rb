@@ -127,6 +127,112 @@ RSpec.describe Lain::Middleware::TripwireStop do
     end
   end
 
+  describe "a lineage whose marks call for a pause" do
+    let(:read) { Lain::Tripwire::Marks::Held.new(kind: "source_masked", subject: "/p/.env", at: "2026-12-06T10:00:00Z") }
+    let(:pausing) { { touched_secret: read, leave_refused: nil } }
+    let(:named) { 'touched_secret (source_masked "/p/.env" at 2026-12-06T10:00:00Z), leave_refused' }
+
+    def marked_layer(level, marks, over: stops, attended: true, requester: nil)
+      @call = requester ? a_child_call(requester:, marks:) : a_call(marks:)
+      described_class.new(stops: over, journal:, mode: at(level), attended:)
+    end
+
+    it "hands its next call to the asking rung, barred from automatic approval, naming the agent and the marks" do
+      _, reached = through(marked_layer(:ask, pausing))
+      handed = reached.sole.fetch(:context)
+
+      expect([handed.automatic_approval_barred?, Lain::Approval::Escalation.barred?(handed)]).to eq([true, true])
+      expect(handed.parked_because.map(&:text).join).to include("agent holds the marks #{named}")
+    end
+
+    it "refuses its call under bypass, where no human can be asked, in words that name no trip" do
+      env, reached = through(marked_layer(:bypass, pausing))
+      told = env.fetch(:result).content
+
+      expect([reached, env.fetch(:result).is_error]).to eq([[], true])
+      expect(told).to include("the tripwire paused agent because it holds the marks #{named}", "switch approval to ask")
+      expect(told).not_to include("tripped it")
+    end
+
+    it "tells a child it is the child that is paused, and not main, even after an earlier trip by another" do
+      stops.trip("writer")
+      env, = through(marked_layer(:bypass, pausing, requester: "researcher"))
+
+      expect(env.fetch(:result).content).to include("paused researcher because it holds the marks")
+      expect(env.fetch(:result).content).not_to include("paused the main agent", "writer")
+    end
+
+    it "refuses unattended with the unattended words" do
+      env, = through(marked_layer(:ask, pausing, attended: false))
+
+      expect(env.fetch(:result).content).to include("holds the marks", "no approval will lift this")
+    end
+
+    it "passes a call holding one mark untouched, since no single mark pauses" do
+      env, reached = through(marked_layer(:ask, { touched_secret: read }))
+
+      expect([env.fetch(:result).content, reached.sole.fetch(:effect).approval?]).to eq(["downstream ran", false])
+    end
+
+    it "refuses an automatic approve and keeps a human's, as a trip does" do
+      layer = marked_layer(:ask, pausing)
+      approve = ->(authority) { Lain::Approval::Escalation::Ruling.allow(rung: "x", because: "y", authority:) }
+      ruled = %i[automatic human].map do |authority|
+        Lain::CallContext.within(@call) { layer.over(->(_e, _c) { approve.call(authority) }).rule(call, session) }
+      end
+
+      expect(ruled.map(&:allow?)).to eq([false, true])
+    end
+
+    describe "where the stop arm is off, so the stops hold no one" do
+      let(:observed) { journal.map { Lain::Journal.hash_of(_1) }.select { _1["type"] == "tripwire" } }
+
+      it "pauses nothing, and journals would_stop naming the marks, so the bench can count them" do
+        env, reached = through(marked_layer(:bypass, pausing, over: Lain::Tripwire::Stops::None))
+
+        expect([env.fetch(:result).content, reached.size]).to eq(["downstream ran", 1])
+        expect(observed.sole).to include("requester" => "agent", "signal" => "marks_pause", "stop" => "would_stop")
+        expect(observed.sole.fetch("evidence").map { _1["mark"] }).to eq(%w[touched_secret leave_refused])
+      end
+
+      it "says in its evidence what set each mark: the record's kind, its subject and when" do
+        through(marked_layer(:bypass, pausing, over: Lain::Tripwire::Stops::None))
+
+        expect(observed.sole.fetch("evidence"))
+          .to eq([{ "mark" => "touched_secret", "kind" => "source_masked", "subject" => "/p/.env",
+                    "at" => "2026-12-06T10:00:00Z" }, { "mark" => "leave_refused" }])
+      end
+
+      it "journals one record for a call the ladder approves, not one more for the recheck" do
+        layer = marked_layer(:bypass, pausing, over: Lain::Tripwire::Stops::None)
+        through(layer)
+        Lain::CallContext.within(@call) do
+          layer.over(->(_e, _c) { Lain::Approval::Escalation::Ruling.allow(rung: "x", because: "y") })
+               .rule(call, session)
+        end
+
+        expect(observed.size).to eq(1)
+      end
+
+      it "journals one record for a call the ladder denies" do
+        layer = marked_layer(:bypass, pausing, over: Lain::Tripwire::Stops::None)
+        through(layer)
+        Lain::CallContext.within(@call) do
+          layer.over(->(_e, _c) { Lain::Approval::Escalation::Ruling.deny(rung: "x", because: "y") })
+               .rule(call, session)
+        end
+
+        expect(observed.size).to eq(1)
+      end
+
+      it "journals nothing for a call holding one mark" do
+        through(marked_layer(:bypass, { touched_secret: read }, over: Lain::Tripwire::Stops::None))
+
+        expect(observed).to be_empty
+      end
+    end
+  end
+
   it "refuses main outright once every requester is stopped" do
     stops.trip("agent")
 

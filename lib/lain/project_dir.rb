@@ -101,6 +101,9 @@ module Lain
     # would land beside this one instead of needing a second kind.
     STATE_KIND = "status"
 
+    # The kinds under `$XDG_STATE_HOME/lain` that only lain writes and a user's secret never lands in.
+    OWN_STATE_KINDS = %w[sessions epics answers run-later locks].freeze
+
     class << self
       # A root-RELATIVE name under the project directory, so a class body can
       # compute a constant without reading `Dir.pwd` at require time (see
@@ -116,6 +119,12 @@ module Lain
       def summarizers = join(SUMMARIZERS_FILE)
       def summarizer_drafts = join(SUMMARIZER_DRAFTS_DIR)
       def services = join(SERVICES_FILE)
+
+      # Every project's containers of {OWN_STATE_KINDS}, under each spelling of the state home.
+      #
+      # @param homes [Array<String>] `$XDG_STATE_HOME/lain`, as spelled and as the disk resolves it
+      # @return [Array<String>]
+      def written_by_lain(homes) = homes.product(OWN_STATE_KINDS).map { |home, kind| File.join(home, kind) }
     end
 
     # @param root [String] the project directory; the working directory by

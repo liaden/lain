@@ -538,7 +538,7 @@ module Lain
       def release(carried, effect, withheld, settled)
         @ledger.release(withheld.key, withheld.unreleased, authority: settled.authority)
         record(Telemetry::ReadReleased) do
-          Telemetry::ReadReleased.new(tool_use_id: effect.tool_use_id, path: withheld.path,
+          Telemetry::ReadReleased.new(tool_use_id: effect.tool_use_id, path: ResolvedPath.of(withheld.path),
                                       regions: withheld.unreleased.length, requester: settled.requester,
                                       surface: settled.surface)
         end
@@ -597,7 +597,8 @@ module Lain
         slots.reject { |path, _| @row_masked.include?([path, :known]) }.each do |path, count|
           shown = found.fetch(path, []).length
           record(Telemetry::SearchRedacted) do
-            Telemetry::SearchRedacted.new(tool_use_id: effect.tool_use_id, path:, regions: shown + count,
+            Telemetry::SearchRedacted.new(tool_use_id: effect.tool_use_id, path: ResolvedPath.of(path),
+                                          regions: shown + count,
                                           released: shown,
                                           arms: ::Lain::Sensitivity::Regions.arms(found.fetch(path, [])))
           end
@@ -617,7 +618,8 @@ module Lain
       def record_row_masks(effect, found, unreleased)
         unreleased.reject { |path, held| row_masked?(path, held) }.each do |path, held|
           record(Telemetry::SearchRedacted) do
-            Telemetry::SearchRedacted.new(tool_use_id: effect.tool_use_id, path:, regions: found[path].length,
+            Telemetry::SearchRedacted.new(tool_use_id: effect.tool_use_id, path: ResolvedPath.of(path),
+                                          regions: found[path].length,
                                           released: found[path].length - held.length,
                                           arms: ::Lain::Sensitivity::Regions.arms(found[path]))
           end
@@ -631,7 +633,7 @@ module Lain
       end
 
       def redaction(effect, withheld)
-        Telemetry::SourceMasked.new(tool_use_id: effect.tool_use_id, kind: :file, key: withheld.path,
+        Telemetry::SourceMasked.new(tool_use_id: effect.tool_use_id, kind: :file, key: ResolvedPath.of(withheld.path),
                                     regions: withheld.found, released: withheld.released,
                                     arms: ::Lain::Sensitivity::Regions.arms(withheld.scan.regions))
       end

@@ -84,6 +84,42 @@ RSpec.describe Lain::Sandbox::Policy do
     expect(judged).to eq([true, false, false])
   end
 
+  describe "a lineage that touched a secret" do
+    let(:read) { Lain::Tripwire::Marks::Held.new(kind: "source_masked", subject: "/p/.env", at: "2026-12-06T10:00:00Z") }
+    let(:marked) { call_in(marks: { touched_secret: read }) }
+
+    it "does not judge its leave, so the turn-start prefetch sends no judge request for it" do
+      expect([judged_leave?(bash(outside), marked), judged_leave?(bash(outside))]).to eq([false, true])
+    end
+
+    it "parks its leave to the human alone, naming the masked read and when it was" do
+      gate(bash(outside), marked)
+
+      expect(parked.sole.last).to be_automatic_approval_barred
+      expect(notes).to include('touched_secret (source_masked "/p/.env" at 2026-12-06T10:00:00Z)')
+    end
+
+    it "names a mark it holds no account of by its name" do
+      gate(bash(outside), call_in(marks: Set[:touched_secret]))
+
+      expect(notes).to include("marks touched_secret, so only a human answers")
+    end
+
+    def routes(call)
+      %i[auto ask bypass].map { policy.route_leave("host:new.example", foreign: false, level: _1, call:) }
+    end
+
+    it "answers a first-contact host with the human at every approval level" do
+      expect([routes(marked), routes(call_in)]).to eq([%i[human human human], %i[judge human grant_for_call]])
+    end
+
+    it "leaves a lineage holding another mark on the route it had" do
+      other = call_in(marks: Set[:foreign_target])
+
+      expect(judged_leave?(bash(outside), other)).to be(true)
+    end
+  end
+
   it "asks nobody below it about a push: it goes to the human, for this call only" do
     gate(bash("git push"))
 

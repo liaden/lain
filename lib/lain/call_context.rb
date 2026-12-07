@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Lain
-  CallContext = Data.define(:call_id, :tool_use_id, :origin, :checkout, :grants, :marks, :intent, :root)
+  CallContext = Data.define(:call_id, :tool_use_id, :origin, :checkout, :grants, :marks, :intent, :root, :marked)
 
   # The facts about one tool call, built once where the call is dispatched and handed down by
   # `with` rather than wrapped. A later member takes a default in {#initialize} and a null in
@@ -11,9 +11,10 @@ module Lain
   # which a replay or a different provider does not repeat.
   #
   # The sandbox inputs are what the sandbox rung decides from: `checkout` (`:rw` or `:ro`), the
-  # `grants` and `marks` in force for the origin, the `intent` the call was made for (nil means the
-  # judge was not told), and the `root` of the checkout the call works in. A call with no known
-  # root is {Unrooted}, which raises when read: an empty string would be a prefix of every path.
+  # `grants` and `marks` in force for the origin (`marked` says what set each, where the reader knew), the
+  # `intent` the call was made for (nil means the judge was not told), and the `root` of the checkout the call
+  # works in. A call with no known root is {Unrooted}, which raises when read: an empty string would be a prefix of
+  # every path.
   # `checkout` defaults to `:rw`, which says nothing about whether any reader wired it.
   class CallContext
     KEY = :lain_call_context
@@ -79,10 +80,22 @@ module Lain
     end
 
     def initialize(call_id:, tool_use_id:, origin: Origin::MAIN, checkout: :rw, grants: [], marks: Set[],
-                   intent: nil, root: NO_ROOT)
+                   intent: nil, root: NO_ROOT, marked: {})
+      marked = marks.to_h if marks.is_a?(Hash)
+      marks = marks.keys if marks.is_a?(Hash)
       super(call_id: -call_id, tool_use_id: -tool_use_id, origin:, checkout: self.class.checkout(checkout),
             grants: grants.map(&:-@).freeze, marks: Set.new(marks, &:to_sym).freeze,
-            intent: self.class.frozen_intent(intent), root: root.is_a?(Unrooted) ? root : -root)
+            intent: self.class.frozen_intent(intent), root: root.is_a?(Unrooted) ? root : -root,
+            marked: marked.to_h.freeze)
+    end
+
+    # `marks` replaced alone leaves no stale account of what set the old ones.
+    def with(**changes)
+      return super unless changes.key?(:marks) && !changes.key?(:marked)
+
+      marks = changes.fetch(:marks)
+      named = marks.is_a?(Hash) ? marks.keys : marks
+      super(**changes, marks: Set.new(named, &:to_sym).freeze, marked: (marks.is_a?(Hash) ? marks : {}).freeze)
     end
 
     RAW_MEMBERS = instance_method(:to_h)

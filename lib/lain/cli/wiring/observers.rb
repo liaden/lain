@@ -35,6 +35,7 @@ module Lain
         # per call, since reading replays every fact the fold holds.
         class Marked
           UNUSED = -> { Tripwire::Marks.unit }
+          UNTIMED = -> {}
           # A chain that cannot be read may hold any mark, so every lineage is marked, and a human is asked.
           UNREAD = Telemetry::SourceMasked.new(tool_use_id: "", kind: :file, regions: 1,
                                                key: "the resumed chain could not be read, so leaves to a new host park")
@@ -47,18 +48,24 @@ module Lain
           # record is skipped, as {Journal.records} does everywhere.
           class History
             # @param chain [Array<String>] the chain's session files, oldest first
-            def initialize(chain) = @chain = chain
+            # @param homes [Array<String>] as {Tripwire::Marks.unit} takes them
+            def initialize(chain, homes: [])
+              @chain = chain
+              @homes = homes
+            end
 
             # @return [Tripwire::Marks]
             # @raise [Unreadable] naming the file and line a read stopped at
-            def call = @chain.inject(Tripwire::Marks.unit) { |marks, file| fold(marks, file) }
+            def call = @chain.inject(Tripwire::Marks.unit(homes: @homes)) { |marks, file| fold(marks, file) }
 
             private
 
             def fold(marks, file)
               line = 0
               lines = File.foreach(file).lazy.map { |text| (line += 1) && text }
-              Journal.records(lines, typed: true).inject(marks) { |folded, record| folded.step(record) }
+              Journal.records(lines).inject(marks) do |folded, hash|
+                folded.step(Telemetry.read(hash, strict: false), at: hash["ts"])
+              end
             rescue StandardError => e
               raise Unreadable, "#{file}:#{line} (#{e.class})"
             end
@@ -66,11 +73,15 @@ module Lain
 
           # @param history [#call] answers the {Tripwire::Marks} the chain left, read once
           # @param journal [#<<] where a history that cannot be read is said
-          def initialize(history: UNUSED, journal: Channel::Null.instance)
+          # @param homes [Array<String>] the state homes whose lain-written directories no read marks
+          # @param clock [#call] answers the epoch seconds a record arrives at, or nil where none is kept
+          def initialize(history: UNUSED, journal: Channel::Null.instance, homes: [], clock: UNTIMED)
             @history = history
             @journal = journal
-            @live = Tripwire::Marks.unit
-            @held = {}
+            @homes = homes
+            @clock = clock
+            @live = Tripwire::Marks.unit(homes:)
+            @told = {}
             @lock = Mutex.new
             @reading = Mutex.new
           end
@@ -82,22 +93,28 @@ module Lain
           end
 
           # @param lineage [String] {Tripwire::Marks::MAIN} or a child's spawn digest
-          # @return [Hash{Symbol=>Telemetry::Journalable}]
-          def for(lineage)
+          # @return [Hash{Symbol=>Tripwire::Marks::Held}] each mark the lineage holds, with what set it
+          def held(lineage)
             seeded
-            @lock.synchronize { @held[lineage] ||= whole.for(lineage) }
+            @lock.synchronize { @told[lineage] ||= whole.held(lineage) }
           end
 
           # @param entry [Hash, #to_journal]
           # @return [self]
           def <<(entry)
-            @lock.synchronize { advance(@live.step(entry.is_a?(Hash) ? Telemetry.read(entry, strict: false) : entry)) }
+            record = entry.is_a?(Hash) ? Telemetry.read(entry, strict: false) : entry
+            @lock.synchronize { advance(@live.step(record, at: method(:written_at))) }
             self
           end
 
           private
 
           def whole = @whole ||= @seeded.combine(@live)
+
+          def written_at
+            seconds = @clock.call
+            seconds && Time.at(seconds).utc.iso8601(6)
+          end
 
           # Read under a lock of its own, so a journal write never waits for the chain.
           def seeded
@@ -109,7 +126,7 @@ module Lain
           rescue StandardError => e
             @journal << Telemetry::CapabilityDegraded.new(capability: CAPABILITY, requirer: self.class.name,
                                                           provider: unread(e))
-            Tripwire::Marks.unit.step(UNREAD)
+            Tripwire::Marks.unit(homes: @homes).step(UNREAD)
           end
 
           def unread(error)
@@ -123,7 +140,7 @@ module Lain
 
             @live = stepped
             @whole = nil
-            @held = {}
+            @told = {}
           end
         end
 
@@ -264,7 +281,7 @@ module Lain
         def self.register(chronicle:, paths:, project:, resumed:, arms:, say: UNSAID, clock: WALL_CLOCK,
                           build: NO_BUILD)
           stops = arms.tripwire_stops? ? Tripwire::Stops.new : Tripwire::Stops::None
-          fresh, seen_hosts, marks = lineage(paths, project, resumed, chronicle.durable_journal)
+          fresh, seen_hosts, marks = lineage(paths, project, resumed, chronicle.durable_journal, clock)
           new(fresh:, seen_hosts:, marks:,
               unsealed: Unsealed.for(arms:, project:), stops:, phone: PhoneSurface.new(say),
               run_later: RunLaterWrites.new(say), build:).tap do |observers|
@@ -283,19 +300,29 @@ module Lain
         # @param resumed [Resume::Result, nil] nil for a fresh chat
         # @param journal [#<<] the durable journal, where a fault lands and the lineage records what the sandbox
         #   made
+        # @param clock [#call] answers the epoch seconds each record arrives at
         # @return [Array(Shell::Executable::Fresh, #projection, Marked)]
-        def self.lineage(paths, project, resumed, journal)
-          return begun(journal) if resumed.nil?
+        def self.lineage(paths, project, resumed, journal, clock)
+          marking = { homes: homes_of(paths), clock: }
+          return begun(journal, marking) if resumed.nil?
 
-          continued(chain(paths, project, resumed), resumed, journal)
+          continued(chain(paths, project, resumed), resumed, journal, marking)
         rescue StandardError => e
           Sandbox::SeenHosts::Seeding.degrade(journal, e)
           [Shell::Executable::Fresh.unknown(e, journal:), Sandbox::SeenHosts::Live.new(Sandbox::SeenHosts.unknown),
-           Marked.new(history: -> { raise e }, journal:)]
+           Marked.new(history: -> { raise e }, journal:, homes: homes_of(paths), clock:)]
         end
 
-        def self.begun(journal)
-          [Shell::Executable::Fresh.for_lineage([], journal:), Sandbox::SeenHosts::Live.new, Marked.new]
+        # The state home as the paths spell it and as the disk does, since a record names it whichever way its writer
+        # was told, and the chain a chat resumes holds both.
+        def self.homes_of(paths)
+          home = paths.state_home
+          real = File.join(ResolvedPath.of(File.dirname(home)), File.basename(home))
+          [home, real].uniq
+        end
+
+        def self.begun(journal, marking)
+          [Shell::Executable::Fresh.for_lineage([], journal:), Sandbox::SeenHosts::Live.new, Marked.new(**marking)]
         end
 
         def self.chain(paths, project, resumed)
@@ -303,13 +330,13 @@ module Lain
           Resume::ChainWalk.new(paths:, dir:).paths(Paths.session_file(resumed.file, dir:))
         end
 
-        def self.continued(chain, resumed, journal)
+        def self.continued(chain, resumed, journal, marking)
           [Shell::Executable::Fresh.for_lineage(chain, journal:),
            Sandbox::SeenHosts::Seeding.new(Sandbox::SeenHosts::History.new(chain, said: resumed.written), journal:),
-           Marked.new(history: Marked::History.new(chain), journal:)]
+           Marked.new(history: Marked::History.new(chain, homes: marking.fetch(:homes)), journal:, **marking)]
         end
 
-        private_class_method :lineage, :begun, :chain, :continued
+        private_class_method :lineage, :homes_of, :begun, :chain, :continued
 
         # @return [Shell::Executable::Fresh] which files changed during this lineage
         attr_reader :fresh
@@ -356,10 +383,6 @@ module Lain
         # @return [Tripwire::Marks] the fold up to the last record the chronicle told it
         def marks = @marks.projection
 
-        # @param lineage [String] {Tripwire::Marks::MAIN} or a child's spawn digest
-        # @return [Hash{Symbol=>Telemetry::Journalable}] each mark the lineage holds, with the record that set it
-        def marks_for(lineage) = @marks.for(lineage)
-
         # Waits for a resumed chain's history to be read.
         #
         # @return [Sandbox::SeenHosts] the fold up to the last record the chronicle told it
@@ -390,7 +413,7 @@ module Lain
 
         def grants_of(build) = build&.sandbox_grants || Sandbox::Grants::NONE
 
-        def marked_for(origin) = Set.new(marks_for(origin.spawn || Tripwire::Marks::MAIN).keys).freeze
+        def marked_for(origin) = @marks.held(origin.spawn || Tripwire::Marks::MAIN)
       end
     end
   end

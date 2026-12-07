@@ -670,6 +670,43 @@ RSpec.describe Lain::SessionRecord::Replay do
       expect(refused.fetch(:result)).to have_attributes(is_error: true, content: /read masked this session/)
     end
 
+    describe "a masked file named through a link" do
+      let(:link) { File.join(File.dirname(path), "plan.md").tap { File.symlink(path, _1) } }
+      let(:unrelated) { File.join(File.dirname(path), "other.txt") }
+
+      def overwriting(session, at)
+        invocation = Lain::Tool::Invocation.new(tool_use_id: "tu_w", context: session)
+        Lain::Tools::WriteFile.new.call({ "path" => at, "content" => "x\n" }, invocation)
+      end
+
+      def refused?(session, at)
+        overwriting(session, at)
+        false
+      rescue Lain::Tool::ContractViolation => e
+        e.message.include?("read only in part")
+      end
+
+      it "refuses a write by the link's name and by the real path, live" do
+        live.record_withheld(source.file(link))
+
+        expect([link, File.realpath(path), unrelated].map { refused?(live, _1) }).to eq([true, true, false])
+      end
+
+      it "refuses a write by the link's name and by the real path, on resume, from the key the writer journals" do
+        mask(:file, File.realpath(path))
+        live.record_read(link)
+        session = resumed
+
+        expect([link, File.realpath(path), unrelated].map { refused?(session, _1) }).to eq([true, true, false])
+      end
+
+      it "counts the file read through the link as read in part" do
+        live.record_withheld(source.file(link))
+
+        expect([live.partially_read?(link), live.partially_read?(path)]).to eq([true, true])
+      end
+    end
+
     it "lists both under the one record type, each naming its kind and key" do
       mask(:file, path)
       mask(:memory, "db-creds")

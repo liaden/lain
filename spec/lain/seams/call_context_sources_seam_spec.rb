@@ -147,6 +147,33 @@ RSpec.describe "the grants and marks a call is dispatched with", :seam do
     end
   end
 
+  context "when a leave follows a masked read" do
+    let(:fetch) { ["tu_1", "bash", { "command" => "touch /opt/lain-elsewhere" }] }
+
+    # The ask stops once its call is parked: nothing here waits for a human, or for a clock.
+    def ask_until_parked(chatting)
+      parks = Async::Queue.new
+      chronicle.durable_journal.observe(Class.new do
+        define_method(:<<) { |entry| parks.enqueue(entry) if Lain::Journal.hash_of(entry)["type"] == "park" }
+      end.new)
+      Sync do |task|
+        asking = task.async { chatting.ask("build it") }
+        parks.dequeue
+        asking.stop
+      end
+    end
+
+    it "parks the leave to the human, naming the masked read and when it was, and sends the judge no request" do
+      chatting = agent
+      mask_a_read
+      ask_until_parked(chatting)
+
+      row = journal_records(journal_io, "park").sole.to_s
+      expect(judge_requests).to be_empty
+      expect(row).to include("touched_secret", "source_masked", "#{@root}/.env", "Z)")
+    end
+  end
+
   context "when nothing was masked" do
     it "marks the call with nothing" do
       ask

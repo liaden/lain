@@ -8,16 +8,18 @@ require "tmpdir"
 RSpec.describe Lain::CLI::Wiring::Observers do
   around do |example|
     Dir.mktmpdir("wiring-observers") do |state|
-      @state = File.realpath(state)
+      @real = File.realpath(state)
+      @state = File.join(@real, "linked").tap { File.symlink(File.join(@real, "state"), _1) }
+      FileUtils.mkdir_p(File.join(@real, "state"))
       example.run
     end
   end
 
-  let(:paths) { Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }) }
+  let(:paths) { Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @real }) }
   let(:project) { instance_double(Lain::Project, root: Dir.pwd) }
   let(:journal) { Lain::Journal.new(io: StringIO.new) }
   let(:chronicle) { Lain::CLI::Chronicle.new(journal:) }
-  let(:file) { File.join(@state, "cat").tap { |path| File.write(path, "") } }
+  let(:file) { File.join(@real, "cat").tap { |path| File.write(path, "") } }
   let(:arms) { Lain::CLI::Arms::OFF }
 
   def resumed(name)
@@ -57,17 +59,81 @@ RSpec.describe Lain::CLI::Wiring::Observers do
       chronicle.durable_journal << masked("tu_1")
 
       expect(observers.marks.for(Lain::Tripwire::Marks::MAIN).keys).to eq([:touched_secret])
-      expect(observers.marks_for(Lain::Tripwire::Marks::MAIN).keys).to eq([:touched_secret])
     end
 
-    it "answers a lineage again without folding anew until another record is written" do
+    it "does not mark a read of what lain keeps in the state home its paths name" do
       observers = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
-      chronicle.durable_journal << masked("tu_1")
-      first = observers.marks_for(Lain::Tripwire::Marks::MAIN)
+      kept = Lain::Telemetry::SourceMasked.new(tool_use_id: "tu_1", kind: :file, regions: 1,
+                                               key: File.join(paths.state_home, "sessions", "p", "s.ndjson"))
 
-      expect(observers.marks_for(Lain::Tripwire::Marks::MAIN)).to be(first)
-      chronicle.durable_journal << masked("tu_2")
-      expect(observers.marks_for(Lain::Tripwire::Marks::MAIN)).not_to be(first)
+      chronicle.durable_journal << kept
+
+      expect(observers.marks.for(Lain::Tripwire::Marks::MAIN)).to be_empty
+    end
+
+    describe "a record that names a path, as the writers journal it" do
+      let(:real_state) { File.join(@real, "state", "lain") }
+      let(:outside) { File.join(@real, "outside", ".env") }
+
+      def record_of(kind, path)
+        Lain::Telemetry.const_get(kind).then do |type|
+          case kind
+          when "SourceMasked" then type.new(tool_use_id: "t", kind: :file, key: path, regions: 1)
+          when "SearchRedacted" then type.new(tool_use_id: "t", path:, regions: 1, released: 0)
+          when "ReadReleased" then type.new(tool_use_id: "t", path:, regions: 1, requester: "agent", surface: "spec")
+          else type.new(tool_use_id: "t", tool: "read_file", path:, reason: "protected")
+          end
+        end
+      end
+
+      def live(record)
+        observers = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
+        chronicle.durable_journal << record
+        observers.marks.for(Lain::Tripwire::Marks::MAIN).keys
+      end
+
+      def resumed_from(record)
+        stamp = { "ts" => "2099-01-01T00:00:00.000000Z" }
+        lines = [{ "type" => "session" }, record.to_journal].map { JSON.generate(stamp.merge(_1)) }
+        File.write(File.join(paths.filing_dir(root: project.root), "a.ndjson"), "#{lines.join("\n")}\n")
+        described_class.register(chronicle:, paths:, project:, resumed: resumed("a.ndjson"), arms:)
+                       .marks.for(Lain::Tripwire::Marks::MAIN).keys
+      end
+
+      %w[SourceMasked SearchRedacted ReadReleased ReadRefused].each do |kind|
+        it "marks a #{kind} for a path outside the exempt directories, live and resumed alike" do
+          record = record_of(kind, outside)
+
+          expect([live(record), resumed_from(record)]).to eq([[:touched_secret], [:touched_secret]])
+        end
+
+        it "leaves a #{kind} in lain's own directory unmarked in either spelling of its home, live and resumed" do
+          [File.join(paths.state_home, "epics", "p.md"), File.join(real_state, "epics", "p.md")].each do |path|
+            record = record_of(kind, path)
+
+            expect([live(record), resumed_from(record)]).to eq([[], []])
+          end
+        end
+      end
+    end
+
+    it "hands each call what set its marks: the record's kind, its subject and when it was written" do
+      observers = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:,
+                                           clock: -> { 1_800_000_000.0 })
+      chronicle.durable_journal << masked("tu_1")
+
+      expect(observers.call_sources.marks_for(Lain::CallContext::Origin::MAIN))
+        .to eq(touched_secret: Lain::Tripwire::Marks::Held.new(kind: "source_masked", subject: "/repo/.env",
+                                                               at: "2027-01-15T08:00:00.000000Z"))
+    end
+
+    it "hands a later call the marks written since an earlier one asked" do
+      observers = described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
+      origin = Lain::CallContext::Origin::MAIN
+      before = observers.call_sources.marks_for(origin)
+      chronicle.durable_journal << masked("tu_1")
+
+      expect([before, observers.call_sources.marks_for(origin).keys]).to eq([{}, [:touched_secret]])
     end
   end
 
@@ -93,23 +159,32 @@ RSpec.describe Lain::CLI::Wiring::Observers do
 
     def degraded = journal_records(io, "capability_degraded").select { _1["capability"] == "marks" }
 
+    it "are held again with the time their record was written, and leave lain's own state unmarked" do
+      kept = masked.merge("key" => File.join(paths.state_home, "epics", "e", "plan.md"))
+      filed("a.ndjson", masked, kept)
+
+      expect(register("a.ndjson").call_sources.marks_for(Lain::CallContext::Origin::MAIN))
+        .to eq(touched_secret: Lain::Tripwire::Marks::Held.new(kind: "source_masked", subject: "/repo/.env",
+                                                               at: "2099-01-01T00:00:00.000000Z"))
+    end
+
     it "are held again, so a resumed chat still knows a secret was read" do
       filed("a.ndjson", masked)
 
-      expect(register("a.ndjson").marks_for(main).keys).to eq([:touched_secret])
+      expect(register("a.ndjson").marks.for(main).keys).to eq([:touched_secret])
     end
 
     it "are held from an older file of the chain, not only the newest" do
       filed("a.ndjson", masked)
       filed("b.ndjson", from: "a.ndjson")
 
-      expect(register("b.ndjson").marks_for(main).keys).to eq([:touched_secret])
+      expect(register("b.ndjson").marks.for(main).keys).to eq([:touched_secret])
     end
 
     it "are read past a torn line, which the journal's own reading skips, with no fault" do
       filed("a.ndjson", masked, torn: true)
 
-      expect([register("a.ndjson").marks_for(main).keys, degraded]).to eq([[:touched_secret], []])
+      expect([register("a.ndjson").marks.for(main).keys, degraded]).to eq([[:touched_secret], []])
     end
 
     it "keep the record that set a mark in the chain before one written since" do
@@ -118,13 +193,13 @@ RSpec.describe Lain::CLI::Wiring::Observers do
       chronicle.durable_journal << Lain::Telemetry::SourceMasked.new(tool_use_id: "tu_2", kind: :file,
                                                                      key: "/repo/.key", regions: 1)
 
-      expect(observers.marks_for(main).fetch(:touched_secret).key).to eq("/repo/.env")
+      expect(observers.marks.for(main).fetch(:touched_secret).key).to eq("/repo/.env")
     end
 
     it "are all held when the chain cannot be read, and the fault is journaled" do
       observers = register("missing.ndjson")
 
-      expect([observers.marks_for(main).keys, journal_records(io, "capability_degraded").map { _1["capability"] }])
+      expect([observers.marks.for(main).keys, journal_records(io, "capability_degraded").map { _1["capability"] }])
         .to eq([[:touched_secret], %w[seen_hosts marks]])
     end
   end
@@ -141,27 +216,27 @@ RSpec.describe Lain::CLI::Wiring::Observers do
 
       marked << read
 
-      expect(marked.for(main).keys).to eq([:touched_secret])
+      expect(marked.held(main).keys).to eq([:touched_secret])
     end
 
     it "names the file and line of a chain it cannot read, and says every lineage is marked and leaves will park" do
       marked = described_class.new(history: described_class::History.new(["/no/such/a.ndjson"]), journal: told)
 
-      expect([marked.for(main).keys, told.sole.provider]).to match([[:touched_secret], %r{/no/such/a\.ndjson.*park}])
+      expect([marked.held(main).keys, told.sole.provider]).to match([[:touched_secret], %r{/no/such/a\.ndjson.*park}])
     end
 
     it "takes a journal write while the chain is still being read" do
       entered = Queue.new
       release = Queue.new
       marked = described_class.new(history: -> { (entered << :in) && release.pop && Lain::Tripwire::Marks.unit })
-      reader = Thread.new { marked.for(main) }
+      reader = Thread.new { marked.held(main) }
       entered.pop
       writer = Thread.new { marked << read }
 
       expect(writer.join(10)).to be_truthy
       release << :go
       reader.join(10)
-      expect(marked.for(main).keys).to eq([:touched_secret])
+      expect(marked.held(main).keys).to eq([:touched_secret])
     end
   end
 
@@ -184,7 +259,7 @@ RSpec.describe Lain::CLI::Wiring::Observers do
 
     def masked(id) = Lain::Telemetry::SourceMasked.new(tool_use_id: id, kind: :file, key: "/repo/.env", regions: 1)
 
-    def marks(origin) = observers.call_sources.marks_for(origin)
+    def marks(origin) = observers.call_sources.marks_for(origin).keys.to_set
 
     def grants(origin) = observers.call_sources.grants_for(origin)
 
@@ -243,7 +318,7 @@ RSpec.describe Lain::CLI::Wiring::Observers do
   describe "an entry the sandbox makes" do
     # The crate is made a coarse tick before the lineage starts, so making its target/ is quiet.
     def made_records(resumed)
-      crate = File.join(@state, "crate").tap { FileUtils.mkdir_p(_1) }
+      crate = File.join(@real, "crate").tap { FileUtils.mkdir_p(_1) }
       sleep 0.05
       io = StringIO.new
       durable = Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:))
@@ -264,8 +339,8 @@ RSpec.describe Lain::CLI::Wiring::Observers do
   end
 
   describe "a chat started from another directory with --root" do
-    let(:root) { File.realpath(FileUtils.mkdir_p(File.join(@state, "project")).first) }
-    let(:elsewhere) { File.realpath(FileUtils.mkdir_p(File.join(@state, "elsewhere")).first) }
+    let(:root) { File.realpath(FileUtils.mkdir_p(File.join(@real, "project")).first) }
+    let(:elsewhere) { File.realpath(FileUtils.mkdir_p(File.join(@real, "elsewhere")).first) }
     let(:chat) { instance_double(Lain::Project, root:) }
 
     def file_session(dir, name, resumed_from: nil)
@@ -350,7 +425,7 @@ RSpec.describe Lain::CLI::Wiring::Observers do
     end
 
     it "counts nothing for a refused exec of the mise a workspace hides, and still counts a planted one" do
-      mise = File.join(@state, Lain::Confine::Profile::HOME_MISE).tap { FileUtils.mkdir_p(File.dirname(_1)) }
+      mise = File.join(@real, Lain::Confine::Profile::HOME_MISE).tap { FileUtils.mkdir_p(File.dirname(_1)) }
       File.write(mise, "")
       described_class.register(chronicle:, paths:, project:, resumed: nil,
                                arms: Lain::CLI::Arms::OFF.with(tripwire: :observe))
@@ -460,13 +535,13 @@ RSpec.describe Lain::CLI::Wiring::Observers do
 
     describe "when the bash sandbox is built" do
       def sandbox_on(runner)
-        fence = File.join(@state, "lain-fence")
+        fence = File.join(@real, "lain-fence")
         FileUtils.touch(fence)
         File.chmod(0o755, fence)
         probe = Lain::Confine::Probe.new(fence:, journal: chronicle.durable_journal, runner:,
                                          ptrace_scope: -> { "0" })
-        Lain::Confine::Sandbox.new(root: @state, home: @state, masks: Lain::Confine::MaskList.new(root: @state,
-                                                                                                  policy: -> {}),
+        Lain::Confine::Sandbox.new(root: @real, home: @real, masks: Lain::Confine::MaskList.new(root: @real,
+                                                                                                policy: -> {}),
                                    probe:, fence:, journal: chronicle.durable_journal)
                               .wrap(Lain::Exec::Local.new, requirer: "spec")
       end
@@ -488,7 +563,7 @@ RSpec.describe Lain::CLI::Wiring::Observers do
 
       describe "a project the workspace profile cannot seal" do
         let(:linked) do
-          File.join(@state, "repo").tap do |root|
+          File.join(@real, "repo").tap do |root|
             FileUtils.mkdir_p(root)
             File.write(File.join(root, "shared-envrc"), "export X=1\n")
             File.symlink("shared-envrc", File.join(root, ".envrc"))

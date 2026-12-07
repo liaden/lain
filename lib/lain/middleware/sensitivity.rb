@@ -148,7 +148,8 @@ module Lain
 
       def refuse(denial, requester)
         @journal << Telemetry::ReadRefused.new(tool_use_id: denial.tool_use_id, tool: denial.tool,
-                                               path: denial.path, reason: denial.reason.to_s, requester:)
+                                               path: ResolvedPath.of(denial.path), reason: denial.reason.to_s,
+                                               requester:)
         Tool::Result.error("refused: #{[named(denial), denial.advice, FINAL].compact.join("; ")}")
       end
 

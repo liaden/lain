@@ -20,20 +20,45 @@ module Lain
       MAIN = Sandbox::SeenHosts::MAIN
       UNPLACED = Sandbox::SeenHosts::UNPLACED
       NO_MARKS = {}.freeze
-      PLACING = %i[start turn placed].freeze
+      PLACING = %i[start turn placed at].freeze
       POLICY_REFUSALS = %i[ungranted judge_denied].freeze
       UNMASK = "unmask:"
 
-      # @return [Marks]
-      def self.unit = new
+      # What a mark says of the record that set it, for a human reading why a call was held.
+      Held = Data.define(:kind, :subject, :at) do
+        def initialize(kind:, subject:, at: nil) = super(kind: -kind.to_s, subject: -subject.to_s, at: at && -at.to_s)
 
-      # @param state [Hash] the facts so far; none for the fold over no records
-      def initialize(state = { log: {}.freeze }) = super
+        # @param record [Telemetry::Journalable, Telemetry::Untyped]
+        # @param at [String, nil] when the record was written, where the fold was told
+        def self.of(record, at)
+          new(kind: record.journal_type, subject: subject_of(record), at:)
+        end
+
+        def self.subject_of(record)
+          case record
+          when Telemetry::SourceMasked then record.key
+          when Telemetry::SearchRedacted, Telemetry::ReadReleased, Telemetry::ReadRefused then record.path
+          when Telemetry::LeaveRequested then "#{record.kind}:#{record.subject}"
+          when Telemetry::ProxyRefused then "host:#{record.host}"
+          when Telemetry::Park then record.subject["grant"] || record.summary
+          else ""
+          end.to_s
+        end
+      end
+
+      # @param homes [Array<String>] the state homes of lain; only the directories lain itself writes in them are
+      #   exempt, since a read of what it keeps there marks nothing
+      # @return [Marks]
+      def self.unit(homes: []) = new({ log: {}.freeze, homes: homes.dup.freeze })
+
+      # @param state [Hash] the facts so far and the homes; none for the fold over no records
+      def initialize(state = { log: {}.freeze, homes: [].freeze }) = super
 
       # @param record [Telemetry::Journalable, Telemetry::Untyped]
+      # @param at [String, #call, nil] when the record was written, or what answers it; {#held} says it of the marks
       # @return [Marks] self for a record that tells no fact
-      def step(record)
-        facts = Facts.new(record).to_a
+      def step(record, at: nil)
+        facts = Facts.new(record, homes, at).to_a
         fresh = facts.reject { log.key?(_1) }
         fresh.empty? ? self : joined(log.merge(fresh.to_h { [_1, true] }))
       end
@@ -46,6 +71,10 @@ module Lain
       # @return [Hash{Symbol=>Telemetry::Journalable}] each mark held, with the first record that set it
       def for(lineage) = Replay.new(log.keys).marks(lineage)
 
+      # @param lineage [String] {MAIN} or a child's spawn digest
+      # @return [Hash{Symbol=>Held}] each mark held, with what the record that set it says
+      def held(lineage) = Replay.new(log.keys).held(lineage)
+
       # @return [Hash{Symbol=>Hash}] every lineage's marks
       def value = Replay.new(log.keys).all
 
@@ -53,26 +82,38 @@ module Lain
 
       def log = state.fetch(:log)
 
+      def homes = state.fetch(:homes)
+
       private
 
-      def joined(merged) = self.class.new({ log: merged })
+      def joined(merged) = self.class.new({ log: merged, homes: })
 
       # Folding keeps the facts, not the lineages they land in, because placing needs a record the other half may hold.
       class Facts
-        def initialize(record) = @record = record
+        def initialize(record, homes, at)
+          @record = record
+          @homes = homes
+          @at = at
+        end
 
         # @return [Array<Array>]
-        def to_a = tell.map(&:freeze)
+        def to_a
+          told = tell
+          (told.empty? || !(stamp = stamped) ? told : [*told, [:at, @record, stamp]]).map(&:freeze)
+        end
 
         private
+
+        # A clock is read only for a record that tells a fact, so a reader sharing one is not made to tick for the rest.
+        def stamped = @at.respond_to?(:call) ? @at.call : @at
 
         def tell
           case @record
           when Telemetry::ToolCalled then called
           when Telemetry::ChildTurn then turn_calls
           when Telemetry::Message then message
-          when Telemetry::SourceMasked, Telemetry::SearchRedacted, Telemetry::ReadReleased,
-               Telemetry::ReadRefused then [mark(:touched_secret, by_call(@record.tool_use_id))]
+          when Telemetry::SourceMasked then secret(@record.key)
+          when Telemetry::SearchRedacted, Telemetry::ReadReleased, Telemetry::ReadRefused then secret(@record.path)
           when Telemetry::LeaveRequested then left
           when Telemetry::ProxyRefused then proxied
           when Telemetry::Park then parked
@@ -80,6 +121,8 @@ module Lain
           else []
           end
         end
+
+        def secret(path) = LainHomes.new(@homes).own?(path) ? [] : [mark(:touched_secret, by_call(@record.tool_use_id))]
 
         def mark(name, scope) = [:mark, name, scope, @record]
 
@@ -141,7 +184,10 @@ module Lain
         end
 
         def unmasking(scope)
-          @record.subject["grant"].to_s.start_with?(UNMASK) ? [mark(:touched_secret, scope)] : []
+          grant = @record.subject["grant"].to_s
+          return [] unless grant.start_with?(UNMASK)
+
+          LainHomes.new(@homes).own?(grant.delete_prefix(UNMASK)) ? [] : [mark(:touched_secret, scope)]
         end
 
         def foreign(scope) = @record.foreign ? [mark(:foreign_target, scope)] : []
@@ -153,6 +199,19 @@ module Lain
       end
       private_constant :Facts
 
+      # What lain writes under its state home and a user's secret never lands in: reading it all day marked most
+      # lineages. Anything else under the home, a checkout kept there included, is the user's. A path is judged by its
+      # lexical form, so one climbing out of a directory is not its own.
+      class LainHomes
+        def initialize(homes) = @directories = ProjectDir.written_by_lain(homes)
+
+        def own?(path)
+          text = path.to_s
+          text.start_with?("/") && @directories.any? { File.expand_path(text).start_with?("#{_1}/") }
+        end
+      end
+      private_constant :LainHomes
+
       # Placing facts go first so where a mark lands never depends on whether its call's start was read before it.
       class Replay
         def initialize(log)
@@ -163,6 +222,7 @@ module Lain
           @placed = {}
           @refused = Set.new
           @parked = {}
+          @at = {}
           placing, told = log.partition { PLACING.include?(_1.first) }
           (placing + told).each { |fact| play(fact) }
         end
@@ -170,6 +230,8 @@ module Lain
         def marks(lineage)
           @held.fetch(UNPLACED, NO_MARKS).merge(@held.fetch(lineage, NO_MARKS)) { |_, a, _| a }.freeze
         end
+
+        def held(lineage) = marks(lineage).transform_values { Held.of(_1, @at[_1]) }
 
         def all = @held.keys.to_h { [_1, marks(_1)] }
 
@@ -180,6 +242,7 @@ module Lain
           case kind
           when :start then @starts[rest[0]] |= [rest[1]]
           when :turn then @turns[rest[0]] = rest[1]
+          when :at then @at[rest[0]] ||= rest[1]
           when :placed then @placed[rest[0]] = [rest[1].empty? ? MAIN : rest[1]]
           else told(kind, rest)
           end

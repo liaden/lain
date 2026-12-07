@@ -134,6 +134,26 @@ RSpec.describe Lain::CallContext do
       expect(call.marks).to eq(Set[:injection])
     end
 
+    it "takes marks as a Hash of what set each, naming the marks and keeping what the human is told of them" do
+      held = Lain::Tripwire::Marks::Held.new(kind: "source_masked", subject: "/w/.env", at: "t")
+      call = a_call(marks: { touched_secret: held })
+
+      expect([call.marks, call.marked, call.marked]).to eq([Set[:touched_secret], { touched_secret: held },
+                                                            { touched_secret: held }])
+      expect(call.marked).to be_frozen
+    end
+
+    it "holds no account of a mark that a later `with` names alone" do
+      held = Lain::Tripwire::Marks::Held.new(kind: "source_masked", subject: "/w/.env", at: "t")
+      later = a_call(marks: { touched_secret: held }).with(marks: Set[:foreign_target])
+
+      expect([later.marks, later.marked]).to eq([Set[:foreign_target], {}])
+    end
+
+    it "holds no account of a mark given as a name alone" do
+      expect([a_call(marks: Set[:injection]).marked, described_class::NONE.marked]).to eq([{}, {}])
+    end
+
     it "keeps the intent's text and who wrote it, frozen" do
       intent = Lain::Approval::Judge::Request.new(text: +"fix the build", model_written: false)
 

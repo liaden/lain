@@ -638,6 +638,23 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       )
     end
 
+    describe "a read through a link" do
+      let(:real) { write(".env", "API_KEY=#{api_key}\nDATABASE_PASSWORD=hunter2SecretValue\n") }
+      let(:link) { File.join(dir, "plan.md").tap { File.symlink(real, _1) } }
+
+      it "journals the mask under where the link leads, so a fold of it reads the same live and resumed" do
+        read(link)
+
+        expect(redactions.map(&:key)).to eq([File.realpath(real)])
+      end
+
+      it "journals the release under where the link leads" do
+        read(link) { |q| approve(q) }
+
+        expect(releases.map(&:path)).to eq([File.realpath(real)])
+      end
+    end
+
     it "names the detector arms of the regions it masked, in region order" do
       path = write("notes.txt",
                    "token: ghp_ZK1mQ8vR3xT5wL9nB2jH7yD4sA6fG0pEqW1z\nsalt Xk3mQ9vR2tY7wP4nL8bZc5dF1gH6jS0a\n")
@@ -1734,6 +1751,14 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(content).not_to include(token)
     end
 
+    it "journals a search row under where a linked directory leads" do
+      File.symlink(File.dirname(settings), File.join(dir, "linked"))
+
+      grep("linked")
+
+      expect(searches.map(&:path)).to eq([File.realpath(settings)])
+    end
+
     it "journals a masked file as search_redacted once, however often it is searched" do
       2.times { |n| grep("config", tool_use_id: "tu_#{n}") }
 
@@ -2279,6 +2304,21 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(content).to include("deploy.txt:1:pw=<redacted:1>")
       expect(content).not_to include(password)
       expect(content.lines.last).to include("A multi-line secret lain does not already hold")
+    end
+
+    it "journals a row only a known value masked under where a linked directory leads" do
+      real = write("deploy.txt", "pw=#{password}\n")
+      File.symlink(dir, File.join(File.dirname(dir), "#{File.basename(dir)}-link"))
+      linked = File.join(File.dirname(dir), "#{File.basename(dir)}-link")
+
+      Sync do
+        dispatch(Lain::Effect::ToolCall.new(tool_use_id: "tu_grep", name: "grep",
+                                            input: { "pattern" => "pw=", "path" => linked }), tool: Lain::Tools::Grep.new)
+      end
+
+      expect(journal.grep(Lain::Telemetry::SearchRedacted).map(&:path)).to eq([File.realpath(real)])
+    ensure
+      FileUtils.rm_f(linked)
     end
 
     describe "a number or a path a variable holds" do

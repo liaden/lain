@@ -26,6 +26,7 @@ module Lain
       CHANGED = "the call changed while its answer was awaited, so the answer is not about it and it stands " \
                 "unanswered: now %s"
       HUMAN = "human"
+      MARKED = "%<why>s; this lineage holds the marks %<marks>s, so only a human answers"
       ONCE = "for this call only"
       KEPT = "for this project"
       SHOWN = 120
@@ -341,7 +342,7 @@ module Lain
       def route_leave(subject, foreign:, level:, call:)
         raise ArgumentError, format(NOT_NAMED, subject.class) unless subject.is_a?(String)
 
-        route = foreign ? :human : first_contact(level)
+        route = foreign || human_only?(call) ? :human : first_contact(level)
         return :refuse if unattended_role?(call) || (route == :human && @human.ladder_refuses?)
 
         route
@@ -503,12 +504,22 @@ module Lain
 
       def left(leave, effect, call, at_root:, held:)
         if held.include?(leave.subject) || !held?(leave, call)
-          return Decided.leaving(leave, keepable: at_root && holdable?(leave, call), judged: judging?(call))
+          return leaving(leave, call, keepable: at_root && holdable?(leave, call))
         end
         return Decided.undecided(TOO_MANY) if held.size >= HELD
 
         settled(effect, call, at_root:, held: [*held, leave.subject])
       end
+
+      def leaving(leave, call, keepable:)
+        human = Tripwire::Response.at_least?(call.marks, :human_only)
+        decided = Decided.leaving(leave, keepable:, judged: judging?(call) && !human)
+        return decided unless human
+
+        decided.with(why: format(MARKED, why: decided.why, marks: Tripwire::Response.named(call.marks, call.marked)))
+      end
+
+      def human_only?(call) = Tripwire::Response.at_least?(call.marks, :human_only)
 
       def held?(leave, call)
         leave.scope == :session && @grants.granted?(leave.kind, bare(leave), requester: call.origin.requester)

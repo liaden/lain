@@ -847,7 +847,7 @@ module Lain
     private
 
     def located(source)
-      source.kind == :file ? Withheld::Source.file(normalize(source.key)) : source
+      source.kind == :file ? Withheld::Source.file(ResolvedPath.of(normalize(source.key))) : source
     end
 
     def start_todos(steps)
@@ -1121,7 +1121,7 @@ module Lain
       def partial?(path) = masked?(path) || (counted(path).any? && !complete?(path))
 
       # @return [Boolean]
-      def masked?(path) = @withheld.withheld?(Session::Withheld::Source.file(path))
+      def masked?(path) = @withheld.withheld?(Session::Withheld::Source.file(ResolvedPath.of(path)))
 
       # Whether the counted reads of `read`'s version already cover its lines.
       #

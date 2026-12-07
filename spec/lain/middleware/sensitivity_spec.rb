@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "tmpdir"
+
 RSpec.describe Lain::Middleware::Sensitivity do
   # The session's ONE path policy, real: the same object the gate one layer in
   # consults for its own axis, so every example below drives the real
@@ -89,6 +92,21 @@ RSpec.describe Lain::Middleware::Sensitivity do
   end
 
   describe "the journal" do
+    it "names where a link leads when the refused path is one" do
+      Dir.mktmpdir("refused-link") do |tmp|
+        real_home = File.realpath(tmp)
+        FileUtils.mkdir_p(File.join(real_home, ".ssh"))
+        File.write(File.join(real_home, ".ssh", "id_ed25519"), "x")
+        link = File.join(real_home, ".ssh", "id_alias").tap { File.symlink("id_ed25519", _1) }
+        shut = described_class.new(sensitivity: denying(Lain::Sensitivity.new(home: real_home, cwd: real_home)),
+                                   journal:)
+
+        through(shut, reads(link))
+
+        expect(journal.sole.path).to eq(File.join(real_home, ".ssh", "id_ed25519"))
+      end
+    end
+
     it "records exactly one ReadRefused, naming the path and the reason" do
       through(layer, reads("#{home}/.ssh/id_ed25519", id: "tu_7"))
 

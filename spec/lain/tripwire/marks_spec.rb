@@ -169,6 +169,112 @@ RSpec.describe Lain::Tripwire::Marks do
     end
   end
 
+  describe "lain's own state" do
+    let(:homes) { %w[/h/state/lain] }
+    let(:unit) { described_class.unit(homes:) }
+
+    def refused_at(path) = refused_read("tu_1", path:)
+
+    def marked_by?(record) = unit.over([record]).for(main).key?(:touched_secret)
+
+    %w[sessions epics answers run-later locks].each do |directory|
+      it "is not a secret when a read under #{directory} was masked" do
+        expect(marked_by?(masked("tu_1", key: "/h/state/lain/#{directory}/abc/x.ndjson"))).to be(false)
+      end
+
+      it "still marks a sibling whose name only starts with #{directory}" do
+        expect(marked_by?(masked("tu_1", key: "/h/state/lain/#{directory}-old/.env"))).to be(true)
+      end
+    end
+
+    it "is not a secret for each record that names a path" do
+      path = "/h/state/lain/answers/x"
+      searched = Lain::Telemetry::SearchRedacted.new(tool_use_id: "tu_1", path:, regions: 1, released: 0)
+      released = Lain::Telemetry::ReadReleased.new(tool_use_id: "tu_1", path:, regions: 1, requester: "main",
+                                                   surface: "tty")
+
+      expect([refused_at(path), searched, released].map { marked_by?(_1) }).to eq([false, false, false])
+    end
+
+    it "is not a secret when an unmask park names a file there" do
+      expect(unit.over([park("p1", "unmask:/h/state/lain/run-later/x")]).for(main)).to eq({})
+    end
+
+    it "still marks a research checkout of the user's repo kept under the state home" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/lain/research/abc123/worktrees/spike-1/.env"))).to be(true)
+    end
+
+    it "still marks a checkout kept under the state home" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/lain/worktrees/abc/.env"))).to be(true)
+    end
+
+    it "still marks a directory nobody named, beside the exempt ones" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/lain/memory/abc/store.ndjson"))).to be(true)
+    end
+
+    it "still marks a secret path beside the state home" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/other/sessions/.env"))).to be(true)
+    end
+
+    it "still marks a secret in a project whose directory merely contains lain" do
+      expect(marked_by?(masked("tu_1", key: "/work/lain/sessions/.env"))).to be(true)
+    end
+
+    it "does not exempt a path that climbs out of the home" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/lain/sessions/../../.ssh/id"))).to be(true)
+    end
+
+    it "does not exempt a relative path" do
+      expect(marked_by?(masked("tu_1", key: "state/lain/sessions/x"))).to be(true)
+    end
+
+    it "keeps the exemption across a step and a combine" do
+      home = unit.step(masked("tu_1", key: "/h/state/lain/sessions/x"))
+      both = home.combine(unit.step(masked("tu_2", key: "/h/state/lain/epics/y")))
+
+      expect(both.for(main)).to eq({})
+    end
+
+    it "exempts nothing by default, and builds whatever HOME holds" do
+      stub_const("ENV", { "HOME" => "relative-home" })
+
+      expect(described_class.unit.over([masked("tu_1", key: "/h/state/lain/sessions/x")]).for(main).keys)
+        .to eq([:touched_secret])
+    end
+  end
+
+  describe "what a mark says of the record that set it" do
+    let(:when_read) { "2026-12-06T10:00:00.000000Z" }
+
+    it "names the kind of record, its subject and the time it was told at" do
+      marks = described_class.unit.step(masked("tu_1", key: "/p/.env"), at: when_read)
+
+      expect(marks.held(main)).to eq(touched_secret: described_class::Held.new(kind: "source_masked",
+                                                                               subject: "/p/.env", at: when_read))
+    end
+
+    it "names a refused read by its path and a park by its grant" do
+      read = described_class.over([refused_read("tu_1", path: "/p/.npmrc")])
+      parked = described_class.over([park("p1", "unmask:/p/.env")])
+
+      expect([read, parked].map { |marks| marks.held(main).fetch(:touched_secret).to_h.values_at(:kind, :subject) })
+        .to eq([%w[read_refused /p/.npmrc], %w[park unmask:/p/.env]])
+    end
+
+    it "keeps the first time one record was told at, when it is told again" do
+      record = masked("tu_1")
+      marks = described_class.unit.step(record, at: "t1").combine(described_class.unit.step(record, at: "t2"))
+
+      expect(marks.held(main).fetch(:touched_secret).at).to eq("t1")
+    end
+
+    it "keeps the time of the first record that set the mark" do
+      marks = described_class.unit.step(masked("tu_1"), at: "t1").step(masked("tu_2", key: ".npmrc"), at: "t2")
+
+      expect(marks.held(main).fetch(:touched_secret).at).to eq("t1")
+    end
+  end
+
   describe "a host that first appeared in tool output" do
     it "marks the lineage whose call asked about it" do
       ask_about("paste.example", spawn: "spawn-a", foreign: true)
