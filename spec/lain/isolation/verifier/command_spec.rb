@@ -105,6 +105,30 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
     expect([verification.outcome, verification.detail]).to match([:failed, /killed by a signal.*dying/m])
   end
 
+  describe "saying how a boxed run was confined" do
+    let(:sentence) { "The box ran it with no network and no home, and sees only the repo and the toolchains." }
+
+    it "tells a failed run, once, so a resolve or missing-file failure reads as the box" do
+      detail = verifier(["sh", "-c", "echo gone >&2; exit 7"]).call(candidate).detail
+
+      expect([detail.scan(sentence).size, detail]).to match([1, /exited 7\. #{Regexp.escape(sentence)}\n.*gone/m])
+    end
+
+    it "tells a run killed by a signal" do
+      expect(verifier(["sh", "-c", "kill -9 $$"]).call(candidate).detail).to include(sentence)
+    end
+
+    it "tells a run that timed out" do
+      detail = verifier(%w[sleep 30], verify_timeout: 1).call(candidate).detail
+
+      expect(detail).to include(sentence)
+    end
+
+    it "stays silent on a pass" do
+      expect(verifier(["true"]).call(candidate).detail).to eq("")
+    end
+  end
+
   describe "the git dir the audit sealed" do
     let(:sentinel) { Object.new }
     let(:box) { instance_double(Lain::Isolation::HostBox, confined?: true) }
@@ -398,6 +422,10 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
 
       expect([verification.outcome, File.read(out).strip, notices])
         .to match([:passed, "plain", [/absolute-path reads and network are not blocked/]])
+    end
+
+    it "does not claim a confinement the failed run never had" do
+      expect(verifier(["sh", "-c", "exit 7"]).call(candidate).detail).not_to include("no network")
     end
   end
 

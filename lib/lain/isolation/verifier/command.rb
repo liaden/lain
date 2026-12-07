@@ -14,6 +14,7 @@ module Lain
       # stops it before the next verify starts.
       class Command
         TAIL = 40
+        BOXED = "The box ran it with no network and no home, and sees only the repo and the toolchains."
 
         # @param argv [Array<String>] the suite's command, never a shell string
         # @param timeout [Integer] seconds before the run is killed and failed
@@ -81,14 +82,17 @@ module Lain
           shell.run_command(on_spawn: ->(pgid) { note.call(@stale_group.mark(pgid)) })
           return verification(candidate, :passed) if Shell::Out.ok?(shell)
 
-          verification(candidate, :failed, "#{exit_of(shell)}#{tails(shell)}")
+          verification(candidate, :failed, "#{exit_of(shell)}#{boxed_note}#{tails(shell)}")
         rescue Shell::Out::Timeout => e
-          verification(candidate, :failed, "#{e.message}#{tails(shell)}")
+          verification(candidate, :failed, "#{e.message}#{boxed_note}#{tails(shell)}")
         end
 
         def exit_of(shell)
           shell.exitstatus.nil? ? "#{@spelt} was killed by a signal" : "#{@spelt} exited #{shell.exitstatus}"
         end
+
+        # So a resolve or missing-file failure reads as the box, not the project.
+        def boxed_note = @box.confined? ? ". #{BOXED}" : ""
 
         # Apart, so a noisy stderr cannot push the suite's stdout summary out of the tail.
         def tails(shell)
