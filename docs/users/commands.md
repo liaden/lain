@@ -141,6 +141,27 @@ gated call has no human to park for:
 - Under `ask`, every gated call is refused.
 - Under `bypass`, it is approved.
 
+Under `auto` and `bypass` alike, nothing a run wrote is run while nobody is attached:
+
+- A bash call that runs a file this run wrote is refused, with `no human is attached: <path> was
+  written during this run; an unattended run cannot execute code it wrote`. That covers a program
+  run by its path (`./run.sh`), a script handed to an interpreter (`python3 run.py`, `bash run.sh`,
+  `ruby run.rb`), a file named by `-r`, and a file a known program runs (`make -f Makefile.w`). A leased child counts a file its parent run wrote and committed as
+  written too.
+- An interpreter handed a directory (`python3 tools`) is refused, since it picks its own entry
+  point there.
+- A command whose code lain cannot read is refused, whatever file it runs, with `what this command
+  would run cannot be read`: a variable (`x=run.py; python3 $x`), `$(...)`, `eval`, a loop, a glob,
+  `cd` then `;`, `exec`, `command`, `xargs`, an interpreter's `-c`, `-m` or `PYTHONSTARTUP`, and a
+  wrapper such as `env`, `timeout`, `nice` or `time` (`timeout 5 python3 run.py`): drop the wrapper
+  and the command is read. The one exception under `auto` is a short script an interpreter reads
+  from a quoted heredoc, whose body the judge is shown.
+
+A file the checkout held before the run still runs when lain can read the command. The check does
+not see code fed to an interpreter on stdin (`python3 < run.py`), through `bash -c`, `source` or
+`.`, behind `nohup` or `setsid`, a copy made in the same command (`cp run.py x.py && python3 x.py`),
+or what a script it allows loads in turn.
+
 To make a run refuse everything the rules leave open, pass `--approval ask`.
 
 #### Interrupt grace
@@ -951,7 +972,9 @@ those rungs.
   A headless run (`--non-interactive`) has no one to park for, so there an unsure call is
   refused, and so is a call that would have gone to a human.
 * `bypass` approves what the rules allow. Nothing else
-  stands between the model and the command.
+  stands between the model and the command, but in a headless run (`--non-interactive`) a
+  command that runs a file the run wrote, or whose code lain cannot read, is refused, as under
+  `auto` (the forms are listed under [Non-interactive runs](#non-interactive-runs)).
 
 **`bypass` is not a shell boundary.** Triage reads the words of a command it could parse. When the
 shell verdict cannot parse one, there are no words to check, so each of these was approved

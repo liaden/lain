@@ -420,7 +420,7 @@ RSpec.describe Lain::Approval::Judgement, :seam do
 
         judgement = judged(script, masks: masking, facts: unasked, script: ->(_script) { told })
 
-        expect(judgement).to eq(described_class::Weighable.new(facts: told))
+        expect(judgement).to eq(described_class::Weighable.new(facts: told, scripted: true))
       end
 
       it "is not weighed when no sandbox masks what it runs, or no route reads scripts" do

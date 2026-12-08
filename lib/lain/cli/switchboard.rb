@@ -3,6 +3,7 @@
 require "active_support"
 require "active_support/core_ext/module/delegation"
 require "delegate"
+require "pathname"
 
 module Lain
   module CLI
@@ -400,9 +401,8 @@ module Lain
         classifiers = @classifiers.for(worker_env)
         return @policy_switch if classifiers.equal?(@classifiers)
 
-        written = written_hold(worker_env)
-        Leased.new(ladders: { checkout: ladders(classifiers, written),
-                              plan: plan_ladders(classifiers, worker_env.checkout, written) },
+        Leased.new(ladders: { checkout: ladders(classifiers, worker_env),
+                              plan: plan_ladders(classifiers, worker_env.checkout, written_hold(worker_env)) },
                    mode_switch: @mode_switch)
       end
 
@@ -536,11 +536,12 @@ module Lain
 
       # Every approval level's ladder over one classifier factory, the triage
       # rung and the rules chain each built over it.
-      def ladders(classifiers, written = written_hold)
+      def ladders(classifiers, worker_env = nil)
         triage = Approval::Escalation::Triage.new(sensitivity: classifiers, verdict: @verdict, policy: @sensitivity)
         rules = @approving.call(@rules, classifiers)
-        { ask: build_ladder(triage:, rules:), auto: judged_ladder(triage:, rules:, classifiers:, written:),
-          bypass: bypass_ladder(triage:, rules:) }.freeze
+        { ask: build_ladder(triage:, rules:),
+          auto: judged_ladder(triage:, rules:, classifiers:, written: written_hold(worker_env)),
+          bypass: bypass_ladder(triage:, rules:, worker_env:) }.freeze
       end
 
       # The written hold is moot here: plan's bottom sends every bash call to a human before the judged rung,
@@ -686,13 +687,14 @@ module Lain
 
       # With nobody attached, the judge must not vouch for code the run wrote, so such a call is refused as a
       # leased run with no chat refuses it; with a human, the judge may still weigh it and park what it doubts.
-      # A leased worker's or a spike's checkout is cut after the chat starts, so what was written there is read
-      # by the lease's own clock, begun as its ladders are built, never by the chat's.
       def written_hold(worker_env = nil)
-        return Approval::Judgement::Vouched if @approvals
-
-        Approval::Judgement::Unvouched.new(worker_env ? runs_in_lease(worker_env) : method(:runs_in_chat))
+        @approvals ? Approval::Judgement::Vouched : Approval::Judgement::Unvouched.new(written_runs(worker_env))
       end
+
+      # Asked only where nobody is attached. A leased worker's or a spike's checkout is cut after the chat starts,
+      # so what was written there is read by the lease's own clock, begun as its ladders are built, never by the
+      # chat's.
+      def written_runs(worker_env) = worker_env ? runs_in_lease(worker_env) : method(:runs_in_chat)
 
       # Built on first use rather than with the ladders, which come before the inputs that hold the chat's lineage.
       def runs_in_chat(effect, context)
@@ -702,9 +704,15 @@ module Lain
       end
 
       def runs_in_lease(worker_env)
-        fresh = ToolGuard::LEASES.for(worker_env)
+        fresh = written_in_lease(worker_env)
         ToolGuard::WrittenRuns.new(fresh:, resolver: Shell::Executable::Resolver.new(root: worker_env.checkout, fresh:),
                                    home: @sensitivity.home)
+      end
+
+      def written_in_lease(worker_env)
+        own = ToolGuard::LEASES.for(worker_env)
+        root = @sensitivity.root
+        root ? WrittenInLease.new(own:, parent: guard_inputs.fresh, checkout: worker_env.checkout, root:) : own
       end
 
       # Only the session's own rung is asked ahead of a turn: it is built first, and a leased worker's resolves
@@ -749,13 +757,22 @@ module Lain
       # `bypass` approval's ladder, built for attended and unattended sessions
       # alike: the triage and rules rungs still decide first, and nobody is
       # asked but about a call that reads secrets the box cannot contain or a
-      # file tool's write to a file that runs later.
-      def bypass_ladder(triage:, rules:)
+      # file tool's write to a file that runs later. With nobody attached, a
+      # call that runs code the run wrote, or whose code lain cannot read, is
+      # refused, as under `auto`.
+      def bypass_ladder(triage:, rules:, worker_env:)
         bottom = RunLaterHold.new(asking: attended_asking || Unattended.new, sensitivity: @sensitivity,
-                                  otherwise: Approval::Escalation::Bypass.new)
+                                  otherwise: bypass_bottom(worker_env))
         Approval::Escalation.new([*deciding(triage, rules), bottom],
                                  journal: @journal, label: "bypass", containment: @containment,
                                  asking: uncontained_asking, tools: @toolset)
+      end
+
+      def bypass_bottom(worker_env)
+        bypass = Approval::Escalation::Bypass.new
+        return bypass if @approvals
+
+        WrittenHold.new(runs: written_runs(worker_env), home: @sensitivity.home, otherwise: bypass)
       end
 
       def attended_asking
@@ -1108,6 +1125,80 @@ module Lain
           @sensitivity.runs_later?(effect, cwd: ::Lain::Session.cwd_of(context),
                                            within: ::Lain::Sensitivity::Policy.base_of(context))
         end
+      end
+
+      # A lease is cut from what its parent committed, so a file the parent's run wrote arrives before the lease's
+      # own clock starts and would read as one the lease came with. A path in the lease counts as written when the
+      # lease wrote it, or when the parent's lineage wrote the file at the same name in the parent's repository.
+      # A lease is a worktree of the whole repository while a `.lain/` marker can root the project below its top,
+      # so a name is matched from the nearest `.git` at or above the root, found without asking git, whose offset
+      # to the root the lease holds too; a `.git` farther up, such as a dotfiles repository in the home, is not it.
+      class WrittenInLease
+        # @param own [#fresh?] what the lease wrote since its clock began
+        # @param parent [#fresh?] what the parent run wrote, under its root
+        # @param checkout [String] absolute; the lease
+        # @param root [String] absolute; the parent's root
+        # @param stat [Shell::Executable::Stat]
+        def initialize(own:, parent:, checkout:, root:, stat: Shell::Executable::Stat.new)
+          @own = own
+          @parent = parent
+          @stat = stat
+          @checkouts = [checkout, stat.real(checkout)].uniq.freeze
+          @top = top_of(root, checkout)
+          freeze
+        end
+
+        # @param path [String] absolute
+        # @return [Boolean]
+        def fresh?(path) = @own.fresh?(path) || in_parent(path).any? { @parent.fresh?(_1) }
+
+        private
+
+        def top_of(root, checkout)
+          Pathname.new(root).ascend.map(&:to_s).find do |top|
+            File.exist?(File.join(top, Project::Resolver::GIT_ENTRY)) &&
+              File.directory?(File.join(checkout, root.delete_prefix(top)))
+          end || root
+        end
+
+        def in_parent(path)
+          [path, @stat.real(path)].uniq.product(@checkouts)
+                                  .select { |candidate, checkout| Landing.under?(candidate, checkout) }
+                                  .map { |candidate, checkout| File.join(@top, candidate.delete_prefix(checkout)) }
+        end
+      end
+
+      # Above `bypass` with nobody attached: bypass has no judge for {Approval::Judgement::Unvouched} to hold, so a
+      # call that runs code the run wrote is refused here, in the words an unattended `auto` run gives the model.
+      # A command whose words lain cannot name is refused too, as `auto` never hands one to its judge and a
+      # leased run with no chat refuses one. Named as the rung it wraps, so a ladder's rung names read the same.
+      class WrittenHold
+        # @param runs [#call] `(effect, context) -> ToolGuard::WrittenRuns::Runs`
+        # @param home [String, nil] what a `~` in a command names
+        # @param otherwise [#call, #name] the bottom every other call reaches
+        def initialize(runs:, home:, otherwise:)
+          @runs = runs
+          @home = home
+          @otherwise = otherwise
+          freeze
+        end
+
+        def name = @otherwise.name
+
+        def call(effect, context)
+          held = Approval::Judgement::Unvouched.of(runs(effect, context), unreadable: true)
+          held ? held.refusal(rung: name) : @otherwise.call(effect, context)
+        end
+
+        private
+
+        def runs(effect, context)
+          return @runs.call(effect, context) unless effect.name == "bash"
+
+          opaque?(effect, context) ? ToolGuard::WrittenRuns::UNKNOWN : @runs.call(effect, context)
+        end
+
+        def opaque?(effect, context) = Middleware::ParsedCommand.named_in(effect, context, home: @home).opaque?
       end
 
       # The whole ladder of a session with nobody to ask: one rung, refusing.

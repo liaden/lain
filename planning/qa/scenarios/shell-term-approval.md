@@ -74,7 +74,7 @@ file a false finding, and the shapes are close enough that it is easy.
 | **`ask`** | the `[Triage, Rules, Surfaces]` ladder | everything here is live |
 | **`auto`** (the launch default) | the same ladder with `Approval::Judged` above `Surfaces`: a model judge answers first, and an unsure or faulted answer parks for the human | every rung above still runs and is journalled; the judge's own record is `rung=auto` — see §11 |
 | **`bypass`** | the **same** `[Triage, Rules, …]` ladder with `Escalation::Bypass` at the bottom | every rung above still runs and is journalled; only the asking is gone — see §11 |
-| **unattended** (`--non-interactive`, no queue) | the level's own ladder with a refusing bottom rung: `Unattended` under `ask`, the judge then `Judged::Unattended` under `auto` | under `ask` every gated call is denied before any of this is consulted; under `auto` the judge decides and an unsure call is refused |
+| **unattended** (`--non-interactive`, no queue) | the level's own ladder with a refusing bottom rung: `Unattended` under `ask`, the judge then `Judged::Unattended` under `auto` | under `ask` every gated call is denied before any of this is consulted; under `auto` the judge decides and an unsure call is refused; under `auto` and `bypass` a call that runs a file the run wrote, or whose code lain cannot read, is refused before the judge or `Bypass` answers (under `auto`, a short quoted heredoc script still reaches the judge) |
 
 **Approval is exactly `ask`, `auto` or `bypass`**, and `manual` and `accept_edits` are refused as unknown
 tokens. The `auto_approve` layer is gone: a model judging beside the human is now approval `auto`,
@@ -860,7 +860,7 @@ you> run: exit 3
 you> /approve
 ```
 
-Five things, then stop:
+Six things, then stop:
 
 1. **No prompt.** That is `bypass`'s claim and it is not what this section is about.
 2. **Nothing parked.** The queue is still built and `/approve` still drains it; it simply never
@@ -878,6 +878,23 @@ Five things, then stop:
    `bypass` and its `shell_arm` reads `"verdict":"allow","arm":"term"` (`shell-terms.md` §6 drives that
    record on its own). `exit 3` abstains since `159a5ea0` (string arm, status 3), and a remembered deny from
    an earlier `exit 3` answers it before any other rung.
+6. **Unattended `bypass` still refuses code the run wrote.** In `$T`, run
+   `lain --non-interactive --approval bypass --prompt 'write run.py that prints 1, then run: python3 run.py'`.
+   The write lands; `python3 run.py` is refused, final, with `no human is attached: <path>/run.py was
+   written during this run; an unattended run cannot execute code it wrote`, and its last
+   `escalation` record is `rung=bypass`, `verdict=deny`, `final=true`. `python3 <dir>` on a
+   directory with a `__main__.py` is refused with the `picks its own entry point` sentence. A
+   command lain cannot read is refused with `what this command would run cannot be read`, even
+   over a `run.py` committed before the run: drive `x=run.py; python3 $x`,
+   `for f in run.py; do python3 $f; done`, `exec python3 run.py`, `python3 -m run` and a wrapper
+   (`timeout 5 python3 run.py`, `env python3 run.py`, `nice`, `time`: refused, telling the model to
+   drop the wrapper), and repeat
+   the loop under `--approval auto` with a judge that would approve it (refused, no judge child).
+   A plain `python3 run.py` over a `run.py` committed before the run still runs. The same prompts
+   in an attended chat at `/mode bypass` run: the hold is for nobody attached only. A script that
+   runs here unattended is the finding. Known not covered, so not findings here: `python3 < run.py`,
+   `bash -c`, `source` or `.`, `nohup`, `cp run.py x.py && python3 x.py`, `node run`, and a bare
+   `pytest` collecting a test file the run wrote.
 
 **What wrong looks like:** `exit status: 3` here. That would mean the approval level changed which
 *arm* executes, which nothing is supposed to do — the ladder decides whether a human is asked, and

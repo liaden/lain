@@ -1924,7 +1924,7 @@ RSpec.describe Lain::CLI::Switchboard do
     # Under `--confine classes` a planted cat is left to the auto rung, and `--non-interactive` refuses at once
     # what that rung hands down, rather than parking it.
     def board_in(root, home, judge_facts:, resolver: nil, request: Lain::Approval::Judge::Unrequested,
-                 path: "#{planted_cat(File.join(root, "bin"))}:/usr/bin")
+                 path: "#{planted_cat(File.join(root, "bin"))}:/usr/bin", lineage: Lain::Shell::Executable::Fresh::Unmarked)
       project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
       fresh = Struct.new(:root) { def fresh?(path) = path.start_with?("#{root}/") }.new(root)
       resolver ||= Lain::Shell::Executable::Resolver.new(root:, fresh:)
@@ -1936,7 +1936,7 @@ RSpec.describe Lain::CLI::Switchboard do
                                          slots: Lain::Prompt::Slots.new(fills: {})),
         verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths: Lain::Paths.new),
         arms: Lain::CLI::Arms.from(confine: "classes", judge_facts:),
-        resolver:, request:,
+        resolver:, request:, fresh: lineage,
         worker_env: Lain::WorkerEnv.new(cwd: root, env: { "PATH" => path })
       )
     end
@@ -1987,7 +1987,8 @@ RSpec.describe Lain::CLI::Switchboard do
         File.write(File.join(FileUtils.mkdir_p(checkout).first, "Makefile"), "test:\n\ttrue\n")
         leased = Lain::WorkerEnv.new(cwd: checkout, checkout:, env: { "PATH" => "/usr/bin" })
         stale = Struct.new(:root) { def fresh?(_path) = false }.new(root)
-        board = board_in(root, home, judge_facts: "facts",
+        # The chat's lineage vouches the lease's Makefile unwritten; one that reads none would refuse it unjudged.
+        board = board_in(root, home, judge_facts: "facts", lineage: stale,
                                      resolver: Lain::Shell::Executable::Resolver.new(root:, fresh: stale))
 
         board.policy_for(leased)
@@ -2083,10 +2084,10 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
-    def drained_board(lease, home, human: :none, fresh: lineage)
+    def drained_board(lease, home, human: :none, fresh: lineage, approval: "auto")
       project = Lain::Project.new(root: lease, cwd: lease, kind: :project, detected_by: :flag)
       Lain::CLI::Wiring::BoardBuild.for(
-        chronicle:, options: { approval: "auto" }, human: Lain::CLI::Human.new(kind: human), model: "m",
+        chronicle:, options: { approval: }, human: Lain::CLI::Human.new(kind: human), model: "m",
         toolset: base, project:, paths: Lain::Paths.new(env: { "HOME" => home }),
         judge: Lain::Approval::Judge.new(provider: judge_provider, model: "m",
                                          slots: Lain::Prompt::Slots.new(fills: {})),
@@ -2195,6 +2196,277 @@ RSpec.describe Lain::CLI::Switchboard do
 
         expect(ran).to eq(%w[write_file bash])
         expect(judge_provider.call_count).to eq(1)
+      end
+    end
+
+    # Bypass has no judge to hold, so with nobody attached nothing else would stop the run's own code.
+    it "refuses running a script it wrote under bypass, with the reason an unattended auto run gives" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home, approval: "bypass")
+        write_run_py(board, lease)
+
+        result = run_py(board, lease)
+
+        expect(ran).to eq(["write_file"])
+        expect(result).to have_attributes(is_error: true, content: /\.py was written during this run; an unattended/)
+        expect(journal_records(journal_io, "escalation").select { _1["tool_use_id"] == "tu_r" }.last)
+          .to include("rung" => "bypass", "verdict" => "deny", "final" => true)
+      end
+    end
+
+    it "refuses under bypass an interpreter handed a directory, as an unattended auto run does" do
+      in_lease do |lease, home|
+        FileUtils.mkdir_p(File.join(lease, "tools"))
+        File.write(File.join(lease, "tools", "__main__.py"), "print(1)\n")
+        board = drained_board(lease, home, approval: "bypass")
+
+        result = dispatched(board, "bash", { "command" => "python3 tools", "cwd" => lease }, "tu_d")
+
+        expect(ran).to be_empty
+        expect(result.content).to include("picks its own entry point")
+      end
+    end
+
+    it "refuses under bypass a leased child running a script it wrote in its lease" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home, approval: "bypass")
+        checkout = FileUtils.mkdir_p(File.join(File.dirname(lease), "child")).first
+        child = leased_child(board, checkout)
+        write_run_py(board, checkout, **child)
+
+        result = run_py(board, checkout, **child)
+
+        expect(ran).to eq(["write_file"])
+        expect(result.content).to include(".py was written during this run")
+      end
+    end
+
+    it "still runs under bypass a script its lease came with" do
+      in_lease do |lease, home|
+        File.write(File.join(lease, "run.py"), "print(1)\n")
+        board = drained_board(lease, home, approval: "bypass")
+
+        run_py(board, lease)
+
+        expect(ran).to eq(["bash"])
+      end
+    end
+
+    it "still runs code the run wrote under bypass when a human is attended" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home, human: :terminal, approval: "bypass")
+        write_run_py(board, lease)
+
+        run_py(board, lease)
+
+        expect(ran).to eq(%w[write_file bash])
+      end
+    end
+
+    # A child's lease is cut from what the parent committed, after the parent ran, so its own clock reads the
+    # parent's script as one it came with.
+    describe "a child leased a checkout of what the unattended parent committed" do
+      def seeded(lease, files)
+        FileUtils.cp_r("#{SeedRepo.at(files)}/.", lease)
+      end
+
+      def git(dir, *) = SeedRepo.git(dir, *)
+
+      def committed(lease, path = "run.py")
+        git(lease, "add", path)
+        git(lease, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-q", "-m", "work")
+      end
+
+      def cut_child(lease)
+        File.join(File.dirname(lease), "child").tap { git(lease, "worktree", "add", "-q", "--detach", _1) }
+      end
+
+      it "refuses the child running a script the parent wrote, though the judge would approve it" do
+        in_lease do |lease, home|
+          seeded(lease, SeedRepo::SEED)
+          board = drained_board(lease, home)
+          write_run_py(board, lease)
+          committed(lease)
+          checkout = cut_child(lease)
+
+          result = run_py(board, checkout, **leased_child(board, checkout))
+
+          expect(ran).to eq(["write_file"])
+          expect(result).to have_attributes(is_error: true, content: /\.py was written during this run/)
+          expect(judge_provider.call_count).to eq(0)
+        end
+      end
+
+      it "lets the child's judge weigh a script the parent's checkout held before the parent ran" do
+        in_lease do |lease, home|
+          seeded(lease, { "run.py" => "print(1)\n" })
+          board = drained_board(lease, home)
+          checkout = cut_child(lease)
+
+          run_py(board, checkout, **leased_child(board, checkout))
+
+          expect(ran).to eq(["bash"])
+          expect(judge_provider.call_count).to eq(1)
+        end
+      end
+
+      # A `.lain/` marker makes a subdirectory the project root, while the lease is a worktree of the whole repo.
+      it "refuses the child running a script the parent wrote under a project root below the repo's top" do
+        in_lease do |lease, home|
+          seeded(lease, SeedRepo::SEED)
+          app = FileUtils.mkdir_p(File.join(lease, "app", ".lain")).first.then { File.dirname(_1) }
+          board = drained_board(app, home)
+          write_run_py(board, app)
+          committed(lease, "app/run.py")
+          checkout = cut_child(lease)
+
+          result = run_py(board, File.join(checkout, "app"), **leased_child(board, checkout))
+
+          expect(ran).to eq(["write_file"])
+          expect(result.content).to include(".py was written during this run")
+        end
+      end
+    end
+
+    # Bypass reads no command it cannot parse, so with nobody attached the hold must refuse what it cannot read.
+    it "refuses under bypass a command whose stages cannot be read, saying why" do
+      in_lease do |lease, home|
+        File.write(File.join(lease, "run.py"), "print(1)\n")
+        File.write(File.join(lease, "run.sh"), "true\n")
+        board = drained_board(lease, home, approval: "bypass")
+
+        commands = ["x=run.py; python3 $x", "python3 $(echo run.py)", 'eval "$(cat run.sh)"']
+        results = commands.each_with_index.map do |command, at|
+          dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_#{at}")
+        end
+
+        expect(ran).to be_empty
+        expect(results.map(&:content)).to all(include("what this command would run cannot be read"))
+      end
+    end
+
+    it "still runs under attended bypass a command whose stages cannot be read" do
+      in_lease do |lease, home|
+        File.write(File.join(lease, "run.py"), "print(1)\n")
+        board = drained_board(lease, home, human: :terminal, approval: "bypass")
+
+        dispatched(board, "bash", { "command" => "x=run.py; python3 $x", "cwd" => lease }, "tu_x")
+
+        expect(ran).to eq(["bash"])
+      end
+    end
+
+    # A loop's stages cannot be read, yet nothing marks its words opaque, so the judge would weigh it.
+    %w[auto bypass].each do |approval|
+      it "refuses under unattended #{approval} a loop that runs a script, though the judge would approve it" do
+        in_lease do |lease, home|
+          File.write(File.join(lease, "run.py"), "print(1)\n")
+          board = drained_board(lease, home, approval:)
+
+          result = dispatched(board, "bash", { "command" => "for f in run.py; do python3 $f; done", "cwd" => lease },
+                              "tu_l")
+
+          expect(ran).to be_empty
+          expect(result.content).to include("cannot be read")
+          expect(judge_provider.call_count).to eq(0)
+        end
+      end
+    end
+
+    # What auto never hands its judge, bypass must not approve with nobody attached.
+    ["cd . ; python3 run.py", "exec python3 run.py", "command python3 run.py", "echo run.py | xargs python3",
+     %(python3 -c "exec(open('run.py').read())"), "python3 -m run", "PYTHONSTARTUP=run.py python3 -i -c 1"]
+      .each do |command|
+        it "refuses under unattended bypass a command whose words lain cannot name: #{command}" do
+          in_lease do |lease, home|
+            File.write(File.join(lease, "run.py"), "print(1)\n")
+            board = drained_board(lease, home, approval: "bypass")
+
+            result = dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_o")
+
+            expect(ran).to be_empty
+            expect(result).to have_attributes(is_error: true, content: /cannot be read/)
+          end
+        end
+      end
+
+    it "still runs under attended bypass a command whose words lain cannot name" do
+      in_lease do |lease, home|
+        File.write(File.join(lease, "run.py"), "print(1)\n")
+        board = drained_board(lease, home, human: :terminal, approval: "bypass")
+
+        dispatched(board, "bash", { "command" => "exec python3 run.py", "cwd" => lease }, "tu_e")
+
+        expect(ran).to eq(["bash"])
+      end
+    end
+  end
+
+  # What a leased child's written-code check reads: its own clock, and the parent's lineage under the parent's root.
+  describe "WrittenInLease, the written-code check a leased child reads" do
+    let(:own) { Struct.new(:none) { def fresh?(_path) = false }.new(nil) }
+
+    def parent_wrote(*paths) = Struct.new(:paths) { def fresh?(path) = paths.include?(path) }.new(paths)
+
+    def written_in(checkout, root:, parent:)
+      Lain::CLI::Switchboard::WrittenInLease.new(own:, parent:, checkout:, root:)
+    end
+
+    def in_linked_lease
+      Dir.mktmpdir("lain-written-in-lease") do |dir|
+        base = File.realpath(dir)
+        root = FileUtils.mkdir_p(File.join(base, "repo", ".git")).first.then { File.dirname(_1) }
+        lease = FileUtils.mkdir_p(File.join(base, "lease")).first
+        File.write(File.join(lease, "run.py"), "print(1)\n")
+        File.symlink(lease, File.join(base, "link"))
+        yield root, lease, File.join(base, "link")
+      end
+    end
+
+    it "reads a path spelled through the lease's real directory when the lease is named through a link" do
+      in_linked_lease do |root, lease, link|
+        written = written_in(link, root:, parent: parent_wrote(File.join(root, "run.py")))
+
+        expect(written.fresh?(File.join(lease, "run.py"))).to be(true)
+      end
+    end
+
+    it "reads a path spelled through a link to the lease when the lease is named by its real directory" do
+      in_linked_lease do |root, lease, link|
+        written = written_in(lease, root:, parent: parent_wrote(File.join(root, "run.py")))
+
+        expect(written.fresh?(File.join(link, "run.py"))).to be(true)
+      end
+    end
+
+    it "maps a lease path to the parent's root through the root's offset below the repo's top" do
+      in_linked_lease do |root, lease, _link|
+        app = FileUtils.mkdir_p(File.join(root, "app")).first
+        FileUtils.mkdir_p(File.join(lease, "app"))
+        File.write(File.join(lease, "app", "run.py"), "print(1)\n")
+        written = written_in(lease, root: app, parent: parent_wrote(File.join(app, "run.py")))
+
+        expect(written.fresh?(File.join(lease, "app", "run.py"))).to be(true)
+      end
+    end
+
+    # A repository nested in the parent's, whose offset to the root the lease does not hold, is not the lease's.
+    it "matches from the repository whose offset to the root the lease holds, past a nearer one it lacks" do
+      in_linked_lease do |root, lease, _link|
+        svc = FileUtils.mkdir_p(File.join(root, "app", ".git")).first.then { File.join(File.dirname(_1), "svc") }
+        FileUtils.mkdir_p([svc, File.join(lease, "app", "svc")])
+        File.write(File.join(lease, "app", "svc", "run.py"), "print(1)\n")
+        written = written_in(lease, root: svc, parent: parent_wrote(File.join(svc, "run.py")))
+
+        expect(written.fresh?(File.join(lease, "app", "svc", "run.py"))).to be(true)
+      end
+    end
+
+    it "reads a lease path the parent did not write as unwritten" do
+      in_linked_lease do |root, lease, _link|
+        written = written_in(lease, root:, parent: parent_wrote(File.join(root, "other.py")))
+
+        expect(written.fresh?(File.join(lease, "run.py"))).to be(false)
       end
     end
   end

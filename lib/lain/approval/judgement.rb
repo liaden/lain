@@ -17,11 +17,14 @@ module Lain
     # object the project's refs may not reach.
     module Judgement
       REASONS = %i[opaque barred below_top git_store git_change rewrite discards rebase filter_branch ref_moved
-                   force_push stash_dropped clean protected_target too_many written untellable].freeze
+                   force_push stash_dropped clean protected_target too_many written untellable
+                   unreadable].freeze
 
       # @!attribute [r] facts
       #   @return [Judge::Facts] what the judge is told, the sandbox's masks included
-      Weighable = Data.define(:facts)
+      # @!attribute [r] scripted
+      #   @return [Boolean] whether it is weighed from a short quoted heredoc script, whose body the judge reads
+      Weighable = Data.define(:facts, :scripted)
 
       Unweighable = Data.define(:reason, :details)
 
@@ -42,11 +45,11 @@ module Lain
         # Only {Unvouched} finds a call the run wrote, and only where nobody is attached, so there is nobody to
         # hand it down to: it is refused here, in words the model can act on, as a leased run refuses it.
         #
+        # @param rung [String] the rung that refuses it
         # @return [Escalation::Ruling, nil] a final refusal of a call no human can vouch for; nil for any other
-        def refusal
+        def refusal(rung: Judged::NAME)
           because = Unvouched::REFUSED[reason]
-          because && Escalation::Ruling.deny(rung: Judged::NAME, because: format(because, detail: details.join(", ")),
-                                             final: true)
+          because && Escalation::Ruling.deny(rung:, because: format(because, detail: details.join(", ")), final: true)
         end
       end
 
@@ -67,8 +70,26 @@ module Lain
           written: "no human is attached: %<detail>s was written during this run; an unattended run cannot " \
                    "execute code it wrote",
           untellable: "no human is attached, and this command hands an interpreter a directory, which picks its " \
-                      "own entry point there, so what it would run cannot be told; run the file itself by its path"
+                      "own entry point there, so what it would run cannot be told; run the file itself by its path",
+          unreadable: "no human is attached, and what this command would run cannot be read (a variable, " \
+                      "$(...), eval, a loop, a glob, cd then ;, exec, xargs, an interpreter's -c or -m, or a " \
+                      "wrapper such as env, timeout, nice or time), so whether it runs code this run wrote cannot " \
+                      "be told; drop the wrapper, or send the steps as separate calls, naming each file by its path"
         }.freeze
+
+        # The one rule for a call nobody attached can vouch for, whichever rung asks it. A call whose stages cannot
+        # be read is held, as a loop is, since a judge's yes would vouch for what nobody read; the one exception is
+        # a short quoted heredoc script, whose body the judge is shown whole.
+        #
+        # @param runs [CLI::ToolGuard::WrittenRuns::Runs] what the call would execute that the run wrote
+        # @param unreadable [Boolean] whether a call whose stages cannot be read is held
+        # @return [Unweighable, nil] why the call is held; nil when nothing it runs was written
+        def self.of(runs, unreadable: false)
+          return Unweighable.new(reason: :unreadable) if unreadable && !runs.known?
+          return Unweighable.new(reason: :untellable) if runs.untellable?
+
+          Unweighable.new(reason: :written, details: runs.paths) if runs.paths.any?
+        end
 
         # @param written [#call] `(effect, context) -> CLI::ToolGuard::WrittenRuns::Runs`, what the call would
         #   execute that the run wrote
@@ -84,10 +105,7 @@ module Lain
         def held(judgement, effect, context)
           return judgement unless judgement.is_a?(Weighable)
 
-          runs = @written.call(effect, context)
-          return Unweighable.new(reason: :untellable) if runs.untellable?
-
-          runs.paths.any? ? Unweighable.new(reason: :written, details: runs.paths) : judgement
+          self.class.of(@written.call(effect, context), unreadable: !judgement.scripted) || judgement
         end
       end
 
@@ -384,7 +402,7 @@ module Lain
         # word names; only the judge is shown it, and only under the masks.
         def call(effect, named, facts, script = nil)
           read = script && script_in(effect)
-          return walked(effect, named, -> { script.call(read) }) if read
+          return walked(effect, named, -> { script.call(read) }, scripted: true) if read
           return Unweighable.new(reason: :opaque) if named.opaque?
           return discarded(named.paths.filter_map(&:discard).first) if named.paths.any?(&:discard)
           return Unweighable.new(reason: :below_top) if named.paths.any? { below_top?(_1) }
@@ -398,7 +416,7 @@ module Lain
         # parks for what it does; none of these reasons is one a remembered yes replays.
         def discarded(discard) = Unweighable.new(reason: discard.kind, details: discard.details)
 
-        def walked(effect, named, facts)
+        def walked(effect, named, facts, scripted: false)
           own = OwnHistory.new(command_of(effect), root: @bounds.root, files: @files, env: @env)
           history, walking = named.paths.partition { history_masked?(_1, own) }
           reached = walking.map { Judged::Reach.of(_1, facts: @files) }
@@ -406,7 +424,7 @@ module Lain
           return store_reason(named) if reached_store?(walking, reached)
 
           resolved = facts.call
-          barred(resolved) || weighed(effect, walking.zip(reached), resolved, history: history.any?, own:)
+          barred(resolved) || weighed(effect, walking.zip(reached), resolved, history: history.any?, own:, scripted:)
         end
 
         # A read or an ordinary write of the store may be replayed after a human's yes; a command that can
@@ -421,14 +439,14 @@ module Lain
 
         # The sandbox hides a file on disk, never the index or an object a git command reads, and a
         # rev-path names its file as a walk would, so a command that runs git has nothing hidden.
-        def weighed(effect, walks, facts, history:, own:)
+        def weighed(effect, walks, facts, history:, own:, scripted:)
           found = own.runs_git? ? [] : walks.flat_map { |_, entries| entries.drop(1) }
           hidden = found.select { hidden?(_1) }
           named = [*Sensitivity::Policy.path_in(effect), *walks.flat_map(&:last)]
           target = (named - hidden).find { !@verdicts[_1].oracle_approvable? }
           return Unweighable.new(reason: :protected_target, details: [target]) if target
 
-          Weighable.new(facts: hidden.empty? && !history ? facts : facts.masking(hidden, history:))
+          Weighable.new(facts: hidden.empty? && !history ? facts : facts.masking(hidden, history:), scripted:)
         end
 
         def history_masked?(path, own)
