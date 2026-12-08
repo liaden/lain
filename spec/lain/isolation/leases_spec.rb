@@ -757,6 +757,19 @@ RSpec.describe Lain::Isolation::Leases do
       expect([skeleton, readme, subject]).to eq(["class Skeleton; end\n", "changed\n", "committed by the dev"])
     end
 
+    # So a clock begun on the fresh checkout reads the work put back as written after it.
+    it "tells the fresh checkout's path before it puts the stopped work back" do
+      snapshot = stopped_with_work.snapshot
+      git_leases.close
+      seen = []
+      put_back = ->(path) { File.exist?(File.join(path, "skeleton.rb")) }
+      told = described_class.new(backend: git_backend, before_restore: ->(path) { seen << [path, put_back.call(path)] })
+
+      held = told.restoring(snapshot).hold("dev", journal:) { |worker_env, *| worker_env.cwd }
+
+      expect(seen).to eq([[held.value, false]])
+    end
+
     it "resumes in a fresh checkout when nothing was snapshotted" do
       held = git_leases.restoring(nil).hold("dev", journal:) do |worker_env|
         File.read(File.join(worker_env.cwd, "README"))

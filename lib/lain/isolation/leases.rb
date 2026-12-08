@@ -225,15 +225,18 @@ module Lain
       # @param shell_out_factory [#call] builds the git a kept checkout is snapshotted and
       #   restored with
       # @param units [Sandbox::Units] the sandbox units a lease runs its commands in
+      # @param before_restore [#call] `checkout -> void`, told a fresh checkout before a stopped child's work is
+      #   put back in it, so a clock begun there reads that work as the run's own
       def initialize(backend: Null.new, handoff: WorkerHandoff::Null,
                      sync: SelfSync::Null, lane: Lane::UNNAMED, shell_out_factory: Shell::Out.public_method(:new),
-                     units: Sandbox::Units::NONE)
+                     units: Sandbox::Units::NONE, before_restore: ->(_checkout) {})
         @backend = backend
         @units = units
         @handoff = handoff
         @sync = sync
         @lane = lane
         @shell_out_factory = shell_out_factory
+        @before_restore = before_restore
         @monitor = Monitor.new
         @count = 0
         @retained = Set.new
@@ -386,6 +389,7 @@ module Lain
       def put_back(lease, snapshot)
         return if snapshot.nil? || lease.origin.path.nil?
 
+        @before_restore.call(lease.origin.path)
         git = checkout(lease.origin.path)
         git.run!("checkout", "--quiet", "--detach", "#{snapshot}^1", error: Unrestored)
         git.run!("read-tree", "-u", "--reset", snapshot, error: Unrestored, **git.raw)

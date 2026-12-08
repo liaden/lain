@@ -2126,10 +2126,17 @@ RSpec.describe Lain::CLI::ToolGuard do
       def lease = Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease)
 
       it "answers one freshness per lease, and another for another lease" do
-        env = lease
+        other = Lain::WorkerEnv.new(cwd: "/elsewhere", env: {}, checkout: "/elsewhere")
 
-        expect(freshness.for(env)).to be(freshness.for(env))
-        expect(freshness.for(lease)).not_to be(freshness.for(env))
+        expect(freshness.for(lease)).to be(freshness.for(lease))
+        expect(freshness.for(other)).not_to be(freshness.for(lease))
+      end
+
+      it "reads a write before an environment rebuilt for the same checkout as fresh" do
+        freshness.for(lease)
+        written = File.join(@lease, "written").tap { File.write(_1, "") }
+
+        expect(freshness.for(lease.with(env: { "GIT_EDITOR" => "true" })).fresh?(written)).to be(true)
       end
 
       it "still reads an earlier write as fresh after a garbage collection while the lease lives" do

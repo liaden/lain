@@ -635,8 +635,8 @@ module Lain
         end
 
         def spawn_leases_over(isolation, handback)
-          @spawn_leases = Lain::Isolation::Leases.new(backend: isolation, handoff: handback.handoff,
-                                                      sync: handback.sync, units: @units)
+          @spawn_leases = Isolation::Leases.new(backend: isolation, handoff: handback.handoff, sync: handback.sync,
+                                                units: @units, before_restore: ToolGuard::LEASES.method(:start))
         end
 
         # The stack {Wiring#backing} mounts in the parent's tool phase, built again
@@ -810,7 +810,7 @@ module Lain
         # lane, and a self-sync onto the issue's branch, which is the base the
         # children are cut from.
         def issue_leases(isolation, handoff, lane)
-          Lain::Isolation::Leases.new(backend: isolation, handoff:,
+          Lain::Isolation::Leases.new(backend: isolation, handoff:, before_restore: ToolGuard::LEASES.method(:start),
                                       sync: Lain::Isolation::SelfSync.new(base: isolation.base),
                                       lane: Lain::Isolation::Leases::Lane.named(lane), units: @units)
         end

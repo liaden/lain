@@ -2328,6 +2328,97 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
+    # A stopped child is resumed in its kept checkout or, after a restart, in a fresh one its work is put back in;
+    # either way what it wrote before the stop is the run's, not something its checkout came with.
+    describe "a leased child resumed after it stopped" do
+      let(:children) { [] }
+      let(:backend) do
+        Struct.new(:repo_root, :made) do
+          def acquire(worker_id)
+            path = File.join(File.dirname(repo_root), "children", worker_id.to_s).tap { made << _1 }
+            SeedRepo.git(repo_root, "worktree", "add", "--detach", "--quiet", path, "HEAD")
+            Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: path, env: { "PATH" => "/usr/bin" }),
+                                       origin: Lain::Isolation::Lease::Origin.new(path:))
+          end
+        end
+      end
+
+      # The run's own sync, as its editorless copy of the environment is what a resume hands the child.
+      def leases_over(lease)
+        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED.merge("came.py" => "print(1)\n"))}/.", lease)
+        Lain::Isolation::Leases.new(backend: backend.new(lease, children),
+                                    sync: Lain::Isolation::SelfSync.new(base: Lain::Isolation::WorkingBranch::NONE),
+                                    before_restore: Lain::CLI::ToolGuard::LEASES.method(:start))
+      end
+
+      def child_in(board, worker_env)
+        layers = Lain::CLI::ToolGuard.child_stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board,
+                                                  worker_env).to_a
+        { layers:, context: Lain::Session.new(worker_env:) }
+      end
+
+      def stopped(board, leases)
+        kept = nil
+        expect do
+          leases.hold("dev", journal:) do |worker_env, _sync, _worker, keep|
+            write_run_py(board, worker_env.checkout, **child_in(board, worker_env))
+            kept = keep.call
+            raise Lain::Error, "ceiling"
+          end
+        end.to raise_error(Lain::Error, "ceiling")
+        kept
+      end
+
+      def run_in(board, worker_env, script)
+        dispatched(board, "bash", { "command" => "python3.14 #{script}", "cwd" => worker_env.checkout }, "tu_r",
+                   **child_in(board, worker_env))
+      end
+
+      it "refuses the child resumed in the same run running a script it wrote before it stopped" do
+        in_lease do |lease, home|
+          leases = leases_over(lease)
+          board = drained_board(lease, home)
+          kept = stopped(board, leases)
+
+          result = kept.hold("dev", journal:) { |worker_env| run_in(board, worker_env, "run.py") }.value
+
+          expect(ran).to eq(["write_file"])
+          expect(result.content).to include(".py was written during this run")
+          expect(judge_provider.call_count).to eq(0)
+        end
+      end
+
+      it "refuses the child resumed after a restart running a script it wrote before it stopped" do
+        in_lease do |lease, home|
+          leases = leases_over(lease)
+          board = drained_board(lease, home)
+          snapshot = stopped(board, leases).snapshot
+          leases.close
+
+          result = leases.restoring(snapshot).hold("dev", journal:) { run_in(board, _1, "run.py") }.value
+
+          expect(children.uniq.size).to eq(2)
+          expect(ran).to eq(["write_file"])
+          expect(result.content).to include(".py was written during this run")
+          expect(judge_provider.call_count).to eq(0)
+        end
+      end
+
+      it "lets the judge weigh a script the resumed child's checkout came with" do
+        in_lease do |lease, home|
+          leases = leases_over(lease)
+          board = drained_board(lease, home)
+          snapshot = stopped(board, leases).snapshot
+          leases.close
+
+          leases.restoring(snapshot).hold("dev", journal:) { run_in(board, _1, "came.py") }
+
+          expect(ran).to eq(%w[write_file bash])
+          expect(judge_provider.call_count).to eq(1)
+        end
+      end
+    end
+
     # Bypass reads no command it cannot parse, so with nobody attached the hold must refuse what it cannot read.
     it "refuses under bypass a command whose stages cannot be read, saying why" do
       in_lease do |lease, home|

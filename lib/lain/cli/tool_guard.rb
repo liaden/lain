@@ -53,13 +53,12 @@ module Lain
     # through {.detached}. This module is the one place an agent's tool stack is
     # assembled.
     module ToolGuard
-      # One freshness per lease, keyed by the lease's own environment: an arm
-      # that spawns an agent per step builds a guard per step over that one
-      # object, and a later step must still read what an earlier one wrote as
-      # written. Strong and by identity: WorkerEnv compares by value, and a
-      # WeakMap's values are weak, so a GC restarted the clock. Each lease and
-      # its env snapshot, about 20 KB, are kept for the life of the process;
-      # only a bench run creates many.
+      # One freshness per lease, keyed by its checkout: an arm that spawns an
+      # agent per step builds a guard per step, and a resumed child is handed a
+      # rebuilt environment for the same checkout, and each must still read
+      # what an earlier one wrote as written. Strong, because a WeakMap's
+      # values are weak, so a GC restarted the clock. Each clock is kept for
+      # the life of the process; only a bench run creates many.
       #
       # A file's ctime comes from the kernel's coarse clock, which trails the
       # real one by up to a tick, so a write just after the start could stamp a
@@ -72,16 +71,24 @@ module Lain
         Begun = Data.define(:fresh, :start)
 
         def initialize
-          @by_lease = {}.compare_by_identity
+          @by_lease = {}
           @lock = Mutex.new
         end
 
         # The wait is outside the lock, so one lease's tick never holds up another's build.
         #
-        # @param worker_env [WorkerEnv] the lease's environment
+        # A lease cut from no path keeps a clock of its own rather than sharing one keyed by nil.
+        #
+        # @param worker_env [WorkerEnv] the lease's environment, naming its checkout
         # @return [Shell::Executable::Fresh]
-        def for(worker_env)
-          begun = @lock.synchronize { @by_lease[worker_env] ||= begin_now }
+        def for(worker_env) = start(worker_env.checkout || worker_env)
+
+        # Begins the checkout's clock now unless it has begun, so a write made after this returns reads as fresh.
+        #
+        # @param checkout [String, WorkerEnv] the absolute checkout, or a pathless lease's environment
+        # @return [Shell::Executable::Fresh]
+        def start(checkout)
+          begun = @lock.synchronize { @by_lease[checkout] ||= begin_now }
           LINEAGE.past_coarse_clock(begun.start)
           begun.fresh
         end
