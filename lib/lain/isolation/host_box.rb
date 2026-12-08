@@ -2,7 +2,6 @@
 
 require "digest"
 require "fileutils"
-require "open3"
 require "tmpdir"
 require "pathname"
 
@@ -284,55 +283,43 @@ module Lain
       end
 
       # The git dir a checkout's commands read, and the other linked worktrees of its repo that lie inside the
-      # checkout, which are read-only whole. A linked worktree's shared dir is read-only whole and its own
-      # dir read-write, so `git add` and `git commit` fail there. The `.git` entry itself is made a mount point
-      # (a gitfile read-only, a directory read-write) and so is the `.git` of every submodule the launch-time
-      # index or `.gitmodules` names, so a boxed command can neither repoint them nor rename `.git` away and put
-      # a repo of its own there. Inside, hooks, config, config.worktree, commondir and modules are read-only
-      # where they exist at launch, since each can name a command (a hook, `core.fsmonitor`) the human's next
-      # git run executes. A git dir that is its own common dir (a directory `.git`, or a gitfile with no commondir)
-      # also holds `worktrees` read-only, since it is every sibling worktree's admin dir; the price is that a full
-      # `git gc` inside logs "cannot lock ref worktrees/<wt>/HEAD" for the siblings and still exits 0. A
-      # directory `.git` stays writable, because git swaps index and ref files in by rename and a read-only mount
-      # refuses that.
+      # checkout, which are bound read-only whole. The `.git` entry itself is a mount point (a gitfile read-only, a
+      # directory read-write), and so is the `.git` of every submodule the launch-time index or `.gitmodules` names,
+      # so a boxed command can neither repoint them nor rename `.git` away and put a repo of its own there.
+      #
+      # A linked worktree's common dir is bound read-only only where {Sandbox::GitLayout} vouches for it, since a
+      # `commondir` the box can write would otherwise choose what is bound and which siblings are sealed; with
+      # none vouched the git dir stands as its own common dir. The names git reads or runs later are bound
+      # read-only where they exist at launch, by {Sandbox::GitLayout::TABLE}'s tags, and a git dir that is its own
+      # common dir also holds `worktrees` read-only, at the price that a full `git gc` logs "cannot lock ref
+      # worktrees/<wt>/HEAD" for the siblings and still exits 0. A directory `.git` stays writable, because git
+      # swaps index and ref files in by rename and a read-only mount refuses that.
       #
       # The boundary: nothing is created on the host to cover a missing entry, because a file the box did not
-      # make is one lain's own clone guard reads as tampering. So a commondir, config.worktree or modules the
-      # box creates, and an entry it rewrites that git never rewrites, are writable, and a gitlink or nested
-      # repo the box adds (`git update-index --cacheinfo 160000` over a repo with its own config) is too.
-      # {Audit} refuses on each at box exit, except `worktrees` where it is held read-only and so changed only by
-      # the host: config, config.worktree, commondir, hooks, modules, gitdir, info,
-      # worktrees, rebase-merge, sequencer and objects/info/alternates, by content digest, plus the objects dir
-      # and HEAD being replaced. packed-refs and refs are left out, since they name objects and no command.
+      # make is one lain's own clone guard reads as tampering. So a name the box creates, an entry it rewrites
+      # that git never rewrites, a gitlink or a nested repo it adds is writable, and {Audit} refuses on each at box
+      # exit, by content digest, plus the objects dir and HEAD being replaced.
       class GitDir
         include Sandbox::Part
         include Binds
 
-        LOCKED = %w[config config.worktree commondir hooks modules].freeze
+        LOCKED = Sandbox::GitLayout.tagged(:hooks, :config, :redirect, :modules).freeze
         SUBMODULE_PATH = /^\s*path\s*=\s*(\S.*?)\s*$/
-        GITLINK = /\A160000 \h+ \d\t(.+)\z/
         UNBOUND = "the linked worktree %<tree>s lies inside the checkout %<root>s and cannot be bound read-only: " \
                   "it is gone, so run `git worktree unlock` on it if it is locked, then `git worktree prune`"
-        LS_FILES = ["git", "-c", "core.fsmonitor=false", "ls-files", "-z"].freeze
 
         # @param root [String] the checkout
+        # @param layout [Sandbox::GitLayout] where its git dirs are; the common dir is bound only where it is vouched
         # @raise [Error] when a linked worktree of the repo lies inside the root and its tree cannot be bound
-        def initialize(root:)
+        def initialize(root:, layout: Sandbox::GitLayout.new(root:))
           @root = root
           @marker = File.join(root, ".git")
-          @git = File.directory?(@marker) ? @marker : GitPointer.target(@marker)
+          @git = File.directory?(@marker) ? @marker : layout.gitdir || GitPointer.target(@marker)
+          @common = layout.common || (GitPointer.common_of(@git) if @git)
           @sealed = @git ? sealed_in(@git) : []
-          @siblings = @git ? siblings_in(common_of(@git)) : []
+          @siblings = @common ? siblings_in(@common) : []
           freeze
         end
-
-        # @return [Array<String>] the gitlink paths in the index, relative to the root
-        def gitlinks = listing("-s").filter_map { _1[GITLINK, 1] }
-
-        # Git does not descend into a nested repo, so each one is a single directory entry, and an ignored tree
-        # is not walked at all.
-        # @return [Array<String>] every tracked path and every untracked, unignored one, relative to the root
-        def files = listing("-c", "-o", "--exclude-standard")
 
         # @return [Array<String>] the names inside the git dir {Audit} watches that only the host can change
         attr_reader :sealed
@@ -349,18 +336,14 @@ module Lain
         def binds(_call)
           return ["--bind", @marker, @marker, *locked(@marker), *submodules, *closed] if File.directory?(@marker)
 
-          own = GitPointer.target(@marker)
-          own ? ro(@marker) + linked(own) + submodules + closed : []
+          return ro(@marker) unless @git
+
+          ro(@marker) + linked(@git) + submodules + closed
         end
 
         private
 
-        def linked(own) = [*ro(common_of(own)), "--bind", own, own, *locked(own)]
-
-        def common_of(dir)
-          pointer = File.join(dir, "commondir")
-          File.file?(pointer) ? File.expand_path(File.read(pointer).strip, dir) : dir
-        end
+        def linked(own) = [*(ro(@common) unless @common == own), "--bind", own, own, *locked(own)]
 
         # Bound without a check that it exists: a tree gone since launch makes bwrap refuse, not the box run open.
         def closed = @siblings.flat_map { ["--ro-bind", _1, _1] }
@@ -392,21 +375,13 @@ module Lain
 
         def identity(path) = File.stat(path).then { [_1.dev, _1.ino] }
 
-        def submodules = (listed + gitlinks).uniq.flat_map { ro(File.join(@root, _1, ".git")) }
+        def submodules
+          (listed + Sandbox::GitLayout.gitlinks(@root)).uniq.flat_map { ro(File.join(@root, _1, ".git")) }
+        end
 
         def listed
           list = File.join(@root, ".gitmodules")
           File.file?(list) ? File.read(list).scan(SUBMODULE_PATH).flatten : []
-        end
-
-        def listing(*flags)
-          refusal = Clone::Guard.refusal(@root)
-          raise Error, "git ls-files refused in #{@root}: #{refusal}" unless refusal.empty?
-
-          out, status = Open3.capture2(GitEnv::SPAWN, *LS_FILES, *flags, chdir: @root, err: File::NULL)
-          raise Error, "git ls-files failed in #{@root} (exit #{status.exitstatus})" unless status.success?
-
-          out.split("\0")
         end
 
         # Only `worktrees`, and only a real directory: a read-only bind follows a link to its target and leaves
@@ -437,11 +412,9 @@ module Lain
         Structure = Data.define(:git, :digests, :pinned)
         Listing = Data.define(:gitlinks, :nested, :ignores)
 
-        # packed-refs and refs stay out: they name objects, never a command git runs. rebase-merge and sequencer
-        # hold a todo list whose `exec` line git runs on the human's next `rebase --continue`.
-        WATCHED = (GitDir::LOCKED + %w[gitdir info worktrees rebase-merge sequencer]).freeze
-        WALKED = %w[info worktrees rebase-merge sequencer].freeze
-        ALTERNATES = File.join("objects", "info", "alternates")
+        # packed-refs and refs stay out: they name objects, never a command git runs.
+        WATCHED = (GitDir::LOCKED + Sandbox::GitLayout.tagged(:admin, :info, :worktrees, :todo, :objects)).uniq.freeze
+        WALKED = Sandbox::GitLayout.tagged(:info, :worktrees, :todo).freeze
 
         # Stands in for a box that was never started, whose verify! has nothing to compare.
         module Null
@@ -571,7 +544,6 @@ module Lain
           def initialize(root, git:)
             @root = root
             @marker = File.join(root, ".git")
-            @git = git
             @sealed = git.sealed
           end
 
@@ -586,16 +558,16 @@ module Lain
           def listing(seen)
             return Listing.new(gitlinks: [], nested: [], ignores: {}) unless seen.git
 
-            files = @git.files
+            files = Sandbox::GitLayout.files(@root)
             ignores = files.select { |path| File.basename(path) == IGNORE_FILE }
-            Listing.new(gitlinks: @git.gitlinks, nested: files.select { |path| path.end_with?("/") },
+            Listing.new(gitlinks: Sandbox::GitLayout.gitlinks(@root), nested: files.select { _1.end_with?("/") },
                         ignores: ignores.to_h { |path| [path, digest(File.join(@root, path))] })
           end
 
           private
 
           def digest_all(git)
-            (WATCHED + [ALTERNATES]).each_with_object({}) { |name, found| walk(git, name, found) }
+            WATCHED.each_with_object({}) { |name, found| walk(git, name, found) }
           end
 
           def walk(git, name, found)

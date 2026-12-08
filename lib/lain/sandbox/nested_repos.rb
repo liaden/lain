@@ -216,7 +216,7 @@ module Lain
       def gitlinks
         return [] unless indexed?
 
-        Isolation::HostBox::GitDir.new(root: @root).gitlinks.map { _1.dup.force_encoding(Encoding::UTF_8) }
+        GitLayout.gitlinks(@root).map { _1.dup.force_encoding(Encoding::UTF_8) }
       rescue ::Lain::Error, SystemCallError, ArgumentError
         nil
       end

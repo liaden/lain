@@ -160,8 +160,8 @@ RSpec.describe "git lazy fetch discipline" do
       Lain::Confine::Profile::Seal.hooks_vouched?(repo, File.join(repo, ".git"), scratch("hooks"))
     },
     "lain/isolation/checkout.rb" => -> { Lain::Isolation::Checkout.new(repo).run("rev-parse", "HEAD") },
-    "lain/isolation/host_box.rb" => -> { Lain::Isolation::HostBox::GitDir.new(root: repo).send(:gitlinks) },
     "lain/isolation/worker_id.rb" => -> { Lain::Isolation::WorkerId.checked("worker-1") },
+    "lain/sandbox/git_layout.rb" => -> { Lain::Sandbox::GitLayout.gitlinks(repo) },
     "lain/sandbox/git_config.rb" => lambda {
       Lain::Sandbox::GitConfig.read(repo)
       Lain::Sandbox::GitConfig.dirs(repo)

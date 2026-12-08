@@ -263,11 +263,53 @@ RSpec.describe Lain::Isolation::HostBox do
       File.write(File.join(common, "HEAD"), "ref: refs/heads/main\n")
       File.write(File.join(own, "HEAD"), "ref: refs/heads/main\n")
       File.write(File.join(own, "commondir"), "../..\n")
+      File.write(File.join(own, "gitdir"), "#{checkout}/.git\n")
       File.write(File.join(checkout, ".git"), "gitdir: #{own}\n")
       words = box.wrap(%w[true], cwd: checkout, env: {}).argv
       shared = words.each_cons(3).find_index(["--ro-bind", common, common])
 
       expect(!shared.nil? && shared < words.each_cons(3).find_index(["--bind", own, own])).to be(true)
+    end
+
+    describe "a linked worktree's git dir" do
+      let(:git_env) do
+        { "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_NOSYSTEM" => "1", "GIT_AUTHOR_NAME" => "a",
+          "GIT_AUTHOR_EMAIL" => "a@b.invalid", "GIT_COMMITTER_NAME" => "a", "GIT_COMMITTER_EMAIL" => "a@b.invalid",
+          "GIT_INDEX_FILE" => nil, "GIT_DIR" => nil, "GIT_WORK_TREE" => nil }
+      end
+      let(:plain) do
+        File.join(@dir, "plain").tap do |dir|
+          git("git init -q #{dir} && cd #{dir} && echo x > f && git add f && git commit -qm s")
+        end
+      end
+      let(:wt) { File.join(@dir, "wt").tap { git("git worktree add -q #{_1}", plain) } }
+      let(:own) { File.read(File.join(wt, ".git")).delete_prefix("gitdir: ").strip }
+
+      def git(script, dir = @dir)
+        out, status = Open3.capture2e(git_env, "sh", "-c", script, chdir: dir)
+        raise "#{script}: #{out}" unless status.success?
+      end
+
+      def triples(cwd) = box.wrap(%w[true], cwd:, env: {}).argv.each_cons(3).to_a
+
+      it "binds no common dir that its commondir names without naming it back" do
+        other = File.join(@dir, "other").tap { git("git init -q #{_1}") }
+        File.write(File.join(own, "commondir"), "#{other}/.git\n")
+        planted = File.join(other, ".git")
+
+        expect(triples(wt)).not_to include(["--ro-bind", planted, planted], ["--ro-bind", own, own])
+      end
+
+      it "binds the same through a `.git` that is a link to the gitfile, as git follows it" do
+        common = File.join(plain, ".git")
+        File.rename(File.join(wt, ".git"), File.join(wt, ".git-file"))
+        File.symlink(".git-file", File.join(wt, ".git"))
+        words = triples(wt)
+
+        expect(words).to include(["--ro-bind", File.join(wt, ".git"), File.join(wt, ".git")],
+                                 ["--ro-bind", common, common], ["--bind", own, own],
+                                 ["--ro-bind", File.join(own, "commondir"), File.join(own, "commondir")])
+      end
     end
 
     describe "a writable dir that reaches a sealed worktrees" do
@@ -495,6 +537,15 @@ RSpec.describe Lain::Isolation::HostBox do
       expect(refusal(plain) { File.write(File.join(plain, ".git", "commondir"), "#{other}/.git\n") })
         .to match([true, /commondir/])
       expect(File.exist?(marker)).to be(false)
+    end
+
+    it "refuses a rebase todo rewritten in place, which git runs on the next continue" do
+      todo = File.join(plain, ".git", "rebase-merge", "git-rebase-todo")
+      FileUtils.mkdir_p(File.dirname(todo))
+      File.write(todo, "pick abc\n")
+
+      expect(refusal(plain) { File.write(todo, "exec touch planted\n") })
+        .to match([true, %r{rebase-merge/git-rebase-todo was rewritten}])
     end
 
     it "refuses a commondir created in a linked worktree's own dir" do

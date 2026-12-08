@@ -353,15 +353,49 @@ RSpec.describe Lain::Sandbox::GitLayout do
 
   describe ".tagged" do
     it "names each file under a git dir that git reads or runs later by what it is" do
-      tags = %i[shared own config hooks redirect objects admin worktrees modules info]
+      tags = %i[shared own config hooks redirect objects admin worktrees modules info todo]
 
       expect(tags.to_h { [_1, described_class.tagged(_1)] }).to eq(
         shared: %w[hooks config info modules worktrees objects/info/alternates objects/info/http-alternates],
-        own: %w[config.worktree commondir gitdir],
+        own: %w[config.worktree commondir gitdir rebase-merge sequencer],
         config: %w[config config.worktree], hooks: %w[hooks], redirect: %w[config.worktree commondir],
         objects: %w[objects/info/alternates objects/info/http-alternates], admin: %w[commondir gitdir],
-        worktrees: %w[worktrees], modules: %w[modules], info: %w[info]
+        worktrees: %w[worktrees], modules: %w[modules], info: %w[info], todo: %w[rebase-merge sequencer]
       )
+    end
+  end
+
+  describe ".gitlinks" do
+    it "lists the paths the index holds as gitlinks, and no tracked file" do
+      File.write(File.join(main, "f"), "x")
+      git(main, "add", "f")
+      git(main, "update-index", "--add", "--cacheinfo", "160000,#{"a" * 40},sub")
+
+      expect(described_class.gitlinks(main)).to eq(%w[sub])
+    end
+
+    it "names a gitlink whose path holds a newline whole" do
+      git(main, "update-index", "--add", "--cacheinfo", "160000,#{"a" * 40},one\ntwo")
+
+      expect(described_class.gitlinks(main)).to eq(["one\ntwo"])
+    end
+
+    it "refuses in a checkout whose index cannot be read" do
+      File.write(File.join(main, ".git", "index"), "not an index")
+
+      expect { described_class.gitlinks(main) }.to raise_error(Lain::Error, /git ls-files failed/)
+    end
+  end
+
+  describe ".files" do
+    it "lists every tracked path and every untracked, unignored one, with a nested repo as one directory" do
+      File.write(File.join(main, "f"), "x")
+      File.write(File.join(main, ".gitignore"), "skip\n")
+      File.write(File.join(main, "skip"), "x")
+      git(main, "add", "f")
+      git(main, "init", "-q", "nested")
+
+      expect(described_class.files(main)).to contain_exactly("f", ".gitignore", "nested/")
     end
   end
 

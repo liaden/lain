@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "open3"
+
 module Lain
   module Sandbox
     # Where a checkout's git dirs are and what its config sends git to, read once for a call and shared by the
@@ -7,7 +9,8 @@ module Lain
     #
     # The dirs are read from the files, never asked of git: a common dir is believed only where it names this
     # worktree back and lays it out under its `worktrees`, since a call can write the pointer that leads there.
-    # The config is the one git process a call spends on the layout.
+    # The config is the one git process a call spends on the layout. A worktree moved by hand, whose `gitdir` file
+    # still names the old place, is not vouched, so its common dir goes unbound until `git worktree repair`.
     class GitLayout
       DOT_GIT = ".git"
       COMMONDIR = "commondir"
@@ -21,6 +24,10 @@ module Lain
         "config.worktree" => %i[own config redirect],
         COMMONDIR => %i[own redirect admin],
         "gitdir" => %i[own admin],
+        # Hold a todo list whose `exec` line git runs on the human's next `rebase --continue`, and the audit
+        # watches them whole because git rewrites it in place.
+        "rebase-merge" => %i[own todo],
+        "sequencer" => %i[own todo],
         "info" => %i[shared info],
         "modules" => %i[shared modules],
         "worktrees" => %i[shared worktrees],
@@ -84,9 +91,26 @@ module Lain
         end
       end
 
+      LS_FILES = ["git", "-c", "core.fsmonitor=false", "ls-files", "-z"].freeze
+
       # @param tags [Array<Symbol>]
       # @return [Array<String>] the names carrying any of `tags`, relative to the git dir they live in
       def self.tagged(*tags) = TABLE.select { |_, carried| carried.intersect?(tags) }.keys
+
+      # @param root [String] a checkout
+      # @return [Array<String>] the gitlink paths in the index, relative to the root
+      # @raise [Error] when git cannot list the index, or the checkout holds a name that redirects it
+      def self.gitlinks(root)
+        Isolation::SealedGit.gitlinks(listing(root, "-s")).map { _1.force_encoding(Encoding::UTF_8) }
+      end
+
+      # Git does not descend into a nested repo, so each one is a single directory entry, and an ignored tree is not
+      # walked at all.
+      #
+      # @param root [String] a checkout
+      # @return [Array<String>] every tracked path and every untracked, unignored one, relative to the root
+      # @raise [Error] as {.gitlinks}
+      def self.files(root) = listing(root, "-c", "-o", "--exclude-standard").split("\0")
 
       # @param gitdir [String] a git dir, absolute
       # @return [String, nil] the common dir git would follow from this git dir, by git's own rule: whatever its
@@ -125,7 +149,17 @@ module Lain
       # A `.git` file redirects git, and a `.git` link is refused on the way to the seals under it.
       def self.pointer(dot_git) = File.file?(dot_git) || File.symlink?(dot_git) ? [dot_git] : []
 
-      private_class_method :worktrees, :pointer
+      def self.listing(root, *flags)
+        refusal = Isolation::Clone::Guard.refusal(root)
+        raise Error, "git ls-files refused in #{root}: #{refusal}" unless refusal.empty?
+
+        out, status = Open3.capture2(GitEnv::SPAWN, *LS_FILES, *flags, chdir: root, err: File::NULL)
+        raise Error, "git ls-files failed in #{root} (exit #{status.exitstatus})" unless status.success?
+
+        out
+      end
+
+      private_class_method :worktrees, :pointer, :listing
 
       # @return [String, nil] the git dir `.git` leads to; a lease's is lain's own record of it
       attr_reader :gitdir
