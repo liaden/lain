@@ -7,12 +7,12 @@ module Lain
     # lives as long as the call; the server, as long as the unit.
     class ProxyPart
       include Part
+      include ForwardedSocket
 
       INSIDE = "/run/lain/proxy.sock"
       ADDRESS = "127.0.0.1:3128"
       # Clients read the lower-case names, and curl reads only those for http.
       ENV_NAMES = %w[HTTPS_PROXY https_proxy HTTP_PROXY http_proxy].freeze
-      OPEN = %w[--private-net --read-dir / --write-dir / --exec-dir /].freeze
       REFUSED = "proxy refused %<host>s (%<klass>s): %<reason>s"
       NO_HOST = "a request that named no host"
       RESTARTED = "the sandbox's proxy had stopped, and the proxy restarted for this call (proxy_down)"
@@ -47,31 +47,9 @@ module Lain
         @refused = {}
       end
 
-      # Names the call's socket and makes nothing, since an argv is built to be asked about as often as to be run. A
-      # build made in no call gets no proxy: a socket is one call's, and the network stays closed.
-      #
-      # @param call [CallContext]
-      # @return [Array<String>] the fence, and the call's socket on the host bound at {INSIDE}
-      # @raise [Error] when the proxy has no directory for it
-      def binds(call) = call.none? ? [] : ["--ro-bind", @fence, @fence, "--bind", @server.path(call), INSIDE]
-
-      # Opens the call's socket, which {#after} closes whatever the call does.
-      #
-      # @param call [CallContext]
-      # @return [void]
-      # @raise [Error] when the proxy is down and cannot be restarted
-      def arm(call) = (listening(call) unless call.none?)
-
       # @param call [CallContext]
       # @return [Hash{String => String}]
       def env(call) = call.none? ? {} : ENV_NAMES.to_h { [_1, ADDRESS] }
-
-      # The fence handles every filesystem and network right and grants none it is not given, so a command it runs
-      # could not even exec; bwrap's view is what bounds the files, so Landlock is given them all.
-      #
-      # @param call [CallContext]
-      # @return [Array<String>]
-      def fence_args(call) = call.none? ? [] : [*OPEN, "--forward", "#{ADDRESS}=#{INSIDE}", "--no-unix-sockets"]
 
       # Closes the call's socket, and tells the model what was refused and whether the proxy was restarted for it,
       # since no client prints the body of a refusal.
@@ -96,10 +74,9 @@ module Lain
       # @return [void]
       def start = @lock.synchronize { @restarted = false }
 
-      # @return [void]
-      def stop = @server.stop
-
       private
+
+      def carried = ["--ro-bind", @fence, @fence]
 
       def listening(call)
         @server.listen(call)

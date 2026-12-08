@@ -584,6 +584,59 @@ RSpec.describe Lain::Sandbox::GhShim::Server do
       expect { server.listen(Lain::CallContext::NONE) }.to raise_error(Lain::Error, /1 call/)
     end
 
+    it "can be closed again when a close was cut short after it reached the listener" do
+      child = Process.spawn("sleep", "30")
+      started = Queue.new
+      allow(runner).to receive(:run) do |_argv, on_spawn:, **|
+        on_spawn.call(child)
+        started << true
+        Process.wait(child)
+        result
+      end
+      path = server.listen(call)
+      socket = UNIXSocket.open(path)
+      socket.write(head("pr", "view", "12"))
+      started.pop
+      cut = Class.new(Exception) # rubocop:disable Lint/InheritException -- what a cancel raises, which no rescue meets
+      killed = 0
+      allow(Process).to receive(:kill).and_wrap_original do |kill, *words|
+        (killed += 1) == 1 ? raise(cut) : kill.call(*words)
+      end
+
+      expect { server.close(call) }.to raise_error(cut)
+      Timeout.timeout(5) { server.close(call) }
+
+      expect { Process.kill(0, child) }.to raise_error(Errno::ESRCH)
+      expect(File.exist?(path)).to be(false)
+      expect(File.socket?(server.listen(call))).to be(true)
+    ensure
+      socket&.close
+      reap(child)
+    end
+
+    it "is not made again for a call whose close has begun and not ended" do
+      path = server.listen(call)
+      reached = Queue.new
+      proceed = Queue.new
+      paused = false
+      allow(File).to receive(:unlink).and_wrap_original do |unlink, *given|
+        unlink.call(*given).tap do
+          if given.first == path && !paused
+            paused = true
+            reached << true
+            proceed.pop
+          end
+        end
+      end
+      closer = Thread.new { server.close(call) }
+      reached.pop
+
+      expect { server.listen(call) }.to raise_error(Lain::Error, /clos/)
+    ensure
+      proceed << true
+      closer&.join
+    end
+
     it "is made in the dir slot's directory, which a slot that answers none refuses" do
       none = described_class.new(runner:, grants:, policy:, dir: -> {}, root: @root, account: "octo")
 

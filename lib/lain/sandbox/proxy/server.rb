@@ -38,10 +38,7 @@ module Lain
                    "none (%<error>s)"
         CLOSING = "the sandbox's proxy is closing this call, and gives it no other socket until it has"
         NO_CALL = "the sandbox's proxy gives a socket to 1 call, and this is in none"
-        # How often the lock is asked for between other threads' turns before each ask waits LOCK_PAUSE.
-        PASSES = 3
-        LOCK_PAUSE = 0.001
-        private_constant :PASSES, :LOCK_PAUSE, :DIAL, :UNBOUND, :UNPLACED, :NO_CALL, :CLOSING
+        private_constant :DIAL, :UNBOUND, :UNPLACED, :NO_CALL, :CLOSING
 
         # @!attribute [r] head_seconds
         #   @return [Numeric] what a client has to send its whole head
@@ -76,28 +73,18 @@ module Lain
         # @param bounds [Hash] the members of {Bounds} that differ from its own
         def initialize(grants:, floor:, journal:, dir:, first_contact: REFUSE, connect: DIAL, **bounds)
           @journal = journal
-          @dir = dir
           @bounds = Bounds.new(**bounds)
           @admission = Admission.new(grants:, floor:, first_contact:, connect:, seconds: @bounds.dial_seconds)
-          @calls = {}
-          @lock = Mutex.new
-          @opening = Mutex.new
-          @naming = Mutex.new
-          @names = {}
+          @sockets = CallSockets.new(dir:, grace: @bounds.grace, no_call: NO_CALL, unplaced: UNPLACED,
+                                     closing: CLOSING)
         end
 
-        # Where the call's socket is, or will be: the same path until the call is closed, and nothing made. The name
-        # is chosen once and kept, since it is not to be guessed and a question must not open a socket.
+        # Where the call's socket is, or will be: the same path until the call is closed, and nothing made.
         #
         # @param call [CallContext]
         # @return [String]
         # @raise [Error] when the call is none, or the dir slot answers no directory
-        def path(call)
-          raise Error, NO_CALL if call.none?
-
-          dir = placed
-          @naming.synchronize { File.join(dir, @names[call.call_id] ||= SecureRandom.hex(8)) }
-        end
+        def path(call) = @sockets.path(call)
 
         # A call that has spent its socket, by its refusals or its connections, is answered the same path, which
         # nothing listens at any more.
@@ -105,79 +92,22 @@ module Lain
         # @param call [CallContext]
         # @return [String] the path of the call's socket, the same one until the call is closed
         # @raise [Error] when it cannot be made, the call is none, or a close of it has begun and not ended
-        def listen(call)
-          raise Error, NO_CALL if call.none?
+        def listen(call) = @sockets.listen(call) { opened(call, _1) }
 
-          @opening.synchronize do
-            listener = calls { _1[call.call_id] } || opened(call).tap { |made| calls { _1[call.call_id] = made } }
-            raise Error, CLOSING if listener.closed?
-
-            listener.path
-          end
-        end
-
-        # Removes the call's socket and ends its tunnels. The call is forgotten last, so a close that was cancelled
-        # can be asked for again.
+        # Removes the call's socket and ends its tunnels.
         #
         # @param call [CallContext]
         # @return [Array<Refusal>] one for each host and class refused, in the order first met
-        def close(call)
-          listeners = [calls { _1[call.call_id] }].compact
-          shut(listeners)
-          listeners.flat_map { settled(_1, ending) }.tap { @naming.synchronize { @names.delete(call.call_id) } }
-        end
+        def close(call) = @sockets.close(call)
 
         # Closes every call's socket and then waits for what they began. A later {#listen} opens a new socket.
         #
         # @return [void]
-        def stop
-          listeners = calls(&:values)
-          shut(listeners)
-          ends = ending
-          listeners.each { settled(_1, ends) }
-          @naming.synchronize { @names.clear }
-          nil
-        end
+        def stop = @sockets.stop
 
         private
 
-        # Nothing done under the lock waits, and a wait for it is no point a cancel can land at: a close that was
-        # cancelled there would have shut nothing. A holder the first passes do not outlast is waited on in short
-        # sleeps, in a blocking fiber, since a scheduler's sleep is a cancel point too.
-        def calls
-          tries = 0
-          until @lock.try_lock
-            (tries += 1) > PASSES ? Fiber.blocking { sleep(LOCK_PAUSE) } : Thread.pass
-          end
-          begin
-            yield @calls
-          ensure
-            @lock.unlock
-          end
-        end
-
-        # Takes no lock and waits for nothing, so no cancel lands between 1 call and the next.
-        def shut(listeners)
-          listeners.first&.shut
-        ensure
-          shut(listeners.drop(1)) unless listeners.empty?
-        end
-
-        def settled(listener, ends)
-          listener.settle(ends).tap { calls { |held| held.delete_if { |_, one| one.equal?(listener) } } }
-        end
-
-        def ending = RunClock::MONOTONIC.call + @bounds.grace
-
-        # File.join refuses the nil of a slot that answers nothing, which is then named.
-        def placed
-          File.join(@dir.call)
-        rescue StandardError => e
-          raise Error, format(UNPLACED, error: "#{e.class}: #{e.message}")
-        end
-
-        def opened(call)
-          path = path(call)
+        def opened(call, path)
           Listener.new(call:, path:, admission: @admission, journal: @journal, bounds: @bounds).tap(&:start)
         rescue SystemCallError => e
           raise Error, format(UNBOUND, path:, reason: Error.reason_of(e))

@@ -1025,24 +1025,8 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect(tried).to eq([Errno::ECONNREFUSED])
     end
 
-    it "is named without being made, the same until the call is closed and another after" do
-      named = server.path(call)
-
-      expect([server.path(call), Dir.children(@dir)]).to eq([named, []])
-      expect(server.listen(call)).to eq(named)
-      server.close(call)
-      expect(server.path(call)).not_to eq(named)
-    end
-
-    it "forgets the name of a call that was asked about and never listened" do
-      named = server.path(call)
-      server.close(call)
-
-      expect(server.path(call)).not_to eq(named)
-    end
-
     it "is never made for a call outside any dispatch" do
-      expect { server.listen(Lain::CallContext::NONE) }.to raise_error(Lain::Error, /call/)
+      expect { server.listen(Lain::CallContext::NONE) }.to raise_error(Lain::Error, /proxy.*call/)
       expect(Dir.children(@dir).grep(/\A\h{16}\z/)).to eq([])
     end
 
@@ -1054,80 +1038,21 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect(Dir.children(@dir).grep(/\A\h{16}\z/)).to eq([])
     end
 
-    { "a refusal" => -> { raise Errno::EACCES }, "a bug" => -> { raise "x" }, "nothing" => -> {} }.each do |what, slot|
-      it "cannot be made when its dir slot answers #{what}, and names the slot" do
-        server = described_class.new(grants:, floor:, journal:, dir: slot)
+    it "cannot be made when its dir slot answers nothing, and names the proxy and the slot" do
+      server = described_class.new(grants:, floor:, journal:, dir: -> {})
 
-        expect { server.listen(call) }.to raise_error(Lain::Error, /dir slot/)
-      end
+      expect { server.listen(call) }.to raise_error(Lain::Error, /proxy.*dir slot/)
     end
 
-    it "is not made again for a call whose close was cancelled, until it is closed" do
+    it "is not made while the call's close has begun, and says the proxy is closing it" do
       release, asked = waiting_first_contact
       connect_to("#{host}:443")
       asked.pop
-      ended = false
-      Sync do |task|
-        closing = task.async do
-          server.close(call)
-          ended = true
-        end
-        closing.stop
-      end
-
-      expect(ended).to be(false)
-      expect { server.listen(call) }.to raise_error(Lain::Error, /clos/)
-      release << nil
-      server.close(call)
-      expect(client(server.listen(call))).to be_a(UNIXSocket)
-    end
-
-    it "is looked up, added and forgotten under the server's lock" do
-      server.listen(call)
-      lock = server.instance_variable_get(:@lock)
-      waiting = [-> { server.close(call) }, -> { server.stop }, -> { server.listen(a_call(call_id: "call-2")) }]
-      threads = lock.synchronize do
-        waiting.map { |work| Thread.new(&work) }.each { expect(_1.join(0.05)).to be_nil }
-      end
-
-      threads.each { expect(_1.join(10)).to be(_1) }
-    end
-
-    it "leaves the server's lock free when it is looked up" do
-      other = described_class.new(grants:, floor:, journal:, dir: -> { @dir })
-      other.close(call)
-
-      expect(other.instance_variable_get(:@lock)).not_to be_locked
-    end
-
-    it "waits for the server's lock without spinning a core" do
-      path = server.listen(call)
-      lock = server.instance_variable_get(:@lock)
-      held, release = Array.new(2) { Thread::Queue.new }
-      holder = Thread.new { lock.synchronize { (held << true) && release.pop } }
-      held.pop
-      passes = 0
-      allow(Thread).to(receive(:pass).and_wrap_original { |pass| (passes += 1) && pass.call })
-      closer = Thread.new { server.close(call) }
-      expect(closer.join(0.2)).to be_nil
-      release << true
-      closer.join
-
-      expect([passes, gone?(path)]).to match([be < 20, true])
-    ensure
-      holder&.join
-    end
-
-    it "is gone when its close is cancelled while a thread holds the server's lock" do
-      path = server.listen(call)
-      lock = server.instance_variable_get(:@lock)
-      held = Thread::Queue.new
-      holder = Thread.new { lock.synchronize { (held << true) && sleep(0.1) } }
-      held.pop
       Sync { |task| task.async { server.close(call) }.stop }
 
-      expect(gone?(path)).to be(true)
-      holder.join
+      expect { server.listen(call) }.to raise_error(Lain::Error, /proxy.*clos/)
+      release << nil
+      server.close(call)
     end
 
     it "is waited on, and not polled, while nobody connects" do
@@ -1161,7 +1086,8 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
 
     it "is gone when its close is cancelled while a thread holds the call's lock" do
       path = server.listen(call)
-      lock = server.instance_variable_get(:@calls).values.first.instance_variable_get(:@lock)
+      calls = server.instance_variable_get(:@sockets).instance_variable_get(:@calls)
+      lock = calls.values.first.instance_variable_get(:@lock)
       held, release = Array.new(2) { Thread::Queue.new }
       holder = Thread.new { lock.synchronize { (held << true) && release.pop } }
       held.pop
@@ -1183,10 +1109,6 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect("/#{File.basename(path)}".bytesize).to be <= Lain::Sandbox::Unit::RuntimeDir::SOCKET
     ensure
       server.stop
-    end
-
-    it "is the same socket however often the call is listened for" do
-      expect([server.listen(call), server.listen(call)].uniq.size).to eq(1)
     end
 
     it "is its own for each call, and names the call by where a CONNECT arrived" do
@@ -1311,7 +1233,7 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       socket = connect_to("paste.example:443")
       answer(socket)
       socket.close
-      listener = server.instance_variable_get(:@calls).values.first
+      listener = server.instance_variable_get(:@sockets).instance_variable_get(:@calls).values.first
 
       wait_until(reason: "the connection let go") { listener.instance_variable_get(:@held).empty? }
     end

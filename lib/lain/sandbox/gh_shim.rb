@@ -11,6 +11,7 @@ module Lain
     # call only. Verbs a model may never run are refused before anyone is asked.
     class GhShim
       include Part
+      include ForwardedSocket
 
       # What is asked of a human: a read is kept as a grant of the project, a write is for 1 run of those words.
       # The digest names the asker and the masked words.
@@ -39,30 +40,8 @@ module Lain
       end
 
       # @param call [CallContext]
-      # @return [Array<String>] the stub, and the call's socket bound at {INSIDE}; none for a build made in no call
-      def binds(call)
-        call.none? ? [] : ["--ro-bind", @stub.write, "#{STUB_DIR}/gh", "--bind", @server.path(call), INSIDE]
-      end
-
-      # @param call [CallContext]
       # @return [Hash{String => String}] PATH with the stub first
       def env(call) = call.none? ? {} : { "PATH" => "#{STUB_DIR}:#{@path}" }
-
-      # The fence handles every right it is not given, so it is given those the proxy part gives; bwrap's view is
-      # what bounds the files.
-      #
-      # @param call [CallContext]
-      # @return [Array<String>]
-      def fence_args(call)
-        return [] if call.none?
-
-        [*ProxyPart::OPEN, "--forward", "#{ADDRESS}=#{INSIDE}", "--no-unix-sockets"]
-      end
-
-      # @param call [CallContext]
-      # @return [void]
-      # @raise [Error] when the call's socket cannot be made
-      def arm(call) = (@server.listen(call) unless call.none?)
 
       # @param call [CallContext]
       # @return [Array<String>] none: what gh refused is told to the command itself
@@ -71,8 +50,9 @@ module Lain
         []
       end
 
-      # @return [void]
-      def stop = @server.stop
+      private
+
+      def carried = ["--ro-bind", @stub.write, "#{STUB_DIR}/gh"]
     end
   end
 end

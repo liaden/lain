@@ -23,6 +23,7 @@ module Lain
         GRACE = 1
 
         NO_CALL = "the gh shim gives a socket to 1 call, and this is in none"
+        CLOSING = "the gh shim is closing this call, and gives it no other socket until it has"
         UNPLACED = "the gh shim has no directory for its sockets: its dir slot raised or answered none (%<error>s)"
         UNBOUND = "the gh shim cannot listen at %<path>s: %<reason>s"
         REFUSED = "REFUSED by the sandbox, not a transient error: %<why>s. Retrying will be refused again."
@@ -64,15 +65,12 @@ module Lain
           @runner = runner
           @grants = grants
           @policy = policy
-          @dir = dir
           @account = account || ACCOUNT
           @host = host
           @call_seconds = call_seconds
           @head_seconds = head_seconds
           @repo = repo
-          @lock = Mutex.new
-          @listeners = {}
-          @names = {}
+          @sockets = CallSockets.new(dir:, grace: GRACE, no_call: NO_CALL, unplaced: UNPLACED, closing: CLOSING)
         end
 
         # The same path for the call until it is closed; nothing is made.
@@ -80,44 +78,24 @@ module Lain
         # @param call [CallContext]
         # @return [String]
         # @raise [Error] when the call is none, or the dir slot answers no directory
-        def path(call)
-          raise Error, NO_CALL if call.none?
-
-          dir = placed
-          @lock.synchronize { File.join(dir, @names[call.call_id] ||= SecureRandom.hex(8)) }
-        end
+        def path(call) = @sockets.path(call)
 
         # @param call [CallContext]
         # @return [String] the path of the call's socket
-        # @raise [Error] when it cannot be made
-        def listen(call)
-          socket = path(call)
-          @lock.synchronize { (@listeners[call.call_id] ||= opened(call, socket)).path }
-        end
+        # @raise [Error] when it cannot be made, or a close of the call has begun and not ended
+        def listen(call) = @sockets.listen(call) { opened(call, _1) }
 
         # @param call [CallContext]
         # @return [void]
         def close(call)
-          listener = @lock.synchronize { @listeners.delete(call.call_id) }
-          listener&.close(RunClock::MONOTONIC.call + GRACE)
-          @lock.synchronize { @names.delete(call.call_id) }
+          @sockets.close(call)
           nil
         end
 
         # @return [void]
-        def stop
-          @lock.synchronize { @listeners.values.tap { @listeners.clear } }.each { _1.close(RunClock::MONOTONIC.call + GRACE) }
-          @lock.synchronize { @names.clear }
-          nil
-        end
+        def stop = @sockets.stop
 
         private
-
-        def placed
-          File.join(@dir.call)
-        rescue StandardError => e
-          raise Error, format(UNPLACED, error: "#{e.class}: #{e.message}")
-        end
 
         def opened(call, socket)
           listener = Listener.new(path: socket) { |connection| serve(connection, call, listener) }
@@ -217,7 +195,7 @@ module Lain
         # No git repository is reachable from where gh runs: git is told there is none, and may not look up from the
         # empty directory, so nothing the sandbox wrote into a checkout is read or run with the token.
         def pinned
-          home, config = [HOME_DIR, CONFIG_DIR].map { File.join(placed, _1) }
+          home, config = [HOME_DIR, CONFIG_DIR].map { File.join(@sockets.dir, _1) }
           FileUtils.mkdir_p([home, config], mode: 0o700)
           unset = ENV.keys.to_h { [_1, nil] }.except(*KEPT)
           own = { "GIT_CEILING_DIRECTORIES" => File.dirname(blank), "PATH" => @runner.search_path, "HOME" => home,
@@ -225,7 +203,7 @@ module Lain
           unset.merge(QUIET, NO_GIT, own)
         end
 
-        def blank = File.join(placed, BLANK_DIR).tap { FileUtils.mkdir_p(_1, mode: 0o700) }
+        def blank = File.join(@sockets.dir, BLANK_DIR).tap { FileUtils.mkdir_p(_1, mode: 0o700) }
 
         def failure(why, status = 1)
           Outcome.new(status:, out: "", err: format("%<text>s\n", text: format(REFUSED, why:)))
@@ -299,6 +277,7 @@ module Lain
             @lock = Mutex.new
             @connections = {}
             @pids = Set.new
+            @closed = false
           end
 
           # @param seconds [Numeric] what the call has in all
@@ -331,16 +310,28 @@ module Lain
             raise
           end
 
-          # @param ends [Numeric] the monotonic time the threads are waited on until
+          # @return [Boolean] whether a close of the call has begun
+          def closed? = @closed
+
+          # Ends everything the call could be reached by, the gh it started among it. What it ends is ended again
+          # by a later call, so a close that was cut short can be asked for once more.
+          #
           # @return [void]
-          def close(ends)
+          def shut
+            @closed = true
             @socket.close unless @socket.closed?
-            @lock.synchronize { @connections.each_key { |socket| shut(socket) } }
+            @lock.synchronize { @connections.each_key { |socket| sever(socket) } }
             @lock.synchronize { @pids.to_a }.each { end_process(_1) }
+          end
+
+          # @param ends [Numeric] the monotonic time the threads are waited on until
+          # @return [Array] none: what gh refused is told to the command itself
+          def settle(ends)
             ([@acceptor] + @lock.synchronize { @connections.values }).each { _1.join([ends - RunClock::MONOTONIC.call, 0].max) }
             File.unlink(path)
+            []
           rescue Errno::ENOENT
-            nil
+            []
           end
 
           private
@@ -377,7 +368,7 @@ module Lain
             end
           end
 
-          def shut(socket)
+          def sever(socket)
             socket.shutdown
           rescue SystemCallError, IOError
             nil
