@@ -261,6 +261,13 @@ RSpec.describe Lain::Tripwire::Marks do
         .to eq([%w[read_refused /p/.npmrc], %w[park unmask:/p/.env]])
     end
 
+    it "names a refused leave asked again by its grant subject, kind and name together" do
+      marks = fold(left("tu_1", "crates.io", kind: :host), left("tu_2", "crates.io", kind: :host))
+
+      expect(marks.held(main).fetch(:leave_refused).to_h.values_at(:kind, :subject))
+        .to eq(%w[leave_requested host:crates.io])
+    end
+
     it "keeps the first time one record was told at, when it is told again" do
       record = masked("tu_1")
       marks = described_class.unit.step(record, at: "t1").combine(described_class.unit.step(record, at: "t2"))
@@ -360,7 +367,7 @@ RSpec.describe Lain::Tripwire::Marks do
       let(:queue) { Lain::Approval::Parked::Queue.new(journal:) }
       let(:level) { Struct.new(:name).new(:auto) }
       let(:levels) { Struct.new(:current).new(Struct.new(:approval).new(level)) }
-      let(:policy) { Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:) }
+      let(:policy) { Lain::Sandbox::Policy.new(grants:) }
       let(:board) do
         board_type.new(judge: judge_type.new(:deny), approvals: queue, sandbox_policy: policy, mode_switch: levels)
       end

@@ -38,8 +38,8 @@ module Lain
           case record
           when Telemetry::SourceMasked then record.key
           when Telemetry::SearchRedacted, Telemetry::ReadReleased, Telemetry::ReadRefused then record.path
-          when Telemetry::LeaveRequested then "#{record.kind}:#{record.subject}"
-          when Telemetry::ProxyRefused then "host:#{record.host}"
+          when Telemetry::LeaveRequested then Sandbox::Grants::Subject.new(kind: record.kind, name: record.subject)
+          when Telemetry::ProxyRefused then Sandbox::Grants::Subject.new(kind: :host, name: record.host.to_s)
           when Telemetry::Park then record.subject["grant"] || record.summary
           else ""
           end.to_s
@@ -162,7 +162,7 @@ module Lain
           own = @record.kind == :host_run_write ? [mark(:host_run_write, scope)] : []
           return own unless @record.refused
 
-          key = "#{@record.kind}:#{@record.subject}"
+          key = Sandbox::Grants::Subject.new(kind: @record.kind, name: @record.subject).to_s
           [*own, [:ask, key, scope, @record], [:refuse, key, scope]]
         end
 
@@ -170,7 +170,7 @@ module Lain
           return [] unless @record.host && POLICY_REFUSALS.include?(@record.klass)
 
           scope = [:call_id, @record.call]
-          key = "host:#{@record.host}"
+          key = Sandbox::Grants::Subject.new(kind: :host, name: @record.host.to_s).to_s
           [[:ask, key, scope, @record]]
         end
 

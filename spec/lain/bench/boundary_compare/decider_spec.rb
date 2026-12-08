@@ -46,17 +46,27 @@ RSpec.describe Lain::Bench::BoundaryCompare::Decider do
       expect(decide(call("tu_4", "read_file", { "path" => ".env" })).prompted).to be(false)
     end
 
-    it "asks the decision it was given, with the effect and a context rooted at the place" do
-      asked = []
-      decision = Module.new
-      decision.define_singleton_method(:for) do |effect, context, home:|
-        asked << [effect.name, effect.input, context.root, context.grants, home]
-        Lain::Sandbox::Decision::Inside.new(checkout: :rw, grants: [])
-      end
+    it "parks a push whatever grant is held, since a push is asked every time" do
+      expect(decide(bash("tu_5", "git push"), grants: ["danger:git push"]).rule).to eq("danger:git push")
+    end
 
-      decide(bash("tu_5", "make"), decision:, grants: ["host:crates.io"])
+    it "parks the first leave no held grant covers" do
+      command = bash("tu_6", "touch /opt/a /opt/b")
 
-      expect(asked).to eq([["bash", { "command" => "make" }, place.root, ["host:crates.io"], place.home]])
+      expect(decide(command, grants: ["write:/opt/a"]).rule).to eq("write:/opt/b")
+    end
+
+    it "parks a push whose words it cannot place" do
+      expect(decide(bash("tu_7", 'git push origin "$BRANCH"')).rule).to eq("danger:git push")
+    end
+
+    it "reads the decision with the command rooted at the place and its home" do
+      allow(Lain::Sandbox::Decision).to receive(:leaves).and_call_original
+
+      decide(bash("tu_8", "make"))
+
+      expect(Lain::Sandbox::Decision).to have_received(:leaves)
+        .with(an_instance_of(Lain::Shell::Parse::Result), root: place.root, home: place.home)
     end
   end
 

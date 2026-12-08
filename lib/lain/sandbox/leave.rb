@@ -10,12 +10,25 @@ module Lain
       KINDS = %i[danger device write install host].freeze
       SCOPES = %i[once session].freeze
 
-      def initialize(kind:, subject:, scope:, from_tool_output: false)
-        raise ArgumentError, "kind must be one of #{KINDS}, got #{kind.inspect}" unless KINDS.include?(kind)
+      # @param subject [Grants::Subject] whose kind is the leave's
+      # @param scope [Symbol] one of {SCOPES}
+      # @param kind [Symbol] the subject's; given only by {#with}
+      # @param from_tool_output [Boolean]
+      # @raise [ArgumentError] for a subject that is no value, or a kind or scope outside its list
+      def initialize(subject:, scope:, kind: nil, from_tool_output: false)
+        raise ArgumentError, "subject must be a Grants::Subject, got #{subject.inspect}" unless
+          subject.is_a?(Grants::Subject)
+
+        kind ||= subject.kind
+        raise ArgumentError, "kind must be one of #{KINDS}, got #{kind.inspect}" unless
+          KINDS.include?(kind) && kind == subject.kind
         raise ArgumentError, "scope must be one of #{SCOPES}, got #{scope.inspect}" unless SCOPES.include?(scope)
 
-        super(kind:, subject: -subject.to_s, scope:, from_tool_output: from_tool_output ? true : false)
+        super(kind:, subject:, scope:, from_tool_output: from_tool_output ? true : false)
       end
+
+      # @return [Boolean] whether it is asked every time, so that no held grant answers it
+      def once? = scope == :once
     end
   end
 end

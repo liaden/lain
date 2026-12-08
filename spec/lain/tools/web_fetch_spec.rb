@@ -1294,7 +1294,7 @@ RSpec.describe Lain::Tools::WebFetch do
     let(:level) { :auto }
     let(:board) do
       levels = Struct.new(:current).new(Struct.new(:approval).new(Struct.new(:name).new(level)))
-      policy = Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:)
+      policy = Lain::Sandbox::Policy.new(grants:)
       Struct.new(:judge, :approvals, :sandbox_policy, :mode_switch, keyword_init: true)
             .new(judge: ->(**) { :defer }, approvals: queue, sandbox_policy: policy, mode_switch: levels)
     end

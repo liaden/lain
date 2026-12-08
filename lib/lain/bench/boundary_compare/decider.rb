@@ -54,34 +54,35 @@ module Lain
           end
         end
 
-        # The sandbox's decision: a call asks only for what leaves the box, and a held grant answers it.
+        # The sandbox's decision: a call asks only for what leaves the box, and a held grant answers it, save a
+        # once leave, which is asked every time.
         class Sandbox
           include Decider
 
           ARM = ApprovalReplay::Arm.new(approval: :sandbox, rules_path: nil, approver: :recorded)
           RUNG = "sandbox"
+          BASH = "bash"
+          COMMAND = "command"
 
-          # @param decision [#for] {Lain::Sandbox::Decision}
           # @param grants [Array<String>] the grant subjects held for every call
-          def initialize(decision: ::Lain::Sandbox::Decision, grants: [])
-            @decision = decision
+          def initialize(grants: [])
             @grants = grants
           end
 
           def decide(call, place)
-            effect = Effect::ToolCall.new(tool_use_id: call.tool_use_id, name: call.tool, input: call.input)
-            context = CallContext.new(call_id: call.digest, tool_use_id: call.tool_use_id, root: place.root,
-                                      grants: @grants)
-            row(call, @decision.for(effect, context, home: place.home))
+            leave = leaves(call, place).find { _1.once? || !@grants.include?(_1.subject.to_s) }
+            return Decider.row(call, ARM, rung: RUNG, verdict: "inside", prompted: false) unless leave
+
+            Decider.row(call, ARM, rung: RUNG, rule: leave.subject.to_s, verdict: "park", prompted: true)
           end
 
           private
 
-          def row(call, decided)
-            return Decider.row(call, ARM, rung: RUNG, verdict: "inside", prompted: false) unless
-              decided.is_a?(::Lain::Sandbox::Leave)
+          def leaves(call, place)
+            command = Shell::Named.field_of(call.input, COMMAND)
+            return [] unless call.tool == BASH && command.is_a?(String)
 
-            Decider.row(call, ARM, rung: RUNG, rule: decided.subject, verdict: "park", prompted: true)
+            ::Lain::Sandbox::Decision.leaves(Shell::Parse.new.call(command), root: place.root, home: place.home)
           end
         end
       end

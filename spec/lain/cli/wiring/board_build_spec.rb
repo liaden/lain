@@ -336,7 +336,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
 
       it "is remembered on the ladder arm as it always was, with no mark on what its preview reads" do
-        allow(Lain::Sandbox::Decision).to receive(:for).and_call_original
+        allow(Lain::Sandbox::Decision).to receive(:leaves).and_call_original
         in_tree do |root, home|
           board = board_over(root, home, options: { approval: "auto" }, judge:)
           2.times { ruled(board, "touch /opt/lain-elsewhere", root) }
@@ -347,7 +347,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
           end
 
           expect([asked.size, preview]).to eq([1, nil])
-          expect(Lain::Sandbox::Decision).not_to have_received(:for)
+          expect(Lain::Sandbox::Decision).not_to have_received(:leaves)
         end
       end
 

@@ -73,13 +73,20 @@ module Lain
       private
 
       def bind(grant, chat)
-        kind, subject = grant.b.split(":", 2).map { _1.force_encoding(Encoding::UTF_8) }
-        option = OPTIONS[kind]
+        subject = parsed(grant)
+        option = subject && OPTIONS[subject.kind.to_s]
         return [] unless option
 
-        path = expand(subject.to_s)
-        rule = refusal(kind, path, chat)
+        path = expand(subject.name)
+        rule = refusal(subject.kind.to_s, path, chat)
         rule ? refuse(grant.scrub, rule) : [option, *[real(path)] * 2]
+      end
+
+      # A grant that names no kind is no bind, as one of a kind no option binds.
+      def parsed(grant)
+        Grants::Subject.parse(grant)
+      rescue ArgumentError
+        nil
       end
 
       def expand(subject)

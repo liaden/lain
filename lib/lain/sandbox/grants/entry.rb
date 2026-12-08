@@ -73,7 +73,9 @@ module Lain
 
         def named(kind, subject)
           subject = checked(:subject, subject, kind == HOSTED ? HOST : LINE)
-          raise ArgumentError, "subject must not repeat its kind: #{subject.inspect}" if subject.start_with?("#{kind}:")
+          if subject.start_with?(Subject.new(kind:, name: "").to_s)
+            raise ArgumentError, "subject must not repeat its kind: #{subject.inspect}"
+          end
 
           kind == HOSTED ? -SeenHosts.normalize(subject) : subject
         end

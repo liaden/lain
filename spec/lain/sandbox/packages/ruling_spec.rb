@@ -23,7 +23,7 @@ RSpec.describe Lain::Sandbox::Packages::Ruling do
   let(:level) { :auto }
   let(:levels) { Struct.new(:current).new(Struct.new(:approval).new(Struct.new(:name).new(level))) }
   let(:judge) { PackagesRulingSpecSupport::RecordingJudge.new(:approve) }
-  let(:policy) { Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants: []) }
+  let(:policy) { Lain::Sandbox::Policy.new(grants: []) }
   let(:board) { PackagesRulingSpecSupport::Board.new(judge:, sandbox_policy: policy, mode_switch: levels) }
   let(:ruling) { described_class.new(board: -> { board }, now: -> { now }) }
   let(:change) do
@@ -175,7 +175,7 @@ RSpec.describe Lain::Sandbox::Packages::Ruling do
   describe "a session nobody answers" do
     let(:journal) { [] }
     let(:policy) do
-      Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants: [], journal:,
+      Lain::Sandbox::Policy.new(grants: [], journal:,
                                 human: Lain::CLI::Human.new(kind: :none))
     end
 
@@ -201,7 +201,7 @@ RSpec.describe Lain::Sandbox::Packages::Ruling do
   describe "a session a person sits at" do
     let(:journal) { [] }
     let(:policy) do
-      Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants: [], journal:,
+      Lain::Sandbox::Policy.new(grants: [], journal:,
                                 human: Lain::CLI::Human.new(kind: :terminal))
     end
 

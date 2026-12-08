@@ -51,7 +51,7 @@ module Lain
         # @param grants [Grants]
         # @param journal [#<<] where a refused leave is recorded, so the refusal is not written into nothing
         def initialize(grants, journal)
-          @sandbox_policy = Policy.new(decision: Decision, grants:, human: CLI::Human.new(kind: :none), journal:)
+          @sandbox_policy = Policy.new(grants:, human: CLI::Human.new(kind: :none), journal:)
         end
 
         # @return [nil] there is no queue
@@ -98,7 +98,7 @@ module Lain
 
         board = @board.call
         policy = board.sandbox_policy
-        case policy.route_leave("host:#{host}", foreign: foreign?(host, call), level: level(board), call:)
+        case policy.route_leave(hosted(host), foreign: foreign?(host, call), level: level(board), call:)
         when :grant_for_call then admit(host, call, :bypass)
         when :refuse then refuse(policy, host, call)
         when :judge then judged(board, host, call)
@@ -113,6 +113,8 @@ module Lain
 
       def tell(text) = @tell.call(from: NOTE_FROM, text:)
 
+      def hosted(host) = Grants::Subject.new(kind: :host, name: host)
+
       def level(board) = board.mode_switch.current.approval.name
 
       def foreign?(host, call)
@@ -125,7 +127,7 @@ module Lain
       end
 
       def refuse(policy, host, call)
-        policy.refuse("host:#{host}", call:)
+        policy.refuse(hosted(host), call:)
         Proxy::Server::Declined.new(reason: format(NOBODY, host), parked: false)
       end
 
@@ -147,7 +149,7 @@ module Lain
 
       def park(board, host, call)
         requester = call.origin.requester
-        held = @parking.hold(board.approvals, requester:, kind: GRANT, subject: "host:#{host}", spawn: call.spawn,
+        held = @parking.hold(board.approvals, requester:, kind: GRANT, subject: hosted(host).to_s, spawn: call.spawn,
                                               foreign: foreign?(host, call)) do |pending|
           answered(pending, host, call)
         end

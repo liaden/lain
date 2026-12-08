@@ -31,20 +31,16 @@ module Lain
       KEPT = "for this project"
       SHOWN = 120
       SHOWN_ERROR = 300
-      HELD = 32
       UNDECIDED = "the sandbox cannot tell what this call needs: %<why>s"
       NO_COMMAND = "it carries no command"
       UNPARSED = "its command does not parse"
       ELSEWHERE = "it does not run in the checkout"
       UNROOTED = "its checkout is not an absolute path"
-      UNKNOWN = "its decision was %s"
       NO_ROUTE = "the sandbox has no route for a leave at the approval level %s"
-      NOT_NAMED = "a leave's subject must be a String, got %s"
       # Who answers a first contact at each approval level, for a host the human named. `ask` is the human's alone so
       # that no judge request is sent; `bypass` grants for the call and never writes a grant, since a bypass chat has
       # said it wants no questions but must not leave a standing hole behind it.
       FIRST_CONTACT = { auto: :judge, ask: :human, bypass: :grant_for_call }.freeze
-      TOO_MANY = "it needs more than #{HELD} grants".freeze
       NAMES_SECRET = "it names the secret path %<path>s and %<ways>s"
       ROLE_TOLD = "%<why>s; the role %<role>s runs unattended, so nothing is parked for it and retrying will be " \
                   "refused again"
@@ -77,7 +73,7 @@ module Lain
           session = leave.scope == :session
           kept = session && keepable
           new(route: session && judged ? :judge : :human, leave:, kept:,
-              why: format(NEEDS, lasts: kept ? KEPT : ONCE, subject: Policy.shown(leave.subject)))
+              why: format(NEEDS, lasts: kept ? KEPT : ONCE, subject: Policy.shown(leave.subject.to_s)))
         end
 
         def inside? = route == :inside
@@ -85,7 +81,7 @@ module Lain
         def human? = route == :human
 
         # What a refusal says of it, where how long a yes would have held is beside the point.
-        def refusal = leave ? format(NEEDED, Policy.shown(leave.subject)) : why
+        def refusal = leave ? format(NEEDED, Policy.shown(leave.subject.to_s)) : why
 
         def ruling
           return Approval::Escalation::Ruling.allow(rung: NAME, because: why) if inside?
@@ -200,86 +196,14 @@ module Lain
         def automatic?(ruling) = ruling.is_a?(Approval::Escalation::Ruling) && ruling.allow? && !ruling.human?
       end
 
-      # What a call that stays inside is still asked about when it names a secret path: the box masks what a plain
-      # read prints, but a write, a redirect, a host or a network program can carry the bytes past that mask. Whether
-      # a path is a secret is the path policy's to say, so no second classifier is built here.
-      #
-      # What it does not see, by design of a list a reader can check: a bare IPv6 host, a dotless `host:port`, a writer
-      # {Shell::Named#written} misses such as `openssl enc -out` or `split`, a glob or brace that spells the secret
-      # only once expanded (`cp .e* o`, `cp {.env,a.txt} o`) and a whole directory (`tar cz . | curl -T - ...`).
-      class Secrets
-        WRITES = "writes a file"
-        HOST = "names a host"
-        NETWORK = "runs a network program"
-        OPAQUE = "cannot be read word by word"
-        NETWORK_PROGRAMS = %w[curl wget nc ncat socat ssh scp sftp rsync http https ftp].freeze
-        SPLIT = /[\s'"`;|&<>()=]+/
-        URL = %r{\A[a-z][a-z0-9+.-]*://[^/\s?#]+}i
-        # `host:path` needs a dot in the host, so `a:b` and `/srv/a:b` stay words; `file.txt:3` is read as a host.
-        SCP = /\A(?:[\w.-]+@[\w.-]+|[\w-]+(?:\.[\w-]+)+):[^\s:]/
-        private_constant :SPLIT, :URL, :SCP, :NETWORK_PROGRAMS
-
-        # @param sensitivity [#judge, #home] the session's path policy
-        def initialize(sensitivity)
-          @sensitivity = sensitivity
-          freeze
-        end
-
-        # @param command [String]
-        # @param parsed [Shell::Parse::Result] the command as parsed
-        # @param root [String] absolute; where the command is read from
-        # @return [String, nil] why a call that names a secret path is asked about, nil when it names none or only
-        #   reads it
-        def call(command, parsed, root:)
-          home = @sensitivity.home
-          named = Shell::Named.from(parsed, cwd: root, home:)
-          words = command.split(SPLIT).reject(&:empty?)
-          secret = secret_in(named, words, root:, home:)
-          return unless secret
-
-          ways = ways_out(parsed, named, words, root:, home:)
-          format(NAMES_SECRET, path: Policy.shown(secret), ways: ways.join(" and ")) if ways.any?
-        end
-
-        private
-
-        # A wrapped command has no paths in the parse, so its words are judged as written too, and each with a
-        # leading `@` taken off; the paths the parse does place carry a `cd` the words alone would lose.
-        def secret_in(named, words, root:, home:)
-          spelled = words.flat_map { [_1, _1.delete_prefix("@")] }.uniq.map { File.expand_path(tilded(_1, home), root) }
-          [*named.paths.map(&:resolved), *spelled].find { @sensitivity.judge(_1, cwd: root).secret? }
-        end
-
-        def tilded(word, home) = home ? word.sub(%r{\A~(?=/|\z)}) { home } : word
-
-        def ways_out(parsed, named, words, root:, home:)
-          ways = []
-          ways << WRITES if named.written.any?
-          ways << HOST if words.any? { URL.match?(_1) || SCP.match?(_1) }
-          ways << NETWORK if network?([*words, *stage_heads(parsed, root:, home:)])
-          ways << OPAQUE if named.opaque?
-          ways
-        end
-
-        def network?(programs) = programs.any? { NETWORK_PROGRAMS.include?(File.basename(_1)) }
-
-        # What each stage runs once its quotes are removed, which a word split on the quotes cannot give.
-        def stage_heads(parsed, root:, home:)
-          (Shell::Named.stages(parsed, cwd: root, home:) || []).filter_map { |argv, _| argv.first }
-        end
-      end
-      private_constant :Secrets
-
-      # @param decision [#for] {Decision}
       # @param grants [Grants, Grants::None] the chat unit's
       # @param asking [#call] where a call only a human may answer goes; refused with nobody to ask
       # @param sensitivity [#judge] the session's path policy, which says what a secret path is
       # @param human [CLI::Human] who answers the session: only a person at its terminal has a leave judged, the
       #   phone is asked about the named grant, and with nobody a leave is refused
       # @param journal [#<<] where a refused leave is recorded
-      def initialize(decision:, grants:, asking: Unasked, sensitivity: Sensitivity::Policy::Null.instance,
+      def initialize(grants:, asking: Unasked, sensitivity: Sensitivity::Policy::Null.instance,
                      human: CLI::Human.new(kind: :terminal), journal: Channel::Null.instance)
-        @decision = decision
         @grants = grants
         @asking = asking
         @human = human
@@ -305,7 +229,7 @@ module Lain
         barred = HumansOnly.new(noted, refusal: decided.refusal)
         return @asking.call(effect, barred) unless nobody_answers?(current)
 
-        record(decided.leave.kind, bare(decided.leave), current) if decided.leave
+        record(decided.leave.subject, current) if decided.leave
         refusal(current).call(effect, barred)
       end
 
@@ -332,15 +256,15 @@ module Lain
       # Who answers a host a sandboxed command connects to without a grant. A host that first appeared in a tool result,
       # or an IP literal, is a person's at every level, since neither the judge nor a bypass has the task's word for it.
       #
-      # @param subject [String] the leave, such as `host:huggingface.co`
+      # @param subject [Grants::Subject, String] the leave, such as `host:huggingface.co`
       # @param foreign [Boolean] whether the host is one the human never named
       # @param level [Symbol] the approval level in force: `:auto`, `:ask` or `:bypass`
       # @param call [CallContext] the call that reached the host, whose role may run unattended
       # @return [Symbol] `:judge`, `:human`, `:grant_for_call`, or `:refuse` where nobody can answer, which the caller
       #   records with {#refuse}
-      # @raise [ArgumentError] for a subject that is no String, or a level with no route
+      # @raise [ArgumentError] for a subject that names no kind, or a level with no route
       def route_leave(subject, foreign:, level:, call:)
-        raise ArgumentError, format(NOT_NAMED, subject.class) unless subject.is_a?(String)
+        named(subject)
 
         route = foreign || human_only?(call) ? :human : first_contact(level)
         return :refuse if unattended_role?(call) || (route == :human && @human.ladder_refuses?)
@@ -355,13 +279,11 @@ module Lain
 
       # Writes down a leave that was refused because nobody could answer it.
       #
-      # @param subject [String] the leave, such as `host:huggingface.co`
+      # @param subject [Grants::Subject, String] the leave, such as `host:huggingface.co`
       # @param call [CallContext]
       # @return [void]
-      def refuse(subject, call:)
-        kind, name = subject.split(":", 2)
-        record(kind, name, call)
-      end
+      # @raise [ArgumentError] for a subject that names no kind
+      def refuse(subject, call:) = record(named(subject), call)
 
       # Whatever breaks here sends the call to the human: a fault would have the ladder refuse it, or let a rung
       # below answer for a call nobody decided.
@@ -371,8 +293,12 @@ module Lain
       # @param context [Object, nil] as {#call} is handed it
       # @return [Object] what the call needs, and who answers it
       def decide(effect, call, context)
-        why = undecidable(effect, call, context)
-        why ? Decided.undecided(why) : settled(effect, call, at_root: directory(effect, context) == landed(call.root))
+        command = Shell::Named.field_of(effect.input, "command")
+        return Decided.undecided(NO_COMMAND) unless command.is_a?(String)
+
+        parsed = Shell::Parse.new.call(command)
+        why = undecidable(parsed, effect, call, context)
+        why ? Decided.undecided(why) : settled(parsed, call, at_root: directory(effect, context) == landed(call.root))
       rescue StandardError, SystemStackError => e
         Decided.undecided(Policy.shown("#{e.class}: #{e.message}", most: SHOWN_ERROR))
       end
@@ -423,7 +349,7 @@ module Lain
       # @param call [CallContext]
       # @return [void]
       def grant(leave, call)
-        @grants.grant(kind: leave.kind, subject: bare(leave), requester: call.origin.requester, by: HUMAN)
+        @grants.grant(kind: leave.kind, subject: leave.subject.name, requester: call.origin.requester, by: HUMAN)
       end
 
       private
@@ -440,16 +366,18 @@ module Lain
 
       def judging?(call) = @human.answers_at_terminal? && !unattended_role?(call)
 
+      # Text comes in from callers that name a grant as the file does, so a value and its text read alike.
+      def named(subject) = Grants::Subject.parse(subject.to_s)
+
       # Keyed as the tripwire's marks key a refused ask: the kind, and the subject without it.
-      def record(kind, subject, call)
-        @journal << Telemetry::LeaveRequested.new(tool_use_id: call.tool_use_id, kind:, subject:, refused: true)
+      def record(subject, call)
+        @journal << Telemetry::LeaveRequested.new(tool_use_id: call.tool_use_id, kind: subject.kind,
+                                                  subject: subject.name, refused: true)
       end
 
-      def undecidable(effect, call, context)
-        command = Shell::Named.field_of(effect.input, "command")
-        return NO_COMMAND unless command.is_a?(String)
+      def undecidable(parsed, effect, call, context)
         return UNROOTED unless call.root.start_with?(File::SEPARATOR)
-        return UNPARSED if Shell::Parse.new.call(command).broken?
+        return UNPARSED if parsed.broken?
 
         # Raises for an input no answer could be bound to.
         Canonical.digest(effect.input)
@@ -466,49 +394,37 @@ module Lain
         parts
       end
 
-      # Each leave is asked about, since the judge's yes was to the whole call. What cannot be told counts as revoked.
-      def revoked?(effect, call, held = [])
-        decision = @decision.for(effect, call.with(grants: held))
-        return false if decision.is_a?(Decision::Inside)
-        return true if held.include?(decision.subject) || held.size >= HELD
-
-        revoked_for?(decision, call.origin.requester) || revoked?(effect, call, [*held, decision.subject])
+      # Each leave is asked about, since the judge's yes was to the whole call, and a once leave's yes was to that
+      # call alone. What cannot be told counts as revoked.
+      def revoked?(effect, call)
+        command = Shell::Named.field_of(effect.input, "command")
+        leaves = Decision.leaves(Shell::Parse.new.call(command), root: call.root)
+        leaves.any? { _1.once? || revoked_for?(_1, call.origin.requester) }
       rescue StandardError, SystemStackError
         true
       end
 
       # The chat's own grant covered every child, so its revoke ends a child's memo too.
-      def revoked_for?(decision, requester)
-        [requester, Requester.main].any? { @grants.revoked?(decision.kind, bare(decision), _1) }
+      def revoked_for?(leave, requester)
+        [requester, Requester.main].any? { @grants.revoked?(leave.kind, leave.subject.name, _1) }
       end
 
       # Asked of the store's own entry, so what a row promises is what the store would take.
       def holdable?(leave, call)
-        Grants::Entry.new(id: "x", kind: leave.kind, subject: bare(leave), requester: call.origin.requester, at: "x",
-                          by: HUMAN)
+        Grants::Entry.new(id: "x", kind: leave.kind, subject: leave.subject.name, requester: call.origin.requester,
+                          at: "x", by: HUMAN)
         true
       rescue ArgumentError
         false
       end
 
-      # A held grant only uncovers the next leave, so the decision is asked again with it. The decision places the
-      # call at the root whatever its directory, so a leave of 1 run elsewhere is not named well enough to keep.
-      def settled(effect, call, at_root:, held: [])
-        decision = @decision.for(effect, call.with(grants: held))
-        case decision
-        when Decision::Inside then unplaced(effect, call)
-        when Leave then left(decision, effect, call, at_root:, held:)
-        else Decided.undecided(format(UNKNOWN, Policy.shown(decision.inspect)))
-        end
-      end
+      # The decision places the call at the root whatever its directory, so a leave of 1 run elsewhere is not named
+      # well enough to keep.
+      def settled(parsed, call, at_root:)
+        leave = Decision.leaves(parsed, root: call.root).find { !held?(_1, call) }
+        return inside_or_guarded(parsed, call) unless leave
 
-      def left(leave, effect, call, at_root:, held:)
-        if held.include?(leave.subject) || !held?(leave, call)
-          return leaving(leave, call, keepable: at_root && holdable?(leave, call))
-        end
-        return Decided.undecided(TOO_MANY) if held.size >= HELD
-
-        settled(effect, call, at_root:, held: [*held, leave.subject])
+        leaving(leave, call, keepable: at_root && holdable?(leave, call))
       end
 
       def leaving(leave, call, keepable:)
@@ -522,82 +438,12 @@ module Lain
       def human_only?(call) = Tripwire::Response.at_least?(call.marks, :human_only)
 
       def held?(leave, call)
-        leave.scope == :session && @grants.granted?(leave.kind, bare(leave), requester: call.origin.requester)
+        !leave.once? && @grants.granted?(leave.kind, leave.subject.name, requester: call.origin.requester)
       end
 
-      # The decision reads no danger in a command 1 word of which it cannot place, so its words are read as written.
-      def unplaced(effect, call)
-        command = Shell::Named.field_of(effect.input, "command")
-        parsed = Shell::Parse.new.call(command)
-        found = Danger.of(parsed.stages)
-        return inside_or_guarded(command, parsed, call) unless found.named?
-
-        Decided.leaving(Leave.new(kind: :danger, subject: "danger:#{found.name}", scope: :once), keepable: false)
-      end
-
-      def inside_or_guarded(command, parsed, call)
-        why = @secrets.call(command, parsed, root: call.root)
+      def inside_or_guarded(parsed, call)
+        why = @secrets.call(parsed.source, parsed, root: call.root)
         why ? Decided.guarded(why) : Decided.inside
-      end
-
-      def bare(leave) = leave.subject.delete_prefix("#{leave.kind}:")
-
-      # The asking rung of a sandboxed session. A human's answer is to what they were shown: it holds for that input,
-      # that directory and that grant, checked again once it lands, and a plain yes keeps the grant.
-      class Answers
-        NAME = Approval::Escalation::Surfaces::NAME
-        UNKEPT = "%<reason>s -- the grant was not kept: %<why>s"
-
-        # The queue, holding the pending an ask settled, which says whether the yes was for this call alone.
-        class Witness < SimpleDelegator
-          # @return [Approval::Parked::Queue::Pending]
-          attr_reader :pending
-
-          # @return [Approval::Parked::Queue::Pending]
-          def adjudicate(...) = @pending = super
-        end
-        private_constant :Witness
-
-        # @return [Approval::Parked::Queue] the session's one queue
-        attr_reader :queue
-
-        # @param queue [Approval::Parked::Queue]
-        # @param policy [Policy]
-        def initialize(queue, policy:)
-          @queue = queue
-          @policy = policy
-          freeze
-        end
-
-        # @return [String]
-        def name = NAME
-
-        # @param effect [Effect::ToolCall]
-        # @param context [Object, nil] as the ladder threads it through
-        # @return [Approval::Escalation::Ruling]
-        def call(effect, context)
-          return Approval::Escalation::Surfaces.new(queue).call(effect, context) unless @policy.bash?(effect)
-
-          shown = @policy.shown(effect, context)
-          witness = Witness.new(queue)
-          ruling = Approval::Escalation::Surfaces.new(witness).call(effect, context)
-          return ruling unless ruling.allow?
-
-          held = @policy.unchanged(ruling, shown, effect, context)
-          held.allow? && plain?(witness.pending) ? kept(held, shown.decided) : held
-        end
-
-        private
-
-        def plain?(pending) = pending.human? && !(pending.once? || pending.network? || pending.unmasked?)
-
-        # The human's yes is to this call whether or not the store can hold it for the next.
-        def kept(ruling, decided)
-          @policy.grant(decided.leave, CallContext.current) if decided.kept
-          ruling
-        rescue StandardError => e
-          ruling.with(reason: format(UNKEPT, reason: ruling.reason, why: Policy.shown(e.message, most: SHOWN_ERROR)))
-        end
       end
     end
   end

@@ -2,16 +2,15 @@
 
 module Lain
   module Sandbox
-    # Whether a call fits the sandbox's one profile or needs a grant to leave it. It reads the effect and the
-    # CallContext only, never the session, and the parse expands a glob word against the directory it runs in,
-    # so the answer depends on the filesystem through that expansion and nothing else.
+    # Every grant a bash call needs to leave the sandbox's one profile, none held back for a grant already held:
+    # which of them a held grant answers is the caller's to ask. It reads the parsed command, the root and the
+    # home only, and the parse expands a glob word against the directory it runs in, so the answer depends on the
+    # filesystem through that expansion and nothing else.
     #
-    # Inside means no leave was predicted, not that the call is allowed: the box still refuses what it does
-    # not mount, so a caller must never read Inside as an allow. A command whose paths cannot be named is
-    # Inside for that reason, and parking on it is the cost the ladder had.
+    # No leave does not mean the call is allowed: the box still refuses what it does not mount, so a caller must
+    # never read an empty answer as an allow. A command whose paths cannot be named needs no leave for that reason,
+    # and parking on it is the cost the ladder had.
     module Decision
-      Inside = Data.define(:checkout, :grants)
-
       # Nvidia's nodes are siblings (`nvidia0`, `nvidiactl`), so that family matches by bare prefix.
       DEVICES = %w[/dev/dri /dev/kfd /dev/nvidia].freeze
       BARE_PREFIX = "/dev/nvidia"
@@ -29,33 +28,22 @@ module Lain
       CACHES = [*Caches::CARGO.map { File.join(ROOTED.cargo, _1.at).delete_prefix(File::SEPARATOR) },
                 BUNDLE_CACHE].freeze
 
-      BASH = "bash"
-
-      # @param effect [Effect::ToolCall]
-      # @param call [CallContext] read for its root, checkout mode and grants
+      # @param parsed [Shell::Parse::Result] the command, parsed once by the caller
+      # @param root [String] absolute; where the call is placed, whatever directory it runs in
       # @param home [String] where the home-relative cache and install dirs sit
-      # @return [Inside, Leave]
-      # @raise [Error] when the call has no root
-      def self.for(effect, call, home: Dir.home)
-        root = call.root
-        leaves = effect.name == BASH ? leaves_of(effect, root:, home:) : []
-        leave = leaves.find { |candidate| unheld?(candidate, call.grants) }
-        leave || Inside.new(checkout: call.checkout, grants: call.grants)
-      end
+      # @return [Array<Leave>] every leave, in order, none filtered by a held grant
+      def self.leaves(parsed, root:, home: Dir.home) = [*danger(parsed, root:, home:), *paths(parsed, root:, home:)]
 
-      def self.leaves_of(effect, root:, home:)
-        command = Shell::Named.field_of(effect.input, "command")
-        return [] unless command.is_a?(String)
-
-        parsed = Shell::Parse.new.call(command)
-        [*danger(parsed, root:, home:), *paths(parsed, root:, home:)]
-      end
-
+      # A command 1 word of which cannot be placed has no placed stages, so its stages are read as written.
       def self.danger(parsed, root:, home:)
-        placed = Shell::Named.stages(parsed, cwd: root, home:) || []
-        stages = placed.map { |argv, directory| Shell::Stages::Stage.new(argv:, directory:, executable: nil) }
-        found = Sandbox::Danger.of(stages)
-        found.named? ? [Leave.new(kind: :danger, subject: "danger:#{found.name}", scope: :once)] : []
+        found = Sandbox::Danger.of(stages(parsed, root:, home:) || parsed.stages)
+        found.named? ? [leave(:danger, found.name, :once)] : []
+      end
+
+      def self.stages(parsed, root:, home:)
+        Shell::Named.stages(parsed, cwd: root, home:)&.map do |argv, directory|
+          Shell::Stages::Stage.new(argv:, directory:, executable: nil)
+        end
       end
 
       def self.paths(parsed, root:, home:)
@@ -65,23 +53,19 @@ module Lain
       end
 
       def self.devices(resolved)
-        resolved.filter_map { |path, _| device_root(path) }.uniq.map do |family|
-          Leave.new(kind: :device, subject: "device:#{family}", scope: :session)
-        end
+        resolved.filter_map { |path, _| device_root(path) }.uniq.map { leave(:device, _1, :session) }
       end
 
       def self.installs(resolved, home)
         roots = INSTALLS.map { File.join(home, _1) }
-        resolved.select(&:last).filter_map { |path, _| roots.find { under?(path, _1) } }.uniq.map do |root|
-          Leave.new(kind: :install, subject: "install:#{root}", scope: :session)
-        end
+        resolved.select(&:last).filter_map { |path, _| roots.find { under?(path, _1) } }.uniq
+                .map { leave(:install, _1, :session) }
       end
 
       def self.writes(resolved, root:, home:)
         inside = [root, *Argv::WRITABLE, *CACHES.map { File.join(home, _1) }]
-        resolved.select(&:last).map(&:first).reject { |path| inside.any? { under?(path, _1) } }.uniq.map do |path|
-          Leave.new(kind: :write, subject: "write:#{path}", scope: :session)
-        end
+        resolved.select(&:last).map(&:first).reject { |path| inside.any? { under?(path, _1) } }.uniq
+                .map { leave(:write, _1, :session) }
       end
 
       def self.device_root(path)
@@ -92,10 +76,10 @@ module Lain
 
       def self.under?(path, dir) = path == dir || path.start_with?("#{dir.chomp("/")}/")
 
-      def self.unheld?(leave, grants) = leave.scope == :once || !grants.include?(leave.subject)
+      def self.leave(kind, name, scope) = Leave.new(subject: Grants::Subject.new(kind:, name:), scope:)
 
-      private_class_method :leaves_of, :danger, :paths, :devices, :installs, :writes, :device_root, :bare_match?,
-                           :under?, :unheld?
+      private_class_method :danger, :stages, :paths, :devices, :installs, :writes, :device_root, :bare_match?, :under?,
+                           :leave
     end
   end
 end

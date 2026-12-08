@@ -512,7 +512,7 @@ module Lain
       # One rung for the run, so every ladder, a leased worker's included, reads the one grant store.
       def hold_sandbox_policy(grants, boundary, sensitivity, human)
         @sandbox_boundary = boundary
-        @sandbox_policy = Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:, sensitivity:,
+        @sandbox_policy = Lain::Sandbox::Policy.new(grants:, sensitivity:,
                                                     asking: method(:leave_asking), human:, journal: @journal)
       end
 

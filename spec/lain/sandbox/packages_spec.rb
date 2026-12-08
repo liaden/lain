@@ -46,7 +46,7 @@ RSpec.describe Lain::Sandbox::Packages do
   let(:level) { :auto }
   let(:levels) { Struct.new(:current).new(Struct.new(:approval).new(Struct.new(:name).new(level))) }
   let(:judge) { PackagesSpecSupport::RecordingJudge.new(:approve) }
-  let(:policy) { Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants: []) }
+  let(:policy) { Lain::Sandbox::Policy.new(grants: []) }
   let(:board) { PackagesSpecSupport::Board.new(judge:, approvals: queue, sandbox_policy: policy, mode_switch: levels) }
   let(:told) { [] }
   let(:pages) { {} }

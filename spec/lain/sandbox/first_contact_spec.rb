@@ -50,7 +50,7 @@ RSpec.describe Lain::Sandbox::FirstContact do
   let(:level) { :auto }
   let(:levels) { Struct.new(:current).new(Struct.new(:approval).new(Struct.new(:name).new(level))) }
   let(:judge) { FirstContactSpecSupport::RecordingJudge.new(:approve) }
-  let(:policy) { Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:) }
+  let(:policy) { Lain::Sandbox::Policy.new(grants:) }
   let(:board) { FirstContactSpecSupport::Board.new(judge:, approvals: queue, sandbox_policy: policy, mode_switch: levels) }
   let(:foreign) { [] }
   let(:seen) do
@@ -319,7 +319,7 @@ RSpec.describe Lain::Sandbox::FirstContact do
   describe "a call of a role that runs unattended" do
     let(:policy_journal) { [] }
     let(:human) { Lain::CLI::Human.new(kind: :terminal) }
-    let(:policy) { Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:, human:, journal: policy_journal) }
+    let(:policy) { Lain::Sandbox::Policy.new(grants:, human:, journal: policy_journal) }
     let(:origin) do
       Lain::CallContext::Origin.child(requester: Lain::Requester.new(name: "evidence_researcher",
                                                                      role: "evidence_researcher"))
@@ -345,7 +345,7 @@ RSpec.describe Lain::Sandbox::FirstContact do
   describe "with no human attached" do
     let(:policy_journal) { [] }
     let(:policy) do
-      Lain::Sandbox::Policy.new(decision: Lain::Sandbox::Decision, grants:, journal: policy_journal,
+      Lain::Sandbox::Policy.new(grants:, journal: policy_journal,
                                 human: Lain::CLI::Human.new(kind: :none))
     end
 
