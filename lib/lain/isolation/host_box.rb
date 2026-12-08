@@ -184,17 +184,19 @@ module Lain
         include Binds
 
         CARGO_SHARED = %w[registry git].freeze
-        DEFAULT_LINE = /^default_toolchain\s*=\s*"([^"]+)"/
 
         # @param home [String]
         # @param env [Hash]
         # @param overlay [Boolean] lay a throwaway overlay over the cargo caches, so a crate cargo unpacks is
         #   written there rather than refused
+        # @raise [Sandbox::Toolchains::Refused] when the host env moves a toolchain home to a relative path
         def initialize(home:, env:, overlay:)
           @home = home
-          @mise = seat(env.fetch("MISE_DATA_DIR") { File.join(home, ".local", "share", "mise") })
-          @rustup = seat(env.fetch("RUSTUP_HOME") { File.join(home, ".rustup") })
-          @cargo = seat(env.fetch("CARGO_HOME") { File.join(home, ".cargo") })
+          host = Sandbox::Toolchains::Host.new(env, home).checked
+          @mise = seat(named(host, File.dirname(host.installs)))
+          @uv = seat(named(host, host.uv_tools))
+          @rustup = seat(named(host, host.rustup))
+          @cargo = seat(named(host, host.cargo))
           @overlay = overlay
           @default = read_default
           freeze
@@ -210,9 +212,12 @@ module Lain
         end
 
         # @return [Array<String>]
-        def binds(_call) = [*ro(File.join(@mise, "installs")), *rustup, *cargo]
+        def binds(_call) = [*ro(File.join(@mise, "installs")), *ro(@uv), *rustup, *cargo]
 
         private
+
+        # {Sandbox::Toolchains::Host} lands its home, so a default under a linked home comes back under the link's name.
+        def named(host, path) = Landing.under?(path, host.home) ? path.sub(host.home, @home) : path
 
         # bwrap makes no directory through a link. A linked home outside the emptied roots is still a link in the
         # box, so a toolchain under it is bound where it lands and the link leads there; inside one the link is gone.
@@ -236,8 +241,8 @@ module Lain
         end
 
         def read_default
-          settings = File.join(@rustup, "settings.toml")
-          File.file?(settings) ? File.read(settings)[DEFAULT_LINE, 1] : nil
+          settings = Sandbox::Toolchains::PinFile.new(File.join(@rustup, "settings.toml"))
+          settings.there? ? settings.toml["default_toolchain"].then { _1 if _1.is_a?(String) } : nil
         end
 
         def cargo_caches

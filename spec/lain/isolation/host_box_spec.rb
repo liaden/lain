@@ -184,6 +184,37 @@ RSpec.describe Lain::Isolation::HostBox do
       end
     end
 
+    describe "where the toolchains are found" do
+      it "binds the mise installs under XDG_DATA_HOME and the uv tools dir, read-only" do
+        installs = FileUtils.mkdir_p(File.join(@dir, "data", "mise", "installs")).first
+        uv = FileUtils.mkdir_p(File.join(@dir, "uv")).first
+        words = words(box(XDG_DATA_HOME: File.join(@dir, "data"), UV_TOOL_DIR: uv))
+
+        expect([installs, uv].map { words.each_cons(3).include?(["--ro-bind", _1, _1]) }).to eq([true, true])
+      end
+
+      it "refuses a relative toolchain home, as the sandbox does" do
+        expect { box(CARGO_HOME: "rel/cargo") }
+          .to raise_error(Lain::Sandbox::Toolchains::Refused, /CARGO_HOME.*not an absolute path/)
+      end
+
+      it "reads rustup's default as TOML, whatever its quoting and trailing comment" do
+        rustup = File.join(home, ".rustup")
+        FileUtils.mkdir_p(File.join(rustup, "toolchains", "stable-x"))
+        File.write(File.join(rustup, "settings.toml"), "version = \"12\"\ndefault_toolchain = 'stable-x' # pinned\n")
+        words = words(box)
+
+        expect(words.each_cons(3)).to include(%w[--setenv RUSTUP_TOOLCHAIN stable-x])
+      end
+
+      it "keeps one copy of the toolchain homes, the sandbox's" do
+        source = File.readlines(File.expand_path("../../../lib/lain/isolation/host_box.rb", __dir__))
+        code = source.grep_v(/\A\s*#/)
+
+        expect(code.grep(/DEFAULT_LINE|MISE_DATA_DIR|RUSTUP_HOME|CARGO_HOME/)).to be_empty
+      end
+    end
+
     it "does not name the host's working directory in the env it sets" do
       setenvs = box(PWD: "/home/user/secret-app").wrap(%w[true], cwd: @dir, env: {}).argv
                                                  .each_cons(2).select { _1.first == "--setenv" }.map(&:last)
