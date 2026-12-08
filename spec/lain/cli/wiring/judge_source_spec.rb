@@ -19,6 +19,13 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
     described_class.new(provider:, model: "judge-model", slots:, timeout:)
   end
 
+  it "names the model the judge asks, as a judge does, without building the provider" do
+    builds = 0
+    named = source(provider: -> { builds += 1 })
+
+    expect([named.model, builds]).to eq(["judge-model", 0])
+  end
+
   it "builds the provider at the first judged call, not when it is built" do
     builds = 0
     source(provider: -> { builds += 1 })
@@ -211,6 +218,10 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
         .to eq([%w[request_sent auto_approver], %w[turn_usage auto_approver]])
     end
 
+    it "names the chat's model before any judged call" do
+      expect(built.model).to eq("qwen3:4b")
+    end
+
     describe "with the judge keys configured" do
       def levelled(levels) = provider.define_singleton_method(:thinking_levels) { |_model| levels }
 
@@ -219,6 +230,12 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
         built.call(**question)
 
         expect(provider.requests.sole.model).to eq("qwen3:4b-judge")
+      end
+
+      it "names the configured model" do
+        judged[:model] = "qwen3:4b-judge"
+
+        expect(built.model).to eq("qwen3:4b-judge")
       end
 
       it "sends the configured level though the model lists false" do

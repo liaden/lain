@@ -92,6 +92,11 @@ module Lain
           @max_tokens = max_tokens
         end
 
+        # Answered without building the judge, so the rung can name the model on a record it writes.
+        #
+        # @return [String] the model the next judged call asks
+        def model = current(@built.fetch(:model))
+
         # A judge that cannot be built is a fault like any other the judge has,
         # so the call goes to a human rather than out of the rung as a raise.
         #
