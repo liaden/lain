@@ -6,21 +6,19 @@ module Lain
     # git's own hooks and config. One list answers both which of them exist under a root and whether a relative
     # path is one; it reads the landing flags' and the toolchains' constants, so a name added there reaches here.
     module RunLater
-      # The resolved git directories of a checkout; the caller resolves them, this unit parses no git pointer.
-      GitDirs = Data.define(:common, :gitdir)
-
       LandedFlags = Isolation::MergeCoordinator::LandedFlags
       # Relative to the root: files a later shell, hook or toolchain run reads and acts on. The lain dir a later session
       # reads is sealed too, at the path `ProjectDir` owns.
       SEALED = [".envrc", ".pre-commit-config.yaml", *Toolchains::Rust::TOOLCHAIN_FILES, ".cargo/config.toml",
                 ".cargo/config", Toolchains::Mise::TOOL_VERSIONS, *Toolchains::Mise::CONFIGS].freeze
-      ALTERNATES = Regexp.union(GitConfig::ALTERNATES)
-      GIT_STATE = %r{\A\.git(?:\z|/(?:hooks|config|config\.worktree|commondir|modules|worktrees)(?:/|\z)|
-        /objects/info/#{ALTERNATES}\z)}x
+      GIT_DIRS = Regexp.union(GitLayout.tagged(:hooks, :config, :redirect, :modules, :worktrees))
+      GIT_FILES = Regexp.union(GitLayout.tagged(:objects))
+      GIT_STATE = %r{\A\.git(?:\z|/#{GIT_DIRS}(?:/|\z)|/#{GIT_FILES}\z)}
+      GIT_OWN = (GitLayout.tagged(:hooks, :config) & GitLayout.tagged(:shared)).freeze
       PATTERNS = [LandedFlags::CI_CONFIG, LandedFlags::HOOKS, LandedFlags::AGENT_CONFIG, GIT_STATE].freeze
 
       # @param root [String] absolute checkout root
-      # @param git [GitDirs, nil] nil reads only a `.git` directory's own hooks and config
+      # @param git [GitLayout, nil] nil reads only a `.git` directory's own hooks and config
       # @return [Array<String>] existing absolute paths, a dangling link included; a directory match such as
       #   `.github` or `.githooks` comes back as the directory, not the files in it
       # @raise [SystemCallError] when `root` does not exist
@@ -44,17 +42,15 @@ module Lain
       def self.sealed(root) = SEALED.map { File.join(root, _1) }
 
       def self.git_paths(root, git)
-        return resolved(root, git) if git
+        return git.run_later if git
 
         dot_git = File.join(root, ".git")
-        File.directory?(dot_git) ? %w[hooks config].map { File.join(dot_git, _1) } : []
+        File.directory?(dot_git) ? GIT_OWN.map { File.join(dot_git, _1) } : []
       end
-
-      def self.resolved(root, git) = GitConfig.git_names(root, git.common, git.gitdir)
 
       def self.exist?(path) = File.exist?(path) || File.symlink?(path)
 
-      private_class_method :named_children, :sealed, :git_paths, :resolved, :exist?
+      private_class_method :named_children, :sealed, :git_paths, :exist?
     end
   end
 end

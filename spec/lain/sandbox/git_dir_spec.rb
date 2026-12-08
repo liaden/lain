@@ -42,7 +42,9 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
 
     unless real
       allow(Lain::Sandbox::Parts).to receive(:standard) do |root:, **|
-        [Lain::Sandbox::Home.new(root:), described_class.for(root:, journal:, tell:)]
+        reader = Lain::Sandbox::GitLayout::Reader.new(root:)
+        [Lain::Sandbox::Home.new(root:), described_class.for(root:, layout: reader, journal:, tell:),
+         Lain::Sandbox::RunLaterBinds.new(root:, paths:, layout: reader)]
       end
     end
     unit.start

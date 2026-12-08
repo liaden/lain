@@ -19,6 +19,11 @@ RSpec.describe Lain::Sandbox::RunLater do
   end
 
   describe ".under" do
+    def layout
+      none = Lain::Sandbox::GitConfig::Configs.new(globals: [], origins: [], named: [], includes: [], hooks: nil)
+      Lain::Sandbox::GitLayout.new(root: @root, configs: none)
+    end
+
     it "names every source's files that exist under the root" do
       touch(".envrc", "mise.toml", ".pre-commit-config.yaml", ".githooks/x", ".github/workflows/ci.yml", "CLAUDE.md",
             ".cargo/config.toml", "lib/foo.rb")
@@ -50,10 +55,12 @@ RSpec.describe Lain::Sandbox::RunLater do
       common = File.join(@root, "common")
       gitdir = File.join(common, "worktrees", "w")
       FileUtils.mkdir_p([File.join(common, "hooks"), gitdir])
-      touch("common/config", "common/worktrees/w/commondir")
+      touch("common/config")
+      File.write(File.join(gitdir, "commondir"), "../..\n")
+      File.write(File.join(gitdir, "gitdir"), "#{File.join(@root, ".git")}\n")
       File.write(File.join(@root, ".git"), "gitdir: #{gitdir}\n")
 
-      found = described_class.under(@root, git: described_class::GitDirs.new(common:, gitdir:))
+      found = described_class.under(@root, git: layout)
 
       expect(found).to include(File.join(common, "hooks"), File.join(common, "config"), File.join(@root, ".git"),
                                File.join(gitdir, "commondir"))
@@ -66,7 +73,7 @@ RSpec.describe Lain::Sandbox::RunLater do
       touch(".git/config", ".git/config.worktree", ".git/commondir", ".git/objects/info/alternates",
             ".git/objects/info/http-alternates", ".git/worktrees/w/gitdir")
 
-      found = described_class.under(@root, git: described_class::GitDirs.new(common: git, gitdir: git))
+      found = described_class.under(@root, git: layout)
 
       expect(found).to include(File.join(git, "config.worktree"), File.join(git, "modules"),
                                File.join(git, "worktrees"), File.join(git, "objects/info/alternates"))

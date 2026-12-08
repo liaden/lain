@@ -51,9 +51,19 @@ module Lain
 
         common = File.realpath(named, admin)
         laid_out = File.basename(File.dirname(admin)) == "worktrees" && File.dirname(admin, 2) == common
-        common if laid_out && !File.exist?(File.join(common, "commondir"))
+        common if laid_out && !redirects?(common)
       rescue SystemCallError
         nil
+      end
+
+      # A common dir's own `commondir` that leads back to it is how git would read none at all, so it redirects
+      # nothing.
+      def self.redirects?(common)
+        file = File.join(common, "commondir")
+        return false unless File.exist?(file) || File.symlink?(file)
+
+        named = File.file?(file) ? read_or_empty(file).strip : nil
+        named.nil? || (!named.empty? && File.realpath(named, common) != common)
       end
 
       # A call can write the project and its own dir under the TMPDIR, so a git dir there passes the checks and is
@@ -87,7 +97,7 @@ module Lain
         ""
       end
 
-      private_class_method :swappable?, :owned_by?, :submodule_admin?, :read_or_empty
+      private_class_method :redirects?, :swappable?, :owned_by?, :submodule_admin?, :read_or_empty
     end
   end
 end

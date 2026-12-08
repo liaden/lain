@@ -97,4 +97,33 @@ RSpec.describe Lain::Isolation::GitPointer do
       expect(described_class.linked_admin(root)).to be_nil
     end
   end
+
+  describe ".common_of" do
+    let(:common) { File.join(@dir, "main", ".git") }
+    let(:admin) { File.join(common, "worktrees", "w") }
+
+    before do
+      FileUtils.mkdir_p(admin)
+      File.write(File.join(admin, "commondir"), "../..\n")
+    end
+
+    it "takes a common dir whose own commondir names itself, which is no redirect" do
+      File.write(File.join(common, "commondir"), ".\n")
+
+      expect(described_class.common_of(admin)).to eq(common)
+    end
+
+    it "refuses a common dir whose own commondir names another" do
+      FileUtils.mkdir_p(File.join(@dir, "other"))
+      File.write(File.join(common, "commondir"), "#{File.join(@dir, "other")}\n")
+
+      expect(described_class.common_of(admin)).to be_nil
+    end
+
+    it "refuses a git dir whose own commondir names itself, since a git dir under worktrees names its common" do
+      File.write(File.join(admin, "commondir"), ".\n")
+
+      expect(described_class.common_of(admin)).to be_nil
+    end
+  end
 end

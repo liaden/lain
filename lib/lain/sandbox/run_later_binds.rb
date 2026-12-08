@@ -27,9 +27,9 @@ module Lain
 
       KIND = :host_run_write
       REFUSALS = ["Read-only file system", "Device or resource busy"].freeze
-      REDIRECTS = %w[.git/commondir .git/config.worktree].freeze
-      CONFIG_SOURCE = "the git config of this checkout"
       DOT_GIT = ".git"
+      REDIRECTS = GitLayout.tagged(:redirect).map { File.join(DOT_GIT, _1) }.freeze
+      CONFIG_SOURCE = "the git config of this checkout"
 
       Layout = Data.define(:git, :hooks, :includes)
 
@@ -41,10 +41,12 @@ module Lain
       # @param census [Census] the calls alive on this checkout in every process, and the links as the human left them
       # @param links [Links] the links above the files git reads or runs
       # @param nested [NestedRepos] looks for the repositories a call made
+      # @param layout [GitLayout::Reader] the call's git layout, shared with {GitDir}; {#after} forgets the call
       def initialize(root:, paths:, overlaid: -> { false }, earlier: ->(_call) { [] }, audit: Mutex.new,
                      census: Census.for(root, paths:), links: Links.new(root:, store: census),
-                     nested: NestedRepos.new(root:))
+                     nested: NestedRepos.new(root:), layout: GitLayout::Reader.new(root:))
         @root = root
+        @layout = layout
         @overlaid = overlaid
         @earlier = earlier
         @seen = {}
@@ -62,7 +64,7 @@ module Lain
       # @return [Array<String>] `.git` over itself, then each run-later file that is in the checkout bound over
       #   itself read-only; a link is bound at its real file, and one that leads out or nowhere is not bound
       def binds(call)
-        scan = @seen_lock.synchronize { @seen[call.call_id] } || scanned
+        scan = @seen_lock.synchronize { @seen[call.call_id] } || scanned(layout_of(@layout.located))
         bound = scan.bindable - [File.join(@root, DOT_GIT)]
         [*dot_git_binds(call), *parent_binds(scan, call), *bound.flat_map { ["--ro-bind", _1, _1] }]
       end
@@ -72,7 +74,7 @@ module Lain
       def arm(call)
         @audit.synchronize do
           refuse_unreadable_includes
-          scan = scanned_or_unreadable
+          scan = scanned_or_unreadable(@layout.arm(call))
           watching = @nested.watch
           @census.enter(call.call_id) do |alone, *owed|
             begin_call(call, scan, alone, owed)
@@ -93,6 +95,8 @@ module Lain
       # @return [Array<String>] a note for each name
       def after(call, journal:, capture: nil, **)
         @audit.synchronize { @census.leave(call.call_id) { |alone| finish(call, journal, capture, alone) } }
+      ensure
+        @layout.forget(call)
       end
 
       private
@@ -107,9 +111,9 @@ module Lain
       end
 
       # A root that is not there has nothing to bind: the sandbox's own check of the root is what refuses it.
-      # The git dirs are asked of the layout as it was before the call: git refuses to name a repository whose
-      # `commondir` redirects elsewhere, which is the one this must still look for. Every name is signed, a bound one
-      # too, so a swap that got around a bind still shows.
+      # The git dirs come from the layout's files as they were before the call, so a `commondir` the call redirected
+      # elsewhere is still looked for where it was. Every name is signed, a bound one too, so a swap that got around a
+      # bind still shows.
       def finish(call, journal, capture, alone)
         before = (@seen_lock.synchronize { @seen.delete(call.call_id) } || Scan::EMPTY).with(alone:)
         return moved(call, journal, before) if before.moved?(@root)
@@ -184,8 +188,8 @@ module Lain
         (now.names - before.names + now.changed(before)).map { relative(_1) }.uniq
       end
 
-      def scanned_or_unreadable
-        scanned
+      def scanned_or_unreadable(found)
+        scanned(layout_of(found))
       rescue GitConfig::Unreadable => e
         raise GitConfig::Unreadable,
               "#{e.message}; nothing ran in #{@root}, which names the config files #{@known.join(", ")} to include"
@@ -200,7 +204,7 @@ module Lain
                                      "nothing ran in #{@root}"
       end
 
-      def scanned(layout = layout_of_git, watching = nil)
+      def scanned(layout, watching = nil)
         return Scan::EMPTY unless File.directory?(@root)
 
         listed = [*RunLater.under(@root, git: layout&.git), *layout&.hooks, *layout&.includes]
@@ -266,26 +270,10 @@ module Lain
       # A linked worktree's common git dir is not the checkout's, and nothing here shows it to a call.
       def shown?(path) = [@root, File.realpath(@root)].any? { Landing.under?(path, _1) }
 
-      # One git process reads the config, which names the hooks dir and every include; a plain `.git` directory needs no
-      # second to say where it is. A linked worktree or a redirect is asked of {GitConfig.dirs}.
-      def layout_of_git
-        config = GitConfig.read(@root)
-        common, gitdir, hooks = git_dirs(config)
-        return unless common
-
-        Layout.new(git: RunLater::GitDirs.new(common:, gitdir:), hooks:,
-                   includes: Includes.new(root: @root).reach(config.named))
-      end
-
-      def git_dirs(config)
-        Isolation::Clone::Guard.git_dirs(@root) || plain_dirs(config) || GitConfig.dirs(@root)
-      end
-
-      def plain_dirs(config)
-        dot_git = File.join(@root, DOT_GIT)
-        return if File.symlink?(dot_git) || !File.directory?(dot_git) || File.exist?(File.join(dot_git, "commondir"))
-
-        [dot_git, dot_git, config.hooks || File.join(dot_git, "hooks")]
+      # Given the read kept under the audit lock at the arm, so a config changed while the call waited for it is the
+      # one bound, and {GitDir} binds from that same read; given a look before the arm, which reads no config.
+      def layout_of(found)
+        Layout.new(git: found, hooks: found.hooks, includes: Includes.new(root: @root).reach(found.includes))
       end
 
       # The path a bind can name: its own where it is no link, and a link's real file where that stays in the

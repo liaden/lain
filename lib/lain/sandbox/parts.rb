@@ -34,31 +34,33 @@ module Lain
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
         tools = Toolchains.discover(env:, root:, home:)
+        layout = GitLayout::Reader.new(root:)
         parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:),
                  GitIdentity.for(root:, paths: unit.paths, journal: unit.journal), caches(unit, root:, home:, tools:),
                  tools, *gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
                  Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
-                 *granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:)]
-        [*parts, run_later(unit, root, overlaid, parts)]
+                 *granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:, layout:)]
+        [*parts, run_later(unit, root, overlaid, parts, layout)]
       end
 
       # {GitDir} comes after {Granted}, so no write grant over the git dir makes its hooks or config writable.
       #
       # @return [Array<Part>]
-      def self.granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:)
+      def self.granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:, layout:)
         [Granted.new(root:, home:, journal: unit.journal, paths: unit.paths, sensitivity:, mounts: unit.mounts,
                      sources:),
-         GitDir.for(root:, journal: unit.journal, tell:)]
+         GitDir.for(root:, layout:, journal: unit.journal, tell:)]
       end
 
       # @param unit [Unit] whose paths hold its census of calls
       # @param root [String]
       # @param overlaid [#call]
       # @param parts [Array<Part>] the ones before it, whose binds it must not hide
+      # @param layout [GitLayout::Reader] the one {GitDir} reads, which this part forgets a call from
       # @return [RunLaterBinds]
-      def self.run_later(unit, root, overlaid, parts)
+      def self.run_later(unit, root, overlaid, parts, layout)
         RunLaterBinds.new(root:, overlaid:, earlier: ->(call) { parts.flat_map { _1.binds(call) } },
-                          paths: unit.paths)
+                          paths: unit.paths, layout:)
       end
 
       def self.caches(unit, root:, home:, tools:)

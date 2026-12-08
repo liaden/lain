@@ -6,7 +6,7 @@ require "tmpdir"
 module Lain
   module Sandbox
     # What git reads for a checkout, asked of git itself rather than parsed: the config files it reads with every
-    # file an include names, where its git dirs are, and the paths in them that steer a later run.
+    # file an include names, and where its git dirs are.
     module GitConfig
       # Git did not answer a config read in time, so what it would read is unknown and a call must not start on it.
       class Unreadable < Error; end
@@ -15,9 +15,6 @@ module Lain
       CONFIG_ASKS = %w[config --list --show-origin -z].freeze
       INCLUDE = /\Ainclude(?:if\..*)?\.path\z/i
       INCLUDE_KEYS = '^include(if\\..*)?\\.path$'
-      # Where git reads further object stores from: a call that repoints one makes an unsandboxed fetch out
-      # of the checkout read objects from wherever it names.
-      ALTERNATES = %w[alternates http-alternates].freeze
       # The hooks dir is asked first, before the absolute format, which would resolve a link on its way.
       GIT_ASKS = %w[rev-parse --git-path hooks --path-format=absolute --git-common-dir --absolute-git-dir].freeze
 
@@ -121,22 +118,6 @@ module Lain
         []
       end
 
-      # The git paths a later run reads and a call could plant under. With no common dir it is the `.git` itself.
-      #
-      # @param root [String] absolute
-      # @param common [String, nil] the common git dir
-      # @param gitdir [String, nil] this checkout's git dir; the same as `common` in a main checkout
-      # @param hooks [String, nil] the hooks dir git runs, where it is not the common dir's own
-      # @return [Array<String>] absolute paths, whether or not they exist
-      def self.git_names(root, common = nil, gitdir = nil, hooks = nil)
-        dot_git = File.join(root, ".git")
-        return File.exist?(dot_git) || File.symlink?(dot_git) ? [dot_git] : [] unless common
-
-        [File.join(common, "hooks"), File.join(common, "config"), File.join(gitdir, "config.worktree"), hooks,
-         File.join(gitdir, "commondir"), *pointer(dot_git), File.join(common, "modules"),
-         *worktrees(common, gitdir), *ALTERNATES.map { File.join(common, "objects", "info", _1) }].compact
-      end
-
       # A clone lain cut whose git dir was tampered with is one lain runs no git in, this read included.
       def self.read_configs(root)
         return [] unless Isolation::Clone::Guard.refusal(root).empty?
@@ -188,19 +169,8 @@ module Lain
         Isolation::GitPointer.common_of(Landing.real(gitdir)) == Landing.real(common)
       end
 
-      # The main checkout seals every worktree's admin dir whole, as one mount however many there are; a
-      # linked one writes its own, so there only the pointers back are sealed.
-      def self.worktrees(common, gitdir)
-        return [File.join(common, "worktrees")] if gitdir == common
-
-        Dir.glob(%w[commondir gitdir].map { File.join(common, "worktrees", "*", _1) })
-      end
-
-      # A `.git` file redirects git, and a `.git` link is refused on the way to the seals under it.
-      def self.pointer(dot_git) = File.file?(dot_git) || File.symlink?(dot_git) ? [dot_git] : []
-
       private_class_method :included_path, :ask, :read_configs, :hooks_path, :global_configs, :user_configs,
-                           :origin_entry, :spelled_under, :forged_layout?, :one_repository?, :worktrees, :pointer
+                           :origin_entry, :spelled_under, :forged_layout?, :one_repository?
     end
   end
 end

@@ -20,9 +20,10 @@ module Lain
       SKEW = 0.05
       WRITABLE_BINDS = %w[--bind --bind-try --dev-bind].freeze
       POINTING_KEY = "a git dir outside the checkout"
+      COMMON_KEY = "a common dir outside the checkout"
       LINK = "a link"
       DOT_GIT = ".git"
-      CONFIGS = %w[config config.worktree].freeze
+      CONFIGS = GitLayout.tagged(:config).freeze
 
       # @!attribute [r] config
       #   @return [String] the file, relative to the checkout when it lies in it; "." when no file is meant
@@ -38,15 +39,21 @@ module Lain
 
         # @return [String] what the human and the model are told
         def told
-          if outside
-            return format(NestedRepos::POINTING, dir: Utf8.escaped(File.dirname(config)),
-                                                 gitdir: Utf8.escaped(outside))
-          end
+          return pointing if outside
           return NestedRepos::UNSEARCHED if keys == [NestedRepos::MORE]
           return NestedRepos::UNINDEXED_NOTE if keys == [NestedRepos::UNINDEXED]
 
           format(done ? NestedRepos::REMOVED : NestedRepos::KEPT, path: Utf8.escaped(config),
                                                                   keys: keys.map { Utf8.escaped(_1) }.join(", "))
+        end
+
+        # @return [String] where a new `.git` file, or a gitlink's `commondir`, leads out of the checkout
+        def pointing
+          gitdir = Utf8.escaped(outside)
+          common = keys == [NestedRepos::COMMON_KEY]
+          return format(NestedRepos::COMMON_POINTING, path: Utf8.escaped(config), gitdir:) if common
+
+          format(NestedRepos::POINTING, dir: Utf8.escaped(File.dirname(config)), gitdir:)
         end
       end
 
@@ -87,6 +94,8 @@ module Lain
                        "checked for a program its repository names"
       POINTING = "a new .git file in %<dir>s points at %<gitdir>s outside the checkout, so git run there reads a " \
                  "repository lain cannot look after; look at it before running git there"
+      COMMON_POINTING = "%<path>s names %<gitdir>s outside the checkout as its common dir, so git run there reads " \
+                        "config lain cannot look after; look at it before running git there"
 
       # @param root [String] the checkout, absolute
       # @param limit [Integer] how many directory entries one search looks through
@@ -122,12 +131,17 @@ module Lain
         asked = ask
         dot_gits, complete = located(before, asked)
         configs = existing(resolve(before.dot_gits | dot_gits).flat_map { configs_of(_1) })
-        forced = existing(added(before, asked.links).flat_map { configs_of_gitlink(_1) })
-        found = (configs | forced).filter_map { checked(_1, before, forced.include?(_1)) }
-        [*found, *pointing_out(before, dot_gits, writable(binds)), *unfinished(complete, asked.links)]
+        [*checked_all(before, configs, added(before, asked.links)), *pointing_out(before, dot_gits, writable(binds)),
+         *unfinished(complete, asked.links)]
       end
 
       private
+
+      def checked_all(before, configs, links)
+        forced = existing(links.flat_map { configs_of_gitlink(_1) })
+        [*(configs | forced).filter_map { checked(_1, before, forced.include?(_1)) },
+         *links.flat_map { common_outside(_1) }]
+      end
 
       # The two git processes do not depend on each other and spawning one costs more than the rest of the audit, so
       # they run together; each answers for its own failure.
@@ -215,6 +229,16 @@ module Lain
 
       def configs_of_gitlink(path) = git_dir_of(File.join(@root, path, DOT_GIT)).flat_map { configs_of(_1) }
 
+      # A gitlink's repository whose `commondir` leads out of the checkout has its config read from there, where
+      # nothing is rewritten; the human is told where it points instead.
+      def common_outside(path)
+        commons = git_dir_of(File.join(@root, path, DOT_GIT)).to_h { [_1, GitLayout.named_common(_1)] }
+        commons.reject { |_, common| common.nil? || Landing.under?(common, @root) }.map do |gitdir, common|
+          Finding.new(config: File.join(gitdir, GitLayout::COMMONDIR).delete_prefix("#{@root}/"), keys: [COMMON_KEY],
+                      done: false, outside: common)
+        end
+      end
+
       def existing(paths) = paths.uniq.select { within?(_1) && exist?(_1) }
 
       def reading(path)
@@ -292,15 +316,8 @@ module Lain
 
       def configs_of(gitdir)
         own = CONFIGS.map { File.join(gitdir, _1) }
-        common = common_of(gitdir)
+        common = GitLayout.named_common(gitdir)
         common ? own + CONFIGS.map { File.join(common, _1) } : own
-      end
-
-      def common_of(gitdir)
-        file = File.join(gitdir, "commondir")
-        File.expand_path(File.read(file, 4096).strip, gitdir) if File.file?(file) && !File.symlink?(file)
-      rescue SystemCallError
-        nil
       end
 
       # A config the arm did not know is the call's only if the call touched it: a repository the human had in a

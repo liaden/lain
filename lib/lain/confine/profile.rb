@@ -885,7 +885,7 @@ module Lain
         end
 
         def self.named(root, git, also)
-          [*::Lain::Sandbox::GitConfig.git_names(root, *git), ProjectDir.new(root:).dir,
+          [*::Lain::Sandbox::GitLayout.git_names(root, *git), ProjectDir.new(root:).dir,
            *::Lain::Sandbox::RunLater::SEALED.map { File.join(root, _1) }, *also]
         end
 

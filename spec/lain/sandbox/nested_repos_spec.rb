@@ -230,6 +230,21 @@ RSpec.describe Lain::Sandbox::NestedRepos do
       expect(found.map(&:config).uniq).to eq([File.join(".git", "modules", "x", "config")])
     end
 
+    it "rewrites no config outside the checkout that the gitlink's commondir names, and names the repo it is in" do
+      outside = File.join(File.realpath(@dir), "outside")
+      FileUtils.mkdir_p(outside)
+      File.write(File.join(outside, "config"), "[core]\n\tfsmonitor = x\n")
+      plant("sub", "[core]\n\tfsmonitor = y\n")
+      File.write(File.join(root, "sub", ".git", "commondir"), "#{outside}\n")
+
+      found = audited { link("sub") }
+
+      expect([found.map(&:config), File.read(File.join(outside, "config"))])
+        .to eq([[File.join("sub", ".git", "config"), File.join("sub", ".git", "commondir")],
+                "[core]\n\tfsmonitor = x\n"])
+      expect(found.last.told).to match(%r{sub/\.git/commondir names #{Regexp.escape(outside)} outside the checkout})
+    end
+
     it "leaves a gitlink that was there before the call, and the repo it points at, alone" do
       plant("sub", "[core]\n\tfsmonitor = the human's own\n")
       link("sub")

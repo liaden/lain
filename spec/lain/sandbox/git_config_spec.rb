@@ -61,14 +61,4 @@ RSpec.describe Lain::Sandbox::GitConfig do
               described_class.read(checkout).named.grep(/prefix/)]).to eq([[], []])
     end
   end
-
-  describe ".git_names" do
-    it "names the git paths that steer a later run, for a resolved common dir and git dir" do
-      names = described_class.git_names("/r", "/c", "/c/worktrees/w")
-
-      expect(names).to include("/c/hooks", "/c/config", "/c/modules", "/c/worktrees/w/config.worktree",
-                               "/c/objects/info/alternates")
-      expect(names).not_to include(nil)
-    end
-  end
 end

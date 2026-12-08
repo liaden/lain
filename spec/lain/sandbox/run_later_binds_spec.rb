@@ -14,6 +14,12 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   end
   let(:call) { Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu_1", checkout: :rw, root: checkout) }
   let(:state_paths) { paths_for("run") }
+  let(:part) { built }
+
+  # The part as the standard parts build it, with the git layout it would share with the git dir's part.
+  def built(root: checkout, **options)
+    described_class.new(root:, paths: state_paths, layout: Lain::Sandbox::GitLayout::Reader.new(root:), **options)
+  end
 
   # Every directory lain keeps state in lies under the home this spec made, so no example can write the real one.
   def paths_for(run)
@@ -24,7 +30,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   before do
     SandboxGate.require!(:userns)
     allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
-      [Lain::Sandbox::Home.new(root: checkout), described_class.new(root: checkout, paths: state_paths)]
+      [Lain::Sandbox::Home.new(root: checkout), built]
     )
   end
 
@@ -50,6 +56,17 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   def run_as(id, script)
     at = Lain::CallContext.new(call_id: id, tool_use_id: "tu_#{id}", checkout: :rw, root: checkout)
     Lain::CallContext.within(at) { exec.call(command: script, cwd: checkout, env: {}, timeout: 15) }
+  end
+
+  it "keeps the git layout it read at the arm for the call, and forgets it when the call ends" do
+    reader = Lain::Sandbox::GitLayout::Reader.new(root: checkout)
+    part = built(layout: reader)
+    part.arm(call)
+    kept = reader.kept(call)
+
+    part.after(call, journal:)
+
+    expect([kept.nil?, reader.kept(call)]).to eq([false, nil])
   end
 
   it "takes the paths its census lives under from its caller, and has none of its own" do
@@ -141,13 +158,13 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   end
 
   it "binds and reports nothing for a root that does not exist" do
-    part = described_class.new(root: File.join(@home, "absent"), paths: state_paths)
+    part = built(root: File.join(@home, "absent"))
 
     expect([part.binds(call), part.arm(call), part.after(call, journal:)]).to eq([[], nil, []])
   end
 
   it "binds nothing for a root with no run-later file" do
-    expect(described_class.new(root: File.join(@home, "run"), paths: state_paths).binds(call)).to eq([])
+    expect(built(root: File.join(@home, "run")).binds(call)).to eq([])
   end
 
   describe "in a repository the host's git reads" do
@@ -194,7 +211,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       linked = File.join(@home, "dev", "wt")
       host_git("worktree", "add", "-q", linked)
       allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
-        [Lain::Sandbox::Home.new(root: linked), described_class.new(root: linked, paths: state_paths)]
+        [Lain::Sandbox::Home.new(root: linked), built(root: linked)]
       )
       pointer = File.read(File.join(linked, ".git"))
       wcall = Lain::CallContext.new(call_id: "call-w", tool_use_id: "tu_w", checkout: :rw, root: linked)
@@ -358,13 +375,13 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       allow(stuck).to receive(:run_command).and_raise(Lain::Shell::Out::Timeout, "slow")
       allow(Lain::Shell::Out).to receive(:new).and_return(stuck)
 
-      expect { described_class.new(root: checkout, paths: state_paths).arm(call) }
+      expect { built.arm(call) }
         .to raise_error(Lain::Sandbox::GitConfig::Unreadable, /nothing ran in #{Regexp.escape(checkout)}/)
     end
 
     it "refuses to start a call while git is told to read, as config, something that is not a regular file" do
       host_git("config", "include.path", "../x.cfg")
-      part = described_class.new(root: checkout, paths: state_paths)
+      part = built
       part.arm(call)
       part.after(call, journal:)
       File.mkfifo(File.join(checkout, "x.cfg"))
@@ -401,7 +418,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     describe "removing a file made at an include target, through a link" do
-      let(:part) { described_class.new(root: checkout, paths: state_paths) }
       let(:links) { part.instance_variable_get(:@links) }
 
       before do
@@ -451,7 +467,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     describe "a file a call made at an include target" do
       let(:target) { File.join(checkout, "tools", "later") }
       let(:later) { Lain::CallContext.new(call_id: "call-2", tool_use_id: "tu_2", checkout: :rw, root: checkout) }
-      let(:part) { described_class.new(root: checkout, paths: state_paths) }
 
       before { host_git("config", "include.path", "../tools/later") }
 
@@ -529,7 +544,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     it "moves a commondir directory the call made aside, whole, and walks nothing of it" do
-      part = described_class.new(root: checkout, paths: state_paths)
+      part = built
       part.arm(call)
       FileUtils.mkdir_p(File.join(checkout, ".git", "commondir", "a"))
       File.write(File.join(checkout, ".git", "commondir", "a", "f"), "kept\n")
@@ -543,8 +558,8 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     describe "two units on one checkout, each with its own part" do
-      let(:one) { described_class.new(root: checkout, paths: state_paths) }
-      let(:other) { described_class.new(root: checkout, paths: state_paths) }
+      let(:one) { built }
+      let(:other) { built }
       let(:call_b) { Lain::CallContext.new(call_id: "b1", tool_use_id: "tu_b1", checkout: :rw, root: checkout) }
 
       before do
@@ -647,7 +662,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         run("touch \"$(printf 'bad\\377name')\"")
 
         expect([run_as("call-2", "echo hello").stdout,
-                described_class.new(root: checkout, paths: state_paths).arm(call)]).to eq(["hello\n", nil])
+                built.arm(call)]).to eq(["hello\n", nil])
       end
     end
 
@@ -661,7 +676,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
       %w[in-place rewrite].each do |how|
         it "is told as changed, never as made by the command, when the human edits it #{how}" do
-          part = described_class.new(root: checkout, paths: state_paths)
+          part = built
           part.arm(call)
           sleep 0.02
           if how == "in-place"
@@ -681,7 +696,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     describe "removing a name" do
-      let(:part) { described_class.new(root: checkout, paths: state_paths) }
       let(:later) { File.join(checkout, "tools", "later") }
 
       before do
@@ -713,7 +727,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     describe "a link census that cannot be trusted" do
-      let(:part) { described_class.new(root: checkout, paths: state_paths) }
       let(:census) { part.instance_variable_get(:@census) }
       let(:outside) { File.join(@home, "outside").tap { FileUtils.mkdir_p(_1) } }
 
@@ -767,7 +780,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     describe "a file a call made while the link census could not be read" do
       it "is left in place, told as planted, since lain cannot tell it is the last call" do
-        part = described_class.new(root: checkout, paths: state_paths)
+        part = built
         host_git("config", "include.path", "../tools/later")
         part.arm(call)
         File.write(File.join(state_paths.run_later_dir(checkout), "trail"), "garbage\n")
@@ -782,9 +795,8 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     describe "a call whose lain was killed" do
-      let(:part) { described_class.new(root: checkout, paths: state_paths) }
       let(:census) { part.instance_variable_get(:@census) }
-      let(:one) { described_class.new(root: checkout, paths: state_paths) }
+      let(:one) { built }
 
       before do
         FileUtils.mkdir_p([File.join(checkout, "x"), File.join(checkout, "y")])
@@ -794,7 +806,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
       def killed_after_arm(id)
         at = Lain::CallContext.new(call_id: id, tool_use_id: "tu_#{id}", checkout: :rw, root: checkout)
-        Process.wait(Process.fork { described_class.new(root: checkout, paths: state_paths).arm(at) && exit!(0) })
+        Process.wait(Process.fork { built.arm(at) && exit!(0) })
       end
 
       it "has the next call put the links back before it takes them as the human's, and says what changed" do
@@ -909,14 +921,12 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     describe "a call killed beside a census of another version" do
-      let(:part) { described_class.new(root: checkout, paths: state_paths) }
-
       it "still says the census could not be read, and not only that a lain was killed" do
         FileUtils.mkdir_p([File.join(checkout, "x"), File.join(checkout, "y")])
         File.symlink("x", File.join(checkout, "a"))
         host_git("config", "include.path", "../a/cfg")
         dead = Lain::CallContext.new(call_id: "dead", tool_use_id: "tu_dead", checkout: :rw, root: checkout)
-        Process.wait(Process.fork { described_class.new(root: checkout, paths: state_paths).arm(dead) && exit!(0) })
+        Process.wait(Process.fork { built.arm(dead) && exit!(0) })
         File.delete(File.join(checkout, "a"))
         File.symlink("y", File.join(checkout, "a"))
         File.write(File.join(state_paths.run_later_dir(checkout), "trail"), "run-later trail 0\n")
@@ -933,7 +943,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         FileUtils.mkdir_p(dir)
         File.write(File.join(dir, "root"), File.join(checkout, "gone"))
         File.write(File.join(dir, "debt"), "timed out\n")
-        part = described_class.new(root: checkout, paths: state_paths)
+        part = built
 
         part.arm(call)
         told = part.after(call, journal:).join
@@ -944,7 +954,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     describe "a census set aside beside a call that is alive" do
       it "is told all the same, though the call is not alone and adopts nothing" do
-        part = described_class.new(root: checkout, paths: state_paths)
+        part = built
         census = part.instance_variable_get(:@census)
         retirement = described_class.const_get(:Census)::Retirement.new(recorded: "/was", aside: "/aside", links: {})
         allow(census).to(receive(:enter).and_wrap_original { |_, _id, &block| block.call(false, [], [retirement]) })
@@ -968,7 +978,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         FileUtils.mkdir_p(File.join(old, "calls"))
         FileUtils.touch(File.join(old, "calls", "dead"))
         File.write(File.join(old, "root"), File.realpath(checkout))
-        part = described_class.new(root: checkout, paths: state_paths)
+        part = built
 
         part.arm(call)
         told = part.after(call, journal:).join
@@ -979,7 +989,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     describe "a checkout moved while a call ran, with another made at its path" do
-      let(:part) { described_class.new(root: checkout, paths: state_paths) }
       let(:old) { File.join(File.dirname(checkout), "old") }
 
       def make_checkout(target)
@@ -1029,7 +1038,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     describe "a directory swapped for another at the same path while a call ran" do
       it "does not remove what the human put in the new one" do
-        part = described_class.new(root: checkout, paths: state_paths)
+        part = built
         FileUtils.mkdir_p(File.join(checkout, "x"))
         File.symlink("x", File.join(checkout, "a"))
         host_git("config", "include.path", "../a/cfg")
@@ -1046,7 +1055,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     describe "a restore that fails" do
       it "owes a debt, and names the checkout in what it tells" do
-        part = described_class.new(root: checkout, paths: state_paths)
+        part = built
         FileUtils.mkdir_p(File.join(checkout, "x"))
         File.symlink("x", File.join(checkout, "a"))
         host_git("config", "include.path", "../a/cfg")
@@ -1067,7 +1076,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     describe "a checkout with no link above a run-later file" do
       it "leaves no census behind, as a lease clone's calls would otherwise" do
-        part = described_class.new(root: checkout, paths: state_paths)
+        part = built
 
         part.arm(call)
         part.after(call, journal:)
@@ -1191,7 +1200,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       links.define_singleton_method(:restore) { |_allowed| (seen << [:restore, held]) && {} }
       links.define_singleton_method(:readable?) { true }
       links.define_singleton_method(:foreign) { |_allowed| 0 }
-      part = described_class.new(root: checkout, paths: state_paths, audit: lock, links:)
+      part = built(audit: lock, links:)
 
       part.arm(call)
       part.after(call, journal:)
@@ -1259,7 +1268,9 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
                  "[includeIf \"gitdir:/nowhere/\"]\n\tpath\n\tpath = \"\"\n\tpath = ../src\n\tpath = %(prefix)/x\n")
       host_git("config", "include.path", "../tools/a")
 
-      bound = described_class.new(root: checkout, paths: state_paths).binds(call).each_slice(3).map(&:last)
+      part.arm(call)
+      bound = part.binds(call).each_slice(3).map(&:last)
+      part.after(call, journal:)
 
       expect(bound).to include(File.join(checkout, "tools", "a"))
       expect(bound).not_to include(File.join(checkout, "src"), checkout)
@@ -1280,14 +1291,14 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         (spawned << args) && original.call(*args, **kw)
       end)
 
-      described_class.new(root: checkout, paths: state_paths).arm(call)
+      built.arm(call)
 
       expect(spawned.count { _1.include?("config") }).to eq(1)
     end
 
     it "reports a bound file that was swapped for another, whatever path got around the bind" do
       File.write(File.join(checkout, ".envrc"), "a\n")
-      part = described_class.new(root: checkout, paths: state_paths)
+      part = built
       part.arm(call)
       File.delete(File.join(checkout, ".envrc"))
       File.write(File.join(checkout, ".envrc"), "b\n")
@@ -1335,8 +1346,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   end
 
   describe "the bind of .git" do
-    let(:part) { described_class.new(root: checkout, paths: state_paths) }
-
     def dot_git_words(mode) = part.binds(call.with(checkout: mode)).each_slice(3).find { _1.last == "#{checkout}/.git" }
 
     it "is read-write for a call that may write, and read-only for one that may not" do
@@ -1344,7 +1353,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     end
 
     it "is read-only whatever the call may write where the unit's overlay is on" do
-      overlaid = described_class.new(root: checkout, paths: state_paths, overlaid: -> { true })
+      overlaid = built(overlaid: -> { true })
 
       expect(overlaid.binds(call).first).to eq("--ro-bind")
     end
@@ -1359,22 +1368,21 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     def parents(part) = part.binds(call).each_slice(3).select { _1.first == "--bind" }.map(&:last).grep_v(/\.git\z/)
 
     it "are bound over themselves" do
-      expect(parents(described_class.new(root: checkout, paths: state_paths))).to eq([File.join(checkout, ".cargo")])
+      expect(parents(built)).to eq([File.join(checkout, ".cargo")])
     end
 
     it "are left alone under a lease's overlay, which keeps a rename out of the host" do
-      expect(parents(described_class.new(root: checkout, paths: state_paths, overlaid: -> { true }))).to eq([])
+      expect(parents(built(overlaid: -> { true }))).to eq([])
     end
 
     it "are left alone where an earlier part already binds something at or beneath them" do
       earlier = ["--ro-bind", File.join(checkout, ".cargo", "registry"), File.join(checkout, ".cargo", "registry")]
 
-      expect(parents(described_class.new(root: checkout, paths: state_paths, earlier: ->(_call) { earlier }))).to eq([])
+      expect(parents(built(earlier: ->(_call) { earlier }))).to eq([])
     end
   end
 
   describe "the spellings of a refused path" do
-    let(:part) { described_class.new(root: checkout, paths: state_paths) }
     let(:capture) { ->(text) { Lain::Exec::Capture.new(exit_status: 1, stdout: "", stderr: text) } }
 
     def told(text)
@@ -1413,7 +1421,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       target = File.join(@home, "shared-CLAUDE.md").tap { File.write(_1, "x\n") }
       File.symlink(target, File.join(checkout, "CLAUDE.md"))
 
-      expect(described_class.new(root: checkout, paths: state_paths).binds(call).each_slice(3).map(&:last))
+      expect(built.binds(call).each_slice(3).map(&:last))
         .not_to include(File.join(checkout, ".envrc"), File.join(checkout, "CLAUDE.md"), target)
       expect(run("echo hi").stdout).to eq("hi\n")
     end
@@ -1423,7 +1431,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       File.write(File.join(checkout, "docs", "agent.md"), "x\n")
       File.symlink("docs/agent.md", File.join(checkout, "CLAUDE.md"))
 
-      expect(described_class.new(root: checkout, paths: state_paths).binds(call).each_slice(3).map(&:last))
+      expect(built.binds(call).each_slice(3).map(&:last))
         .to include(File.join(checkout, "docs", "agent.md"))
     end
 
@@ -1449,7 +1457,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       granted = Lain::Sandbox::Granted.new(root: checkout, home: @home, journal:, paths:, sensitivity:,
                                            mounts: Lain::Sandbox::Mountinfo.read)
       allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
-        [Lain::Sandbox::Home.new(root: checkout), granted, described_class.new(root: checkout, paths: state_paths)]
+        [Lain::Sandbox::Home.new(root: checkout), granted, built]
       )
       granting = Lain::CallContext.new(call_id: "call-g", tool_use_id: "tu_g", checkout: :rw, root: checkout,
                                        grants: ["write:#{checkout}/.github"])
