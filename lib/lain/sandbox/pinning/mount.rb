@@ -3,12 +3,13 @@
 module Lain
   module Sandbox
     class Pinning
-      Mount = Struct.new(:dest, :kind, :source, :lost, :absent, :lowers)
+      Mount = Struct.new(:dest, :kind, :source, :lost, :absent, :lowers, :layered)
 
       # One thing bwrap puts at a path: a bind of the host's, `:writable` or `:readonly`, an `:own` mount that holds
       # nothing of the host's, or an `:entry`, which is a name in whatever holds it and no mount. A bind is `lost`
       # where its source is not there, and `absent` where bwrap then leaves it out. An overlay's `lowers` are the
-      # directories it shows beneath its writes.
+      # directories it shows beneath its writes. A mount is `layered` where it shows the host's files
+      # at its dest beneath a layer of its own, as every overlay does.
       class Mount
         # @return [Boolean]
         def writable? = kind == :writable
@@ -45,7 +46,7 @@ module Lain
         # @param dest [String]
         # @param source [String, nil]
         # @return [Mount] this one, at other paths
-        def at(dest, source) = Mount.new(dest, kind, source, lost, absent, lowers)
+        def at(dest, source) = Mount.new(dest, kind, source, lost, absent, lowers, layered)
 
         # @param bind [Mount]
         # @return [Boolean] whether the bind is a read-only one of a path this overlay shows from its lower: the

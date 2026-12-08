@@ -117,6 +117,13 @@ RSpec.describe Lain::Sandbox::Hidden do
     end
   end
 
+  it "refuses a flag it cannot place, naming the words, where it would once have skipped them" do
+    part = binding_part { |_call| ["--frobnicate", "/x"] }
+
+    expect { hidden(part) }.to raise_error(Lain::Error, %r{--frobnicate /x})
+    expect { described_class.new(parts: [part], roots: [@home]).view }.to raise_error(Lain::Error, /frobnicate/)
+  end
+
   it "takes a number as no path" do
     expect(hidden(home_part, binding_part { |_call| ["--perms", "0700", "--dir", "/opt/x"] })).not_to be_empty
   end

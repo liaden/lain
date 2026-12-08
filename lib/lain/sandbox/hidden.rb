@@ -8,18 +8,10 @@ module Lain
     # shown, a source as well as a target, since an entry wrongly left out only keeps the judge's walk; {#hides?}
     # counts only targets, since a directory wrongly taken as shown would run a command somewhere else.
     class Hidden
-      # Each bwrap word that shows the host's directory, when the 1 word after it lands at the 2nd.
-      BINDS = %w[--bind --bind-try --ro-bind --ro-bind-try --dev-bind --dev-bind-try].freeze
-      # Each that shows the host's files under a layer of its own, by how many words after it the directory stands.
-      LAYERS = { "--overlay" => 3, "--tmp-overlay" => 1, "--ro-overlay" => 1 }.freeze
-      # Each that puts an empty directory of the sandbox's own there.
-      COVERS = %w[--tmpfs --dev --proc --mqueue].freeze
       # The sandbox's own, whatever the parts bind: a write there vanishes with the call.
       OWN = %w[/dev /proc].freeze
       NUMBER = /\A\d+\z/
-      # Each that mounts what a descriptor names, which no word says.
-      DESCRIPTORS = %w[--bind-fd --ro-bind-fd].freeze
-      UNNAMED = "the sandbox part words %<words>s mount what a descriptor names, so what they show is unknown"
+      UNNAMED = "the sandbox part words %<words>s: %<why>s"
       RELATIVE = "the sandbox part words %<words>s hold a path that is not absolute, so what they show is unknown"
 
       # Lists what is absent under the roots. Only the ancestors of a shown path are opened, and each entry there is
@@ -181,8 +173,7 @@ module Lain
       end
 
       def absolute(words)
-        raise Error, format(UNNAMED, words: words.join(" ")) if words.intersect?(DESCRIPTORS)
-
+        placed(words)
         paths = words.reject { _1.start_with?("--") || NUMBER.match?(_1) }
         raise Error, format(RELATIVE, words: words.join(" ")) unless paths.all? { _1.start_with?("/") }
 
@@ -190,13 +181,19 @@ module Lain
       end
 
       # @return [Array(String, Boolean)] each directory a word mounts at, in order, and whether it shows the host's
-      def mounted(words)
-        words.each_with_index.flat_map do |word, index|
-          if BINDS.include?(word) then bound(*words.slice(index + 1, 2))
-          elsif LAYERS.key?(word) then at(words.fetch(index + LAYERS.fetch(word)), true)
-          elsif COVERS.include?(word) then [[land(words.fetch(index + 1)), false]]
-          else []
-          end
+      def mounted(words) = placed(words).flat_map { place(_1) }
+
+      def placed(words)
+        Pinning::Words.bare(words, facts: Pinning::Seen.new).all
+      rescue Pinning::Unreadable => e
+        raise Pinning::Unreadable, format(UNNAMED, words: words.join(" "), why: e.subject)
+      end
+
+      def place(mount)
+        if mount.entry? then []
+        elsif mount.layered then at(mount.dest, true)
+        elsif mount.source then bound(mount.source, mount.dest)
+        else [[land(mount.dest), false]]
         end
       end
 
@@ -211,7 +208,8 @@ module Lain
         name == landing ? [[landing, shown]] : [[name, false], [landing, false]]
       end
 
-      def land(path) = Landing.lexical(Landing.real(path))
+      # Binary, as {Pinning::Words} spells a path, so a name that is not ASCII compares equal either way.
+      def land(path) = Landing.lexical(Landing.real(path)).b
 
       # A bind target may be spelled through a link, and the judge compares where a file lands.
       def shown_in(words)

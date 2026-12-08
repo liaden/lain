@@ -30,7 +30,13 @@ module Lain
         }.freeze
         LOWER = "--overlay-src"
         OVERLAY = "--overlay"
+        LAYERED = [OVERLAY, "--tmp-overlay", "--ro-overlay"].freeze
         BWRAP = "bwrap"
+
+        # @param words [Array<String>] a part's words, which hold no bwrap and no command
+        # @param facts [#exist?]
+        # @return [Words]
+        def self.bare(words, facts:) = new([BWRAP, *words], facts:)
 
         # @param argv [Array<String>]
         # @param facts [#exist?]
@@ -47,8 +53,16 @@ module Lain
         # @raise [Unreadable]
         def mounts
           named = flags
-          return [] if named.none? { |flag, _| PUTS[flag]&.last == :writable }
+          named.none? { |flag, _| PUTS[flag]&.last == :writable } ? [] : placed(named)
+        end
 
+        # @return [Array<Mount>] every mount, whether or not any is writable
+        # @raise [Unreadable]
+        def all = placed(flags)
+
+        private
+
+        def placed(named)
           lowers = []
           named.each_with_object([]) do |(flag, args), found|
             if flag == REMOUNT then remount(found, rooted(args.first))
@@ -57,8 +71,6 @@ module Lain
             end
           end
         end
-
-        private
 
         # Only what is mounted is kept: most words of a call that masks much are not.
         def flags
@@ -83,11 +95,12 @@ module Lain
         def mount(flag, args, lowers)
           _, kind = PUTS.fetch(flag)
           dest = rooted(args.last)
-          return Mount.new(dest, kind, nil, false, false) unless HOSTED.include?(kind)
+          layered = LAYERED.include?(flag)
+          return Mount.new(dest, kind, nil, false, false, nil, layered) unless HOSTED.include?(kind)
 
           source = hosted(flag, args.first)
           lost = !@facts.exist?(source)
-          Mount.new(dest, kind, source, lost, lost && flag.end_with?("-try"), lowers&.freeze)
+          Mount.new(dest, kind, source, lost, lost && flag.end_with?("-try"), lowers&.freeze, layered)
         end
 
         def hosted(flag, source)
