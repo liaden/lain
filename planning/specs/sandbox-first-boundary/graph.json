@@ -3972,7 +3972,9 @@
   "card_file": "cards-3-4.md",
   "depends_on": [
    "T184",
-   "Q5"
+   "Q5",
+   "T243",
+   "T254"
   ],
   "files": [
    "lib/lain/bench/boundary_compare.rb",
@@ -4024,7 +4026,9 @@
   "risk": "high",
   "card_file": "cards-3-4.md",
   "depends_on": [
-   "Q5"
+   "Q5",
+   "T240",
+   "T252"
   ],
   "files": [
    "lib/lain/confine/profile.rb",
@@ -4051,7 +4055,10 @@
   "card_file": "cards-3-4.md",
   "depends_on": [
    "T187",
-   "Q5"
+   "Q5",
+   "T240",
+   "T252",
+   "T243"
   ],
   "files": [
    "lib/lain/confine/profile.rb",
@@ -4377,7 +4384,8 @@
    "T192",
    "T193",
    "T197",
-   "Q5"
+   "Q5",
+   "T245"
   ],
   "files": [
    "bin/hot-path-bench",
@@ -4578,7 +4586,8 @@
    "T192",
    "T207",
    "Q5",
-   "Q6"
+   "Q6",
+   "T243"
   ],
   "files": [
    "lib/lain/tripwire/ledger.rb",
@@ -4612,7 +4621,18 @@
    "T194",
    "T196",
    "T198",
-   "Q5"
+   "Q5",
+   "T240",
+   "T241",
+   "T242",
+   "T243",
+   "T245",
+   "T246",
+   "T248",
+   "T249",
+   "T250",
+   "T252",
+   "T253"
   ],
   "files": [
    "bin/runtime-census",
@@ -4705,7 +4725,19 @@
    "T206",
    "T207",
    "T208",
-   "T209"
+   "T209",
+   "T240",
+   "T241",
+   "T242",
+   "T243",
+   "T245",
+   "T246",
+   "T248",
+   "T249",
+   "T250",
+   "T251",
+   "T252",
+   "T253"
   ],
   "files": [],
   "shared_wiring": []
@@ -5131,6 +5163,371 @@
    "T239"
   ],
   "files": [],
+  "shared_wiring": []
+ },
+ {
+  "id": "T240",
+  "title": "Move the sandbox's reads of Confine's tables and git config reader into the sandbox",
+  "stage": "3c",
+  "risk": "high",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T253",
+   "T254"
+  ],
+  "files": [
+   "lib/lain/sandbox/git_config.rb",
+   "lib/lain/isolation/git_pointer.rb",
+   "lib/lain/sandbox/decision.rb",
+   "lib/lain/sandbox/argv.rb",
+   "lib/lain/sandbox/includes.rb",
+   "lib/lain/sandbox/run_later.rb",
+   "lib/lain/sandbox/run_later_binds.rb",
+   "lib/lain/sandbox/git_dir.rb",
+   "lib/lain/sandbox/toolchains/mise.rb",
+   "lib/lain/sandbox/toolchains/rust.rb",
+   "lib/lain/confine/profile.rb",
+   "lib/lain/confine/profiles.rb",
+   "lib/lain/isolation/host_box.rb",
+   "lib/lain/sensitivity/policy.rb",
+   "lib/lain/tools/git_show/repository.rb",
+   "spec/lain/sandbox/git_config_spec.rb",
+   "spec/lain/isolation/git_pointer_spec.rb",
+   "spec/lain/confine/profile_spec.rb",
+   "spec/lain/confine/profiles_spec.rb",
+   "spec/lain/sandbox/decision_spec.rb",
+   "spec/lain/sandbox/run_later_spec.rb",
+   "spec/lain/sandbox/run_later_binds_spec.rb",
+   "spec/lain/sandbox/toolchains_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T241",
+  "title": "Give the proxy and the gh shim one per-call socket registry and one forwarded part",
+  "stage": "3c",
+  "risk": "medium",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T254"
+  ],
+  "files": [
+   "lib/lain/sandbox/call_sockets.rb",
+   "lib/lain/sandbox/forwarded_socket.rb",
+   "lib/lain/sandbox/proxy/server.rb",
+   "lib/lain/sandbox/gh_shim/server.rb",
+   "lib/lain/sandbox/proxy_part.rb",
+   "lib/lain/sandbox/gh_shim.rb",
+   "spec/lain/sandbox/call_sockets_spec.rb",
+   "spec/lain/sandbox/forwarded_socket_spec.rb",
+   "spec/lain/sandbox/proxy/server_spec.rb",
+   "spec/lain/sandbox/gh_shim/server_spec.rb",
+   "spec/lain/sandbox/proxy_part_spec.rb",
+   "spec/lain/sandbox/gh_shim_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T242",
+  "title": "Read the git layout once per call, shared by GitDir and RunLaterBinds",
+  "stage": "3c",
+  "risk": "high",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T240"
+  ],
+  "files": [
+   "lib/lain/sandbox/git_layout.rb",
+   "lib/lain/sandbox/git_config.rb",
+   "lib/lain/isolation/git_pointer.rb",
+   "lib/lain/sandbox/git_dir.rb",
+   "lib/lain/sandbox/run_later_binds.rb",
+   "lib/lain/sandbox/run_later.rb",
+   "lib/lain/sandbox/nested_repos.rb",
+   "spec/lain/sandbox/git_layout_spec.rb",
+   "spec/lain/sandbox/git_config_spec.rb",
+   "spec/lain/isolation/git_pointer_spec.rb",
+   "spec/lain/sandbox/git_dir_spec.rb",
+   "spec/lain/sandbox/run_later_binds_spec.rb",
+   "spec/lain/sandbox/run_later_spec.rb",
+   "spec/lain/sandbox/nested_repos_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T243",
+  "title": "Make Decision answer every leave a call needs, parse the command once, and carry a grant subject as a value",
+  "stage": "3c",
+  "risk": "high",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T240"
+  ],
+  "files": [
+   "lib/lain/sandbox/decision.rb",
+   "lib/lain/sandbox/policy.rb",
+   "lib/lain/sandbox/policy/secrets.rb",
+   "lib/lain/sandbox/policy/answers.rb",
+   "lib/lain/sandbox/first_contact.rb",
+   "lib/lain/sandbox/grants/subject.rb",
+   "lib/lain/sandbox/grants.rb",
+   "lib/lain/sandbox/grants/entry.rb",
+   "lib/lain/sandbox/granted.rb",
+   "lib/lain/sandbox/leave.rb",
+   "lib/lain/tripwire/marks.rb",
+   "lib/lain/cli/switchboard.rb",
+   "lib/lain/bench/boundary_compare/decider.rb",
+   "spec/lain/sandbox/decision_spec.rb",
+   "spec/lain/sandbox/policy_spec.rb",
+   "spec/lain/sandbox/first_contact_spec.rb",
+   "spec/lain/sandbox/grants/subject_spec.rb",
+   "spec/lain/sandbox/grants_spec.rb",
+   "spec/lain/sandbox/grants/entry_spec.rb",
+   "spec/lain/sandbox/granted_spec.rb",
+   "spec/lain/sandbox/leave_spec.rb",
+   "spec/lain/sandbox/packages_spec.rb",
+   "spec/lain/sandbox/packages/ruling_spec.rb",
+   "spec/lain/tools/web_fetch_spec.rb",
+   "spec/lain/tripwire/marks_spec.rb",
+   "spec/lain/bench/boundary_compare/decider_spec.rb",
+   "spec/lain/cli/wiring/board_build_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T244",
+  "title": "(merged into T243) Carry a leave's grant subject as a Grants::Subject value",
+  "stage": "3c",
+  "risk": "medium",
+  "card_file": "cards-3c.md",
+  "depends_on": [],
+  "files": [],
+  "shared_wiring": [],
+  "merged_into": "T243"
+ },
+ {
+  "id": "T245",
+  "title": "Give Unit a parts builder, and Parts a Fold with null parts",
+  "stage": "3c",
+  "risk": "medium",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T241",
+   "T242",
+   "T252"
+  ],
+  "files": [
+   "lib/lain/sandbox/unit.rb",
+   "lib/lain/sandbox/parts/fold.rb",
+   "lib/lain/sandbox/gh_shim.rb",
+   "lib/lain/sandbox/proxy_part.rb",
+   "lib/lain/sandbox/overlay.rb",
+   "spec/lain/sandbox/parts/fold_spec.rb",
+   "spec/lain/sandbox/parts_spec.rb",
+   "spec/lain/sandbox/unit_spec.rb",
+   "spec/lain/sandbox/units_spec.rb",
+   "spec/lain/sandbox/exec_spec.rb",
+   "spec/lain/sandbox/overlay_spec.rb",
+   "spec/lain/sandbox/caches_spec.rb",
+   "spec/lain/sandbox/git_dir_spec.rb",
+   "spec/lain/sandbox/git_identity_spec.rb",
+   "spec/lain/sandbox/gh_shim_spec.rb",
+   "spec/lain/sandbox/proxy_part_spec.rb",
+   "spec/lain/sandbox/run_later_binds_spec.rb",
+   "spec/lain/bench/hot_paths_spec.rb",
+   "spec/lain/tools/subagent_spec.rb",
+   "spec/lain/seams/bwrap_pinning_spec.rb"
+  ],
+  "shared_wiring": [
+   "lib/lain/sandbox/parts.rb"
+  ]
+ },
+ {
+  "id": "T246",
+  "title": "Have Hidden read bwrap words through Pinning::Words",
+  "stage": "3c",
+  "risk": "low",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T252"
+  ],
+  "files": [
+   "lib/lain/sandbox/hidden.rb",
+   "lib/lain/sandbox/pinning/words.rb",
+   "spec/lain/sandbox/hidden_spec.rb",
+   "spec/lain/sandbox/pinning_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T247",
+  "title": "Move unit.rb's nested classes into their own files",
+  "stage": "3c",
+  "risk": "low",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T245"
+  ],
+  "files": [
+   "lib/lain/sandbox/unit.rb",
+   "lib/lain/sandbox/unit/runtime_dir.rb",
+   "lib/lain/sandbox/unit/bindable.rb",
+   "lib/lain/sandbox/unit/apart.rb",
+   "spec/lain/sandbox/unit_spec.rb",
+   "spec/lain/sandbox/unit/runtime_dir_spec.rb",
+   "spec/lain/sandbox/unit/bindable_spec.rb",
+   "spec/lain/sandbox/unit/apart_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T248",
+  "title": "Read lockfiles at HEAD through one reader",
+  "stage": "3c",
+  "risk": "low",
+  "card_file": "cards-3c.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/sandbox/packages/head_lockfiles.rb",
+   "lib/lain/sandbox/lockfile_hosts.rb",
+   "lib/lain/sandbox/packages/changes.rb",
+   "lib/lain/sandbox/packages/lockfile.rb",
+   "spec/lain/sandbox/packages/head_lockfiles_spec.rb",
+   "spec/lain/sandbox/lockfile_hosts_spec.rb",
+   "spec/lain/sandbox/packages/changes_spec.rb",
+   "spec/lain/sandbox/packages/lockfile_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T249",
+  "title": "Share one \"part under a real unit\" spec context",
+  "stage": "3c",
+  "risk": "low",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T241",
+   "T245"
+  ],
+  "files": [
+   "spec/support/sandbox_unit.rb",
+   "spec/lain/sandbox/gh_shim_spec.rb",
+   "spec/lain/sandbox/git_dir_spec.rb",
+   "spec/lain/sandbox/git_identity_spec.rb",
+   "spec/lain/sandbox/run_later_binds_spec.rb",
+   "spec/lain/sandbox/proxy_part_spec.rb",
+   "spec/lain/sandbox/overlay_spec.rb",
+   "spec/lain/sandbox/caches_spec.rb",
+   "spec/lain/sandbox/exec_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T250",
+  "title": "Move HostBox's git dir protection onto GitLayout",
+  "stage": "3c",
+  "risk": "high",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T242",
+   "T252",
+   "T253"
+  ],
+  "files": [
+   "lib/lain/isolation/host_box.rb",
+   "lib/lain/sandbox/git_layout.rb",
+   "lib/lain/sandbox/nested_repos.rb",
+   "spec/lain/isolation/host_box_spec.rb",
+   "spec/lain/sandbox/git_layout_spec.rb",
+   "spec/lain/sandbox/nested_repos_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T252",
+  "title": "Fold ResolvedPath and Profile.landing into Landing.real",
+  "stage": "3c",
+  "risk": "high",
+  "card_file": "cards-3c.md",
+  "depends_on": [
+   "T240"
+  ],
+  "files": [
+   "lib/lain/landing.rb",
+   "lib/lain/resolved_path.rb",
+   "lib/lain/sandbox/unit.rb",
+   "lib/lain/sandbox/exec.rb",
+   "lib/lain/sandbox/argv.rb",
+   "lib/lain/sandbox/hidden.rb",
+   "lib/lain/confine/profile.rb",
+   "lib/lain/confine/profiles.rb",
+   "lib/lain/confine/bwrap.rb",
+   "lib/lain/exec/sandboxed.rb",
+   "lib/lain/isolation/host_box.rb",
+   "lib/lain/agent/snapshot_slot.rb",
+   "lib/lain/session.rb",
+   "lib/lain/middleware/redact_secret_reads.rb",
+   "lib/lain/middleware/sensitivity.rb",
+   "lib/lain/cli/wiring/observers.rb",
+   "spec/lain/landing_spec.rb",
+   "spec/lain/resolved_path_spec.rb",
+   "spec/lain/sandbox/hidden_spec.rb",
+   "spec/lain/sandbox/unit_spec.rb",
+   "spec/lain/sandbox/caches_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T253",
+  "title": "Make HostBox find toolchains where the sandbox finds them",
+  "stage": "3c",
+  "risk": "medium",
+  "card_file": "cards-3c.md",
+  "depends_on": [],
+  "files": [
+   "lib/lain/isolation/host_box.rb",
+   "spec/lain/isolation/host_box_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T254",
+  "title": "Gate the part specs on the sandbox gate, not a bare bwrap probe",
+  "stage": "3c",
+  "risk": "low",
+  "card_file": "cards-3c.md",
+  "depends_on": [],
+  "files": [
+   "spec/lain/sandbox/gh_shim_spec.rb",
+   "spec/lain/sandbox/git_dir_spec.rb",
+   "spec/lain/sandbox/git_identity_spec.rb",
+   "spec/lain/sandbox/run_later_binds_spec.rb",
+   "spec/lain/bench/boundary_compare/planted_spec.rb",
+   "spec/lain/sandbox/sandbox_gate_spec.rb"
+  ],
+  "shared_wiring": []
+ },
+ {
+  "id": "T251",
+  "title": "Place calls into lineages once, for SeenHosts and the tripwire marks",
+  "stage": "4d",
+  "risk": "high",
+  "card_file": "cards-3-4.md",
+  "depends_on": [
+   "Q11",
+   "T208",
+   "T243"
+  ],
+  "files": [
+   "lib/lain/journal/projection/call_lineage.rb",
+   "lib/lain/sandbox/seen_hosts.rb",
+   "lib/lain/tripwire/marks.rb",
+   "spec/lain/journal/projection/call_lineage_spec.rb",
+   "spec/lain/sandbox/seen_hosts_spec.rb",
+   "spec/lain/tripwire/marks_spec.rb"
+  ],
   "shared_wiring": []
  }
 ]

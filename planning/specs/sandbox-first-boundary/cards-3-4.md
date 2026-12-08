@@ -1,4 +1,4 @@
-# Stages 3 and 4: Lima, the default flip, trial-gated deletions, old records
+# Stages 3 and 4: Lima, the default flip, trial-gated deletions, old records, cleanup after the deletions
 
 Part of `planning/specs/sandbox-first-boundary.md`. Read that file first: it holds the rules, shared files, rulings and the Execution log for every card here. A dashed node in the graph is a card in another card file or a QA gate.
 
@@ -10,6 +10,18 @@ flowchart LR
   T14:::ext
   T24:::ext
   Q3:::ext
+  T240:::ext
+  T241:::ext
+  T242:::ext
+  T243:::ext
+  T245:::ext
+  T246:::ext
+  T248:::ext
+  T249:::ext
+  T250:::ext
+  T252:::ext
+  T253:::ext
+  T254:::ext
   T180
   Q3 --> T181
   Q3 --> T182
@@ -18,12 +30,19 @@ flowchart LR
   Q5 --> T184
   T184 --> T185
   Q5 --> T185
+  T243 --> T185
+  T254 --> T185
   T184 --> T186
   T185 --> T186
   Q5 --> T186
   Q5 --> T187
+  T240 --> T187
+  T252 --> T187
   T187 --> T188
   Q5 --> T188
+  T240 --> T188
+  T252 --> T188
+  T243 --> T188
   T188 --> T189
   T190 --> T189
   Q5 --> T189
@@ -55,6 +74,7 @@ flowchart LR
   T193 --> T198
   T197 --> T198
   Q5 --> T198
+  T245 --> T198
   T184 --> T199
   T186 --> T199
   T188 --> T199
@@ -97,6 +117,7 @@ flowchart LR
   T207 --> T208
   Q5 --> T208
   Q6 --> T208
+  T243 --> T208
   T186 --> T209
   T188 --> T209
   T192 --> T209
@@ -105,6 +126,20 @@ flowchart LR
   T196 --> T209
   T198 --> T209
   Q5 --> T209
+  T240 --> T209
+  T241 --> T209
+  T242 --> T209
+  T243 --> T209
+  T245 --> T209
+  T246 --> T209
+  T248 --> T209
+  T249 --> T209
+  T250 --> T209
+  T252 --> T209
+  T253 --> T209
+  Q11 --> T251
+  T208 --> T251
+  T243 --> T251
   T182 --> Q5
   T183 --> Q5
   Q3 --> Q5
@@ -140,6 +175,18 @@ flowchart LR
   T207 --> Q10
   T208 --> Q10
   T209 --> Q10
+  T240 --> Q10
+  T241 --> Q10
+  T242 --> Q10
+  T243 --> Q10
+  T245 --> Q10
+  T246 --> Q10
+  T248 --> Q10
+  T249 --> Q10
+  T250 --> Q10
+  T251 --> Q10
+  T252 --> Q10
+  T253 --> Q10
   Q3 --> Q11
   classDef ext stroke-dasharray: 4 3
 ```
@@ -289,7 +336,7 @@ end
 
 ### T183: Flip the default boundary arm to :sandbox          [risk: medium]
 
-**Depends on:** Q3, T182
+**Depends on:** Q3, T182. T243 also edits `spec/lain/cli/wiring/board_build_spec.rb` (its `Decision.for` stub at `:339-350`); there is no edge, so rebase over T243 if it has landed
 **Files:** `spec/lain/cli/arms_spec.rb`, `spec/lain/cli/chat_launch_spec.rb`, `spec/lain/cli/wiring_spec.rb`, `spec/lain/cli/switchboard_spec.rb`, `spec/lain/cli/tool_guard_spec.rb`, `spec/lain/cli/wiring/toolset_build_spec.rb`, `spec/lain/cli/wiring/board_build_spec.rb`, `spec/lain/exec/sandboxed_spec.rb`, `spec/lain/mode/resolution_spec.rb`, `lib/lain/cli/exe/exec_flags.rb`
 **Reuse:** `Arms::DEFAULT` (`arms.rb`), `ExecFlags::ARM_*` help strings that interpolate `Arms::DEFAULT`
 **Shared-file wiring:** `lib/lain/cli/arms.rb: boundary: :ladder -> boundary: :sandbox in the DEFAULT constructor call (line 135 today); update the class comment that says which arms are on by default`
@@ -403,7 +450,7 @@ end
 
 ### T185: Point bin/boundary-compare at the frozen ladder baseline          [risk: medium]
 
-**Depends on:** Q5, T184
+**Depends on:** Q5, T184; also after T243 and T254 (T243 edits `boundary_compare/decider.rb` and its spec, T254 `spec/lain/bench/boundary_compare/planted_spec.rb`; order set at assembly)
 **Files:** `lib/lain/bench/boundary_compare.rb` and `lib/lain/bench/boundary_compare/` (the stage 2a files; read them first), `bin/boundary-compare`, `spec/lain/bench/boundary_compare_spec.rb` (and the siblings under `spec/lain/bench/boundary_compare/`), `planning/boundary-baseline-ladder.json` (the frozen per-class parks and honest refusals the stage 4a gate stored)
 **Reuse:** `Bench::BoundaryCompare::Decider::Ladder` (the adapter over `ApprovalReplay::Stack`), the `Row` shape, `Compare::Paired`
 **Shared-file wiring:** none
@@ -483,11 +530,11 @@ Spec file: `spec/lain/bench/boundary_compare_spec.rb`
 
 ### T187: Delete the per-program grant tables          [risk: high]
 
-**Depends on:** Q5
+**Depends on:** Q5, T240 (it moves the sandbox's reads of these tables into `lib/lain/sandbox`, so nothing under it names what this card deletes), T252 (it rewrites `Profile.landing`'s callers in `profile.rb`, `profiles.rb` and `exec/sandboxed.rb`, which this card edits)
 **Files:** `lib/lain/confine/profile.rb`, `lib/lain/confine/profiles.rb`, `lib/lain/confine/sandbox.rb`, `lib/lain/exec/sandboxed.rb`, `spec/lain/confine/profile_spec.rb`, `spec/lain/confine/profiles_spec.rb`, `spec/lain/confine/sandbox_spec.rb`, `spec/lain/exec/sandboxed_spec.rb`, `spec/lain/seams/cargo_rule_spec.rb`, `spec/lain/seams/contained_approval_spec.rb`
 **Reuse:** nothing new. The sandbox arm's proxy grants (stage 2a) replace per-program ports.
 **Shared-file wiring:** `spec/support/slow_files.rb: remove spec/lain/seams/cargo_rule_spec.rb if the file is deleted` (check; it is not listed today). `.rubocop.yml: drop any exclusion naming a deleted constant (grep first)`
-**Reachable from:** deletion. The surviving path for network is the stage 2a proxy: `Sandbox::Decision.for(call)` -> grant by host.
+**Reachable from:** deletion. The surviving path for network is the stage 2a proxy: `Sandbox::Decision.leaves` (T243) -> grant by host.
 
 Delete: `Profile::GRANTS` (bundle 443/80, cargo, git, mise), `MISE_REFUSED_BACKENDS`, `CARGO_WRITES`, `Profile::BuildTool` and its `bundle`/`cargo`/`mise` methods, `Profile.grant` and `#granting`, `Profiles::BuildGrant` (`OPTIONS`, `RUSTUP_PROXIES`, `HOME_RUSTUP`), `MiseInstall`, `MisePins`, `MiseRegistry`, `Granting` and `Profiles.grantable_ports`, and the `ports` field of `Sandbox::Containment` that only they feed. About 355 lib and 760 spec lines. Docker uses none of these (`Exec::Docker` does not go through `Confine`).
 
@@ -500,6 +547,16 @@ Scenario: no program-keyed grant table is left
   Then it matches nothing
 ```
 Spec file: `spec/lain/confine/profiles_spec.rb`
+
+```gherkin
+Scenario: the sandbox tree reads nothing this card deletes
+  Given the tree after the card
+  When "grep -rnE 'Confine::' lib/lain/sandbox lib/lain/sandbox.rb spec/lain/sandbox" runs
+  Then every match names Confine::Bwrap or Confine::Probe, whole classes T188 keeps, or
+    Confine::Sandbox::Containment, which T188 keeps or deletes
+  And spec/lain/sandbox/decision_spec.rb and spec/lain/sandbox/toolchains_spec.rb pass unchanged
+```
+Spec file: `spec/lain/sandbox/decision_spec.rb` (the grep goes in the report)
 
 ```gherkin
 Scenario: a cargo build reaches only the granted registry host (the threat the tables guarded)
@@ -518,6 +575,7 @@ Scenario: the suite still runs the same example count minus the deleted ones
 Spec file: not a spec; recorded in the report with both `bin/runtime-census` walls
 
 **Stop and report if:**
+- A file under `lib/lain/sandbox` or `spec/lain/sandbox` names a constant this card deletes. T240 or T252 missed it: stop and report the site; do not re-home it in this card.
 - `Profiles#choose` (or whatever the stage 2a sandbox calls to pick a profile) still reads `BuildGrant` to decide a profile for a granted call (`grep -rn "BuildGrant\|granting\|Profile.grant" lib` outside the deleted files). Then the sandbox arm is not independent of the table and the card cannot delete it yet.
 - `spec/lain/seams/contained_approval_spec.rb` (724 lines) needs the tables to prove something the sandbox arm does not (a secret-reading call approved by a human runs contained). T188 owns that file's fate; here remove only the examples that name a deleted constant.
 - `docs/devs/architecture.md` names a deleted constant: do not edit it; T200 hands the diff back.
@@ -526,7 +584,7 @@ Spec file: not a spec; recorded in the report with both `bin/runtime-census` wal
 
 ### T188: Delete the reader and contained tiers          [risk: high]
 
-**Depends on:** Q5, T187
+**Depends on:** Q5, T187, T240 (the sandbox reads none of Confine's profile constants or git config reader after it), T252 (nothing reads `Profile.landing` after it); also after T243 (both edit `lib/lain/cli/switchboard.rb` and `spec/lain/cli/wiring/board_build_spec.rb`; order set at assembly)
 **Files:** `lib/lain/confine/profile.rb`, `lib/lain/confine/profiles.rb`, `lib/lain/confine/sandbox.rb`, `lib/lain/confine/bwrap.rb`, `lib/lain/approval/remembered_allow.rb`, `lib/lain/approval/escalation.rb`, `lib/lain/approval/parked/queue.rb`, `lib/lain/cli/switchboard.rb`, `lib/lain/cli/tool_guard.rb`, `lib/lain/cli/wiring/board_build.rb`, `lib/lain/cli/wiring/toolset_build.rb`, `lib/lain/exec/sandboxed.rb`, `lib/lain/exec/priming.rb`, `lib/lain/tripwire/hit.rb`, `lib/lain/bench/harness/confinement.rb`, `spec/lain/confine/profile_spec.rb`, `spec/lain/confine/profiles_spec.rb`, `spec/lain/confine/sandbox_spec.rb`, `spec/lain/confine/bwrap_spec.rb`, `spec/lain/confine/launcher_spec.rb`, `spec/lain/confine/mask_list_spec.rb`, `spec/lain/approval/remembered_allow_spec.rb`, `spec/lain/approval/escalation_spec.rb`, `spec/lain/approval/parked/queue_spec.rb`, `spec/lain/cli/switchboard_spec.rb`, `spec/lain/cli/tool_guard_spec.rb`, `spec/lain/cli/wiring_spec.rb`, `spec/lain/cli/wiring/board_build_spec.rb`, `spec/lain/cli/wiring/toolset_build_spec.rb`, `spec/lain/cli/wiring/observers_spec.rb`, `spec/lain/exec/sandboxed_spec.rb`, `spec/lain/exec/sandboxed/tier_spec.rb`, `spec/lain/exec/priming_spec.rb`, `spec/lain/tripwire/hit_spec.rb`, `spec/lain/seams/contained_approval_spec.rb`, `spec/lain/seams/workspace_profile_spec.rb`, `spec/lain/bench/harness/confinement_spec.rb`, `spec/lain/prompt/slots_spec.rb`, `spec/lain/seams/runtime_socket_spec.rb`, `spec/lain/seams/egress_spec.rb`, `spec/lain/middleware/bar_unread_build_spec.rb`
 **Reuse:** the single sandbox profile the `boundary: :sandbox` arm builds (find it: `grep -rn "boundary" lib/lain/cli lib/lain/confine`); `Confine::Probe` unchanged
 **Shared-file wiring:** `spec/support/slow_files.rb: remove spec/lain/seams/workspace_profile_spec.rb (line 50) if that file is deleted`; `.rubocop.yml: drop Metrics exclusions that name deleted files`
@@ -547,6 +605,15 @@ Scenario: no tier names are left in lib or spec
 Spec file: `spec/lain/confine/profiles_spec.rb`
 
 ```gherkin
+Scenario: the sandbox tree still reads no Confine profile code
+  Given the tree after the card
+  When "grep -rnE 'Confine::(Profile|Profiles)\\b' lib/lain/sandbox lib/lain/sandbox.rb spec/lain/sandbox" runs
+  Then it matches nothing
+  And "grep -rnE 'Confine::' lib/lain/sandbox" matches only Confine::Bwrap and Confine::Probe
+```
+Spec file: `spec/lain/sandbox/unit_spec.rb` (the greps go in the report)
+
+```gherkin
 Scenario: a read-only call and a build call run in the one sandbox
   Given the sandbox arm
   When "git status" and "cargo build" are each run through Exec::Sandboxed in a checkout
@@ -564,6 +631,7 @@ Spec file: the stage 2a spec for "read-only checkout for read-only calls" (see `
 
 **Stop and report if:**
 - Stage 2a's `Sandbox::Decision` still calls `Profiles.new(...).for(ruling)` or reads `ruling.contained?`. Then the sandbox arm still sits on the tiers and this deletion would break it; report the call site.
+- A file under `lib/lain/sandbox` or `spec/lain/sandbox` names `Confine::Profile`, `Confine::Profiles`, `HOME_EXEC`, `SYSTEM_WRITE` or `Profile.landing`. T240 and T252 moved those reads; a match is a miss to report, not to re-home here. `Confine::Bwrap` and `Confine::Probe` stay, as the Landlock bullet below says.
 - `spec/lain/seams/contained_approval_spec.rb` holds an example that proves a threat no stage 2a spec covers (a human approving a secret-reading call: the human's secret release path). List it and keep that example.
 - Landlock: the fence, `Confine::Probe` and `lain-fence` stay (Landlock is an optional second layer). If a deleted symbol is named in `crates/lain-fence`, stop.
 - The reader tier is the answer for roles with bash but no write intent (reviewers). Stage 2a gives them a read-only checkout through a role field; confirm `grep -rn "checkout: :ro\|read_only" lib/lain/role` finds it before deleting.
@@ -740,6 +808,7 @@ Spec file: `spec/lain/shell/executable_spec.rb`
 - `Confine::Request` (`confine/request.rb`) carries `Executable`s with `klass`, `fresh`, `run_files`; T197 changes that carrier. If T197 is not merged, keep the fields the request still reads and say so.
 - `Resolver` peels wrappers and unwraps `bundle exec`/`direnv exec` (`resolver.rb:352`); Docker's resolver relies on the peel. Do not delete it.
 - 43 spec files name the constant; a spec whose only subject was run files is deleted, one that only builds an `Executable` as a fixture is edited. Do the final grep over all of `spec/` before declaring done (memory: the spec census is not a delete list).
+- The main plan's open decision on the written-code check (`LeasedPolicy::WrittenCode` and the opaque refusal, `tool_guard.rb:339-418` and `:458-470` at `9ec924e2b`) is unruled. Leave both as they are and keep `Fresh` for them. Either ruling leaves them in this card: a leftover keeps them for `--exec docker`, which this card keeps working. If Q8 retires `Exec::Docker`, the main session adds them to this card's Files and its lines-saved (about 110 lib and 250 spec lines more, the growth audit's estimate) before it starts.
 
 ---
 
@@ -982,7 +1051,7 @@ Spec file: `spec/lain/confine/request_spec.rb`
 
 ### T198: Retire the reader bench rows and re-seed the ceilings          [risk: medium]
 
-**Depends on:** Q5, T188, T192, T193, T197
+**Depends on:** Q5, T188, T192, T193, T197; also after T245 (both edit `spec/lain/bench/hot_paths_spec.rb`; order set at assembly)
 **Files:** `bin/hot-path-bench`, `lib/lain/bench/hot_paths.rb`, `spec/lain/bench/hot_paths_spec.rb`
 **Reuse:** `bin/hot-path-bench --record` and `--check`; the suite lock
 **Shared-file wiring:** none
@@ -1265,7 +1334,7 @@ Spec file: `spec/lain/discard_old_sessions_spec.rb`
 
 ### T208: Delete the readers of the old record shapes          [risk: medium]
 
-**Depends on:** Q5, T207; also Q6 (the old-session discard run); also after T184, T188, T192 (they edit the same files; order set at assembly)
+**Depends on:** Q5, T207; also Q6 (the old-session discard run); also after T184, T188, T192 and T243 (they edit the same files, T243 `spec/lain/tripwire/marks_spec.rb`; order set at assembly)
 **Files:** `lib/lain/tripwire/ledger.rb`, `lib/lain/tripwire/hit.rb`, `lib/lain/tripwire/resolution.rb`, `lib/lain/journal/projection/waits.rb`, `lib/lain/telemetry/awaiting_human.rb`, `lib/lain/telemetry/exec_record.rb`, `lib/lain/telemetry/exec_resolution.rb`, `lib/lain/telemetry/sandbox.rb`, `lib/lain/bench/tripwire_replay/call.rb`, `lib/lain/bench/session/loader.rb`, and any other file that `grep -rn "profile\b.*reader\|\"contained\"\|\"network\" =>\|run_files\|old shape" lib` names; matching specs under `spec/lain/tripwire/`, `spec/lain/journal/projection/`, `spec/lain/telemetry/`, `spec/lain/bench/session/`
 **Reuse:** the journal field names stage 0b and 2a settled (call id, one park record, one answer record, merged exec record, `sandbox: none` with a reason)
 **Shared-file wiring:** none
@@ -1300,13 +1369,13 @@ Spec file: `spec/lain/tripwire/hit_spec.rb`
 
 ### T209: Lower the census ceilings after the deletions          [risk: low]
 
-**Depends on:** Q5, T186, T188, T192, T193, T194, T196, T198
+**Depends on:** Q5, T186, T188, T192, T193, T194, T196, T198; and the cleanup cards whose deletions it measures: T240, T241, T242, T243, T245, T246, T248, T249, T250, T252, T253
 **Files:** `bin/runtime-census`, `bin/spec-census`
 **Reuse:** `bin/runtime-census --record`, `--check`; `bin/spec-census --check` ceilings (seeded 184 and 76 in CLAUDE.md)
 **Shared-file wiring:** `CLAUDE.md: update the example count and wall in the pspec line ("33,640 examples", "~121s") and the spec-census seeds if they moved; hand back the 1-line diff`
 **Reachable from:** `bin/runtime-census --check`, `bin/spec-census --check` (run on demand; nothing gates on them)
 
-Deleted examples cut the suite wall by their cost, not their length. After the last 4b code card, record the wall and lower every in-script ceiling that the deleted files carried (files named in `bin/runtime-census` that no longer exist make `--check` fail). Report the before and after of: the 12-worker wall, the example count, `spec-census` counts, and the line deltas per stage.
+Deleted examples cut the suite wall by their cost, not their length. Stage 3c deletes about 550 lib and 900 spec lines (its cards' estimates), so its deltas go in the same report, as their own row; T247 and T254 delete nothing and are not waited on. T251 lands after Q6 and is not waited on here; it lowers any ceiling it drops itself. After the last 4b code card, record the wall and lower every in-script ceiling that the deleted files carried (files named in `bin/runtime-census` that no longer exist make `--check` fail). Report the before and after of: the 12-worker wall, the example count, `spec-census` counts, and the line deltas per stage.
 
 **Acceptance criteria**
 
@@ -1321,6 +1390,77 @@ Spec file: not a spec; the 3 log names and both walls go in the report
 **Stop and report if:**
 - A ceiling for a file that still exists would have to go up. That is its own commit with a reason.
 - The example floor in `bin/runtime-census --check` (the `LAIN_SLOW=1 rspec --dry-run` count) is above the new count: lower it in this card and say by how many examples.
+
+---
+
+### T251: Place calls into lineages once, for SeenHosts and the tripwire marks          [risk: high]
+
+**Depends on:** Q11, T208; also after T243 (it edits `tripwire/marks.rb`; order set at assembly)
+**Files:** `lib/lain/journal/projection/call_lineage.rb` (new), `lib/lain/sandbox/seen_hosts.rb`, `lib/lain/tripwire/marks.rb`, `spec/lain/journal/projection/call_lineage_spec.rb` (new), `spec/lain/sandbox/seen_hosts_spec.rb`, `spec/lain/tripwire/marks_spec.rb`
+**Reuse:** `Journal::Projection` (the base both fold through), `Journal::Projection::Lineage` (the lineage projection the main plan names), `SeenHosts::UNPLACED` and `Marks::UNPLACED` (`marks.rb:21` already aliases the first), `Marks#combine` (`marks.rb:68`)
+**Shared-file wiring:** none
+**Reachable from:** `CLI::Wiring::Observers` (`observers.rb:312-358`) -> `Sandbox::SeenHosts::Live` and the `Tripwire::Marks` it registers -> each record of the session
+
+**What this card is.** It removes no behaviour and no feature. It dedupes about 100 lib lines, and what it risks is the tripwire's recall: the marks Q11 measured. If Q11's recall table moves at all, the card stops. That trade is stated here so it can be dropped rather than run.
+
+`SeenHosts` and `Tripwire::Marks` each work out which lineage a tool call belongs to from the same records, in 2 copies:
+- `SeenHosts` (`seen_hosts.rb:248-264` for a call's start and its sharing, `:409-480` for starts, spawns, resumes and child turns) keys a call to the spawn its start names, counts a call no start placed as `UNPLACED`, and gives a child the set its parent held at the spawn.
+- `Marks::Facts` and `Marks::Replay` (`marks.rb:91-200`, `:216-322`) record the same placing facts (`:start`, `:spawn`, `:placed`) and replay them to find `call_lineages` and `spawning_lineage`.
+
+Their rules are written differently, and the card must not assume they agree. `SeenHosts` says "whatever cannot be placed counts for more lineages, never fewer" (`seen_hosts.rb:11-16`). `Marks` says "a call no start placed is main's; one several children started counts for each; a record naming no call counts for every lineage" (`marks.rb:9-16`). Add `Journal::Projection::CallLineage`, a fold that answers, for a tool call id, its lineage or `UNPLACED`, and for a spawn, its parent lineage or every lineage. `SeenHosts` and `Marks` read it and keep only what is their own: hosts shown, and marks set, each with its own rule for an unplaced call.
+
+`Marks`' `combine` is associative and idempotent over a split journal (`marks.rb:10-12`), so a session read in 2 halves folds to the same marks. `CallLineage` must keep that: the placing facts may sit in the other half.
+
+Q11 measures the marks first, and T208 deletes the old record shapes the placing still reads, so this card starts from the fold Q11 measured, over the record shapes that remain. Tests first: a table of record sequences (a call placed by its start, a call no start placed, 2 children sharing a label, a resume, a spawn from an unplaced turn) whose answers each projection gives today, recorded per projection; the table goes green against `CallLineage` before either projection is moved. About 100 lib and 200 spec lines go.
+
+**Acceptance criteria**
+
+```gherkin
+Scenario: both projections read placement from one fold
+  Given each record sequence in the placement table
+  When SeenHosts and Marks fold it
+  Then each places every tool call id where it placed it at the card's base, and both read it from CallLineage
+```
+Spec file: `spec/lain/journal/projection/call_lineage_spec.rb`
+
+```gherkin
+Scenario: the fold is associative over a split journal
+  Given each record sequence in the placement table, split at every record boundary
+  When the 2 halves are folded apart and combined, and the whole is folded once
+  Then CallLineage answers the same for every call id and spawn, and Marks holds the same marks
+```
+Spec file: `spec/lain/journal/projection/call_lineage_spec.rb`
+
+```gherkin
+Scenario: an unplaced call keeps each projection's own rule
+  Given a tool output whose call has no start record, then a spawn from main
+  When the child's foreign hosts and marks are read
+  Then the host that output showed is foreign to the child, as SeenHosts counts it for every lineage
+  And a mark that output set is held as Marks placed it at the card's base
+```
+Spec file: `spec/lain/journal/projection/call_lineage_spec.rb`
+
+```gherkin
+Scenario: the marks Q11 measured are unchanged
+  Given Q11's planted set and the honest runs it read
+  When the marks are folded after the card
+  Then every lineage holds the marks it held before the card
+```
+Spec file: `spec/lain/tripwire/marks_spec.rb` (the planted sessions, regenerated through `bin/regenerate-session-fixtures` if T208 changed their shape)
+
+```gherkin
+Scenario: one placing fold
+  When "grep -nE 'def (call_lineages|spawning_lineage|lineage_of|child_lineage|started_by)' lib/lain/sandbox/seen_hosts.rb lib/lain/tripwire/marks.rb" runs
+  Then it matches nothing
+```
+Spec file: `spec/lain/journal/projection/call_lineage_spec.rb` (the grep goes in the report)
+
+**Stop and report if:**
+- The 2 projections place some sequence differently today beyond their stated rules for an unplaced call. That is a defect in one of them; report the sequence and both answers, and stop before choosing.
+- `Journal::Projection::Lineage` already answers placement for spawns. Extend it rather than add `CallLineage`, and say so.
+- `SeenHosts::Live` and `Marks` fold at different moments (one live, one replayed from the log) so a shared fold would make one of them read ahead. Keep 2 instances of `CallLineage`, one per projection, and say so.
+- A split of any table sequence folds to a different answer than the whole.
+- Q11's recall table changes for any mark.
 
 ---
 
@@ -1419,7 +1559,7 @@ Spec file: none; the ROADMAP edit
 
 ### Q10: Final pass after the deletions          [risk: medium]
 
-**Depends on:** every stage 4b and 4c card (T184 to T209)
+**Depends on:** every stage 4b and 4c card (T184 to T209), and the cleanup cards of stages 3c and 4d that delete code (T240 to T243, T245, T246, T248 to T253)
 **Files:** none; findings go to `planning/qa-findings-sandbox-first-4.md`
 **Reuse:** `/manual-qa` over the scenarios T202 to T206 rewrote; the integration checks of the stage 3 and 4 plan
 **Shared-file wiring:** none

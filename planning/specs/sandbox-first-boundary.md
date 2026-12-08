@@ -8,7 +8,7 @@ panel: Linus Torvalds, Jeremy Evans, Sandi Metz, Richard Schneeman, Aaron Patter
 
 ## How this plan is laid out
 
-The plan has 215 cards and 12 QA gates, too many for one file a session can read whole. This file holds everything every card needs: the rules, the shared files, the rulings, the graph between stages, the QA gates, the integration checks and the one Execution log. The cards live in 6 files beside it:
+The plan has 230 cards (T244 merged into T243, so 229 to run) and 12 QA gates, too many for one file a session can read whole. This file holds everything every card needs: the rules, the shared files, the rulings, the graph between stages, the QA gates, the integration checks and the one Execution log. The cards live in 7 files beside it:
 
 | File | Stage | Cards |
 |---|---|---|
@@ -17,7 +17,8 @@ The plan has 215 cards and 12 QA gates, too many for one file a session can read
 | `sandbox-first-boundary/cards-1.md` | 1: narrow fixes in today's ladder, answer word `once`, nvim, judge model, masking | 26 and Q2 |
 | `sandbox-first-boundary/cards-2a.md` | 2a: the sandbox arm on today's paths | 51 and Q3 |
 | `sandbox-first-boundary/cards-L.md` | L: the patched `llama-server` for the local `qwen3.8:27b`, beside ollama (`planning/rdna-boosts-research-2026-11.md`) | 21 and Q12 |
-| `sandbox-first-boundary/cards-3-4.md` | 3, 4a, 4b, 4c: Lima, the default flip, trial-gated deletions, old records | 30, Q5 to Q8, Q10 and Q11 |
+| `sandbox-first-boundary/cards-3c.md` | 3c: cleanup before the deletions (the sandbox's Confine reads and `Landing.real`, shared registries and readers, the host-run box's git dir and toolchains, spec gating), from the 2026-12-08 reviews and plan critique | 13, and T244 merged into T243 |
+| `sandbox-first-boundary/cards-3-4.md` | 3, 4a, 4b, 4c, 4d: Lima, the default flip, trial-gated deletions, old records, cleanup after the deletions | 31, Q5 to Q8, Q10 and Q11 |
 
 `sandbox-first-boundary/graph.json` is the machine form of every card's id, stage, risk, card file, `depends_on` and Files. `sandbox-first-boundary/ready.rb` reads it and this file's Execution log and prints the cards that can start now, longest remaining chain first (`--blocked` prints what each waiting card still needs). Run it instead of reading the card files to find work.
 
@@ -133,7 +134,21 @@ Settled at assembly:
 
 ## Open decisions
 
-None blocks a card. The `Exec::Docker` decision is the QA gate Q8, which only T193 and its dependents wait on.
+None blocks a card from starting. The `Exec::Docker` decision is the QA gate Q8, which only T193 and its dependents wait on. One more is open, and it decides the scope of 3 fix cards from the run (and of T192 only through Q8):
+
+**The written-code check in `lib/lain/cli/tool_guard.rb`: defence in depth under the sandbox default, or a ladder leftover?** `CLI::ToolGuard::LeasedPolicy` gates a leased run with no human attached. Its `WrittenCode` (`tool_guard.rb:339-418` at `9ec924e2b`) refuses a command that runs, or hands an interpreter, a file the run itself wrote since it started; its `command_refusal` (`:458-470`) refuses, with `LEASED_OPAQUE`, a command whose paths lain cannot name or whose written code it cannot tell. Both predate the sandbox arm, and the growth audit of 2026-12-08 calls them ladder-era; the same audit counted about 110 lib and 250 spec lines in the 2 checks. F77 (in review; it lands `tool_guard.rb` and `switchboard.rb`), F79 (wrapper launchers) and F80 (unattended bypass) build on them; the 3 are in the run's Execution log, not in `graph.json`. F80 carries the user's own ruling on unattended bypass, and that ruling leans toward defence in depth.
+
+What each answer guards against:
+- **Defence in depth** guards against code the run wrote acting with nobody attached. The sandbox keeps a lease's writes in its overlay until it lands, but it does not stop what that code does on the network while it runs: a script the model wrote can reach a host the lease was granted, through the proxy, and send what it read. The check refuses running that script at all. The cost is false refusals of a lease running its own build output, and a launcher list that F79 must keep in step.
+- **A leftover** treats the sandbox's mounts and the proxy's per-host grants as the boundary, so written code can do no more than any other command in the box. It saves the false refusals and the launcher list, and accepts that a granted host is reachable by code nobody read.
+
+The 2 answers, and what each does to the cards:
+- **If defence in depth:** the checks stay under the sandbox and under Docker. F77 lands as reviewed. F79 must keep `WrittenCode` seeing through each wrapper launcher it adds, or a wrapper becomes a way around the check. F80 keeps the refusal under bypass, since an unattended bypass run is the one with nobody to catch it. T192 leaves `WrittenCode` and the `Fresh` reader it needs, and its lines-saved stays as written.
+- **If a leftover:** the checks run only where the ladder still decides (`--exec docker`, `boundary: :ladder`), and a sandboxed call skips them. F77's part that builds on `WrittenCode` is kept for those paths only. F79 adds no launcher list to `tool_guard.rb`. F80 drops the refusal for sandboxed calls. T192 still keeps `WrittenCode` and `Fresh`, because Docker keeps the check; the code goes only if Q8 retires `Exec::Docker`, and that card says so.
+
+Ask before F79 starts: it is the first card whose scope the answer changes.
+
+The user rules it; T192 carries a stop condition that holds those lines until then.
 
 ## Dependency graph
 
@@ -165,7 +180,19 @@ flowchart LR
   S0a -. file order .-> SL[stage L cards]
   S0b -. file order .-> SL
   SL --> Q12
+  S2a -. file order .-> S3c[stage 3c: cleanup before the deletions]
+  S3c --> T187
+  S3c --> T188
+  S3c -. file order .-> S4a
+  S3c --> T209[T209 census ceilings]
+  S3c --> Q10
+  T208 --> S4d[stage 4d: one call-lineage fold]
+  Q11 --> S4d
+  S3c --> S4d
+  S4d --> Q10
 ```
+
+Stage 3c waits on no trial gate: its 13 cards can start as soon as the stage 2a cards that share their files have landed, and T248, T253 and T254 can start at once. T240 and T252 are the ones that matter for the deletions: T187 and T188 wait on both, because the sandbox reads the Confine tables they delete and T252 rewrites the Confine files they edit. T240 waits on T253 and T254, 2 small cards, only for file order. Stage 4d's 1 card, T251, waits on Q11 and T208.
 
 ## QA gates
 
@@ -181,10 +208,12 @@ flowchart LR
 | Q5 | `cards-3-4.md` | T182, T183, Q3, Q11 | a second project under the sandbox default with the user answering; `bin/boundary-compare --check` |
 | Q6 | `cards-3-4.md` | T207 | old sessions discarded with a date the user names |
 | Q11 | `cards-3-4.md` | Q3 | the 4 tripwire marks' recall on planted injections, after importing and reading CaMeL, AgentDojo and Greshake et al. |
-| Q10 | `cards-3-4.md` | every 4b and 4c card | the rewritten QA scenarios run once |
+| Q10 | `cards-3-4.md` | every 4b and 4c card, and the stage 3c and 4d cards that delete code | the rewritten QA scenarios run once |
 | Q12 | `cards-L.md` | every stage L card | the patched 27b with MTP against ollama on lain's bench tasks, tool calls included, before any daily use; first a KL-divergence check of the patched build against stock llama.cpp at `919794500` |
 
 The manual passes are light on purpose: each runs `/manual-qa` over only the scenarios its stage edited, plus the named checks.
+
+Stages 3c and 4d change no QA scenario at drafting: none of the texts their cards remove or change (`its decision was`, `needs more than 32 grants`, the proxy's closing refusal, `ResolvedPath`, `settings.toml`, `UV_TOOL_DIR`) appears under `planning/qa/scenarios/` (grep, 2026-12-08). T253 changes where verify's box finds toolchains and may refuse a relative toolchain home, and T250 changes how that box reads the git dir; each greps the scenarios for verify and hands back any edit. Q10 runs after them, so a scenario they made stale is found there.
 
 ## Integration checks
 
@@ -1193,3 +1222,4 @@ After each stage's last card lands, and again at close-out:
 21:18 | T239 | landed | 0ea0e257b
 21:19 | T225 | review | spec fixes done, each back-out red; queued
 21:29 | T225 | landed | a1723ce80
+09:37 | T244 | landed | merged into T243 per the 2026-12-08 plan critique; no code landed, the id is retired
