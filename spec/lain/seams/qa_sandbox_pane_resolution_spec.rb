@@ -50,10 +50,11 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
     example.run
   ensure
     leaked = pane_tree_pids
+    server = server_identity
     Open3.capture3(env, "tmux", "-L", socket, "kill-server")
     refused = mise_calls.grep_v(ruby_lookup)
     FileUtils.remove_entry(@home) if @home && File.directory?(@home)
-    reap(leaked)
+    reap(leaked + [server].compact)
     watched = leaked.select { |_, _, comm| comm == "nvim" } + Array(@stubborn)
     survivors = survivors_of(watched)
     raise "panes left processes behind: #{survivors}" unless survivors.empty?
@@ -102,6 +103,15 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
     roots.flat_map(&walk).uniq.filter_map { |pid| identity(pid) }
   rescue RuntimeError
     []
+  end
+
+  # The server's own pid, so a kill-server that did not take is still followed by a kill.
+  def server_identity
+    return unless @session
+
+    identity(sh!("tmux", "-L", socket, "display-message", "-p", "\#{pid}", env:).to_i)
+  rescue RuntimeError
+    nil
   end
 
   def process_children = sh!("ps", "-eo", "pid=,ppid=").lines.map { |line| line.split.map(&:to_i) }.group_by(&:last)
@@ -420,6 +430,25 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
     read, _err, read_status = helper("peek.sh", "20")
     expect(read_status).to be_success
     expect(read).to include(chat_marker)
+  end
+
+  # `flock -s suite.lock <command>` leaves the lock open on an fd of every descendant, so a server that
+  # outlives its run holds the lock for as long as it lives and every later locked run queues behind it.
+  it "starts a tmux server that holds no descriptor of the file its caller was handed" do
+    skip "needs tmux and nvim" unless tooling?
+    lock_path = File.join(home, "held.lock")
+    File.write(lock_path, "")
+    File.open(lock_path) do |lock|
+      @session = true
+      _out, err, status = Open3.capture3(env, "tmux", "-L", socket, "new-session", "-d", "-s", "panes", "sleep 600",
+                                         9 => lock)
+      raise "tmux failed: #{err}" unless status.success?
+    end
+    server = tmux("display-message", "-p", "-t", "panes", "\#{pid}").strip
+
+    held = Dir["/proc/#{server}/fd/*"].filter_map { |fd| File.readlink(fd) }
+
+    expect(held).not_to include(lock_path)
   end
 
   it "leaves no process of the panes behind, even one that ignores TERM and HUP" do
