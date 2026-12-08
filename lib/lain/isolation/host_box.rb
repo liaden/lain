@@ -208,7 +208,7 @@ module Lain
         # @param cwd [String]
         # @return [Hash{String => String}]
         def default_for(cwd)
-          @default && !Confine::Profile.toolchain_file?(cwd) ? { "RUSTUP_TOOLCHAIN" => @default } : {}
+          @default && !::Lain::Sandbox::Toolchains::Rust.toolchain_file?(cwd) ? { "RUSTUP_TOOLCHAIN" => @default } : {}
         end
 
         # @return [Array<String>]

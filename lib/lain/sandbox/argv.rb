@@ -13,8 +13,12 @@ module Lain
       LIFETIME = %w[--die-with-parent --clearenv].freeze
       # The real root, /etc/passwd included, under an empty tmpfs at each place a user's files live, the home
       # included. Every tmpfs precedes every part's bind, or it would hide what a part binds under it.
-      TMPFS_ROOTS = %w[/home /run /tmp /mnt /root].freeze
-      ROOT = %w[--ro-bind / / --dev /dev --proc /proc].freeze
+      TMP = "/tmp"
+      TMPFS_ROOTS = ["/home", "/run", TMP, "/mnt", "/root"].freeze
+      DEV = "/dev"
+      ROOT = ["--ro-bind", "/", "/", "--dev", DEV, "--proc", "/proc"].freeze
+      # What a command writes without leaving the sandbox: the null device `--dev` makes, and the scratch tmpfs.
+      WRITABLE = [File.join(DEV, "null"), TMP].freeze
 
       # @param parts [Array<Part>] folded in order
       # @param call [#checkout] the call the sandbox runs

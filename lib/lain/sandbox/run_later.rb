@@ -4,13 +4,17 @@ module Lain
   module Sandbox
     # The files that run or steer something later as the human: CI config, hooks, agent config, build inputs and
     # git's own hooks and config. One list answers both which of them exist under a root and whether a relative
-    # path is one; it reads the landing flags' and the profile's constants, so a name added there reaches here.
+    # path is one; it reads the landing flags' and the toolchains' constants, so a name added there reaches here.
     module RunLater
       # The resolved git directories of a checkout; the caller resolves them, this unit parses no git pointer.
       GitDirs = Data.define(:common, :gitdir)
 
       LandedFlags = Isolation::MergeCoordinator::LandedFlags
-      ALTERNATES = Regexp.union(Confine::Profile::Seal::ALTERNATES)
+      # Relative to the root: files a later shell, hook or toolchain run reads and acts on. The lain dir a later session
+      # reads is sealed too, at the path `ProjectDir` owns.
+      SEALED = [".envrc", ".pre-commit-config.yaml", *Toolchains::Rust::TOOLCHAIN_FILES, ".cargo/config.toml",
+                ".cargo/config", Toolchains::Mise::TOOL_VERSIONS, *Toolchains::Mise::CONFIGS].freeze
+      ALTERNATES = Regexp.union(GitConfig::ALTERNATES)
       GIT_STATE = %r{\A\.git(?:\z|/(?:hooks|config|config\.worktree|commondir|modules|worktrees)(?:/|\z)|
         /objects/info/#{ALTERNATES}\z)}x
       PATTERNS = [LandedFlags::CI_CONFIG, LandedFlags::HOOKS, LandedFlags::AGENT_CONFIG, GIT_STATE].freeze
@@ -27,7 +31,7 @@ module Lain
       # @param relative [String] a path relative to the root
       def self.match?(relative)
         shown = relative.scrub
-        PATTERNS.any? { _1.match?(shown) } || Confine::Profile::PROJECT_SEALED.include?(relative)
+        PATTERNS.any? { _1.match?(shown) } || SEALED.include?(relative)
       end
 
       def self.named_children(root)
@@ -37,7 +41,7 @@ module Lain
         end
       end
 
-      def self.sealed(root) = Confine::Profile::PROJECT_SEALED.map { File.join(root, _1) }
+      def self.sealed(root) = SEALED.map { File.join(root, _1) }
 
       def self.git_paths(root, git)
         return resolved(root, git) if git
@@ -46,7 +50,7 @@ module Lain
         File.directory?(dot_git) ? %w[hooks config].map { File.join(dot_git, _1) } : []
       end
 
-      def self.resolved(root, git) = Confine::Profile::Seal.git_names(root, git.common, git.gitdir)
+      def self.resolved(root, git) = GitConfig.git_names(root, git.common, git.gitdir)
 
       def self.exist?(path) = File.exist?(path) || File.symlink?(path)
 

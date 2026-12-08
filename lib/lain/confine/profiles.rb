@@ -32,9 +32,6 @@ module Lain
     # What this kernel lacks narrows the profile: no trace leaves a reader
     # confined and untraced, and every other call unwatched.
     class Profiles
-      # Git did not answer a config read in time, so what it would read is unknown and a call must not start on it.
-      class Unreadable < Error; end
-
       # A listed link lands on a program or directory the call runs on, so its
       # mask would leave an empty view or an exec that fails for no visible reason.
       class Overmasked < Error
@@ -126,32 +123,6 @@ module Lain
         name = argvs.one? ? BuildGrant.asked(argvs.first) : nil
         name ? Profile::GRANTS.fetch(name) : []
       end
-
-      # The config files git reads for `root` and every file they name in an include, active or not, as the sealed
-      # reader reads them: one git process, not kept.
-      #
-      # @param root [String] absolute
-      # @return [Configs] `named` are absolute paths that may not exist yet; `hooks` is `core.hooksPath` as git
-      #   resolves it, nil where none is set
-      def self.read(root) = Sealed.new(home: nil, tmpdir: Dir.tmpdir).configs(root)
-
-      # What one config file names in include and includeIf lines, whatever their condition says and without
-      # following any of them.
-      #
-      # @param file [String] absolute
-      # @return [Array<String>] absolute paths, `~` and relative ones resolved as git resolves them; none where git
-      #   cannot read the file
-      # @raise [Unreadable] when git does not answer in time
-      def self.named_by(file)
-        out = Sealed.ask("config", "--file", file, "--no-includes", "-z", "--get-regexp", Sealed::INCLUDE_KEYS)
-        out.split("\0").filter_map { named_value(_1, file) }
-      end
-
-      def self.named_value(entry, file)
-        _key, value = entry.split("\n", 2)
-        Sealed.included_path(value, File.dirname(file))
-      end
-      private_class_method :named_value
 
       # The unmask grant lifts only the masks the project's own listing put on files under it: a mask landing
       # outside the project, and one a scan put on a file an unmasked run wrote, stay.
@@ -266,7 +237,8 @@ module Lain
       # at or above the call's cwd outranks that name, as it does in the box's own launch.
       def toolchained(profile, request)
         name = @env["RUSTUP_TOOLCHAIN"]
-        name && !Profile.toolchain_file?(request.cwd || root_of(request)) ? profile.with(toolchain: -name) : profile
+        rust = ::Lain::Sandbox::Toolchains::Rust
+        name && !rust.toolchain_file?(request.cwd || root_of(request)) ? profile.with(toolchain: -name) : profile
       end
 
       def reader(request)
@@ -650,13 +622,12 @@ module Lain
       # The tool versions a project pins, read by lain's own TOML parser from the config files mise would read at
       # the root. A config that does not parse pins nothing.
       module MisePins
-        CONFIGS = Profile::PROJECT_SEALED.grep(/mise/).freeze
-        TOOL_VERSIONS = ".tool-versions"
-
         # @param project [String] absolute, landed
         # @return [Array<Array(String, String)>] each pinned tool and version
         def self.of(project)
-          [*CONFIGS.flat_map { toml(File.join(project, _1)) }, *tool_versions(File.join(project, TOOL_VERSIONS))]
+          mise = ::Lain::Sandbox::Toolchains::Mise
+          [*mise::CONFIGS.flat_map { toml(File.join(project, _1)) },
+           *tool_versions(File.join(project, mise::TOOL_VERSIONS))]
         end
 
         def self.toml(path)
@@ -756,28 +727,7 @@ module Lain
       # a `target/` the last call made. At most {KEPT} roots are kept.
       class Sealed
         KEPT = 64
-        DEADLINE = 5
-        CONFIG_ASKS = %w[config --list --show-origin -z].freeze
-        INCLUDE = /\Ainclude(?:if\..*)?\.path\z/i
-        INCLUDE_KEYS = '^include(if\\..*)?\\.path$'
         Kept = Data.define(:profile, :configs, :stamp)
-        # `globals` are where git looks for its global and system files; `origins` every file it read config
-        # from. `named` adds each path an include names, active or not, which only a seal or a stamp needs.
-        Configs = Data.define(:globals, :origins, :named, :includes, :hooks) do
-          def all = [*globals, *origins, *named].uniq
-
-          # @param file [String] an origin
-          # @param dir [String] absolute
-          # @return [Boolean] whether an include chain that reaches `file` starts in a config file under `dir`
-          def reached_from?(file, dir) = starts(file, []).any? { Landing.under?(_1, dir) }
-
-          # The files no other one includes, from which `file` is reached; a file met again around a cycle
-          # counts as one.
-          def starts(file, seen)
-            parents = includes.filter_map { |from, to| from if to == file && !seen.include?(from) }
-            parents.empty? ? [file] : parents.flat_map { starts(_1, [*seen, file]) }
-          end
-        end
         Read = Data.define(:configs, :watched, :stamp)
 
         # @param home [String]
@@ -794,9 +744,9 @@ module Lain
         # env that names the global ones does.
         #
         # @param root [String]
-        # @return [Configs]
+        # @return [::Lain::Sandbox::GitConfig::Configs]
         def configs(root)
-          key = [Profile.landing(root), standard_configs(git_env)]
+          key = [Profile.landing(root), ::Lain::Sandbox::GitConfig.globals]
           @lock.synchronize do
             kept = @configs[key]
             return kept.configs if kept && kept.stamp == kept.watched.map { identity(_1) }
@@ -822,30 +772,10 @@ module Lain
           end
         end
 
-        # @param value [String, nil] what an include line names, as git printed it
-        # @param dir [String] the including file's directory
-        # @return [String, nil] where it lands; nil for a line with no value and for one relative to a prefix git
-        #   resolves from its own install
-        def self.included_path(value, dir)
-          File.expand_path(value, dir) unless value.nil? || value.start_with?("%(prefix)/")
-        end
-
-        # @param words [Array<String>] git's argv
-        # @return [String] stdout; empty where git exits non-zero or cannot be run
-        # @raise [Unreadable] when git outlives {DEADLINE}, as a fifo named for a config would make it
-        def self.ask(*words)
-          out = Shell::Out.new("git", *words, environment: GitEnv::SPAWN, timeout: DEADLINE).run_command
-          Shell::Out.ok?(out) ? out.stdout : ""
-        rescue Shell::Out::Timeout
-          raise Unreadable, "git did not read its config within #{DEADLINE} seconds"
-        rescue SystemCallError
-          ""
-        end
-
         private
 
         def build(root, trace)
-          files = config_files(root).all
+          files = ::Lain::Sandbox::GitConfig.read(root).all
           # A kept rule dir could have become a link since, so {Profiles} adds them per call.
           profile = Profile.workspace(root:, home: @home, tmpdir: @tmpdir, trace:, configs: files,
                                       execs: ExecRules::NONE)
@@ -854,7 +784,7 @@ module Lain
         end
 
         def read(root, globals)
-          configs = config_files(root, globals)
+          configs = ::Lain::Sandbox::GitConfig.files(root, globals)
           watched = configs.all
           Read.new(configs:, watched:, stamp: watched.map { identity(_1) })
         end
@@ -878,61 +808,6 @@ module Lain
           [stat.dev, stat.ino, stat.mtime]
         rescue SystemCallError
           nil
-        end
-
-        # Every file git read config from, every file an include names, and
-        # git's own global and system files, since one that is missing or empty
-        # contributes no entry of its own.
-        def config_files(root, globals = standard_configs(git_env))
-          raw = read_configs(root)
-          entries = raw.filter_map { |origin, entry| origin_entry(root, origin.to_s, entry.to_s) }
-          Configs.new(globals:, origins: entries.map(&:first).uniq, named: entries.filter_map(&:last).uniq,
-                      includes: entries.select(&:last).uniq, hooks: hooks_path(root, raw))
-        end
-
-        # The last value wins, as git reads it; a relative one is the top of the checkout's, where git runs a hook.
-        def hooks_path(root, raw)
-          pairs = raw.map { |_, entry| entry.to_s.split("\n", 2) }
-          value = pairs.reverse.find { |key, _| key == "core.hookspath" }&.last
-          File.expand_path(value, root) if value && !value.empty?
-        end
-
-        def git_env = ENV.to_h.merge(GitEnv::SCRUB)
-
-        # A clone lain cut whose git dir was tampered with is one lain runs no git in, this read included.
-        def read_configs(root)
-          return [] unless Isolation::Clone::Guard.refusal(root).empty?
-
-          self.class.ask("-C", root, *CONFIG_ASKS).split("\0").each_slice(2).to_a
-        end
-
-        # Where git looks for its global and system config, read from the env git is run with.
-        def standard_configs(env)
-          system = GitEnv.set?(env["GIT_CONFIG_NOSYSTEM"]) ? [] : [env.fetch("GIT_CONFIG_SYSTEM", "/etc/gitconfig")]
-          [*global_configs(env), *system].map { File.expand_path(_1) }
-        end
-
-        # An empty GIT_CONFIG_GLOBAL is no file, not the cwd that expand_path would make of it.
-        def global_configs(env)
-          global = env["GIT_CONFIG_GLOBAL"]
-          global.nil? ? user_configs(env) : [global].reject(&:empty?)
-        end
-
-        def user_configs(env)
-          home = env["HOME"]
-          return [] if home.to_s.empty?
-
-          xdg = env["XDG_CONFIG_HOME"].to_s.empty? ? File.join(home, ".config") : env["XDG_CONFIG_HOME"]
-          [File.join(home, ".gitconfig"), File.join(xdg, "git", "config")]
-        end
-
-        # @return [Array(String, String), nil] the file an entry came from, and the path it includes, if any
-        def origin_entry(root, origin, entry)
-          return unless origin.start_with?("file:")
-
-          file = File.expand_path(origin.delete_prefix("file:"), root)
-          key, value = entry.split("\n", 2)
-          [file, (self.class.included_path(value, File.dirname(file)) if key.match?(INCLUDE))]
         end
       end
       private_constant :Sealed

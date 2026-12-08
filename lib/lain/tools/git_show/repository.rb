@@ -141,9 +141,9 @@ module Lain
           return nil if dot && File.symlink?(dot)
           return unshared(dot) if dot && File.directory?(dot)
 
-          admin = top && Confine::Profile::GitPointer.linked_admin(top)
+          admin = top && Isolation::GitPointer.linked_admin(top)
           admin && (worktree_admin?(admin) || superproject_module?(admin, top)) &&
-            Confine::Profile::GitPointer.common_of(admin)
+            Isolation::GitPointer.common_of(admin)
         end
 
         def worktree_admin?(admin) = File.exist?(File.join(admin, "commondir"))

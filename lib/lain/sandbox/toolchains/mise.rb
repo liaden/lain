@@ -8,7 +8,11 @@ module Lain
       class Mise
         # mise's own aliases.
         ALIASES = { "nodejs" => "node", "golang" => "go" }.freeze
-        FILES = [*Confine::Profiles::MisePins::CONFIGS, Confine::Profiles::MisePins::TOOL_VERSIONS].freeze
+        # The config files mise reads at the root, which pin what it runs there.
+        CONFIGS = %w[mise.toml .mise.toml mise.local.toml .mise.local.toml .mise/config.toml .config/mise.toml
+                     .config/mise/config.toml mise/config.toml].freeze
+        TOOL_VERSIONS = ".tool-versions"
+        FILES = [*CONFIGS, TOOL_VERSIONS].freeze
 
         # @param host [Host]
         # @param root [String]

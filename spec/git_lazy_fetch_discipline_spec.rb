@@ -156,13 +156,16 @@ RSpec.describe "git lazy fetch discipline" do
       Lain::Bench::HotPaths.new.send(:git_init, scratch("bench"))
       Lain::Bench::HotPaths::Corpus.mask_list(scratch("bench-mask"))
     },
-    "lain/confine/profile.rb" => -> { Lain::Confine::Profile.const_get(:Seal).git_dirs(repo) },
-    "lain/confine/profiles.rb" => lambda {
-      Lain::Confine::Profiles.const_get(:Sealed).new(home: @base, tmpdir: scratch("tmp")).configs(repo)
+    "lain/confine/profile.rb" => lambda {
+      Lain::Confine::Profile::Seal.hooks_vouched?(repo, File.join(repo, ".git"), scratch("hooks"))
     },
     "lain/isolation/checkout.rb" => -> { Lain::Isolation::Checkout.new(repo).run("rev-parse", "HEAD") },
     "lain/isolation/host_box.rb" => -> { Lain::Isolation::HostBox::GitDir.new(root: repo).send(:gitlinks) },
     "lain/isolation/worker_id.rb" => -> { Lain::Isolation::WorkerId.checked("worker-1") },
+    "lain/sandbox/git_config.rb" => lambda {
+      Lain::Sandbox::GitConfig.read(repo)
+      Lain::Sandbox::GitConfig.dirs(repo)
+    },
     "lain/sandbox/nested_repos/untracked.rb" => -> { Lain::Sandbox::NestedRepos::Untracked.new(root: repo).entries },
     "lain/sensitivity/secrets/identity.rb" => lambda {
       Lain::Sensitivity::Secrets::Identity.send(:git_config, "user.name")

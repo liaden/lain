@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "tmpdir"
 
 RSpec.describe Lain::Sandbox::Decision do
@@ -68,8 +69,39 @@ RSpec.describe Lain::Sandbox::Decision do
     expect(decide("touch #{home}/.cargo/registry/index")).to be_a(described_class::Inside)
   end
 
+  it "keeps a write to cargo's mutate lock inside, as the box mounts it" do
+    Dir.mktmpdir("lain-decision-home") do |made|
+      cargo = File.join(made, ".cargo")
+      FileUtils.mkdir_p(cargo)
+      FileUtils.touch(File.join(cargo, ".package-cache-mutate"))
+
+      expect(described_class.for(bash("touch #{cargo}/.package-cache-mutate"), call_in, home: made))
+        .to be_a(described_class::Inside)
+    end
+  end
+
+  it "spells a home reached through a link as given, since a bash path resolves without landing" do
+    Dir.mktmpdir("lain-decision-home") do |made|
+      FileUtils.mkdir_p(File.join(made, "real", ".cargo", "registry"))
+      File.symlink(File.join(made, "real"), linked = File.join(made, "linked"))
+      decide = ->(command) { described_class.for(bash(command), call_in, home: linked) }
+
+      expect(decide.call("touch #{linked}/.cargo/registry/index")).to be_a(described_class::Inside)
+      expect(decide.call("cp x #{linked}/.rustup/toolchains/stable/x").subject)
+        .to eq("install:#{linked}/.rustup/toolchains")
+    end
+  end
+
   it "keeps a write to a tmp file inside" do
     expect(decide("touch /tmp/scratch")).to be_a(described_class::Inside)
+  end
+
+  it "keeps a write to bundler's cache inside, though no part mounts it" do
+    expect(decide("touch #{home}/.bundle/cache/x")).to be_a(described_class::Inside)
+  end
+
+  it "keeps a write to the null device inside" do
+    expect(decide("cp build.log /dev/null")).to be_a(described_class::Inside)
   end
 
   it "leaves a write into a toolchain install path as an install" do

@@ -16,10 +16,18 @@ module Lain
       DEVICES = %w[/dev/dri /dev/kfd /dev/nvidia].freeze
       BARE_PREFIX = "/dev/nvidia"
 
-      # Relative to home, read from the profile that mounts them rather than listed a second time.
-      INSTALLS = [*Confine::Profile::HOME_EXEC, Confine::Profile::INSTALLS, ".cargo/bin"].freeze
-      CACHES = [*Confine::Profile::CARGO_WRITES.map { File.join(".cargo", _1) }, ".bundle/cache"].freeze
-      SYSTEM_WRITES = Confine::Profile::SYSTEM_WRITE
+      # No part mounts it, yet a write there has always been inside; dropping it would make each one ask for a
+      # grant, which is the user's call to make.
+      BUNDLE_CACHE = ".bundle/cache"
+
+      # Relative to a home: each dir where the part that mounts it puts it, read at a home of `/` once, so none is
+      # listed twice and no bash call lands a path. A bash path resolves without landing, so neither does the home.
+      ROOTED = Toolchains::Host.new({}, File::SEPARATOR)
+      private_constant :ROOTED
+      INSTALLS = [File.join(ROOTED.rustup, "toolchains"), ROOTED.installs, File.join(ROOTED.cargo, "bin")]
+                 .map { _1.delete_prefix(File::SEPARATOR) }.freeze
+      CACHES = [*Caches::CARGO.map { File.join(ROOTED.cargo, _1.at).delete_prefix(File::SEPARATOR) },
+                BUNDLE_CACHE].freeze
 
       BASH = "bash"
 
@@ -70,7 +78,7 @@ module Lain
       end
 
       def self.writes(resolved, root:, home:)
-        inside = [root, *SYSTEM_WRITES, *CACHES.map { File.join(home, _1) }]
+        inside = [root, *Argv::WRITABLE, *CACHES.map { File.join(home, _1) }]
         resolved.select(&:last).map(&:first).reject { |path| inside.any? { under?(path, _1) } }.uniq.map do |path|
           Leave.new(kind: :write, subject: "write:#{path}", scope: :session)
         end

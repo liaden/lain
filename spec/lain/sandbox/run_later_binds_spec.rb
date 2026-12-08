@@ -359,7 +359,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       allow(Lain::Shell::Out).to receive(:new).and_return(stuck)
 
       expect { described_class.new(root: checkout, paths: state_paths).arm(call) }
-        .to raise_error(Lain::Confine::Profiles::Unreadable, /nothing ran in #{Regexp.escape(checkout)}/)
+        .to raise_error(Lain::Sandbox::GitConfig::Unreadable, /nothing ran in #{Regexp.escape(checkout)}/)
     end
 
     it "refuses to start a call while git is told to read, as config, something that is not a regular file" do
@@ -370,7 +370,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       File.mkfifo(File.join(checkout, "x.cfg"))
 
       expect { part.arm(call) }
-        .to raise_error(Lain::Confine::Profiles::Unreadable, /x\.cfg is not a regular file.*nothing ran/)
+        .to raise_error(Lain::Sandbox::GitConfig::Unreadable, /x\.cfg is not a regular file.*nothing ran/)
     end
 
     it "puts back a link of the human's that the call repointed, and tells the model and the human" do
@@ -1236,15 +1236,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
       host_git("status")
       expect([File.exist?(marker), File.exist?(File.join(checkout, "tools", "later"))]).to eq([false, false])
-    end
-
-    it "keeps no include a line names relative to git's own prefix, in a file or in the repository's config" do
-      FileUtils.mkdir_p(File.join(checkout, "tools"))
-      File.write(File.join(checkout, "tools", "a.cfg"), "[include]\n\tpath = %(prefix)/x\n")
-      host_git("config", "--add", "include.path", "%(prefix)/etc/x")
-
-      expect([Lain::Confine::Profiles.named_by(File.join(checkout, "tools", "a.cfg")),
-              Lain::Confine::Profiles.read(checkout).named.grep(/prefix/)]).to eq([[], []])
     end
 
     it "binds a chain of includes three files deep behind a condition the call turns on" do

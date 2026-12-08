@@ -9,6 +9,15 @@ module Lain
       # The 1 rustup toolchain that is active at the root, by rustup's own precedence: the env, then, from the root
       # up, its override or the toolchain file of each dir, then the default.
       class Rust
+        # The files rustup reads for a project's toolchain, which outrank the default.
+        TOOLCHAIN_FILES = %w[rust-toolchain.toml rust-toolchain].freeze
+
+        # @param cwd [String] absolute
+        # @return [Boolean] whether it or a directory above it holds one, which outranks rustup's default
+        def self.toolchain_file?(cwd)
+          Pathname(cwd).ascend.any? { |dir| TOOLCHAIN_FILES.any? { (dir + _1).file? } }
+        end
+
         # @param host [Host]
         # @param root [String]
         # @param guard [Guard]
@@ -51,8 +60,8 @@ module Lain
         def overridden(dir) = @settings.fetch("overrides", {})[dir]&.then { installed(_1) }
 
         def filed(dir)
-          path = Confine::Profile::TOOLCHAIN_FILES.reverse.map { File.join(dir, _1) }
-                                                  .find { !File.directory?(_1) && PinFile.new(_1, within: dir).there? }
+          path = TOOLCHAIN_FILES.reverse.map { File.join(dir, _1) }
+                                .find { !File.directory?(_1) && PinFile.new(_1, within: dir).there? }
           path && channel(path, PinFile.new(path, within: dir))&.then { installed(_1) || refuse(path, _1) }
         end
 

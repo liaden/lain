@@ -97,4 +97,14 @@ RSpec.describe Lain::Sandbox::RunLater do
       expect(described_class.match?("lib/foo.rb")).to be(false)
     end
   end
+
+  describe "SEALED" do
+    it "seals what rustup, cargo and mise read from the root on the next unconfined run, as .envrc is sealed" do
+      expect(described_class::SEALED).to eq(
+        %w[.envrc .pre-commit-config.yaml rust-toolchain.toml rust-toolchain .cargo/config.toml .cargo/config
+           .tool-versions mise.toml .mise.toml mise.local.toml .mise.local.toml .mise/config.toml
+           .config/mise.toml .config/mise/config.toml mise/config.toml]
+      )
+    end
+  end
 end

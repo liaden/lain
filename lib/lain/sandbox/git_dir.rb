@@ -27,7 +27,7 @@ module Lain
       DOT_GIT = ".git"
       WORKTREE_CONFIG = "config.worktree"
       HOOKS = "hooks"
-      ALTERNATES = Confine::Profile::Seal::ALTERNATES.map { File.join("objects", "info", _1) }.freeze
+      ALTERNATES = GitConfig::ALTERNATES.map { File.join("objects", "info", _1) }.freeze
       HELD = ["config", "info", WORKTREE_CONFIG, "modules", *ALTERNATES].freeze
       LINKED = "%<path>s is a link, so it cannot be held read-only; its git dir is held read-only whole"
       UNMADE = "%<path>s could not be made (%<error>s), so its git dir is held read-only whole"
@@ -163,10 +163,10 @@ module Lain
       # more before it, which cannot keep the answer: it asks outside any call too, and for calls that never arm.
       # Whatever lies outside the common dir is not this part's to hold.
       def layout
-        read = Confine::Profiles.read(@root)
+        read = GitConfig.read(@root)
         Layout.new(hooks: within(read.hooks || File.join(@common, HOOKS)),
                    includes: Includes.new(root: @common).reach(read.named))
-      rescue Confine::Profiles::Unreadable
+      rescue GitConfig::Unreadable
         Layout.new(hooks: File.join(@common, HOOKS), includes: [])
       end
 

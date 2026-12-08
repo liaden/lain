@@ -157,7 +157,7 @@ module Lain
 
           def beneath?(directory)
             run_later.match?(directory) || directory.start_with?(IN_GIT) ||
-              Confine::Profile::PROJECT_SEALED.any? { _1.start_with?(directory) }
+              run_later::SEALED.any? { _1.start_with?(directory) }
           end
 
           def run_later = ::Lain::Sandbox::RunLater
@@ -263,10 +263,10 @@ module Lain
         end
 
         def pointed(dir, unread)
-          admin = Confine::Profile::GitPointer.linked_admin(dir)
+          admin = Isolation::GitPointer.linked_admin(dir)
           return [UnreadPointer.new(under: unread)] unless admin
 
-          common = Confine::Profile::GitPointer.common_of(admin)
+          common = Isolation::GitPointer.common_of(admin)
           [*kept_in(common), *(spelled(File.dirname(common)) if File.basename(common) == DOT_GIT)]
         end
 

@@ -668,6 +668,12 @@ RSpec.describe Lain::Sandbox::Toolchains do
       expect(toolchain).to eq(stable)
     end
 
+    it "is filed where the root or a dir above it holds a toolchain file, which outranks the default" do
+      File.write(File.join(@home, "dev", "rust-toolchain"), "stable\n")
+
+      expect([checkout, @home].map { described_class::Rust.toolchain_file?(_1) }).to eq([true, false])
+    end
+
     it "is the one a rust-toolchain.toml at or above the root pins, over the default" do
       install("1.95.0-x86_64-unknown-linux-gnu")
       File.write(File.join(@home, "dev", "rust-toolchain.toml"), %([toolchain]\nchannel = "1.95.0"\n))

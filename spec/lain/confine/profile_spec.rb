@@ -360,15 +360,7 @@ RSpec.describe Lain::Confine::Profile do
           File.join(git, "config.worktree") => true, File.join(git, "commondir") => true,
           File.join(git, "modules") => true, File.join(git, "worktrees") => true,
           File.join(git, "objects/info/alternates") => true, File.join(git, "objects/info/http-alternates") => true,
-          File.join(root, ".lain") => true, **in_root(*described_class::PROJECT_SEALED).to_h { [_1, true] }
-        )
-      end
-
-      it "seals what rustup, cargo and mise read from the root on the next unconfined run, as .envrc is sealed" do
-        expect(described_class::PROJECT_SEALED).to eq(
-          %w[.envrc .pre-commit-config.yaml rust-toolchain.toml rust-toolchain .cargo/config.toml .cargo/config
-             .tool-versions mise.toml .mise.toml mise.local.toml .mise.local.toml .mise/config.toml
-             .config/mise.toml .config/mise/config.toml mise/config.toml]
+          File.join(root, ".lain") => true, **in_root(*Lain::Sandbox::RunLater::SEALED).to_h { [_1, true] }
         )
       end
 
@@ -395,7 +387,7 @@ RSpec.describe Lain::Confine::Profile do
         File.write(File.join(root, ".git", "HEAD"), "not a ref\n")
         expect(sealed_of(workspace)).to eq(
           File.join(root, ".git") => false, File.join(root, ".lain") => true,
-          **in_root(*described_class::PROJECT_SEALED).to_h { [_1, true] }
+          **in_root(*Lain::Sandbox::RunLater::SEALED).to_h { [_1, true] }
         )
       end
 
@@ -740,24 +732,6 @@ RSpec.describe Lain::Confine::Profile do
         .to eq([])
     end
 
-    it "takes the admin dir a CRLF .git file names, as git does" do
-      FileUtils.mkdir_p([root, admin = File.join(@dir, "main", ".git", "worktrees", "w")])
-      File.write(File.join(admin, "commondir"), "../..\n")
-      File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
-      File.binwrite(File.join(root, ".git"), "gitdir: #{admin}\r\n")
-
-      expect(described_class::GitPointer.linked_admin(root)).to eq(File.realpath(admin))
-    end
-
-    it "refuses a CRLF .git file whose git dir does not name the checkout back" do
-      FileUtils.mkdir_p([root, admin = File.join(@dir, "main", ".git", "worktrees", "w")])
-      File.write(File.join(admin, "commondir"), "../..\n")
-      File.write(File.join(admin, "gitdir"), "#{File.join(@dir, "else", ".git")}\n")
-      File.binwrite(File.join(root, ".git"), "gitdir: #{admin}\r\n")
-
-      expect(described_class::GitPointer.linked_admin(root)).to be_nil
-    end
-
     it "takes no admin dir that names the checkout back but is laid out as no worktree's" do
       FileUtils.mkdir_p([root, admin = File.join(@dir, "elsewhere", "adm")])
       File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
@@ -842,7 +816,7 @@ RSpec.describe Lain::Confine::Profile do
 
     it "seals only the project's persistence files outside a git checkout", :seam do
       FileUtils.mkdir_p(root)
-      expect(sealed_of(workspace).keys).to eq([".lain", *described_class::PROJECT_SEALED].map { File.join(root, _1) })
+      expect(sealed_of(workspace).keys).to eq([".lain", *Lain::Sandbox::RunLater::SEALED].map { File.join(root, _1) })
     end
 
     it "refuses a relative TMPDIR", :seam do
@@ -1323,16 +1297,6 @@ RSpec.describe Lain::Confine::Profile do
     it "is traced and not confined" do
       expect([described_class::TRACED.name, described_class::TRACED.trace, described_class::TRACED.confined?])
         .to eq([:traced, true, false])
-    end
-  end
-
-  describe "Seal.git_names" do
-    it "names the git paths that steer a later run, for a resolved common dir and git dir" do
-      names = described_class::Seal.git_names("/r", "/c", "/c/worktrees/w")
-
-      expect(names).to include("/c/hooks", "/c/config", "/c/modules", "/c/worktrees/w/config.worktree",
-                               "/c/objects/info/alternates")
-      expect(names).not_to include(nil)
     end
   end
 

@@ -29,7 +29,7 @@ module Lain
       # A directory or a fifo is no config git can read, and a directory bound whole would pin the root's source.
       def file_or_absent?(path) = File.file?(path) || !File.exist?(path)
 
-      def named_by(file) = File.file?(file) ? Confine::Profiles.named_by(file) : []
+      def named_by(file) = File.file?(file) ? GitConfig.named_by(file) : []
     end
   end
 end

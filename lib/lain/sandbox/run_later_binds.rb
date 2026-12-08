@@ -188,8 +188,8 @@ module Lain
 
       def scanned_or_unreadable
         scanned
-      rescue Confine::Profiles::Unreadable => e
-        raise Confine::Profiles::Unreadable,
+      rescue GitConfig::Unreadable => e
+        raise GitConfig::Unreadable,
               "#{e.message}; nothing ran in #{@root}, which names the config files #{@known.join(", ")} to include"
       end
 
@@ -198,8 +198,8 @@ module Lain
         odd = @known.find { File.exist?(_1) && !File.file?(_1) }
         return unless odd
 
-        raise Confine::Profiles::Unreadable, "#{odd} is not a regular file, but git is told to read it as config, so " \
-                                             "nothing ran in #{@root}"
+        raise GitConfig::Unreadable, "#{odd} is not a regular file, but git is told to read it as config, so " \
+                                     "nothing ran in #{@root}"
       end
 
       def scanned(layout = layout_of_git, watching = nil)
@@ -269,9 +269,9 @@ module Lain
       def shown?(path) = [@root, File.realpath(@root)].any? { Landing.under?(path, _1) }
 
       # One git process reads the config, which names the hooks dir and every include; a plain `.git` directory needs no
-      # second to say where it is. A linked worktree or a redirect is asked of {Confine::Profile::Seal}.
+      # second to say where it is. A linked worktree or a redirect is asked of {GitConfig.dirs}.
       def layout_of_git
-        config = Confine::Profiles.read(@root)
+        config = GitConfig.read(@root)
         common, gitdir, hooks = git_dirs(config)
         return unless common
 
@@ -280,7 +280,7 @@ module Lain
       end
 
       def git_dirs(config)
-        Isolation::Clone::Guard.git_dirs(@root) || plain_dirs(config) || Confine::Profile::Seal.git_dirs(@root)
+        Isolation::Clone::Guard.git_dirs(@root) || plain_dirs(config) || GitConfig.dirs(@root)
       end
 
       def plain_dirs(config)

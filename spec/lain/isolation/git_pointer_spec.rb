@@ -75,4 +75,26 @@ RSpec.describe Lain::Isolation::GitPointer do
       expect(described_class.target(marker("gitdir:P\n"))).to be_nil
     end
   end
+
+  describe ".linked_admin" do
+    def root = File.join(@dir, "r")
+
+    it "takes the admin dir a CRLF .git file names, as git does" do
+      FileUtils.mkdir_p([root, admin = File.join(@dir, "main", ".git", "worktrees", "w")])
+      File.write(File.join(admin, "commondir"), "../..\n")
+      File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
+      File.binwrite(File.join(root, ".git"), "gitdir: #{admin}\r\n")
+
+      expect(described_class.linked_admin(root)).to eq(File.realpath(admin))
+    end
+
+    it "refuses a CRLF .git file whose git dir does not name the checkout back" do
+      FileUtils.mkdir_p([root, admin = File.join(@dir, "main", ".git", "worktrees", "w")])
+      File.write(File.join(admin, "commondir"), "../..\n")
+      File.write(File.join(admin, "gitdir"), "#{File.join(@dir, "else", ".git")}\n")
+      File.binwrite(File.join(root, ".git"), "gitdir: #{admin}\r\n")
+
+      expect(described_class.linked_admin(root)).to be_nil
+    end
+  end
 end

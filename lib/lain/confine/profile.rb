@@ -77,22 +77,6 @@ module Lain
       # A test suite that asks whether Landlock is active reads this, and skips itself in silence when it cannot.
       LSM_LIST = "/sys/kernel/security/lsm"
 
-      # The files rustup reads for a project's toolchain, which outrank the default.
-      TOOLCHAIN_FILES = %w[rust-toolchain.toml rust-toolchain].freeze
-
-      # @param cwd [String] absolute
-      # @return [Boolean] whether it or a directory above it holds one, which outranks rustup's default
-      def self.toolchain_file?(cwd)
-        Pathname(cwd).ascend.any? { |dir| TOOLCHAIN_FILES.any? { (dir + _1).file? } }
-      end
-
-      # Relative to the root: files a later shell, hook or toolchain run reads
-      # and acts on. The lain dir a later session reads is sealed too, at the
-      # path `ProjectDir` owns.
-      PROJECT_SEALED = %w[.envrc .pre-commit-config.yaml rust-toolchain.toml rust-toolchain .cargo/config.toml
-                          .cargo/config .tool-versions mise.toml .mise.toml mise.local.toml .mise.local.toml
-                          .mise/config.toml .config/mise.toml .config/mise/config.toml mise/config.toml].freeze
-
       # The TCP ports each build tool fetches on. Landlock bounds a port, never
       # a host, so a granted port is open to whatever code the build runs, and
       # `Profiles` grants one only while nothing the build could load is fresh.
@@ -415,14 +399,14 @@ module Lain
       # cannot be renamed away, and a seal reached through a link inside the
       # writes is refused. An absent one is not enforced: it is listed for a
       # check after the call. Where git cannot answer, `.git` is sealed whole,
-      # and with no `.git` the list is the lain dir and {PROJECT_SEALED}. A background
+      # and with no `.git` the list is the lain dir and {::Lain::Sandbox::RunLater::SEALED}. A background
       # child ends with the call, in bwrap's pid namespace. What
       # fails: in a linked worktree, ref deletion, gc, pack-refs and worktree
       # add; in an ordinary checkout, any .git/config write (branch -D leaves
       # its section, branch -m exits 128 with the ref renamed), git inside a
       # submodule, and worktree add, prune and remove.
       #
-      # {PROJECT_SEALED} is a fixed list at the root, so it cannot seal what
+      # {::Lain::Sandbox::RunLater::SEALED} is a fixed list at the root, so it cannot seal what
       # rustup, cargo and mise also read from every dir between the cwd and
       # the root (`crates/x/.cargo/config.toml`, `sub/.tool-versions`), nor
       # mise's globs, `.config/mise/conf.d/*.toml` and `mise.<env>.toml`. Its
@@ -459,7 +443,7 @@ module Lain
         refuse_tampered(landing(root), :workspace)
         reader = reader(root:, home:, masks:, exec_files:, trace:, tmpdir:)
         project = reader.read_dirs.first
-        git = Seal.git_dirs(project, tmpdir:)
+        git = ::Lain::Sandbox::GitConfig.dirs(project, tmpdir:)
         writes = [project, tmpdir, *commit_writes(project, git)]
         homes = PrivateHome.of(home)
         hooks = hooks_outside(project, git)
@@ -504,7 +488,7 @@ module Lain
       # @raise [Unsealable] when a seal is reached through a link inside the writes
       def self.seals(root:, tmpdir:)
         project = landing(root)
-        sealing(project, Seal.git_dirs(project, tmpdir:), tmpdir, [])
+        sealing(project, ::Lain::Sandbox::GitConfig.dirs(project, tmpdir:), tmpdir, [])
       end
 
       # A config file the call could rewrite is sealed; one in the TMPDIR is not, since a call writes only its
@@ -698,7 +682,7 @@ module Lain
       # when the call may read and exec it; it is sealed, so what runs there is what the human put there.
       #
       # @param project [String]
-      # @param git [Array<String>] {Seal.git_dirs} of `project`
+      # @param git [Array<String>] {::Lain::Sandbox::GitConfig.dirs} of `project`
       # @return [Array<String>] the hooks dir where it lands, or none
       def self.hooks_outside(project, git)
         hooks = git[2]
@@ -719,78 +703,10 @@ module Lain
       # @param tmpdir [String] where the call writes its own dir
       # @return [Array<String>] the git dir outside the project, or none
       def self.linked_git_dir(root, tmpdir)
-        admin = GitPointer.linked_admin(root, tmpdir:)
-        admin ? [GitPointer.common_of(admin)] : []
+        admin = Isolation::GitPointer.linked_admin(root, tmpdir:)
+        admin ? [Isolation::GitPointer.common_of(admin)] : []
       end
       private_class_method :linked_git_dir
-
-      # The git dir a `.git` file names, taken only where nothing the call can write vouches for it.
-      module GitPointer
-        # A call can write the project's `.git` file, so its word is taken only when the git dir it names, which the
-        # call cannot write, names this checkout back.
-        #
-        # @param root [String]
-        # @param tmpdir [String] the caller's TMPDIR, where a call writes its own dir
-        # @return [String, nil] where the git dir lands, nil when `.git` is no pointer or the git dir disowns it
-        def self.linked_admin(root, tmpdir: Dir.tmpdir)
-          pointer = ::Lain::Isolation::GitPointer.target(File.join(root, ".git"))
-          admin = pointer && File.realpath(pointer)
-          admin if admin && !swappable?(admin, root, tmpdir) && owned_by?(admin, root) && common_of(admin)
-        rescue SystemCallError
-          nil
-        end
-
-        # A call can write the project and its own dir under the TMPDIR, so a git dir there passes the checks and is
-        # then swapped for a link before the next call binds it. A project kept under the TMPDIR keeps its git dirs.
-        def self.swappable?(admin, root, tmpdir)
-          project = File.realpath(root)
-          tmp = Profile.landing(tmpdir)
-          Landing.under?(admin, project) || (Landing.under?(admin, tmp) && !Landing.under?(project, tmp))
-        end
-        private_class_method :swappable?
-
-        # A worktree's admin dir, which names its common dir, names its `.git` file; a submodule's config names its
-        # checkout. A linked worktree can write its own admin `config`, so that arm counts only for a submodule's
-        # git dir.
-        def self.owned_by?(admin, root)
-          back = read_or_empty(File.join(admin, "gitdir")).strip
-          checkout = read_or_empty(File.join(admin, "config"))[/^\s*worktree\s*=\s*(.+)$/, 1]
-          (!back.empty? && File.exist?(File.join(admin, "commondir")) &&
-            File.realpath(back, admin) == File.realpath(File.join(root, ".git"))) ||
-            (submodule_admin?(admin) && !checkout.nil? && File.realpath(checkout.strip, admin) == File.realpath(root))
-        rescue SystemCallError
-          false
-        end
-        private_class_method :owned_by?
-
-        def self.submodule_admin?(admin)
-          admin.include?("/.git/modules/") && !File.exist?(File.join(admin, "commondir"))
-        end
-        private_class_method :submodule_admin?
-
-        def self.read_or_empty(path)
-          File.read(path)
-        rescue SystemCallError
-          ""
-        end
-        private_class_method :read_or_empty
-
-        # git lays a worktree's admin dir out at `<common>/worktrees/<name>`, under a common dir that names no other,
-        # so a `commondir` naming anywhere else is a plant.
-        #
-        # @param admin [String] a git dir, landed
-        # @return [String, nil] its common dir, nil when its `commondir` does not hold up
-        def self.common_of(admin)
-          named = read_or_empty(File.join(admin, "commondir")).strip
-          return admin if named.empty?
-
-          common = File.realpath(named, admin)
-          laid_out = File.basename(File.dirname(admin)) == "worktrees" && File.dirname(admin, 2) == common
-          common if laid_out && !File.exist?(File.join(common, "commondir"))
-        rescue SystemCallError
-          nil
-        end
-      end
 
       BuildTool = Data.define(:writes, :seals, :shown, :ignored_configs, :mise_data)
 
@@ -955,10 +871,6 @@ module Lain
       # cannot be mounted, so it is sealed where it lands, absent there.
       # `hops` names each link on the way, so a repointed one is noticed.
       class Seal
-        # Where git reads further object stores from: a call that repoints one makes an unsandboxed fetch out
-        # of the checkout read objects from wherever it names.
-        ALTERNATES = %w[alternates http-alternates].freeze
-
         # @param path [String] where the seal lands
         # @param absent [Boolean]
         # @param hops [Array<String>] each link met on the way to `path`, at its real place
@@ -966,18 +878,16 @@ module Lain
           super(path:, absent:, hops: hops.map(&:-@).freeze)
         end
 
-        # The hooks dir is asked first, before the absolute format, which would resolve a link on its way.
-        GIT_ASKS = %w[rev-parse --git-path hooks --path-format=absolute --git-common-dir --absolute-git-dir].freeze
         HOOKS_SCOPES = %w[system global].freeze
 
         # @param root [String] absolute
-        # @param git [Array<String>] {.git_dirs} of `root`
+        # @param git [Array<String>] {::Lain::Sandbox::GitConfig.dirs} of `root`
         # @param writable [Array<String>] what the call may write, where a link on a seal's way is refused
         # @param also [Array<String>] further absolute paths to seal, such as a config file git includes
         # @return [Array<Seal>] the hooks, the git configs, what redirects git, the lain dir and
-        #   {Profile::PROJECT_SEALED}
+        #   {::Lain::Sandbox::RunLater::SEALED}
         # @raise [Unsealable]
-        def self.of(root, git = git_dirs(root), writable: [root], also: [])
+        def self.of(root, git = ::Lain::Sandbox::GitConfig.dirs(root), writable: [root], also: [])
           writes = writable.map { Profile.landing(_1) }
           landed = named(root, git, also).map { [_1, landings(_1)] }
           landed.each { |name, seals| seals.each { refuse_link(name, _1, writes, root) } }
@@ -987,35 +897,9 @@ module Lain
         end
 
         def self.named(root, git, also)
-          [*in_git(root, *git), ProjectDir.new(root:).dir, *Profile::PROJECT_SEALED.map { File.join(root, _1) }, *also]
+          [*::Lain::Sandbox::GitConfig.git_names(root, *git), ProjectDir.new(root:).dir,
+           *::Lain::Sandbox::RunLater::SEALED.map { File.join(root, _1) }, *also]
         end
-
-        # The git paths a later run reads and a call could plant under, for an already resolved pair.
-        # @param root [String] absolute
-        # @param common [String] the common git dir
-        # @param gitdir [String] this checkout's git dir; the same as `common` in a main checkout
-        # @return [Array<String>] absolute paths, whether or not they exist
-        def self.git_names(root, common, gitdir) = in_git(root, common, gitdir).compact
-
-        def self.in_git(root, common = nil, gitdir = nil, hooks = nil)
-          dot_git = File.join(root, ".git")
-          return File.exist?(dot_git) || File.symlink?(dot_git) ? [dot_git] : [] unless common
-
-          [File.join(common, "hooks"), File.join(common, "config"), File.join(gitdir, "config.worktree"), hooks,
-           File.join(gitdir, "commondir"), *pointer(dot_git), File.join(common, "modules"),
-           *worktrees(common, gitdir), *ALTERNATES.map { File.join(common, "objects", "info", _1) }]
-        end
-
-        # The main checkout seals every worktree's admin dir whole, as one mount however many there are; a
-        # linked one writes its own, so there only the pointers back are sealed.
-        def self.worktrees(common, gitdir)
-          return [File.join(common, "worktrees")] if gitdir == common
-
-          Dir.glob(%w[commondir gitdir].map { File.join(common, "worktrees", "*", _1) })
-        end
-
-        # A `.git` file redirects git, and a `.git` link is refused on the way to the seals under it.
-        def self.pointer(dot_git) = File.file?(dot_git) || File.symlink?(dot_git) ? [dot_git] : []
 
         # The call could repoint a link inside the writes after the seal is mounted, so one anywhere on the way
         # is refused rather than sealed past.
@@ -1059,46 +943,7 @@ module Lain
         # A `..` after a missing component climbs from wherever the call makes it lead, so it is sealed itself.
         def self.missing(place, rest) = rest.include?("..") ? place : File.join(place, *rest)
 
-        private_class_method :named, :in_git, :worktrees, :pointer, :refuse_link, :device?, :landings, :at, :from,
-                             :missing
-
-        # git answers core.hooksPath and a worktree's pointer itself, includes
-        # and all, so this asks it once rather than parsing its config.
-        #
-        # @param root [String]
-        # @param tmpdir [String] where the call writes its own dir
-        # @return [Array<String>] common dir, git dir and hooks dir, the hooks dir as git spells it under `root`;
-        #   none where git cannot answer
-        def self.git_dirs(root, tmpdir: Dir.tmpdir)
-          laid_out = Isolation::Clone::Guard.git_dirs(root)
-          return laid_out if laid_out
-          return [] if forged_layout?(root, tmpdir)
-
-          out, status = Open3.capture2(GitEnv::SPAWN, "git", "-C", root, *GIT_ASKS,
-                                       err: File::NULL)
-          hooks, *dirs = out.lines(chomp: true)
-          status.success? && dirs.size == 2 && one_repository?(*dirs) ? [*dirs, spelled_under(root, hooks)] : []
-        rescue SystemCallError
-          []
-        end
-
-        # Not expanded: a `..` after a link climbs from where the link lands, which only {.at} can see.
-        def self.spelled_under(root, path) = path.start_with?(File::SEPARATOR) ? path : File.join(root, path)
-        private_class_method :spelled_under
-
-        # A call can write a `.git` file in a plain project, so git is asked only through a pointer its git dir owns.
-        def self.forged_layout?(root, tmpdir)
-          dot_git = File.join(root, ".git")
-          File.file?(dot_git) && !GitPointer.linked_admin(root, tmpdir:)
-        end
-        private_class_method :forged_layout?
-
-        # git follows a `commondir` in any git dir, a parent's included, so its answer stands only where that file
-        # is absent or the git dir is laid out as that common dir's worktree.
-        def self.one_repository?(common, gitdir)
-          GitPointer.common_of(Profile.landing(gitdir)) == Profile.landing(common)
-        end
-        private_class_method :one_repository?
+        private_class_method :named, :refuse_link, :device?, :landings, :at, :from, :missing
 
         # A repository's own config may be one the call wrote, so a hooks dir outside the project earns read and
         # exec only as git's default, as lain's record of a clone, or from a config file outside the call's reach.
