@@ -167,7 +167,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     def subjects = records.map(&:subject)
 
-    def trailed(*names) = described_class::EMPTY.with(trail: names.map { File.join(checkout, _1) })
+    def trailed(*names) = Lain::Sandbox::RunLaterBinds::Scan::EMPTY.with(trail: names.map { File.join(checkout, _1) })
 
     it "removes a commondir the call made, names it, and leaves the host's git reading this repository" do
       capture = run("mkdir evil && cp -r .git/objects .git/refs .git/HEAD evil/ && " \
@@ -442,7 +442,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
       it "tells both sides where it left one it could not remove" do
         layout = described_class::Layout.new(git: nil, hooks: nil, includes: [File.join(checkout, "lk", "later")])
-        before = described_class::EMPTY.with(layout:)
+        before = Lain::Sandbox::RunLaterBinds::Scan::EMPTY.with(layout:)
 
         expect(part.send(:note, false, "lk/later", before)).to include("lk/later is named by", "lain did not remove it")
       end
@@ -509,7 +509,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       it "says a hooks directory runs the file it names, and a config only reads it" do
         hook = File.join(checkout, ".git", "hooks", "pre-push")
         layout = described_class::Layout.new(git: nil, hooks: File.join(checkout, ".git", "hooks"), includes: [])
-        before = described_class::EMPTY.with(layout:, hooked: [hook], removable: [hook])
+        before = Lain::Sandbox::RunLaterBinds::Scan::EMPTY.with(layout:, hooked: [hook], removable: [hook])
 
         expect(part.send(:note, false, ".git/hooks/pre-push", before))
           .to include("named by the hooks directory .git/hooks, so git runs it")
@@ -690,24 +690,25 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       end
 
       it "never removes one that existed before the call" do
-        before = described_class::EMPTY.with(names: [later])
+        before = Lain::Sandbox::RunLaterBinds::Scan::EMPTY.with(names: [later])
 
         expect([part.send(:removed?, "tools/later", before), File.exist?(later)]).to eq([false, true])
       end
 
       it "never removes a bound one" do
-        before = described_class::EMPTY.with(bindable: [File.realpath(later)])
+        before = Lain::Sandbox::RunLaterBinds::Scan::EMPTY.with(bindable: [File.realpath(later)])
 
         expect([part.send(:removed?, "tools/later", before), File.exist?(later)]).to eq([false, true])
       end
 
       it "never removes one when it is told it is not alone" do
-        expect([part.send(:removed?, "tools/later", described_class::EMPTY.with(alone: false)),
+        expect([part.send(:removed?, "tools/later", Lain::Sandbox::RunLaterBinds::Scan::EMPTY.with(alone: false)),
                 File.exist?(later)]).to eq([false, true])
       end
 
       it "removes one that is neither" do
-        expect([part.send(:removed?, "tools/later", described_class::EMPTY), File.exist?(later)]).to eq([true, false])
+        expect([part.send(:removed?, "tools/later", Lain::Sandbox::RunLaterBinds::Scan::EMPTY),
+                File.exist?(later)]).to eq([true, false])
       end
     end
 

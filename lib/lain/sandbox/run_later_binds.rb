@@ -32,8 +32,6 @@ module Lain
       DOT_GIT = ".git"
 
       Layout = Data.define(:git, :hooks, :includes)
-      EMPTY = Scan.new(names: [], bindable: [], signs: {}, layout: nil, parents: [], watched: [], removable: [],
-                       hooked: [], dirs: {}, trail: [], alone: true, root_id: nil)
 
       # @param root [String] the checkout, absolute
       # @param overlaid [#call] whether a lease's overlay is on, asked at each call since it starts after the parts
@@ -113,7 +111,7 @@ module Lain
       # `commondir` redirects elsewhere, which is the one this must still look for. Every name is signed, a bound one
       # too, so a swap that got around a bind still shows.
       def finish(call, journal, capture, alone)
-        before = (@seen_lock.synchronize { @seen.delete(call.call_id) } || EMPTY).with(alone:)
+        before = (@seen_lock.synchronize { @seen.delete(call.call_id) } || Scan::EMPTY).with(alone:)
         return moved(call, journal, before) if before.moved?(@root)
 
         before = before.with(alone: before.alone && readable_census?)
@@ -203,7 +201,7 @@ module Lain
       end
 
       def scanned(layout = layout_of_git, watching = nil)
-        return EMPTY unless File.directory?(@root)
+        return Scan::EMPTY unless File.directory?(@root)
 
         listed = [*RunLater.under(@root, git: layout&.git), *layout&.hooks, *layout&.includes]
         watched, removable, hooked = watching ? [watching, [], []] : watches(listed, layout)
@@ -393,7 +391,7 @@ module Lain
       # it is walked. Anything else goes only when no other call is running, since a command of one could swap what
       # this walks while it does; with one running it is left. A file goes only if the directory above it still
       # leads where it did, it was not there before, and it is not one of the bound names.
-      def removed?(subject, before = EMPTY)
+      def removed?(subject, before = Scan::EMPTY)
         path = File.join(@root, subject)
         return false unless before.alone && untouched?(path, before)
 

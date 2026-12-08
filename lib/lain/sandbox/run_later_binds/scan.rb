@@ -22,6 +22,8 @@ module Lain
           true
         end
       end
+      Scan::EMPTY = Scan.new(names: [], bindable: [], signs: {}, layout: nil, parents: [], watched: [], removable: [],
+                             hooked: [], dirs: {}, trail: [], alone: true, root_id: nil)
     end
   end
 end

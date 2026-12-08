@@ -9,7 +9,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds::Scan do
     end
   end
 
-  let(:scan) { Lain::Sandbox::RunLaterBinds::EMPTY.with(root_id: File.stat(@root).then { [_1.dev, _1.ino] }) }
+  let(:scan) { Lain::Sandbox::RunLaterBinds::Scan::EMPTY.with(root_id: File.stat(@root).then { [_1.dev, _1.ino] }) }
 
   it "is not moved while its root leads to the directory it was made in" do
     expect(scan.moved?(@root)).to be(false)
@@ -20,6 +20,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds::Scan do
   end
 
   it "is not moved when it recorded no root" do
-    expect(Lain::Sandbox::RunLaterBinds::EMPTY.moved?(File.join(@root, "gone"))).to be(false)
+    expect(Lain::Sandbox::RunLaterBinds::Scan::EMPTY.moved?(File.join(@root, "gone"))).to be(false)
   end
 end
