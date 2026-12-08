@@ -1208,6 +1208,22 @@ RSpec.describe Lain::Tools::WebFetch do
       expect(opened).to eq(["2606:4700:4700::1111", "93.184.216.34"])
     end
 
+    it "reaches the one v4 address of a name that resolves 8 v6 addresses ahead of it" do
+      v6 = Array.new(8) { |i| "2606:4700:4700::#{i + 1}" }
+      v4 = "93.184.216.34"
+      dual_stack = lambda do |address|
+        opened << address
+        raise Faraday::ConnectionFailed, "Network is unreachable" if address.include?(":")
+
+        WebFetchStubConnection.new { |_url| WebFetchStubResponse.new(status: 200, headers: {}, body: "public") }
+      end
+      tool = described_class.new(resolver: answering("wide.example" => [*v6, v4]), connection: dual_stack)
+      result = tool.call({ url: "https://wide.example/" }, nil)
+
+      expect(result).to be_ok
+      expect(opened).to eq([v6.first, v4])
+    end
+
     it "reports the failure when no checked address can be reached" do
       unreachable = ->(_address) { raise Faraday::ConnectionFailed, "Network is unreachable" }
       tool = described_class.new(resolver: answering("dual.example" => ["2606:4700:4700::1111", "93.184.216.34"]),

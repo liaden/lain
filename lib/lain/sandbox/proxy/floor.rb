@@ -29,6 +29,17 @@ module Lain
         UNRESOLVED = Refused.new(klass: :unresolved, address: nil)
         private_constant :SYSTEM, :UNRESOLVED
 
+        # The families take turns, the resolver's first family first, so a cap on the list keeps both: a name with
+        # more AAAA answers than the cap would otherwise never reach its A records on a box with no IPv6 route.
+        #
+        # @param addresses [Array<String>] in the resolver's order
+        # @return [Array<String>]
+        def self.alternating(addresses)
+          v6, v4 = addresses.partition { _1.include?(":") }
+          first, second = addresses.first&.include?(":") ? [v6, v4] : [v4, v6]
+          (first.zip(second).flatten.compact + second.drop(first.size)).freeze
+        end
+
         # @param resolver [#call] name -> Array<String> of addresses
         # @param routes [#to_a] -> Array<IPAddr> on-link prefixes, read once per check, so a route added since
         #   construction counts
@@ -58,7 +69,7 @@ module Lain
           own = own_addresses
           on_link = @routes.to_a
           refusals, passed = addresses.map { |address| [address, refusal(address, own, on_link)] }.partition(&:last)
-          return Public.new(addresses: passed.map { -_1.first }.freeze) unless passed.empty?
+          return Public.new(addresses: self.class.alternating(passed.map { -_1.first }).freeze) unless passed.empty?
 
           refusals.first&.last || UNRESOLVED
         end

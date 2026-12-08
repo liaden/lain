@@ -44,6 +44,21 @@ RSpec.describe Lain::Sandbox::Proxy::Floor do
     expect(floor.check("example.org")).to eq(described_class::Refused.new(klass: :host_own, address: "198.41.0.4"))
   end
 
+  it "alternates address families so a cap on the list keeps both" do
+    v6 = Array.new(3) { |i| "2606:4700:4700::#{i + 1}" }
+    v4 = %w[198.41.0.4 198.41.0.5]
+    resolving(*v6, *v4)
+
+    expect(floor.check("example.org").addresses)
+      .to eq(["2606:4700:4700::1", "198.41.0.4", "2606:4700:4700::2", "198.41.0.5", "2606:4700:4700::3"])
+  end
+
+  it "keeps the resolver's order for a name with a single family" do
+    resolving("198.41.0.6", "198.41.0.4", "198.41.0.5")
+
+    expect(floor.check("example.org").addresses).to eq(%w[198.41.0.6 198.41.0.4 198.41.0.5])
+  end
+
   it "answers public with the checked address for a name answering a public one" do
     resolving("198.41.0.4")
 

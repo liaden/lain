@@ -513,7 +513,7 @@ module Lain
         # @return [Array(Array<String>, String, #call)] the addresses, the refusal if any, and what is asked before
         #   each address after the first: the refusal if the hop is no longer admitted, which here it always is
         def check(host, _port, **)
-          addresses = @resolver.call(host).map(&:to_s)
+          addresses = Sandbox::Proxy::Floor.alternating(@resolver.call(host).map(&:to_s))
           [addresses, NonRoutable.resolved_problem(host, addresses), -> {}]
         end
       end
