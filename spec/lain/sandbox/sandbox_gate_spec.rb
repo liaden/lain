@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "json"
+require "open3"
+require "tmpdir"
+
 RSpec.describe SandboxGate do
   let(:missing) { instance_double(SandboxGate::Probe, supports?: false) }
   let(:host) do
@@ -132,6 +136,41 @@ RSpec.describe SandboxGate do
       2.times { probe.supports?(:userns) }
 
       expect(ran.size).to eq(1)
+    end
+  end
+
+  describe "the part specs that need bwrap", :seam do
+    let(:files) do
+      %w[spec/lain/sandbox/gh_shim_spec.rb spec/lain/sandbox/git_dir_spec.rb spec/lain/sandbox/git_identity_spec.rb
+         spec/lain/sandbox/run_later_binds_spec.rb spec/lain/bench/boundary_compare/planted_spec.rb]
+    end
+    let(:root) { File.expand_path("../../..", __dir__) }
+    let(:no_userns) do
+      <<~RUBY
+        require "spec_helper"
+        SandboxGate::PROBE.define_singleton_method(:supports?) { |_feature| false }
+      RUBY
+    end
+
+    def run_children
+      Dir.mktmpdir("sandbox-gate") do |dir|
+        helper = File.join(dir, "no_userns.rb")
+        File.write(helper, no_userns)
+        report = File.join(dir, "report.json")
+        env = { "LAIN_REQUIRE_SANDBOX" => "1", "LAIN_REQUIRE_BINARIES" => nil }
+        Open3.capture2e(env, "bundle", "exec", "rspec", "--require", helper, "--format", "json", "--out", report,
+                        *files, chdir: root)
+        JSON.parse(File.read(report)).fetch("examples")
+      end
+    end
+
+    it "fails each example that needs bwrap by name where the gate's probe answers no, and skips none" do
+      examples = run_children
+      failed = examples.select { _1["status"] == "failed" }
+      unnamed = failed.reject { _1.dig("exception", "message").include?(SandboxGate::REASONS.fetch(:userns)) }
+
+      expect([examples.count { _1["status"] == "pending" }, failed.map { _1["file_path"] }.uniq.size, unnamed])
+        .to eq([0, files.size, []])
     end
   end
 end

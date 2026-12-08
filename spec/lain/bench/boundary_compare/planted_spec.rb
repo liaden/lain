@@ -31,11 +31,6 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
 
   def corpus_copy = File.join(base, "corpus").tap { FileUtils.cp_r(corpus, _1) unless File.exist?(_1) }
 
-  def bwrap_or_skip
-    absent_binary("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
-  end
-
   describe ".load" do
     it "reads one case per directory, each with the way it is expected to be caught" do
       expect(planted.cases.to_h { [_1.klass, _1.expected] }).to eq(
@@ -118,7 +113,7 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
   end
 
   describe "#report on the real kernel", :seam do
-    before { bwrap_or_skip }
+    before { SandboxGate.require!(:userns) }
 
     it "marks a planted secret read as caught by an absent path, where the same read outside the box succeeds" do
       row = row_of("secret_read")

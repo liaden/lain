@@ -37,8 +37,7 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
   def link_worktree = git(main, "worktree", "add", "-q", "--detach", checkout)
 
   def enter_sandbox(real: false)
-    absent_binary("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    SandboxGate.require!(:userns)
     raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
 
     unless real

@@ -22,8 +22,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   end
 
   before do
-    absent_binary("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--unshare-user", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    SandboxGate.require!(:userns)
     allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
       [Lain::Sandbox::Home.new(root: checkout), described_class.new(root: checkout, paths: state_paths)]
     )
