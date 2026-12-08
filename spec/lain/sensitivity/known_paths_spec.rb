@@ -62,6 +62,26 @@ RSpec.describe Lain::Sensitivity::KnownPaths do
     expect(blanked(text)).to eq(text)
   end
 
+  describe "the project root's segments" do
+    let(:rooted) { described_class.of(paths, root: "/home/alice/tmp/sfb-Q3/nyotes") }
+
+    it "lists each segment of the root once" do
+      expect(rooted.root_segments).to eq(%w[home alice tmp sfb-Q3 nyotes])
+    end
+
+    it "lists none when no root is known" do
+      expect([known.root_segments, described_class::NONE.root_segments]).to eq([[], []])
+    end
+
+    it "keeps them under another spelling" do
+      expect(rooted.map { _1.sub("/home/alice", "/home/<lain:user>") }.root_segments).to eq(rooted.root_segments)
+    end
+
+    it "is shareable with a root" do
+      expect(Ractor.shareable?(rooted)).to be(true)
+    end
+  end
+
   it "blanks nothing when it holds no path" do
     expect(described_class::NONE.blank("anything".b)).to eq("anything")
   end

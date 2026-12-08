@@ -130,16 +130,19 @@ module Lain
       # which the disclosure asks whether `ls` is the system's. `paths` is the chat's, whose state
       # home and runtime dir hold the directories a command's output may name without being a secret.
       # `readable` is which paths the chat's sandbox shows the file tools; the ladder arm shows all.
+      # `known_paths` is those directories and the path policy's root as 1 value, so the read guard and the
+      # board's judge mask over the same one; a run that names none derives it from `paths`.
       Inputs = Data.define(:ledger, :approvals, :sensitivity, :test_layout, :policy, :policy_for, :denial, :bar,
                            :scope, :middleware, :secrets, :denied_tools, :stops, :mode, :fresh,
-                           :identity, :resolver, :paths, :readable) do
+                           :identity, :resolver, :paths, :readable, :known_paths) do
         def initialize(scope: UNSCOPED, middleware: Config::Middleware.empty,
                        secrets: Lain::Sensitivity::Secrets::Source::DEFAULT, denied_tools: Set[].freeze,
                        stops: Tripwire::Stops::None,
                        mode: Middleware::TripwireStop::NoMode, fresh: Shell::Executable::Fresh::Unmarked,
                        identity: Lain::Sensitivity::Secrets::Identity.session,
                        resolver: Shell::Executable::Resolver::NULL, paths: Lain::Paths.new,
-                       readable: Lain::Sandbox::Readable::ALL, **)
+                       readable: Lain::Sandbox::Readable::ALL, known_paths: nil, **rest)
+          known_paths ||= Lain::Sensitivity::KnownPaths.of(paths, root: rest.fetch(:sensitivity).root)
           super
         end
       end
@@ -840,7 +843,7 @@ module Lain
           queue: inputs.approvals || Middleware::RedactSecretReads::Unqueued,
           journal: chronicle.instrumentation.journal, related: inputs.sensitivity,
           secrets: inputs.secrets, file_facts: inputs.sensitivity.file_facts, identity: inputs.identity,
-          known_paths: Lain::Sensitivity::KnownPaths.of(inputs.paths) }
+          known_paths: inputs.known_paths }
       end
 
       # The journal is READ off the chronicle's {Agent::Instrumentation}, whose

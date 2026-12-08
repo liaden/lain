@@ -47,10 +47,13 @@ module Lain
       #   @return [Array<String>] the project's related directories, which a read may reach beyond its roots
       # @!attribute [r] classified
       #   @return [Hash{String => Sensitivity::Verdict}] each path the call names, as lain classified it
+      # @!attribute [r] known
+      #   @return [Sensitivity::KnownPaths] the directories lain owns and the policy's root, which the call's text
+      #   and its named paths are masked over
       Place = Data.define(:root, :cwd, :requester, :outside, :facts, :request, :human_checkout, :read_roots,
-                          :related, :classified) do
+                          :related, :classified, :known) do
         def initialize(facts: Facts::NONE, request: nil, human_checkout: nil, read_roots: [], related: [],
-                       classified: {}, **rest)
+                       classified: {}, known: Sensitivity::KnownPaths::NONE, **rest)
           super
         end
       end
@@ -220,19 +223,21 @@ module Lain
       # judge is a model, and a credential in a command it weighs is no more its to read than the file's.
       module Redaction
         # @param text [String]
+        # @param known [Sensitivity::KnownPaths] the directories lain owns and the policy's root
         # @return [String]
-        def self.text(text)
-          scan = Middleware::RedactSecretReads::Scan.new(text)
+        def self.text(text, known: Sensitivity::KnownPaths::NONE)
+          scan = Middleware::RedactSecretReads::Scan.new(text, paths: known)
           scan.mask(scan.regions)
         end
 
         # @param value [Object] a tool input, its Strings at any depth masked
+        # @param known [Sensitivity::KnownPaths] as on {.text}
         # @return [Object] shaped as it arrived
-        def self.of(value)
+        def self.of(value, known: Sensitivity::KnownPaths::NONE)
           case value
-          when String then text(value)
-          when Hash then value.transform_values { of(_1) }
-          when Array then value.map { of(_1) }
+          when String then text(value, known:)
+          when Hash then value.transform_values { of(_1, known:) }
+          when Array then value.map { of(_1, known:) }
           else value
           end
         end
@@ -340,7 +345,12 @@ module Lain
 
       def listed(items) = items.empty? ? "none" : items.join(", ")
 
-      def classified(paths) = listed(paths.map { |path, verdict| "#{path.inspect} (#{class_of(verdict)})" })
+      # The model chose these paths, so a credential it spelled as one is masked as it is in the input.
+      def masked(paths, known) = paths.map { Redaction.text(_1, known:).inspect }
+
+      def classified(paths, known)
+        listed(masked(paths.keys, known).zip(paths.values).map { |path, verdict| "#{path} (#{class_of(verdict)})" })
+      end
 
       def class_of(verdict) = verdict.reason == :none ? verdict.level.to_s : "#{verdict.level}: #{verdict.reason}"
 
@@ -357,11 +367,11 @@ module Lain
           requester: #{place.requester.inspect}#{request_line(place.request)}
           project root: #{place.root.inspect}#{checkout_line(place.human_checkout)}
           working directory: #{place.cwd.inspect}
-          outside the project root: #{listed(place.outside.map(&:inspect))}
+          outside the project root: #{listed(masked(place.outside, place.known))}
           #{reach_lines(place)}
-          named paths: #{classified(place.classified)}
+          named paths: #{classified(place.classified, place.known)}
           tool: #{tool}
-          input: #{Redaction.of(input).inspect}
+          input: #{Redaction.of(input, known: place.known).inspect}
 
           Rule only on what this message gives you: you have no tools to read with.
           Answer APPROVE only if the call is plainly safe and appropriate, DENY if it is

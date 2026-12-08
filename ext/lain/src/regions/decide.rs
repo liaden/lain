@@ -406,7 +406,7 @@ impl Decider {
     /// alone no longer qualifies.
     fn qualifies(&self, role: Role, assignment: &Assignment<'_>, shaped: bool) -> Judged {
         let value = assignment.value;
-        let value_shaped = shaped && self.shaped(value, false)?;
+        let value_shaped = shaped && self.shaped(value, false, &[])?;
         if role == Role::ShapedMatch {
             return Ok(value_shaped);
         }
@@ -444,16 +444,19 @@ impl Decider {
     }
 
     /// Whether `value`, unquoted, is an issuer's shape or a high-entropy
-    /// token nothing makes predictable.
+    /// token nothing makes predictable. A path segment equal to one of
+    /// `root_segments`, the project root's own, is judged a word: the root names the
+    /// checkout every command works in, and 1 segment that is not a word
+    /// (`acme-X7`) would otherwise mask every path through it.
     #[must_use]
-    pub fn secret_shaped(&self, value: &[u8], hinted: bool) -> bool {
-        self.shaped(value, hinted).unwrap_or(true)
+    pub fn secret_shaped(&self, value: &[u8], hinted: bool, root_segments: &[&[u8]]) -> bool {
+        self.shaped(value, hinted, root_segments).unwrap_or(true)
     }
 
     /// Whether `token` is random enough to be a secret.
     #[must_use]
     pub fn high(&self, token: &[u8]) -> bool {
-        self.high_judged(token).unwrap_or(true)
+        self.high_judged(token, &[]).unwrap_or(true)
     }
 
     /// Whether `token` is varied but wholly predictable. `hinted` is true when
@@ -461,7 +464,7 @@ impl Decider {
     /// digest-width run otherwise lacks.
     #[must_use]
     pub fn predictable(&self, token: &[u8], hinted: bool) -> bool {
-        self.predictable_judged(token, hinted).unwrap_or(false)
+        self.predictable_judged(token, hinted, &[]).unwrap_or(false)
     }
 
     /// Whether `token`, held by a name that hints at a connection string, is
@@ -476,7 +479,7 @@ impl Decider {
         if !token.is_ascii() || token.contains(&b'/') || token.len() < self.bars.hinted_length {
             return Ok(false);
         }
-        if self.predictable_judged(token, true)? {
+        if self.predictable_judged(token, true, &[])? {
             return Ok(false);
         }
         Ok(self.clears(self.mix(token)?, shannon(token, byte_width)))
@@ -502,17 +505,18 @@ impl Decider {
         }
     }
 
-    fn shaped(&self, value: &[u8], hinted: bool) -> Judged {
+    fn shaped(&self, value: &[u8], hinted: bool, root_segments: &[&[u8]]) -> Judged {
         let token = unquote(value);
         for issuer in &self.rules.issuers {
             if is(issuer, token)? {
                 return Ok(true);
             }
         }
-        Ok(self.high_judged(token)? && !self.predictable_judged(token, hinted)?)
+        Ok(self.high_judged(token, root_segments)?
+            && !self.predictable_judged(token, hinted, root_segments)?)
     }
 
-    fn high_judged(&self, token: &[u8]) -> Judged {
+    fn high_judged(&self, token: &[u8], root_segments: &[&[u8]]) -> Judged {
         let bits = || shannon(token, byte_width);
         if is(&self.rules.hex, token)? {
             return Ok(token.len() >= self.bars.hex_length && bits() >= self.bars.hex_entropy);
@@ -520,11 +524,11 @@ impl Decider {
         Ok(token.len() >= self.bars.base64_length
             && is(&self.rules.base64, token)?
             && bits() >= self.bars.base64_entropy
-            && !self.predictable_path(token)?)
+            && !self.predictable_path(token, root_segments)?)
     }
 
-    fn predictable_judged(&self, token: &[u8], hinted: bool) -> Judged {
-        Ok(self.predictable_path(token)?
+    fn predictable_judged(&self, token: &[u8], hinted: bool, root_segments: &[&[u8]]) -> Judged {
+        Ok(self.predictable_path(token, root_segments)?
             || self.identifier(token)?
             || alphabet_run(token)
             || (!hinted && is(&self.rules.digest_hex, token)?))
@@ -555,13 +559,16 @@ impl Decider {
             && digits * 100 <= parts.len() * self.bars.identifier_digit_share)
     }
 
-    fn predictable_path(&self, token: &[u8]) -> Judged {
+    fn predictable_path(&self, token: &[u8], root_segments: &[&[u8]]) -> Judged {
         let segments = pieces(token, b"/");
         if segments.len() < 2 {
             return Ok(false);
         }
         for index in 0..segments.len() {
-            if !(self.word_segment(segments[index])? || self.addressed_at(&segments, index)?) {
+            if !(root_segments.contains(&segments[index])
+                || self.word_segment(segments[index])?
+                || self.addressed_at(&segments, index)?)
+            {
                 return Ok(false);
             }
         }
@@ -570,7 +577,7 @@ impl Decider {
 
     fn word_segment(&self, segment: &[u8]) -> Judged {
         Ok(
-            (is(&self.rules.word_segment, segment)? && !self.high_judged(segment)?)
+            (is(&self.rules.word_segment, segment)? && !self.high_judged(segment, &[])?)
                 || is(&self.rules.word_hex, segment)?
                 || self.camel_name(segment)?
                 || self.tmpname(segment)?,
@@ -885,32 +892,66 @@ pub mod ffi {
         /// `#hinted_each?(tokens)` -> 1 frozen answer per token, in order,
         /// each over the token's bytes. Every token is read before any is judged.
         fn hinted_each(ruby: &Ruby, rb_self: &Decider, tokens: Value) -> Result<RArray, Error> {
-            let tokens = RArray::from_value(tokens).ok_or_else(|| {
-                Error::new(
-                    ruby.exception_type_error(),
-                    "tokens must be an Array of Strings",
-                )
-            })?;
-            let read = tokens
-                .into_iter()
-                .map(|token| read_bytes(ruby, token, "a token to judge"))
-                .collect::<Result<Vec<_>, Error>>()?;
+            let read = byte_list(ruby, tokens, "tokens", "a token to judge")?;
             let out =
                 ruby.ary_from_iter(read.iter().map(|bytes| rb_self.inner.hinted_token(bytes)));
             out.freeze();
             Ok(out)
         }
 
-        /// `#secret_shaped?(value, hinted)`, over the value's bytes.
-        fn secret_shaped(
+        /// `#secret_shaped_each?(tokens, hinted, root_segments)` -> 1 frozen answer per
+        /// token, in order, each over the token's bytes. `hinted` holds 1
+        /// Boolean per token and `root_segments` the project root's segments, read once
+        /// for the whole batch. Every String is read before any token is judged.
+        fn secret_shaped_each(
             ruby: &Ruby,
             rb_self: &Decider,
-            value: Value,
-            hinted: bool,
-        ) -> Result<bool, Error> {
-            let bytes = read_bytes(ruby, value, "a value to judge")?;
-            Ok(rb_self.inner.secret_shaped(&bytes, hinted))
+            tokens: Value,
+            hinted: Value,
+            root_segments: Value,
+        ) -> Result<RArray, Error> {
+            let read = byte_list(ruby, tokens, "tokens", "a token to judge")?;
+            let hinted = RArray::from_value(hinted)
+                .ok_or_else(|| refused(ruby, "hinted as an Array"))?
+                .to_vec::<bool>()?;
+            if hinted.len() != read.len() {
+                return Err(Error::new(
+                    ruby.exception_arg_error(),
+                    format!(
+                        "hinted needs 1 per token: {} for {}",
+                        hinted.len(),
+                        read.len()
+                    ),
+                ));
+            }
+            let root_segments = byte_list(ruby, root_segments, "root segments", "a root segment")?;
+            let root_segments: Vec<&[u8]> =
+                root_segments.iter().map(|segment| &segment[..]).collect();
+            let out =
+                ruby.ary_from_iter(read.iter().zip(hinted).map(|(bytes, hinted)| {
+                    rb_self.inner.secret_shaped(bytes, hinted, &root_segments)
+                }));
+            out.freeze();
+            Ok(out)
         }
+    }
+
+    fn byte_list<'a>(
+        ruby: &'a Ruby,
+        list: Value,
+        what: &str,
+        each: &'a str,
+    ) -> Result<Vec<impl std::ops::Deref<Target = [u8]> + use<'a>>, Error> {
+        RArray::from_value(list)
+            .ok_or_else(|| {
+                Error::new(
+                    ruby.exception_type_error(),
+                    format!("{what} must be an Array of Strings"),
+                )
+            })?
+            .into_iter()
+            .map(|item| read_bytes(ruby, item, each))
+            .collect()
     }
 
     /// Registers `Lain::Ext::Regions.decider` and `Decider`.
@@ -922,7 +963,10 @@ pub mod ffi {
         decider.define_method("high?", method!(Decider::high, 1))?;
         decider.define_method("hinted_each?", method!(Decider::hinted_each, 1))?;
         decider.define_method("predictable?", method!(Decider::predictable, 2))?;
-        decider.define_method("secret_shaped?", method!(Decider::secret_shaped, 2))?;
+        decider.define_method(
+            "secret_shaped_each?",
+            method!(Decider::secret_shaped_each, 3),
+        )?;
         Ok(())
     }
 }
@@ -1444,11 +1488,65 @@ mod tests {
     #[test]
     fn a_secret_shape_is_an_issuer_or_an_unpredictable_high_entropy_token() {
         let decider = decider();
-        assert!(decider.secret_shaped(b"\"AKIAABCDEFGHABCDEFGH\"", false));
-        assert!(decider.secret_shaped(format!("'{RANDOM}'").as_bytes(), false));
-        assert!(!decider.secret_shaped(DIGEST.as_bytes(), false));
-        assert!(decider.secret_shaped(DIGEST.as_bytes(), true));
-        assert!(!decider.secret_shaped(b"hunter2pass", false));
+        assert!(decider.secret_shaped(b"\"AKIAABCDEFGHABCDEFGH\"", false, &[]));
+        assert!(decider.secret_shaped(format!("'{RANDOM}'").as_bytes(), false, &[]));
+        assert!(!decider.secret_shaped(DIGEST.as_bytes(), false, &[]));
+        assert!(decider.secret_shaped(DIGEST.as_bytes(), true, &[]));
+        assert!(!decider.secret_shaped(b"hunter2pass", false, &[]));
+    }
+
+    const ROOT: [&[u8]; 8] = [
+        b"home",
+        b"alice",
+        b"tmp",
+        b"lain",
+        b"sfb-Q3",
+        b"runs",
+        b"sandbox-1",
+        b"nyotes",
+    ];
+
+    #[test]
+    fn a_path_through_the_project_root_is_no_secret_where_the_root_is_known() {
+        let decider = decider();
+        let path = b"/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes/SPEC";
+        let doubled = b"/tmp/lain/sfb-Q3/home/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes";
+        assert!(decider.secret_shaped(path, false, &[]));
+        assert!(!decider.secret_shaped(path, false, &ROOT));
+        assert!(!decider.secret_shaped(doubled, false, &ROOT));
+    }
+
+    #[test]
+    fn a_segment_the_project_root_does_not_own_is_still_judged() {
+        let decider = decider();
+        let beside = format!("/home/alice/sfb-Q3/{RANDOM}");
+        assert!(decider.secret_shaped(beside.as_bytes(), false, &ROOT));
+        assert!(decider.secret_shaped(
+            b"/home/alice/tmp/lain/sfb-Q4/runs/sandbox-1/nyotes/SPEC",
+            false,
+            &ROOT
+        ));
+        assert!(decider.secret_shaped(
+            b"/home/alice/tmp/lain/sfb-Q3x/runs/sandbox-1/nyotes/SPEC",
+            false,
+            &ROOT
+        ));
+        assert!(decider.secret_shaped(b"wJalrXUtnFEMI/sfb-Q3/bPxRfiCYEXAMPLEKEY", false, &ROOT));
+    }
+
+    #[test]
+    fn a_root_of_one_segment_excuses_that_segment_alone() {
+        let decider = decider();
+        let root_segments: [&[u8]; 1] = [b"sfb-Q3"];
+        let path = b"/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes/SPEC";
+        let beside = format!("/home/alice/sfb-Q3/{RANDOM}");
+        assert!(!decider.secret_shaped(path, false, &root_segments));
+        assert!(decider.secret_shaped(beside.as_bytes(), false, &root_segments));
+        assert!(decider.secret_shaped(
+            b"/home/alice/tmp/lain/sfb-Q4/runs/sandbox-1/nyotes/SPEC",
+            false,
+            &root_segments
+        ));
     }
 
     /// Answers `Sensitivity::Entropy.hinted?` gave in Ruby.

@@ -230,6 +230,26 @@ RSpec.describe Lain::Ext::Regions do
     end
   end
 
+  describe "Decider#secret_shaped_each?" do
+    let(:path) { "/home/alice/work/acme-X7/services/billing-api/README" }
+
+    it "answers each token in order, judging the given segments as words" do
+      root_segments = %w[home alice work acme-X7 services billing-api]
+
+      expect([shapes.decider.secret_shaped_each?([path, "lib/lain"], [false, false], []),
+              shapes.decider.secret_shaped_each?([path], [false], root_segments)]).to eq([[true, false], [false]])
+    end
+
+    it "refuses a hinted list of another length than the tokens" do
+      expect { shapes.decider.secret_shaped_each?([path], [], []) }.to raise_error(ArgumentError, /1 per token/)
+    end
+
+    it "refuses tokens or segments that are not an Array of Strings" do
+      expect { shapes.decider.secret_shaped_each?(path, [false], []) }.to raise_error(TypeError, /Array/)
+      expect { shapes.decider.secret_shaped_each?([path], [false], [:home]) }.to raise_error(TypeError, /String/)
+    end
+  end
+
   # Every line is an assignment the decision judges, so the decide reads the stop request all the way through.
   describe "Decider#decide with the lock released" do
     def assignments(count) = Array.new(count) { "API_TOKEN_#{_1}=hunter#{_1}pass\n" }.join

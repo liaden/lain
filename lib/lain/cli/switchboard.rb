@@ -301,7 +301,7 @@ module Lain
         @journal = journal
         @spike = spike
         hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
-                          masks:, display:, containment:, sandbox_grants:, sandbox_boundary:, human:)
+                          masks:, display:, containment:, sandbox_grants:, sandbox_boundary:, human:, paths:)
         # A parked call has to be answered by somebody, and a queue with no
         # drain is a wait, not a decision.
         @approvals = queue_over(sensitivity, approval_timeout, silence, containment, park_ids) if @attended
@@ -313,7 +313,7 @@ module Lain
                                               policy: @policy_switch, policy_for: method(:policy_for), denial:,
                                               bar: Middleware::WithholdAutomaticOutput::Bar.new, scope: @scoping,
                                               middleware:, secrets:, denied_tools:, stops:, mode: @mode_switch, fresh:,
-                                              resolver:, paths:, readable: Sandbox::Readable.over(masks).including(*sensitivity.read_roots))
+                                              resolver:, paths:, known_paths: @known_paths, readable: Sandbox::Readable.over(masks).including(*sensitivity.read_roots))
       end
 
       # The main agent's context grafted over the live model slot -- the ONLY
@@ -490,23 +490,29 @@ module Lain
       # workers' included, is built over these two, so `auto` judges alike
       # wherever a call is asked, and a judge's deny is handled alike in each.
       def hold_ladder_parts(rules:, approving:, classifiers:, verdict:, judge:, sensitivity:, arms:, request:, memo:,
-                            masks:, display:, containment:, sandbox_grants:, sandbox_boundary:, human:)
+                            masks:, display:, containment:, sandbox_grants:, sandbox_boundary:, human:, paths:)
         hold_sandbox_policy(sandbox_grants, sandbox_boundary, sensitivity, human)
+        hold_judge_parts(judge, arms, request, memo, Sensitivity::KnownPaths.of(paths, root: sensitivity.root))
         @masks = masks
         @display = display
         @containment = containment
-        @judge_facts = arms.judge_facts?
-        @denials = Approval::DenialBreaker.for(arms.judge_denials)
-        @request = arms.judge_requests? ? request : Approval::Judge::Unrequested
         @rules = rules.to_a.freeze
         @approving = approving
         @classifiers = classifiers
         @verdict = verdict
-        @judge = judge
-        @memo = memo
         @sensitivity = sensitivity
         # The run's one, held before the seed, since a ladder replays a human's file releases from it.
         @ledger = Sensitivity::Ledger.new
+      end
+
+      # The known paths are the read guard's too, so the judge masks a call over the same directories and root.
+      def hold_judge_parts(judge, arms, request, memo, known_paths)
+        @judge = judge
+        @memo = memo
+        @judge_facts = arms.judge_facts?
+        @denials = Approval::DenialBreaker.for(arms.judge_denials)
+        @request = arms.judge_requests? ? request : Approval::Judge::Unrequested
+        @known_paths = known_paths
       end
 
       # One rung for the run, so every ladder, a leased worker's included, reads the one grant store.
@@ -680,7 +686,7 @@ module Lain
                                      prefetch: judge_prefetch, script: script_over(classifiers, faults:),
                                      preview: Approval::Judged::Builders.new(facts: facts_over(classifiers),
                                                                              script: script_over(classifiers)),
-                                     written:)
+                                     written:, known: @known_paths)
         @previewing ||= built
         built
       end

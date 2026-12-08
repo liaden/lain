@@ -291,13 +291,16 @@ module Lain
       #   by the worker's own
       # @param written [Judgement::Vouched, Judgement::Unvouched] whether a call that runs code the run wrote
       #   may still be weighed; it may by default
+      # @param known [Sensitivity::KnownPaths] the board's directories and root, which the judge's view of a call is
+      #   masked over; none by default
       def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance, cell: nil,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
                      masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
                      prefetch: JudgePrefetch::NONE, script: Judge::Facts::Unrouted, clock: ::Lain::RunClock::MONOTONIC,
-                     preview: Builders.new(facts:, script:), written: Judgement::Vouched)
+                     preview: Builders.new(facts:, script:), written: Judgement::Vouched,
+                     known: ::Lain::Sensitivity::KnownPaths::NONE)
         @cell = cell
-        hold_judgement_inputs(facts, script, preview, written)
+        hold_judgement_inputs(facts, script, preview, written, known)
         @prefetch = prefetch
         @clock = clock
         @judge = judge
@@ -322,7 +325,7 @@ module Lain
         self.class.new(judge: @judge, policy: @policy, asking: @asking, journal: @journal, display: @display,
                        facts: @builders.facts, request: @request, denials: @denials, masks: @masks, memo: @memo,
                        allows: @allows, prefetch: @prefetch, script: @builders.script, preview: @preview,
-                       clock: @clock, cell:, written: @written)
+                       clock: @clock, cell:, written: @written, known: @known)
       end
 
       # @param effect [Effect::ToolCall]
@@ -357,10 +360,11 @@ module Lain
 
       private
 
-      def hold_judgement_inputs(facts, script, preview, written)
+      def hold_judgement_inputs(facts, script, preview, written, known)
         @builders = Builders.new(facts:, script:)
         @preview = preview
         @written = written
+        @known = known
       end
 
       def inquiry_over(effect, context, facts, verdicts)
@@ -489,9 +493,7 @@ module Lain
         handed_down(effect, Escalation::Noted.new(context, Parked::Queue::Reason.own(note)), abstain(reason), read:)
       end
 
-      def resolved_bar(effect, context, bar)
-        handed_down(effect, ResolvedBar.new(context, bar), abstain(BAR), bar:)
-      end
+      def resolved_bar(effect, context, bar) = handed_down(effect, ResolvedBar.new(context, bar), abstain(BAR), bar:)
 
       # Nil digests for what the call was not told, never the digest of an empty string; none at all
       # for a judge that cannot show its prompt.
@@ -553,7 +555,7 @@ module Lain
                          facts: disclosed(facts, context), request: request_for(effect, context),
                          human_checkout: (@policy.root unless root == @policy.root),
                          read_roots: read_roots(context), related: @policy.related_directories,
-                         classified: classified(effect, context, cwd, verdicts))
+                         classified: classified(effect, context, cwd, verdicts), known: @known)
       end
 
       def request_for(effect, context) = (@request.call(context) unless opaque?(effect, context))

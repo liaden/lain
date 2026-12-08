@@ -57,9 +57,11 @@ RSpec.describe Lain::Approval::Judged do
     JudgedSpecSupport::ScriptedProvider.new(&answer || ->(_) { text })
   end
 
-  def rung(scripted, asking: Lain::Approval::Escalation::Surfaces.new(queue), timeout: 30, under: policy, **rest)
+  # Over the policy's root, as the board builds the rung.
+  def rung(scripted, asking: Lain::Approval::Escalation::Surfaces.new(queue), timeout: 30, under: policy,
+           known: Lain::Sensitivity::KnownPaths.new([], root: under.root), **rest)
     described_class.new(judge: JudgedSpecSupport.judge(scripted, timeout:), policy: under, asking:,
-                        journal:, **rest)
+                        journal:, known:, **rest)
   end
 
   def as_asked(within, &)
@@ -148,6 +150,63 @@ RSpec.describe Lain::Approval::Judged do
     ruled(rung(answering("defer")), bash, within: nameless) { |pending| pending.approve(surface: "human_spec") }
 
     expect(escalations.sole).to include("reason" => "deferred", "requester" => "agent")
+  end
+
+  describe "a command naming a checkout path that holds a non-word segment" do
+    let(:home) { "/home/alice" }
+    let(:root) { "/home/alice/work/acme-X7/services/billing-api" }
+    let(:paths) { Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => "#{home}/MyProj/state" }) }
+    let(:key) { "6Fz9qL2vX8mN4pR7tY1wK3sD" }
+
+    def prompt_for(command)
+      scripted = answering("defer")
+      known = Lain::Sensitivity::KnownPaths.of(paths, root:)
+      ruled(rung(scripted, known:), bash(command)) { |pending| pending.approve(surface: "human_spec") }
+      scripted.prompts.sole
+    end
+
+    it "shows the judge the path whole under the policy's root" do
+      command = "cat '#{root}/README.md'"
+
+      expect(prompt_for(command)).to include(command)
+    end
+
+    it "still masks a random segment under the policy's root in the call's input" do
+      input = prompt_for("cat '#{root}/#{key}'").lines.grep(/\Ainput: /).sole
+
+      expect(input).to eq("input: #{{ "command" => "cat '<redacted:1>'" }.inspect}\n")
+    end
+
+    it "keeps the board's known paths in a copy judging by an agent's cell" do
+      scripted = answering("defer")
+      cell = Lain::Sensitivity::Bounds::Cell.new(policy.bounds_at(context.worker_env))
+      board = rung(scripted, known: Lain::Sensitivity::KnownPaths.of(paths, root:))
+      command = "cat '#{root}/README.md'"
+
+      ruled(board.holding(cell), bash(command)) { |pending| pending.approve(surface: "human_spec") }
+
+      expect(scripted.prompts.sole).to include(command)
+    end
+
+    it "shows the judge a child's lease path whole, on the input and the named paths alike" do
+      lease = "#{paths.state_home}/worktrees/3f9a1c7e5b20/9d41e07a6c83"
+      command = "cat '#{lease}/SPEC.md'"
+
+      prompt = prompt_for(command)
+
+      expect(prompt).to include(command)
+      expect(prompt.lines.grep(/\Anamed paths: /).sole).to include("#{lease}/SPEC.md")
+    end
+
+    it "never shows the judge a URL's credential through the paths the call names" do
+      expect(prompt_for("curl -o out https://bob:#{key}@example.com/x")).not_to include(key)
+    end
+
+    it "never shows the judge a token named as a path" do
+      token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
+
+      expect(prompt_for("cat /tmp/#{token}")).not_to include(token)
+    end
   end
 
   describe "the request the judge is told" do

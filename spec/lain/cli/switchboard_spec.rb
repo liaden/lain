@@ -52,6 +52,24 @@ RSpec.describe Lain::CLI::Switchboard do
     end
   end
 
+  describe "the directories lain owns, which its judge and its read guard step over" do
+    it "are 1 value, over the chat's paths and the path policy's root" do
+      told = []
+      sensitivity = Lain::Sensitivity.new(home: "/home/tester", cwd: "/p", root: "/p")
+      policy = Lain::Sensitivity::Policy.new(sensitivity:, home: "/home/tester", root: "/p")
+      paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_STATE_HOME" => "/home/tester/.local/state" })
+      board = switchboard(sensitivity: policy, approval: :auto, paths:,
+                          judge: ->(place:, **) { told.push(place.known).then { :approve } })
+      fetch = Lain::Effect::ToolCall.new(name: "bash", input: { "command" => "curl -s https://example.com" },
+                                         tool_use_id: "tu_1")
+
+      Sync { board.policy_switch.rule(fetch, Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/p", env: {}))) }
+
+      expect(told.sole).to be(board.guard_inputs.known_paths)
+      expect(told.sole.root_segments).to eq(%w[p])
+    end
+  end
+
   describe "what its queue says a plain approval of a secret-bearing call does" do
     it "is the containment it was built with, and unstated by default" do
       off = Lain::Confine::Sandbox::Containment::OFF

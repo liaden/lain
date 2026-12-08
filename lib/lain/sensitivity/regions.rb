@@ -263,14 +263,16 @@ module Lain
         #   shape and every other pattern still find it
         # @param hinted [Boolean] true when the content is a value a hinting name
         #   holds whole, so no token in it is excused for its digest shape
-        # @param known [KnownPaths] directories lain owns, stepped over before the scan reads the text
+        # @param known [KnownPaths] directories lain owns, stepped over before the scan reads the text, and the
+        #   project root, whose segments the entropy arm reads as words
         # @return [Array<Region>] frozen, ascending by offset, no two overlapping
         def detect(content, checksums: false, hinted: false, known: KnownPaths::NONE)
           bytes = content.b
           scanned = known.blank(bytes)
           view = View.of(scanned)
-          found = mapped(view, scan(view.text, checksums, hinted))
-          found += scan(scanned, checksums, hinted) if view.utf16?
+          hints = EntropyHints.new(hinted:, root_segments: known.root_segments)
+          found = mapped(view, scan(view.text, checksums, hints))
+          found += scan(scanned, checksums, hints) if view.utf16?
 
           # `:rank` makes the sort key TOTAL. No output depends on it -- equal
           # starts always overlap, so they merge, and `coalesced` picks the name
@@ -340,10 +342,10 @@ module Lain
         private
 
         # The ruling is "over-mask the span, never under-mask", so no gate or exemption may shrink one.
-        def scan(scanned, checksums, hinted)
+        def scan(scanned, checksums, hints)
           rows, found = RustScanner.default.scan(scanned)
           over_masked, rows = rows.partition { _1[4] }
-          candidates(scanned, found, group_by_shape(rows, scanned), checksums, hinted) +
+          candidates(scanned, found, group_by_shape(rows, scanned), checksums, hints) +
             over_masked.map { over_mask(*_1) }
         end
 
@@ -420,11 +422,11 @@ module Lain
           end
         end
 
-        def candidates(scanned, found, matches_by_shape, checksums, hinted)
+        def candidates(scanned, found, matches_by_shape, checksums, hints)
           public, disguised = matches_by_shape["PEM_PUBLIC"].partition { PublicKey.pem?(_1[1], _1[2]) }
           fields = checksums ? checksum_spans(matches_by_shape) : []
           allowed = fields + public_id_spans(matches_by_shape)
-          entropy = outside(entropy_candidates(scanned, matches_by_shape, hinted), allowed)
+          entropy = outside(entropy_candidates(scanned, matches_by_shape, hints), allowed)
 
           outside(pattern_candidates(found, fields) + entropy, public_spans(matches_by_shape, public)) +
             disguised.map { span(_1.begin(0), _1[0], DISGUISED_KEY, :pattern) }
@@ -475,10 +477,11 @@ module Lain
           end
         end
 
-        def entropy_candidates(scanned, matches_by_shape, hinted)
-          decider = RustShapes.decider
-          matches_by_shape["TOKEN"].select { decider.secret_shaped?(_1[0], hinted || digest_hinted?(scanned, _1)) }
-                                   .map { span(_1.begin(0), _1[0], ENTROPY_REASON, :entropy) }
+        def entropy_candidates(scanned, matches_by_shape, hints)
+          matches = matches_by_shape["TOKEN"]
+          hinted = matches.map { hints.hinted || digest_hinted?(scanned, _1) }
+          secret = RustShapes.decider.secret_shaped_each?(matches.map { _1[0] }, hinted, hints.root_segments)
+          matches.zip(secret).select(&:last).map { |match, _| span(match.begin(0), match[0], ENTROPY_REASON, :entropy) }
         end
 
         # The key changes the answer only for a digest-width token, and finding it costs a walk.
@@ -498,6 +501,10 @@ module Lain
             rank: detector == :entropy ? PATTERNS.size : PATTERNS.fetch(reason) }
         end
       end
+
+      # Carried as 1 value so the whole token list crosses into Rust in 1 call per scan, not 1 per token.
+      EntropyHints = Data.define(:hinted, :root_segments)
+      private_constant :EntropyHints
 
       # 1 scanner row, read through the part of `MatchData` the steps above use. A group that took
       # no part reads as nil, as it does on a `MatchData`.

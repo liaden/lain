@@ -277,6 +277,29 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(content).to eq("cd #{lease} && ls\n")
     end
 
+    it "neither masks nor withholds an automatic bash result naming a checkout path that holds a non-word segment",
+       :seam do
+      root = "/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes"
+      sensitivity = Lain::Sensitivity::Policy.new(
+        sensitivity: Lain::Sensitivity.new(home: "/home/alice", cwd: root, root:), home: "/home/alice", root:
+      )
+      board = ToolGuardSpecBoard.new(policy: ToolGuardSpecPolicy.new(verdict: true), sensitivity:)
+      session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {}))
+      printed = "cat: #{root}/SPEC.md: No such file or directory\n"
+      effect = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash",
+                                          input: { "command" => "cat '#{root}/SPEC.md'" })
+
+      result = Sync do
+        described_class.stack(chronicle,
+                              board).call({ effect:, tool: Lain::Tools::Bash.new, context: session }) do |env|
+          env.merge(result: Lain::Tool::Result.ok(printed))
+        end.fetch(:result)
+      end
+
+      expect([result.content, result.error?, board.guard_inputs.bar.include?(effect.input["command"])])
+        .to eq([printed, false, false])
+    end
+
     describe "a grep through the main agent's stack" do
       let(:token) { "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5" }
 

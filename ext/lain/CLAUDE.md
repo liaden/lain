@@ -89,7 +89,7 @@ All four run in `pre-commit` on **every** worktree, because `core.hooksPath` is 
   indexes a transcoded copy. Bytes go through `read_bytes.rs`, which copies a String's bytes
   whatever its encoding, so its offsets are byte offsets into the caller's String. Its users are
   `Lain::Ext::Regions::Set#scan`, over a file's bytes as they came off disk; the decider's
-  `high?`, `predictable?`, `secret_shaped?` and `hinted_each?`, where a non-ASCII byte fails
+  `high?`, `predictable?`, `secret_shaped_each?` and `hinted_each?`, where a non-ASCII byte fails
   every length, entropy and path judgement they make (the issuer patterns can match higher bytes, and their
   one caller passes ASCII tokens); `Lain::Ext::Entropy`; and `Lain::Ext::Toml`.
 - **No crate here may own, drive, or interrogate a terminal — and none may read the

@@ -163,6 +163,60 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
     end
 
+    context "when a path runs through a project root holding a non-word segment" do
+      let(:paths) do
+        Lain::Paths.new(env: { "HOME" => "/home/alice", "XDG_STATE_HOME" => "/home/alice/.local/state",
+                               "XDG_RUNTIME_DIR" => "/run/user/1000" })
+      end
+      let(:root) { "/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes" }
+      let(:known) { Lain::Sensitivity::KnownPaths.of(paths, root:) }
+
+      it "reports the path where no root is known" do
+        expect(detect("cat: #{root}/SPEC.md: No such file\n").map(&:bytes)).to eq(["#{root}/SPEC"])
+      end
+
+      it "reports nothing for the path where the root is known" do
+        expect(detect("cat: #{root}/SPEC.md: No such file\n", known:)).to be_empty
+      end
+
+      it "reports nothing for the path under an aliased home or a glob" do
+        text = "cat '/home/<lain:user>/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes/SPEC.md'\n" \
+               "P=/home/*/tmp/lain/sfb-Q3/home/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes\n"
+
+        expect(detect(text, known:)).to be_empty
+      end
+
+      it "still reports a random segment beside the root's own" do
+        key = "6Fz9qL2vX8mN4pR7tY1wK3sD"
+
+        expect(detect("#{root}/#{key}\n", known:).map(&:bytes)).to eq(["#{root}/#{key}"])
+      end
+
+      it "still reports a token glued onto a root segment" do
+        expect(detect("#{root.sub("sfb-Q3", "sfb-Q3x")}/SPEC\n", known:)).not_to be_empty
+      end
+
+      it "still reports an issuer token inside the path" do
+        token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
+
+        expect(detect("#{root}/#{token}\n", known:).map(&:bytes)).to include(a_string_including(token))
+      end
+
+      context "when a root segment is itself random" do
+        let(:segment) { "6Fz9qL2vX8mN4pR7tY1wK3sD" }
+        let(:known) { Lain::Sensitivity::KnownPaths.of(paths, root: "/home/alice/work/#{segment}/proj") }
+
+        it "still reports the segment as a bare token outside a path" do
+          expect(detect("token=#{segment}\n", known:).map(&:bytes)).to eq([segment])
+        end
+
+        it "still reports the segment inside a longer token" do
+          expect(detect("/home/alice/work/#{segment}x/proj\n", known:).map(&:bytes))
+            .to include(a_string_including(segment))
+        end
+      end
+    end
+
     context "when a token holds an alphabet literal" do
       it "reports nothing for the base64 alphabet" do
         expect(detect("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/\n")).to be_empty

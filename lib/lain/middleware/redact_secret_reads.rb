@@ -700,10 +700,13 @@ module Lain
         # @param checksums [Boolean] as on {Sensitivity::Regions.detect}
         # @param known [Array<String>] values masked wherever they recur, except where one
         #   overlaps a region shown by {#mask}
-        def initialize(content, checksums: false, known: [])
+        # @param paths [Sensitivity::KnownPaths] as on {Sensitivity::Regions.detect}
+        def initialize(content, checksums: false, known: [], paths: ::Lain::Sensitivity::KnownPaths::NONE)
           @content = content
           @pieces = content.is_a?(String) ? [Piece.new(text: content, key: nil)] : content.map { piece_of(_1) }
-          @detected = @pieces.map { |piece| piece && ::Lain::Sensitivity::Regions.detect(piece.text, checksums:) }
+          @detected = @pieces.map do |piece|
+            piece && ::Lain::Sensitivity::Regions.detect(piece.text, checksums:, known: paths)
+          end
           @known = @pieces.map { |piece| piece ? ::Lain::Sensitivity::Regions.recurrences(piece.text, known) : [] }
           freeze
         end

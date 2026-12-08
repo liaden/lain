@@ -35,7 +35,7 @@ module Lain
       # Every member of the place, so one added to it later keys apart by default, as it changes the prompt.
       def self.key(tool:, input:, place:)
         texts = { facts: place.facts.to_s, request: place.request&.to_s,
-                  classified: place.classified.transform_values(&:to_s) }
+                  classified: place.classified.transform_values(&:to_s), known: place.known.to_h }
         Canonical.digest({ **place.to_h, **texts, tool:, input: })
       rescue *CANNOT_KEY
         nil

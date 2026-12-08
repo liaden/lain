@@ -1477,7 +1477,7 @@ quadratic time on 1 long line without reaching a limit.
 
 The decisions about those candidates are made in Rust too, in 1 call per scan. `RustShapes.decider` compiles once what
 `Regions.pattern_candidates` used to decide in Ruby: which match qualifies, the value group, references and unquoting, and the
-entropy judgements (`high?`, `predictable?`, `secret_shaped?`, reached through `Lain::Ext::Regions::Decider`). The entropy itself is
+entropy judgements (`high?`, `predictable?`, `secret_shaped_each?`, reached through `Lain::Ext::Regions::Decider`). The entropy itself is
 `Lain::Ext::Entropy` (`ext/lain/src/entropy.rs`), and finding where a known secret recurs in a text is `Lain::Ext::Recurrences.find`
 (`ext/lain/src/recurrences.rs`), a first-byte search per needle for a short text and 1 Aho-Corasick pass once the text bytes times
 needles pass 65,536, the crossover measured. A shape with a required literal (the key prefixes) is skipped when its literal is
