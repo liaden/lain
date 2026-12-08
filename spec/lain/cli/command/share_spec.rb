@@ -59,12 +59,12 @@ RSpec.describe Lain::CLI::Command::Share do
   end
 
   it "pipes an export that names this box's identity as its placeholders" do
-    identity = Lain::Sensitivity::Secrets::Identity.new(pairs: [["/home/alice", "/home/<lain:user>"]])
+    identity = Lain::Sensitivity::Secrets::Identity.new(pairs: [["/home/alice", "/home/<lain:home>"]])
     allow(export).to receive(:call).with(format: :html).and_return("<p>cd /home/alice/dev</p>")
 
     described_class.new(exports: ->(_file) { export }, shell_out_factory: gh, journal:, identity:).call("", env)
 
-    expect(spawned.first.last).to include(input: "<p>cd /home/<lain:user>/dev</p>")
+    expect(spawned.first.last).to include(input: "<p>cd /home/<lain:home>/dev</p>")
   end
 
   it "spawns the gist under the configured account's environment" do
@@ -295,13 +295,13 @@ RSpec.describe Lain::CLI::Command::Share do
                  "content" => [{ "type" => "tool_result", "tool_use_id" => "t1",
                                  "content" => "ok\n/home/alice/dev" }] }]
       File.write(file, "#{[*records, *turns].map { |record| JSON.generate(record) }.join("\n")}\n")
-      identity = Lain::Sensitivity::Secrets::Identity.new(pairs: [["/home/alice", "/home/<lain:user>"]])
+      identity = Lain::Sensitivity::Secrets::Identity.new(pairs: [["/home/alice", "/home/<lain:home>"]])
 
       described_class.new(exports:, journal:, identity:)
                      .call("", build_command_env(chronicle: instance_double(Lain::CLI::Chronicle::Null,
                                                                             journal_path: file)))
 
-      expect(File.read("#{dir}/stdin")).to include("/home/<lain:user>/dev").and not_include("alice")
+      expect(File.read("#{dir}/stdin")).to include("/home/<lain:home>/dev").and not_include("alice")
     end
 
     it "pipes the real html to gh and records the url and the masked count" do

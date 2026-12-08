@@ -20,12 +20,12 @@ RSpec.describe Lain::Middleware::RestoreIdentity do
   end
 
   it "hands the tool the real path for a placeholder" do
-    expect(reached(call({ "path" => "/home/<lain:user>/dev/app/README.md" })).input)
+    expect(reached(call({ "path" => "/home/<lain:home>/dev/app/README.md" })).input)
       .to eq({ "path" => "/home/alice/dev/app/README.md" })
   end
 
   it "restores file contents the model writes back" do
-    effect = call({ "path" => "/home/<lain:user>/notes.txt", "content" => "notes live in /home/<lain:user>/notes\n" },
+    effect = call({ "path" => "/home/<lain:home>/notes.txt", "content" => "notes live in /home/<lain:home>/notes\n" },
                   name: "write_file")
 
     expect(reached(effect).input["content"]).to eq("notes live in /home/alice/notes\n")
@@ -42,7 +42,7 @@ RSpec.describe Lain::Middleware::RestoreIdentity do
   end
 
   it "restores the call inside an approval wrapper" do
-    wrapped = Lain::Effect::Approval.new(effect: call({ "path" => "/home/<lain:user>/a" }))
+    wrapped = Lain::Effect::Approval.new(effect: call({ "path" => "/home/<lain:home>/a" }))
 
     expect(reached(wrapped).effect.input).to eq({ "path" => "/home/alice/a" })
   end
@@ -64,7 +64,7 @@ RSpec.describe Lain::Middleware::RestoreIdentity do
   end
 
   it "leaves a bare placeholder in a command, and restores the home path beside it" do
-    command = "curl -A 'probe (<lain:user>@local)' -o /home/<lain:user>/out https://example.test"
+    command = "curl -A 'probe (<lain:user>@local)' -o /home/<lain:home>/out https://example.test"
 
     expect(reached(call({ "command" => command }, name: "bash")).input["command"])
       .to eq("curl -A 'probe (<lain:user>@local)' -o /home/alice/out https://example.test")
@@ -73,7 +73,7 @@ RSpec.describe Lain::Middleware::RestoreIdentity do
   it "restores only paths for every other tool, one it has never seen included" do
     others = %w[bash memory_write todo_write ask_human subagent send_message epic_write improvement_write beacon
                 read_file2 READ_FILE]
-    input = { "deep" => [{ "text" => "<lain:user> in /home/<lain:user>/dev" }] }
+    input = { "deep" => [{ "text" => "<lain:user> in /home/<lain:home>/dev" }] }
 
     expect(others.map { reached(call(input, name: _1)).input })
       .to all(eq({ "deep" => [{ "text" => "<lain:user> in /home/alice/dev" }] }))
@@ -87,7 +87,7 @@ RSpec.describe Lain::Middleware::RestoreIdentity do
     end
 
     it "have nothing restored, wrapped in an approval or not" do
-      effects = outbound.map { call({ "url" => "x.test", "q" => "/home/<lain:user>/a <lain:user>" }, name: _1) }
+      effects = outbound.map { call({ "url" => "x.test", "q" => "/home/<lain:home>/a <lain:user>" }, name: _1) }
       wrapped = effects.map { Lain::Effect::Approval.new(effect: _1) }
 
       expect([effects, wrapped].flatten.map { reached(_1) }).to eq([effects, wrapped].flatten)

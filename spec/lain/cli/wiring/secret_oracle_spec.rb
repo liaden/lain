@@ -153,7 +153,7 @@ RSpec.describe Lain::CLI::Wiring::SecretOracle do
     end
 
     expect(sent).not_to be_empty
-    expect(sent.join).to include("/home/<lain:user>/notes/<lain:user>.txt")
+    expect(sent.join).to include("/home/<lain:home>/notes/<lain:user>.txt")
     expect(sent.join).not_to include("/home/alice", "alice.txt")
   end
 

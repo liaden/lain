@@ -38,10 +38,10 @@ RSpec.describe Lain::Sensitivity::KnownPaths do
   end
 
   it "answers the same directories under another spelling" do
-    aliased = known.map { _1.sub("/home/alice", "/home/<lain:user>") }
-    text = "/home/<lain:user>/MyProj/state/lain/worktrees/3f9a1c7e5b20"
+    aliased = known.map { _1.sub("/home/alice", "/home/<lain:home>") }
+    text = "/home/<lain:home>/MyProj/state/lain/worktrees/3f9a1c7e5b20"
 
-    expect(aliased.blank(text.b)).to eq("#{" " * "/home/<lain:user>/MyProj/state/lain/worktrees".size}/3f9a1c7e5b20")
+    expect(aliased.blank(text.b)).to eq("#{" " * "/home/<lain:home>/MyProj/state/lain/worktrees".size}/3f9a1c7e5b20")
   end
 
   it "leaves a path glued onto the end of a known one alone" do

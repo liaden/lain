@@ -10,7 +10,7 @@ RSpec.describe Lain::DisplayPath do
   def shown(text) = described_class.in(text, checkout:, identity:)
 
   it "shows a path inside the checkout relative to it, from its aliased spelling" do
-    expect(shown("/home/<lain:user>/.local/state/lain/worktrees/a/b/docs/x.md")).to eq("docs/x.md")
+    expect(shown("/home/<lain:home>/.local/state/lain/worktrees/a/b/docs/x.md")).to eq("docs/x.md")
   end
 
   it "shows a path inside the checkout relative to it, from its real spelling" do
@@ -22,7 +22,7 @@ RSpec.describe Lain::DisplayPath do
   end
 
   it "shows a path outside the checkout home-relative, in the real spelling" do
-    expect(shown("/home/<lain:user>/.cargo/registry")).to eq("~/.cargo/registry")
+    expect(shown("/home/<lain:home>/.cargo/registry")).to eq("~/.cargo/registry")
   end
 
   it "shortens every path in a sentence and leaves other text alone" do
@@ -67,7 +67,7 @@ RSpec.describe Lain::DisplayPath do
   it "shortens a macOS style home, because the identity aliases the real home" do
     mac = Lain::Sensitivity::Secrets::Identity.current(env: { "HOME" => "/Users/bob", "USER" => "bob" },
                                                        git: ->(_) {}, hostname: "box")
-    expect(described_class.in("/home/<lain:user>/.cargo and /Users/bob/x", checkout: "/Users/bob/w", identity: mac))
+    expect(described_class.in("/home/<lain:home>/.cargo and /Users/bob/x", checkout: "/Users/bob/w", identity: mac))
       .to eq("~/.cargo and ~/x")
   end
 end

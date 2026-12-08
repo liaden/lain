@@ -42,17 +42,18 @@ module Lain
                .map(&:first).uniq(&:first)
         end
 
-        # The account name alone, matched anywhere. Every placeholder maps to
-        # itself in the same pass, so a name a placeholder spells part of (an
-        # account called `lain`) never rescans one.
+        # The account name matched anywhere, and HOME as a whole path, as
+        # {#alias} matches it, so command output spells a path under HOME as a
+        # read does. Every placeholder maps to itself in the same pass, so a
+        # name a placeholder spells part of (an account called `lain`) never
+        # rescans one.
         def self.within(pairs)
-          account = pairs.find { _1.last == Identity::ACCOUNT }&.first
+          named = pairs.to_h(&:reverse).slice(Identity::HOME, Identity::ACCOUNT)
+          account, home = named.values_at(Identity::ACCOUNT, Identity::HOME)
           return Identity::Swap.over({}, boundary: false) unless account && account.length >= Identity::WITHIN_FLOOR
 
           held = pairs.flat_map { _1.last.scan(/<lain:[\w-]+>/) }.uniq.to_h { [_1, _1] }
-          table = Ractor.make_shareable({ account => Identity::ACCOUNT }.merge(held))
-          names = table.keys.sort_by { -_1.length }.map { Regexp.escape(_1) }.join("|")
-          Identity::Swap.new(pattern: Ractor.make_shareable(/#{names}/), table:)
+          Identity::Swap.over(named.invert.merge(held), boundary: false, home:)
         end
 
         # Only what a home path may give back, the host as a whole segment's start, whatever the pattern matched.
@@ -68,7 +69,8 @@ module Lain
         # 13 ms on a 228 KB request body.
         def initialize(pairs:, **)
           shared = Ractor.make_shareable(pairs.map { |pair| pair.map(&:-@) })
-          super(pairs: shared, aliasing: Identity::Swap.over(shared.to_h, boundary: true),
+          home = shared.to_h(&:reverse)[Identity::HOME]
+          super(pairs: shared, aliasing: Identity::Swap.over(shared.to_h, boundary: true, home:),
                 restoring: Identity::Swap.over(shared.to_h(&:reverse), boundary: false),
                 restoring_paths: Identity.paths(shared), within: Identity.within(shared))
         end
@@ -119,7 +121,9 @@ module Lain
       class Identity
         SESSION = Concurrent::Map.new
         ACCOUNT = "<lain:user>"
-        HOME = "/home/<lain:user>"
+        # Its own word, never `<lain:user>`: the account's /home path aliases to `/home/<lain:user>`, and
+        # where HOME is elsewhere (a scratch HOME, macOS) that path must not restore into HOME.
+        HOME = "/home/<lain:home>"
         HOST = "<lain:host>"
         # A short name inside a longer word is noise, not identity.
         WITHIN_FLOOR = 4
@@ -140,14 +144,14 @@ module Lain
         # A URL's path or a hostname before the head is not a home; a one-letter flag, `-I/home/...`, is glued to one.
         BEFORE_HOME = %r{(?:(?<![\w/.@])|(?<=\\[ntrbf"\\/])|(?<=\A-[A-Za-z]|[\s"'`]-[A-Za-z]))}
 
-        # An address, `/home/<lain:user>@<lain:host>`, is not a path.
+        # An address, `/home/<lain:home>@<lain:host>`, is not a path.
         HOME_EDGE = %r{(?!<lain:)(?=[/\s"'`:;|&<>,)\]\}\\*]|\.(?:[\s"'`)]|\z)|\z)}
 
         # A bare `~<lain:user>` is as likely a name as a home, so only one a path follows counts.
         TILDE = %r{(?:(?<=[\s"'`=:])|\A)~<lain:user>(?=/)}
 
         # An allowlist: a character that ends the path costs a later placeholder, one wrongly kept sends a name.
-        HOME_PATH = %r{(?<url>#{URL}|#{QUERY})|(?:#{BEFORE_HOME}/home/<lain:user>#{HOME_EDGE}|#{TILDE})
+        HOME_PATH = %r{(?<url>#{URL}|#{QUERY})|(?:#{BEFORE_HOME}/home/<lain:(?:home|user)>#{HOME_EDGE}|#{TILDE})
                        (?:/(?:<lain:user>|(?<=/)<lain:host>|[\w./+-])*+)?}x
 
         # One table and its pattern, applied in one pass, so a placeholder a
@@ -160,14 +164,26 @@ module Lain
         Swap = Data.define(:pattern, :table) do
           # @param table [Hash{String=>String}]
           # @param boundary [Boolean] whether a match must be a whole word
+          # @param home [String, nil] the real HOME among the table's keys, matched as a whole path only
           # @return [Swap]
-          def self.over(table, boundary:)
+          def self.over(table, boundary:, home: nil)
             return new(pattern: nil, table: Ractor.make_shareable(table)) if table.empty?
 
-            names = table.keys.sort_by { -_1.length }.map { Regexp.escape(_1) }.join("|")
-            pattern = boundary ? /#{Identity::BEFORE}(?:#{names})(?!\w)/ : /#{names}/
-            new(pattern: Ractor.make_shareable(pattern), table: Ractor.make_shareable(table))
+            words = [*whole(home), *named(table.keys - [home], boundary:)]
+            new(pattern: Ractor.make_shareable(/#{words.join("|")}/), table: Ractor.make_shareable(table))
           end
+
+          # Ended where {Identity#restore_paths} ends a home, so a sibling HOME's name prefixes
+          # (`h-old` beside `h`) is never taken for HOME, and an outbound restore gives back what alias took.
+          def self.whole(home) = home && "#{Identity::BEFORE}#{Regexp.escape(home)}#{Identity::HOME_EDGE}"
+
+          def self.named(names, boundary:)
+            return [] if names.empty?
+
+            alternation = names.sort_by { -_1.length }.map { Regexp.escape(_1) }.join("|")
+            [boundary ? "#{Identity::BEFORE}(?:#{alternation})(?!\\w)" : alternation]
+          end
+          private_class_method :whole, :named
 
           # Most strings hold none of the values, and a substring search per
           # value rejects them about 3 times faster than the pattern or a bare

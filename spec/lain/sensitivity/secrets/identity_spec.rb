@@ -9,7 +9,7 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
   it "maps each identity value to its placeholder, longest first" do
     expect(identity.pairs).to eq(
       [["Alice Liddell", "<lain:git-author>"], ["a@example.org", "<lain:git-email>"],
-       ["/home/alice", "/home/<lain:user>"], ["wonder", "<lain:host>"], ["alice", "<lain:user>"]]
+       ["/home/alice", "/home/<lain:home>"], ["wonder", "<lain:host>"], ["alice", "<lain:user>"]]
     )
   end
 
@@ -18,7 +18,7 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
     aliased = identity.alias(text)
 
     expect([aliased, identity.restore(aliased)]).to eq(
-      ["<lain:git-author> <<lain:git-email>> <lain:user> at /home/<lain:user>/src on <lain:host>", text]
+      ["<lain:git-author> <<lain:git-email>> <lain:user> at /home/<lain:home>/src on <lain:host>", text]
     )
   end
 
@@ -90,13 +90,68 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
     aliased = clash.alias("/home/user user host")
 
     expect([aliased, clash.restore(aliased)])
-      .to eq(["/home/<lain:user> <lain:user> <lain:host>", "/home/user user host"])
+      .to eq(["/home/<lain:home> <lain:user> <lain:host>", "/home/user user host"])
+  end
+
+  describe "a home that is not /home/<account>" do
+    def built(home, account) = described_class.current(env: { "HOME" => home, "USER" => account }, git:, hostname: "x")
+
+    it "restores a path under the account's home but outside HOME to where it came from" do
+      scratch = built("/home/alice/tmp/h", "alice")
+      text = "ls /home/alice/tmp/x /home/alice/tmp/h/y"
+
+      aliased = [scratch.alias(text), scratch.alias_within_words(text)]
+
+      expect(aliased.flat_map { [scratch.restore(_1), scratch.restore_paths(_1)] }).to all(eq(text))
+    end
+
+    it "restores a macOS home and the account's /home path each to its own" do
+      mac = built("/Users/alice", "alice")
+      text = "ls /Users/alice/x /home/alice/y"
+
+      aliased = [mac.alias(text), mac.alias_within_words(text)]
+
+      expect(aliased.flat_map { [mac.restore(_1), mac.restore_paths(_1)] }).to all(eq(text))
+    end
+
+    it "restores a flag glued to the account's /home path to that path, never into HOME" do
+      text = "gcc -I/home/alice/inc -L/home/alice/tmp/h/lib"
+      homes = [built("/home/alice/tmp/h", "alice"), built("/Users/alice", "alice")]
+
+      expect(homes.flat_map { |id| [id.restore(id.alias(text)), id.restore_paths(id.alias(text))] }).to all(eq(text))
+    end
+
+    it "spells a path under HOME in command output as a read does, so a known path still blanks there" do
+      scratch = built("/home/alice/tmp/lain/h", "alice")
+      dir = "/home/alice/tmp/lain/h/MyProj/state/lain/worktrees"
+      known = Lain::Sensitivity::KnownPaths.new([dir]).map { scratch.alias(_1) }
+      output = "#{dir}/3f9a1c7e5b20f1e2d3c4b5a6978877665544332211"
+      sent = [scratch.alias(output), scratch.alias(scratch.alias_within_words(output))]
+
+      expect(sent.map { Lain::Sensitivity::Regions.detect(_1, known:) }).to all(be_empty)
+      expect(Lain::Sensitivity::Regions.detect(sent.last)).not_to be_empty
+    end
+
+    it "never takes a sibling that HOME's name prefixes for HOME, and gives it back whole" do
+      scratch = built("/home/alice/h", "alice")
+      text = "ls /home/alice/h-old /home/alice/h.bak/y /home/alice/h+1 /home/alice/h.. /home/alice/h"
+      aliased = [scratch.alias(text), scratch.alias(scratch.alias_within_words(text))]
+
+      expect(aliased.map { _1.scan("<lain:home>").size }).to eq([1, 1])
+      expect(aliased.flat_map { [scratch.restore(_1), scratch.restore_paths(_1)] }).to all(eq(text))
+    end
+
+    it "matches HOME in command output only as a whole path" do
+      short = built("/h", "alice")
+
+      expect(short.alias_within_words("/h/a /home/a /x/h alice")).to eq("/home/<lain:home>/a /home/a /x/h <lain:user>")
+    end
   end
 
   it "survives a git that is not installed" do
     missing = described_class.current(env:, git: ->(_) { raise Errno::ENOENT }, hostname: "wonder")
 
-    expect(missing.pairs.map(&:last)).to eq(["/home/<lain:user>", "<lain:host>", "<lain:user>"])
+    expect(missing.pairs.map(&:last)).to eq(["/home/<lain:home>", "<lain:host>", "<lain:user>"])
   end
 
   it "keeps one entry per real value" do
@@ -119,7 +174,7 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
                                       hostname: "wonder")
 
     expect(escaped.alias('cd \\n/srv/me/dev \\talice \\"alice\\" \\/srv/me'))
-      .to eq('cd \\n/home/<lain:user>/dev \\t<lain:user> \\"<lain:user>\\" \\/home/<lain:user>')
+      .to eq('cd \\n/home/<lain:home>/dev \\t<lain:user> \\"<lain:user>\\" \\/home/<lain:home>')
   end
 
   it "still leaves a value alone after an ordinary letter that is no escape" do
@@ -130,22 +185,22 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
     def restored(text) = identity.restore_paths(text)
 
     {
-      "/home/<lain:user>/dev/x" => "/home/alice/dev/x",
-      "/home/<lain:user>" => "/home/alice",
+      "/home/<lain:home>/dev/x" => "/home/alice/dev/x",
+      "/home/<lain:home>" => "/home/alice",
       "~<lain:user>/dev" => "~alice/dev",
-      "/home/<lain:user>/dev/<lain:user>-notes/a.md" => "/home/alice/dev/alice-notes/a.md",
-      "PATH=/home/<lain:user>/bin:/home/<lain:user>/.local/bin" => "PATH=/home/alice/bin:/home/alice/.local/bin",
-      %(cat "/home/<lain:user>/a b" > /home/<lain:user>/out;ls) => %(cat "/home/alice/a b" > /home/alice/out;ls),
-      "ls --dir=/home/<lain:user>" => "ls --dir=/home/alice"
+      "/home/<lain:home>/dev/<lain:user>-notes/a.md" => "/home/alice/dev/alice-notes/a.md",
+      "PATH=/home/<lain:home>/bin:/home/<lain:home>/.local/bin" => "PATH=/home/alice/bin:/home/alice/.local/bin",
+      %(cat "/home/<lain:home>/a b" > /home/<lain:home>/out;ls) => %(cat "/home/alice/a b" > /home/alice/out;ls),
+      "ls --dir=/home/<lain:home>" => "ls --dir=/home/alice"
     }.each do |written, real|
       it("restores #{written.inspect}") { expect(restored(written)).to eq(real) }
     end
 
     [
       "<lain:user>", "<lain:git-author> <<lain:git-email>>", "<lain:user>@<lain:host>",
-      "https://x.test/<lain:user>", "https://x.test/home/<lain:user>", "https://x.test/~<lain:user>",
-      "/home/<lain:user>@<lain:host>", "/home/<lain:user>x", "/home/<lain:user><lain:host>", "~<lain:user>@x.test",
-      "x/home/<lain:user>/a", "./home/<lain:user>/a", "//home/<lain:user>/a", "@/home/<lain:user>/a",
+      "https://x.test/<lain:user>", "https://x.test/home/<lain:home>", "https://x.test/~<lain:user>",
+      "/home/<lain:home>@<lain:host>", "/home/<lain:home>x", "/home/<lain:home><lain:host>", "~<lain:user>@x.test",
+      "x/home/<lain:home>/a", "./home/<lain:home>/a", "//home/<lain:home>/a", "@/home/<lain:home>/a",
       "/mnt/<lain:user>/x",
       "curl -A 'probe (<lain:user>@local)' https://example.test", "GIT_AUTHOR_NAME=<lain:git-author>"
     ].each do |written|
@@ -163,14 +218,14 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
       }.each do |kind, stops|
         stops.each do |stop|
           it "is #{kind}: #{stop.inspect}" do
-            expect(restored("/home/<lain:user>/a#{stop}<lain:user>")).to eq("/home/alice/a#{stop}<lain:user>")
+            expect(restored("/home/<lain:home>/a#{stop}<lain:user>")).to eq("/home/alice/a#{stop}<lain:user>")
           end
         end
       end
 
       it "is the git author or its email" do
         others = %w[<lain:git-author> <lain:git-email>]
-        paths = others.flat_map { ["/home/<lain:user>/#{_1}/<lain:user>", "~<lain:user>/<lain:user>.#{_1}"] }
+        paths = others.flat_map { ["/home/<lain:home>/#{_1}/<lain:user>", "~<lain:user>/<lain:user>.#{_1}"] }
 
         expect(paths.map { restored(_1) })
           .to eq(others.flat_map { ["/home/alice/#{_1}/<lain:user>", "~alice/alice.#{_1}"] })
@@ -180,7 +235,7 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
         it "is the host's placeholder after #{before.inspect}" do
           real = before.gsub("<lain:user>", "alice").gsub("<lain:host>", "wonder")
 
-          expect(restored("/home/<lain:user>/#{before}<lain:host>.x.test"))
+          expect(restored("/home/<lain:home>/#{before}<lain:host>.x.test"))
             .to eq("/home/alice/#{real}<lain:host>.x.test")
         end
       end
@@ -188,12 +243,12 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
 
     describe "inside a path" do
       it "restores a directory or a file named after the box" do
-        expect(restored("ls /home/<lain:user>/dev/<lain:host>/a ~<lain:user>/<lain:host>.toml"))
+        expect(restored("ls /home/<lain:home>/dev/<lain:host>/a ~<lain:user>/<lain:host>.toml"))
           .to eq("ls /home/alice/dev/wonder/a ~alice/wonder.toml")
       end
 
       it "ends at a host that is not a segment's start, even when the account's placeholder follows" do
-        expect(restored("/home/<lain:user>/a.<lain:host>/<lain:user>")).to eq("/home/alice/a.<lain:host>/<lain:user>")
+        expect(restored("/home/<lain:home>/a.<lain:host>/<lain:user>")).to eq("/home/alice/a.<lain:host>/<lain:user>")
       end
 
       it "leaves one named after the box outside a home path" do
@@ -201,71 +256,71 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
       end
 
       it "keeps dots, dashes, plusses, underscores, digits and slashes" do
-        expect(restored("/home/<lain:user>/.a-b/c_1//d++/<lain:user>.d")).to eq("/home/alice/.a-b/c_1//d++/alice.d")
+        expect(restored("/home/<lain:home>/.a-b/c_1//d++/<lain:user>.d")).to eq("/home/alice/.a-b/c_1//d++/alice.d")
       end
     end
 
     it "gives back no value but the home, the account and a host after a slash, whatever the pattern matches" do
       stub_const("#{described_class}::HOME_PATH", /(?<url>\0)|.+/m)
 
-      expect(restored("/home/<lain:user> <lain:user> /<lain:host> x<lain:host> <lain:git-author> <lain:git-email>"))
+      expect(restored("/home/<lain:home> <lain:user> /<lain:host> x<lain:host> <lain:git-author> <lain:git-email>"))
         .to eq("/home/alice alice /wonder x<lain:host> <lain:git-author> <lain:git-email>")
     end
 
     ["/", " ", "\n", '"', "'", "`", ":", ";", "|", "&", "<", ">", ",", ")", "]", "}", "\\"].each do |edge|
       it("restores a home followed by #{edge.inspect}") do
-        expect(restored("/home/<lain:user>#{edge}")).to eq("/home/alice#{edge}")
+        expect(restored("/home/<lain:home>#{edge}")).to eq("/home/alice#{edge}")
       end
     end
 
     describe "a home path inside a URL" do
       [
-        "https://x.test/?u=/home/<lain:user>", "https://x.test/-/home/<lain:user>/a", "file:///home/<lain:user>/x",
-        "https://x.test/?a=/home/<lain:user>&b=/home/<lain:user>/c", 'https:\/\/x.test?u=/home/<lain:user>',
-        "curl --url=https://x.test?u=/home/<lain:user>", "https://x.test:~<lain:user>/a",
-        'ftp:\/\/x.test/a=/home/<lain:user>',
-        "https://x.test;u=/home/<lain:user>", "curl x.test/a?u=/home/<lain:user>", "curl x.test/a?~<lain:user>/b",
-        "curl 'x.test/a=1&u=/home/<lain:user>/b'", "curl x.test/%2F,/home/<lain:user>/b",
-        "x.test?u=~<lain:user>/a", "curl https:/x.test=/home/<lain:user>", "curl HTTP:/x.test=/home/<lain:user>",
-        'curl https:\\\\x.test=/home/<lain:user>', 'curl https:\x.test=/home/<lain:user>',
-        "x.test/a&u.v-w_1=/home/<lain:user>", "x.test/a?b&/home/<lain:user>", "x.test/a%2f=/home/<lain:user>",
-        "data:a:b,/home/<lain:user>", "data:,/home/<lain:user>", "data:text/plain,by=/home/<lain:user>",
-        "data:x;data:,/home/<lain:user>", "data:xdata:,/home/<lain:user>", "DATA:,/home/<lain:user>",
-        "mailto:a=/home/<lain:user>", "curl --url=data:,/home/<lain:user>", "curl -uhttps:/x=/home/<lain:user>"
+        "https://x.test/?u=/home/<lain:home>", "https://x.test/-/home/<lain:home>/a", "file:///home/<lain:home>/x",
+        "https://x.test/?a=/home/<lain:home>&b=/home/<lain:home>/c", 'https:\/\/x.test?u=/home/<lain:home>',
+        "curl --url=https://x.test?u=/home/<lain:home>", "https://x.test:~<lain:user>/a",
+        'ftp:\/\/x.test/a=/home/<lain:home>',
+        "https://x.test;u=/home/<lain:home>", "curl x.test/a?u=/home/<lain:home>", "curl x.test/a?~<lain:user>/b",
+        "curl 'x.test/a=1&u=/home/<lain:home>/b'", "curl x.test/%2F,/home/<lain:home>/b",
+        "x.test?u=~<lain:user>/a", "curl https:/x.test=/home/<lain:home>", "curl HTTP:/x.test=/home/<lain:home>",
+        'curl https:\\\\x.test=/home/<lain:home>', 'curl https:\x.test=/home/<lain:home>',
+        "x.test/a&u.v-w_1=/home/<lain:home>", "x.test/a?b&/home/<lain:home>", "x.test/a%2f=/home/<lain:home>",
+        "data:a:b,/home/<lain:home>", "data:,/home/<lain:home>", "data:text/plain,by=/home/<lain:home>",
+        "data:x;data:,/home/<lain:home>", "data:xdata:,/home/<lain:home>", "DATA:,/home/<lain:home>",
+        "mailto:a=/home/<lain:home>", "curl --url=data:,/home/<lain:home>", "curl -uhttps:/x=/home/<lain:home>"
       ].each do |written|
         it("leaves #{written.inspect} as written") { expect(restored(written)).to eq(written) }
       end
 
       {
-        "curl https://x.test -o /home/<lain:user>/out" => "curl https://x.test -o /home/alice/out",
-        %(fetch "https://x.test" /home/<lain:user>/a) => %(fetch "https://x.test" /home/alice/a),
-        %(["https://x.test","/home/<lain:user>/a"]) => %(["https://x.test","/home/alice/a"]),
-        "'https://x.test','/home/<lain:user>/a'" => "'https://x.test','/home/alice/a'",
-        "`https://x.test`,`/home/<lain:user>/a`" => "`https://x.test`,`/home/alice/a`",
-        "scp f x.test:/home/<lain:user>/r" => "scp f x.test:/home/alice/r",
-        "git clone git@x.test:/home/<lain:user>/r" => "git clone git@x.test:/home/alice/r",
-        "docker run -v mydata:/home/<lain:user>/x" => "docker run -v mydata:/home/alice/x",
-        "cd x&&/home/<lain:user>/bin/a" => "cd x&&/home/alice/bin/a",
-        "cd x&&Y=/home/<lain:user>/a" => "cd x&&Y=/home/alice/a",
-        "make &>/home/<lain:user>/log" => "make &>/home/alice/log",
-        "make >&a=/home/<lain:user>/log" => "make >&a=/home/alice/log",
-        "xmailto:a=/home/<lain:user>" => "xmailto:a=/home/alice",
-        "xdata:,/home/<lain:user>" => "xdata:,/home/alice",
-        "x?'/home/<lain:user>/a'" => "x?'/home/alice/a'",
-        %(x?"/home/<lain:user>/a") => %(x?"/home/alice/a"),
-        "x?`/home/<lain:user>/a`" => "x?`/home/alice/a`",
-        "sleep 1&/home/<lain:user>/a" => "sleep 1&/home/alice/a",
-        "date +%s>/home/<lain:user>/a" => "date +%s>/home/alice/a",
-        "printf %2=/home/<lain:user>/a" => "printf %2=/home/alice/a",
-        "printf %g1=/home/<lain:user>/a" => "printf %g1=/home/alice/a",
-        "docker run -v data:/home/<lain:user>/x:/d" => "docker run -v data:/home/alice/x:/d",
+        "curl https://x.test -o /home/<lain:home>/out" => "curl https://x.test -o /home/alice/out",
+        %(fetch "https://x.test" /home/<lain:home>/a) => %(fetch "https://x.test" /home/alice/a),
+        %(["https://x.test","/home/<lain:home>/a"]) => %(["https://x.test","/home/alice/a"]),
+        "'https://x.test','/home/<lain:home>/a'" => "'https://x.test','/home/alice/a'",
+        "`https://x.test`,`/home/<lain:home>/a`" => "`https://x.test`,`/home/alice/a`",
+        "scp f x.test:/home/<lain:home>/r" => "scp f x.test:/home/alice/r",
+        "git clone git@x.test:/home/<lain:home>/r" => "git clone git@x.test:/home/alice/r",
+        "docker run -v mydata:/home/<lain:home>/x" => "docker run -v mydata:/home/alice/x",
+        "cd x&&/home/<lain:home>/bin/a" => "cd x&&/home/alice/bin/a",
+        "cd x&&Y=/home/<lain:home>/a" => "cd x&&Y=/home/alice/a",
+        "make &>/home/<lain:home>/log" => "make &>/home/alice/log",
+        "make >&a=/home/<lain:home>/log" => "make >&a=/home/alice/log",
+        "xmailto:a=/home/<lain:home>" => "xmailto:a=/home/alice",
+        "xdata:,/home/<lain:home>" => "xdata:,/home/alice",
+        "x?'/home/<lain:home>/a'" => "x?'/home/alice/a'",
+        %(x?"/home/<lain:home>/a") => %(x?"/home/alice/a"),
+        "x?`/home/<lain:home>/a`" => "x?`/home/alice/a`",
+        "sleep 1&/home/<lain:home>/a" => "sleep 1&/home/alice/a",
+        "date +%s>/home/<lain:home>/a" => "date +%s>/home/alice/a",
+        "printf %2=/home/<lain:home>/a" => "printf %2=/home/alice/a",
+        "printf %g1=/home/<lain:home>/a" => "printf %g1=/home/alice/a",
+        "docker run -v data:/home/<lain:home>/x:/d" => "docker run -v data:/home/alice/x:/d",
         # A later `data:` starts its own scan: reading from each one to the comma is quadratic, 55 s on 256 KB.
-        "data:/home/<lain:user>/a;data:,x" => "data:/home/alice/a;data:,x",
-        "data:x /home/<lain:user>/a,b" => "data:x /home/alice/a,b",
-        "ls x? /home/<lain:user>/a" => "ls x? /home/alice/a",
-        "echo 50%'/home/<lain:user>/a'" => "echo 50%'/home/alice/a'",
-        "/home/<lain:user>/a?u=/home/<lain:user>/b" => "/home/alice/a?u=/home/<lain:user>/b",
-        "/home/<lain:user>/a:https://x.test/<lain:user>" => "/home/alice/a:https://x.test/<lain:user>"
+        "data:/home/<lain:home>/a;data:,x" => "data:/home/alice/a;data:,x",
+        "data:x /home/<lain:home>/a,b" => "data:x /home/alice/a,b",
+        "ls x? /home/<lain:home>/a" => "ls x? /home/alice/a",
+        "echo 50%'/home/<lain:home>/a'" => "echo 50%'/home/alice/a'",
+        "/home/<lain:home>/a?u=/home/<lain:home>/b" => "/home/alice/a?u=/home/<lain:home>/b",
+        "/home/<lain:home>/a:https://x.test/<lain:user>" => "/home/alice/a:https://x.test/<lain:user>"
       }.each do |written, real|
         it("restores the path beside it in #{written.inspect}") { expect(restored(written)).to eq(real) }
       end
@@ -274,7 +329,7 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
     operators = ["&&", "||", "|", ";", ">", ">>", "<", "&>", ">&"]
     operators.product(["ls x?", "ls x?a", "a&b=c", "a%2fb"]).each do |operator, before|
       it "starts a new word at #{operator.inspect} after #{before.inspect}" do
-        expect(restored("#{before}#{operator}/home/<lain:user>/a")).to eq("#{before}#{operator}/home/alice/a")
+        expect(restored("#{before}#{operator}/home/<lain:home>/a")).to eq("#{before}#{operator}/home/alice/a")
       end
     end
 
@@ -294,24 +349,24 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
 
     describe "a home path glued to what precedes or follows it" do
       {
-        "gcc -I/home/<lain:user>/inc -L/home/<lain:user>/lib" => "gcc -I/home/alice/inc -L/home/alice/lib",
-        "-I/home/<lain:user>/inc" => "-I/home/alice/inc",
-        %("-I/home/<lain:user>/inc") => %("-I/home/alice/inc"),
-        "gcc -isystem /home/<lain:user>/inc" => "gcc -isystem /home/alice/inc",
-        "ls /home/<lain:user>*" => "ls /home/alice*",
-        "see /home/<lain:user>." => "see /home/alice.",
-        "see /home/<lain:user>. Then" => "see /home/alice. Then",
-        "(see '/home/<lain:user>.')" => "(see '/home/alice.')",
-        'printf "a\n/home/<lain:user>/x"' => 'printf "a\n/home/alice/x"',
-        '\t/home/<lain:user>' => '\t/home/alice'
+        "gcc -I/home/<lain:home>/inc -L/home/<lain:home>/lib" => "gcc -I/home/alice/inc -L/home/alice/lib",
+        "-I/home/<lain:home>/inc" => "-I/home/alice/inc",
+        %("-I/home/<lain:home>/inc") => %("-I/home/alice/inc"),
+        "gcc -isystem /home/<lain:home>/inc" => "gcc -isystem /home/alice/inc",
+        "ls /home/<lain:home>*" => "ls /home/alice*",
+        "see /home/<lain:home>." => "see /home/alice.",
+        "see /home/<lain:home>. Then" => "see /home/alice. Then",
+        "(see '/home/<lain:home>.')" => "(see '/home/alice.')",
+        'printf "a\n/home/<lain:home>/x"' => 'printf "a\n/home/alice/x"',
+        '\t/home/<lain:home>' => '\t/home/alice'
       }.each do |written, real|
         it("restores #{written.inspect}") { expect(restored(written)).to eq(real) }
       end
 
       [
-        "gcc -isystem/home/<lain:user>/inc", "x-I/home/<lain:user>/inc", "--I/home/<lain:user>", "-1/home/<lain:user>",
-        "x -1/home/<lain:user>",
-        "/home/<lain:user>.d", "/home/<lain:user>..", "-A~<lain:user>/a", '\q/home/<lain:user>'
+        "gcc -isystem/home/<lain:home>/inc", "x-I/home/<lain:home>/inc", "--I/home/<lain:home>", "-1/home/<lain:home>",
+        "x -1/home/<lain:home>",
+        "/home/<lain:home>.d", "/home/<lain:home>..", "-A~<lain:user>/a", '\q/home/<lain:home>'
       ].each do |written|
         it("leaves #{written.inspect} as written") { expect(restored(written)).to eq(written) }
       end
@@ -326,7 +381,7 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
     it "restores a home that is not under /home" do
       mac = described_class.current(env: { "HOME" => "/Users/bob", "USER" => "bob" }, git:, hostname: "wonder")
 
-      expect(mac.restore_paths("ls /home/<lain:user>/a by <lain:user>")).to eq("ls /Users/bob/a by <lain:user>")
+      expect(mac.restore_paths("ls /home/<lain:home>/a by <lain:user>")).to eq("ls /Users/bob/a by <lain:user>")
     end
   end
 

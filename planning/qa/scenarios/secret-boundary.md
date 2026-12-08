@@ -1643,8 +1643,8 @@ read by shell line by line and exported without being sourced.
 The `egress_flagged` record holds `turn`, `part` and `shapes` (built-in shape names only), and 0 hits of the value or a custom
 pattern's name (`jq .shapes` over the record; plant a custom `sensitivity` pattern and confirm its name is absent).
 
-**11e: the placeholder home works as written.** The model sees `/home/<lain:user>/...` in tool results. Ask it to `read_file` a
+**11e: the placeholder home works as written.** The model sees `/home/<lain:home>/...` in tool results. Ask it to `read_file` a
 path it was shown that way, and a `bash` call that `cd`s into one: both work, and it does not build its path with `$(whoami)` (which
-the shell reading cannot name and parks as `its paths cannot be named`). The system prompt carries 1 sentence saying the spelling
-works in tool input. The account name does not appear in the transcript or the request (a `whoami` the model runs is the one
+the shell reading cannot name and parks as `its paths cannot be named`). Under a HOME that is not `/home/<account>`, a path under the
+account's home but outside HOME shows as `/home/<lain:user>/...` and works the same way. The account name does not appear in the transcript or the request (a `whoami` the model runs is the one
 place it can: record what the pane shows).

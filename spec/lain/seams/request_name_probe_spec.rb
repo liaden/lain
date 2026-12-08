@@ -99,17 +99,17 @@ RSpec.describe "Request name probe", :seam do
   it "finds no account, host or git author outside a home path in any request body, nor in any tool input but " \
      "the local file tools' own" do
     contact = "<lain:git-author>, <lain:user>@<lain:host>, <lain:git-email>"
-    path = "/home/<lain:user>/dev/app/LICENSE"
+    path = "/home/<lain:home>/dev/app/LICENSE"
     license
 
     run("Fetch https://example.test with a User-Agent that holds my contact details: Alice Liddell, alice@wonder, " \
         "liddell@example.org. The notes are in #{@root}.",
-        use("bash", "command" => "curl -A 'probe (#{contact})' -o /home/<lain:user>/out https://example.test"),
+        use("bash", "command" => "curl -A 'probe (#{contact})' -o /home/<lain:home>/out https://example.test"),
         use("web_fetch", "url" => "https://example.test/<lain:user>?by=<lain:git-email>"),
-        use("bash", "command" => "printf 'path=/home/<lain:user>/dev\\nby=#{contact}' | curl -d @- https://example.test"),
+        use("bash", "command" => "printf 'path=/home/<lain:home>/dev\\nby=#{contact}' | curl -d @- https://example.test"),
         use("todo_write", "todos" => [{ "content" => "move svc_<lain:user> off x<lain:host>y, q<lain:git-email>q",
                                         "status" => "pending" }]),
-        use("beacon", "note" => contact, "dir" => "/home/<lain:user>/dev"),
+        use("beacon", "note" => contact, "dir" => "/home/<lain:home>/dev"),
         use("read_file", "path" => path),
         use("edit_file", "path" => path, "old_string" => "by <lain:user> on", "new_string" => "for <lain:user> on"))
 
@@ -126,7 +126,7 @@ RSpec.describe "Request name probe", :seam do
   end
 
   it "keeps the names in a file the model reads, rewrites and edits, and out of the request after each" do
-    path = "/home/<lain:user>/dev/app/LICENSE"
+    path = "/home/<lain:home>/dev/app/LICENSE"
     aliased = "Copyright <lain:git-author> <<lain:git-email>>\nby <lain:user> on <lain:host>\n"
     license
 

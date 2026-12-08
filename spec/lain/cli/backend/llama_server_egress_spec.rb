@@ -74,7 +74,7 @@ RSpec.describe Lain::CLI::Backend, "on llama-server" do
 
     bind(backend_for).provider.complete(ask("open /home/alice/dev/app/README.md"))
 
-    expect(sent.sole).to include("/home/<lain:user>/dev/app/README.md")
+    expect(sent.sole).to include("/home/<lain:home>/dev/app/README.md")
     expect(sent.sole).not_to include("/home/alice")
   end
 

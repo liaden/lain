@@ -596,8 +596,8 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
     it "sends placeholders in every string in their place" do
       connection.post("/v1/messages", naming_home)
 
-      expect(sent.sole).to include("/home/<lain:user>/dev/app/README.md", "<lain:user>'s state",
-                                   "/home/<lain:user>/.local", "on <lain:host>")
+      expect(sent.sole).to include("/home/<lain:home>/dev/app/README.md", "<lain:user>'s state",
+                                   "/home/<lain:home>/.local", "on <lain:host>")
       expect(sent.sole).not_to include("/home/alice", "alice", "wonder")
     end
 
@@ -628,7 +628,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
       build_connection(identity: at_srv).post("/v1/messages", body('{"cmd":"cd\\n/srv/me/dev"}'))
 
-      expect(sent.sole).to include("/home/<lain:user>/dev")
+      expect(sent.sole).to include("/home/<lain:home>/dev")
       expect(sent.sole).not_to include("/srv/me")
     end
 
@@ -638,7 +638,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
       flagging.post("/v1/messages", body("pass reads /home/alice/.password-store"))
 
-      expect(sent.sole).to include("/home/<lain:user>/.password-store")
+      expect(sent.sole).to include("/home/<lain:home>/.password-store")
       expect(journal.grep(Lain::Telemetry::EgressRefused::Flagged)).to be_empty
     end
 
@@ -660,7 +660,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
         build_connection(identity:, known:).post("/v1/messages", body("cd #{lease} && ls"))
 
-        expect(sent.sole).to include("/home/<lain:user>/MyProj/state/lain/worktrees/3f9a1c7e5b20")
+        expect(sent.sole).to include("/home/<lain:home>/MyProj/state/lain/worktrees/3f9a1c7e5b20")
         expect(flags).to be_empty
       end
 

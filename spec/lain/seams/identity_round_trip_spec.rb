@@ -111,9 +111,9 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
     send_text("and once more in #{@root}", requester: :agent)
 
     expect(sent.size).to eq(4)
-    expect(sent).to all(include("/home/<lain:user>/"))
-    expect(sent.join).to include("/home/<lain:user>/.local/state/lain/worktrees/child-1",
-                                 "/home/<lain:user>/.local/share/lain/epics/app", "/home/<lain:user>/dev/app")
+    expect(sent).to all(include("/home/<lain:home>/"))
+    expect(sent.join).to include("/home/<lain:home>/.local/state/lain/worktrees/child-1",
+                                 "/home/<lain:home>/.local/share/lain/epics/app", "/home/<lain:home>/dev/app")
     expect(sent.join).not_to include(@home)
     expect(kinds).not_to include("egress_refused")
   end
@@ -121,7 +121,7 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
   it "reads the real file for a path the model wrote with a placeholder" do
     File.write(File.join(@root, "README.md"), "the real readme\n")
 
-    result = dispatch("read_file", { "path" => "/home/<lain:user>/dev/app/README.md" })
+    result = dispatch("read_file", { "path" => "/home/<lain:home>/dev/app/README.md" })
 
     expect([result.is_error, result.content]).to match([false, include("the real readme")])
   end
@@ -134,9 +134,9 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
     send_text(dispatch("read_file", { "path" => path }).content, requester: :agent)
     seen = JSON.parse(sent.sole).fetch("messages").first.fetch("content")
     written = seen.lines.first(2).join.sub("level 1", "level 2")
-    dispatch("write_file", { "path" => "/home/<lain:user>/dev/app/config.txt", "content" => written })
+    dispatch("write_file", { "path" => "/home/<lain:home>/dev/app/config.txt", "content" => written })
 
-    expect(seen).to start_with("notes live in /home/<lain:user>/notes\nlevel 1\n")
+    expect(seen).to start_with("notes live in /home/<lain:home>/notes\nlevel 1\n")
     expect(File.read(path)).to eq("notes live in #{@home}/notes\nlevel 2\n")
   end
 
@@ -163,7 +163,7 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
 
   it "journals the session's turns with the real values" do
     File.write(File.join(@root, "README.md"), "see #{@home}/notes\n")
-    replies(tool_use("read_file", { "path" => "/home/<lain:user>/dev/app/README.md" }))
+    replies(tool_use("read_file", { "path" => "/home/<lain:home>/dev/app/README.md" }))
     path = File.join(@home, "session.ndjson")
     file = Lain::Journal.new(io: File.open(path, "ab"), owns_io: true)
     scribe = Lain::SessionRecord::Scribe.new(journal: file, context:, toolset: board.toolset,
@@ -177,6 +177,6 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
     ours = journal_records(path, "turn").select { _1["role"] == "user" }.map { JSON.generate(_1) }.join
     expect(sent.join).not_to include(@home)
     expect(ours).to include("read the readme in #{@root}", "see #{@home}/notes")
-    expect(ours).not_to include("/home/<lain:user>")
+    expect(ours).not_to include("/home/<lain:home>")
   end
 end

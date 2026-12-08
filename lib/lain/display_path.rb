@@ -13,7 +13,7 @@ module Lain
     def self.in(text, checkout:, identity:)
       shown = identity.restore(text)
       shown = shown.gsub(under(checkout)) { relative(Regexp.last_match(1).to_s) } if real_directory?(checkout)
-      shown.gsub(under(identity.restore("/home/<lain:user>"))) { "~#{Regexp.last_match(1)}" }
+      shown.gsub(under(identity.restore(Sensitivity::Secrets::Identity::HOME))) { "~#{Regexp.last_match(1)}" }
     end
 
     # Both edges are path boundaries, so a longer name or a mid-token match is left whole,

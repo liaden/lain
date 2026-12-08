@@ -95,7 +95,7 @@ RSpec.describe Lain::Remote::Agenda::View, :seam do
   end
 
   describe "the identity of this box" do
-    let(:identity) { Lain::Sensitivity::Secrets::Identity.new(pairs: [["/home/alice", "/home/<lain:user>"]]) }
+    let(:identity) { Lain::Sensitivity::Secrets::Identity.new(pairs: [["/home/alice", "/home/<lain:home>"]]) }
 
     it "is shown as its placeholder in every text field" do
       call = Lain::Remote::Agenda::ParkedCall.new(id: "1", requester: "agent", tool: "bash",
@@ -104,8 +104,8 @@ RSpec.describe Lain::Remote::Agenda::View, :seam do
 
       shown = described_class.of(call, secrets: [], identity:)
 
-      expect(shown).to have_attributes(input: { "command" => "cd /home/<lain:user>/dev/app" },
-                                       cwd: "/home/<lain:user>/dev/app")
+      expect(shown).to have_attributes(input: { "command" => "cd /home/<lain:home>/dev/app" },
+                                       cwd: "/home/<lain:home>/dev/app")
     end
   end
 
