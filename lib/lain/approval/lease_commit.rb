@@ -330,12 +330,8 @@ module Lain
 
       def trusted_file?(file) = Shell::Executable.trusted_class?(file.klass, file.fresh)
 
-      def own_config?(clone, file) = !file.fresh && real(file.path) == real(File.join(clone, OWN_CONFIG))
-
-      def real(path)
-        File.realpath(path)
-      rescue SystemCallError
-        path
+      def own_config?(clone, file)
+        !file.fresh && Landing.real(file.path) == Landing.real(File.join(clone, OWN_CONFIG))
       end
 
       def present?(path)

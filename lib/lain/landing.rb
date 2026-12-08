@@ -27,6 +27,18 @@ module Lain
     # @return [String] the path with dot segments and doubled separators folded
     def lexical(path) = Pathname.new(path).cleanpath.to_s
 
+    # A record, a write check or a bind must name the place itself, never a link to it, or the same file reads as
+    # 2 places.
+    #
+    # @param path [String, #to_s]
+    # @return [String] the real path of an absolute one; the path as given when it is relative or cannot be resolved
+    def real(path)
+      text = path.to_s
+      text.start_with?(File::SEPARATOR) ? File.realpath(text) : text
+    rescue SystemCallError, ArgumentError
+      text
+    end
+
     # @param path [String] absolute
     # @param facts [#symlink?, #exist?, #readlink] what the disk is asked through
     # @return [Walk]

@@ -131,7 +131,7 @@ module Lain
       # @param root [String] absolute; the project
       # @return [Array<String>] the resolved paths the unmask grant lets the call read
       def self.lifted(masks, root)
-        project = Profile.landing(root)
+        project = Landing.real(root)
         masks.reject { _1.reason == Sensitivity::Taint::REASON }.map(&:path)
              .select { _1 != project && Landing.under?(_1, project) }
       end
@@ -140,7 +140,7 @@ module Lain
       # @param root [String] absolute; the call's own root
       # @return [Array<String>] what {.lifted} lifts, named from the root and sorted, as a row and a note list them
       def self.readable(masks, root)
-        project = "#{Profile.landing(root).chomp(File::SEPARATOR)}#{File::SEPARATOR}"
+        project = "#{Landing.real(root).chomp(File::SEPARATOR)}#{File::SEPARATOR}"
         lifted(masks, root).map { _1.delete_prefix(project) }.sort
       end
 
@@ -290,7 +290,7 @@ module Lain
       end
 
       def lent(profile, related)
-        reads = [*related.roots, *related.reads].map { Profile.landing(_1) }
+        reads = [*related.roots, *related.reads].map { Landing.real(_1) }
         profile.with(masks: [*profile.masks, *related.masks.map(&:path)].uniq,
                      read_dirs: [*profile.read_dirs, *reads].uniq, unread: related.refused)
       end
@@ -312,8 +312,8 @@ module Lain
       # A read root that does not exist holds nothing to bind, and is left out rather than named on every call.
       def lent_paths(request, related)
         bounds = request.bounds
-        covered = [root_of(request), @root, *related.roots, *related.reads].map { Profile.landing(_1) }
-        bounds.readable.select { bounds.reads.held?(_1) && File.exist?(_1) }.map { Profile.landing(_1) }.uniq
+        covered = [root_of(request), @root, *related.roots, *related.reads].map { Landing.real(_1) }
+        bounds.readable.select { bounds.reads.held?(_1) && File.exist?(_1) }.map { Landing.real(_1) }.uniq
               .reject { |path| covered.any? { Landing.under?(path, _1) } }
       end
 
@@ -371,7 +371,7 @@ module Lain
       end
 
       def project_configs(root)
-        project = Profile.landing(root)
+        project = Landing.real(root)
         @sealed.configs(root).origins.filter_map { landed_file(_1) }.select { Landing.under?(_1, project) }
       end
 
@@ -380,7 +380,7 @@ module Lain
       # file reached by an include chain that starts in the project, whose config a repository ships. The
       # project is read whole already.
       def git_configs(root)
-        project = Profile.landing(root)
+        project = Landing.real(root)
         configs = @sealed.configs(root)
         origins = configs.origins.reject { configs.reached_from?(_1, project) && level(_1) == :gated }
         [*configs.globals, *origins].filter_map { landed_file(_1) }
@@ -527,9 +527,9 @@ module Lain
         private_class_method :toolchain?
 
         def self.rustup_proxy?(stage, home)
-          rustup = File.join(Profile.landing(home), HOME_RUSTUP)
+          rustup = File.join(Landing.real(home), HOME_RUSTUP)
           !stage.fresh && RUSTUP_PROXIES.include?(stage.name) && stage.realpath == rustup &&
-            Profile.landing(File.dirname(stage.resolved)) == File.dirname(rustup)
+            Landing.real(File.dirname(stage.resolved)) == File.dirname(rustup)
         end
         private_class_method :rustup_proxy?
 
@@ -577,7 +577,7 @@ module Lain
             self.class.placed?(stage, home: @home) && stage.run_files.none? { _1.fresh || _1.klass == :unresolved }
         end
 
-        def inside?(cwd, root) = cwd.nil? || Landing.under?(Profile.landing(cwd), Profile.landing(root))
+        def inside?(cwd, root) = cwd.nil? || Landing.under?(Landing.real(cwd), Landing.real(root))
 
         # Asked last, since it may ask mise itself.
         def mise_admits?(name, stage, argv, cwd, root)
@@ -608,8 +608,8 @@ module Lain
         # @return [Boolean]
         def admits?(mise, word, cwd:, root:)
           tool, version = word.split("@", 2)
-          project = Profile.landing(root)
-          Profile.mise_binaries(@home).include?(mise) && (cwd.nil? || Profile.landing(cwd) == project) &&
+          project = Landing.real(root)
+          Profile.mise_binaries(@home).include?(mise) && (cwd.nil? || Landing.real(cwd) == project) &&
             !project.include?(File::PATH_SEPARATOR) && MisePins.of(project).include?([tool, version]) &&
             prebuilt?(@registry.backend(mise:, name: tool, root:))
         end
@@ -668,7 +668,7 @@ module Lain
         # @param timeout [Numeric] seconds before mise is killed and nothing is answered
         # @return [String, nil] the first backend mise lists, nil where it lists none or does not answer
         def self.backend(mise:, name:, root:, timeout: TIMEOUT)
-          env = Profile.mise_env([Profile.landing(root)], ENV.keys)
+          env = Profile.mise_env([Landing.real(root)], ENV.keys)
           out = Shell::Out.new(mise, "registry", name, environment: env, cwd: root, timeout:).run_command
           out.stdout.split.first if Shell::Out.ok?(out)
         rescue Shell::Out::Timeout, SystemCallError
@@ -746,7 +746,7 @@ module Lain
         # @param root [String]
         # @return [::Lain::Sandbox::GitConfig::Configs]
         def configs(root)
-          key = [Profile.landing(root), ::Lain::Sandbox::GitConfig.globals]
+          key = [Landing.real(root), ::Lain::Sandbox::GitConfig.globals]
           @lock.synchronize do
             kept = @configs[key]
             return kept.configs if kept && kept.stamp == kept.watched.map { identity(_1) }
@@ -761,7 +761,7 @@ module Lain
         # @return [Profile]
         # @raise [Profile::Unsealable]
         def for(root, trace:)
-          key = [Profile.landing(root), trace]
+          key = [Landing.real(root), trace]
           @lock.synchronize do
             kept = @kept[key]
             return kept.profile if kept && kept.stamp == stamp(kept.profile, kept.configs)

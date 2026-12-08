@@ -157,12 +157,12 @@ module Lain
         # @param mounts [Mountinfo, Mountinfo::Identity]
         # @raise [Uncompared] when the 2 cannot be compared
         def initialize(root, home, mounts:)
-          raise Uncompared.new(root, home) unless root.start_with?(File::SEPARATOR)
+          raise Uncompared.new(root, home) unless root.start_with?(File::SEPARATOR) && [root, home].none? { nul?(_1) }
 
-          @landing = File.expand_path(Confine::Profile.landing(root))
-          @home = Confine::Profile.landing(home)
+          @landing = File.expand_path(Landing.real(root))
+          @home = Landing.real(home)
           @emptied = Argv.roots(home) + Hidden::OWN
-          @names = [*@emptied, home].then { _1 + _1.map { |path| Confine::Profile.landing(path) } }
+          @names = [*@emptied, home].then { _1 + _1.map { |path| Landing.real(path) } }
           @mounts = mounts
         rescue ArgumentError, EncodingError
           raise Uncompared.new(root, home)
@@ -189,6 +189,9 @@ module Lain
         private
 
         def text(path) = Utf8.escaped(path)
+
+        # No file can hold a NUL in its path, and Landing.real answers such a path as given rather than refuse it.
+        def nul?(path) = path.include?("\0")
 
         def under?(path, above) = Landing.under?(path.b, above.b)
 
@@ -458,7 +461,7 @@ module Lain
       # A lease that holds the chat's checkout or the home would show a call what the chat's sandbox hides.
       def refuse_overlap(path)
         landing = Landing.eventual(path, cwd: File::SEPARATOR, facts: FileFacts::LIVE).first
-        held = [@root, Confine::Profile.landing(@home)].find { Landing.under?(_1.b, landing.b) }
+        held = [@root, Landing.real(@home)].find { Landing.under?(_1.b, landing.b) }
         return landing unless held
 
         raise Error, format(OVERLAP, path: Utf8.escaped(landing), held: Utf8.escaped(held))

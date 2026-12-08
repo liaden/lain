@@ -144,7 +144,7 @@ module Lain
       # @param dirs [Array<String>] absolute; where a call may write
       # @return [Boolean] whether no dir is at, under or above this slot's root
       def unwritable_by?(dirs)
-        real = Confine::Profile.landing(@root)
+        real = Landing.real(@root)
         dirs.none? { Landing.under?(real, _1) || Landing.under?(_1, real) }
       end
 

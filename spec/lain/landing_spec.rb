@@ -13,7 +13,7 @@ RSpec.describe Lain::Landing do
     end
   end
 
-  def real(*parts) = File.join(@base, *parts)
+  def based(*parts) = File.join(@base, *parts)
 
   describe "the file facts it asks" do
     let(:recorded) do
@@ -53,17 +53,17 @@ RSpec.describe Lain::Landing do
   end
 
   it "lands a missing path under the real path of its longest existing prefix" do
-    FileUtils.mkdir_p(real("elsewhere"))
-    File.symlink(real("elsewhere"), File.join(@root, "dir"))
+    FileUtils.mkdir_p(based("elsewhere"))
+    File.symlink(based("elsewhere"), File.join(@root, "dir"))
 
-    expect(described_class.of("dir/new.txt", cwd: @root).first).to eq(real("elsewhere", "new.txt"))
+    expect(described_class.of("dir/new.txt", cwd: @root).first).to eq(based("elsewhere", "new.txt"))
   end
 
   it "cleans only after resolving, so link/.. is the link target's parent" do
-    FileUtils.mkdir_p(real("elsewhere", "deep"))
-    File.symlink(real("elsewhere", "deep"), File.join(@root, "link"))
+    FileUtils.mkdir_p(based("elsewhere", "deep"))
+    File.symlink(based("elsewhere", "deep"), File.join(@root, "link"))
 
-    expect(described_class.of("link/../x", cwd: @root).first).to eq(real("elsewhere", "x"))
+    expect(described_class.of("link/../x", cwd: @root).first).to eq(based("elsewhere", "x"))
   end
 
   it "refuses a dangling link by name" do
@@ -78,58 +78,58 @@ RSpec.describe Lain::Landing do
   end
 
   it "also spells the landing under the lexical home when home is a link" do
-    FileUtils.mkdir_p(real("realhome", ".kube"))
-    File.write(real("realhome", ".kube", "config"), "x")
-    File.symlink(real("realhome"), real("home"))
-    File.symlink(real("home", ".kube", "config"), File.join(@root, "k"))
+    FileUtils.mkdir_p(based("realhome", ".kube"))
+    File.write(based("realhome", ".kube", "config"), "x")
+    File.symlink(based("realhome"), based("home"))
+    File.symlink(based("home", ".kube", "config"), File.join(@root, "k"))
 
-    spellings = described_class.of("k", cwd: @root, home: real("home"))
+    spellings = described_class.of("k", cwd: @root, home: based("home"))
 
-    expect(spellings).to eq([real("realhome", ".kube", "config"), real("home", ".kube", "config")])
+    expect(spellings).to eq([based("realhome", ".kube", "config"), based("home", ".kube", "config")])
   end
 
   it "also spells the landing under the lexical root when the root is a link" do
-    FileUtils.mkdir_p(real("realrepo"))
-    File.write(real("realrepo", "a.txt"), "x")
-    File.symlink(real("realrepo"), real("linkrepo"))
+    FileUtils.mkdir_p(based("realrepo"))
+    File.write(based("realrepo", "a.txt"), "x")
+    File.symlink(based("realrepo"), based("linkrepo"))
 
-    spellings = described_class.of("a.txt", cwd: real("linkrepo"), root: real("linkrepo"))
+    spellings = described_class.of("a.txt", cwd: based("linkrepo"), root: based("linkrepo"))
 
-    expect(spellings).to eq([real("realrepo", "a.txt"), real("linkrepo", "a.txt")])
+    expect(spellings).to eq([based("realrepo", "a.txt"), based("linkrepo", "a.txt")])
   end
 
   # A dangling link is not a missing file: writing through it creates its
   # target, so where it WOULD land is judged, not the link's own name.
   describe ".eventual" do
     it "follows a dangling link to where its target would be created" do
-      FileUtils.mkdir_p(real("keys"))
-      File.symlink(real("keys", "id_new"), File.join(@root, "ak"))
+      FileUtils.mkdir_p(based("keys"))
+      File.symlink(based("keys", "id_new"), File.join(@root, "ak"))
 
-      expect(described_class.eventual("ak", cwd: @root).first).to eq(real("keys", "id_new"))
+      expect(described_class.eventual("ak", cwd: @root).first).to eq(based("keys", "id_new"))
     end
 
     it "follows a chain of dangling links, each target relative to its own link" do
-      FileUtils.mkdir_p(real("keys"))
-      File.symlink("../keys/id_new", real("repo", "hop"))
+      FileUtils.mkdir_p(based("keys"))
+      File.symlink("../keys/id_new", based("repo", "hop"))
       File.symlink("hop", File.join(@root, "ak"))
 
-      expect(described_class.eventual("ak", cwd: @root).first).to eq(real("keys", "id_new"))
+      expect(described_class.eventual("ak", cwd: @root).first).to eq(based("keys", "id_new"))
     end
 
     # `..` after a link is the link target's parent to the kernel, so a
     # relative target is resolved through the filesystem, never cleaned first.
     it "resolves a dangling target's .. through the link it passes, not by string" do
-      FileUtils.mkdir_p(real("home", ".ssh", "config.d"))
-      File.symlink(real("home", ".ssh", "config.d"), File.join(@root, "sd"))
+      FileUtils.mkdir_p(based("home", ".ssh", "config.d"))
+      File.symlink(based("home", ".ssh", "config.d"), File.join(@root, "sd"))
       File.symlink("sd/../id_kern", File.join(@root, "dk"))
 
-      expect(described_class.eventual("dk", cwd: @root).first).to eq(real("home", ".ssh", "id_kern"))
+      expect(described_class.eventual("dk", cwd: @root).first).to eq(based("home", ".ssh", "id_kern"))
     end
 
     it "follows a dangling link in the middle of the path, keeping the rest" do
-      File.symlink(real("gone-dir"), File.join(@root, "dir"))
+      File.symlink(based("gone-dir"), File.join(@root, "dir"))
 
-      expect(described_class.eventual("dir/a.txt", cwd: @root).first).to eq(real("gone-dir", "a.txt"))
+      expect(described_class.eventual("dir/a.txt", cwd: @root).first).to eq(based("gone-dir", "a.txt"))
     end
 
     it "answers as .of does for a path with no dangling link" do
@@ -159,7 +159,7 @@ RSpec.describe Lain::Landing do
   it "adds no respelling when the lexical anchors are already real" do
     File.write(File.join(@root, "a"), "x")
 
-    expect(described_class.of("a", cwd: @root, home: real("home"), root: @root))
+    expect(described_class.of("a", cwd: @root, home: based("home"), root: @root))
       .to eq([File.join(@root, "a")])
   end
 
@@ -191,6 +191,45 @@ RSpec.describe Lain::Landing do
         .to all(satisfy { |low, high| same_place?(low, high) })
       expect(population.product(population, population).select { |a, b, c| under.call(a, b) && under.call(b, c) })
         .to all(satisfy { |a, _b, c| under.call(a, c) })
+    end
+  end
+
+  describe ".real" do
+    it "names where a link leads, through every hop" do
+      target = based("target").tap { File.write(_1, "x") }
+      hop = based("hop").tap { File.symlink(target, _1) }
+      link = based("link").tap { File.symlink(hop, _1) }
+
+      expect(described_class.real(link)).to eq(target)
+    end
+
+    it "keeps a plain file's own path, and reads a path from anything that spells one" do
+      plain = based("plain").tap { File.write(_1, "x") }
+
+      expect([described_class.real(plain), described_class.real(Pathname.new(plain))]).to eq([plain, plain])
+    end
+
+    it "keeps the path as given when it leads nowhere" do
+      dangling = based("gone").tap { File.symlink(based("nowhere"), _1) }
+
+      expect([described_class.real(dangling), described_class.real(based("missing"))])
+        .to eq([dangling, based("missing")])
+    end
+
+    it "keeps a relative path as given, since where it is relative to is not known here" do
+      File.write(File.join(@root, "a.md"), "x")
+
+      expect(Dir.chdir(@base) { described_class.real("repo/a.md") }).to eq("repo/a.md")
+    end
+
+    it "keeps the path as given when it holds a byte no path may" do
+      expect(described_class.real("/a\0b")).to eq("/a\0b")
+    end
+
+    it "keeps the path as given when the disk refuses it" do
+      allow(File).to receive(:realpath).and_raise(Errno::EACCES)
+
+      expect(described_class.real("/locked/x")).to eq("/locked/x")
     end
   end
 

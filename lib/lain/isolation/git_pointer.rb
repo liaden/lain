@@ -60,7 +60,7 @@ module Lain
       # then swapped for a link before the next call binds it. A project kept under the TMPDIR keeps its git dirs.
       def self.swappable?(admin, root, tmpdir)
         project = File.realpath(root)
-        tmp = Confine::Profile.landing(tmpdir)
+        tmp = Landing.real(tmpdir)
         Landing.under?(admin, project) || (Landing.under?(admin, tmp) && !Landing.under?(project, tmp))
       end
 

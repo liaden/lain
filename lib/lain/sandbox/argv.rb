@@ -46,7 +46,7 @@ module Lain
       # @return [Array<String>] every directory that starts empty: a home reached through a link is emptied where
       #   it lands, or its files would read there
       def self.roots(home)
-        landing = ::Lain::Confine::Profile.landing(home)
+        landing = Landing.real(home)
         [*TMPFS_ROOTS, *(home if in_root?(home)), landing].uniq
       end
 

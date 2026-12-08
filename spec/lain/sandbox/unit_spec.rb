@@ -686,7 +686,7 @@ RSpec.describe Lain::Sandbox::Unit do
 
     %w[/proc/1 /proc/self /proc/sys /dev/shm /dev/shm/app /dev/pts /sys /sys/fs/cgroup].each do |root|
       it "refuses #{root}, which is the kernel's" do
-        allow(Lain::Confine::Profile).to receive(:landing) { |path| path }
+        allow(Lain::Landing).to receive(:real) { |path| path }
 
         expect { build(root) }.to raise_error(Lain::Error, /root #{root}, /)
       end
@@ -727,6 +727,13 @@ RSpec.describe Lain::Sandbox::Unit do
       it "refuses, on 1 line, what it cannot compare: #{what}" do
         expect { described_class.bindable(root, spelled, mounts:) }
           .to raise_error(Lain::Error) { expect(_1.message.lines.size).to eq(1) }
+      end
+    end
+
+    [["root", "/srv/a\0b", "/home/tester"], ["home", "/srv/app", "/srv/a\0b"]].each do |what, root, spelled|
+      it "cannot compare a #{what} holding a NUL" do
+        expect { described_class::Bindable.new(root, spelled, mounts:) }
+          .to raise_error(described_class::Bindable::Uncompared)
       end
     end
 

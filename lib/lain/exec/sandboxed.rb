@@ -301,7 +301,7 @@ module Lain
         return {} unless profile.confined?
 
         CONFINED_ENV.merge(profile.env([*ENV.keys, *env.keys]), { "TMPDIR" => profile.call_tmpdir }.compact,
-                           "PWD" => Confine::Profile.landing(cwd))
+                           "PWD" => Landing.real(cwd))
       end
 
       def finishing(confinement, profile)
@@ -428,7 +428,7 @@ module Lain
       end
 
       def held(confinement, overmask)
-        project = overmask.path == Confine::Profile.landing(confinement.root || overmask.path)
+        project = overmask.path == Landing.real(confinement.root || overmask.path)
         phrased(Scanning::HELD,
                 path: project ? "the project" : printable(Displaced.within(confinement.root, overmask.path)))
       end
@@ -488,7 +488,7 @@ module Lain
         # @param path [String]
         # @return [String] the path as it is named in the root
         def self.within(root, path)
-          landed = root && Confine::Profile.landing(root)
+          landed = root && Landing.real(root)
           return path unless landed && Landing.under?(path.b, landed.b)
 
           path.b.delete_prefix("#{landed.chomp(File::SEPARATOR)}#{File::SEPARATOR}".b)

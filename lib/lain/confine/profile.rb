@@ -347,7 +347,7 @@ module Lain
       # @param home [String] absolute
       # @return [String, nil] the bin dir of the one install `realpath` sits directly in
       def self.install_bin(realpath, home:)
-        installs = File.join(landing(home), INSTALLS)
+        installs = File.join(Landing.real(home), INSTALLS)
         return unless realpath.start_with?("#{installs}/")
 
         tool, version, bin, name, *rest = realpath.delete_prefix("#{installs}/").split(File::SEPARATOR)
@@ -378,17 +378,17 @@ module Lain
       # @raise [Tampered] when the root is a clone lain cut whose git dir was tampered with
       def self.reader(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {},
                       tmpdir: Dir.tmpdir)
-        refuse_tampered(landing(root), :reader)
+        refuse_tampered(Landing.real(root), :reader)
         new(name: :reader, trace:, exec_files:, masks:, write_dirs: SYSTEM_WRITE, unread:,
             exec_dirs: [*SYSTEM_EXEC, *HOME_EXEC.map { File.join(home, _1) }],
-            read_dirs: [landing(root), *git_reads(root, tmpdir), *related.map { landing(_1) }, *SYSTEM_READ,
+            read_dirs: [Landing.real(root), *git_reads(root, tmpdir), *related.map { Landing.real(_1) }, *SYSTEM_READ,
                         *HOME_READ.map { File.join(home, _1) }])
       end
 
       # git cannot run without the git dir a linked worktree points at, nor without the objects a clone lain cut
       # reads through alternates; the latter comes from lain's own record, never from the alternates file.
       def self.git_reads(root, tmpdir)
-        [*linked_git_dir(root, tmpdir), *Isolation::Clone::Guard.upstream_objects(landing(root))]
+        [*linked_git_dir(root, tmpdir), *Isolation::Clone::Guard.upstream_objects(Landing.real(root))]
       end
       private_class_method :git_reads
 
@@ -440,7 +440,7 @@ module Lain
       def self.workspace(root:, home:, tmpdir:, masks: [], exec_files: [], trace: true, configs: [],
                          execs: ExecRules.project(root))
         refuse_workspace(root, home, tmpdir)
-        refuse_tampered(landing(root), :workspace)
+        refuse_tampered(Landing.real(root), :workspace)
         reader = reader(root:, home:, masks:, exec_files:, trace:, tmpdir:)
         project = reader.read_dirs.first
         git = ::Lain::Sandbox::GitConfig.dirs(project, tmpdir:)
@@ -487,7 +487,7 @@ module Lain
       # @return [Array<Seal>]
       # @raise [Unsealable] when a seal is reached through a link inside the writes
       def self.seals(root:, tmpdir:)
-        project = landing(root)
+        project = Landing.real(root)
         sealing(project, ::Lain::Sandbox::GitConfig.dirs(project, tmpdir:), tmpdir, [])
       end
 
@@ -606,7 +606,7 @@ module Lain
         raise ArgumentError, "a workspace root must not contain a newline, got #{root.inspect}" if root.include?("\n")
 
         refuse_state_root(root)
-        return unless tmpdir.start_with?(File::SEPARATOR) && Landing.under?(landing(home), landing(tmpdir))
+        return unless tmpdir.start_with?(File::SEPARATOR) && Landing.under?(Landing.real(home), Landing.real(tmpdir))
 
         raise HomeTmpdir.new(path: tmpdir)
       end
@@ -616,7 +616,7 @@ module Lain
       # holds the records beside the clones.
       def self.refuse_state_root(root)
         container = landed_ancestry(Isolation::Clone::Guard.container)
-        project = landing(root)
+        project = Landing.real(root)
         raise HoldsState.new(path: root, state: File.dirname(container)) if holds_records?(project, container)
       end
       private_class_method :refuse_state_root
@@ -629,7 +629,7 @@ module Lain
           missing.unshift(File.basename(path))
           path = File.dirname(path)
         end
-        File.join(landing(path), *missing)
+        File.join(Landing.real(path), *missing)
       end
       private_class_method :landed_ancestry
 
@@ -666,18 +666,6 @@ module Lain
       end
       private_class_method :parent_git_dir
 
-      # bwrap binds a project back over the private /tmp where it lands, so a
-      # root reached through a link must be named by its landing, and so must
-      # anything keyed on a root.
-      #
-      # @param root [String]
-      # @return [String] the resolved root, or `root` as written when it cannot be resolved
-      def self.landing(root)
-        root.start_with?(File::SEPARATOR) ? File.realpath(root) : root
-      rescue SystemCallError
-        root
-      end
-
       # git runs a hook beneath a hooks dir outside the project, a shared clone's upstream's among them, only
       # when the call may read and exec it; it is sealed, so what runs there is what the human put there.
       #
@@ -688,7 +676,7 @@ module Lain
         hooks = git[2]
         return [] unless hooks && File.directory?(hooks)
 
-        landed = landing(hooks)
+        landed = Landing.real(hooks)
         return [] if Landing.under?(landed, project)
 
         Seal.hooks_vouched?(project, git.first, landed) ? [landed] : []
@@ -780,7 +768,7 @@ module Lain
         # through its longest existing prefix.
         def self.bounded?(path, home)
           landed = Landing.eventual(path, cwd: File::SEPARATOR).first
-          landed == File.expand_path(path) && !Landing.under?(Profile.landing(home), landed)
+          landed == File.expand_path(path) && !Landing.under?(Landing.real(home), landed)
         rescue Landing::Dangling, SystemCallError
           false
         end
@@ -796,7 +784,7 @@ module Lain
           return [] unless writes.any? { Landing.under?(bindir, _1) }
           return unless File.directory?(bindir)
 
-          [Seal.new(path: -Profile.landing(bindir), absent: false)]
+          [Seal.new(path: -Landing.real(bindir), absent: false)]
         end
         private_class_method :bundle, :cargo, :mise, :named, :bounded?, :holds_nothing?, :installs_in
       end
@@ -838,7 +826,7 @@ module Lain
         # @param home [String]
         # @return [Array<PrivateHome>] cargo's, or none where home has no real ~/.cargo
         def self.of(home)
-          path = File.join(Profile.landing(home), CARGO)
+          path = File.join(Landing.real(home), CARGO)
           File.lstat(path).directory? ? [cargo(path, reads: CARGO_READS)] : []
         rescue SystemCallError
           []
@@ -888,7 +876,7 @@ module Lain
         #   {::Lain::Sandbox::RunLater::SEALED}
         # @raise [Unsealable]
         def self.of(root, git = ::Lain::Sandbox::GitConfig.dirs(root), writable: [root], also: [])
-          writes = writable.map { Profile.landing(_1) }
+          writes = writable.map { Landing.real(_1) }
           landed = named(root, git, also).map { [_1, landings(_1)] }
           landed.each { |name, seals| seals.each { refuse_link(name, _1, writes, root) } }
           landed.reject { device?(_1.first, writable) }.flat_map(&:last).group_by(&:path).map do |path, seals|
@@ -954,7 +942,7 @@ module Lain
         # @param landed [String] where the hooks dir lands
         # @return [Boolean]
         def self.hooks_vouched?(root, common, landed)
-          landed == Profile.landing(File.join(common, "hooks")) || Isolation::Clone::Guard.cut?(root) ||
+          landed == Landing.real(File.join(common, "hooks")) || Isolation::Clone::Guard.cut?(root) ||
             HOOKS_SCOPES.include?(hooks_scope(root))
         end
 

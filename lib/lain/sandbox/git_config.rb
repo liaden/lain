@@ -185,7 +185,7 @@ module Lain
       # git follows a `commondir` in any git dir, a parent's included, so its answer stands only where that file
       # is absent or the git dir is laid out as that common dir's worktree.
       def self.one_repository?(common, gitdir)
-        Isolation::GitPointer.common_of(Confine::Profile.landing(gitdir)) == Confine::Profile.landing(common)
+        Isolation::GitPointer.common_of(Landing.real(gitdir)) == Landing.real(common)
       end
 
       # The main checkout seals every worktree's admin dir whole, as one mount however many there are; a

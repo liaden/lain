@@ -304,8 +304,8 @@ RSpec.describe Lain::Sandbox::Hidden do
         words = ["--bind", dev, devl]
         part = binding_part { |_call| words }
         hidden = described_class.new(parts: [part], roots: ["/nowhere"])
-        land = Lain::Confine::Profile.method(:landing)
-        allow(Lain::Confine::Profile).to receive(:landing) { |path| path == "asked" ? devl : land.call(path) }
+        land = Lain::Landing.method(:real)
+        allow(Lain::Landing).to receive(:real) { |path| path == "asked" ? devl : land.call(path) }
 
         expect([hidden.hides?("asked"), hidden.hides?(dev)]).to eq([true, true])
       end

@@ -143,10 +143,10 @@ module Lain
       # A git dir kept in the checkout is bound over its own read-only bind on purpose, so only the caller's count.
       def refuse_wide(pinning, writable, sealed)
         covering = pinning.breaches.filter_map(&:buried_by)
-        wide = writable.find { |path| [path, Confine::Profile.landing(path)].intersect?(covering) }
+        wide = writable.find { |path| [path, Landing.real(path)].intersect?(covering) }
         raise ArgumentError, "the writable #{wide.inspect} would cover the checkout's git locks" if wide
 
-        inside = writable.find { |path| sealed.any? { Landing.under?(Confine::Profile.landing(path), _1) } }
+        inside = writable.find { |path| sealed.any? { Landing.under?(Landing.real(path), _1) } }
         raise ArgumentError, "the writable #{inside.inspect} lies in a sealed entry of the checkout's git dir" if inside
       end
 
@@ -223,7 +223,7 @@ module Lain
         # box, so a toolchain under it is bound where it lands and the link leads there; inside one the link is gone.
         def seat(path)
           kept = !Landing.under?(path, @home) || Sandbox::Argv.roots(@home).any? { Landing.under?(@home, _1) }
-          kept ? path : File.join(Confine::Profile.landing(@home), path.delete_prefix(@home))
+          kept ? path : File.join(Landing.real(@home), path.delete_prefix(@home))
         end
 
         # The nested workspace profile mounts this home read-only, and rustup then fails to make update-hashes.

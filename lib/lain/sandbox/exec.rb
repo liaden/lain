@@ -90,7 +90,7 @@ module Lain
       # A directory swapped between this check and the spawn is the race any bash call has, and what it can reach is
       # the same sandbox.
       def shown(unit, cwd)
-        landing = Confine::Profile.landing(cwd)
+        landing = Landing.real(cwd)
         raise Error, format(ELSEWHERE, cwd:, root: unit.root) if unit.hidden.hides?(landing)
 
         landing

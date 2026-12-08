@@ -211,7 +211,7 @@ module Lain
         name == landing ? [[landing, shown]] : [[name, false], [landing, false]]
       end
 
-      def land(path) = Landing.lexical(Confine::Profile.landing(path))
+      def land(path) = Landing.lexical(Landing.real(path))
 
       # A bind target may be spelled through a link, and the judge compares where a file lands.
       def shown_in(words)

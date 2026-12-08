@@ -317,7 +317,7 @@ module Lain
         # was told, and the chain a chat resumes holds both.
         def self.homes_of(paths)
           home = paths.state_home
-          real = File.join(ResolvedPath.of(File.dirname(home)), File.basename(home))
+          real = File.join(Landing.real(File.dirname(home)), File.basename(home))
           [home, real].uniq
         end
 

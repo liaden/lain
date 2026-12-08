@@ -898,7 +898,7 @@ RSpec.describe Lain::Sandbox::Caches do
     end
 
     def loose(argv)
-      ways = [->(path) { Lain::Landing.lexical(path) }, ->(path) { Lain::Confine::Profile.landing(path) }]
+      ways = [->(path) { Lain::Landing.lexical(path) }, ->(path) { Lain::Landing.real(path) }]
       ways.flat_map { |way| movable(mounted(argv).map { |word, dest| [word, way.call(dest)] }) }
     end
 

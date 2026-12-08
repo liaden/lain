@@ -191,7 +191,7 @@ module Lain
 
       # A home under the private /tmp or /run is hidden already, and one that holds them would hide the whole box.
       def home_of(home)
-        landed = home && Profile.landing(home)
+        landed = home && Landing.real(home)
         return unless landed&.start_with?(File::SEPARATOR)
 
         landed if [HOST_TMP, RUN].none? { Landing.under?(landed, _1) || Landing.under?(_1, landed) }
