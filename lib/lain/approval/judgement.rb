@@ -18,7 +18,7 @@ module Lain
     module Judgement
       REASONS = %i[opaque barred below_top git_store git_change rewrite discards rebase filter_branch ref_moved
                    force_push stash_dropped clean protected_target too_many written untellable
-                   unreadable].freeze
+                   unreadable unknown_option].freeze
 
       # @!attribute [r] facts
       #   @return [Judge::Facts] what the judge is told, the sandbox's masks included
@@ -74,7 +74,10 @@ module Lain
           unreadable: "no human is attached, and what this command would run cannot be read (a variable, " \
                       "$(...), eval, a loop, a glob, cd then ;, exec, xargs, an interpreter's -c or -m, or a " \
                       "wrapper such as env, timeout, nice or time), so whether it runs code this run wrote cannot " \
-                      "be told; drop the wrapper, or send the steps as separate calls, naming each file by its path"
+                      "be told; drop the wrapper, or send the steps as separate calls, naming each file by its path",
+          unknown_option: "no human is attached, and this command gives a launcher, wrapper or interpreter an " \
+                          "option or setting lain does not read, so lain cannot tell what it makes it run; drop " \
+                          "that option or setting, or run the file itself by its path"
         }.freeze
 
         # The one rule for a call nobody attached can vouch for, whichever rung asks it. A call whose stages cannot
@@ -85,6 +88,7 @@ module Lain
         # @param unreadable [Boolean] whether a call whose stages cannot be read is held
         # @return [Unweighable, nil] why the call is held; nil when nothing it runs was written
         def self.of(runs, unreadable: false)
+          return Unweighable.new(reason: :unknown_option) if runs.unknown_option?
           return Unweighable.new(reason: :unreadable) if unreadable && !runs.known?
           return Unweighable.new(reason: :untellable) if runs.untellable?
 

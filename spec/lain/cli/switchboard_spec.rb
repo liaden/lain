@@ -2132,6 +2132,33 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
+    it "refuses a script it wrote that a launcher hands on, though the judge would approve it" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home)
+        write_run_py(board, lease)
+
+        result = dispatched(board, "bash", { "command" => "uv run run.py", "cwd" => lease }, "tu_r")
+
+        expect(ran).to eq(["write_file"])
+        expect(result).to have_attributes(is_error: true, content: /\.py was written during this run/)
+        expect(judge_provider.call_count).to eq(0)
+      end
+    end
+
+    it "refuses a launcher option it cannot read in words of its own, not a directory's" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home)
+        write_run_py(board, lease)
+
+        result = dispatched(board, "bash", { "command" => "uv run --bogus run.py", "cwd" => lease }, "tu_u")
+
+        expect(ran).to eq(["write_file"])
+        expect(result.content).to include("cannot tell what it makes it run")
+        expect(result.content).not_to include("entry point")
+        expect(judge_provider.call_count).to eq(0)
+      end
+    end
+
     it "refuses an interpreter handed a directory it did not write, saying why, never that the run wrote it" do
       in_lease do |lease, home|
         FileUtils.mkdir_p(File.join(lease, "tools"))
@@ -2433,6 +2460,20 @@ RSpec.describe Lain::CLI::Switchboard do
 
         expect(ran).to be_empty
         expect(results.map(&:content)).to all(include("what this command would run cannot be read"))
+      end
+    end
+
+    it "refuses under unattended bypass a launcher option it cannot read, in words of its own" do
+      in_lease do |lease, home|
+        File.write(File.join(lease, "run.py"), "print(1)\n")
+        board = drained_board(lease, home, approval: "bypass")
+
+        result = dispatched(board, "bash", { "command" => "uv run --bogus run.py", "cwd" => lease }, "tu_u")
+
+        expect(ran).to be_empty
+        expect(result).to have_attributes(is_error: true, content: include(
+          "gives a launcher, wrapper or interpreter an option or setting lain does not read"
+        ))
       end
     end
 

@@ -67,7 +67,7 @@ module Lain
             @stat = stat
             @env = env
             @cwd = cwd
-            @run_files = RunFiles.new(cwd:, stat:)
+            @run_files = RunFiles.new(cwd:, stat:, roots:)
           end
 
           # @param term [Term]
@@ -293,13 +293,14 @@ module Lain
         # `--adjustment=19`).
         class Options
           # @param args [Array<String>] the words after the wrapper
+          # @param stop [Array<String>] options that end the wrapper's own, kept as the first word of the rest
           # @return [Array<String>, nil] the words after its options; nil when one is not known
-          def rest(args)
+          def rest(args, stop: [])
             word = args.first.to_s
-            return args unless word.start_with?("-") && word != "-"
+            return args unless word.start_with?("-") && word != "-" && !stop.include?(word)
             return args.drop(1) if word == "--"
-            return rest(args.drop(1)) if flag?(word) || attached?(word)
-            return rest(args.drop(2)) if valued.include?(word)
+            return rest(args.drop(1), stop:) if flag?(word) || attached?(word)
+            return rest(args.drop(2), stop:) if valued.include?(word)
 
             nil
           end
@@ -315,10 +316,12 @@ module Lain
 
         # A wrapper stage taken apart: the command it runs and the env that
         # command inherits. `:hidden_env` means the wrapper rewrites that env
-        # from somewhere this cannot read (bundler's bin path, an `.envrc`), and
-        # `:unreadable` that what it runs cannot be read from its words: an
-        # option this does not know, or a runner this does not model at all.
+        # from somewhere this cannot read (bundler's bin path, an `.envrc`, a
+        # virtualenv), {UNKNOWN_OPTION} that it takes an option or a setting
+        # this does not read, and `:unreadable` that it is a runner this does
+        # not model at all.
         class Peel
+          UNKNOWN_OPTION = :unknown_option
           NICE = Ractor.make_shareable(Options.new(flags: [/\A-[+-]?\d+\z/], valued: %w[-n --adjustment]))
           TIME = Ractor.make_shareable(
             Options.new(flags: [/\A-[pvqa]\z/, /\A--(?:portability|verbose|quiet|append)\z/],
@@ -331,6 +334,34 @@ module Lain
           BUNDLE_EXEC = Ractor.make_shareable(
             Options.new(flags: [/\A--keep-file-descriptors\z/], valued: %w[--gemfile])
           )
+          # An option that moves the directory or the project, such as `--directory`, is left out, so the script
+          # it hands on is never looked for in the wrong place; so is one naming a file whose contents decide what
+          # runs, such as `--env-file` (a `PYTHONPATH`) or `--with-requirements` (an editable path).
+          UV = Ractor.make_shareable(
+            Options.new(flags: [/\A-[qvn]+\z/,
+                                /\A--(?:quiet|verbose|offline|no-cache|frozen|locked|no-sync|isolated|no-project|
+                                     dev|no-dev|all-extras|all-packages|all-groups|exact|active|no-active|
+                                     no-progress|no-config|no-env-file)\z/x],
+                        valued: %w[--with -w --with-editable --python -p --extra --group --only-group --no-group
+                                   --package --color])
+          )
+          # uv reads these as it reads `--directory`, `--project`, `--env-file`, `--python` and `--config-file`.
+          UV_SETTINGS = %w[UV_WORKING_DIR UV_PROJECT UV_ENV_FILE UV_PYTHON UV_CONFIG_FILE].freeze
+          # A local path given to these is built or run, from bytes this does not read; an editable is always one.
+          UV_LOCAL = %w[--with -w --with-editable --python -p].freeze
+          UV_EDITABLE = "--with-editable"
+          LOCAL_PATH = %r{/|\A[.~]|\Afile:|\.(?:whl|zip|tar\.gz)\z}
+          UV_MODULE = %w[-m --module].freeze
+          POETRY = Ractor.make_shareable(
+            Options.new(flags: [/\A-(?:q|n|v+)\z/, /\A--(?:quiet|verbose|no-interaction|ansi|no-ansi|no-plugins|
+                                                         no-cache)\z/x],
+                        valued: [])
+          )
+          LAUNCHERS = { "uv" => UV, "poetry" => POETRY }.freeze
+          LAUNCH = "run"
+          # `uv run` hands a Python script to the environment's interpreter.
+          UV_SCRIPT = /\.pyw?\z/
+          PYTHON = "python"
 
           # Every program whose words can name another program to run.
           RUNNERS = (Programs::WRAPPERS + Programs::PRIVILEGE + Programs::TAKES_A_COMMAND).uniq.freeze
@@ -349,10 +380,71 @@ module Lain
             when "nice" then build(NICE.rest(args), env, :run)
             when "time" then build(TIME.rest(args), env, :run)
             when "timeout" then build(TIMEOUT.rest(args)&.drop(1), env, :run)
-            when "bundle", "direnv" then exec_of(program, args, env)
+            when "bundle", "direnv", *LAUNCHERS.keys then subcommand_of(program, args, env)
             when "find" then unreadable(env) if args.intersect?(FIND_EXECS)
             else unreadable(env) if RUNNERS.include?(program)
             end
+          end
+
+          # A virtualenv rewrites what the command finds on PATH, so its program is named but cannot be resolved here.
+          #
+          # @param program [String] `uv` or `poetry`
+          # @param args [Array<String>]
+          # @param env [Hash{String=>String}]
+          # @return [Peel, nil] nil when the subcommand is not `run`
+          def self.launched(program, args, env)
+            options = LAUNCHERS.fetch(program)
+            subcommand = options.rest(args)
+            return unknown_option(env) unless subcommand
+            return unless subcommand.first == LAUNCH
+            return uv_run(subcommand.drop(1), env) if program == "uv"
+
+            build(options.rest(subcommand.drop(1)), env, :hidden_env)
+          end
+
+          # @param words [Array<String>] after `run`
+          # @param env [Hash{String=>String}]
+          # @return [Peel, nil]
+          def self.uv_run(words, env)
+            return unknown_option(env) if UV_SETTINGS.any? { !env[_1].to_s.empty? }
+
+            command = UV.rest(words, stop: UV_MODULE)
+            return unknown_option(env) if command && local?(words.take(words.size - command.size))
+
+            build(UV_MODULE.include?(command&.first) ? [PYTHON, "-m", *command.drop(1)] : scripted(command), env,
+                  :hidden_env)
+          end
+
+          # @param options [Array<String>] the words before the command
+          # @return [Boolean] whether one of {UV_LOCAL} is given a local path, attached or as the next word
+          def self.local?(options)
+            given = options.each_cons(2).filter_map { |word, value| [word, value] if UV_LOCAL.include?(word) }
+            [*given, *options.filter_map { attached(_1) }].any? do |option, value|
+              option == UV_EDITABLE || value.match?(LOCAL_PATH)
+            end
+          end
+
+          # @param word [String]
+          # @return [Array(String, String), nil] one of {UV_LOCAL} and the value it carries in the same word
+          def self.attached(word)
+            UV_LOCAL.filter_map do |option|
+              prefix = option.start_with?("--") ? "#{option}=" : option
+              [option, word.delete_prefix(prefix).delete_prefix("=")] if word.start_with?(prefix) && word != option
+            end.first
+          end
+
+          # @param command [Array<String>, nil]
+          # @return [Array<String>, nil]
+          def self.scripted(command) = command&.first&.match?(UV_SCRIPT) ? [PYTHON, *command] : command
+
+          # @param program [String] `bundle`, `direnv`, or one of {LAUNCHERS}
+          # @param args [Array<String>]
+          # @param env [Hash{String=>String}]
+          # @return [Peel, nil]
+          def self.subcommand_of(program, args, env)
+            return exec_of(program, args, env) unless LAUNCHERS.key?(program)
+
+            launched(program, args, env) if args.include?(LAUNCH)
           end
 
           # Both rewrite the env of what they run, so its program is named but
@@ -372,12 +464,16 @@ module Lain
           # @return [Peel]
           def self.unreadable(env) = new(command: [], env:, outcome: :unreadable)
 
+          # @param env [Hash{String=>String}]
+          # @return [Peel]
+          def self.unknown_option(env) = new(command: [], env:, outcome: UNKNOWN_OPTION)
+
           # @param command [Array<String>, nil]
           # @param env [Hash{String=>String}]
           # @param outcome [Symbol]
           # @return [Peel, nil]
           def self.build(command, env, outcome)
-            return unreadable(env) if command.nil?
+            return unknown_option(env) if command.nil?
 
             new(command:, env:, outcome:) unless command.empty?
           end
@@ -406,7 +502,8 @@ module Lain
             env_assignments(args.drop(1), env.merge(name => value))
           end
 
-          private_class_method :exec_of, :unreadable, :build, :env_options, :env_assignments
+          private_class_method :subcommand_of, :exec_of, :launched, :uv_run, :local?, :attached, :scripted,
+                               :unreadable, :unknown_option, :build, :env_options, :env_assignments
         end
 
         # Resolves every stage `:unresolved`, each carrying the same anomalies:

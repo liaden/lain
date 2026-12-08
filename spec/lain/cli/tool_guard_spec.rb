@@ -2008,6 +2008,197 @@ RSpec.describe Lain::CLI::ToolGuard do
                                                                leased_context), operand)).to be(true)
       end
 
+      it "refuses a written script a launcher hands on, as an interpreter's operand is refused" do
+        python = file("run.py", "print(1)\n")
+        js = file("run.js", "1\n")
+
+        { python => ["uv run run.py", "uv run python run.py", "poetry run python run.py"],
+          js => ["bun run.js", "bun run run.js"] }.each do |written, commands|
+          commands.each do |command|
+            expect(refused_as_written?(policy_over([written]).rule(bash_call(command), leased_context), written))
+              .to be(true), command
+          end
+        end
+      end
+
+      it "approves the same launchers over a script the lease came with" do
+        file("run.py", "print(1)\n")
+        file("run.js", "1\n")
+        policy = policy_over([])
+
+        ["uv run run.py", "uv run python run.py", "poetry run python run.py", "bun run.js"].each do |command|
+          expect(policy.rule(bash_call(command), leased_context)).to have_attributes(allow?: true), command
+        end
+      end
+
+      def refused_as_unread?(ruling)
+        ruling.deny? && ruling.final? && ruling.rung == "lease" &&
+          ruling.told.include?("gives a launcher, wrapper or interpreter an option or setting lain does not read") &&
+          ruling.told.include?("cannot tell what it makes it run") && !ruling.told.include?("separate calls")
+      end
+
+      it "refuses a launcher whose options it cannot read, before or after run, in words of its own" do
+        file("run.py", "print(1)\n")
+        policy = policy_over([])
+
+        ["uv run --bogus run.py", "uv --cache-dir x run run.py"].each do |command|
+          expect(refused_as_unread?(policy.rule(bash_call(command), leased_context))).to be(true), command
+        end
+      end
+
+      # What the unattended judged rung reads: it asks these runs alone, never the lease's opaque check.
+      describe "the runs it reads" do
+        def runs_of(command, env: {})
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [],
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @lease, env:, checkout: @lease))
+          described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+        end
+
+        it "reads a wrapper option or a uv setting it does not know, through every wrapper and the stage's env" do
+          file("run.py", "print(1)\n")
+
+          ["timeout 5 uv run --bogus run.py", "UV_WORKING_DIR=sub uv run run.py",
+           "env UV_WORKING_DIR=sub uv run run.py", "UV_PROJECT=sub uv run run.py",
+           "UV_ENV_FILE=e.env uv run run.py", "UV_PYTHON=./mypy uv run run.py",
+           "UV_CONFIG_FILE=w.toml uv run run.py"].each do |command|
+            expect(runs_of(command)).to have_attributes(unknown_option?: true, untellable?: false), command
+          end
+          ["uv run run.py", "timeout 5 uv run run.py", "UV_CACHE_DIR=c uv run run.py"].each do |command|
+            expect(runs_of(command)).to have_attributes(unknown_option?: false), command
+          end
+        end
+
+        it "hands the unattended rung the option it cannot read before a directory it cannot tell" do
+          file("run.py", "print(1)\n")
+          file("pkg/__main__.py", "print(1)\n")
+
+          held = Lain::Approval::Judgement::Unvouched.of(runs_of("python3 pkg && uv run --bogus run.py"))
+
+          expect(held).to have_attributes(reason: :unknown_option)
+        end
+
+        it "reads an interpreter stage whose script an option moves or hides as an option it cannot read" do
+          file("old.js", "1\n")
+          file("sub/old.rb", "1\n")
+
+          ["bun --preload=./p1.js old.js", "bun --cwd=sub old.js", "bun -r./p1.js old.js", "ruby -Csub old.rb",
+           "timeout 5 ruby -Csub old.rb"].each do |command|
+            expect(runs_of(command)).to have_attributes(unknown_option?: true), command
+          end
+          expect(runs_of("ruby old.rb")).to have_attributes(unknown_option?: false)
+        end
+
+        it "reads a uv setting the session's own environment carries, as the command would inherit it" do
+          file("run.py", "print(1)\n")
+
+          expect(runs_of("uv run run.py", env: { "UV_WORKING_DIR" => "sub" })).to have_attributes(unknown_option?: true)
+          expect(runs_of("uv run run.py", env: { "UV_CACHE_DIR" => "c" })).to have_attributes(unknown_option?: false)
+        end
+      end
+
+      it "approves the uv options a test run commonly takes, over files the lease came with" do
+        file("old.py", "print(1)\n")
+        file(".env", "X=1\n")
+        file("tests/test_a.py", "def test_a(): pass\n")
+        policy = policy_over([])
+
+        ["uv run -m pytest", "uv run --dev pytest", "uv run --all-groups pytest",
+         "uv run --with requests pytest", "uv run --with=requests pytest"].each do |command|
+          expect(policy.rule(bash_call(command), leased_context)).to have_attributes(allow?: true), command
+        end
+      end
+
+      it "refuses a uv option that hands it an env file or a local path, whose contents it does not read" do
+        file("old.py", "print(1)\n")
+        file(".env", "X=1\n")
+        file("plugin/setup.py", "1\n")
+        file("reqs.txt", "-e ./plugin\n")
+        policy = policy_over([])
+
+        ["uv run --env-file .env python old.py", "uv run --with-editable . python old.py",
+         "uv run --with ./plugin python old.py", "uv run -w=./plugin python old.py",
+         "uv run --with-requirements reqs.txt python old.py", "uv run --python ./venv/bin/python old.py",
+         "uv run -p ./mypy python old.py", "uv run --with-editable plugin python old.py",
+         "uv run --with-editable=plugin python old.py"]
+          .each do |command|
+          expect(refused_as_unread?(policy.rule(bash_call(command), leased_context))).to be(true), command
+        end
+      end
+
+      it "refuses uv running anything once the run wrote the project uv builds before it runs" do
+        file("old.py", "print(1)\n")
+        written = file("pyproject.toml", "[build-system]\n")
+
+        expect(refused_as_written?(policy_over([written]).rule(bash_call("uv run python old.py"), leased_context),
+                                   written)).to be(true)
+      end
+
+      it "refuses uv over a project file it reads from a directory above the one it runs in" do
+        file("sub/old.py", "print(1)\n")
+        written = file("pyproject.toml", "[build-system]\n")
+        context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: File.join(@lease, "sub"), env: {},
+                                                                    checkout: @lease))
+
+        expect(refused_as_written?(policy_over([written]).rule(bash_call("uv run python old.py"), context),
+                                   written)).to be(true)
+      end
+
+      it "refuses uv or poetry once the run wrote the interpreter pin or the project they read" do
+        file("old.py", "print(1)\n")
+        pin = file(".python-version", "3.12\n")
+        expect(refused_as_written?(policy_over([pin]).rule(bash_call("uv run python old.py"), leased_context),
+                                   pin)).to be(true)
+
+        project = file("pyproject.toml", "[tool.poetry]\n")
+        expect(refused_as_written?(policy_over([project]).rule(bash_call("poetry run python old.py"),
+                                                               leased_context), project)).to be(true)
+      end
+
+      it "refuses an interpreter whose script an option moves or hides" do
+        file("old.js", "1\n")
+        file("old.rb", "1\n")
+        file("p1.js", "1\n")
+        file("sub/old.js", "1\n")
+        file("sub/old.rb", "1\n")
+        policy = policy_over([])
+
+        ["bun --preload=./p1.js old.js", "bun --preload=p1.js run old.js", "bun -r./p1.js old.js"].each do |command|
+          expect(refused_as_unread?(policy.rule(bash_call(command), leased_context))).to be(true), command
+        end
+        # The lease reads a directory move as a path it cannot name before it asks what runs.
+        ["bun --cwd=sub old.js", "ruby -Csub old.rb"].each do |command|
+          expect(policy.rule(bash_call(command), leased_context)).to have_attributes(deny?: true, final?: true),
+                                                                     command
+        end
+      end
+
+      it "names an option it cannot read before a directory it cannot tell, whichever stage comes first" do
+        file("run.py", "print(1)\n")
+        file("pkg/__main__.py", "print(1)\n")
+
+        ruling = policy_over([]).rule(bash_call("python3 pkg && uv run --bogus run.py"), leased_context)
+
+        expect(refused_as_unread?(ruling)).to be(true)
+      end
+
+      it "refuses bun handed a directory, whose entry point it cannot tell" do
+        file("pkg/index.js", "1\n")
+
+        ruling = policy_over([]).rule(bash_call("bun pkg"), leased_context)
+
+        expect(ruling).to have_attributes(deny?: true, final?: true, rung: "lease")
+        expect(ruling.told).to include("paths cannot be read")
+      end
+
+      it "approves a script that predates the run when it is handed a directory to work in" do
+        file("old.py", "print(1)\n")
+        FileUtils.mkdir_p(File.join(@lease, "out"))
+
+        expect(policy_over([]).rule(bash_call("python3 old.py out"), leased_context)).to have_attributes(allow?: true)
+      end
+
       it "refuses a written script a quoted interpreter runs" do
         written = file("evil.rb")
 

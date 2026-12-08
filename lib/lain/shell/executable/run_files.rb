@@ -15,8 +15,16 @@ module Lain
           def to_journal = { "path" => path, "klass" => klass.to_s, "fresh" => fresh }
         end
 
-        # `busybox` takes an applet first.
-        INTERPRETERS = (Programs::SHELLS - %w[busybox] + %w[perl python ruby node php lua]).freeze
+        # `busybox` takes an applet first. `bun` takes a subcommand where the others take a script, so it is read apart.
+        INTERPRETERS = (Programs::SHELLS - %w[busybox] + %w[perl python ruby node php lua bun]).freeze
+
+        BUN = "bun"
+        BUN_RUN = "run"
+        # Its preload runs before any script, whatever the stage.
+        BUNFIG = %w[bunfig.toml].freeze
+        BUN_PRELOADS = %w[-r --preload].freeze
+        # A directory move, or a preload whose value is attached, leaves the script unplaceable.
+        BUN_REDIRECTS = /\A(?:--cwd(?:=|\z)|--preload=|-r.)/
 
         PYTHONS = %w[python].freeze
 
@@ -24,17 +32,26 @@ module Lain
 
         # Without these the next word would be taken for the script.
         VALUED = {
-          "ruby" => %w[-I -r], "perl" => %w[-I -M], "python" => %w[-W -X], "node" => %w[-r --require --import]
+          "ruby" => %w[-I -r], "perl" => %w[-I -M], "python" => %w[-W -X], "node" => %w[-r --require --import],
+          BUN => BUN_PRELOADS
         }.freeze
 
         # Options that move the directory or the search a script is found by.
-        RUBY_REDIRECTS = /\A(?:-[a-zA-Z]*[CxS]|--chdir)/
+        # Only flags that take no value may come before one in a cluster: in `-rx` the `x` is `-r`'s value.
+        # `-X` is an undocumented alias of `-C`.
+        RUBY_REDIRECTS = /\A(?:-[acdlnpsvwyU]*[CxSX]|--chdir)/
 
         BUILD_FILES = {
           "rake" => %w[Rakefile rakefile Rakefile.rb rakefile.rb], "bundle" => %w[Gemfile Gemfile.lock],
-          "npm" => %w[package.json], "yarn" => %w[package.json], "pnpm" => %w[package.json],
+          "uv" => %w[pyproject.toml setup.py setup.cfg uv.toml .python-version], "poetry" => %w[pyproject.toml],
+          "npm" => %w[package.json], "yarn" => %w[package.json], "pnpm" => %w[package.json], BUN => %w[package.json],
           "cargo" => %w[Cargo.toml build.rs Cargo.lock .cargo/config.toml], "direnv" => %w[.envrc]
         }.freeze
+
+        # They find their project in the cwd or the nearest directory above it that holds one.
+        UPWARD = %w[uv poetry].freeze
+
+        UNPLACEABLE = :unplaceable
 
         # GNU make's own search order.
         MAKEFILES = %w[GNUmakefile makefile Makefile].freeze
@@ -63,9 +80,12 @@ module Lain
 
         # @param cwd [String]
         # @param stat [Stat]
-        def initialize(cwd:, stat:)
+        # @param roots [Array<String>] the project root and any lease, the highest directory a project is
+        #   looked for in
+        def initialize(cwd:, stat:, roots: [])
           @cwd = cwd
           @stat = stat
+          @roots = roots
         end
 
         # @param argv [Array<String>] one stage, wrappers not yet peeled
@@ -73,18 +93,60 @@ module Lain
         def of(argv)
           program = Programs.canonical(File.basename(argv.first.to_s))
           args = argv.drop(1)
+          return bun(args) if program == BUN
           return script(program, args) if INTERPRETERS.include?(program)
           return makefile(args) if program == "make"
           return git(args) if program == "git"
+          return upward(BUILD_FILES.fetch(program)) if UPWARD.include?(program)
           return existing(BUILD_FILES.fetch(program)) if BUILD_FILES.key?(program)
 
           TEST_RUNNERS.key?(program) ? runner(program, args) : []
         end
 
+        # @param argv [Array<String>] an interpreter's stage, wrappers peeled
+        # @return [String, nil] absolute; nil when it runs a module, inline code, stdin, or is no interpreter
+        def script_of(argv)
+          program = Programs.canonical(File.basename(argv.first.to_s))
+          args = program == BUN ? bun_target(argv.drop(1)) : argv.drop(1)
+          word = operand(program, args) if INTERPRETERS.include?(program)
+          absolute(word) if word.is_a?(String)
+        end
+
+        # @param argv [Array<String>] an interpreter's stage, wrappers peeled
+        # @return [Boolean] false when an option moves or hides the script, so what it runs cannot be told
+        def placed?(argv)
+          program = Programs.canonical(File.basename(argv.first.to_s))
+          args = program == BUN ? bun_target(argv.drop(1)) : argv.drop(1)
+          !INTERPRETERS.include?(program) || operand(program, args) != UNPLACEABLE
+        end
+
         private
+
+        # A word that names no file is a subcommand or a package script, both of which read the manifest.
+        def bun(args)
+          found = bun_runs(bun_target(args))
+          found && [*preloads(args), *found, *existing(BUNFIG)]
+        end
+
+        def bun_runs(rest)
+          word = operand(BUN, rest)
+          return script(BUN, rest) unless word.is_a?(String)
+
+          exist?(absolute(word)) ? [absolute(word)] : existing(BUILD_FILES.fetch(BUN))
+        end
+
+        def preloads(args)
+          args.each_cons(2).filter_map { |word, value| absolute(value) if BUN_PRELOADS.include?(word) }
+        end
+
+        def bun_target(args)
+          word = operand(BUN, args)
+          word == BUN_RUN ? bun_target(args.drop(args.index(word) + 1)) : args
+        end
 
         def script(program, args)
           operand = operand(program, args)
+          return if operand == UNPLACEABLE
           return [absolute(operand)] if operand.is_a?(String)
           return module_files(*operand) if operand.is_a?(Array)
 
@@ -92,11 +154,12 @@ module Lain
           stdin ? nil : []
         end
 
-        # @return [String, Array, :inline, nil] a script path; a python module and its
-        #   arguments; or nil when nothing names the program
+        # @return [String, Array, :inline, :unplaceable, nil] a script path; a python module and its
+        #   arguments; {UNPLACEABLE} when an option moves or hides it; or nil when nothing names the program
         def operand(program, args)
           word = args.first
-          return if word.nil? || word == "-" || unplaceable?(program, word)
+          return if word.nil? || word == "-"
+          return UNPLACEABLE if unplaceable?(program, word)
 
           word == "--" ? args[1] : after_options(program, word, args)
         end
@@ -121,7 +184,7 @@ module Lain
         end
 
         def unplaceable?(program, word)
-          (program == "ruby" && word.match?(RUBY_REDIRECTS)) ||
+          (program == "ruby" && word.match?(RUBY_REDIRECTS)) || (program == BUN && word.match?(BUN_REDIRECTS)) ||
             (Programs::SHELLS.include?(program) && word.match?(/\A-[a-z]*s/) && !word.match?(/\A-[a-z]*c/))
         end
 
@@ -267,6 +330,13 @@ module Lain
         end
 
         def existing(names) = existing_at(@cwd, names)
+
+        def upward(names) = to_root(@cwd).flat_map { existing_at(_1, names) }
+
+        def to_root(directory)
+          root = @roots.find { directory == _1 || directory.start_with?("#{_1}/") }
+          root.nil? || directory == root ? [directory] : [directory, *to_root(File.dirname(directory))]
+        end
 
         def existing_at(directory, names)
           names.map { |name| File.join(directory, name) }.select { |path| exist?(path) }

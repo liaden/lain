@@ -88,6 +88,99 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     end
   end
 
+  describe "a launcher that hands a script on" do
+    it "runs the script uv and poetry hand an interpreter, or uv runs as python" do
+      script = touch("run.py")
+
+      [%w[uv run run.py], %w[uv run python run.py], %w[uv --quiet run --frozen python3 run.py],
+       %w[poetry run python run.py]].each do |argv|
+        expect(run_paths(*argv)).to eq([script]), argv.join(" ")
+      end
+    end
+
+    it "reads uv run -m as python -m, so pytest's own files are what it runs" do
+      tests = File.dirname(touch("tests/test_a.py"))
+
+      expect(stage(%w[uv run -m pytest])).to have_attributes(name: "python")
+      expect(run_paths("uv", "run", "-m", "pytest")).to eq([tests])
+    end
+
+    it "runs the script bun is handed, directly or through bun run" do
+      script = touch("run.js")
+
+      expect(run_paths("bun", "run.js")).to eq([script])
+      expect(run_paths("bun", "run", "run.js")).to eq([script])
+    end
+
+    it "reads bun's package.json for a subcommand or a package script, never the subcommand as a file" do
+      manifest = touch("package.json")
+
+      expect(run_paths("bun", "install")).to eq([manifest])
+      expect(run_paths("bun", "run", "build")).to eq([manifest])
+    end
+
+    it "reads bunfig.toml for every bun stage, since what it preloads runs first" do
+      bunfig = touch("bunfig.toml")
+      script = touch("run.js")
+      manifest = touch("package.json")
+
+      expect(run_paths("bun", "run.js")).to contain_exactly(script, bunfig)
+      expect(run_paths("bun", "install")).to contain_exactly(manifest, bunfig)
+    end
+
+    it "runs what bun is told to preload, past it to the script" do
+      preload = touch("pre.js")
+      script = touch("run.js")
+
+      expect(run_paths("bun", "--preload", "pre.js", "run.js")).to contain_exactly(preload, script)
+      expect(run_paths("bun", "-r", "pre.js", "run.js")).to contain_exactly(preload, script)
+    end
+
+    it "cannot place bun's script once it moves its directory or preloads by an attached value" do
+      touch("run.js")
+      touch("pre.js")
+
+      [%w[bun --cwd=sub run.js], %w[bun --cwd sub run.js], %w[bun --preload=pre.js run.js]].each do |argv|
+        expect(stage(argv)).to have_attributes(klass: :unresolved, run_files: []), argv.join(" ")
+      end
+    end
+
+    it "reads the project uv builds before it runs anything, and the interpreter it pins" do
+      project = %w[pyproject.toml setup.py setup.cfg uv.toml .python-version].map { touch(_1) }
+      script = touch("run.py")
+
+      expect(run_paths("uv", "run", "python", "run.py")).to contain_exactly(*project, script)
+    end
+
+    it "reads the project uv and poetry find in a directory above, up to the project root" do
+      project = touch("pyproject.toml")
+      script = touch("sub/run.py")
+      sub = Lain::WorkerEnv.new(cwd: File.join(root, "sub"), env: { "PATH" => "/usr/bin:/bin" })
+      bound = resolver.for(sub)
+
+      [%w[uv run python run.py], %w[poetry run python run.py]].each do |argv|
+        expect(bound.call(Lain::Shell::Term.of(argv)).last.run_files.map(&:path)).to contain_exactly(project, script),
+                                                                                     argv.join(" ")
+      end
+    end
+
+    it "leaves uv :unresolved when an option hands it a path to install from" do
+      touch("run.py")
+
+      [%w[uv run --with ./plugin python run.py], %w[uv run --with-editable=. python run.py],
+       %w[uv run --env-file .env python run.py]].each do |argv|
+        expect(stage(argv)).to have_attributes(name: "uv", klass: :unresolved), argv.join(" ")
+      end
+    end
+
+    it "leaves what a launcher runs :unresolved when one of its options cannot be read" do
+      touch("run.py")
+
+      expect(stage(%w[uv run --directory sub run.py])).to have_attributes(name: "uv", klass: :unresolved,
+                                                                          run_files: [])
+    end
+  end
+
   describe "an interpreter that reads its program from stdin" do
     it "makes the stage :unresolved for a pipe" do
       expect(stage(%w[cat], %w[ruby])).to have_attributes(klass: :unresolved)
@@ -248,8 +341,10 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(run_paths("bash", "+o", "posix", "x.sh")).to eq([script])
     end
 
-    it "cannot place a ruby script after -C, -x or -S" do
+    it "cannot place a ruby script after -C, -x, -S or -X, an alias of -C" do
       touch("x.rb")
+
+      expect(stage(%w[ruby -Xsub x.rb])).to have_attributes(klass: :unresolved, run_files: [])
 
       expect(stage(%w[ruby -C sub x.rb])).to have_attributes(klass: :unresolved)
       expect(stage(%w[ruby -Csub x.rb])).to have_attributes(klass: :unresolved)

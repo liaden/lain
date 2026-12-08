@@ -334,19 +334,26 @@ module Lain
         LEASED_OPAQUE = "this run is leased to %<lease>s and no human is attached, so a command whose paths " \
                         "cannot be read is refused (a loop, $(...), cd then ;, sh -c, ruby -e, xargs, a glob); " \
                         "send the steps as separate calls"
+        LEASED_UNKNOWN_OPTION = "this run is leased to %<lease>s and no human is attached: this command gives a " \
+                                "launcher, wrapper or interpreter an option or setting lain does not read, so lain " \
+                                "cannot tell what it makes it run; drop that option or setting, or run the file " \
+                                "itself by its path"
         LEASED_FRESH = "this run is leased to %<lease>s and no human is attached: %<written>s was written during " \
                        "this run; a leased run cannot execute code it wrote"
 
         # What a command would execute that this run wrote: each stage's
         # program and the files it runs, and the regular files an interpreter
         # is handed as an operand or as a `-r` feature under its `-I`
-        # directories. A directory is never itself code, so `-I.` over a
-        # directory the run added a file to refuses nothing alone; but a
+        # directories, a launcher such as `uv run` peeled first. A directory is
+        # never itself code, so `-I.` over a directory the run added a file to,
+        # or one a script is handed to work in, refuses nothing alone; but a
         # directory an interpreter is handed to run picks its own entry point,
-        # so that stage cannot be told.
+        # and a wrapper whose options cannot be read hides what it hands on, so
+        # either stage cannot be told.
         class WrittenCode
           INTERPRETERS = ::Lain::Shell::Executable::RunFiles::INTERPRETERS
           PEEL = ::Lain::Shell::Executable::Resolver::Peel
+          UNKNOWN_OPTION = PEEL::UNKNOWN_OPTION
           INCLUDE = "-I"
           REQUIRES = %w[-r --require].freeze
           VALUED = [INCLUDE, *REQUIRES].freeze
@@ -355,20 +362,26 @@ module Lain
           # @param fresh [#fresh?]
           def initialize(fresh)
             @fresh = fresh
+            @stat = ::Lain::Shell::Executable::Stat.new
             freeze
           end
 
           # @param stages [Array<Shell::Stages::Stage>] every one placed
+          # @param env [Hash{String=>String}] what each stage inherits
           # @return [Array<String>] the written paths, each once
-          def in(stages) = stages.flat_map { |stage| [*programs(stage), *handed(stage)] }.uniq
+          def in(stages, env) = stages.flat_map { |stage| [*programs(stage), *handed(stage, env)] }.uniq
 
           # @param stages [Array<Shell::Stages::Stage>]
+          # @param env [Hash{String=>String}] what each stage inherits
           # @return [Boolean] whether an interpreter is handed a directory to run
-          def untellable?(stages)
-            stages.any? do |stage|
-              args = interpreted(stage.argv)
-              args && operands(args, stage.directory).any? { |path| File.directory?(path) }
-            end
+          def untellable?(stages, env) = stages.any? { |stage| runs_directory?(stage, env) }
+
+          # @param stages [Array<Shell::Stages::Stage>]
+          # @param env [Hash{String=>String}] what each stage inherits
+          # @return [Boolean] whether a wrapper is given an option or a setting this does not read, or an
+          #   interpreter one that moves or hides its script
+          def unknown_option?(stages, env)
+            stages.any? { |stage| unknown_option_peel?(stage.argv, env) || unplaced?(stage, env) }
           end
 
           private
@@ -387,21 +400,40 @@ module Lain
             [File.expand_path(program.name, directory)].select { |path| written?(path) }
           end
 
-          def handed(stage)
-            args = interpreted(stage.argv)
+          def handed(stage, env)
+            args = interpreted(stage.argv, env)&.drop(1)
             return [] unless args
 
             [*operands(args, stage.directory), *required(args, stage.directory)].select { |path| written?(path) }
           end
 
-          # The words after the interpreter a stage runs once its wrappers are peeled, as the resolver peels them.
-          def interpreted(argv)
+          # The interpreter a stage runs and its words, once its wrappers are peeled, as the resolver peels them.
+          def interpreted(argv, env)
             program = ::Lain::Shell::Programs.canonical(File.basename(argv.first.to_s))
-            return argv.drop(1) if INTERPRETERS.include?(program)
+            return argv if INTERPRETERS.include?(program)
 
-            peel = PEEL.of(argv, {})
-            interpreted(peel.command) if peel&.command&.any?
+            peel = PEEL.of(argv, env)
+            interpreted(peel.command, peel.env) if peel&.command&.any?
           end
+
+          def unknown_option_peel?(argv, env)
+            peel = PEEL.of(argv, env)
+            !peel.nil? && (peel.outcome == UNKNOWN_OPTION || unknown_option_peel?(peel.command, peel.env))
+          end
+
+          def unplaced?(stage, env)
+            interpreter = interpreted(stage.argv, env)
+            !interpreter.nil? && !run_files(stage).placed?(interpreter)
+          end
+
+          # Only the script is asked, so a directory handed to the script as its own argument is not.
+          def runs_directory?(stage, env)
+            interpreter = interpreted(stage.argv, env)
+            script = interpreter && run_files(stage).script_of(interpreter)
+            !script.nil? && File.directory?(script)
+          end
+
+          def run_files(stage) = ::Lain::Shell::Executable::RunFiles.new(cwd: stage.directory, stat: @stat)
 
           def operands(args, directory)
             args.each_with_index.reject { |word, at| word.start_with?("-") || value?(args, at) }
@@ -466,7 +498,9 @@ module Lain
           return format(LEASED_OPAQUE, lease: @lease) if opaque?(effect, context)
 
           runs = @runs.call(effect, context)
-          return format(LEASED_OPAQUE, lease: @lease) if !runs.known? || runs.untellable?
+          return format(LEASED_OPAQUE, lease: @lease) unless runs.known?
+          return format(LEASED_UNKNOWN_OPTION, lease: @lease) if runs.unknown_option?
+          return format(LEASED_OPAQUE, lease: @lease) if runs.untellable?
 
           format(LEASED_FRESH, lease: @lease, written: runs.paths.join(", ")) if runs.paths.any?
         end
@@ -490,13 +524,15 @@ module Lain
       # ({Switchboard#judged}): either way no human is there to vouch for code the model just wrote.
       class WrittenRuns
         # What one call would execute: the paths this run wrote, whether a stage hands an interpreter a directory
-        # whose entry point cannot be told, and whether its stages could be read at all.
-        Runs = Data.define(:paths, :untellable, :known) do
+        # whose entry point cannot be told, whether a stage gives a wrapper an option or a setting that is not read,
+        # and whether its stages could be read at all.
+        Runs = Data.define(:paths, :untellable, :unknown_option, :known) do
           def untellable? = untellable
+          def unknown_option? = unknown_option
           def known? = known
         end
-        NONE = Runs.new(paths: [].freeze, untellable: false, known: true)
-        UNKNOWN = Runs.new(paths: [].freeze, untellable: false, known: false)
+        NONE = Runs.new(paths: [].freeze, untellable: false, unknown_option: false, known: true)
+        UNKNOWN = Runs.new(paths: [].freeze, untellable: false, unknown_option: false, known: false)
 
         # @param fresh [#fresh?] whether a path was written during this run
         # @param resolver [#for] what a command's programs and the files they run resolve to
@@ -514,15 +550,23 @@ module Lain
         def call(effect, context)
           return NONE unless effect.tool_call? && effect.name == "bash"
 
-          read = ::Lain::Shell::Stages.for_input(effect.input, worker_env: ::Lain::Session.worker_env_of(context),
-                                                               resolver: @resolver, home: @home,
+          worker_env = ::Lain::Session.worker_env_of(context)
+          read = ::Lain::Shell::Stages.for_input(effect.input, worker_env:, resolver: @resolver, home: @home,
                                                                parsed: carried(effect, context))
           return UNKNOWN unless read.known?
 
-          Runs.new(paths: @written.in(read.stages), untellable: @written.untellable?(read.stages), known: true)
+          ran(read.stages, env_of(worker_env))
         end
 
         private
+
+        def ran(stages, env)
+          Runs.new(paths: @written.in(stages, env), untellable: @written.untellable?(stages, env),
+                   unknown_option: @written.unknown_option?(stages, env), known: true)
+        end
+
+        # As the resolver lays the worker's env over the host's.
+        def env_of(worker_env) = ENV.to_h.merge(worker_env.env).compact
 
         def carried(effect, context)
           command = ::Lain::Shell::Named.field_of(effect.input, ::Lain::Shell::Named::COMMAND)
