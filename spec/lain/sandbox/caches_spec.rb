@@ -3,33 +3,29 @@
 require "open3"
 
 RSpec.describe Lain::Sandbox::Caches do
-  let(:checkout) { File.join(@home, "dev", "app") }
+  include_context "with a part under a real unit"
+
+  let(:gate) { nil }
   let(:env) { { "HOME" => @home, "TMPDIR" => File.join(@home, "tmp"), "XDG_STATE_HOME" => @state } }
   let(:paths) { Lain::Paths.new(env:) }
   let(:private_dir) { paths.container("sandbox-cache", key: paths.project_hash(checkout)) }
   let(:call) { Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1").with(checkout: :rw) }
   let(:registry) { "index.crates.io-1949cf8c6b5b557f" }
   let(:made) { [] }
-  let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
   let(:caches) { build }
   let(:cargo_home) { File.join(@home, ".cargo") }
   let(:leaves) { %w[registry git .package-cache .package-cache-mutate] }
 
   around do |example|
-    Dir.mktmpdir("caches", "/tmp") do |dir|
-      base = File.realpath(dir)
-      @home = File.join(base, "home")
-      @state = File.join(base, "state")
-      FileUtils.mkdir_p([checkout, File.join(@home, "tmp")])
-      %w[serde unlocked].each { crate(_1) }
-      lock("serde")
-      example.run
-    ensure
-      made.each(&:stop)
-      system("chmod", "-R", "u+rwX", base) && system("rm", "-rf", base)
-      Dir.mkdir(base)
-    end
+    @state = File.join(@base, "state")
+    FileUtils.mkdir_p([checkout, File.join(@home, "tmp")])
+    %w[serde unlocked].each { crate(_1) }
+    lock("serde")
+    example.run
+  ensure
+    made.each(&:stop)
+    system("chmod", "-R", "u+rwX", @base) && system("rm", "-rf", @base)
+    Dir.mkdir(@base)
   end
 
   def build(budget: described_class::BUDGET, env: self.env, root: checkout, shown: [])
@@ -617,11 +613,8 @@ RSpec.describe Lain::Sandbox::Caches do
 
     it "is told at the unit's start" do
       started.stop
-      unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, home: @home, journal: RecordingChannel.new,
-                                          paths: Lain::Paths.new(env: env.merge("XDG_RUNTIME_DIR" => @state)),
-                                          parts: lambda { |**|
-                                            Lain::Sandbox::Parts::Fold.new([build(budget: budget(most: 1))])
-                                          })
+      unit = unit_for(paths: Lain::Paths.new(env: env.merge("XDG_RUNTIME_DIR" => @state)),
+                      parts: ->(**) { Lain::Sandbox::Parts::Fold.new([build(budget: budget(most: 1))]) })
 
       expect { unit.start }.to raise_error(described_class::Full, /#{Regexp.escape(private_dir)}/)
     ensure
@@ -775,7 +768,7 @@ RSpec.describe Lain::Sandbox::Caches do
   describe "the standard parts" do
     def unit(**env)
       paths = Lain::Paths.new(env: self.env.merge({ "XDG_RUNTIME_DIR" => @state }, env))
-      Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, home: @home, journal:, paths:)
+      unit_for(paths:)
     end
 
     it "put the caches in the state home the unit was built with, and journal to its journal" do
@@ -880,7 +873,7 @@ RSpec.describe Lain::Sandbox::Caches do
     def argv(env)
       env = moved_env(env)
       with_env(env) do
-        unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, home: @home, journal:, paths: Lain::Paths.new(env:))
+        unit = unit_for(paths: Lain::Paths.new(env:))
         unit.parts.grep(described_class).each { |part| (made << part) && part.start }
         parts = unit.parts.grep_v(Lain::Sandbox::Scope)
         Lain::Sandbox::Argv.for(parts, call, term: ["true"], home: @home, masks: unit.masks)

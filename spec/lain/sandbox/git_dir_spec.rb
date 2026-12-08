@@ -2,20 +2,13 @@
 
 # Real bwrap and real git over a linked worktree, a lease and a plain checkout, all under a home this spec made.
 RSpec.describe Lain::Sandbox::GitDir, :seam do
-  let(:journal) { RecordingChannel.new }
+  include_context "with a part under a real unit"
+
   let(:main) { File.join(@home, "dev", "main") }
   let(:checkout) { File.join(@home, "dev", "wt") }
   let(:common) { File.join(main, ".git") }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
-  let(:paths) do
-    Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
-                           "XDG_STATE_HOME" => File.join(@home, "state") })
-  end
-  let(:unit) do
-    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, tell:,
-                                 **(@parts ? { parts: @parts } : {}))
-  end
-  let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit })) }
+  let(:parts) { @parts }
+  let(:unit) { unit_for(tell:) }
   let(:call) { a_call(call_id: "call-1", tool_use_id: "tu_1", checkout: :rw, root: checkout) }
   let(:told) { [] }
   let(:tell) { ->(from:, text:) { told << [from, text] } }
@@ -40,9 +33,6 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
   def link_worktree = git(main, "worktree", "add", "-q", "--detach", checkout)
 
   def enter_sandbox(real: false)
-    SandboxGate.require!(:userns)
-    raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
-
     @parts = held_only unless real
     unit.start
   end
@@ -61,18 +51,9 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
     unit.start
   end
 
-  around do |example|
-    socket_tmpdir("sandbox-gitdir") do |dir|
-      @home = File.join(dir, "home")
-      FileUtils.mkdir_p(File.join(@home, "run"))
-      with_env("HOME" => @home, "XDG_STATE_HOME" => File.join(@home, "state")) do
-        seed_main
-        example.run
-      end
-    ensure
-      unit.stop
-    end
-  end
+  around { |example| with_env("XDG_STATE_HOME" => File.join(@home, "state")) { example.run } }
+
+  before { seed_main }
 
   def targets(words) = words.each_slice(3).map(&:last)
 

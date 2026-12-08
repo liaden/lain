@@ -1,20 +1,10 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::Sandbox::Exec, :seam do
-  let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: checkout) } }
-  let(:checkout) { File.join(@home, "dev", "app") }
-  let(:unit) do
-    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    extra = @extra
-    keywords = extra ? { parts: ->(root:, **) { fold(Lain::Sandbox::Home.new(root:), *extra) } } : {}
-    Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal:, home: @home, **keywords)
-  end
-  let(:exec) { described_class.new(inner: Lain::Exec::Local.new, units: units_of(unit)) }
+  include_context "with a part under a real unit"
 
-  before do
-    SandboxGate.require!(:userns)
-  end
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: checkout) } }
+  let(:parts) { @extra && ->(root:, **) { fold(Lain::Sandbox::Home.new(root:), *@extra) } }
 
   # RSpec does not rescue these, so 1 let out would end the run with every later example unrun and 0 failures.
   around do |example|
@@ -23,13 +13,9 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     raise "a #{e.class} was let out of the example"
   end
 
-  around do |example|
-    Dir.mktmpdir("sandbox-exec", "/tmp") do |dir|
-      @home = File.join(File.realpath(dir), "home")
-      FileUtils.mkdir_p([checkout, File.join(@home, ".ssh")])
-      File.write(File.join(@home, ".ssh", "id_ed25519"), "key\n")
-      example.run
-    end
+  before do
+    FileUtils.mkdir_p([checkout, File.join(@home, ".ssh")])
+    File.write(File.join(@home, ".ssh", "id_ed25519"), "key\n")
   end
 
   def units_of(chat) = Lain::Sandbox::Units.new(chat: -> { chat })
@@ -578,9 +564,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       File.write(File.join(twin, "key"), "planted\n")
       text = [[31, 2, "8:2", "/", "/"], [61, 31, "259:1", "/me", @home], [62, 31, "259:1", "/me", twin]]
              .map { |row| "#{row.join(" ")} rw - ext4 /dev/disk rw\n" }.join
-      paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-      made = Lain::Sandbox::Unit.for_chat(root: app, paths:, sensitivity:, journal:, home: @home,
-                                          mounts: Lain::Sandbox::Mountinfo.new(text))
+      made = unit_for(root: app, mounts: Lain::Sandbox::Mountinfo.new(text))
 
       capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(made))
                                .call(command: "touch made; ls -A ..; cat ../key", cwd: app, env: {}, timeout: 10)
@@ -606,7 +590,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       File.write(File.join(File.dirname(real), "key"), "planted\n")
       link = File.join(File.realpath(dir), "home").tap { File.symlink(File.dirname(real), _1) }
       paths = Lain::Paths.new(env: { "HOME" => link, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-      made = Lain::Sandbox::Unit.for_chat(root: File.join(link, "app"), paths:, sensitivity:, journal:, home: link)
+      made = unit_for(root: File.join(link, "app"), paths:, home: link)
 
       capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(made))
                                .call(command: "pwd; cat ../key #{link}/key", cwd: real, env: {}, timeout: 10)
@@ -695,8 +679,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
 
   it "runs in a checkout whose root is spelled through a link" do
     link = File.join(File.dirname(@home), "link").tap { File.symlink(checkout, _1) }
-    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    linked = Lain::Sandbox::Unit.for_chat(root: link, paths:, sensitivity:, journal:, home: @home)
+    linked = unit_for(root: link)
 
     capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(linked))
                              .call(command: "touch new_file; pwd", cwd: link, env: {}, timeout: 10)
@@ -710,7 +693,7 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       key = File.join(real, "key").tap { File.write(_1, "planted\n") }
       link = File.join(@home, "linked").tap { File.symlink(real, _1) }
       paths = Lain::Paths.new(env: { "HOME" => link, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-      unit = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal:, home: link)
+      unit = unit_for(paths:, home: link)
 
       capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(unit))
                                .call(command: "cat #{key} #{link}/key", cwd: checkout, env: {}, timeout: 10)
@@ -778,9 +761,12 @@ end
 
 # Nothing here starts bwrap: the inner exec only asks for the argv.
 RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
-  around { |example| Dir.mktmpdir("sandbox-check") { |dir| (@home = File.realpath(dir)) && example.run } }
+  include_context "with a part under a real unit"
 
-  let(:checkout) { File.join(@home, "dev", "app") }
+  let(:gate) { nil }
+  let(:journal) { [] }
+  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: checkout) } }
+  let(:parts) { @parts }
   let(:spawned) { [] }
   let(:inner) do
     Class.new do
@@ -810,9 +796,6 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
   end
 
   def run(command: Lain::Shell::Term.of(%w[true]), **)
-    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    sensitivity = -> { Lain::Sensitivity.new(home: @home, cwd: checkout) }
-    unit = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal: [], home: @home, parts: @parts)
     described_class.new(inner:, units: units_of(unit)).call(command:, cwd: checkout, env: {}, timeout: 5, **)
   end
 
@@ -845,9 +828,7 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
   it "names a refused path relative to the lease's root, not the chat's" do
     swap
     chat_root = File.join(@home, "dev", "chat").tap { FileUtils.mkdir_p(_1) }
-    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    sensitivity = -> { Lain::Sensitivity.new(home: @home, cwd: chat_root) }
-    chat = Lain::Sandbox::Unit.for_chat(sensitivity:, root: chat_root, paths:, journal: [], home: @home, parts: @parts)
+    chat = unit_for(root: chat_root, sensitivity: -> { Lain::Sensitivity.new(home: @home, cwd: chat_root) })
     units = units_of(chat)
     lease = Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: checkout, env: {}),
                                        origin: Lain::Isolation::Lease::Origin.new(path: checkout))
@@ -858,8 +839,6 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
     end
 
     expect(capture.stderr).to include(" a/b,")
-  ensure
-    chat&.stop
   end
 
   it "refuses mounts it cannot read the same way" do

@@ -5,14 +5,8 @@ require "socket"
 # Real bwrap, the real fence, the real stub and a real Runner over a gh script this file wrote. The account holds a
 # token on the host; the sandbox never does.
 RSpec.describe Lain::Sandbox::GhShim, :seam do
-  let(:journal) { RecordingChannel.new }
-  let(:checkout) { File.join(@home, "dev", "app") }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
-  let(:unit) do
-    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
-                                   "XDG_STATE_HOME" => File.join(@home, "state") })
-    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, parts:)
-  end
+  include_context "with a part under a real unit"
+
   let(:parts) do
     lambda do |unit:, root:, **|
       Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:), shim_for(unit, root), *proxy_for(unit)])
@@ -34,40 +28,28 @@ RSpec.describe Lain::Sandbox::GhShim, :seam do
     Lain::Forge::Gh::Runner.new(account:, cwd: checkout, binary: File.join(@home, "bin", "gh"), guard: [])
   end
   let(:call) { a_call(call_id: "call-1", tool_use_id: "tu_1") }
-  let(:units) { Lain::Sandbox::Units.new(chat: -> { unit }) }
-  let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units:) }
   let(:marker) { File.join(@home, "host-gh-ran") }
 
-  before do
-    SandboxGate.require!(:userns)
-    raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
-
-    unit.start
-  end
+  before { unit.start }
 
   around do |example|
-    socket_tmpdir("sandbox-gh") do |dir|
-      @home = File.join(dir, "home")
-      FileUtils.mkdir_p([checkout, File.join(@home, "bin")])
-      git(checkout, "init", "-q", "-b", "main")
-      git(checkout, "remote", "add", "origin", "https://github.com/octo/app.git")
-      File.write(File.join(@home, "bin", "gh"), <<~SH)
-        #!/bin/sh
-        echo "$*" >> #{marker}
-        echo "pinned: $GH_HOST $(ls -A "$GH_CONFIG_DIR" | wc -l)"
-        echo "names: $(env | cut -d= -f1 | sort | tr '\\n' ' ')"
-        if [ -n "$GH_TOKEN" ]; then echo "host-env: has-the-account"; else echo "host-env: bare"; fi
-        echo "args: $*"
-        echo "cwd: $(pwd)"
-        echo "denied" >&2
-        [ "$1" = "pr" ] && [ "$2" = "checks" ] && exit 3
-        exit 0
-      SH
-      File.chmod(0o755, File.join(@home, "bin", "gh"))
-      with_env("HOME" => @home, "PATH" => "#{File.join(@home, "bin")}:#{ENV.fetch("PATH")}") { example.run }
-    ensure
-      unit.stop
-    end
+    FileUtils.mkdir_p([checkout, File.join(@home, "bin")])
+    git(checkout, "init", "-q", "-b", "main")
+    git(checkout, "remote", "add", "origin", "https://github.com/octo/app.git")
+    File.write(File.join(@home, "bin", "gh"), <<~SH)
+      #!/bin/sh
+      echo "$*" >> #{marker}
+      echo "pinned: $GH_HOST $(ls -A "$GH_CONFIG_DIR" | wc -l)"
+      echo "names: $(env | cut -d= -f1 | sort | tr '\\n' ' ')"
+      if [ -n "$GH_TOKEN" ]; then echo "host-env: has-the-account"; else echo "host-env: bare"; fi
+      echo "args: $*"
+      echo "cwd: $(pwd)"
+      echo "denied" >&2
+      [ "$1" = "pr" ] && [ "$2" = "checks" ] && exit 3
+      exit 0
+    SH
+    File.chmod(0o755, File.join(@home, "bin", "gh"))
+    with_env("HOME" => @home, "PATH" => "#{File.join(@home, "bin")}:#{ENV.fetch("PATH")}") { example.run }
   end
 
   def git(dir, *args) = system(SeedRepo::SCRUB, "git", "-C", dir, *args, exception: true)

@@ -2,21 +2,14 @@
 
 # Real bwrap and a real git inside it, over a host whose own git config would sign, run hooks and name another author.
 RSpec.describe Lain::Sandbox::GitIdentity, :seam do
-  let(:journal) { RecordingChannel.new }
-  let(:checkout) { File.join(@home, "dev", "app") }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
-  let(:paths) do
-    Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
-                           "XDG_STATE_HOME" => File.join(@home, "state") })
-  end
+  include_context "with a part under a real unit"
+
   let(:parts) do
     lambda do |unit:, root:, **|
       Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:),
                                       described_class.for(root:, paths: unit.paths, journal: unit.journal)])
     end
   end
-  let(:unit) { Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, parts:) }
-  let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit })) }
   let(:host_global) { File.join(@home, "host-gitconfig") }
   let(:hook_marker) { File.join(@home, "global-hook-ran") }
 
@@ -46,23 +39,13 @@ RSpec.describe Lain::Sandbox::GitIdentity, :seam do
   end
 
   around do |example|
-    socket_tmpdir("sandbox-gitid") do |dir|
-      @home = File.join(dir, "home")
-      FileUtils.mkdir_p(checkout)
-      write_host_config
-      git(checkout, "init", "-q", "-b", "main")
-      with_env("HOME" => @home, "GIT_CONFIG_GLOBAL" => host_global) { example.run }
-    ensure
-      unit.stop
-    end
+    FileUtils.mkdir_p(checkout)
+    write_host_config
+    git(checkout, "init", "-q", "-b", "main")
+    with_env("GIT_CONFIG_GLOBAL" => host_global) { example.run }
   end
 
-  def enter_sandbox
-    SandboxGate.require!(:userns)
-    raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
-
-    unit.start
-  end
+  def enter_sandbox = unit.start
 
   describe "in a sandbox over a checkout" do
     before { enter_sandbox }

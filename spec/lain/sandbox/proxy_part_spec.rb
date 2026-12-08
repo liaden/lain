@@ -5,28 +5,20 @@ require "socket"
 # Real bwrap, the real fence and real Unix sockets; the upstream is a loopback listener this file made. The names
 # resolve through the floor's own resolver to a public address, and only the dial is turned to the upstream.
 RSpec.describe Lain::Sandbox::ProxyPart, :seam do
+  include_context "with a part under a real unit"
+
   let(:host) { "example-registry.test" }
   let(:public_address) { "198.41.0.4" }
   let(:floor) do
     Lain::Sandbox::Proxy::Floor.new(resolver: ->(name) { name == host ? [public_address] : raise(SocketError) },
                                     routes: [], own: -> { [] })
   end
-  let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
-  let(:checkout) { File.join(@home, "dev", "app") }
-  let(:unit) do
-    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, parts:)
-  end
   let(:parts) { ->(unit:, root:, **) { Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:), part_for(unit)]) } }
   let(:dialled) { Hash.new { |hash, key| hash[key] = [] } }
   let(:servers) { {} }
   let(:call) { a_call(call_id: "call-1", tool_use_id: "tu_1") }
-  let(:units) { Lain::Sandbox::Units.new(chat: -> { unit }) }
-  let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units:) }
 
   before do
-    SandboxGate.require!(:userns)
     absent_binary("no curl") unless system("curl", "--version", %i[out err] => File::NULL)
   end
 
@@ -37,16 +29,13 @@ RSpec.describe Lain::Sandbox::ProxyPart, :seam do
   end
 
   around do |example|
-    socket_tmpdir("sandbox-proxy") do |dir|
-      @home = File.join(dir, "home")
-      FileUtils.mkdir_p(checkout)
-      @upstream = TCPServer.new("127.0.0.1", 0)
-      @serving = serve(@upstream)
-      example.run
-    ensure
-      @serving&.kill
-      @upstream&.close
-    end
+    FileUtils.mkdir_p(checkout)
+    @upstream = TCPServer.new("127.0.0.1", 0)
+    @serving = serve(@upstream)
+    example.run
+  ensure
+    @serving&.kill
+    @upstream&.close
   end
 
   def part_for(owner)
@@ -86,12 +75,6 @@ RSpec.describe Lain::Sandbox::ProxyPart, :seam do
   def socket_files = Dir.children(unit.runtime_dir)
 
   def journaled(klass) = journal.events.grep(klass)
-
-  around do |example|
-    example.run
-  ensure
-    unit.stop
-  end
 
   describe "a call through the unit's exec" do
     before { unit.start }

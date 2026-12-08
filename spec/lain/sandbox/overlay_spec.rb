@@ -4,6 +4,8 @@ require "fileutils"
 require "tmpdir"
 
 RSpec.describe Lain::Sandbox::Overlay, :seam do
+  include_context "with a part under a real unit"
+
   let(:supported) { true }
   let(:dropped) { "none of them are in the lease.*dropped when its hold ends" }
   let(:settling) { true }
@@ -14,26 +16,12 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
   end
   let(:overlay) { described_class.new(lease:, probe:, tmp: @tmp, **(settling ? {} : { keep: false })) }
   let(:journal) { [] }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
-  let(:exec) do
-    paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    parts = ->(**) { Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root: leased), overlay]) }
-    unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: leased, paths:, journal:, home: @home, parts:)
-    Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit }))
-  end
+  let(:gate) { :overlay }
+  let(:checkout) { leased }
+  let(:parts) { ->(**) { Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root: leased), overlay]) } }
   let(:leased) { File.join(@home, "dev", "lease").tap { FileUtils.mkdir_p(_1) } }
 
-  around do |example|
-    Dir.mktmpdir("sandbox-overlay", "/tmp") do |dir|
-      @home = File.join(File.realpath(dir), "home")
-      @tmp = File.join(File.realpath(dir), "upper").tap { FileUtils.mkdir_p(_1) }
-      example.run
-    end
-  end
-
-  before do
-    SandboxGate.require!(:overlay)
-  end
+  before { @tmp = File.join(@base, "upper").tap { FileUtils.mkdir_p(_1) } }
 
   def run(command, id: "call-1", checkout: :rw)
     call = Lain::CallContext.new(call_id: id, tool_use_id: "t", checkout:, root: leased)
@@ -322,11 +310,8 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
     let(:shield) { ->(&block) { block.call } }
     let(:real_probe) { Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:) }
     let(:chat) do
-      paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-      Lain::Sandbox::Unit.for_chat(sensitivity:, root: chat_root, paths:, journal:, home: @home, probe: chosen_probe,
-                                   parts: lambda { |**|
-                                     Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root: leased)])
-                                   })
+      unit_for(root: chat_root, probe: chosen_probe,
+               parts: ->(**) { Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root: leased)]) })
     end
     let(:chosen_probe) { real_probe }
     let(:units) { Lain::Sandbox::Units.new(chat: -> { chat }) }

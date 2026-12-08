@@ -3,18 +3,12 @@
 require "open3"
 
 RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
-  let(:journal) { RecordingChannel.new }
-  let(:checkout) { File.join(@home, "dev", "app") }
+  include_context "with a part under a real unit"
+
   let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: checkout) } }
-  let(:unit) do
-    Lain::Sandbox::Unit.for_chat(root: checkout, paths: state_paths, sensitivity:, journal:, home: @home,
-                                 parts: ->(**) { folded })
-  end
-  let(:exec) do
-    Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit }))
-  end
+  let(:parts) { ->(**) { folded } }
   let(:call) { Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu_1", checkout: :rw, root: checkout) }
-  let(:state_paths) { paths_for("run") }
+  let(:paths) { paths_for("run") }
   let(:part) { built }
 
   # What the unit folds: an example that wants other parts sets @folded before the unit builds them.
@@ -22,7 +16,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
   # The part as the standard parts build it, with the git layout it would share with the git dir's part.
   def built(root: checkout, **options)
-    described_class.new(root:, paths: state_paths, layout: Lain::Sandbox::GitLayout::Reader.new(root:), **options)
+    described_class.new(root:, paths:, layout: Lain::Sandbox::GitLayout::Reader.new(root:), **options)
   end
 
   # Every directory lain keeps state in lies under the home this spec made, so no example can write the real one.
@@ -32,21 +26,13 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   end
 
   before do
-    SandboxGate.require!(:userns)
-  end
-
-  around do |example|
-    Dir.mktmpdir("run-later-binds") do |dir|
-      @home = File.join(File.realpath(dir), "home")
-      FileUtils.mkdir_p([File.join(checkout, ".git", "hooks"), File.join(@home, "run")])
-      File.write(File.join(checkout, ".git", "config"), "[core]\n")
-      example.run
-    end
+    FileUtils.mkdir_p(File.join(checkout, ".git", "hooks"))
+    File.write(File.join(checkout, ".git", "config"), "[core]\n")
   end
 
   after do
     ambient = Lain::Paths.new(env: ENV.to_h).run_later_dir(checkout)
-    raise "the census is outside the home this spec made" unless state_paths.run_later_dir(checkout).start_with?(@home)
+    raise "the census is outside the home this spec made" unless paths.run_later_dir(checkout).start_with?(@home)
     raise "an example wrote the census into #{ambient}" if File.exist?(ambient)
   end
 
@@ -596,7 +582,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         stub_const("#{described_class.const_get(:Census)}::GATE_WAIT", 0.1)
         one.arm(call)
         repoint("y")
-        gate = File.join(state_paths.run_later_dir(checkout), "gate")
+        gate = File.join(paths.run_later_dir(checkout), "gate")
 
         File.open(gate, File::RDWR | File::CREAT) do |held|
           held.flock(File::LOCK_EX)
@@ -612,7 +598,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
       it "owes what it found unreadable, and the next call that is alone says the census could not be read" do
         one.arm(call)
-        File.write(File.join(state_paths.run_later_dir(checkout), "trail"), "garbage\n")
+        File.write(File.join(paths.run_later_dir(checkout), "trail"), "garbage\n")
         one.after(call, journal:)
 
         other.arm(call_b)
@@ -764,7 +750,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       ["not base64 at all\n", "run-later trail 0\n", "run-later trail 1\nnot base64 at all\n", ""].each do |kept|
         it "restores and removes nothing, and still reports, when the trail reads #{kept.inspect[0, 24]}" do
           part.arm(call)
-          File.write(File.join(state_paths.run_later_dir(checkout), "trail"), kept)
+          File.write(File.join(paths.run_later_dir(checkout), "trail"), kept)
           File.delete(File.join(checkout, "a"))
           File.symlink("y", File.join(checkout, "a"))
           FileUtils.mkdir_p(File.join(checkout, ".git", "commondir"))
@@ -782,7 +768,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         part = built
         host_git("config", "include.path", "../tools/later")
         part.arm(call)
-        File.write(File.join(state_paths.run_later_dir(checkout), "trail"), "garbage\n")
+        File.write(File.join(paths.run_later_dir(checkout), "trail"), "garbage\n")
         FileUtils.mkdir_p(File.join(checkout, "tools"))
         File.write(File.join(checkout, "tools", "later"), "[core]\n")
 
@@ -823,7 +809,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
                                       "cannot tell that from your own edit", "put back as a link to x")
       end
 
-      def records_of_dead_call = Dir.glob(File.join(state_paths.run_later_dir(checkout), "calls", "*"))
+      def records_of_dead_call = Dir.glob(File.join(paths.run_later_dir(checkout), "calls", "*"))
 
       it "puts the human's old target back over a clone's own link of the same inode, and tells both" do
         killed_after_arm("dead")
@@ -928,7 +914,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         Process.wait(Process.fork { built.arm(dead) && exit!(0) })
         File.delete(File.join(checkout, "a"))
         File.symlink("y", File.join(checkout, "a"))
-        File.write(File.join(state_paths.run_later_dir(checkout), "trail"), "run-later trail 0\n")
+        File.write(File.join(paths.run_later_dir(checkout), "trail"), "run-later trail 0\n")
 
         part.arm(call)
 
@@ -938,7 +924,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     describe "a census made for a directory that is no longer this checkout" do
       it "is set aside and the human is told where, and what it held, when it held a debt" do
-        dir = state_paths.run_later_dir(checkout)
+        dir = paths.run_later_dir(checkout)
         FileUtils.mkdir_p(dir)
         File.write(File.join(dir, "root"), File.join(checkout, "gone"))
         File.write(File.join(dir, "debt"), "timed out\n")
@@ -969,7 +955,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         FileUtils.mkdir_p([File.join(checkout, "x"), File.join(checkout, "y")])
         File.symlink("y", File.join(checkout, "a"))
         host_git("config", "include.path", "../a/cfg")
-        old = File.join(File.dirname(state_paths.run_later_dir(checkout)), "oldkey")
+        old = File.join(File.dirname(paths.run_later_dir(checkout)), "oldkey")
         described_class.const_get(:Census).new(dir: old, root: checkout).tap do |census|
           census.save({ "a" => "x" })
           census.send(:register, File.realpath(checkout))
@@ -1012,7 +998,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       end
 
       it "puts no old target in the new link, tells the human so, and owes a debt" do
-        old_dir = state_paths.run_later_dir(checkout)
+        old_dir = paths.run_later_dir(checkout)
         part.arm(call)
         File.delete(File.join(checkout, "a"))
         File.symlink("y", File.join(checkout, "a"))
@@ -1068,7 +1054,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         notes = part.after(call, journal:).join
 
         expect(notes).to include(checkout)
-        expect(File.read(File.join(state_paths.run_later_dir(checkout), "debt"))).to include("unrestored")
+        expect(File.read(File.join(paths.run_later_dir(checkout), "debt"))).to include("unrestored")
         expect(part.instance_variable_get(:@census).send(:planted)).to eq({ "a" => "y" })
       end
     end
@@ -1080,7 +1066,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         part.arm(call)
         part.after(call, journal:)
 
-        expect(Dir.exist?(state_paths.run_later_dir(checkout))).to be(false)
+        expect(Dir.exist?(paths.run_later_dir(checkout))).to be(false)
       end
     end
 
@@ -1116,8 +1102,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       def exec_of(name)
         paths = paths_for("run-#{name}")
         FileUtils.mkdir_p(File.join(@home, "run-#{name}"))
-        mine = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal:, home: @home,
-                                            parts: ->(**) { folded })
+        mine = unit_for(paths:)
         units = Lain::Sandbox::Units.new(chat: -> { mine })
         Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units:)
       end
