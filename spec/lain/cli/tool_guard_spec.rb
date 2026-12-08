@@ -1246,6 +1246,15 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(rulings.first["reason"]).not_to include("attached to this session")
     end
 
+    it "does not claim an approval judge spawned a child that a reviewer spawned" do
+      Sync { read_through(spawned(parking).never_parking, env_file) }
+
+      reason = journal_records(journal_io, "escalation").first.fetch("reason")
+
+      expect(reason).to include("cannot ask a human").and(include("waiting on its answer"))
+      expect(reason).not_to include("approval judge")
+    end
+
     it "names the judge as the requester on the refusal, as the call's origin does" do
       Sync { read_through(spawned(parking).never_parking, env_file, origin: judge_origin) }
 

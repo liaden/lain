@@ -236,9 +236,10 @@ module Lain
         end
       end
 
-      # A seam's builder as an approval judge spawns through it. The judge waits
-      # on its child's answer with the judged call still parked, so a child that
-      # parked in turn would wait on the very judgement it was spawned to serve.
+      # A seam's builder as a spawner that waits on its child spawns through it:
+      # an approval judge, a gate adjudicator, a document reviewer. The spawner
+      # waits on its child's answer with its own call still parked, so a child
+      # that parked in turn would wait on the very answer it was spawned to serve.
       # Every approval such a child needs refuses instead, in words: its gate
       # asks the one {Unasked} rung whatever the board would have allowed, and
       # a masked region stays masked. The ledger, the layout and the bar are
@@ -291,7 +292,7 @@ module Lain
       # reason: the chat has a human, and the record must not say otherwise.
       class Unasked
         NAME = Switchboard::Unattended::NAME
-        BECAUSE = "this child cannot ask a human: it was spawned by an approval judge that is waiting on its answer"
+        BECAUSE = "this child cannot ask a human: the call that spawned it is waiting on its answer"
 
         def initialize = freeze
 
