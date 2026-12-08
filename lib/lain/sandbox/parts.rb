@@ -26,10 +26,10 @@ module Lain
       # @param gh_runner [Forge::Gh::Runner, nil] runs a sandboxed gh on the host; a unit given none has no gh
       # @param gh_account [String, nil] the account that runner acts as, as the questions about it name it
       # @param sources [CallContext::Sources] where a call's grants are read from as its binds are made
-      # @return [Array<Part>]
+      # @return [Fold]
       def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
                         seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, overlaid: -> { false },
-                        gh_runner: nil, gh_account: nil, sources: CallContext::Sources::NULL, **)
+                        gh_runner: nil, gh_account: nil, sources: CallContext::Sources::NULL)
         # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
         # a passed name reaches is not found, and commands then run unscoped.
         limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
@@ -37,10 +37,10 @@ module Lain
         layout = GitLayout::Reader.new(root:)
         parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:),
                  GitIdentity.for(root:, paths: unit.paths, journal: unit.journal), caches(unit, root:, home:, tools:),
-                 tools, *gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
+                 tools, gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
                  Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
                  *granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:, layout:)]
-        [*parts, run_later(unit, root, overlaid, parts, layout)]
+        Fold.new([*parts, run_later(unit, root, overlaid, parts, layout)])
       end
 
       # {GitDir} comes after {Granted}, so no write grant over the git dir makes its hooks or config writable.
@@ -70,13 +70,13 @@ module Lain
 
       # The stub is put in front of the toolchains' PATH, which nothing after it may set again.
       #
-      # @return [Array<GhShim>] none for a unit with no runner to reach gh by
+      # @return [GhShim, GhShim::None] none for a unit with no runner to reach gh by
       def self.gh(unit, tools:, runner:, account:, root:, board:, tell:)
-        return [] unless runner
+        return GhShim::None.new unless runner
 
         policy = GhShim::Park.new(board:, grants: unit.grants, tell:)
-        [GhShim.new(runner:, grants: unit.grants, policy:, dir: -> { unit.runtime_dir }, root:, account:,
-                    path: tools.env(CallContext::NONE)["PATH"])]
+        GhShim.new(runner:, grants: unit.grants, policy:, dir: -> { unit.runtime_dir }, root:, account:,
+                   path: tools.env(CallContext::NONE)["PATH"])
       end
 
       # The runtime dir is a slot: {Unit#start} makes it after the parts are built.
@@ -131,12 +131,10 @@ module Lain
       #
       # @param lease [Isolation::Lease]
       # @param probe [#supports?] answers whether bwrap mounts an overlay here
-      # @param rest [Hash] what {.standard} takes
-      # @return [Array<Part>]
-      def self.for_lease(lease:, probe:, **rest)
-        overlay = Overlay.new(lease:, probe:)
-        parts = standard(**rest, overlaid: overlay.method(:active?))
-        [*parts.first(2), overlay, *parts.drop(2)]
+      # @param parts [Fold] what the lease's unit builds before the overlay is added
+      # @return [Fold]
+      def self.for_lease(lease:, probe:, parts:)
+        Fold.new([*parts.first(2), Overlay.new(lease:, probe:), *parts.drop(2)])
       end
     end
   end

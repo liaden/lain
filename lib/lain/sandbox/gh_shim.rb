@@ -13,6 +13,13 @@ module Lain
       include Part
       include ForwardedSocket
 
+      # What a unit with no runner to reach gh by holds: a sandbox with no gh.
+      class None
+        include Part
+
+        def initialize = freeze
+      end
+
       # What is asked of a human: a read is kept as a grant of the project, a write is for 1 run of those words.
       # The digest names the asker and the masked words.
       Question = Data.define(:kind, :subject, :text, :once, :digest)

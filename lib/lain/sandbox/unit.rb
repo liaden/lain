@@ -303,10 +303,10 @@ module Lain
       # @param root [String] the checkout, absolute
       # @param paths [Paths] whose runtime dir holds the unit's, and whose state holds the project's grants
       # @param journal [#<<]
-      # @param parts [Hash] the keywords {Parts.standard} takes past `unit:` and `root:`
+      # @param rest [Hash] what {#initialize} takes past these, which includes the keywords {Parts.standard} takes
       # @return [Unit]
-      def self.for_chat(root:, paths:, journal:, **parts)
-        new(root:, paths:, dir: RuntimeDir.for(paths), journal:, grants: -> { Grants.for(root:, paths:) }, **parts)
+      def self.for_chat(root:, paths:, journal:, **rest)
+        new(root:, paths:, dir: RuntimeDir.for(paths), journal:, grants: -> { Grants.for(root:, paths:) }, **rest)
       end
 
       # @return [String]
@@ -335,13 +335,14 @@ module Lain
       # @param probe [#supports?] what the box offers; shared with a lease's unit, which asks it for an overlay
       # @param approved [Packages::Approved, nil] the project's, which a lease's unit shares with the chat's; none opens
       #   the store of this unit's own root
-      # @param rest [Hash] what else {Parts.standard} takes
+      # @param parts [#call, nil] `(unit:, root:, home:)` answers a {Parts::Fold}; none builds
+      #   {Parts.standard} with `keywords`
+      # @param keywords [Hash] what {Parts.standard} takes past `unit:`, `root:` and `home:`, which it refuses a
+      #   misspelling of when the parts are built
       # @raise [Error] as {.bindable} and {Apart#check}, so no argv is ever built over such a root
       def initialize(root:, paths:, dir:, journal:, grants:, home:, mounts: Mountinfo.read, lease: nil,
-                     probe: Confine::Probe::None.new, approved: nil, **rest)
-        bindable = Bindable.new(root, home, mounts:)
-        @root = bindable.bound
-        @masks = bindable.masks
+                     probe: Confine::Probe::None.new, approved: nil, parts: nil, **keywords)
+        @root, @masks = Bindable.new(root, home, mounts:).then { [_1.bound, _1.masks] }
         @paths = paths
         @dir = dir
         @journal = journal
@@ -349,7 +350,8 @@ module Lain
         keep_apart(mounts)
         @home = home
         @mounts = mounts
-        @rest = rest
+        @parts_builder = parts
+        @keywords = keywords
         @lease = lease
         @approved = approved
         @probe = probe
@@ -362,7 +364,7 @@ module Lain
       def for_lease(lease)
         path = refuse_overlap(lease.origin.path)
         self.class.new(root: path, paths: @paths, dir: @dir.sibling, journal:, grants: -> { grants }, home:,
-                       mounts: @mounts, lease:, probe:, approved:, **@rest,
+                       mounts: @mounts, lease:, probe:, approved:, parts: @parts_builder, **@keywords,
                        first_contact: method(:first_contact))
       end
 
@@ -381,8 +383,8 @@ module Lain
       # @raise [Error] as {RuntimeDir#remake}
       def remake_runtime_dir = @dir.remake
 
-      # @return [Array<Part>] built once
-      def parts = @parts ||= built.freeze
+      # @return [Parts::Fold] built once
+      def parts = @parts ||= built
 
       # @return [Proxy::Floor] the one the unit's proxy checks addresses with
       def floor = proxy.floor
@@ -415,8 +417,7 @@ module Lain
       # @yield
       # @return [Object] the block's value
       def writing(&block)
-        overlay = parts.grep(Overlay).first
-        overlay ? overlay.writing(&block) : yield
+        parts.overlay.writing(&block)
       end
 
       # @return [Hidden]
@@ -440,7 +441,7 @@ module Lain
 
       private
 
-      def proxy = parts.grep(ProxyPart).first
+      def proxy = parts.proxy
 
       attr_reader :store_dir
 
@@ -453,9 +454,16 @@ module Lain
       end
 
       def built
-        return Parts.standard(unit: self, root:, home:, **@rest) unless @lease
+        fold = (@parts_builder || standard).call(unit: self, root:, home:)
+        @lease ? Parts.for_lease(lease: @lease, probe:, parts: fold) : fold
+      end
 
-        Parts.for_lease(unit: self, root:, home:, lease: @lease, probe:, **@rest)
+      # The run-later binds ask whether the overlay is on, which only the built parts can say.
+      def standard
+        keywords = @keywords
+        lambda do |unit:, root:, home:|
+          Parts.standard(unit:, root:, home:, overlaid: -> { unit.parts.overlay.active? }, **keywords)
+        end
       end
 
       # A lease that holds the chat's checkout or the home would show a call what the chat's sandbox hides.

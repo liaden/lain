@@ -617,9 +617,11 @@ RSpec.describe Lain::Sandbox::Caches do
 
     it "is told at the unit's start" do
       started.stop
-      allow(Lain::Sandbox::Parts).to receive(:standard).and_return([build(budget: budget(most: 1))])
       unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, home: @home, journal: RecordingChannel.new,
-                                          paths: Lain::Paths.new(env: env.merge("XDG_RUNTIME_DIR" => @state)))
+                                          paths: Lain::Paths.new(env: env.merge("XDG_RUNTIME_DIR" => @state)),
+                                          parts: lambda { |**|
+                                            Lain::Sandbox::Parts::Fold.new([build(budget: budget(most: 1))])
+                                          })
 
       expect { unit.start }.to raise_error(described_class::Full, /#{Regexp.escape(private_dir)}/)
     ensure

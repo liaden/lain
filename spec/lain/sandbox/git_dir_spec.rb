@@ -11,7 +11,10 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
                            "XDG_STATE_HOME" => File.join(@home, "state") })
   end
-  let(:unit) { Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, tell:) }
+  let(:unit) do
+    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, tell:,
+                                 **(@parts ? { parts: @parts } : {}))
+  end
   let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit })) }
   let(:call) { a_call(call_id: "call-1", tool_use_id: "tu_1", checkout: :rw, root: checkout) }
   let(:told) { [] }
@@ -40,14 +43,17 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
     SandboxGate.require!(:userns)
     raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
 
-    unless real
-      allow(Lain::Sandbox::Parts).to receive(:standard) do |root:, **|
-        reader = Lain::Sandbox::GitLayout::Reader.new(root:)
-        [Lain::Sandbox::Home.new(root:), described_class.for(root:, layout: reader, journal:, tell:),
-         Lain::Sandbox::RunLaterBinds.new(root:, paths:, layout: reader)]
-      end
-    end
+    @parts = held_only unless real
     unit.start
+  end
+
+  def held_only
+    lambda do |root:, **|
+      reader = Lain::Sandbox::GitLayout::Reader.new(root:)
+      Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:),
+                                      described_class.for(root:, layout: reader, journal:, tell:),
+                                      Lain::Sandbox::RunLaterBinds.new(root:, paths:, layout: reader)])
+    end
   end
 
   def enter_again

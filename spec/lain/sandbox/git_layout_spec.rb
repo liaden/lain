@@ -161,11 +161,13 @@ RSpec.describe Lain::Sandbox::GitLayout do
       raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
 
       reader = described_class::Reader.new(root:)
-      allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
+      parts = Lain::Sandbox::Parts::Fold.new(
         [Lain::Sandbox::Home.new(root:), Lain::Sandbox::GitDir.for(root:, layout: reader),
          Lain::Sandbox::RunLaterBinds.new(root:, paths:, layout: reader, audit: lock)]
       )
-      Lain::Sandbox::Unit.for_chat(sensitivity:, root:, paths:, journal:, home: @home).tap(&:start)
+      Lain::Sandbox::Unit.for_chat(sensitivity:, root:, paths:, journal:, home: @home, parts: lambda { |**|
+        parts
+      }).tap(&:start)
     end
 
     # Another call holds the lock while this one asks for it, and the config names a new hooks dir meanwhile.

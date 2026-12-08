@@ -5,6 +5,11 @@ RSpec.describe Lain::Sandbox::Units do
   let(:sensitivity) { -> { Lain::Sensitivity.new(home: "/home/tester", cwd: "/home/tester") } }
   let(:key) { described_class::KEY }
   let(:shield) { ->(&block) { block.call } }
+  # What each unit's parts builder answers in turn, the last for every unit after.
+  let(:builds) { [[]] }
+  let(:builder) do
+    ->(**) { Lain::Sandbox::Parts::Fold.new(builds.length > 1 ? builds.shift : builds.first) }
+  end
 
   # RSpec does not rescue these, so 1 let out would end the run with every later example unrun and 0 failures.
   around do |example|
@@ -26,7 +31,8 @@ RSpec.describe Lain::Sandbox::Units do
     @chat ||= begin
       paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
       Lain::Sandbox::Unit.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester",
-                                   mounts: mountinfo, probe: instance_double(Lain::Confine::Probe, supports?: false))
+                                   mounts: mountinfo, probe: instance_double(Lain::Confine::Probe, supports?: false),
+                                   parts: builder)
     end
   end
 
@@ -40,8 +46,6 @@ RSpec.describe Lain::Sandbox::Units do
   end
 
   def hold(one = lease, env: one.worker_env, &block) = units.holding(one, env, shield:, &block)
-
-  before { allow(Lain::Sandbox::Parts).to receive(:standard).and_return([]) }
 
   it "runs the block in a unit of its own, named in the env it is handed and found by it" do
     chat.start
@@ -189,7 +193,7 @@ RSpec.describe Lain::Sandbox::Units do
       end.new
     end
 
-    before { allow(Lain::Sandbox::Parts).to receive(:standard).and_return([packages]) }
+    let(:builds) { [[packages]] }
 
     it "answers what the packages of the unit that owns a lease's root hold, while the lease runs" do
       chat.start
@@ -205,7 +209,7 @@ RSpec.describe Lain::Sandbox::Units do
     end
 
     it "forgets what an earlier lease at the same root held when the next one's unit has no packages" do
-      allow(Lain::Sandbox::Parts).to receive(:standard).and_return([packages], [packages], [])
+      builds.replace([[packages], [packages], []])
       chat.start
       hold { nil }
       hold { nil }

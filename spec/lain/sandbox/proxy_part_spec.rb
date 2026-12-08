@@ -16,8 +16,9 @@ RSpec.describe Lain::Sandbox::ProxyPart, :seam do
   let(:checkout) { File.join(@home, "dev", "app") }
   let(:unit) do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home)
+    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, parts:)
   end
+  let(:parts) { ->(unit:, root:, **) { Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:), part_for(unit)]) } }
   let(:dialled) { Hash.new { |hash, key| hash[key] = [] } }
   let(:servers) { {} }
   let(:call) { a_call(call_id: "call-1", tool_use_id: "tu_1") }
@@ -27,9 +28,6 @@ RSpec.describe Lain::Sandbox::ProxyPart, :seam do
   before do
     SandboxGate.require!(:userns)
     absent_binary("no curl") unless system("curl", "--version", %i[out err] => File::NULL)
-    allow(Lain::Sandbox::Parts).to receive(:standard) do |unit:, root:, **|
-      [Lain::Sandbox::Home.new(root:), part_for(unit)]
-    end
   end
 
   around do |example|

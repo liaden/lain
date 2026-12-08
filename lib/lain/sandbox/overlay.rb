@@ -14,6 +14,20 @@ module Lain
     class Overlay
       include Part
 
+      # What a unit with no lease holds: nothing is mounted, so a write is held still by nothing.
+      class None
+        include Part
+
+        def initialize = freeze
+
+        # @return [Boolean]
+        def active? = false
+
+        # @yield
+        # @return [Object] the block's value
+        def writing = yield
+      end
+
       # What a refusal tells the call, since nothing yet settles a call's writes by hand: they are not in the lease.
       LOST = "none of them are in the lease, and they are dropped when its hold ends"
       ESCAPES = "the writes of a call hold the symlink %<path>s to %<target>s, which lies outside the lease, so " \

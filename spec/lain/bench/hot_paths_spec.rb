@@ -233,7 +233,10 @@ RSpec.describe Lain::Bench::HotPaths do
     end
 
     it "is skipped by name while no proxy part is among the unit's parts" do
-      allow(Lain::Sandbox::Parts).to receive(:standard) { |root:, **| [Lain::Sandbox::Home.new(root:)] }
+      home_only = ->(root:, **) { Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:)]) }
+      allow(Lain::Sandbox::Unit).to(receive(:for_chat).and_wrap_original do |made, **kept|
+        made.call(**kept, parts: home_only)
+      end)
       bash = bash_for(@scratch)
       skip(bash.unavailable("sandbox")) if bash.unavailable("sandbox")
 

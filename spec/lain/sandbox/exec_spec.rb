@@ -6,7 +6,9 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
   let(:checkout) { File.join(@home, "dev", "app") }
   let(:unit) do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal:, home: @home)
+    extra = @extra
+    keywords = extra ? { parts: ->(root:, **) { fold(Lain::Sandbox::Home.new(root:), *extra) } } : {}
+    Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal:, home: @home, **keywords)
   end
   let(:exec) { described_class.new(inner: Lain::Exec::Local.new, units: units_of(unit)) }
 
@@ -43,10 +45,9 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
     end.new
   end
 
-  def with_parts(*extra)
-    allow(Lain::Sandbox::Parts).to receive(:standard)
-      .and_return([Lain::Sandbox::Home.new(root: checkout), *extra])
-  end
+  def with_parts(*extra) = @extra = extra
+
+  def fold(*parts) = Lain::Sandbox::Parts::Fold.new(parts)
 
   it "runs a command under bwrap with the checkout at its real path and the rest of the home absent" do
     capture = run("pwd; test -e #{@home}/.ssh || echo no .ssh")
@@ -795,6 +796,8 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
 
   def units_of(chat) = Lain::Sandbox::Units.new(chat: -> { chat })
 
+  def fold(*parts) = Lain::Sandbox::Parts::Fold.new(parts)
+
   before do
     FileUtils.mkdir_p(deep)
     covers = deep
@@ -803,13 +806,13 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
 
       define_method(:binds) { |_call| ["--tmpfs", covers] }
     end.new
-    allow(Lain::Sandbox::Parts).to receive(:standard).and_return([Lain::Sandbox::Home.new(root: checkout), part])
+    @parts = ->(root:, **) { fold(Lain::Sandbox::Home.new(root:), part) }
   end
 
   def run(command: Lain::Shell::Term.of(%w[true]), **)
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
     sensitivity = -> { Lain::Sensitivity.new(home: @home, cwd: checkout) }
-    unit = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal: [], home: @home)
+    unit = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal: [], home: @home, parts: @parts)
     described_class.new(inner:, units: units_of(unit)).call(command:, cwd: checkout, env: {}, timeout: 5, **)
   end
 
@@ -844,7 +847,7 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
     chat_root = File.join(@home, "dev", "chat").tap { FileUtils.mkdir_p(_1) }
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
     sensitivity = -> { Lain::Sensitivity.new(home: @home, cwd: chat_root) }
-    chat = Lain::Sandbox::Unit.for_chat(sensitivity:, root: chat_root, paths:, journal: [], home: @home)
+    chat = Lain::Sandbox::Unit.for_chat(sensitivity:, root: chat_root, paths:, journal: [], home: @home, parts: @parts)
     units = units_of(chat)
     lease = Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: checkout, env: {}),
                                        origin: Lain::Isolation::Lease::Origin.new(path: checkout))
@@ -865,7 +868,7 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
 
       def binds(_call) = ["--made-up", "/x"]
     end.new
-    allow(Lain::Sandbox::Parts).to receive(:standard).and_return([Lain::Sandbox::Home.new(root: checkout), part])
+    @parts = ->(root:, **) { fold(Lain::Sandbox::Home.new(root:), part) }
 
     expect([run.exit_status, run.stderr, spawned])
       .to match([Lain::Shell::Pipeline::NOT_PERMITTED, /\Alain: REFUSED .*--made-up/, []])

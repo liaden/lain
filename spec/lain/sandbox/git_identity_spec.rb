@@ -9,7 +9,13 @@ RSpec.describe Lain::Sandbox::GitIdentity, :seam do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
                            "XDG_STATE_HOME" => File.join(@home, "state") })
   end
-  let(:unit) { Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home) }
+  let(:parts) do
+    lambda do |unit:, root:, **|
+      Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:),
+                                      described_class.for(root:, paths: unit.paths, journal: unit.journal)])
+    end
+  end
+  let(:unit) { Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, parts:) }
   let(:exec) { Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit })) }
   let(:host_global) { File.join(@home, "host-gitconfig") }
   let(:hook_marker) { File.join(@home, "global-hook-ran") }
@@ -55,9 +61,6 @@ RSpec.describe Lain::Sandbox::GitIdentity, :seam do
     SandboxGate.require!(:userns)
     raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
 
-    allow(Lain::Sandbox::Parts).to receive(:standard) do |unit:, root:, **|
-      [Lain::Sandbox::Home.new(root:), described_class.for(root:, paths: unit.paths, journal: unit.journal)]
-    end
     unit.start
   end
 

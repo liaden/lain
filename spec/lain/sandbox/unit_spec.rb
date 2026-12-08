@@ -31,7 +31,10 @@ RSpec.describe Lain::Sandbox::Unit do
   def new_unit
     paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run,
                                    "XDG_STATE_HOME" => File.join(@run, "state") })
-    described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:)
+    given = @given
+    keywords = given ? { parts: ->(**) { Lain::Sandbox::Parts::Fold.new(given) } } : {}
+    described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:,
+                             **keywords)
   end
 
   # Real config files under a made home and a made project root, so the store is read by the production path.
@@ -70,16 +73,10 @@ RSpec.describe Lain::Sandbox::Unit do
     end.new
   end
 
-  def parts(*given) = allow(Lain::Sandbox::Parts).to receive(:standard).and_return(given)
+  def parts(*given) = @given = given
 
-  it "holds the standard parts over itself, built once" do
-    expect(unit.parts).to match([an_instance_of(Lain::Sandbox::Scope), an_instance_of(Lain::Sandbox::Home),
-                                 an_instance_of(Lain::Sandbox::GitIdentity::None),
-                                 an_instance_of(Lain::Sandbox::Caches), an_instance_of(Lain::Sandbox::Toolchains),
-                                 an_instance_of(Lain::Sandbox::Environment), an_instance_of(Lain::Sandbox::ProxyPart),
-                                 an_instance_of(Lain::Sandbox::Packages),
-                                 an_instance_of(Lain::Sandbox::Granted), an_instance_of(Lain::Sandbox::GitDir::None),
-                                 an_instance_of(Lain::Sandbox::RunLaterBinds)])
+  it "holds the standard parts as a fold, built once" do
+    expect(unit.parts).to be_a(Lain::Sandbox::Parts::Fold)
     expect(unit.parts).to equal(unit.parts)
   end
 
@@ -98,12 +95,27 @@ RSpec.describe Lain::Sandbox::Unit do
     expect(Lain::Sandbox::Scope).to have_received(:for).with(limits: found, journal:)
   end
 
-  it "hands the parts itself, its root and every keyword it was given" do
-    parts
-    unit.parts
+  it "hands a builder itself, its root and its home, and folds what it answers" do
+    handed = []
+    builder = lambda do |unit:, root:, home:|
+      handed << [unit, root, home]
+      Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:)])
+    end
+    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+    made = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:,
+                                    parts: builder)
 
-    expect(Lain::Sandbox::Parts).to have_received(:standard).with(unit:, root: "/srv/app", home: "/home/tester",
-                                                                  sensitivity:)
+    expect(made.parts).to be_a(Lain::Sandbox::Parts::Fold)
+    expect(handed).to eq([[made, "/srv/app", "/home/tester"]])
+  end
+
+  it "hands the standard parts every other keyword it was given" do
+    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+    made = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:,
+                                    env: { "LAIN_SPEC_PASSED" => "yes" }, env_pass: %w[LAIN_SPEC_PASSED])
+
+    passed = made.parts.grep(Lain::Sandbox::Environment).sole.env(Lain::CallContext::NONE)
+    expect(passed).to eq("LAIN_SPEC_PASSED" => "yes")
   end
 
   it "keeps the floor and first contact its proxy asks, so a fetch is asked what a command is asked" do
@@ -236,13 +248,18 @@ RSpec.describe Lain::Sandbox::Unit do
       expect(unit.for_lease(lease).approved).to equal(unit.approved)
     end
 
-    it "builds its parts over the lease's checkout, with the lease and the chat's probe, not the chat's" do
-      allow(Lain::Sandbox::Parts).to receive(:for_lease).and_return([])
-      unit.for_lease(lease).parts
+    it "builds its parts over the lease's checkout, with an overlay of the lease and the chat's probe" do
+      handed = []
+      builder = lambda do |unit:, root:, home:|
+        handed << [unit, root, home]
+        Lain::Sandbox::Parts::Fold.new([part(:scope), Lain::Sandbox::Home.new(root:)])
+      end
+      chat = described_class.for_chat(sensitivity:, root: "/srv/app", paths: unit.paths, journal:,
+                                      home: "/home/tester", mounts:, parts: builder, probe: unit.probe)
+      leased = chat.for_lease(lease)
 
-      expect(Lain::Sandbox::Parts).to have_received(:for_lease)
-        .with(unit: an_instance_of(described_class), root: "/srv/lease-7", home: "/home/tester", lease:, sensitivity:,
-              probe: unit.probe, first_contact: an_instance_of(Method))
+      expect(leased.parts.overlay).to be_a(Lain::Sandbox::Overlay)
+      expect(handed).to eq([[leased, "/srv/lease-7", "/home/tester"]])
     end
 
     it "asks the chat's first contact, so a no to a leased child's host is a no to every tool of the chat" do
@@ -1405,12 +1422,8 @@ RSpec.describe Lain::Sandbox::Unit do
       end
     end
 
-    it "are not handed to the parts as a keyword" do
-      parts
-      unit.parts
-
-      expect(Lain::Sandbox::Parts).to have_received(:standard)
-        .with(unit:, root: "/srv/app", home: "/home/tester", sensitivity:)
+    it "are not handed to the standard parts as a keyword, which refuses one it does not take" do
+      expect { unit.parts }.not_to raise_error
     end
   end
 

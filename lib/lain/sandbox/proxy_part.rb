@@ -9,6 +9,22 @@ module Lain
       include Part
       include ForwardedSocket
 
+      # What a unit with no proxy holds: no way out, and the address floor and refusal a fetch is still asked by.
+      class None
+        include Part
+
+        # @return [Proxy::Floor]
+        attr_reader :floor
+
+        # @return [#call]
+        def first_contact = Proxy::Server::REFUSE
+
+        def initialize
+          @floor = Proxy::Floor.new
+          freeze
+        end
+      end
+
       INSIDE = "/run/lain/proxy.sock"
       ADDRESS = "127.0.0.1:3128"
       # Clients read the lower-case names, and curl reads only those for http.

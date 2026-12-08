@@ -17,9 +17,8 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
   let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
   let(:exec) do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-    unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: leased, paths:, journal:, home: @home)
-    allow(Lain::Sandbox::Parts).to receive(:standard)
-      .and_return([Lain::Sandbox::Home.new(root: leased), overlay])
+    parts = ->(**) { Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root: leased), overlay]) }
+    unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: leased, paths:, journal:, home: @home, parts:)
     Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit }))
   end
   let(:leased) { File.join(@home, "dev", "lease").tap { FileUtils.mkdir_p(_1) } }
@@ -324,7 +323,10 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
     let(:real_probe) { Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:) }
     let(:chat) do
       paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run") })
-      Lain::Sandbox::Unit.for_chat(sensitivity:, root: chat_root, paths:, journal:, home: @home, probe: chosen_probe)
+      Lain::Sandbox::Unit.for_chat(sensitivity:, root: chat_root, paths:, journal:, home: @home, probe: chosen_probe,
+                                   parts: lambda { |**|
+                                     Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root: leased)])
+                                   })
     end
     let(:chosen_probe) { real_probe }
     let(:units) { Lain::Sandbox::Units.new(chat: -> { chat }) }
@@ -332,7 +334,6 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
 
     before do
       allow(Dir).to receive(:tmpdir).and_return(@tmp)
-      allow(Lain::Sandbox::Parts).to receive(:standard).and_return([Lain::Sandbox::Home.new(root: leased)])
     end
 
     def held(&block)

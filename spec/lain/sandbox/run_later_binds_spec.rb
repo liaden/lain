@@ -7,7 +7,8 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   let(:checkout) { File.join(@home, "dev", "app") }
   let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: checkout) } }
   let(:unit) do
-    Lain::Sandbox::Unit.for_chat(root: checkout, paths: state_paths, sensitivity:, journal:, home: @home)
+    Lain::Sandbox::Unit.for_chat(root: checkout, paths: state_paths, sensitivity:, journal:, home: @home,
+                                 parts: ->(**) { folded })
   end
   let(:exec) do
     Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units: Lain::Sandbox::Units.new(chat: -> { unit }))
@@ -15,6 +16,9 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   let(:call) { Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu_1", checkout: :rw, root: checkout) }
   let(:state_paths) { paths_for("run") }
   let(:part) { built }
+
+  # What the unit folds: an example that wants other parts sets @folded before the unit builds them.
+  def folded = Lain::Sandbox::Parts::Fold.new(@folded || [Lain::Sandbox::Home.new(root: checkout), built])
 
   # The part as the standard parts build it, with the git layout it would share with the git dir's part.
   def built(root: checkout, **options)
@@ -29,9 +33,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
   before do
     SandboxGate.require!(:userns)
-    allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
-      [Lain::Sandbox::Home.new(root: checkout), built]
-    )
   end
 
   around do |example|
@@ -210,9 +211,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       commit_in(checkout)
       linked = File.join(@home, "dev", "wt")
       host_git("worktree", "add", "-q", linked)
-      allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
-        [Lain::Sandbox::Home.new(root: linked), built(root: linked)]
-      )
+      @folded = [Lain::Sandbox::Home.new(root: linked), built(root: linked)]
       pointer = File.read(File.join(linked, ".git"))
       wcall = Lain::CallContext.new(call_id: "call-w", tool_use_id: "tu_w", checkout: :rw, root: linked)
 
@@ -1117,7 +1116,8 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       def exec_of(name)
         paths = paths_for("run-#{name}")
         FileUtils.mkdir_p(File.join(@home, "run-#{name}"))
-        mine = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal:, home: @home)
+        mine = Lain::Sandbox::Unit.for_chat(root: checkout, paths:, sensitivity:, journal:, home: @home,
+                                            parts: ->(**) { folded })
         units = Lain::Sandbox::Units.new(chat: -> { mine })
         Lain::Sandbox::Exec.new(inner: Lain::Exec::Local.new, units:)
       end
@@ -1456,9 +1456,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       paths = paths_for("run")
       granted = Lain::Sandbox::Granted.new(root: checkout, home: @home, journal:, paths:, sensitivity:,
                                            mounts: Lain::Sandbox::Mountinfo.read)
-      allow(Lain::Sandbox::Parts).to receive(:standard).and_return(
-        [Lain::Sandbox::Home.new(root: checkout), granted, built]
-      )
+      @folded = [Lain::Sandbox::Home.new(root: checkout), granted, built]
       granting = Lain::CallContext.new(call_id: "call-g", tool_use_id: "tu_g", checkout: :rw, root: checkout,
                                        grants: ["write:#{checkout}/.github"])
 

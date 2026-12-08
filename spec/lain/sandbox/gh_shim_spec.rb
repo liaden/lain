@@ -11,7 +11,12 @@ RSpec.describe Lain::Sandbox::GhShim, :seam do
   let(:unit) do
     paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
                                    "XDG_STATE_HOME" => File.join(@home, "state") })
-    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home)
+    Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home, parts:)
+  end
+  let(:parts) do
+    lambda do |unit:, root:, **|
+      Lain::Sandbox::Parts::Fold.new([Lain::Sandbox::Home.new(root:), shim_for(unit, root), *proxy_for(unit)])
+    end
   end
   let(:queue) { Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: StringIO.new)) }
   let(:told) { [] }
@@ -37,9 +42,6 @@ RSpec.describe Lain::Sandbox::GhShim, :seam do
     SandboxGate.require!(:userns)
     raise "HOME is #{Dir.home}, not #{@home}" unless Dir.home == @home
 
-    allow(Lain::Sandbox::Parts).to receive(:standard) do |unit:, root:, **|
-      [Lain::Sandbox::Home.new(root:), shim_for(unit, root), *proxy_for(unit)]
-    end
     unit.start
   end
 
