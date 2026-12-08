@@ -36,7 +36,9 @@ module Lain
         GEM_PLACE_KEY = /\A(?:revision|ref|branch|tag|glob)=/
         CRATE_SOURCE = %r{\A(?:registry\+https://github\.com/rust-lang/crates\.io-index|sparse\+https://index\.crates\.io/)\z}
         NPM_TARBALL = %r{\Ahttps://registry\.npmjs\.org/(?<name>(?:@[^/]+/)?[^/@][^/]*)/-/[^/]+\z}
-        private_constant :MAX_NESTING, :GEM_SPEC, :GEM_PLACE, :GEM_PLACE_KEY, :RUBYGEMS, :CRATE_SOURCE, :NPM_TARBALL
+        GEM_REMOTE = /^\s+remote: (?<url>\S+)/
+        private_constant :MAX_NESTING, :GEM_REMOTE, :GEM_SPEC, :GEM_PLACE, :GEM_PLACE_KEY, :RUBYGEMS, :CRATE_SOURCE,
+                         :NPM_TARBALL
 
         # @param path [String] a lockfile's path, at the root or below it
         # @return [Symbol, nil] the ecosystem its file name belongs to; none for a file that is no lockfile
@@ -53,6 +55,19 @@ module Lain
           when "Gemfile.lock" then gems(text)
           when "Cargo.lock" then crates(text)
           else npm(text)
+          end
+        end
+
+        # Only the GEM sections: a GIT or PATH section's remote is a repository. The URLs are as written, userinfo
+        # included, since a caller deciding what a host is must see what a look-alike would be.
+        #
+        # @param text [String] a Gemfile.lock
+        # @return [Array<String>]
+        def self.gem_remotes(text)
+          section = nil
+          text.each_line.flat_map do |line|
+            section = line.strip unless line.start_with?(" ", "\n")
+            section == "GEM" ? line.scan(GEM_REMOTE).flatten : []
           end
         end
 

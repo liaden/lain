@@ -23,16 +23,12 @@ module Lain
       }.freeze
       # A Cargo.lock names the crates.io index by this git URL or a sparse one; the git URL's host is a forge.
       CRATES_INDEX_GIT = "https://github.com/rust-lang/crates.io-index"
-      LARGEST = 4 * 1024 * 1024
       MAX_NESTING = 64
-      TIMEOUT = 10
       URL = %r{\Ahttps://(?<authority>[^/\s?#]*)}i
       CARGO_SOURCE = /^source = "(?:registry|sparse)\+(?<url>[^"]*)"/
-      REMOTE = /^\s+remote: (?<url>\S+)/
       RESOLVED = /^\s+resolved "(?<url>[^"]*)"/
-      MODES = %w[100644 100755].freeze
-      private_constant :NAMES, :CRATES, :RUBYGEMS, :NPM, :YARN, :REGISTRIES, :CRATES_INDEX_GIT, :LARGEST,
-                       :MAX_NESTING, :TIMEOUT, :URL, :CARGO_SOURCE, :REMOTE, :RESOLVED, :MODES
+      private_constant :NAMES, :CRATES, :RUBYGEMS, :NPM, :YARN, :REGISTRIES, :CRATES_INDEX_GIT,
+                       :MAX_NESTING, :URL, :CARGO_SOURCE, :RESOLVED
 
       # A caller reads this once at launch and keeps the answer, since a commit made in the chat would change it.
       #
@@ -59,18 +55,9 @@ module Lain
 
         case name
         when "Cargo.lock" then text.scan(CARGO_SOURCE).flatten
-        when "Gemfile.lock" then gem_remotes(text)
+        when "Gemfile.lock" then Packages::Lockfile.gem_remotes(text)
         when "yarn.lock" then text.scan(RESOLVED).flatten
         else resolved(text)
-        end
-      end
-
-      # Only the GEM sections: a GIT section's remote is a repository.
-      def self.gem_remotes(text)
-        section = nil
-        text.each_line.flat_map do |line|
-          section = line.strip unless line.start_with?(" ", "\n")
-          section == "GEM" ? line.scan(REMOTE).flatten : []
         end
       end
 
@@ -91,45 +78,13 @@ module Lain
         end
       end
 
-      # name => text, for each lockfile HEAD holds as a plain file. The blobs read are the ones ls-tree listed, so
-      # HEAD is resolved once; a link's blob is its target's name and a gitlink is no blob, so neither is read.
+      # name => text, for each lockfile HEAD holds as a plain file at the root.
       #
       # @param checkout [#run]
       # @return [Hash{String => String}]
-      def self.lockfiles(checkout)
-        listed = checkout.run("ls-tree", "-l", "HEAD", "--", *NAMES, timeout: TIMEOUT)
-        return {} unless Shell::Out.ok?(listed)
+      def self.lockfiles(checkout) = Packages::HeadLockfiles.read(checkout, paths: NAMES) { _1 }
 
-        files = plain(listed.stdout)
-        return {} if files.empty?
-
-        batch = checkout.run("cat-file", "--batch", input: "#{files.map { _1[1] }.join("\n")}\n",
-                                                    timeout: TIMEOUT)
-        Shell::Out.ok?(batch) ? contents(batch.stdout.b, files) : {}
-      rescue Shell::Out::Timeout, SystemCallError
-        {}
-      end
-
-      # @return [Array<Array(String, String, Integer)>] name, object id and size of each plain file
-      def self.plain(listing)
-        listing.each_line.filter_map do |line|
-          info, name = line.chomp.split("\t", 2)
-          mode, _type, sha, size = info.split
-          [name, sha, size.to_i] if NAMES.include?(name) && MODES.include?(mode) && size.to_i <= LARGEST
-        end
-      end
-
-      # A header that is not the blob listed ends the reading there, since what follows is no longer placed.
-      def self.contents(output, files)
-        position = 0
-        files.each_with_object({}) do |(name, _sha, size), texts|
-          header_end = position && output.index("\n", position)
-          listed = header_end && output.byteslice(position...header_end).split.values_at(1, 2) == ["blob", size.to_s]
-          texts[name] = output.byteslice(header_end + 1, size).force_encoding(Encoding::UTF_8).scrub if listed
-          position = listed ? header_end + size + 2 : nil
-        end
-      end
-      private_class_method :registry, :urls, :gem_remotes, :resolved, :collect, :plain, :contents
+      private_class_method :registry, :urls, :resolved, :collect
     end
   end
 end

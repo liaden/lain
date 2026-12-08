@@ -67,6 +67,19 @@ RSpec.describe Lain::Sandbox::Packages::Lockfile do
 
   def pin(version, flaw = nil) = have_attributes(version:, flaw:)
 
+  describe ".gem_remotes" do
+    it "answers the remote of each GEM section as written, and none of a GIT or PATH section" do
+      text = "GIT\n  remote: https://github.com/a/b.git\n\nGEM\n  remote: https://rubygems.org/\n  " \
+             "remote: https://user@gems.example/\n\nPATH\n  remote: .\n"
+
+      expect(described_class.gem_remotes(text)).to eq(%w[https://rubygems.org/ https://user@gems.example/])
+    end
+
+    it "answers nothing for a text with no GEM section" do
+      expect(described_class.gem_remotes("")).to eq([])
+    end
+  end
+
   it "reads the registry gems of a Gemfile.lock, a platform suffix dropped" do
     expect(described_class.parse("Gemfile.lock", gemfile))
       .to include("rack" => [pin("3.0.8")], "nokogiri" => [pin("1.16.2")], "racc" => [pin("1.7.3")])

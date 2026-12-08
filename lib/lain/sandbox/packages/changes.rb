@@ -36,19 +36,18 @@ module Lain
         # Raised when git could not say whether there is a HEAD, so that nothing is settled on a guess.
         class Failed < StandardError; end
 
-        LARGEST = 4 * 1024 * 1024
+        LARGEST = HeadLockfiles::LARGEST
         TIMEOUT = 10
         MAX_MEMBERS = 500
         MAX_LOCKFILES = 200
         SKIPPED = %w[node_modules target .git].freeze
         BUNDLE_DIR = %w[vendor bundle].freeze
-        PLAIN_MODES = %w[100644 100755].freeze
         GLOB = /[*?\[{]/
         OUTSIDE = ["", ".", ".."].freeze
         GLOBS = Lockfile::ECOSYSTEMS.keys.map { ":(glob)**/#{_1}" }.freeze
         TREES = %w[node_modules target vendor/bundle].map { ":(exclude,glob)**/#{_1}/**" }.freeze
         Lockfiles = Data.define(:paths, :past)
-        private_constant :GLOB, :OUTSIDE, :GLOBS, :TREES, :Lockfiles, :PLAIN_MODES, :BUNDLE_DIR, :SKIPPED
+        private_constant :GLOB, :OUTSIDE, :GLOBS, :TREES, :Lockfiles, :BUNDLE_DIR, :SKIPPED
 
         # What one reading of the lockfiles found.
         #
@@ -146,39 +145,12 @@ module Lain
           end
         end
 
-        # The lockfiles HEAD holds as plain files, whose blobs come from the one listing, so HEAD is resolved once; a
-        # link's blob is its target's name and a gitlink is no blob, so neither is read. The tree is listed whole since
+        # The lockfiles HEAD holds, the root's and, to the bound, those below it. The tree is listed whole since
         # `ls-tree` takes no glob.
         def self.at_head(checkout)
-          listed = checkout.run("ls-tree", "-r", "-l", "-z", "HEAD", timeout: TIMEOUT)
-          files = Shell::Out.ok?(listed) ? plain(listed.stdout) : []
-          return {} if files.empty?
-
-          batch = checkout.run("cat-file", "--batch", input: "#{files.map { _1[1] }.join("\n")}\n", timeout: TIMEOUT)
-          Shell::Out.ok?(batch) ? contents(batch.stdout.b, files) : {}
-        rescue Shell::Out::Timeout, SystemCallError
-          {}
-        end
-
-        # @return [Array<Array(String, String, Integer)>] path, object id and size of each plain lockfile
-        def self.plain(listing)
-          entries = listing.split("\0").filter_map do |entry|
-            info, path = entry.split("\t", 2)
-            mode, _type, sha, size = info.split
-            [path, sha, size.to_i] if PLAIN_MODES.include?(mode) && size.to_i <= LARGEST
-          end
-          roots, rest = entries.partition { |path, *| Lockfile::ECOSYSTEMS.key?(path) }
-          roots + rest.select { |path, *| nested?(path) }.sort.first(MAX_LOCKFILES)
-        end
-
-        # A header that is not the blob listed ends the reading there, since what follows is no longer placed.
-        def self.contents(output, files)
-          position = 0
-          files.each_with_object({}) do |(path, _sha, size), texts|
-            header_end = position && output.index("\n", position)
-            listed = header_end && output.byteslice(position...header_end).split.values_at(1, 2) == ["blob", size.to_s]
-            texts[path] = output.byteslice(header_end + 1, size).force_encoding(Encoding::UTF_8).scrub if listed
-            position = listed ? header_end + size + 2 : nil
+          HeadLockfiles.read(checkout) do |entries|
+            roots, rest = entries.partition { |path, *| Lockfile::ECOSYSTEMS.key?(path) }
+            roots + rest.select { |path, *| nested?(path) }.sort.first(MAX_LOCKFILES)
           end
         end
 
@@ -416,7 +388,7 @@ module Lain
         end
         private_class_method :carried, :head?, :on_disk, :parsed, :compared, :unread, :digest, :stat_of, :held,
                              :readable, :added, :change, :shown, :own_crates, :listed, :directories, :manifest,
-                             :package_name, :previous, :current, :at_head, :plain, :contents, :lockfiles, :listing,
+                             :package_name, :previous, :current, :at_head, :lockfiles, :listing,
                              :walked, :nested?, :overflow
       end
     end

@@ -136,46 +136,6 @@ RSpec.describe Lain::Sandbox::LockfileHosts do
                                                 "index.rubygems.org" => "Gemfile.lock")
     end
 
-    it "spawns git twice, each bounded, however many lockfiles there are" do
-      committed("Cargo.lock" => sparse("https://index.crates.io/"), "yarn.lock" => %(  resolved "https://registry.yarnpkg.com/a"\n))
-      checkout = Lain::Isolation::WalkedCheckout.of(root)
-      runs = []
-      allow(checkout).to(receive(:run).and_wrap_original do |original, *args, **opts|
-        (runs << [args.first, opts[:timeout]]) && original.call(*args, **opts)
-      end)
-
-      expect(described_class.under(root, checkout:).keys).to include("index.crates.io", "registry.yarnpkg.com")
-      expect(runs).to eq([["ls-tree", 10], ["cat-file", 10]])
-    end
-
-    it "stops reading at a batch header that is not the blob listed" do
-      cargo = sparse("https://index.crates.io/")
-      yarn = %(  resolved "https://registry.yarnpkg.com/a"\n)
-      committed("Cargo.lock" => cargo, "yarn.lock" => yarn)
-      checkout = Lain::Isolation::WalkedCheckout.of(root)
-      reply = "junk\n#{"x" * (cargo.bytesize + 1)}0 blob #{yarn.bytesize}\n#{yarn}\n"
-      allow(checkout).to receive(:run).and_wrap_original do |original, *args, **opts|
-        args.first == "cat-file" ? Struct.new(:exitstatus, :stdout).new(0, reply) : original.call(*args, **opts)
-      end
-
-      expect(described_class.under(root, checkout:)).to eq({})
-    end
-
-    [0, 1].each do |failing|
-      it "answers nothing when git's spawn number #{failing + 1} times out" do
-        committed("Cargo.lock" => sparse("https://index.crates.io/"))
-        checkout = Lain::Isolation::WalkedCheckout.of(root)
-        calls = 0
-        allow(checkout).to receive(:run).and_wrap_original do |original, *args, **opts|
-          raise Lain::Shell::Out::Timeout, "slow" if (calls += 1) == failing + 1
-
-          original.call(*args, **opts)
-        end
-
-        expect(described_class.under(root, checkout:)).to eq({})
-      end
-    end
-
     it "keeps the first lockfile to name a host" do
       committed("Cargo.lock" => sparse("https://index.crates.io/"), "package-lock.json" => npm("https://registry.npmjs.org/x"))
 
