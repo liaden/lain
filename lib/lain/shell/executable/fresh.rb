@@ -36,7 +36,9 @@ module Lain
         UNREAD_MARK = %("type":"#{UNREAD}").freeze
         MADE = "entry_made"
         MADE_MARK = %("type":"#{MADE}").freeze
-        MARKS = [WRITTEN_MARK, UNREAD_MARK, MADE_MARK].freeze
+        VETTED = "config_vetted"
+        VETTED_MARK = %("type":"#{VETTED}").freeze
+        MARKS = [WRITTEN_MARK, UNREAD_MARK, MADE_MARK, VETTED_MARK].freeze
         # A record from before the command was kept names none, and a bar still has to say what it waits on.
         UNNAMED = "a command an older lain did not name"
         # Far above any kernel tick, so it only bounds a clock that stopped.
@@ -55,6 +57,9 @@ module Lain
           #
           # @return [Boolean] true
           def self.fresh?(_path) = true
+
+          # @return [Boolean] false: it holds no record of a config the sandbox read
+          def self.vetted?(_path) = false
         end
 
         # Both the lineage and a live record name a path this way, so a record
@@ -75,6 +80,16 @@ module Lain
         end
         private_constant :MADE_OF
 
+        # A torn record degrades the lineage rather than clear a config on a guess.
+        VETTED_OF = lambda do |record|
+          path = record.fetch("path")
+          ctime = record.fetch("ctime")
+          raise TypeError, "#{VETTED} is torn: #{record.inspect}" unless path.is_a?(String) && ctime.is_a?(Integer)
+
+          [path, ctime]
+        end
+        private_constant :VETTED_OF
+
         # Relative to the root: what a build writes, left out of the ctime check only.
         UNWATCHED = %w[target .git/objects].freeze
         # Where a cargo workspace keeps its members, each watched by its own ctime.
@@ -87,8 +102,9 @@ module Lain
         #   read, and where an entry the sandbox makes is recorded, for a resume to fold
         # @return [Fresh]
         def self.for_lineage(paths, stat: Stat.new, clock: WALL_START, journal: Channel::Null.instance)
-          written, unread, made = folded(paths)
-          new(start: paths.empty? ? clock.call : first_ts(paths.first), written:, unread:, made:, stat:, journal:)
+          written, unread, made, vetted = folded(paths)
+          new(start: paths.empty? ? clock.call : first_ts(paths.first), written:, unread:, made:, vetted:, stat:,
+              journal:)
         rescue StandardError => e
           unknown(e, journal:, stat:)
         end
@@ -130,21 +146,23 @@ module Lain
         # A marked line that does not parse is a torn record, and so a fault
         # rather than a line to skip.
         #
-        # @return [Array(Array<String>, String, nil, Hash{String=>Integer})] the written paths, the last command
-        #   whose writes went unread, and each directory's ctime once the sandbox made an entry there
+        # @return [Array(Array<String>, String, nil, Hash{String=>Integer}, Hash{String=>Integer})] the written
+        #   paths, the last command whose writes went unread, each directory's ctime once the sandbox made an entry
+        #   there, and each git config's ctime once the sandbox vetted it
         def self.folded(paths)
           paths.lazy.flat_map { |path| File.foreach(path, encoding: Encoding::UTF_8).lazy }
                .select { |line| MARKS.any? { line.include?(_1) } }
                .map { |line| JSON.parse(line) }
-               .inject([[], nil, {}]) { |(written, unread, made), record| fold(record, written, unread, made) }
+               .inject([[], nil, {}, {}]) { |folded, record| fold(record, *folded) }
         end
 
-        def self.fold(record, written, unread, made)
+        def self.fold(record, written, unread, made, vetted)
           case record["type"]
-          when WRITTEN then [written << PATH_OF.call(record), unread, made]
-          when UNREAD then [written, named(record["command"]), made]
-          when MADE then [written, unread, made.merge([MADE_OF.call(record)].to_h)]
-          else [written, unread, made]
+          when WRITTEN then [written << PATH_OF.call(record), unread, made, vetted]
+          when UNREAD then [written, named(record["command"]), made, vetted]
+          when MADE then [written, unread, made.merge([MADE_OF.call(record)].to_h), vetted]
+          when VETTED then [written, unread, made, vetted.merge([VETTED_OF.call(record)].to_h)]
+          else [written, unread, made, vetted]
           end
         end
 
@@ -161,14 +179,18 @@ module Lain
         # @param unread [String, nil] the last command the lineage ran whose writes no record names
         # @param made [Hash{String=>Integer}] each directory's ctime, in nanoseconds, once the sandbox made an entry
         #   there
+        # @param vetted [Hash{String=>Integer}] each git config's ctime, in nanoseconds, once the sandbox took out what
+        #   git would run from it; a config still at that ctime is no code the model wrote
         # @param journal [#<<] where an entry the sandbox makes is recorded
-        def initialize(start:, written:, stat:, degraded: false, unread: nil, made: {}, journal: Channel::Null.instance)
+        def initialize(start:, written:, stat:, degraded: false, unread: nil, made: {}, vetted: {},
+                       journal: Channel::Null.instance)
           @start = nanoseconds(start)
           @written = Set.new(written)
           @stat = stat
           @degraded = degraded
           @unread = unread&.dup&.freeze
           @made = made.transform_values { at_or_after_start(_1) }
+          @vetted = vetted.dup
           @journal = journal
           @lock = Mutex.new
         end
@@ -184,6 +206,8 @@ module Lain
           @lock.synchronize { @written << path } if path
           command = unread_command_of(event)
           @lock.synchronize { marked(command) } if command
+          vetted = vetted_by(event)
+          @lock.synchronize { @vetted.store(*vetted) } if vetted
           self
         rescue StandardError
           @degraded = true
@@ -203,6 +227,21 @@ module Lain
           [path, @stat.real(path)].uniq.any? { |candidate| written?(candidate) || changed?(candidate) }
         rescue StandardError
           true
+        end
+
+        # Whether the sandbox read this git config and took out what git would run, and nothing has changed it since.
+        # Only a reader of git's own config may ask: the same file is also code to anything that is handed it to run,
+        # for which {#fresh?} still answers true.
+        #
+        # @param path [String] absolute
+        # @return [Boolean]
+        def vetted?(path)
+          return false if @degraded
+
+          vetted = @lock.synchronize { @vetted[path] }
+          !vetted.nil? && nanoseconds(@stat.lstat(path).ctime) == vetted
+        rescue StandardError
+          false
         end
 
         # Whether anything a build could load changed under `root`, each
@@ -293,6 +332,12 @@ module Lain
         end
 
         def marked(command) = @unread = command.dup.freeze
+
+        def vetted_by(event)
+          return [event.path, event.ctime] if event.is_a?(Telemetry::ConfigVetted)
+
+          VETTED_OF.call(Journal.parse(event)) if journal_type(event) == VETTED
+        end
 
         # Settled here, not by folding the record back: the live session holds the value already, and only a
         # resume needs the record.

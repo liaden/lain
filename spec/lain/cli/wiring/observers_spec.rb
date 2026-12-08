@@ -315,6 +315,20 @@ RSpec.describe Lain::CLI::Wiring::Observers do
   end
 
   # A resume folds what the sandbox made only if the record reached the session's own journal.
+  describe "a config the sandbox vetted" do
+    it "reaches the lease that holds it, through the observers the chat registers" do
+      lease = File.join(@real, "lease").tap { FileUtils.mkdir_p(File.join(_1, ".git")) }
+      config = File.join(lease, ".git", "config").tap { File.write(_1, "[core]\n") }
+      worker_env = Lain::WorkerEnv.new(cwd: lease, env: {}, checkout: lease)
+      fresh = Lain::CLI::ToolGuard::LEASES.for(worker_env)
+      described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
+      journal << Lain::Telemetry::ConfigVetted.new(path: config,
+                                                   ctime: Lain::Shell::Executable::Fresh.nanoseconds(File.lstat(config).ctime))
+
+      expect(fresh.vetted?(config)).to be(true)
+    end
+  end
+
   describe "an entry the sandbox makes" do
     # The crate is made a coarse tick before the lineage starts, so making its target/ is quiet.
     def made_records(resumed)

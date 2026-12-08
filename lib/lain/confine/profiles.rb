@@ -108,6 +108,10 @@ module Lain
         # @return [true]
         def self.fresh?(_path) = true
 
+        # @param _path [String]
+        # @return [false]
+        def self.vetted?(_path) = false
+
         # @param path [String]
         # @yieldparam path [String]
         # @return [Object] the block's value

@@ -83,6 +83,19 @@ module Lain
         # @return [Shell::Executable::Fresh]
         def for(worker_env) = start(worker_env.checkout || worker_env)
 
+        # A {::Lain::Journal} observer: the one record a lease's clock does not read for itself is a config the sandbox
+        # vetted, which goes to each lease that holds it.
+        #
+        # @param event [Object] any journal entry
+        # @return [self]
+        def <<(event)
+          return self unless event.is_a?(::Lain::Telemetry::ConfigVetted)
+
+          leases = @lock.synchronize { @by_lease.select { |checkout, _| held?(checkout, event.path) }.values }
+          leases.each { _1.fresh << event }
+          self
+        end
+
         # Begins the checkout's clock now unless it has begun, so a write made after this returns reads as fresh.
         #
         # @param checkout [String, WorkerEnv] the absolute checkout, or a pathless lease's environment
@@ -94,6 +107,9 @@ module Lain
         end
 
         private
+
+        # A pathless lease holds nothing the journal could name.
+        def held?(checkout, path) = checkout.is_a?(String) && ::Lain::Landing.under?(path, checkout)
 
         def begin_now
           start = Time.now

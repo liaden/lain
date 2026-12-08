@@ -2339,6 +2339,22 @@ RSpec.describe Lain::CLI::ToolGuard do
 
       def lease = Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease)
 
+      it "hands a vetted config to the lease that holds it and to no other, read from the journal" do
+        Dir.mktmpdir do |made|
+          elsewhere = File.realpath(made)
+          config = File.join(@lease, "sub", ".git", "config").tap do |path|
+            FileUtils.mkdir_p(File.dirname(path))
+            File.write(path, "[core]\n")
+          end
+          ctime = Lain::Shell::Executable::Fresh.nanoseconds(File.lstat(config).ctime)
+          mine = freshness.for(lease)
+          theirs = freshness.for(Lain::WorkerEnv.new(cwd: elsewhere, env: {}, checkout: elsewhere))
+          freshness << Lain::Telemetry::ConfigVetted.new(path: config, ctime:)
+
+          expect([mine.vetted?(config), theirs.vetted?(config)]).to eq([true, false])
+        end
+      end
+
       it "answers one freshness per lease, and another for another lease" do
         other = Lain::WorkerEnv.new(cwd: "/elsewhere", env: {}, checkout: "/elsewhere")
 

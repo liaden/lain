@@ -120,6 +120,95 @@ RSpec.describe Lain::Shell::Executable::Fresh do
     end
   end
 
+  describe "a git config the sandbox vetted" do
+    let(:journal) { Lain::Journal.new(io: StringIO.new) }
+    let!(:fresh) { lineage_from(before_every_file).tap { journal.observe(_1) } }
+    let(:config) { plant("sub/.git/config") }
+    let(:seen) { described_class.nanoseconds(File.lstat(config).ctime) }
+
+    def vetted(path = config, ctime: described_class.nanoseconds(File.lstat(path).ctime))
+      Lain::Telemetry::ConfigVetted.new(path:, ctime:)
+    end
+
+    # Only a reader of git's own config asks; every other reader still sees the file as written, since a file named
+    # config that the model wrote is also a script.
+    it "is vetted while its ctime is the one the sandbox vetted, and is not once it changes" do
+      journal << vetted
+      before = fresh.vetted?(config)
+      File.write(config, "[core]\n\tfsmonitor = x\n")
+
+      expect([before, fresh.vetted?(config)]).to eq([true, false])
+    end
+
+    it "is still written for every reader that does not ask about git's own config" do
+      journal << vetted
+
+      expect(fresh.fresh?(config)).to be(true)
+    end
+
+    it "is not vetted when it was never vetted" do
+      expect(fresh.vetted?(config)).to be(false)
+    end
+
+    it "leaves another config unvetted when only this one was" do
+      other = plant("other/.git/config")
+      journal << vetted
+
+      expect([fresh.vetted?(config), fresh.vetted?(other)]).to eq([true, false])
+    end
+
+    it "is not vetted when the vetted ctime is not the file's" do
+      journal << vetted(ctime: seen - 1)
+
+      expect(fresh.vetted?(config)).to be(false)
+    end
+
+    it "is vetted once the journal's record is read back, as the live one was" do
+      journal << vetted.to_journal
+
+      expect(fresh.vetted?(config)).to be(true)
+    end
+
+    it "is still vetted when a resumed lineage folds the record from its file" do
+      file = session_file("s1.ndjson", vetted.to_journal, start: before_every_file)
+
+      expect(described_class.for_lineage([file]).vetted?(config)).to be(true)
+    end
+
+    it "fails closed on a record naming no ctime, degrading a resumed lineage" do
+      file = session_file("s1.ndjson", { "type" => "config_vetted", "path" => config, "ctime" => "soon" },
+                          start: before_every_file)
+
+      expect(described_class.for_lineage([file]).degraded?).to be(true)
+    end
+
+    it "stops being vetted once a torn record degrades the live lineage" do
+      journal << vetted
+      before = fresh.vetted?(config)
+      journal << { "type" => "config_vetted", "path" => config, "ctime" => "soon" }
+
+      expect([before, fresh.degraded?, fresh.vetted?(config)]).to eq([true, true, false])
+    end
+
+    it "is never vetted by the lineage that reads none" do
+      expect(described_class::Unmarked.vetted?(config)).to be(false)
+    end
+
+    it "is never vetted once degraded" do
+      file = session_file("s1.ndjson", { "type" => "config_vetted", "path" => config, "ctime" => 1.5 },
+                          start: before_every_file)
+
+      expect(described_class.for_lineage([file]).vetted?(config)).to be(false)
+    end
+
+    it "is not vetted when the file is gone" do
+      journal << vetted
+      File.delete(config)
+
+      expect(fresh.vetted?(config)).to be(false)
+    end
+  end
+
   describe "#any_under?" do
     let(:project) { File.join(root, "project").tap { FileUtils.mkdir_p(_1) } }
     let(:journal) { Lain::Journal.new(io: StringIO.new) }

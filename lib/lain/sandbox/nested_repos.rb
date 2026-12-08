@@ -80,6 +80,12 @@ module Lain
         def reading_of(path, id) = readings[path] || readings.values.find { _1.id == id }
       end
 
+      # @!attribute [r] findings
+      #   @return [Array<Finding>]
+      # @!attribute [r] vetted
+      #   @return [Hash{String => Integer}] each config as it is now, by path, with its ctime in nanoseconds
+      Audited = Data.define(:findings, :vetted)
+
       # What the two git processes answered.
       Asked = Data.define(:listing, :links)
 
@@ -124,22 +130,52 @@ module Lain
       # @param before [Snapshot] from {#watch}, taken at the start of the call
       # @param binds [Array<String>] the bwrap words the call ran under, whose read-write binds are the places a new
       #   `.git` file may point into and be written
-      # @return [Array<Finding>] one for each config that gained a setting naming a program, taken out of it, one for
-      #   each new `.git` file that points outside the checkout, and one for a search or an index that could not be
-      #   completed
+      # @return [Audited] the findings: one for each config that gained a setting naming a program, taken out of it,
+      #   one for each new `.git` file that points outside the checkout, and one for a search or an index that could
+      #   not be completed; and the vetted configs, by path with the ctime each has in nanoseconds: those of a git
+      #   dir that the call changed or made, read after the audit and found to name no program, and not changed while
+      #   they were read
       def audit(before, binds: [])
         asked = ask
         dot_gits, complete = located(before, asked)
-        configs = existing(resolve(before.dot_gits | dot_gits).flat_map { configs_of(_1) })
-        [*checked_all(before, configs, added(before, asked.links)), *pointing_out(before, dot_gits, writable(binds)),
-         *unfinished(complete, asked.links)]
+        configs = existing(resolve(before.dot_gits | dot_gits).flat_map { configs_of(_1) }, own: own?(before))
+        vetted = {}
+        vet = vetting(vetted, before.at)
+        findings = [*checked_all(before, configs, added(before, asked.links), vet),
+                    *pointing_out(before, dot_gits, writable(binds), vet), *unfinished(complete, asked.links)]
+        Audited.new(findings:, vetted:)
       end
 
       private
 
-      def checked_all(before, configs, links)
-        forced = existing(links.flat_map { configs_of_gitlink(_1) })
-        [*(configs | forced).filter_map { checked(_1, before, forced.include?(_1)) },
+      # A config that has not changed since the call began is judged by the lineage's own rules, so only one that has
+      # is named. It is read after the trim and its ctime taken before and after, so a write that lands while it is
+      # read is never vouched for; and only the config of a directory git would take for a git dir counts, since
+      # any file the call writes can be called `config`.
+      def vetting(vetted, at)
+        lambda do |path|
+          first = File.lstat(path).ctime
+          clean = git_dir?(File.dirname(path)) && File.file?(path) && Config.new(File.binread(path)).signatures.empty?
+          second = File.lstat(path).ctime
+          vetted[path] = Shell::Executable::Fresh.nanoseconds(second) if clean && first == second && first >= at
+        rescue SystemCallError
+          nil
+        end
+      end
+
+      # What git takes for a git dir that reads its own config: any file the call writes can be named `config`, so
+      # only a directory with the entries git looks for counts. A `.git` file in it would make it a work tree that
+      # points at itself, and a `commondir` moves the config git reads to a directory this config is not in, which
+      # nothing here checked.
+      def git_dir?(dir)
+        File.file?(File.join(dir, "HEAD")) && File.directory?(File.join(dir, "objects")) &&
+          File.directory?(File.join(dir, "refs")) && !File.file?(File.join(dir, DOT_GIT)) &&
+          !File.exist?(File.join(dir, GitLayout::COMMONDIR))
+      end
+
+      def checked_all(before, configs, links, vet)
+        forced = existing(links.flat_map { configs_of_gitlink(_1) }, own: own?(before))
+        [*(configs | forced).filter_map { checked(_1, before, forced.include?(_1), vet) },
          *links.flat_map { common_outside(_1) }]
       end
 
@@ -180,16 +216,16 @@ module Lain
       # A new `.git` file naming a git dir outside the checkout: one the call could write is audited as a repository
       # it made, by what was written there since the call began, since what it held before is not known; any other
       # is only told of.
-      def pointing_out(before, dot_gits, writable)
+      def pointing_out(before, dot_gits, writable, vet)
         files = (dot_gits - before.dot_gits).select { File.symlink?(_1) || File.file?(_1) }
-        files.filter_map { pointed(_1, pointer_target(_1), before.at, writable) }.flatten
+        files.filter_map { pointed(_1, pointer_target(_1), before.at, writable, vet) }.flatten
       end
 
-      def pointed(file, target, at, writable)
+      def pointed(file, target, at, writable, vet)
         return if target.nil? || Landing.under?(target, @root)
         return unwritten(file, target) unless writable.any? { Landing.under?(target, _1) }
 
-        configs_of(target).select { written_since?(_1, at) }.filter_map { trimmed(_1, nil, true) }
+        configs_of(target).select { written_since?(_1, at) }.filter_map { trimmed(_1, nil, true, vet) }
       end
 
       def unwritten(file, target)
@@ -239,7 +275,11 @@ module Lain
         end
       end
 
-      def existing(paths) = paths.uniq.select { within?(_1) && exist?(_1) }
+      def existing(paths, own: true) = paths.uniq.select { within?(_1, own:) && exist?(_1) }
+
+      # The checkout's own repository is the human's only if it was there when the call began; one that was not is
+      # the call's, like any other it made.
+      def own?(before) = before.dot_gits.include?(File.join(@root, DOT_GIT))
 
       def reading(path)
         return Reading.new(id: id_of(path), signatures: []) unless File.file?(path) && !File.symlink?(path)
@@ -256,12 +296,12 @@ module Lain
         nil
       end
 
-      def within?(path) = Landing.under?(path, @root) && !held?(path)
+      def within?(path, own: true) = Landing.under?(path, @root) && !(own && held?(path))
 
       # The checkout's own git dir is the human's, apart from the modules in it.
       def held?(path)
-        own = File.join(@root, DOT_GIT)
-        Landing.under?(path, own) && !Landing.under?(path, File.join(own, "modules"))
+        dot_git = File.join(@root, DOT_GIT)
+        Landing.under?(path, dot_git) && !Landing.under?(path, File.join(dot_git, "modules"))
       end
 
       # Every `.git` found below the starts.
@@ -322,9 +362,9 @@ module Lain
 
       # A config the arm did not know is the call's only if the call touched it: a repository the human had in a
       # directory no listing showed into is found by a search, and is theirs.
-      def checked(path, before, forced)
+      def checked(path, before, forced, vet)
         reading = before.reading_of(path, id_of(path))
-        trimmed(path, reading, forced) if reading || forced || written_since?(path, before.at)
+        trimmed(path, reading, forced, vet) if reading || forced || written_since?(path, before.at)
       end
 
       # Born, not changed: touching, chmodding or linking the human's file moves its ctime and none of that makes it
@@ -332,13 +372,20 @@ module Lain
       # allows for file times lagging a local clock; a network filesystem's own clock is not allowed for.
       def written_since?(path, at) = exist?(path) && @birth.of(path) >= at
 
-      def trimmed(path, before, forced)
+      def trimmed(path, before, forced, vet)
         relative = path.delete_prefix("#{@root}/")
         return unlinked(path, relative) if File.symlink?(path)
 
         config = Config.new(File.binread(path), held: forced ? [] : before&.signatures || [])
         removed = config.removed
-        removed.empty? ? nil : Finding.new(config: relative, keys: removed, done: rewritten(path, config.trimmed))
+        if removed.empty?
+          vet.call(path)
+          return
+        end
+
+        Finding.new(config: relative, keys: removed, done: rewritten(path, config.trimmed)).tap do |finding|
+          vet.call(path) if finding.done
+        end
       rescue SystemCallError
         Finding.new(config: relative, keys: ["a file that could not be read"], done: false)
       end

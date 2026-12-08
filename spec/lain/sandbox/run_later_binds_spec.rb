@@ -103,7 +103,8 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
   context "when a call makes a repository of its own in the checkout" do
     let(:plant) do
-      "mkdir -p sub/.git && printf '[core]\\n\\tfsmonitor = touch pwned\\n\\tbare = false\\n' > sub/.git/config"
+      "mkdir -p sub/.git/objects sub/.git/refs && echo 'ref: refs/heads/main' > sub/.git/HEAD && " \
+        "printf '[core]\\n\\tfsmonitor = touch pwned\\n\\tbare = false\\n' > sub/.git/config"
     end
 
     it "takes the program out of its config, keeps the repository, and tells the model and the human" do
@@ -120,6 +121,51 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
       expect([capture.stderr, records.map { [_1.subject, _1.refused] }])
         .to match([%r{new \.git file in n points at /nonexistent/gitdir outside the checkout}, [["n/.git", false]]])
+    end
+
+    it "journals the config it vetted with the ctime the file has, so the lineage does not count it as written" do
+      run(plant)
+      config = File.join(checkout, "sub", ".git", "config")
+      vetted = journal.events.grep(Lain::Telemetry::ConfigVetted)
+
+      expect(vetted.map { [_1.path, _1.ctime] })
+        .to eq([[config, Lain::Shell::Executable::Fresh.nanoseconds(File.lstat(config).ctime)]])
+    end
+
+    context "when the lease reads what its journal carried" do
+      let(:journal) do
+        Lain::Journal.new(io: StringIO.new).tap { _1.observe(Lain::CLI::ToolGuard::LEASES) }
+      end
+      let(:lease) { Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:) }
+
+      def ruling(command)
+        fresh = Lain::CLI::ToolGuard::LEASES.for(lease)
+        confined = Lain::Sensitivity::Policy::Null.instance.confined(Lain::Sensitivity::Bounds.of(writes: [checkout]))
+        policy = Lain::CLI::ToolGuard::LeasedPolicy.new(
+          sensitivity: confined, lease: checkout, fresh:,
+          resolver: Lain::Shell::Executable::Resolver.new(root: checkout, fresh:)
+        )
+        call = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { command: })
+        context = Lain::Session.new(worker_env: lease)
+        policy.rule(call, context).told.to_s
+      end
+
+      it "lets git run over a config the box made and vetted, and refuses it as a script" do
+        Lain::CLI::ToolGuard::LEASES.for(lease)
+        run(plant)
+
+        expect([ruling("git -C sub status"), ruling("sh sub/.git/config")])
+          .to match([satisfy { !_1.include?("was written during this run") }, /was written during this run/])
+      end
+    end
+
+    it "journals nothing vetted for a repository that was there before the call" do
+      FileUtils.mkdir_p(File.join(checkout, "sub", ".git"))
+      File.write(File.join(checkout, "sub", ".git", "config"), "[core]\n\tbare = false\n")
+      sleep 0.1
+      run("true")
+
+      expect(journal.events.grep(Lain::Telemetry::ConfigVetted)).to eq([])
     end
 
     it "leaves a repository that was there before the call alone" do

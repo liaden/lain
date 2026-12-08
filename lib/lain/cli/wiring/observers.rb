@@ -401,6 +401,7 @@ module Lain
         # @return [self]
         def register(chronicle)
           chronicle.observe(@fresh)
+          chronicle.observe(ToolGuard::LEASES)
           chronicle.observe(@unconfined)
           chronicle.observe(@phone)
           chronicle.observe(@run_later)

@@ -2438,6 +2438,10 @@ RSpec.describe Lain::Confine::Profiles do
       expect([profiles.confines?(contained), profiles.confines?(ruling(judge))]).to eq([true, false])
     end
 
+    it "vets no config when the caller read no lineage, since nothing there vouches for one" do
+      expect(Lain::Confine::Profiles::Unread.vetted?("/work/.git/config")).to be(false)
+    end
+
     it "makes no call dir for a workspace call, since it builds no sandbox", :seam do
       scratch = File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) }
       workspace = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch)

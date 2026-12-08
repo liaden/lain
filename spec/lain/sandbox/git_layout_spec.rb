@@ -256,6 +256,12 @@ RSpec.describe Lain::Sandbox::GitLayout do
     it "still names the dir git follows, which is where a nested repo's configs are read" do
       expect(described_class.named_common(elsewhere)).to eq(common)
     end
+
+    it "keeps a trailing space in the name, since git trims only the newline" do
+      File.write(File.join(elsewhere, "commondir"), "#{common} \r\n")
+
+      expect(described_class.named_common(elsewhere)).to eq("#{common} ")
+    end
   end
 
   describe "a common dir that lays the git dir out but names another checkout back" do

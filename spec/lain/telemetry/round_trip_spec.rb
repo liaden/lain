@@ -34,6 +34,7 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
     CompactionCut: { digest: d, head: d, strategy: "s", kind: "advance", parent: d, supersedes: [],
                      collapses: [{ "span" => [d, d], "content" => [{ "type" => "text", "text" => "x" }] }],
                      plan_step_completions: 0 },
+    ConfigVetted: { path: "/r/sub/.git/config", ctime: 1_700_000_000_000_000_000 },
     ConsolidationLineage: { spawn: d, spawned_from: d, turn_count: 2, wrote: false,
                             failure: { "stop_reason" => "error", "message" => "boom" } },
     ContextDerived: { source_head: d, derived_head: d, strategy: "S", spans: [[d, d]], cut: :offered, moved: 1,

@@ -1158,6 +1158,16 @@ module Lain
         # @return [Boolean]
         def fresh?(path) = @own.fresh?(path) || in_parent(path).any? { @parent.fresh?(_1) }
 
+        # Whether every freshness that calls the path fresh has vetted it, so a config that one of them never read
+        # stays written.
+        #
+        # @param path [String] absolute
+        # @return [Boolean]
+        def vetted?(path)
+          (!@own.fresh?(path) || @own.vetted?(path)) &&
+            in_parent(path).all? { !@parent.fresh?(_1) || @parent.vetted?(_1) }
+        end
+
         private
 
         def top_of(root, checkout)

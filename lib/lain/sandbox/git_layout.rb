@@ -117,7 +117,7 @@ module Lain
       #   `commondir` names, nil where it has none
       def self.named_common(gitdir)
         file = File.join(gitdir, COMMONDIR)
-        File.expand_path(File.read(file, 4096).strip, gitdir) if File.file?(file) && !File.symlink?(file)
+        File.expand_path(File.read(file, 4096).sub(/[\r\n]+\z/, ""), gitdir) if File.file?(file) && !File.symlink?(file)
       rescue SystemCallError
         nil
       end

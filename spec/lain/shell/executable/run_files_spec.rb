@@ -317,6 +317,42 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(found).to eq([config])
     end
 
+    it "lists the config of the common dir a .git directory's commondir names, which is what git reads" do
+      common = File.join(root, "elsewhere")
+      touch("elsewhere/config")
+      touch(".git/config")
+      File.write(touch(".git/commondir"), "../elsewhere\n")
+
+      expect(stage(%w[git status]).run_files).to contain_exactly(have_attributes(path: File.join(common, "config")))
+    end
+
+    it "marks the common config as git's own, and no other file" do
+      touch("elsewhere/config")
+      File.write(touch(".git/commondir"), "../elsewhere\n")
+      hook = touch("elsewhere/hooks/pre-commit", mode: 0o755)
+      files = described_class.new(cwd: root, stat: Lain::Shell::Executable::Stat.new)
+      found = files.of(%w[git status])
+
+      expect(found.grep(described_class::GitConfig)).to eq([File.join(root, "elsewhere", "config")])
+      expect(found).to include(hook)
+    end
+
+    it "reads a commondir as git does, trimming only the trailing newline, so a trailing space is part of the name" do
+      touch("elsewhere/config")
+      spaced = touch("elsewhere /config")
+      touch(".git/config")
+      File.write(touch(".git/commondir"), "../elsewhere \n")
+
+      expect(stage(%w[git status]).run_files.map(&:path)).to eq([spaced])
+    end
+
+    it "cannot tell what git runs when the commondir cannot be read" do
+      touch(".git/config")
+      FileUtils.mkdir_p(File.join(root, ".git", "commondir"))
+
+      expect(stage(%w[git status]).klass).to eq(:unresolved)
+    end
+
     it "has no run files outside a repository" do
       expect(stage(%w[git status])).to have_attributes(klass: :system, run_files: [])
     end

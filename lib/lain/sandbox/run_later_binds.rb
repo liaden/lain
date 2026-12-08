@@ -128,8 +128,9 @@ module Lain
 
       def nested_repos(call, journal)
         watching, binds = @seen_lock.synchronize { @watching.delete(call.call_id) }
-        found = watching ? @nested.audit(watching, binds:) : []
-        found.map { tell(call, journal, _1.config, false, _1.told) }
+        audited = watching ? @nested.audit(watching, binds:) : NestedRepos::Audited.new(findings: [], vetted: {})
+        audited.vetted.each { |path, ctime| journal << Telemetry::ConfigVetted.new(path:, ctime:) }
+        audited.findings.map { tell(call, journal, _1.config, false, _1.told) }
       end
 
       # What is at the path is not what the call ran in, so nothing it did or found there is judged by what was

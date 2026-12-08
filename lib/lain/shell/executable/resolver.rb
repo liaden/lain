@@ -16,6 +16,10 @@ module Lain
           # @param _path [String]
           # @return [false]
           def self.fresh?(_path) = false
+
+          # @param _path [String]
+          # @return [false]
+          def self.vetted?(_path) = false
         end
 
         # @param root [String] the project root; a file under it is `:project`
@@ -57,7 +61,7 @@ module Lain
           SHEBANG_BYTES = 256
 
           # @param roots [Array<String>] the project root, as given and as its realpath
-          # @param fresh [#fresh?]
+          # @param fresh [#fresh?, #vetted?]
           # @param stat [Stat]
           # @param env [Hash{String=>String}] what the child would inherit
           # @param cwd [String]
@@ -80,12 +84,13 @@ module Lain
           # @return [RunFiles::Entry]
           def run_file(path)
             chain = links([path])
-            return RunFiles::Entry.new(path:, klass: :unresolved, fresh: false) if descriptor_chain?(chain)
+            return RunFiles::Entry.new(path: path.to_s, klass: :unresolved, fresh: false) if descriptor_chain?(chain)
 
             paths = paths_of(chain, @stat.realpath(path))
-            RunFiles::Entry.new(path:, klass: klass(paths), fresh: fresh?(paths))
+            fresh = path.is_a?(RunFiles::GitConfig) ? unvetted_fresh?(paths) : fresh?(paths)
+            RunFiles::Entry.new(path: path.to_s, klass: klass(paths), fresh:)
           rescue SystemCallError
-            RunFiles::Entry.new(path:, klass: :unresolved, fresh: false)
+            RunFiles::Entry.new(path: path.to_s, klass: :unresolved, fresh: false)
           end
 
           private
@@ -228,6 +233,9 @@ module Lain
           def paths_of(chain, realpath) = [*chain, *chain.map { |link| canonical(link) }, realpath].uniq
 
           def fresh?(paths) = paths.any? { |path| @fresh.fresh?(path) }
+
+          # What git reads as its own config is no code for it once the sandbox took out what git would run.
+          def unvetted_fresh?(paths) = paths.any? { |path| @fresh.fresh?(path) && !@fresh.vetted?(path) }
 
           def shadowed(hits, index)
             own = @stat.realpath(hits[index])
@@ -525,7 +533,7 @@ module Lain
 
           # @param path [String]
           # @return [RunFiles::Entry] unresolved, as every stage is
-          def run_file(path) = RunFiles::Entry.new(path:, klass: :unresolved, fresh: false)
+          def run_file(path) = RunFiles::Entry.new(path: path.to_s, klass: :unresolved, fresh: false)
         end
 
         NULL = Null.new.freeze

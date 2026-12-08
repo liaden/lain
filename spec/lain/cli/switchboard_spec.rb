@@ -2558,7 +2558,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
     def parent_wrote(*paths) = Struct.new(:paths) { def fresh?(path) = paths.include?(path) }.new(paths)
 
-    def written_in(checkout, root:, parent:)
+    def written_in(checkout, root:, parent:, own: self.own)
       Lain::CLI::Switchboard::WrittenInLease.new(own:, parent:, checkout:, root:)
     end
 
@@ -2570,6 +2570,24 @@ RSpec.describe Lain::CLI::Switchboard do
         File.write(File.join(lease, "run.py"), "print(1)\n")
         File.symlink(lease, File.join(base, "link"))
         yield root, lease, File.join(base, "link")
+      end
+    end
+
+    it "is vetted when every freshness that calls the path fresh has vetted it, and not when one has not" do
+      in_linked_lease do |root, lease, _link|
+        seen = Struct.new(:paths, :vets) do
+          def fresh?(path) = paths.include?(path)
+          def vetted?(_path) = vets
+        end
+        config = File.join(lease, "run.py")
+        both = written_in(lease, root:, parent: seen.new([File.join(root, "run.py")], false),
+                                 own: seen.new([config], true))
+        own_only = written_in(lease, root:, parent: seen.new([], false), own: seen.new([config], true))
+
+        unvetted = written_in(lease, root:, parent: seen.new([], false), own: seen.new([config], false))
+
+        expect([both.vetted?(config), own_only.vetted?(config), unvetted.vetted?(config)])
+          .to eq([false, true, false])
       end
     end
 

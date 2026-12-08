@@ -47,6 +47,28 @@ RSpec.describe Lain::Shell::Executable::Resolver do
     resolver.for(worker_env).call(Lain::Shell::Term.of(*argvs))
   end
 
+  describe "a git config the sandbox vetted" do
+    let(:config) { File.join(root, ".git", "config") }
+    let(:fresh) do
+      FileUtils.mkdir_p(File.join(root, ".git", "hooks"))
+      File.write(config, "[core]\n")
+      Lain::Shell::Executable::Fresh.new(
+        start: Time.now - 60, written: [], stat: Lain::Shell::Executable::Stat.new,
+        vetted: { config => Lain::Shell::Executable::Fresh.nanoseconds(File.lstat(config).ctime) }
+      )
+    end
+
+    def run_file_of(*argv) = resolve(argv, path: "/usr/bin:/bin").sole.run_files.find { _1.path == config }
+
+    it "is not written for git, which reads it as config" do
+      expect(run_file_of("git", "status")).to have_attributes(fresh: false)
+    end
+
+    it "is still written for any other program that is handed it as a file to run" do
+      expect(run_file_of("sh", config)).to have_attributes(fresh: true)
+    end
+  end
+
   describe "a planted cat that shadows the system one" do
     subject(:stage) { resolve(%w[cat README.md], path: "#{root}/bin:/usr/bin").sole }
 

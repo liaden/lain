@@ -15,6 +15,10 @@ module Lain
           def to_journal = { "path" => path, "klass" => klass.to_s, "fresh" => fresh }
         end
 
+        # A path git reads as its own config. It is a String so every other reader of a run file list sees a plain
+        # path; only the resolver asks, to let a config the sandbox vetted be no code for git alone.
+        class GitConfig < String; end
+
         # `busybox` takes an applet first. `bun` takes a subcommand where the others take a script, so it is read apart.
         INTERPRETERS = (Programs::SHELLS - %w[busybox] + %w[perl python ruby node php lua bun]).freeze
 
@@ -261,8 +265,10 @@ module Lain
 
           gitdir, common, top = directories
           hooks = hooks_directory(common, gitdir, top)
-          hooks && [*existing_at(common, %w[config]), *existing_at(gitdir, %w[config.worktree]), *hook_files(hooks)]
+          hooks && [*git_configs(common, %w[config]), *git_configs(gitdir, %w[config.worktree]), *hook_files(hooks)]
         end
+
+        def git_configs(directory, names) = existing_at(directory, names).map { GitConfig.new(_1) }
 
         # Where git starts looking for a repository: each `-C` before the subcommand moves it,
         # and git chdirs physically, so a symlink is followed before the next one applies.
@@ -283,7 +289,7 @@ module Lain
         #   work tree top; :none outside a repository; nil when the pointer cannot be read
         def git_directories(from)
           dot = File.join(from, ".git")
-          return [dot, dot, from] if @stat.directory?(dot)
+          return layout(dot, from) if @stat.directory?(dot)
           return linked(dot, from) if exist?(dot)
 
           parent = File.dirname(from)
@@ -292,10 +298,14 @@ module Lain
 
         def linked(dot, top)
           gitdir = Isolation::GitPointer.target(dot)
-          return unless gitdir && @stat.directory?(gitdir)
+          layout(gitdir, top) if gitdir && @stat.directory?(gitdir)
+        end
 
+        # Git reads its config from the common dir a `commondir` file names, so a git dir that holds one is no
+        # longer where the config is.
+        def layout(gitdir, top)
           common = File.join(gitdir, "commondir")
-          [gitdir, exist?(common) ? File.absolute_path(File.read(common).strip, gitdir) : gitdir, top]
+          [gitdir, exist?(common) ? File.absolute_path(File.read(common).sub(/[\r\n]+\z/, ""), gitdir) : gitdir, top]
         rescue SystemCallError
           nil
         end

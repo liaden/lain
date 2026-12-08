@@ -25,7 +25,7 @@ RSpec.describe Lain::Sandbox::NestedRepos do
   def audited(binds: [])
     before = repos.watch
     yield
-    repos.audit(before, binds:)
+    repos.audit(before, binds:).findings
   end
 
   it "removes core.fsmonitor from a nested repo the call made, and names the repo and the key" do
@@ -168,7 +168,7 @@ RSpec.describe Lain::Sandbox::NestedRepos do
     small = described_class.new(root:, limit: 3)
     FileUtils.touch(%w[a b c d e].map { File.join(root, _1) })
 
-    expect(small.audit(small.watch).map(&:keys)).to eq([["more entries than were searched"]])
+    expect(small.audit(small.watch).findings.map(&:keys)).to eq([["more entries than were searched"]])
   end
 
   describe "keys added to a config that was there before the call" do
@@ -321,7 +321,7 @@ RSpec.describe Lain::Sandbox::NestedRepos do
         before = repos.watch
         point
 
-        expect(repos.audit(before, binds: ["--bind", outside, outside]).size).to eq(count)
+        expect(repos.audit(before, binds: ["--bind", outside, outside]).findings.size).to eq(count)
       end
     end
 
@@ -385,7 +385,7 @@ RSpec.describe Lain::Sandbox::NestedRepos do
       before = repos.watch
       link_to(File.join(outside, "gone"))
 
-      expect([repos.audit(before), repos.watch.class]).to eq([[], described_class::Snapshot])
+      expect([repos.audit(before).findings, repos.watch.class]).to eq([[], described_class::Snapshot])
     end
 
     it "does not stop an arm when the call left one that leads outside" do
@@ -515,6 +515,254 @@ RSpec.describe Lain::Sandbox::NestedRepos do
       File.write(File.join(root, "quiet", "file"), "x\n")
 
       expect(audited { make_repo("quiet/deep/repo") }).to eq([])
+    end
+  end
+
+  describe "the configs it checked, for the lineage to tell from one it never saw" do
+    # A directory git accepts as a git dir: the three entries it looks for before it reads a config.
+    def valid(dir, config)
+      plant(dir, config)
+      git = File.join(root, dir, ".git")
+      FileUtils.mkdir_p([File.join(git, "objects"), File.join(git, "refs")])
+      File.write(File.join(git, "HEAD"), "ref: refs/heads/main\n")
+    end
+
+    def vetting(binds: [])
+      before = repos.watch
+      yield
+      repos.audit(before, binds:).vetted
+    end
+
+    def ctime_of(dir)
+      Lain::Shell::Executable::Fresh.nanoseconds(File.lstat(File.join(root, dir, ".git", "config")).ctime)
+    end
+
+    it "names a repository the call made, with the ctime its config has after the audit" do
+      vetted = vetting { valid("sub", "[core]\n\tfsmonitor = x\n") }
+
+      expect(vetted).to eq(File.join(root, "sub", ".git", "config") => ctime_of("sub"))
+    end
+
+    it "names it though nothing in it needed taking out" do
+      vetted = vetting { valid("sub", "[core]\n\tbare = false\n") }
+
+      expect(vetted.keys).to eq([File.join(root, "sub", ".git", "config")])
+    end
+
+    it "leaves out a repository that was there before the call and was not touched" do
+      valid("sub", "[core]\n\tbare = false\n")
+      later = described_class.new(root:, clock: -> { Time.now + 1 })
+
+      expect(later.audit(later.watch).vetted).to eq({})
+    end
+
+    it "names a config the call changed in a repository that was there before" do
+      valid("sub", "[core]\n\tbare = false\n")
+      vetted = vetting { File.write(File.join(root, "sub", ".git", "config"), "[core]\n\tbare = true\n") }
+
+      expect(vetted.keys).to eq([File.join(root, "sub", ".git", "config")])
+    end
+
+    it "leaves out a config it could not take the program out of" do
+      vetted = vetting do
+        valid("sub", "[core]\n\tfsmonitor = x\n")
+        FileUtils.chmod(0o555, File.join(root, "sub", ".git"))
+      end
+
+      expect(vetted).to eq({})
+    ensure
+      FileUtils.chmod(0o755, File.join(root, "sub", ".git"))
+    end
+
+    it "leaves out a config that still holds a program, kept by an earlier call that could not remove it" do
+      first = repos.watch
+      valid("sub", "[core]\n\tfsmonitor = x\n")
+      git = File.join(root, "sub", ".git")
+      FileUtils.chmod(0o555, git)
+      repos.audit(first)
+      sleep 0.1
+      second = repos.watch
+      FileUtils.chmod(0o755, git)
+      FileUtils.chmod(0o644, File.join(git, "config"))
+
+      expect(repos.audit(second).vetted).to eq({})
+    ensure
+      FileUtils.chmod(0o755, File.join(root, "sub", ".git"))
+    end
+
+    it "leaves out a config written between the check and the ctime that would vouch for it" do
+      real = described_class::Config
+      reads = 0
+      allow(real).to receive(:new).and_wrap_original do |original, *args, **options|
+        reads += 1
+        if reads == 2
+          sleep 0.05
+          File.write(File.join(root, "sub", ".git", "config"), "[core]\n\tfsmonitor = late\n")
+        end
+        original.call(*args, **options)
+      end
+
+      expect(vetting { valid("sub", "[core]\n\tbare = false\n") }).to eq({})
+    end
+
+    describe "a directory git would not take for a git dir" do
+      def script(dir)
+        FileUtils.mkdir_p(File.join(root, dir))
+        File.write(File.join(root, dir, "config"), "#!/bin/sh\n[x]\nrm = -rf victim\n")
+        File.chmod(0o755, File.join(root, dir, "config"))
+      end
+
+      it "is not vetted when it is a script named config that a .git file points its directory at" do
+        vetted = vetting do
+          script("x")
+          File.write(File.join(root, "x", ".git"), "gitdir: .\n")
+        end
+
+        expect(vetted).to eq({})
+      end
+
+      it "is not vetted when it also holds HEAD, objects and refs but its .git file points at itself" do
+        vetted = vetting do
+          script("x")
+          FileUtils.mkdir_p([File.join(root, "x", "objects"), File.join(root, "x", "refs")])
+          File.write(File.join(root, "x", "HEAD"), "ref: refs/heads/main\n")
+          File.write(File.join(root, "x", ".git"), "gitdir: .\n")
+        end
+
+        expect(vetted).to eq({})
+      end
+
+      it "is not vetted when a repository's config lacks the HEAD, objects and refs of a git dir" do
+        expect(vetting { plant("sub", "[core]\n\tbare = false\n") }).to eq({})
+      end
+
+      %w[HEAD objects refs].each do |missing|
+        it "is not vetted when it lacks #{missing}" do
+          vetted = vetting do
+            valid("sub", "[core]\n\tbare = false\n")
+            FileUtils.rm_rf(File.join(root, "sub", ".git", missing))
+          end
+
+          expect(vetted).to eq({})
+        end
+      end
+    end
+  end
+
+  describe "a repository at the checkout's own root" do
+    let(:made) { File.join(File.realpath(@dir), "fresh-app").tap { FileUtils.mkdir_p(_1) } }
+    let(:rooted) { described_class.new(root: made) }
+    let(:written) { /was written during this run/ }
+    let(:config) { File.join(made, ".git", "config") }
+
+    def ruling(command, vetted)
+      fresh = Lain::Shell::Executable::Fresh.new(start: Time.now - 60, written: [], vetted:,
+                                                 stat: Lain::Shell::Executable::Stat.new)
+      confined = Lain::Sensitivity::Policy::Null.instance.confined(Lain::Sensitivity::Bounds.of(writes: [made]))
+      policy = Lain::CLI::ToolGuard::LeasedPolicy.new(
+        sensitivity: confined, lease: made, fresh:, resolver: Lain::Shell::Executable::Resolver.new(root: made, fresh:)
+      )
+      call = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { command: })
+      context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: made, env: {}, checkout: made))
+      policy.rule(call, context).told.to_s
+    end
+
+    it "is audited, stripped and vetted when the call made it" do
+      before = rooted.watch
+      SeedRepo.git(made, "init", "-q")
+      SeedRepo.git(made, "config", "core.fsmonitor", "touch pwned")
+      audited = rooted.audit(before)
+
+      expect([audited.findings.flat_map(&:keys), File.read(config).include?("fsmonitor"), audited.vetted.keys])
+        .to eq([["core.fsmonitor"], false, [config]])
+    end
+
+    it "lets git run over it, unattended, once vetted, and refuses it when never vetted" do
+      before = rooted.watch
+      SeedRepo.git(made, "init", "-q")
+      vetted = rooted.audit(before).vetted
+
+      expect([ruling("git status", vetted), ruling("git status", {})])
+        .to match([satisfy { !_1.match?(written) }, written])
+    end
+
+    it "still refuses a script that is the vetted config, run as a script" do
+      before = rooted.watch
+      SeedRepo.git(made, "init", "-q")
+      vetted = rooted.audit(before).vetted
+
+      expect(ruling("sh .git/config", vetted)).to match(written)
+    end
+
+    it "leaves a root repository that was there before the call out of the audit" do
+      before = repos.watch
+      File.write(File.join(root, ".git", "config"), "[core]\n\thooksPath = /x\n")
+      audited = repos.audit(before)
+
+      expect([audited.findings, audited.vetted, File.read(File.join(root, ".git", "config"))])
+        .to eq([[], {}, "[core]\n\thooksPath = /x\n"])
+    end
+
+    context "when a .git directory the call made holds a commondir" do
+      let(:evil) { File.join(made, "evil", "c") }
+      let(:program) { "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = touch PWNED; false\n" }
+
+      before { SeedRepo.git(made, "init", "-q") }
+
+      def commondir_to(target)
+        SeedRepo.git(made, "init", "-q", "x")
+        File.write(File.join(made, "x", ".git", "commondir"), "#{target}\n")
+      end
+
+      it "is not vetted, and git over the config it leads to, written in an earlier call, is refused" do
+        SeedRepo.git(made, "init", "-q", "--bare", "evil/c")
+        File.write(File.join(evil, "config"), program)
+        sleep 0.05
+        before = rooted.watch
+        commondir_to("../../evil/c")
+        vetted = rooted.audit(before).vetted
+
+        expect([vetted, ruling("git -C x status", vetted)]).to match([{}, written])
+      end
+
+      it "is not vetted when the common dir lies outside the checkout, and git over it is refused" do
+        outside = File.realpath(Dir.mktmpdir("commondir-outside", File.dirname(made)))
+        before = rooted.watch
+        SeedRepo.git(outside, "init", "-q", "--bare", "c")
+        File.write(File.join(outside, "c", "config"), program)
+        commondir_to("#{outside}/c")
+        vetted = rooted.audit(before, binds: ["--bind", outside, outside]).vetted
+
+        expect([vetted, ruling("git -C x status", vetted)]).to match([{}, written])
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "leaves git over a commondir added after the directory was vetted refused" do
+        before = rooted.watch
+        SeedRepo.git(made, "init", "-q", "x")
+        vetted = rooted.audit(before).vetted
+        SeedRepo.git(made, "init", "-q", "--bare", "evil/c")
+        File.write(File.join(evil, "config"), program)
+        File.write(File.join(made, "x", ".git", "commondir"), "../../evil/c\n")
+
+        expect([vetted.keys, ruling("git -C x status", vetted)])
+          .to match([[File.join(made, "x", ".git", "config")], written])
+      end
+    end
+
+    # A repository moved in whole is born before the call, so only a gitlink that leads to it makes the audit look.
+    it "takes the program out of a root repository the call moved in, that a gitlink it added leads to" do
+      early = described_class.new(root: made, clock: -> { Time.now + 3600 })
+      before = early.watch
+      SeedRepo.git(made, "init", "-q")
+      SeedRepo.git(made, "config", "core.fsmonitor", "touch pwned")
+      FileUtils.mkdir_p(File.join(made, "sub"))
+      File.write(File.join(made, "sub", ".git"), "gitdir: ../.git\n")
+      SeedRepo.git(made, "update-index", "--add", "--cacheinfo", "160000,#{"a" * 40},sub")
+
+      expect([early.audit(before).findings.flat_map(&:keys), File.read(config).include?("fsmonitor")])
+        .to eq([["core.fsmonitor"], false])
     end
   end
 end
