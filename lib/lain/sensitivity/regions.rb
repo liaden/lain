@@ -164,6 +164,24 @@ module Lain
                     (?:-(?:[a-z]{2,12}|[a-z]?\d{1,6}[a-z]{0,2})){1,6}(?:\.[a-z0-9]{1,4}){0,2}/x
       ASSET_NAME_FIELD = /"name"[ \t]*:[ \t]*"(?<value>(?=[^"]*\d)#{ASSET_NAME})"/
       ASSET_URL_FIELD = %r{"(?:browser_download_url|url)"[ \t]*:[ \t]*"https://(?<value>github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.-]{1,40}/#{ASSET_NAME})"}
+      # A forge page names a public commit, tree or gist by its object id, and the entropy arm
+      # reads the URL's run as a key. The value starts at the host's last label, where the arm's
+      # token starts, and ends at the id and an optional fragment: nothing after the id is vouched
+      # for, so a token that follows it reaches past the span and is judged as it would be alone.
+      # The host is named in full, since a lookalike or any other host stays judged as a token.
+      # An owner or repo name is pieces joined by `-`, `_` or `.`; a piece is letters only, or
+      # short with at most 3 digits, which a random lower-case-and-digit run is not.
+      FORGE_PIECE = /(?:[A-Za-z]{1,20}(?![A-Za-z0-9])|
+                       (?=[A-Za-z0-9]{1,12}(?![A-Za-z0-9]))[A-Za-z]*(?:\d[A-Za-z]*){0,3}(?![A-Za-z0-9]))/x
+      FORGE_NAME = /#{FORGE_PIECE}(?:[-_.]#{FORGE_PIECE}){0,3}/
+      FORGE_ID_END = /(?![\w+-])(?:\#[\w-]{1,24})?/
+      FORGE_OBJECT_URL = %r{
+        (?<![\w.-])https?://
+        (?:(?:github|gitlab)\.(?=com/)|(?:bitbucket|codeberg)\.(?=org/)|huggingface\.(?=co/))
+        (?<value>[a-z]+/#{FORGE_NAME}/#{FORGE_NAME}/(?:-/)?(?:src/)?(?:commits?|tree|blob)/
+          (?:\h{40}|\h{64})#{FORGE_ID_END})
+      }x
+      GIST_URL = %r{(?<![\w.-])https?://gist\.github\.(?<value>com/(?:#{FORGE_NAME}/)?\h{20,32}#{FORGE_ID_END})}
       # Code that reads a secret is not one: a call of a snake_case or a namespaced function whose
       # arguments are all names, each compound or too short to be a value of substance. A bare
       # `word(`, a quoted argument and a plain word argument stay found, since each can be a secret.
@@ -439,7 +457,8 @@ module Lain
 
         def public_id_spans(matches_by_shape)
           node_ids = matches_by_shape["NODE_ID_FIELD"].select { NodeId.public?(_1[:value]) }
-          listed = %w[OBJECT_ID_FIELD ASSET_NAME_FIELD ASSET_URL_FIELD].flat_map { matches_by_shape[_1] }
+          names = %w[OBJECT_ID_FIELD ASSET_NAME_FIELD ASSET_URL_FIELD FORGE_OBJECT_URL GIST_URL]
+          listed = names.flat_map { matches_by_shape[_1] }
           (listed + node_ids).map { _1.begin(:value)..._1.end(:value) }
         end
 

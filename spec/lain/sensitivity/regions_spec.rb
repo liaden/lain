@@ -1764,6 +1764,100 @@ RSpec.describe Lain::Sensitivity::Regions do
     it "still finds a random mixed-case path segment" do
       expect(detect("files/Xk9mP2qR7vL4nT8wZ3bY6cH1/data").map(&:bytes)).to eq(["files/Xk9mP2qR7vL4nT8wZ3bY6cH1/data"])
     end
+
+    describe "a forge's object id in a web page" do
+      let(:sha) { "a09a35458c702b33eeacc393d103063234e8bc28" }
+      let(:sha256) { "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
+      let(:gist) { "a09a35458c702b33eeacc393d103063a" }
+
+      {
+        "a github commit" => "https://github.com/openai/whisper-large-v3/commit/SHA",
+        "a github commit list" => "https://github.com/openai/whisper-large-v3/commits/SHA",
+        "a github tree" => "https://github.com/openai/whisper-large-v3/tree/SHA",
+        "a github commit with a fragment" => "https://github.com/TheAlgorithms/Python/commit/SHA#diff-a1b2c3-R10",
+        "a github commit by camel-case owner and repo" => "https://github.com/TheAlgorithms/JavaScript/commit/SHA",
+        "a camel-case gist owner" => "https://gist.github.com/JoelJohnson/GIST",
+        "a huggingface commit in a link" => "[Upload x](https://huggingface.co/openai/whisper-large-v3/commit/SHA)",
+        "a gitlab commit" => "https://gitlab.com/gitlab-org/gitlab/-/commit/SHA",
+        "a gitlab tree" => "https://gitlab.com/gitlab-org/gitlab/-/tree/SHA",
+        "a codeberg commit" => "https://codeberg.org/forgejo-contrib/forgejo-helm/src/commit/SHA",
+        "a bitbucket commit" => "https://bitbucket.org/atlassian-dev/atlassian-python/commits/SHA",
+        "a gist" => "https://gist.github.com/someone-else/GIST",
+        "a bare gist" => "https://gist.github.com/GIST"
+      }.each do |what, url|
+        it "finds nothing in #{what} URL" do
+          text = "see #{url.gsub("SHA", sha).gsub("GIST", gist)} for it\n"
+
+          expect(detect(text)).to eq([])
+        end
+      end
+
+      it "finds nothing in a 64-hex commit URL" do
+        expect(detect("https://github.com/openai/whisper-large-v3/commit/#{sha256}\n")).to eq([])
+      end
+
+      {
+        "after a host that is no forge" => "https://example.org/gitlab-org/gitlab/-/commit/SHA",
+        "after a lookalike of a forge host" => "https://github.com.evil.example/openai/whisper-large-v3/commit/SHA",
+        "after a segment that names no object" => "https://github.com/openai/whisper-large-v3/keys/SHA",
+        "behind a pull request" => "https://github.com/openai/whisper-large-v3/pull/12/commits/SHA",
+        "in a query value" => "https://github.com/openai/whisper-large-v3/commit?token=SHA",
+        "followed by a random segment" => "https://github.com/openai/whisper-large-v3/commit/SHA/Xk9mP2qR7vL4nT8wZ3bY6cH1",
+        "glued to a prefix" => "xhttps://github.com/openai/whisper-large-v3/commit/SHA",
+        "behind an extra segment before the id" => "https://github.com/openai/whisper-large-v3/commit/extra/SHA"
+      }.each do |what, url|
+        it "still finds the same hex #{what}" do
+          expect(detect("see #{url.gsub("SHA", sha)} for it\n")).not_to be_empty
+        end
+      end
+
+      { "20" => 20, "32" => 32, "40" => 40 }.each do |width, n|
+        it "still finds a #{width}-char lower-case-and-digit token after the id, alone or in segments" do
+          run = Array.new(n) { |i| [*"a".."z", *"0".."9"][((i * 7) + n) % 36] }.join
+          urls = ["https://github.com/openai/whisper-large-v3/commit/#{sha}/#{run}",
+                  "https://github.com/openai/whisper-large-v3/commit/#{sha}/#{run}/#{run}",
+                  "https://github.com/openai/whisper-large-v3/blob/#{sha}/#{run}-#{run}"]
+
+          expect(urls.map { detect(_1).size }).to all(be >= 1)
+        end
+
+        it "still finds a #{width}-char lower-case-and-digit run as owner or repo" do
+          run = Array.new(n) { |i| [*"a".."z", *"0".."9"][((i * 11) + n) % 36] }.join
+          urls = ["https://github.com/#{run}/repo/commit/#{sha}", "https://github.com/owner/#{run}/commit/#{sha}",
+                  "https://gist.github.com/#{run}/#{gist}"]
+
+          expect(urls.map { detect(_1).size }).to all(be >= 1)
+        end
+      end
+
+      it "still finds a token after the id exactly as it would be found alone" do
+        tok = "q7x2m9k4w1z8c5v3b6n0j7h2g5f8d1s4a9p3o6i2"
+        found = detect("https://github.com/openai/whisper-large-v3/commit/#{sha}/#{tok}\n")
+
+        expect(found.map(&:bytes).join).to include(tok)
+      end
+
+      it "still finds a 64-hex id behind 2 names of 20 random lower-case-and-digit characters" do
+        name = "q7x2m9k4w1z8c5v3b6n0"
+        text = "https://github.com/#{name}/#{name}/commit/#{sha256}\n"
+
+        expect(detect(text)).not_to be_empty
+      end
+
+      it "still finds a random segment in place of a repo name" do
+        text = "https://github.com/openai/Xk9mP2qR7vL4nT8wZ3bY6cH1/commit/#{sha}\n"
+
+        expect(detect(text)).not_to be_empty
+      end
+
+      it "still finds the same hex behind a secret's keyword" do
+        expect(detect("api_key = #{sha}\n")).not_to be_empty
+      end
+
+      it "still finds the same hex in an x-api-key header line" do
+        expect(detect("x-api-key: #{sha}\n")).not_to be_empty
+      end
+    end
   end
 
   describe ".detect over-masking" do
