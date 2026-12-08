@@ -17,7 +17,7 @@ module Lain
     # object the project's refs may not reach.
     module Judgement
       REASONS = %i[opaque barred below_top git_store git_change rewrite discards rebase filter_branch ref_moved
-                   force_push stash_dropped clean protected_target too_many].freeze
+                   force_push stash_dropped clean protected_target too_many written untellable].freeze
 
       # @!attribute [r] facts
       #   @return [Judge::Facts] what the judge is told, the sandbox's masks included
@@ -30,13 +30,64 @@ module Lain
       # @!attribute [r] reason
       #   @return [Symbol] one of {REASONS}
       # @!attribute [r] details
-      #   @return [Array<String>] the path a protected target names, the revision a rewrite moves to or the
-      #     paths a discard names, or each reason a bar gives; else none
+      #   @return [Array<String>] the path a protected target names, the revision a rewrite moves to, the
+      #     paths a discard names, each reason a bar gives, or what a call runs that the run wrote; else none
       class Unweighable
         def initialize(reason:, details: [])
           raise ArgumentError, "#{reason.inspect} is not one of #{REASONS.inspect}" unless REASONS.include?(reason)
 
           super(reason:, details: Ractor.make_shareable(details.map { -_1.to_s }))
+        end
+
+        # Only {Unvouched} finds a call the run wrote, and only where nobody is attached, so there is nobody to
+        # hand it down to: it is refused here, in words the model can act on, as a leased run refuses it.
+        #
+        # @return [Escalation::Ruling, nil] a final refusal of a call no human can vouch for; nil for any other
+        def refusal
+          because = Unvouched::REFUSED[reason]
+          because && Escalation::Ruling.deny(rung: Judged::NAME, because: format(because, detail: details.join(", ")),
+                                             final: true)
+        end
+      end
+
+      # What a session someone attends hands the judged rung: every call the judge would weigh, it may.
+      module Vouched
+        # @param judgement [Weighable, Unweighable]
+        # @param _effect [Effect::ToolCall]
+        # @param _context [Object, nil]
+        # @return [Weighable, Unweighable] `judgement`
+        def self.held(judgement, _effect, _context) = judgement
+      end
+
+      # What a session nobody attends hands the judged rung: a call the judge would weigh that runs code the run
+      # wrote is handed down unasked. Asked only once a call would be weighed, so one already handed down keeps the
+      # record it was handed down with.
+      class Unvouched
+        REFUSED = {
+          written: "no human is attached: %<detail>s was written during this run; an unattended run cannot " \
+                   "execute code it wrote",
+          untellable: "no human is attached, and this command hands an interpreter a directory, which picks its " \
+                      "own entry point there, so what it would run cannot be told; run the file itself by its path"
+        }.freeze
+
+        # @param written [#call] `(effect, context) -> CLI::ToolGuard::WrittenRuns::Runs`, what the call would
+        #   execute that the run wrote
+        def initialize(written)
+          @written = written
+          freeze
+        end
+
+        # @param judgement [Weighable, Unweighable]
+        # @param effect [Effect::ToolCall]
+        # @param context [Object, nil]
+        # @return [Weighable, Unweighable]
+        def held(judgement, effect, context)
+          return judgement unless judgement.is_a?(Weighable)
+
+          runs = @written.call(effect, context)
+          return Unweighable.new(reason: :untellable) if runs.untellable?
+
+          runs.paths.any? ? Unweighable.new(reason: :written, details: runs.paths) : judgement
         end
       end
 

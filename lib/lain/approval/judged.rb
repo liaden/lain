@@ -22,6 +22,11 @@ module Lain
     # planted or swapped file could run, so such a call goes to the asking
     # rung unasked.
     #
+    # A session nobody attends hands it what the run wrote (`written`), and a
+    # call that would execute any of it goes to the asking rung unasked: a
+    # judge reads the command, never the file's body, so its yes would vouch
+    # for code nobody has seen.
+    #
     # Whatever this rung hands down, it first journals one `escalation` record
     # of its own saying why, so a reader can tell a call the judge deferred
     # from one it never saw or one it faulted on.
@@ -284,13 +289,15 @@ module Lain
       # @param clock [#call] `-> Numeric`, monotonic seconds, which times each request to the judge
       # @param cell [Sensitivity::Bounds::Cell, nil] the asking agent's bounds, which paths are judged by; nil judges
       #   by the worker's own
-      def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance,
+      # @param written [Judgement::Vouched, Judgement::Unvouched] whether a call that runs code the run wrote
+      #   may still be weighed; it may by default
+      def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance, cell: nil,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
                      masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
-                     prefetch: JudgePrefetch::NONE, script: Judge::Facts::Unrouted,
-                     preview: Builders.new(facts:, script:), clock: ::Lain::RunClock::MONOTONIC, cell: nil)
+                     prefetch: JudgePrefetch::NONE, script: Judge::Facts::Unrouted, clock: ::Lain::RunClock::MONOTONIC,
+                     preview: Builders.new(facts:, script:), written: Judgement::Vouched)
         @cell = cell
-        build_fact_builders(facts, script, preview)
+        hold_judgement_inputs(facts, script, preview, written)
         @prefetch = prefetch
         @clock = clock
         @judge = judge
@@ -315,7 +322,7 @@ module Lain
         self.class.new(judge: @judge, policy: @policy, asking: @asking, journal: @journal, display: @display,
                        facts: @builders.facts, request: @request, denials: @denials, masks: @masks, memo: @memo,
                        allows: @allows, prefetch: @prefetch, script: @builders.script, preview: @preview,
-                       clock: @clock, cell:)
+                       clock: @clock, cell:, written: @written)
       end
 
       # @param effect [Effect::ToolCall]
@@ -327,7 +334,7 @@ module Lain
         case judgement_of(effect, context, verdicts)
         in Judgement::Unweighable(reason: :barred, details: [_, *] => bar) then resolved_bar(effect, context, bar)
         in Judgement::Unweighable => unweighed
-          replayable(unweighed, effect, context, verdicts) ||
+          unweighed.refusal || replayable(unweighed, effect, context, verdicts) ||
             unjudged(effect, context, format(UNLOOKED, why: why(unweighed)))
         in Judgement::Weighable(facts:) then weigh(effect, context, facts, verdicts)
         end
@@ -350,9 +357,10 @@ module Lain
 
       private
 
-      def build_fact_builders(facts, script, preview)
+      def hold_judgement_inputs(facts, script, preview, written)
         @builders = Builders.new(facts:, script:)
         @preview = preview
+        @written = written
       end
 
       def inquiry_over(effect, context, facts, verdicts)
@@ -365,13 +373,12 @@ module Lain
       end
 
       def judgement_of(effect, context, verdicts, builders = @builders)
-        named = named_in(effect, context)
-        Judgement.of(effect, bounds: held_to(context), named:,
-                             facts: -> { facts_for(effect, context, builders.facts) },
-                             masks: @masks,
-                             verdict: verdicts, barred: Escalation.barred?(context),
-                             env: ::Lain::Session.worker_env_of(context).env,
-                             script: script_of(effect, context, builders))
+        @written.held(Judgement.of(effect, bounds: held_to(context), named: named_in(effect, context),
+                                           facts: -> { facts_for(effect, context, builders.facts) },
+                                           masks: @masks,
+                                           verdict: verdicts, barred: Escalation.barred?(context),
+                                           env: ::Lain::Session.worker_env_of(context).env,
+                                           script: script_of(effect, context, builders)), effect, context)
       end
 
       def script_of(effect, context, builders)

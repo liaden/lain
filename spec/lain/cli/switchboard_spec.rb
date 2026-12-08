@@ -2054,6 +2054,151 @@ RSpec.describe Lain::CLI::Switchboard do
     end
   end
 
+  # What `lain todos drain` starts in each lease: a chat rooted at the lease, under auto, with no human. Its
+  # judge would approve anything, so only the gate stands between the model and running what it just wrote.
+  describe "an unattended chat in a lease, running code it wrote, over the production entry" do
+    let(:chronicle) { instance_double(Lain::CLI::Chronicle, record_journal: journal) }
+    let(:judge_provider) { Lain::Provider::Mock.new(responses: Array.new(4) { text_response("APPROVE") }) }
+    let(:ran) { [] }
+    let(:handler) do
+      Lain::Effect::Handler::Mock.new do |effect, _context|
+        ran << effect.name
+        File.write(effect.input.fetch("path"), effect.input.fetch("content")) if effect.name == "write_file"
+        Lain::Tool::Result.ok("done")
+      end
+    end
+
+    def in_lease
+      Dir.mktmpdir("lain-switchboard-lease") do |dir|
+        lease = File.join(File.realpath(dir), "lease")
+        FileUtils.mkdir_p(File.join(lease, ".lain"))
+        yield lease, File.join(File.realpath(dir), "home")
+      end
+    end
+
+    def lineage
+      start = Time.now
+      Lain::Shell::Executable::Fresh.for_lineage([], clock: -> { start }).tap do
+        Lain::Shell::Executable::Fresh.past_coarse_clock(Lain::Shell::Executable::Fresh.nanoseconds(start))
+      end
+    end
+
+    def drained_board(lease, home, human: :none, fresh: lineage)
+      project = Lain::Project.new(root: lease, cwd: lease, kind: :project, detected_by: :flag)
+      Lain::CLI::Wiring::BoardBuild.for(
+        chronicle:, options: { approval: "auto" }, human: Lain::CLI::Human.new(kind: human), model: "m",
+        toolset: base, project:, paths: Lain::Paths.new(env: { "HOME" => home }),
+        judge: Lain::Approval::Judge.new(provider: judge_provider, model: "m",
+                                         slots: Lain::Prompt::Slots.new(fills: {})),
+        verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths: Lain::Paths.new),
+        arms: Lain::CLI::Arms::DEFAULT, fresh:, resolver: Lain::Shell::Executable::Resolver.new(root: lease, fresh:),
+        worker_env: Lain::WorkerEnv.new(cwd: lease, env: { "PATH" => "/usr/bin" })
+      )
+    end
+
+    def dispatched(board, name, input, id, layers: tool_stack(board), context: nil)
+      dispatch_call(name, input, toolset: board.toolset, layers:, handler:, id:, context:)
+    end
+
+    def write_run_py(board, dir, **)
+      dispatched(board, "write_file", { "path" => File.join(dir, "run.py"), "content" => "print(1)\n" }, "tu_w", **)
+    end
+
+    def run_py(board, dir, **)
+      dispatched(board, "bash", { "command" => "python3.14 run.py", "cwd" => dir }, "tu_r", **)
+    end
+
+    # A child leased a checkout cut after the chat started, as a chat's spawn seam builds its stack.
+    def leased_child(board, checkout)
+      worker_env = Lain::WorkerEnv.new(cwd: checkout, checkout:, env: { "PATH" => "/usr/bin" })
+      layers = Lain::CLI::ToolGuard.child_stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board, worker_env).to_a
+      { layers:, context: Lain::Session.new(worker_env:) }
+    end
+
+    it "refuses running a script it wrote under a versioned interpreter, though the judge would approve it" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home)
+        write_run_py(board, lease)
+
+        result = run_py(board, lease)
+
+        expect(ran).to eq(["write_file"])
+        # The path itself is masked in what the model reads, as the spec's tmpdir sits under the real home.
+        expect(result).to have_attributes(is_error: true, content: /\.py was written during this run/)
+        expect(judge_provider.call_count).to eq(0)
+        expect(journal_records(journal_io, "escalation").select { _1["tool_use_id"] == "tu_r" }.last)
+          .to include("rung" => "auto", "verdict" => "deny", "final" => true)
+      end
+    end
+
+    it "refuses an interpreter handed a directory it did not write, saying why, never that the run wrote it" do
+      in_lease do |lease, home|
+        FileUtils.mkdir_p(File.join(lease, "tools"))
+        File.write(File.join(lease, "tools", "__main__.py"), "print(1)\n")
+        board = drained_board(lease, home)
+
+        result = dispatched(board, "bash", { "command" => "python3 tools", "cwd" => lease }, "tu_d")
+
+        expect(ran).to be_empty
+        expect(result.content).to include("picks its own entry point")
+        expect(result.content).not_to include("wrote")
+        expect(judge_provider.call_count).to eq(0)
+      end
+    end
+
+    it "lets a leased child's judge weigh a script its lease came with" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home)
+        checkout = File.join(File.dirname(lease), "child")
+        File.write(File.join(FileUtils.mkdir_p(checkout).first, "run.py"), "print(1)\n")
+
+        run_py(board, checkout, **leased_child(board, checkout))
+
+        expect(ran).to eq(["bash"])
+        expect(judge_provider.call_count).to eq(1)
+      end
+    end
+
+    it "refuses a leased child running a script it wrote in its lease" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home)
+        checkout = FileUtils.mkdir_p(File.join(File.dirname(lease), "child")).first
+        child = leased_child(board, checkout)
+        write_run_py(board, checkout, **child)
+
+        result = run_py(board, checkout, **child)
+
+        expect(ran).to eq(["write_file"])
+        expect(result.content).to include(".py was written during this run")
+      end
+    end
+
+    it "refuses a script when the run keeps no lineage to vouch it unwritten, though the judge would approve it" do
+      in_lease do |lease, home|
+        File.write(File.join(lease, "run.py"), "print(1)\n")
+        board = drained_board(lease, home, fresh: Lain::Shell::Executable::Fresh::Unmarked)
+
+        result = run_py(board, lease)
+
+        expect(ran).to be_empty
+        expect(result).to have_attributes(is_error: true, content: /\.py was written during this run/)
+        expect(judge_provider.call_count).to eq(0)
+      end
+    end
+
+    it "still asks the judge about code the run wrote when a human is attended" do
+      in_lease do |lease, home|
+        board = drained_board(lease, home, human: :terminal)
+        write_run_py(board, lease)
+
+        run_py(board, lease)
+
+        expect(ran).to eq(%w[write_file bash])
+        expect(judge_provider.call_count).to eq(1)
+      end
+    end
+  end
+
   # A mode is scope × approval, driven through the production entry and the
   # command a human types, so the flip under test is the flip a chat makes.
   describe "a mode is scope × approval, over the production entry" do
@@ -2213,6 +2358,26 @@ RSpec.describe Lain::CLI::Switchboard do
         plan!(:bypass)
 
         expect(board.policy_switch.call(writing("notes.txt"), session)).to be(true)
+      end
+    end
+
+    # Plan scope sends every command to a human whatever the level, so the judge never weighs one there.
+    describe "code the run wrote in the spike, under plan auto with nobody attended" do
+      def run_in_spike(command)
+        Lain::Effect::ToolCall.new(name: "bash", input: { "command" => command, "cwd" => spiked }, tool_use_id: "tu_1")
+      end
+
+      it "is refused without asking the judge" do
+        asked = []
+        unattended = switchboard(spike:, attended: false, judge: judge_answering(:approve, asked))
+                     .bind_session(session).tap { _1.bind_snapshots(slot) }
+        unattended.mode_switch.switch(Lain::Mode.new(scope: :plan, approval: :auto), surface: "tty")
+        File.write(File.join(spiked, "run.py"), "print(1)\n")
+
+        ruling = unattended.policy_switch.rule(run_in_spike("python3.14 run.py"), session)
+
+        expect(ruling).to have_attributes(verdict: :deny, reason: /plan scope cannot confine this command/)
+        expect(asked).to be_empty
       end
     end
 

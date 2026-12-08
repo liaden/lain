@@ -431,8 +431,7 @@ module Lain
           @lease = lease
           @allow = allow
           @home = home
-          @resolver = resolver
-          @written = WrittenCode.new(fresh)
+          @runs = WrittenRuns.new(fresh:, resolver:, home:)
           freeze
         end
 
@@ -458,21 +457,13 @@ module Lain
         def command_refusal(effect, context)
           return format(LEASED_OPAQUE, lease: @lease) if opaque?(effect, context)
 
-          read = ::Lain::Shell::Stages.for_input(effect.input, worker_env: ::Lain::Session.worker_env_of(context),
-                                                               resolver: @resolver, home: @home,
-                                                               parsed: carried(effect, context))
-          return format(LEASED_OPAQUE, lease: @lease) if !read.known? || @written.untellable?(read.stages)
+          runs = @runs.call(effect, context)
+          return format(LEASED_OPAQUE, lease: @lease) if !runs.known? || runs.untellable?
 
-          written = @written.in(read.stages)
-          format(LEASED_FRESH, lease: @lease, written: written.join(", ")) if written.any?
+          format(LEASED_FRESH, lease: @lease, written: runs.paths.join(", ")) if runs.paths.any?
         end
 
         def opaque?(effect, context) = Middleware::ParsedCommand.named_in(effect, context, home: @home).opaque?
-
-        def carried(effect, context)
-          command = ::Lain::Shell::Named.field_of(effect.input, ::Lain::Shell::Named::COMMAND)
-          Middleware::ParsedCommand.carried(command, context)
-        end
 
         # A landing that cannot be resolved is gated as well, and nothing is known of what it runs.
         def runs_later?(effect, context)
@@ -483,6 +474,51 @@ module Lain
 
         def where(context)
           { cwd: ::Lain::Session.cwd_of(context), within: ::Lain::Sensitivity::Policy.base_of(context) }
+        end
+      end
+
+      # What a bash call would execute that this run wrote, by {LeasedPolicy::WrittenCode}'s rule. A leased run
+      # with no chat refuses it, and a chat nobody attends never lets its judge settle it
+      # ({Switchboard#judged}): either way no human is there to vouch for code the model just wrote.
+      class WrittenRuns
+        # What one call would execute: the paths this run wrote, whether a stage hands an interpreter a directory
+        # whose entry point cannot be told, and whether its stages could be read at all.
+        Runs = Data.define(:paths, :untellable, :known) do
+          def untellable? = untellable
+          def known? = known
+        end
+        NONE = Runs.new(paths: [].freeze, untellable: false, known: true)
+        UNKNOWN = Runs.new(paths: [].freeze, untellable: false, known: false)
+
+        # @param fresh [#fresh?] whether a path was written during this run
+        # @param resolver [#for] what a command's programs and the files they run resolve to
+        # @param home [String, nil] what a `~` in a command names
+        def initialize(fresh:, resolver:, home:)
+          @written = LeasedPolicy::WrittenCode.new(fresh)
+          @resolver = resolver
+          @home = home
+          freeze
+        end
+
+        # @param effect [Effect::ToolCall]
+        # @param context [Object, nil] as the gate threads it through
+        # @return [Runs] {NONE} for a call that is not bash, {UNKNOWN} when its stages cannot be read
+        def call(effect, context)
+          return NONE unless effect.tool_call? && effect.name == "bash"
+
+          read = ::Lain::Shell::Stages.for_input(effect.input, worker_env: ::Lain::Session.worker_env_of(context),
+                                                               resolver: @resolver, home: @home,
+                                                               parsed: carried(effect, context))
+          return UNKNOWN unless read.known?
+
+          Runs.new(paths: @written.in(read.stages), untellable: @written.untellable?(read.stages), known: true)
+        end
+
+        private
+
+        def carried(effect, context)
+          command = ::Lain::Shell::Named.field_of(effect.input, ::Lain::Shell::Named::COMMAND)
+          Middleware::ParsedCommand.carried(command, context)
         end
       end
 

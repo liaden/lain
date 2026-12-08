@@ -937,6 +937,7 @@ RSpec.describe Lain::CLI::Wiring do
           offering_every_layer
 
           judged = outside_a_git_hook do
+            seed_repo
             docked_on_path(workspace_wiring(exec: "docker")) { judge_asked_about_git_log(_1) }
           end
 
@@ -951,8 +952,12 @@ RSpec.describe Lain::CLI::Wiring do
         it "lets a git log reach the judge when the sandbox wraps bash under --confine workspace", :seam do
           offering_every_layer
 
-          expect(outside_a_git_hook { judge_asked_about_git_log(board_on_path("/usr/bin", workspace_wiring)) })
-            .to eq(["bash"])
+          judged = outside_a_git_hook do
+            seed_repo
+            judge_asked_about_git_log(board_on_path("/usr/bin", workspace_wiring))
+          end
+
+          expect(judged).to eq(["bash"])
         end
 
         it "keeps a git log from the judge when the box cannot build the sandbox" do
@@ -960,8 +965,12 @@ RSpec.describe Lain::CLI::Wiring do
             original.call(**kwargs, runner: ->(_argv) { ["", false] })
           end
 
-          expect(outside_a_git_hook { judge_asked_about_git_log(board_on_path("/usr/bin", workspace_wiring)) })
-            .to eq([])
+          judged = outside_a_git_hook do
+            seed_repo
+            judge_asked_about_git_log(board_on_path("/usr/bin", workspace_wiring))
+          end
+
+          expect(judged).to eq([])
         end
       end
 
@@ -1079,8 +1088,10 @@ RSpec.describe Lain::CLI::Wiring do
         with_env(ENV.keys.grep(/\AGIT_/).-(%w[GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM]).to_h { [_1, nil] }, &)
       end
 
+      # Before the chat starts: a git config the run wrote is code an unattended judge may not vouch for.
+      def seed_repo = SeedRepo.git(@root, "init", "-q")
+
       def judge_asked_about_git_log(board)
-        SeedRepo.git(@root, "init", "-q")
         Sync { |task| task.with_timeout(5) { board.policy_switch.rule(bash_of("git log"), nil) } }
         asked
       end

@@ -400,7 +400,9 @@ module Lain
         classifiers = @classifiers.for(worker_env)
         return @policy_switch if classifiers.equal?(@classifiers)
 
-        Leased.new(ladders: { checkout: ladders(classifiers), plan: plan_ladders(classifiers, worker_env.checkout) },
+        written = written_hold(worker_env)
+        Leased.new(ladders: { checkout: ladders(classifiers, written),
+                              plan: plan_ladders(classifiers, worker_env.checkout, written) },
                    mode_switch: @mode_switch)
       end
 
@@ -526,8 +528,7 @@ module Lain
         @snapshots = ::Lain::Agent::SnapshotSlot::Unbound
         @ladders = ladders(@classifiers)
         @ladder = @ladders.fetch(:ask)
-        @scoping = Scoping.new(spike: @spike, ladders: @ladders,
-                               plan_ladders: ->(env) { plan_ladders(@classifiers.for(env), env.checkout) })
+        @scoping = Scoping.new(spike: @spike, ladders: @ladders, plan_ladders: method(:spike_ladders))
         @policy_switch = Approval::Parked::PolicySwitch.new(resolve(initial, @ladders).gate_policy, journal: @journal)
         @mode_switch = BoundSwitch.new(launched(initial), scoping: @scoping, resolve: method(:resolve),
                                                           apply: method(:apply))
@@ -535,12 +536,16 @@ module Lain
 
       # Every approval level's ladder over one classifier factory, the triage
       # rung and the rules chain each built over it.
-      def ladders(classifiers)
+      def ladders(classifiers, written = written_hold)
         triage = Approval::Escalation::Triage.new(sensitivity: classifiers, verdict: @verdict, policy: @sensitivity)
         rules = @approving.call(@rules, classifiers)
-        { ask: build_ladder(triage:, rules:), auto: judged_ladder(triage:, rules:, classifiers:),
+        { ask: build_ladder(triage:, rules:), auto: judged_ladder(triage:, rules:, classifiers:, written:),
           bypass: bypass_ladder(triage:, rules:) }.freeze
       end
+
+      # The written hold is moot here: plan's bottom sends every bash call to a human before the judged rung,
+      # and a file tool runs no code.
+      def spike_ladders(env) = plan_ladders(@classifiers.for(env), env.checkout, written_hold(env))
 
       # Every approval level's ladder under plan scope, over the factory of the
       # directory the session is confined to. Triage is the same, and the rules
@@ -550,12 +555,12 @@ module Lain
       # rule is the only approver a command has ({DeniesOnly}). What differs
       # below them is the bottom, where a command nothing confined goes to a
       # human at any level ({Unconfinable}).
-      def plan_ladders(classifiers, root)
+      def plan_ladders(classifiers, root, written = written_hold)
         triage = Approval::Escalation::Triage.new(sensitivity: classifiers, verdict: @verdict, policy: @sensitivity)
         rules = @approving.call(@rules.map { |rule| DeniesOnly.new(rule) }, classifiers)
         asking = attended_asking || Unattended.new
         { ask: confined_ladder("plan ask", triage:, rules:, asking:, otherwise: asking, root:),
-          auto: confined_ladder("plan auto", triage:, rules:, asking:, otherwise: judged(classifiers), root:),
+          auto: confined_ladder("plan auto", triage:, rules:, asking:, otherwise: judged(classifiers, written), root:),
           bypass: confined_ladder("plan bypass", triage:, rules:, asking:, root:,
                                                  otherwise: RunLaterHold.new(
                                                    asking:, sensitivity: @sensitivity,
@@ -655,9 +660,9 @@ module Lain
       # unattended session keeps both rungs here, unlike its `ask`, because a
       # judge can still approve what they leave open; only what the judge does
       # not settle is refused.
-      def judged_ladder(triage:, rules:, classifiers:)
+      def judged_ladder(triage:, rules:, classifiers:, written:)
         Approval::Escalation.new(
-          [*deciding(triage, rules), unreplayed(judged(classifiers))],
+          [*deciding(triage, rules), unreplayed(judged(classifiers, written))],
           journal: @journal, label: "auto", containment: @containment, asking: uncontained_asking, tools: @toolset
         )
       end
@@ -666,16 +671,40 @@ module Lain
         @sandbox_boundary ? Lain::Sandbox::Policy::Unreplayed.new(rung, policy: @sandbox_policy) : rung
       end
 
-      def judged(classifiers)
+      def judged(classifiers, written)
         asking = attended_asking || Approval::Judged::Unattended.new
         built = Approval::Judged.new(judge: @judge, policy: @sensitivity, asking:, journal: @journal,
                                      display: @display, facts: facts_over(classifiers, faults:), request: @request,
                                      denials: @denials, masks: @masks, memo: @memo, allows: remembered_allows,
                                      prefetch: judge_prefetch, script: script_over(classifiers, faults:),
                                      preview: Approval::Judged::Builders.new(facts: facts_over(classifiers),
-                                                                             script: script_over(classifiers)))
+                                                                             script: script_over(classifiers)),
+                                     written:)
         @previewing ||= built
         built
+      end
+
+      # With nobody attached, the judge must not vouch for code the run wrote, so such a call is refused as a
+      # leased run with no chat refuses it; with a human, the judge may still weigh it and park what it doubts.
+      # A leased worker's or a spike's checkout is cut after the chat starts, so what was written there is read
+      # by the lease's own clock, begun as its ladders are built, never by the chat's.
+      def written_hold(worker_env = nil)
+        return Approval::Judgement::Vouched if @approvals
+
+        Approval::Judgement::Unvouched.new(worker_env ? runs_in_lease(worker_env) : method(:runs_in_chat))
+      end
+
+      # Built on first use rather than with the ladders, which come before the inputs that hold the chat's lineage.
+      def runs_in_chat(effect, context)
+        @runs_in_chat ||= ToolGuard::WrittenRuns.new(fresh: guard_inputs.fresh, resolver: guard_inputs.resolver,
+                                                     home: @sensitivity.home)
+        @runs_in_chat.call(effect, context)
+      end
+
+      def runs_in_lease(worker_env)
+        fresh = ToolGuard::LEASES.for(worker_env)
+        ToolGuard::WrittenRuns.new(fresh:, resolver: Shell::Executable::Resolver.new(root: worker_env.checkout, fresh:),
+                                   home: @sensitivity.home)
       end
 
       # Only the session's own rung is asked ahead of a turn: it is built first, and a leased worker's resolves

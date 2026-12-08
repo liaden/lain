@@ -49,6 +49,12 @@ module Lain
         module Unmarked
           # @return [nil]
           def self.unread_command = nil
+
+          # It reads no lineage, so it cannot vouch that any path is unwritten: it fails closed, as a lineage
+          # that cannot be read does.
+          #
+          # @return [Boolean] true
+          def self.fresh?(_path) = true
         end
 
         # Both the lineage and a live record name a path this way, so a record
