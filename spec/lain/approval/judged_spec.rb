@@ -2791,32 +2791,53 @@ RSpec.describe Lain::Approval::Judged do
       ruling = answered(rung(scripted), effect)
       [ruling.verdict, scripted.prompts.size, asked_human.size, escalations.sole["note"]]
     end
-
-    { "relative" => ".lain/config.rb", "absolute" => :config, "home-relative" => :tilde }.each do |spelling, path|
-      it "parks a read_file of it by its #{spelling} spelling, gated as protected, and never asks the judge" do
-        named = { config:, tilde: config.sub(home, "~") }.fetch(path, path)
-        read = call("read_file", { "path" => named })
-
-        expect(gated?(read)).to be(true)
-        expect(parked(read)).to match([:deny, 0, 1, unlooked])
-      end
-    end
-
     { "relative" => ".lain/config.rb", "absolute" => :config }.each do |spelling, path|
-      it "parks a bash cat of it by its #{spelling} spelling, as protected, and never asks the judge" do
-        named = path == :config ? config : path
+      it "lets a read_file of it by its #{spelling} spelling through, ordinary" do
+        read = call("read_file", { "path" => path == :config ? config : path })
 
-        expect(parked(bash("cat #{named}", "cwd" => checkout))).to match([:deny, 0, 1, unlooked])
+        expect(gated?(read)).to be(false)
+      end
+
+      it "weighs a bash cat of it by its #{spelling} spelling like any checkout file, asking no human" do
+        scripted = answering("approve")
+        ruling = ruled(rung(scripted), bash("cat #{path == :config ? config : path}", "cwd" => checkout),
+                       within: leased)
+
+        expect([ruling.verdict, asked_human.size]).to eq([:allow, 0])
       end
     end
 
-    it "parks the bash cat after a human approved the read_file" do
-      scripted = answering("approve")
-      answered(rung(scripted, allows: replay), call("read_file", { "path" => ".lain/config.rb" }), approve: true)
+    it "still parks a write_file of it, and never asks the judge" do
+      write = call("write_file", { "path" => ".lain/config.rb", "content" => "x" })
 
-      cat = answered(rung(scripted, allows: replay), bash("cat .lain/config.rb", "cwd" => checkout))
+      expect(gated?(write)).to be(true)
+      expect(parked(write).first(3)).to eq([:deny, 0, 1])
+    end
 
-      expect([cat.verdict, asked_human.size, scripted.prompts.size]).to eq([:deny, 2, 0])
+    ["echo x > .lain/config.rb", "tee .lain/config.rb", "cp a .lain/config.rb", "sed -i s/a/b/ .lain/config.rb",
+     "mv a .lain/config.rb", "cat a > .lain/config.rb", "frobnicate .lain/config.rb"].each do |command|
+      it "still parks `#{command}` for a human without asking the judge, and denies it unattended" do
+        expect(parked(bash(command, "cwd" => checkout)).first(3)).to eq([:deny, 0, 1])
+
+        scripted = answering("approve")
+        unattended = ruled(rung(scripted, asking: described_class::Unattended.new),
+                           bash(command, "cwd" => checkout), within: leased)
+
+        expect([unattended.verdict, scripted.prompts.size]).to eq([:deny, 0])
+      end
+    end
+
+    it "weighs `grep x .lain/config.rb` like any checkout file" do
+      ruling = ruled(rung(answering("approve")), bash("grep x .lain/config.rb", "cwd" => checkout), within: leased)
+
+      expect([ruling.verdict, asked_human.size]).to eq([:allow, 0])
+    end
+
+    it "still parks a read_file of its sibling Ruby, as protected" do
+      read = call("read_file", { "path" => ".lain/services.rb" })
+
+      expect(gated?(read)).to be(true)
+      expect(parked(read)).to match([:deny, 0, 1, unlooked])
     end
   end
 end

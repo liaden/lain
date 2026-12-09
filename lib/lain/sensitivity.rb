@@ -939,13 +939,18 @@ module Lain
 
     # The project's own Ruby, which a later launch evaluates. The trust digest
     # is the control; this makes a model write to it visible to a human as it
-    # happens, and reads too, since the file may hold what the human typed.
-    # It does not cover a `bash` redirect into the file, and that is accepted.
+    # happens, and a read of its helpers too, since they may hold what the human
+    # typed. The config itself reads freely because the model is sent there for
+    # the project's settings; any write to it, a `bash` one included, is held
+    # by {Policy::Writes}, which asks of the call what a path cannot say.
     # Only exists where a root does: a classifier with none has no project.
     PROJECT_RUBY_FILES = ["config.rb", *[ProjectDir.services, ProjectDir.summarizers].map { File.basename(_1) }]
                          .map(&:freeze).freeze
     PROJECT_RUBY = Rule.rooted(ProjectDir.join.freeze, level: :gated, reason: :protected, exact: false, name: "*.rb",
                                                        specimens: PROJECT_RUBY_FILES).freeze
+    # That one file only: a nested `config.rb` is no project config.
+    PROJECT_CONFIG = Rule.rooted(ProjectDir.join("config.rb").freeze, level: :ordinary, reason: :none,
+                                                                      exact: true).freeze
 
     # What lain keeps of every session and every human decision; a trust mark
     # written by the model would grant it trust. The rest of the state home
@@ -1240,7 +1245,7 @@ module Lain
        *CREDENTIALS, *rules.exempt.select(&:homed?), *PERSONAL, *rules.gated, *CHECKSUMS, ORDINARY].freeze
     end
 
-    def project_ruby(anchors) = anchors.root.nil? ? [] : [PROJECT_RUBY]
+    def project_ruby(anchors) = anchors.root.nil? ? [] : [PROJECT_CONFIG, PROJECT_RUBY]
 
     def project_root(root, rules)
       return anchor(:root, root) unless root.nil?

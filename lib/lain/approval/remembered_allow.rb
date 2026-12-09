@@ -43,6 +43,22 @@ module Lain
         def self.retried?(_effect, _context) = false
       end
 
+      # @param command [String] a bash command
+      # @param cwd [String] absolute, where it starts
+      # @param parse [Shell::Parse::Result, nil] the command's parse when the caller holds it
+      # @return [Boolean] whether every stage is a known reader with flags that keep it to its operands, and
+      #   no redirect writes
+      def self.reads_only?(command, cwd, parse: nil)
+        term, = ::Lain::Shell::Reading.from(parse || ::Lain::Shell::Parse.new.call(command), cwd)
+        !term.nil? && term.stages.all? { reader?(_1.argv) }
+      end
+
+      def self.reader?(argv)
+        program, *arguments = argv
+        READERS.include?(program) && ComposedTerm::PROGRAMS.fetch(program).admits?(arguments)
+      end
+      private_class_method :reader?
+
       # @param context [Object, nil] as {#call} is handed it
       # @return [Boolean] whether the context bars a human's earlier answer from being replayed
       def self.barred?(context) = context.respond_to?(:replay_barred?) && context.replay_barred?
@@ -107,14 +123,8 @@ module Lain
         command = ::Lain::Shell::Named.field_of(effect.input, ::Lain::Shell::Named::COMMAND)
         return false unless effect.name == Parked::Queue::BASH && command.is_a?(String)
 
-        parse = ::Lain::Middleware::ParsedCommand.carried(command, context) || ::Lain::Shell::Parse.new.call(command)
-        term, = ::Lain::Shell::Reading.from(parse, ::Lain::Session.cwd_of(context))
-        !term.nil? && term.stages.all? { reader?(_1.argv) }
-      end
-
-      def reader?(argv)
-        program, *arguments = argv
-        READERS.include?(program) && ComposedTerm::PROGRAMS.fetch(program).admits?(arguments)
+        parse = ::Lain::Middleware::ParsedCommand.carried(command, context)
+        self.class.reads_only?(command, ::Lain::Session.cwd_of(context), parse:)
       end
 
       def shown?(remembered, context) = (Parked::Queue.secrets_of(Disclosure.in(context)) - remembered.secrets).empty?

@@ -1028,9 +1028,13 @@ module Lain
 
         named = Landing.lexical(File.expand_path(path.sub(Sensitivity::TILDE_SEGMENT) { home }, cwd))
         anchors = Sensitivity::Anchors.new(home:, root: within)
-        Sensitivity::PROJECT_RUBY.matches?(named, anchors) ? [Sensitivity::PROJECT_RUBY.verdict] : []
+        project_ruby?(named, anchors) ? [Sensitivity::PROJECT_RUBY.verdict] : []
       rescue ArgumentError, EncodingError
         []
+      end
+
+      def project_ruby?(named, anchors)
+        !Sensitivity::PROJECT_CONFIG.matches?(named, anchors) && Sensitivity::PROJECT_RUBY.matches?(named, anchors)
       end
 
       def outside_checkout?(within) = !root.nil? && !Landing.under?(within, root)

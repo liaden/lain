@@ -943,7 +943,7 @@ RSpec.describe Lain::Sensitivity::Policy do
       end
 
       expect([joined.call(".envrc"), joined.call(".git/config"), joined.call(".lain/config.rb")].map(&:reason))
-        .to eq(%i[credential credential protected])
+        .to eq(%i[credential credential runs_later])
     end
 
     it "is the confined policy's answer too" do
@@ -1149,14 +1149,16 @@ RSpec.describe Lain::Sensitivity::Policy do
         root = File.join(home, "app")
         checkout = File.join(home, ".local", "state", "lain", "worktrees", "w1")
         FileUtils.mkdir_p([root, File.join(checkout, ".lain")])
-        %w[config.rb notes.md].each { File.write(File.join(checkout, ".lain", _1), "x\n") }
+        %w[config.rb services.rb notes.md].each { File.write(File.join(checkout, ".lain", _1), "x\n") }
         rooted = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:), home:, root:)
         judged = ->(path) { rooted.judge(path, cwd: checkout, within: checkout).reason }
+        services = File.join(checkout, ".lain", "services.rb")
         config = File.join(checkout, ".lain", "config.rb")
 
-        expect([config, config.sub(home, "~"), File.join(checkout, ".lain", "notes.md")].map(&judged))
-          .to eq(%i[protected protected none])
-        expect(rooted.gates?(call("read_file", { "path" => config }), cwd: checkout, within: checkout)).to be(true)
+        expect([services, services.sub(home, "~"), File.join(checkout, ".lain", "notes.md"), config].map(&judged))
+          .to eq(%i[protected protected none none])
+        expect(rooted.gates?(call("read_file", { "path" => services }), cwd: checkout, within: checkout)).to be(true)
+        expect(rooted.gates?(call("read_file", { "path" => config }), cwd: checkout, within: checkout)).to be(false)
       end
     end
 

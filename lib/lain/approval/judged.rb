@@ -244,16 +244,22 @@ module Lain
 
       # How each path 1 call names is classified, the question about the call itself asked once.
       class Verdicts
-        def initialize(policy:, effect:, cwd:, within:)
+        # @param policy [Sensitivity::Policy]
+        # @param effect [Effect::ToolCall]
+        # @param context [Object, nil] the call's, whose directories and carried parse the paths are judged under
+        def initialize(policy:, effect:, context:)
           @policy = policy
           @effect = effect
-          @where = { cwd:, within: }.freeze
+          @where = { cwd: ::Lain::Session.cwd_of(context), within: ::Lain::Sensitivity::Policy.base_of(context) }.freeze
+          command = ::Lain::Shell::Named.field_of(effect.input, ::Lain::Shell::Named::COMMAND)
+          parsed = ::Lain::Middleware::ParsedCommand.carried(command, context)
+          @config = ConfigHold.new(policy:, effect:, parsed:, **@where)
         end
 
         # @param path [String]
         # @return [Sensitivity::Verdict] the stricter of what the path is and what a write of it is held to
         def call(path)
-          named = @policy.judge(path, **@where)
+          named = @policy.judge(path, **@where) | @config.verdict(path)
           written.ordinary? ? named : named | written
         end
 
@@ -641,8 +647,7 @@ module Lain
       end
 
       def verdicts_on(effect, context)
-        Verdicts.new(policy: @policy, effect:, cwd: ::Lain::Session.cwd_of(context),
-                     within: ::Lain::Sensitivity::Policy.base_of(context))
+        Verdicts.new(policy: @policy, effect:, context:)
       end
 
       def handed_down(effect, context, why, error: nil, bar: nil, read: {})

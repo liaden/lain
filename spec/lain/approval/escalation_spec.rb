@@ -1071,6 +1071,17 @@ RSpec.describe Lain::Approval::Escalation do
       expect(rulings.last["reason"]).to include('"/etc/shadow" is a system account or privilege file')
     end
 
+    it "approves a shell write to the project's config under bypass, which only a denied path refuses" do
+      ["echo x > .lain/config.rb", "tee .lain/config.rb", "cp a .lain/config.rb", "sed -i s/a/b/ .lain/config.rb",
+       "mv a .lain/config.rb"].each do |command|
+        write = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash",
+                                           input: { "command" => command, "cwd" => "/srv/project" })
+
+        expect(automatic(triage: described_class::Triage.new(sensitivity: classifiers)).call(write, nil)).to be(true)
+        expect(rulings.last).to include("rung" => "bypass", "verdict" => "allow"), command
+      end
+    end
+
     it "lets a rule deny decide under bypass" do
       expect(automatic(rules: [EscalationSpecSupport::Denier.new]).call(effect, nil)).to be(false)
       expect(rulings.last).to include("rung" => "rules", "verdict" => "deny")

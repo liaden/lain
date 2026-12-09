@@ -121,7 +121,7 @@ RSpec.describe Lain::Sensitivity do
 
     it "marks a directory on or below a path a rule anchors, and an ancestor of one apart from it" do
       expect(marks(".lain/services")).not_to be_empty
-      expect(marks(".lain")).to eq(marks(".lain/services"))
+      expect(marks(".lain/deep")).to eq(marks(".lain/services"))
       expect(marks("x")).to be_empty
     end
 
@@ -1064,11 +1064,21 @@ RSpec.describe Lain::Sensitivity do
     let(:root) { "/srv/project" }
     let(:guarded) { described_class.new(home:, cwd: root, root:) }
 
-    it "gates every .rb file beneath the project's .lain, absolute or relative" do
-      %w[.lain/config.rb .lain/services.rb .lain/summarizers.rb .lain/deep/x.rb].each do |path|
-        expect(guarded.classify(path)).to be_gated, path
-        expect(guarded.classify("#{root}/#{path}")).to be_gated, path
+    it "gates every .rb file beneath the project's .lain but its config, absolute or relative" do
+      %w[.lain/services.rb .lain/summarizers.rb .lain/deep/x.rb].each do |path|
+        expect(guarded.classify(path)).to have_attributes(level: :gated, reason: :protected), path
+        expect(guarded.classify("#{root}/#{path}")).to have_attributes(level: :gated, reason: :protected), path
       end
+    end
+
+    it "leaves the project's own config.rb ordinary to read, absolute or relative" do
+      [".lain/config.rb", "#{root}/.lain/config.rb"].each do |path|
+        expect(guarded.classify(path)).to be_ordinary, path
+      end
+    end
+
+    it "still gates a config.rb nested deeper under .lain" do
+      expect(guarded.classify(".lain/deep/config.rb")).to have_attributes(level: :gated, reason: :protected)
     end
 
     it "leaves other files and other directories' .lain alone" do
@@ -1080,7 +1090,7 @@ RSpec.describe Lain::Sensitivity do
     it "is not lifted by an exemption the config already accepted" do
       rules = Lain::Sensitivity::Rules.from({ "exempt" => [".gitconfig"] })
 
-      expect(described_class.new(home:, cwd: root, root:, rules:).classify(".lain/config.rb")).to be_gated
+      expect(described_class.new(home:, cwd: root, root:, rules:).classify(".lain/services.rb")).to be_gated
     end
 
     it "refuses a config exempting it, naming the pattern" do
@@ -1126,9 +1136,18 @@ RSpec.describe Lain::Sensitivity do
       File.symlink("#{root}/.lain/config.rb", "#{root}/lib/innocent.txt")
     end
 
-    it "parks a write_file and a read_file of .lain/config.rb" do
+    it "parks a write to .lain/config.rb and a read of its sibling Ruby, and lets a read of the config through" do
       expect(gates?("write_file", { "path" => ".lain/config.rb", "content" => "x" })).to be(true)
-      expect(gates?("read_file", { "path" => ".lain/config.rb" })).to be(true)
+      expect(gates?("edit_file", { "path" => ".lain/config.rb", "old_string" => "x", "new_string" => "y" })).to be(true)
+      expect(gates?("read_file", { "path" => ".lain/services.rb" })).to be(true)
+      expect(gates?("read_file", { "path" => ".lain/config.rb" })).to be(false)
+    end
+
+    it "lets every read tool through for the config, and masks nothing of its listing" do
+      expect([gates?("grep", { "pattern" => "x", "path" => ".lain/config.rb" }),
+              gates?("glob", { "pattern" => "config.rb", "path" => ".lain" }),
+              gates?("list_files", { "path" => ".lain" })]).to eq([false] * 3)
+      expect(policy.mask_paths(["#{root}/.lain/config.rb"], cwd: root)).to be_empty
     end
 
     it "parks a write through a symlink that lands on it" do
