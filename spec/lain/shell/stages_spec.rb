@@ -61,10 +61,12 @@ RSpec.describe Lain::Shell::Stages do
     expect(stage.executable.run_files.map(&:path)).to eq([config])
   end
 
-  it "leaves a git stage that moves the repository another way unresolved" do
+  it "leaves a git stage that moves the repository by an option it does not read unresolved" do
     FileUtils.mkdir_p(File.join(@root, "repo/.git"))
 
-    expect(of("git --git-dir=repo/.git log").stages.sole.executable.klass).to eq(:unresolved)
+    read = of("git --exec-path=x log").stages.sole.executable
+
+    expect(read.run_files).to contain_exactly(have_attributes(klass: :unresolved))
   end
 
   it "keeps a stage it cannot place, unplaced and unresolved" do

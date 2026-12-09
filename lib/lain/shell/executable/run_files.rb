@@ -85,6 +85,20 @@ module Lain
           --literal-pathspecs --glob-pathspecs --noglob-pathspecs --icase-pathspecs
         ].freeze
 
+        # Git prints and exits before it opens a repository, but only as the first word.
+        GIT_PRINTS = %w[--version -h].freeze
+
+        GIT_PATH_OPTION = /\A--(git-dir|work-tree)(?:=(.*))?\z/
+
+        # Only the attached spelling reads through: git takes these as 2 words too, and that form stays unread
+        # on purpose, since nothing here proves what the next word is.
+        GIT_ATTACHED_OPTION = /\A--(?:namespace|attr-source)=/
+
+        # `-c` and `--config-env` only for a key no command or file hangs off. Every other key can name a program
+        # git then runs (fsmonitor, pager, an alias, sshCommand), so it reads as unknown.
+        GIT_INERT_KEY = /\A(?:(?:color|advice|log|format)\.[a-z0-9.-]+|user\.(?:name|email)|core\.quotepath|
+                          init\.defaultbranch|diff\.noprefix)\z/x
+
         SAMPLE = ".sample"
         private_constant :SAMPLE
 
@@ -270,14 +284,22 @@ module Lain
         end
 
         def git(args)
-          from = git_start(args, @cwd)
-          return unless from
+          return [] if GIT_PRINTS.include?(args.first)
 
-          directories = git_directories(from)
+          git_files(args) || [Unreadable.new(File.join(@cwd, ".git"))]
+        end
+
+        def git_files(args)
+          start = git_start(args, @cwd)
+          return unless start
+
+          from, named = start
+          directories = named.key?("git-dir") ? named_directories(from, named) : git_directories(from)
           return [] if directories == :none
           return unless directories
 
           gitdir, common, top = directories
+          top = File.absolute_path(named.fetch("work-tree"), from) if named.key?("work-tree")
           return [Unreadable.new(File.join(gitdir, "commondir"))] if common == OUTSIDE
 
           hooks = hooks_directory(common, gitdir, top)
@@ -288,17 +310,52 @@ module Lain
 
         # Where git starts looking for a repository: each `-C` before the subcommand moves it,
         # and git chdirs physically, so a symlink is followed before the next one applies.
+        # `--git-dir` and `--work-tree` are kept raw, because git resolves them after every `-C` has applied.
         #
-        # @return [String, nil] nil on an option not known to leave the repository alone, or a
-        #   `-C` with no value or naming no directory
-        def git_start(args, from)
+        # @return [Array(String, Hash{String=>String}), nil] where git starts and the paths the options named;
+        #   nil on an option not known to leave the repository alone, or a `-C` or path option with no value
+        #   or naming no directory
+        def git_start(args, from, named = {})
           word = args.first
-          return from unless word&.start_with?("-")
-          return git_start(args.drop(1), from) if GIT_PLAIN_OPTIONS.include?(word)
+          return [from, named] unless word&.start_with?("-")
+
+          inert = inert_words(args)
+          return git_start(args.drop(inert), from, named) if inert
+          return git_path_option(args, from, named) if word.match?(GIT_PATH_OPTION)
           return unless word == "-C" && args[1]
 
           target = @stat.real(args[1].start_with?("/") ? args[1] : File.join(from, args[1]))
-          git_start(args.drop(2), target) if @stat.directory?(target)
+          git_start(args.drop(2), target, named) if @stat.directory?(target)
+        end
+
+        def git_path_option(args, from, named)
+          name, attached = args.first.match(GIT_PATH_OPTION).captures
+          value = attached || args[1]
+          return if value.nil? || value.empty?
+
+          git_start(args.drop(attached ? 1 : 2), from, named.merge(name => value))
+        end
+
+        # @return [Integer, nil] how many words an option that leaves the repository and its config alone takes
+        def inert_words(args)
+          word = args.first
+          return 1 if GIT_PLAIN_OPTIONS.include?(word) || word.match?(GIT_ATTACHED_OPTION) || inert_config?(word)
+
+          2 if %w[-c --config-env].include?(word) && inert_key?(args[1])
+        end
+
+        def inert_config?(word) = word.start_with?("--config-env=") && inert_key?(word.delete_prefix("--config-env="))
+
+        def inert_key?(setting)
+          key, separator, = setting.to_s.partition("=")
+          !separator.empty? && key.downcase.match?(GIT_INERT_KEY)
+        end
+
+        def named_directories(from, named)
+          dot = File.absolute_path(named.fetch("git-dir"), from)
+          return layout(dot, from) if @stat.directory?(dot)
+
+          linked(dot, from) if exist?(dot)
         end
 
         # @return [Array(String, String, String), :none, nil] git dir, common dir and

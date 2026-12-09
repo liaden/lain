@@ -23,9 +23,9 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
        isolation/clone/registry.rb chores/runner.rb tools/subagent.rb review/source/local_branch.rb
        review/source/github_pr.rb].sort
   end
-  # One place builds the pin, so a site cannot drift from it. These 2 files name git's options to read a
+  # One place builds the pin, so a site cannot drift from it. These 3 files name git's options to read a
   # command's words, never to build one.
-  let(:parses_git_words) { %w[shell/named.rb sandbox/danger.rb] }
+  let(:parses_git_words) { %w[shell/named.rb sandbox/danger.rb shell/executable/run_files.rb] }
 
   before do
     FileUtils.mkdir_p([File.join(root, "pkg"), elsewhere])
@@ -389,7 +389,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
     end
   end
 
-  it "is the only file in lib that spells a --git-dir or --work-tree option, bar the 2 that parse git's words" do
+  it "is the only file in lib that spells a --git-dir or --work-tree option, bar the 3 that parse git's words" do
     lib = File.expand_path("../../../lib/lain", __dir__)
     spelled = Dir.glob(File.join(lib, "**", "*.rb")).select { File.read(_1).match?(/--(?:git-dir|work-tree)\b/) }
                  .map { _1.delete_prefix("#{lib}/") }

@@ -2099,6 +2099,87 @@ RSpec.describe Lain::CLI::ToolGuard do
 
           expect(Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true)).not_to be_nil
         end
+
+        def unattended_runs(command, cwd: @lease)
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [],
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}, checkout: @lease))
+          described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+        end
+
+        def held?(command) = !Lain::Approval::Judgement::Unvouched.of(unattended_runs(command), unreadable: true).nil?
+
+        def refused?(command)
+          ruling = policy_over([]).rule(bash_call(command), leased_context)
+          ruling.deny? && ruling.final? && ruling.rung == "lease"
+        end
+
+        ["git --git-dir=x/.git status", "git --git-dir x/.git status", "git -C x status",
+         "git --git-dir=.git -C x status"].each do |command|
+          it "refuses #{command.inspect} leased and holds it unattended, as -C is" do
+            expect([refused?(command), held?(command)]).to eq([true, true])
+          end
+        end
+
+        it "lets git over the checkout's own .git through, leased and unattended" do
+          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          File.write(File.join(@lease, ".git", "config"), "[core]\n")
+
+          ["git --git-dir=.git status", "git --git-dir .git status"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([false, false]), command
+          end
+        end
+
+        it "lets git with an inert option through over an ordinary checkout, leased and unattended" do
+          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          File.write(File.join(@lease, ".git", "config"), "[core]\n")
+
+          ["git --namespace=n status", "git --no-pager --attr-source=HEAD log"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([false, false]), command
+          end
+        end
+
+        it "lets git print its version or help through, leased and unattended" do
+          ["git --version", "git -h"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([false, false]), command
+          end
+        end
+
+        # The lease's path reader still refuses any -c, as it did; this is the unattended rung's reading.
+        it "does not hold a harmless -c unattended" do
+          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          File.write(File.join(@lease, ".git", "config"), "[core]\n")
+
+          ["git -c color.ui=false status", "git -c user.name=x commit -m m", "git --no-pager -c log.date=short log"]
+            .each { expect(held?(_1)).to be(false), _1 }
+        end
+
+        it "refuses a -c that can run a command and holds it unattended" do
+          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          File.write(File.join(@lease, ".git", "config"), "[core]\n")
+
+          ["git -c core.fsmonitor=x status", "git -c core.pager=x log", "git --exec-path=x status",
+           "git --super-prefix=a/ status"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([true, true]), command
+          end
+        end
+
+        it "holds an option git reads that this does not, whichever way it is spelled around -C" do
+          ["git --namespace=n -C x status", "git --attr-source=HEAD -C x status", "git --exec-path=x -C x status",
+           "git -C x --exec-path=x status", "git -c color.ui=false -C x status", "cd x && git --namespace=n status",
+           "git --bare -C x status", "git --no-pager --namespace=n --git-dir=x/.git status"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([true, true]), command
+          end
+        end
+
+        it "holds a git dir named through a pointer file whose common dir lies outside" do
+          FileUtils.mkdir_p(File.join(@lease, "g"))
+          File.symlink(File.join(outside, "pointer"), File.join(@lease, "g", "commondir"))
+          File.write(File.join(@lease, "y.git"), "gitdir: #{File.join(@lease, "g")}\n")
+
+          expect([refused?("git --git-dir=y.git status"), held?("git --git-dir=y.git status")]).to eq([true, true])
+        end
       end
 
       # What the unattended judged rung reads: it asks these runs alone, never the lease's opaque check.

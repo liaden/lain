@@ -432,7 +432,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       touch(".git/config")
       FileUtils.mkdir_p(File.join(root, ".git", "commondir"))
 
-      expect(stage(%w[git status]).klass).to eq(:unresolved)
+      expect(stage(%w[git status]).run_files).to contain_exactly(have_attributes(klass: :unresolved))
     end
 
     it "has no run files outside a repository" do
@@ -550,6 +550,10 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       [File.join(root, name), common]
     end
 
+    RSpec::Matchers.define :be_unread do
+      match { |stage| stage.run_files.any? { _1.klass == :unresolved } }
+    end
+
     def git_in(cwd, *args)
       worker_env = Lain::WorkerEnv.new(cwd:, env: { "PATH" => "/usr/bin" })
       resolver.for(worker_env).call(Lain::Shell::Term.of(["git", *args])).sole
@@ -574,6 +578,142 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(git_in(File.join(root, "x"), "status").run_files).to contain_exactly(have_attributes(klass: :unresolved))
     ensure
       FileUtils.rm_rf(outside)
+    end
+
+    describe "a git dir or work tree named by an option" do
+      def outside_common
+        outside = File.join(File.dirname(root), "run-files-outside-#{Process.pid}")
+        FileUtils.mkdir_p(outside)
+        File.write(File.join(outside, "config"), "[core]\n\tfsmonitor = x\n")
+        File.write(File.join(outside, "pointer"), "#{outside}\n")
+        FileUtils.mkdir_p(File.join(root, "x", ".git"))
+        File.symlink(File.join(outside, "pointer"), File.join(root, "x", ".git", "commondir"))
+        outside
+      end
+
+      it "reads --git-dir=, spelled either way, as it reads -C" do
+        outside = outside_common
+
+        [["--git-dir=x/.git"], ["--git-dir", "x/.git"], ["-C", "x", "--git-dir=.git"],
+         ["--git-dir=.git", "-C", "x"]].each do |option|
+          expect(git_in(root, *option, "status").run_files).to contain_exactly(have_attributes(klass: :unresolved))
+        end
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "lists the config of a git dir named directly" do
+        config = touch("x/.git/config")
+
+        expect(git_in(root, "--git-dir=x/.git", "status").run_files.map(&:path)).to eq([config])
+        expect(git_in(root, "--git-dir", "x/.git", "status").run_files.map(&:path)).to eq([config])
+      end
+
+      it "still reads the checkout's own .git" do
+        config = touch(".git/config")
+
+        expect(git_in(root, "--git-dir=.git", "status").run_files.map(&:path)).to eq([config])
+      end
+
+      it "takes the hooks path relative to the --work-tree" do
+        touch(".git/config")
+        File.write(File.join(root, ".git/config"), "[core]\n\thooksPath = githooks\n")
+        hook = touch("tree/githooks/pre-commit")
+
+        found = git_in(root, "--git-dir=.git", "--work-tree=tree", "commit").run_files.map(&:path)
+
+        expect(found).to contain_exactly(File.join(root, ".git/config"), hook)
+      end
+
+      it "reads a git dir that does not exist as unknown" do
+        expect(git_in(root, "--git-dir=nowhere", "status")).to be_unread
+      end
+
+      it "reads an option it cannot read as unread, leaving a file for the lease to refuse" do
+        touch(".git/config")
+
+        [%w[--bare], %w[--exec-path=/x], %w[--exec-path], %w[--super-prefix=a/], %w[--list-cmds=main],
+         %w[--namespace n],
+         %w[--attr-source x], %w[-c core.fsmonitor=x], %w[-c core.worktree=/x], %w[-c alias.s=!sh], %w[-c core.pager=x],
+         %w[--config-env=core.fsmonitor=X], %w[--git-dir=]].each do |option|
+          expect(git_in(root, *option, "status")).to be_unread, option.inspect
+        end
+        expect([git_in(root, "-c"), git_in(root, "--work-tree")]).to all(be_unread)
+      end
+
+      it "lists no run files for the commands that print and exit as the first word" do
+        touch(".git/config")
+
+        [%w[--version], %w[-h]].each do |option|
+          expect(git_in(root, *option).run_files).to be_empty, option.inspect
+        end
+      end
+
+      it "reads an unread option before a -C as it reads one after" do
+        touch("x/.git/config")
+
+        expect(git_in(root, "--exec-path=/x", "-C", "x", "status")).to be_unread
+        expect(git_in(root, "-C", "x", "--exec-path=/x", "status")).to be_unread
+      end
+
+      it "reads through the options that leave the repository and its config alone" do
+        config = touch(".git/config")
+
+        [%w[--namespace=n], %w[--attr-source=HEAD], %w[--no-pager --namespace=n], %w[-p],
+         %w[-c color.ui=false], %w[-c user.name=x], %w[-c user.email=a@b.c], %w[-c advice.detachedHead=false],
+         %w[-c core.quotePath=false], %w[-c init.defaultBranch=main], %w[-c log.date=short], %w[-c diff.noprefix=true],
+         %w[-c format.pretty=oneline], %w[--config-env=user.name=NAME]].each do |option|
+          expect(git_in(root, *option, "status").run_files.map(&:path)).to eq([config]), option.inspect
+        end
+      end
+
+      it "reads a config key by its name whatever the case, so a spelling cannot slip past the allowlist" do
+        touch(".git/config")
+
+        [%w[-c CORE.FSMONITOR=x], %w[-c colorx.ui=x], %w[-c core.quotepathx=x],
+         %w[-c user.name.x=y]].each do |option|
+          expect(git_in(root, *option, "status")).to be_unread, option.inspect
+        end
+        expect(git_in(root, "-c", "COLOR.UI=false", "status")).not_to be_unread
+      end
+
+      it "reads the work tree once, whether or not a git dir was named" do
+        File.write(touch(".git/config"), "[core]\n\thooksPath = githooks\n")
+        hook = touch("tree/githooks/pre-commit")
+        touch("githooks/pre-commit")
+
+        found = git_in(root, "--work-tree=tree", "commit").run_files.map(&:path)
+
+        expect(found).to contain_exactly(File.join(root, ".git/config"), hook)
+      end
+
+      it "reads a git dir given as 2 words, and resolves it from the directory the last -C names" do
+        touch(".git/config")
+        other = touch("other/.git/config")
+
+        expect(git_in(root, "--git-dir", ".git", "-C", "other", "status").run_files.map(&:path)).to eq([other])
+      end
+
+      it "reads a git dir named through a pointer file to a git dir of the checkout by that git dir's own config" do
+        config = touch("g/config")
+        File.write(File.join(root, "y.git"), "gitdir: #{File.join(root, "g")}\n")
+
+        expect(git_in(root, "--git-dir=y.git", "status").run_files.map(&:path)).to eq([config])
+      end
+
+      it "reads a git dir named through a pointer file whose common dir lies outside as unread" do
+        outside = File.join(File.dirname(root), "run-files-pointer-#{Process.pid}")
+        FileUtils.mkdir_p(outside)
+        File.write(File.join(outside, "pointer"), "#{outside}\n")
+        FileUtils.mkdir_p(File.join(root, "g"))
+        File.symlink(File.join(outside, "pointer"), File.join(root, "g", "commondir"))
+        File.write(File.join(root, "y.git"), "gitdir: #{File.join(root, "g")}\n")
+
+        expect(git_in(root, "--git-dir=y.git",
+                      "status").run_files).to contain_exactly(have_attributes(klass: :unresolved))
+      ensure
+        FileUtils.rm_rf(outside)
+      end
     end
 
     it "reads a linked worktree whose common dir lies outside the checkout, since its git dir is laid out under it" do
@@ -604,7 +744,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       FileUtils.mkdir_p(File.join(root, "wt"))
       File.write(File.join(root, "wt/.git"), "garbage\n")
 
-      expect(git_in(File.join(root, "wt"), "status")).to have_attributes(klass: :unresolved)
+      expect(git_in(File.join(root, "wt"), "status")).to be_unread
     end
 
     it "reads a CRLF pointer as it reads an LF one" do
@@ -618,7 +758,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       dir, common = worktree("wt")
       File.write(File.join(dir, ".git"), "gitdir:#{File.join(common, "worktrees/wt")}\n")
 
-      expect(git_in(dir, "status")).to have_attributes(klass: :unresolved)
+      expect(git_in(dir, "status")).to be_unread
     end
 
     it "never walks past a .git file into a parent repository" do
@@ -626,7 +766,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       FileUtils.mkdir_p(File.join(root, "sub"))
       File.write(File.join(root, "sub/.git"), "garbage\n")
 
-      expect(git_in(File.join(root, "sub"), "status")).to have_attributes(klass: :unresolved)
+      expect(git_in(File.join(root, "sub"), "status")).to be_unread
     end
 
     it "follows core.hooksPath from the config" do
@@ -642,14 +782,14 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       touch(".git/config")
       File.write(File.join(root, ".git/config"), "[core]\n\thooksPath = ~/hooks\n")
 
-      expect(git_in(root, "commit")).to have_attributes(klass: :unresolved)
+      expect(git_in(root, "commit")).to be_unread
     end
 
     it "is :unresolved when the config includes another file" do
       touch(".git/config")
       File.write(File.join(root, ".git/config"), "[include]\n\tpath = ../other\n")
 
-      expect(git_in(root, "commit")).to have_attributes(klass: :unresolved)
+      expect(git_in(root, "commit")).to be_unread
     end
 
     it "is :unresolved when hooksPath uses git config syntax this does not parse" do
@@ -657,7 +797,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
         touch(".git/config")
         File.write(File.join(root, ".git/config"), "[core]\n\thooksPath = #{value}\n")
 
-        expect(git_in(root, "commit")).to have_attributes(klass: :unresolved)
+        expect(git_in(root, "commit")).to be_unread
       end
     end
 
@@ -670,7 +810,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(git_in(dir, "commit").run_files.map(&:path)).to contain_exactly(File.join(common, "config"),
                                                                              File.join(gitdir, "config.worktree"), hook)
       File.write(File.join(gitdir, "config.worktree"), "[include]\n\tpath = x\n")
-      expect(git_in(dir, "commit")).to have_attributes(klass: :unresolved)
+      expect(git_in(dir, "commit")).to be_unread
     end
 
     it "lists config.worktree of a linked worktree" do
@@ -684,8 +824,8 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     it "is :unresolved when options move the repository or the config" do
       touch(".git/config")
 
-      expect(git_in(root, "-c", "core.hooksPath=/x", "commit")).to have_attributes(klass: :unresolved)
-      expect(git_in(root, "--git-dir=/x", "commit")).to have_attributes(klass: :unresolved)
+      expect(git_in(root, "-c", "core.hooksPath=/x", "commit")).to be_unread
+      expect(git_in(root, "--git-dir=/x", "commit")).to be_unread
     end
 
     describe "git -C" do
@@ -703,8 +843,8 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       end
 
       it "is :unresolved when the directory does not exist or has no value" do
-        expect(git_in(root, "-C", "elsewhere", "commit")).to have_attributes(klass: :unresolved)
-        expect(git_in(root, "-C")).to have_attributes(klass: :unresolved)
+        expect(git_in(root, "-C", "elsewhere", "commit")).to be_unread
+        expect(git_in(root, "-C")).to be_unread
       end
 
       it "is :unresolved after a global option that takes a value" do
@@ -713,7 +853,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
 
         [%w[--namespace foo], %w[--attr-source x]].each do |option|
           expect(git_in(File.join(root, "repo"), *option, "-C", "../other", "log"))
-            .to have_attributes(klass: :unresolved), option.inspect
+            .to be_unread, option.inspect
         end
       end
 
@@ -747,7 +887,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       it "is :unresolved when another option moves the repository as well" do
         touch("sub/.git/config")
 
-        expect(git_in(root, "-C", "sub", "--git-dir=/x", "commit")).to have_attributes(klass: :unresolved)
+        expect(git_in(root, "-C", "sub", "--git-dir=/x", "commit")).to be_unread
       end
     end
   end
