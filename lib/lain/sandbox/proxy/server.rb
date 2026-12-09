@@ -184,7 +184,9 @@ module Lain
           # @raise [Turned] when the grants cannot be read
           def held?(admitted, request, call) = !admitted.granted || granted?(request, call)
 
-          # Grant, then first contact, then the floor, with nothing dialled.
+          # A numeric spelling of an address meets the floor first, since it needs no lookup and no grant lifts its
+          # refusal. A name goes grant, first contact, then the floor, so an ungranted name is never resolved.
+          # Nothing is dialled.
           #
           # @param request [ConnectLine::Connect]
           # @param call [CallContext]
@@ -194,9 +196,10 @@ module Lain
             host = request.host
             raise Turned.new(403, host, :literal, format(V6_LITERAL, host:)) if host.include?(":")
 
+            checked = floored(host) if AddressClass::ADDRESS_SHAPED.match?(host)
             granted = granted?(request, call)
             met(host, call) unless granted
-            Admitted.new(addresses: addresses(host, granted), granted:)
+            Admitted.new(addresses: addresses(host, granted, checked || @floor.check(host)), granted:)
           end
 
           private
@@ -222,15 +225,26 @@ module Lain
             Turned.new(403, host, klass, reason)
           end
 
-          def addresses(host, granted)
-            case @floor.check(host)
+          def addresses(host, granted, checked)
+            case checked
             in Floor::Public(addresses:) then addresses
             in Floor::Human(address:) if granted then [address]
             in Floor::Human then raise Turned.new(403, host, :literal, format(LITERAL, host:))
-            in Floor::Refused(klass: :unresolved) then raise Turned.new(403, host, :unresolved,
-                                                                        format(UNRESOLVED, host:))
-            in Floor::Refused(klass:) then raise Turned.new(403, host, klass, format(FLOORED, host:, klass:))
+            in Floor::Refused => refused then raise floored_by(host, refused)
             end
+          end
+
+          def floored(host)
+            checked = @floor.check(host)
+            raise floored_by(host, checked) if checked.is_a?(Floor::Refused)
+
+            checked
+          end
+
+          def floored_by(host, refused)
+            return Turned.new(403, host, :unresolved, format(UNRESOLVED, host:)) if refused.klass == :unresolved
+
+            Turned.new(403, host, refused.klass, format(FLOORED, host:, klass: refused.klass))
           end
 
           # Each has the time left over the addresses left, so a silent one leaves time for those behind it.

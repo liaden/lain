@@ -1462,6 +1462,70 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect(admission.admit(request, call)).to have_attributes(addresses: [public_address], granted: false)
     end
 
+    describe "an IP literal" do
+      let(:asked) { [] }
+      let(:contact) { ->(host, call:) { call && (asked << host) && :admit } }
+      let(:literal) { Lain::Sandbox::Proxy::ConnectLine::Connect.new(host: "192.168.1.1", port: 443) }
+
+      it "is refused by its class before first contact or a grant is read, when the floor refuses it" do
+        allow(grants).to receive(:granted?).and_raise("grants read")
+
+        expect { admission.admit(literal, call) }.to raise_error(described_class::Turned) { |error|
+          expect(error.refusal).to have_attributes(host: "192.168.1.1", klass: :private)
+        }
+        expect([asked, resolved]).to eq([[], []])
+      end
+
+      it "still reaches first contact when it is public, and is then let in only by a grant" do
+        public_literal = Lain::Sandbox::Proxy::ConnectLine::Connect.new(host: "93.184.216.34", port: 443)
+
+        expect { admission.admit(public_literal, call) }.to raise_error(described_class::Turned) { |error|
+          expect(error.refusal).to have_attributes(klass: :literal)
+        }
+        expect(asked).to eq(["93.184.216.34"])
+      end
+
+      it "passes when a person granted it" do
+        grant("93.184.216.34")
+        public_literal = Lain::Sandbox::Proxy::ConnectLine::Connect.new(host: "93.184.216.34", port: 443)
+
+        expect(admission.admit(public_literal, call)).to have_attributes(addresses: ["93.184.216.34"], granted: true)
+        expect([asked, resolved]).to eq([[], []])
+      end
+
+      it "is refused first in a numeric spelling too" do
+        answers["127.1"] = ["127.0.0.1"]
+        allow(grants).to receive(:granted?).and_raise("grants read")
+        short = Lain::Sandbox::Proxy::ConnectLine::Connect.new(host: "127.1", port: 443)
+
+        expect { admission.admit(short, call) }.to raise_error(described_class::Turned) { |error|
+          expect(error.refusal).to have_attributes(host: "127.1", klass: :loopback)
+        }
+        expect(asked).to be_empty
+      end
+
+      it "is checked by the floor once" do
+        answers["16909060"] = [public_address]
+        grant("16909060")
+        spelled = Lain::Sandbox::Proxy::ConnectLine::Connect.new(host: "16909060", port: 443)
+
+        admission.admit(spelled, call)
+
+        expect(resolved).to eq(["16909060"])
+      end
+
+      %w[1.example 0x7f.example].each do |name|
+        it "leaves the name #{name} to grant and first contact before it is resolved" do
+          answers[name] = [public_address]
+          named_request = Lain::Sandbox::Proxy::ConnectLine::Connect.new(host: name, port: 443)
+
+          admission.admit(named_request, call)
+
+          expect(asked).to eq([name])
+        end
+      end
+    end
+
     it "raises the refusal, with its class and sentence, for a host first contact turns away" do
       turned = Lain::Sandbox::Proxy::Server::Declined.new(reason: "no human here", parked: false)
       refusing = described_class::Admission.new(grants:, floor:, first_contact: ->(*, **) { turned })
