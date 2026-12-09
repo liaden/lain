@@ -99,6 +99,12 @@ RSpec.describe Lain::Sandbox::FirstContact do
       expect(judge.asked.sole.first(2)).to eq(["connect", { "host" => "huggingface.co" }])
     end
 
+    it "tells the pane which host the judge admitted, so first contact is never silent" do
+      reach("huggingface.co")
+
+      expect(told.sole).to eq("the judge admitted host huggingface.co on its first contact")
+    end
+
     it "tells the judge who asked and where, as it is told of a tool call" do
       reach("huggingface.co")
 

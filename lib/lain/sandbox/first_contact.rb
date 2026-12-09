@@ -26,6 +26,7 @@ module Lain
       NOBODY = "host %s is not granted, and no human can be asked, so it is refused"
       REASONS = { held: PARKED, refused: REFUSED_BEFORE, nobody: NOBODY }.freeze
       UNWRITTEN = "host %<host>s could not be granted (%<error>s)"
+      JUDGED = "the judge admitted host %s on its first contact"
       GRANTED = "the human granted host %s: the command that needed it may be run again"
       DENIED = "the human refused host %s: do not retry it"
       POSTPONED = "the human postponed host %s: do not retry it until told"
@@ -142,6 +143,7 @@ module Lain
 
       def granted(host, call)
         @grants.grant(kind: :host, subject: host, requester: call.origin.requester, by: JUDGE)
+        tell(format(JUDGED, host))
         admit(host, call, :judge)
       end
 
