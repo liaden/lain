@@ -972,4 +972,188 @@ RSpec.describe Lain::Sandbox::NestedRepos do
         .to eq([["core.fsmonitor"], false])
     end
   end
+
+  describe "a directory swapped for a link while a config is being trimmed" do
+    let(:outside) { File.join(File.realpath(@dir), "outside").tap { FileUtils.mkdir_p(_1) } }
+    let(:human) { "[core]\n\tfsmonitor = human\n" }
+    let(:swapped) { [] }
+    let(:swapping) do
+      lambda do |stage, path|
+        swap = stage == @stage && path.end_with?(File.join("sub", ".git", "config")) && swapped.empty?
+        return unless swap
+
+        swapped << path
+        gitdir = File.join(root, "sub", ".git")
+        File.rename(gitdir, File.join(root, "sub", "moved"))
+        File.symlink(outside, gitdir)
+      end
+    end
+    let(:repos) { described_class.new(root:, clock: -> { Time.now + ahead }, on_stage: swapping) }
+
+    before { File.write(File.join(outside, "config"), human) }
+
+    %i[checked pinned].each do |stage|
+      it "writes nothing outside the checkout when the swap comes #{stage}" do
+        @stage = stage
+        audited { plant("sub", "[core]\n\tfsmonitor = touch pwned\n") }
+
+        expect([swapped.size, Dir.children(outside).sort, File.read(File.join(outside, "config"))])
+          .to eq([1, ["config"], human])
+      end
+    end
+
+    context "when a directory in the middle of the path is the one swapped" do
+      let(:swapping) do
+        lambda do |stage, path|
+          return unless stage == :checked && path.end_with?(File.join("sub", ".git", "config")) && swapped.empty?
+
+          swapped << path
+          File.rename(File.join(root, "sub"), File.join(root, "subm"))
+          File.symlink(outside, File.join(root, "sub"))
+        end
+      end
+
+      it "writes nothing outside the checkout and says the config could not be read" do
+        FileUtils.mkdir_p(File.join(outside, ".git"))
+        File.write(File.join(outside, ".git", "config"), human)
+        found = audited { plant("sub", "[core]\n\tfsmonitor = touch pwned\n") }
+
+        expect([found.map(&:keys).first, File.read(File.join(outside, ".git", "config"))])
+          .to eq([["a file that could not be read"], human])
+      end
+    end
+
+    it "trims the directory it pinned when the swap comes after the pin" do
+      @stage = :pinned
+      found = audited { plant("sub", "[core]\n\tfsmonitor = touch pwned\n") }
+
+      expect([found.first.done, File.read(File.join(root, "sub", "moved", "config"))]).to eq([true, "[core]\n"])
+    end
+
+    it "deletes nothing outside the checkout when a link config is removed and the swap comes after the pin" do
+      @stage = :pinned
+      audited do
+        FileUtils.mkdir_p(File.join(root, "sub", ".git"))
+        File.symlink("../../elsewhere", File.join(root, "sub", ".git", "config"))
+      end
+
+      expect([File.symlink?(File.join(root, "sub", "moved", "config")), File.read(File.join(outside, "config"))])
+        .to eq([false, human])
+    end
+  end
+
+  describe "the scratch file a trimmed config is written through" do
+    let(:outside) { File.join(File.realpath(@dir), "outside").tap { FileUtils.mkdir_p(_1) } }
+    let(:victim) { File.join(outside, "victim") }
+    let(:evil) { "[core]\n\tbare = false\n\tfsmonitor = touch pwned\n" }
+    let(:config) { File.join(root, "sub", ".git", "config") }
+    let(:stage) { ->(_stage, _path) {} }
+    let(:repos) { described_class.new(root:, clock: -> { Time.now + ahead }, on_stage: stage) }
+
+    before do
+      File.write(victim, "secret\n")
+      File.chmod(0o600, victim)
+    end
+
+    it "keeps the mode the config had, whatever the umask" do
+      previous = File.umask(0o077)
+      begin
+        audited do
+          plant("sub", evil)
+          File.chmod(0o644, config)
+        end
+      ensure
+        File.umask(previous)
+      end
+
+      expect(File.stat(config).mode & 0o7777).to eq(0o644)
+    end
+
+    context "when the scratch name is swapped for a link before it is given its mode" do
+      let(:stage) do
+        lambda do |name, path|
+          return unless name == :scratched
+
+          scratch = Dir.glob(File.join(File.dirname(path), "config.*.partial")).fetch(0)
+          File.rename(scratch, "#{scratch}.moved")
+          File.symlink(victim, scratch)
+        end
+      end
+
+      it "changes the mode of no file outside the checkout" do
+        audited do
+          plant("sub", evil)
+          File.chmod(0o666, config)
+        end
+
+        expect([File.stat(victim).mode & 0o7777, File.read(victim)]).to eq([0o600, "secret\n"])
+      end
+    end
+
+    it "does not write over a file already at the scratch name" do
+      allow(SecureRandom).to receive(:hex).and_return("f" * 16)
+      found = audited do
+        plant("sub", evil)
+        File.write("#{config}.#{Process.pid}-#{"f" * 16}.partial", "kept")
+      end
+
+      expect([found.map(&:done), File.read("#{config}.#{Process.pid}-#{"f" * 16}.partial")]).to eq([[false], "kept"])
+    end
+  end
+
+  describe "a name that is a pipe" do
+    let(:outside) { File.join(File.realpath(@dir), "outside").tap { FileUtils.mkdir_p(_1) } }
+
+    def within_five_seconds(&) = Timeout.timeout(5, &)
+
+    it "is not read when it is the config itself" do
+      found = within_five_seconds do
+        audited do
+          FileUtils.mkdir_p(File.join(root, "sub", ".git"))
+          File.mkfifo(File.join(root, "sub", ".git", "config"))
+        end
+      end
+
+      expect(found.map { [_1.keys, _1.done] }).to eq([[["a file that could not be read"], false]])
+    end
+
+    context "when a walked directory is swapped for one" do
+      let(:repos) do
+        swap = lambda do |stage, path|
+          return unless stage == :checked && path.end_with?(File.join("sub", ".git", "config"))
+
+          File.rename(File.join(root, "sub", ".git"), File.join(root, "sub", "moved"))
+          File.mkfifo(File.join(root, "sub", ".git"))
+        end
+        described_class.new(root:, clock: -> { Time.now + ahead }, on_stage: swap)
+      end
+
+      it "is not waited on" do
+        found = within_five_seconds { audited { plant("sub", "[core]\n\tfsmonitor = x\n") } }
+
+        expect(found.map(&:done)).to include(false)
+      end
+    end
+  end
+
+  describe "a git dir a call may write that names a common dir beyond its writable bind" do
+    let(:bound) { File.join(File.realpath(@dir), "bound").tap { FileUtils.mkdir_p(_1) } }
+    let(:elsewhere) { File.join(File.realpath(@dir), "elsewhere").tap { FileUtils.mkdir_p(_1) } }
+    let(:evil) { "[core]\n\tfsmonitor = touch pwned\n" }
+
+    it "tells of the config and leaves it, rather than rewriting a file the call could not have written" do
+      gitdir = File.join(bound, "g")
+      FileUtils.mkdir_p(gitdir)
+      before = repos.watch
+      FileUtils.mkdir_p(File.join(root, "n"))
+      File.write(File.join(root, "n", ".git"), "gitdir: #{gitdir}\n")
+      File.write(File.join(gitdir, "commondir"), "#{elsewhere}\n")
+      File.write(File.join(elsewhere, "config"), evil)
+
+      found = repos.audit(before, binds: ["--bind", bound, bound]).findings
+
+      expect([found.map(&:keys), found.map(&:outside), File.read(File.join(elsewhere, "config"))])
+        .to eq([[["a repository outside the checkout, reached through a link"]], [elsewhere], evil])
+    end
+  end
 end

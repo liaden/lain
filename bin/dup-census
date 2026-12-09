@@ -37,7 +37,9 @@ module DupCensus
       "lib/lain/sandbox/caches.rb:raise_up",
       "lib/lain/sandbox/caches.rb:set_aside",
       # Moves a home's old pointer files to their own directory; it writes nothing new
-      "lib/lain/frontend/tty.rb:move_pointer_files"
+      "lib/lain/frontend/tty.rb:move_pointer_files",
+      # Writes through a directory it holds open without following links; AtomicFile goes by path name
+      "lib/lain/sandbox/nested_repos.rb:replace"
     ]
   }.freeze
 

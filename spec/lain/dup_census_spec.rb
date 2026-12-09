@@ -161,7 +161,7 @@ RSpec.describe DupCensus do
   end
 
   describe "the allowlist" do
-    it "holds exactly the four writers that cannot go through AtomicFile, and the three moves of existing files" do
+    it "holds exactly the five writers that cannot go through AtomicFile, and the three moves of existing files" do
       expect(described_class::ALLOWED.fetch(:write_then_rename)).to contain_exactly(
         "lib/lain/remote/devices.rb:replace",
         "lib/lain/gateway/token_file.rb:write",
@@ -169,7 +169,8 @@ RSpec.describe DupCensus do
         "lib/lain/review/queue/pending.rb:keep",
         "lib/lain/sandbox/caches.rb:raise_up",
         "lib/lain/sandbox/caches.rb:set_aside",
-        "lib/lain/frontend/tty.rb:move_pointer_files"
+        "lib/lain/frontend/tty.rb:move_pointer_files",
+        "lib/lain/sandbox/nested_repos.rb:replace"
       )
     end
   end

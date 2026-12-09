@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "securerandom"
 
 module Lain
   module Sandbox
@@ -112,8 +113,10 @@ module Lain
       # @param limit [Integer] how many directory entries one search looks through
       # @param clock [#call] the time the arm is taken at
       # @param birth [Birth] tells when a config was born
-      def initialize(root:, limit: LIMIT, clock: -> { Time.now }, birth: Birth.new)
+      # @param on_stage [#call] told each stage of a write with the config's path: `:checked`, `:pinned`, `:scratched`
+      def initialize(root:, limit: LIMIT, clock: -> { Time.now }, birth: Birth.new, on_stage: ->(_stage, _path) {})
         @root = root
+        @on_stage = on_stage
         @limit = limit
         @clock = clock
         @birth = birth
@@ -246,7 +249,8 @@ module Lain
         return if target.nil? || Landing.under?(target, @root)
         return unwritten(file, target) unless writable.any? { Landing.under?(target, _1) }
 
-        configs_of(target).select { written_since?(_1, at) }.filter_map { trimmed(_1, nil, true, vet, bound: false) }
+        roots = writable.map { real(_1) }
+        configs_of(target).select { written_since?(_1, at) }.filter_map { trimmed(_1, nil, true, vet, roots:) }
       end
 
       def unwritten(file, target)
@@ -402,42 +406,133 @@ module Lain
       # allows for file times lagging a local clock; a network filesystem's own clock is not allowed for.
       def written_since?(path, at) = exist?(path) && @birth.of(path) >= at
 
-      # `bound` is false only for a git dir the call may write outside the checkout, which is audited as its own.
-      def trimmed(path, before, forced, vet, bound: true)
-        relative = path.delete_prefix("#{@root}/")
-        return escaping(path, relative) if bound && !contained?(path)
-        return unlinked(path, relative) if File.symlink?(path)
+      # A directory held open by its descriptor, so a name in it means that directory whatever the path to it comes to
+      # be afterwards: the kernel resolves `/proc/self/fd/N` to the open directory itself. Linux only, which is the
+      # only place the sandbox runs. Every open is non-blocking, so a pipe put where a name was is refused rather
+      # than waited on.
+      class Pin
+        PROC = "/proc/self/fd"
+        OPEN = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
 
-        config = Config.new(File.binread(path), held: forced ? [] : before&.signatures || [])
+        # Yields nil when the directory's real path lies under none of the roots.
+        #
+        # @param dir [String] the directory
+        # @param roots [Array<String>] real paths, one of which must hold it
+        # @param on_stage [#call] told `:checked` before the directory is opened and `:pinned` after
+        # @yieldparam pin [Pin, nil]
+        def self.within(dir, roots, on_stage)
+          real = File.realpath(dir)
+          root = roots.find { Landing.under?(real, _1) }
+          return yield(nil) unless root
+
+          on_stage.call(:checked)
+          pin = descend(real, root, on_stage)
+          on_stage.call(:pinned)
+          yield pin
+        ensure
+          pin&.close
+        end
+
+        def self.descend(real, root, on_stage)
+          names = real.delete_prefix(root).split("/").reject(&:empty?)
+          new(names.reduce(directory(root)) { |parent, name| below(parent, name) }, on_stage)
+        end
+
+        def self.directory(path)
+          io = File.new(path, OPEN)
+          return io if io.stat.directory?
+
+          io.close
+          raise Errno::ENOTDIR, path
+        end
+
+        def self.below(parent, name)
+          directory(File.join(PROC, parent.fileno.to_s, name))
+        ensure
+          parent.close
+        end
+        private_class_method :directory, :below
+
+        def initialize(handle, on_stage)
+          @handle = handle
+          @on_stage = on_stage
+        end
+
+        def path(name) = File.join(PROC, @handle.fileno.to_s, name)
+
+        def close = @handle.close
+
+        def symlink?(name) = File.symlink?(path(name))
+
+        def read(name)
+          File.open(path(name), OPEN, binmode: true) do |io|
+            raise Errno::EINVAL, name unless io.stat.file?
+
+            io.read
+          end
+        end
+
+        def unlink(name) = File.unlink(path(name))
+
+        # The mode is set on the open scratch, since a name can be made to lead elsewhere after it is created.
+        def replace(name, text)
+          mode = File.lstat(path(name)).mode & 0o7777
+          scratch = "#{name}.#{Process.pid}-#{SecureRandom.hex(8)}.partial"
+          made = false
+          File.open(path(scratch), File::WRONLY | File::CREAT | File::EXCL | File::NOFOLLOW, mode) do |io|
+            made = true
+            @on_stage.call(:scratched)
+            io.chmod(mode)
+            io.binmode.write(text)
+          end
+          File.rename(path(scratch), path(name))
+        ensure
+          FileUtils.rm_f(path(scratch)) if made
+        end
+      end
+
+      # `roots` is the checkout unless the call may write elsewhere: a git dir it may write outside the checkout is
+      # audited as its own, and is trimmed only where a writable bind holds it.
+      def trimmed(path, before, forced, vet, roots: [@real_root])
+        relative = path.delete_prefix("#{@root}/")
+        Pin.within(File.dirname(path), roots, ->(stage) { @on_stage.call(stage, path) }) do |pin|
+          pin ? trim(pin, path, relative, held_in(before, forced), vet) : escaping(path, relative)
+        end
+      rescue SystemCallError
+        Finding.new(config: relative, keys: ["a file that could not be read"], done: false)
+      end
+
+      def held_in(before, forced) = forced ? [] : before&.signatures || []
+
+      def trim(pin, path, relative, held, vet)
+        name = File.basename(path)
+        return unlinked(pin, name, relative) if pin.symlink?(name)
+
+        config = Config.new(pin.read(name), held:)
         removed = config.removed
         if removed.empty?
           vet.call(path)
           return
         end
 
-        Finding.new(config: relative, keys: removed, done: rewritten(path, config.trimmed)).tap do |finding|
+        Finding.new(config: relative, keys: removed, done: rewritten(pin, name, config.trimmed)).tap do |finding|
           vet.call(path) if finding.done
         end
-      rescue SystemCallError
-        Finding.new(config: relative, keys: ["a file that could not be read"], done: false)
       end
-
-      # The write itself is where a file outside the checkout is kept from being rewritten, whoever asks for it.
-      def contained?(path) = inside?(File.realpath(File.dirname(path)))
 
       def escaping(path, relative)
         Finding.new(config: relative, keys: [REACHED_KEY], done: false, outside: real(File.dirname(path)))
       end
 
-      def unlinked(path, relative)
-        File.unlink(path)
+      def unlinked(pin, name, relative)
+        pin.unlink(name)
         Finding.new(config: relative, keys: [LINK], done: true)
       rescue SystemCallError
         Finding.new(config: relative, keys: [LINK], done: false)
       end
 
-      def rewritten(path, text)
-        AtomicFile.write(path, text, mode: File.stat(path).mode & 0o7777)
+      def rewritten(pin, name, text)
+        pin.replace(name, text)
         true
       rescue SystemCallError
         false
