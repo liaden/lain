@@ -1611,26 +1611,46 @@ module Lain
       # program a name runs, and `command` or `builtin` runs the word after it as the shell does.
       module UnreadMoves
         UNREADABLE = %w[source . eval].freeze
-        RUNS_A_BUILTIN = %w[command builtin].freeze
-        QUERY = %w[-v -V].freeze
+        SHELL_WRAPPERS = %w[command builtin time !].freeze
         TRAP_READS = %w[-p -l -].freeze
         HASH_PATH = /\A-\w*p/
+        # The one pattern for a `NAME=value` word. {.inside} skips it after any wrapper; {Executable::Resolver::Peel}
+        # reads it only after `time` and `env`, where bash does, so the walk holds for it after `command`.
+        ASSIGNMENT = /\A[A-Za-z_][A-Za-z0-9_]*=/
 
-        # @param texts [Array<String>] a stage's words
+        # @param inner [Array<String>] a stage's words, as {.inside} leaves them
         # @return [Boolean] whether the stage may leave the shell in a directory no word names
-        def self.unreadable?(texts)
-          program, operand = texts
-          UNREADABLE.include?(program) || sets_a_trap?(texts) || redirects_a_name?(texts) ||
-            (RUNS_A_BUILTIN.include?(program) && !QUERY.include?(operand) &&
-              (operand.to_s.start_with?("-") || [*Walk::DIRECTORY_CHANGERS, *UNREADABLE].include?(operand)))
+        def self.unreadable?(inner)
+          UNREADABLE.include?(inner.first) || sets_a_trap?(inner) || redirects_a_name?(inner)
         end
 
+        # The looser of the two readers on purpose: {Executable::Resolver::Peel} reads what a wrapper runs, and this
+        # only has to say where the words stop being the wrapper's. A word skipped here that Peel keeps (a `NAME=`
+        # after `command`, a `!`, a `-v` after `--`) can only make the walk hold, never clear.
+        #
+        # @param texts [Array<String>] a stage's words
+        # @return [Array<String>] the words `command`, `builtin`, `time` and `!` run in the shell, stacked in any
+        #   order, with their options and any `NAME=value` words left off
+        def self.inside(texts)
+          texts.drop_while { SHELL_WRAPPERS.include?(_1) || _1.start_with?("-") || _1.match?(ASSIGNMENT) }
+        end
+
+        # @param word [String] a `NAME=value` word
+        # @return [Boolean] whether it is one no program can be chosen or loaded by, as {Walk} allows before a stage
+        def self.harmless?(word) = Walk::HARMLESS_ASSIGNMENT.match?(word)
+
+        # @param texts [Array<String>] a stage's words
+        # @return [Boolean] whether the stage, wrappers read through, is a `cd`, `pushd` or `popd`
+        def self.changes_directory?(texts) = Walk::DIRECTORY_CHANGERS.include?(inside(texts).first)
+
+        # @param texts [Array<String>] a stage's words, the in-shell wrappers already left off by {.inside}
+        # @return [Boolean] whether it sets a trap's action, a string the shell runs at a later command
         def self.sets_a_trap?(texts) = texts.first == "trap" && texts.size > 1 && !TRAP_READS.include?(texts[1])
 
         def self.redirects_a_name?(texts)
           (texts.first == "enable" && texts.size > 1) || (texts.first == "hash" && texts.drop(1).any?(HASH_PATH))
         end
-        private_class_method :sets_a_trap?, :redirects_a_name?
+        private_class_method :redirects_a_name?
       end
 
       # What a `set` or `shopt` changes of how the shell reads the words after it.
@@ -1644,7 +1664,7 @@ module Lain
         CLUSTER = /\A[-+]([A-Za-z]+)\z/
         RANK = %i[neutral globs unknown].freeze
 
-        # @param texts [Array<String>] a stage's words
+        # @param texts [Array<String>] a stage's words, as {UnreadMoves.inside} leaves them
         # @return [Symbol, nil] nil for any other program; else `:neutral`, `:globs` for an option that changes how
         #   a glob or brace expands, or `:unknown`
         def self.kind(texts)
@@ -1726,16 +1746,22 @@ module Lain
         AFTER_A_CD = [AND, "|"].freeze
         LONG_VALUE = /\A--[^=]+=/
         SHORT_LETTERS = /\A-[A-Za-z0-9]*/
-        ASSIGNMENT = /\A[A-Za-z_][A-Za-z0-9_]*=/
         DUPLICATIONS = %w[>& <&].freeze
         DESCRIPTOR = /\A(\d+|-)\z/
         NOT_A_NAME = ["", ".", ".."].freeze
         LONE_DASH = "-"
         RECURSIVE = "**"
 
-        Words = Data.define(:raws, :literals) do
-          # An unreadable word stays as written; naming it makes the command opaque.
-          def texts = literals.zip(raws).map { |literal, raw| literal&.text || raw }
+        # `inside` is read by several checks per stage on the bash-call path, so it is taken once, here. An
+        # unreadable word stays as written in `texts`; naming it makes the command opaque.
+        Words = Data.define(:raws, :literals, :texts, :inside) do
+          def initialize(raws:, literals:)
+            texts = literals.zip(raws).map { |literal, raw| literal&.text || raw }
+            super(raws:, literals:, texts:, inside: UnreadMoves.inside(texts))
+          end
+
+          # A cd the walk would bind, found behind `time`, `command`, `builtin` or `!`, which it does not read through.
+          def cd_behind_a_wrapper? = inside.size < texts.size && DIRECTORY_CHANGERS.include?(inside.first)
         end
 
         def initialize(result, cwd:, home:)
@@ -1789,7 +1815,7 @@ module Lain
         def literal_heredocs? = @result.heredocs.all? { LiteralHeredoc.literal?(_1) }
 
         def compound_redirects
-          unowned = @compounds.unowned_at_start { DIRECTORY_CHANGERS.include?(words_of(_1).texts.first) }
+          unowned = @compounds.unowned_at_start { |stage| UnreadMoves.changes_directory?(words_of(stage).texts) }
           return halt unless unowned
 
           found = unowned.filter_map { redirect_path(_1) }
@@ -1813,7 +1839,7 @@ module Lain
           @directories << @dir
           return halt if halts?(stage, words)
 
-          @globs_changed ||= SetOptions.kind(words.texts) == :globs
+          @globs_changed ||= SetOptions.kind(words.inside) == :globs
           return change_directory(index, stage, words) if DIRECTORY_CHANGERS.include?(words.texts.first)
 
           name(stage, words)
@@ -1822,19 +1848,18 @@ module Lain
 
         def changes_the_shell?(stage, words)
           assigned = assigned(stage)
-          program = words.texts.first
-          !assigned.all?(HARMLESS_ASSIGNMENT) || (assigned.any? && in_the_shell?(program))
+          !assigned.all?(HARMLESS_ASSIGNMENT) || (assigned.any? && in_the_shell?(words.inside.first))
         end
 
         # Placing a stage asks only where it runs, which a `set` or `shopt` leaves alone, so only an option this does
         # not know stops it there; the naming walk also stops at one that changes how a glob expands.
         def halts?(stage, words)
-          return true if changes_the_shell?(stage, words)
+          return true if changes_the_shell?(stage, words) || words.cd_behind_a_wrapper?
 
-          kind = SetOptions.kind(words.texts)
+          kind = SetOptions.kind(words.inside)
           return true if kind == :unknown || (kind == :globs && !@placing)
 
-          @placing && UnreadMoves.unreadable?(words.texts)
+          @placing && UnreadMoves.unreadable?(words.inside)
         end
 
         def in_the_shell?(program)
@@ -2055,7 +2080,7 @@ module Lain
         # value; `dd if=x` opens only `x`, so dd names the value alone.
         def operand_paths(raw, literal, written:, root:, assignment:, git:)
           whole = path(raw, literal, written:, root:, git: root && git)
-          match = ASSIGNMENT.match(literal.text)
+          match = UnreadMoves::ASSIGNMENT.match(literal.text)
           return [whole] if match.nil?
 
           [*(whole unless assignment), *value_paths(raw, literal, match.end(0), written:)]

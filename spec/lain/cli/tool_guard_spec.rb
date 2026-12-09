@@ -2142,6 +2142,135 @@ RSpec.describe Lain::CLI::ToolGuard do
           expect(gate_held?("enable -n cd", written: [object])).to be(false)
         end
 
+        it "holds a written file a command or builtin runs, as though written bare" do
+          script = file("w.sh")
+          file("x.sh")
+
+          ["command sh w.sh", "command -p sh w.sh", "builtin . ./w.sh", "builtin source w.sh", "command . ./w.sh",
+           "command ./w.sh", "builtin exec sh w.sh", "command command sh w.sh", "exec sh w.sh"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds an eval, whose words are read by the shell only when it runs" do
+          script = file("w.sh")
+          file("x.sh")
+
+          ["eval ./x.sh", "eval '. ./w.sh'", "eval GIT_DIR=x/.git git st", "eval sh w.sh"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds a written script named by a variable no word reads" do
+          script = file("w.sh")
+
+          ["$SH w.sh", "sh $W", "$X"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds nothing over a command or builtin that runs code the run left alone, or only looks a name up" do
+          file("w.sh")
+          file("old.sh")
+
+          ["command -v python3", "command -V sh", "builtin echo hi", "command ls", "command -p ls", "command sh w.sh",
+           "command -p ls; ./old.sh", "builtin echo hi; sh old.sh"]
+            .each do |command|
+            expect(held?(command)).to be(false), command
+          end
+        end
+
+        it "holds, at the gate, a written script a command or builtin before hash or trap lets run elsewhere" do
+          script = file("x.sh")
+
+          ["builtin hash -p ./x.sh ls; ls", "command hash -p ./x.sh zz; zz", "builtin trap ./x.sh EXIT",
+           "command trap ./x.sh EXIT", "builtin command trap ./x.sh EXIT", "builtin trap ./x.sh EXIT; ls"]
+            .each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds a written script a trap, hash or enable reaches behind time, command and builtin stacked" do
+          script = file("x.sh")
+          object = file("w.so", "x")
+
+          ["time builtin trap ./x.sh EXIT", "time command -p trap ./x.sh EXIT", "time command hash -p ./x.sh zz; zz",
+           "time builtin hash -p ./x.sh zz; zz", "time trap ./x.sh EXIT", "time -p -- trap ./x.sh EXIT",
+           "time hash -p ./x.sh zz; zz", "command time -p builtin trap ./x.sh EXIT"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+          ["time enable -f ./w.so x", "time command enable -f ./w.so x"].each do |command|
+            expect(held?(command, written: [object])).to be(true), command
+            expect(gate_held?(command, written: [object])).to be(true), command
+          end
+        end
+
+        it "holds a written script run after a directory change behind time, command, builtin or !" do
+          script = file("sub/run.sh")
+
+          ["time cd sub && ./sub/run.sh", "time cd sub && sh run.sh", "time pushd sub && sh run.sh",
+           "time -- cd sub && sh run.sh", "time ! cd sub && sh run.sh", "time command cd sub && sh run.sh",
+           "time builtin cd sub && sh run.sh", "command builtin cd sub && sh run.sh", "time -p cd sub; sh run.sh"]
+            .each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds a written script an alias runs, however builtin or command spells the shopt and the alias" do
+          script = file("x.sh")
+
+          ["builtin shopt -s expand_aliases; builtin alias zz=./x.sh; zz",
+           "command shopt -s expand_aliases; command alias zz=./x.sh; zz",
+           "shopt -s expand_aliases; builtin alias zz=./x.sh; zz", "time ! trap ./x.sh EXIT"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds a written file a setting after time may hand the program, as it holds the same after env" do
+          script = file("w.sh")
+
+          ["time BASH_ENV=./w.sh bash -c true", "time -p ENV=./w.sh sh -i -c true",
+           "time X=1 sh w.sh"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds a trap that sets an action, which runs a string later, held and at the gate" do
+          script = file("x.sh")
+          file("w.sh")
+
+          ["trap ./x.sh EXIT", "trap 'sh w.sh' EXIT", "command -p trap '. ./w.sh' EXIT"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds nothing over a trap that only lists or clears" do
+          ["trap -p", "trap -l", "trap - INT", "trap", "command trap -p"].each do |command|
+            expect(held?(command)).to be(false), command
+            expect(gate_held?(command)).to be(false), command
+          end
+        end
+
+        it "holds a written script that mapfile -C, readarray -C or coproc runs" do
+          script = file("x.sh")
+          file("w.sh")
+
+          ["mapfile -C ./x.sh -c 1 < w.sh", "readarray -C ./x.sh -c 1 < w.sh", "mapfile -tC ./x.sh -c 1 < w.sh",
+           "coproc ./x.sh", "coproc sh w.sh; wait"]
+            .each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+          end
+          expect(held?("mapfile -t lines < w.sh")).to be(false)
+        end
+
         it "holds nothing at the gate over a set or shopt before code the run left alone" do
           file("Makefile", "all:\n\ttrue\n")
 

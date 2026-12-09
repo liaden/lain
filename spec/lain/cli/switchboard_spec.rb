@@ -2531,8 +2531,55 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
+    # A directory change behind a wrapper the walk does not read still moves the shell, so a script the run wrote
+    # there is run from a place no word names.
+    moved_behind_a_wrapper = ["cd sub && ./run.sh", "time cd sub && ./run.sh", "time pushd sub && ./run.sh",
+                              "time -- cd sub && ./run.sh", "time ! cd sub && ./run.sh",
+                              "time command cd sub && ./run.sh", "time builtin cd sub && ./run.sh",
+                              "command builtin cd sub && ./run.sh", "time LANG=C cd sub && ./run.sh",
+                              "LANG=C time source sub/run.sh",
+                              "{ time cd sub; } >out; ./run.sh",
+                              "time builtin trap ./sub/run.sh EXIT", "time ! trap ./sub/run.sh EXIT",
+                              "builtin shopt -s expand_aliases\nbuiltin alias zz=./sub/run.sh\nzz"].freeze
+
+    moved_behind_a_wrapper.product(%w[auto bypass]).each do |command, approval|
+      it "holds under unattended #{approval} a script the run wrote, run as #{command.inspect}" do
+        in_lease do |lease, home|
+          board = drained_board(lease, home, approval:)
+          FileUtils.mkdir_p(File.join(lease, "sub"))
+          dispatched(board, "write_file", { "path" => File.join(lease, "sub", "run.sh"), "content" => "true\n" },
+                     "tu_s")
+          File.chmod(0o755, File.join(lease, "sub", "run.sh"))
+          ran.clear
+
+          result = dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_p")
+
+          expect(ran).to be_empty
+          expect(result.is_error).to be(true)
+        end
+      end
+    end
+
+    # What follows `time` after its options and its assignments is the program, as bash reads it.
+    ["time LANG=C ./run.sh", "time -p LANG=C ./run.sh", "time -- LANG=C ./run.sh", "time TZ=UTC sh run.sh",
+     "time NO_COLOR=1 bash run.sh"].product(%w[auto bypass]).each do |command, approval|
+      it "holds under unattended #{approval} a script the run wrote at the root, run as #{command.inspect}" do
+        in_lease do |lease, home|
+          board = drained_board(lease, home, approval:)
+          dispatched(board, "write_file", { "path" => File.join(lease, "run.sh"), "content" => "true\n" }, "tu_s")
+          File.chmod(0o755, File.join(lease, "run.sh"))
+          ran.clear
+
+          result = dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_p")
+
+          expect(ran).to be_empty
+          expect(result.is_error).to be(true)
+        end
+      end
+    end
+
     # What auto never hands its judge, bypass must not approve with nobody attached.
-    ["cd . ; python3 run.py", "exec python3 run.py", "command python3 run.py", "echo run.py | xargs python3",
+    ["cd . ; python3 run.py", "echo run.py | xargs python3",
      %(python3 -c "exec(open('run.py').read())"), "python3 -m run", "PYTHONSTARTUP=run.py python3 -i -c 1"]
       .each do |command|
         it "refuses under unattended bypass a command whose words lain cannot name: #{command}" do
@@ -2553,7 +2600,7 @@ RSpec.describe Lain::CLI::Switchboard do
         File.write(File.join(lease, "run.py"), "print(1)\n")
         board = drained_board(lease, home, human: :terminal, approval: "bypass")
 
-        dispatched(board, "bash", { "command" => "exec python3 run.py", "cwd" => lease }, "tu_e")
+        dispatched(board, "bash", { "command" => "echo run.py | xargs python3", "cwd" => lease }, "tu_e")
 
         expect(ran).to eq(["bash"])
       end

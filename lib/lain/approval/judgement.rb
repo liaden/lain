@@ -72,7 +72,7 @@ module Lain
           untellable: "no human is attached, and this command hands an interpreter a directory, which picks its " \
                       "own entry point there, so what it would run cannot be told; run the file itself by its path",
           unreadable: "no human is attached, and what this command would run cannot be read (a variable, " \
-                      "$(...), eval, a loop, a glob, cd then ;, exec, xargs, sh -c, an interpreter's -c, -m or " \
+                      "$(...), eval, a loop, a glob, cd then ;, xargs, sh -c, an interpreter's -c, -m or " \
                       "stdin, or a setting before the command), so whether it runs code this run wrote cannot be " \
                       "told; send the steps as separate calls, naming each file by its path",
           unknown_option: "no human is attached, and this command gives a launcher, wrapper or interpreter an " \
@@ -116,14 +116,14 @@ module Lain
       end
 
       # With nobody attached, a wrapper that runs its command in place (`timeout`, `env`, `nice`, `time`, `nohup`,
-      # `stdbuf`, `setsid`, `ionice`) is read through, so the command it runs is what is named and judged, as a
-      # headless `timeout 600 cargo test` needs. Only literal wrapper words whose every option is read are
-      # dropped, never a redirect, and an `env`'s assignments stay with the command as the shell's own.
+      # `stdbuf`, `setsid`, `ionice`, `command`, `builtin`, `exec`) is read through, so the command it runs is what
+      # is named and judged, as a headless `timeout 600 cargo test` needs. Only literal wrapper words whose every
+      # option is read are dropped, never a redirect, and an `env`'s assignments stay with the command as the
+      # shell's own.
       module ReadThrough
         Named = ::Lain::Shell::Named
         Command = ::Lain::Middleware::ParsedCommand
         PEEL = ::Lain::Shell::Executable::Resolver::Peel
-        SETTING = /\A[A-Za-z_][A-Za-z0-9_]*=/
 
         module_function
 
@@ -172,7 +172,7 @@ module Lain
           return true unless texts.first(from).any? { File.basename(_1.to_s) == PEEL::ENV_WRAPPER }
 
           settings = stage.argv.drop(from).take_while { _1.include?("=") || Named::Word.literal_text(_1).to_s.include?("=") }
-          settings.all? { _1.match?(SETTING) }
+          settings.all? { _1.match?(Named::UnreadMoves::ASSIGNMENT) }
         end
 
         # @return [Integer] how many leading words are wrappers' own, each read through in turn

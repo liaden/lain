@@ -389,15 +389,21 @@ module Lain
             Options.new(flags: [/\A-v\z/, /\A--(?:preserve-status|foreground|verbose)\z/],
                         valued: %w[-s -k --signal --kill-after])
           )
-          NOHUP = Ractor.make_shareable(Options.new(flags: [], valued: []))
+          NO_OPTIONS = Ractor.make_shareable(Options.new(flags: [], valued: []))
           STDBUF = Ractor.make_shareable(Options.new(flags: [], valued: %w[-i -o -e --input --output --error]))
           SETSID = Ractor.make_shareable(Options.new(flags: [/\A-[cfw]+\z/, /\A--(?:ctty|fork|wait)\z/], valued: []))
           # `-p`, `-P` and `-u` name a running process instead of a command, so they are left out.
           IONICE = Ractor.make_shareable(
             Options.new(flags: [/\A-t\z/, /\A--ignore\z/], valued: %w[-c -n --class --classdata])
           )
-          WRAPPING = { "nice" => NICE, "time" => TIME, "timeout" => TIMEOUT, "nohup" => NOHUP, "stdbuf" => STDBUF,
-                       "setsid" => SETSID, "ionice" => IONICE }.freeze
+          # The shell's own wrappers: they run the word after them as though it stood bare. `command -v` and `-V`
+          # only look a name up, so they are left out and read separately.
+          COMMAND = Ractor.make_shareable(Options.new(flags: [/\A-p\z/], valued: []))
+          EXEC = Ractor.make_shareable(Options.new(flags: [/\A-[cl]+\z/], valued: %w[-a]))
+          LOOKUP = /\A-[pvV]*[vV][pvV]*\z/
+          WRAPPING = { "nice" => NICE, "time" => TIME, "timeout" => TIMEOUT, "nohup" => NO_OPTIONS, "stdbuf" => STDBUF,
+                       "setsid" => SETSID, "ionice" => IONICE, "command" => COMMAND, "builtin" => NO_OPTIONS,
+                       "exec" => EXEC }.freeze
           ENV_WRAPPER = "env"
           BUNDLE_EXEC = Ractor.make_shareable(
             Options.new(flags: [/\A--keep-file-descriptors\z/], valued: %w[--gemfile])
@@ -453,7 +459,8 @@ module Lain
             program = File.basename(argv.first.to_s)
             case program
             when ENV_WRAPPER then build(*env_run(args, env), :run)
-            when *WRAPPING.keys then build(wrapped(program, args), env, :run)
+            when *WRAPPING.keys then build(*carried(program, args, env), :run) unless lookup?(program, args)
+            when "eval" then unknown_option(env)
             when "bundle", "direnv", *LAUNCHERS.keys then subcommand_of(program, args, env)
             when "uvx" then tool_run(args, env)
             when "find" then unreadable(env) if args.intersect?(FIND_EXECS)
@@ -469,6 +476,13 @@ module Lain
             rest = program == ENV_WRAPPER ? env_options(argv.drop(1), {}).first : wrapped(program, argv.drop(1))
             peel = of(argv, {}) if rest
             argv.size - rest.size if peel&.outcome == :run
+          end
+
+          # @param program [String]
+          # @param args [Array<String>] the words after it
+          # @return [Boolean] whether it is a `command` whose options ask only where a name lives
+          def self.lookup?(program, args)
+            program == "command" && args.take_while { _1.start_with?("-") && _1 != "--" }.any? { _1.match?(LOOKUP) }
           end
 
           # @param program [String] one of {WRAPPING}
@@ -625,9 +639,34 @@ module Lain
             env_assignments(args.drop(1), env.merge(name => value))
           end
 
+          # @param program [String] one of {WRAPPING}
+          # @param args [Array<String>]
+          # @param env [Hash{String=>String}]
+          # @return [Array(Array<String>, Hash), Array(nil, Hash)] the command it runs and the env that command gets
+          def self.carried(program, args, env)
+            rest = wrapped(program, args)
+            program == "time" ? assigned(rest, env) : [rest, env]
+          end
+
+          # `time` is a keyword, so a `NAME=value` word after its options is an assignment for the command, as the
+          # shell walk reads it in {Named::UnreadMoves.inside}. A setting that may choose the program or load code
+          # (`BASH_ENV`, `PATH`) leaves the option unread, as such a setting before any stage does.
+          #
+          # @param rest [Array<String>, nil] the words after its options
+          # @param env [Hash{String=>String}]
+          # @return [Array(Array<String>, Hash), Array(nil, Hash)]
+          def self.assigned(rest, env)
+            return [nil, env] unless rest
+
+            leading = rest.take_while { _1.match?(Named::UnreadMoves::ASSIGNMENT) }
+            return [nil, env] unless leading.all? { Named::UnreadMoves.harmless?(_1) }
+
+            [rest.drop(leading.size), leading.to_h { _1.split("=", 2) }.then { env.merge(_1) }]
+          end
+
           private_class_method :subcommand_of, :exec_of, :launched, :uv_run, :uv_unread?, :tool_run, :local?,
                                :attached, :scripted, :wrapped, :unreadable, :unknown_option, :build, :env_run,
-                               :env_options, :env_assignments
+                               :env_options, :env_assignments, :assigned, :carried
         end
 
         # Resolves every stage `:unresolved`, each carrying the same anomalies:

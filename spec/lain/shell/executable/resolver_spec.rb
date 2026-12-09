@@ -356,6 +356,101 @@ RSpec.describe Lain::Shell::Executable::Resolver do
       expect(stages.map { _1.wrappers.sole.name }).to eq(%w[nohup setsid stdbuf ionice])
     end
 
+    it "resolves what command and builtin run in place, as the stage after them written bare" do
+      evil = plant("#{root}/bin/x")
+
+      stages = resolve(["command", evil], ["command", "-p", evil], ["command", "--", evil], ["builtin", evil],
+                       path: "/usr/bin")
+
+      expect(stages.map { [_1.resolved, _1.klass] }).to all(eq([evil, :project]))
+      expect(stages.map { _1.wrappers.sole.name }).to eq(%w[command command command builtin])
+    end
+
+    it "peels a builtin's builtin and a command's command, so what follows is judged bare" do
+      stage = resolve(%w[command builtin command cat x], path: "/usr/bin").sole
+
+      expect(stage).to have_attributes(name: "cat", resolved: "/usr/bin/cat", klass: :system)
+      expect(stage.wrappers.map(&:name)).to eq(%w[command builtin command])
+    end
+
+    describe "agreement with the shell walk's skipping of in-shell wrappers" do
+      wrappers = ["time", "time -p", "time --", "command", "command -p", "command --", "builtin", "builtin --", "!",
+                  "exec", "exec -a z"]
+      tails = ["cd sub", "LANG=C cd sub", "LANG=C ./x.sh", "./x.sh", "-v cd", "source w.sh"]
+      forms = (wrappers.zip + wrappers.product(wrappers)).product(tails)
+                                                         .map { |stack, tail| "#{stack.join(" ")} #{tail}" }
+
+      # The first word Peel ends on, or the outcome symbol when it does not read the stage through.
+      def peeled(argv)
+        peel = Lain::Shell::Executable::Resolver::Peel.of(argv, {})
+        return argv.first if peel.nil?
+
+        peel.outcome == :run ? peeled(peel.command) : peel.outcome
+      end
+
+      # Why the two may differ: `inside` is the looser of the two on purpose, since a word it skips that Peel
+      # keeps only makes the walk hold, and the reverse is what the guard cannot afford.
+      def difference(argv, mine, theirs)
+        return :agree if mine == theirs
+        return :peel_reads_exec if argv.include?("exec")
+        return :peel_holds_what_it_cannot_run if mine.is_a?(Symbol)
+        return :only_inside_skips_bang if mine == "!"
+        return :inside_skips_assignment_after_command if mine.match?(Lain::Shell::Named::UnreadMoves::ASSIGNMENT)
+
+        :only_inside_skips_a_lookup_option if %w[command -v].include?(mine)
+      end
+
+      it "differs from UnreadMoves.inside only in the named, deliberate ways" do
+        differences = forms.to_h do |form|
+          argv = form.split
+          [form, difference(argv, peeled(argv), Lain::Shell::Named::UnreadMoves.inside(argv).first)]
+        end
+
+        expect(differences.select { _2.nil? }.keys).to be_empty
+        expect(differences.values.uniq).to include(:agree, :peel_reads_exec, :only_inside_skips_bang,
+                                                   :inside_skips_assignment_after_command,
+                                                   :only_inside_skips_a_lookup_option,
+                                                   :peel_holds_what_it_cannot_run)
+      end
+
+      it "agrees on time's options, assignments and the program after them" do
+        ["time LANG=C ./x.sh", "time -p LANG=C ./x.sh", "time -- LANG=C ./x.sh", "time TZ=UTC NO_COLOR=1 sh w.sh",
+         "time -p ./x.sh"].each do |form|
+          argv = form.split
+
+          expect(peeled(argv)).to eq(Lain::Shell::Named::UnreadMoves.inside(argv).first), form
+        end
+        expect(Lain::Shell::Executable::Resolver::Peel.of(%w[time LANG=C ./x.sh], { "A" => "1" }).env)
+          .to eq("A" => "1", "LANG" => "C")
+      end
+    end
+
+    it "leaves a command option it cannot read, or a builtin's, unread" do
+      stages = resolve(%w[command -x cat], %w[builtin -x cat], path: "/usr/bin")
+
+      expect(stages.map(&:klass)).to all(eq(:unresolved))
+    end
+
+    it "reads command -v and -V as a lookup that runs nothing" do
+      peels = [%w[command -v python3], %w[command -V python3], %w[command -pv python3], %w[command -p -v ls]]
+              .map { Lain::Shell::Executable::Resolver::Peel.of(_1, {}) }
+
+      expect(peels).to all(be_nil)
+    end
+
+    it "peels command and builtin to the words they run, and reads eval as unknown" do
+      peel = Lain::Shell::Executable::Resolver::Peel
+      forms = { %w[command -- -v ./x.sh] => %w[-v ./x.sh], %w[exec -a z ./x.sh] => %w[./x.sh],
+                %w[exec -cl ./x.sh] => %w[./x.sh],
+                %w[command sh w.sh] => %w[sh w.sh], %w[command -p sh w.sh] => %w[sh w.sh],
+                %w[builtin . ./w.sh] => %w[. ./w.sh], %w[command . ./w.sh] => %w[. ./w.sh] }
+
+      expect(forms.keys.map { peel.of(_1, {}) }).to all(have_attributes(outcome: :run))
+      expect(forms.map { |argv, _| peel.of(argv, {}).command }).to eq(forms.values)
+      expect(peel.of(%w[eval ./x.sh], {})).to have_attributes(outcome: :unknown_option)
+      expect(peel.of(["eval", ". ./w.sh"], {})).to have_attributes(outcome: :unknown_option)
+    end
+
     it "reads an option's value attached to it" do
       stages = resolve(%w[nice -n19 cat], %w[nice --adjustment=5 cat], %w[timeout --signal=KILL 5 cat],
                        %w[time -fx cat], path: "/usr/bin")

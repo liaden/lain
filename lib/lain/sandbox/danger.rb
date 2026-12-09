@@ -4,11 +4,11 @@ module Lain
   module Sandbox
     # The closed list of commands that change something outside the workspace, so they ask even inside it:
     # `git push`, `cargo publish`, `gem push`, `npm publish` and the `gh` writes. A stage is matched on its argv
-    # head after the wrappers {Shell::Executable::Resolver::Peel} reads (`env`, `nice`, `time`, `timeout`,
-    # `bundle exec`, `direnv exec`) and any options before the verb of `git` or `gh`.
+    # head after the wrappers {Shell::Executable::Resolver::Peel} reads (`env`, `nice`, `time`, `timeout`, `command`,
+    # `builtin`, `exec`, `bundle exec`, `direnv exec`) and any options before the verb of `git` or `gh`.
     #
     # It misses the same commands inside `bash -c`, a script, `rake release`, and `curl -X PUT` to a granted host.
-    # It also misses every wrapper Peel cannot read: `sudo`, `command`, `exec`, `xargs`, `env -S`, `env -C`/`--chdir`,
+    # It also misses every wrapper Peel cannot read: `sudo`, `xargs`, `env -S`, `env -C`/`--chdir`,
     # and an option before the verb of `cargo` or `npm`, such as `cargo +nightly` or `npm --registry x`.
     # That is the price of a list a reader can check by eye; the sandbox's own limits are what hold those.
     module Danger

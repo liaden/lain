@@ -702,7 +702,9 @@ module Lain
         # Each level is a re-parse, so a string nested past this is left unread rather than followed.
         DEPTH = 4
         LOADS_A_BUILTIN = /\A-\w*f/
-        RUNS_A_BUILTIN = %w[command builtin].freeze
+        COPROC = "coproc"
+        CALLBACKS = %w[mapfile readarray].freeze
+        CALLBACK_OPTION = /\A-[A-Za-z]*C/
 
         # @param fresh [#fresh?] whether a path was written during this run
         # @param resolver [#for] what a command's programs and the files they run resolve to
@@ -758,19 +760,34 @@ module Lain
         # A stage with no directory ran where a `cd`, a `source`, an `eval` or an unread command may have moved the
         # shell, so nothing it names resolves.
         def ran(stages, worker_env, parsed, depth:, scripted: false)
-          return UNKNOWN if stages.any? { _1.directory.nil? } || loads_a_builtin?(parsed)
+          return UNKNOWN if stages.any? { |stage| stage.directory.nil? } || loads_a_builtin?(parsed) ||
+                            defers_a_command?(parsed)
 
           read_runs(stages, worker_env, parsed, depth:, scripted:)
         end
 
         # `enable -f` loads a shared object into the shell, which runs its constructor; a builtin is no program the
-        # stages list, so it is read off the parse, behind `command` and `builtin` as well.
+        # stages list, so it is read off the parse, behind `command`, `builtin`, `time` and `!` as well.
         def loads_a_builtin?(parsed)
           parsed.stages.any? do |stage|
             words = stage.argv.map { ::Lain::Shell::Named::Word.literal_text(_1) || _1 }
-            rest = words.drop_while { RUNS_A_BUILTIN.include?(_1) || _1.start_with?("-") }
+            rest = ::Lain::Shell::Named::UnreadMoves.inside(words)
             rest.first == "enable" && rest.drop(1).any?(LOADS_A_BUILTIN)
           end
+        end
+
+        # A trap's action, a `mapfile -C` callback and a `coproc` are strings or commands the shell runs on its own
+        # later, which no stage lists.
+        def defers_a_command?(parsed)
+          parsed.stages.any? do |stage|
+            words = stage.argv.map { ::Lain::Shell::Named::Word.literal_text(_1) || _1 }
+            deferred?(::Lain::Shell::Named::UnreadMoves.inside(words))
+          end
+        end
+
+        def deferred?(words)
+          ::Lain::Shell::Named::UnreadMoves.sets_a_trap?(words) || words.first == COPROC ||
+            (CALLBACKS.include?(words.first) && words.any?(CALLBACK_OPTION))
         end
 
         def read_runs(stages, worker_env, parsed, depth:, scripted:)

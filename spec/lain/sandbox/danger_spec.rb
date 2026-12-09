@@ -59,7 +59,8 @@ RSpec.describe Lain::Sandbox::Danger do
   end
 
   it "names a push behind each wrapper the shared reader peels" do
-    ["nice git push", "time git push", "timeout 5 git push", "bundle exec git push"].each do |command|
+    ["nice git push", "time git push", "time LANG=C git push", "time -p TZ=UTC git push", "timeout 5 git push",
+     "bundle exec git push"].each do |command|
       expect(danger_of(command).name).to eq("git push")
     end
   end
@@ -94,10 +95,16 @@ RSpec.describe Lain::Sandbox::Danger do
   end
 
   it "misses the wrappers the shared reader cannot peel" do
-    ["sudo git push", "command git push", "exec git push", "echo x | xargs git push", "cargo +nightly publish",
+    ["sudo git push", "echo x | xargs git push", "cargo +nightly publish",
      "npm --registry x publish", "env -S 'git push'",
      "env -C sub git push", "env --chdir=sub git push"].each do |command|
       expect(danger_of(command)).not_to be_named
+    end
+  end
+
+  it "names a danger behind command, builtin or exec, which run the word after them" do
+    ["command git push", "command -p git push", "exec git push"].each do |command|
+      expect(danger_of(command).name).to eq("git push"), command
     end
   end
 
