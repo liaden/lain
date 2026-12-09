@@ -51,7 +51,9 @@ RSpec.describe Lain::Shell::Stages do
 
   it "resolves a git -C stage to git and the build files of the directory it names" do
     config = File.join(@root, "repo/.git/config")
-    FileUtils.mkdir_p(File.dirname(config))
+    FileUtils.mkdir_p([File.dirname(config), File.join(File.dirname(config), "objects"),
+                       File.join(File.dirname(config), "refs")])
+    File.write(File.join(File.dirname(config), "HEAD"), "ref: refs/heads/main\n")
     File.write(config, "[core]\n")
 
     stage = of("git -C repo log --oneline").stages.sole

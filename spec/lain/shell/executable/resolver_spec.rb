@@ -58,7 +58,9 @@ RSpec.describe Lain::Shell::Executable::Resolver do
   describe "a git config the sandbox vetted" do
     let(:config) { File.join(root, ".git", "config") }
     let(:fresh) do
-      FileUtils.mkdir_p(File.join(root, ".git", "hooks"))
+      FileUtils.mkdir_p([File.join(root, ".git", "hooks"), File.join(root, ".git", "objects"),
+                         File.join(root, ".git", "refs")])
+      File.write(File.join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
       File.write(config, "[core]\n")
       Lain::Shell::Executable::Fresh.new(
         start: Time.now - 60, written: [], stat: Lain::Shell::Executable::Stat.new,

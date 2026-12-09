@@ -33,9 +33,18 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     end
   end
 
+  # The minimum git accepts as a git dir, so a fixture's `.git` is one the walk stops at as git's does.
+  def lay_out_git_dir(dir)
+    FileUtils.mkdir_p([File.join(dir, "objects"), File.join(dir, "refs")])
+    File.write(File.join(dir, "HEAD"), "ref: refs/heads/main\n")
+  end
+
   def touch(relative, mode: 0o644)
     path = File.join(root, relative)
     FileUtils.mkdir_p(File.dirname(path))
+    if path.include?("/.git/") && !path.match?(%r{/\.git/(modules|worktrees)/})
+      lay_out_git_dir(path[%r{\A.*?/\.git(?=/)}])
+    end
     File.write(path, body_for(relative))
     File.chmod(mode, path)
     path
@@ -553,6 +562,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     it "lists the config of the common dir a .git directory's commondir names, which is what git reads" do
       common = File.join(root, "elsewhere")
       touch("elsewhere/config")
+      lay_out_git_dir(File.join(root, "elsewhere"))
       touch(".git/config")
       File.write(touch(".git/commondir"), "../elsewhere\n")
 
@@ -561,6 +571,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
 
     it "marks the common config as git's own, and no other file" do
       touch("elsewhere/config")
+      lay_out_git_dir(File.join(root, "elsewhere"))
       File.write(touch(".git/commondir"), "../elsewhere\n")
       hook = touch("elsewhere/hooks/pre-commit", mode: 0o755)
       files = described_class.new(cwd: root, stat: Lain::Shell::Executable::Stat.new)
@@ -573,6 +584,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     it "reads a commondir as git does, trimming only the trailing newline, so a trailing space is part of the name" do
       touch("elsewhere/config")
       spaced = touch("elsewhere /config")
+      lay_out_git_dir(File.join(root, "elsewhere "))
       touch(".git/config")
       File.write(touch(".git/commondir"), "../elsewhere \n")
 
@@ -760,10 +772,11 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
 
     it "reads a git dir in the checkout whose common dir lies outside it, with nothing laying it out, as unread" do
       outside = File.join(File.dirname(root), "run-files-outside-#{Process.pid}")
-      FileUtils.mkdir_p(outside)
+      FileUtils.mkdir_p([File.join(outside, "objects"), File.join(outside, "refs")])
       File.write(File.join(outside, "config"), "[core]\n\tfsmonitor = x\n")
       File.write(File.join(outside, "pointer"), "#{outside}\n")
       FileUtils.mkdir_p(File.join(root, "x", ".git"))
+      File.write(File.join(root, "x", ".git", "HEAD"), "ref: refs/heads/main\n")
       File.symlink(File.join(outside, "pointer"), File.join(root, "x", ".git", "commondir"))
 
       expect(git_in(File.join(root, "x"), "status").run_files).to contain_exactly(have_attributes(klass: :unresolved))
@@ -774,10 +787,11 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     describe "a git dir or work tree named by an option" do
       def outside_common
         outside = File.join(File.dirname(root), "run-files-outside-#{Process.pid}")
-        FileUtils.mkdir_p(outside)
+        FileUtils.mkdir_p([File.join(outside, "objects"), File.join(outside, "refs")])
         File.write(File.join(outside, "config"), "[core]\n\tfsmonitor = x\n")
         File.write(File.join(outside, "pointer"), "#{outside}\n")
         FileUtils.mkdir_p(File.join(root, "x", ".git"))
+        File.write(File.join(root, "x", ".git", "HEAD"), "ref: refs/heads/main\n")
         File.symlink(File.join(outside, "pointer"), File.join(root, "x", ".git", "commondir"))
         outside
       end
@@ -907,6 +921,394 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       end
     end
 
+    def outside_dir
+      outside = File.join(File.dirname(root), "run-files-direct-#{Process.pid}")
+      FileUtils.mkdir_p([File.join(outside, "objects"), File.join(outside, "refs")])
+      File.write(File.join(outside, "config"), "[core]\n\tfsmonitor = x\n")
+      outside
+    end
+
+    describe "a git dir named directly, with no commondir to lead out" do
+      it "reads a .git file naming a git dir outside the checkout as unread" do
+        outside = outside_dir
+        FileUtils.mkdir_p(File.join(root, "y"))
+        File.write(File.join(root, "y", ".git"), "gitdir: #{outside}\n")
+
+        expect(git_in(root, "-C", "y", "status")).to be_unread
+        expect(git_in(File.join(root, "y"), "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "reads --git-dir naming a git dir outside the checkout, by path or through a link, as unread" do
+        outside = outside_dir
+        File.symlink(outside, File.join(root, "z"))
+
+        [outside, "z"].each { expect(git_in(root, "--git-dir=#{_1}", "status")).to be_unread, _1 }
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "still lists the config of a git dir inside the checkout, named by a .git file" do
+        config = touch("g/config")
+        FileUtils.mkdir_p(File.join(root, "y"))
+        File.write(File.join(root, "y", ".git"), "gitdir: #{File.join(root, "g")}\n")
+
+        expect(git_in(File.join(root, "y"), "status").run_files.map(&:path)).to eq([config])
+      end
+    end
+
+    describe "a directory that is itself a git dir" do
+      def bare(name, commondir: nil)
+        dir = File.join(root, name)
+        FileUtils.mkdir_p([File.join(dir, "objects"), File.join(dir, "refs")])
+        File.write(File.join(dir, "HEAD"), "ref: refs/heads/main\n")
+        File.write(File.join(dir, "commondir"), "#{commondir}\n") if commondir
+        dir
+      end
+
+      it "reads a bare git dir whose commondir leads out of the checkout as unread, from itself or from below" do
+        outside = outside_dir
+        bare("b", commondir: outside)
+
+        [[root, "-C", "b"], [File.join(root, "b"), "-C", "."], [File.join(root, "b", "refs")],
+         [root, "-C", "b/refs"], [root, "-C", "b/objects"]].each do |cwd, *option|
+          expect(git_in(cwd, *option, "status")).to be_unread, [cwd, *option].inspect
+        end
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "lists the config of a bare git dir inside the checkout, before the repository above it" do
+        touch(".git/config")
+        bare("b")
+        config = touch("b/config")
+
+        expect(git_in(root, "-C", "b", "status").run_files.map(&:path)).to eq([config])
+      end
+
+      it "does not take a directory with no valid HEAD for a git dir" do
+        config = touch(".git/config")
+        FileUtils.mkdir_p([File.join(root, "n", "objects"), File.join(root, "n", "refs")])
+        File.write(File.join(root, "n", "HEAD"), "garbage\n")
+
+        expect(git_in(root, "-C", "n", "status").run_files.map(&:path)).to eq([config])
+      end
+
+      it "takes a HEAD of 40 hex digits for valid whatever follows them, as git reads only the leading hex" do
+        outside = outside_dir
+        %w[a g].each do |tail|
+          dir = bare("h#{tail}", commondir: outside)
+          File.write(File.join(dir, "HEAD"), "#{"0" * 40}#{tail}\n")
+
+          expect(git_in(root, "-C", "h#{tail}", "status")).to be_unread, tail
+        end
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "needs the objects and refs git needs, in the common dir where there is a commondir" do
+        config = touch(".git/config")
+        FileUtils.mkdir_p([File.join(root, "n", "objects"), File.join(root, "lone"), File.join(root, "empty")])
+        File.write(File.join(root, "n", "HEAD"), "ref: refs/heads/main\n")
+        File.write(File.join(root, "lone", "HEAD"), "ref: refs/heads/main\n")
+        File.write(File.join(root, "lone", "commondir"), "../empty\n")
+
+        %w[n lone].each { expect(paths_of(git_in(root, "-C", _1, "status"))).to eq([config]), _1 }
+      end
+
+      it "takes a git dir whose commondir leads to a common dir holding the objects and refs" do
+        outside = outside_dir
+        dir = File.join(root, "w")
+        FileUtils.mkdir_p(dir)
+        File.write(File.join(dir, "HEAD"), "ref: refs/heads/main\n")
+        File.write(File.join(dir, "commondir"), "#{outside}\n")
+
+        expect(git_in(root, "-C", "w", "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "reads the checkout's own git dir the same from inside it" do
+        config = touch(".git/config")
+        FileUtils.mkdir_p([File.join(root, ".git", "objects"), File.join(root, ".git", "refs")])
+        File.write(File.join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+
+        expect(git_in(File.join(root, ".git", "refs"), "status").run_files.map(&:path)).to eq([config])
+      end
+    end
+
+    def paths_of(stage) = stage.run_files.map(&:path)
+
+    describe "a gitfile naming a git dir outside the checkout whose commondir leads back in" do
+      it "is unread, since the git dir itself is not vouched for" do
+        outside = outside_dir
+        inner = File.join(root, "inner")
+        FileUtils.mkdir_p([File.join(outside, "g"), inner])
+        File.write(File.join(inner, "config"), "[core]\n")
+        File.write(File.join(outside, "g", "commondir"), "#{inner}\n")
+        FileUtils.mkdir_p(File.join(root, "y"))
+        File.write(File.join(root, "y", ".git"), "gitdir: #{File.join(outside, "g")}\n")
+
+        expect(git_in(root, "-C", "y", "status")).to be_unread
+        expect(git_in(root, "--git-dir=y/.git", "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+    end
+
+    describe "a root below the repository" do
+      let(:resolver) do
+        Lain::Shell::Executable::Resolver.new(root: File.join(root, "repo", "sub"), fresh:, host_env: {})
+      end
+
+      it "reads the repository above it as it did, whether found by the walk or named" do
+        config = touch("repo/.git/config")
+        FileUtils.mkdir_p(File.join(root, "repo", "sub", "deeper"))
+        cwd = File.join(root, "repo", "sub")
+
+        [[cwd, "status"], [File.join(cwd, "deeper"), "log"], [cwd, "--git-dir=../.git", "diff"],
+         [cwd, "-C", "..", "status"]].each do |where, *args|
+          expect(paths_of(git_in(where, *args))).to eq([config]), args.inspect
+        end
+      end
+
+      it "reads a submodule's git dir under the repository above it" do
+        config = touch("repo/.git/modules/m/config")
+        FileUtils.mkdir_p(File.join(root, "repo", "sub", "m"))
+        File.write(File.join(root, "repo", "sub", "m", ".git"),
+                   "gitdir: #{File.join(root, "repo", ".git", "modules", "m")}\n")
+
+        expect(paths_of(git_in(File.join(root, "repo", "sub", "m"), "status"))).to eq([config])
+      end
+
+      it "does not take a gitfile for the repository it judges, at the root or above it" do
+        outside = outside_dir
+        FileUtils.mkdir_p(File.join(root, "repo", "sub"))
+        File.write(File.join(root, "repo", "sub", ".git"), "gitdir: #{outside}\n")
+        File.write(File.join(root, "repo", ".git"), "gitdir: #{outside}\n")
+
+        expect(git_in(File.join(root, "repo", "sub"), "status")).to be_unread
+        FileUtils.rm_f(File.join(root, "repo", "sub", ".git"))
+        expect(git_in(File.join(root, "repo", "sub"), "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "keeps the rule it had for the .git directory the walk finds above the root, whose common dir is inside" do
+        config = touch("repo/sub/common/config")
+        lay_out_git_dir(File.join(root, "repo", "sub", "common"))
+        lay_out_git_dir(File.join(root, "repo", ".git"))
+        File.write(File.join(root, "repo", ".git", "commondir"), "../sub/common\n")
+
+        expect(paths_of(git_in(File.join(root, "repo", "sub"), "status"))).to eq([config])
+      end
+
+      it "does not take a .git directory whose commondir leads out for a repository either" do
+        outside = outside_dir
+        FileUtils.mkdir_p(File.join(root, "repo", "sub"))
+        FileUtils.mkdir_p(File.join(root, "repo", ".git", "modules", "m"))
+        File.write(File.join(root, "repo", ".git", "commondir"), "#{outside}\n")
+        FileUtils.mkdir_p(File.join(root, "repo", "sub", "m"))
+        File.write(File.join(root, "repo", "sub", "m", ".git"),
+                   "gitdir: #{File.join(root, "repo", ".git", "modules", "m")}\n")
+
+        expect(git_in(File.join(root, "repo", "sub", "m"), "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+
+      it "still reads an outside git dir a pointer names as unread" do
+        outside = outside_dir
+        FileUtils.mkdir_p(File.join(root, "repo", "sub", "y"))
+        File.write(File.join(root, "repo", "sub", "y", ".git"), "gitdir: #{outside}\n")
+
+        expect(git_in(File.join(root, "repo", "sub", "y"), "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+    end
+
+    describe "the gitfile the walk read" do
+      it "is a run file once the run has written it, and none while it is as it was" do
+        dir, = worktree("wt")
+        gitfile = File.join(dir, ".git")
+
+        expect(git_in(dir, "status").run_files.map(&:path)).not_to include(gitfile)
+        fresh_paths << gitfile
+        expect(git_in(dir, "status").run_files).to include(have_attributes(path: gitfile, fresh: true))
+        expect(git_in(dir, "--git-dir=.git",
+                      "status").run_files).to include(have_attributes(path: gitfile, fresh: true))
+      end
+    end
+
+    describe "a gitfile at the root that is laid out like a linked worktree of another repository" do
+      def victim_with_gitfile
+        victim = File.join(File.dirname(root), "run-files-victim-#{Process.pid}", ".git")
+        FileUtils.mkdir_p([File.join(victim, "worktrees", "vw"), File.join(victim, "objects"),
+                           File.join(victim, "refs")])
+        File.write(File.join(victim, "worktrees", "vw", "commondir"), "../..\n")
+        File.write(File.join(victim, "config"), "[alias]\n\tst = !x\n")
+        File.write(File.join(root, ".git"), "gitdir: #{File.join(victim, "worktrees", "vw")}\n")
+        victim
+      end
+
+      it "holds the gitfile as a run file once the run has written it, whatever names the victim's git dir" do
+        victim = victim_with_gitfile
+        gitfile = File.join(root, ".git")
+        fresh_paths << gitfile
+
+        [["--git-dir=#{victim}", "status"], ["--git-dir=#{victim}", "--work-tree=.", "status"]].each do |args|
+          expect(git_in(root, *args).run_files).to include(have_attributes(path: gitfile, fresh: true)), args.inspect
+        end
+      ensure
+        FileUtils.rm_rf(File.dirname(victim))
+      end
+
+      it "lists nothing of the gitfile while it is as it was" do
+        victim = victim_with_gitfile
+
+        expect(paths_of(git_in(root, "--git-dir=#{victim}", "status"))).not_to include(File.join(root, ".git"))
+      ensure
+        FileUtils.rm_rf(File.dirname(victim))
+      end
+    end
+
+    describe "a .git that is a link" do
+      def victim_git_dir
+        victim = File.join(File.dirname(root), "run-files-link-victim-#{Process.pid}", ".git")
+        FileUtils.mkdir_p([File.join(victim, "objects"), File.join(victim, "refs")])
+        File.write(File.join(victim, "config"), "[alias]\n\tst = !x\n")
+        File.write(File.join(victim, "HEAD"), "ref: refs/heads/main\n")
+        victim
+      end
+
+      it "is a pointer at the root, listed so a link the run wrote holds, and its outside target is unread" do
+        victim = victim_git_dir
+        File.symlink(victim, File.join(root, ".git"))
+        fresh_paths << File.join(root, ".git")
+
+        found = git_in(root, "status")
+
+        expect(found).to be_unread
+        expect(found.run_files).to include(have_attributes(path: File.join(root, ".git"), fresh: true))
+        expect(git_in(root, "--git-dir=#{victim}", "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(File.dirname(victim))
+      end
+
+      it "is a pointer in a subdirectory of a repository, not that repository's own .git directory" do
+        victim = victim_git_dir
+        touch(".git/config")
+        FileUtils.mkdir_p(File.join(root, "sub"))
+        File.symlink(victim, File.join(root, "sub", ".git"))
+
+        expect([git_in(File.join(root, "sub"), "status"), git_in(root, "-C", "sub", "status")]).to all(be_unread)
+      ensure
+        FileUtils.rm_rf(File.dirname(victim))
+      end
+
+      it "lists a link named by --git-dir, so one the run wrote holds" do
+        touch("real/.git/config")
+        link = File.join(root, "link")
+        File.symlink(File.join(root, "real", ".git"), link)
+        fresh_paths << link
+
+        expect(git_in(root, "--git-dir=#{link}", "status").run_files.map(&:path)).to include(link)
+      end
+
+      it "walks past a .git directory git would not accept to the directory above that is a git dir itself" do
+        outside = outside_dir
+        lay_out_git_dir(File.join(root, "b"))
+        File.write(File.join(root, "b", "commondir"), "#{outside}\n")
+        FileUtils.mkdir_p(File.join(root, "b", ".git"))
+
+        expect(git_in(File.join(root, "b"), "status")).to be_unread
+        expect(git_in(root, "-C", "b", "status")).to be_unread
+      end
+
+      it "reads the bare git dir's own config where an empty .git directory sits inside it" do
+        config = touch("b/config")
+        lay_out_git_dir(File.join(root, "b"))
+        FileUtils.mkdir_p(File.join(root, "b", ".git"))
+
+        expect(paths_of(git_in(File.join(root, "b"), "status"))).to eq([config])
+      end
+
+      it "starts the walk from the physical cwd, as getcwd gives it, not through a link" do
+        config = touch("n/.git/config")
+        FileUtils.mkdir_p(File.join(root, "n", "deep"))
+        File.symlink(File.join(root, "n", "deep"), File.join(root, "ln"))
+
+        expect(paths_of(git_in(File.join(root, "ln"), "status"))).to eq([config])
+      end
+
+      it "walks past a .git link whose target is no git dir, to the directory itself and then the parent" do
+        config = touch(".git/config")
+        FileUtils.mkdir_p([File.join(root, "sub"), File.join(root, "plain")])
+        File.symlink(File.join(root, "plain"), File.join(root, "sub", ".git"))
+
+        expect(paths_of(git_in(File.join(root, "sub"), "status"))).to eq([config])
+      end
+
+      it "reads a FIFO named config as no config, and does not block on it" do
+        touch(".git/config")
+        File.delete(File.join(root, ".git", "config"))
+        File.mkfifo(File.join(root, ".git", "config"))
+
+        expect { Timeout.timeout(10) { git_in(root, "status") } }.not_to raise_error
+      end
+
+      it "reads a link to a gitfile as the gitfile, which git does, so an outside target is unread" do
+        victim = victim_git_dir
+        File.write(File.join(root, "gitfile"), "gitdir: #{victim}\n")
+        File.symlink(File.join(root, "gitfile"), File.join(root, ".git"))
+
+        expect(git_in(root, "status")).to be_unread
+      ensure
+        FileUtils.rm_rf(File.dirname(victim))
+      end
+
+      it "leaves a link to a git dir inside the checkout read by that git dir's config" do
+        config = touch("real/.git/config")
+        File.symlink(File.join(root, "real", ".git"), File.join(root, ".git"))
+
+        expect(paths_of(git_in(root, "status"))).to eq([config])
+      end
+    end
+
+    describe "a submodule in a linked worktree" do
+      it "reads the submodule's git dir under the worktree's own git dir" do
+        dir, common = worktree("wt")
+        modules = File.join(common, "worktrees", "wt", "modules", "mod")
+        FileUtils.mkdir_p(File.join(dir, "mod"))
+        File.write(File.join(modules, "config").tap { FileUtils.mkdir_p(modules) }, "[core]\n")
+        File.write(File.join(dir, "mod", ".git"), "gitdir: #{modules}\n")
+        resolved = Lain::Shell::Executable::Resolver.new(root: dir, fresh:, host_env: {})
+        worker_env = Lain::WorkerEnv.new(cwd: dir, env: { "PATH" => "/usr/bin" })
+        run = ->(*args) { resolved.for(worker_env).call(Lain::Shell::Term.of(["git", *args])).sole }
+
+        expect([run.call("-C", "mod", "status"), run.call("--git-dir=mod/.git", "status")])
+          .to all(satisfy { |stage| stage.run_files.none? { _1.klass == :unresolved } })
+        expect(paths_of(run.call("-C", "mod", "status"))).to eq([File.join(modules, "config")])
+      end
+
+      it "still reads a plain outside git dir a pointer names as unread" do
+        dir, = worktree("wt")
+        outside = outside_dir
+        FileUtils.mkdir_p(File.join(dir, "mod"))
+        File.write(File.join(dir, "mod", ".git"), "gitdir: #{outside}\n")
+        resolved = Lain::Shell::Executable::Resolver.new(root: dir, fresh:, host_env: {})
+        worker_env = Lain::WorkerEnv.new(cwd: dir, env: { "PATH" => "/usr/bin" })
+
+        found = resolved.for(worker_env).call(Lain::Shell::Term.of(%w[git -C mod status])).sole
+
+        expect(found).to be_unread
+      ensure
+        FileUtils.rm_rf(outside)
+      end
+    end
+
     it "reads a linked worktree whose common dir lies outside the checkout, since its git dir is laid out under it" do
       main = File.join(File.dirname(root), "run-files-main-#{Process.pid}", ".git")
       admin = File.join(main, "worktrees", "wt")
@@ -923,8 +1325,10 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     it "reads a common dir through a link inside the checkout by where it really is" do
       FileUtils.mkdir_p(File.join(root, "real", "c"))
       File.write(File.join(root, "real", "c", "config"), "[core]\n")
+      lay_out_git_dir(File.join(root, "real", "c"))
       File.symlink(File.join(root, "real"), File.join(root, "lnk"))
       FileUtils.mkdir_p(File.join(root, "x", ".git"))
+      File.write(File.join(root, "x", ".git", "HEAD"), "ref: refs/heads/main\n")
       File.write(File.join(root, "x", ".git", "commondir"), "#{File.join(root, "lnk", "c")}\n")
 
       expect(git_in(File.join(root, "x"),

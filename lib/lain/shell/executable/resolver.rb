@@ -58,6 +58,9 @@ module Lain
 
           DESCRIPTORS = %w[/proc/ /dev/fd/].freeze
 
+          # A program word, then plain arguments: nothing a shell would expand or split on.
+          PLAIN_WORDS = %r{\A[\w./+@%:,-]+(?: [\w./+@%:,=-]+)*\z}
+
           # A word still holding an expansion was never a literal program name.
           EXPANSION = /[$`]/
 
@@ -77,7 +80,7 @@ module Lain
             @stat = stat
             @env = env
             @cwd = cwd
-            @run_files = RunFiles.new(cwd:, stat:, roots:, written: fresh)
+            @run_files = RunFiles.new(cwd:, stat:, roots:, written: fresh, inherited: env)
           end
 
           # @return [Array<String>] the project root, as given and by realpath, and the worker's checkout
@@ -112,7 +115,7 @@ module Lain
             found = @run_files.of(argv, env)
             return unresolved(argv.first.to_s, env, wrappers) unless found
 
-            files += found
+            files += [*found, *program_files(argv, env)]
             peel = Peel.of(argv, env)
             return interpreted(argv, env, wrappers, files) unless peel
 
@@ -123,6 +126,35 @@ module Lain
             else with_run_files(unresolved(argv.first, env, inner), files)
             end
           end
+
+          # A program a GIT_ variable hands git runs as surely as git does, so its words are read as a stage's words
+          # are: a wrapper or an interpreter in them reaches the script. A value a shell would expand, or whose
+          # words cannot be read that way, is no program this can place.
+          def program_files(argv, env)
+            return [] unless File.basename(argv.first.to_s) == "git"
+
+            @run_files.git_programs(env).flat_map { program_paths(_1, env) }
+          end
+
+          def program_paths(value, env)
+            return [unreadable] unless value.match?(PLAIN_WORDS)
+
+            unwrap(value.split, env, []).programs.flat_map { |program| program_path(program) }
+          end
+
+          def program_path(program) = [placed(program), *program.run_files.map { |entry| run_path(entry) }]
+
+          def run_path(entry) = entry.klass == :unresolved ? RunFiles::Unreadable.new(entry.path) : entry.path
+
+          # An interpreter with no script of its own to run reads its code from an option or stdin, which a value's
+          # words do not show.
+          def placed(program)
+            scriptless = RunFiles::INTERPRETERS.include?(Programs.canonical(File.basename(program.name))) &&
+                         program.run_files.empty?
+            program.klass == :unresolved || scriptless ? unreadable : (program.realpath || program.resolved)
+          end
+
+          def unreadable = RunFiles::Unreadable.new(File.join(@cwd, ".git"))
 
           # A project script resolves as `ruby bin/rails` does: the interpreter its shebang names is the
           # program, and the script one of its run files. The script stays a wrapper too, since the kernel
@@ -173,7 +205,11 @@ module Lain
           end
 
           def with_run_files(executable, paths)
-            Executable.new(**executable.to_h, run_files: paths.uniq.map { |path| run_file(path) })
+            entries = paths.uniq.filter_map do |path|
+              entry = run_file(path)
+              entry unless path.is_a?(RunFiles::Pointer) && !entry.fresh
+            end
+            Executable.new(**executable.to_h, run_files: entries)
           end
 
           def unresolved(name, env, wrappers, anomalies: anomalies_of(env), skipped: [])

@@ -33,6 +33,18 @@ module Lain
         # @return [Boolean]
         def directory?(path) = File.directory?(path)
 
+        # git's access(X_OK) on objects and refs: it follows links and does not ask for a directory.
+        #
+        # @param path [String]
+        # @return [Boolean]
+        def searchable?(path) = File.executable?(path)
+
+        # Opening a FIFO blocks, so a file git config names is read only once this says it is a plain one.
+        #
+        # @param path [String]
+        # @return [Boolean] whether the path, after links, is a regular file
+        def regular?(path) = File.file?(path)
+
         # execvp skips a directory or a file without the x bit and keeps searching.
         #
         # @param path [String]

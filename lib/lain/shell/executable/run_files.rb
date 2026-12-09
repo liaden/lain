@@ -23,6 +23,10 @@ module Lain
         # reason, and the resolver classes it unresolved, which no later check can read as a vouched file.
         class Unreadable < String; end
 
+        # The `.git` file the walk read, which sends git to a git dir. It is a run file only once the run has written
+        # it, so a resolver that sees it unchanged lists nothing.
+        class Pointer < String; end
+
         # `busybox` takes an applet first. `bun` takes a subcommand where the others take a script, so it is read apart.
         INTERPRETERS = (Programs::SHELLS - %w[busybox] + %w[perl python ruby node php lua bun]).freeze
 
@@ -33,6 +37,9 @@ module Lain
         BUN_PRELOADS = %w[-r --preload].freeze
         # A directory move, or a preload whose value is attached, leaves the script unplaceable.
         BUN_REDIRECTS = /\A(?:--cwd(?:=|\z)|--preload=|-r.)/
+
+        # The shell's own builtins that run a file in the shell, so the file is read as an interpreter's script is.
+        SOURCING = %w[. source].freeze
 
         PYTHONS = %w[python].freeze
         # Python finds a `-m` module first in the cwd, as a file or a package run by its `__main__`.
@@ -103,11 +110,6 @@ module Lain
         # on purpose, since nothing here proves what the next word is.
         GIT_ATTACHED_OPTION = /\A--(?:namespace|attr-source)=/
 
-        # `-c` and `--config-env` only for a key no command or file hangs off. Every other key can name a program
-        # git then runs (fsmonitor, pager, an alias, sshCommand), so it reads as unknown.
-        GIT_INERT_KEY = /\A(?:(?:color|advice|log|format)\.[a-z0-9.-]+|user\.(?:name|email)|core\.quotepath|
-                          init\.defaultbranch|diff\.noprefix)\z/x
-
         SAMPLE = ".sample"
         private_constant :SAMPLE
 
@@ -116,10 +118,15 @@ module Lain
         # @param roots [Array<String>] the project root and any lease, the highest directory a project is
         #   looked for in
         # @param written [#written_under] what a test runner would load that the lineage wrote
-        def initialize(cwd:, stat:, roots: [], written: Fresh::Unmarked)
+        # @param inherited [Hash{String=>String}] what the stage's env was before the call set anything; a GIT_ name
+        #   the child merely inherits is the host's own, not the call's
+        def initialize(cwd:, stat:, roots: [], written: Fresh::Unmarked, inherited: {})
           @cwd = cwd
           @stat = stat
           @roots = roots
+          @git_environment = GitEnvironment.new(inherited:)
+          @own_git_dirs = OwnGitDirs.new(roots:, stat:)
+          @git_walk = GitWalk.new(roots:, stat:, git_dir: GitDir.new(stat:), own_git_dirs: @own_git_dirs)
           @venvs = Venvs.new(cwd:, stat:, directories: to_root(cwd))
           @python_builds = PythonBuilds.new(stat:)
           @written = written
@@ -135,9 +142,9 @@ module Lain
           program = Programs.canonical(File.basename(argv.first.to_s))
           args = argv.drop(1)
           return bun(args) if program == BUN
-          return script(program, args) if INTERPRETERS.include?(program)
+          return script(program, args) if INTERPRETERS.include?(program) || SOURCING.include?(program)
           return makefile(args) if program == "make"
-          return git(args) if program == "git"
+          return git(args, env) if program == "git"
           return launcher(program, argv, env) if [*UPWARD, *PROJECTLESS].include?(program)
           return existing(BUILD_FILES.fetch(program)) if BUILD_FILES.key?(program)
 
@@ -181,6 +188,10 @@ module Lain
           TestRunner::PROGRAMS.include?(program) &&
             TestRunner.new(cwd: @cwd, stat: @stat, roots: @roots, written: @written).crowded?(program, argv.drop(1))
         end
+
+        # @param env [Hash{String=>String}] what a git stage inherits
+        # @return [Array<String>] each program a GIT_ variable the call set tells git to run, as written
+        def git_programs(env) = @git_environment.programs(env)
 
         private
 
@@ -302,27 +313,29 @@ module Lain
                .map { |child| File.join(@cwd, child) }.uniq
         end
 
-        def git(args)
+        def git(args, env)
           return [] if GIT_PRINTS.include?(args.first)
 
-          git_files(args) || [Unreadable.new(File.join(@cwd, ".git"))]
+          git_files(args, env) || [Unreadable.new(File.join(@cwd, ".git"))]
         end
 
-        def git_files(args)
-          start = git_start(args, @cwd)
+        def git_files(args, env)
+          named = @git_environment.read(env)
+          start = git_start(args, @cwd, named) if named
           return unless start
 
           from, named = start
-          directories = named.key?("git-dir") ? named_directories(from, named) : git_directories(from)
+          directories = @git_walk.directories(from, named)
           return [] if directories == :none
           return unless directories
 
-          gitdir, common, top = directories
+          gitdir, common, top, pointer = directories
           top = File.absolute_path(named.fetch("work-tree"), from) if named.key?("work-tree")
-          return [Unreadable.new(File.join(gitdir, "commondir"))] if common == OUTSIDE
+          return [Unreadable.new(File.join(gitdir, "commondir")), *pointer] if common == OUTSIDE
 
           hooks = hooks_directory(common, gitdir, top)
-          hooks && [*git_configs(common, %w[config]), *git_configs(gitdir, %w[config.worktree]), *hook_files(hooks)]
+          hooks && [*git_configs(common, %w[config]), *git_configs(gitdir, %w[config.worktree]), *hook_files(hooks),
+                    *pointer, *@own_git_dirs.gitfiles(@stat.real(gitdir))]
         end
 
         def git_configs(directory, names) = existing_at(directory, names).map { GitConfig.new(_1) }
@@ -360,63 +373,11 @@ module Lain
           word = args.first
           return 1 if GIT_PLAIN_OPTIONS.include?(word) || word.match?(GIT_ATTACHED_OPTION) || inert_config?(word)
 
-          2 if %w[-c --config-env].include?(word) && inert_key?(args[1])
+          2 if %w[-c --config-env].include?(word) && GitEnvironment.inert?(args[1])
         end
 
-        def inert_config?(word) = word.start_with?("--config-env=") && inert_key?(word.delete_prefix("--config-env="))
-
-        def inert_key?(setting)
-          key, separator, = setting.to_s.partition("=")
-          !separator.empty? && key.downcase.match?(GIT_INERT_KEY)
-        end
-
-        def named_directories(from, named)
-          dot = File.absolute_path(named.fetch("git-dir"), from)
-          return layout(dot, from) if @stat.directory?(dot)
-
-          linked(dot, from) if exist?(dot)
-        end
-
-        # @return [Array(String, String, String), :none, nil] git dir, common dir and
-        #   work tree top; :none outside a repository; nil when the pointer cannot be read
-        def git_directories(from)
-          dot = File.join(from, ".git")
-          return layout(dot, from) if @stat.directory?(dot)
-          return linked(dot, from) if exist?(dot)
-
-          parent = File.dirname(from)
-          parent == from ? :none : git_directories(parent)
-        end
-
-        def linked(dot, top)
-          gitdir = Isolation::GitPointer.target(dot)
-          layout(gitdir, top) if gitdir && @stat.directory?(gitdir)
-        end
-
-        # Git reads its config from the common dir a `commondir` file names, opened by its real path, so a git dir that
-        # holds one is no longer where the config is. One that leads out of the checkout, and that no `worktrees`
-        # layout vouches for, is a config lain cannot look after, so git there is read as unknown.
-        def layout(gitdir, top)
-          common = File.join(gitdir, "commondir")
-          return [gitdir, gitdir, top] unless exist?(common)
-
-          real = real_common(gitdir, common)
-          [gitdir, inside_roots?(real) || laid_out?(gitdir, real) ? real : OUTSIDE, top]
-        rescue SystemCallError
-          nil
-        end
-
-        def real_common(gitdir, common)
-          @stat.real(File.absolute_path(File.read(common).sub(Isolation::GitPointer::LINE_END, ""), gitdir))
-        end
-
-        # With no root named there is no checkout to leave.
-        def inside_roots?(path) = @roots.empty? || @roots.any? { path == _1 || path.start_with?("#{_1}/") }
-
-        # A linked worktree's git dir is `<common>/worktrees/<name>`, and its common dir is outside its checkout.
-        def laid_out?(gitdir, common)
-          real = @stat.real(gitdir)
-          File.basename(File.dirname(real)) == "worktrees" && File.dirname(real, 2) == common
+        def inert_config?(word)
+          word.start_with?("--config-env=") && GitEnvironment.inert?(word.delete_prefix("--config-env="))
         end
 
         # core.hooksPath moves the hooks, and an include can hide it, so an
@@ -438,7 +399,7 @@ module Lain
         def config_text(directory)
           %w[config config.worktree].filter_map do |name|
             path = File.join(directory, name)
-            File.read(path) if exist?(path)
+            File.read(path) if @stat.regular?(path)
           end.join("\n")
         end
 

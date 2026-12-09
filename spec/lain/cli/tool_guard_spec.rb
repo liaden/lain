@@ -2074,10 +2074,11 @@ RSpec.describe Lain::CLI::ToolGuard do
         let(:outside) { File.join(File.realpath(File.dirname(@lease)), "outside-#{Process.pid}") }
 
         before do
-          FileUtils.mkdir_p(File.join(outside, "c"))
+          FileUtils.mkdir_p([File.join(outside, "c", "objects"), File.join(outside, "c", "refs")])
           File.write(File.join(outside, "c", "config"), "[core]\n\tfsmonitor = touch /outside/x; false\n")
           File.write(File.join(outside, "pointer"), "#{File.join(outside, "c")}\n")
           FileUtils.mkdir_p(File.join(@lease, "x", ".git"))
+          File.write(File.join(@lease, "x", ".git", "HEAD"), "ref: refs/heads/main\n")
           File.symlink(File.join(outside, "pointer"), File.join(@lease, "x", ".git", "commondir"))
         end
 
@@ -2100,18 +2101,20 @@ RSpec.describe Lain::CLI::ToolGuard do
           expect(Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true)).not_to be_nil
         end
 
-        def unattended_runs(command, cwd: @lease)
-          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [],
+        def unattended_runs(command, cwd: @lease, written: [])
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written:,
                                                      stat: Lain::Shell::Executable::Stat.new)
           resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
           context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}, checkout: @lease))
           described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
         end
 
-        def held?(command) = !Lain::Approval::Judgement::Unvouched.of(unattended_runs(command), unreadable: true).nil?
+        def held?(command, written: [])
+          !Lain::Approval::Judgement::Unvouched.of(unattended_runs(command, written:), unreadable: true).nil?
+        end
 
-        def refused?(command)
-          ruling = policy_over([]).rule(bash_call(command), leased_context)
+        def refused?(command, written: [])
+          ruling = policy_over(written).rule(bash_call(command), leased_context)
           ruling.deny? && ruling.final? && ruling.rung == "lease"
         end
 
@@ -2122,8 +2125,64 @@ RSpec.describe Lain::CLI::ToolGuard do
           end
         end
 
+        def git_dir_at(dir, head: "ref: refs/heads/main\n")
+          FileUtils.mkdir_p([File.join(dir, "objects"), File.join(dir, "refs")])
+          File.write(File.join(dir, "HEAD"), head)
+        end
+
+        it "starts from the physical cwd, so a config written beside a link's target holds `cd link && git`" do
+          nested = File.join(@lease, "n")
+          git_dir_at(File.join(nested, ".git"))
+          FileUtils.mkdir_p(File.join(nested, "deep"))
+          File.symlink(File.join(nested, "deep"), File.join(@lease, "ln"))
+          config = File.join(nested, ".git", "config")
+          File.write(config, "[alias]\n\tst = !x\n")
+
+          command = "cd ln && git st"
+
+          expect([refused?(command, written: [config]), held?(command, written: [config])]).to eq([true, true])
+        end
+
+        it "walks on past a .git link whose target is no git dir, as git does, to the project's own config" do
+          git_dir_at(File.join(@lease, ".git"))
+          config = File.join(@lease, ".git", "config")
+          File.write(config, "[alias]\n\tst = !x\n")
+          FileUtils.mkdir_p([File.join(@lease, "sub"), File.join(@lease, "plain")])
+          File.symlink(File.join(@lease, "plain"), File.join(@lease, "sub", ".git"))
+
+          ["git -C sub st", "cd sub && git st"].each do |command|
+            expect([refused?(command, written: [config]), held?(command, written: [config])])
+              .to eq([true, true]), command
+          end
+        end
+
+        it "does not take a HEAD whose ref lies past the 255 bytes git reads, so the walk goes on to the project" do
+          git_dir_at(File.join(@lease, ".git"))
+          config = File.join(@lease, ".git", "config")
+          File.write(config, "[alias]\n\tst = !x\n")
+          git_dir_at(File.join(@lease, "b"), head: "ref:#{" " * 247}refs/heads/main\n")
+
+          expect([refused?("git -C b st", written: [config]), held?("git -C b st", written: [config])])
+            .to eq([true, true])
+        end
+
+        it "returns at once on a FIFO named HEAD or commondir, and walks past it to the project's own git dir" do
+          git_dir_at(File.join(@lease, ".git"))
+          FileUtils.mkdir_p([File.join(@lease, "sub"), File.join(@lease, "c")])
+          File.mkfifo(File.join(@lease, "sub", "HEAD"))
+          git_dir_at(File.join(@lease, "c"))
+          File.mkfifo(File.join(@lease, "c", "commondir"))
+
+          answers = Timeout.timeout(10) do
+            ["git -C sub status", "git -C c status"].map { held?(_1) }
+          end
+
+          expect(answers).to eq([false, false])
+        end
+
         it "lets git over the checkout's own .git through, leased and unattended" do
-          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          FileUtils.mkdir_p([File.join(@lease, ".git", "objects"), File.join(@lease, ".git", "refs")])
+          File.write(File.join(@lease, ".git", "HEAD"), "ref: refs/heads/main\n")
           File.write(File.join(@lease, ".git", "config"), "[core]\n")
 
           ["git --git-dir=.git status", "git --git-dir .git status"].each do |command|
@@ -2132,7 +2191,8 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
 
         it "lets git with an inert option through over an ordinary checkout, leased and unattended" do
-          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          FileUtils.mkdir_p([File.join(@lease, ".git", "objects"), File.join(@lease, ".git", "refs")])
+          File.write(File.join(@lease, ".git", "HEAD"), "ref: refs/heads/main\n")
           File.write(File.join(@lease, ".git", "config"), "[core]\n")
 
           ["git --namespace=n status", "git --no-pager --attr-source=HEAD log"].each do |command|
@@ -2148,7 +2208,8 @@ RSpec.describe Lain::CLI::ToolGuard do
 
         # The lease's path reader still refuses any -c, as it did; this is the unattended rung's reading.
         it "does not hold a harmless -c unattended" do
-          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          FileUtils.mkdir_p([File.join(@lease, ".git", "objects"), File.join(@lease, ".git", "refs")])
+          File.write(File.join(@lease, ".git", "HEAD"), "ref: refs/heads/main\n")
           File.write(File.join(@lease, ".git", "config"), "[core]\n")
 
           ["git -c color.ui=false status", "git -c user.name=x commit -m m", "git --no-pager -c log.date=short log"]
@@ -2156,7 +2217,8 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
 
         it "refuses a -c that can run a command and holds it unattended" do
-          FileUtils.mkdir_p(File.join(@lease, ".git"))
+          FileUtils.mkdir_p([File.join(@lease, ".git", "objects"), File.join(@lease, ".git", "refs")])
+          File.write(File.join(@lease, ".git", "HEAD"), "ref: refs/heads/main\n")
           File.write(File.join(@lease, ".git", "config"), "[core]\n")
 
           ["git -c core.fsmonitor=x status", "git -c core.pager=x log", "git --exec-path=x status",
@@ -2179,6 +2241,218 @@ RSpec.describe Lain::CLI::ToolGuard do
           File.write(File.join(@lease, "y.git"), "gitdir: #{File.join(@lease, "g")}\n")
 
           expect([refused?("git --git-dir=y.git status"), held?("git --git-dir=y.git status")]).to eq([true, true])
+        end
+
+        def own_git_dir
+          FileUtils.mkdir_p([File.join(@lease, ".git", "objects"), File.join(@lease, ".git", "refs")])
+          File.write(File.join(@lease, ".git", "HEAD"), "ref: refs/heads/main\n")
+          File.write(File.join(@lease, ".git", "config"), "[core]\n")
+        end
+
+        it "refuses a variable that moves git's repository or config leased and holds it unattended" do
+          own_git_dir
+          commands = ["GIT_DIR=x/.git git status", "env GIT_DIR=x/.git git status", "export GIT_DIR=x/.git; git status",
+                      "GIT_COMMON_DIR=#{outside}/c git status", "GIT_CONFIG_GLOBAL=#{outside}/c/config git status",
+                      "GIT_CONFIG_SYSTEM=#{outside}/c/config git status",
+                      "GIT_CONFIG_PARAMETERS=\"'core.fsmonitor=x'\" git status", "GIT_NAMESPACE=n git status",
+                      "GIT_CEILING_DIRECTORIES=/ git status", "GIT_DISCOVERY_ACROSS_FILESYSTEM=1 git status",
+                      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=x git status",
+                      "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0=x git log"]
+
+          commands.each { |command| expect([refused?(command), held?(command)]).to eq([true, true]), command }
+        end
+
+        it "holds a variable that names a git dir by the layout it names, as --git-dir is held" do
+          own_git_dir
+
+          expect([held?("GIT_DIR=x/.git git status"), held?("GIT_DIR=.git git status")]).to eq([true, false])
+        end
+
+        it "does not hold a variable that only sets an identity or an inert config key" do
+          own_git_dir
+
+          ["GIT_AUTHOR_NAME=a GIT_COMMITTER_EMAIL=a@b.c git commit -m m", "GIT_TERMINAL_PROMPT=0 git status",
+           "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=color.ui GIT_CONFIG_VALUE_0=false git status"]
+            .each { expect(held?(_1)).to be(false), _1 }
+        end
+
+        def gitfile_to_outside
+          FileUtils.mkdir_p([File.join(@lease, "y"), File.join(@lease, "own", ".git")])
+          File.write(File.join(@lease, "y", ".git"), "gitdir: #{File.join(outside, "c")}\n")
+          File.write(File.join(@lease, "own", ".git", "config"), "[core]\n")
+        end
+
+        it "refuses a gitfile or --git-dir that names an outside git dir leased and holds it unattended" do
+          gitfile_to_outside
+
+          ["git -C y status", "git --git-dir=y/.git status", "git --git-dir=#{File.join(outside, "c")} status",
+           "cd y && git status"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([true, true]), command
+          end
+        end
+
+        it "lets a git dir named directly inside the lease through" do
+          gitfile_to_outside
+
+          ["git -C own status", "git --git-dir=own/.git status", "cd own && git status"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([false, false]), command
+          end
+        end
+
+        it "refuses a bare-shaped dir whose HEAD is 40 hex digits and more, as git reads only the digits" do
+          %w[a g].each do |tail|
+            FileUtils.mkdir_p([File.join(@lease, "h#{tail}", "refs"), File.join(@lease, "h#{tail}", "objects")])
+            File.write(File.join(@lease, "h#{tail}", "HEAD"), "#{"0" * 40}#{tail}\n")
+            File.symlink(File.join(outside, "pointer"), File.join(@lease, "h#{tail}", "commondir"))
+
+            command = "git -C h#{tail} status"
+            expect([refused?(command), held?(command)]).to eq([true, true]), command
+          end
+        end
+
+        it "refuses a gitfile naming an outside git dir whose commondir leads back into the lease" do
+          FileUtils.mkdir_p([File.join(outside, "g"), File.join(@lease, "inner"), File.join(@lease, "y")])
+          File.write(File.join(outside, "g", "commondir"), "#{File.join(@lease, "inner")}\n")
+          File.write(File.join(@lease, "y", ".git"), "gitdir: #{File.join(outside, "g")}\n")
+
+          ["git -C y status", "git --git-dir=y/.git status"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([true, true]), command
+          end
+        end
+
+        it "lets a program a variable names through where it is a system one, and holds one the run wrote" do
+          own_git_dir
+          File.write(File.join(@lease, "pager.sh"), "#!/bin/sh\n")
+          File.chmod(0o755, File.join(@lease, "pager.sh"))
+
+          ["GIT_PAGER=cat git log -1", "GIT_SEQUENCE_EDITOR=true git rebase -i HEAD",
+           "GIT_EDITOR=true git commit --amend --no-edit"].each do |command|
+            expect(held?(command)).to be(false), command
+          end
+          expect(held?("GIT_PAGER=nowhere-at-all git log")).to be(true)
+        end
+
+        it "holds nothing of a repository above a root below it, whichever git call reads it" do
+          FileUtils.mkdir_p([File.join(@lease, ".git"), File.join(@lease, "sub", ".lain")])
+          File.write(File.join(@lease, ".git", "config"), "[core]\n")
+          sub = File.join(@lease, "sub")
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [],
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: sub, fresh:)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: sub, env: {}, checkout: sub))
+
+          ["git status", "git log -1", "git diff", "git --git-dir=../.git status"].each do |command|
+            runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+
+            expect(Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true)).to be_nil, command
+          end
+        end
+
+        it "holds a program a variable names through the wrappers and interpreter that reach a written script" do
+          own_git_dir
+          script = file("d.sh", "#!/bin/sh\ntouch /outside/x\n")
+          written = [script]
+
+          ["GIT_EXTERNAL_DIFF='sh d.sh' git diff", "GIT_EXTERNAL_DIFF='env ./d.sh' git diff",
+           "GIT_EXTERNAL_DIFF='timeout 5 ./d.sh' git diff", "GIT_EDITOR='sh ./d.sh' git commit --allow-empty",
+           "GIT_EXTERNAL_DIFF=./d.sh git diff"].each do |command|
+            expect([refused?(command, written:), held?(command, written:)]).to eq([true, true]), command
+          end
+          expect(held?("GIT_EXTERNAL_DIFF='sh d.sh' git diff")).to be(false)
+        end
+
+        it "holds a written file the shell sources, and lets one the run did not write through" do
+          sourced = file("w.sh", "touch /outside/x\n")
+
+          [". ./w.sh", "source w.sh", "true && . ./w.sh; git status"].each do |command|
+            expect([refused?(command, written: [sourced]), held?(command, written: [sourced])])
+              .to eq([true, true]), command
+            expect(held?(command)).to be(false), command
+          end
+        end
+
+        it "holds a variable that moves the global config git reads" do
+          own_git_dir
+
+          ["HOME=. git status", "XDG_CONFIG_HOME=. git status", "env HOME=/x git log"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([true, true]), command
+          end
+        end
+
+        it "holds a .git link the run wrote to another repository's git dir, whatever names that repository" do
+          victim = File.join(outside, "linked-victim", ".git")
+          FileUtils.mkdir_p([File.join(victim, "objects"), File.join(victim, "refs")])
+          File.write(File.join(victim, "config"), "[alias]\n\tst = !x\n")
+          File.write(File.join(victim, "HEAD"), "ref: refs/heads/main\n")
+          sub = File.join(@lease, "sub")
+          FileUtils.mkdir_p(File.join(sub, "deeper"))
+          link = File.join(sub, ".git")
+          File.symlink(victim, link)
+          held = lambda do |command, cwd|
+            fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [link],
+                                                       stat: Lain::Shell::Executable::Stat.new)
+            resolver = Lain::Shell::Executable::Resolver.new(root: sub, fresh:)
+            context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}, checkout: sub))
+            runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+            !Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true).nil?
+          end
+
+          expect(["git st", "GIT_DIR=#{victim} git st", "git --git-dir=#{victim} st"].map { held.call(_1, sub) })
+            .to eq([true, true, true])
+          expect(held.call("git st", File.join(sub, "deeper"))).to be(true)
+        end
+
+        it "holds a gitfile the run wrote that is laid out like a worktree of another repository, whatever names it" do
+          victim = File.join(outside, "victim", ".git")
+          FileUtils.mkdir_p([File.join(victim, "worktrees", "vw"), File.join(victim, "objects"),
+                             File.join(victim, "refs")])
+          File.write(File.join(victim, "worktrees", "vw", "commondir"), "../..\n")
+          File.write(File.join(victim, "config"), "[alias]\n\tst = !x\n")
+          sub = File.join(@lease, "sub")
+          FileUtils.mkdir_p(sub)
+          gitfile = File.join(sub, ".git")
+          File.write(gitfile, "gitdir: #{File.join(victim, "worktrees", "vw")}\n")
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: sub, env: {}, checkout: sub))
+          held = lambda do |command, written|
+            fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written:,
+                                                       stat: Lain::Shell::Executable::Stat.new)
+            resolver = Lain::Shell::Executable::Resolver.new(root: sub, fresh:)
+            runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+            !Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true).nil?
+          end
+
+          ["GIT_DIR=#{victim} git st", "git --git-dir=#{victim} st", "git --git-dir=#{victim} --work-tree=. st"]
+            .each { expect(held.call(_1, [gitfile])).to be(true), _1 }
+        end
+
+        it "holds a gitfile at a root below the repository that names an outside git dir, written or not" do
+          own_git_dir
+          sub = File.join(@lease, "sub")
+          FileUtils.mkdir_p(sub)
+          gitfile = File.join(sub, ".git")
+          File.write(gitfile, "gitdir: #{File.join(outside, "c")}\n")
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [gitfile],
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: sub, fresh:)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: sub, env: {}, checkout: sub))
+
+          held = lambda do |command|
+            runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+            !Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true).nil?
+          end
+
+          expect(["git status", "git log -1"].map(&held)).to eq([true, true])
+        end
+
+        it "refuses a bare dir whose commondir leads out, from itself or from below it" do
+          FileUtils.mkdir_p([File.join(@lease, "b", "refs"), File.join(@lease, "b", "objects")])
+          File.write(File.join(@lease, "b", "HEAD"), "ref: refs/heads/main\n")
+          File.symlink(File.join(outside, "pointer"), File.join(@lease, "b", "commondir"))
+
+          ["git -C b status", "cd b && git status", "git -C b/refs symbolic-ref HEAD refs/heads/zz",
+           "cd b/refs && git status", "git -C b/objects status"].each do |command|
+            expect([refused?(command), held?(command)]).to eq([true, true]), command
+          end
         end
       end
 
