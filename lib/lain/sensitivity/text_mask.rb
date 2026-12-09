@@ -14,8 +14,11 @@ module Lain
     class TextMask
       # @param text [String] the whole output
       # @param secrets [#to_a] values masked wherever they appear
+      # @param known_paths [KnownPaths] directories lain owns and the project root, shown rather than masked
       # @return [String] the text with every detected or given secret masked
-      def self.text(text, secrets:) = new(secrets: secrets.to_a).call(text).text
+      def self.text(text, secrets:, known_paths: KnownPaths::NONE)
+        new(secrets: secrets.to_a, known_paths:).call(text).text
+      end
 
       # Masks a record handed whole to a reader nobody releases anything to.
       # A region one text reveals in context is masked in every text, even
@@ -60,9 +63,12 @@ module Lain
 
       # @param secrets [Array<String>] values masked wherever they appear
       # @param released [Set<String>] digests of detected regions to show
-      def initialize(secrets:, released: Set.new)
+      # @param known_paths [KnownPaths] directories lain owns and the project root, so a path through
+      #   them is shown rather than read as a key
+      def initialize(secrets:, released: Set.new, known_paths: KnownPaths::NONE)
         @secrets = secrets.map(&:-@).freeze
         @released = released.to_set.freeze
+        @known_paths = known_paths
         freeze
       end
 
@@ -84,7 +90,7 @@ module Lain
       # @param text [String]
       # @param ordinals [Enumerator] the placeholder numbering, shared across a stream's pieces
       # @return [Masked]
-      def mask(text, ordinals) = masked(text, Regions.detect(text), ordinals)
+      def mask(text, ordinals) = masked(text, Regions.detect(text, known: @known_paths), ordinals)
 
       # @api private
       # @param text [String]

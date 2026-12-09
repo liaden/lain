@@ -275,6 +275,8 @@ class WiringAgentSpecBoard
 
   def secrets = Lain::Sensitivity::Secrets::Source::DEFAULT
 
+  def line_mask = Lain::Sensitivity::LineMask.new
+
   def judge_prefetch = Lain::Approval::JudgePrefetch::NONE
 
   def bind_snapshots(slot)

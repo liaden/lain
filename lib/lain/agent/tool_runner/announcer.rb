@@ -47,17 +47,20 @@ module Lain
           def abandon = nil
         end
 
-        def self.for(display:, secrets:, clock:)
-          display.is_a?(Channel::Null) ? Silent.new : new(display:, secrets:, clock:)
+        def self.for(display:, mask:, clock:)
+          display.is_a?(Channel::Null) ? Silent.new : new(display:, mask:, clock:)
         end
 
         # @return [#call] the monotonic clock a call's duration is read from
         attr_reader :clock
 
-        def initialize(display:, secrets:, clock:)
+        # @param display [#<<] where the lines go
+        # @param mask [Sensitivity::LineMask] what a line is masked with
+        # @param clock [#call] the monotonic clock a call's duration is read from
+        def initialize(display:, mask:, clock:)
           @clock = clock
           @display = display
-          @secrets = secrets
+          @mask = mask
         end
 
         def begin(tool_use, context, call_context) = Call.new(self, tool_use, context, call_context)
@@ -96,7 +99,7 @@ module Lain
           key ? input[key] : input.values.find { |value| value.is_a?(String) }
         end
 
-        def masked(text, context) = Sensitivity::TextMask.text(text, secrets: @secrets.for(context))
+        def masked(text, context) = @mask.text(text, context)
 
         # Cut after masking, so a secret is never left half-cut and unrecognisable, and
         # past the end of any placeholder the cut lands in.

@@ -3105,6 +3105,38 @@ RSpec.describe Lain::Tools::Subagent do
         expect(display.drain.grep(Lain::Telemetry::ToolCalled).map(&:who).uniq).to eq(["m0-review"])
       end
 
+      context "when the seam knows the project root" do
+        let(:root) { "/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes" }
+        let(:known) { Lain::Sensitivity::KnownPaths.new([], root:) }
+
+        def shown_summary(path, **seam)
+          provider = mock(tool_response(["r1", "read_file", { "path" => path }]), text_response("read"))
+          tool = build_subagent(provider:, name: "researcher", policy: spawn_policy(only: %i[read_file]),
+                                toolset: Lain::Toolset.new([Lain::Tools::ReadFile.new]),
+                                display_channel: display, telemetry:, **seam)
+          Dir.chdir(tmpdir) { tool.call({ "prompt" => "read it" }, invocation) }
+          display.drain.grep(Lain::Telemetry::ToolCalled).first.summary
+        end
+
+        it "masks part of the path when it is not known" do
+          expect(shown_summary("#{root}/SPEC.md")).to eq("<redacted:1>.md")
+        end
+
+        it "shows the file a child read" do
+          expect(shown_summary("#{root}/SPEC.md", known_paths: known)).to eq("#{root}/SPEC.md")
+        end
+
+        it "shows it when the seam is handed a thunk, since the board is built after the seam" do
+          expect(shown_summary("#{root}/SPEC.md", known_paths: -> { known })).to eq("#{root}/SPEC.md")
+        end
+
+        it "still masks a token inside the path" do
+          token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
+
+          expect(shown_summary("#{root}/#{token}", known_paths: known)).not_to include(token)
+        end
+      end
+
       it "shows a child's step change on the display, labelled with the child's name" do
         todo = { "todos" => [{ "content" => "write the scaffold tests", "status" => "in_progress" }] }
         provider = mock(tool_response(["t1", "todo_write", todo]), text_response("done"))

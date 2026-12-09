@@ -22,6 +22,25 @@ RSpec.describe Lain::Sensitivity::TextMask do
     end
   end
 
+  describe "the project root" do
+    let(:paths) { Lain::Paths.new(env: { "HOME" => "/home/alice", "XDG_STATE_HOME" => "/home/alice/.local/state" }) }
+    let(:root) { "/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes" }
+    let(:known) { Lain::Sensitivity::KnownPaths.of(paths, root:) }
+    let(:token) { "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5" }
+
+    it "masks a path through it where it is not known" do
+      expect(described_class.text("#{root}/SPEC.md", secrets: [])).to include("<redacted:1>")
+    end
+
+    it "shows a path through it when it is known" do
+      expect(described_class.text("#{root}/SPEC.md", secrets: [], known_paths: known)).to eq("#{root}/SPEC.md")
+    end
+
+    it "still masks a token inside the path" do
+      expect(described_class.text("#{root}/#{token}", secrets: [], known_paths: known)).not_to include(token)
+    end
+  end
+
   describe "#call" do
     it "returns the masked text and the fresh count, numbering from 1" do
       text = "A_TOKEN=#{secret}\nB_TOKEN=#{other}\n"

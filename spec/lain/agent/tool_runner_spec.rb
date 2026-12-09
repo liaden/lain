@@ -614,10 +614,21 @@ RSpec.describe Lain::Agent::ToolRunner do
       expect(display.first.summary).not_to include(secret)
     end
 
+    it "shows a file under the project root it is told of" do
+      root = "/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes"
+      known = Lain::Sensitivity::KnownPaths.new([], root:)
+
+      run_with(ok_handler, ["tu_1", "read_file", { "path" => "#{root}/SPEC.md" }],
+               line_mask: Lain::Sensitivity::LineMask.new(known_paths: known))
+
+      expect(display.first.summary).to eq("#{root}/SPEC.md")
+    end
+
     it "masks a secret literal the session knows, even one no detector would flag" do
       known = double("secrets", for: ["hunter2-plain"]) # rubocop:disable RSpec/VerifiedDoubles
 
-      run_with(ok_handler, ["tu_1", "bash", { "command" => "login --pass hunter2-plain" }], secrets: known)
+      run_with(ok_handler, ["tu_1", "bash", { "command" => "login --pass hunter2-plain" }],
+               line_mask: Lain::Sensitivity::LineMask.new(secrets: known))
 
       expect(display.first.summary).not_to include("hunter2-plain")
     end
@@ -643,8 +654,9 @@ RSpec.describe Lain::Agent::ToolRunner do
       secrets = double("secrets") # rubocop:disable RSpec/VerifiedDoubles
       expect(secrets).not_to receive(:for)
 
-      described_class.new(handler: ok_handler, secrets:).run(tool_response(["tu_1", "bash", { "command" => "ls" }]),
-                                                             context: nil)
+      runner = described_class.new(handler: ok_handler, line_mask: Lain::Sensitivity::LineMask.new(secrets:))
+
+      runner.run(tool_response(["tu_1", "bash", { "command" => "ls" }]), context: nil)
     end
 
     it "commits the result when the display raises at either edge" do
@@ -658,7 +670,7 @@ RSpec.describe Lain::Agent::ToolRunner do
 
     it "commits the result when the context cannot name its worker environment" do
       context = Class.new { def worker_env = raise("no env") }.new
-      runner = described_class.new(handler: ok_handler, display:, secrets: Lain::Sensitivity::Secrets::Source::DEFAULT)
+      runner = described_class.new(handler: ok_handler, display:, line_mask: Lain::Sensitivity::LineMask.new)
 
       block = runner.run(tool_response(["tu_1", "bash", { "command" => "ls" }]), context:).first
 

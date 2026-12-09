@@ -619,11 +619,23 @@ RSpec.describe Lain::Agent do
       display = []
       secrets = double("secrets", for: ["hunter2-plain"]) # rubocop:disable RSpec/VerifiedDoubles
       agent([tool_response(["tu_1", "echo", { "text" => "login hunter2-plain" }]), text_response],
-            display:, secrets:).ask("go")
+            display:, line_mask: Lain::Sensitivity::LineMask.new(secrets:)).ask("go")
 
       called = display.grep(Lain::Telemetry::ToolCalled)
       expect(called.map(&:phase)).to eq(%w[start end])
       expect(called.map(&:summary).join).not_to include("hunter2-plain")
+    end
+  end
+
+  describe "the tool-call line under a known project root" do
+    it "shows a file under the root the agent is told of" do
+      root = "/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes"
+      display = []
+      known_paths = Lain::Sensitivity::KnownPaths.new([], root:)
+      agent([tool_response(["tu_1", "echo", { "text" => "#{root}/SPEC.md" }]), text_response],
+            display:, line_mask: Lain::Sensitivity::LineMask.new(known_paths:)).ask("go")
+
+      expect(display.grep(Lain::Telemetry::ToolCalled).map(&:summary)).to eq(["#{root}/SPEC.md"] * 2)
     end
   end
 

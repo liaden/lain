@@ -607,7 +607,7 @@ module Lain
       # The observers are asked, not read as the ivar: it is nil until the chat has registered them.
       def sourced = { call_sources: observers.call_sources }
 
-      def shown(board, channel) = { display: channel, secrets: board.secrets, workspace: epic_mount.workspace }
+      def shown(board, channel) = { display: channel, line_mask: board.line_mask, workspace: epic_mount.workspace }
 
       # Built while the agent is, so the agent is read at each line.
       def notes

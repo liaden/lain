@@ -237,7 +237,7 @@ module Lain
       # `toolset:` is what a call's name resolves against -- ONCE per call, in
       # {#dispatch} -- and what {#answered_questions} harvests from. `handler`
       # interprets the tool that resolution found; it holds no toolset itself.
-      # `secrets:` supplies the literals a call's summary line is masked with.
+      # `line_mask:` is what a call's summary line is masked with.
       # `round_budget:` is asked for one budget per round, with what `room:`
       # answers for the usage of the turn that made the calls; `journal:` is
       # where a round it shortened is recorded, naming the turn `head:` answers
@@ -245,7 +245,7 @@ module Lain
       def initialize(handler:, middleware: Middleware::Stack.new, toolset: Toolset.new,
                      observer: Observer::Null.new, round_budget: Tool::RoundBudget::NONE, room: ROOMLESS,
                      head: HEADLESS, journal: Channel::Null.instance, display: Channel::Null.instance,
-                     secrets: Sensitivity::Secrets::Source::DEFAULT, clock: RunClock::MONOTONIC,
+                     line_mask: Sensitivity::LineMask.new, clock: RunClock::MONOTONIC,
                      before_effect: BeforeEffect::NONE, judge_prefetch: Approval::JudgePrefetch::NONE,
                      origin: CallContext::Origin::MAIN, call_sources: CallContext::Sources::NULL,
                      intent: Approval::Judge::Unrequested, checkout: READ_WRITE)
@@ -263,7 +263,7 @@ module Lain
         @room = room
         @head = head
         @journal = journal
-        @announcer = Announcer.for(display:, secrets:, clock:)
+        @announcer = Announcer.for(display:, mask: line_mask, clock:)
       end
 
       # Barrier semantics: the turn splits into maximal CONTIGUOUS runs of

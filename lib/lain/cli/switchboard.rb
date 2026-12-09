@@ -187,7 +187,10 @@ module Lain
       #   environment its result masker is built from
       def live_display = Sensitivity::Display.new(secrets: guard_inputs.secrets)
 
-      delegate :ledger, :sensitivity, :test_layout, :secrets, to: :guard_inputs
+      delegate :ledger, :sensitivity, :test_layout, :secrets, :known_paths, to: :guard_inputs
+
+      # @return [Sensitivity::LineMask] what the chat's tool-call lines are masked with, built once
+      def line_mask = @line_mask ||= Sensitivity::LineMask.new(secrets:, known_paths:)
 
       # @param journal [#record] where flips and approval decisions land
       # @param model [String] the model in force until the first /model

@@ -284,6 +284,17 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       expect(Lain.live(built.role_spawn.seam.command)).to eq("create-epic-issues")
     end
 
+    it "spawns the chat's children over a seam that shows the paths the chat's board shows" do
+      chat = Lain::Agent.new(provider: Lain::Provider::Mock.new, toolset: Lain::Toolset.new([]),
+                             context: Lain::Context.new(model: "m", max_tokens: 64))
+      known = Lain::Sensitivity::KnownPaths.new([], root: "/p/proj")
+      board = Struct.new(:known_paths).new(known)
+      built = build_with({}, agent: -> { chat }, switchboard: -> { board })
+      built.build(recorder, ask_human:)
+
+      expect(Lain.live(built.role_spawn.seam.known_paths)).to be(known)
+    end
+
     it "layers the capability floor, the child seam, and the three main-agent-only tools" do
       names = toolset_build.build(recorder, ask_human:).names
 

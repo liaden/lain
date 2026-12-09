@@ -68,6 +68,14 @@ RSpec.describe Lain::CLI::Switchboard do
       expect(told.sole).to be(board.guard_inputs.known_paths)
       expect(told.sole.root_segments).to eq(%w[p])
     end
+
+    it "are the ones the chat's tool-call lines are masked with, beside the secrets, in one object built once" do
+      board = switchboard
+
+      expect(board.line_mask).to eq(Lain::Sensitivity::LineMask.new(secrets: board.guard_inputs.secrets,
+                                                                    known_paths: board.guard_inputs.known_paths))
+      expect(board.line_mask).to be(board.line_mask)
+    end
   end
 
   describe "what its queue says a plain approval of a secret-bearing call does" do

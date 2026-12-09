@@ -703,7 +703,7 @@ module Lain
           return { holder: Lain::Tools::Subagent::Holder::ROOT } unless agent
 
           { holder: Lain::Tools::Subagent::Holder.of(agent), spend: -> { agent.call.spend },
-            command: -> { agent.call.command } }
+            command: -> { agent.call.command }, known_paths: -> { @switchboard.call.known_paths } }
         end
 
         # The chat's one subagent tool: the researcher, and a reviewer that reads the

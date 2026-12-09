@@ -126,7 +126,8 @@ RSpec.describe Lain::Approval::Judge::History do
   it "leaves a Null display unwrapped, so the announcer still picks its silent form" do
     display = Lain::Channel::Null.instance
     watched = history.watching(display)
-    announcer = Lain::Agent::ToolRunner::Announcer.for(display: watched, secrets: nil, clock: -> { 0 })
+    mask = Lain::Sensitivity::LineMask.new
+    announcer = Lain::Agent::ToolRunner::Announcer.for(display: watched, mask:, clock: -> { 0 })
 
     expect([watched, announcer.class]).to eq([display, Lain::Agent::ToolRunner::Announcer::Silent])
   end

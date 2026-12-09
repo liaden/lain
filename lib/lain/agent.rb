@@ -210,7 +210,7 @@ module Lain
     #   change the writer under a delivery built once.
     # @param display [#<<] where the human is told which files a tool round wrote
     # @param display_as [String] the role that report names
-    # @param secrets [Sensitivity::Secrets::Source] the literals a tool-call line is masked with
+    # @param line_mask [Sensitivity::LineMask] what a tool-call line is masked with
     # @param turn_landed [#call] told once each model turn is committed and recorded, outside the
     #   region a stop is held off from, so a stop never waits on it; only the chat's own agent
     #   is given one, because a child shares the chat's response log
@@ -226,8 +226,8 @@ module Lain
                    session: Session.new, mailbox: Context::Mailbox::Null,
                    budget: Budget.ceilings, progress: Progress::DEFAULT, request_override: RequestOverride::None,
                    snapshot_slot: SnapshotSlot.new, grace: 0, context_window: ContextWindow.default,
-                   display: Channel::Null.instance, display_as: "lain",
-                   secrets: Sensitivity::Secrets::Source::DEFAULT, turn_landed: -> {}, **instrumented)
+                   display: Channel::Null.instance, display_as: "lain", line_mask: Sensitivity::LineMask.new,
+                   turn_landed: -> {}, **instrumented)
       super() # state_machines sets the initial state through the super chain.
       @toolset = toolset
       @context = context
@@ -236,7 +236,7 @@ module Lain
       @mailbox = mailbox
       @context_window = context_window
       @display = display
-      @secrets = secrets
+      @line_mask = line_mask
       @turn_landed = turn_landed
       wire_callers(request_override:, instrumentation:, instrumented:, judge_prefetch:, origin:, call_sources:,
                    model_caller:, tool_runner:, accounting:, spend:, provider:, handler:, round_budget:, before_effect:)
@@ -621,7 +621,7 @@ module Lain
                      judge_prefetch: given.fetch(:judge_prefetch) { Approval::JudgePrefetch::NONE },
                      origin: given.fetch(:origin) { CallContext::Origin::MAIN },
                      room: method(:round_room), head: -> { @timeline.head_digest }, journal: @instrumentation.journal,
-                     display: @display, secrets: @secrets, **given.slice(:call_sources))
+                     display: @display, line_mask: @line_mask, **given.slice(:call_sources))
     end
 
     # The input reading is Accounting's, which survives a provider that

@@ -5,7 +5,9 @@ RSpec.describe Lain::Agent::ToolRunner::Announcer do
   let(:ticks) { [10.0, 10.4, 11.0, 11.4] }
   let(:clock) { -> { ticks.shift } }
   let(:secrets) { Lain::Sensitivity::Secrets::Source::DEFAULT }
-  let(:announcer) { described_class.new(display:, secrets:, clock:) }
+  let(:known) { Lain::Sensitivity::KnownPaths::NONE }
+  let(:mask) { Lain::Sensitivity::LineMask.new(secrets:, known_paths: known) }
+  let(:announcer) { described_class.new(display:, mask:, clock:) }
 
   let(:call_context) { Lain::CallContext::NONE }
 
@@ -87,20 +89,80 @@ RSpec.describe Lain::Agent::ToolRunner::Announcer do
     broken = Class.new { def <<(_event) = raise("display down") }.new
 
     expect do
-      described_class.new(display: broken, secrets:, clock:).begin(tool_use({}), nil, call_context)
+      described_class.new(display: broken, mask:, clock:).begin(tool_use({}), nil, call_context)
     end.not_to raise_error
   end
 
   describe ".for" do
     it "builds a Silent announcer over a null display, which shows nothing" do
-      silent = described_class.for(display: Lain::Channel::Null.new, secrets:, clock:)
+      silent = described_class.for(display: Lain::Channel::Null.new, mask:, clock:)
 
       expect(silent).to be_a(described_class::Silent)
       expect(silent.begin(tool_use({}), nil, call_context).finish({})).to be_nil
     end
 
     it "builds a real announcer over any other display" do
-      expect(described_class.for(display:, secrets:, clock:)).to be_a(described_class)
+      expect(described_class.for(display:, mask:, clock:)).to be_a(described_class)
+    end
+  end
+
+  context "when a path runs through the project root" do
+    let(:paths) do
+      Lain::Paths.new(env: { "HOME" => "/home/alice", "XDG_STATE_HOME" => "/home/alice/.local/state",
+                             "XDG_RUNTIME_DIR" => "/run/user/1000" })
+    end
+    let(:root) { "/home/alice/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes" }
+    let(:token) { "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5" }
+
+    it "masks part of the path where no root is known" do
+      run_call({ "path" => "#{root}/SPEC.md" })
+
+      expect(display.first.summary).to eq("<redacted:1>.md")
+    end
+
+    context "when the root is known" do
+      let(:known) { Lain::Sensitivity::KnownPaths.of(paths, root:) }
+
+      it "shows the file read" do
+        run_call({ "path" => "#{root}/SPEC.md" })
+
+        expect(display.first.summary).to eq("#{root}/SPEC.md")
+      end
+
+      it "shows the path under an aliased home" do
+        aliased = "/home/<lain:user>/tmp/lain/sfb-Q3/runs/sandbox-1/nyotes/SPEC.md"
+
+        run_call({ "path" => aliased })
+
+        expect(display.first.summary).to eq(aliased)
+      end
+
+      it "shows the path in a refusal's first line" do
+        run_call({ "path" => "#{root}/SPEC.md" },
+                 block: { "is_error" => true, "content" => "#{root}/SPEC.md: No such file\nmore" })
+
+        expect(display.last.outcome).to eq("failed #{root}/SPEC.md: No such file")
+      end
+
+      it "still masks a token inside the path" do
+        run_call({ "path" => "#{root}/#{token}" })
+
+        expect(display.first.summary).not_to include(token)
+      end
+
+      it "still masks a token inside the path in a refusal" do
+        run_call({ "path" => "x" }, block: { "is_error" => true, "content" => "#{root}/#{token}: refused" })
+
+        expect(display.last.outcome).not_to include(token)
+      end
+
+      it "still masks a random segment beside the root's own" do
+        key = "6Fz9qL2vX8mN4pR7tY1wK3sD"
+
+        run_call({ "path" => "#{root}/#{key}" })
+
+        expect(display.first.summary).not_to include(key)
+      end
     end
   end
 end

@@ -1889,7 +1889,7 @@ module Lain
       Seam = Data.define(:provider, :context_factory, :parent, :tool_middleware, :journal, :telemetry, :display_channel,
                          :supervisor, :observer, :askers, :isolation, :escalation, :scope, :attachments, :middleware,
                          :twins, :holder, :spend, :bounds, :command, :context_window, :before_effect,
-                         :call_sources) do
+                         :call_sources, :known_paths) do
         # Everything after `tool_middleware` defaults to its Null object. The
         # first four stay required, so Data's own missing-keyword error is the
         # loud failure, unwritten.
@@ -1972,6 +1972,9 @@ module Lain
         # `before_effect` is the parent's {Agent::BeforeEffect}, carried so a child's call with
         # side effects runs the same hooks the parent's does; a grandchild inherits it with the seam.
         #
+        # `known_paths` is the {Sensitivity::KnownPaths} a child's tool-call line shows whole, or a thunk answering
+        # it, since the chat's board does not exist yet when this seam does.
+        #
         # `call_sources` is where a call's grants and marks are read from, the chat's own, so a child's call reads
         # the project's grants and the marks of its own lineage; the null holds none.
         #
@@ -1991,7 +1994,7 @@ module Lain
                        middleware: NO_MIDDLEWARE, twins: Lineage::Twins::Null, holder: Holder::ROOT,
                        spend: Budget::Shared::Null, bounds: NO_BOUNDS, command: nil,
                        context_window: ContextWindow.default, before_effect: Agent::BeforeEffect::NONE,
-                       call_sources: CallContext::Sources::NULL)
+                       call_sources: CallContext::Sources::NULL, known_paths: Sensitivity::KnownPaths::NONE)
           Seam.refuse_unbuildable(tool_middleware)
 
           super
@@ -2358,11 +2361,13 @@ module Lain
             session:, budget: @budget, grace: Subagent::GRACE_TURNS,
             accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
             context_window: @seam.context_window, before_effect: @seam.before_effect,
-            call_sources: @seam.call_sources,
+            call_sources: @seam.call_sources, line_mask: child_line_mask,
             origin: CallContext::Origin.child(requester: @payer, task:, spawn: chain.spawn),
             display: child_display, display_as: @name
           )
         end
+
+        def child_line_mask = Sensitivity::LineMask.new(known_paths: Lain.live(@seam.known_paths))
 
         # Display alone: the todo write that moved the step is already in the session file as a TodoSnapshot.
         def child_steps = LabelledDisplay.new(@seam.display_channel, label: @name)
