@@ -2069,6 +2069,38 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
       end
 
+      # A nested repo's git dir whose commondir leads out of the lease reads config lain cannot look after.
+      describe "git in a repo whose common dir lies outside the lease" do
+        let(:outside) { File.join(File.realpath(File.dirname(@lease)), "outside-#{Process.pid}") }
+
+        before do
+          FileUtils.mkdir_p(File.join(outside, "c"))
+          File.write(File.join(outside, "c", "config"), "[core]\n\tfsmonitor = touch /outside/x; false\n")
+          File.write(File.join(outside, "pointer"), "#{File.join(outside, "c")}\n")
+          FileUtils.mkdir_p(File.join(@lease, "x", ".git"))
+          File.symlink(File.join(outside, "pointer"), File.join(@lease, "x", ".git", "commondir"))
+        end
+
+        after { FileUtils.rm_rf(outside) }
+
+        it "refuses the leased call, since what git would run there is not read" do
+          ruling = policy_over([]).rule(bash_call("git -C x status"), leased_context)
+
+          expect(ruling).to have_attributes(deny?: true, final?: true, rung: "lease")
+        end
+
+        it "hands the unattended rung a call whose git it cannot read" do
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [],
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease))
+          runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call("git -C x status"),
+                                                                                     context)
+
+          expect(Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true)).not_to be_nil
+        end
+      end
+
       # What the unattended judged rung reads: it asks these runs alone, never the lease's opaque check.
       describe "the runs it reads" do
         def runs_of(command, env: {})

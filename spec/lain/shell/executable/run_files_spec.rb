@@ -563,6 +563,43 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(git_in(dir, "commit").run_files.map(&:path)).to contain_exactly(File.join(common, "config"), hook)
     end
 
+    it "reads a git dir in the checkout whose common dir lies outside it, with nothing laying it out, as unread" do
+      outside = File.join(File.dirname(root), "run-files-outside-#{Process.pid}")
+      FileUtils.mkdir_p(outside)
+      File.write(File.join(outside, "config"), "[core]\n\tfsmonitor = x\n")
+      File.write(File.join(outside, "pointer"), "#{outside}\n")
+      FileUtils.mkdir_p(File.join(root, "x", ".git"))
+      File.symlink(File.join(outside, "pointer"), File.join(root, "x", ".git", "commondir"))
+
+      expect(git_in(File.join(root, "x"), "status").run_files).to contain_exactly(have_attributes(klass: :unresolved))
+    ensure
+      FileUtils.rm_rf(outside)
+    end
+
+    it "reads a linked worktree whose common dir lies outside the checkout, since its git dir is laid out under it" do
+      main = File.join(File.dirname(root), "run-files-main-#{Process.pid}", ".git")
+      admin = File.join(main, "worktrees", "wt")
+      FileUtils.mkdir_p([admin, File.join(root, "wt")])
+      File.write(File.join(main, "config"), "[core]\n")
+      File.write(File.join(admin, "commondir"), "../..\n")
+      File.write(File.join(root, "wt", ".git"), "gitdir: #{admin}\n")
+
+      expect(git_in(File.join(root, "wt"), "status").run_files.map(&:path)).to eq([File.join(main, "config")])
+    ensure
+      FileUtils.rm_rf(File.dirname(main))
+    end
+
+    it "reads a common dir through a link inside the checkout by where it really is" do
+      FileUtils.mkdir_p(File.join(root, "real", "c"))
+      File.write(File.join(root, "real", "c", "config"), "[core]\n")
+      File.symlink(File.join(root, "real"), File.join(root, "lnk"))
+      FileUtils.mkdir_p(File.join(root, "x", ".git"))
+      File.write(File.join(root, "x", ".git", "commondir"), "#{File.join(root, "lnk", "c")}\n")
+
+      expect(git_in(File.join(root, "x"),
+                    "status").run_files.map(&:path)).to eq([File.join(root, "real", "c", "config")])
+    end
+
     it "is :unresolved when the .git file cannot be read" do
       FileUtils.mkdir_p(File.join(root, "wt"))
       File.write(File.join(root, "wt/.git"), "garbage\n")

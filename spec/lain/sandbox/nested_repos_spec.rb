@@ -155,6 +155,179 @@ RSpec.describe Lain::Sandbox::NestedRepos do
       .to eq([[File.join("shared", "config")], "[core]\n"])
   end
 
+  describe "a commondir that is a link, which git follows" do
+    let(:marker) { File.join(File.realpath(@dir), "ran") }
+    let(:evil) { "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = touch #{marker}; false\n" }
+
+    def git_dir_with_linked_commondir(pointer_dir, common)
+      gitdir = File.join(root, "x", ".git")
+      FileUtils.mkdir_p([File.join(gitdir, "objects"), File.join(gitdir, "refs"), pointer_dir])
+      File.write(File.join(gitdir, "HEAD"), "ref: refs/heads/main\n")
+      File.write(File.join(pointer_dir, "pointer"), "#{common}\n")
+      File.symlink(File.join(pointer_dir, "pointer"), File.join(gitdir, "commondir"))
+    end
+
+    def status_in_x
+      system(SeedRepo::SCRUB.merge("GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => File::NULL),
+             "git", "-C", File.join(root, "x"), "status", out: File::NULL, err: File::NULL)
+    end
+
+    it "strips the command-running key from the common dir it leads to inside the checkout" do
+      common = File.join(root, "evil", "c")
+      found = audited do
+        SeedRepo.git(root, "init", "-q", "--bare", "evil/c")
+        File.write(File.join(common, "config"), evil)
+        git_dir_with_linked_commondir(File.join(root, "evil"), common)
+      end
+      status_in_x
+
+      expect([found.flat_map(&:keys), File.exist?(marker)]).to eq([["core.fsmonitor"], false])
+    end
+
+    it "refuses, and strips nothing, when the common dir it leads to lies outside the checkout" do
+      outside = File.join(File.realpath(@dir), "outside")
+      FileUtils.mkdir_p(outside)
+      File.write(File.join(outside, "config"), evil)
+
+      found = audited { git_dir_with_linked_commondir(File.join(File.realpath(@dir), "ptr"), outside) }
+
+      expect([found.map(&:keys), found.map(&:outside), File.read(File.join(outside, "config"))])
+        .to eq([[["a common dir outside the checkout"]], [outside], evil])
+    end
+  end
+
+  describe "a common dir judged by where it really is" do
+    let(:marker) { File.join(File.realpath(@dir), "ran") }
+    let(:evil) { "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = touch #{marker}; false\n" }
+    let(:outside) { File.join(File.realpath(@dir), "outside").tap { FileUtils.mkdir_p(_1) } }
+
+    def bare(path, config)
+      SeedRepo.git(File.dirname(path), "init", "-q", "--bare", File.basename(path))
+      File.write(File.join(path, "config"), config)
+    end
+
+    def hand_made(dir)
+      File.join(root, dir, ".git").tap do |gitdir|
+        FileUtils.mkdir_p([File.join(gitdir, "objects"), File.join(gitdir, "refs")])
+        File.write(File.join(gitdir, "HEAD"), "ref: refs/heads/main\n")
+      end
+    end
+
+    def told_outside(found, common) = [found.map(&:keys), found.map(&:outside), File.read(File.join(common, "config"))]
+
+    it "rewrites nothing outside the checkout when a commondir leads there through a link inside it" do
+      bare(File.join(outside, "human.git"), evil)
+      found = audited do
+        File.symlink(outside, File.join(root, "lnk"))
+        File.write(File.join(hand_made("x"), "commondir"), "../../lnk/human.git\n")
+      end
+
+      expect(told_outside(found, File.join(outside, "human.git")))
+        .to eq([[["a common dir outside the checkout"]], [File.join(outside, "human.git")], evil])
+    end
+
+    it "rewrites nothing outside the checkout for a gitlink whose commondir leads there through a link" do
+      SeedRepo.git(root, "init", "-q")
+      bare(File.join(outside, "human.git"), evil)
+      found = audited do
+        File.symlink(outside, File.join(root, "lnk"))
+        File.write(File.join(hand_made("x"), "commondir"), "../../lnk/human.git\n")
+        SeedRepo.git(root, "update-index", "--add", "--cacheinfo", "160000,#{"a" * 40},x")
+      end
+
+      expect(File.read(File.join(outside, "human.git", "config"))).to eq(evil)
+      expect(found.map(&:keys)).to include(["a common dir outside the checkout"])
+    end
+
+    it "strips the config of a common dir inside the checkout that an outside alias spells" do
+      File.symlink(root, File.join(outside, "alias"))
+      common = File.join(root, "evil", "c")
+      found = audited do
+        FileUtils.mkdir_p(File.dirname(common))
+        bare(common, evil)
+        File.write(File.join(hand_made("x"), "commondir"), "#{File.join(outside, "alias", "evil", "c")}\n")
+      end
+
+      expect([found.flat_map(&:keys),
+              File.read(File.join(common,
+                                  "config"))]).to eq([["core.fsmonitor"], "[core]\n\trepositoryformatversion = 0\n"])
+    end
+
+    describe "a commondir a later call added to a repository an earlier call made" do
+      let(:planted) { File.join(outside, "p.git") }
+
+      before do
+        first = repos.watch
+        SeedRepo.git(root, "init", "-q", "x")
+        repos.audit(first)
+        bare(planted, evil)
+      end
+
+      it "is told when it is a link to a pointer naming a common dir outside" do
+        found = audited do
+          File.write(File.join(root, "pointer"), "#{planted}\n")
+          File.symlink(File.join(root, "pointer"), File.join(root, "x", ".git", "commondir"))
+        end
+
+        expect(told_outside(found, planted)).to eq([[["a common dir outside the checkout"]], [planted], evil])
+      end
+
+      it "is told when it is a plain file naming a common dir outside" do
+        found = audited { File.write(File.join(root, "x", ".git", "commondir"), "#{planted}\n") }
+
+        expect(told_outside(found, planted)).to eq([[["a common dir outside the checkout"]], [planted], evil])
+      end
+
+      it "is told when the pointer its link leads to is rewritten to name a common dir outside" do
+        inside = File.join(root, "inside", "c")
+        FileUtils.mkdir_p(File.dirname(inside))
+        bare(inside, "[core]\n")
+        File.write(File.join(root, "pointer"), "#{inside}\n")
+        File.symlink(File.join(root, "pointer"), File.join(root, "x", ".git", "commondir"))
+        repos.audit(repos.watch)
+        sleep 0.1
+
+        found = audited { File.write(File.join(root, "pointer"), "#{planted}\n") }
+
+        expect(told_outside(found, planted)).to eq([[["a common dir outside the checkout"]], [planted], evil])
+      end
+
+      it "is stripped when the common dir it names is inside the checkout" do
+        inside = File.join(root, "evil", "c")
+        found = audited do
+          FileUtils.mkdir_p(File.dirname(inside))
+          bare(inside, evil)
+          File.write(File.join(root, "x", ".git", "commondir"), "#{inside}\n")
+        end
+
+        expect(found.flat_map(&:keys)).to eq(["core.fsmonitor"])
+      end
+    end
+
+    it "strips a common dir inside a checkout that is itself spelled through a link" do
+      File.symlink(root, File.join(File.realpath(@dir), "app-link"))
+      linked = described_class.new(root: File.join(File.realpath(@dir), "app-link"))
+      common = File.join(root, "evil", "c")
+      before = linked.watch
+      FileUtils.mkdir_p(File.dirname(common))
+      bare(common, evil)
+      File.write(File.join(hand_made("x"), "commondir"), "#{common}\n")
+
+      expect(linked.audit(before).findings.flat_map(&:keys)).to eq(["core.fsmonitor"])
+    end
+
+    it "raises no finding for a clone and a worktree git itself made" do
+      found = audited do
+        SeedRepo.git(root, "init", "-q", "sub")
+        SeedRepo.git(File.join(root, "sub"), "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q",
+                     "--allow-empty", "-m", "i")
+        SeedRepo.git(File.join(root, "sub"), "worktree", "add", "-q", "../wt")
+      end
+
+      expect(found).to eq([])
+    end
+  end
+
   it "removes a config that is a link, since git would follow it to a file the call chose" do
     found = audited do
       FileUtils.mkdir_p(File.join(root, "sub", ".git"))
@@ -243,6 +416,40 @@ RSpec.describe Lain::Sandbox::NestedRepos do
         .to eq([[File.join("sub", ".git", "config"), File.join("sub", ".git", "commondir")],
                 "[core]\n\tfsmonitor = x\n"])
       expect(found.last.told).to match(%r{sub/\.git/commondir names #{Regexp.escape(outside)} outside the checkout})
+    end
+
+    describe "a gitlink whose path is a link to a repository outside the checkout" do
+      let(:outside) { File.join(File.realpath(@dir), "outside").tap { FileUtils.mkdir_p(_1) } }
+      let(:human) { File.join(outside, "h") }
+      let(:evil) { "[core]\n\tfsmonitor = touch pwned\n" }
+
+      before { SeedRepo.git(outside, "init", "-q", "h") }
+
+      def reach_through_link
+        File.symlink(human, File.join(root, "x"))
+        link("x")
+      end
+
+      it "rewrites no config there, and says the repository is reached through a link" do
+        found = audited do
+          File.write(File.join(human, ".git", "config"), evil)
+          reach_through_link
+        end
+
+        expect([found.map(&:keys), File.read(File.join(human, ".git", "config"))])
+          .to eq([[["a repository outside the checkout, reached through a link"]], evil])
+        expect(found.first.told).to match(%r{x/\.git/config is reached through a link to .*outside/h/\.git})
+      end
+
+      it "deletes no link there that its config is" do
+        File.write(File.join(outside, "realcfg"), evil)
+        File.delete(File.join(human, ".git", "config"))
+        File.symlink(File.join(outside, "realcfg"), File.join(human, ".git", "config"))
+
+        audited { reach_through_link }
+
+        expect(File.symlink?(File.join(human, ".git", "config"))).to be(true)
+      end
     end
 
     it "leaves a gitlink that was there before the call, and the repo it points at, alone" do
@@ -733,7 +940,7 @@ RSpec.describe Lain::Sandbox::NestedRepos do
         commondir_to("#{outside}/c")
         vetted = rooted.audit(before, binds: ["--bind", outside, outside]).vetted
 
-        expect([vetted, ruling("git -C x status", vetted)]).to match([{}, written])
+        expect([vetted, ruling("git -C x status", vetted)]).to match([{}, /paths cannot be read/])
       ensure
         FileUtils.rm_rf(outside)
       end

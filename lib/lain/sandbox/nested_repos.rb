@@ -21,6 +21,7 @@ module Lain
       WRITABLE_BINDS = %w[--bind --bind-try --dev-bind].freeze
       POINTING_KEY = "a git dir outside the checkout"
       COMMON_KEY = "a common dir outside the checkout"
+      REACHED_KEY = "a repository outside the checkout, reached through a link"
       LINK = "a link"
       DOT_GIT = ".git"
       CONFIGS = GitLayout.tagged(:config).freeze
@@ -50,8 +51,8 @@ module Lain
         # @return [String] where a new `.git` file, or a gitlink's `commondir`, leads out of the checkout
         def pointing
           gitdir = Utf8.escaped(outside)
-          common = keys == [NestedRepos::COMMON_KEY]
-          return format(NestedRepos::COMMON_POINTING, path: Utf8.escaped(config), gitdir:) if common
+          wording = NestedRepos::NAMING_PATH[keys.first]
+          return format(wording, path: Utf8.escaped(config), gitdir:) if wording
 
           format(NestedRepos::POINTING, dir: Utf8.escaped(File.dirname(config)), gitdir:)
         end
@@ -100,8 +101,12 @@ module Lain
                        "checked for a program its repository names"
       POINTING = "a new .git file in %<dir>s points at %<gitdir>s outside the checkout, so git run there reads a " \
                  "repository lain cannot look after; look at it before running git there"
+      REACHED_POINTING = "%<path>s is reached through a link to %<gitdir>s outside the checkout, so git run there " \
+                         "reads config lain cannot look after; look at it before running git there"
       COMMON_POINTING = "%<path>s names %<gitdir>s outside the checkout as its common dir, so git run there reads " \
                         "config lain cannot look after; look at it before running git there"
+      # The findings whose wording names the config path itself, by what was found.
+      NAMING_PATH = { REACHED_KEY => REACHED_POINTING, COMMON_KEY => COMMON_POINTING }.freeze
 
       # @param root [String] the checkout, absolute
       # @param limit [Integer] how many directory entries one search looks through
@@ -112,6 +117,7 @@ module Lain
         @limit = limit
         @clock = clock
         @birth = birth
+        @real_root = real(root)
       end
 
       # @return [Snapshot] the config files and gitlinks there now
@@ -141,7 +147,7 @@ module Lain
         configs = existing(resolve(before.dot_gits | dot_gits).flat_map { configs_of(_1) }, own: own?(before))
         vetted = {}
         vet = vetting(vetted, before.at)
-        findings = [*checked_all(before, configs, added(before, asked.links), vet),
+        findings = [*checked_all(before, configs, added(before, asked.links), vet, dot_gits),
                     *pointing_out(before, dot_gits, writable(binds), vet), *unfinished(complete, asked.links)]
         Audited.new(findings:, vetted:)
       end
@@ -173,10 +179,25 @@ module Lain
           !File.exist?(File.join(dir, GitLayout::COMMONDIR))
       end
 
-      def checked_all(before, configs, links, vet)
+      def checked_all(before, configs, links, vet, dot_gits)
         forced = existing(links.flat_map { configs_of_gitlink(_1) }, own: own?(before))
         [*(configs | forced).filter_map { checked(_1, before, forced.include?(_1), vet) },
-         *links.flat_map { common_outside(_1) }]
+         *common_outside(made_git_dirs(before, dot_gits, links))]
+      end
+
+      def made_git_dirs(before, dot_gits, links)
+        known = resolve(before.dot_gits | dot_gits)
+        redirected = known.select { commondir_changed?(_1, before.at) }
+        made = (resolve(dot_gits - before.dot_gits) | redirected).select { inside?(_1) }
+        made | links.flat_map { git_dir_of(File.join(@root, _1, DOT_GIT)) }
+      end
+
+      # A `commondir` that is a link is changed as much by its target being rewritten as by the link itself.
+      def commondir_changed?(gitdir, at)
+        file = File.join(gitdir, GitLayout::COMMONDIR)
+        [File.lstat(file), File.stat(file)].any? { _1.ctime >= at }
+      rescue SystemCallError
+        false
       end
 
       # The two git processes do not depend on each other and spawning one costs more than the rest of the audit, so
@@ -225,7 +246,7 @@ module Lain
         return if target.nil? || Landing.under?(target, @root)
         return unwritten(file, target) unless writable.any? { Landing.under?(target, _1) }
 
-        configs_of(target).select { written_since?(_1, at) }.filter_map { trimmed(_1, nil, true, vet) }
+        configs_of(target).select { written_since?(_1, at) }.filter_map { trimmed(_1, nil, true, vet, bound: false) }
       end
 
       def unwritten(file, target)
@@ -265,11 +286,11 @@ module Lain
 
       def configs_of_gitlink(path) = git_dir_of(File.join(@root, path, DOT_GIT)).flat_map { configs_of(_1) }
 
-      # A gitlink's repository whose `commondir` leads out of the checkout has its config read from there, where
-      # nothing is rewritten; the human is told where it points instead.
-      def common_outside(path)
-        commons = git_dir_of(File.join(@root, path, DOT_GIT)).to_h { [_1, GitLayout.named_common(_1)] }
-        commons.reject { |_, common| common.nil? || Landing.under?(common, @root) }.map do |gitdir, common|
+      # A repository whose `commondir` leads out of the checkout has its config read from there, where nothing is
+      # rewritten; the human is told where it points instead.
+      def common_outside(gitdirs)
+        commons = gitdirs.to_h { [_1, GitLayout.real_common(_1)] }
+        commons.reject { |_, common| common.nil? || inside?(common) }.map do |gitdir, common|
           Finding.new(config: File.join(gitdir, GitLayout::COMMONDIR).delete_prefix("#{@root}/"), keys: [COMMON_KEY],
                       done: false, outside: common)
         end
@@ -296,7 +317,16 @@ module Lain
         nil
       end
 
-      def within?(path, own: true) = Landing.under?(path, @root) && !(own && held?(path))
+      def within?(path, own: true) = inside?(path) && !(own && held?(path))
+
+      # Both spellings of the root, since a path read back from the disk by its real name is not the one a call wrote.
+      def inside?(path) = Landing.under?(path, @root) || Landing.under?(path, @real_root)
+
+      def real(path)
+        File.realpath(path)
+      rescue SystemCallError
+        path
+      end
 
       # The checkout's own git dir is the human's, apart from the modules in it.
       def held?(path)
@@ -356,7 +386,7 @@ module Lain
 
       def configs_of(gitdir)
         own = CONFIGS.map { File.join(gitdir, _1) }
-        common = GitLayout.named_common(gitdir)
+        common = GitLayout.real_common(gitdir)
         common ? own + CONFIGS.map { File.join(common, _1) } : own
       end
 
@@ -372,8 +402,10 @@ module Lain
       # allows for file times lagging a local clock; a network filesystem's own clock is not allowed for.
       def written_since?(path, at) = exist?(path) && @birth.of(path) >= at
 
-      def trimmed(path, before, forced, vet)
+      # `bound` is false only for a git dir the call may write outside the checkout, which is audited as its own.
+      def trimmed(path, before, forced, vet, bound: true)
         relative = path.delete_prefix("#{@root}/")
+        return escaping(path, relative) if bound && !contained?(path)
         return unlinked(path, relative) if File.symlink?(path)
 
         config = Config.new(File.binread(path), held: forced ? [] : before&.signatures || [])
@@ -388,6 +420,13 @@ module Lain
         end
       rescue SystemCallError
         Finding.new(config: relative, keys: ["a file that could not be read"], done: false)
+      end
+
+      # The write itself is where a file outside the checkout is kept from being rewritten, whoever asks for it.
+      def contained?(path) = inside?(File.realpath(File.dirname(path)))
+
+      def escaping(path, relative)
+        Finding.new(config: relative, keys: [REACHED_KEY], done: false, outside: real(File.dirname(path)))
       end
 
       def unlinked(path, relative)

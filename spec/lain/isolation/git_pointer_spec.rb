@@ -113,6 +113,24 @@ RSpec.describe Lain::Isolation::GitPointer do
       expect(described_class.common_of(admin)).to eq(common)
     end
 
+    it "keeps a trailing space in a commondir, since git trims only the line ending, so it names no dir" do
+      File.write(File.join(admin, "commondir"), "../.. \n")
+
+      expect(described_class.common_of(admin)).to be_nil
+    end
+
+    it "takes a CRLF commondir, which git trims" do
+      File.binwrite(File.join(admin, "commondir"), "../..\r\n")
+
+      expect(described_class.common_of(admin)).to eq(common)
+    end
+
+    it "keeps a trailing space in a common dir's own commondir" do
+      File.write(File.join(common, "commondir"), ". \n")
+
+      expect(described_class.common_of(admin)).to be_nil
+    end
+
     it "refuses a common dir whose own commondir names another" do
       FileUtils.mkdir_p(File.join(@dir, "other"))
       File.write(File.join(common, "commondir"), "#{File.join(@dir, "other")}\n")

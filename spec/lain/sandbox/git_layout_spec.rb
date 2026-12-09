@@ -257,6 +257,14 @@ RSpec.describe Lain::Sandbox::GitLayout do
       expect(described_class.named_common(elsewhere)).to eq(common)
     end
 
+    it "follows a commondir that is a link, as git does" do
+      File.write(File.join(@home, "pointer"), "#{common}\n")
+      FileUtils.rm_f(File.join(elsewhere, "commondir"))
+      File.symlink(File.join(@home, "pointer"), File.join(elsewhere, "commondir"))
+
+      expect(described_class.named_common(elsewhere)).to eq(common)
+    end
+
     it "keeps a trailing space in the name, since git trims only the newline" do
       File.write(File.join(elsewhere, "commondir"), "#{common} \r\n")
 

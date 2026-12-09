@@ -10,6 +10,8 @@ module Lain
     # take the rest of the line as the path, so a second space is part of it.
     module GitPointer
       PREFIX = "gitdir: "
+      # Git trims only the line ending from a `commondir`, so a trailing space is part of the name.
+      LINE_END = /[\r\n]+\z/
 
       # @param marker [String] path of a `.git` FILE
       # @return [String, nil] the pointed path as written, nil when the file is no pointer in git's grammar
@@ -46,7 +48,7 @@ module Lain
       # @param admin [String] a git dir, landed
       # @return [String, nil] its common dir, nil when its `commondir` does not hold up
       def self.common_of(admin)
-        named = read_or_empty(File.join(admin, "commondir")).strip
+        named = read_or_empty(File.join(admin, "commondir")).sub(LINE_END, "")
         return admin if named.empty?
 
         common = File.realpath(named, admin)
@@ -62,7 +64,7 @@ module Lain
         file = File.join(common, "commondir")
         return false unless File.exist?(file) || File.symlink?(file)
 
-        named = File.file?(file) ? read_or_empty(file).strip : nil
+        named = File.file?(file) ? read_or_empty(file).sub(LINE_END, "") : nil
         named.nil? || (!named.empty? && File.realpath(named, common) != common)
       end
 

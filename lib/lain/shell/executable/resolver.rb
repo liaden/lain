@@ -83,6 +83,10 @@ module Lain
           # @param path [String] absolute
           # @return [RunFiles::Entry]
           def run_file(path)
+            if path.is_a?(RunFiles::Unreadable)
+              return RunFiles::Entry.new(path: path.to_s, klass: :unresolved, fresh: false)
+            end
+
             chain = links([path])
             return RunFiles::Entry.new(path: path.to_s, klass: :unresolved, fresh: false) if descriptor_chain?(chain)
 

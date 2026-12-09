@@ -114,10 +114,22 @@ module Lain
 
       # @param gitdir [String] a git dir, absolute
       # @return [String, nil] the common dir git would follow from this git dir, by git's own rule: whatever its
-      #   `commondir` names, nil where it has none
+      #   `commondir` names, nil where it has none; a `commondir` that is a link is read through, as git does
       def self.named_common(gitdir)
         file = File.join(gitdir, COMMONDIR)
-        File.expand_path(File.read(file, 4096).sub(/[\r\n]+\z/, ""), gitdir) if File.file?(file) && !File.symlink?(file)
+        File.expand_path(File.read(file, 4096).sub(Isolation::GitPointer::LINE_END, ""), gitdir) if File.file?(file)
+      rescue SystemCallError
+        nil
+      end
+
+      # Git opens the real path, so a link in the name, inside the checkout or out of it, decides which directory it is.
+      #
+      # @param gitdir [String] a git dir, absolute
+      # @return [String, nil] {.named_common} as it really is; nil where there is none, or where it names nothing
+      #   git can open, which git reads no config from either
+      def self.real_common(gitdir)
+        named = named_common(gitdir)
+        named && File.realpath(named)
       rescue SystemCallError
         nil
       end

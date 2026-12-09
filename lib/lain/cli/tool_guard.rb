@@ -409,6 +409,13 @@ module Lain
           def untellable?(stages, env) = stages.any? { |stage| runs_directory?(stage, env) }
 
           # @param stages [Array<Shell::Stages::Stage>]
+          # @return [Boolean] whether a stage reads a file that was not resolved, such as the config of a git dir whose
+          #   common dir lies where nothing here looks after it
+          def unread?(stages)
+            stages.flat_map { _1.executable.programs.flat_map(&:run_files) }.any? { |entry| entry.klass == :unresolved }
+          end
+
+          # @param stages [Array<Shell::Stages::Stage>]
           # @param env [Hash{String=>String}] what each stage inherits
           # @return [Boolean] whether a wrapper is given an option or a setting this does not read, an
           #   interpreter one that moves or hides its script, or a launcher a config that can move its virtualenv
@@ -597,7 +604,7 @@ module Lain
 
         def ran(stages, env)
           Runs.new(paths: @written.in(stages, env), untellable: @written.untellable?(stages, env),
-                   unknown_option: @written.unknown_option?(stages, env), known: true)
+                   unknown_option: @written.unknown_option?(stages, env), known: !@written.unread?(stages))
         end
 
         # As the resolver lays the worker's env over the host's.

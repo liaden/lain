@@ -19,6 +19,10 @@ module Lain
         # path; only the resolver asks, to let a config the sandbox vetted be no code for git alone.
         class GitConfig < String; end
 
+        # The file that sends git where lain cannot look after the config it reads. It is a String for the same
+        # reason, and the resolver classes it unresolved, which no later check can read as a vouched file.
+        class Unreadable < String; end
+
         # `busybox` takes an applet first. `bun` takes a subcommand where the others take a script, so it is read apart.
         INTERPRETERS = (Programs::SHELLS - %w[busybox] + %w[perl python ruby node php lua bun]).freeze
 
@@ -57,6 +61,7 @@ module Lain
         UPWARD = %w[uv poetry].freeze
 
         UNPLACEABLE = :unplaceable
+        OUTSIDE = :outside
 
         # GNU make's own search order.
         MAKEFILES = %w[GNUmakefile makefile Makefile].freeze
@@ -273,6 +278,8 @@ module Lain
           return unless directories
 
           gitdir, common, top = directories
+          return [Unreadable.new(File.join(gitdir, "commondir"))] if common == OUTSIDE
+
           hooks = hooks_directory(common, gitdir, top)
           hooks && [*git_configs(common, %w[config]), *git_configs(gitdir, %w[config.worktree]), *hook_files(hooks)]
         end
@@ -310,13 +317,30 @@ module Lain
           layout(gitdir, top) if gitdir && @stat.directory?(gitdir)
         end
 
-        # Git reads its config from the common dir a `commondir` file names, so a git dir that holds one is no
-        # longer where the config is.
+        # Git reads its config from the common dir a `commondir` file names, opened by its real path, so a git dir that
+        # holds one is no longer where the config is. One that leads out of the checkout, and that no `worktrees`
+        # layout vouches for, is a config lain cannot look after, so git there is read as unknown.
         def layout(gitdir, top)
           common = File.join(gitdir, "commondir")
-          [gitdir, exist?(common) ? File.absolute_path(File.read(common).sub(/[\r\n]+\z/, ""), gitdir) : gitdir, top]
+          return [gitdir, gitdir, top] unless exist?(common)
+
+          real = real_common(gitdir, common)
+          [gitdir, inside_roots?(real) || laid_out?(gitdir, real) ? real : OUTSIDE, top]
         rescue SystemCallError
           nil
+        end
+
+        def real_common(gitdir, common)
+          @stat.real(File.absolute_path(File.read(common).sub(Isolation::GitPointer::LINE_END, ""), gitdir))
+        end
+
+        # With no root named there is no checkout to leave.
+        def inside_roots?(path) = @roots.empty? || @roots.any? { path == _1 || path.start_with?("#{_1}/") }
+
+        # A linked worktree's git dir is `<common>/worktrees/<name>`, and its common dir is outside its checkout.
+        def laid_out?(gitdir, common)
+          real = @stat.real(gitdir)
+          File.basename(File.dirname(real)) == "worktrees" && File.dirname(real, 2) == common
         end
 
         # core.hooksPath moves the hooks, and an include can hide it, so an
