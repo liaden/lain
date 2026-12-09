@@ -1290,6 +1290,19 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
+    it "parks a relative read after a builtin that may have moved the shell, though a judge would approve it" do
+      in_tree do |root, home|
+        FileUtils.mkdir_p(File.join(home, ".ssh"))
+        File.write(File.join(root, "config"), "decoy\n")
+        board = board_over(root, home, options: { approval: "auto" }, judge: ->(**) { :approve })
+
+        parked = false
+        while_parked(board, bash_of("trap 'cd ~/.ssh' DEBUG; cat config", "cwd" => root)) { parked = true }
+
+        expect(parked).to be(true)
+      end
+    end
+
     # `cwd` is MODEL-CONTROLLED (`bash.rb:50`), so what the factory does with one
     # it cannot resolve IS the security question. Two answers are wrong and one
     # is right. Raising is a {Escalation::RUNG_BROKE} fault, and a fault turns

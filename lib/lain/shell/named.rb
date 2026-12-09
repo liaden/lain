@@ -1714,6 +1714,29 @@ module Lain
         private_class_method :kinds_of_set, :word_kind, :letter_kind, :name_kind, :shopt_kind, :worst
       end
 
+      # Whether one stage's words leave the walk unable to name what it touches.
+      Opacity = Data.define(:dir, :home) do
+        # A mover leaves later words where the walk cannot place them, so the flag it sets is what tells a gate that
+        # a relative path after it may be somewhere else; those later paths are still named, for a disclosure scan.
+        #
+        # @param program [Program]
+        # @param words [Walk::Words]
+        # @return [Boolean]
+        def stage?(program, words)
+          program.opaque? || filled_option?(words) || descriptor?(words.texts.first) ||
+            UnreadMoves.unreadable?(words.inside)
+        end
+
+        private
+
+        # The file behind a process's own entry or descriptor is whatever that process holds, so no word names it.
+        def descriptor?(word) = word&.include?("/") && Named.resolved(word, dir, home:).to_s.match?(PROCESS_FILE)
+
+        # Argv reads an option's letters from its text, but bash hands the
+        # program digits where a fill sits, so the cluster it runs is unknown.
+        def filled_option?(words) = words.literals.any? { _1&.filled && _1.text.start_with?("-") }
+      end
+
       # One pass over a parse, stage by stage, carrying the directory a bound
       # `cd` moved to. Mutable while it walks; what it hands back is frozen.
       class Walk
@@ -1940,19 +1963,11 @@ module Lain
           inner = unbundled(words)
           program = Program.new(inner.texts, untrusted: !inner.equal?(words),
                                              unread: inner.literals.any? { _1.nil? || _1.filled || _1.glob? })
-          named = opaque_stage?(program, inner) ? [:opaque] : stage_paths(stage, inner, program)
+          opaque = Opacity.new(dir: @dir, home: @home).stage?(program, inner)
+          named = opaque ? [:opaque] : stage_paths(stage, inner, program)
           @opaque ||= named.include?(:opaque)
           @paths.concat(named.grep(Path))
         end
-
-        def opaque_stage?(program, words) = program.opaque? || filled_option?(words) || descriptor?(words.texts.first)
-
-        # The file behind a process's own entry or descriptor is whatever that process holds, so no word names it.
-        def descriptor?(word) = word&.include?("/") && Named.resolved(word, @dir, home: @home).to_s.match?(PROCESS_FILE)
-
-        # Argv reads an option's letters from its text, but bash hands the
-        # program digits where a fill sits, so the cluster it runs is unknown.
-        def filled_option?(words) = words.literals.any? { _1&.filled && _1.text.start_with?("-") }
 
         # `bundle exec X` runs X as the bundle resolves it -- a binstub, or a
         # gem's code loaded first -- so X may not be the program its name says,

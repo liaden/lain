@@ -2139,7 +2139,8 @@ RSpec.describe Lain::CLI::ToolGuard do
           ["enable -f ./w.so x", "command enable -f ./w.so x", "builtin enable -nf ./w.so x"].each do |command|
             expect(gate_held?(command, written: [object])).to be(true), command
           end
-          expect(gate_held?("enable -n cd", written: [object])).to be(false)
+          expect(gate_held?("enable -n cd", written: [object])).to be(true)
+          expect(gate_held?("enable", written: [object])).to be(false)
         end
 
         it "holds a written file a command or builtin runs, as though written bare" do

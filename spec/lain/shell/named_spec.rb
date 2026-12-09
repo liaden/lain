@@ -1752,6 +1752,30 @@ RSpec.describe Lain::Shell::Named do
     end
   end
 
+  describe "a builtin that may move the shell where no word names it" do
+    let(:separators) { [";", "&&", "\n"] }
+
+    it "makes the command opaque, so a relative path after it is not trusted to be where it was named" do
+      ["trap 'cd d' DEBUG", "trap -- 'cd d' DEBUG", "command trap 'cd d' DEBUG", "builtin cd d", "command cd d",
+       "hash -p ./d/w.sh ls", "enable -f x y", "source e.sh", ". e.sh", "eval 'cd d'"].each do |builtin|
+        separators.each do |separator|
+          result = named("#{builtin}#{separator}cat id_rsa")
+
+          expect(result).to be_opaque, "#{builtin} #{separator.inspect}"
+        end
+      end
+    end
+
+    it "still names a path after one that moves nothing" do
+      ["set -e", "trap -p", "trap - EXIT", "hash -r", "umask 022"].each do |builtin|
+        result = named("#{builtin}; cat README")
+
+        expect(result).not_to be_opaque, builtin
+        expect(result.paths.map(&:resolved)).to include("/p/README"), builtin
+      end
+    end
+  end
+
   describe ".stages" do
     def stages(command, cwd: "/p", home: nil)
       described_class.stages(Lain::Shell::Parse.new.call(command), cwd:, home:)
@@ -1787,7 +1811,7 @@ RSpec.describe Lain::Shell::Named do
        "trap 'cd x' DEBUG; ls", "trap 'cd x' ERR; false; ls", "hash -p ./x/w.sh ls; ls", "hash -rp ./x/w.sh ls; ls",
        "enable -f x y; ls", "enable -n cd; ls", "shopt -s cdable_vars; ls", "shopt -s expand_aliases; ls",
        "set -P; ls", "set -- x; ls", "set $1; ls", "shopt -so physical && cd ln && cd .. && ls",
-       "trap -- 'cd x' DEBUG; ls"].each do |command|
+       "trap -- 'cd x' DEBUG; ls", "command trap 'cd d' DEBUG; sh w.sh"].each do |command|
         expect(stages(command)&.last&.last).to be_nil, command
       end
     end
