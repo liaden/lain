@@ -1136,6 +1136,97 @@ RSpec.describe Lain::Sandbox::NestedRepos do
     end
   end
 
+  describe "a config swapped between the check that vets it and the read" do
+    let(:outside) { File.join(File.realpath(@dir), "outside").tap { FileUtils.mkdir_p(_1) } }
+    let(:config) { File.join(root, "sub", ".git", "config") }
+    let(:swapped) { [] }
+    let(:repos) do
+      swap = lambda do |stage, path|
+        return unless stage == :vetting && path == config && swapped.empty?
+
+        swapped << path
+        File.rename(config, "#{config}.moved")
+        replacement.call
+      end
+      described_class.new(root:, clock: -> { Time.now + ahead }, on_stage: swap)
+    end
+
+    def within_five_seconds(&) = Timeout.timeout(5, &)
+
+    def audit_clean_repository
+      before = repos.watch
+      plant("sub", "[core]\n\tbare = false\n")
+      git = File.join(root, "sub", ".git")
+      FileUtils.mkdir_p([File.join(git, "objects"), File.join(git, "refs")])
+      File.write(File.join(git, "HEAD"), "ref: refs/heads/main\n")
+      within_five_seconds { repos.audit(before) }
+    end
+
+    context "when it becomes a pipe" do
+      let(:replacement) { -> { File.mkfifo(config) } }
+
+      it "is not waited on, is told as unreadable, and vouches for nothing" do
+        audited = audit_clean_repository
+
+        expect([swapped.size, audited.findings.map(&:keys), audited.vetted])
+          .to eq([1, [["a file that could not be read"]], {}])
+      end
+    end
+
+    context "when a program was taken out of it and it then becomes a pipe" do
+      let(:replacement) { -> { File.mkfifo(config) } }
+
+      it "still tells the removal and vouches for nothing" do
+        before = repos.watch
+        plant("sub", "[core]\n\tfsmonitor = x\n")
+        git = File.join(root, "sub", ".git")
+        FileUtils.mkdir_p([File.join(git, "objects"), File.join(git, "refs")])
+        File.write(File.join(git, "HEAD"), "ref: refs/heads/main\n")
+        audited = within_five_seconds { repos.audit(before) }
+
+        expect([audited.findings.map { [_1.keys, _1.done] }, audited.vetted])
+          .to eq([[[["core.fsmonitor"], true]], {}])
+      end
+    end
+
+    context "when it becomes a link to a file outside the checkout" do
+      let(:replacement) do
+        lambda do
+          File.write(File.join(outside, "elsewhere"), "[core]\n")
+          File.symlink(File.join(outside, "elsewhere"), config)
+        end
+      end
+
+      it "reads nothing through the link, is told as unreadable, and vouches for nothing" do
+        audited = audit_clean_repository
+
+        expect([swapped.size, audited.findings.map(&:keys), audited.vetted])
+          .to eq([1, [["a file that could not be read"]], {}])
+      end
+    end
+  end
+
+  describe "a config swapped for a pipe while the arm is taken" do
+    let(:config) { File.join(root, "sub", ".git", "config") }
+    let(:repos) do
+      swap = lambda do |stage, path|
+        return unless stage == :reading && path == config
+
+        File.rename(config, "#{config}.moved")
+        File.mkfifo(config)
+      end
+      described_class.new(root:, clock: -> { Time.now + ahead }, on_stage: swap)
+    end
+
+    it "is not waited on" do
+      plant("sub", "[core]\n\tbare = false\n")
+
+      snapshot = Timeout.timeout(5) { repos.watch }
+
+      expect(snapshot.readings.fetch(config).signatures).to eq([])
+    end
+  end
+
   describe "a git dir a call may write that names a common dir beyond its writable bind" do
     let(:bound) { File.join(File.realpath(@dir), "bound").tap { FileUtils.mkdir_p(_1) } }
     let(:elsewhere) { File.join(File.realpath(@dir), "elsewhere").tap { FileUtils.mkdir_p(_1) } }

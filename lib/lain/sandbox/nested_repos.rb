@@ -113,7 +113,8 @@ module Lain
       # @param limit [Integer] how many directory entries one search looks through
       # @param clock [#call] the time the arm is taken at
       # @param birth [Birth] tells when a config was born
-      # @param on_stage [#call] told each stage of a write with the config's path: `:checked`, `:pinned`, `:scratched`
+      # @param on_stage [#call] told each stage with the config's path: `:checked`, `:pinned`, `:scratched`, `:vetting`,
+      #   `:reading`
       def initialize(root:, limit: LIMIT, clock: -> { Time.now }, birth: Birth.new, on_stage: ->(_stage, _path) {})
         @root = root
         @on_stage = on_stage
@@ -162,24 +163,30 @@ module Lain
       # read is never vouched for; and only the config of a directory git would take for a git dir counts, since
       # any file the call writes can be called `config`.
       def vetting(vetted, at)
-        lambda do |path|
-          first = File.lstat(path).ctime
-          clean = git_dir?(File.dirname(path)) && File.file?(path) && Config.new(File.binread(path)).signatures.empty?
-          second = File.lstat(path).ctime
+        lambda do |pin, path|
+          name = File.basename(path)
+          first = File.lstat(pin.path(name)).ctime
+          clean = git_dir?(pin) && unnamed?(pin, name, path)
+          second = File.lstat(pin.path(name)).ctime
           vetted[path] = Shell::Executable::Fresh.nanoseconds(second) if clean && first == second && first >= at
-        rescue SystemCallError
-          nil
         end
+      end
+
+      # The bytes judged are those of the descriptor, so a name swapped after the check can neither be waited on nor
+      # make another file the one vouched for.
+      def unnamed?(pin, name, path)
+        @on_stage.call(:vetting, path)
+        Config.new(pin.read(name)).signatures.empty?
       end
 
       # What git takes for a git dir that reads its own config: any file the call writes can be named `config`, so
       # only a directory with the entries git looks for counts. A `.git` file in it would make it a work tree that
       # points at itself, and a `commondir` moves the config git reads to a directory this config is not in, which
       # nothing here checked.
-      def git_dir?(dir)
-        File.file?(File.join(dir, "HEAD")) && File.directory?(File.join(dir, "objects")) &&
-          File.directory?(File.join(dir, "refs")) && !File.file?(File.join(dir, DOT_GIT)) &&
-          !File.exist?(File.join(dir, GitLayout::COMMONDIR))
+      def git_dir?(pin)
+        File.file?(pin.path("HEAD")) && File.directory?(pin.path("objects")) &&
+          File.directory?(pin.path("refs")) && !File.file?(pin.path(DOT_GIT)) &&
+          !File.exist?(pin.path(GitLayout::COMMONDIR))
       end
 
       def checked_all(before, configs, links, vet, dot_gits)
@@ -309,9 +316,18 @@ module Lain
       def reading(path)
         return Reading.new(id: id_of(path), signatures: []) unless File.file?(path) && !File.symlink?(path)
 
-        Reading.new(id: id_of(path), signatures: Config.new(File.binread(path)).signatures)
+        Reading.new(id: id_of(path), signatures: pinned_signatures(path))
       rescue SystemCallError
         Reading.new(id: nil, signatures: [])
+      end
+
+      def pinned_signatures(path)
+        Pin.within(File.dirname(path), [@real_root], ->(_stage) {}) { |pin| pin ? signatures_in(pin, path) : [] }
+      end
+
+      def signatures_in(pin, path)
+        @on_stage.call(:reading, path)
+        Config.new(pin.read(File.basename(path))).signatures
       end
 
       def id_of(path)
@@ -511,13 +527,20 @@ module Lain
         config = Config.new(pin.read(name), held:)
         removed = config.removed
         if removed.empty?
-          vet.call(path)
+          vet.call(pin, path)
           return
         end
 
         Finding.new(config: relative, keys: removed, done: rewritten(pin, name, config.trimmed)).tap do |finding|
-          vet.call(path) if finding.done
+          vouched(vet, pin, path) if finding.done
         end
+      end
+
+      # The removal is told whether or not the config can be read again to vouch for it.
+      def vouched(vet, pin, path)
+        vet.call(pin, path)
+      rescue SystemCallError
+        nil
       end
 
       def escaping(path, relative)
