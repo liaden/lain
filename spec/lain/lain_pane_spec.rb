@@ -55,7 +55,7 @@ RSpec.describe "exe/lain-pane", :seam do
     end
   end
 
-  # lain-pane as a pane's session leader; returns what the fallback printed, its status, and the seconds taken.
+  # lain-pane as a pane's session leader; returns what the fallback printed and its status.
   def drained(reader)
     reader.read_nonblock(65_536)
   rescue Errno::EIO, IO::EAGAINWaitReadable, EOFError
@@ -63,11 +63,10 @@ RSpec.describe "exe/lain-pane", :seam do
   end
 
   def in_pty(*fallback)
-    began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     reader, _writer, pid = PTY.spawn(env, RbConfig.ruby, client, sock, "--", *fallback)
     status = Timeout.timeout(patience) { Process.wait2(pid).last }
     out = drained(reader)
-    [out, status.exitstatus, Process.clock_gettime(Process::CLOCK_MONOTONIC) - began]
+    [out, status.exitstatus]
   end
 
   it "keeps a controlling terminal for the fallback after giving it up" do
@@ -87,10 +86,15 @@ RSpec.describe "exe/lain-pane", :seam do
   end
 
   it "runs the fallback when no pid comes within the wait" do
-    serving { |conn| conn.wait_readable(6) }
-    out, _, seconds = in_pty("echo", "fallback")
+    hung_up = Queue.new
+    # The spawner never answers and never closes; only the client giving up ends this read.
+    serving do |conn|
+      conn.read
+      hung_up << true
+    end
+    out, = in_pty("echo", "fallback")
 
-    expect([out.strip, seconds]).to match(["fallback", be < 4.5])
+    expect([out.strip, hung_up.pop(timeout: patience)]).to eq(["fallback", true])
   end
 
   it "does not fall back once the program has started and the connection breaks" do
