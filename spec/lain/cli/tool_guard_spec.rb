@@ -2069,6 +2069,98 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
       end
 
+      describe "a stage after a builtin or a separator that moves nothing" do
+        def gate_held?(command, written: [])
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written:,
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil)
+          reached = Struct.new(:name) { def call(*) = :passed }.new("bottom")
+          hold = Lain::CLI::Switchboard::WrittenHold.new(runs:, home: nil, otherwise: reached)
+          hold.call(bash_call(command), leased_context) != :passed
+        end
+
+        def held?(command, written: [])
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written:,
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command),
+                                                                                     leased_context)
+          !Lain::Approval::Judgement::Unvouched.of(runs, unreadable: true).nil?
+        end
+
+        it "holds a script the run wrote, however a builtin or separator before it is spelled" do
+          script = file("w.sh")
+          python = file("w.py", "print(1)\n")
+
+          ["set -a; sh w.sh", "set -e && sh w.sh", "export X=1; ./w.sh", "umask 022; ./w.sh", ": ; ./w.sh",
+           "shopt -s nullglob; sh w.sh", "trap true EXIT; sh w.sh", "true; sh w.sh",
+           "set -e\nsh w.sh"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+          end
+          expect(held?("set -e && python3 w.py", written: [python])).to be(true)
+        end
+
+        it "holds git reached through a link the run made, after a cd that may not have taken" do
+          nested = File.join(@lease, "n")
+          FileUtils.mkdir_p([File.join(nested, ".git", "objects"), File.join(nested, ".git", "refs"),
+                             File.join(nested, "deep")])
+          File.write(File.join(nested, ".git", "HEAD"), "ref: refs/heads/main\n")
+          File.symlink(File.join(nested, "deep"), File.join(@lease, "ln"))
+          config = File.join(nested, ".git", "config")
+          File.write(config, "[alias]\n\tst = !x\n")
+
+          ["cd ln; git st", "cd ln || git st", "cd ln && git st"].each do |command|
+            expect(held?(command, written: [config])).to be(true), command
+          end
+        end
+
+        it "holds a written script run after a directory change lain cannot read" do
+          script = file("sub/w.sh")
+
+          ["cd $HOME; sh sub/w.sh", "cd -; sh sub/w.sh", "popd; sh sub/w.sh"].each do |command|
+            expect(held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds, at the gate, a written script a trap, hash, enable or command -p lets run elsewhere" do
+          script = file("sub/w.sh")
+          file("w.sh", "true\n")
+
+          ["trap 'cd sub' DEBUG; sh w.sh", "trap 'cd sub' ERR; false; sh w.sh", "command -p cd sub && sh w.sh",
+           "hash -p ./sub/w.sh ls; ls", "enable -f x.so y; sh w.sh"].each do |command|
+            expect(gate_held?(command, written: [script])).to be(true), command
+          end
+        end
+
+        it "holds, at the gate, a written object `enable -f` loads, however it is reached" do
+          object = file("w.so", "x")
+
+          ["enable -f ./w.so x", "command enable -f ./w.so x", "builtin enable -nf ./w.so x"].each do |command|
+            expect(gate_held?(command, written: [object])).to be(true), command
+          end
+          expect(gate_held?("enable -n cd", written: [object])).to be(false)
+        end
+
+        it "holds nothing at the gate over a set or shopt before code the run left alone" do
+          file("Makefile", "all:\n\ttrue\n")
+
+          ["set -e; cargo test", "set -e && make", "set -eu; make"].each do |command|
+            expect(gate_held?(command)).to be(false), command
+          end
+        end
+
+        it "holds nothing over code the run left alone" do
+          file("Makefile", "all:\n\ttrue\n")
+          FileUtils.mkdir_p(File.join(@lease, "sub"))
+          File.write(File.join(@lease, "sub", "Makefile"), "all:\n\ttrue\n")
+
+          ["set -e; cargo test", "set -e && ls", "cd sub && make", "echo hi; ls", "umask 022\nls"].each do |command|
+            expect(held?(command)).to be(false), command
+          end
+        end
+      end
+
       # A nested repo's git dir whose commondir leads out of the lease reads config lain cannot look after.
       describe "git in a repo whose common dir lies outside the lease" do
         let(:outside) { File.join(File.realpath(File.dirname(@lease)), "outside-#{Process.pid}") }
@@ -2364,11 +2456,12 @@ RSpec.describe Lain::CLI::ToolGuard do
         it "holds a written file the shell sources, and lets one the run did not write through" do
           sourced = file("w.sh", "touch /outside/x\n")
 
-          [". ./w.sh", "source w.sh", "true && . ./w.sh; git status"].each do |command|
+          [". ./w.sh", "source w.sh"].each do |command|
             expect([refused?(command, written: [sourced]), held?(command, written: [sourced])])
               .to eq([true, true]), command
             expect(held?(command)).to be(false), command
           end
+          expect(held?("true && . ./w.sh; git status", written: [sourced])).to be(true)
         end
 
         it "holds a variable that moves the global config git reads" do

@@ -701,6 +701,8 @@ module Lain
         SCRIPT = ::Lain::Approval::Judge::Facts::Script
         # Each level is a re-parse, so a string nested past this is left unread rather than followed.
         DEPTH = 4
+        LOADS_A_BUILTIN = /\A-\w*f/
+        RUNS_A_BUILTIN = %w[command builtin].freeze
 
         # @param fresh [#fresh?] whether a path was written during this run
         # @param resolver [#for] what a command's programs and the files they run resolve to
@@ -753,7 +755,25 @@ module Lain
           directory.nil? || !::Lain::Shell::Named.from(parse(string), cwd: directory, home: @home).opaque?
         end
 
+        # A stage with no directory ran where a `cd`, a `source`, an `eval` or an unread command may have moved the
+        # shell, so nothing it names resolves.
         def ran(stages, worker_env, parsed, depth:, scripted: false)
+          return UNKNOWN if stages.any? { _1.directory.nil? } || loads_a_builtin?(parsed)
+
+          read_runs(stages, worker_env, parsed, depth:, scripted:)
+        end
+
+        # `enable -f` loads a shared object into the shell, which runs its constructor; a builtin is no program the
+        # stages list, so it is read off the parse, behind `command` and `builtin` as well.
+        def loads_a_builtin?(parsed)
+          parsed.stages.any? do |stage|
+            words = stage.argv.map { ::Lain::Shell::Named::Word.literal_text(_1) || _1 }
+            rest = words.drop_while { RUNS_A_BUILTIN.include?(_1) || _1.start_with?("-") }
+            rest.first == "enable" && rest.drop(1).any?(LOADS_A_BUILTIN)
+          end
+        end
+
+        def read_runs(stages, worker_env, parsed, depth:, scripted:)
           env = env_of(worker_env)
           written = @written.rooted(@resolver.for(worker_env).roots)
           own = Runs.new(paths: written.in(stages, env), untellable: written.untellable?(stages, env),

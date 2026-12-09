@@ -1737,10 +1737,27 @@ RSpec.describe Lain::Shell::Named do
     end
   end
 
+  describe "a set or shopt in the walk that names paths" do
+    it "reads on past an option that changes nothing the walk names" do
+      ["set -e", "set -eu", "set -o pipefail", "set +x", "set -a"].each do |option|
+        expect(named("#{option}; ls a").opaque?).to be(false), option
+      end
+    end
+
+    it "stops at one that changes how a glob expands, or that it does not know" do
+      ["set -f", "set +B", "set -o noglob", "shopt -s dotglob", "shopt -s nullglob", "shopt -s cdable_vars",
+       "set -P", "set -o vi"].each do |option|
+        expect(named("#{option}; ls a").opaque?).to be(true), option
+      end
+    end
+  end
+
   describe ".stages" do
     def stages(command, cwd: "/p", home: nil)
       described_class.stages(Lain::Shell::Parse.new.call(command), cwd:, home:)
     end
+
+    let(:separators) { [";", "&&", "||", "\n"] }
 
     it "hands each stage's words as bash passes them, with the directory it runs in" do
       expect(stages(%(bash "a b.sh" 'c' d # note))).to eq([[["bash", "a b.sh", "c", "d"], "/p"]])
@@ -1750,6 +1767,39 @@ RSpec.describe Lain::Shell::Named do
     it "places each stage where a bound cd leaves it, and knows no directory past one it cannot bind" do
       expect(stages("cd x && ls a")).to eq([[%w[cd x], "/p"], [%w[ls a], "/p/x"]])
       expect(stages("cd x && ls\ncargo")).to eq([[%w[cd x], "/p"], [%w[ls], "/p/x"], [%w[cargo], nil]])
+    end
+
+    it "hands every stage after a builtin that moves nothing the directory the chain carries" do
+      ["set -e", "set -a", "shopt -s nullglob", "umask 022", "trap -p", "trap -l", "trap - EXIT", ":", "true",
+       "false"].each do |builtin|
+        separators.each do |separator|
+          expect(stages("#{builtin}#{separator}ls a").last).to eq([%w[ls a], "/p"]), "#{builtin} #{separator.inspect}"
+        end
+      end
+      expect(stages("set -e && cd x && ls")).to eq([[%w[set -e], "/p"], [%w[cd x], "/p"], [%w[ls], "/p/x"]])
+      expect(stages("cd x && set -e && ls").last).to eq([%w[ls], "/p/x"])
+      expect(stages("set -e | ls").last).to eq([%w[ls], "/p"])
+    end
+
+    it "knows no directory past one that may have moved in a way it cannot read" do
+      ["cd x; ls", "cd x || ls", "cd -; ls", "popd; ls", "source e.sh; ls", ". e.sh && ls", "eval 'cd x'; ls",
+       "command cd x && ls", "command -p cd x && ls", "builtin cd x && ls", "set -e; cd -; ls", "trap true EXIT; ls",
+       "trap 'cd x' DEBUG; ls", "trap 'cd x' ERR; false; ls", "hash -p ./x/w.sh ls; ls", "hash -rp ./x/w.sh ls; ls",
+       "enable -f x y; ls", "enable -n cd; ls", "shopt -s cdable_vars; ls", "shopt -s expand_aliases; ls",
+       "set -P; ls", "set -- x; ls", "set $1; ls", "shopt -so physical && cd ln && cd .. && ls",
+       "trap -- 'cd x' DEBUG; ls"].each do |command|
+        expect(stages(command)&.last&.last).to be_nil, command
+      end
+    end
+
+    it "reads a hash that only lists or forgets, and a plain exec of a program, as moving nothing" do
+      ["hash -r; ls", "hash -l; ls", "hash ls; ls", "exec ls; ls"].each do |command|
+        expect(stages(command).last.last).to eq("/p"), command
+      end
+    end
+
+    it "cannot tell a glob after an option that changes how bash expands it" do
+      ["set -f; ls *.rb", "shopt -s dotglob && ls *"].each { |command| expect(stages(command)).to be_nil, command }
     end
 
     it "keeps a word written after a redirect, as bash does" do

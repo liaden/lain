@@ -1581,6 +1581,119 @@ module Lain
         private_class_method :claimed
       end
 
+      # Whether a heredoc's body is text bash passes on unread.
+      module LiteralHeredoc
+        # Quoted whole, so the body is not expanded and the word bash ends it on is known for certain.
+        QUOTED_DELIMITER = /\A(?:'(\w+)'|"(\w+)"|\\(\w+))\z/
+        BLANK_LINE = /\A[ \t]*\z/
+        DASHED = "<<-"
+        LEADING_TABS = /\A\t+/
+
+        # The rest of its line must be blank, since a word or command there is
+        # folded into the heredoc and would run unread. The grammar also ends
+        # one on lines bash does not, ` EOF` or `EOF;x`, so the line it ended
+        # on must be the word exactly. And it can run past an exact end line,
+        # as it does after a lone `\` line, so no body line may match the word.
+        #
+        # @param heredoc [Parse::Heredoc]
+        # @return [Boolean]
+        def self.literal?(heredoc)
+          word = heredoc.delimiter[/\w+/] if heredoc.delimiter.match?(QUOTED_DELIMITER)
+          lines = heredoc.lines.map { heredoc.operator == DASHED ? _1.sub(LEADING_TABS, "") : _1 }
+          *body, ending = lines
+          !word.nil? && heredoc.rest_of_line.match?(BLANK_LINE) && ending == word &&
+            body.none? { _1.match?(/\A\s*#{word}(?:[\s;&|#]|\z)/) }
+        end
+      end
+
+      # Stages that run words this cannot read in the shell itself, or change what later words mean to it, where a
+      # `cd` may be among them: a trap's action runs at a later command, `hash -p` and `enable` change which
+      # program a name runs, and `command` or `builtin` runs the word after it as the shell does.
+      module UnreadMoves
+        UNREADABLE = %w[source . eval].freeze
+        RUNS_A_BUILTIN = %w[command builtin].freeze
+        QUERY = %w[-v -V].freeze
+        TRAP_READS = %w[-p -l -].freeze
+        HASH_PATH = /\A-\w*p/
+
+        # @param texts [Array<String>] a stage's words
+        # @return [Boolean] whether the stage may leave the shell in a directory no word names
+        def self.unreadable?(texts)
+          program, operand = texts
+          UNREADABLE.include?(program) || sets_a_trap?(texts) || redirects_a_name?(texts) ||
+            (RUNS_A_BUILTIN.include?(program) && !QUERY.include?(operand) &&
+              (operand.to_s.start_with?("-") || [*Walk::DIRECTORY_CHANGERS, *UNREADABLE].include?(operand)))
+        end
+
+        def self.sets_a_trap?(texts) = texts.first == "trap" && texts.size > 1 && !TRAP_READS.include?(texts[1])
+
+        def self.redirects_a_name?(texts)
+          (texts.first == "enable" && texts.size > 1) || (texts.first == "hash" && texts.drop(1).any?(HASH_PATH))
+        end
+        private_class_method :sets_a_trap?, :redirects_a_name?
+      end
+
+      # What a `set` or `shopt` changes of how the shell reads the words after it.
+      module SetOptions
+        NEUTRAL_LETTERS = %w[e u x v E T a].freeze
+        GLOB_LETTERS = %w[f B].freeze
+        NEUTRAL_NAMES = %w[errexit nounset pipefail xtrace verbose errtrace functrace allexport].freeze
+        # Each changes how bash expands the words after it: `dotglob` lets `*` match `.env`, `set -f` stops
+        # globbing, `globstar` makes `**` recurse.
+        GLOB_NAMES = %w[noglob braceexpand extglob nullglob globstar dotglob nocaseglob failglob].freeze
+        CLUSTER = /\A[-+]([A-Za-z]+)\z/
+        RANK = %i[neutral globs unknown].freeze
+
+        # @param texts [Array<String>] a stage's words
+        # @return [Symbol, nil] nil for any other program; else `:neutral`, `:globs` for an option that changes how
+        #   a glob or brace expands, or `:unknown`
+        def self.kind(texts)
+          case texts.first
+          when "set" then worst(kinds_of_set(texts.drop(1)))
+          when "shopt" then shopt_kind(texts.drop(1))
+          end
+        end
+
+        def self.kinds_of_set(args)
+          return [:neutral] if args.empty?
+
+          args.each_with_index.map { |word, at| word_kind(word, previous: (args[at - 1] if at.positive?)) }
+        end
+
+        def self.word_kind(word, previous:)
+          return name_kind(word) if %w[-o +o].include?(previous)
+          return :neutral if %w[-o +o].include?(word)
+
+          letters = word[CLUSTER, 1]&.chars
+          return :unknown unless letters
+
+          worst(letters.map { letter_kind(_1) })
+        end
+
+        def self.letter_kind(letter)
+          return :neutral if NEUTRAL_LETTERS.include?(letter)
+
+          GLOB_LETTERS.include?(letter) ? :globs : :unknown
+        end
+
+        def self.name_kind(name)
+          return :neutral if NEUTRAL_NAMES.include?(name)
+
+          GLOB_NAMES.include?(name) ? :globs : :unknown
+        end
+
+        def self.shopt_kind(args)
+          flag, *names = args
+          return :neutral if %w[-p -q].include?(flag) && names.empty?
+          return :unknown unless %w[-s -u].include?(flag) && names.any?
+
+          worst(names.map { GLOB_NAMES.include?(_1) ? :globs : :unknown })
+        end
+
+        def self.worst(kinds) = kinds.max_by { RANK.index(_1) }
+        private_class_method :kinds_of_set, :word_kind, :letter_kind, :name_kind, :shopt_kind, :worst
+      end
+
       # One pass over a parse, stage by stage, carrying the directory a bound
       # `cd` moved to. Mutable while it walks; what it hands back is frozen.
       class Walk
@@ -1602,11 +1715,6 @@ module Lain
         # words do not; a value with no slash keeps a locale or zone off disk.
         HARMLESS_ASSIGNMENT = /\A(?:RUST_BACKTRACE|RUST_LOG|NO_COLOR|FORCE_COLOR|CLICOLOR(?:_FORCE)?|COLUMNS|
                                 LANG|LANGUAGE|LC_[A-Z]+|TZ)=[A-Za-z0-9_.,:@+-]*\z/x
-        # Quoted whole, so the body is not expanded and the word bash ends it on is known for certain.
-        QUOTED_DELIMITER = /\A(?:'(\w+)'|"(\w+)"|\\(\w+))\z/
-        BLANK_LINE = /\A[ \t]*\z/
-        DASHED = "<<-"
-        LEADING_TABS = /\A\t+/
         ENV = "env"
         # bash expands a `~` after the `=` or a `:` of an assignment, which the argv would not show.
         ASSIGNED_TILDE = /[=:]~/
@@ -1614,9 +1722,6 @@ module Lain
         IN_THE_SHELL = %w[exec command builtin eval source .].freeze
 
         DIRECTORY_CHANGERS = %w[cd pushd popd].freeze
-        # Each changes how bash expands the words after it: `dotglob` lets `*`
-        # match `.env`, `set -f` stops globbing, `globstar` makes `**` recurse.
-        SHELL_OPTIONS = %w[shopt set].freeze
         AND = "&&"
         AFTER_A_CD = [AND, "|"].freeze
         LONG_VALUE = /\A--[^=]+=/
@@ -1638,6 +1743,8 @@ module Lain
           @home = home if home.is_a?(String) && home.start_with?("/")
           @dir = cwd
           @moved = false
+          @placing = false
+          @globs_changed = false
           @paths = []
           @opaque = false
           @directories = []
@@ -1666,6 +1773,7 @@ module Lain
           stages = @result.stages.size
           return Array.new(stages) unless readable?
 
+          @placing = true
           @result.stages.each_index.all? { |index| step(index) }
           @directories + Array.new(stages - @directories.size)
         end
@@ -1674,22 +1782,11 @@ module Lain
 
         def readable?
           @result.covered? && (@result.kinds - READABLE_KINDS).empty? && @compounds.readable? &&
-            @result.stages.all? { Descriptors.placed(@result, _1) } && @result.heredocs.all? { literal_heredoc?(_1) } &&
+            @result.stages.all? { Descriptors.placed(@result, _1) } && literal_heredocs? &&
             @result.assignments.all? { prefixes_a_stage?(_1) }
         end
 
-        # The rest of its line must be blank, since a word or command there is
-        # folded into the heredoc and would run unread. The grammar also ends
-        # one on lines bash does not, ` EOF` or `EOF;x`, so the line it ended
-        # on must be the word exactly. And it can run past an exact end line,
-        # as it does after a lone `\` line, so no body line may match the word.
-        def literal_heredoc?(heredoc)
-          word = heredoc.delimiter[/\w+/] if heredoc.delimiter.match?(QUOTED_DELIMITER)
-          lines = heredoc.lines.map { heredoc.operator == DASHED ? _1.sub(LEADING_TABS, "") : _1 }
-          *body, ending = lines
-          !word.nil? && heredoc.rest_of_line.match?(BLANK_LINE) && ending == word &&
-            body.none? { _1.match?(/\A\s*#{word}(?:[\s;&|#]|\z)/) }
-        end
+        def literal_heredocs? = @result.heredocs.all? { LiteralHeredoc.literal?(_1) }
 
         def compound_redirects
           unowned = @compounds.unowned_at_start { DIRECTORY_CHANGERS.include?(words_of(_1).texts.first) }
@@ -1714,7 +1811,9 @@ module Lain
 
           words = words_of(stage)
           @directories << @dir
-          return halt if changes_the_shell?(stage, words)
+          return halt if halts?(stage, words)
+
+          @globs_changed ||= SetOptions.kind(words.texts) == :globs
           return change_directory(index, stage, words) if DIRECTORY_CHANGERS.include?(words.texts.first)
 
           name(stage, words)
@@ -1724,8 +1823,18 @@ module Lain
         def changes_the_shell?(stage, words)
           assigned = assigned(stage)
           program = words.texts.first
-          !assigned.all?(HARMLESS_ASSIGNMENT) || (assigned.any? && in_the_shell?(program)) ||
-            SHELL_OPTIONS.include?(program)
+          !assigned.all?(HARMLESS_ASSIGNMENT) || (assigned.any? && in_the_shell?(program))
+        end
+
+        # Placing a stage asks only where it runs, which a `set` or `shopt` leaves alone, so only an option this does
+        # not know stops it there; the naming walk also stops at one that changes how a glob expands.
+        def halts?(stage, words)
+          return true if changes_the_shell?(stage, words)
+
+          kind = SetOptions.kind(words.texts)
+          return true if kind == :unknown || (kind == :globs && !@placing)
+
+          @placing && UnreadMoves.unreadable?(words.texts)
         end
 
         def in_the_shell?(program)
@@ -1752,7 +1861,7 @@ module Lain
         end
 
         def expanded(literal, directory)
-          return [nil] if directory.nil? || literal.tilde || literal.pattern.include?(RECURSIVE)
+          return [nil] if directory.nil? || @globs_changed || literal.tilde || literal.pattern.include?(RECURSIVE)
 
           matches = Dir.glob(literal.pattern, base: directory).sort
           matches.empty? ? [literal.text] : matches
