@@ -200,6 +200,8 @@ cwd (only a `NODE_OPTIONS` already in the environment lain started with is read)
 
 Python 3.8 or later runs under a bytecode prefix lain owns, a private directory per lain process (`PYTHONPYCACHEPREFIX`, under `$XDG_STATE_HOME/lain/pycache`), set for every bash command and removed when lain exits. A `.pyc` a run wrote under `__pycache__` in the checkout is never loaded, pytest's assert-rewrite cache included. A `PYTHONPYCACHEPREFIX` you export is replaced for lain's bash children, and the Docker backend's container does not get the prefix at all. A command allowed to run can still plant a `.pyc` in that directory for the rest of the same session, or in another lain session's while both run.
 
+A build hook the run wrote counts as written code: `setup.py` for a setuptools build (or no `[build-system]`), `hatch_build.py` or the path a hatchling custom hooks table, custom build target or custom version source names (in `pyproject.toml`, `hatch.toml` or `.hatch.toml`), `pdm_build.py` or pdm-backend's `custom-hook` or `setup-script`, and the module flit imports for a dynamic version or description, for the project and every workspace member or path source `uv sync`, `uv build` or `pip install .` builds. A build through a backend lain does not know (maturin, meson-python, scikit-build-core) is held unattended.
+
 To make a run refuse everything the rules leave open, pass `--approval ask`.
 
 #### Interrupt grace

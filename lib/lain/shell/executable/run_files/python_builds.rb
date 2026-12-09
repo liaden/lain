@@ -195,7 +195,7 @@ module Lain
 
             tree = parse(path)
             uv_settings(directory, tree, found, seen, settings)
-            found.push(*backend(directory, tree))
+            found.push(*backend(directory, tree), *Hooks.new(stat: @stat).of(directory, tree))
             members(directory, tree).each { adopt(_1, SOURCE_FILES, found, seen) }
             [*references(directory, tree), *poetry(directory, tree)].each { adopt(_1, SOURCE_FILES, found, seen) }
           end
@@ -327,13 +327,6 @@ module Lain
           end
 
           def strings?(list) = list.is_a?(Array) && list.all?(String)
-
-          def exist?(path)
-            @stat.lstat(path)
-            true
-          rescue SystemCallError
-            false
-          end
         end
       end
     end

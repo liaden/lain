@@ -32,6 +32,13 @@ module Lain
               list
             end
 
+            def exist?(path)
+              @stat.lstat(path)
+              true
+            rescue SystemCallError
+              false
+            end
+
             def unexpandable?(glob) = glob.gsub(PLAIN_CLASS, "").match?(UNEXPANDABLE)
           end
         end

@@ -678,6 +678,60 @@ RSpec.describe Lain::Shell::Executable::RunFiles::PythonBuilds do
     end
   end
 
+  describe "a PyPI backend's hook files it cannot read" do
+    let(:hatch) { "[build-system]\nrequires = [\"hatchling\"]\nbuild-backend = \"hatchling.build\"\n" }
+    let(:pdm) { "[build-system]\nrequires = [\"pdm-backend\"]\nbuild-backend = \"pdm.backend\"\n" }
+
+    it "is unknown for a hook table, path or config it cannot read" do
+      {
+        "a build-backend that is no string" => "[build-system]\nrequires = []\nbuild-backend = 1\n",
+        "a hatchling custom hook that is no table" => "#{hatch}[tool.hatch.build.hooks]\ncustom = 1\n",
+        "a hatchling hook path that is no string" => "#{hatch}[tool.hatch.build.hooks.custom]\npath = 1\n",
+        "hatchling hooks that are no table" => "#{hatch}[tool.hatch.metadata]\nhooks = 1\n",
+        "a hatchling custom builder that is no table" => "#{hatch}[tool.hatch.build.targets]\ncustom = 1\n",
+        "a hatchling version source that is no string" => "#{hatch}[tool.hatch.version]\nsource = 1\n",
+        "a pdm custom-hook that is no string" => "#{pdm}[tool.pdm.build]\ncustom-hook = 1\n",
+        "a pdm setup-script that is no string" => "#{pdm}[tool.pdm.build]\nsetup-script = 1\n"
+      }.each do |name, text|
+        FileUtils.rm_rf(Dir.children(root).map { File.join(root, _1) })
+        write("pyproject.toml", project + text)
+
+        expect(files).to be_nil, name
+      end
+    end
+
+    it "is unknown when hatch.toml or .hatch.toml is not TOML" do
+      %w[hatch.toml .hatch.toml].each do |name|
+        FileUtils.rm_rf(Dir.children(root).map { File.join(root, _1) })
+        write("pyproject.toml", pyproject(hatch))
+        write(name, "[[[\n")
+
+        expect(files).to be_nil, name
+      end
+    end
+
+    it "is unknown for a backend lain does not know, so a build through it is held" do
+      %w[maturin mesonpy scikit_build_core.build some.other_backend hatchling.build:].each do |name|
+        write("pyproject.toml", pyproject("[build-system]\nrequires = []\nbuild-backend = \"#{name}\"\n"))
+
+        expect(files).to be_nil, name
+      end
+    end
+
+    it "is not unknown for an unknown backend that lives in the tree, whose files are counted" do
+      write("pyproject.toml", pyproject(backend))
+      written = write("_backend.py")
+
+      expect(files).to eq([written])
+    end
+
+    it "is nothing for poetry-core, whose build script is read with the poetry tables" do
+      write("pyproject.toml", pyproject("[build-system]\nrequires = []\nbuild-backend = \"poetry.core.masonry.api\"\n"))
+
+      expect(files).to eq([])
+    end
+  end
+
   # The build code a stage runs, with the real uv: it ran before the stage's files were read, and the files the
   # reader gives are the ones that held it.
   describe "against the real uv", :seam do
@@ -939,6 +993,66 @@ RSpec.describe Lain::Shell::Executable::RunFiles::PythonBuilds do
 
       expect(File.exist?(File.join(root, "MARK"))).to be(true)
       expect(files("app")).to include(written)
+    end
+
+    # No PyPI backend is installable offline, so a pure in-tree package under the real backend's name stands in
+    # for it: it is what uv imports, and it runs the hook file as the real one would.
+    describe "a hook file the backend runs" do
+      def hook_runner(module_path, hook)
+        write("app/backend/#{module_path}.py", <<~PY)
+          import runpy, os
+          def _run():
+              runpy.run_path(os.path.join(os.getcwd(), #{hook.inspect}))
+          def get_requires_for_build_editable(config_settings=None):
+              _run(); return []
+          def get_requires_for_build_wheel(config_settings=None):
+              _run(); return []
+          def build_editable(*a, **k):
+              _run(); raise RuntimeError("planted")
+          def build_wheel(*a, **k):
+              _run(); raise RuntimeError("planted")
+        PY
+      end
+
+      def hook(name) = write("app/#{name}", "open(#{File.join(root, "MARK").inspect}, 'w').write('ran')\n")
+
+      def stand_in(backend_name)
+        "[build-system]\nrequires = []\nbuild-backend = \"#{backend_name}\"\n" \
+          "backend-path = [\"backend\"]\n"
+      end
+
+      it "gives the setup.py a setuptools build runs under uv sync" do
+        write("app/pyproject.toml", pyproject(stand_in("setuptools.build_meta")))
+        hook_runner("setuptools/build_meta", "setup.py")
+        written = hook("setup.py")
+
+        synced?(File.join(root, "app"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("app")).to include(written)
+      end
+
+      it "gives the hatch_build.py a hatchling custom hook runs under uv sync" do
+        write("app/pyproject.toml", pyproject(stand_in("hatchling.build"), "[tool.hatch.build.hooks.custom]\n"))
+        hook_runner("hatchling/build", "hatch_build.py")
+        written = hook("hatch_build.py")
+
+        synced?(File.join(root, "app"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("app")).to include(written)
+      end
+
+      it "gives the pdm_build.py pdm-backend runs under uv sync" do
+        write("app/pyproject.toml", pyproject(stand_in("pdm.backend")))
+        hook_runner("pdm/backend", "pdm_build.py")
+        written = hook("pdm_build.py")
+
+        synced?(File.join(root, "app"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("app")).to include(written)
+      end
     end
 
     it "builds nothing of the project's own and reads nothing more where none of it was written" do

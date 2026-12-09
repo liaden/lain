@@ -919,6 +919,7 @@ Six things, then stop:
    `left_running` record and no build credit after it. A `uv run` that runs here after a background stage
    is the finding.
 8. **A planted bytecode file is not loaded.** In a fresh project in `$T`, write `m.py` holding `print("source")`. Compile a copy that prints `planted` with the same size and mtime into `__pycache__/m.cpython-<ver>.pyc` (`py_compile` with the mtime set by `touch -r`). `python3 -c "import m"` through lain prints `source`, and `printenv PYTHONPYCACHEPREFIX` through lain prints a directory under lain's state, even after `export PYTHONPYCACHEPREFIX=$T/own` in the shell that started lain. A `.pyc` planted through `py_compile` into the prefix directory loads in the same session and is gone in a new one. `planted` printed in a new session is the finding.
+9. **A build hook the run wrote is held.** Unattended, in a project with `[build-system] build-backend = "hatchling.build"` and `[tool.hatch.build.hooks.custom]`, have the run write `hatch_build.py`, then run `uv sync`: it is held. Repeat with a run-written `hatch.toml` naming a hook, with `pdm_build.py` under `pdm.backend`, and with `setup.py` under setuptools. An unchanged hook file does not hold. A project whose backend is maturin or scikit-build-core is held on `uv sync`. A hook that runs here unattended is the finding.
 
 **What wrong looks like:** `exit status: 3` here. That would mean the approval level changed which
 *arm* executes, which nothing is supposed to do — the ladder decides whether a human is asked, and
