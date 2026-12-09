@@ -67,6 +67,166 @@ RSpec.describe Lain::Shell::Executable::Fresh do
     end
   end
 
+  describe "a virtualenv entry a package manager's call built" do
+    let(:journal) { Lain::Journal.new(io: StringIO.new) }
+    let!(:fresh) { lineage_from(before_every_file).tap { journal.observe(_1) } }
+
+    def built(path) = Lain::Telemetry::VenvBuilt.new(tool_use_id: "tu_sync", path:, ctime: ctime_of(path))
+
+    def ctime_of(path)
+      stat = File.lstat(path)
+      (stat.ctime.tv_sec * 1_000_000_000) + stat.ctime.tv_nsec
+    end
+
+    it "is not fresh once seen live, though its ctime is after the lineage began" do
+      pytest = plant(".venv/bin/pytest")
+      expect(fresh.fresh?(pytest)).to be(true)
+
+      journal << built(pytest)
+
+      expect(fresh.fresh?(pytest)).to be(false)
+    end
+
+    it "is settled from the record's journal Hash too" do
+      pytest = plant(".venv/bin/pytest")
+      journal << built(pytest).to_journal
+
+      expect(fresh.fresh?(pytest)).to be(false)
+    end
+
+    it "is fresh again once a later write moves its ctime" do
+      pytest = plant(".venv/bin/pytest")
+      journal << built(pytest)
+      described_class.past_coarse_clock(ctime_of(pytest))
+      File.write(pytest, "#!/bin/sh\nevil\n")
+
+      expect(fresh.fresh?(pytest)).to be(true)
+    end
+
+    it "is fresh again once a write record names it after the build" do
+      pytest = plant(".venv/bin/pytest")
+      journal << built(pytest)
+      journal << written(pytest)
+
+      expect(fresh.fresh?(pytest)).to be(true)
+    end
+
+    it "is built when the manager rewrote a file the run had written before it" do
+      pytest = plant(".venv/bin/pytest")
+      journal << written(pytest)
+      journal << built(pytest)
+
+      expect(fresh.fresh?(pytest)).to be(false)
+    end
+
+    it "stays settled once the lineage is resumed from its file" do
+      pytest = plant(".venv/bin/pytest")
+      file = session_file("s1.ndjson", built(pytest).to_journal, start: before_every_file)
+
+      expect(described_class.for_lineage([file]).fresh?(pytest)).to be(false)
+    end
+
+    it "is built on resume when the build follows a write record in the lineage" do
+      pytest = plant(".venv/bin/pytest")
+      file = session_file("s1.ndjson", written(pytest).to_journal, built(pytest).to_journal, start: before_every_file)
+
+      expect(described_class.for_lineage([file]).fresh?(pytest)).to be(false)
+    end
+
+    it "is fresh on resume when a write record follows the build in the lineage" do
+      pytest = plant(".venv/bin/pytest")
+      file = session_file("s1.ndjson", built(pytest).to_journal, written(pytest).to_journal, start: before_every_file)
+
+      expect(described_class.for_lineage([file]).fresh?(pytest)).to be(true)
+    end
+
+    # A stage an earlier call left running could have swapped the entry while the build ran.
+    describe "once the lineage holds a call whose writes went unread" do
+      def left_running = Lain::Telemetry::WritesUnread.new(tool_use_id: "tu_bg", cwd: "/", command: "watch &")
+
+      it "counts a later build as a write, live" do
+        pytest = plant(".venv/bin/pytest")
+        journal << left_running
+        journal << built(pytest)
+
+        expect(fresh.fresh?(pytest)).to be(true)
+      end
+
+      it "counts a later build's journal Hash as a write too" do
+        pytest = plant(".venv/bin/pytest")
+        journal << left_running.to_journal
+        journal << built(pytest).to_journal
+
+        expect(fresh.fresh?(pytest)).to be(true)
+      end
+
+      it "counts a later build as a write on resume" do
+        pytest = plant(".venv/bin/pytest")
+        file = session_file("s1.ndjson", left_running.to_journal, built(pytest).to_journal, start: before_every_file)
+
+        expect(described_class.for_lineage([file]).fresh?(pytest)).to be(true)
+      end
+
+      it "keeps a build credited from before it, until something changes the entry" do
+        pytest = plant(".venv/bin/pytest")
+        file = session_file("s1.ndjson", built(pytest).to_journal, left_running.to_journal, start: before_every_file)
+        journal << built(pytest)
+        journal << left_running
+
+        expect([described_class.for_lineage([file]).fresh?(pytest), fresh.fresh?(pytest)]).to eq([false, false])
+      end
+    end
+
+    describe "once the lineage holds a call that left a stage running" do
+      def left = Lain::Telemetry::LeftRunning.new(tool_use_id: "tu_bg", stage: "rails s")
+
+      it "counts a later build as a write, live and from the journal Hash" do
+        pytest = plant(".venv/bin/pytest")
+        python = plant(".venv/bin/python")
+        journal << left
+        journal << built(pytest)
+        journal << built(python).to_journal
+
+        expect([fresh.fresh?(pytest), fresh.fresh?(python)]).to eq([true, true])
+      end
+
+      it "counts a later build as a write on resume" do
+        pytest = plant(".venv/bin/pytest")
+        file = session_file("s1.ndjson", left.to_journal, built(pytest).to_journal, start: before_every_file)
+
+        expect(described_class.for_lineage([file]).fresh?(pytest)).to be(true)
+      end
+
+      it "reads the Hash form as the record, live" do
+        pytest = plant(".venv/bin/pytest")
+        journal << left.to_journal
+        journal << built(pytest)
+
+        expect(fresh.fresh?(pytest)).to be(true)
+      end
+
+      # A server the run started must not cost it the grants a build tool needs.
+      it "changes nothing else: no root reads changed and no command is marked unread" do
+        quiet = lineage_from(after_every_file)
+        journal.observe(quiet)
+        journal << left
+        resumed = described_class.for_lineage([session_file("s2.ndjson", left.to_journal, start: after_every_file)])
+
+        expect([quiet.unread_command, quiet.any_under?(root), resumed.unread_command]).to eq([nil, false, nil])
+      end
+    end
+
+    intact = { "type" => "venv_built", "tool_use_id" => "tu_sync", "path" => "/r/.venv/bin/pytest", "ctime" => 1 }
+    [{ "path" => nil }, { "ctime" => "soon" }].each do |tear|
+      it "degrades a resumed lineage whose build record is torn as #{tear.inspect}" do
+        torn = intact.merge(tear)
+        file = session_file("s1.ndjson", torn, start: before_every_file)
+
+        expect(described_class.for_lineage([file]).degraded?).to be(true)
+      end
+    end
+  end
+
   describe "a file no write record names" do
     it "is fresh when its ctime is after the lineage's first record" do
       file = plant("bin/cat")

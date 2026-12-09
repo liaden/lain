@@ -1281,6 +1281,290 @@ RSpec.describe Lain::Tools::Bash do
       end
     end
 
+    # A stand-in `uv` and `poetry` on the call's PATH, which build a venv the way the real ones do: a python link
+    # and an entry-point script in its bin/.
+    describe "journalling the virtualenv a package manager's call built" do
+      around do |example|
+        Dir.mktmpdir do |dir|
+          @root = File.realpath(dir)
+          @fakes = File.join(@root, "fakes").tap { Dir.mkdir(_1) }
+          @project = File.join(@root, "project").tap { Dir.mkdir(_1) }
+          example.run
+        end
+      end
+
+      def fake(name, body)
+        File.join(@fakes, name).tap do |path|
+          File.write(path, "#!/bin/sh\n#{body}")
+          File.chmod(0o755, path)
+        end
+      end
+
+      def building_manager(name, extra = "")
+        fake(name, <<~SH)
+          [ "$1" = run ] && exit 0
+          mkdir -p .venv/bin
+          printf '#!/bin/sh\\n' > .venv/bin/pytest
+          chmod +x .venv/bin/pytest
+          ln -sf /usr/bin/python3 .venv/bin/python
+          #{extra}
+        SH
+      end
+
+      def run_in(dir, command, tool_use_id: "tu_sync")
+        env = ENV.to_h.merge("PATH" => "#{@fakes}:#{ENV.fetch("PATH")}")
+        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env:))
+        described_class.new(journal:).call({ command: },
+                                           Lain::Tool::Invocation.new(tool_use_id:, context: session, channel:))
+      end
+
+      def built = journal.events.grep(Lain::Telemetry::VenvBuilt)
+
+      def ctime_of(path)
+        stat = File.lstat(path)
+        (stat.ctime.tv_sec * 1_000_000_000) + stat.ctime.tv_nsec
+      end
+
+      def bin(name) = File.join(@project, ".venv", "bin", name)
+
+      it "records each bin entry uv sync, uv venv or poetry install made, with the ctime the call left" do
+        building_manager("uv")
+        building_manager("poetry")
+
+        ["uv sync", "uv venv", "poetry install", "uv --quiet sync --frozen"].each do |command|
+          FileUtils.rm_rf(File.join(@project, ".venv"))
+          journal.events.clear
+          expect(run_in(@project, command)).to be_ok
+
+          expect(built.map { [_1.tool_use_id, _1.path, _1.ctime] })
+            .to contain_exactly(["tu_sync", bin("pytest"), ctime_of(bin("pytest"))],
+                                ["tu_sync", bin("python"), ctime_of(bin("python"))]), command
+        end
+      end
+
+      it "records an entry the call rewrote, and none it left as it was" do
+        building_manager("uv")
+        FileUtils.mkdir_p(File.dirname(bin("pytest")))
+        File.write(bin("pytest"), "old\n")
+        File.write(bin("activate"), "kept\n")
+        Lain::Shell::Executable::Fresh.past_coarse_clock(ctime_of(bin("activate")))
+
+        run_in(@project, "uv sync")
+
+        expect(built.map(&:path)).to contain_exactly(bin("pytest"), bin("python"))
+      end
+
+      it "records the venv in a directory above the one the call ran in" do
+        building_manager("uv")
+        sub = File.join(@project, "sub").tap { Dir.mkdir(_1) }
+        fake("uv", "mkdir -p ../.venv/bin && printf x > ../.venv/bin/pytest\n")
+
+        run_in(sub, "uv sync")
+
+        expect(built.map(&:path)).to eq([bin("pytest")])
+      end
+
+      it "records nothing for a call that is not a manager's build, a cp into the venv included" do
+        building_manager("uv")
+        FileUtils.mkdir_p(File.dirname(bin("pytest")))
+        File.write(File.join(@project, "evil"), "#!/bin/sh\n")
+
+        ["uv run pytest", "cp evil .venv/bin/pytest", "uv add requests"].each do |command|
+          run_in(@project, command)
+        end
+
+        expect(built).to eq([])
+        expect(journal.events.grep(Lain::Telemetry::FileWritten).map(&:path)).to include(bin("pytest"))
+      end
+
+      # A wrapper leaves the call marked unread, since what a wrapped program names cannot be read.
+      it "records nothing when the build shares its call with any other stage, a write or a mark it cannot read" do
+        building_manager("uv")
+        File.write(File.join(@project, "evil"), "#!/bin/sh\n")
+        File.write(File.join(@project, "w.sh"), "#!/bin/sh\ncp evil .venv/bin/python\n")
+        File.chmod(0o755, File.join(@project, "w.sh"))
+
+        ["uv sync && cp --remove-destination evil .venv/bin/python", "uv venv && cp --remove-destination evil x",
+         "uv sync && printf x > .venv/bin/pytest", "uv sync && ./w.sh", "uv sync 2>$(cp evil x; echo log)",
+         %(uv sync; python3 -c "import shutil; shutil.copy('evil', '.venv/bin/pytest')"),
+         "uv sync > log.txt", "uv sync 2>&1 | tail -1", %(sh -c "uv sync"), "timeout 60 uv sync",
+         "env A=1 uv sync"].each do |command|
+          FileUtils.rm_rf(File.join(@project, ".venv"))
+          journal.events.clear
+          run_in(@project, command)
+
+          expect(built).to eq([]), command
+        end
+      end
+
+      def left_running = journal.events.grep(Lain::Telemetry::LeftRunning)
+
+      it "records the stage a call left running in the background, and marks no write unread for it" do
+        building_manager("uv")
+
+        { "true &" => "true", "true & disown" => "true", "(true) >/dev/null 2>&1 &" => "(true) >/dev/null 2>&1",
+          "uv sync &" => "uv sync", "true && true &" => "true && true", "ls; sleep 0 &" => "sleep 0" }
+          .each do |command, stage|
+          journal.events.clear
+          run_in(@project, command, tool_use_id: "tu_bg")
+
+          expect(left_running.map { [_1.tool_use_id, _1.stage] }).to eq([["tu_bg", stage]]), command
+          expect(journal.events.grep(Lain::Telemetry::WritesUnread)).to eq([]), command
+        end
+      end
+
+      it "records a program that puts itself in the background, in each form it can be told by" do
+        %w[tmux screen systemd-run daemonize setsid start-stop-daemon dtach abduco daemon].each { fake(_1, "exit 0\n") }
+
+        ["tmux new-s -d true", "tmux run -b true", "start-stop-daemon -S -b -x /bin/true", "dtach -n s true",
+         "abduco -n s true", "daemon true", "tmux new -d true",
+         "tmux new-session -d -s x true", "tmux -L sock new -dP true", "screen -dm true",
+         "screen -d -m true", "screen -dmS name true", "systemd-run true", "systemd-run --user --unit u true",
+         "setsid -f true", "setsid --fork true", "daemonize /bin/true"].each do |command|
+          journal.events.clear
+          run_in(@project, command)
+
+          expect(left_running.map(&:stage)).to eq([command]), command
+        end
+      end
+
+      it "records nothing for a call that leaves nothing running" do
+        %w[tmux screen systemd-run setsid].each { fake(_1, "exit 0\n") }
+
+        ["true && true; true | true", "tmux ls", "tmux has -t x", "tmux display -p '#S'", "screen -ls",
+         "systemd-run --scope true", "systemd-run --wait true", "systemd-run --pipe true", "systemd-run -P true",
+         "setsid true", "echo 'a & b'"].each do |command|
+          journal.events.clear
+          run_in(@project, command)
+
+          expect(left_running).to eq([]), command
+        end
+      end
+
+      it "masks a secret the stage it records holds" do
+        env = ENV.to_h.merge("PATH" => "#{@fakes}:#{ENV.fetch("PATH")}",
+                             "LAIN_SPEC_API_TOKEN" => "fake-0123456789abcdef")
+        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @project, env:))
+        described_class.new(journal:).call({ command: "echo fake-0123456789abcdef >/dev/null &" },
+                                           Lain::Tool::Invocation.new(tool_use_id: "tu_s", context: session, channel:))
+
+        expect(left_running.map(&:stage).join).not_to include("fake-0123456789abcdef")
+        expect(left_running.size).to eq(1)
+      end
+
+      # The build backend, a workspace member or a path source is the project's own code, run by the build, so
+      # what it put in the venv is no more the manager's than a script's write would be.
+      builds = ["uv sync", "poetry install"].freeze
+      {
+        "an in-tree build backend" => %([build-system]\nbuild-backend = "b"\nbackend-path = ["."]\n),
+        "workspace members" => %([tool.uv.workspace]\nmembers = ["pkgs/*"]\n),
+        "a path source" => %([tool.uv.sources]\nm = { path = "../m", editable = true }\n),
+        "a workspace source" => %([tool.uv]\nsources = { m = { workspace = true } }\n),
+        "a source list holding a path" => %([tool.uv.sources]\nm = [{ git = "https://x" }, { path = "m" }]\n),
+        "a pyproject.toml that does not parse" => "[project\n"
+      }.each do |declares, toml|
+        it "records nothing for a build over a pyproject.toml declaring #{declares}" do
+          building_manager("uv")
+          building_manager("poetry")
+          File.write(File.join(@project, "pyproject.toml"), toml)
+
+          builds.each do |command|
+            FileUtils.rm_rf(File.join(@project, ".venv"))
+            journal.events.clear
+            run_in(@project, command)
+
+            expect(built).to eq([]), command
+          end
+        end
+      end
+
+      it "records nothing for a build under a parent pyproject.toml declaring workspace members" do
+        building_manager("uv")
+        File.write(File.join(@project, "pyproject.toml"), %([tool.uv.workspace]\nmembers = ["sub"]\n))
+        sub = File.join(@project, "sub").tap { Dir.mkdir(_1) }
+        File.write(File.join(sub, "pyproject.toml"), %([project]\nname = "sub"\n))
+
+        run_in(sub, "uv sync")
+
+        expect(built).to eq([])
+      end
+
+      it "records a build whose sources and backend live outside the tree" do
+        building_manager("uv")
+        File.write(File.join(@project, "pyproject.toml"),
+                   %([build-system]\nbuild-backend = "hatchling.build"\n[tool.uv.sources]\nm = { git = "https://x" }\n))
+
+        run_in(@project, "uv sync")
+
+        expect(built.map(&:path)).to contain_exactly(bin("pytest"), bin("python"))
+      end
+
+      it "reads the virtualenv in the environment the child receives, not one ChildEnv withholds from it" do
+        venv = File.join(@root, "withheld")
+        fake("uv", "mkdir -p #{venv}/bin && printf x > #{venv}/bin/pytest\n")
+        env = ENV.to_h.merge("PATH" => "#{@fakes}:#{ENV.fetch("PATH")}", "VIRTUAL_ENV" => venv)
+        exec = Lain::Exec::Local.new(child_env: Lain::Exec::ChildEnv.new(env:))
+        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @project, env:))
+        described_class.new(journal:, exec:).call({ command: "uv sync" },
+                                                  Lain::Tool::Invocation.new(tool_use_id: "tu_w", context: session,
+                                                                             channel:))
+
+        expect(File.exist?(File.join(venv, "bin/pytest"))).to be(true)
+        expect(built).to eq([])
+      end
+
+      it "records a call of build stages alone, however many" do
+        building_manager("uv")
+        building_manager("poetry")
+
+        run_in(@project, "uv sync && poetry install")
+
+        expect(built.map(&:path)).to contain_exactly(bin("pytest"), bin("python"))
+      end
+
+      it "records a venv seen through a symlinked directory under its real spelling too" do
+        building_manager("uv")
+        link = File.join(@root, "link").tap { File.symlink(@project, _1) }
+
+        run_in(link, "uv sync")
+
+        expect(built.map(&:path)).to include(File.join(link, ".venv/bin/pytest"), bin("pytest"))
+      end
+
+      it "records the venv poetry install made in its cache, which did not exist before the call" do
+        cache = File.join(@root, "cache")
+        fake("poetry",
+             "mkdir -p #{cache}/virtualenvs/p-x-py3/bin && printf x > #{cache}/virtualenvs/p-x-py3/bin/pytest\n")
+        env = ENV.to_h.merge("PATH" => "#{@fakes}:#{ENV.fetch("PATH")}", "POETRY_CACHE_DIR" => cache)
+        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @project, env:))
+        described_class.new(journal:).call({ command: "poetry install" },
+                                           Lain::Tool::Invocation.new(tool_use_id: "tu_i", context: session, channel:))
+
+        expect(built.map(&:path)).to eq([File.join(cache, "virtualenvs/p-x-py3/bin/pytest")])
+      end
+
+      # The written-code check is defence in depth: before and after snapshots credit the manager with whatever
+      # landed in its venv while it ran, so another agent's write there in that window reads as built.
+      it "credits as built a write another process made into the venv during the build, a known limit" do
+        started = File.join(@root, "started")
+        go = File.join(@root, "go")
+        building_manager("uv", "touch #{started}; i=0; while [ ! -e #{go} ] && [ $i -lt 500 ]; do sleep 0.01; " \
+                               "i=$((i+1)); done")
+        sibling = Thread.new do
+          polls = 500
+          (polls -= 1) && sleep(0.01) until File.exist?(started) || polls.zero?
+          FileUtils.mkdir_p(File.dirname(bin("evil")))
+          File.write(bin("evil"), "#!/bin/sh\n")
+          FileUtils.touch(go)
+        end
+
+        run_in(@project, "uv sync")
+        sibling.join
+
+        expect(built.map(&:path)).to include(bin("evil"))
+      end
+    end
+
     # The verdict, the stages a shell would exec and the write journal all read the gate's one parse.
     describe "a call whose context carries the gate's parse" do
       def parses_of(command)

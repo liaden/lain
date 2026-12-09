@@ -47,7 +47,8 @@ module Lain
 
         BUILD_FILES = {
           "rake" => %w[Rakefile rakefile Rakefile.rb rakefile.rb], "bundle" => %w[Gemfile Gemfile.lock],
-          "uv" => %w[pyproject.toml setup.py setup.cfg uv.toml .python-version], "poetry" => %w[pyproject.toml],
+          "uv" => %w[pyproject.toml setup.py setup.cfg uv.toml .python-version],
+          "poetry" => %w[pyproject.toml poetry.toml],
           "npm" => %w[package.json], "yarn" => %w[package.json], "pnpm" => %w[package.json], BUN => %w[package.json],
           "cargo" => %w[Cargo.toml build.rs Cargo.lock .cargo/config.toml], "direnv" => %w[.envrc]
         }.freeze
@@ -90,18 +91,23 @@ module Lain
           @cwd = cwd
           @stat = stat
           @roots = roots
+          @venvs = Venvs.new(cwd:, stat:, directories: to_root(cwd))
         end
 
+        # @return [Venvs] the virtualenvs a uv or poetry stage here runs from or builds
+        attr_reader :venvs
+
         # @param argv [Array<String>] one stage, wrappers not yet peeled
+        # @param env [Hash{String=>String}] what the stage inherits, which can name the virtualenv a launcher uses
         # @return [Array<String>, nil] absolute paths; nil when they cannot be told from the words
-        def of(argv)
+        def of(argv, env = {})
           program = Programs.canonical(File.basename(argv.first.to_s))
           args = argv.drop(1)
           return bun(args) if program == BUN
           return script(program, args) if INTERPRETERS.include?(program)
           return makefile(args) if program == "make"
           return git(args) if program == "git"
-          return upward(BUILD_FILES.fetch(program)) if UPWARD.include?(program)
+          return launcher(program, argv, env) if UPWARD.include?(program)
           return existing(BUILD_FILES.fetch(program)) if BUILD_FILES.key?(program)
 
           TEST_RUNNERS.key?(program) ? runner(program, args) : []
@@ -126,7 +132,10 @@ module Lain
 
         private
 
-        # A word that names no file is a subcommand or a package script, both of which read the manifest.
+        def launcher(program, argv, env)
+          [*upward(BUILD_FILES.fetch(program)), *@venvs.programs(argv, env), *@venvs.interpreters(program, env)].uniq
+        end
+
         def bun(args)
           found = bun_runs(bun_target(args))
           found && [*preloads(args), *found, *existing(BUNFIG)]
@@ -344,7 +353,7 @@ module Lain
         def upward(names) = to_root(@cwd).flat_map { existing_at(_1, names) }
 
         def to_root(directory)
-          root = @roots.find { directory == _1 || directory.start_with?("#{_1}/") }
+          root = @roots.find { directory == _1 || directory.start_with?(_1.end_with?("/") ? _1 : "#{_1}/") }
           root.nil? || directory == root ? [directory] : [directory, *to_root(File.dirname(directory))]
         end
 

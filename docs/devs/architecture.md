@@ -1123,7 +1123,15 @@ first, and a planted `<root>/bin/cat` ran under a `ComposedTerm` approval. A bas
    `writes_unread` record, and once the lineage holds one every root counts as changed for a build grant,
    while each path keeps its own rule. When the sandbox makes an entry at a project's top, such as a fresh
    crate's `target/`, an `entry_made` record settles that directory's ctime for the lineage, so a resumed
-   lineage reads it the same way. Every bash call
+   lineage reads it the same way. A `venv_built` record names a virtualenv bin entry that a call made only of
+   `uv sync`, `uv venv` or `poetry install` stages created or changed, with the ctime it left, and the lineage
+   reads that entry as built rather than written until a later write or ctime change, so `uv run` and
+   `poetry run` may run it unattended. A call with any other stage, a write target, a wrapper, a part lain
+   cannot read, or a `pyproject.toml` naming an in-tree backend, workspace members or a path source journals
+   none. Once the lineage holds a `left_running` record (a list `&` or `&>` puts in the background, any tmux or
+   screen call but one made only of read-only commands, or a detaching systemd-run, `setsid`,
+   start-stop-daemon, dtach, abduco or daemon) or a `writes_unread`, every later `venv_built` reads as a write.
+   Every bash call
    journals one `exec` record when it ends, whatever the arms (its plan holds the resolved stages), and the child env drops
    `LD_PRELOAD`, `LD_AUDIT`, `BASH_FUNC_*` and `CDPATH` (`Exec::ChildEnv`) so an exported function never
    reaches the shell, and naming `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`,

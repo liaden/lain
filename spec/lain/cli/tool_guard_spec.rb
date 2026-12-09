@@ -2222,6 +2222,290 @@ RSpec.describe Lain::CLI::ToolGuard do
         expect(policy_over([]).rule(bash_call("python3 old.py out"), leased_context)).to have_attributes(allow?: true)
       end
 
+      # A virtualenv's bin/ is what `uv run` and `poetry run` put first on PATH, so a planted program there runs as
+      # surely as a planted script. What `uv sync`, `uv venv` or `poetry install` built there counts as built.
+      describe "a virtualenv the run's launchers run from" do
+        # A stand-in uv on the call's PATH builds the venv the way the real one does, through the real bash tool,
+        # which journals what it built into the journal the lineage observes.
+        around do |example|
+          Dir.mktmpdir do |fakes|
+            @fakes = File.realpath(fakes)
+            path = File.join(@fakes, "uv")
+            File.write(path, "#!/bin/sh\n[ \"$1\" = sync ] || exit 0\nmkdir -p .venv/bin\n" \
+                             "printf '#!/bin/sh\\n' > .venv/bin/pytest\nchmod +x .venv/bin/pytest\n")
+            File.chmod(0o755, path)
+            File.write(File.join(@fakes, "tmux"), "#!/bin/sh\nexit 0\n")
+            File.chmod(0o755, File.join(@fakes, "tmux"))
+            example.run
+          end
+        end
+
+        let(:journal) { Lain::Journal.new(io: StringIO.new) }
+        let(:fresh) { Lain::Shell::Executable::Fresh.for_lineage([]).tap { journal.observe(_1) } }
+        let(:pytest) { File.join(@lease, ".venv/bin/pytest") }
+
+        def session
+          env = ENV.to_h.merge("PATH" => "#{@fakes}:#{ENV.fetch("PATH")}")
+          Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @lease, env:, checkout: @lease))
+        end
+
+        def ran(tool, input, tool_use_id: "tu_#{tool.name}")
+          tool.call(input, Lain::Tool::Invocation.new(tool_use_id:, context: session, channel: RecordingChannel.new))
+        end
+
+        def bash(command) = ran(Lain::Tools::Bash.new(journal:), { command: })
+
+        def settled
+          fresh
+          Lain::Shell::Executable::Fresh.past_coarse_clock(Lain::Shell::Executable::Fresh.coarse_now)
+        end
+
+        def unattended(command, fresh, env: {}, cwd: @lease)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env:, checkout: @lease))
+          runs = described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+          Lain::Approval::Judgement::Unvouched.of(runs)
+        end
+
+        def leased(command, fresh, env: {}, cwd: @lease)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          confined = Lain::Sensitivity::Policy::Null.instance.confined(Lain::Sensitivity::Bounds.of(writes: [@lease]))
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env:, checkout: @lease))
+          described_class::LeasedPolicy.new(sensitivity: confined, lease: @lease, resolver:, fresh:)
+                                       .rule(bash_call(command), context)
+        end
+
+        def over(written)
+          Lain::Shell::Executable::Fresh.new(start: Time.now, written:,
+                                             stat: Lain::Shell::Executable::Stat.new)
+        end
+
+        def held_as_written?(command, written, env: {}, cwd: @lease)
+          fresh = over([written])
+          refused_as_written?(leased(command, fresh, env:, cwd:), written) &&
+            unattended(command, fresh, env:, cwd:)&.then { _1.reason == :written && _1.details.include?(written) }
+        end
+
+        # The lease reads a leading assignment as a path it cannot name, and refuses it before it asks what runs.
+        def held_with_assignment?(command, written)
+          fresh = over([written])
+          leased(command, fresh).then { _1.deny? && _1.final? } &&
+            unattended(command, fresh)&.then { _1.reason == :written && _1.details.include?(written) }
+        end
+
+        it "holds a written program in the cwd's .venv, which uv and poetry run hand the command to" do
+          file("old.py", "print(1)\n")
+          python = file(".venv/bin/python", "#!/bin/sh\n")
+          pytest = file(".venv/bin/pytest", "#!/bin/sh\n")
+
+          { python => ["uv run --no-project python old.py", "uv run python old.py", "uv run old.py",
+                       "uv run -m pytest", "poetry run python old.py"],
+            pytest => ["uv run pytest", "uv run --no-project pytest --version", "poetry run pytest"] }
+            .each do |written, commands|
+            commands.each { expect(held_as_written?(_1, written)).to be(true), _1 }
+          end
+        end
+
+        it "holds a written program in a parent project's .venv" do
+          file("sub/old.py", "print(1)\n")
+          file("pyproject.toml", "[project]\n")
+          python = file(".venv/bin/python", "#!/bin/sh\n")
+
+          expect(held_as_written?("uv run --no-sync python old.py", python, cwd: File.join(@lease, "sub"))).to be(true)
+        end
+
+        it "holds a written program in the virtualenv VIRTUAL_ENV names, with --active or under poetry" do
+          file("old.py", "print(1)\n")
+          python = file("w/bin/python", "#!/bin/sh\n")
+          env = { "VIRTUAL_ENV" => File.join(@lease, "w") }
+
+          ["uv run --no-project --active python old.py", "poetry run python old.py"].each do |command|
+            expect(held_as_written?(command, python, env:)).to be(true), command
+          end
+          expect(held_with_assignment?("VIRTUAL_ENV=./w uv run --active python old.py", python)).to be(true)
+        end
+
+        it "holds a written program in the environment UV_PROJECT_ENVIRONMENT names" do
+          file("old.py", "print(1)\n")
+          python = file("w/bin/python", "#!/bin/sh\n")
+
+          expect(held_with_assignment?("UV_PROJECT_ENVIRONMENT=w uv run --no-sync python old.py", python)).to be(true)
+          expect(held_as_written?("uv run python old.py", python, env: { "UV_PROJECT_ENVIRONMENT" => "w" }))
+            .to be(true)
+        end
+
+        it "approves the same launchers over a virtualenv the lease came with" do
+          file("old.py", "print(1)\n")
+          file(".venv/bin/python", "#!/bin/sh\n")
+          file(".venv/bin/pytest", "#!/bin/sh\n")
+          fresh = over([])
+
+          ["uv run python old.py", "uv run pytest", "poetry run pytest"].each do |command|
+            expect(leased(command, fresh)).to have_attributes(allow?: true), command
+            expect(unattended(command, fresh)).to be_nil, command
+          end
+        end
+
+        it "refuses poetry once a setting it does not read could move its virtualenv" do
+          file(".venv/bin/pytest", "#!/bin/sh\n")
+          fresh = over([])
+
+          expect(unattended("poetry run pytest", fresh, env: { "POETRY_VIRTUALENVS_PATH" => "/elsewhere" }))
+            .to have_attributes(reason: :unknown_option)
+          expect(refused_as_unread?(leased("poetry run pytest", fresh, env: { "POETRY_VIRTUALENVS_PATH" => "v" })))
+            .to be(true)
+
+          file("poetry.toml", "[virtualenvs]\npath = \"v\"\n")
+          expect(unattended("poetry run pytest", fresh)).to have_attributes(reason: :unknown_option)
+          expect(refused_as_unread?(leased("poetry run pytest", fresh))).to be(true)
+        end
+
+        it "refuses poetry over a poetry.toml it cannot read, as one that may move its virtualenv" do
+          file(".venv/bin/pytest", "#!/bin/sh\n")
+          # A directory in its place cannot be read as text, whoever runs the spec.
+          FileUtils.mkdir_p(File.join(@lease, "poetry.toml"))
+
+          expect(unattended("poetry run pytest", over([]))).to have_attributes(reason: :unknown_option)
+        end
+
+        it "refuses uv under a home-relative UV_PROJECT_ENVIRONMENT, which it does not expand" do
+          file(".venv/bin/pytest", "#!/bin/sh\n")
+
+          expect(unattended("uv run pytest", over([]), env: { "UV_PROJECT_ENVIRONMENT" => "~/envs/p" }))
+            .to have_attributes(reason: :unknown_option)
+        end
+
+        it "refuses poetry run once the run wrote the poetry.toml it reads" do
+          file(".venv/bin/pytest", "#!/bin/sh\n")
+          written = file("poetry.toml", "[virtualenvs]\nin-project = true\n")
+
+          expect(held_as_written?("poetry run pytest", written)).to be(true)
+        end
+
+        it "approves poetry over a poetry.toml that keeps the virtualenv in the project" do
+          file(".venv/bin/pytest", "#!/bin/sh\n")
+          file("poetry.toml", "[virtualenvs]\nin-project = true\n")
+
+          expect(unattended("poetry run pytest", over([]))).to be_nil
+        end
+
+        it "holds a written interpreter under every uv and poetry subcommand that opens the venv, not only run" do
+          file("pyproject.toml", "[project]\n")
+          python = file(".venv/bin/python", "#!/bin/sh\n")
+          versioned = file(".venv/bin/python3.12", "#!/bin/sh\n")
+
+          ["uv sync", "uv lock", "uv pip list", "poetry install"].each do |command|
+            expect(held_as_written?(command, python)).to be(true), command
+            expect(held_as_written?(command, versioned)).to be(true), command
+          end
+          expect(unattended("uv sync", over([]))).to be_nil
+          expect(leased("uv sync", over([]))).to have_attributes(allow?: true)
+        end
+
+        # A process the run left behind could swap an entry while the build runs, and the snapshot would credit it.
+        ["true &", "tmux new -d true", "nohup true", "setsid true"].each do |left|
+          it "holds what a later plain uv sync built once `#{left}` left a stage running", :seam do
+            settled
+            expect(bash("uv sync")).to be_ok
+            bash(left)
+            Lain::Shell::Executable::Fresh.past_coarse_clock(Lain::Shell::Executable::Fresh.coarse_now)
+            expect(bash("uv sync")).to be_ok
+
+            expect(unattended("uv run pytest", fresh)).to have_attributes(reason: :written)
+            expect(refused_as_written?(leased("uv run pytest", fresh), pytest)).to be(true)
+          end
+        end
+
+        # A `;` inside the braces once read as the start of the backgrounded list, which then named no stage.
+        it "holds what a plain uv sync rebuilt after a braced background job swapped an entry", :seam do
+          evil = File.join(@lease, "evil").tap { File.write(_1, "#!/bin/sh\nevil\n") }
+          settled
+          expect(bash("uv sync")).to be_ok
+          bash("{ true; cp --remove-destination #{evil} .venv/bin/pytest; } &")
+          polls = 500
+          (polls -= 1) && sleep(0.01) until File.read(pytest).include?("evil") || polls.zero?
+          Lain::Shell::Executable::Fresh.past_coarse_clock(Lain::Shell::Executable::Fresh.coarse_now)
+          expect(bash("uv sync")).to be_ok
+
+          expect(File.read(pytest)).not_to include("evil")
+          expect(unattended("uv run pytest", fresh)).to have_attributes(reason: :written)
+          expect(refused_as_written?(leased("uv run pytest", fresh), pytest)).to be(true)
+        end
+
+        # The stage left running is journalled before the call's builds, so the lineage reads them as writes.
+        it "holds what a call built beside a stage it left running", :seam do
+          settled
+          expect(bash("uv sync & uv sync")).to be_ok
+
+          expect(unattended("uv run pytest", fresh)).to have_attributes(reason: :written)
+          expect(refused_as_written?(leased("uv run pytest", fresh), pytest)).to be(true)
+        end
+
+        it "still credits a plain uv sync after calls that left nothing running", :seam do
+          settled
+          bash("true && ls; true | true")
+          expect(bash("uv sync")).to be_ok
+
+          expect(unattended("uv run pytest", fresh)).to be_nil
+          expect(leased("uv run pytest", fresh)).to have_attributes(allow?: true)
+        end
+
+        it "passes uv run pytest unattended after uv sync built the venv", :seam do
+          settled
+          expect(bash("uv sync")).to be_ok
+
+          expect(unattended("uv run pytest", fresh)).to be_nil
+          expect(leased("uv run pytest", fresh)).to have_attributes(allow?: true)
+        end
+
+        it "holds the same venv when no record says a manager built it", :seam do
+          settled
+          unobserved = Lain::Shell::Executable::Fresh.for_lineage([])
+          expect(bash("uv sync")).to be_ok
+
+          expect(unattended("uv run pytest", unobserved)).to have_attributes(reason: :written)
+        end
+
+        it "refuses uv run once the same call as uv sync wrote into the venv", :seam do
+          File.write(File.join(@lease, "evil"), "#!/bin/sh\n")
+          File.write(File.join(@lease, "w.sh"), "#!/bin/sh\ncp --remove-destination evil .venv/bin/pytest\n")
+          File.chmod(0o755, File.join(@lease, "w.sh"))
+
+          ["uv sync && cp --remove-destination evil .venv/bin/pytest", "uv sync && printf x >> .venv/bin/pytest",
+           "uv sync && ./w.sh"].each do |command|
+            settled
+            FileUtils.rm_rf(File.join(@lease, ".venv"))
+            bash(command)
+
+            expect(unattended("uv run pytest", fresh)).to have_attributes(reason: :written), command
+            expect(refused_as_written?(leased("uv run pytest", fresh), pytest)).to be(true), command
+          end
+        end
+
+        it "refuses uv run once a write_file, a cp or a script wrote into the built venv", :seam do
+          File.write(File.join(@lease, "evil"), "#!/bin/sh\n")
+          # write_file refuses to overwrite a file nobody read, so it plants one in the entry's place.
+          planted = lambda do
+            File.delete(pytest)
+            ran(Lain::Tools::WriteFile.new(journal:), { "path" => pytest, "content" => "#!/bin/sh\n" })
+          end
+          writes = [planted, -> { bash("cp evil .venv/bin/pytest") },
+                    -> { bash(%(sh -c "printf x >> .venv/bin/pytest")) }]
+
+          writes.each_with_index do |write, index|
+            settled
+            FileUtils.rm_rf(File.join(@lease, ".venv"))
+            bash("uv sync")
+            expect(unattended("uv run pytest", fresh)).to be_nil, index.to_s
+            Lain::Shell::Executable::Fresh.past_coarse_clock(Lain::Shell::Executable::Fresh.coarse_now)
+            write.call
+
+            expect(unattended("uv run pytest", fresh)).to have_attributes(reason: :written), index.to_s
+            expect(refused_as_written?(leased("uv run pytest", fresh), pytest)).to be(true), index.to_s
+          end
+        end
+      end
+
       it "refuses a written script a quoted interpreter runs" do
         written = file("evil.rb")
 
@@ -2389,6 +2673,90 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
 
         expect(read).to all(eq([false, true]))
+      end
+    end
+
+    # The lease's bash tool writes into the journal the run was detached with, so the lease's clock folds it.
+    describe "a leased child's guard over the run's journal" do
+      around do |example|
+        Dir.mktmpdir do |made|
+          @lease = File.realpath(made)
+          example.run
+        end
+      end
+
+      let(:journal) { Lain::Journal.new(io: StringIO.new) }
+      let(:worker_env) { Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease) }
+
+      def pytest
+        File.join(@lease, ".venv/bin/pytest").tap do |path|
+          FileUtils.mkdir_p(File.dirname(path))
+          File.write(path, "#!/bin/sh\n")
+        end
+      end
+
+      def built(path)
+        stat = File.lstat(path)
+        Lain::Telemetry::VenvBuilt.new(tool_use_id: "tu_sync", path:,
+                                       ctime: (stat.ctime.tv_sec * 1_000_000_000) + stat.ctime.tv_nsec)
+      end
+
+      it "reads a venv the lease's manager built as built, for every guard built over the lease" do
+        2.times { described_class.detached(journal:).call(worker_env) }
+        path = pytest
+        expect(described_class::LEASES.for(worker_env).fresh?(path)).to be(true)
+
+        journal << built(path)
+
+        expect(described_class::LEASES.for(worker_env).fresh?(path)).to be(false)
+      end
+
+      it "registers the lease's clock on a journal once, however many guards are built over it" do
+        observed = Class.new do
+          attr_reader :observers
+
+          def initialize = @observers = []
+          def observe(observer) = @observers << observer
+          def <<(_entry) = self
+        end.new
+
+        3.times { described_class.detached(journal: observed).call(worker_env) }
+
+        expect(observed.observers).to eq([described_class::LEASES.for(worker_env)])
+      end
+
+      # A bench arm's tools and its guard are built over the one journal it is handed, as an arm builds them.
+      it "reads what the leased child's own bash built, and what it wrote after, through the bench's wiring", :seam do
+        Dir.mktmpdir do |fakes|
+          File.write(File.join(fakes, "uv"), "#!/bin/sh\nmkdir -p .venv/bin\nprintf x > .venv/bin/pytest\n")
+          File.chmod(0o755, File.join(fakes, "uv"))
+          recorder = Lain::Memory::Recorder.new
+          env = { "PATH" => "#{fakes}:#{ENV.fetch("PATH")}" }
+          leased = Lain::WorkerEnv.new(cwd: @lease, env:, checkout: @lease)
+          Lain::Bench::Harness::INSTRUMENTATION.call(journal:, recorder:, worker_env: leased)
+          bash = Lain::Bench::Harness::TOOLS.call(recorder:, journal:).fetch("bash")
+          run = lambda do |command|
+            invocation = Lain::Tool::Invocation.new(tool_use_id: "tu_#{command.size}", channel: RecordingChannel.new,
+                                                    context: Lain::Session.new(worker_env: leased))
+            bash.call({ command: }, invocation)
+          end
+          path = File.join(@lease, ".venv/bin/pytest")
+
+          run.call("uv sync")
+          built = described_class::LEASES.for(leased).fresh?(path)
+          run.call("cp --remove-destination #{File.join(fakes, "uv")} .venv/bin/pytest")
+
+          expect([built, described_class::LEASES.for(leased).fresh?(path)]).to eq([false, true])
+        end
+      end
+
+      it "still reads a write the lease's tools journal as written" do
+        described_class.detached(journal:).call(worker_env)
+        path = pytest
+        journal << built(path)
+        journal << Lain::Telemetry::FileWritten.from_stat(File.stat(path), path:, tool_use_id: "tu_w")
+
+        expect(described_class::LEASES.for(worker_env).fresh?(path)).to be(true)
       end
     end
 

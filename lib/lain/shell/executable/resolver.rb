@@ -96,7 +96,7 @@ module Lain
           private
 
           def unwrap(argv, env, wrappers, files = [])
-            found = @run_files.of(argv)
+            found = @run_files.of(argv, env)
             return unresolved(argv.first.to_s, env, wrappers) unless found
 
             files += found
@@ -120,7 +120,7 @@ module Lain
             found = interpreter && resolve(interpreter, env, [*wrappers, script])
             return with_run_files(script.with(wrappers:), files) if found.nil? || found.klass == :unresolved
 
-            with_run_files(found, [*files, *@run_files.of([interpreter, script.resolved, *argv.drop(1)]),
+            with_run_files(found, [*files, *@run_files.of([interpreter, script.resolved, *argv.drop(1)], env),
                                    script.resolved])
           end
 
@@ -155,7 +155,8 @@ module Lain
 
           # What the wrapper's own env hides is the program, but its words still name files.
           def hidden(peel, env, wrappers, files)
-            with_run_files(unresolved(peel.command.first, env, wrappers), [*files, *@run_files.of(peel.command)])
+            with_run_files(unresolved(peel.command.first, env, wrappers),
+                           [*files, *@run_files.of(peel.command, peel.env)])
           end
 
           def with_run_files(executable, paths)
@@ -355,6 +356,10 @@ module Lain
           )
           # uv reads these as it reads `--directory`, `--project`, `--env-file`, `--python` and `--config-file`.
           UV_SETTINGS = %w[UV_WORKING_DIR UV_PROJECT UV_ENV_FILE UV_PYTHON UV_CONFIG_FILE].freeze
+          # A home-relative project environment is expanded by uv against a home this does not resolve.
+          UV_HOMED = "UV_PROJECT_ENVIRONMENT"
+          # It moves poetry's virtualenvs out of the project and its cache.
+          POETRY_SETTINGS = %w[POETRY_VIRTUALENVS_PATH].freeze
           # A local path given to these is built or run, from bytes this does not read; an editable is always one.
           UV_LOCAL = %w[--with -w --with-editable --python -p].freeze
           UV_EDITABLE = "--with-editable"
@@ -406,6 +411,7 @@ module Lain
             return unknown_option(env) unless subcommand
             return unless subcommand.first == LAUNCH
             return uv_run(subcommand.drop(1), env) if program == "uv"
+            return unknown_option(env) if POETRY_SETTINGS.any? { !env[_1].to_s.empty? }
 
             build(options.rest(subcommand.drop(1)), env, :hidden_env)
           end
@@ -414,7 +420,7 @@ module Lain
           # @param env [Hash{String=>String}]
           # @return [Peel, nil]
           def self.uv_run(words, env)
-            return unknown_option(env) if UV_SETTINGS.any? { !env[_1].to_s.empty? }
+            return unknown_option(env) if uv_unread?(env)
 
             command = UV.rest(words, stop: UV_MODULE)
             return unknown_option(env) if command && local?(words.take(words.size - command.size))
@@ -422,6 +428,10 @@ module Lain
             build(UV_MODULE.include?(command&.first) ? [PYTHON, "-m", *command.drop(1)] : scripted(command), env,
                   :hidden_env)
           end
+
+          # @param env [Hash{String=>String}]
+          # @return [Boolean] whether a uv setting this does not read is set
+          def self.uv_unread?(env) = UV_SETTINGS.any? { !env[_1].to_s.empty? } || env[UV_HOMED].to_s.start_with?("~")
 
           # @param options [Array<String>] the words before the command
           # @return [Boolean] whether one of {UV_LOCAL} is given a local path, attached or as the next word
@@ -510,7 +520,7 @@ module Lain
             env_assignments(args.drop(1), env.merge(name => value))
           end
 
-          private_class_method :subcommand_of, :exec_of, :launched, :uv_run, :local?, :attached, :scripted,
+          private_class_method :subcommand_of, :exec_of, :launched, :uv_run, :uv_unread?, :local?, :attached, :scripted,
                                :unreadable, :unknown_option, :build, :env_options, :env_assignments
         end
 

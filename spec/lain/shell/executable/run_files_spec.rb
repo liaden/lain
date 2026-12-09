@@ -173,6 +173,88 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       end
     end
 
+    describe "the virtualenv a launcher runs its program from" do
+      def launched(argv, env: {}, cwd: root)
+        worker_env = Lain::WorkerEnv.new(cwd:, env: { "PATH" => "/usr/bin:/bin", **env })
+        resolver.for(worker_env).call(Lain::Shell::Term.of(argv)).last.run_files.map(&:path)
+      end
+
+      it "runs the program from the .venv in the cwd, for uv run and poetry run" do
+        pytest = touch(".venv/bin/pytest", mode: 0o755)
+
+        [%w[uv run pytest], %w[uv run --no-project pytest -x], %w[poetry run pytest]].each do |argv|
+          expect(launched(argv)).to include(pytest), argv.join(" ")
+        end
+      end
+
+      it "runs the venv's python for a script uv hands it, or for python -m" do
+        python = touch(".venv/bin/python", mode: 0o755)
+        touch("old.py")
+
+        [%w[uv run old.py], %w[uv run python old.py], %w[uv run -m pytest]].each do |argv|
+          expect(launched(argv)).to include(python), argv.join(" ")
+        end
+      end
+
+      it "runs the program from a .venv in a directory above, up to the project root" do
+        pytest = touch(".venv/bin/pytest", mode: 0o755)
+        FileUtils.mkdir_p(File.join(root, "sub"))
+
+        [%w[uv run pytest], %w[poetry run pytest]].each do |argv|
+          expect(launched(argv, cwd: File.join(root, "sub"))).to include(pytest), argv.join(" ")
+        end
+      end
+
+      it "runs the program from the virtualenv VIRTUAL_ENV names, as given or relative to the cwd" do
+        pytest = touch("w/bin/pytest", mode: 0o755)
+
+        [{ "VIRTUAL_ENV" => File.join(root, "w") }, { "VIRTUAL_ENV" => "w" }].each do |env|
+          expect(launched(%w[uv run --active pytest], env:)).to include(pytest), env.inspect
+          expect(launched(%w[poetry run pytest], env:)).to include(pytest), env.inspect
+        end
+      end
+
+      it "runs the program from the environment UV_PROJECT_ENVIRONMENT names" do
+        pytest = touch("w2/bin/pytest", mode: 0o755)
+
+        [{ "UV_PROJECT_ENVIRONMENT" => "w2" }, { "UV_PROJECT_ENVIRONMENT" => File.join(root, "w2") }].each do |env|
+          expect(launched(%w[uv run pytest], env:)).to include(pytest), env.inspect
+        end
+        expect(launched(%w[env UV_PROJECT_ENVIRONMENT=w2 uv run pytest])).to include(pytest)
+      end
+
+      it "runs poetry's program from the venvs in its cache, which uv never uses" do
+        pytest = touch("home/.cache/pypoetry/virtualenvs/p-x-py3/bin/pytest", mode: 0o755)
+        other = touch("pc/virtualenvs/q-y-py3/bin/pytest", mode: 0o755)
+
+        expect(launched(%w[poetry run pytest], env: { "HOME" => File.join(root, "home") })).to include(pytest)
+        expect(launched(%w[poetry run pytest], env: { "POETRY_CACHE_DIR" => File.join(root, "pc") })).to include(other)
+        expect(launched(%w[uv run pytest], env: { "HOME" => File.join(root, "home") })).not_to include(pytest)
+      end
+
+      it "names only the venv's interpreters for a subcommand that runs no program, or one named by its path" do
+        touch(".venv/bin/pytest", mode: 0o755)
+        pythons = [touch(".venv/bin/python", mode: 0o755), touch(".venv/bin/python3.12", mode: 0o755)]
+
+        [%w[uv sync], %w[uv lock], %w[uv pip list], %w[uv venv], %w[poetry install]].each do |argv|
+          expect(launched(argv)).to match_array(pythons), argv.join(" ")
+        end
+        expect(launched(%w[uv run /usr/bin/env])).not_to include(File.join(root, ".venv/bin/env"))
+      end
+
+      # uv and poetry ask the environment's interpreter what it is before most subcommands, so a written one runs.
+      it "names the interpreter of every venv uv run would use, for any subcommand" do
+        above = touch(".venv/bin/python", mode: 0o755)
+        active = touch("w/bin/python3", mode: 0o755)
+        cached = touch("home/.cache/pypoetry/virtualenvs/p-x-py3/bin/python", mode: 0o755)
+        FileUtils.mkdir_p(File.join(root, "sub"))
+
+        expect(launched(%w[uv sync], cwd: File.join(root, "sub"))).to include(above)
+        expect(launched(%w[uv lock], env: { "VIRTUAL_ENV" => File.join(root, "w") })).to include(above, active)
+        expect(launched(%w[poetry install], env: { "HOME" => File.join(root, "home") })).to include(above, cached)
+      end
+    end
+
     it "leaves what a launcher runs :unresolved when one of its options cannot be read" do
       touch("run.py")
 

@@ -895,6 +895,12 @@ Six things, then stop:
    runs here unattended is the finding. Known not covered, so not findings here: `python3 < run.py`,
    `bash -c`, `source` or `.`, `nohup`, `cp run.py x.py && python3 x.py`, `node run`, and a bare
    `pytest` collecting a test file the run wrote.
+7. **A package manager's build is trusted; a stage left running ends that trust.** In a fresh uv
+   project in `$T`, unattended under `--approval bypass`: `uv sync` then `uv run python old.py` runs.
+   `cp evil .venv/bin/python` then `uv run python old.py` is refused as written. In another fresh project,
+   `{ sleep 1; true; } &`, then `uv sync`, then `uv run python old.py` is held: the journal holds a
+   `left_running` record and no build credit after it. A `uv run` that runs here after a background stage
+   is the finding.
 
 **What wrong looks like:** `exit status: 3` here. That would mean the approval level changed which
 *arm* executes, which nothing is supposed to do — the ladder decides whether a human is asked, and

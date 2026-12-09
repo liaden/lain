@@ -508,7 +508,8 @@ module Lain
 
       # Stats after the call, timeout included: a killed command may already
       # have truncated its target. A command it cannot read is marked instead,
-      # since what it wrote has no name to stat.
+      # since what it wrote has no name to stat. What a package manager built
+      # in a virtualenv is journalled as built, so a launcher may run it.
       #
       # @param parse [Shell::Parse::Result] the command as the model wrote it, parsed
       # @param options [Hash] the spawn options the command runs under
@@ -521,10 +522,45 @@ module Lain
         named = Shell::Named.from(parse, cwd: options[:cwd], home: options[:env].to_h["HOME"])
         paths = named.written.map(&:resolved).uniq
         before = paths.to_h { |path| [path, identity(path)&.last] }
+        built = venv_builds(parse, options, named)
         yield
       ensure
         journal_unread(options[:cwd], invocation, parse.source) if named&.opaque?
+        journal_left_running(parse, invocation)
         journal_writes(paths, before, invocation)
+        journal_built(built, invocation)
+      end
+
+      # Read in the env the child receives, so a virtualenv ChildEnv withholds is not snapshotted as one it builds.
+      #
+      # @param parse [Shell::Parse::Result]
+      # @param options [Hash] the spawn options the command runs under
+      # @param named [Shell::Named] the paths the command names
+      # @option options [String] :cwd the directory the command runs in
+      # @option options [Hash] :env the worker's env, laid over the host's
+      # @return [Shell::Executable::VenvBuilds, Shell::Executable::VenvBuilds::None]
+      def venv_builds(parse, options, named)
+        home = options[:env].to_h["HOME"]
+        Shell::Executable::VenvBuilds.before(parse, cwd: options[:cwd], home:, named:) do
+          @exec.child_env.received(options[:env].to_h)
+        end
+      end
+
+      # Journalled before the call's builds, so the lineage reads a build beside a stage it left running as a write.
+      # The stage is masked as its output would be, since the record outlives the call.
+      def journal_left_running(parse, invocation)
+        stages = Shell::Lingering.of(parse)
+        return if stages.empty?
+
+        secrets = Sensitivity::Secrets.for(child_env: @exec.child_env, context: session_of(invocation))
+        stages.each do |stage|
+          masked = Sensitivity::TextMask.text(stage, secrets:)
+          journal_record(Telemetry::LeftRunning.new(tool_use_id: invocation.tool_use_id, stage: masked))
+        end
+      end
+
+      def journal_built(built, invocation)
+        built&.records(tool_use_id: invocation.tool_use_id)&.each { journal_record(_1) }
       end
 
       def journal_unread(cwd, invocation, command)

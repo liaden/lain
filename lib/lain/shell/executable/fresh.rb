@@ -24,6 +24,14 @@ module Lain
       # each path keeps its own rule: answering those fresh too would refuse
       # every program for one opaque command.
       #
+      # A {Telemetry::VenvBuilt} record settles a virtualenv entry at the ctime
+      # its package manager's call left, as an entry the sandbox made is
+      # settled, so only a later change or write record makes it fresh again.
+      # Once the lineage holds a {Telemetry::LeftRunning} or a
+      # {Telemetry::WritesUnread}, a build is read as a write instead: a stage
+      # left running, or one lain could not read, may have swapped the entry
+      # while the build ran. A stage left running changes nothing else.
+      #
       # It fails closed. A record it cannot fold, or a lineage it cannot read,
       # leaves it answering every path fresh, since the journal reports an
       # observer's fault and carries on.
@@ -38,7 +46,11 @@ module Lain
         MADE_MARK = %("type":"#{MADE}").freeze
         VETTED = "config_vetted"
         VETTED_MARK = %("type":"#{VETTED}").freeze
-        MARKS = [WRITTEN_MARK, UNREAD_MARK, MADE_MARK, VETTED_MARK].freeze
+        BUILT = "venv_built"
+        BUILT_MARK = %("type":"#{BUILT}").freeze
+        LEFT = "left_running"
+        LEFT_MARK = %("type":"#{LEFT}").freeze
+        MARKS = [WRITTEN_MARK, UNREAD_MARK, MADE_MARK, VETTED_MARK, BUILT_MARK, LEFT_MARK].freeze
         # A record from before the command was kept names none, and a bar still has to say what it waits on.
         UNNAMED = "a command an older lain did not name"
         # Far above any kernel tick, so it only bounds a clock that stopped.
@@ -90,6 +102,15 @@ module Lain
         end
         private_constant :VETTED_OF
 
+        BUILT_OF = lambda do |record|
+          path = record.fetch("path")
+          ctime = record.fetch("ctime")
+          raise TypeError, "#{BUILT} is torn: #{record.inspect}" unless path.is_a?(String) && ctime.is_a?(Integer)
+
+          [path, ctime]
+        end
+        private_constant :BUILT_OF
+
         # Relative to the root: what a build writes, left out of the ctime check only.
         UNWATCHED = %w[target .git/objects].freeze
         # Where a cargo workspace keeps its members, each watched by its own ctime.
@@ -102,9 +123,9 @@ module Lain
         #   read, and where an entry the sandbox makes is recorded, for a resume to fold
         # @return [Fresh]
         def self.for_lineage(paths, stat: Stat.new, clock: WALL_START, journal: Channel::Null.instance)
-          written, unread, made, vetted = folded(paths)
-          new(start: paths.empty? ? clock.call : first_ts(paths.first), written:, unread:, made:, vetted:, stat:,
-              journal:)
+          written, unread, made, vetted, lingering = folded(paths)
+          new(start: paths.empty? ? clock.call : first_ts(paths.first), written:, unread:, made:, vetted:, lingering:,
+              stat:, journal:)
         rescue StandardError => e
           unknown(e, journal:, stat:)
         end
@@ -146,31 +167,42 @@ module Lain
         # A marked line that does not parse is a torn record, and so a fault
         # rather than a line to skip.
         #
-        # @return [Array(Array<String>, String, nil, Hash{String=>Integer}, Hash{String=>Integer})] the written
-        #   paths, the last command whose writes went unread, each directory's ctime once the sandbox made an entry
-        #   there, and each git config's ctime once the sandbox vetted it
+        # @return [Array(Array<String>, String, nil, Hash{String=>Integer}, Hash{String=>Integer}, Boolean)] the
+        #   written paths, the last command whose writes went unread, each path's settled ctime (a directory the
+        #   sandbox made an entry in, or a virtualenv entry a package manager built), each git config's ctime once
+        #   the sandbox vetted it, and whether a call left a stage running
         def self.folded(paths)
           paths.lazy.flat_map { |path| File.foreach(path, encoding: Encoding::UTF_8).lazy }
                .select { |line| MARKS.any? { line.include?(_1) } }
                .map { |line| JSON.parse(line) }
-               .inject([[], nil, {}, {}]) { |folded, record| fold(record, *folded) }
+               .inject([[], nil, {}, {}, false]) { |state, record| fold(record, state) }
         end
 
-        def self.fold(record, written, unread, made, vetted)
+        def self.fold(record, state)
+          written, unread, made, vetted, lingering = state
           case record["type"]
-          when WRITTEN then [written << PATH_OF.call(record), unread, made, vetted]
-          when UNREAD then [written, named(record["command"]), made, vetted]
-          when MADE then [written, unread, made.merge([MADE_OF.call(record)].to_h), vetted]
-          when VETTED then [written, unread, made, vetted.merge([VETTED_OF.call(record)].to_h)]
-          else [written, unread, made, vetted]
+          when WRITTEN then [written << PATH_OF.call(record), unread, made, vetted, lingering]
+          when UNREAD then [written, named(record["command"]), made, vetted, lingering]
+          when MADE then [written, unread, made.merge([MADE_OF.call(record)].to_h), vetted, lingering]
+          when VETTED then [written, unread, made, vetted.merge([VETTED_OF.call(record)].to_h), lingering]
+          when BUILT then built(BUILT_OF.call(record), state)
+          when LEFT then [written, unread, made, vetted, true]
+          else [written, unread, made, vetted, lingering]
           end
+        end
+
+        # A build after a write means the manager's bytes are what is there now; a write after it adds the path back.
+        def self.built((path, ctime), (written, unread, made, vetted, lingering))
+          return [written << path, unread, made, vetted, lingering] if unread || lingering
+
+          [written - [path], unread, made.merge(path => ctime), vetted, lingering]
         end
 
         # @param command [Object] what a record names
         # @return [String]
         def self.named(command) = command.is_a?(String) ? command : UNNAMED
 
-        private_class_method :first_ts, :folded, :fold
+        private_class_method :first_ts, :folded, :fold, :built
 
         # @param start [Time] the lineage's first record
         # @param written [Array<String>] the paths the lineage's write records name
@@ -182,8 +214,9 @@ module Lain
         # @param vetted [Hash{String=>Integer}] each git config's ctime, in nanoseconds, once the sandbox took out what
         #   git would run from it; a config still at that ctime is no code the model wrote
         # @param journal [#<<] where an entry the sandbox makes is recorded
+        # @param lingering [Boolean] whether a call in the lineage left a stage running
         def initialize(start:, written:, stat:, degraded: false, unread: nil, made: {}, vetted: {},
-                       journal: Channel::Null.instance)
+                       journal: Channel::Null.instance, lingering: false)
           @start = nanoseconds(start)
           @written = Set.new(written)
           @stat = stat
@@ -192,6 +225,7 @@ module Lain
           @made = made.transform_values { at_or_after_start(_1) }
           @vetted = vetted.dup
           @journal = journal
+          @lingering = lingering
           @lock = Mutex.new
         end
 
@@ -199,7 +233,8 @@ module Lain
         # folds; the lock it takes is never held around a journal write. A
         # fault degrades it and is raised on, for the journal to record.
         #
-        # @param event [Telemetry::FileWritten, Telemetry::WritesUnread, Hash, Object] any journal entry
+        # @param event [Telemetry::FileWritten, Telemetry::WritesUnread, Telemetry::ConfigVetted, Telemetry::VenvBuilt,
+        #   Telemetry::LeftRunning, Hash, Object] any journal entry
         # @return [self]
         def <<(event)
           path = written_path(event)
@@ -208,6 +243,9 @@ module Lain
           @lock.synchronize { marked(command) } if command
           vetted = vetted_by(event)
           @lock.synchronize { @vetted.store(*vetted) } if vetted
+          @lock.synchronize { @lingering = true } if left_running?(event)
+          entry = built_entry(event)
+          @lock.synchronize { settle_built(*entry) } if entry
           self
         rescue StandardError
           @degraded = true
@@ -323,6 +361,21 @@ module Lain
           return unless journal_type(event) == WRITTEN
 
           PATH_OF.call(Journal.parse(event))
+        end
+
+        def built_entry(event)
+          return [event.path, event.ctime] if event.is_a?(Telemetry::VenvBuilt)
+
+          BUILT_OF.call(Journal.parse(event)) if journal_type(event) == BUILT
+        end
+
+        def left_running?(event) = event.is_a?(Telemetry::LeftRunning) || journal_type(event) == LEFT
+
+        def settle_built(path, ctime)
+          return @written << path if @unread || @lingering
+
+          @written.delete(path)
+          @made[path] = at_or_after_start(ctime)
         end
 
         def unread_command_of(event)

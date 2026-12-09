@@ -72,6 +72,7 @@ module Lain
 
         def initialize
           @by_lease = {}
+          @observing = ObjectSpace::WeakKeyMap.new
           @lock = Mutex.new
         end
 
@@ -80,8 +81,12 @@ module Lain
         # A lease cut from no path keeps a clock of its own rather than sharing one keyed by nil.
         #
         # @param worker_env [WorkerEnv] the lease's environment, naming its checkout
+        # @param journal [#<<] where the lease's tools record what they wrote and what a package manager built;
+        #   the clock observes one that can be observed, once
         # @return [Shell::Executable::Fresh]
-        def for(worker_env) = start(worker_env.checkout || worker_env)
+        def for(worker_env, journal: Channel::Null.instance)
+          start(worker_env.checkout || worker_env).tap { observed(_1, journal) }
+        end
 
         # A {::Lain::Journal} observer: the one record a lease's clock does not read for itself is a config the sandbox
         # vetted, which goes to each lease that holds it.
@@ -110,6 +115,14 @@ module Lain
 
         # A pathless lease holds nothing the journal could name.
         def held?(checkout, path) = checkout.is_a?(String) && ::Lain::Landing.under?(path, checkout)
+
+        # Keyed weakly, so a finished agent's journal is not held for the life of the process.
+        def observed(fresh, journal)
+          return unless journal.respond_to?(:observe)
+
+          first = @lock.synchronize { (@observing[journal] ||= Set.new.compare_by_identity).add?(fresh) }
+          journal.observe(fresh) if first
+        end
 
         def begin_now
           start = Time.now
@@ -249,7 +262,7 @@ module Lain
         private
 
         def leased(worker_env)
-          fresh = LEASES.for(worker_env)
+          fresh = LEASES.for(worker_env, journal: chronicle.instrumentation.journal)
           # A run with no project root classes a program by the lease, which is a copy of the project.
           resolver = ::Lain::Shell::Executable::Resolver.new(root: worker_env.checkout, fresh:)
           ToolGuard.leased(chronicle, write_held, worker_env, fresh:, resolver:, cell:)
@@ -397,10 +410,13 @@ module Lain
 
           # @param stages [Array<Shell::Stages::Stage>]
           # @param env [Hash{String=>String}] what each stage inherits
-          # @return [Boolean] whether a wrapper is given an option or a setting this does not read, or an
-          #   interpreter one that moves or hides its script
+          # @return [Boolean] whether a wrapper is given an option or a setting this does not read, an
+          #   interpreter one that moves or hides its script, or a launcher a config that can move its virtualenv
           def unknown_option?(stages, env)
-            stages.any? { |stage| unknown_option_peel?(stage.argv, env) || unplaced?(stage, env) }
+            stages.any? do |stage|
+              unknown_option_peel?(stage.argv, env) || unplaced?(stage, env) ||
+                !run_files(stage).venvs.placed?(stage.argv, env)
+            end
           end
 
           private
