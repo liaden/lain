@@ -60,6 +60,27 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
     expect([verdict, faults]).to eq([:fault, ["IOError: no provider"]])
   end
 
+  it "gives the prompt the judge it builds will send, so a rung can digest what was asked" do
+    asked = Lain::Approval::Judge.new(provider:, model: "judge-model", slots:)
+
+    expect(source.prompt(**question)).to eq(asked.prompt(**question))
+  end
+
+  it "builds the judge once across a prompt and the call that follows it" do
+    allow(Lain::Approval::Judge).to receive(:new).and_return(judge)
+    allow(judge).to receive(:prompt).and_return("asked")
+    built = source
+
+    built.prompt(**question)
+    built.call(**question)
+
+    expect(Lain::Approval::Judge).to have_received(:new).once
+  end
+
+  it "gives no prompt where the judge cannot be built, for the call after it to fault on" do
+    expect(source(provider: -> { raise IOError, "no provider" }).prompt(**question)).to be_nil
+  end
+
   it "forwards the place to the judge" do
     allow(Lain::Approval::Judge).to receive(:new).and_return(judge)
 

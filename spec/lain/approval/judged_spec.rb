@@ -116,6 +116,47 @@ RSpec.describe Lain::Approval::Judged do
     expect(queue.to_a).to be_empty
   end
 
+  describe "through the judge source the chat wires" do
+    let(:scripted) { answering("approve") }
+    let(:wired) do
+      source = Lain::CLI::Wiring::JudgeSource.new(provider: -> { scripted }, model: "judge-model",
+                                                  slots: Lain::Prompt::Slots.new(fills: {}))
+      described_class.new(judge: source, policy:, asking: Lain::Approval::Escalation::Surfaces.new(queue),
+                          journal:, known: Lain::Sensitivity::KnownPaths.new([], root: policy.root))
+    end
+
+    it "journals the digest of the prompt it sent" do
+      ruling = ruled(wired, bash)
+
+      expect(ruling.record["prompt_digest"]).to eq(Lain::Canonical.digest(scripted.prompts.sole))
+    end
+
+    it "journals a ruling a replay reads as given, and a missing one as unrecorded" do
+      records = [ruled(wired, bash).record]
+      replaying = Lain::Bench::ApprovalReplay::RecordedJudge.new
+      replay_rung = described_class.new(judge: replaying, policy:, asking: Lain::Approval::Escalation::Surfaces.new(queue),
+                                        journal:, known: Lain::Sensitivity::KnownPaths.new([], root: policy.root))
+      replay = lambda do |rulings, parks|
+        call = Lain::Bench::ApprovalReplay::Call.new(session: "s", tool: "bash", input: {}, tool_use_id: "tu_bash",
+                                                     rulings:)
+        replaying.answering(call) do
+          if parks
+            ruled(replay_rung, bash) do |pending|
+              pending.approve(surface: "human_spec")
+            end
+          else
+            ruled(replay_rung, bash)
+          end
+        end
+        replaying.state
+      end
+
+      states = [replay.call(records, false), replay.call(records.map { _1.except("prompt_digest") }, true)]
+
+      expect(states).to eq(%w[replayed unrecorded])
+    end
+  end
+
   it "gives a judge deny the line a person is shown" do
     expect(ruled(rung(answering("deny")), bash).shown).to eq("denied by the judge")
   end

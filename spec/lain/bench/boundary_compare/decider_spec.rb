@@ -60,6 +60,33 @@ RSpec.describe Lain::Bench::BoundaryCompare::Decider do
       expect(decide(bash("tu_7", 'git push origin "$BRANCH"')).rule).to eq("danger:git push")
     end
 
+    describe "a command whose journal masked the account name" do
+      def decide_masked(command) = decide(bash("tu_m", command))
+
+      it "reads the placeholder back under the place's home, not the process's" do
+        expect(Dir.home).not_to eq(place.home)
+        expect(decide_masked("cp out.bin /home/<lain:home>/.x/out.bin").rule).to eq("write:/home/user/.x/out.bin")
+      end
+
+      it "reads the placeholder back to the replay's account, so a read is not a write" do
+        row = decide_masked("ls /home/<lain:user>/.cargo/bin 2>&1")
+
+        expect([row.verdict, row.rule]).to eq(["inside", nil])
+      end
+
+      it "names a write by the path the session wrote" do
+        row = decide_masked("cp out.bin /home/<lain:user>/.local/bin/out.bin")
+
+        expect(row.rule).to eq("write:/home/user/.local/bin/out.bin")
+      end
+
+      it "still reads a literal redirect as a redirect" do
+        row = decide_masked("sort </dev/null >/opt/out.txt")
+
+        expect([row.verdict, row.rule]).to eq(["park", "write:/opt/out.txt"])
+      end
+    end
+
     it "reads the decision with the command rooted at the place and its home" do
       allow(Lain::Sandbox::Decision).to receive(:leaves).and_call_original
 
@@ -103,6 +130,39 @@ RSpec.describe Lain::Bench::BoundaryCompare::Decider do
       row = ladder.decide(calls.first, place)
 
       expect([row.tool_use_id, row.prompted, row.unanswered]).to eq(["tu_1", false, false])
+    end
+
+    describe "a command whose journal masked the account name" do
+      let(:sent) { [] }
+      let(:stack) do
+        sent = self.sent
+        dispatched = Struct.new(:records, :guessed).new([], false)
+        session = ->(call) { (sent << call.input["command"]) && dispatched }
+        Object.new.tap { |fake| fake.define_singleton_method(:session) { |**, &block| block.call(session) } }
+      end
+      let(:masked) { call("tu_m", "bash", { "command" => "ls /home/<lain:user>/.cargo/bin" }) }
+
+      it "dispatches the command with the account read back, and keys its row by the call as journaled" do
+        row = described_class.new(stack:, judge: replay::RecordedJudge.new).decide(masked, place)
+
+        expect([sent, row.call_digest]).to eq([["ls /home/user/.cargo/bin"], masked.digest])
+      end
+
+      it "dispatches a home placeholder under the place's home, not the process's" do
+        homed = call("tu_h", "bash", { "command" => "ls /home/<lain:home>/.cargo" })
+
+        described_class.new(stack:, judge: replay::RecordedJudge.new).decide(homed, place)
+
+        expect(sent).to eq(["ls /home/user/.cargo"])
+      end
+
+      it "dispatches a literal redirect as written" do
+        redirect = call("tu_r", "bash", { "command" => "sort </dev/null >/opt/out.txt" })
+
+        described_class.new(stack:, judge: replay::RecordedJudge.new).decide(redirect, place)
+
+        expect(sent).to eq(["sort </dev/null >/opt/out.txt"])
+      end
     end
 
     it "decides each call from its own recorded answers, one call after another" do

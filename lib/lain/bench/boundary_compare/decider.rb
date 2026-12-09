@@ -20,6 +20,24 @@ module Lain
                                   extra_prompt: false)
         end
 
+        # The journal holds a command with the account masked as `/home/<lain:user>` and the home as
+        # `/home/<lain:home>`, which a parse takes for a redirect. Read back to the place's home and its name, because
+        # a replay runs under a scratch HOME; the call's digest stays that of the input as journaled, so a labels
+        # sidecar still finds it.
+        #
+        # @param call [ApprovalReplay::Call] as joined from its session
+        # @param place [ApprovalReplay::Place] whose home the placeholders stand for
+        # @return [ApprovalReplay::Call] the call with its bash command restored, or the call itself
+        def self.unmasked(call, place)
+          command = Shell::Named.field_of(call.input, "command")
+          return call unless call.tool == "bash" && command.is_a?(String)
+
+          identity = ::Lain::Sensitivity::Secrets::Identity.current(
+            env: { "HOME" => place.home, "USER" => File.basename(place.home) }, git: ->(_key) {}, hostname: ""
+          )
+          call.with(input: call.input.merge("command" => identity.restore_paths(command)))
+        end
+
         # Today's ladder, as the replay builds it over a place: the production approval stack, the recorded
         # judge, and whoever the session's human answered.
         class Ladder
@@ -43,7 +61,7 @@ module Lain
           private
 
           def row(call, placed, approver, dispatch)
-            dispatched = @judge.answering(placed) { dispatch.call(placed) }
+            dispatched = @judge.answering(placed) { dispatch.call(Decider.unmasked(placed, placed.place)) }
             own = dispatched.records.select { _1["tool_use_id"] == call.tool_use_id }
             ruled = ApprovalReplay::Call.ruling_of(own) || ApprovalReplay::UNRULED
             rung, rule, verdict = ruled.values_at("rung", "rule", "verdict")
@@ -79,10 +97,11 @@ module Lain
           private
 
           def leaves(call, place)
-            command = Shell::Named.field_of(call.input, COMMAND)
+            command = Shell::Named.field_of(Decider.unmasked(call, place).input, COMMAND)
             return [] unless call.tool == BASH && command.is_a?(String)
 
-            ::Lain::Sandbox::Decision.leaves(Shell::Parse.new.call(command), root: place.root, home: place.home)
+            parsed = Shell::Parse.new.call(command)
+            ::Lain::Sandbox::Decision.leaves(parsed, root: place.root, home: place.home)
           end
         end
       end

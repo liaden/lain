@@ -88,14 +88,18 @@ module Lain
         def initialize(provider:, model:, slots:, extra: {}, timeout: Config::DEFAULT_JUDGE_TIMEOUT,
                        max_tokens: Approval::Judge::MAX_TOKENS, history: Approval::Judge::History::Off)
           @provider = provider
-          @built = { model:, extra:, slots:, timeout:, history: }
+          @built_with = { model:, extra:, slots:, timeout:, history: }
           @max_tokens = max_tokens
         end
 
         # Answered without building the judge, so the rung can name the model on a record it writes.
         #
         # @return [String] the model the next judged call asks
-        def model = current(@built.fetch(:model))
+        def model = current(@built_with.fetch(:model))
+
+        # @return [String, nil] what the judge's next call sends, for the rung to digest; nil where the judge
+        #   cannot be built, which the call that follows faults on
+        def prompt(**question) = guarded(nil) { built.prompt(**question) }
 
         # A judge that cannot be built is a fault like any other the judge has,
         # so the call goes to a human rather than out of the rung as a raise.
@@ -103,15 +107,20 @@ module Lain
         # @param question [Hash] the requester, tool and input being judged
         # @yieldparam why [String] what went wrong, when the judge faults
         # @return [Symbol] the judge's verdict, or `:fault`
-        def call(**question, &on_fault)
-          @judge ||= Approval::Judge.new(provider: @provider.call, max_tokens: current(@max_tokens), **@built)
-          @judge.call(**question, &on_fault)
-        rescue StandardError => e
-          on_fault&.call("#{e.class}: #{e.message}")
-          :fault
-        end
+        def call(**question, &on_fault) = guarded(:fault, on_fault) { built.call(**question, &on_fault) }
 
         private
+
+        def guarded(otherwise, on_fault = nil)
+          yield
+        rescue StandardError => e
+          on_fault&.call("#{e.class}: #{e.message}")
+          otherwise
+        end
+
+        def built
+          @built ||= Approval::Judge.new(provider: @provider.call, max_tokens: current(@max_tokens), **@built_with)
+        end
 
         def current(value) = value.respond_to?(:call) ? value.call : value
       end
