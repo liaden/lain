@@ -17,7 +17,15 @@ RSpec.describe Lain::Shell::Executable::Resolver do
   attr_reader :root, :home
 
   let(:fresh_paths) { [] }
-  let(:fresh) { Struct.new(:paths) { def fresh?(path) = paths.include?(path) }.new(fresh_paths) }
+  let(:fresh) do
+    Struct.new(:paths) do
+      def fresh?(path) = paths.include?(path)
+
+      def written_under(deep, shallow = [], _skips = nil)
+        paths.select { |path| [*deep, *shallow].any? { path == _1 || path.start_with?("#{_1}/") } }
+      end
+    end.new(fresh_paths)
+  end
   let(:host_env) { {} }
   let(:resolver) { described_class.new(root:, fresh:, host_env:) }
 
@@ -336,6 +344,16 @@ RSpec.describe Lain::Shell::Executable::Resolver do
       expect(stages.first.wrappers.map(&:resolved)).to eq(["/usr/bin/env"])
     end
 
+    it "resolves what nohup, setsid, stdbuf and ionice run in place, each resolved as its wrapper" do
+      evil = plant("#{root}/bin/x")
+
+      stages = resolve(["nohup", evil], ["setsid", "-f", evil], ["stdbuf", "-oL", evil], ["ionice", "-c3", evil],
+                       path: "/usr/bin")
+
+      expect(stages.map { [_1.resolved, _1.klass] }).to all(eq([evil, :project]))
+      expect(stages.map { _1.wrappers.sole.name }).to eq(%w[nohup setsid stdbuf ionice])
+    end
+
     it "reads an option's value attached to it" do
       stages = resolve(%w[nice -n19 cat], %w[nice --adjustment=5 cat], %w[timeout --signal=KILL 5 cat],
                        %w[time -fx cat], path: "/usr/bin")
@@ -514,13 +532,13 @@ RSpec.describe Lain::Shell::Executable::Resolver do
   end
 
   describe "a command runner it does not model" do
-    it "leaves the program nohup runs :unresolved, with nohup resolved as its wrapper" do
+    it "leaves the program taskset runs :unresolved, with taskset resolved as its wrapper" do
       evil = plant("#{root}/bin/x")
 
-      stage = resolve(["nohup", evil], path: "/usr/bin").sole
+      stage = resolve(["taskset", "1", evil], path: "/usr/bin").sole
 
-      expect(stage).to have_attributes(name: "nohup", klass: :unresolved)
-      expect(stage.wrappers.sole).to have_attributes(name: "nohup", resolved: "/usr/bin/nohup", klass: :system)
+      expect(stage).to have_attributes(name: "taskset", klass: :unresolved)
+      expect(stage.wrappers.sole).to have_attributes(name: "taskset", resolved: "/usr/bin/taskset", klass: :system)
     end
 
     it "leaves what sudo runs :unresolved" do
@@ -533,10 +551,10 @@ RSpec.describe Lain::Shell::Executable::Resolver do
     end
 
     it "leaves a runner under a modelled wrapper :unresolved too" do
-      stage = resolve(["nice", "nohup", plant("#{root}/bin/x")], path: "/usr/bin").sole
+      stage = resolve(["nice", "taskset", "1", plant("#{root}/bin/x")], path: "/usr/bin").sole
 
       expect(stage.klass).to eq(:unresolved)
-      expect(stage.wrappers.map(&:name)).to eq(%w[nice nohup])
+      expect(stage.wrappers.map(&:name)).to eq(%w[nice taskset])
     end
 
     it "resolves find as itself unless it executes something" do

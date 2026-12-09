@@ -20,6 +20,12 @@ module Lain
         # @return [Boolean]
         def vetted?(path) = mounted?(path) && @host.vetted?(path)
 
+        # @param deep [Array<String>]
+        # @param shallow [Array<String>]
+        # @param skips [Tree::Skips]
+        # @return [Array<String>, nil] what the host lineage wrote under them
+        def written_under(deep, shallow = [], skips = Tree::Skips::PYTEST) = @host.written_under(deep, shallow, skips)
+
         private
 
         def mounted?(path) = @mounts.any? { |mount| path == mount || path.start_with?("#{mount}/") }

@@ -688,7 +688,7 @@ module Lain
                                                                              script: script_over(classifiers)),
                                      written:, known: @known_paths)
         @previewing ||= built
-        built
+        @approvals ? built : ReadingThrough.new(built, home: @sensitivity.home)
       end
 
       # With nobody attached, the judge must not vouch for code the run wrote, so such a call is refused as a
@@ -1214,7 +1214,32 @@ module Lain
           opaque?(effect, context) ? ToolGuard::WrittenRuns::UNKNOWN : @runs.call(effect, context)
         end
 
-        def opaque?(effect, context) = Middleware::ParsedCommand.named_in(effect, context, home: @home).opaque?
+        def opaque?(effect, context)
+          read = Approval::Judgement::ReadThrough.of(effect, context, home: @home)
+          Middleware::ParsedCommand.named_in(effect, read, home: @home).opaque?
+        end
+      end
+
+      # The judged rung with nobody attached, asked about the command each wrapper runs in place
+      # ({Approval::Judgement::ReadThrough}), so a headless `timeout 600 cargo test` is judged as `cargo test`.
+      class ReadingThrough
+        # @param rung [Approval::Judged]
+        # @param home [String, nil] what a `~` in a command names
+        def initialize(rung, home:)
+          @rung = rung
+          @home = home
+          freeze
+        end
+
+        def name = @rung.name
+
+        # @param cell [Sensitivity::Bounds::Cell] one agent's bounds
+        # @return [ReadingThrough] over the rung as that agent asks through it
+        def holding(cell) = self.class.new(@rung.holding(cell), home: @home)
+
+        def call(effect, context)
+          @rung.call(effect, Approval::Judgement::ReadThrough.of(effect, context, home: @home))
+        end
       end
 
       # The whole ladder of a session with nobody to ask: one rung, refusing.

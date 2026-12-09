@@ -35,6 +35,13 @@ module Lain
         BUN_REDIRECTS = /\A(?:--cwd(?:=|\z)|--preload=|-r.)/
 
         PYTHONS = %w[python].freeze
+        # Python finds a `-m` module first in the cwd, as a file or a package run by its `__main__`.
+        MODULE_FILES = ["%s.py", "%s/__init__.py", "%s/__main__.py"].freeze
+
+        NODE = "node"
+        NODE_EXTENSIONS = %w[.js .mjs .cjs .json .node].freeze
+
+        BUN_EXEC = "exec"
 
         SHELL_VALUED = %w[-o -O +o +O --rcfile --init-file].freeze
 
@@ -108,12 +115,14 @@ module Lain
         # @param stat [Stat]
         # @param roots [Array<String>] the project root and any lease, the highest directory a project is
         #   looked for in
-        def initialize(cwd:, stat:, roots: [])
+        # @param written [#written_under] what a test runner would load that the lineage wrote
+        def initialize(cwd:, stat:, roots: [], written: Fresh::Unmarked)
           @cwd = cwd
           @stat = stat
           @roots = roots
           @venvs = Venvs.new(cwd:, stat:, directories: to_root(cwd))
           @python_builds = PythonBuilds.new(stat:)
+          @written = written
         end
 
         # @return [Venvs] the virtualenvs a uv or poetry stage here runs from or builds
@@ -140,8 +149,18 @@ module Lain
         def script_of(argv)
           program = Programs.canonical(File.basename(argv.first.to_s))
           args = program == BUN ? bun_target(argv.drop(1)) : argv.drop(1)
-          word = operand(program, args) if INTERPRETERS.include?(program)
+          word = Inline.operand(program, args) if INTERPRETERS.include?(program)
           absolute(word) if word.is_a?(String)
+        end
+
+        # @param argv [Array<String>] a stage, wrappers peeled
+        # @return [Boolean] whether it is an interpreter reading its program from stdin
+        def stdin?(argv)
+          program = Programs.canonical(File.basename(argv.first.to_s))
+          args = argv.drop(1)
+          return false unless INTERPRETERS.include?(program) && program != BUN
+
+          Inline.operand(program, args).nil? && !Inline.information?(args)
         end
 
         # @param argv [Array<String>] an interpreter's stage, wrappers peeled
@@ -149,7 +168,18 @@ module Lain
         def placed?(argv)
           program = Programs.canonical(File.basename(argv.first.to_s))
           args = program == BUN ? bun_target(argv.drop(1)) : argv.drop(1)
-          !INTERPRETERS.include?(program) || operand(program, args) != UNPLACEABLE
+          return !of(argv).nil? if TestRunner::PROGRAMS.include?(program)
+
+          !INTERPRETERS.include?(program) || Inline.operand(program, args) != UNPLACEABLE
+        end
+
+        # @param argv [Array<String>] a stage, wrappers peeled
+        # @return [Boolean] whether it is a test runner whose run files are unknown because the tests it would
+        #   collect are too many to check
+        def crowded?(argv)
+          program = Programs.canonical(File.basename(argv.first.to_s))
+          TestRunner::PROGRAMS.include?(program) &&
+            TestRunner.new(cwd: @cwd, stat: @stat, roots: @roots, written: @written).crowded?(program, argv.drop(1))
         end
 
         private
@@ -168,7 +198,7 @@ module Lain
         end
 
         def bun_runs(rest)
-          word = operand(BUN, rest)
+          word = Inline.operand(BUN, rest)
           return script(BUN, rest) unless word.is_a?(String)
 
           exist?(absolute(word)) ? [absolute(word)] : existing(BUILD_FILES.fetch(BUN))
@@ -179,70 +209,42 @@ module Lain
         end
 
         def bun_target(args)
-          word = operand(BUN, args)
+          word = Inline.operand(BUN, args)
           word == BUN_RUN ? bun_target(args.drop(args.index(word) + 1)) : args
         end
 
         def script(program, args)
-          operand = operand(program, args)
+          operand = Inline.operand(program, args)
           return if operand == UNPLACEABLE
-          return [absolute(operand)] if operand.is_a?(String)
+          return script_files(program, absolute(operand)) if operand.is_a?(String)
           return module_files(*operand) if operand.is_a?(Array)
 
-          stdin = operand.nil? && !(args.intersect?(INFORMATION) && !args.include?("-"))
-          stdin ? nil : []
+          operand.nil? && !Inline.information?(args) ? nil : []
         end
 
-        # @return [String, Array, :inline, :unplaceable, nil] a script path; a python module and its
-        #   arguments; {UNPLACEABLE} when an option moves or hides it; or nil when nothing names the program
-        def operand(program, args)
-          word = args.first
-          return if word.nil? || word == "-"
-          return UNPLACEABLE if unplaceable?(program, word)
+        # Node runs a name it cannot find as given with each extension it loads.
+        def script_files(program, path)
+          return [path] unless program == NODE && !file?(path)
 
-          word == "--" ? args[1] : after_options(program, word, args)
+          found = NODE_EXTENSIONS.map { "#{path}#{_1}" }.find { file?(_1) }
+          [found || path]
         end
 
-        def after_options(program, word, args)
-          if PYTHONS.include?(program) && word.match?(/\A-[a-z]*?m/) && !word.match?(/\A-[a-z]*?c/)
-            module_operand(word, args)
-          elsif inline?(program, word)
-            :inline
-          elsif valued(program).include?(word)
-            operand(program, args.drop(2))
-          elsif word.start_with?("-", "+")
-            operand(program, args.drop(1))
-          else
-            word
-          end
-        end
-
-        def module_operand(word, args)
-          attached = word.sub(/\A-[a-z]*?m/, "")
-          attached.empty? ? [args[1], args.drop(2)] : [attached, args.drop(1)]
-        end
-
-        def unplaceable?(program, word)
-          (program == "ruby" && word.match?(RUBY_REDIRECTS)) || (program == BUN && word.match?(BUN_REDIRECTS)) ||
-            (Programs::SHELLS.include?(program) && word.match?(/\A-[a-z]*s/) && !word.match?(/\A-[a-z]*c/))
-        end
-
-        def valued(program) = Programs::SHELLS.include?(program) ? SHELL_VALUED : VALUED.fetch(program, [])
-
+        # A module no file in the cwd holds is found on a path this does not read, so it cannot be told.
         def module_files(name, rest)
           return unless name
+          return runner("pytest", rest) if name == "pytest"
 
-          name == "pytest" ? runner("pytest", rest) : nil
+          found = module_paths(name.split(".")).select { exist?(_1) }
+          found unless found.empty?
         end
 
-        # Only an all-lowercase cluster counts: a false "inline" hides a script,
-        # while a false "file" only classes one more path.
-        def inline?(program, word)
-          letters, longs = Programs::INLINE_CODE.fetch(program,
-                                                       Programs::SHELLS.include?(program) ? ["c", []] : ["", []])
-          return longs.include?(word.split("=").first) if word.start_with?("--")
-
-          !letters.empty? && word.match?(/\A-[a-z]*[#{letters.delete("m")}]/)
+        # Importing `a.b` runs `a/__init__.py` first.
+        def module_paths(parts)
+          parts.each_index.flat_map do |at|
+            stem = absolute(parts.take(at + 1).join("/"))
+            at == parts.size - 1 ? MODULE_FILES.map { format(_1, stem) } : [format(MODULE_FILES[1], stem)]
+          end
         end
 
         def makefile(args)
@@ -275,6 +277,16 @@ module Lain
         end
 
         def runner(program, args)
+          return listed(program, args) unless TestRunner::PROGRAMS.include?(program)
+
+          found = TestRunner.new(cwd: @cwd, stat: @stat, roots: @roots, written: @written).files(program, args)
+          return unless found
+
+          usual = args.none? { !_1.start_with?("-") } ? conventional(TEST_RUNNERS.fetch(program)) : []
+          [*usual, *found].reject { @stat.directory?(_1) }.uniq
+        end
+
+        def listed(program, args)
           given = operands(args)
           given.empty? ? conventional(TEST_RUNNERS.fetch(program)) : given
         end
@@ -455,6 +467,8 @@ module Lain
         rescue SystemCallError
           false
         end
+
+        def file?(path) = exist?(path) && !@stat.directory?(path)
 
         def absolute(path) = File.absolute_path(path, @cwd)
 

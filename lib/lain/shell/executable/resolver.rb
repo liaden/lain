@@ -20,6 +20,12 @@ module Lain
           # @param _path [String]
           # @return [false]
           def self.vetted?(_path) = false
+
+          # @param _deep [Array<String>]
+          # @param _shallow [Array<String>]
+          # @param _skips [Tree::Skips, nil]
+          # @return [Array<String>] none
+          def self.written_under(_deep, _shallow = [], _skips = nil) = []
         end
 
         # @param root [String] the project root; a file under it is `:project`
@@ -71,8 +77,11 @@ module Lain
             @stat = stat
             @env = env
             @cwd = cwd
-            @run_files = RunFiles.new(cwd:, stat:, roots:)
+            @run_files = RunFiles.new(cwd:, stat:, roots:, written: fresh)
           end
+
+          # @return [Array<String>] the project root, as given and by realpath, and the worker's checkout
+          attr_reader :roots
 
           # @param term [Term]
           # @return [Array<Executable>] one per stage, wrappers unwrapped to the program they run
@@ -344,6 +353,16 @@ module Lain
             Options.new(flags: [/\A-v\z/, /\A--(?:preserve-status|foreground|verbose)\z/],
                         valued: %w[-s -k --signal --kill-after])
           )
+          NOHUP = Ractor.make_shareable(Options.new(flags: [], valued: []))
+          STDBUF = Ractor.make_shareable(Options.new(flags: [], valued: %w[-i -o -e --input --output --error]))
+          SETSID = Ractor.make_shareable(Options.new(flags: [/\A-[cfw]+\z/, /\A--(?:ctty|fork|wait)\z/], valued: []))
+          # `-p`, `-P` and `-u` name a running process instead of a command, so they are left out.
+          IONICE = Ractor.make_shareable(
+            Options.new(flags: [/\A-t\z/, /\A--ignore\z/], valued: %w[-c -n --class --classdata])
+          )
+          WRAPPING = { "nice" => NICE, "time" => TIME, "timeout" => TIMEOUT, "nohup" => NOHUP, "stdbuf" => STDBUF,
+                       "setsid" => SETSID, "ionice" => IONICE }.freeze
+          ENV_WRAPPER = "env"
           BUNDLE_EXEC = Ractor.make_shareable(
             Options.new(flags: [/\A--keep-file-descriptors\z/], valued: %w[--gemfile])
           )
@@ -369,6 +388,10 @@ module Lain
           UV_EDITABLE = "--with-editable"
           LOCAL_PATH = %r{/|\A[.~]|\Afile:|\.(?:whl|zip|tar\.gz)\z}
           UV_MODULE = %w[-m --module].freeze
+          # `uvx` and `uv tool run` build the tool from `--from`, which may name a local path too.
+          UV_TOOL = Ractor.make_shareable(Options.new(flags: UV.flags, valued: [*UV.valued, "--from"]))
+          UV_TOOL_LOCAL = [*UV_LOCAL, "--from"].freeze
+          UV_TOOL_RUN = %w[tool run].freeze
           POETRY = Ractor.make_shareable(
             Options.new(flags: [/\A-(?:q|n|v+)\z/, /\A--(?:quiet|verbose|no-interaction|ansi|no-ansi|no-plugins|
                                                          no-cache)\z/x],
@@ -393,14 +416,31 @@ module Lain
             args = argv.drop(1)
             program = File.basename(argv.first.to_s)
             case program
-            when "env" then build(*env_options(args, env), :run)
-            when "nice" then build(NICE.rest(args), env, :run)
-            when "time" then build(TIME.rest(args), env, :run)
-            when "timeout" then build(TIMEOUT.rest(args)&.drop(1), env, :run)
+            when ENV_WRAPPER then build(*env_run(args, env), :run)
+            when *WRAPPING.keys then build(wrapped(program, args), env, :run)
             when "bundle", "direnv", *LAUNCHERS.keys then subcommand_of(program, args, env)
+            when "uvx" then tool_run(args, env)
             when "find" then unreadable(env) if args.intersect?(FIND_EXECS)
             else unreadable(env) if RUNNERS.include?(program)
             end
+          end
+
+          # @param argv [Array<String>] a stage, its own assignments left off
+          # @return [Integer, nil] how many of its first words are a wrapper's name and options, which run what
+          #   follows in place: an `env`'s assignments are left to what follows; nil for any other stage
+          def self.own_words(argv)
+            program = File.basename(argv.first.to_s)
+            rest = program == ENV_WRAPPER ? env_options(argv.drop(1), {}).first : wrapped(program, argv.drop(1))
+            peel = of(argv, {}) if rest
+            argv.size - rest.size if peel&.outcome == :run
+          end
+
+          # @param program [String] one of {WRAPPING}
+          # @param args [Array<String>]
+          # @return [Array<String>, nil] the command it runs; nil when an option is not known
+          def self.wrapped(program, args)
+            rest = WRAPPING[program]&.rest(args)
+            program == "timeout" ? rest&.drop(1) : rest
           end
 
           # A virtualenv rewrites what the command finds on PATH, so its program is named but cannot be resolved here.
@@ -413,6 +453,7 @@ module Lain
             options = LAUNCHERS.fetch(program)
             subcommand = options.rest(args)
             return unknown_option(env) unless subcommand
+            return tool_run(subcommand.drop(2), env) if program == "uv" && subcommand.take(2) == UV_TOOL_RUN
             return unless subcommand.first == LAUNCH
             return uv_run(subcommand.drop(1), env) if program == "uv"
             return unknown_option(env) if POETRY_SETTINGS.any? { !env[_1].to_s.empty? }
@@ -437,19 +478,35 @@ module Lain
           # @return [Boolean] whether a uv setting this does not read is set
           def self.uv_unread?(env) = UV_SETTINGS.any? { !env[_1].to_s.empty? } || env[UV_HOMED].to_s.start_with?("~")
 
+          # The tool is named but not resolved, since uv installs it where this does not look.
+          #
+          # @param words [Array<String>] after `uvx` or `uv tool run`
+          # @param env [Hash{String=>String}]
+          # @return [Peel, nil]
+          def self.tool_run(words, env)
+            return unknown_option(env) if uv_unread?(env)
+
+            command = UV_TOOL.rest(words)
+            return unknown_option(env) if command && local?(words.take(words.size - command.size), UV_TOOL_LOCAL)
+
+            build(command, env, :hidden_env)
+          end
+
           # @param options [Array<String>] the words before the command
-          # @return [Boolean] whether one of {UV_LOCAL} is given a local path, attached or as the next word
-          def self.local?(options)
-            given = options.each_cons(2).filter_map { |word, value| [word, value] if UV_LOCAL.include?(word) }
-            [*given, *options.filter_map { attached(_1) }].any? do |option, value|
+          # @param local [Array<String>] the options a local path is built or run from
+          # @return [Boolean] whether one of `local` is given a local path, attached or as the next word
+          def self.local?(options, local = UV_LOCAL)
+            given = options.each_cons(2).filter_map { |word, value| [word, value] if local.include?(word) }
+            [*given, *options.filter_map { attached(_1, local) }].any? do |option, value|
               option == UV_EDITABLE || value.match?(LOCAL_PATH)
             end
           end
 
           # @param word [String]
-          # @return [Array(String, String), nil] one of {UV_LOCAL} and the value it carries in the same word
-          def self.attached(word)
-            UV_LOCAL.filter_map do |option|
+          # @param local [Array<String>]
+          # @return [Array(String, String), nil] one of `local` and the value it carries in the same word
+          def self.attached(word, local)
+            local.filter_map do |option|
               prefix = option.start_with?("--") ? "#{option}=" : option
               [option, word.delete_prefix(prefix).delete_prefix("=")] if word.start_with?(prefix) && word != option
             end.first
@@ -503,14 +560,22 @@ module Lain
           # @param args [Array<String>]
           # @param env [Hash{String=>String}]
           # @return [Array(Array<String>, Hash), Array(nil, Hash)]
+          def self.env_run(args, env)
+            rest, kept = env_options(args, env)
+            rest ? env_assignments(rest, kept) : [nil, kept]
+          end
+
+          # @param args [Array<String>]
+          # @param env [Hash{String=>String}]
+          # @return [Array(Array<String>, Hash), Array(nil, Hash)] the words after its options, assignments first
           def self.env_options(args, env)
             case args.first
             when "-i", "--ignore-environment", "-" then env_options(args.drop(1), {})
             when "-u" then env_options(args.drop(2), env.except(args[1].to_s))
             when /\A(?:-u|--unset=)(.+)\z/m then env_options(args.drop(1), env.except(Regexp.last_match(1)))
-            when "--" then env_assignments(args.drop(1), env)
+            when "--" then [args.drop(1), env]
             when /\A-/ then [nil, env]
-            else env_assignments(args, env)
+            else [args, env]
             end
           end
 
@@ -524,8 +589,9 @@ module Lain
             env_assignments(args.drop(1), env.merge(name => value))
           end
 
-          private_class_method :subcommand_of, :exec_of, :launched, :uv_run, :uv_unread?, :local?, :attached, :scripted,
-                               :unreadable, :unknown_option, :build, :env_options, :env_assignments
+          private_class_method :subcommand_of, :exec_of, :launched, :uv_run, :uv_unread?, :tool_run, :local?,
+                               :attached, :scripted, :wrapped, :unreadable, :unknown_option, :build, :env_run,
+                               :env_options, :env_assignments
         end
 
         # Resolves every stage `:unresolved`, each carrying the same anomalies:
@@ -540,6 +606,9 @@ module Lain
           # @param _worker_env [WorkerEnv]
           # @return [Null]
           def for(_worker_env) = self
+
+          # @return [Array<String>] none: it holds no project
+          def roots = []
 
           # @param term [Term]
           # @return [Array<Executable>]

@@ -72,6 +72,12 @@ module Lain
 
           # @return [Boolean] false: it holds no record of a config the sandbox read
           def self.vetted?(_path) = false
+
+          # @param _deep [Array<String>]
+          # @param _shallow [Array<String>]
+          # @param _skips [Tree::Skips, nil]
+          # @return [nil] it cannot say what was written
+          def self.written_under(_deep, _shallow = [], _skips = nil) = nil
         end
 
         # Both the lineage and a live record name a path this way, so a record
@@ -227,6 +233,8 @@ module Lain
           @journal = journal
           @lingering = lingering
           @lock = Mutex.new
+          @generation = 0
+          @answers = {}
         end
 
         # A {Journal} observer. Called under the journal's monitor, so it only
@@ -238,12 +246,13 @@ module Lain
         # @return [self]
         def <<(event)
           path = written_path(event)
-          @lock.synchronize { @written << path } if path
+          @lock.synchronize do
+            @written << path if path
+            forget
+          end
           command = unread_command_of(event)
           @lock.synchronize { marked(command) } if command
-          vetted = vetted_by(event)
-          @lock.synchronize { @vetted.store(*vetted) } if vetted
-          @lock.synchronize { @lingering = true } if left_running?(event)
+          noted(event)
           entry = built_entry(event)
           @lock.synchronize { settle_built(*entry) } if entry
           self
@@ -280,6 +289,31 @@ module Lain
           !vetted.nil? && nanoseconds(@stat.lstat(path).ctime) == vetted
         rescue StandardError
           false
+        end
+
+        # What this lineage wrote beneath `deep` and directly inside `shallow`: the query a test runner's loaded
+        # files are read by. A write record names a path wherever it lies; a file no record names, such as one a
+        # shell redirect made or an unrecorded command rewrote, shows by its ctime, so each directory below a deep
+        # root is listed once and every entry in it checked, within a bound on the entries read.
+        #
+        # One answer is kept per question until the next journal record, since a dispatch asks the same one
+        # several times and nothing it asks can have changed in between.
+        #
+        # @param deep [Array<String>] absolute, each as given and by its realpath where a record may name either
+        # @param shallow [Array<String>] absolute; only their own entries are asked
+        # @param skips [Tree::Skips] the directories the runner passes over below a deep root
+        # @return [Array<String>, nil] the written paths; nil when the lineage cannot be read, a command's
+        #   writes went unread, or a link under a deep root leads to a directory the walk does not reach
+        # @raise [Tree::Exceeded] when the walk would list more entries than it allows
+        def written_under(deep, shallow = [], skips = Tree::Skips::PYTEST)
+          return if @degraded || @unread
+
+          key = [deep.dup, shallow.dup, skips]
+          generation, known = @lock.synchronize { [@generation, @answers.fetch(key, UNASKED)] }
+          answer = known.equal?(UNASKED) ? asked(key, generation, skips) : known
+          raise Tree::Exceeded, "too many entries to check" if answer.equal?(TOO_MANY)
+
+          answer
         end
 
         # Whether anything a build could load changed under `root`, each
@@ -337,6 +371,51 @@ module Lain
 
         private
 
+        UNASKED = Object.new.freeze
+        TOO_MANY = Object.new.freeze
+        private_constant :UNASKED, :TOO_MANY
+
+        def asked(key, generation, skips)
+          read_written(key.first, key[1], skips).tap { remember(key, _1, generation) }
+        end
+
+        def read_written(deep, shallow, skips)
+          changed = changed_in(Tree.new(stat: @stat, skips:), deep, shallow)
+          changed && [*recorded_under([*deep, *shallow]), *changed].uniq
+        rescue Tree::Exceeded
+          TOO_MANY
+        rescue StandardError
+          nil
+        end
+
+        def recorded_under(roots)
+          @lock.synchronize { @written.select { |path| roots.any? { Landing.under?(path, _1) } } }
+        end
+
+        def remember(key, answer, generation)
+          @lock.synchronize { @answers[key] = answer if @generation == generation }
+        end
+
+        # One pass over each deep root: every entry whose ctime moved, and a stop at a link whose target the walk
+        # does not reach. A runner follows it to files the lineage can have written with no record under the roots
+        # and no ctime to find.
+        #
+        # @return [Array<String>, nil] nil when a link leads where the walk does not go
+        def changed_in(tree, deep, shallow)
+          found = shallow.flat_map { |directory| tree.list(directory).select { changed?(_1) } }
+          leaving = false
+          tree.each(deep) do |_directory, children|
+            leaving ||= children.reject { tree.skipped?(_1) }.any? { leaves?(_1, tree, deep) }
+            found.concat(children.select { changed?(_1) })
+            leaving ? [] : children
+          end
+          found unless leaving
+        end
+
+        def leaves?(path, tree, roots)
+          @stat.lstat(path).symlink? && @stat.directory?(path) && !tree.reaches?(@stat.real(path), roots)
+        end
+
         def watched?(path, root)
           return false unless Landing.under?(path, root)
 
@@ -382,6 +461,17 @@ module Lain
           return self.class.named(event.command) if event.is_a?(Telemetry::WritesUnread)
 
           self.class.named(Journal.parse(event)["command"]) if journal_type(event) == UNREAD
+        end
+
+        def forget
+          @generation += 1
+          @answers.clear
+        end
+
+        def noted(event)
+          vetted = vetted_by(event)
+          @lock.synchronize { @vetted.store(*vetted) } if vetted
+          @lock.synchronize { @lingering = true } if left_running?(event)
         end
 
         def marked(command) = @unread = command.dup.freeze

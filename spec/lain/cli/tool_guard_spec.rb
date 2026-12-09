@@ -2232,6 +2232,507 @@ RSpec.describe Lain::CLI::ToolGuard do
           expect(runs_of("uv run run.py", env: { "UV_WORKING_DIR" => "sub" })).to have_attributes(unknown_option?: true)
           expect(runs_of("uv run run.py", env: { "UV_CACHE_DIR" => "c" })).to have_attributes(unknown_option?: false)
         end
+
+        it "reads a uv setting the session's environment carries for a tool run as it does for uv run" do
+          file("run.py", "print(1)\n")
+
+          ["uvx tool", "uv tool run tool"].each do |command|
+            expect(runs_of(command, env: { "UV_PROJECT" => "sub" })).to have_attributes(unknown_option?: true), command
+            expect(runs_of(command, env: { "UV_CACHE_DIR" => "c" })).to have_attributes(unknown_option?: false), command
+          end
+        end
+
+        def written_runs(command, written, env: {})
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written:, stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @lease, env:, checkout: @lease))
+          described_class::WrittenRuns.new(fresh:, resolver:, home: nil).call(bash_call(command), context)
+        end
+
+        # Quoting cannot nest a command string past 2 levels, so the limit is reached by the reader's own depth.
+        it "reads a command string at the nesting limit and leaves one past it unknown" do
+          written = file("run.py", "print(1)\n")
+          fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [written],
+                                                     stat: Lain::Shell::Executable::Stat.new)
+          resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh:)
+          reader = described_class::WrittenRuns.new(fresh:, resolver:, home: nil)
+          stage = Struct.new(:directory).new(@lease)
+          worker_env = Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease)
+
+          expect(reader.send(:read_string, "python3 run.py", stage, worker_env, 4)).to be_known
+          expect(reader.send(:read_string, "python3 run.py", stage, worker_env, 5)).not_to be_known
+        end
+
+        it "reads through nohup, setsid, stdbuf and ionice to the script an interpreter runs" do
+          written = file("run.py", "print(1)\n")
+
+          ["nohup python3 run.py", "setsid -f python3 run.py", "stdbuf -oL -e0 python3 run.py",
+           "stdbuf --output=L python3 run.py", "ionice -c3 python3 run.py", "ionice -c 2 -n 7 -t python3 run.py",
+           "nice timeout 5 nohup python3 run.py"].each do |command|
+            expect(written_runs(command, [written])).to have_attributes(known?: true, paths: [written]), command
+          end
+          expect(written_runs("ionice -p 1 python3 run.py", [written])).to have_attributes(unknown_option?: true)
+        end
+
+        it "re-reads the command string a shell is handed with -c, through its wrappers" do
+          written = file("run.py", "print(1)\n")
+
+          ["bash -c 'python3 run.py'", %(sh -c "python3 run.py"), "bash -lc 'python3 run.py' name",
+           "timeout 5 bash -e -c 'ls && python3 run.py'", "bash -c \"sh -c 'python3 run.py'\""].each do |command|
+            expect(written_runs(command, [written])).to have_attributes(known?: true, paths: [written]), command
+          end
+          expect(written_runs("bash -c 'for f in x; do python3 $f; done'", [written])).not_to be_known
+          expect(written_runs("bash -c 'python3 run.py'", [])).to have_attributes(known?: true, paths: [])
+        end
+
+        it "counts the file source or . reads into the shell" do
+          written = file("run.sh", "true\n")
+
+          ["source run.sh", ". run.sh", "ls && . ./run.sh"].each do |command|
+            expect(written_runs(command, [written])).to have_attributes(paths: [written]), command
+          end
+        end
+
+        def stdin_forms
+          ["python3 < run.py", "python3 - < run.py", "cat run.py | python3", "ls && cat run.py | python3"]
+        end
+
+        it "reads the file an interpreter is fed on stdin by a redirect or a cat piped into it" do
+          written = file("run.py", "print(1)\n")
+
+          stdin_forms.each do |command|
+            expect(written_runs(command, [written])).to have_attributes(known?: true, paths: [written]), command
+          end
+        end
+
+        it "reads the same stdin forms over a file the lease came with as running nothing written" do
+          file("run.py", "print(1)\n")
+
+          stdin_forms.each do |command|
+            expect(written_runs(command, [])).to have_attributes(known?: true, paths: []), command
+          end
+        end
+
+        # The grammar reads a digit touching `<` as a word of the command, where bash takes it for the descriptor.
+        def descriptor_forms
+          { "run.py" => ["python3 0< run.py", "python3 0<run.py"], "run.sh" => ["bash 0< run.sh"],
+            "run.js" => ["node 0< run.js"], "run.rb" => ["ruby 0< run.rb"] }
+        end
+
+        it "reads a file fed on stdin through an explicit 0< as the file an interpreter runs" do
+          descriptor_forms.each do |name, commands|
+            written = file(name, "x\n")
+
+            commands.each do |command|
+              expect(written_runs(command, [written])).to have_attributes(known?: true, paths: [written]), command
+            end
+          end
+        end
+
+        it "reads an explicit 0< over a file the lease came with as running nothing written" do
+          file("run.py", "print(1)\n")
+          file("data.txt", "1\n")
+
+          ["python3 0< run.py", "python3 0< data.txt"].each do |command|
+            expect(written_runs(command, [])).to have_attributes(known?: true, paths: []), command
+          end
+        end
+
+        # The grammar leaves a redirect written before the command word in the stage's words.
+        def leading_redirect_forms
+          { "run.py" => ["<run.py python3", "< run.py python3", "2>err <run.py python3", "<run.py timeout 5 python3"],
+            "run.sh" => ["<run.sh bash"], "run.js" => ["<run.js node"] }
+        end
+
+        it "reads a file fed on stdin by a redirect written before the interpreter as the file it runs" do
+          leading_redirect_forms.each do |name, commands|
+            written = file(name, "x\n")
+
+            commands.each do |command|
+              expect(written_runs(command, [written])).to have_attributes(known?: true, paths: [written]), command
+            end
+          end
+        end
+
+        it "reads a leading redirect over a file the lease came with as running nothing written" do
+          leading_redirect_forms.each_key { file(_1, "x\n") }
+
+          leading_redirect_forms.values.flatten.each do |command|
+            expect(written_runs(command, [])).to have_attributes(known?: true, paths: []), command
+          end
+        end
+
+        it "still names the program run after a redirect written before it that is not the program's stdin" do
+          written = file("run.py", "print(1)\n")
+          file("timeout", "x\n")
+
+          expect(written_runs("<timeout timeout 5 python3 run.py", [written]))
+            .to have_attributes(known?: true, paths: [written])
+        end
+
+        it "cannot place a redirect among the words of a stage with an assignment or a digit descriptor" do
+          file("run.py", "print(1)\n")
+
+          ["<run.py A=1 python3", "<a 0<run.py python3", "A=1 <run.py A=2 python3"].each do |command|
+            expect(written_runs(command, [])).not_to be_known, command
+          end
+        end
+
+        it "cannot read a digit that does not touch the redirect, as a descriptor" do
+          file("run.py", "print(1)\n")
+
+          expect(written_runs("python3 a\\ 0<run.py", [])).not_to be_known
+        end
+
+        it "cannot read a descriptor that hands an interpreter its program some other way" do
+          file("run.py", "print(1)\n")
+          file("run.sh", "true\n")
+
+          ["python3 3< run.py 0<&3", "cat run.sh | bash 0<&0", "python3 5< run.py"].each do |command|
+            expect(written_runs(command, [])).not_to be_known, command
+          end
+        end
+
+        it "cannot read what an interpreter fed its program on stdin by anything else runs" do
+          file("run.py", "print(1)\n")
+
+          ["echo 'print(1)' | python3", "python3 < $F", "cat -n run.py | python3", "curl -s x | bash",
+           "cd /tmp && python3 < run.py"].each do |command|
+            expect(written_runs(command, [])).not_to be_known, command
+          end
+          expect(written_runs("python3 -V", [])).to be_known
+        end
+
+        def inline_forms
+          { "run.rb" => [%(ruby -e 'load "run.rb"'), %(ruby -e 'require_relative "run"'), %(ruby -e "load 'run.rb'")],
+            "run.py" => [%(python3 -c "exec(open('run.py').read())"), "python3 -c 'import run'",
+                         "python3 -c 'from run import main'"],
+            "run.js" => [%(node -e 'require("./run")'), %(node --eval 'require("./run.js")')] }
+        end
+
+        it "counts a file inline code names by a quoted path or a module name" do
+          inline_forms.each do |name, commands|
+            written = file(name, "1\n")
+            commands.each do |command|
+              expect(written_runs(command, [written]).paths).to eq([written]), command
+            end
+          end
+        end
+
+        it "reads the same inline code over a file the lease came with as running nothing written" do
+          inline_forms.each do |name, commands|
+            file(name, "1\n")
+            commands.each { |command| expect(written_runs(command, []).paths).to be_empty, command }
+          end
+        end
+
+        # The copy is written as the command runs, after the check, so the script is not there to be read: the run
+        # reads as unknown rather than as nothing written.
+        it "cannot read a written file copied to a new name and run in the same command" do
+          written = file("run.py", "print(1)\n")
+
+          expect(written_runs("cp run.py x.py && python3 x.py", [written])).to have_attributes(known?: false, paths: [])
+        end
+
+        it "re-reads the script a shell reads from a quoted heredoc, which the judge alone is shown" do
+          written = file("run.py", "print(1)\n")
+
+          expect(written_runs("bash - <<'EOF'\npython3 run.py\nEOF", [written]))
+            .to have_attributes(known?: true, paths: [written])
+          expect(written_runs("python3 - <<'EOF'\nprint(1)\nEOF", [written]))
+            .to have_attributes(known?: true, paths: [])
+        end
+
+        it "leaves unknown a quoted heredoc script whose body it cannot read" do
+          file("run.py", "print(1)\n")
+          file("sub/x", "")
+
+          ["x=run.py; python3 $x", "eval 'python3 run.py'", "cd sub; python3 run.py"].each do |body|
+            expect(written_runs("bash - <<'EOF'\n#{body}\nEOF", [])).not_to be_known, body
+          end
+        end
+
+        it "reads the module python -m runs from the cwd, alone or behind uv run" do
+          written = file("run.py", "print(1)\n")
+          package = file("pkg/mod.py", "print(1)\n")
+          file("pkg/__init__.py", "")
+
+          ["python3 -m run", "python -m run", "uv run python -m run", "uv run -m run"].each do |command|
+            expect(written_runs(command, [written]).paths).to eq([written]), command
+          end
+          expect(written_runs("python3 -m pkg.mod", [package]).paths).to eq([package])
+          expect(written_runs("python3 -m run", []).paths).to be_empty
+        end
+
+        it "reads the tool uvx and uv tool run build from a local path as an option it cannot read" do
+          file("pk/setup.py", "1\n")
+
+          ["uvx --from ./pk tool", "uv tool run --from ./pk tool", "uvx --from=./pk tool", "uvx --with ./pk tool",
+           "uv tool run --bogus tool"].each do |command|
+            expect(written_runs(command, [])).to have_attributes(unknown_option?: true), command
+          end
+          expect(written_runs("uvx ruff check", [])).to have_attributes(unknown_option?: false, known?: true)
+        end
+
+        it "counts the file NODE_OPTIONS has node require, from the stage or the session's env" do
+          file("old.js", "1\n")
+          written = file("w.js", "1\n")
+
+          expect(written_runs("env NODE_OPTIONS='--require ./w.js' node old.js", [written]).paths).to eq([written])
+          expect(written_runs("node old.js", [written], env: { "NODE_OPTIONS" => "-r ./w" }).paths).to eq([written])
+          expect(written_runs("node old.js", [written], env: { "NODE_OPTIONS" => "--max-old-space-size=4096" }).paths)
+            .to be_empty
+        end
+
+        it "cannot read the shell string bun exec runs, and still names a file it wrote" do
+          written = file("run.py", "print(1)\n")
+
+          expect(written_runs("bun exec 'python3 run.py'", [written])).to have_attributes(known?: false,
+                                                                                          paths: [written])
+          expect(written_runs("bun exec 'ls'", [])).not_to be_known
+        end
+      end
+
+      it "refuses a script node finds by its name alone, and the tests pytest collects at the root" do
+        js = file("run.js", "1\n")
+        test = file("test_w.py", "def test_x(): pass\n")
+
+        expect(refused_as_written?(policy_over([js]).rule(bash_call("node run"), leased_context), js)).to be(true)
+        expect(refused_as_written?(policy_over([test]).rule(bash_call("pytest"), leased_context), test)).to be(true)
+      end
+
+      it "refuses pytest or rspec handed a directory that holds a test the run wrote, or a conftest.py above it" do
+        test = file("tests/test_a.py", "def test_a(): pass\n")
+        spec = file("spec/a_spec.rb", "1\n")
+        conftest = file("conftest.py", "1\n")
+        file("sub/test_s.py", "def test_s(): pass\n")
+
+        { test => ["pytest .", "pytest tests", "pytest ./tests"], spec => ["rspec spec", "rspec"],
+          conftest => ["pytest sub/test_s.py", "pytest sub"] }.each do |written, commands|
+          commands.each do |command|
+            expect(refused_as_written?(policy_over([written]).rule(bash_call(command), leased_context), written))
+              .to be(true), command
+          end
+        end
+      end
+
+      # What a test runner loads that the run wrote, by the lineage's own record of what it wrote.
+      def loaded_body(name)
+        case File.basename(name)
+        when /\A\.rspec/ then "--color\n"
+        when /\.(?:toml|ini|cfg)\z/ then "[pytest]\n"
+        else "1\n"
+        end
+      end
+
+      def loaded_forms
+        [["pytest", "test_w.py"], ["pytest tests", "tests/test_w.py"], ["pytest", "tests/__init__.py"],
+         ["pytest tests/test_a.py", "tests/__init__.py"], ["pytest test_old.py", "pytest.ini"],
+         ["pytest test_old.py", "tox.ini"], ["pytest", "pytest.toml"], ["pytest", ".pytest.ini"],
+         ["pytest sub/test_s.py::test_x", "sub/conftest.py"], ["pytest", "sub/deep/w_test.py"],
+         ["rspec spec/a_spec.rb", ".rspec-local"], ["rspec", "spec/support/s.rb"],
+         ["rspec spec", "spec/spec_helper.rb"],
+         ["pytest", "test_w.txt"], ["pytest tests", "tests/test_doc.txt"], ["pytest -p w", "w.py"],
+         ["rspec -r w spec/a_spec.rb", "lib/w.rb"], ["rspec -r./w.rb spec/a_spec.rb", "w.rb"],
+         ["rspec --require=./w.rb spec/a_spec.rb", "w.rb"],
+         ["rspec spec/a_spec.rb:1 spec/w_spec.rb[1:1]", "spec/w_spec.rb"]]
+      end
+
+      def unreadable_forms
+        ["pytest -c other.ini", "pytest -o python_files=*.py", "pytest --override-ini=python_files=w.py",
+         "pytest --rootdir sub", "pytest --pyargs pkg", "pytest @args.txt", "pytest --no-such-flag",
+         "rspec --default-path=chk", "rspec --pattern 'x'", "rspec -I lib", "rspec --no-such-flag",
+         "bundle exec rspec --default-path=chk", "uv run pytest -c x.ini", "timeout 5 pytest -o a=b",
+         "nice rspec -O x.opts"]
+      end
+
+      it "refuses a test runner whose loaded file the run wrote, however the form names it" do
+        %w[test_old.py tests/test_a.py spec/a_spec.rb sub/test_s.py].each { file(_1, "1\n") }
+
+        loaded_forms.each do |command, name|
+          written = file(name, loaded_body(name))
+
+          expect(refused_as_written?(policy_over([written]).rule(bash_call(command), leased_context), written))
+            .to be(true), "#{command} over #{name}"
+        end
+      end
+
+      it "approves the same forms when the run wrote none of what they load" do
+        %w[test_old.py tests/test_a.py spec/a_spec.rb sub/test_s.py w.py lib/w.rb w.rb].each { file(_1, "1\n") }
+        file("spec/w_spec.rb", "1\n")
+
+        loaded_forms.map(&:first).each do |command|
+          expect(policy_over([]).rule(bash_call(command), leased_context)).to have_attributes(allow?: true), command
+        end
+      end
+
+      it "refuses a test runner option it cannot read, whatever was written" do
+        file("test_old.py", "1\n")
+
+        unreadable_forms.each do |command|
+          expect(policy_over([]).rule(bash_call(command), leased_context))
+            .to have_attributes(deny?: true, final?: true, rung: "lease"), command
+        end
+      end
+
+      it "refuses a runner whose config loads a file the run wrote, with nothing on the command line to show it" do
+        file("spec/a_spec.rb", "1\n")
+        file("test_old.py", "1\n")
+        file(".rspec", "--require my_helper\n")
+        file("pytest.ini", "[pytest]\naddopts = -ra -p myplug\n")
+        { "rspec" => "spec/my_helper.rb", "pytest" => "myplug.py" }.each do |command, name|
+          written = file(name, "1\n")
+
+          expect(refused_as_written?(policy_over([written]).rule(bash_call(command), leased_context), written))
+            .to be(true), command
+          expect(policy_over([]).rule(bash_call(command), leased_context)).to have_attributes(allow?: true), command
+        end
+      end
+
+      it "refuses a runner whose config holds an option it cannot read" do
+        file("spec/a_spec.rb", "1\n")
+        file("test_old.py", "1\n")
+        file(".rspec", "--no-such-flag\n")
+        file("pytest.ini", "[pytest]\naddopts = -c other.ini\n")
+
+        %w[rspec pytest].each do |command|
+          expect(policy_over([]).rule(bash_call(command), leased_context))
+            .to have_attributes(deny?: true, final?: true, rung: "lease"), command
+        end
+      end
+
+      it "refuses a runner whose tests are too many to check, in words that say so and not as an unread option" do
+        stub_const("Lain::Shell::Executable::Tree::LIMIT", 2)
+        %w[test_a.py test_b.py test_c.py].each { file(_1, "1\n") }
+
+        ruling = policy_over([]).rule(bash_call("pytest"), leased_context)
+
+        expect(ruling).to have_attributes(deny?: true, final?: true, rung: "lease")
+        expect(ruling.told).to include("the tests pytest would collect are too many to check; name the test files " \
+                                       "or directories to run")
+        expect(ruling.told).not_to include("does not read")
+      end
+
+      it "asks the lineage the same question for each look at a runner, from a subdirectory too" do
+        file("sub/test_a.py", "1\n")
+        asked = []
+        real = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [], stat: Lain::Shell::Executable::Stat.new)
+        spy = SimpleDelegator.new(real).tap do |wrapper|
+          wrapper.define_singleton_method(:written_under) { |*args| (asked << args) && real.written_under(*args) }
+        end
+        resolver = Lain::Shell::Executable::Resolver.new(root: @lease, fresh: spy)
+        context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: File.join(@lease, "sub"), env: {},
+                                                                    checkout: @lease))
+
+        described_class::WrittenRuns.new(fresh: spy, resolver:, home: nil).call(bash_call("pytest"), context)
+
+        expect(asked).not_to be_empty
+        expect(asked.uniq.size).to eq(1)
+      end
+
+      it "refuses a runner once a command's writes went unread, as it cannot tell what that wrote" do
+        file("test_old.py", "1\n")
+        fresh = Lain::Shell::Executable::Fresh.new(start: Time.now, written: [], stat: Lain::Shell::Executable::Stat.new)
+        fresh << Lain::Telemetry::WritesUnread.new(tool_use_id: "tu_0", cwd: @lease, command: "x=1; echo > $x")
+        confined = Lain::Sensitivity::Policy::Null.instance.confined(Lain::Sensitivity::Bounds.of(writes: [@lease]))
+        policy = described_class::LeasedPolicy.new(
+          sensitivity: confined, lease: @lease, resolver: Lain::Shell::Executable::Resolver.new(root: @lease, fresh:),
+          fresh:
+        )
+
+        expect(policy.rule(bash_call("pytest"), leased_context))
+          .to have_attributes(deny?: true, final?: true, rung: "lease")
+      end
+
+      it "refuses a runner the lease is reached through a link to, by what the run wrote there" do
+        file("spec/a_spec.rb", "1\n")
+        written = file("spec/models/m_spec.rb", "1\n")
+        link = File.join(File.dirname(@lease), "#{File.basename(@lease)}-link").tap { File.symlink(@lease, _1) }
+        context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: link, env: {}, checkout: link))
+
+        expect(refused_as_written?(policy_over([written]).rule(bash_call("rspec"), context), written)).to be(true)
+      ensure
+        File.delete(link) if link
+      end
+
+      it "refuses a runner over a directory that links outside the lease" do
+        file("tests/test_a.py", "1\n")
+        file("spec/a_spec.rb", "1\n")
+        outside = Dir.mktmpdir("outside-the-lease")
+        %w[tests spec].each { File.symlink(outside, File.join(@lease, _1, "link")) }
+        File.write(File.join(outside, "test_x.py"), "1\n")
+        policy = policy_over([File.join(outside, "test_x.py")])
+
+        %w[pytest rspec].each do |command|
+          expect(policy.rule(bash_call(command), leased_context))
+            .to have_attributes(deny?: true, final?: true, rung: "lease"), command
+        end
+      ensure
+        FileUtils.rm_rf(outside) if outside
+      end
+
+      it "approves pytest handed a directory of tests the lease came with" do
+        file("tests/test_a.py", "def test_a(): pass\n")
+        policy = policy_over([])
+
+        ["pytest tests", "pytest ."].each do |command|
+          expect(policy.rule(bash_call(command), leased_context)).to have_attributes(allow?: true), command
+        end
+      end
+
+      it "approves node run and a bare pytest over files the lease came with" do
+        file("run.js", "1\n")
+        file("test_w.py", "def test_x(): pass\n")
+        policy = policy_over([])
+
+        ["node run", "pytest"].each do |command|
+          expect(policy.rule(bash_call(command), leased_context)).to have_attributes(allow?: true), command
+        end
+      end
+
+      it "refuses running a written file fed on stdin or named by inline code" do
+        python = file("run.py", "print(1)\n")
+        ruby = file("run.rb", "1\n")
+
+        { python => ["python3 < run.py", "cat run.py | python3"], ruby => [%(ruby -e 'load "run.rb"')] }
+          .each do |written, commands|
+            commands.each do |command|
+              expect(policy_over([written]).rule(bash_call(command), leased_context))
+                .to have_attributes(deny?: true, final?: true, rung: "lease"), command
+            end
+          end
+      end
+
+      it "refuses running a written file fed on stdin by a redirect written before the interpreter" do
+        written = { "run.py" => "print(1)\n", "run.sh" => "true\n", "run.js" => "1\n" }.map do |name, body|
+          file(name, body)
+        end
+        commands = ["<run.py python3", "< run.py python3", "<run.sh bash", "<run.js node", "2>err <run.py python3",
+                    "<run.py timeout 5 python3"]
+
+        commands.each do |command|
+          expect(policy_over(written).rule(bash_call(command), leased_context))
+            .to have_attributes(deny?: true, final?: true, rung: "lease"), command
+        end
+      end
+
+      it "refuses running a written file fed on stdin through an explicit 0< or a duplicated descriptor" do
+        written = { "run.py" => "print(1)\n", "run.sh" => "true\n", "run.js" => "1\n", "run.rb" => "1\n" }
+                  .map { |name, body| file(name, body) }
+        commands = ["python3 0< run.py", "python3 0<run.py", "python3 3< run.py 0<&3", "bash 0< run.sh",
+                    "node 0< run.js", "ruby 0< run.rb", "cat run.sh | bash 0<&0"]
+
+        commands.each do |command|
+          expect(policy_over(written).rule(bash_call(command), leased_context))
+            .to have_attributes(deny?: true, final?: true, rung: "lease"), command
+        end
+      end
+
+      it "refuses bun exec, whose shell string the lease's hold never reads" do
+        file("old.py", "print(1)\n")
+
+        expect(policy_over([]).rule(bash_call("bun exec 'python3 old.py'"), leased_context))
+          .to have_attributes(deny?: true, final?: true, rung: "lease")
       end
 
       it "approves the uv options a test run commonly takes, over files the lease came with" do

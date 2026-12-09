@@ -18,7 +18,7 @@ module Lain
     module Judgement
       REASONS = %i[opaque barred below_top git_store git_change rewrite discards rebase filter_branch ref_moved
                    force_push stash_dropped clean protected_target too_many written untellable
-                   unreadable unknown_option].freeze
+                   unreadable unknown_option crowded].freeze
 
       # @!attribute [r] facts
       #   @return [Judge::Facts] what the judge is told, the sandbox's masks included
@@ -72,23 +72,25 @@ module Lain
           untellable: "no human is attached, and this command hands an interpreter a directory, which picks its " \
                       "own entry point there, so what it would run cannot be told; run the file itself by its path",
           unreadable: "no human is attached, and what this command would run cannot be read (a variable, " \
-                      "$(...), eval, a loop, a glob, cd then ;, exec, xargs, an interpreter's -c or -m, or a " \
-                      "wrapper such as env, timeout, nice or time), so whether it runs code this run wrote cannot " \
-                      "be told; drop the wrapper, or send the steps as separate calls, naming each file by its path",
+                      "$(...), eval, a loop, a glob, cd then ;, exec, xargs, sh -c, an interpreter's -c, -m or " \
+                      "stdin, or a setting before the command), so whether it runs code this run wrote cannot be " \
+                      "told; send the steps as separate calls, naming each file by its path",
           unknown_option: "no human is attached, and this command gives a launcher, wrapper or interpreter an " \
                           "option or setting lain does not read, so lain cannot tell what it makes it run; drop " \
-                          "that option or setting, or run the file itself by its path"
+                          "that option or setting, or run the file itself by its path",
+          crowded: "no human is attached: the tests %<detail>s would collect are too many to check; name the " \
+                   "test files or directories to run"
         }.freeze
 
-        # The one rule for a call nobody attached can vouch for, whichever rung asks it. A call whose stages cannot
-        # be read is held, as a loop is, since a judge's yes would vouch for what nobody read; the one exception is
-        # a short quoted heredoc script, whose body the judge is shown whole.
+        # A judge's yes would vouch for what nobody read, so a call whose stages cannot be read is held with
+        # the loops; a short quoted heredoc script is the one exception, since the judge is shown its body whole.
         #
         # @param runs [CLI::ToolGuard::WrittenRuns::Runs] what the call would execute that the run wrote
         # @param unreadable [Boolean] whether a call whose stages cannot be read is held
         # @return [Unweighable, nil] why the call is held; nil when nothing it runs was written
         def self.of(runs, unreadable: false)
           return Unweighable.new(reason: :unknown_option) if runs.unknown_option?
+          return Unweighable.new(reason: :crowded, details: runs.crowded) if runs.crowded.any?
           return Unweighable.new(reason: :unreadable) if unreadable && !runs.known?
           return Unweighable.new(reason: :untellable) if runs.untellable?
 
@@ -110,6 +112,86 @@ module Lain
           return judgement unless judgement.is_a?(Weighable)
 
           self.class.of(@written.call(effect, context), unreadable: !judgement.scripted) || judgement
+        end
+      end
+
+      # With nobody attached, a wrapper that runs its command in place (`timeout`, `env`, `nice`, `time`, `nohup`,
+      # `stdbuf`, `setsid`, `ionice`) is read through, so the command it runs is what is named and judged, as a
+      # headless `timeout 600 cargo test` needs. Only literal wrapper words whose every option is read are
+      # dropped, never a redirect, and an `env`'s assignments stay with the command as the shell's own.
+      module ReadThrough
+        Named = ::Lain::Shell::Named
+        Command = ::Lain::Middleware::ParsedCommand
+        PEEL = ::Lain::Shell::Executable::Resolver::Peel
+        SETTING = /\A[A-Za-z_][A-Za-z0-9_]*=/
+
+        module_function
+
+        # @param effect [Effect::ToolCall]
+        # @param context [Object, nil] as the gate threads it through
+        # @param home [String, nil] what a `~` in a command names
+        # @return [Object] the context, its named command the one each wrapper runs; itself when no wrapper is read
+        def of(effect, context, home:)
+          command = effect.name == "bash" ? Named.field_of(effect.input, Named::COMMAND) : nil
+          return context unless command.is_a?(String) && Command.named_in(effect, context, home:).opaque?
+
+          carried = Command.carried(command, context)
+          inner = unwrapped(carried || ::Lain::Shell::Parse.new.call(command))
+          return context if inner.nil?
+
+          named = Named.for_call(effect.with(input: input_with(effect.input, inner)), context, home:)
+          Command::Parsed.new(context, carried, named, -> { Disclosure.in(context) })
+        end
+
+        # @param parsed [Shell::Parse::Result]
+        # @return [String, nil] the command with each wrapper's own words cut; nil when one is not literal
+        def unwrapped(parsed)
+          cuts = parsed.stages.map { wrapper_spans(parsed, _1) }
+          return if cuts.include?(nil)
+
+          cuts.flatten(1).sort_by(&:begin).reverse
+              .inject(parsed.source.b) { |text, cut| text.tap { |cutting| cutting[cut] = "" } }
+              .force_encoding(parsed.source.encoding)
+        end
+
+        # @return [Array<Range>, nil] the byte span of each word a wrapper takes; nil when one is not literal
+        def wrapper_spans(parsed, stage)
+          assigned = parsed.assignments.count { stage.byte_range.cover?(_1.begin) }
+          texts = stage.argv.map { Named::Word.literal_text(_1) }
+          taken = taken(texts.drop(assigned))
+          return [] if taken.zero?
+
+          spans = word_spans(parsed.source, stage).drop(assigned).first(taken)
+          spans if (texts.drop(assigned).first(taken) + spans).none?(&:nil?) && plain_settings?(stage,
+                                                                                                assigned + taken, texts)
+        end
+
+        # An `env` leaves its assignments to the command, and only a bare `NAME=` word is one: a quoted word that
+        # reads as `NAME=value` becomes the command's name once the `env` is cut, where bash would run it as a setting.
+        def plain_settings?(stage, from, texts)
+          return true unless texts.first(from).any? { File.basename(_1.to_s) == PEEL::ENV_WRAPPER }
+
+          settings = stage.argv.drop(from).take_while { _1.include?("=") || Named::Word.literal_text(_1).to_s.include?("=") }
+          settings.all? { _1.match?(SETTING) }
+        end
+
+        # @return [Integer] how many leading words are wrappers' own, each read through in turn
+        def taken(texts, from = 0)
+          own = PEEL.own_words(texts.drop(from).map { _1 || "" })
+          own ? taken(texts, from + own) : from
+        end
+
+        def word_spans(source, stage)
+          from = stage.byte_range.begin
+          stage.argv.map do |word|
+            at = from && source.byteindex(word, from)
+            from = at && (at + word.bytesize)
+            at && (at...from)
+          end
+        end
+
+        def input_with(input, command)
+          input.key?(:command) ? input.merge(command:) : input.merge("command" => command)
         end
       end
 

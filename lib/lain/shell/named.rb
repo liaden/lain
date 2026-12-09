@@ -242,6 +242,14 @@ module Lain
         end
 
         # @param raw [String]
+        # @return [String, nil] the word's text when it is the same wherever the shell runs it: nil for a
+        #   fill, a glob, a leading `~`, or a span that cannot be read
+        def self.literal_text(raw)
+          literal = read(raw)
+          literal.text if literal && !literal.glob? && !literal.tilde
+        end
+
+        # @param raw [String]
         # @return [Literal, nil] nil when any span cannot be read for certain
         def self.read(raw)
           scanner = StringScanner.new(raw)
@@ -1511,6 +1519,68 @@ module Lain
         end
       end
 
+      # The grammar reads a digit touching a redirect as a word of the command and leaves the redirect without
+      # a descriptor, where bash takes the digit for the descriptor: `python3 0< run.py` runs its stdin, not a
+      # script named `0`. This is the stage as bash reads it.
+      class Descriptors
+        Placed = Data.define(:argv, :redirects)
+        TOUCHING = /(?:\A|[ \t])(\d+)\z/
+        REDIRECT_LEADING = /\A\d*[<>]/
+
+        # @param result [Parse::Result]
+        # @param stage [Stages::Stage, Parse::Stage]
+        # @return [Placed, nil] the stage's words and redirects with each such digit made a descriptor; nil when
+        #   the digit is not where the grammar leaves it, so the stage cannot be placed
+        def self.placed(result, stage)
+          argv = without_leading_redirects(result, stage)
+          return unless argv
+
+          stage.redirects.each_index.inject(Placed.new(argv:, redirects: stage.redirects)) do |placed, at|
+            placed && claim(result.source, placed, at)
+          end
+        end
+
+        # A redirect written before the command word is left in the stage's words too, in the order the redirects
+        # come, so it would be taken for the program.
+        def self.without_leading_redirects(result, stage)
+          assigned = result.assignments.count { stage.byte_range.cover?(_1.begin) }
+          head = stage.argv.take(assigned)
+          kept = stage.argv.drop(assigned).drop(leading(result, stage, assigned))
+          head + kept unless [*head, kept.first].any? { _1&.match?(REDIRECT_LEADING) }
+        end
+        private_class_method :without_leading_redirects
+
+        def self.leading(result, stage, assigned)
+          words = stage.argv.drop(assigned)
+          stage.redirects.each_with_index.take_while { |redirect, at| words[at] == slice(result, redirect) }.size
+        end
+        private_class_method :leading
+
+        def self.slice(result, redirect) = result.source.byteslice(redirect.byte_range)
+        private_class_method :slice
+
+        def self.claim(source, placed, at)
+          redirect = placed.redirects.fetch(at)
+          digits = source.byteslice(0, redirect.byte_range.begin).b[TOUCHING, 1] if redirect.descriptor.empty?
+          return placed unless digits
+
+          words = at.zero? ? placed.argv : placed.redirects.fetch(at - 1).extra_words
+          return unless words.last == digits
+
+          claimed(placed, at, redirect.with(descriptor: digits), words[...-1])
+        end
+        private_class_method :claim
+
+        def self.claimed(placed, at, redirect, rest)
+          redirects = placed.redirects.dup.tap { _1[at] = redirect }
+          return Placed.new(argv: rest, redirects:) if at.zero?
+
+          redirects[at - 1] = redirects.fetch(at - 1).with(extra_words: rest)
+          Placed.new(argv: placed.argv, redirects:)
+        end
+        private_class_method :claimed
+      end
+
       # One pass over a parse, stage by stage, carrying the directory a bound
       # `cd` moved to. Mutable while it walks; what it hands back is frozen.
       class Walk
@@ -1604,7 +1674,8 @@ module Lain
 
         def readable?
           @result.covered? && (@result.kinds - READABLE_KINDS).empty? && @compounds.readable? &&
-            @result.heredocs.all? { literal_heredoc?(_1) } && @result.assignments.all? { prefixes_a_stage?(_1) }
+            @result.stages.all? { Descriptors.placed(@result, _1) } && @result.heredocs.all? { literal_heredoc?(_1) } &&
+            @result.assignments.all? { prefixes_a_stage?(_1) }
         end
 
         # The rest of its line must be blank, since a word or command there is
@@ -1694,7 +1765,8 @@ module Lain
         end
 
         def words_of(stage)
-          raws = [*stage.argv.drop(assigned(stage).size), *stage.redirects.flat_map(&:extra_words)]
+          placed = Descriptors.placed(@result, stage)
+          raws = [*placed.argv.drop(assigned(stage).size), *placed.redirects.flat_map(&:extra_words)]
           Words.new(raws:, literals: raws.map { Word.read(_1) })
         end
 

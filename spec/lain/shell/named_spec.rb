@@ -7,6 +7,18 @@ RSpec.describe Lain::Shell::Named do
 
   def resolved(command, **) = named(command, **).paths.map(&:resolved)
 
+  describe "a leading redirect" do
+    it "is placed out of the command's words, so the command named is the one after it" do
+      expect(named("<run.py python3")).to be_opaque
+      expect(named("< run.py python3")).to be_opaque
+      expect(named("2>err <run.py python3")).to be_opaque
+    end
+
+    it "cannot place a digit that does not touch the redirect as its descriptor" do
+      expect(named("echo a\\ 0<run.py")).to be_opaque
+    end
+  end
+
   describe "a sequence joined by &&" do
     it "names each stage's paths against the directory it runs in" do
       result = named("cd x && cat .env")

@@ -146,21 +146,57 @@ Under `auto` and `bypass` alike, nothing a run wrote is run while nobody is atta
 - A bash call that runs a file this run wrote is refused, with `no human is attached: <path> was
   written during this run; an unattended run cannot execute code it wrote`. That covers a program
   run by its path (`./run.sh`), a script handed to an interpreter (`python3 run.py`, `bash run.sh`,
-  `ruby run.rb`), a file named by `-r`, and a file a known program runs (`make -f Makefile.w`). A leased child counts a file its parent run wrote and committed as
+  `ruby run.rb`), a script node finds by its name alone (`node run` for `run.js`), a module
+  `uv run` hands to python in the cwd (`uv run python -m run`, `uv run -m run`), a file named by
+  `-r`, a file `pytest` or `rspec` would load that the run wrote (asked of what the run wrote, not
+  found by walking the tree): `test_*.py`, `*_test.py`, `test*.txt` (doctest), `conftest.py` and `__init__.py` under the
+  cwd or a directory it is handed, a `conftest.py`, `__init__.py` or config (`pytest.ini`,
+  `.pytest.ini`, `pytest.toml`, `.pytest.toml`, `pyproject.toml`, `setup.cfg`, `tox.ini`) in the
+  directories from there up to the project root, a module `-p` loads, any `.py` under them when a
+  config sets `python_files`; for `rspec`, `*_spec.rb`, `spec_helper.rb`, `rails_helper.rb`, anything
+  under `spec/support`, `.rspec`, `.rspec-local` and a file `-r` or `--require` names; the words of
+  `.rspec`, `.rspec-local` and of a pytest config's `addopts` (every ini section and every pytest TOML table, unioned; a config
+  the reader cannot place is refused as unread) are read as if typed before the command,
+  so a `-p` or `--require` there names a file too; and a file a known program runs
+  (`make -f Makefile.w`). A leased child counts a file its parent run wrote and committed as
   written too.
 - An interpreter handed a directory (`python3 tools`) is refused, since it picks its own entry
   point there.
 - A command whose code lain cannot read is refused, whatever file it runs, with `what this command
   would run cannot be read`: a variable (`x=run.py; python3 $x`), `$(...)`, `eval`, a loop, a glob,
-  `cd` then `;`, `exec`, `command`, `xargs`, an interpreter's `-c`, `-m` or `PYTHONSTARTUP`, and a
-  wrapper such as `env`, `timeout`, `nice` or `time` (`timeout 5 python3 run.py`): drop the wrapper
-  and the command is read. The one exception under `auto` is a short script an interpreter reads
-  from a quoted heredoc, whose body the judge is shown.
+  `cd` then `;`, `exec`, `command`, `xargs`, `sh -c`, `bun exec`, an interpreter's `-c` or `-m`
+  (`python3 -m run`), `PYTHONSTARTUP`, a file `source` or `.` reads (`source run.sh`, and
+  `source old.sh` too, since the shell it runs in is not read), a file named by `--require` in a
+  `NODE_OPTIONS` set on the command line, a `pytest` or `rspec` given an option lain does not read (anything not a known harmless
+  flag or valued option: `-c`, `-o`, `--rootdir`, `--confcutdir`, `--pyargs`, `--default-path`,
+  `--pattern`, `-I`, `@args.txt`, the same options in `.rspec` or `addopts`), a `pytest` or `rspec`
+  once a command's writes went unread, one collecting through a link to a directory it does not walk,
+  and an interpreter fed its program on stdin (`python3 < run.py`,
+  `cat run.sh | bash`). The one exception under `auto` is a short script an interpreter reads from
+  a quoted heredoc, whose body the judge is shown; a shell's heredoc script is still read for the
+  files it runs.
+- A wrapper that runs its command in place, `env`, `timeout`, `nice`, `time`, `nohup`, `stdbuf`,
+  `setsid` or `ionice`, is read through: `timeout 600 cargo test` is judged under `auto`, and run
+  under `bypass`, as `cargo test` would be, and `timeout 5 python3 run.py` is refused as
+  `python3 run.py` is. A wrapper given an option lain does not read (`ionice -p 1`), or a word it
+  cannot read (`timeout $T ...`), is refused, and so is an `env` setting other than a harmless one
+  such as `RUST_BACKTRACE` (`env PYTHONPATH=. python3 x.py`), as the same setting written before
+  the command is. An `env` setting that is quoted (`env 'BASH_ENV=run.sh' bash old.sh`) is refused
+  too: only an unquoted `NAME=value` word is read as a setting.
+- A bare `pytest` or `rspec`, or one handed a directory, whose tests are more than 20,000 entries to check
+  is refused with `the tests <runner> would collect are too many to check; name the test files or
+  directories to run`: name the files or directories to run. `pytest` skips `*.egg`, dot directories,
+  `_darcs`, `build`, `CVS`, `dist`, `node_modules`, `venv`, `{arch}` and any directory holding
+  `pyvenv.cfg`; `rspec` skips dot directories only. A `.rspec` with `--default-path`, or a `--pattern` that does not begin at `**`, is refused as unread. A pytest config that sets `norecursedirs` is refused
+  as unread. Because the check looks at file ctimes, a test file a commit, checkout or pull by another
+  session in a shared checkout rewrote also counts as written, and holds the run.
+- `uvx` and `uv tool run` given a local path to build the tool from (`--from ./pkg`, `--with ./pkg`)
+  are refused, as `uv run --with ./pkg` is.
 
 A file the checkout held before the run still runs when lain can read the command. The check does
-not see code fed to an interpreter on stdin (`python3 < run.py`), through `bash -c`, `source` or
-`.`, behind `nohup` or `setsid`, a copy made in the same command (`cp run.py x.py && python3 x.py`),
-or what a script it allows loads in turn.
+not see a copy made in the same command (`cat run.py > x.py`), a
+link made in it (`ln -s run.py x.py`), a `uv run -m` module or `NODE_OPTIONS` file found outside the
+cwd (only a `NODE_OPTIONS` already in the environment lain started with is read), a pytest assert-rewrite `.pyc` the run wrote under `__pycache__`, which pytest loads in place of the source, or what a script it allows loads in turn.
 
 To make a run refuse everything the rules leave open, pass `--approval ask`.
 

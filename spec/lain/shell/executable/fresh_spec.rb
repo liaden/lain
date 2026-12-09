@@ -227,6 +227,204 @@ RSpec.describe Lain::Shell::Executable::Fresh do
     end
   end
 
+  describe "#written_under" do
+    let(:journal) { Lain::Journal.new(io: StringIO.new) }
+    let(:fresh) { lineage_from(after_every_file) }
+
+    before { journal.observe(fresh) }
+
+    it "lists what write records name beneath the roots, and nothing beside them" do
+      inside = plant("tests/test_a.py")
+      linked = File.join(root, "tests/link.py")
+      File.symlink(inside, linked)
+      beside = plant("other/test_b.py")
+      [inside, linked, beside].each { journal << written(_1) }
+
+      expect(fresh.written_under([File.join(root, "tests")])).to contain_exactly(inside, linked)
+    end
+
+    it "lists nothing for a root nothing was written under" do
+      expect(fresh.written_under([File.join(root, "tests")])).to eq([])
+    end
+
+    it "lists what a command made without a record by its ctime, deep under a root and one level inside another" do
+      later = lineage_from(before_every_file)
+      deep = plant("tests/unit/test_a.py")
+      top = plant("conftest.py")
+      plant("node_modules/x/test_b.py")
+
+      expect(later.written_under([root], [])).to include(deep, top).and(satisfy { _1.none?(%r{node_modules/}) })
+      expect(later.written_under([File.join(root, "tests")], [root])).to include(deep, top)
+      expect(later.written_under([], [root])).to include(top)
+      expect(later.written_under([], [root])).not_to include(deep)
+    end
+
+    it "lists a file an unrecorded command rewrote in place, in a directory whose own ctime did not move" do
+      path = plant("tests/sub/test_a.py")
+      started = Time.now
+      later = described_class.for_lineage([], clock: -> { started })
+      described_class.past_coarse_clock(described_class.nanoseconds(started))
+      File.write(path, "rewritten\n")
+
+      expect(later.written_under([root])).to eq([path])
+    end
+
+    it "lists no file a lineage that began after it made" do
+      plant("tests/test_a.py")
+
+      expect(lineage_from(after_every_file).written_under([root])).to eq([])
+    end
+
+    it "cannot say once the lineage cannot be read, and an unmarked lineage never can" do
+      expect(described_class.unknown(RuntimeError.new("x"), journal: []).written_under([root])).to be_nil
+      expect(described_class::Unmarked.written_under([root])).to be_nil
+    end
+
+    it "cannot say once a command's writes went unread, as a resumed lineage with that mark cannot" do
+      mark = Lain::Telemetry::WritesUnread.new(tool_use_id: "tu_1", cwd: root, command: "x=1; echo > $x").to_journal
+      first = session_file("s1.ndjson", mark, start: after_every_file)
+      second = session_file("s2.ndjson", start: after_every_file, resumed_from: { "file" => "s1.ndjson" })
+
+      expect(described_class.for_lineage([first, second]).written_under([root])).to be_nil
+      expect(lineage_from(after_every_file).written_under([root])).to eq([])
+    end
+
+    it "never enters a dot directory, a build or vendored one, an egg, or a virtualenv, and enters tmp and log" do
+      later = lineage_from(before_every_file)
+      kept = %w[tests/test_a.py tmp/test_t.py log/test_l.py target/test_g.py tests/log/test_l.py].map { plant(_1) }
+      skipped = %w[.hidden/test_h.py node_modules/x/test_n.py build/test_b.py dist/test_d.py pkg.egg/test_e.py
+                   venv/lib/test_v.py].map { plant(_1) }
+      plant("env/pyvenv.cfg")
+      virtualenv = plant("env/lib/test_w.py")
+
+      listed = later.written_under([root])
+
+      expect(listed).to include(*kept)
+      expect(listed).not_to include(*skipped, virtualenv)
+    end
+
+    it "enters what rspec's rules do not skip, and not a dot directory" do
+      later = lineage_from(before_every_file)
+      names = %w[spec/tmp/a_spec.rb spec/build/a_spec.rb spec/node_modules/a_spec.rb spec/venv/a_spec.rb]
+      kept = names.map { |name| plant(name) }
+      hidden = plant("spec/.hidden/a_spec.rb")
+
+      listed = later.written_under([File.join(root, "spec")], [], Lain::Shell::Executable::Tree::Skips::RSPEC)
+
+      expect(listed).to include(*kept)
+      expect(listed).not_to include(hidden)
+    end
+
+    it "does not store an answer a journal record arrived during, so the next call walks again" do
+      nil
+      listing = Class.new(Lain::Shell::Executable::Stat) do
+        attr_accessor :hook
+        attr_reader :listed
+
+        def children(path)
+          @listed = @listed.to_i + 1
+          hook&.call
+          super
+        end
+      end.new
+      later = described_class.for_lineage([session_file("s1.ndjson", start: before_every_file)], stat: listing)
+      plant("tests/test_a.py")
+      listing.hook = -> { later << { "type" => "turn" } }
+
+      later.written_under([root])
+      listing.hook = nil
+      during = listing.listed
+      later.written_under([root])
+
+      expect(listing.listed).to be > during
+    end
+
+    it "lists each directory once against the entries it will visit, however many roots name it" do
+      stub_const("Lain::Shell::Executable::Tree::LIMIT", 4)
+      later = lineage_from(before_every_file)
+      plant("tests/support/test_a.py")
+      link = File.join(root, "link")
+      File.symlink(File.join(root, "tests"), link)
+
+      expect(later.written_under([File.join(root, "tests"), File.join(root, "tests/support"), link])).not_to be_nil
+    end
+
+    it "answers a call it answered before from what it knew, until a journal record arrives" do
+      listing = Class.new(Lain::Shell::Executable::Stat) do
+        attr_reader :listed
+
+        def children(path) = (@listed = @listed.to_i + 1) && super
+      end.new
+      later = described_class.for_lineage([session_file("s1.ndjson", start: before_every_file)], stat: listing)
+      plant("tests/test_a.py")
+
+      first = later.written_under([root])
+      during = listing.listed
+      expect(later.written_under([root])).to eq(first)
+      expect(listing.listed).to eq(during)
+      later << { "type" => "turn" }
+      later.written_under([root])
+
+      expect(during).to be_positive
+      expect(listing.listed).to be > during
+    end
+
+    it "cannot say past the entries it will visit" do
+      stub_const("Lain::Shell::Executable::Tree::LIMIT", 3)
+      later = lineage_from(before_every_file)
+      plant("tests/test_a.py")
+      expect(later.written_under([root])).not_to be_nil
+
+      4.times { plant("tests/more/test_#{_1}.py") }
+
+      later << { "type" => "turn" }
+
+      expect { later.written_under([root]) }.to raise_error(Lain::Shell::Executable::Tree::Exceeded)
+      expect { later.written_under([root]) }.to raise_error(Lain::Shell::Executable::Tree::Exceeded)
+    end
+
+    describe "a symlinked directory under a root" do
+      let(:outside) { File.join(root, "outside").tap { FileUtils.mkdir_p(_1) } }
+      let(:project) { File.join(root, "project").tap { FileUtils.mkdir_p(File.join(_1, "tests")) } }
+
+      def linked(target) = File.symlink(target, File.join(project, "tests/link"))
+
+      it "cannot say when it points outside the roots, whether or not a record names a file there" do
+        linked(outside)
+
+        expect(fresh.written_under([File.join(project, "tests")], [project])).to be_nil
+
+        journal << written(plant("outside/test_x.py"))
+
+        expect(fresh.written_under([File.join(project, "tests")], [project])).to be_nil
+      end
+
+      it "cannot say when it points at a directory beside the deep roots, which only a shallow root holds" do
+        vendor = File.join(project, "vendor/x").tap { FileUtils.mkdir_p(_1) }
+        linked(vendor)
+
+        expect(fresh.written_under([File.join(project, "tests")], [project])).to be_nil
+      end
+
+      it "cannot say when it points into a directory the walk passes over, though a deep root holds it" do
+        FileUtils.mkdir_p(File.join(project, "tests/build/x"))
+        File.symlink(File.join(project, "tests/build/x"), File.join(project, "tests/link"))
+
+        expect(fresh.written_under([File.join(project, "tests")])).to be_nil
+      end
+
+      it "is no matter when it stays inside the roots, or is named as a directory a runner passes over" do
+        inside = plant("project/tests/test_a.py")
+        journal << written(inside)
+        File.symlink(File.join(project, "tests"), File.join(project, "tests/link"))
+        File.symlink(outside, File.join(project, "tests/node_modules"))
+        File.symlink(outside, File.join(project, "tests/.venv"))
+
+        expect(fresh.written_under([File.join(project, "tests")])).to include(inside)
+      end
+    end
+  end
+
   describe "a file no write record names" do
     it "is fresh when its ctime is after the lineage's first record" do
       file = plant("bin/cat")

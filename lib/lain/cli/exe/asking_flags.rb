@@ -24,11 +24,11 @@ module Lain
         HEADLESS = "Run --prompt's question and stop, reading nothing from the terminal: a gated tool call the " \
                    "rules leave open is refused under ask, decided by the judge under auto (a call it is unsure " \
                    "of is refused), and approved under bypass. Under auto and bypass alike, a bash call that runs a " \
-                   "file this run wrote (by its path, or as an interpreter's script or -r file) is refused, and so " \
-                   "is one whose code lain cannot read (a variable, $(...), eval, a loop, exec, xargs, an " \
-                   "interpreter's -c or -m, a wrapper such as env, timeout, nice or time, or an interpreter " \
-                   "handed a directory); ask_human refuses by name (no human is " \
-                   "attached), a " \
+                   "file this run wrote (by its path, as an interpreter's script, -r file or -m module, or as a " \
+                   "file source reads) is refused, and so is one whose code lain cannot read (a variable, $(...), " \
+                   "eval, a loop, exec, xargs, sh -c, an interpreter's -c, -m or stdin, or an interpreter handed a " \
+                   "directory); env, timeout, nice, time, nohup, stdbuf, setsid and ionice are read through to the " \
+                   "command they run; ask_human refuses by name (no human is attached), a " \
                    "request that would cross its model's price tier is refused unless --confirm-price-tier allow, " \
                    "and the process exits non-zero when a turn could not finish. Needs --prompt. Run it " \
                    "DIRECTLY, not through `lain up` -- that puts the chat in a tmux pane whose exit status " \

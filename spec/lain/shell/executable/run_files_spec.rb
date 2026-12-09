@@ -14,13 +14,29 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
   attr_reader :root
 
   let(:fresh_paths) { [] }
-  let(:fresh) { Struct.new(:paths) { def fresh?(path) = paths.include?(path) }.new(fresh_paths) }
+  let(:fresh) do
+    Struct.new(:paths) do
+      def fresh?(path) = paths.include?(path)
+
+      def written_under(deep, shallow = [], _skips = nil)
+        paths.select { |path| [*deep, *shallow].any? { path == _1 || path.start_with?("#{_1}/") } }
+      end
+    end.new(fresh_paths)
+  end
   let(:resolver) { Lain::Shell::Executable::Resolver.new(root:, fresh:, host_env: {}) }
+
+  def body_for(relative)
+    case File.basename(relative)
+    when /\A\.rspec/ then "--color\n"
+    when /\.(?:toml|ini|cfg)\z/ then "[pytest]\n"
+    else "x\n"
+    end
+  end
 
   def touch(relative, mode: 0o644)
     path = File.join(root, relative)
     FileUtils.mkdir_p(File.dirname(path))
-    File.write(path, "x\n")
+    File.write(path, body_for(relative))
     File.chmod(mode, path)
     path
   end
@@ -82,6 +98,13 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(files.of(["python3.12", "-c", "print(1)"])).to eq([])
     end
 
+    it "reads no stdin program from bun, and no inline code from a python module run" do
+      expect(files.stdin?(%w[bun])).to be(false)
+      expect(files.stdin?(%w[python3])).to be(true)
+      expect(described_class::Inline.code(["python3", "-c", "import run"])).to eq(["import run"])
+      expect(described_class::Inline.command_string(["bash", "-c", "ls"])).to eq("ls")
+    end
+
     it "leaves a program that is not an interpreter alone" do
       expect(files.of(%w[sqlite3 db.sqlite])).to eq([])
       expect(files.of(%w[busybox sh])).to eq([])
@@ -99,10 +122,10 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     end
 
     it "reads uv run -m as python -m, so pytest's own files are what it runs" do
-      tests = File.dirname(touch("tests/test_a.py"))
+      touch("tests/test_a.py")
 
       expect(stage(%w[uv run -m pytest])).to have_attributes(name: "python")
-      expect(run_paths("uv", "run", "-m", "pytest")).to eq([tests])
+      expect(run_paths("uv", "run", "-m", "pytest")).to eq([])
     end
 
     it "runs the script bun is handed, directly or through bun run" do
@@ -371,6 +394,27 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     end
   end
 
+  describe "node handed a name with no extension" do
+    it "runs the file node finds for it, as node would" do
+      script = touch("run.js")
+
+      expect(run_paths("node", "run")).to eq([script])
+    end
+
+    it "prefers a file of that exact name" do
+      exact = touch("run")
+      touch("run.js")
+
+      expect(run_paths("node", "run")).to eq([exact])
+    end
+
+    it "tries each extension node loads" do
+      module_script = touch("run.mjs")
+
+      expect(run_paths("node", "run")).to eq([module_script])
+    end
+  end
+
   describe "an interpreter that reads its program from stdin" do
     it "makes the stage :unresolved for a pipe" do
       expect(stage(%w[cat], %w[ruby])).to have_attributes(klass: :unresolved)
@@ -392,11 +436,10 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
   describe "a test runner" do
     it "runs the spec files and directories it is given" do
       spec = touch("spec/x_spec.rb")
-      tests = File.join(root, "tests")
-      FileUtils.mkdir_p(tests)
+      FileUtils.mkdir_p(File.join(root, "tests"))
 
       expect(run_paths("bundle", "exec", "rspec", "spec/x_spec.rb")).to include(spec)
-      expect(run_paths("pytest", "tests/")).to eq([tests])
+      expect(run_paths("pytest", "tests/")).to eq([])
     end
 
     it "ignores a line suffix and flags" do
@@ -591,11 +634,20 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
       expect(stage(%w[python3 -mmymod])).to have_attributes(klass: :unresolved)
     end
 
-    it "treats pytest as a test runner" do
-      tests = File.join(root, "tests")
-      FileUtils.mkdir_p(tests)
+    it "runs the module file a local name finds, and the packages it imports on the way" do
+      mine = touch("mymod.py")
+      init = touch("pkg/__init__.py")
+      mod = touch("pkg/mod.py")
 
-      expect(run_paths("python3", "-m", "pytest", "tests/")).to eq([tests])
+      expect(run_paths("python3", "-m", "mymod")).to eq([mine])
+      expect(run_paths("python3", "-mmymod")).to eq([mine])
+      expect(run_paths("python3", "-m", "pkg.mod")).to contain_exactly(init, mod)
+    end
+
+    it "treats pytest as a test runner" do
+      FileUtils.mkdir_p(File.join(root, "tests"))
+
+      expect(run_paths("python3", "-m", "pytest", "tests/")).to eq([])
     end
   end
 
@@ -624,19 +676,50 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
   end
 
   describe "a test runner given no operand" do
-    it "runs the conventional tree" do
-      spec = touch("spec/a_spec.rb").then { File.join(root, "spec") }
+    it "runs the conventional files, and no directory, which the walk of what it collects covers" do
+      touch("spec/a_spec.rb")
       rspec = touch(".rspec")
 
-      expect(run_paths("rspec")).to contain_exactly(spec, rspec)
+      expect(run_paths("rspec")).to contain_exactly(rspec)
     end
 
     it "lists pytest's tree" do
       names = %w[pytest.ini conftest.py pyproject.toml setup.cfg].map { |name| touch(name) }
-      tests = File.join(root, "tests")
-      FileUtils.mkdir_p(tests)
+      FileUtils.mkdir_p(File.join(root, "tests"))
 
-      expect(run_paths("pytest")).to contain_exactly(*names, tests)
+      expect(run_paths("pytest")).to match_array(names)
+    end
+
+    it "lists a test module the run wrote, and none it did not" do
+      old = touch("tests/test_old.py")
+      written = touch("sub/test_w.py")
+      fresh_paths << written
+
+      expect(run_paths("pytest")).to include(written)
+      expect(run_paths("pytest")).not_to include(old)
+      expect(run_paths("python3", "-m", "pytest")).to include(written)
+    end
+
+    it "marks a collected test module fresh when the run wrote it" do
+      written = touch("sub/test_w.py")
+      fresh_paths << written
+
+      expect(stage(%w[pytest]).run_files.to_h { [_1.path, _1.fresh] }).to include(written => true)
+    end
+
+    it "reads a test runner it cannot read the options of as no run files at all" do
+      expect(described_class.new(cwd: root, stat: Lain::Shell::Executable::Stat.new, written: fresh)
+                            .of(%w[pytest -c other.ini])).to be_nil
+      expect(described_class.new(cwd: root, stat: Lain::Shell::Executable::Stat.new, written: fresh)
+                            .placed?(%w[rspec --default-path chk])).to be(false)
+    end
+
+    it "keeps the conventional files of a bare run, and lists the specs the run wrote under spec" do
+      rspec = touch(".rspec")
+      written = touch("spec/w_spec.rb")
+      fresh_paths << written
+
+      expect(run_paths("rspec")).to include(rspec, written)
     end
 
     it "lists jest's package.json and config" do

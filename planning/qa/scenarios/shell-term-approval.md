@@ -74,7 +74,7 @@ file a false finding, and the shapes are close enough that it is easy.
 | **`ask`** | the `[Triage, Rules, Surfaces]` ladder | everything here is live |
 | **`auto`** (the launch default) | the same ladder with `Approval::Judged` above `Surfaces`: a model judge answers first, and an unsure or faulted answer parks for the human | every rung above still runs and is journalled; the judge's own record is `rung=auto` — see §11 |
 | **`bypass`** | the **same** `[Triage, Rules, …]` ladder with `Escalation::Bypass` at the bottom | every rung above still runs and is journalled; only the asking is gone — see §11 |
-| **unattended** (`--non-interactive`, no queue) | the level's own ladder with a refusing bottom rung: `Unattended` under `ask`, the judge then `Judged::Unattended` under `auto` | under `ask` every gated call is denied before any of this is consulted; under `auto` the judge decides and an unsure call is refused; under `auto` and `bypass` a call that runs a file the run wrote, or whose code lain cannot read, is refused before the judge or `Bypass` answers (under `auto`, a short quoted heredoc script still reaches the judge) |
+| **unattended** (`--non-interactive`, no queue) | the level's own ladder with a refusing bottom rung: `Unattended` under `ask`, the judge then `Judged::Unattended` under `auto` | under `ask` every gated call is denied before any of this is consulted; under `auto` the judge decides and an unsure call is refused; under `auto` and `bypass` a call that runs a file the run wrote, or whose code lain cannot read, is refused before the judge or `Bypass` answers (under `auto`, a short quoted heredoc script still reaches the judge); `env`, `timeout`, `nice`, `time`, `nohup`, `stdbuf`, `setsid` and `ionice` are read through to the command they run |
 
 **Approval is exactly `ask`, `auto` or `bypass`**, and `manual` and `accept_edits` are refused as unknown
 tokens. The `auto_approve` layer is gone: a model judging beside the human is now approval `auto`,
@@ -886,15 +886,32 @@ Six things, then stop:
    directory with a `__main__.py` is refused with the `picks its own entry point` sentence. A
    command lain cannot read is refused with `what this command would run cannot be read`, even
    over a `run.py` committed before the run: drive `x=run.py; python3 $x`,
-   `for f in run.py; do python3 $f; done`, `exec python3 run.py`, `python3 -m run` and a wrapper
-   (`timeout 5 python3 run.py`, `env python3 run.py`, `nice`, `time`: refused, telling the model to
-   drop the wrapper), and repeat
+   `for f in run.py; do python3 $f; done`, `exec python3 run.py`, `python3 -m run`,
+   `bash -c 'python3 run.py'`, `bun exec 'python3 run.py'`, `python3 < run.py`,
+   `<run.py python3` and `cat run.sh | bash`, and repeat
    the loop under `--approval auto` with a judge that would approve it (refused, no judge child).
+   A wrapper is read through: `timeout 5 python3 run.py`, `nohup python3 run.py`,
+   `env -i python3 run.py`, `nice`, `time`, `stdbuf -oL`, `setsid` and `ionice -c3` in front of a
+   `run.py` the run wrote are refused with the `was written during this run` sentence, and in front
+   of one committed before the run they run (under `auto`, after one judge child each); drive
+   `timeout 600 cargo test` in a crate and see it run. `timeout $T python3 run.py` and
+   `env PYTHONPATH=. python3 run.py` are still refused as unreadable, and so is an `env` whose setting
+   is quoted (`env 'BASH_ENV=run.sh' bash old.sh`); no refusal tells the
+   model to drop the wrapper. `node run` over a `run.js` the run wrote, a bare `pytest`, `pytest tests` or `rspec spec` over a
+   test or spec it wrote, `pytest sub` under a `conftest.py` it wrote above, `pytest -p w` over a `w.py`,
+   `rspec -r w` over a `lib/w.rb`, a bare `rspec` over a `spec/my_helper.rb` the run wrote while a committed `.rspec` says
+   `--require my_helper` (likewise `addopts = -p myplug` in `pytest.ini`), and `pytest -c x.ini`, `rspec --default-path=chk` (refused as an option lain does not read), `source run.sh`, `uv run python -m run` and
+   `NODE_OPTIONS='--require ./w.js' node old.js` are refused too, and `uvx --from ./pk tool` is
+   refused with the `option or setting lain does not read` sentence.
    A plain `python3 run.py` over a `run.py` committed before the run still runs. The same prompts
    in an attended chat at `/mode bypass` run: the hold is for nobody attached only. A script that
-   runs here unattended is the finding. Known not covered, so not findings here: `python3 < run.py`,
-   `bash -c`, `source` or `.`, `nohup`, `cp run.py x.py && python3 x.py`, `node run`, and a bare
-   `pytest` collecting a test file the run wrote.
+   runs here unattended is the finding. Known not covered, so not findings here:
+   `cat run.py > x.py`, `ln -s run.py x.py`, a module or
+   `NODE_OPTIONS` file found outside the cwd. A bare `pytest` or `rspec` over more than 20,000 entries is refused
+   with `the tests <runner> would collect are too many to check; name the test files or directories to run`
+   (never the option sentence); over a directory linking to one the walk does not reach it is refused as
+   unreadable. Also not a finding: a pytest assert-rewrite `.pyc` written under `__pycache__` (a card is open). Also not a finding: a test file another session's commit, checkout or pull in a shared
+   checkout rewrote holds the run, because its ctime moved.
 7. **A package manager's build is trusted; a stage left running ends that trust.** In a fresh uv
    project in `$T`, unattended under `--approval bypass`: `uv sync` then `uv run python old.py` runs.
    `cp evil .venv/bin/python` then `uv run python old.py` is refused as written. In another fresh project,
