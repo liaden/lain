@@ -22,7 +22,10 @@ module GitLazyFetchDiscipline
       GIT: "is the label a printed approval row shows",
       LOCATORS: "names the cargo config keys that locate a source"
     },
-    "lain/isolation/worktree/registry.rb" => { LABEL: "names the backend in a refusal" }
+    "lain/isolation/worktree/registry.rb" => { LABEL: "names the backend in a refusal" },
+    "lain/shell/executable/run_files/python_builds/locations.rb" => {
+      GIT_KEY: "names the uv source key for a git checkout"
+    }
   }.freeze
 
   # A `"git"` or `"git ..."` program in any spelling: a spawner's argument, an argv literal, a constant

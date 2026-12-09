@@ -59,6 +59,8 @@ module Lain
 
         # They find their project in the cwd or the nearest directory above it that holds one.
         UPWARD = %w[uv poetry].freeze
+        # It builds what it is told to, and the cwd's project is read too, so its settings are not missed.
+        PROJECTLESS = %w[uvx].freeze
 
         UNPLACEABLE = :unplaceable
         OUTSIDE = :outside
@@ -111,6 +113,7 @@ module Lain
           @stat = stat
           @roots = roots
           @venvs = Venvs.new(cwd:, stat:, directories: to_root(cwd))
+          @python_builds = PythonBuilds.new(stat:)
         end
 
         # @return [Venvs] the virtualenvs a uv or poetry stage here runs from or builds
@@ -126,7 +129,7 @@ module Lain
           return script(program, args) if INTERPRETERS.include?(program)
           return makefile(args) if program == "make"
           return git(args) if program == "git"
-          return launcher(program, argv, env) if UPWARD.include?(program)
+          return launcher(program, argv, env) if [*UPWARD, *PROJECTLESS].include?(program)
           return existing(BUILD_FILES.fetch(program)) if BUILD_FILES.key?(program)
 
           TEST_RUNNERS.key?(program) ? runner(program, args) : []
@@ -152,7 +155,11 @@ module Lain
         private
 
         def launcher(program, argv, env)
-          [*upward(BUILD_FILES.fetch(program)), *@venvs.programs(argv, env), *@venvs.interpreters(program, env)].uniq
+          built = @python_builds.of(argv, to_root(@cwd), env)
+          return built if PROJECTLESS.include?(program)
+
+          built && [*upward(BUILD_FILES.fetch(program)), *built, *@venvs.programs(argv, env),
+                    *@venvs.interpreters(program, env)].uniq
         end
 
         def bun(args)

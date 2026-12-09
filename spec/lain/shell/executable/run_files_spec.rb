@@ -147,13 +147,121 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
 
     it "reads the project uv builds before it runs anything, and the interpreter it pins" do
       project = %w[pyproject.toml setup.py setup.cfg uv.toml .python-version].map { touch(_1) }
+      File.write(project.first, "[project]\nname = \"p\"\n")
+      File.write(project.fetch(3), "no-index = true\n")
       script = touch("run.py")
 
       expect(run_paths("uv", "run", "python", "run.py")).to contain_exactly(*project, script)
     end
 
+    describe "the code uv builds from the project, which the run may have written" do
+      def build_project
+        File.write(touch("pyproject.toml"), "[project]\nname = \"p\"\n[build-system]\nrequires = []\n" \
+                                            "build-backend = \"_backend\"\nbackend-path = [\".\"]\n")
+        touch("_backend.py")
+      end
+
+      it "reads an in-tree backend as a run file of uv sync, uv lock and uv run" do
+        backend = build_project
+
+        [%w[uv sync], %w[uv lock], %w[uv --quiet sync --frozen], %w[uv run python -c 1]].each do |argv|
+          expect(run_paths(*argv)).to include(backend), argv.join(" ")
+        end
+      end
+
+      it "reads a workspace member and a path source the same way" do
+        File.write(touch("pyproject.toml"), "[tool.uv.workspace]\nmembers = [\"m\"]\n[tool.uv.sources]\n" \
+                                            "a = { path = \"a\" }\n")
+        member = File.write(touch("m/pyproject.toml"),
+                            "[project]\nname = \"m\"\n") && File.join(root, "m/pyproject.toml")
+        source = touch("a/setup.py")
+
+        expect(run_paths("uv", "sync")).to include(member, source)
+      end
+
+      it "reads it for every uv and poetry subcommand that builds the project, and for one it cannot classify" do
+        backend = build_project
+
+        [%w[uv add x], %w[uv remove x], %w[uv export], %w[uv tree], %w[uv build], %w[uv version], %w[uv pip install x],
+         %w[uv tool install x], %w[uv tool run x], %w[uv future],
+         %w[poetry install], %w[poetry build], %w[poetry add x], %w[poetry lock], %w[poetry update],
+         %w[poetry run x], %w[poetry future]].each do |argv|
+          expect(run_paths(*argv)).to include(backend), argv.join(" ")
+        end
+      end
+
+      it "reads uvx's --from path, and leaves a stage that may build another project :unresolved" do
+        build_project
+        member = touch("m/setup.py")
+
+        expect(run_paths("uvx", "--from", "./m", "m")).to include(member)
+        [%w[uv --directory m sync], %w[poetry -C m install], %w[uv pip install -r req.txt]].each do |argv|
+          expect(stage(argv)).to have_attributes(klass: :unresolved), argv.join(" ")
+        end
+      end
+
+      it "leaves a uv sync :unresolved under a setting that moves its project" do
+        build_project
+        worker = Lain::WorkerEnv.new(cwd: root, env: { "PATH" => "/usr/bin:/bin", "UV_PROJECT" => "w" })
+
+        expect(resolver.for(worker).call(Lain::Shell::Term.of(%w[uv sync])).last).to have_attributes(klass: :unresolved)
+      end
+
+      it "reads it for none that builds nothing" do
+        backend = build_project
+
+        [%w[uv venv], %w[uv python list], %w[uv pip list], %w[uv pip freeze], %w[uv pip uninstall x],
+         %w[uv tool list], %w[uv cache clean], %w[uv self version], %w[uv init], %w[uv format],
+         %w[poetry show], %w[poetry check], %w[poetry config --list], %w[poetry env info],
+         %w[poetry new x]].each do |argv|
+          expect(run_paths(*argv)).not_to include(backend), argv.join(" ")
+        end
+      end
+
+      it "reads the project a word of the stage names, attached to its option or not" do
+        File.write(touch("pyproject.toml"), "[project]\nname = \"p\"\n")
+        setups = %w[m n o p].map { touch("#{_1}/setup.py") }
+        wheel = touch("dist/w-1.whl")
+
+        [%w[uv pip install -e ./m], %w[uv add ./n], %w[uv tool install --from=./o x], %w[uv pip install dist/w-1.whl],
+         %w[poetry add ./p]].each_with_index do |argv, index|
+          expect(run_paths(*argv)).to include([setups[0], setups[1], setups[2], wheel, setups[3]].fetch(index)),
+                                      argv.join(" ")
+        end
+      end
+
+      it "reads a poetry project's path dependency" do
+        File.write(touch("pyproject.toml"), "[tool.poetry.dependencies]\nm = { path = \"m\" }\n")
+        member = touch("m/setup.py")
+
+        expect(run_paths("poetry", "install")).to include(member)
+      end
+
+      it "carries whether the run wrote it" do
+        backend = build_project
+        fresh_paths << backend
+
+        expect(stage(%w[uv sync]).run_files).to include(have_attributes(path: backend, fresh: true))
+      end
+
+      it "reads nothing more for a uv call that does not build, or a project with no code of its own" do
+        backend = build_project
+
+        expect(run_paths("uv", "pip", "list")).not_to include(backend)
+        File.write(File.join(root, "pyproject.toml"), "[project]\nname = \"p\"\nversion = \"0\"\n")
+        expect(run_paths("uv", "sync")).to contain_exactly(File.join(root, "pyproject.toml"))
+      end
+
+      it "leaves uv :unresolved when the project cannot be read to the end" do
+        File.write(touch("pyproject.toml"), "[tool.uv.workspace]\nmembers = [\"{a,b}\"]\n")
+
+        expect(stage(%w[uv sync])).to have_attributes(name: "uv", klass: :unresolved)
+      end
+    end
+
     it "reads the project uv and poetry find in a directory above, up to the project root" do
       project = touch("pyproject.toml")
+      File.write(project, "[project]\nname = \"p\"\n")
       script = touch("sub/run.py")
       sub = Lain::WorkerEnv.new(cwd: File.join(root, "sub"), env: { "PATH" => "/usr/bin:/bin" })
       bound = resolver.for(sub)
