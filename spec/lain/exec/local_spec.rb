@@ -287,6 +287,21 @@ RSpec.describe Lain::Exec::Local do
       expect(capture.stdout).to include("[lent]")
     end
 
+    it "hands the child the pycache prefix lain owns, whatever the caller lent or the process holds" do
+      lent = ENV.to_h.merge("PYTHONPYCACHEPREFIX" => "/tmp/users-own")
+
+      prefix = with_env("PYTHONPYCACHEPREFIX" => "/tmp/users-own") { run("printenv PYTHONPYCACHEPREFIX", env: lent) }
+
+      expect(prefix.stdout.chomp).to eq(Lain::Exec::Pycache.env.fetch("PYTHONPYCACHEPREFIX"))
+    end
+
+    it "hands it to a term too, so the arm a command took cannot change what python loads" do
+      capture = backend.call(command: Lain::Shell::Term.of(%w[printenv PYTHONPYCACHEPREFIX]), cwd: Dir.pwd,
+                             env: ENV.to_h, timeout: 10)
+
+      expect(capture.stdout.chomp).to eq(Lain::Exec::Pycache.env.fetch("PYTHONPYCACHEPREFIX"))
+    end
+
     it "withholds a host var it does not keep, though the caller's env omits it" do
       with_env("EDITOR" => "leaked") do
         capture = run(%(sh -c 'echo "[$EDITOR]"'), env: { "PATH" => ENV.fetch("PATH") })

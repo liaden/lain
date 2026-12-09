@@ -3,13 +3,15 @@
 module Lain
   module Sandbox
     # The host variables a command inside is given: only the ones the project's `env pass:` and `LAIN_ENV_PASS` name,
-    # since `--clearenv` leaves every other host name out. Written inside {Sandbox}, where `Exec` is this
-    # namespace's, so the process-wide rule is named from the root.
+    # since `--clearenv` leaves every other host name out, and lain's own pycache prefix, which a passed name never
+    # replaces. Written inside {Sandbox}, where `Exec` is this namespace's, so the process-wide rule is named from the
+    # root.
     class Environment
       include Part
 
       # Every name another part sets. A passed name never replaces one, so precedence does not depend on fold order.
-      OWNED = [*Toolchains::ENV_NAMES, *Caches::ENV_NAMES, *ProxyPart::ENV_NAMES].uniq.freeze
+      OWNED = [*Toolchains::ENV_NAMES, *Caches::ENV_NAMES, *ProxyPart::ENV_NAMES,
+               ::Lain::Exec::Pycache::NAME].uniq.freeze
 
       # @param env [#to_h] the host environment
       # @param pass [Array<String>] the project's `env pass:` names
@@ -30,7 +32,7 @@ module Lain
 
       # @param _call [#checkout]
       # @return [Hash{String => String}]
-      def env(_call) = @passed
+      def env(_call) = @passed.merge(::Lain::Exec::Pycache.env)
 
       private_class_method :withheld?
     end

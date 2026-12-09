@@ -196,7 +196,9 @@ Under `auto` and `bypass` alike, nothing a run wrote is run while nobody is atta
 A file the checkout held before the run still runs when lain can read the command. The check does
 not see a copy made in the same command (`cat run.py > x.py`), a
 link made in it (`ln -s run.py x.py`), a `uv run -m` module or `NODE_OPTIONS` file found outside the
-cwd (only a `NODE_OPTIONS` already in the environment lain started with is read), a pytest assert-rewrite `.pyc` the run wrote under `__pycache__`, which pytest loads in place of the source, or what a script it allows loads in turn.
+cwd (only a `NODE_OPTIONS` already in the environment lain started with is read), or what a script it allows loads in turn.
+
+Python 3.8 or later runs under a bytecode prefix lain owns, a private directory per lain process (`PYTHONPYCACHEPREFIX`, under `$XDG_STATE_HOME/lain/pycache`), set for every bash command and removed when lain exits. A `.pyc` a run wrote under `__pycache__` in the checkout is never loaded, pytest's assert-rewrite cache included. A `PYTHONPYCACHEPREFIX` you export is replaced for lain's bash children, and the Docker backend's container does not get the prefix at all. A command allowed to run can still plant a `.pyc` in that directory for the rest of the same session, or in another lain session's while both run.
 
 To make a run refuse everything the rules leave open, pass `--approval ask`.
 

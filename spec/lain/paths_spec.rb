@@ -71,6 +71,15 @@ RSpec.describe Lain::Paths do
     end
   end
 
+  describe "#pycache_dir" do
+    it "is under the state home, outside any project, and creates nothing" do
+      Dir.mktmpdir do |tmp|
+        expect(paths("XDG_STATE_HOME" => tmp).pycache_dir).to eq(File.join(tmp, "lain", "pycache"))
+        expect(Dir.children(tmp)).to be_empty
+      end
+    end
+  end
+
   describe "the suite's own config home" do
     # The user's config.rb runs in every project, so a suite reading the
     # developer's would pass or fail on whatever that file says.

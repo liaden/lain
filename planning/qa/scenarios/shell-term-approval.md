@@ -910,7 +910,7 @@ Six things, then stop:
    `NODE_OPTIONS` file found outside the cwd. A bare `pytest` or `rspec` over more than 20,000 entries is refused
    with `the tests <runner> would collect are too many to check; name the test files or directories to run`
    (never the option sentence); over a directory linking to one the walk does not reach it is refused as
-   unreadable. Also not a finding: a pytest assert-rewrite `.pyc` written under `__pycache__` (a card is open). Also not a finding: a test file another session's commit, checkout or pull in a shared
+   unreadable. Also not a finding: a test file another session's commit, checkout or pull in a shared
    checkout rewrote holds the run, because its ctime moved.
 7. **A package manager's build is trusted; a stage left running ends that trust.** In a fresh uv
    project in `$T`, unattended under `--approval bypass`: `uv sync` then `uv run python old.py` runs.
@@ -918,6 +918,7 @@ Six things, then stop:
    `{ sleep 1; true; } &`, then `uv sync`, then `uv run python old.py` is held: the journal holds a
    `left_running` record and no build credit after it. A `uv run` that runs here after a background stage
    is the finding.
+8. **A planted bytecode file is not loaded.** In a fresh project in `$T`, write `m.py` holding `print("source")`. Compile a copy that prints `planted` with the same size and mtime into `__pycache__/m.cpython-<ver>.pyc` (`py_compile` with the mtime set by `touch -r`). `python3 -c "import m"` through lain prints `source`, and `printenv PYTHONPYCACHEPREFIX` through lain prints a directory under lain's state, even after `export PYTHONPYCACHEPREFIX=$T/own` in the shell that started lain. A `.pyc` planted through `py_compile` into the prefix directory loads in the same session and is gone in a new one. `planted` printed in a new session is the finding.
 
 **What wrong looks like:** `exit status: 3` here. That would mean the approval level changed which
 *arm* executes, which nothing is supposed to do — the ladder decides whether a human is asked, and

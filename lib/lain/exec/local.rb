@@ -74,13 +74,14 @@ module Lain
                fds: {}, launch: Shell::Pipeline::AS_WRITTEN, pinned_env: {}, confinement: Confine::Request::NONE)
         confinement => Confine::Request
         capture = Capture::Bounded.new(ceiling: @ceiling, stdout_sink:, stderr_sink:)
-        @pipeline.call(term(command), cwd:, env: @child_env.call(env).merge(pinned_env), timeout:, capture:, fds:,
-                                      launch:)
+        @pipeline.call(term(command), cwd:, env: given(env, pinned_env), timeout:, capture:, fds:, launch:)
       rescue Shell::Pipeline::Timeout => e
         raise Timeout, e.message
       end
 
       private
+
+      def given(env, pinned_env) = @child_env.call(env).merge(Pycache.env, pinned_env)
 
       def term(command) = command.is_a?(String) ? Shell::Term.of([SHELL, "-c", command]) : command
     end

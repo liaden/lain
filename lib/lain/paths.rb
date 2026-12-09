@@ -237,6 +237,10 @@ module Lain
     def user_config = File.join(config_home, ProjectDir::CONFIG_FILE)
 
     def cache_home = xdg_dir("XDG_CACHE_HOME", ".cache")
+
+    # Creates nothing: python makes it when it first writes bytecode there.
+    # @return [String] where {Exec::Pycache} sends python's bytecode, outside every project
+    def pycache_dir = File.join(state_home, "pycache")
     def state_home = xdg_dir("XDG_STATE_HOME", ".local/state")
 
     # The XDG spec gives runtime dirs no `$HOME`-relative fallback, so the

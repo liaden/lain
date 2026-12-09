@@ -115,7 +115,7 @@ RSpec.describe Lain::Sandbox::Unit do
                                     env: { "LAIN_SPEC_PASSED" => "yes" }, env_pass: %w[LAIN_SPEC_PASSED])
 
     passed = made.parts.grep(Lain::Sandbox::Environment).sole.env(Lain::CallContext::NONE)
-    expect(passed).to eq("LAIN_SPEC_PASSED" => "yes")
+    expect(passed).to eq("LAIN_SPEC_PASSED" => "yes", **Lain::Exec::Pycache.env)
   end
 
   it "keeps the floor and first contact its proxy asks, so a fetch is asked what a command is asked" do

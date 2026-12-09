@@ -20,25 +20,37 @@ RSpec.describe Lain::Sandbox::Environment do
 
   describe "#env" do
     it "sets a project-passed name to the host's value" do
-      expect(described_class.from(host, pass: %w[SKIP]).env(call)).to eq("SKIP" => "ruby-checks")
+      expect(described_class.from(host, pass: %w[SKIP]).env(call)).to include("SKIP" => "ruby-checks")
+    end
+
+    it "names lain's pycache prefix, so python loads no bytecode from the checkout" do
+      expect(described_class.from(host, pass: []).env(call))
+        .to eq(Lain::Exec::Pycache.env)
+    end
+
+    it "keeps lain's pycache prefix over one the human passes" do
+      env = host.merge("PYTHONPYCACHEPREFIX" => "/home/h/own")
+
+      expect(described_class.from(env, pass: %w[PYTHONPYCACHEPREFIX]).env(call))
+        .to eq(Lain::Exec::Pycache.env)
     end
 
     it "sets a name LAIN_ENV_PASS lists" do
       env = host.merge("LAIN_ENV_PASS" => "SKIP")
 
-      expect(described_class.from(env, pass: []).env(call)).to eq("SKIP" => "ruby-checks")
+      expect(described_class.from(env, pass: []).env(call)).to include("SKIP" => "ruby-checks")
     end
 
-    it "sets nothing when nothing is passed, so the provider key stays out" do
-      expect(described_class.from(host, pass: []).env(call)).to eq({})
+    it "sets nothing but the pycache prefix when nothing is passed, so the provider key stays out" do
+      expect(described_class.from(host, pass: []).env(call).keys).to eq(%w[PYTHONPYCACHEPREFIX])
     end
 
     it "omits a passed name the host does not export" do
-      expect(described_class.from(host, pass: %w[ABSENT]).env(call)).to eq({})
+      expect(described_class.from(host, pass: %w[ABSENT]).env(call).keys).to eq(%w[PYTHONPYCACHEPREFIX])
     end
 
     it "leaves a name a part sets to that part, however it is passed" do
-      expect(described_class.from(host, pass: %w[PATH SKIP]).env(call)).to eq("SKIP" => "ruby-checks")
+      expect(described_class.from(host, pass: %w[PATH SKIP]).env(call).keys).to eq(%w[SKIP PYTHONPYCACHEPREFIX])
     end
 
     it "refuses a loader variable that is passed, so it never reaches a command" do
@@ -71,7 +83,7 @@ RSpec.describe Lain::Sandbox::Environment do
         parts = extra_parts + [Lain::Sandbox::Toolchains.discover(env: host, root: File.join(home, "app"), home:),
                                Lain::Sandbox::Caches.for(root: File.join(home, "app"), paths:, env: host).tap(&:start),
                                Lain::Sandbox::ProxyPart.new(server: Object.new)]
-        set = env_of(parts, call.with(none?: false))
+        set = env_of(parts + [described_class.from(host, pass: [])], call.with(none?: false))
 
         expect(set).to include("CARGO_HOME", "PATH", "TMPDIR", "HTTPS_PROXY")
         expect(set - described_class::OWNED).to be_empty
@@ -80,12 +92,12 @@ RSpec.describe Lain::Sandbox::Environment do
       end
     end
 
-    it "reaches no argv when passed, among them the cache homes and the proxy names with no network grant" do
+    it "reaches argv only as lain's pycache prefix when passed, the cache homes and proxy names among them" do
       env = parts_names.to_h { [_1, "/host/#{_1}"] }
       argv = Lain::Sandbox::Argv.for([described_class.from(env, pass: parts_names)], call.with(none?: true),
                                      term: ["true"], home: "/home/tester")
 
-      expect(argv.each_cons(2).select { _1.first == "--setenv" }.map(&:last)).to be_empty
+      expect(argv.each_cons(2).select { _1.first == "--setenv" }.map(&:last)).to eq(%w[PYTHONPYCACHEPREFIX])
       expect(parts_names).to include("CARGO_HOME", "RUSTUP_HOME", "PRE_COMMIT_HOME", "MISE_CACHE_DIR", "HTTPS_PROXY",
                                      "https_proxy")
     end
@@ -93,13 +105,13 @@ RSpec.describe Lain::Sandbox::Environment do
     it "lets a toolchain location no part sets reach argv" do
       env = { "MISE_DATA_DIR" => "/host/mise", "XDG_DATA_HOME" => "/host/data", "UV_TOOL_DIR" => "/host/uv" }
 
-      expect(described_class.from(env, pass: env.keys).env(call)).to eq(env)
+      expect(described_class.from(env, pass: env.keys).env(call)).to include(env)
     end
 
     it "lets a name no part sets through when the project passes it" do
       env = { "LANG" => "C.UTF-8", "TERM" => "xterm", "GIT_CONFIG_GLOBAL" => "/x" }
 
-      expect(described_class.from(env, pass: env.keys).env(call)).to eq(env)
+      expect(described_class.from(env, pass: env.keys).env(call)).to include(env)
     end
   end
 
