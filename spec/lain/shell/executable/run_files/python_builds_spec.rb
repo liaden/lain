@@ -66,7 +66,7 @@ RSpec.describe Lain::Shell::Executable::RunFiles::PythonBuilds do
       expect(files).to eq([backend_file])
     end
 
-    it "reads each pyproject from the directory up, as uv finds its project" do
+    it "reads the nearest project's pyproject, as uv finds its project" do
       write("pyproject.toml", project)
       write("sub/pyproject.toml", pyproject(backend))
       inner = write("sub/_backend.py")
@@ -181,6 +181,146 @@ RSpec.describe Lain::Shell::Executable::RunFiles::PythonBuilds do
       setups = %w[a b c d].map { write("#{_1}/setup.py") }
 
       expect(files).to match_array(setups)
+    end
+
+    describe "which pyprojects are read, as uv finds its project and workspace" do
+      def named(name) = write("#{name}/pyproject.toml", pyproject(backend).sub('"p"', "\"#{name}\""))
+
+      def source(name) = "[tool.uv.sources]\n#{name} = { path = \"#{name}\" }\n"
+
+      def workspace(members, extra = "") = "[tool.uv.workspace]\nmembers = #{members.inspect}\n#{extra}"
+
+      it "skips a parent pyproject that is no workspace root, whatever it names" do
+        named("b")
+        write("pyproject.toml", pyproject(source("b")))
+        write("app/pyproject.toml", project)
+
+        expect(files("app", ".")).to eq([])
+        write("pyproject.toml", pyproject("[tool.uv]\ndev-dependencies = [\"b @ file://#{root}/b\"]\n"))
+        expect(files("app", ".")).to eq([])
+      end
+
+      it "skips a workspace root that does not list the project, or that excludes it" do
+        named("b")
+        write("app/pyproject.toml", project)
+        write("other/pyproject.toml", project)
+        write("pyproject.toml", pyproject(workspace(["other"]), source("b")))
+        expect(files("app", ".")).to eq([])
+
+        write("pyproject.toml", pyproject(workspace(["*"], "exclude = [\"app\"]\n"), source("b")))
+        expect(files("app", ".")).to eq([])
+      end
+
+      it "reads the workspace root a member's glob covers, and the root's other members" do
+        b = named("b")
+        sibling = write("pkgs/n/pyproject.toml", project)
+        write("pkgs/m/pyproject.toml", project)
+        write("pyproject.toml", pyproject(workspace(["pkgs/*"]), source("b")))
+
+        expect(files("pkgs/m", ".")).to include(b, sibling)
+      end
+
+      it "reads a workspace root above the directories it is given" do
+        b = named("b")
+        write("app/pyproject.toml", project)
+        write("pyproject.toml", pyproject(workspace(["app"]), source("b")))
+
+        expect(files("app")).to include(b)
+      end
+
+      it "reads the parent project when the nearest pyproject holds none, though uv sync does nothing there" do
+        a = named("a")
+        write("pyproject.toml", pyproject(source("a")))
+        write("app/pyproject.toml", "[tool.black]\nline-length = 100\n")
+
+        expect(files("app", ".")).to include(a)
+      end
+
+      it "reads a root that is itself the project and the workspace" do
+        b = named("b")
+        write("pyproject.toml", pyproject(workspace(["m"]), source("b")))
+        write("m/pyproject.toml", project)
+
+        expect(files).to include(b)
+      end
+
+      it "is unknown when a members or exclude glob of an ancestor workspace cannot be expanded" do
+        write("app/pyproject.toml", project)
+        ["members = [\"{app,x}\"]\n", "members = [\"app\"]\nexclude = [\"{app,x}\"]\n"].each do |lines|
+          write("pyproject.toml", pyproject("[tool.uv.workspace]\n#{lines}"))
+          expect(files("app", ".")).to be_nil, lines
+        end
+      end
+
+      it "is unknown when an ancestor's workspace table is not readable" do
+        write("app/pyproject.toml", project)
+        write("pyproject.toml", pyproject("[tool.uv.workspace]\nmembers = \"app\"\n"))
+
+        expect(files("app", ".")).to be_nil
+      end
+
+      it "reads a workspace root a member's star glob reaches across directories, and not one it excludes that way" do
+        b = named("b")
+        write("a/x/m/pyproject.toml", project)
+        write("pyproject.toml", pyproject(workspace(["a/*"], "exclude = [\"a/x\"]\n"), source("b")))
+        expect(files("a/x/m", ".")).to include(b)
+
+        write("pyproject.toml", pyproject(workspace(["a/x/m"], "exclude = [\"a/*\"]\n"), source("b")))
+        expect(files("a/x/m", ".")).to eq([])
+      end
+
+      it "skips a workspace root over a project that sits under another project" do
+        named("b")
+        write("mid/pyproject.toml", project)
+        write("mid/app/pyproject.toml", project)
+        write("pyproject.toml", pyproject(workspace(["mid/app"]), source("b")))
+
+        expect(files("mid/app", "mid", ".")).to eq([])
+      end
+
+      it "takes a member's settings from the workspace root, so a local index there is unknown" do
+        write("pyproject.toml", pyproject(workspace(["m"]), "[tool.uv]\nfind-links = [\"./wheels\"]\n"))
+        write("m/pyproject.toml", pyproject("[tool.uv]\npackage = false\n"))
+
+        expect(files("m", ".")).to be_nil
+      end
+
+      it "reads the config of the directory it runs in and the project's, for every command" do
+        write("pyproject.toml", pyproject("[tool.uv]\nfind-links = [\"./wheels\"]\n"))
+        write("src/uv.toml", "native-tls = false\n")
+
+        [%w[uv sync], %w[uv add m], %w[uv pip install m], %w[uv build ..]].each do |argv|
+          expect(files("src", ".", argv:)).to be_nil, argv.join(" ")
+        end
+      end
+
+      it "reads a local index in the config of the directory it runs in, though the project holds none" do
+        write("pyproject.toml", project)
+        write("src/uv.toml", "find-links = [\"./wheels\"]\n")
+
+        [%w[uv sync], %w[uv pip install m]].each { expect(files("src", ".", argv: _1)).to be_nil, _1.join(" ") }
+      end
+
+      it "is unknown for a members glob with a double star, which uv lets match no directory" do
+        write("m/pyproject.toml", project)
+        write("pyproject.toml", pyproject(workspace(["**/m"])))
+
+        expect(files("m", ".")).to be_nil
+      end
+
+      it "is unknown for an exclude glob whose class starts with a caret, which uv reads as a character" do
+        write("a/pyproject.toml", project)
+        write("pyproject.toml", pyproject(workspace(["a"], "exclude = [\"[^b]\"]\n")))
+
+        expect(files("a", ".")).to be_nil
+      end
+
+      it "still reads a nearest config's local index in a parent that is no project" do
+        write("pyproject.toml", pyproject("[tool.uv]\nfind-links = [\"./wheels\"]\n"))
+        write("app/pyproject.toml", project)
+
+        expect(files("app", ".")).to be_nil
+      end
     end
 
     describe "the strings of a uv settings table, whatever their key" do
@@ -641,6 +781,104 @@ RSpec.describe Lain::Shell::Executable::RunFiles::PythonBuilds do
 
         expect(File.exist?(File.join(root, "MARK"))).to be(true)
         expect(files("m", ".")).to include(member, written)
+      end
+    end
+
+    describe "the pyprojects uv does not read" do
+      def b_project = write("b/pyproject.toml", pyproject(backend).sub('"p"', '"b"'))
+
+      def app_project = write("app/pyproject.toml", pyproject)
+
+      def named_ws_source
+        write("b/_backend.py", planting("MARK"))
+        write("b/pyproject.toml", pyproject(backend).sub('"p"', '"b"'))
+      end
+
+      it "builds nothing a parent that is no workspace root names, and none is read" do
+        written = write("b/_backend.py", planting("MARK"))
+        b_project
+        write("pyproject.toml", depending("[tool.uv.sources]\nb = { path = \"b\" }\n").sub('["m"]', '["b"]'))
+        app_project
+
+        expect(synced?(File.join(root, "app"))).to be(true)
+        expect(File.exist?(File.join(root, "MARK"))).to be(false)
+        expect(files("app", ".")).not_to include(written)
+      end
+
+      it "builds nothing a workspace root that does not list the project names, and none is read" do
+        written = write("b/_backend.py", planting("MARK"))
+        b_project
+        write("other/pyproject.toml", pyproject)
+        write("pyproject.toml", depending("[tool.uv.workspace]\nmembers = [\"other\"]\n",
+                                          "[tool.uv.sources]\nb = { path = \"b\" }\n").sub('["m"]', '["b"]'))
+        app_project
+
+        expect(synced?(File.join(root, "app"))).to be(true)
+        expect(File.exist?(File.join(root, "MARK"))).to be(false)
+        expect(files("app", ".")).not_to include(written)
+      end
+
+      it "builds what a workspace root reaches through a star glob that crosses directories, and it is read" do
+        written = write("b/_backend.py", planting("MARK"))
+        member = write("b/pyproject.toml", pyproject(backend).sub('"p"', '"b"'))
+        write("pyproject.toml", pyproject("[tool.uv.workspace]\nmembers = [\"a/*\"]\nexclude = [\"a/x\"]\n",
+                                          "[tool.uv.sources]\nb = { path = \"b\" }\n"))
+        write("a/x/m/pyproject.toml", depending.sub('["m"]', '["b"]').sub('"p"', '"m"'))
+
+        synced?(File.join(root, "a/x/m"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("a/x/m", ".")).to include(member, written)
+      end
+
+      it "builds what a workspace root reaches through a double star that matches no directory, and is unknown" do
+        named_ws_source
+        write("pyproject.toml", pyproject("[tool.uv.workspace]\nmembers = [\"**/m\"]\n",
+                                          "[tool.uv.sources]\nb = { path = \"b\" }\n"))
+        write("m/pyproject.toml", depending.sub('["m"]', '["b"]').sub('"p"', '"m"'))
+
+        synced?(File.join(root, "m"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("m", ".")).to be_nil
+      end
+
+      it "builds what a workspace root names when its exclude glob has a caret class, and is unknown" do
+        named_ws_source
+        write("pyproject.toml", pyproject("[tool.uv.workspace]\nmembers = [\"a\"]\nexclude = [\"[^b]\"]\n",
+                                          "[tool.uv.sources]\nb = { path = \"b\" }\n"))
+        write("a/pyproject.toml", depending.sub('["m"]', '["b"]').sub('"p"', '"a"'))
+
+        synced?(File.join(root, "a"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("a", ".")).to be_nil
+      end
+
+      it "builds what a workspace root named with glob characters lists, and it is read" do
+        written = write("b/_backend.py", planting("MARK"))
+        member = write("b/pyproject.toml", pyproject(backend).sub('"p"', '"b"'))
+        write("ws[1]/pyproject.toml", pyproject("[tool.uv.workspace]\nmembers = [\"m\"]\n",
+                                                "[tool.uv.sources]\nb = { path = \"../b\" }\n"))
+        write("ws[1]/m/pyproject.toml", depending.sub('["m"]', '["b"]').sub('"p"', '"m"'))
+
+        synced?(File.join(root, "ws[1]/m"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("ws[1]/m", "ws[1]")).to include(member, written)
+      end
+
+      it "builds what a workspace root above the directories it is given names, and it is read" do
+        written = write("inner/a/_backend.py", planting("MARK"))
+        member = write("inner/a/pyproject.toml", pyproject(backend).sub('"p"', '"a"'))
+        write("pyproject.toml", pyproject("[tool.uv.workspace]\nmembers = [\"inner\"]\n",
+                                          "[tool.uv.sources]\na = { path = \"inner/a\" }\n"))
+        write("inner/pyproject.toml", depending.sub('["m"]', '["a"]').sub('"p"', '"inner"'))
+
+        synced?(File.join(root, "inner"))
+
+        expect(File.exist?(File.join(root, "MARK"))).to be(true)
+        expect(files("inner")).to include(member, written)
       end
     end
 

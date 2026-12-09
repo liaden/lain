@@ -9,6 +9,8 @@ module Lain
         # poetry's build script. A run that wrote one has it run unattended, so each is a run file. Whatever cannot
         # be read to the end is nil, since a file left out is the unsafe direction.
         class PythonBuilds
+          include Tables
+
           # A release can add a subcommand that builds, so only a listed one is taken for inert.
           INERT = {
             "uv" => %w[auth init format audit python venv cache self publish generate-shell-completion help],
@@ -45,10 +47,7 @@ module Lain
           Walk = Struct.new(:found, :seen, :visited)
           private_constant :Walk
           IMPORTABLE = /\.(?:py|pyc|so)\z/
-          PYPROJECT = "pyproject.toml"
           SOURCE_FILES = [PYPROJECT, "setup.py", "setup.cfg"].freeze
-          # uv's globs have no alternation, so Ruby's would expand what uv does not.
-          UNEXPANDABLE = /[{}\\]/
           REQUIREMENTS = [%w[project dependencies], %w[build-system requires]].freeze
           REQUIREMENT_TABLES = [%w[project optional-dependencies], %w[dependency-groups]].freeze
 
@@ -65,7 +64,8 @@ module Lain
           end
 
           # @param argv [Array<String>] one stage
-          # @param directories [Array<String>] the cwd and each directory above it, up to the project root
+          # @param directories [Array<String>] the cwd and each directory above it, up to the project root, which
+          #   is as far as a uv config is looked for; the project and workspace are looked for to the top
           # @param env [Hash{String=>String}] what the stage inherits
           # @return [Array<String>, nil] absolute; none for a stage that builds nothing; nil when the project it
           #   builds cannot be told or read to the end
@@ -86,13 +86,22 @@ module Lain
           def files(directories, words, env, scope)
             found = []
             seen = []
-            nearest = directories.find { config_here?(_1) }
+            roots = Workspace.new(stat: @stat).of(directories.first)
+            nearest = nearest_configs(directories, roots)
             configs(scope, env, words, directories, nearest).each { config(_1, found, seen) }
-            directories.each { project(_1, found, seen, settings: _1 == nearest) }
+            roots.each { project(_1, found, seen, settings: nearest.include?(_1)) }
+            (nearest - roots).each { refuse_local_index(_1) }
             operands(words, directories.first).each { adopt(_1, SOURCE_FILES, found, seen) }
             found.uniq
           rescue *UNREADING
             nil
+          end
+
+          # uv reads its config from the project or workspace root, or from where it runs, and which one is not the
+          # same for every command; reading both only finds more local sources, so a call holds on either.
+          def nearest_configs(directories, roots)
+            start = directories.include?(roots.last) ? directories.drop_while { _1 != roots.last } : [roots.last]
+            [directories, start].uniq.filter_map { |chain| chain.find { config_here?(_1) } }.uniq
           end
 
           def config_here?(directory)
@@ -102,12 +111,18 @@ module Lain
 
           def parse(path) = Ext::Toml.parse(File.read(path))
 
+          # A local index in a nearest config can hold an archive uv builds, in a pyproject that is no project.
+          def refuse_local_index(directory)
+            path = File.join(directory, PYPROJECT)
+            Locations.settings(lookup(parse(path), "tool", "uv"), directory) if exist?(path)
+          end
+
           # Every uv.toml uv would read for this call: the nearest config's, the one named, the user's and the
           # system's. `--no-config` drops the user's and the system's, as uv does.
           def configs(scope, env, words, directories, nearest)
             return [] if scope == :none
 
-            own = [*(File.join(nearest, CONFIG) if nearest), *named_configs(words, directories.first)]
+            own = [*nearest.map { File.join(_1, CONFIG) }, *named_configs(words, directories.first)]
             scope == :all ? [*own, *user_and_system_configs(env)] : own
           end
 
@@ -194,14 +209,6 @@ module Lain
             project(path, found, seen)
           end
 
-          def lookup(node, *keys)
-            keys.inject(node) do |at, key|
-              raise Unreadable unless at.nil? || at.is_a?(Hash)
-
-              at&.fetch(key, nil)
-            end
-          end
-
           def uv_settings(directory, tree, found, seen, indexes)
             sources = lookup(tree, "tool", "uv", "sources")
             raise Unreadable unless sources.nil? || (sources.is_a?(Hash) && sources.values.all? { source?(_1) })
@@ -259,10 +266,7 @@ module Lain
           end
 
           def members(directory, tree)
-            patterns = lookup(tree, "tool", "uv", "workspace", "members")
-            return [] if patterns.nil?
-            raise Unreadable unless strings?(patterns) && patterns.none? { _1.match?(UNEXPANDABLE) }
-
+            patterns = globs(lookup(tree, "tool", "uv", "workspace", "members"))
             patterns.flat_map { |pattern| Dir.glob(pattern, File::FNM_DOTMATCH, base: directory) }
                     .reject { %w[. ..].include?(File.basename(_1)) }
                     .map { File.absolute_path(_1, directory) }.select { @stat.directory?(_1) }
