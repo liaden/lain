@@ -99,6 +99,50 @@ RSpec.describe Lain::Sandbox::FirstContact do
       expect(judge.asked.sole.first(2)).to eq(["connect", { "host" => "huggingface.co" }])
     end
 
+    context "when a researcher's host is reached again by another agent" do
+      let(:researcher) { Lain::CallContext::Origin.child(requester: "researcher", spawn: "blake3:abc") }
+      let(:researcher_call) { Lain::CallContext.new(call_id: "c-r", tool_use_id: "t", root:, origin: researcher) }
+      let(:other) { Lain::CallContext::Origin.child(requester: "writer", spawn: "blake3:def") }
+      let(:other_call) { Lain::CallContext.new(call_id: "c-w", tool_use_id: "t", root:, origin: other) }
+
+      before { reach("huggingface.co", call: researcher_call) }
+
+      it "admits a requester the host is not foreign to from the session, with no second judge child" do
+        expect(reach("huggingface.co", call: other_call)).to eq(:admit)
+        expect(reach("huggingface.co")).to eq(:admit)
+
+        expect([judge.asked.size, parked]).to eq([1, []])
+        expect(admitted.last).to include("host" => "huggingface.co", "reason" => "judge", "call" => "call-1")
+        expect(told.last).to eq("the judge admitted host huggingface.co on its first contact")
+      end
+
+      it "writes the grant to the researcher alone, so no entry reaches the file for the chat's agent" do
+        reach("huggingface.co", call: other_call)
+
+        expect(grants.map(&:requester)).to eq(["researcher"])
+      end
+
+      it "does not carry the admit into a fresh first contact" do
+        fresh = described_class.new(board: -> { board }, grants:, seen: -> { seen }, lockfile_hosts:, journal:,
+                                    tell: ->(text:, **) { told << text }, wait:)
+
+        expect(reach("huggingface.co", call: other_call, from: fresh)).to eq(:admit)
+        expect(judge.asked.size).to eq(2)
+      end
+    end
+
+    it "sends a host shown to one child to the human even after the judge admitted it for another" do
+      shown = Lain::CallContext::Origin.child(requester: "xchild", spawn: "blake3:xxx")
+      clean = Lain::CallContext::Origin.child(requester: "ychild", spawn: "blake3:yyy")
+      call = ->(id, origin) { Lain::CallContext.new(call_id: id, tool_use_id: "t", root:, origin:) }
+      # Foreign to xchild only; the judge settles it for ychild first.
+      allow(seen).to receive(:foreign?) { |_host, lineage:| lineage == "blake3:xxx" }
+
+      expect(reach("paste.example", call: call.call("cy", clean))).to eq(:admit)
+      expect(reach("paste.example", call: call.call("cx", shown))).to have_attributes(parked: true)
+      expect(judge.asked.size).to eq(1)
+    end
+
     it "tells the pane which host the judge admitted, so first contact is never silent" do
       reach("huggingface.co")
 
@@ -275,6 +319,16 @@ RSpec.describe Lain::Sandbox::FirstContact do
       other = Lain::CallContext.new(call_id: "c2", tool_use_id: "t", root:, origin: child)
 
       expect(reach("paste.example", call: other)).to have_attributes(parked: true)
+    end
+
+    it "keeps a human's grant to a researcher with that researcher alone" do
+      child = Lain::CallContext::Origin.child(requester: "dev", spawn: "blake3:abc")
+      reach("paste.example", call: Lain::CallContext.new(call_id: "c3", tool_use_id: "t", root:, origin: child))
+      parked.sole.approve(surface: "tty", authority: :human)
+
+      expect([Lain::Requester.new(name: "dev"), Lain::Requester.main].map do |who|
+        grants.granted?(:host, "paste.example", requester: who)
+      end).to eq([true, false])
     end
 
     it "asks again for a host that was postponed" do

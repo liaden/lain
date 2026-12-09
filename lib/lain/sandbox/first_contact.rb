@@ -88,6 +88,8 @@ module Lain
         @tell = tell
         @wait = wait
         @parking = Parking.new
+        @judged = Monitor.new
+        @judged_hosts = Set.new
       end
 
       # @param host [String]
@@ -133,6 +135,8 @@ module Lain
       end
 
       def judged(board, host, call)
+        return told_admit(host, call) if @judged.synchronize { @judged_hosts.include?(host) }
+
         case ruling(board.judge, host, call)
         when :approve then granted(host, call)
         when :deny then Proxy::Server::Declined.new(reason: format(REFUSED_BY_JUDGE, host), parked: false,
@@ -141,8 +145,15 @@ module Lain
         end
       end
 
+      # The set lives in this process only: a grant to the chat's agent would cover every child and the next session,
+      # past the check of whether the host was shown to the asking lineage, which route_leave has made by here.
       def granted(host, call)
         @grants.grant(kind: :host, subject: host, requester: call.origin.requester, by: JUDGE)
+        @judged.synchronize { @judged_hosts << host }
+        told_admit(host, call)
+      end
+
+      def told_admit(host, call)
         tell(format(JUDGED, host))
         admit(host, call, :judge)
       end
