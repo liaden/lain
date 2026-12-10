@@ -46,6 +46,19 @@ module Lain
         masks.grep(KEY).map { credentials_of(_1) }.select { File.file?(_1) } - masks
       end
 
+      # The kind is read here, the last moment before a bind, because a mask list keeps a path, not what it was when
+      # judged. A directory gets an empty read-only tmpfs. A mask inside a masked directory is left out: bwrap cannot
+      # bind into the read-only tmpfs.
+      #
+      # @param masks [Array<String>] absolute, each present
+      # @return [Array<Array(String, String)>] each path to bind, with the bytes a file reads as, nil for a directory
+      def entries(masks)
+        dirs = masks.select { File.directory?(_1) }
+        kept = masks.reject { |mask| dirs.any? { mask != _1 && Landing.under?(mask, _1) } }
+        files = kept - dirs
+        [*kept, *partners(files)].map { [_1, (bytes_for(_1, masks: files) unless dirs.include?(_1))].freeze }.freeze
+      end
+
       private
 
       def key_of(credentials)

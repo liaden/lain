@@ -14,10 +14,17 @@ RSpec.describe Lain::Sandbox::Granted do
   let(:paths) { Lain::Paths.new(env:) }
   let(:rules) { Lain::Sensitivity::Rules.empty }
   let(:chat_sensitivity) do
-    Lain::Sensitivity.new(home:, cwd: root, rules:, records: Lain::Sensitivity::Records.of(paths))
+    over(rules)
   end
   let(:sensitivity) { -> { chat_sensitivity } }
-  let(:permissive) { -> { Struct.new(:x) { def exposes?(_dir) = false }.new } }
+  let(:permissive) do
+    lambda {
+      Struct.new(:x) do
+        def exposes?(_dir) = false
+        def related_directories = []
+      end.new
+    }
+  end
   let(:rootfs) { "31 2 8:2 / / rw - ext4 /dev/disk rw\n" }
   let(:mounts) { Lain::Sandbox::Mountinfo.new(rootfs) }
   let(:dri) { File.join(base, "dri") }
@@ -37,6 +44,11 @@ RSpec.describe Lain::Sandbox::Granted do
                          File.join(base, "run", "lain"), File.join(base, "cfg", "lain"), File.join(base, "srv", "app")])
       example.run
     end
+  end
+
+  def over(rules)
+    classifier = Lain::Sensitivity.new(home:, cwd: root, rules:, records: Lain::Sensitivity::Records.of(paths))
+    Lain::Sensitivity::Policy.new(sensitivity: classifier, home:, root:)
   end
 
   def build(**over)
@@ -152,7 +164,8 @@ RSpec.describe Lain::Sandbox::Granted do
       2.times { granted.binds(call.call) }
 
       expect(journal.map { [_1.capability, _1.requirer, _1.provider] })
-        .to eq([[:sandbox_grant, "read:~/.ssh", "credential: #{described_class::REFUSED.fetch(:credential)}"]])
+        .to eq([[:sandbox_grant, "read:~/.ssh",
+                 "credential: #{format(described_class::REFUSED.fetch(:credential), subject: "bind")}"]])
     end
 
     it "refuses a link that leads to a credential directory" do
@@ -291,10 +304,101 @@ RSpec.describe Lain::Sandbox::Granted do
   end
 
   describe "a call holding no grant" do
-    let(:sensitivity) { -> { raise "the chat's rules were asked for no grant" } }
-
-    it "does not ask for the chat's rules" do
+    it "binds nothing when the chat names no related directory" do
       expect(binds).to eq([])
+    end
+  end
+
+  describe "a related directory of the chat" do
+    let(:notes) { File.join(home, "notes") }
+    let(:rules) { Lain::Sensitivity::Rules.new(related: [notes]) }
+
+    before { FileUtils.mkdir_p([notes, File.join(home, "diary")]) }
+
+    def relating(*dirs)
+      chat = over(Lain::Sensitivity::Rules.new(related: dirs))
+      build(sensitivity: -> { chat }).binds(call.call)
+    end
+
+    it "is bound read-only at its real path, whatever the call holds" do
+      expect([binds, refusals]).to eq([["--ro-bind-try", notes, notes], []])
+    end
+
+    it "leaves a sibling of it unbound" do
+      expect(binds).not_to include(File.join(home, "diary"))
+    end
+
+    it "is bound before the grants, so a write grant inside it stays writable" do
+      inside = File.join(notes, "scratch").tap { FileUtils.mkdir_p(_1) }
+
+      expect(binds("write:#{inside}")).to eq(["--ro-bind-try", notes, notes, "--bind-try", inside, inside])
+    end
+
+    it "masks a secret file inside it after the bind that shows the directory, as a read-only file of bytes" do
+      FileUtils.mkdir_p(File.join(notes, ".ssh"))
+      File.write(File.join(notes, ".ssh", "id_x"), "RELATEDSECRET\n")
+      File.write(File.join(notes, "a.md"), "a note\n")
+
+      shown = binds
+
+      expect(shown.first(3)).to eq(["--ro-bind-try", notes, notes])
+      expect(shown.drop(3).grep(/id_x|\.ssh/)).not_to be_empty
+      expect(shown.drop(3)).not_to include(File::NULL, File.join(notes, "a.md"))
+      expect(File.read(shown[shown.index(File.join(notes, ".ssh", "id_x")) - 1])).not_to include("RELATEDSECRET")
+    end
+
+    it "is told once when it is not there, and bound as nothing" do
+      missing = File.join(home, "typo")
+      granted = build(sensitivity: -> { over(Lain::Sensitivity::Rules.new(related: [missing])) })
+
+      expect([granted.binds(call.call), granted.binds(call.call), journal.map(&:capability)])
+        .to eq([[], [], [:related_directory]])
+    end
+
+    it "is judged by where a link to it lands" do
+      FileUtils.mkdir_p(File.join(home, ".ssh", "keys"))
+      link = File.join(home, "dev", "innocent").tap { File.symlink(File.join(home, ".ssh", "keys"), _1) }
+
+      expect([relating(link), refusals]).to eq([[], %w[credential]])
+    end
+
+    it "leaves a mask alone where a link in it lands in the checkout, which must stay writable" do
+      File.write(File.join(root, ".env"), "TOKEN=x\n")
+      File.symlink(File.join(root, ".env"), File.join(notes, "linked.env"))
+
+      expect(binds.flatten).not_to include(File.join(root, ".env"))
+    end
+
+    it "is skipped without a notice where it lies in the checkout, which is bound writable already" do
+      inside = File.join(root, "docs").tap { FileUtils.mkdir_p(_1) }
+
+      expect([relating(inside), refusals]).to eq([[], []])
+    end
+
+    context "with a mount that shows the home or one of its secret directories elsewhere" do
+      let(:alias_row) { "300 31 8:2 #{home} /alias rw - ext4 /dev/disk rw\n" }
+      let(:mounts) { Lain::Sandbox::Mountinfo.new(rootfs + alias_row) }
+
+      it "refuses the alias of the home and of a credential directory in it" do
+        expect([relating("/alias"), relating("/alias/.ssh"), refusals]).to eq([[], [], %w[credential credential]])
+      end
+    end
+
+    {
+      "the home" => ->(home, _base) { home },
+      "above the home" => ->(_home, base) { base },
+      "a secret directory" => ->(home, _base) { File.join(home, ".ssh") },
+      "lain's own state" => ->(_home, base) { File.join(base, "state") }
+    }.each do |name, pick|
+      it "is refused with a notice when it is #{name}" do
+        FileUtils.mkdir_p(File.join(base, "state"))
+
+        chat = over(Lain::Sensitivity::Rules.new(related: [pick.call(home, base)]))
+        granted = build(sensitivity: -> { chat })
+
+        expect([granted.binds(call.call), granted.binds(call.call), journal.map(&:capability)])
+          .to eq([[], [], [:sandbox_related]])
+      end
     end
   end
 
@@ -441,6 +545,44 @@ RSpec.describe Lain::Sandbox::Granted do
           end
         end
       end.fetch(:result).content
+    end
+
+    context "with a related directory holding pruned, tooling and secret paths" do
+      let(:notes) { File.join(home, "notes") }
+      let(:rules) { Lain::Sensitivity::Rules.new(related: [notes]) }
+
+      before do
+        FileUtils.mkdir_p([File.join(notes, "node_modules", "x"), File.join(notes, ".venv"),
+                           File.join(notes, ".ssh")])
+        File.write(File.join(notes, "node_modules", "x", "a.js"), "1\n")
+        File.write(File.join(notes, ".venv", "a"), "1\n")
+        File.write(File.join(notes, ".ssh", "id_x"), "RELATEDSECRET\n")
+        File.write(File.join(notes, "a.md"), "a related note\n")
+      end
+
+      it "still runs the call, reads a masked directory empty and a masked file as empty, and shows the rest" do
+        script = "ls -A #{notes}/node_modules/x | wc -l; ls -A #{notes}/.venv | wc -l; " \
+                 "cat #{notes}/.ssh/id_x 2>&1; cat #{notes}/a.md; echo ran"
+        out = run(script)
+
+        expect(out.lines(chomp: true)).to eq(["0", "0", "a related note", "ran"])
+      end
+    end
+
+    context "with a masked file whose decoy is gone before the box starts" do
+      let(:notes) { File.join(home, "notes") }
+      let(:rules) { Lain::Sensitivity::Rules.new(related: [notes]) }
+
+      it "fails the call rather than showing the real file" do
+        FileUtils.mkdir_p(notes)
+        File.write(File.join(notes, ".env"), "TOKEN=RELATEDSECRET\n")
+        argv = Lain::Sandbox::Argv.for([Lain::Sandbox::Home.new(root:), build], call.call.with(grants: []),
+                                       term: ["/bin/sh", "-c", "cat #{notes}/.env"], home:)
+        FileUtils.rm_rf(paths.container("decoys", key: "masks"))
+        out, status = Open3.capture2e(*argv)
+
+        expect([status.success?, out]).to match([false, not_include("RELATEDSECRET")])
+      end
     end
 
     it "keeps a refused credential directory out of the sandbox" do

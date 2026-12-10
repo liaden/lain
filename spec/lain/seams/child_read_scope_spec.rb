@@ -25,19 +25,23 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
   let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
 
   around do |example|
-    Dir.mktmpdir("lain-child-read-scope") do |dir|
-      base = File.realpath(dir)
-      @home = File.join(base, "home")
-      @root = File.join(base, "project")
-      @paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(base, "state") })
-      FileUtils.mkdir_p([File.join(@home, ".local", "share", "zettelkasten"), File.join(@home, "notes"),
-                         File.join(@root, "lib")])
-      File.write(File.join(@home, ".local", "share", "zettelkasten", "a.md"), "outside\n")
-      File.write(File.join(@home, "notes", "a.md"), "a related note\n")
-      File.write(File.join(@root, "lib", "a.rb"), "zq_project_mark = 1\n")
-      File.write(File.join(@home, "outside.md"), "zq_outside_mark\n")
-      File.symlink(File.join(@home, "outside.md"), File.join(@root, "lib", "linked.md"))
-      example.run
+    # A socket path is short, so the sandbox's runtime directory cannot sit under a long TMPDIR.
+    Dir.mktmpdir("lcrs", "/tmp") do |run|
+      Dir.mktmpdir("lain-child-read-scope") do |dir|
+        base = File.realpath(dir)
+        @home = File.join(base, "home")
+        @root = File.join(base, "project")
+        @paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(base, "state"),
+                                        "XDG_RUNTIME_DIR" => File.realpath(run) })
+        FileUtils.mkdir_p([File.join(@home, ".local", "share", "zettelkasten"), File.join(@home, "notes"),
+                           File.join(@root, "lib")])
+        File.write(File.join(@home, ".local", "share", "zettelkasten", "a.md"), "outside\n")
+        File.write(File.join(@home, "notes", "a.md"), "a related note\n")
+        File.write(File.join(@root, "lib", "a.rb"), "zq_project_mark = 1\n")
+        File.write(File.join(@home, "outside.md"), "zq_outside_mark\n")
+        File.symlink(File.join(@home, "outside.md"), File.join(@root, "lib", "linked.md"))
+        example.run
+      end
     end
   end
 
@@ -173,10 +177,49 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
   it "runs a child's read under a related directory with no park" do
     write_config(@root, "sensitivity related: [#{File.join(@home, "notes").inspect}]\n", paths: @paths)
     child_calls("read_file", { "path" => File.join(@home, "notes", "a.md") })
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "sandbox")
 
     expect(researching(wiring, agent) { [] }).to be_empty
     expect(result_of("tu_child")).to include("a related note")
+  end
+
+  it "shows bash a related directory it can read and not write, and leaves its sibling absent" do
+    notes = File.join(@home, "notes")
+    FileUtils.mkdir_p(File.join(@home, "diary"))
+    File.write(File.join(@home, "diary", "d.md"), "a diary\n")
+    write_config(@root, "sensitivity related: [#{notes.inspect}]\n", paths: @paths)
+    command = "cat #{notes}/a.md; touch #{notes}/new 2>&1; ls #{File.join(@home, "diary")} 2>&1"
+    script.push(calls("tu_parent", "bash", { "command" => command }), text_response("parent done"))
+    wiring, agent = wired(boundary: "sandbox")
+
+    Sync do |task|
+      surface = answering(task, wiring, [], answer: :approve)
+      task.with_timeout(30) { agent.ask("go") }
+    ensure
+      surface&.stop
+    end
+
+    expect([result_of("tu_parent"), File.exist?(File.join(notes, "new"))])
+      .to match([include("a related note", "Read-only file system", "No such file or directory"), false])
+  end
+
+  it "keeps a secret file inside a related directory out of what bash prints, and shows an ordinary one" do
+    notes = File.join(@home, "notes")
+    FileUtils.mkdir_p(File.join(notes, ".ssh"))
+    File.write(File.join(notes, ".ssh", "id_x"), "RELATEDSECRET\n")
+    write_config(@root, "sensitivity related: [#{notes.inspect}]\n", paths: @paths)
+    command = "for f in $(find #{notes} -type f); do cat $f; done 2>&1"
+    script.push(calls("tu_parent", "bash", { "command" => command }), text_response("parent done"))
+    wiring, agent = wired(boundary: "sandbox")
+
+    Sync do |task|
+      surface = answering(task, wiring, [], answer: :approve)
+      task.with_timeout(30) { agent.ask("go") }
+    ensure
+      surface&.stop
+    end
+
+    expect(result_of("tu_parent")).to include("a related note").and(not_include("RELATEDSECRET"))
   end
 
   it "leaves the main agent's list_files outside the project unasked" do

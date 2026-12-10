@@ -4,7 +4,8 @@ module Lain
   module Sandbox
     # What a unit's sandbox is made of, in the one order its parts are folded: a later part's bind shadows an
     # earlier one's at the same path. The run-later binds come last, after {Home}, which binds the checkout read-write,
-    # and after {Granted}, so no write grant over a run-later path makes it writable.
+    # and after {Granted}, which binds the chat's related directories read-only and then the grants, so no write
+    # grant over a run-later path makes it writable.
     module Parts
       # The board of a unit built with none: its first contact has no one to ask, so no host is let in.
       NO_BOARD = -> { raise Error, "this sandbox was built with no switchboard to ask about a host" }

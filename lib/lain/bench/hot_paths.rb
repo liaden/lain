@@ -518,7 +518,8 @@ module Lain
         def unit
           @unit ||= begin
             paths = Paths.new
-            sensitivity = -> { Sensitivity.new(home: Dir.home, cwd: @scratch, records: Sensitivity::Records.of(paths)) }
+            chat = Sensitivity.new(home: Dir.home, cwd: @scratch, records: Sensitivity::Records.of(paths))
+            sensitivity = -> { chat }
             Sandbox::Unit.for_chat(root: @scratch, paths:, journal: @journal, home: Dir.home, sensitivity:)
           end
         end

@@ -67,21 +67,14 @@ module Lain
         @runtime_root = runtime_root_of(runtime_dir)
       end
 
-      # The kind is read here, the last moment before bwrap binds, because a
-      # mask list keeps a path, not what it was when judged; a hidden path is
-      # kept only while it is there, since bwrap aborts on a mount at nothing.
-      # A directory gets an empty read-only tmpfs. A mask inside a masked
-      # directory is left out: bwrap cannot bind into the read-only tmpfs.
+      # A hidden path is kept only while it is there, since bwrap aborts on a mount at nothing; what each mask reads as
+      # is {Decoys#entries}'.
       #
       # @param profile [Profile]
       # @return [Masked] each mask, with the bytes a file reads as or nil for a directory
       def masked(profile)
         masks = [*profile.masks, *profile.hidden.select { File.exist?(_1) }]
-        dirs = masks.select { File.directory?(_1) }
-        kept = masks.reject { |mask| dirs.any? { mask != _1 && Landing.under?(mask, _1) } }
-        files = kept - dirs
-        Masked.new(entries: [*kept, *@decoys.partners(files)].map { [_1, shown(_1, dirs, files)].freeze }.freeze,
-                   own_tmp: profile.project != HOST_TMP)
+        Masked.new(entries: @decoys.entries(masks), own_tmp: profile.project != HOST_TMP)
       end
 
       # @param term [Shell::Term]
@@ -134,8 +127,6 @@ module Lain
 
       # With no XDG_RUNTIME_DIR the parent is /tmp, shared with everything else, so only lain's folder is hidden.
       def runtime_root_of(dir) = [HOST_TMP, File::SEPARATOR].include?(File.dirname(dir)) ? dir : File.dirname(dir)
-
-      def shown(mask, dirs, files) = (@decoys.bytes_for(mask, masks: files) unless dirs.include?(mask))
 
       def prefix(profile, own, masking, view)
         return [*trace(profile, own), @fence, "--reap-only", "--"] unless profile.confined?
