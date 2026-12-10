@@ -296,7 +296,7 @@ module Lain
         command = Shell::Named.field_of(effect.input, "command")
         return Decided.undecided(NO_COMMAND) unless command.is_a?(String)
 
-        parsed = Shell::Parse.new.call(command)
+        parsed = parse_of(command, context)
         why = undecidable(parsed, effect, call, context)
         why ? Decided.undecided(why) : settled(parsed, call, at_root: directory(effect, context) == landed(call.root))
       rescue StandardError, SystemStackError => e
@@ -319,7 +319,7 @@ module Lain
       def below(effect, context)
         return context unless bash?(effect)
 
-        Left.new(context, revoked: revoked?(effect, CallContext.current))
+        Left.new(context, revoked: revoked?(effect, CallContext.current, context))
       end
 
       # @param effect [Effect::ToolCall]
@@ -386,6 +386,10 @@ module Lain
 
       def landed(path) = File.realpath(path)
 
+      def parse_of(command, context)
+        Middleware::ParsedCommand.carried(command, context) || Shell::Parse.new.call(command)
+      end
+
       # The call itself where it has no digest, or no directory: a person is asked all the same.
       def bound(effect, context)
         parts = [effect.input, Session.cwd_of(context)]
@@ -396,9 +400,9 @@ module Lain
 
       # Each leave is asked about, since the judge's yes was to the whole call, and a once leave's yes was to that
       # call alone. What cannot be told counts as revoked.
-      def revoked?(effect, call)
+      def revoked?(effect, call, context)
         command = Shell::Named.field_of(effect.input, "command")
-        leaves = Decision.leaves(Shell::Parse.new.call(command), root: call.root)
+        leaves = Decision.leaves(parse_of(command, context), root: call.root)
         leaves.any? { _1.once? || revoked_for?(_1, call.origin.requester) }
       rescue StandardError, SystemStackError
         true

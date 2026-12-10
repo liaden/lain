@@ -442,6 +442,36 @@ RSpec.describe Lain::Sandbox::Policy do
     end
   end
 
+  describe "the parse a call carries" do
+    def carrying(text, context: session)
+      parsed = Lain::Shell::Parse.new.call(text)
+      Class.new(SimpleDelegator) { define_method(:parsed_command) { parsed } }.new(context)
+    end
+
+    def barred_in?(context, effect = bash(outside))
+      below = Lain::CallContext.within(call_in) { policy.below(effect, context) }
+      Lain::Approval::JudgeMemo.barred?(below)
+    end
+
+    before { grants.revoke(grants.grant(kind: :write, subject: elsewhere, requester: Lain::Requester.main, by: "human").id) }
+
+    it "answers a revoke the same from the carried parse as from a fresh one, and parses nothing for it" do
+      context = carrying(outside)
+      carried = nil
+      parses = parses_in { carried = barred_in?(context) }
+
+      expect([carried, barred_in?(session), parses]).to eq([true, true, 0])
+    end
+
+    it "is read for a revoke only when it is of the effect's own command" do
+      expect(barred_in?(carrying("ls"))).to be(true)
+    end
+
+    it "is not used to decide a command it is not of, as after a member rewrote the command" do
+      expect([rule(bash("ls")).allow?, policy.rule(bash(outside), call_in, carrying("ls")).allow?]).to eq([true, false])
+    end
+  end
+
   describe "the judge's memo" do
     def revoke(subject, requester: Lain::Requester.main)
       grants.revoke(grants.grant(kind: :write, subject:, requester:, by: "human").id)

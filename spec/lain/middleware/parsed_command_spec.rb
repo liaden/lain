@@ -171,7 +171,7 @@ RSpec.describe Lain::Middleware::ParsedCommand do
         options: { grace: 5, approval: "auto", confine: "classes", **options }, chronicle:,
         status_feed: instance_double(Lain::StatusFeed, bind_store: nil), project: throwaway_project(@root),
         paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@base, "state"),
-                                      "HOME" => File.join(@base, "home") })
+                                      "HOME" => File.join(@base, "home"), **(@runtime || {}) })
       )
       recorder, session = wiring.run_state(nil)
       backend = backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: judge, root: @root)
@@ -183,17 +183,22 @@ RSpec.describe Lain::Middleware::ParsedCommand do
     def dispatched(command, **options)
       switchboard, session = board(**options)
       layers = Lain::CLI::ToolGuard.stack(chronicle, switchboard).to_a
-      count = 0
-      allow(Lain::Ext::TreeSitter).to receive(:query).and_wrap_original do |original, source, language, *rest|
-        count += 1 if language == Lain::Shell::Parse::LANGUAGE && source == command
-        original.call(source, language, *rest)
-      end
+      count = counting_parses_of(command)
       result = Sync do |task|
         task.with_timeout(20) do
           dispatch_call("bash", { "command" => command }, toolset: switchboard.toolset, layers:, context: session)
         end
       end
-      [result, count]
+      [result, count.size]
+    end
+
+    def counting_parses_of(command)
+      count = []
+      allow(Lain::Ext::TreeSitter).to receive(:query).and_wrap_original do |original, source, language, *rest|
+        count << source if language == Lain::Shell::Parse::LANGUAGE && source == command
+        original.call(source, language, *rest)
+      end
+      count
     end
 
     def settled_by = journal_records(journal_io, "escalation").last
@@ -291,6 +296,29 @@ RSpec.describe Lain::Middleware::ParsedCommand do
         expect(settled_by).to include("rung" => "auto", "verdict" => "allow")
         expect(judged_prompt).to include("facts (computed by lain", "grep -> /usr/bin/grep [system]")
         expect(parses).to eq(1)
+      end
+    end
+
+    context "with the sandbox boundary" do
+      # A short runtime directory, for the sandbox's socket; the spy keeps anything from being spawned.
+      around do |example|
+        Dir.mktmpdir("pc", "/tmp") do |dir|
+          @runtime = { "XDG_RUNTIME_DIR" => File.realpath(dir) }
+          example.run
+        end
+      end
+
+      before do
+        allow(Lain::Sandbox::Exec).to receive(:new).and_wrap_original do |original, **given|
+          original.call(**given).tap { |exec| allow(exec).to receive(:call).and_raise("spawned") }
+        end
+      end
+
+      it "parses a command exactly once, though the policy and the tool both read it" do
+        result, parses = dispatched("cd lib && grep -n foo a.rb | head", boundary: "sandbox", exec: "local")
+
+        expect(parses).to eq(1)
+        expect(result).to be_a(Lain::Tool::Result)
       end
     end
 
