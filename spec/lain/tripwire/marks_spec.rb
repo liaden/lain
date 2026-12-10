@@ -204,6 +204,34 @@ RSpec.describe Lain::Tripwire::Marks do
       expect(marked_by?(masked("tu_1", key: "/h/state/lain/research/abc123/worktrees/spike-1/.env"))).to be(true)
     end
 
+    it "is not a secret when a researcher's own scratch was read and released" do
+      path = "/h/state/lain/research/abc123/scratch/run-1/notes.json"
+      released = Lain::Telemetry::ReadReleased.new(tool_use_id: "tu_1", path:, regions: 2,
+                                                   requester: "main", surface: "tty")
+
+      expect(marked_by?(released)).to be(false)
+    end
+
+    it "still marks the same read under the real home" do
+      path = "/home/me/research/abc123/scratch/run-1/notes.json"
+      released = Lain::Telemetry::ReadReleased.new(tool_use_id: "tu_1", path:, regions: 2,
+                                                   requester: "main", surface: "tty")
+
+      expect(marked_by?(released)).to be(true)
+    end
+
+    it "still marks a sibling of research whose name only starts with it" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/lain/research-x/abc123/scratch/.env"))).to be(true)
+    end
+
+    it "still marks a scratch-named directory deeper in a research checkout" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/lain/research/abc123/worktrees/scratch/.env"))).to be(true)
+    end
+
+    it "does not exempt a scratch path that climbs out" do
+      expect(marked_by?(masked("tu_1", key: "/h/state/lain/research/abc123/scratch/../worktrees/s/.env"))).to be(true)
+    end
+
     it "still marks a checkout kept under the state home" do
       expect(marked_by?(masked("tu_1", key: "/h/state/lain/worktrees/abc/.env"))).to be(true)
     end

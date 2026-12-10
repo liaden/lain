@@ -49,10 +49,10 @@ module Lain
       # @param homes [Array<String>] the state homes of lain; only the directories lain itself writes in them are
       #   exempt, since a read of what it keeps there marks nothing
       # @return [Marks]
-      def self.unit(homes: []) = new({ log: {}.freeze, homes: homes.dup.freeze })
+      def self.unit(homes: []) = new({ log: {}.freeze, homes: LainHomes.new(homes) })
 
       # @param state [Hash] the facts so far and the homes; none for the fold over no records
-      def initialize(state = { log: {}.freeze, homes: [].freeze }) = super
+      def initialize(state = { log: {}.freeze, homes: LainHomes.new([]) }) = super
 
       # @param record [Telemetry::Journalable, Telemetry::Untyped]
       # @param at [String, #call, nil] when the record was written, or what answers it; {#held} says it of the marks
@@ -122,7 +122,7 @@ module Lain
           end
         end
 
-        def secret(path) = LainHomes.new(@homes).own?(path) ? [] : [mark(:touched_secret, by_call(@record.tool_use_id))]
+        def secret(path) = @homes.own?(path) ? [] : [mark(:touched_secret, by_call(@record.tool_use_id))]
 
         def mark(name, scope) = [:mark, name, scope, @record]
 
@@ -187,7 +187,7 @@ module Lain
           grant = @record.subject["grant"].to_s
           return [] unless grant.start_with?(UNMASK)
 
-          LainHomes.new(@homes).own?(grant.delete_prefix(UNMASK)) ? [] : [mark(:touched_secret, scope)]
+          @homes.own?(grant.delete_prefix(UNMASK)) ? [] : [mark(:touched_secret, scope)]
         end
 
         def foreign(scope) = @record.foreign ? [mark(:foreign_target, scope)] : []
@@ -201,14 +201,39 @@ module Lain
 
       # What lain writes under its state home and a user's secret never lands in: reading it all day marked most
       # lineages. Anything else under the home, a checkout kept there included, is the user's. A path is judged by its
-      # lexical form, so one climbing out of a directory is not its own.
+      # lexical form, so one climbing out of a directory is not its own. A researcher's scratch counts, but `research`
+      # is no kind of its own, since that would also exempt research/<key>/worktrees, the user's repos checked out
+      # for a spike.
       class LainHomes
-        def initialize(homes) = @directories = ProjectDir.written_by_lain(homes)
+        SCRATCH = %r{\Aresearch/[^/]+/scratch/}
+
+        def initialize(homes)
+          @homes = homes.map { -File.join(_1) }.freeze
+          @directories = ProjectDir.written_by_lain(@homes).map(&:-@).freeze
+          freeze
+        end
+
+        def ==(other) = other.is_a?(self.class) && homes == other.homes
+
+        alias eql? ==
+
+        def hash = homes.hash
 
         def own?(path)
           text = path.to_s
-          text.start_with?("/") && @directories.any? { File.expand_path(text).start_with?("#{_1}/") }
+          return false unless text.start_with?("/")
+
+          full = File.expand_path(text)
+          @directories.any? { full.start_with?("#{_1}/") } || scratch?(full)
         end
+
+        protected
+
+        attr_reader :homes
+
+        private
+
+        def scratch?(full) = @homes.any? { full.start_with?("#{_1}/") && SCRATCH.match?(full.delete_prefix("#{_1}/")) }
       end
       private_constant :LainHomes
 
