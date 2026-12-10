@@ -557,9 +557,14 @@ RSpec.describe Lain::CLI::ChatLaunch do
 
     it "is refused where bash runs here, and only there" do
       expect { launch_at_home(boundary: "sandbox", exec: "local") }.to raise_error(Lain::Error, /--boundary ladder/)
-      [{ boundary: "sandbox", exec: "docker" }, { boundary: "ladder", exec: "local" }].each do |options|
+      [{ boundary: "ladder", exec: "docker" }, { boundary: "ladder", exec: "local" }].each do |options|
         expect(launch_at_home(**options)).to have_received(:run)
       end
+    end
+
+    it "refuses a typed sandbox over a container backend before anything starts" do
+      expect { launch_at_home(boundary: "sandbox", exec: "docker") }
+        .to raise_error(Lain::Error, /does not wrap a container backend/)
     end
   end
 
@@ -1986,6 +1991,17 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
     it "runs the launch defaults on a fresh chat" do
       expect(armed_launch({}).wiring.arms).to eq(Lain::CLI::Arms.from({}))
     end
+
+    it "pins --exec docker to the ladder over a recording that ran the sandbox" do
+      write_armed("confine" => "workspace", "tripwire" => "observe", "boundary" => "sandbox")
+      bin = File.join(@dir, "fake-bin").tap { |dir| FileUtils.mkdir_p(dir) }
+      File.write(File.join(bin, "docker"), "#!/bin/sh\nexit 0\n")
+      File.chmod(0o755, File.join(bin, "docker"))
+
+      chat = with_env("PATH" => "#{bin}:#{ENV.fetch("PATH")}") { armed_launch(resume: "", exec: "docker") }
+
+      expect(chat.wiring.arms.boundary).to eq(:ladder)
+    end
   end
 
   it "runs the session selector exactly once per launch, through either door" do
@@ -2632,6 +2648,6 @@ RSpec.describe Lain::CLI::ChatLaunch, "the project poll request" do
     source = File.read(File.expand_path("../../../lib/lain/cli/chat_launch.rb", __dir__))
 
     expect(source).not_to include("def recorded_arms")
-    expect(source.scan(/\S*\.over\(/)).to all(eq("Recorded.over("))
+    expect(source.scan(/\w+\.over\(/)).to all(satisfy { |call| %w[Recorded.over( BoundaryPin.over(].include?(call) })
   end
 end

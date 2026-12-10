@@ -323,9 +323,11 @@ module Lain
       # defaults for a fresh chat, which has no recording to keep.
       #
       # @return [Arms]
-      def arms
-        @arms ||= Recorded.over(typed: typed_arms, header: recorded_header, from_header: Arms.method(:from_header),
-                                fresh: Arms::DEFAULT)
+      def arms = @arms ||= BoundaryPin.over(resolved_arms, exec: @options[:exec], typed: typed_arms)
+
+      def resolved_arms
+        Recorded.over(typed: typed_arms, header: recorded_header,
+                      from_header: Arms.method(:from_header), fresh: Arms::DEFAULT)
       end
 
       def environment
@@ -631,7 +633,7 @@ module Lain
                              end
       end
 
-      def typed_arms = Arms.from(@options, Arms::UNSET)
+      def typed_arms = @typed_arms ||= Arms.from(@options, Arms::UNSET)
 
       # A pre-flight leaves a selector's refusal -- nothing to resume, an
       # ambiguous or unmatched name -- to the pane that reports it, as it always
