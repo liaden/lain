@@ -18,8 +18,9 @@ module Lain
 
     # A call asked to go beyond what its sandbox holds, as a record of the finished call: `kind` says what for, and
     # `subject` names it. `refused` is true when the sandbox stopped the attempt, false when the call got through and
-    # the record only says so. `told` is what the tool result said of it, which the chat shows its human. Never the
-    # command's own output.
+    # the record only says so. A `host_run_write` from a file tool records the attempt: `refused` false there only
+    # means the sandbox did not stop it, not that the call got through. `told` is what
+    # the tool result said of it, which the chat shows its human. Never the command's own output.
     LeaveRequested = Data.define(:tool_use_id, :kind, :subject, :refused, :told) do
       include Journalable
 

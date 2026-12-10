@@ -41,7 +41,7 @@ module Lain
     # gates?`), contradicting the premise that both layers take THE SAME
     # injected object.
     #
-    # The policy is asked ONCE per call. Its live delegator re-reads the board
+    # The policy is asked once per question. Its live delegator re-reads the board
     # on every question, so a layer that asked twice -- once to decide, once to
     # refuse -- could be told two different things about one call.
     class Sensitivity < Base
@@ -87,12 +87,38 @@ module Lain
         return env.merge(result: refuse(denial, Telemetry::Escalation.requester_of(env.call_context))) if denial
 
         effect = ::Lain::Sensitivity::Policy.unwrapped(env.fetch(:effect))
+        mark_run_later(effect, env[:context])
         return downstream(env, &app) unless effect.tool_call? && IN_PROCESS_READERS.include?(effect.name)
 
         reading(env, effect, &app)
       end
 
       private
+
+      # Recorded before the gate asks, since the mark is for the attempt and a refused or parked write sets it too.
+      # A bash call is not a file writer here, so the shell's own records are its only ones.
+      def mark_run_later(effect, context)
+        cwd = ::Lain::Session.cwd_of(context)
+        base = ::Lain::Sensitivity::Policy.base_of(context)
+        return unless effect.tool_call? && @sensitivity.runs_later?(effect, cwd:, within: base)
+
+        @journal << Telemetry::LeaveRequested.new(tool_use_id: effect.tool_use_id, kind: Sandbox::RunLaterBinds::KIND,
+                                                  subject: landed_name(effect, cwd, base), refused: false)
+      end
+
+      # The name the shell's records use: where the write lands, from the checkout's root.
+      def landed_name(effect, cwd, base)
+        named = File.expand_path(::Lain::Sensitivity::Policy.path_in(effect), cwd)
+        landed = landing(named)
+        root = landing(base)
+        ::Lain::Landing.under?(landed, root) ? landed.delete_prefix(File.join(root, "")) : landed
+      end
+
+      def landing(path)
+        ::Lain::Landing.of(path, cwd: File::SEPARATOR, facts: @sensitivity.file_facts).first
+      rescue ::Lain::Landing::Dangling, SystemCallError
+        ::Lain::Landing.lexical(path)
+      end
 
       # The binds are read once the tool is known to read here: asking the parts costs a scan of the checkout.
       def reading(env, effect, &app)

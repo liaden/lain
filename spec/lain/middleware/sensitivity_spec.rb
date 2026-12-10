@@ -466,6 +466,103 @@ RSpec.describe Lain::Middleware::Sensitivity do
     end
   end
 
+  describe "a write to a file that runs later" do
+    let(:root) { File.realpath(Dir.mktmpdir("run-later-writes")) }
+    let(:policy) { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root), home:, root:) }
+    let(:context) { Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {})) }
+
+    after { FileUtils.remove_entry(root) }
+
+    def writing(path, name: "write_file", id: "tu_1")
+      Lain::Effect::ToolCall.new(tool_use_id: id, name:, input: { "path" => path, "content" => "x" })
+    end
+
+    def through_context(effect)
+      Lain::Middleware::Stack.new([layer]).call({ effect:, context:, call_context: a_call,
+                                                  tool: Lain::Toolset::Unheld.new("unused") }) do |inner|
+        inner.merge(result: Lain::Tool::Result.ok("ran"))
+      end
+    end
+
+    [".pre-commit-config.yaml", ".git/hooks/pre-commit"].each do |name|
+      it "journals the attempt at #{name} as a host_run_write that no one refused" do
+        through_context(writing(File.join(root, name)))
+
+        expect(journal.sole).to be_a(Lain::Telemetry::LeaveRequested)
+          .and have_attributes(tool_use_id: "tu_1", kind: :host_run_write, subject: name, refused: false)
+      end
+    end
+
+    it "journals an edit_file of a run-later file" do
+      through_context(writing(File.join(root, ".envrc"), name: "edit_file"))
+
+      expect(journal.sole).to have_attributes(kind: :host_run_write, subject: ".envrc")
+    end
+
+    it "journals the mark for a write the gate's Approval wrapper carries" do
+      wrapped = Lain::Effect::Approval.new(effect: writing(File.join(root, ".pre-commit-config.yaml")))
+
+      through_context(wrapped)
+
+      expect(journal.sole).to have_attributes(kind: :host_run_write, tool_use_id: "tu_1")
+    end
+
+    it "journals nothing for a bash call writing a run-later file, which the shell path records" do
+      bash = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash",
+                                        input: { "command" => "echo x > .pre-commit-config.yaml" })
+
+      through_context(bash)
+
+      expect(journal).to be_empty
+    end
+
+    ["./.pre-commit-config.yaml", "a/../.pre-commit-config.yaml", ".pre-commit-config.yaml"].each do |spelled|
+      it "names #{spelled} by its root-relative landed name" do
+        through_context(writing(spelled))
+
+        expect(journal.sole.subject).to eq(".pre-commit-config.yaml")
+      end
+    end
+
+    it "names a hook by the same name however it is spelled" do
+      through_context(writing("./a/../.git/hooks/pre-commit"))
+
+      expect(journal.sole.subject).to eq(".git/hooks/pre-commit")
+    end
+
+    it "names a write through a link by where it lands" do
+      File.write(File.join(root, ".envrc"), "a\n")
+      File.symlink(".envrc", File.join(root, "notes.txt"))
+
+      through_context(writing("notes.txt"))
+
+      expect(journal.sole.subject).to eq(".envrc")
+    end
+
+    it "journals nothing for an ordinary file" do
+      through_context(writing(File.join(root, "README.md")))
+
+      expect(journal).to be_empty
+    end
+
+    it "still lets the call through to the gate" do
+      expect(through_context(writing(File.join(root, ".envrc"))).fetch(:result).content).to eq("ran")
+    end
+
+    it "sets the host_run_write mark before any later call, and a foreign leave then pauses the lineage" do
+      through_context(writing(File.join(root, ".pre-commit-config.yaml")))
+      foreign = Lain::Telemetry::Park.new(
+        park_id: "p1", kind: "approval", summary: "asks", foreign: true,
+        subject: { "type" => "grant", "tool_use_id" => "tu_2", "tool" => "bash", "requester" => "main",
+                   "grant" => "host:paste.example" }
+      )
+      marks = Lain::Tripwire::Marks.over([*journal, foreign]).for(Lain::Tripwire::Marks::MAIN)
+
+      expect(marks.keys).to include(:host_run_write, :foreign_target)
+      expect(Lain::Tripwire::Response.of(marks)).to eq(:paused)
+    end
+  end
+
   describe "under the sandbox arm" do
     around do |example|
       Dir.mktmpdir("sensitivity-sandbox", "/tmp") do |dir|

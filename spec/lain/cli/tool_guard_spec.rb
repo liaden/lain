@@ -1688,6 +1688,15 @@ RSpec.describe Lain::CLI::ToolGuard do
         expect(File.read(File.join(@lease, "mise.toml"))).to eq("a\n")
       end
 
+      it "journals the refused attempt as a host_run_write, and nothing for an ordinary file" do
+        write(".githooks/pre-commit")
+        write("lib/a.rb")
+
+        leaves = journal_io.string.lines.map { Lain::Telemetry.read(Lain::Journal.parse(_1)) }
+                           .grep(Lain::Telemetry::LeaveRequested)
+        expect(leaves.sole).to have_attributes(kind: :host_run_write, subject: ".githooks/pre-commit", refused: false)
+      end
+
       it "writes an ordinary file, a build input and a .env, as before" do
         paths = %w[lib/a.rb Gemfile .env].each { expect(write(_1)).to have_attributes(is_error: false) }
 
