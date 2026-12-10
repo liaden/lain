@@ -276,6 +276,29 @@ check_mac_rejects() {
   ok "the table rejected a connect to $mac_host_ip:$mac_high_port"
 }
 
+check_sandbox_starts() {
+  local scratch started
+  # /tmp, because a guest TMPDIR under HOME makes workspace-run refuse the root.
+  scratch=$(mktemp -d -p /tmp)
+  started=$("$repo/bin/workspace-run" --root "$scratch" -- true 2>&1 </dev/null) || {
+    rm -rf "${scratch:?}"
+    printf '%s\n' "$started" | sed 's/^/     /'
+    fail "sandbox does not start"
+  }
+  rm -rf "${scratch:?}"
+  ok "sandbox starts"
+}
+
+# Offline: the spec drives a scripted Provider::Mock through the production tool stack.
+check_request_probe() {
+  local probe=spec/lain/seams/request_name_probe_spec.rb output
+  output=$(cd "$repo" && bundle exec rspec "$probe" 2>&1 </dev/null) || {
+    printf '%s\n' "$output" | sed 's/^/     /'
+    fail "request probe"
+  }
+  ok "request probe"
+}
+
 check_tmux
 read_fence_status
 check_apparmor
@@ -284,6 +307,8 @@ check_agent
 check_sockets
 check_mac_table
 check_mac_rejects
+check_sandbox_starts
+check_request_probe
 if [ "$resolve_unix" != enforced ]; then
   printf 'note Landlock does not filter Unix connects on this kernel, so only a hidden path keeps a socket out of reach\n'
 fi

@@ -63,6 +63,10 @@ RSpec.describe "bin/ci/check-vm", :seam do
     write_guest_root
     sweep(:nonet, netns: "net:[2]")
     sweep(:grant, netns: "net:[1]", reach: resolver)
+    write("start.out", "")
+    write("bundle.out", "1 example, 0 failures\n")
+    write("bundle.rc", "0")
+    write("spec/lain/seams/request_name_probe_spec.rb", "")
   end
 
   def write_workspace_run
@@ -71,6 +75,7 @@ RSpec.describe "bin/ci/check-vm", :seam do
       printf '%s|%s|%s\\n' "$*" "${LAIN_ENV_PASS:-}" "${GIT_SSH_COMMAND:-}" >>"$FAKE/calls"
       case " $* " in
         *" --grant "*) call=grant ;;
+        *" -- true "*) call=start ;;
         *) call=nonet ;;
       esac
       if [ -f "$FAKE/real-$call" ]; then
@@ -87,6 +92,11 @@ RSpec.describe "bin/ci/check-vm", :seam do
   def write_fakes
     fake("tmux", 'cat "$FAKE/tmux.out"')
     fake("ssh-add", 'exit "$(cat "$FAKE/ssh-add.rc")"')
+    fake("bundle", <<~SH)
+      printf '%s|%s\\n' "$*" "$(pwd -P)" >>"$FAKE/bundle"
+      cat "$FAKE/bundle.out"
+      exit "$(cat "$FAKE/bundle.rc")"
+    SH
     fake("timeout", <<~SH)
       printf '%s\\n' "$*" >>"$FAKE/probes"
       [ -f "$FAKE/rejects" ] && echo $(($(cat "$FAKE/rejected") + 1)) >"$FAKE/rejected"
@@ -150,10 +160,10 @@ RSpec.describe "bin/ci/check-vm", :seam do
                           "lain-check-vm swept #{swept}"].join("\n") << "\n")
   end
 
-  def check(env = {})
+  def check(env = {}, dir = @world)
     base = { "PATH" => "#{path("fakes")}:#{ENV.fetch("PATH")}", "FAKE" => @world,
              "SSH_AUTH_SOCK" => nil, "LAIN_ENV_PASS" => nil, "GIT_SSH_COMMAND" => nil }
-    Open3.capture2e(base.merge(env), path("bin/ci/check-vm"), path("root"), chdir: @world, stdin_data: "")
+    Open3.capture2e(base.merge(env), path("bin/ci/check-vm"), path("root"), chdir: dir, stdin_data: "")
   end
 
   def calls = File.exist?(path("calls")) ? File.readlines(path("calls"), chomp: true) : []
@@ -182,7 +192,55 @@ RSpec.describe "bin/ci/check-vm", :seam do
                                   chdir: @world, stdin_data: File.read(source))
 
     expect(result).to be_success, out
-    expect(calls.size).to eq(2)
+    expect(calls.size).to eq(3)
+  end
+
+  it "starts one sandboxed call over a scratch root and says so" do
+    out, result = check
+
+    expect(result).to be_success, out
+    expect(out).to include("ok   sandbox starts")
+    expect(calls.last).to start_with("--root ").and include(" -- true|")
+  end
+
+  it "fails when a sandboxed call cannot start" do
+    write("start.out", "bwrap: No permissions to create new namespace\n")
+    write("start.rc", "1")
+
+    out, result = check
+
+    expect(result).not_to be_success
+    expect(out).to include("FAIL sandbox does not start").and include("No permissions to create new namespace")
+    expect(out).not_to include("request probe")
+  end
+
+  it "runs the request probe with bundle exec rspec from the guest checkout" do
+    out, result = check
+
+    expect(result).to be_success, out
+    expect(out).to include("ok   request probe")
+    expect(File.read(path("bundle")))
+      .to eq("exec rspec spec/lain/seams/request_name_probe_spec.rb|#{File.realpath(@world)}\n")
+  end
+
+  it "runs the request probe from the checkout whatever the current directory" do
+    elsewhere = Dir.mktmpdir("cvm-cwd")
+    out, result = check({}, elsewhere)
+
+    expect(result).to be_success, out
+    expect(File.read(path("bundle"))).to end_with("|#{File.realpath(@world)}\n")
+  ensure
+    FileUtils.rm_rf(elsewhere)
+  end
+
+  it "fails with the probe's own output when the request probe is red" do
+    write("bundle.out", "expected 0 name hits, got 2\n")
+    write("bundle.rc", "1")
+
+    out, result = check
+
+    expect(result).not_to be_success
+    expect(out).to include("expected 0 name hits, got 2").and include("FAIL request probe")
   end
 
   it "states the ABI gap when resolve_unix is dropped" do
