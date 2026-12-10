@@ -211,8 +211,11 @@ Metrics/ParameterLists:
 # 312 on 2026-11-26, for Frontend::Intake: the 2 producer names a typed line carries sit
 # beside the Line they name, and a second class block only to dodge the count is the split
 # this headroom exists to undo.
+# 313 on 2026-12-10, for ChatLaunch: its arms now pass through the boundary pin, which
+# keeps a container run and a native Mac on the ladder. The pin is its own module; the
+# line is the wiring, and a 1-line endless form of it runs past the line limit.
 Metrics/ClassLength:
-  Max: 312
+  Max: 313
 
 # 15: the default 10 is the limit this codebase paid for hardest, and lib/'s long methods
 # pile up at exactly 10 -- a queue, not a distribution. 15 clears the queue with half
