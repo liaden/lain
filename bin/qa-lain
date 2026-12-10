@@ -344,8 +344,10 @@ class QALain < Thor
       journal = lease_journal
       render do
         backend = model_backend(Lain::Bench::SpawnSeam::DEFAULT_MAX_TOKENS)
-        Lain::Bench::CLI.new.arms_report(fixture_path: fixture, backend:, journal:, **arms_knobs,
-                                         arms: Lain::CLI::Arms.from(confine: options[:confine] || Lain::Bench::CLI::DEFAULT_CONFINE))
+        confine = options[:confine] || Lain::Bench::CLI::DEFAULT_CONFINE
+        Lain::CLI::Arms.from({ confine: }, Lain::CLI::Arms::OFF).then do |arms|
+          Lain::Bench::CLI.new.arms_report(fixture_path: fixture, backend:, journal:, **arms_knobs, arms:)
+        end
       end
     ensure
       # Closing is what discards a journal this run created and never wrote to,

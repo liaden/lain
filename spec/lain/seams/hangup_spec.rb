@@ -50,6 +50,8 @@ module Hangup
 end
 
 RSpec.describe "a chat hung up on mid-spawn", :seam do
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("hangup") do |dir|
       @dir = File.realpath(dir)

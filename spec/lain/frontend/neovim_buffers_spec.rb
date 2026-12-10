@@ -493,6 +493,8 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # Repl to the frontend it builds. A seam threaded but never injected looks
     # exactly like an absent one to every example above.
     describe "reached from `lain chat --epic`", :seam do
+      around { |example| with_short_runtime_dir { example.run } }
+
       def backend
         mock = Lain::Provider::Mock.new(responses: [])
         Class.new(Lain::CLI::Backend) do
@@ -508,7 +510,8 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
         Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
                               options: { grace: 5, epic: "demo" }, chronicle: Lain::CLI::Chronicle::Null.new,
                               herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:), project:,
-                              paths: Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => @tmp })),
+                              paths: Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => @tmp,
+                                                                         **short_runtime_env })),
                               status_feed: instance_double(Lain::StatusFeed, bind_store: nil), stdin: input)
       end
 

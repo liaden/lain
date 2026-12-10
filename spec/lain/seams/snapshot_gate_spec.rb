@@ -5,6 +5,8 @@ require "tmpdir"
 # A chat built by the production Wiring over a real shadow-git store, its rounds
 # scripted by a mock provider, and /undo run as the human types it.
 RSpec.describe "the snapshot a round stages", :seam do
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-snapshot-gate-project") do |project|
       Dir.mktmpdir("lain-snapshot-gate-state") do |state|
@@ -58,12 +60,16 @@ RSpec.describe "the snapshot a round stages", :seam do
   # Each argument is 1 round: the calls its assistant turn makes together, or a reply a child gives.
   def responses(rounds) = [*rounds.map { |calls| calls.is_a?(Lain::Response) ? calls : tool_response(*calls) }, text]
 
+  # The confine profiles are the ladder boundary's; the sandbox boundary plans no profile.
+  def ladder = { boundary: "ladder" }
+
   def wiring(options)
     Lain::CLI::Wiring.new(
       options: { grace: 5, **options }, chronicle:, status_feed: instance_double(Lain::StatusFeed),
       human: Lain::CLI::Human.new(kind: :terminal),
       project: Lain::Project.new(root: @project, cwd: @project, kind: :project, detected_by: :flag),
-      paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state })
+      paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,
+                                    **short_runtime_env })
     )
   end
 
@@ -128,7 +134,7 @@ RSpec.describe "the snapshot a round stages", :seam do
 
     it "stages nothing for a round whose only bash call runs under the reader profile" do
       File.binwrite(in_project("a.txt"), "kept\n")
-      chat([bash("cat a.txt")])
+      chat([bash("cat a.txt")], options: ladder)
 
       expect(profiles).to eq([:reader])
       expect(git_adds).to eq([])
@@ -137,7 +143,7 @@ RSpec.describe "the snapshot a round stages", :seam do
 
     it "undoes a workspace bash round" do
       File.binwrite(in_project("a.txt"), "before\n")
-      chat([bash("printf after > a.txt")])
+      chat([bash("printf after > a.txt")], options: ladder)
 
       expect(profiles).to eq([:workspace])
       expect(contents("a.txt")).to eq("after")
@@ -201,7 +207,7 @@ RSpec.describe "the snapshot a round stages", :seam do
 
     it "stages for a reader bash call" do
       File.binwrite(in_project("a.txt"), "kept\n")
-      chat([bash("cat a.txt")])
+      chat([bash("cat a.txt")], options: ladder)
 
       expect(profiles).to eq([:reader])
       expect(git_adds.size).to eq(2)

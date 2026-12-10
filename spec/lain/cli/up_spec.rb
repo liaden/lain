@@ -77,7 +77,16 @@ RSpec.describe Lain::CLI::Up do
     before { skip("tmux not found on PATH") unless tmux_present? }
 
     around do |example|
-      socket_tmpdir { |dir| @state_dir = dir and example.run }
+      # The pane's chat runs under the sandbox arm, which seeds its caches from the cache variables before the home,
+      # so all of them go: the seed then finds only an empty home.
+      socket_tmpdir("lain-up-home") do |home|
+        socket_tmpdir do |dir|
+          @state_dir = dir
+          cleared = { "HOME" => home, "XDG_CACHE_HOME" => nil, "PRE_COMMIT_HOME" => nil, "CARGO_HOME" => nil,
+                      "MISE_CACHE_DIR" => nil }
+          with_env(cleared) { with_short_runtime_dir { example.run } }
+        end
+      end
     end
 
     let(:socket) { "lain-spec-#{Process.pid}-#{object_id}" }
@@ -1953,9 +1962,10 @@ RSpec.describe Lain::CLI::Up do
       # directory and another environment; the pane's chat will evaluate it afresh.
       it "evaluates the project's config afresh in the pane's directory, as the spawned check does", :seam do
         socket_tmpdir("lain-up-cwd-config") do |dir|
-          root = File.realpath(dir)
+          base = File.realpath(dir)
+          root = File.join(base, "project")
           FileUtils.mkdir_p(File.join(root, ".git"))
-          with_env("XDG_STATE_HOME" => File.join(root, "state"), "HOME" => File.join(root, "home")) do
+          with_env("XDG_STATE_HOME" => File.join(base, "state"), "HOME" => File.join(base, "home")) do
             write_config(root, "raise \"evaluated in \#{Dir.pwd}\" unless Dir.pwd == #{root.dump}\n")
             expect do
               Lain::Config.load(root:, paths: Lain::Paths.new)

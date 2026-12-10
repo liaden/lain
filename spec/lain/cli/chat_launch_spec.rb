@@ -1151,7 +1151,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
     around do |example|
       Dir.mktmpdir("lain-launch-graph") do |dir|
         @dir = File.realpath(dir)
-        example.run
+        with_short_runtime_dir { example.run }
       end
     end
 
@@ -1895,7 +1895,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
   end
 
   describe "the arms a resumed or forked chat runs" do
-    def write_armed(arms)
+    def write_armed(arms, boundary = "sandbox")
+      arms = arms.merge("boundary" => boundary).compact
       write_session("20260101T000000-1.ndjson", "http://127.0.0.1:11500")
       path = File.join(Lain::Paths.new.filing_dir(root: @dir), "20260101T000000-1.ndjson")
       header, *rest = File.readlines(path)
@@ -1927,7 +1928,7 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
 
       expect(chat.wiring.arms)
         .to eq(Lain::CLI::Arms.new(confine: :workspace, judge_facts: :facts, tripwire: :observe,
-                                   judge_denials: :off, boundary: :ladder,
+                                   judge_denials: :off, boundary: :sandbox,
                                    judge_history: :off))
       expect(resumed_notices(chat)).to be_empty
     end
@@ -1943,14 +1944,16 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
     end
 
     it "keeps an old header's every-arm-off rather than the launch defaults, and says what a fresh chat runs" do
-      write_armed({})
+      write_armed({}, nil)
 
       chat = armed_launch(fork: "@#{head_prefix}")
 
       expect(chat.wiring.arms).to eq(Lain::CLI::Arms::OFF)
       expect(resumed_notices(chat))
         .to eq(["running without --confine (off), as recorded; a fresh chat runs workspace " \
-                "(pass --confine workspace to run it)"])
+                "(pass --confine workspace to run it)",
+                "running with --boundary ladder, as recorded; a fresh chat runs sandbox " \
+                "(pass --boundary sandbox to run it)"])
     end
 
     it "says so for a kept arm weaker than the default" do
@@ -2414,6 +2417,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "--human remote" do
   end
 
   let(:state) { File.join(@dir, "state") }
+  # Beside the state and home dirs, since the sandbox refuses a root that holds them.
+  let(:project_dir) { FileUtils.mkdir_p(File.join(@dir, "project")).first }
   let(:chronicle_factory) { spy("chronicle_factory") }
   let(:wiring_factory) { spy("wiring_factory") }
   let(:full_box) { ->(argv) { [argv.include?("--status") ? '{"abi":3,"reap":true,"private_net":true}' : "", true] } }
@@ -2436,7 +2441,7 @@ RSpec.describe Lain::CLI::ChatLaunch, "--human remote" do
   def launch(options, paths: Lain::Paths.new(env: SpecHome.env(homes)), env: {}, box: probe,
              chronicle_factory: self.chronicle_factory, wiring_factory: self.wiring_factory)
     described_class.new(options, profile: Lain::CLI::RunProfile.from_options({}).with_defaults(provider: "ollama"),
-                                 project_factory: -> { throwaway_project(@dir) },
+                                 project_factory: -> { throwaway_project(project_dir) },
                                  gc_schedule_factory: ->(**) { -> {} }, probe_factory: -> { box }, paths:, env:,
                                  chronicle_factory:, wiring_factory:)
   end

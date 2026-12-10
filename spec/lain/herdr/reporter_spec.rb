@@ -638,7 +638,7 @@ RSpec.describe Lain::Herdr::Reporter do
         define_method(:backend) { @backend ||= backend.new(@options, root: project.root) }
       end
       project = Lain::Project.new(root: dir, cwd: dir, kind: :project, detected_by: :flag)
-      chat = launch.new({ journal: true, provider: "ollama", model: nil, max_tokens: 64, grace: 5 },
+      chat = launch.new({ journal: true, provider: "ollama", model: nil, max_tokens: 64, grace: 5, boundary: "ladder" },
                         project_factory: -> { project }, gc_schedule_factory: ->(root:) { -> { root } })
       begin
         chat.call { |notice| $stdout.puts "NOTICE: #{notice}" }

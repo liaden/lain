@@ -38,7 +38,7 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
         File.write(File.join(@home, ".local", "share", "zettelkasten", "a.md"), "outside\n")
         File.write(File.join(@home, "notes", "a.md"), "a related note\n")
         File.write(File.join(@root, "lib", "a.rb"), "zq_project_mark = 1\n")
-        File.write(File.join(@home, "outside.md"), "zq_outside_mark\n")
+        File.write(File.join(@home, "outside.md"), "zq_outside_mark zq_outside_body\n")
         File.symlink(File.join(@home, "outside.md"), File.join(@root, "lib", "linked.md"))
         example.run
       end
@@ -101,7 +101,7 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
 
   it "parks a researcher's list_files of the operator's home, naming the researcher, and lists nothing" do
     child_calls("list_files", { "path" => File.join(@home, ".local", "share") })
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
 
     seen = researching(wiring, agent) { [] }
 
@@ -118,7 +118,7 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
 
   it "parks a glob whose pattern leaves the project" do
     child_calls("glob", { "path" => ".", "pattern" => "../../**/*.md" })
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
 
     expect(researching(wiring, agent) { [] }.map { |pending, _| pending.tool }).to eq(["glob"])
   end
@@ -168,16 +168,16 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
   # outside file's content comes back with nothing parked.
   it "returns an outside file a link in the project points at, unparked, through grep" do
     child_calls("grep", { "pattern" => "zq_outside_mark", "path" => File.join(@root, "lib") })
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
 
     expect(researching(wiring, agent) { [] }).to be_empty
-    expect(result_of("tu_child")).to include("zq_outside_mark")
+    expect(result_of("tu_child")).to include("zq_outside_body")
   end
 
   it "runs a child's read under a related directory with no park" do
     write_config(@root, "sensitivity related: [#{File.join(@home, "notes").inspect}]\n", paths: @paths)
     child_calls("read_file", { "path" => File.join(@home, "notes", "a.md") })
-    wiring, agent = wired(boundary: "sandbox")
+    wiring, agent = wired
 
     expect(researching(wiring, agent) { [] }).to be_empty
     expect(result_of("tu_child")).to include("a related note")
@@ -222,10 +222,19 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
     expect(result_of("tu_parent")).to include("a related note").and(not_include("RELATEDSECRET"))
   end
 
+  it "refuses a researcher's read of a hidden home path as absent, without parking it" do
+    child_calls("read_file", { "path" => File.join(@home, "notes", "a.md") })
+    wiring, agent = wired
+
+    expect(researching(wiring, agent) { [] }).to be_empty
+    expect(result_of("tu_child")).to include("No such file or directory")
+    expect(result_of("tu_child")).not_to include("a related note")
+  end
+
   it "leaves the main agent's list_files outside the project unasked" do
     script.push(calls("tu_parent", "list_files", { "path" => File.join(@home, ".local", "share") }),
                 text_response("parent done"))
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
     seen = []
 
     Sync do |task|
@@ -259,7 +268,7 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
   # nothing but the human releases it.
   it "releases a child's outside list_files only when the human approves it" do
     child_calls("list_files", { "path" => File.join(@home, ".local", "share") })
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
 
     seen = researching(wiring, agent, settle: 0.5, answer: :approve) { [] }
 

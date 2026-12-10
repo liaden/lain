@@ -381,14 +381,24 @@ module Lain
 
         def probe = Confine::Probe.new(fence: Confine::Bwrap.fence_binary, journal: Channel::Null.instance)
 
+        # The root sits beside the home and state dirs, as a chat's does, since the default sandbox arm refuses a
+        # root that is or holds them.
         def wire_agent(dir)
-          project = Project.new(root: dir, cwd: dir, kind: :project, detected_by: :flag)
+          root = FileUtils.mkdir_p(File.join(dir, "project")).first
+          project = Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
           wiring = ::Lain::CLI::Wiring.new(human: ::Lain::CLI::Human.new(kind: :terminal),
                                            options: { grace: 5 }, chronicle: ::Lain::CLI::Chronicle::Null.new, project:,
                                            status_feed: StatusFeed.new(path: File.join(dir, "status.json")),
-                                           paths: Paths.new(env: { "HOME" => dir }))
+                                           paths: wired_paths(dir))
           recorder, session = wiring.run_state(nil)
-          wiring.wire_agent(recorder:, session:, backend: offline_backend(dir))
+          wiring.wire_agent(recorder:, session:, backend: offline_backend(root))
+        end
+
+        # An explicit runtime dir avoids the /tmp/lain fallback, which would put the unit under the state dir and
+        # hit the path-length bound a socket has.
+        def wired_paths(dir)
+          Paths.new(env: { "HOME" => File.join(dir, "home"), "XDG_STATE_HOME" => File.join(dir, "state"),
+                           "XDG_RUNTIME_DIR" => File.join(dir, "run") })
         end
 
         # The real Backend with only the network edge swapped for a mock.

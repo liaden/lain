@@ -337,8 +337,32 @@ module WiringSpecHuman
   end
 end
 
+# A state dir with the project beside it, and a runtime dir the sandbox's sockets fit under.
+module SandboxFixtures
+  def sandbox_paths(state)
+    Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state, "XDG_RUNTIME_DIR" => File.join(state, "run") })
+  end
+
+  def project_beside(state) = FileUtils.mkdir_p(File.join(state, "project")).first
+end
+
+# For the groups whose subject is what the ladder does with a call, which the sandbox boundary does not ask.
+module LadderWiring
+  def wiring_over(**kwargs) = super(**kwargs, options: { boundary: "ladder" }.merge(kwargs.fetch(:options)))
+end
+
 RSpec.describe Lain::CLI::Wiring do
   include WiringSpecHuman
+
+  # The sandbox boundary refuses a root that is or holds the home and state dirs, and a runtime dir too long for
+  # its sockets; every example gets state and runtime dirs of its own beside the project.
+  around do |example|
+    socket_tmpdir("lain-wiring-home") do |dir|
+      with_env("XDG_STATE_HOME" => File.join(dir, "state"), "XDG_RUNTIME_DIR" => File.join(dir, "run")) { example.run }
+    end
+  end
+
+  include SandboxFixtures
 
   # Provider resolution, context, slots, and spawn policies stay the real
   # Backend's; only the network edge swaps for Provider::Mock, so the whole
@@ -418,7 +442,23 @@ RSpec.describe Lain::CLI::Wiring do
                                                                                   root: backend_root)
   end
 
+  describe "the session header of a plain launch" do
+    let(:journal_io) { StringIO.new }
+    let(:chronicle) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io), journal_path: "plain.ndjson") }
+
+    it "holds the 2 default-on arms and the boundary when no arm flag is typed" do
+      plain = new_wiring(options: { grace: 5 }, chronicle:, status_feed:)
+      recorder, session = plain.run_state(nil)
+      plain.wire_agent(channel:, recorder:, session:, backend:)
+
+      expect(journal_records(journal_io).find { |r| r["type"] == "session" })
+        .to include("arms" => { "confine" => "workspace", "tripwire" => "observe", "boundary" => "sandbox" })
+    end
+  end
+
   describe "the bench arms" do
+    include LadderWiring
+
     let(:arm_options) { { grace: 5, confine: "reader", judge_facts: "facts", tripwire: "observe" } }
     let(:armed) { new_wiring(options: arm_options, chronicle:, status_feed:) }
 
@@ -450,13 +490,6 @@ RSpec.describe Lain::CLI::Wiring do
       it "holds the arms that are on" do
         expect(header_of(armed)).to include("arms" => { "confine" => "reader", "judge_facts" => "facts",
                                                         "tripwire" => "observe", "boundary" => "ladder" })
-      end
-
-      it "holds the 2 default-on arms and the boundary when no arm flag is typed" do
-        plain = new_wiring(options: { grace: 5 }, chronicle:, status_feed:)
-
-        expect(header_of(plain))
-          .to include("arms" => { "confine" => "workspace", "tripwire" => "observe", "boundary" => "ladder" })
       end
 
       describe "its provenance" do
@@ -1310,6 +1343,8 @@ RSpec.describe Lain::CLI::Wiring do
   # spawned after the chat committed a cut renders the cut, not the turns it
   # replaced.
   describe "--judge-history through the production wiring" do
+    include LadderWiring
+
     def script(*commands)
       commands.flat_map do |(id, command)|
         [tool_response([id, "bash", { "command" => command }], model: "qwen3:4b"),
@@ -1343,6 +1378,8 @@ RSpec.describe Lain::CLI::Wiring do
   # --max-cost is run-wide: what the judge spends is paid into the very Shared
   # the chat agent's dollar ceiling reads.
   describe "a judged call's spend" do
+    include LadderWiring
+
     let(:priced) { Lain::Usage.new(input_tokens: 10_000) }
 
     def judged(responses, max_cost:)
@@ -1848,7 +1885,7 @@ RSpec.describe Lain::CLI::Wiring do
     it "refuses at launch a --gateway that cannot prove it is a lain gateway" do
       token = "0123456789abcdef0123456789abcdef"
       stub_request(:get, %r{\Ahttp://127\.0\.0\.1:11434#{Lain::Gateway::IDENTITY_PATH}\?nonce=}o).to_return(status: 404)
-      refusal = with_env("XDG_STATE_HOME" => File.join(project_dir, "state")) do
+      refusal = begin
         Lain::Gateway::TokenFile.for(11_434).write(token)
         cloud = new_wiring(options: { grace: 5, secret_oracle: "cloud", secret_oracle_model: "glm-5.3:cloud",
                                       gateway: "http://127.0.0.1:11434" }, chronicle:, status_feed:)
@@ -1953,7 +1990,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     around do |example|
-      with_env("OLLAMA_API_KEY" => "gateway-key", "XDG_STATE_HOME" => File.join(project_dir, "state")) do
+      with_env("OLLAMA_API_KEY" => "gateway-key") do
         Lain::Gateway::TokenFile.for(server.port).write(token)
         serving = Thread.new { server.run }
         NetworkAccess.permit_loopback(server.port) { example.run }
@@ -2291,7 +2328,7 @@ RSpec.describe Lain::CLI::Wiring do
                                              "paths" => ["/api/chat"]) }
         end
         asked = stub_request(:post, "http://127.0.0.1:4000/api/chat")
-        with_env("DB_PASSWORD" => lent, "XDG_STATE_HOME" => File.join(project_dir, "state")) do
+        with_env("DB_PASSWORD" => lent) do
           Lain::Gateway::TokenFile.for(4000).write(token)
           cloud = new_wiring(options: { grace: 5, secret_oracle: "cloud", secret_oracle_model: "glm-5.3:cloud",
                                         gateway: "http://127.0.0.1:4000" }, chronicle:, status_feed:)
@@ -2467,10 +2504,10 @@ RSpec.describe Lain::CLI::Wiring do
 
     let(:wiring) do
       wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
-                  paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
-                  project: throwaway_project(@state))
+                  paths: sandbox_paths(@state),
+                  project: throwaway_project(project_beside(@state)))
     end
-    let(:backend_root) { @state }
+    let(:backend_root) { project_beside(@state) }
     let(:credential_provider) do
       Lain::Provider::Mock.new(responses: [
                                  Lain::Response.new(content: [credential_tool_use], stop_reason: :tool_use),
@@ -2532,10 +2569,10 @@ RSpec.describe Lain::CLI::Wiring do
 
     let(:wiring) do
       wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
-                  paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
-                  project: throwaway_project(@state))
+                  paths: sandbox_paths(@state),
+                  project: throwaway_project(project_beside(@state)))
     end
-    let(:backend_root) { @state }
+    let(:backend_root) { project_beside(@state) }
     let(:journal) { RecordingChannel.new }
     # See the note above on journal_path: pure string manipulation derives the
     # WAL path, and a Provider::Mock run never writes a frame.
@@ -2667,10 +2704,10 @@ RSpec.describe Lain::CLI::Wiring do
     # snapshot store, which lives there.
     let(:wiring) do
       wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
-                  paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
-                  project: throwaway_project(@state))
+                  paths: sandbox_paths(@state),
+                  project: throwaway_project(project_beside(@state)))
     end
-    let(:backend_root) { @state }
+    let(:backend_root) { project_beside(@state) }
 
     # A bypass-approved call runs in the workspace profile, which refuses a TMPDIR holding home, as the
     # spec's TMPDIR holds this chat's.
@@ -2778,10 +2815,10 @@ RSpec.describe Lain::CLI::Wiring do
     end
     let(:wiring) do
       wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
-                  paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
-                  project: throwaway_project(@state))
+                  paths: sandbox_paths(@state),
+                  project: throwaway_project(project_beside(@state)))
     end
-    let(:backend_root) { @state }
+    let(:backend_root) { project_beside(@state) }
 
     around do |example|
       socket_tmpdir("lain-wiring-records") do |state|
@@ -2913,12 +2950,13 @@ RSpec.describe Lain::CLI::Wiring do
     let(:chronicle) do
       Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: session_io), journal_path: "fresh-session.ndjson")
     end
-    let(:paths) { Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }) }
+    let(:paths) { sandbox_paths(@state) }
     let(:wiring) do
-      wiring_over(options: { grace: 5 }, chronicle:, status_feed:, paths:, project: throwaway_project(@state))
+      wiring_over(options: { grace: 5 }, chronicle:, status_feed:, paths:,
+                  project: throwaway_project(project_beside(@state)))
     end
-    let(:backend_root) { @state }
-    let(:cat) { File.join(@state, "bin", "cat") }
+    let(:backend_root) { project_beside(@state) }
+    let(:cat) { File.join(backend_root, "bin", "cat") }
     let(:mock_provider) do
       write = ["tu_write", "write_file", { "path" => cat, "content" => "x" }]
       bash = ["tu_bash", "bash", { "command" => "printf hi" }]
@@ -2928,7 +2966,7 @@ RSpec.describe Lain::CLI::Wiring do
     around do |example|
       socket_tmpdir("lain-wiring-fresh") do |state|
         @state = File.realpath(state)
-        FileUtils.mkdir_p(File.join(@state, "bin"))
+        FileUtils.mkdir_p(File.join(project_beside(@state), "bin"))
         example.run
       end
     end
@@ -2946,12 +2984,12 @@ RSpec.describe Lain::CLI::Wiring do
     # The lineage starts after every file here, so only a write record can
     # make one fresh.
     context "when the chat resumes a lineage of 2 session files" do
-      let(:old) { File.join(@state, "old.sh").tap { |path| File.write(path, "") } }
-      let(:untouched) { File.join(@state, "untouched.sh").tap { |path| File.write(path, "") } }
+      let(:old) { File.join(backend_root, "old.sh").tap { |path| File.write(path, "") } }
+      let(:untouched) { File.join(backend_root, "untouched.sh").tap { |path| File.write(path, "") } }
 
       def session_file(name, *records, resumed_from: nil)
         header = { "ts" => "2099-01-01T00:00:00.000000Z", "type" => "session", "resumed_from" => resumed_from }
-        File.write(File.join(paths.filing_dir(root: @state), name),
+        File.write(File.join(paths.filing_dir(root: backend_root), name),
                    [header.compact, *records].map { |record| "#{JSON.generate(record)}\n" }.join)
       end
 
@@ -3106,7 +3144,7 @@ RSpec.describe Lain::CLI::Wiring do
     require "tmpdir"
 
     let(:summary_text) { "EAGER-SUMMARY-OF-THE-BIG-RESULT" }
-    let(:big_file) { File.join(@dir, "big.txt") }
+    let(:big_file) { File.join(project_beside(@dir), "big.txt") }
 
     # Only the two network edges are doubled: the chat provider and the eager
     # tier. The Eager itself, the observer, the snapshot, the scheduler and the
@@ -3155,15 +3193,15 @@ RSpec.describe Lain::CLI::Wiring do
     # under the state home -- this example's own tmpdir, not the developer's.
     let(:wiring) do
       wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
-                  paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @dir, "HOME" => @dir }),
-                  project: throwaway_project(@dir))
+                  paths: sandbox_paths(@dir),
+                  project: throwaway_project(project_beside(@dir)))
     end
-    let(:backend_root) { @dir }
+    let(:backend_root) { project_beside(@dir) }
 
     around do |example|
       socket_tmpdir do |dir|
         @dir = dir
-        File.write(File.join(dir, "big.txt"), "the quick brown fox jumped over the lazy dog. " * 140)
+        File.write(File.join(project_beside(dir), "big.txt"), "the quick brown fox jumped over the lazy dog. " * 140)
         example.run
       end
     end
@@ -4809,7 +4847,7 @@ RSpec.describe Lain::CLI::Wiring do
       # Scenario: a switch applies wholly under --no-journal --nvim
       it "applies /mode bypass to the gate and drives /goal, with no NoMethodError" do
         socket_tmpdir do |dir|
-          wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
+          wiring = new_wiring(options: { grace: 5, boundary: "ladder" }, chronicle:, status_feed:,
                               tty_factory: tty_factory(dir), stdin: StringIO.new("quit\n"), conductor_opener:)
           wiring.run(backend:, resumed: nil, nvim: nil)
           commands = wiring.command_surface.commands
@@ -5455,9 +5493,11 @@ RSpec.describe Lain::CLI::Wiring do
       def in_project(*slugs)
         socket_tmpdir do |dir|
           slugs.each { |slug| create_epic(dir, slug) }
-          with_state_home(File.join(dir, "state")) do
-            write_config(dir, "epics home: :repo\n")
-            Dir.chdir(dir) { yield(dir) }
+          socket_tmpdir("lain-epic-state") do |state|
+            with_state_home(state) do
+              write_config(dir, "epics home: :repo\n")
+              Dir.chdir(dir) { yield(dir) }
+            end
           end
         end
       end
@@ -5502,13 +5542,15 @@ RSpec.describe Lain::CLI::Wiring do
       # The ordinary chat: no epic anywhere, no tool, and nothing said.
       it "starts a chat with no epic home at all, silently", :seam do
         socket_tmpdir do |dir|
-          with_state_home(File.join(dir, "state")) do
-            Dir.chdir(dir) do
-              said = []
+          socket_tmpdir("lain-epic-state") do |state|
+            with_state_home(state) do
+              Dir.chdir(dir) do
+                said = []
 
-              expect(toolset_named).not_to include("request_review")
-              expect { run_in(dir) { |notice| said << notice } }.not_to raise_error
-              expect(said).to be_empty
+                expect(toolset_named).not_to include("request_review")
+                expect { run_in(dir) { |notice| said << notice } }.not_to raise_error
+                expect(said).to be_empty
+              end
             end
           end
         end
@@ -5629,9 +5671,11 @@ RSpec.describe Lain::CLI::Wiring do
             FileUtils.cp_r(File.join(SeedRepo.at("README" => "seed\n"), "."), dir)
             commit(dir)
             create_epic(dir, slug)
-            with_state_home(File.join(dir, "state")) do
-              write_config(dir, "epics home: :repo\n")
-              Dir.chdir(dir) { yield(dir) }
+            socket_tmpdir("lain-epic-state") do |state|
+              with_state_home(state) do
+                write_config(dir, "epics home: :repo\n")
+                Dir.chdir(dir) { yield(dir) }
+              end
             end
           end
         end
@@ -5746,7 +5790,7 @@ RSpec.describe Lain::CLI::Wiring do
         root = File.realpath(dir)
         cwd = File.join(root, "services", "ingest")
         FileUtils.mkdir_p(cwd)
-        with_env("XDG_STATE_HOME" => File.join(root, "state")) { yield(root, cwd) }
+        socket_tmpdir("lain-t5-state") { |state| with_env("XDG_STATE_HOME" => state) { yield(root, cwd) } }
       end
     end
 
@@ -5989,8 +6033,8 @@ RSpec.describe Lain::CLI::Wiring do
   # that passed a Sensitivity in would prove exactly what the last twenty-two
   # cards' specs proved, which is nothing.
   describe "the path boundary a real chat builds" do
-    def board_for(root:, cwd: root)
-      wiring = wired(root:, cwd:)
+    def board_for(root:, cwd: root, **flags)
+      wiring = wired(root:, cwd:, **flags)
       # The memo #build_agent assigned -- arguments ignored, since `||=` has
       # already answered. Reaching for it privately rather than adding a public
       # reader: the board IS this run's authority, and nothing in lib/ asks
@@ -5998,8 +6042,8 @@ RSpec.describe Lain::CLI::Wiring do
       wiring.send(:switchboard, backend, nil)
     end
 
-    def wired(root:, cwd: root, chronicle: self.chronicle)
-      wiring = wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
+    def wired(root:, cwd: root, chronicle: self.chronicle, **flags)
+      wiring = wiring_over(options: { grace: 5, **flags }, chronicle:, status_feed:,
                            project: Lain::Project.new(root:, cwd:, kind: :project, detected_by: :flag))
       recorder, session = wiring.run_state(nil)
       wiring.wire_agent(channel:, recorder:, session:, backend:)
@@ -6291,7 +6335,7 @@ RSpec.describe Lain::CLI::Wiring do
     # honoured with no second consent asked of anyone.
     it "pre-approves a call the trusted config allows" do
       in_tree(config: %(approval do\n  allow "bash", command: "bundle exec rspec"\nend\n)) do |root|
-        board = board_for(root:)
+        board = board_for(root:, boundary: "ladder")
         call = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash",
                                           input: { "command" => "bundle exec rspec" })
 
@@ -6699,6 +6743,8 @@ RSpec.describe Lain::CLI::Wiring do
   # `auto` asks a judge built over the run's role-spawn seam, once, at the
   # first judged call; a judge that cannot be built hands the call to a human.
   describe "the judge auto approval asks" do
+    include LadderWiring
+
     around do |example|
       socket_tmpdir("lain-wiring-judge") do |state|
         @state = File.realpath(state)
@@ -6711,11 +6757,11 @@ RSpec.describe Lain::CLI::Wiring do
       Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io), journal_path: "judge-spec.ndjson")
     end
     let(:mock_provider) { Lain::Provider::Mock.new(responses: [text_response("APPROVE"), text_response("APPROVE")]) }
-    let(:backend_root) { @state }
+    let(:backend_root) { project_beside(@state) }
     let(:wiring) do
       wiring_over(options: { grace: 5, approval: "auto" }, chronicle:, status_feed:,
-                  paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
-                  project: throwaway_project(@state))
+                  paths: sandbox_paths(@state),
+                  project: throwaway_project(project_beside(@state)))
     end
 
     def board
@@ -6756,6 +6802,9 @@ end
 # the board's gate closes over.
 RSpec.describe Lain::CLI::Wiring, "the Agent build" do
   include WiringSpecHuman
+  include SandboxFixtures
+
+  around { |example| with_short_runtime_dir { example.run } }
 
   let(:mock_provider) do
     Lain::Provider::Mock.new(responses: [
@@ -7074,7 +7123,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
         options: { grace: 5 }, chronicle:, status_feed: instance_double(Lain::StatusFeed),
         project: Lain::Project.new(root: @project, cwd: File.join(@project, "sub"), kind: :project,
                                    detected_by: :flag),
-        paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state })
+        paths: sandbox_paths(@state)
       )
       recorder, session = wiring.run_state(nil)
       [wiring, wiring.wire_agent(channel:, recorder:, session:, backend: WiringAgentSpecBackend.new(

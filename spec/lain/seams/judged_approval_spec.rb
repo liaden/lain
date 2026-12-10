@@ -41,7 +41,7 @@ RSpec.describe "auto approval asks the judge before a human", :seam do
   end
   let(:wiring) do
     Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                          options: { grace: 5, approval: "auto" }, chronicle:,
+                          options: { grace: 5, approval: "auto", boundary: "ladder" }, chronicle:,
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                           paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
                           project: Lain::Project.new(root: @state, cwd: @cwd, kind: :project, detected_by: :flag))
@@ -192,7 +192,7 @@ RSpec.describe "auto approval asks the judge before a human", :seam do
     end
     let(:wiring) do
       Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                            options: { grace: 5, approval: "ask" }, chronicle:,
+                            options: { grace: 5, approval: "ask", boundary: "ladder" }, chronicle:,
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                             paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
                             project: Lain::Project.new(root: @state, cwd: @cwd, kind: :project, detected_by: :flag))

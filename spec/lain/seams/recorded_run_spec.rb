@@ -246,7 +246,9 @@ module T14RecordedRun
     Dir.mktmpdir("lain-t14-state") do |state|
       Dir.mktmpdir("lain-t14-project") do |project|
         File.write(File.join(project, "NOTES.md"), NOTES)
-        journaled(state) { |chronicle| ask(chronicle, state, project) }
+        Dir.mktmpdir("lain-run", SocketTmpdir::BASE) do |runtime|
+          journaled(state) { |chronicle| ask(chronicle, state, project, runtime) }
+        end
       end
     end
   end
@@ -279,12 +281,13 @@ module T14RecordedRun
   # window book, the compaction mount and the toolset are the ones a real
   # `lain chat` builds. A hand-built Agent would cover the loop and skip all
   # four -- and the wiring is exactly where the defect lived.
-  def ask(chronicle, state, project)
+  def ask(chronicle, state, project, runtime)
     # A throwaway state home: a tool turn primes the default posture's shadow
     # snapshot store, which lives there.
     wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
                                    status_feed: Lain::StatusFeed.new(path: File.join(state, "state.json")),
-                                   paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state }),
+                                   paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state,
+                                                                 "XDG_RUNTIME_DIR" => runtime }),
                                    project: Lain::Project.new(root: project, cwd: project,
                                                               kind: :project, detected_by: :flag))
     recorder, session = wiring.run_state(nil)

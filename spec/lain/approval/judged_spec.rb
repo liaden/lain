@@ -336,7 +336,8 @@ RSpec.describe Lain::Approval::Judged do
         end
         Lain::CLI::Wiring.new(
           human: Lain::CLI::Human.new(kind: :none),
-          options: { grace: 5, approval: "auto", judge_facts: "request", prompt: line, non_interactive: true },
+          options: { grace: 5, approval: "auto", judge_facts: "request", prompt: line, non_interactive: true,
+                     boundary: "ladder" },
           chronicle: Lain::CLI::Chronicle::Null.new, status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
           project: throwaway_project(dir), stdin: StringIO.new,
           herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory: terminal),

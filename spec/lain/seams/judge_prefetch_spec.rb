@@ -80,7 +80,7 @@ RSpec.describe "a turn's gated calls are judged at once under auto", :seam do
   end
   let(:wiring) do
     Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                          options: { grace: 5, approval: },
+                          options: { grace: 5, approval:, boundary: "ladder" },
                           chronicle:, status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                           paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
                           project: Lain::Project.new(root: @state, cwd: @cwd, kind: :project, detected_by: :flag))

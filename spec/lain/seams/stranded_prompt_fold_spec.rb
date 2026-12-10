@@ -15,6 +15,8 @@ require "stringio"
 # text -- as the stranded turn itself or inside the folded turn -- and salvage
 # never commits an answer onto a head that lacks it.
 RSpec.describe "a stranded prompt folded into the next ask", :seam do
+  around { |example| with_short_runtime_dir { example.run } }
+
   let(:model) { "qwen3:4b" }
   let(:journal_io) { StringIO.new }
   let(:chronicle) do

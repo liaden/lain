@@ -28,6 +28,8 @@ RSpec.describe "A child's tools run behind its parent's guard", :seam do
   end
   let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-child-guard") do |dir|
       @root = File.realpath(dir)

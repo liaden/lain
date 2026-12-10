@@ -18,6 +18,7 @@ module StdinRegularFile
   LIB = File.expand_path("../../../lib", __dir__)
 
   CHILD = <<~'RUBY'
+    require "fileutils"
     require "lain"
 
     dir = ARGV.fetch(0)
@@ -30,12 +31,15 @@ module StdinRegularFile
     backend = Class.new(Lain::CLI::Backend) do
       define_method(:provider) { |**| provider }
     end.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
+    project = File.join(dir, "p")
+    FileUtils.mkdir_p(project)
     wiring = Lain::CLI::Wiring.new(
       human: Lain::CLI::Human.new(kind: :terminal),
-      options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
-      paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir }),
+      # The `y` this file answers is the ladder's approval prompt reading the shared stdin.
+      options: { grace: 5, boundary: "ladder" }, chronicle: Lain::CLI::Chronicle::Null.new,
+      paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(dir, "s"), "HOME" => File.join(dir, "h") }),
       status_feed: Lain::StatusFeed.new(path: File.join(dir, "state.json")),
-      project: Lain::Project.new(root: dir, cwd: dir, kind: :project, detected_by: :flag),
+      project: Lain::Project.new(root: project, cwd: project, kind: :project, detected_by: :flag),
       herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory: lambda { |channel:, **|
         Lain::Frontend::TTY.new(channel:, pastel: Pastel.new(enabled: false), history_path: File.join(dir, "history"),
                                 state_path: File.join(dir, "state.json"))

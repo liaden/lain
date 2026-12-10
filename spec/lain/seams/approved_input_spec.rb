@@ -18,13 +18,15 @@ end
 
 RSpec.describe "a parked call runs the bytes the human was shown", :seam do
   around do |example|
-    Dir.mktmpdir("lain-approved-input") do |dir|
-      @state = File.realpath(dir)
-      @cwd = File.join(@state, "proj")
-      FileUtils.mkdir_p(@cwd)
-      File.open(journal_path, "w") do |io|
-        @journal_io = io
-        example.run
+    with_short_runtime_dir do
+      Dir.mktmpdir("lain-approved-input") do |dir|
+        @state = File.join(File.realpath(dir), "state")
+        @cwd = File.join(File.realpath(dir), "proj")
+        FileUtils.mkdir_p([@state, @cwd])
+        File.open(journal_path, "w") do |io|
+          @journal_io = io
+          example.run
+        end
       end
     end
   end
@@ -54,9 +56,10 @@ RSpec.describe "a parked call runs the bytes the human was shown", :seam do
   end
   let(:wiring) do
     Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                          options: { grace: 5, approval: "ask" }, chronicle:,
+                          options: { grace: 5, approval: "ask", boundary: "ladder" }, chronicle:,
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
-                          paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
+                          paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,
+                                                        **short_runtime_env }),
                           project: Lain::Project.new(root: @cwd, cwd: @cwd, kind: :project, detected_by: :flag))
   end
 

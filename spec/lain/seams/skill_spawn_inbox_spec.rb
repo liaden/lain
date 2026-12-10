@@ -56,6 +56,8 @@ class CountingStdin < StringIO
 end
 
 RSpec.describe "a human question raised while a skill spawn is dispatched", :seam do
+  around { |example| with_short_runtime_dir { example.run } }
+
   # The exe's own backend with its provider replaced -- repl_spec's shape, and
   # the reason nothing here touches the network.
   let(:offline_backend_class) do
@@ -88,24 +90,27 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
 
   # A throwaway state home: a tool turn primes the default posture's shadow
   # snapshot store, which lives there.
-  def chat_wiring(tty_factory, dir, stdin)
+  def chat_wiring(tty_factory, dir, stdin, **options)
+    project = FileUtils.mkdir_p(File.join(dir, "p")).first
     Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                          options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new, herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
-                          paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir }),
-                          project: throwaway_project(dir),
+                          options: { grace: 5, **options }, chronicle: Lain::CLI::Chronicle::Null.new,
+                          herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
+                          paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(dir, "s"),
+                                                        "HOME" => File.join(dir, "h"), **short_runtime_env }),
+                          project: throwaway_project(project),
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil), stdin:)
   end
 
   # The whole chat, assembled by {CLI::Wiring} and driven by the lines the human
   # "typed" -- `you>` reads and `human>` reads come off the same StringIO, in
   # order, exactly as one keyboard serves both prompts.
-  def run_chat(input, dir:, provider:, seconds: 20)
+  def run_chat(input, dir:, provider:, seconds: 20, **options)
     output = StringIO.new
     tty_factory = lambda do |channel:, **|
       Lain::Frontend::TTY.new(channel:, output:, history_path: File.join(dir, "history"))
     end
     @stdin = CountingStdin.new(input)
-    wiring = chat_wiring(tty_factory, dir, @stdin)
+    wiring = chat_wiring(tty_factory, dir, @stdin, **options)
     Timeout.timeout(seconds) { wiring.run(backend: backend_over(provider), resumed: nil, nvim: nil) }
     wiring.conductor.close(reason: :exit)
     output.string
@@ -143,11 +148,13 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
   # `accept_edits` gates it through the queue -- so a child that runs one parks
   # on a pending nothing was watching.
   describe "a gated tool inside a skill spawn" do
-    let(:provider) { mock_for(tool_call(runs("printf lain-t1-approved")), settled("the dev is done")) }
+    let(:provider) { mock_for(tool_call(runs("printf lain-t1-approved > ../outside.txt")), settled("the dev is done")) }
 
+    # The parked approval is the ladder's, and a write outside the project is what it parks; the sandbox boundary
+    # runs the call without asking.
     it "offers the approval, and a granted one lets the tool run" do
       Dir.mktmpdir do |dir|
-        output = run_chat("@dev[/critique] run it\ny\nquit\n", dir:, provider:)
+        output = run_chat("@dev[/critique] run it\ny\nquit\n", dir:, provider:, boundary: "ladder", approval: "ask")
 
         expect(output).to include("approve bash")
         expect(last_payload(provider)).to include("lain-t1-approved")

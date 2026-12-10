@@ -351,7 +351,15 @@ RSpec.describe Lain::CLI::Repl do
 
   # A tool turn primes the chat's snapshot slot, and the default posture keeps
   # its shadow store under the state home -- so each chat gets a throwaway one.
-  def spec_state(dir) = Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir })
+  def spec_state(dir)
+    Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(dir, "state"), "HOME" => File.join(dir, "home"),
+                           **short_runtime_env })
+  end
+
+  # The sandbox refuses a root that holds the home or lain's state, so the project is a directory of its own.
+  def repl_project(dir) = throwaway_project(FileUtils.mkdir_p(File.join(dir, "project")).first)
+
+  around { |example| with_short_runtime_dir { example.run } }
 
   def run_chat(input, dir:, chronicle: Lain::CLI::Chronicle::Null.new, options: { grace: 5 }, backend: self.backend)
     output = StringIO.new
@@ -362,7 +370,7 @@ RSpec.describe Lain::CLI::Repl do
     end
     wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options:, chronicle:, herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
                                    paths: spec_state(dir),
-                                   project: throwaway_project(dir),
+                                   project: repl_project(dir),
                                    status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                                    stdin: StringIO.new(input))
     wiring.run(backend:, resumed: nil, nvim: nil)
@@ -422,7 +430,7 @@ RSpec.describe Lain::CLI::Repl do
                                        output, dir:
                                      )),
                                      paths: spec_state(dir),
-                                     project: throwaway_project(dir),
+                                     project: repl_project(dir),
                                      status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                                      stdin: StringIO.new("and another thing\n"))
       Timeout.timeout(20) { wiring.run(backend: headless, resumed: nil, nvim: nil) }
@@ -820,7 +828,7 @@ RSpec.describe Lain::CLI::Repl do
     def editor_wiring(tty_factory, dir)
       Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
                             herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
-                            paths: spec_state(dir), project: throwaway_project(dir),
+                            paths: spec_state(dir), project: repl_project(dir),
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                             stdin: StringIO.new("quit\n"))
     end
@@ -1336,7 +1344,7 @@ RSpec.describe Lain::CLI::Repl do
         end
         wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
                                        herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
-                                       paths: spec_state(dir), project: throwaway_project(dir),
+                                       paths: spec_state(dir), project: repl_project(dir),
                                        status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                                        stdin: StringIO.new("quit\n"))
         wiring.run(backend:, resumed: nil, nvim: nil)

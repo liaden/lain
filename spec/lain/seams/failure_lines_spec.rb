@@ -9,11 +9,14 @@ require "tmpdir"
 # channel while the tool_result the model is sent is read off the provider's requests.
 RSpec.describe "the failure line a person is shown", :seam do
   around do |example|
-    Dir.mktmpdir("failure-lines") do |dir|
-      @state = File.realpath(dir)
-      @cwd = File.join(@state, "services")
-      FileUtils.mkdir_p(@cwd)
-      example.run
+    with_short_runtime_dir do
+      Dir.mktmpdir("failure-lines") do |dir|
+        @state = File.join(File.realpath(dir), "state")
+        @root = File.join(File.realpath(dir), "project")
+        @cwd = File.join(@root, "services")
+        FileUtils.mkdir_p([@state, @cwd])
+        example.run
+      end
     end
   end
 
@@ -30,20 +33,21 @@ RSpec.describe "the failure line a person is shown", :seam do
       end
 
       def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @state)
+    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root)
   end
 
-  def wiring(approval)
+  def wiring(approval, **options)
     Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                          options: { grace: 5, approval: }, chronicle:,
+                          options: { grace: 5, approval:, **options }, chronicle:,
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
-                          paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
-                          project: Lain::Project.new(root: @state, cwd: @cwd, kind: :project, detected_by: :flag))
+                          paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,
+                                                        **short_runtime_env }),
+                          project: Lain::Project.new(root: @root, cwd: @cwd, kind: :project, detected_by: :flag))
   end
 
-  def drive(approval, responses)
+  def drive(approval, responses, **options)
     provider = Lain::Provider::Mock.new(responses:)
-    wired = wiring(approval)
+    wired = wiring(approval, **options)
     recorder, session = wired.run_state(nil)
     agent = wired.wire_agent(channel:, recorder:, session:, backend: backend_for(provider))
     Sync { agent.ask("go") }
@@ -62,7 +66,8 @@ RSpec.describe "the failure line a person is shown", :seam do
 
   it "shows 1 line for a call the judge denied, and sends the model its own text" do
     shown, sent = drive("auto", [tool_response(["tu_1", "bash", { "command" => "rm -rf build" }]),
-                                 text_response("DENY"), text_response("settled")])
+                                 text_response("DENY"), text_response("settled")],
+                        boundary: "ladder")
 
     expect(shown).to eq(["failed denied by the judge"])
     expect(sent.map { |block| block["content"] })

@@ -54,6 +54,8 @@ RSpec.describe Lain::CLI::ContextPipeline do
   end
 
   describe "a named pipeline on a real launch" do
+    around { |example| with_short_runtime_dir { example.run } }
+
     around do |example|
       Dir.mktmpdir("lain-context-pipeline") do |dir|
         @root = File.realpath(dir)

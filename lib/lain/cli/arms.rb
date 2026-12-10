@@ -8,9 +8,11 @@ module Lain
     # every consumer reads one answer. The workspace sandbox is on unless a flag
     # turns it off, and the observe-only tripwire is always on: neither refuses a
     # call the ladder would allow, and the sandbox degrades loudly where the
-    # kernel lacks a layer. Judge facts stay off because they change what the
-    # judge decides. Judge denials stay off: both other values change who answers
-    # a call the judge refused.
+    # kernel lacks a layer. The bash boundary is the sandbox unless --boundary
+    # ladder says otherwise, and it does refuse: a root that is or holds the home
+    # or lain's state, and a hidden directory a call asks to run in. Judge facts
+    # stay off because they change what the judge decides. Judge denials stay
+    # off: both other values change who answers a call the judge refused.
     class Arms
       # A flag value outside an arm's set, loud and naming the allowed values. It
       # subclasses {Lain::Error} so the exe maps it to a clean Thor::Error.
@@ -117,7 +119,7 @@ module Lain
       def sandbox_boundary? = boundary == :sandbox
 
       OFF = new(**SETS.transform_values { :off }, tripwire: :observe, boundary: :ladder)
-      DEFAULT = new(confine: :workspace, judge_facts: :off, tripwire: :observe, judge_denials: :off, boundary: :ladder,
+      DEFAULT = new(confine: :workspace, judge_facts: :off, tripwire: :observe, judge_denials: :off, boundary: :sandbox,
                     judge_history: :off)
       # No arm typed: laid under the flags, it keeps only what the human typed.
       UNSET = new(**SETS.transform_values { nil })

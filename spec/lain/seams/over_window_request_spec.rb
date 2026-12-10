@@ -47,6 +47,8 @@ RSpec.describe "a prompt that does not fit the served context", :seam do
     end.new({ provider: "ollama", model:, max_tokens: 64, compact_keep: 2, compact_bytes: 10_000_000 }, root: Dir.pwd)
   end
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("over-window-seam") do |dir|
       @dir = dir

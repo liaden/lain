@@ -23,6 +23,8 @@ require "lain"
 # method rather than one long script body.
 class DemoSupervision
   ROLE = "note-keeper"
+  # A run that never sandboxes records the ladder, whatever a fresh chat defaults to.
+  ARMS = Lain::CLI::Arms::DEFAULT.with(boundary: :ladder)
 
   # The same structured mutating shape the restart spec drives: writes under
   # the demo workspace and records the write, so the snapshot writer has scope.
@@ -103,7 +105,7 @@ class DemoSupervision
     project = Lain::Project.new(root: @dir, cwd: @dir, kind: :project, detected_by: :flag)
     provenance = Lain::SessionRecord::Provenance.launched(project:, toolset: @toolset, effort: @context.effort)
     Lain::SessionRecord::Sections.of(profile: Lain::CLI::RunProfile.from_options({ provider: "anthropic" }),
-                                     compaction: {}, arms: Lain::CLI::Arms::DEFAULT, provenance:,
+                                     compaction: {}, arms: ARMS, provenance:,
                                      middleware: Lain::Config::Middleware.new, summarizer: {})
   end
 
@@ -129,6 +131,7 @@ class DemoSupervision
     live.settle
     @scribe.catch_up(live.timeline)
     @killed_head = live.timeline.head_digest
+    puts "[arms]    confine=#{ARMS.confine} boundary=#{ARMS.boundary}"
     puts "[life 1]  actor settled #{@provider.requests.size} provider calls in; head #{@killed_head}"
   end
 

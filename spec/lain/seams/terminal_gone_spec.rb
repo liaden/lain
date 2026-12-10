@@ -44,11 +44,13 @@ module TerminalGone
     attr_accessor :pid
 
     def self.boot(flags)
-      dir = File.realpath(Dir.mktmpdir("terminal-gone"))
+      # The chat opens a sandbox unit under the state home, whose sockets need a short path.
+      dir = File.realpath(Dir.mktmpdir("terminal-gone", SocketTmpdir::BASE))
+      project = File.join(dir, "proj").tap { FileUtils.mkdir_p(_1) }
       ollama = Parking.new
-      env = { "XDG_STATE_HOME" => File.join(dir, "state"), "HOME" => dir, "TERM" => "xterm" }
+      env = { "XDG_STATE_HOME" => File.join(dir, "state"), "HOME" => File.join(dir, "home"), "TERM" => "xterm" }
       output, input, pid = PTY.spawn(env, EXE, "chat", "--provider", "ollama", "--no-journal",
-                                     "--api-base", ollama.api_base, *flags, chdir: dir)
+                                     "--api-base", ollama.api_base, *flags, chdir: project)
       new(dir, ollama, output, input, pid)
     end
 

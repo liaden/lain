@@ -147,6 +147,8 @@ RSpec.describe Lain::Middleware::ParsedCommand do
     end
     let(:judge) { Lain::Provider::Mock.new(responses: []) }
 
+    around { |example| with_short_runtime_dir { example.run } }
+
     around do |example|
       Dir.mktmpdir("lain-parsed-command") do |dir|
         @base = File.realpath(dir)
@@ -168,10 +170,12 @@ RSpec.describe Lain::Middleware::ParsedCommand do
     def board(**options)
       wiring = Lain::CLI::Wiring.new(
         human: Lain::CLI::Human.new(kind: :terminal),
-        options: { grace: 5, approval: "auto", confine: "classes", **options }, chronicle:,
+        options: { grace: 5, approval: "auto", confine: "classes", boundary: "ladder", **options }.compact,
+        chronicle:,
         status_feed: instance_double(Lain::StatusFeed, bind_store: nil), project: throwaway_project(@root),
         paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@base, "state"),
-                                      "HOME" => File.join(@base, "home"), **(@runtime || {}) })
+                                      "HOME" => File.join(@base, "home"),
+                                      **short_runtime_env, **(@runtime || {}) })
       )
       recorder, session = wiring.run_state(nil)
       backend = backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: judge, root: @root)
@@ -209,6 +213,14 @@ RSpec.describe Lain::Middleware::ParsedCommand do
       expect(result).to have_attributes(is_error: false, content: include("1:foo = 1"))
       expect(settled_by).to include("rung" => "rules", "verdict" => "allow")
       expect(parses).to eq(1)
+    end
+
+    # The rung assertions below are the ladder's, so this file pins it; a nil boundary runs the default instead.
+    it "settles the same call on the sandbox rung under the default boundary" do
+      result, = dispatched("cd lib && grep -n foo a.rb | head", boundary: nil)
+
+      expect(result).to have_attributes(is_error: false, content: include("1:foo = 1"))
+      expect(settled_by).to include("rung" => "sandbox", "verdict" => "allow")
     end
 
     it "builds no disclosure for a call a rule approves" do

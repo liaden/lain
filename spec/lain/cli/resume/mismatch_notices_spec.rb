@@ -22,7 +22,7 @@ RSpec.describe Lain::CLI::Resume::MismatchNotices do
   def typed(**values) = Lain::CLI::Arms::UNSET.with(**values)
 
   def at_defaults(**arms)
-    { "confine" => "workspace", "tripwire" => "observe" }.merge(arms)
+    { "confine" => "workspace", "tripwire" => "observe", "boundary" => "sandbox" }.merge(arms)
   end
 
   it "names a typed arm that differs from the recording" do
@@ -40,7 +40,7 @@ RSpec.describe Lain::CLI::Resume::MismatchNotices do
   end
 
   it "says what a fresh chat runs when an untyped arm keeps a recording weaker than the default" do
-    path = session_with(arms: { "confine" => "classes" })
+    path = session_with(arms: at_defaults("confine" => "classes"))
 
     expect(notices(path, typed))
       .to eq(["running with --confine classes, as recorded; a fresh chat runs workspace " \

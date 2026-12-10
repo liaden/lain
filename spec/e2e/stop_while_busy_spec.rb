@@ -5,7 +5,8 @@
 # question. A held request cannot be recorded, so nothing here replays a cassette.
 RSpec.describe "typing in a real cockpit while the model is busy", :e2e do
   # A launched chat defaults to auto, whose judge would answer the gated call before it parks.
-  def flags = %w[--provider ollama --model qwen3:4b --seed 1 --temperature 0 --approval ask]
+  # The sandbox arm runs this call without parking it, and the journey is about the park.
+  def flags = %w[--provider ollama --model qwen3:4b --seed 1 --temperature 0 --approval ask --boundary ladder]
 
   def line(message, done: false)
     body = { "model" => "qwen3:4b", "message" => { "role" => "assistant", "content" => "" }.merge(message),

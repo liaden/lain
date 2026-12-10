@@ -40,6 +40,8 @@ RSpec.describe "A one-shot child's commits come home on the chat path", :seam do
   end
   let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-handback-repo") do |repo|
       Dir.mktmpdir("lain-handback-state") do |state|

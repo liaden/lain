@@ -7,6 +7,8 @@ require "tmpdir"
 # each record and each fsync, beside the moment each model call and each tool
 # handler starts.
 RSpec.describe "when the session record reaches the disk", :seam do
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-durability-project") do |project|
       Dir.mktmpdir("lain-durability-state") do |state|
@@ -85,7 +87,8 @@ RSpec.describe "when the session record reaches the disk", :seam do
       options: { grace: 5, confine: "off" }, chronicle:, status_feed: instance_double(Lain::StatusFeed),
       human: Lain::CLI::Human.new(kind: :terminal),
       project: Lain::Project.new(root: @project, cwd: @project, kind: :project, detected_by: :flag),
-      paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state })
+      paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,
+                                    **short_runtime_env })
     )
   end
 

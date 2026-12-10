@@ -23,13 +23,15 @@ RSpec.describe "a lent secret in the session file", :seam do
   let(:canary) { "notreal-quiet-harbour-lantern-moss" }
   let(:decoy_fixture) { File.expand_path("../../fixtures/secrets/decoy.env", __dir__) }
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-secrets-at-rest") do |dir|
       base = File.realpath(dir)
       @root = File.join(base, "repo")
       @state = File.join(base, "s")
       homes = { "XDG_STATE_HOME" => @state, "HOME" => File.join(base, "h") }
-      @paths = Lain::Paths.new(env: SpecHome.env(homes))
+      @paths = Lain::Paths.new(env: SpecHome.env(homes).merge(short_runtime_env))
       tmp = File.join(base, "t")
       FileUtils.mkdir_p([@root, tmp, *homes.values])
       # The TMPDIR sits beside home because the workspace profile a bypassed call runs in refuses one holding it.
@@ -50,21 +52,23 @@ RSpec.describe "a lent secret in the session file", :seam do
   end
 
   # @return [Array(String, Array<Hash>)] the session file's raw bytes, and its tool results
-  def session_after(commands)
+  # The sandbox lends no chat env, so a secret is never lent there and the lent examples only mean something under
+  # the ladder; a nil boundary runs the default.
+  def session_after(commands, boundary: "ladder")
     chronicle = Lain::CLI::Chronicle.for(enabled: true, paths: @paths, root: @root)
     path = chronicle.journal_path
     begin
-      drive(chronicle, mock_for(commands))
+      drive(chronicle, mock_for(commands), boundary)
     ensure
       chronicle.close(reason: :exit)
     end
     [File.binread(path), journal_records(path)]
   end
 
-  def drive(chronicle, mock)
+  def drive(chronicle, mock, boundary)
     project = Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag)
     wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                                   options: { grace: 5, approval: "bypass" }, chronicle:,
+                                   options: { grace: 5, approval: "bypass", **{ boundary: }.compact }, chronicle:,
                                    status_feed: Lain::StatusFeed.new(path: File.join(@state, "state.json")),
                                    project:, paths: @paths)
     lend_canary(wiring, project)
@@ -130,7 +134,7 @@ RSpec.describe "a lent secret in the session file", :seam do
     SeedRepo.git(@root, *identity, "commit", "-q", "-m", "add")
     SeedRepo.git(@root, "rm", "-q", ".env")
     SeedRepo.git(@root, *identity, "commit", "-q", "-m", "remove")
-    bytes, records = session_after(["git show HEAD~1:.env"])
+    bytes, records = session_after(["git show HEAD~1:.env"], boundary: nil)
 
     expect(result_contents(records)).to all(include("<redacted:1>"))
     expect(bytes).not_to include(decoy)

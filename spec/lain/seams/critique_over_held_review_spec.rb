@@ -50,6 +50,8 @@ end
 RSpec.describe "a critique of a held review", :seam do
   def marker = "UNCOMMITTED MARKER nobody reviewed"
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-critique-seam") do |root|
       @root = File.realpath(root)

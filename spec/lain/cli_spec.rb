@@ -289,14 +289,16 @@ RSpec.describe LainCLI do
 
     def wired_tool_stack(tripwire)
       Dir.mktmpdir("cli-tripwire") do |state|
-        paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state })
-        armed = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                                      options: { grace: 5, tripwire: }, chronicle: Lain::CLI::Chronicle::Null.new,
-                                      status_feed: instance_double(Lain::StatusFeed, bind_store: nil), paths:)
-        recorder, session = armed.run_state(nil)
-        agent = armed.wire_agent(recorder:, session:,
-                                 backend: backend(provider: "ollama", model: nil, max_tokens: 4096))
-        agent.instance_variable_get(:@instrumentation).tool_middleware.to_a
+        socket_tmpdir("lain-run") do |runtime|
+          paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state, "XDG_RUNTIME_DIR" => runtime })
+          armed = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+                                        options: { grace: 5, tripwire: }, chronicle: Lain::CLI::Chronicle::Null.new,
+                                        status_feed: instance_double(Lain::StatusFeed, bind_store: nil), paths:)
+          recorder, session = armed.run_state(nil)
+          agent = armed.wire_agent(recorder:, session:,
+                                   backend: backend(provider: "ollama", model: nil, max_tokens: 4096))
+          agent.instance_variable_get(:@instrumentation).tool_middleware.to_a
+        end
       end
     end
 
@@ -563,7 +565,9 @@ RSpec.describe LainCLI do
   # trusts it, and the refusal has to come at launch: a model turn would mean
   # the session started with the file's fate still undecided.
   describe "an untrusted .lain/summarizers.rb" do
-    around { |example| Dir.mktmpdir("lain-chat-untrusted") { |dir| (@dir = dir) && example.run } }
+    around do |example|
+      Dir.mktmpdir("lain-chat-untrusted") { |dir| (@dir = dir) && with_short_runtime_dir { example.run } }
+    end
 
     it "refuses the chat before any turn and before evaluating the file, naming it and `lain trust`" do
       project = File.join(@dir, "proj")

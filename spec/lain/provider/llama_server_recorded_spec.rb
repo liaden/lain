@@ -40,10 +40,12 @@ module RecordedLlamaServer
   Run = Data.define(:answer, :records)
 
   def drive
-    Dir.mktmpdir("lain-llama-state") do |state|
-      Dir.mktmpdir("lain-llama-project") do |project|
-        File.write(File.join(project, "NOTES.md"), NOTES)
-        journaled(state) { |chronicle| ask(chronicle, state, project) }
+    Dir.mktmpdir("lain-run", SocketTmpdir::BASE) do |runtime|
+      Dir.mktmpdir("lain-llama-state") do |state|
+        Dir.mktmpdir("lain-llama-project") do |project|
+          File.write(File.join(project, "NOTES.md"), NOTES)
+          journaled(state) { |chronicle| ask(chronicle, state, project, runtime) }
+        end
       end
     end
   end
@@ -60,10 +62,11 @@ module RecordedLlamaServer
     Run.new(answer:, records: File.readlines(path).map { |line| JSON.parse(line) })
   end
 
-  def ask(chronicle, state, project)
+  def ask(chronicle, state, project, runtime)
     wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
                                    status_feed: Lain::StatusFeed.new(path: File.join(state, "state.json")),
-                                   paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state }),
+                                   paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state,
+                                                                 "XDG_RUNTIME_DIR" => runtime }),
                                    project: Lain::Project.new(root: project, cwd: project,
                                                               kind: :project, detected_by: :flag))
     recorder, session = wiring.run_state(nil)

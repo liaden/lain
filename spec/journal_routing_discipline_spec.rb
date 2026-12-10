@@ -69,13 +69,17 @@ RSpec.describe Lain::CLI::Wiring, "the journal routing discipline" do
   around do |example|
     Dir.mktmpdir("lain-routing-state") do |state|
       @state = state
-      example.run
+      socket_tmpdir("lain-run") do |runtime|
+        @runtime = runtime
+        example.run
+      end
     end
   end
 
   def wiring
     @wiring ||= described_class.new(options:, chronicle:, status_feed:, human: Lain::CLI::Human.new(kind: :terminal),
-                                    paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }))
+                                    paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,
+                                                                  "XDG_RUNTIME_DIR" => @runtime }))
   end
 
   # Tier-3 bash and the spawn would park on the approval gate; this spec is

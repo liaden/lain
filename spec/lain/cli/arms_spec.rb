@@ -21,7 +21,7 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "turns the confine arm off when its flag says off, and the tripwire stays observing" do
-      expect(described_class.from({ confine: "off" })).to eq(described_class::OFF)
+      expect(described_class.from({ confine: "off" })).to eq(described_class::OFF.with(boundary: :sandbox))
     end
 
     it "refuses a confine value outside the set, naming the allowed values" do
@@ -110,10 +110,14 @@ RSpec.describe Lain::CLI::Arms do
   end
 
   describe "the boundary arm" do
-    it "is the ladder unless --boundary names the sandbox" do
-      expect(described_class.from({})).to have_attributes(boundary: :ladder, sandbox_boundary?: false)
-      expect(described_class.from({ boundary: "sandbox" }))
-        .to have_attributes(boundary: :sandbox, sandbox_boundary?: true)
+    it "is the sandbox unless --boundary names the ladder" do
+      expect(described_class.from({})).to have_attributes(boundary: :sandbox, sandbox_boundary?: true)
+      expect(described_class.from({ boundary: "ladder" }))
+        .to have_attributes(boundary: :ladder, sandbox_boundary?: false)
+    end
+
+    it "names the sandbox as the default in the --boundary help" do
+      expect(Lain::CLI::Exe::ExecFlags::ARM_BOUNDARY).to include("default sandbox")
     end
 
     it "refuses a value outside its set, naming the allowed values" do
@@ -122,13 +126,20 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "is always written to the header, the ladder included" do
-      expect(described_class.from({}).to_header).to include("boundary" => "ladder")
-      expect(described_class.from({ boundary: "sandbox" }).to_header).to include("boundary" => "sandbox")
+      expect(described_class.from({}).to_header).to include("boundary" => "sandbox")
+      expect(described_class.from({ boundary: "ladder" }).to_header).to include("boundary" => "ladder")
     end
 
     it "reads as the ladder from a header that has none" do
       expect(described_class.from_header({ "arms" => { "confine" => "workspace" } }).boundary).to eq(:ladder)
       expect(described_class.from_header({}).boundary).to eq(:ladder)
+    end
+
+    it "reports a resumed old session's ladder as weaker than the default" do
+      resumed = described_class.from({}, described_class.from_header({ "arms" => { "confine" => "workspace" } }))
+
+      expect(resumed.boundary).to eq(:ladder)
+      expect(resumed.differs_from_default).to eq([:boundary])
     end
 
     it "is unset, and so not the sandbox, when no arm was typed" do
@@ -201,12 +212,12 @@ RSpec.describe Lain::CLI::Arms do
 
     it "records the default-on arms and the boundary a plain launch runs" do
       expect(described_class.from({}).to_header).to eq("confine" => "workspace", "tripwire" => "observe",
-                                                       "boundary" => "ladder")
+                                                       "boundary" => "sandbox")
     end
 
     it "names only the arms that are on, as strings" do
       expect(described_class.from({ confine: "reader", tripwire: "stop" }).to_header)
-        .to eq("confine" => "reader", "tripwire" => "stop", "boundary" => "ladder")
+        .to eq("confine" => "reader", "tripwire" => "stop", "boundary" => "sandbox")
     end
   end
 end

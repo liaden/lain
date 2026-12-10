@@ -85,7 +85,7 @@ RSpec.describe "the sandbox unit of a chat, from launch to exit", :e2e do
   it "starts at that root under the ladder, as it did" do
     sandbox = E2E::Sandbox.create
     upstream = E2E::Upstream.start(E2E::Scripted.new([]))
-    ladder = flags - %w[--boundary sandbox]
+    ladder = flags.map { _1 == "sandbox" ? "ladder" : _1 }
     chat = E2E::PlainChat.start(sandbox, upstream.url, *ladder, "--root", sandbox.dir.join("home").to_s)
 
     expect(units(sandbox)).to be_empty

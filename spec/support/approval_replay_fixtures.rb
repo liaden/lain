@@ -18,6 +18,8 @@ require "fileutils"
 # the live disk calls {.record} with {Lain::FileFacts::LIVE} over a project it makes itself.
 module ApprovalReplayFixtures
   DIR = File.expand_path("../fixtures/sessions/approval_replay", __dir__)
+  # These sessions were replayed against the ladder, whatever a fresh chat runs.
+  LADDER_ARMS = Lain::CLI::Arms::DEFAULT.with(boundary: :ladder).to_header
   ROOT = "/home/user/project"
   HOME = "/home/user"
   CLOCK = -> { "1970-01-01T00:00:00Z" }
@@ -118,7 +120,7 @@ module ApprovalReplayFixtures
                                                 home: policy ? at.home : unrecorded)
     writer = Lain::Liveness::Writer.new(pid: 1, start: "0", host: "approval-replay-fixture")
     Lain::SessionRecord.header(context:, toolset:, writer:,
-                               sections: SessionSections.complete(provenance: stamp.to_header))
+                               sections: SessionSections.complete(arms: LADDER_ARMS, provenance: stamp.to_header))
   end
 
   def toolset

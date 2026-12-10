@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require "stringio"
+require "tmpdir"
 
 # The seam this file exists for: {Lain::Capability::Policy} had a record type, an
 # emitter and a reader, and NOTHING in lib/, exe/ or bin/ ever constructed the
@@ -88,17 +90,30 @@ RSpec.describe "capability degradation on the chat path", :seam do
       def provider(**) = @wired
     end
   end
-
   let(:io) { StringIO.new }
   let(:chronicle) do
     Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:), journal_path: "capability-seam.ndjson")
   end
   let(:status_feed) { instance_double(Lain::StatusFeed) }
 
+  around do |example|
+    with_short_runtime_dir do
+      Dir.mktmpdir("lain-capability") do |dir|
+        @base = File.realpath(dir)
+        FileUtils.mkdir_p(%w[project state home tmp].map { |name| File.join(@base, name) })
+        # The sandbox cache refuses a TMPDIR holding lain's state, which the spec's own does.
+        with_env("TMPDIR" => File.join(@base, "tmp")) { example.run }
+      end
+    end
+  end
+
   def wire_a_chat(provider)
     backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, wired: provider)
     wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
-                                   status_feed:)
+                                   status_feed:, project: throwaway_project(File.join(@base, "project")),
+                                   paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@base, "state"),
+                                                                 "HOME" => File.join(@base, "home"),
+                                                                 **short_runtime_env }))
     recorder, session = wiring.run_state(nil)
     wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
   end

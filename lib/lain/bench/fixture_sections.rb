@@ -18,7 +18,7 @@ module Lain
                                                        harness: "fixture", policy: "fixture")
         # Root-qualified: {Bench::CLI} shadows the top-level one inside `Bench`.
         profile = ::Lain::CLI::RunProfile.from_options({ provider: "anthropic" }).to_header
-        SessionRecord::Sections.new(profile:, arms: ::Lain::CLI::Arms::DEFAULT.to_header,
+        SessionRecord::Sections.new(profile:, arms: ::Lain::CLI::Arms::DEFAULT.with(boundary: :ladder).to_header,
                                     provenance: provenance.to_header)
       end
     end

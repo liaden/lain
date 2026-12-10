@@ -289,6 +289,13 @@ check_sandbox_starts() {
   ok "sandbox starts"
 }
 
+check_default_boundary() {
+  local boundary
+  boundary=$(cd "$repo" && bundle exec ruby -Ilib -e 'require "lain"; puts Lain::CLI::Arms::DEFAULT.boundary' 2>&1 </dev/null | tail -n 1) || true
+  [ "$boundary" = sandbox ] || fail "default boundary is ${boundary:-unreadable}, not sandbox"
+  ok "default boundary is the sandbox"
+}
+
 # Offline: the spec drives a scripted Provider::Mock through the production tool stack.
 check_request_probe() {
   local probe=spec/lain/seams/request_name_probe_spec.rb output
@@ -308,6 +315,7 @@ check_sockets
 check_mac_table
 check_mac_rejects
 check_sandbox_starts
+check_default_boundary
 check_request_probe
 if [ "$resolve_unix" != enforced ]; then
   printf 'note Landlock does not filter Unix connects on this kernel, so only a hidden path keeps a socket out of reach\n'

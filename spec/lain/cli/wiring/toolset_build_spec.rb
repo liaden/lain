@@ -2016,8 +2016,10 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           build = build_with(options, arms: boundary, probe:, fence:, root: shown, paths:)
 
           expect { build.build(recorder, ask_human:) }.to raise_error(Lain::Error, /--boundary ladder/)
-          expect { build_with(options, arms: Lain::CLI::Arms::DEFAULT, probe:, fence:, root: shown, paths:).build(recorder, ask_human:) }
-            .not_to raise_error
+          laddered = build_with(options, arms: Lain::CLI::Arms::DEFAULT.with(boundary: :ladder), probe:, fence:,
+                                         root: shown, paths:)
+
+          expect { laddered.build(recorder, ask_human:) }.not_to raise_error
         end
         expect(unit_dirs).to be_empty
       end
@@ -2081,8 +2083,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         end
       end
 
-      it "starts no unit, and wraps bash as before, under the default arm" do
-        build, exec = opened_boundary(Lain::CLI::Arms::DEFAULT)
+      it "starts no unit, and wraps bash as before, under the ladder arm" do
+        build, exec = opened_boundary(Lain::CLI::Arms::DEFAULT.with(boundary: :ladder))
 
         expect(exec).to be_a(Lain::Exec::Sandboxed)
         expect(unit_dirs).to be_empty
@@ -2175,14 +2177,14 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
   end
 
   describe "a plain run built by the real Wiring, on this box's real probe", :seam do
-    let(:base) { File.realpath(Dir.mktmpdir("sandbox-seam")) }
+    let(:base) { File.realpath(Dir.mktmpdir("sandbox-seam", "/tmp")) }
     let(:project_root) { File.join(base, "repo") }
     let(:io) { StringIO.new }
     let(:recording) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:), journal_path: "seam.ndjson") }
     let(:wiring) do
       project = Lain::Project.new(root: project_root, cwd: project_root, kind: :project, detected_by: :flag)
       Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                            options: { grace: 5, approval: "auto" }, chronicle: recording,
+                            options: { grace: 5, approval: "auto", boundary: "ladder" }, chronicle: recording,
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                             paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"),
                                                           "HOME" => File.join(base, "h") }),
@@ -2217,7 +2219,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
   # Only the provider is canned: the judge's APPROVE is a child's reply, and the call runs on this box's sandbox.
   describe "a judge-approved write in a chat built by the real Wiring", :seam do
-    let(:base) { File.realpath(Dir.mktmpdir("workspace-seam")) }
+    let(:base) { File.realpath(Dir.mktmpdir("workspace-seam", "/tmp")) }
     let(:project_root) { File.join(base, "repo") }
     let(:io) { StringIO.new }
     let(:recording) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:), journal_path: "seam.ndjson") }
@@ -2254,7 +2256,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     def wiring(flags)
       @wiring ||= Lain::CLI::Wiring.new(
         human: Lain::CLI::Human.new(kind: :terminal),
-        options: { grace: 5, approval: "auto", **flags }, chronicle: recording,
+        options: { grace: 5, approval: "auto", boundary: "ladder", **flags }, chronicle: recording,
         status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
         paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"), "HOME" => File.join(base, "h") }),
         project: Lain::Project.new(root: project_root, cwd: project_root, kind: :project, detected_by: :flag)
@@ -2809,6 +2811,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     end
 
     context "when the chat is built by CLI::Wiring", :seam do
+      around { |example| with_short_runtime_dir { example.run } }
+
       let(:offline_backend_class) do
         Class.new(Lain::CLI::Backend) do
           def initialize(options, mock:, root: Dir.pwd)

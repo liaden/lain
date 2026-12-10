@@ -24,12 +24,15 @@ RSpec.describe "A human's deny on a gated path, remembered for its requester", :
   end
   let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-remembered-denial") do |dir|
       @base = File.realpath(dir)
       @home = File.join(@base, "home")
       @root = File.join(@base, "project")
-      @paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@base, "state") })
+      @paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@base, "state"),
+                                      **short_runtime_env })
       FileUtils.mkdir_p([File.join(@home, "joel"), File.join(@home, ".ssh"), File.join(@root, "lib")])
       File.write(File.join(@root, "lib", "a.rb"), "zq_project_mark = 1\n")
       File.write(File.join(@home, ".ssh", "config"), "Host example\n")
@@ -39,8 +42,9 @@ RSpec.describe "A human's deny on a gated path, remembered for its requester", :
 
   def project = Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag)
 
-  def wired
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
+  def wired(**options)
+    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+                                   options: { grace: 5, **options }, chronicle: Lain::CLI::Chronicle::Null.new,
                                    status_feed:, project:, paths: @paths)
     recorder, session = wiring.run_state(nil)
     agent = wiring.wire_agent(channel: RecordingChannel.new, recorder:, session:, backend:, notice: ->(_line) {})
@@ -89,7 +93,7 @@ RSpec.describe "A human's deny on a gated path, remembered for its requester", :
     scripted(child: [["tu_1", "list_files", { "path" => @home }],
                      ["tu_2", "glob", { "path" => @home, "pattern" => "*" }],
                      ["tu_3", "list_files", { "path" => File.join(@home, "joel") }]])
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
 
     expect(asked(wiring, agent)).to eq([%w[list_files researcher]])
     expect([result_of("tu_2"), result_of("tu_3")]).to all(include("not your business"))
@@ -108,7 +112,7 @@ RSpec.describe "A human's deny on a gated path, remembered for its requester", :
   it "asks again about a sibling name that is not under the denied path" do
     scripted(child: [["tu_1", "list_files", { "path" => File.join(@home, "jo") }],
                      ["tu_2", "list_files", { "path" => File.join(@home, "joel") }]])
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
 
     expect(asked(wiring, agent)).to eq([%w[list_files researcher]] * 2)
   end
@@ -116,7 +120,7 @@ RSpec.describe "A human's deny on a gated path, remembered for its requester", :
   it "asks the main agent about the path its researcher was denied" do
     ssh = File.join(@home, ".ssh", "config")
     scripted(child: [["tu_1", "read_file", { "path" => ssh }]], parent: [["tu_2", "read_file", { "path" => ssh }]])
-    wiring, agent = wired
+    wiring, agent = wired(boundary: "ladder")
 
     expect(asked(wiring, agent)).to eq([%w[read_file researcher], %w[read_file agent]])
   end

@@ -156,7 +156,7 @@ RSpec.describe Lain::Bench::Session::Loader do
     end
 
     it "carries the arms the header recorded" do
-      expect(recording.arms).to eq("confine" => "workspace", "tripwire" => "observe", "boundary" => "ladder")
+      expect(recording.arms).to eq("confine" => "workspace", "tripwire" => "observe", "boundary" => "sandbox")
     end
 
     it "rebuilds compact false from a header recording compaction off" do

@@ -6,10 +6,12 @@ require "tmpdir"
 # The real Wiring writes a granted allowance into a real session file, and the real Resume and
 # Wiring read it back; only the ollama socket is stubbed.
 RSpec.describe "a resumed chat keeps the skill's allowance", :seam do
+  around { |example| with_short_runtime_dir { example.run } }
+
   let(:model) { "qwen3:4b" }
   let(:state_home) { File.realpath(Dir.mktmpdir("resumed-allowance-state")) }
   let(:project_dir) { File.realpath(Dir.mktmpdir("resumed-allowance-project")) }
-  let(:paths) { Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => state_home })) }
+  let(:paths) { Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => state_home }).merge(short_runtime_env)) }
   let(:project) { throwaway_project(project_dir) }
 
   after { FileUtils.rm_rf([state_home, project_dir]) }

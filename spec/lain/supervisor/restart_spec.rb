@@ -229,6 +229,7 @@ RSpec.describe Lain::Supervisor::Restart do
     expect(status).to be_success, "demo failed (status #{status.exitstatus}): #{stderr}\n#{stdout}"
     expect(stdout).to match(/kill/i)
     expect(stdout).to match(/restart/i)
+    expect(stdout).to include("[arms]    confine=workspace boundary=ladder")
     heads = stdout.scan(/blake3:\h+/)
     expect(heads.size).to be >= 2
     expect(heads.last(2).uniq.size).to eq(1) # the printed head digests match

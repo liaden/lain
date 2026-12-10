@@ -66,6 +66,7 @@ RSpec.describe "bin/ci/check-vm", :seam do
     write("start.out", "")
     write("bundle.out", "1 example, 0 failures\n")
     write("bundle.rc", "0")
+    write("default_boundary.out", "sandbox\n")
     write("spec/lain/seams/request_name_probe_spec.rb", "")
   end
 
@@ -89,14 +90,22 @@ RSpec.describe "bin/ci/check-vm", :seam do
   end
 
   # The fake timeout stands in for the probe to the Mac, and the table's reject is what moves the counter.
-  def write_fakes
-    fake("tmux", 'cat "$FAKE/tmux.out"')
-    fake("ssh-add", 'exit "$(cat "$FAKE/ssh-add.rc")"')
+  # `ruby` is the default-boundary read; anything else is the request probe.
+  def write_bundle_fake
     fake("bundle", <<~SH)
+      case " $* " in
+        *" ruby "*) printf '%s\\n' "$*" >>"$FAKE/default_boundary"; cat "$FAKE/default_boundary.out"; exit 0 ;;
+      esac
       printf '%s|%s\\n' "$*" "$(pwd -P)" >>"$FAKE/bundle"
       cat "$FAKE/bundle.out"
       exit "$(cat "$FAKE/bundle.rc")"
     SH
+  end
+
+  def write_fakes
+    fake("tmux", 'cat "$FAKE/tmux.out"')
+    fake("ssh-add", 'exit "$(cat "$FAKE/ssh-add.rc")"')
+    write_bundle_fake
     fake("timeout", <<~SH)
       printf '%s\\n' "$*" >>"$FAKE/probes"
       [ -f "$FAKE/rejects" ] && echo $(($(cat "$FAKE/rejected") + 1)) >"$FAKE/rejected"
@@ -211,6 +220,24 @@ RSpec.describe "bin/ci/check-vm", :seam do
 
     expect(result).not_to be_success
     expect(out).to include("FAIL sandbox does not start").and include("No permissions to create new namespace")
+    expect(out).not_to include("request probe")
+  end
+
+  it "reads the default boundary arm as data and says it is the sandbox" do
+    out, result = check
+
+    expect(result).to be_success, out
+    expect(out).to include("ok   default boundary is the sandbox")
+    expect(File.read(path("default_boundary"))).to include("exec ruby").and include("Lain::CLI::Arms::DEFAULT")
+  end
+
+  it "fails when a fresh chat's default boundary is not the sandbox" do
+    write("default_boundary.out", "ladder\n")
+
+    out, result = check
+
+    expect(result).not_to be_success
+    expect(out).to include("FAIL default boundary is ladder, not sandbox")
     expect(out).not_to include("request probe")
   end
 

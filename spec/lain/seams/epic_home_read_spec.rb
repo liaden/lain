@@ -25,12 +25,15 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
   end
   let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-epic-home-read") do |dir|
       base = File.realpath(dir)
       @home = File.join(base, "home")
       @root = File.join(base, "project")
-      @paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(base, "state") })
+      @paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(base, "state"),
+                                      **short_runtime_env })
       FileUtils.mkdir_p([@home, File.join(@root, "lib")])
       @epic = mount_epic
       example.run
@@ -49,8 +52,9 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
 
   def project = Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag)
 
-  def wired
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
+  def wired(**options)
+    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+                                   options: { grace: 5, **options }, chronicle: Lain::CLI::Chronicle::Null.new,
                                    status_feed:, project:, paths: @paths)
     recorder, session = wiring.run_state(nil)
     agent = wiring.wire_agent(channel: RecordingChannel.new, recorder:, session:, backend:, notice: ->(_line) {})
@@ -67,9 +71,9 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
   end
 
   # The human at the approval surface: keeps each park it saw and denies it.
-  def answering(script_calls, ask: "read the epic")
+  def answering(script_calls, ask: "read the epic", **options)
     script.push(*script_calls)
-    wiring, agent = wired
+    wiring, agent = wired(**options)
     seen = []
     Sync do |task|
       surface = task.async { loop { seen << wiring.approvals.dequeue.tap { _1.deny(surface: "spec") } } }
@@ -81,12 +85,12 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
   end
 
   # The chat's own `subagent` tool spawns the researcher, as the model would.
-  def researching(calls)
+  def researching(calls, **options)
     answering([tool_response(["tu_spawn", "subagent", { "prompt" => "read the epic", "role" => "researcher" }]),
-               *numbered("tu_child", calls), text_response("child done"), text_response("parent done")])
+               *numbered("tu_child", calls), text_response("child done"), text_response("parent done")], **options)
   end
 
-  def by_the_agent(calls) = answering([*numbered("tu_agent", calls), text_response("agent done")])
+  def by_the_agent(calls, **options) = answering([*numbered("tu_agent", calls), text_response("agent done")], **options)
 
   def numbered(prefix, calls)
     calls.each_with_index.map { |(name, input), index| tool_response(["#{prefix}#{index}", name, input]) }
@@ -109,8 +113,11 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
     !File.exist?(at("issues", "b.md")) && contents == %W[zq_epic_mark\n zq_issue_mark\n]
   end
 
+  # The sandbox hides a home, which holds the epic home and the cargo caches, from bash by design; only the ladder
+  # lets a shell read there, so the two examples that cat and ls it run under it.
   it "reads epic.md with read_file and with bash cat, asking no approval" do
-    seen = researching([["read_file", { "path" => at("epic.md") }], ["bash", { "command" => "cat #{at("epic.md")}" }]])
+    seen = researching([["read_file", { "path" => at("epic.md") }], ["bash", { "command" => "cat #{at("epic.md")}" }]],
+                       boundary: "ladder")
 
     expect(seen.map(&:tool)).to be_empty
     expect([result_of("tu_child0"), result_of("tu_child1")]).to all(include("zq_epic_mark"))
@@ -142,7 +149,8 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
     FileUtils.mkdir_p(File.dirname(source))
     File.write(source, "zq_crate_mark\n")
 
-    seen = by_the_agent([["read_file", { "path" => source }], ["bash", { "command" => "ls #{registry}" }]])
+    seen = by_the_agent([["read_file", { "path" => source }], ["bash", { "command" => "ls #{registry}" }]],
+                        boundary: "ladder")
 
     expect(seen.map(&:tool)).to be_empty
     expect([result_of("tu_agent0"), result_of("tu_agent1")])

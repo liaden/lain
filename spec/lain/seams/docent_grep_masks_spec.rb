@@ -22,6 +22,8 @@ RSpec.describe "A diff docent's grep after a release was answered", :seam do
     end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider)
   end
 
+  around { |example| with_short_runtime_dir { example.run } }
+
   around do |example|
     Dir.mktmpdir("lain-docent-grep") do |dir|
       @root = File.realpath(dir)

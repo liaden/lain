@@ -151,7 +151,7 @@ RSpec.describe Lain::SessionRecord::Scribe do
     described_class.new(journal:, context:, toolset:, workspace:, sections: sections(arms:))
 
     expect(of_type("session").first.fetch("arms")).to eq("confine" => "workspace", "tripwire" => "observe",
-                                                         "boundary" => "ladder")
+                                                         "boundary" => "sandbox")
   end
 
   it "writes no arms key when every arm is off" do
@@ -1214,7 +1214,7 @@ RSpec.describe Lain::SessionRecord, ".header" do
     around do |example|
       Dir.mktmpdir("lain-session-header") do |dir|
         @root = File.realpath(dir)
-        example.run
+        with_short_runtime_dir { example.run }
       end
     end
 

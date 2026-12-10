@@ -23,6 +23,8 @@ require "tmpdir"
 # guess never authorises a rewrite, and that it stops being a guess -- are only
 # true of the four together. Nothing is doubled but the model.
 RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :seam do
+  around { |example| with_short_runtime_dir { example.run } }
+
   let(:model) { "qwen3:4b" }
   let(:num_ctx) { 16_384 }
   # SMALLER than `--num-ctx`, which is the case that moves both halves of the

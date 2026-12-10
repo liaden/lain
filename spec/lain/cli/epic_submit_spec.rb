@@ -2538,17 +2538,15 @@ RSpec.describe Lain::CLI::EpicSubmit do
                                                backend: -> { spike_backend("the evidence") })
       end
 
-      it "is an unattended admission when the launch default is the sandbox arm" do
-        stub_const("Lain::CLI::Arms::DEFAULT", Lain::CLI::Arms::DEFAULT.with(boundary: :sandbox))
+      it "is an unattended admission under the launch default, the sandbox arm" do
         from_flags
 
         expect(Lain::Tools::WebFetch)
           .to have_received(:new).with(admission: an_instance_of(Lain::Tools::WebFetch::Admission))
       end
 
-      it "reaches the real command: `epic submit` with the sandbox arm as the launch default" do
+      it "reaches the real command: `epic submit` under the launch default, the sandbox arm" do
         load File.expand_path("../../../exe/lain", __dir__) unless defined?(LainCLI)
-        stub_const("Lain::CLI::Arms::DEFAULT", Lain::CLI::Arms::DEFAULT.with(boundary: :sandbox))
         here = { root:, paths:, config: config(adjudicating), input: StringIO.new, output: StringIO.new,
                  backend: -> { spike_backend("the evidence") } }
         allow(Lain::CLI::EpicSubmit).to receive(:from_options).and_wrap_original do |original, options, **kept|
@@ -2562,6 +2560,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
       end
 
       it "is none under the ladder arm" do
+        stub_const("Lain::CLI::Arms::DEFAULT", Lain::CLI::Arms::DEFAULT.with(boundary: :ladder))
         from_flags
 
         expect(Lain::Tools::WebFetch).to have_received(:new).with(admission: nil)

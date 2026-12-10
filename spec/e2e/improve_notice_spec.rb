@@ -5,8 +5,9 @@
 # retried, uses nothing but bash, and claims tests pass without running any, which is what makes the
 # session worth a pass and gives the improver a signal that points at a setting it can write.
 RSpec.describe "the launch line for the harness improver's suggestions", :e2e do
-  flags = %w[--provider ollama --model qwen3:4b --approval ask --seed 1 --temperature 0 --num-batch 2048
-             --no-nvim].freeze
+  # The sandbox arm runs the refused and approved bash calls without asking, and the session needs them asked.
+  flags = %w[--provider ollama --model qwen3:4b --approval ask --boundary ladder --seed 1 --temperature 0
+             --num-batch 2048 --no-nvim].freeze
   files = { "notes.txt" => "alpha\nbeta\ngamma\n", "README.md" => "# demo\n" }
   line = /improve: \d+ new suggestions? for your lain setup/
   # The terminal wraps a longer line at its default width, which splits the echo the typing waits on.
