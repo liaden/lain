@@ -27,9 +27,12 @@ module Lain
       REASONS = { held: PARKED, refused: REFUSED_BEFORE, nobody: NOBODY }.freeze
       UNWRITTEN = "host %<host>s could not be granted (%<error>s)"
       JUDGED = "the judge admitted host %s on its first contact"
+      HUMAN_GRANTED_EARLIER = "host %s was granted by the human earlier in this session"
+      UNREADABLE = "host %<host>s is refused: %<error>s"
       GRANTED = "the human granted host %s: the command that needed it may be run again"
       DENIED = "the human refused host %s: do not retry it"
       POSTPONED = "the human postponed host %s: do not retry it until told"
+      ADMIT_NOTES = { judge: JUDGED, human: HUMAN_GRANTED_EARLIER }.freeze
       # Every spelling of an address the floor reads as one, since a name the judge takes for a host is a literal there.
       LITERALS = [Resolv::AddressRegex, AddressClass::ADDRESS_SHAPED].freeze
 
@@ -88,8 +91,9 @@ module Lain
         @tell = tell
         @wait = wait
         @parking = Parking.new
-        @judged = Monitor.new
-        @judged_hosts = Set.new
+        @admits_lock = Monitor.new
+        @judge_grant_ids_by_host = {}
+        @human_grant_ids_by_host = {}
       end
 
       # @param host [String]
@@ -99,20 +103,44 @@ module Lain
         host = SeenHosts.normalize(host)
         return admit(host, call, :lockfile, source: @lockfile_hosts.fetch(host)) if @lockfile_hosts.key?(host)
 
-        board = @board.call
-        policy = board.sandbox_policy
-        case policy.route_leave(hosted(host), foreign: foreign?(host, call), level: level(board), call:)
-        when :grant_for_call then admit(host, call, :bypass)
-        when :refuse then refuse(policy, host, call)
-        when :judge then judged(board, host, call)
-        else park(board, host, call)
-        end
+        settle(@board.call, host, call, human_granted: admitted_this_session?(@human_grant_ids_by_host, host))
+      rescue Grants::Unreadable => e
+        Proxy::Server::Declined.new(reason: format(UNREADABLE, host:, error: e.message), parked: false)
       rescue StandardError => e
         Proxy::Server::Declined.new(reason: format(UNWRITTEN, host:, error: "#{e.class}: #{e.message}"),
                                     parked: false)
       end
 
       private
+
+      # A human's yes to the host covers the whole session, except where a human's no to this requester stands, where
+      # the policy refuses the lineage, or where the tripwire would hold the contact: those park as they would without
+      # the yes, and the park is what marks a foreign target.
+      def settle(board, host, call, human_granted:)
+        policy = board.sandbox_policy
+        foreign = foreign?(host, call)
+        case route = policy.route_leave(hosted(host), foreign:, level: level(board), call:)
+        when :grant_for_call then admit(host, call, :bypass)
+        when :refuse then refuse(policy, host, call)
+        else ask_or_admit(board, host, call, route, session_yes_holds: human_granted && session_free?(call, foreign),
+                                                    foreign:)
+        end
+      end
+
+      def ask_or_admit(board, host, call, route, session_yes_holds:, foreign:)
+        return park(board, host, call) if refused_before?(host, call)
+        return told_admit(host, call, :human, foreign:) if session_yes_holds
+
+        route == :judge ? judged(board, host, call) : park(board, host, call)
+      end
+
+      def refused_before?(host, call)
+        @parking.refused?(requester: call.origin.requester, subject: hosted(host).to_s)
+      end
+
+      def session_free?(call, foreign)
+        Tripwire::Response.of(foreign ? call.marks | [:foreign_target] : call.marks) == :free
+      end
 
       def tell(text) = @tell.call(from: NOTE_FROM, text:)
 
@@ -124,8 +152,9 @@ module Lain
         LITERALS.any? { _1.match?(host) } || @seen.call.foreign?(host, lineage: call.spawn || SeenHosts::MAIN)
       end
 
-      def admit(host, call, reason, source: nil)
-        @journal << Telemetry::ProxyAdmitted.new(host:, reason:, call: call.call_id, source:)
+      def admit(host, call, reason, source: nil, foreign: false)
+        @journal << Telemetry::ProxyAdmitted.new(host:, reason:, call: call.call_id, source:, spawn: call.spawn,
+                                                 foreign:)
         :admit
       end
 
@@ -135,7 +164,7 @@ module Lain
       end
 
       def judged(board, host, call)
-        return told_admit(host, call) if @judged.synchronize { @judged_hosts.include?(host) }
+        return told_admit(host, call, :judge) if admitted_this_session?(@judge_grant_ids_by_host, host)
 
         case ruling(board.judge, host, call)
         when :approve then granted(host, call)
@@ -145,17 +174,25 @@ module Lain
         end
       end
 
-      # The set lives in this process only: a grant to the chat's agent would cover every child and the next session,
-      # past the check of whether the host was shown to the asking lineage, which route_leave has made by here.
+      # The sets live in this process only: a grant to the chat's agent would cover every child and the next session.
+      # The judge set sits behind the foreign check route_leave makes, and the human set behind its marks and refusals.
       def granted(host, call)
-        @grants.grant(kind: :host, subject: host, requester: call.origin.requester, by: JUDGE)
-        @judged.synchronize { @judged_hosts << host }
-        told_admit(host, call)
+        entry = @grants.grant(kind: :host, subject: host, requester: call.origin.requester, by: JUDGE)
+        remember(@judge_grant_ids_by_host, host, entry)
+        told_admit(host, call, :judge)
       end
 
-      def told_admit(host, call)
-        tell(format(JUDGED, host))
-        admit(host, call, :judge)
+      def remember(hosts, host, entry) = entry && @admits_lock.synchronize { hosts[host] = entry.id }
+
+      # Keyed by the grant's id, so a revoke of that grant ends the admit and a later grant of the host starts it again.
+      def admitted_this_session?(hosts, host)
+        id = @admits_lock.synchronize { hosts[host] }
+        !id.nil? && !@grants.revoked_id?(id)
+      end
+
+      def told_admit(host, call, reason, foreign: false)
+        tell(format(ADMIT_NOTES.fetch(reason), host))
+        admit(host, call, reason, foreign:)
       end
 
       def ruling(judge, host, call) = JudgeCall.call(judge, tool: TOOL, input: { "host" => host }, call:, wait: @wait)
@@ -172,7 +209,8 @@ module Lain
       # The grant store and the approval decision hold a yes; the no is held by the Parking it parks through.
       def answered(pending, host, call)
         if pending.approved? && pending.human?
-          @grants.grant(kind: :host, subject: host, requester: call.origin.requester, by: HUMAN)
+          remember(@human_grant_ids_by_host, host,
+                   @grants.grant(kind: :host, subject: host, requester: call.origin.requester, by: HUMAN))
           tell(format(GRANTED, host))
         else
           tell(format(pending.postponed? ? POSTPONED : DENIED, host))

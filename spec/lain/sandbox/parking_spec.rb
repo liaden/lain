@@ -22,6 +22,26 @@ RSpec.describe Lain::Sandbox::Parking do
     expect(queue.to_a.sole.call_face).to include("host:a.example")
   end
 
+  describe "#refused?" do
+    it "is true for the requester and subject a human refused, and for no other" do
+      hold
+      queue.to_a.sole.deny(surface: "tty", authority: :human)
+
+      other = Lain::Requester.of("other")
+
+      expect([parking.refused?(requester:, subject: "host:a.example"),
+              parking.refused?(requester: other, subject: "host:a.example")]).to eq([true, false])
+      expect(parking.refused?(requester:, subject: "host:b.example")).to be(false)
+    end
+
+    it "is false for a postponement or a yes" do
+      hold
+      queue.to_a.sole.approve(surface: "tty", authority: :human)
+
+      expect(parking.refused?(requester:, subject: "host:a.example")).to be(false)
+    end
+  end
+
   describe "the park record" do
     def park_record = journal_records(journal_io, "park").sole
 

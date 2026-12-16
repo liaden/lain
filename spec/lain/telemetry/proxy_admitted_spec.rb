@@ -23,6 +23,13 @@ RSpec.describe Lain::Telemetry::ProxyAdmitted do
     expect(Lain::Telemetry.read(line)).to eq(record(reason: :bypass))
   end
 
+  it "carries the spawn that asked and whether the host was foreign to it" do
+    line = JSON.parse(JSON.generate(record(spawn: "blake3:abc", foreign: true).to_journal))
+
+    expect(line).to include("spawn" => "blake3:abc", "foreign" => true)
+    expect(Lain::Telemetry.read(line)).to eq(record(spawn: "blake3:abc", foreign: true))
+  end
+
   it "is deeply frozen, whatever it was given" do
     expect(record(host: +"huggingface.co", call: +"call-1", reason: +"human")).to be_deeply_frozen
   end

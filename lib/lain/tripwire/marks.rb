@@ -11,9 +11,10 @@ module Lain
     # a split journal. `combine` is associative and idempotent, and a homomorphism over concatenation in time order;
     # it does not commute, since whether a read came before a spawn decides what the child holds. A call no start
     # placed is main's; one several children started counts for each; a record naming no call counts for every
-    # lineage. `foreign_target` is set by a park that says its host first appeared in tool output. `leave_refused`
-    # is a policy refusal of a grant or host a human had said no to: in the lineage that asked, or, when the refusal
-    # names no lineage, in each lineage that holds that no. A park naming no grant asks nothing.
+    # lineage. `foreign_target` is set by a park, or a session admit, that says its host first appeared in tool
+    # output. `leave_refused` is a policy refusal of a grant or host a human had said no to: in the lineage that
+    # asked, or, when the refusal names no lineage, in each lineage that holds that no. A park naming no grant asks
+    # nothing.
     class Marks < Journal::Projection
       NAMES = %i[touched_secret foreign_target leave_refused host_run_write].freeze
 
@@ -116,6 +117,7 @@ module Lain
           when Telemetry::SearchRedacted, Telemetry::ReadReleased, Telemetry::ReadRefused then secret(@record.path)
           when Telemetry::LeaveRequested then left
           when Telemetry::ProxyRefused then proxied
+          when Telemetry::ProxyAdmitted then admitted
           when Telemetry::Park then parked
           when Telemetry::Answer then human_no? ? [[:denied, @record.park_id]] : []
           else []
@@ -165,6 +167,8 @@ module Lain
           key = Sandbox::Grants::Subject.new(kind: @record.kind, name: @record.subject).to_s
           [*own, [:ask, key, scope, @record], [:refuse, key, scope]]
         end
+
+        def admitted = @record.foreign ? [mark(:foreign_target, by_spawn(@record.spawn))] : []
 
         def proxied
           return [] unless @record.host && POLICY_REFUSALS.include?(@record.klass)

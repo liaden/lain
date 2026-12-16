@@ -46,6 +46,11 @@ module Lain
         pending&.decide(Approval::Verdict::Deny.new, surface: ABANDONED)
       end
 
+      # @param requester [Requester]
+      # @param subject [String]
+      # @return [Boolean] whether a human refused this requester the subject, which no admit of it may override
+      def refused?(requester:, subject:) = @lock.synchronize { @refused.include?([requester.name, subject]) }
+
       # Remembers a refusal given under another subject, so a refusal of a group covers each member by name.
       #
       # @param requester [Requester]

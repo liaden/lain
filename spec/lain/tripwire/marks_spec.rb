@@ -331,6 +331,27 @@ RSpec.describe Lain::Tripwire::Marks do
     end
   end
 
+  describe "a host a session yes admitted" do
+    def admitted(spawn:, foreign:)
+      Lain::Telemetry::ProxyAdmitted.new(host: "paste.example", reason: :human, call: "c1", spawn:, foreign:)
+    end
+
+    it "marks the admitted lineage with foreign_target when the host was foreign to it, so a later secret pauses it" do
+      marks = fold(admitted(spawn: "spawn-a", foreign: true), masked("tu_1"), started("tu_1", "spawn-a"))
+
+      expect([marks.for("spawn-a").keys, marks.for(main).keys]).to eq([%i[foreign_target touched_secret], []])
+      expect(Lain::Tripwire::Response.of(marks.for("spawn-a"))).to eq(:paused)
+    end
+
+    it "marks the main chat when it was the one admitted" do
+      expect(fold(admitted(spawn: nil, foreign: true)).for(main).keys).to eq([:foreign_target])
+    end
+
+    it "marks nothing for a host the lineage had seen" do
+      expect(fold(admitted(spawn: "spawn-a", foreign: false)).value).to eq({})
+    end
+  end
+
   describe "a leave refused and asked again" do
     it "marks the second park on a grant the human denied" do
       second = park("p2", "unconfined:make")

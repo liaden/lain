@@ -84,6 +84,14 @@ RSpec.describe Lain::Sandbox::Grants do
       expect([before, granted?(reader), reader.to_a]).to eq([true, false, []])
     end
 
+    it "answers whether an id was revoked, for the id revoked and for no other" do
+      entry = host
+      kept = host(subject: "ghcr.io")
+      store.revoke(entry.id)
+
+      expect([entry, kept].map { open_store.revoked_id?(_1.id) }).to eq([true, false])
+    end
+
     it "keeps the grant's line, since the file is only ever added to" do
       entry = host
       before = File.read(file)

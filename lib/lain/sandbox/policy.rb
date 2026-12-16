@@ -432,7 +432,7 @@ module Lain
       end
 
       def leaving(leave, call, keepable:)
-        human = Tripwire::Response.at_least?(call.marks, :human_only)
+        human = human_only?(call)
         decided = Decided.leaving(leave, keepable:, judged: judging?(call) && !human)
         return decided unless human
 

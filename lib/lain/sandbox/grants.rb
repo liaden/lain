@@ -63,6 +63,10 @@ module Lain
         # @return [Array<Entry>] in the order they were granted
         def value = state.fetch(:entries).except(*state.fetch(:revoked)).values
 
+        # @param id [String]
+        # @return [Boolean] whether a revoke names it
+        def revoked_id?(id) = state.fetch(:revoked).include?(id)
+
         # @return [Array<Entry>] each that a revoke names, in the order they were granted
         def revoked = state.fetch(:entries).slice(*state.fetch(:revoked)).values
 
@@ -80,6 +84,9 @@ module Lain
 
         # @return [Boolean]
         def revoked?(_kind, _subject, _requester) = false
+
+        # @return [Boolean]
+        def revoked_id?(_id) = false
 
         # @return [nil]
         def grant(**) = nil
@@ -151,6 +158,11 @@ module Lain
       # @return [Boolean] whether a grant of it was ever revoked, granted again since or not
       # @raise [Unreadable] which a caller treats as a refusal, saying why
       def revoked?(kind, subject, requester) = live.revoked.any? { _1.of?(kind, subject, requester) }
+
+      # @param id [String] a grant's, as {#grant} answered it
+      # @return [Boolean] whether a revoke names it, so a grant of the same thing made since is another id
+      # @raise [Unreadable]
+      def revoked_id?(id) = live.revoked_id?(id)
 
       # @param kind [Symbol, String]
       # @param subject [String]

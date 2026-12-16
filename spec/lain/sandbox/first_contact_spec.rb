@@ -131,6 +131,14 @@ RSpec.describe Lain::Sandbox::FirstContact do
       end
     end
 
+    it "parks again for a host whose judge grant was revoked" do
+      reach("huggingface.co")
+      grants.revoke(grants.sole.id)
+      board.judge = FirstContactSpecSupport::RecordingJudge.new(:defer)
+
+      expect(reach("huggingface.co")).to have_attributes(parked: true)
+    end
+
     it "sends a host shown to one child to the human even after the judge admitted it for another" do
       shown = Lain::CallContext::Origin.child(requester: "xchild", spawn: "blake3:xxx")
       clean = Lain::CallContext::Origin.child(requester: "ychild", spawn: "blake3:yyy")
@@ -331,6 +339,191 @@ RSpec.describe Lain::Sandbox::FirstContact do
       end).to eq([true, false])
     end
 
+    context "when a human's yes covers the session" do
+      let(:policy_journal) { [] }
+      let(:policy) { Lain::Sandbox::Policy.new(grants:, journal: policy_journal) }
+      let(:researcher) { Lain::CallContext::Origin.child(requester: "researcher", spawn: "blake3:abc") }
+      let(:researcher_call) { Lain::CallContext.new(call_id: "c-r", tool_use_id: "t", root:, origin: researcher) }
+      let(:sibling) { Lain::CallContext::Origin.child(requester: "scout", spawn: "blake3:def") }
+      let(:sibling_call) { Lain::CallContext.new(call_id: "c-s", tool_use_id: "t", root:, origin: sibling) }
+
+      def human_yes(host, call)
+        reach(host, call:)
+        parked.last.approve(surface: "tty", authority: :human)
+      end
+
+      it "admits the chat's agent for a host a researcher was granted, with no second park" do
+        human_yes("paste.example", researcher_call)
+
+        expect([reach("paste.example"), parked]).to eq([:admit, []])
+        expect(admitted.last).to include("host" => "paste.example", "reason" => "human", "call" => "call-1")
+      end
+
+      it "admits a sibling researcher too" do
+        human_yes("paste.example", researcher_call)
+
+        expect(reach("paste.example", call: sibling_call)).to eq(:admit)
+      end
+
+      it "says the human granted the host, not the judge" do
+        human_yes("paste.example", researcher_call)
+        reach("paste.example")
+
+        expect(told.last).to eq("host paste.example was granted by the human earlier in this session")
+      end
+
+      it "writes no grant for the chat's agent, so nothing reaches the file past the researcher" do
+        human_yes("paste.example", researcher_call)
+        reach("paste.example")
+
+        expect(grants.map(&:requester)).to eq(["researcher"])
+      end
+
+      it "still parks another requester for a host a human refused one" do
+        reach("paste.example", call: researcher_call)
+        parked.sole.deny(surface: "tty", authority: :human)
+
+        expect(reach("paste.example")).to have_attributes(parked: true)
+      end
+
+      it "still parks a different host" do
+        human_yes("paste.example", researcher_call)
+
+        expect(reach("other.example")).to have_attributes(parked: true)
+      end
+
+      it "parks again for a host whose grant was revoked" do
+        human_yes("paste.example", researcher_call)
+        grants.revoke(grants.sole.id)
+
+        expect(reach("paste.example")).to have_attributes(parked: true)
+      end
+
+      it "admits again when the human grants it anew after a revoke" do
+        human_yes("paste.example", researcher_call)
+        grants.revoke(grants.sole.id)
+        reach("paste.example")
+        parked.last.approve(surface: "tty", authority: :human)
+
+        expect(reach("paste.example", call: sibling_call)).to eq(:admit)
+      end
+
+      it "parks a main-agent call marked touched_secret, as it would without the earlier yes" do
+        human_yes("paste.example", researcher_call)
+        marked = Lain::CallContext.new(call_id: "c-m", tool_use_id: "t", root:, marks: Set[:touched_secret])
+
+        expect(reach("paste.example", call: marked)).to have_attributes(parked: true)
+      end
+
+      it "admits a main-agent call for a host that is foreign to its lineage, journaling the foreign bit" do
+        foreign << "paste.example"
+        human_yes("paste.example", researcher_call)
+
+        expect(reach("paste.example")).to eq(:admit)
+        expect(admitted.last).to include("reason" => "human", "foreign" => true)
+      end
+
+      it "journals the spawn and no foreign bit for a host the lineage has seen" do
+        human_yes("paste.example", researcher_call)
+        reach("paste.example", call: sibling_call)
+
+        expect(admitted.last).to include("spawn" => "blake3:def").and not_include("foreign")
+      end
+
+      it "keeps a human no for a requester when another requester's yes comes after it" do
+        reach("paste.example", call: sibling_call)
+        parked.last.deny(surface: "tty", authority: :human)
+        human_yes("paste.example", researcher_call)
+
+        expect(reach("paste.example", call: sibling_call))
+          .to have_attributes(parked: false, reason: a_string_including("already refused"))
+      end
+
+      it "keeps a human no for a requester when another requester's yes comes before it" do
+        reach("paste.example", call: researcher_call)
+        reach("paste.example", call: sibling_call)
+        researcher_q, sibling_q = parked.last(2)
+        researcher_q.approve(surface: "tty", authority: :human)
+        sibling_q.deny(surface: "tty", authority: :human)
+
+        expect(reach("paste.example", call: sibling_call))
+          .to have_attributes(parked: false, reason: a_string_including("already refused"))
+      end
+
+      it "refuses a role that runs unattended, and records the grant it needs" do
+        human_yes("paste.example", researcher_call)
+        unattended = Lain::CallContext::Origin.child(
+          requester: Lain::Requester.new(name: "evidence_researcher", role: "evidence_researcher")
+        )
+        call = Lain::CallContext.new(call_id: "c-u", tool_use_id: "tu", root:, origin: unattended)
+
+        expect(reach("paste.example", call:)).to have_attributes(parked: false)
+        expect(policy_journal.sole).to have_attributes(subject: "paste.example", refused: true)
+      end
+
+      it "refuses with the grants' own wording when they cannot be read to check a revoke" do
+        human_yes("paste.example", researcher_call)
+        allow(grants).to receive(:revoked_id?).and_raise(Lain::Sandbox::Grants::Unreadable.new("g.ndjson", "gone"))
+
+        expect(reach("paste.example")).to have_attributes(parked: false, reason: a_string_including("refused", "gone"))
+      end
+
+      it "parks a main-agent call marked host_run_write at a host foreign to it, journaling the foreign park" do
+        human_yes("paste.example", researcher_call)
+        foreign << "paste.example"
+        marked = Lain::CallContext.new(call_id: "c-w", tool_use_id: "t", root:, marks: Set[:host_run_write])
+
+        expect(reach("paste.example", call: marked)).to have_attributes(parked: true)
+        expect(journal_records(journal_io, "park").last).to include("foreign" => true)
+      end
+
+      it "admits the same marked call at a host the main agent has seen" do
+        human_yes("paste.example", researcher_call)
+        marked = Lain::CallContext.new(call_id: "c-w", tool_use_id: "t", root:, marks: Set[:host_run_write])
+
+        expect(reach("paste.example", call: marked)).to eq(:admit)
+      end
+
+      context "when the level is auto" do
+        let(:level) { :auto }
+
+        before { board.judge = FirstContactSpecSupport::RecordingJudge.new(:defer) }
+
+        it "admits the chat's agent for a host a researcher was granted, with the judge not asked again" do
+          human_yes("paste.example", researcher_call)
+          asked = board.judge.asked.size
+
+          expect([reach("paste.example"), board.judge.asked.size, parked]).to eq([:admit, asked, []])
+          expect(told.last).to eq("host paste.example was granted by the human earlier in this session")
+        end
+
+        it "keeps a human no for a requester against the judge's later admit for another" do
+          reach("paste.example", call: sibling_call)
+          parked.last.deny(surface: "tty", authority: :human)
+          board.judge = FirstContactSpecSupport::RecordingJudge.new(:approve)
+          reach("paste.example", call: researcher_call)
+
+          expect(reach("paste.example", call: sibling_call))
+            .to have_attributes(parked: false, reason: a_string_including("already refused"))
+        end
+
+        it "parks a main-agent call marked touched_secret" do
+          human_yes("paste.example", researcher_call)
+          marked = Lain::CallContext.new(call_id: "c-m", tool_use_id: "t", root:, marks: Set[:touched_secret])
+
+          expect(reach("paste.example", call: marked)).to have_attributes(parked: true)
+        end
+      end
+
+      it "does not carry into a fresh first contact" do
+        human_yes("paste.example", researcher_call)
+        fresh = described_class.new(board: -> { board }, grants:, seen: -> { seen }, lockfile_hosts:, journal:,
+                                    tell: ->(text:, **) { told << text }, wait:)
+
+        expect(reach("paste.example", from: fresh)).to have_attributes(parked: true)
+      end
+    end
+
     it "asks again for a host that was postponed" do
       refusal
       parked.sole.decide(Lain::Approval::Verdict::Hold.new, surface: "tty", authority: :human)
@@ -399,6 +592,18 @@ RSpec.describe Lain::Sandbox::FirstContact do
         expect(reach("huggingface.co")).to have_attributes(parked: false)
         expect([parked, policy_journal.size]).to eq([[], 1])
       end
+    end
+  end
+
+  describe "with a grants store that keeps nothing" do
+    let(:level) { :ask }
+    let(:grants) { Lain::Sandbox::Grants::NONE }
+
+    it "tells the model of the yes without failing to remember it" do
+      reach("paste.example")
+      parked.sole.approve(surface: "tty", authority: :human)
+
+      expect(told.sole).to start_with("the human granted host paste.example")
     end
   end
 
