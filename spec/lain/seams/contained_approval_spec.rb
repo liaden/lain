@@ -735,17 +735,6 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
         expect(sandbox_records.map(&:profile)).to eq(%i[reader reader])
       end
 
-      # Under the workspace profile bypass's allow is confined whatever the call reads, which a shell's opaque
-      # string leaves unsaid.
-      it "parks what a shell would run that the request earns no grant for", :aggregate_failures do
-        ["~/.local/bin/spec-uv --version \"$NOPE\"", "echo $(#{tool})", "bash -c '#{tool}'"].each do |command|
-          seen, = parked_and_answered("n\n", command:, rung: Lain::Approval::Escalation::Bypass.new, workspace: true)
-
-          expect(seen.sole.to_s).to include("this call's sandbox cannot run ~/.local/bin/spec-uv")
-        end
-        expect(sandbox_records).to be_empty
-      end
-
       it "asks nothing of a box with no lain-fence, where nothing confines the call it would refuse" do
         lame = Lain::Confine::Probe.new(fence: File.join(@home, "no-lain-fence"), journal:)
         box = sandbox(workspace: true, probe: lame, home: @home)

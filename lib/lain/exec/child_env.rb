@@ -47,6 +47,16 @@ module Lain
 
       REFUSED_PASS = Regexp.union(SECRET, RUNS_CODE)
 
+      # Each names a file or library a shell, an interpreter, the loader or git reads before a command's own
+      # words run. GIT_CONFIG_GLOBAL is in {KEEP} and its file is read as git's run file instead. None is in
+      # {KEEP} today, so each is already barred as a name past it; the list keeps the bar if {KEEP} widens, as it
+      # once held LD_LIBRARY_PATH. Not {Exec}'s LOADER_ENV, which refuses a pass rather than a judge's script.
+      LOADS_CODE = %w[BASH_ENV ENV ZDOTDIR PYTHONPATH PYTHONHOME PYTHONSTARTUP NODE_PATH NODE_OPTIONS RUBYLIB RUBYOPT
+                      PERL5LIB PERL5OPT PERLLIB LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT GIT_CONFIG_SYSTEM].freeze
+
+      # The stage a lend of code bars, since no word of a command names everything that runs.
+      LENT_CODE = Shell::Executable.unresolved("a variable the session lends that loads code before the command")
+
       PASS_VARIABLE = "LAIN_ENV_PASS"
 
       REFUSAL = "#{PASS_VARIABLE} names variables that would reach every command lain runs (%<names>s), " \
@@ -58,6 +68,16 @@ module Lain
       # @raise [Refused] when one of them is secret-shaped or runs code
       def self.from(env, pass: [])
         new(pass: pass + Listed.comma(env.fetch(PASS_VARIABLE, "")), env:)
+      end
+
+      # A name past {KEEP} reached the child on purpose, through a project's pass list, and nothing says what
+      # reads it; a kept one that loads code is barred by name. The kept toolchain names pass: they are the
+      # user's own environment, fixed at launch, and the model cannot set them in a call.
+      #
+      # @param received [Hash{String=>String, nil}] what the call's commands are lent
+      # @return [Boolean] whether any of it may load code before the command's own words run
+      def self.lends_code?(received)
+        received.any? { |name, value| !KEEP.match?(name) || (LOADS_CODE.include?(name) && !value.to_s.empty?) }
       end
 
       # The cockpit names run code too: a child that held one could restart the chat.

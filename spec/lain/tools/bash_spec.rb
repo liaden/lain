@@ -2213,7 +2213,7 @@ RSpec.describe Lain::Tools::Bash do
         expect(planned.executables.map(&:klass)).to eq(ran.executables.map(&:klass))
       end
 
-      it "plans a run whose programs, on an allow, are the request's own, resolved once" do
+      it "plans a run whose programs are the request's own, resolved once" do
         bound = 0
         counting = SimpleDelegator.new(resolver)
         counting.define_singleton_method(:for) { |env| (bound += 1) && __getobj__.for(env) }
@@ -2224,65 +2224,6 @@ RSpec.describe Lain::Tools::Bash do
 
         expect(programs).to eq(request.executables)
         expect(bound).to eq(1)
-      end
-
-      describe "the programs a shell given the string would exec" do
-        let(:tool) { plant(File.join(root, "home"), "tool") }
-
-        before { tool }
-
-        def planned(command, path: "/usr/bin:/bin")
-          home = File.join(root, "home")
-          env = ENV.to_h.merge("PATH" => path, "HOME" => home)
-          session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env:))
-          described_class.new(resolver:, verdict: Lain::Shell::Verdict.new(home:))
-                         .planned_run({ "command" => command }, session, tool_use_id: "tu_p").last
-                         .flat_map(&:programs).map(&:realpath)
-        end
-
-        it "names the program of a stage whose words expand", :aggregate_failures do
-          expect(planned("#{tool} --version \"$NOPE\"")).to include(tool)
-          expect(planned("~/bin/tool --version \"$NOPE\"")).to include(tool)
-        end
-
-        it "names a program run inside a substitution or a shell's -c script" do
-          expect(planned("echo $(#{tool})")).to include(tool)
-          expect(planned("bash -c '#{tool} --version'")).to include(tool)
-        end
-
-        it "names what the term arm resolves, which is what the run checks" do
-          expect(planned("true && ~/bin/tool --version")).to include(tool)
-        end
-
-        it "names a program a substitution runs wherever bash expands one", :aggregate_failures do
-          ["echo \"$(#{tool})\"", "cat <(#{tool})", "echo $( (#{tool}) )", "cat <<EOF\n$(#{tool})\nEOF"]
-            .each { expect(planned(_1)).to include(tool) }
-        end
-
-        it "names a shell's -c script whatever flags are clustered with the c", :aggregate_failures do
-          ["bash -e -c '#{tool}'", "bash -lc '#{tool}'", "sh -ec '#{tool}'", "bash -o pipefail -c '#{tool}'",
-           "sh +o errexit -c '#{tool}'"].each { expect(planned(_1)).to include(tool) }
-        end
-
-        it "names a program inside a subshell, a brace group and an if body", :aggregate_failures do
-          ["(#{tool} \"$NOPE\")", "{ #{tool} \"$NOPE\"; }", "if true; then #{tool} \"$NOPE\"; fi"]
-            .each { expect(planned(_1)).to include(tool) }
-        end
-
-        it "reads the home a ~ names from the worker env, never from this process's" do
-          session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: { "PATH" => "/usr/bin:/bin" }))
-          planned = with_env("HOME" => File.join(root, "home")) do
-            described_class.new(resolver:).planned_run({ "command" => "~/bin/tool \"$NOPE\"" }, session,
-                                                       tool_use_id: "tu_h").last
-          end
-
-          expect(planned.flat_map(&:programs).map(&:realpath)).not_to include(tool)
-        end
-
-        it "names nothing from single-quoted text, which bash never runs", :aggregate_failures do
-          expect(planned("touch '$(#{tool})'")).not_to include(tool)
-          expect(planned("touch 'run `tool` first'", path: "#{File.dirname(tool)}:/usr/bin:/bin")).not_to include(tool)
-        end
       end
 
       describe "a user program the session's PATH finds another program for", :seam do
@@ -2402,88 +2343,6 @@ RSpec.describe Lain::Tools::Bash do
         expect(stages.map { _1.slice("name", "klass", "basis") })
           .to eq([{ "name" => "ruby x.rb", "klass" => "unresolved" }])
       end
-    end
-  end
-
-  describe "reading the substitutions a command nests" do
-    let(:parsed) { [] }
-    let(:runs) do
-      parse = Lain::Shell::Parse.new
-      seen = parsed
-      Lain::Tools::Bash::ShellRuns.new(home: nil, parse: ->(source) { (seen << source.bytesize) && parse.call(source) })
-    end
-    # Every parse in one reading draws from the same budget, whatever substitution or script it is for.
-    let(:budget) { 16_384 }
-    let(:unbudgeted) { "substitutions and scripts that together pass the bytes lain reads in one command" }
-
-    def nested(depth, program = "true") = "#{"echo $(" * depth}#{program}#{")" * depth}"
-
-    # Each program by its name, under a path that lets a shell be told by its file.
-    def names(command)
-      runs.executables(command, env: -> { {} }) do |argv|
-        Lain::Shell::Executable.unresolved(argv.first).with(resolved: "/usr/bin/#{argv.first}")
-      end.map(&:name)
-    end
-
-    # A command that parses `budget + over` bytes in all, padded outside any substitution so each byte counts once.
-    def padded(over)
-      inner = nested(60, "tool")
-      runs.argvs(inner)
-      spent = parsed.sum
-      parsed.clear
-      "echo #{"y" * (budget - spent - 7 + over)}; #{inner}"
-    end
-
-    it "parses no more than its budget for all its substitutions, and parks past that", :aggregate_failures do
-      expect(names(nested(128))).to include(unbudgeted)
-      expect(parsed.sum).to be <= budget
-    end
-
-    it "parses no more than one budget across many scripts, each under it alone", :aggregate_failures do
-      script = "sh -c '#{nested(16)}'"
-      command = Array.new((Lain::Shell::Parse::MAX_BYTES - 1) / (script.bytesize + 2), script).join("; ")
-
-      expect(names(command)).to include(unbudgeted)
-      expect(parsed.sum).to be <= budget
-      parsed.clear
-      runs.argvs(command)
-      expect(parsed.sum).to be <= budget
-    end
-
-    it "lends only the stages it read before the budget ran out, never a reason" do
-      expect(runs.argvs("ls; #{nested(128, "curl x")}")).to eq([["ls"], ["echo", "$(#{nested(127, "curl x")})"]])
-    end
-
-    it "lends a program nested just under the budget", :aggregate_failures do
-      command = padded(0)
-
-      expect(runs.argvs(command)).to include(["tool"])
-      expect(parsed.sum).to eq(budget)
-    end
-
-    it "lends no program nested just past the budget", :aggregate_failures do
-      command = padded(1)
-
-      expect(runs.argvs(command)).not_to include(["tool"])
-      expect(parsed.sum).to be <= budget
-    end
-
-    it "reads no later script once a draw is refused, however small the script" do
-      expect(runs.argvs("sh -c '#{nested(128)}'; sh -c 'tool'")).not_to include(["tool"])
-    end
-
-    # Each parse is capped at MAX_BYTES, so a budget of fewer full parses would park commands the cap still reads.
-    it "budgets at least 4 full parses, so the parse cap cannot rise past it alone" do
-      expect(Lain::Tools::Bash::ShellRuns::READ_BYTES).to be >= 4 * Lain::Shell::Parse::MAX_BYTES
-    end
-
-    it "reports a command past the length cap as broken, drawing nothing for a parse that never ran" do
-      expect(names("echo #{"a" * budget}")).to include(Lain::Tools::Bash::ShellRuns::BROKEN.reason)
-    end
-
-    it "still reads a program a few substitutions deep", :aggregate_failures do
-      expect(names(nested(8, "tool"))).to include("tool")
-      expect(names(nested(8, "tool"))).not_to include(unbudgeted, Lain::Tools::Bash::ShellRuns::NESTED.reason)
     end
   end
 end

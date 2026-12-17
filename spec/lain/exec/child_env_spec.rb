@@ -218,6 +218,31 @@ RSpec.describe Lain::Exec::ChildEnv do
     end
   end
 
+  describe ".lends_code?" do
+    it "is false for the kept toolchain names, which the model cannot set in a call" do
+      expect(described_class.lends_code?({ "PATH" => "/usr/bin", "HOME" => "/h", "GEM_HOME" => "/g" })).to be(false)
+    end
+
+    it "is true for a name past the kept set, since nothing says what reads it" do
+      expect(described_class.lends_code?({ "RAILS_ENV" => "test" })).to be(true)
+    end
+
+    it "is true for a name that loads code", :aggregate_failures do
+      expect(described_class.lends_code?({ "PYTHONPATH" => "/x" })).to be(true)
+      expect(described_class.lends_code?({ "BASH_ENV" => "/rc" })).to be(true)
+    end
+
+    it "bars a loader name by name even when the kept set lets it through" do
+      stub_const("#{described_class}::KEEP", /\A(?:PATH|PYTHONPATH)\z/)
+      expect(described_class.lends_code?({ "PYTHONPATH" => "/x" })).to be(true)
+      expect(described_class.lends_code?({ "PATH" => "/usr/bin" })).to be(false)
+    end
+
+    it "names the stage a lend bars as unresolved, with its reason" do
+      expect(described_class::LENT_CODE).to have_attributes(klass: :unresolved, name: a_string_matching(/loads code/))
+    end
+  end
+
   describe "the scrubs that hold whether lent or not" do
     let(:scrubbed) do
       { "BUNDLE_GEMFILE" => "/lain/Gemfile", "RUBYOPT" => "-rbundler/setup", "CDPATH" => "/elsewhere",

@@ -212,7 +212,7 @@ module Lain
         # The facts of a short script a lone interpreter reads from a quoted
         # heredoc: the interpreter, resolved where the call runs, and the
         # script. A session that lends the interpreter a variable that loads
-        # code bars it, as `Tools::Bash::ShellRuns` bars any stage then.
+        # code bars it, as {Exec::ChildEnv.lends_code?} says.
         class Scripted
           AS_LENT = ->(lent) { lent }
           # The resolver leaves an interpreter fed stdin unresolved, since it cannot tell what that runs; here the
@@ -250,8 +250,7 @@ module Lain
           private
 
           def lent
-            runs = Tools::Bash::ShellRuns
-            runs.lends_code?(@received.call(@stages.environment)) ? [runs::SESSION_ENV.executable] : []
+            Exec::ChildEnv.lends_code?(@received.call(@stages.environment)) ? [Exec::ChildEnv::LENT_CODE] : []
           end
 
           def unresolved(command) = Facts.new([Shell::Executable.unresolved(command)])
