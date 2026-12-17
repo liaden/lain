@@ -1,0 +1,216 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+ENV["BUNDLE_GEMFILE"] ||= File.expand_path("../Gemfile", __dir__)
+require "bundler/setup"
+require "date"
+require "json"
+require "lain"
+require "optparse"
+
+# Discards session files last written before a date, with the response WAL beside each. Old records
+# are dropped rather than migrated, so nothing reads them in the old shape again.
+#
+#   bin/discard-old-sessions --before DATE            list what would go, delete nothing
+#   bin/discard-old-sessions --before DATE --apply    delete it
+#   --dir DIR (repeatable) reads DIR instead of every project's sessions directory
+#
+# Every doubt keeps the file. Only a regular file (not a symlink) whose first record is a session
+# header is a candidate; anything else is listed as skipped. A candidate is HELD when a live session
+# has its journal flock, or when a kept session resumes from it, directly or down a chain. A kept
+# file whose header or resume chain cannot be read holds every old file in its directory. The cutoff
+# is never defaulted, and a file written at exactly the cutoff stays.
+#
+# Run it when no chat is starting: the liveness probe takes the exclusive flock for an instant, and a
+# session resuming that same file in that moment fails to claim it. With --dir, a kept session in a
+# directory not scanned is not seen, so the run warns. An orphan .wal with no .ndjson is left alone.
+module DiscardOldSessions
+  USAGE = "usage: bin/discard-old-sessions --before DATE [--apply] [--dir DIR]..."
+  DIR_WARNING = "warning: --dir scans only the named directories; a kept session in a directory " \
+                "not scanned that resumes from a file here is not seen"
+
+  # A session file; `chain` is a basename, nil for none, or INVALID for a resumed_from of the wrong shape.
+  Entry = Data.define(:path, :mtime, :chain, :bytes, :companions) do
+    def name = File.basename(path)
+    def dir = File.dirname(path)
+  end
+
+  # A file kept and listed; `doubtful` is true when it may be a session whose header could not be read.
+  Skip = Data.define(:path, :reason, :doubtful)
+
+  # What a run decided; nothing in it deletes.
+  Plan = Data.define(:deletable, :held, :skipped)
+
+  # The old free files split into what is held, with why, and what may go.
+  Settled = Data.define(:held, :deletable)
+
+  SESSION_TEXT = /"type"\s*:\s*"session"/
+
+  INVALID = :invalid
+
+  module_function
+
+  def run(argv, out: $stdout, err: $stderr)
+    options = parse(argv)
+    problem = refusal(options)
+    return refuse(err, problem) if problem
+
+    err.puts(DIR_WARNING) if options[:dirs].any?
+    plan = plan(options[:dirs].then { _1.empty? ? project_dirs : _1 }, cutoff_of(options[:before]))
+    report(plan, options[:apply], out)
+    options[:apply] ? discard(plan.deletable, out, err) : 0
+  rescue OptionParser::ParseError, Date::Error => e
+    refuse(err, "--before: #{e.message}")
+  end
+
+  def refusal(options)
+    return "--before is required; name the date, none is assumed" unless options[:before]
+
+    missing = options[:dirs].find { !File.directory?(_1) }
+    "--dir #{missing} is not a directory" if missing
+  end
+
+  def cutoff_of(text)
+    date = Date.iso8601(text)
+    Time.utc(date.year, date.month, date.day)
+  end
+
+  def parse(argv)
+    options = { dirs: [] }
+    OptionParser.new(USAGE) do |opts|
+      opts.on("--before DATE") { options[:before] = _1 }
+      opts.on("--apply") { options[:apply] = true }
+      opts.on("--dir DIR") { options[:dirs] << _1 }
+    end.parse!(argv.dup)
+    options
+  end
+
+  def refuse(err, message)
+    err.puts("discard-old-sessions: #{message}", USAGE)
+    1
+  end
+
+  def project_dirs
+    parent = File.dirname(Lain::Paths.new.container("sessions", key: "x"))
+    File.directory?(parent) ? Dir.children(parent).map { File.join(parent, _1) }.select { File.directory?(_1) } : []
+  end
+
+  def plan(dirs, cutoff)
+    found = dirs.flat_map { |dir| Lain::Paths.ndjson_in(dir) }.sort.map { inspect_file(_1) }
+    old, recent = found.grep(Entry).partition { _1.mtime < cutoff }
+    verdict(found, recent, old.group_by { lock_state(_1.path) })
+  end
+
+  def cannot_lock(entry) = Skip.new(entry.path, "cannot test whether a session holds it", false)
+
+  def verdict(found, recent, states)
+    live = states.fetch(:live, [])
+    unknown = states.fetch(:unknown, [])
+    skipped = found.grep(Skip) + unknown.map { cannot_lock(_1) }
+    settled = settle(found.grep(Entry), recent + live + unknown, states.fetch(:free, []), skipped)
+    held = live.to_h { [_1, "open in a live session"] }.merge(settled.held)
+    Plan.new(deletable: settled.deletable, held:, skipped:)
+  end
+
+  # A chain can cross project directories, so an unreadable file anywhere distrusts every scanned directory.
+  def settle(entries, kept, free, skipped)
+    resumed_by_kept = resumed_by(entries, kept)
+    doubt = doubt_about(skipped, kept + entries.select { resumed_by_kept.key?(_1.name) })
+    chained, rest = free.partition { resumed_by_kept.key?(_1.name) }
+    held = chained.to_h { [_1, "resumed from by #{resumed_by_kept.fetch(_1.name)}"] }
+    return Settled.new(held:, deletable: rest) unless doubt
+
+    Settled.new(held: held.merge(rest.to_h { [_1, "#{doubt}; its resume chain cannot be trusted"] }), deletable: [])
+  end
+
+  # @return [Entry, Skip]
+  def inspect_file(path)
+    stat = File.lstat(path)
+    return Skip.new(path, stat.symlink? ? "a symlink" : "not a regular file", false) unless stat.file?
+
+    record = session_header(path)
+    return Skip.new(path, "no session header", doubtful_text?(path)) unless record
+
+    entry_for(path, stat, record)
+  rescue SystemCallError => e
+    Skip.new(path, "unreadable (#{e.class}: #{e.message})", !e.is_a?(Errno::ENOENT))
+  end
+
+  def entry_for(path, stat, record)
+    companions = [Lain::Paths.wal_for(path), Lain::Paths.wal_gz_for(path)].select { File.exist?(_1) }
+    bytes = [path, *companions].sum { |file| File.size(file) }
+    Entry.new(path:, mtime: stat.mtime, chain: chain_of(record), companions:, bytes:)
+  end
+
+  # Read only as far as the header, through a handle opened without following a symlink.
+  def session_header(path)
+    File.open(path, File::RDONLY | File::NOFOLLOW) do |io|
+      Lain::Journal.records(io.each_line, type: Lain::SessionRecord::HEADER_TYPE).first
+    end
+  end
+
+  # A file with no header that has a line we cannot parse, or one that names a session, may still be one.
+  def doubtful_text?(path)
+    File.foreach(path).any? { |line| line.match?(SESSION_TEXT) || (Lain::Journal.parse(line).nil? && !line.strip.empty?) }
+  end
+
+  def chain_of(record)
+    chain = record["resumed_from"]
+    return nil if chain.nil?
+
+    chain.is_a?(Hash) && chain["file"].is_a?(String) ? File.basename(chain["file"]) : INVALID
+  end
+
+  # A held entry, so the lock is taken and dropped at once; the try cannot block.
+  def lock_state(path)
+    File.open(path) { |file| file.flock(File::LOCK_EX | File::LOCK_NB) ? :free : :live }
+  rescue SystemCallError
+    :unknown
+  end
+
+  # @return [Hash{String=>String}] each basename a kept file resumes from, down the chain, to the kept file that does
+  def resumed_by(entries, kept)
+    chains = entries.to_h { [_1.name, _1.chain] }
+    kept.each_with_object({}) do |entry, reached|
+      cursor = chains[entry.name]
+      while cursor.is_a?(String) && !reached.key?(cursor)
+        reached[cursor] = entry.name
+        cursor = chains[cursor]
+      end
+    end
+  end
+
+  # @return [String, nil] why no old file can be trusted, when a kept or chain-reached file is unreadable
+  def doubt_about(skipped, reaching)
+    unreadable = skipped.find(&:doubtful)
+    return "#{File.basename(unreadable.path)} cannot be read" if unreadable
+
+    misshapen = reaching.find { _1.chain == INVALID }
+    "#{misshapen.name} has a resume chain of the wrong shape" if misshapen
+  end
+
+  def report(plan, apply, out)
+    verb = apply ? "discarding" : "would discard"
+    plan.skipped.each { out.puts("skipped #{_1.path} (#{_1.reason})") }
+    plan.held.each { |entry, why| out.puts("held #{entry.path} (#{why})") }
+    plan.deletable.each { out.puts("#{verb} #{_1.path} #{_1.bytes} bytes") }
+    out.puts("#{plan.deletable.size} files, would free #{plan.deletable.sum(&:bytes)} bytes") unless apply
+  end
+
+  # Stops at the first failure: what already went is printed, and so is what did not.
+  def discard(entries, out, err)
+    removed = entries.take_while { remove(_1, err) }
+    out.puts("#{removed.size} files, freed #{removed.sum(&:bytes)} bytes")
+    removed.size == entries.size ? 0 : 1
+  end
+
+  def remove(entry, err)
+    [*entry.companions, entry.path].each { File.delete(_1) }
+    true
+  rescue SystemCallError => e
+    err.puts("discard-old-sessions: stopped at #{entry.path}: #{e.message}")
+    false
+  end
+end
+
+exit(DiscardOldSessions.run(ARGV)) if $PROGRAM_NAME == __FILE__
