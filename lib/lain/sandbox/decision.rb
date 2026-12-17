@@ -37,6 +37,7 @@ module Lain
       # A command 1 word of which cannot be placed has no placed stages, so its stages are read as written.
       def self.danger(parsed, root:, home:)
         found = Sandbox::Danger.of(stages(parsed, root:, home:) || parsed.stages)
+        found = Sandbox::Danger.mentioned(parsed.source) if !found.named? && parsed.broken?
         found.named? ? [leave(:danger, found.name, :once)] : []
       end
 

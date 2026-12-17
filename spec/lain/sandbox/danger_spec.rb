@@ -35,6 +35,34 @@ RSpec.describe Lain::Sandbox::Danger do
     expect(names).to eq(["cargo publish", "gem push", "npm publish"])
   end
 
+  it "names a listed verb by the words of text no parser read" do
+    names = ["echo x; git -C sub push origin", "cat <<'EOF'\nx\ngh pr merge 3", "'cargo' publish"]
+            .map { described_class.mentioned(_1).name }
+
+    expect(names).to eq(["git push", "gh pr merge", "cargo publish"])
+    expect(described_class.mentioned("echo push the git token")).not_to be_named
+  end
+
+  it "names a verb split by a line continuation, quotes, or many options" do
+    pairs = (1..7).map { "-c k#{_1}=v" }.join(" ")
+    spelled = ["git \\\npush", "g\"it\" push", "'gi't push", "git #{pairs} push origin"]
+
+    expect(spelled.map { described_class.mentioned("echo x; #{_1}").name }).to all(eq("git push"))
+  end
+
+  it "names gh only before a gh command, and only for a write" do
+    prose = ["print('gh')", "https://github.com/cli/gh", "ls ~/bin/gh", "the gh CLI is here", "gh pr view 3"]
+
+    expect(prose.map { described_class.mentioned(_1).named? }).to all(be(false))
+    expect(described_class.mentioned("cd x; gh pr merge 3").name).to eq("gh pr merge")
+  end
+
+  it "names a write in every gh command group, not only the common ones" do
+    writes = ["gh ssh-key add k.pub", "gh auth login", "gh extension install o/x", "gh alias set co 'pr checkout'"]
+
+    expect(writes.map { described_class.mentioned("echo x; #{_1}").named? }).to all(be(true))
+  end
+
   it "names the first dangerous stage of a pipeline" do
     expect(danger_of("ls && git push").name).to eq("git push")
   end

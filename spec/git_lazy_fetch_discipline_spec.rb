@@ -23,6 +23,7 @@ module GitLazyFetchDiscipline
       LOCATORS: "names the cargo config keys that locate a source"
     },
     "lain/isolation/worktree/registry.rb" => { LABEL: "names the backend in a refusal" },
+    "lain/sandbox/danger.rb" => { MENTION_HEADS: "names the program words a command too long to parse is matched on" },
     "lain/shell/executable/run_files/python_builds/locations.rb" => {
       GIT_KEY: "names the uv source key for a git checkout"
     }

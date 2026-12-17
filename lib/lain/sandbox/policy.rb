@@ -34,6 +34,7 @@ module Lain
       UNDECIDED = "the sandbox cannot tell what this call needs: %<why>s"
       NO_COMMAND = "it carries no command"
       UNPARSED = "its command does not parse"
+      RAN_INSIDE = "its command does not parse, so it runs inside the sandbox, which holds what it does"
       ELSEWHERE = "it does not run in the checkout"
       UNROOTED = "its checkout is not an absolute path"
       NO_ROUTE = "the sandbox has no route for a leave at the approval level %s"
@@ -65,7 +66,7 @@ module Lain
       # a person.
       # `kept` is whether a plain yes to it holds for the project.
       Decided = Data.define(:route, :leave, :why, :kept) do
-        def self.inside = new(route: :inside, leave: nil, why: INSIDE, kept: false)
+        def self.inside(why = INSIDE) = new(route: :inside, leave: nil, why:, kept: false)
         def self.undecided(why) = new(route: :human, leave: nil, why: format(UNDECIDED, why:), kept: false)
         def self.guarded(why) = new(route: :human, leave: nil, why:, kept: false)
 
@@ -298,7 +299,12 @@ module Lain
 
         parsed = parse_of(command, context)
         why = undecidable(parsed, effect, call, context)
-        why ? Decided.undecided(why) : settled(parsed, call, at_root: directory(effect, context) == landed(call.root))
+        return Decided.undecided(why) if why
+
+        here = directory(effect, context)
+        return unparsed(parsed, call, here:) if parsed.broken?
+
+        settled(parsed, call, at_root: here == landed(call.root), here:)
       rescue StandardError, SystemStackError => e
         Decided.undecided(Policy.shown("#{e.class}: #{e.message}", most: SHOWN_ERROR))
       end
@@ -377,11 +383,20 @@ module Lain
 
       def undecidable(parsed, effect, call, context)
         return UNROOTED unless call.root.start_with?(File::SEPARATOR)
-        return UNPARSED if parsed.broken?
+        return unparsed_for_human(call) if parsed.broken? && stays_with_human?(call)
 
         # Raises for an input no answer could be bound to.
         Canonical.digest(effect.input)
         ELSEWHERE unless Landing.under?(directory(effect, context), landed(call.root))
+      end
+
+      # The box is the boundary for a command nobody can read, except where a person must answer anyway.
+      def stays_with_human?(call) = human_only?(call) || unattended_role?(call)
+
+      def unparsed_for_human(call)
+        return UNPARSED unless human_only?(call)
+
+        format(MARKED, why: UNPARSED, marks: Tripwire::Response.named(call.marks, call.marked))
       end
 
       def landed(path) = File.realpath(path)
@@ -424,9 +439,9 @@ module Lain
 
       # The decision places the call at the root whatever its directory, so a leave of 1 run elsewhere is not named
       # well enough to keep.
-      def settled(parsed, call, at_root:)
+      def settled(parsed, call, at_root:, here:)
         leave = Decision.leaves(parsed, root: call.root).find { !held?(_1, call) }
-        return inside_or_guarded(parsed, call) unless leave
+        return inside_or_guarded(parsed, call, here:) unless leave
 
         leaving(leave, call, keepable: at_root && holdable?(leave, call))
       end
@@ -445,9 +460,18 @@ module Lain
         !leave.once? && @grants.granted?(leave.kind, leave.subject.name, requester: call.origin.requester)
       end
 
-      def inside_or_guarded(parsed, call)
-        why = @secrets.call(parsed.source, parsed, root: call.root)
-        why ? Decided.guarded(why) : Decided.inside
+      def inside_or_guarded(parsed, call, here:, inside: Decided.inside)
+        why = @secrets.call(parsed.source, parsed, root: call.root, cwd: here)
+        why ? Decided.guarded(why) : inside
+      end
+
+      # The danger verbs of a broken parse, by its stages or by its text, are asked about before the box is trusted. A
+      # write or a host in it is not: no path leave is read from a broken parse, and the box holds those.
+      def unparsed(parsed, call, here:)
+        leave = Decision.leaves(parsed, root: call.root).find { !held?(_1, call) }
+        return leaving(leave, call, keepable: false) if leave
+
+        inside_or_guarded(parsed, call, here:, inside: Decided.inside(RAN_INSIDE))
       end
     end
   end

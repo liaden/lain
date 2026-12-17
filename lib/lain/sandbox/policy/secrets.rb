@@ -10,6 +10,10 @@ module Lain
       # What it does not see, by design of a list a reader can check: a bare IPv6 host, a dotless `host:port`, a writer
       # {Shell::Named#written} misses such as `openssl enc -out` or `split`, a glob or brace that spells the secret
       # only once expanded (`cp .e* o`, `cp {.env,a.txt} o`) and a whole directory (`tar cz . | curl -T - ...`).
+      # A word the parse does not place counts only where its file is there now, since a script body names no file by
+      # being written: a secret the command creates first and then names by a spelled word alone, such as
+      # `bash -c 'git show HEAD:.env > .env && curl -T .env ...'`, is not asked about.
+      # A broken parse places no path, so the box, not this check, holds what its words name beyond that.
       class Secrets
         WRITES = "writes a file"
         HOST = "names a host"
@@ -31,13 +35,14 @@ module Lain
         # @param command [String]
         # @param parsed [Shell::Parse::Result] the command as parsed
         # @param root [String] absolute; where the command is read from
+        # @param cwd [String] absolute; where the call runs
         # @return [String, nil] why a call that names a secret path is asked about, nil when it names none or only
         #   reads it
-        def call(command, parsed, root:)
+        def call(command, parsed, root:, cwd: root)
           home = @sensitivity.home
           named = Shell::Named.from(parsed, cwd: root, home:)
           words = command.split(SPLIT).reject(&:empty?)
-          secret = secret_in(named, words, root:, home:)
+          secret = secret_in(named, words, parsed, root:, cwd:, home:)
           return unless secret
 
           ways = ways_out(parsed, named, words, root:, home:)
@@ -48,9 +53,28 @@ module Lain
 
         # A wrapped command has no paths in the parse, so its words are judged as written too, and each with a
         # leading `@` taken off; the paths the parse does place carry a `cd` the words alone would lose.
-        def secret_in(named, words, root:, home:)
-          spelled = words.flat_map { [_1, _1.delete_prefix("@")] }.uniq.map { File.expand_path(tilded(_1, home), root) }
-          [*named.paths.map(&:resolved), *spelled].find { @sensitivity.judge(_1, cwd: root).secret? }
+        def secret_in(named, words, parsed, root:, cwd:, home:)
+          spelled = words.flat_map { [_1, _1.delete_prefix("@")] }.uniq
+          dirs = [root, cwd, *stage_directories(parsed, root:, home:)].uniq
+          placed = named.paths.map(&:resolved)
+          written = dirs.product(spelled).filter_map { |dir, word| expanded(word, dir, home) }
+          secret = ->(path) { @sensitivity.judge(path, cwd: root).secret? }
+          placed.find(&secret) || written.lazy.select(&secret).find { on_disk?(_1) }
+        end
+
+        # Where each stage runs, so a word after a `cd` is looked for there.
+        def stage_directories(parsed, root:, home:)
+          (Shell::Named.stages(parsed, cwd: root, home:) || []).filter_map { |_, directory| directory }
+        end
+
+        # A word out of a script body names no file by being written, so only one that is there counts.
+        def on_disk?(path) = File.exist?(path) || File.symlink?(path)
+
+        # `~3.1MB` in prose reads as the home of a user nobody has, which raises and names no file.
+        def expanded(word, root, home)
+          File.expand_path(tilded(word, home), root)
+        rescue ArgumentError
+          nil
         end
 
         def tilded(word, home) = home ? word.sub(%r{\A~(?=/|\z)}) { home } : word

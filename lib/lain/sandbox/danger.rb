@@ -10,6 +10,9 @@ module Lain
     # It misses the same commands inside `bash -c`, a script, `rake release`, and `curl -X PUT` to a granted host.
     # It also misses every wrapper Peel cannot read: `sudo`, `xargs`, `env -S`, `env -C`/`--chdir`,
     # and an option before the verb of `cargo` or `npm`, such as `cargo +nightly` or `npm --registry x`.
+    # A command past the parser's length cap has no stages, so it is matched by its words instead, with line
+    # continuations joined and quotes removed. That still misses a verb behind a variable (`$G push`, `${G} push`),
+    # `cargo +nightly publish`, and a verb spelled with a glob or a backslash inside the word.
     # That is the price of a list a reader can check by eye; the sandbox's own limits are what hold those.
     module Danger
       # What a command with no listed stage answers, so a caller never guards on nil.
@@ -22,6 +25,12 @@ module Lain
       end
 
       PUBLISHERS = { "cargo" => "publish", "gem" => "push", "npm" => "publish" }.freeze
+      MENTION_SPLIT = /[\s;|&(){}<>`]+/
+      MENTION_HEADS = %w[git gh cargo gem npm].freeze
+      # The command groups `gh` has, so a bare `gh` in prose or a path names nothing.
+      GH_COMMANDS = %w[alias api attestation auth browse cache co codespace completion config extension gist gpg-key
+                       issue label org pr preview project release repo ruleset run search secret ssh-key status
+                       variable workflow].freeze
       GIT_OPERAND_OPTIONS = %w[-C -c --git-dir --work-tree --namespace --config-env].freeze
 
       # @param stages [Array<#argv>] a command's exec'd stages, as {Shell::Stages} reads them
@@ -61,6 +70,29 @@ module Lain
         name_of(argv) || ((peel = Shell::Executable::Resolver::Peel.of(argv, {})) && layered_name(peel.command))
       end
 
+      # A command the parser could not read whole has stages only where it read them; its text is matched instead, so
+      # a push past the length cap still asks. A word that merely sits beside the verb asks too, and that is cheap.
+      #
+      # @param text [String] the command as written
+      # @return [Named, NONE] the first listed verb its words spell
+      def self.mentioned(text)
+        words = text.gsub(/\\\r?\n/, "").delete(%q('"\\)).split(MENTION_SPLIT).reject(&:empty?)
+        words.each_index do |index|
+          name = mentioned_name(words.drop(index)) if MENTION_HEADS.include?(File.basename(words[index]))
+          return Named.new(name:) if name
+        end
+        NONE
+      end
+
+      def self.mentioned_name(argv)
+        case File.basename(argv.first)
+        when "gh" then name_of(argv) if gh_command?(argv.drop(1))
+        else name_of(argv)
+        end
+      end
+
+      def self.gh_command?(rest) = GH_COMMANDS.include?(without_options(rest, Forge::Gh::Verbs::REPO_FLAGS).first)
+
       # @return [Array<String>] the words after leading options, each operand option taking its next word
       def self.without_options(words, operand_options)
         rest = words
@@ -68,7 +100,8 @@ module Lain
         rest
       end
 
-      private_class_method :name_of, :publisher_name, :gh_name, :layered_name, :without_options
+      private_class_method :mentioned_name, :gh_command?, :name_of, :publisher_name, :gh_name, :layered_name,
+                           :without_options
     end
   end
 end
