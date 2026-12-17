@@ -19,6 +19,29 @@ require "tmpdir"
 RSpec.describe Lain::Supervisor do
   let(:store) { CoreGraph.store }
   let(:log) { Lain::Tools::Subagent::Log.new }
+  # A sandbox units over a recording unit and a lease with a checkout, for the adoptions below.
+  let(:unit_log) { [] }
+  let(:key) { Lain::Sandbox::Units::KEY }
+  let(:chat) do
+    log = unit_log
+    unit = Struct.new(:id, :root) do
+      define_method(:parts) { [] }
+      define_method(:start) { log << [:start, id] }
+      define_method(:stop) { |_crash = nil| log << [:stop, id] }
+    end
+    sequence = 0
+    Class.new { define_method(:for_lease) { |lease| unit.new("unit-#{sequence += 1}", lease.origin.path) } }.new
+  end
+  let(:units) { Lain::Sandbox::Units.new(chat: -> { chat }) }
+  let(:checkout) do
+    Class.new do
+      def acquire(_worker_id)
+        Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: "/leased", env: {}),
+                                   origin: Lain::Isolation::Lease::Origin.new(path: "/leased"))
+      end
+    end.new
+  end
+
   let(:parent_timeline) do
     CoreGraph.timeline(store:)
              .commit(role: :user, content: [{ "type" => "text", "text" => "hi" }])
@@ -585,6 +608,124 @@ RSpec.describe Lain::Supervisor do
       end
     end
 
+    describe "the sandbox unit of an adopted lease" do
+      def adopt_into(supervisor, seen)
+        supervisor.adopt(role: "issue_orchestrator") do |worker_env|
+          seen << worker_env
+          actor_tool(text_response("ok")).launch_actor("go", worker_env:)
+        end
+      end
+
+      it "names a started unit in the env the adopted actor is handed, and keeps it past the adoption" do
+        seen = []
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, _task|
+          adopt_into(supervisor, seen).settle
+
+          expect(unit_log).to eq([[:start, "unit-1"]])
+          expect(seen.first.env.fetch(key)).to eq("unit-1")
+          expect(units.for(seen.first.env).id).to eq("unit-1")
+          supervisor.stop
+        end
+      end
+
+      it "stops the unit when the row's lease is released, and the unit is then gone" do
+        seen = []
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, _task|
+          adopt_into(supervisor, seen).settle
+          supervisor.first.release
+
+          expect(unit_log).to eq([[:start, "unit-1"], [:stop, "unit-1"]])
+          expect { units.for(seen.first.env) }.to raise_error(Lain::Error, /unit-1 of this call has stopped/)
+          supervisor.stop
+        end
+      end
+
+      it "stops the unit when the supervisor stops" do
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, _task|
+          adopt_into(supervisor, []).settle
+          supervisor.stop
+        end
+
+        expect(unit_log).to eq([[:start, "unit-1"], [:stop, "unit-1"]])
+      end
+
+      it "stops the unit once, however many times its lease is released" do
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, _task|
+          adopt_into(supervisor, []).settle
+          supervisor.first.release
+          supervisor.stop
+        end
+
+        expect(unit_log.count { _1.first == :stop }).to eq(1)
+      end
+
+      it "stops the unit when the launch fails, leaving nothing running" do
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, _task|
+          expect { supervisor.adopt(role: "doomed") { raise Lain::Error, "launch blew up" } }
+            .to raise_error(Lain::Error, /blew up/)
+
+          expect(unit_log).to eq([[:start, "unit-1"], [:stop, "unit-1"]])
+          supervisor.stop
+        end
+      end
+
+      it "stops the unit when the actor is refused for standing outside its lease" do
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, _task|
+          expect do
+            supervisor.adopt(role: "astray") do
+              actor_tool(text_response("ok")).launch_actor("go", worker_env: Lain::WorkerEnv.default)
+            end
+          end.to raise_error(Lain::Error, /stands in/)
+
+          expect(unit_log).to eq([[:start, "unit-1"], [:stop, "unit-1"]])
+          expect(supervisor.to_a).to be_empty
+          supervisor.stop
+        end
+      end
+
+      it "stops the unit when the adopted task is cancelled mid-launch" do
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, task|
+          entered = Async::Queue.new
+          adopter = task.async do
+            supervisor.adopt(role: "cancelled") do |_worker_env|
+              entered.enqueue(:go)
+              Async::Queue.new.dequeue
+            end
+          rescue described_class::LaunchStopped
+            nil
+          end
+          entered.dequeue
+          supervisor.stop
+          adopter.wait
+
+          expect(unit_log).to eq([[:start, "unit-1"], [:stop, "unit-1"]])
+        end
+      end
+
+      it "leaves nothing running when the unit itself fails to start" do
+        supervised(described_class.new(isolation: checkout, units:)) do |supervisor, _task|
+          allow(chat).to receive(:for_lease).and_wrap_original do |original, lease|
+            original.call(lease).tap { |unit| allow(unit).to receive(:start).and_raise(Lain::Error, "no bwrap") }
+          end
+
+          expect { adopt_into(supervisor, []) }.to raise_error(Lain::Error, /no bwrap/)
+          expect(unit_log).to eq([[:stop, "unit-1"]])
+          expect(supervisor.to_a).to be_empty
+          supervisor.stop
+        end
+      end
+
+      it "adds no name and starts no unit with the default units" do
+        seen = []
+        supervised(described_class.new(isolation: checkout)) do |supervisor, _task|
+          adopt_into(supervisor, seen).settle
+          supervisor.stop
+        end
+
+        expect([seen.first.env.key?(key), unit_log]).to eq([false, []])
+      end
+    end
+
     describe "a launch still in flight" do
       # Parks inside the launch until cancelled, the shape of a red step's
       # test engineer still taking turns.
@@ -972,6 +1113,19 @@ RSpec.describe Lain::Supervisor do
         actor_tool(text_response("ok")).launch_actor("go", worker_env:)
       end.settle
       env
+    end
+
+    it "stops a crashed adopted worker's unit when it is reaped, and gives its replacement a fresh unit" do
+      supervised(described_class.new(isolation: checkout, handoff: RecordingHandoff.new([]),
+                                     units:)) do |supervisor, _task|
+        dead = crash(supervisor).env.fetch(key)
+        fresh = healthy(supervisor).env.fetch(key)
+
+        expect([dead, fresh]).to eq(%w[unit-1 unit-2])
+        expect(unit_log).to eq([[:start, "unit-1"], [:stop, "unit-1"], [:start, "unit-2"]])
+        supervisor.stop
+      end
+      expect(unit_log.last).to eq([:stop, "unit-2"])
     end
 
     it "surrenders the dead worker's lease before the replacement acquires -- ref first, then release" do

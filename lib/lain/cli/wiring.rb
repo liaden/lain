@@ -822,8 +822,13 @@ module Lain
       # run by the exe under a chat-level reactor that outlives asks. It leases
       # from the fleet's one backend and surrenders a crashed actor through the
       # run's one handoff.
+      #
+      # Its units are read at each adoption rather than taken now: {ToolsetBuild} makes them, and is built with
+      # this supervisor. A reordering would have to build the exec and the chat's unit first, which need the
+      # toolset's own inputs, so the read is late instead.
       def supervise
-        Lain::Supervisor.new(journal: durable_journal, isolation: fleet_isolation, handoff: handback.handoff)
+        units = Lain::Sandbox::Units::Deferred.new { @toolset_build&.blocking || Lain::Sandbox::Units::NONE }
+        Lain::Supervisor.new(journal: durable_journal, isolation: fleet_isolation, handoff: handback.handoff, units:)
       end
 
       # How a worker's work comes home, built ONCE and handed to both lanes --

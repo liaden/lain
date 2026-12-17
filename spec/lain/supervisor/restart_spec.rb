@@ -542,6 +542,41 @@ RSpec.describe Lain::Supervisor::Restart do
     expect(backend.released.size).to eq(1)     # released on teardown, like any adoption
   end
 
+  it "gives the revived worker a sandbox unit of its own, stopped with its lease" do
+    unit_log = []
+    unit = Struct.new(:id, :root) do
+      define_method(:parts) { [] }
+      define_method(:start) { unit_log << [:start, id] }
+      define_method(:stop) { |_crash = nil| unit_log << [:stop, id] }
+    end
+    chat = Object.new
+    chat.define_singleton_method(:for_lease) { |lease| unit.new("unit-1", lease.origin.path) }
+    units = Lain::Sandbox::Units.new(chat: -> { chat })
+    backend = Class.new do
+      def acquire(_worker_id)
+        Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: "/leased", env: {}),
+                                   origin: Lain::Isolation::Lease::Origin.new(path: "/leased"))
+      end
+    end.new
+    seen = nil
+    provider = Lain::Provider::Mock.new(responses: life_responses)
+
+    supervised(Lain::Supervisor.new(isolation: backend, units:)) do |supervisor, task|
+      record_killed_actor(task, provider:)
+
+      described_class.new(entries: record_io.string.each_line, supervisor:, journal: restart_journal, root: dir)
+                     .call(role: "researcher") do |recording, worker_env|
+        seen = worker_env
+        Lain::Agent.new(provider: revive_provider, toolset:, context:, timeline: recording.timeline,
+                        session: Lain::Session.new(worker_env:))
+      end
+
+      expect([seen.env.fetch(Lain::Sandbox::Units::KEY), unit_log]).to eq(["unit-1", [[:start, "unit-1"]]])
+    end
+
+    expect(unit_log).to eq([[:start, "unit-1"], [:stop, "unit-1"]])
+  end
+
   # The escalation trigger: adding a side effect (re-acquire) to the pure-replay
   # restart path must fail the restart LOUDLY, never revive a worker with a
   # shared/leaked environment.

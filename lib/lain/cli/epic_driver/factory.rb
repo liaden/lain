@@ -505,7 +505,8 @@ module Lain
         # epic twice in one chat is a second run rather than an AlreadyRunning
         # refusal.
         def supervisor(layout = self.layout)
-          Lain::Supervisor.new(journal: @journal, isolation:, retirement: retirement(layout))
+          Lain::Supervisor.new(journal: @journal, isolation:, retirement: retirement(layout),
+                               units: @toolset_build.blocking)
         end
 
         # WHICH ATTEMPT AN ISSUE'S NEXT LAUNCH TAKES, read from the repository

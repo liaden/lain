@@ -226,6 +226,64 @@ RSpec.describe Lain::Sandbox::Units do
     end
   end
 
+  describe "#start" do
+    it "leaves the unit running past the call, and stops it with the lease it wraps" do
+      chat.start
+      one = lease
+      held = units.start(one, one.worker_env, shield:)
+      wrapped = held.leasing(one)
+      during = [unit_dirs.size, units.for(held.worker_env.env).root]
+      wrapped.release
+
+      expect([during, unit_dirs, one.released?, wrapped.worker_env.env]).to eq(
+        [[2, "/srv/lease-1"], [File.basename(chat.runtime_dir)], true, held.worker_env.env]
+      )
+    end
+
+    it "stops the unit when it fails to start, and lets the error climb" do
+      chat.start
+      one = lease
+      allow(chat).to receive(:for_lease).and_wrap_original do |original, given|
+        original.call(given).tap { |unit| allow(unit).to receive(:start).and_raise(Lain::Error, "no bwrap") }
+      end
+
+      expect { units.start(one, one.worker_env, shield:) }.to raise_error(Lain::Error, "no bwrap")
+      expect(unit_dirs).to eq([File.basename(chat.runtime_dir)])
+    end
+
+    it "still releases the lease it wraps when the unit's stop raises" do
+      chat.start
+      one = lease
+      held = units.start(one, one.worker_env, shield:)
+      wrapped = held.leasing(one)
+      allow(units.for(held.worker_env.env)).to receive(:stop).and_raise(Lain::Error, "a part failed to stop")
+
+      expect { wrapped.release }.to raise_error(Lain::Error, "a part failed to stop")
+      expect([wrapped.released?, one.released?]).to eq([true, true])
+    end
+
+    it "holds nothing for a lease with no checkout, and NONE holds nothing for any" do
+      bare = Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: "/srv/app", env: {}))
+      none = described_class::NONE.start(lease, lease.worker_env, shield:)
+
+      expect([units.start(bare, bare.worker_env, shield:).leasing(bare), none.leasing(bare)]).to all(be(bare))
+    end
+  end
+
+  describe "Deferred" do
+    it "starts a unit through the units it reads at the call, since those are made after it" do
+      slot = described_class::NONE
+      deferred = described_class::Deferred.new { slot }
+      early = deferred.start(lease, lease.worker_env, shield:)
+      chat.start
+      slot = units
+      late = deferred.start(lease, lease.worker_env, shield:)
+
+      expect([early.worker_env.env.key?(key), late.worker_env.env.key?(key)]).to eq([false, true])
+      late.stop
+    end
+  end
+
   describe "NONE" do
     it "hands the block the env as it is, and answers no unit of its own" do
       env = Lain::WorkerEnv.new(cwd: "/a", env: { "A" => "1" })

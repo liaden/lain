@@ -52,9 +52,12 @@ module Lain
     #   adopted actor is handed so that giving it up can ask it to rebase. The
     #   retirement itself lives under the handback, not here: what this class
     #   owns is the decision to retire a row.
+    # @param units [Sandbox::Units] the sandbox units an adopted lease's checkout runs its commands in; each is
+    #   started with the adoption and stopped with its lease, so it lives as long as its actor does
     def initialize(journal: Channel::Null.instance, isolation: Isolation::Null.new, handoff: Retain,
-                   retirement: Isolation::Worktree::Handback::Retirement::Null)
+                   retirement: Isolation::Worktree::Handback::Retirement::Null, units: Sandbox::Units::NONE)
       @journal = journal
+      @units = units
       @isolation = isolation
       @handoff = handoff
       @retirement = retirement
@@ -388,6 +391,8 @@ module Lain
       lease = nil
       Async::Task.current.defer_stop { lease = leased(worker_id) }
       row = relisted(row, row.with(lease:))
+      Async::Task.current.defer_stop { lease = sandboxed(lease) }
+      row = relisted(row, row.with(lease:))
       actor = launch.call(@retirement.editorless(lease.worker_env))
       confine(actor, lease)
       relisted(row, row.with(actor:))
@@ -407,6 +412,13 @@ module Lain
     def leased(worker_id)
       reap_crashed
       @isolation.acquire(worker_id)
+    end
+
+    # The unit is stopped by the lease's own release, which every way a row ends goes through, so it can neither
+    # outlive its checkout nor be stopped while its actor still runs. A unit that fails to start leaves the
+    # unwrapped lease to the caller's release.
+    def sandboxed(lease)
+      @units.start(lease, lease.worker_env, shield: Sandbox::Units::SHIELD).leasing(lease)
     end
 
     def relisted(row, now)
