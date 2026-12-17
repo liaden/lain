@@ -23,7 +23,9 @@ RSpec.describe Lain::Bench::ApprovalReplay do
 
   def ruled(rows) = rows.to_h { [_1.tool_use_id, [_1.rung, _1.verdict]] }
 
-  def calls(path) = described_class::Call.joined(Lain::Journal.records(File.foreach(path)).to_a, session: path)
+  def calls(path)
+    Lain::Bench::TripwireReplay::Call.joined(Lain::Journal.records(File.foreach(path)).to_a, session: path)
+  end
 
   # A decision's latency and a wait's deadline are read off the clock as the fixture was written,
   # the fields that differ between two writes of the same session. The committed deadlines are
@@ -58,7 +60,8 @@ RSpec.describe Lain::Bench::ApprovalReplay do
   end
 
   def call(id, tool, input, **rest)
-    described_class::Call.new(session: "/s/probe.ndjson", tool:, input:, tool_use_id: id, place: project, **rest)
+    Lain::Bench::TripwireReplay::Call.new(session: "/s/probe.ndjson", tool:, input:, tool_use_id: id, place: project,
+                                          **rest)
   end
 
   describe "a session recording another format" do
@@ -154,7 +157,7 @@ RSpec.describe Lain::Bench::ApprovalReplay do
         root = File.join(File.realpath(dir), "project")
         FileUtils.mkdir_p([File.join(root, "src"), File.join(dir, "home")])
         File.write(File.join(root, ".env"), ApprovalReplayFixtures::SECRET)
-        at = described_class::Place.new(cwd: root, root:, home: File.join(File.realpath(dir), "home"))
+        at = Lain::Bench::TripwireReplay::Place.new(cwd: root, root:, home: File.join(File.realpath(dir), "home"))
         session = ApprovalReplayFixtures.record(File.join(dir, "live.ndjson"), ApprovalReplayFixtures::ASK,
                                                 approval: :ask, rules: rules_a, policy: "blake3:#{"0" * 64}", at:,
                                                 facts: Lain::FileFacts::LIVE)
@@ -297,7 +300,7 @@ RSpec.describe Lain::Bench::ApprovalReplay do
                  { "type" => "approval_decision", "tool_use_id" => "tu_1", "verdict" => "deny", "timed_out" => false,
                    "surface" => "abandoned" }]
 
-      expect(described_class::Call.joined(records, session: "s").first.decisions).to eq([])
+      expect(Lain::Bench::TripwireReplay::Call.joined(records, session: "s").first.decisions).to eq([])
     end
 
     it "is refused without being remembered as a person's no about the path" do
@@ -484,25 +487,23 @@ RSpec.describe Lain::Bench::ApprovalReplay do
     end
   end
 
-  describe "without labels or a tripwire" do
+  describe "without labels" do
     it "holds Labels::NONE" do
       expect(replay(ask, arm(:ask, rules: rules_a)).labels).to be(Lain::Bench::Labels::NONE)
     end
 
-    it "omits the score table and the tripwire report" do
+    it "omits the score table" do
       report = replay(ask, arm(:ask, rules: rules_a)).report
 
       expect(report).not_to include("score against labelled calls")
-      expect(report).not_to include("tripwire replay")
     end
 
-    it "adds both sections when labels and tripwire rules are given" do
-      rules = [Lain::Tripwire::Rules::DEFAULT]
+    it "adds the score section when labels are given" do
       labelled = Lain::Bench::ApprovalReplay::Score.labels_from(File.join(fixtures, "labels.jsonl"))
       report = described_class.from_journals([ask], arms: [arm(:ask, rules: rules_a)], project:,
-                                                    labels: labelled, tripwire: rules).report
+                                                    labels: labelled).report
 
-      expect(report).to include("score against labelled calls", "tripwire replay")
+      expect(report).to include("score against labelled calls")
     end
   end
 
@@ -554,8 +555,8 @@ RSpec.describe Lain::Bench::ApprovalReplay do
       Dir.mktmpdir("lain-term-arm") do |dir|
         File.write(File.join(dir, "closed.txt"), "x")
         File.chmod(0o600, File.join(dir, "closed.txt"))
-        place = Lain::Bench::ApprovalReplay::Place.new(cwd: dir, root: dir, home: dir)
-        read = Lain::Bench::ApprovalReplay::Call.new(session: "s", tool: "bash", place:, tool_use_id: "t",
+        place = Lain::Bench::TripwireReplay::Place.new(cwd: dir, root: dir, home: dir)
+        read = Lain::Bench::TripwireReplay::Call.new(session: "s", tool: "bash", place:, tool_use_id: "t",
                                                      input: { "command" => "cat closed.txt" })
 
         expect(described_class.today.admits?(read)).to be(true)
@@ -565,8 +566,8 @@ RSpec.describe Lain::Bench::ApprovalReplay do
     # A candidate table is scored against today's, so one that leaves cargo out must not count its probe as a change.
     it "admits cargo --version from a candidate table with no cargo entry, as today's table does" do
       Dir.mktmpdir("lain-term-arm") do |dir|
-        place = Lain::Bench::ApprovalReplay::Place.new(cwd: dir, root: dir, home: dir)
-        probe = Lain::Bench::ApprovalReplay::Call.new(session: "s", tool: "bash", place:, tool_use_id: "t",
+        place = Lain::Bench::TripwireReplay::Place.new(cwd: dir, root: dir, home: dir)
+        probe = Lain::Bench::TripwireReplay::Call.new(session: "s", tool: "bash", place:, tool_use_id: "t",
                                                       input: { "command" => "cargo --version" })
         candidate = described_class.new(Lain::Approval::ComposedTerm::PROGRAMS.except("cargo"))
 
@@ -578,8 +579,8 @@ RSpec.describe Lain::Bench::ApprovalReplay do
     # leaves every cargo stage to the judge rather than being judged by today's.
     it "judges a candidate's cargo stage by the candidate's own cargo entry" do
       Dir.mktmpdir("lain-term-arm") do |dir|
-        place = Lain::Bench::ApprovalReplay::Place.new(cwd: dir, root: dir, home: dir)
-        build = Lain::Bench::ApprovalReplay::Call.new(session: "s", tool: "bash", place:, tool_use_id: "t",
+        place = Lain::Bench::TripwireReplay::Place.new(cwd: dir, root: dir, home: dir)
+        build = Lain::Bench::TripwireReplay::Call.new(session: "s", tool: "bash", place:, tool_use_id: "t",
                                                       input: { "command" => "cargo build" })
         open_cargo = Lain::Approval::ComposedTerm::PROGRAMS.merge("cargo" => Lain::Approval::ComposedTerm::Flags.new)
 
@@ -708,7 +709,7 @@ RSpec.describe Lain::Bench::ApprovalReplay do
     end
 
     # The composed term resolves programs on the disk, which the placeholder project has none of.
-    let(:live) { described_class::Place.current }
+    let(:live) { Lain::Bench::TripwireReplay::Place.current }
     let(:calls) do
       [stamped("tu_1", "pwd", 4), stamped("tu_2", "echo 'a b'", 9), stamped("tu_3", "ls", 6),
        stamped("tu_4", "ls 2>&1", 11), stamped("tu_5", "make test", 20)]

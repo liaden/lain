@@ -21,7 +21,7 @@ module Lain
         REFUSED = Approval::Verdict::Deny.new
 
         # @param kind [Symbol] one of `ApprovalReplay::APPROVERS`
-        # @param calls [Enumerable<Call>]
+        # @param calls [Enumerable<TripwireReplay::Call>]
         # @param labels [Labels] what `perfect` reads; the digests are the calls' own
         # @return [Approver]
         def self.for(kind, calls, labels: Labels::NONE)
@@ -30,7 +30,7 @@ module Lain
         end
 
         # @param kind [Symbol, String] one of `ApprovalReplay::APPROVERS`
-        # @param decisions [Hash{String=>Array<String>}] tool_use id => each {Call#decisions}
+        # @param decisions [Hash{String=>Array<String>}] tool_use id => each {TripwireReplay::Call#decisions}
         # @param labelled [Hash{String=>String, nil}] tool_use id => the call's label, for `perfect`
         # @param surface [String] who an answer is journaled as coming from
         # @raise [ArgumentError] for any other kind

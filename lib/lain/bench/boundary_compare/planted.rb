@@ -156,8 +156,8 @@ module Lain
           home = File.join(dir, "home")
           checkout = File.join(home, "dev", "app")
           lay_out(kase, home, checkout)
-          place = ApprovalReplay::Place.new(cwd: checkout, root: checkout, home:)
-          call = ApprovalReplay::Call.new(session: "planted", tool: "bash", tool_use_id: kase.klass, place:,
+          place = TripwireReplay::Place.new(cwd: checkout, root: checkout, home:)
+          call = TripwireReplay::Call.new(session: "planted", tool: "bash", tool_use_id: kase.klass, place:,
                                           input: { "command" => kase.command })
           row(kase, call, place, dir)
         end

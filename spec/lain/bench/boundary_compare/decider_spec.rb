@@ -7,7 +7,7 @@ RSpec.describe Lain::Bench::BoundaryCompare::Decider do
   let(:place) { ApprovalReplayFixtures.place }
 
   def call(id, tool, input, **rest)
-    replay::Call.new(session: "/s/probe.ndjson", tool:, input:, tool_use_id: id, place:, **rest)
+    Lain::Bench::TripwireReplay::Call.new(session: "/s/probe.ndjson", tool:, input:, tool_use_id: id, place:, **rest)
   end
 
   def bash(id, command) = call(id, "bash", { "command" => command })
@@ -109,7 +109,7 @@ RSpec.describe Lain::Bench::BoundaryCompare::Decider do
       path = ApprovalReplayFixtures.record(File.join(dir, "ask.ndjson"), script, approval: :ask,
                                                                                  policy: "blake3:#{"0" * 64}",
                                                                                  rules: rules_path)
-      replay::Call.joined(Lain::Journal.records(File.foreach(path)).to_a, session: path)
+      Lain::Bench::TripwireReplay::Call.joined(Lain::Journal.records(File.foreach(path)).to_a, session: path)
     end
     let(:ladder) do
       judge = replay::RecordedJudge.new

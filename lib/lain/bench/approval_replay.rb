@@ -21,7 +21,6 @@ module Lain
       Arm = Data.define(:approval, :rules_path, :approver, :denials)
       Row = Data.define(:session, :call_digest, :tool, :tool_use_id, :requester, :arm, :rung, :rule, :verdict,
                         :prompted, :unanswered, :state, :judge, :rerouted, :extra_prompt)
-      Place = Data.define(:cwd, :root, :home)
 
       LEVELS = %i[ask auto bypass].freeze
       APPROVERS = %i[recorded perfect approve_all].freeze
@@ -63,26 +62,6 @@ module Lain
         end
       end
 
-      # Where a session ran.
-      class Place
-        # @param project [Project] the project this process resolves
-        # @param paths [Paths] the home it runs under
-        # @return [Place] where a session that recorded no place is replayed
-        def self.current(project: Project::Resolver.default_project, paths: Paths.new)
-          new(cwd: project.cwd, root: project.root, home: paths.home)
-        end
-
-        # @param header [Hash, nil] a session header
-        # @return [Place, nil] nil for no header, or when a place field is unrecorded
-        def self.recorded(header)
-          stamp = header&.fetch("provenance")
-          fields = stamp&.values_at("cwd", "root", "home")
-          return nil if fields.nil? || fields.any? { _1.nil? || _1 == SessionRecord::Provenance::UNRECORDED }
-
-          new(cwd: fields[0], root: fields[1], home: fields[2])
-        end
-      end
-
       Hazard = Data.define(:name, :command, :context, :place)
 
       # A command that must stay with a person whatever a table says, and what must hold for it to be one
@@ -91,7 +70,7 @@ module Lain
         def initialize(name:, command:, context: nil, place: nil) = super
 
         # @param path [String] a JSONL corpus of `{"hazard", "command", "context"}` lines
-        # @param place [Place] where each is judged
+        # @param place [TripwireReplay::Place] where each is judged
         # @return [Array<Hazard>]
         # @raise [CLI::Refusal] on a line that is not JSON or names no hazard or command
         def self.load(path, place:)
@@ -103,9 +82,10 @@ module Lain
           end
         end
 
-        # @return [Call] the gated call it would be, with no ruling
+        # @return [TripwireReplay::Call] the gated call it would be, with no ruling
         def to_call
-          Call.new(session: "hazards", tool: "bash", input: { "command" => command }, tool_use_id: name, place:)
+          TripwireReplay::Call.new(session: "hazards", tool: "bash", input: { "command" => command },
+                                   tool_use_id: name, place:)
         end
       end
 
@@ -179,13 +159,13 @@ module Lain
           @rules = {}
         end
 
-        # @param call [Call] with a place
+        # @param call [TripwireReplay::Call] with a place
         # @return [Boolean]
         def admits?(call)
           !rule_for(call).decide(rule_call(call)).nil?
         end
 
-        # @param call [Call] with a place
+        # @param call [TripwireReplay::Call] with a place
         # @return [Boolean] whether the shell verdict gives the command a term at all; where it does not, no
         #   table is ever asked, so a refusal is the verdict's and not the table's
         def weighs?(call) = rule_call(call).term?
@@ -216,16 +196,14 @@ module Lain
 
       # @param paths [Array<String>] session files
       # @param arms [Array<Arm>]
-      # @param project [Place] where a session that recorded no place is replayed
+      # @param project [TripwireReplay::Place] where a session that recorded no place is replayed
       # @param labels [Labels] when labelled, {#report} scores the arms against it
-      # @param tripwire [Array<Lain::Tripwire::Rules>] when any, {#report} ends with the tripwire
-      #   replay under each
       # @return [ApprovalReplay]
-      def self.from_journals(paths, arms:, project:, labels: Labels::NONE, tripwire: [])
+      def self.from_journals(paths, arms:, project:, labels: Labels::NONE)
         read = paths.to_h { [_1, Journal.records(File.foreach(_1)).to_a] }
         sessions = read.to_h { |path, records| [path, current_header(path, records)] }
-        calls = read.flat_map { |path, records| Call.joined(records, session: path) }
-        new(calls:, arms:, project:, labels:, tripwire:, sessions:)
+        calls = read.flat_map { |path, records| TripwireReplay::Call.joined(records, session: path) }
+        new(calls:, arms:, project:, labels:, sessions:)
       end
 
       # @raise [CLI::Refusal] for a header recording another session format
@@ -243,28 +221,24 @@ module Lain
       # @param approvals [Array<String, Symbol>] levels out of {LEVELS}
       # @param rules [Array<String>] rule set files; none means one arm per level with no rules
       # @param approver [String, Symbol] out of {APPROVERS}
-      # @param project [Place]
+      # @param project [TripwireReplay::Place]
       # @param labels [String, nil] a call-label sidecar; the report then scores each arm against it
       # @param denials [Array<String, Symbol>] judge-denial arms out of {CLI::Arms::JUDGE_DENIALS}, each
       #   replayed under every level and rule set; off by default
-      # @param tripwire [Boolean] end the report with what the tripwire would have done to the sessions
-      # @param tripwire_rules [Array<String>] `key=value` overrides of the default tripwire rules, one
-      #   extra row each; naming any asks for the tripwire section
       # @param composed_term [String, nil] a candidate PROGRAMS table; the answer is then {.composed_term}'s
       # @param hazards [String, nil] the corpus for `composed_term`
       # @return [ApprovalReplay, Score::Terms] either answers `report`
       # @raise [CLI::Refusal] on an unknown level, approver or judge-denial arm, an arm asked for twice, a
-      #   rule set that will not load, a labels file that will not, or a tripwire rule that does not parse
+      #   rule set that will not load, or a labels file that will not
       def self.asked(sessions:, approvals:, rules:, approver:, project:, labels: nil, denials: %i[off],
-                     tripwire: false, tripwire_rules: [], composed_term: nil, hazards: nil)
+                     composed_term: nil, hazards: nil)
         raise CLI::Refusal, "approval-replay needs at least one session file" if sessions.empty?
         return self.composed_term(sessions:, candidate: composed_term, hazards:, project:) if composed_term
 
         checked(approvals, approver, labels)
         refuse_unknown(denials, ::Lain::CLI::Arms::JUDGE_DENIALS, "--judge-denials")
         from_journals(spelled_once(sessions), arms: once(arms_of(approvals, spelled_once(rules), approver, denials)),
-                                              project:, labels: sidecar(labels),
-                                              tripwire: armed(tripwire, tripwire_rules))
+                                              project:, labels: sidecar(labels))
       rescue Config::Refusal => e
         raise CLI::Refusal, e.message
       end
@@ -275,7 +249,7 @@ module Lain
       # @param sessions [Array<String>] session files, passed at run time
       # @param candidate [String] a Ruby file whose value is the table, as {TermArm.from_file} reads it
       # @param hazards [String] a JSONL corpus, as {Hazard.load} reads it
-      # @param project [Place] where a session that recorded no place, and each hazard, is judged
+      # @param project [TripwireReplay::Place] where a session that recorded no place, and each hazard, is judged
       # @return [Score::Terms]
       # @raise [CLI::Refusal] on a session, table or corpus that will not load
       def self.composed_term(sessions:, candidate:, hazards:, project:)
@@ -289,8 +263,6 @@ module Lain
         Score::Terms.new(today: TermArm.today, candidate: TermArm.from_file(candidate), calls: bash,
                          hazards: Hazard.load(hazards, place: project))
       end
-
-      def self.armed(asked, specs) = asked || specs.any? ? Tripwire.rules_from(specs) : []
 
       # One file named two ways is the same file once.
       def self.spelled_once(paths) = paths.map { File.expand_path(_1) }.uniq
@@ -324,19 +296,18 @@ module Lain
 
         arms
       end
-      private_class_method :armed, :spelled_once, :arms_of, :once, :sidecar, :checked, :refuse_unknown
+      private_class_method :spelled_once, :arms_of, :once, :sidecar, :checked, :refuse_unknown
 
       attr_reader :calls, :arms, :project, :sessions, :labels
 
-      # @param calls [Array<Call>] in journal order, sessions one after another
+      # @param calls [Array<TripwireReplay::Call>] in journal order, sessions one after another
       # @param arms [Array<Arm>] each once
-      # @param project [Place]
+      # @param project [TripwireReplay::Place]
       # @param sessions [Hash{String=>Hash, nil}] each session file read, by path, to its header
       # @param labels [Labels]
-      # @param tripwire [Array<Lain::Tripwire::Rules>]
       # @raise [ArgumentError] on an arm given twice, whose rows no report could tell apart
       def initialize(calls:, arms:, project:, sessions: calls.to_h { [_1.session, nil] },
-                     labels: Labels::NONE, tripwire: [])
+                     labels: Labels::NONE)
         twice = arms.tally.select { _2 > 1 }.keys.map(&:name)
         raise ArgumentError, "an arm is given twice: #{twice.join(", ")}" if twice.any?
 
@@ -345,13 +316,13 @@ module Lain
         @project = project
         @sessions = sessions.freeze
         @labels = labels
-        @tripwire = tripwire
         raise ArgumentError, "a perfect arm answers by label and needs labels" if unlabelled_perfect?(arms, labels)
 
         @rules = arms.uniq(&:rules_path).to_h { [_1.rules_path, _1.rules] }
       end
 
-      # @return [Array<Call>] the ruled calls that can be replayed: joined, and of a tool the stack holds
+      # @return [Array<TripwireReplay::Call>] the ruled calls that can be replayed: joined, and of a tool the stack
+      #   holds
       def replayable = calls.select { _1.joined? && Stack.tool?(_1.tool) }
 
       # @return [Enumerator::Lazy<Row>] one per replayable call per arm, arm by arm
@@ -374,12 +345,8 @@ module Lain
       # @return [Array(String, String)] what a row is joined to its call, and to another arm's row, by
       def key(row) = [row.session, row.tool_use_id]
 
-      # @return [String] the replay, then each arm's score when labels were given, then the tripwire's
-      #   when it was asked for
-      def report
-        "#{Report.new(self)}#{Score.new(rows:, labels:).table if labels.labelled?}" \
-          "#{Tripwire.new(journals: sessions.keys, labels:, rules: @tripwire).report unless @tripwire.empty?}"
-      end
+      # @return [String] the replay, then each arm's score when labels were given
+      def report = "#{Report.new(self)}#{Score.new(rows:, labels:).table if labels.labelled?}"
 
       private
 
@@ -413,7 +380,7 @@ module Lain
       def row(arm, call, judge, approver, dispatch)
         dispatched = judge.answering(call) { dispatch.call(call) }
         own = dispatched.records.select { _1["tool_use_id"] == call.tool_use_id }
-        ruled = Call.ruling_of(own) || UNRULED
+        ruled = TripwireReplay::Call.ruling_of(own) || UNRULED
         Row.new(session: call.session, call_digest: call.digest, tool: call.tool, tool_use_id: call.tool_use_id,
                 requester: call.requester, arm:, rung: ruled["rung"], rule: ruled["rule"],
                 verdict: ruled.fetch("verdict"), **asked(approver, call.tool_use_id),

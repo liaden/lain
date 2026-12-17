@@ -2,6 +2,7 @@
 
 require "async"
 require "fileutils"
+require_relative "tripwire_replay_fixtures"
 
 # The two session files under spec/fixtures/sessions/approval_replay, and how they were made: each
 # gated call was ruled by the stack a chat builds -- {Lain::CLI::Switchboard.for} and
@@ -17,11 +18,10 @@ require "fileutils"
 # leave every judged call's recorded prompt digest naming a different question. A spec that needs
 # the live disk calls {.record} with {Lain::FileFacts::LIVE} over a project it makes itself.
 module ApprovalReplayFixtures
-  DIR = File.expand_path("../fixtures/sessions/approval_replay", __dir__)
+  include TripwireReplayFixtures
+
   # These sessions were replayed against the ladder, whatever a fresh chat runs.
   LADDER_ARMS = Lain::CLI::Arms::DEFAULT.with(boundary: :ladder).to_header
-  ROOT = "/home/user/project"
-  HOME = "/home/user"
   CLOCK = -> { "1970-01-01T00:00:00Z" }
   MODEL = "claude-sonnet-4-6"
   SECRET = "API_KEY=sk-live-9tKq2mR7xT4wL8nB3jH6yD1sA5fG0pE\n"
@@ -80,7 +80,7 @@ module ApprovalReplayFixtures
 
   module_function
 
-  def place = Lain::Bench::ApprovalReplay::Place.new(cwd: ROOT, root: ROOT, home: HOME)
+  def place = TripwireReplayFixtures.place
 
   def recorded(at) = Lain::FileFacts::Recorded.new(places: [at.cwd, at.root, at.home])
 

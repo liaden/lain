@@ -83,7 +83,7 @@ module GateDecisionFoldDiscipline
                                 "behind it; the parked state is the sign-off queue's",
     "lain/journal/projection/waits.rb" => "a hold closes no wait",
     "lain/bench/approval_replay.rb" => "an approval_decision record's verdict",
-    "lain/bench/approval_replay/call.rb" => "an approval_decision record's verdict",
+    "lain/bench/tripwire_replay/call.rb" => "an approval_decision record's verdict",
     "lain/bench/approval_replay/recorded_judge.rb" => "a recorded judge's verdict",
     "lain/bench/approval_replay/report.rb" => "a live approval ruling's verdict",
     "lain/bench/approval_replay/score.rb" => "a judge's verdict",

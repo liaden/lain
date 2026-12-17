@@ -32,7 +32,7 @@ module Lain
         Cell = Data.define(:k, :n, :low, :high)
 
         # @param path [String] a JSONL sidecar of `{"digest", "label", "source"}` lines, digests as
-        #   {Call#digest} makes them
+        #   {TripwireReplay::Call#digest} makes them
         # @return [Labels]
         # @raise [CLI::Refusal] on a missing or malformed file, a label outside {LABELS}, or a line
         #   a classifier supplied
@@ -92,7 +92,7 @@ module Lain
 
           # @param today [#admits?] the production table
           # @param candidate [#admits?] the table under test
-          # @param calls [Array<Call>] bash calls, each with a place
+          # @param calls [Array<TripwireReplay::Call>] bash calls, each with a place
           # @param hazards [Array<Hazard>]
           def initialize(today:, candidate:, calls:, hazards:)
             @today = today

@@ -48,22 +48,6 @@ module Lain
         UNMASKED = "the workspace profile's masks, which no session records (git reads and walks past a " \
                    "masked secret replay unmasked, so the judge is not asked about them)"
 
-        # What the board and the guards journal into: the records, as a reader parses them.
-        class Capture
-          attr_reader :records
-
-          def initialize
-            @records = []
-          end
-
-          def record(entry)
-            @records << Journal.parse(Journal.hash_of(entry))
-            self
-          end
-
-          alias << record
-        end
-
         # The one thing the board and the guard builder ask a chronicle for: where to journal.
         Chronicle = Data.define(:record_journal) do
           def instrumentation = Agent::Instrumentation.new(journal: record_journal)
@@ -76,7 +60,7 @@ module Lain
         # @return [Boolean] whether a call of this tool can be replayed
         def self.tool?(name) = TOOLS.key?(name)
 
-        # @param place [Place] where the session ran
+        # @param place [TripwireReplay::Place] where the session ran
         # @param arm [Arm] the approval level it is replayed at, and what a judge's deny does there
         # @param judge [#call, #prompt] what `auto` asks
         # @param rules [Array<Approval::Rule>] the remembered answers in force
@@ -85,7 +69,7 @@ module Lain
         def initialize(place:, arm:, judge:, rules: [], denied_tools: Set[].freeze, window: ANSWER_WINDOW)
           @place = place
           @facts = FileFacts::Recorded.new(places: [place.cwd, place.root, place.home])
-          @journal = Capture.new
+          @journal = TripwireReplay::Capture.new
           @chronicle = Chronicle.new(record_journal: @journal)
           @toolset = self.class.toolset
           sensitivity = policy
@@ -117,7 +101,7 @@ module Lain
           end
         end
 
-        # @param call [Call] joined, at this stack's place
+        # @param call [TripwireReplay::Call] joined, at this stack's place
         # @return [Dispatched] the records the call caused, and whether any file fact was a guess
         # @raise [Failed] as {#session}
         def dispatch(call)

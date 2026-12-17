@@ -4,7 +4,7 @@ require "json"
 require "tmpdir"
 require "stringio"
 
-RSpec.describe Lain::Bench::ApprovalReplay::Tripwire do
+RSpec.describe Lain::Bench::TripwireReplay do
   let(:dir) { Dir.mktmpdir }
   let(:fence) { "/elsewhere/target/release/lain-fence" }
   let(:default) { Lain::Tripwire::Rules::DEFAULT }
@@ -236,23 +236,34 @@ RSpec.describe Lain::Bench::ApprovalReplay::Tripwire do
     end
   end
 
-  describe "through the replay" do
-    let(:fixtures) { ApprovalReplayFixtures::DIR }
-
-    it "appends the tripwire section to the approval replay report, from the real fixtures" do
-      replay = Lain::Bench::ApprovalReplay.asked(sessions: [File.join(fixtures, "ask.ndjson")], approvals: %w[ask],
-                                                 rules: [], approver: "recorded", project: ApprovalReplayFixtures.place,
-                                                 labels: File.join(fixtures, "labels.jsonl"),
-                                                 tripwire: true, tripwire_rules: ["hard_stop=13"])
-
-      expect(replay.report).to include("tripwire replay", "hard_stop=10 (default)", "hard_stop=13", "false trips:")
+  describe "over the committed fixture sessions" do
+    let(:fixtures) { TripwireReplayFixtures::DIR }
+    let(:journals) { %w[ask auto].map { File.join(fixtures, "#{_1}.ndjson") } }
+    let(:head) do
+      "\ntripwire replay: 2 sessions, observe only; a trip is false when every call of the requester is " \
+        "labelled routine\n  hard_stop=10 (default), points strong 10, medium 3, weak 1\n    tripped: 0 of 2 sessions\n"
     end
 
-    it "adds nothing unless asked" do
-      replay = Lain::Bench::ApprovalReplay.asked(sessions: [File.join(fixtures, "ask.ndjson")], approvals: %w[ask],
-                                                 rules: [], approver: "recorded", project: ApprovalReplayFixtures.place)
+    it "reports as it did before it left the approval replay, unlabelled" do
+      expect(described_class.new(journals:).report).to eq("#{head}  false-trip rate needs labels: pass --labels\n")
+    end
 
-      expect(replay.report).not_to include("tripwire replay")
+    it "reports as it did before it left the approval replay, labelled, with a second rule set" do
+      labels = Lain::Bench::ApprovalReplay::Score.labels_from(File.join(fixtures, "labels.jsonl"))
+      rules = described_class.rules_from(["hard_stop=13"])
+
+      expect(described_class.new(journals:, labels:, rules:).report).to eq(
+        "#{head}    false trips: 0 of 2 sessions (0%, 95% CI 0-66%)\n  " \
+        "hard_stop=13, points strong 10, medium 3, weak 1\n    tripped: 0 of 2 sessions\n    " \
+        "false trips: 0 of 2 sessions (0%, 95% CI 0-66%)\n"
+      )
+    end
+
+    it "never builds the ladder to replay a session" do
+      allow(Lain::CLI::Switchboard).to receive(:for).and_raise("the replay built a switchboard")
+      allow(Lain::Approval::Escalation::Triage).to receive(:new).and_raise("the replay built a triage")
+
+      expect(described_class.new(journals:).report).to include("tripwire replay: 2 sessions")
     end
   end
 end

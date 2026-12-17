@@ -137,7 +137,7 @@ RSpec.describe Lain::Approval::Judged do
       replay_rung = described_class.new(judge: replaying, policy:, asking: Lain::Approval::Escalation::Surfaces.new(queue),
                                         journal:, known: Lain::Sensitivity::KnownPaths.new([], root: policy.root))
       replay = lambda do |rulings, parks|
-        call = Lain::Bench::ApprovalReplay::Call.new(session: "s", tool: "bash", input: {}, tool_use_id: "tu_bash",
+        call = Lain::Bench::TripwireReplay::Call.new(session: "s", tool: "bash", input: {}, tool_use_id: "tu_bash",
                                                      rulings:)
         replaying.answering(call) do
           if parks

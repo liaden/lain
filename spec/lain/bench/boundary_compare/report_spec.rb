@@ -17,7 +17,7 @@ RSpec.describe Lain::Bench::BoundaryCompare::Report do
   let(:report) { described_class.new(rows:, calls:) }
 
   def call(id, tool, input)
-    replay::Call.new(session: "/s/one.ndjson", tool:, input:, tool_use_id: id, place:)
+    Lain::Bench::TripwireReplay::Call.new(session: "/s/one.ndjson", tool:, input:, tool_use_id: id, place:)
   end
 
   def row(call, arm, prompted, rule: nil)

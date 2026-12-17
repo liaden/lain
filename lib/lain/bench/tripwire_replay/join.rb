@@ -2,7 +2,7 @@
 
 module Lain
   module Bench
-    class ApprovalReplay
+    class TripwireReplay
       # Which tool_use block each record about a call belongs to. An id alone does not say: a
       # provider that mints its own ids (Ollama's `ollama-tool-<index>`) repeats them in every turn
       # and every child's turn. So a record is placed by what it carries -- the digest of the input

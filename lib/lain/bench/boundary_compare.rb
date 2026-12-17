@@ -14,7 +14,7 @@ module Lain
       attr_reader :calls, :rows
 
       # @param sessions [Array<String>] session files
-      # @param project [ApprovalReplay::Place] where a session that recorded no place is decided
+      # @param project [TripwireReplay::Place] where a session that recorded no place is decided
       # @param labels [Labels] a call-label sidecar, as {ApprovalReplay::Score.labels_from} reads it
       # @param grants [Array<String>] the sandbox grants held for every call
       # @return [BoundaryCompare]

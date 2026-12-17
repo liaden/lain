@@ -30,7 +30,7 @@ module Lain
         end
 
         # @param rows [Array<ApprovalReplay::Row>] both arms'
-        # @param calls [Array<ApprovalReplay::Call>] the calls the rows decided
+        # @param calls [Array<TripwireReplay::Call>] the calls the rows decided
         # @param labels [Labels]
         # @param grants [Array<String>] the grants the sandbox arm held
         def initialize(rows:, calls:, labels: Labels::NONE, grants: [])

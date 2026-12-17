@@ -2,7 +2,7 @@
 
 module Lain
   module Bench
-    class ApprovalReplay
+    class TripwireReplay
       Call = Data.define(:session, :tool, :input, :tool_use_id, :requester, :child, :place, :rulings, :decisions,
                          :landings, :ambiguous)
 

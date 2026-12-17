@@ -6,8 +6,8 @@ module Lain
       # One way of deciding a recorded call: it answers with the row a replay would have written, so the
       # arms are scored by the same code.
       module Decider
-        # @param call [ApprovalReplay::Call] as joined from its session, whose digest a labels sidecar keys
-        # @param place [ApprovalReplay::Place] where the call is decided
+        # @param call [TripwireReplay::Call] as joined from its session, whose digest a labels sidecar keys
+        # @param place [TripwireReplay::Place] where the call is decided
         # @return [ApprovalReplay::Row]
         def decide(call, place) = raise(NotImplementedError, "#{self.class} does not decide a call")
 
@@ -25,9 +25,9 @@ module Lain
         # a replay runs under a scratch HOME; the call's digest stays that of the input as journaled, so a labels
         # sidecar still finds it.
         #
-        # @param call [ApprovalReplay::Call] as joined from its session
-        # @param place [ApprovalReplay::Place] whose home the placeholders stand for
-        # @return [ApprovalReplay::Call] the call with its bash command restored, or the call itself
+        # @param call [TripwireReplay::Call] as joined from its session
+        # @param place [TripwireReplay::Place] whose home the placeholders stand for
+        # @return [TripwireReplay::Call] the call with its bash command restored, or the call itself
         def self.unmasked(call, place)
           command = Shell::Named.field_of(call.input, "command")
           return call unless call.tool == "bash" && command.is_a?(String)
@@ -63,7 +63,7 @@ module Lain
           def row(call, placed, approver, dispatch)
             dispatched = @judge.answering(placed) { dispatch.call(Decider.unmasked(placed, placed.place)) }
             own = dispatched.records.select { _1["tool_use_id"] == call.tool_use_id }
-            ruled = ApprovalReplay::Call.ruling_of(own) || ApprovalReplay::UNRULED
+            ruled = TripwireReplay::Call.ruling_of(own) || ApprovalReplay::UNRULED
             rung, rule, verdict = ruled.values_at("rung", "rule", "verdict")
             Decider.row(call, ARM, rung:, rule:, verdict:,
                                    prompted: approver.prompted?(call.tool_use_id),

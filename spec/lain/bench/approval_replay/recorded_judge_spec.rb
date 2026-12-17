@@ -12,7 +12,7 @@ RSpec.describe Lain::Bench::ApprovalReplay::RecordedJudge do
   def recorded(**ruling)
     record = { "type" => "escalation", "rung" => "auto", "prompt_digest" => Lain::Canonical.digest(prompt),
                **ruling.transform_keys(&:to_s) }
-    Lain::Bench::ApprovalReplay::Call.new(session: "s", tool: "bash", input: { "command" => "make" },
+    Lain::Bench::TripwireReplay::Call.new(session: "s", tool: "bash", input: { "command" => "make" },
                                           tool_use_id: "tu_1", rulings: [record])
   end
 
@@ -49,7 +49,7 @@ RSpec.describe Lain::Bench::ApprovalReplay::RecordedJudge do
   end
 
   it "defers a call the session's judge left no ruling on, and says so" do
-    call = Lain::Bench::ApprovalReplay::Call.new(session: "s", tool: "bash", input: {}, tool_use_id: "tu_1")
+    call = Lain::Bench::TripwireReplay::Call.new(session: "s", tool: "bash", input: {}, tool_use_id: "tu_1")
 
     expect(answer(call)).to eq(:defer)
     expect(judge.state).to eq("unrecorded")

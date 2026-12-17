@@ -274,7 +274,6 @@ RSpec.describe Lain::Bench::ApprovalReplay::Score do
   end
 
   describe Lain::Bench::ApprovalReplay::Score::Terms do
-    let(:replay_class) { Lain::Bench::ApprovalReplay }
     let(:admitter) do
       Data.define(:words, :unweighed) do
         def admits?(call) = words.include?(call.input["command"])
@@ -282,12 +281,13 @@ RSpec.describe Lain::Bench::ApprovalReplay::Score do
       end
     end
     let(:admitting) { ->(*words, unweighed: []) { admitter.new(words, unweighed) } }
+    let(:replay_class) { Lain::Bench::ApprovalReplay }
     let(:hazard) { replay_class::Hazard }
 
     def bash(id, command, rung: nil, verdict: nil, decisions: [])
       rulings = rung ? [{ "type" => "escalation", "rung" => rung, "verdict" => verdict }] : []
-      replay_class::Call.new(session: "/s/one.ndjson", tool: "bash", input: { "command" => command },
-                             tool_use_id: id, rulings:, decisions:)
+      Lain::Bench::TripwireReplay::Call.new(session: "/s/one.ndjson", tool: "bash", input: { "command" => command },
+                                            tool_use_id: id, rulings:, decisions:)
     end
 
     def terms(today, candidate, calls: [], hazards: [], unweighed: [])

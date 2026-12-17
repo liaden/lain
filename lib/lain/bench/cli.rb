@@ -173,7 +173,7 @@ module Lain
       # read but the sessions and the rule sets.
       #
       # @param sessions [Array<String>] session files
-      # @param project [ApprovalReplay::Place] where a session that recorded no place is replayed
+      # @param project [TripwireReplay::Place] where a session that recorded no place is replayed
       # @param approvals [Array<String>] approval levels, each replayed under every rule set
       # @param rules [Array<String>] files whose `approval` table is a rule set; none by default
       # @param approver [String] "recorded", "perfect" (needs labels) or "approve_all"
@@ -183,30 +183,40 @@ module Lain
       # @option tripwire [String] :composed_term a candidate PROGRAMS table; the report is then
       #   {ApprovalReplay.composed_term}'s, scored against `:hazards`, and the level, rule set and approver are unused
       # @option tripwire [String] :hazards the hazard corpus the candidate is scored against
-      # @option tripwire [Boolean] :tripwire end the report with the tripwire's replay
-      # @option tripwire [Array<String>] :tripwire_rules `key=value` overrides of the default tripwire rules, a row each
       # @return [String] the report; never printed here
       # @raise [Refusal] on an unknown level, approver or judge-denial arm, a missing file, or a rule set or labels
-      #   file that will not load, or a tripwire rule that does not parse
-      def approval_replay_report(sessions:, project: ApprovalReplay::Place.current, approvals: %w[ask], rules: [],
+      #   file that will not load
+      def approval_replay_report(sessions:, project: TripwireReplay::Place.current, approvals: %w[ask], rules: [],
                                  approver: "recorded", labels: nil, denials: %w[off], **tripwire)
         ApprovalReplay.asked(sessions: sessions.map { checked_file(_1, "session file") }, approvals:, approver:,
                              rules: rules.map { checked_file(_1, "rule set") }, project:, labels:, denials:,
                              **tripwire).report
       end
 
+      # What the tripwire would have done to the sessions already recorded, offline: nothing runs, no model is
+      # asked, and no file is read but the sessions and the labels.
+      #
+      # @param sessions [Array<String>] session files
+      # @param labels [String, nil] a call-label sidecar; the false-trip rate is then reported
+      # @param rules [Array<String>] `key=value` overrides of the default tripwire rules, a row each
+      # @return [String] the report; never printed here
+      # @raise [Refusal] on a missing session or labels file, or a tripwire rule that does not parse
+      def tripwire_replay_report(sessions:, labels: nil, rules: [])
+        journals = sessions.map { checked_file(_1, "session file") }
+        TripwireReplay.new(journals:, labels: call_labels(labels), rules: TripwireReplay.rules_from(rules)).report
+      end
+
       # The approval ladder and the sandbox's decision over the same journaled calls, offline.
       #
       # @param sessions [Array<String>] session files
-      # @param project [ApprovalReplay::Place] where a session that recorded no place is decided
+      # @param project [TripwireReplay::Place] where a session that recorded no place is decided
       # @param labels [String, nil] a call-label sidecar; the arms are then scored against it
       # @param grants [Array<String>] the sandbox grants held for every call
       # @return [BoundaryCompare] whose report a caller may print and record
       # @raise [Refusal] on a missing session or labels file, or a session of another format
-      def boundary_compare(sessions:, project: ApprovalReplay::Place.current, labels: nil, grants: [])
-        sidecar = labels ? ApprovalReplay::Score.labels_from(checked_file(labels, "labels file")) : Labels::NONE
+      def boundary_compare(sessions:, project: TripwireReplay::Place.current, labels: nil, grants: [])
         BoundaryCompare.asked(sessions: sessions.map { checked_file(_1, "session file") }, project:, grants:,
-                              labels: sidecar)
+                              labels: call_labels(labels))
       end
 
       # How often each arm would have asked a person, per class of call.
@@ -742,6 +752,8 @@ module Lain
       def judge_scale(findings, names, refuter_for) = JudgeScale.new(findings:, scales: names, refuter_for:).report
 
       def scored(entries, tier) = OracleCalibration.new(paths: entries, oracle: tier).report.to_s
+
+      def call_labels(path) = path ? ApprovalReplay::Score.labels_from(checked_file(path, "labels file")) : Labels::NONE
 
       def checked_file(path, what)
         return path if File.file?(path)

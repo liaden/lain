@@ -1880,7 +1880,7 @@ RSpec.describe Lain::Bench::CLI do
   describe "#approval_replay_report" do
     let(:fixtures) { ApprovalReplayFixtures::DIR }
     let(:project) do
-      Lain::Bench::ApprovalReplay::Place.new(cwd: "/home/user/project", root: "/home/user/project", home: "/home/user")
+      Lain::Bench::TripwireReplay::Place.new(cwd: "/home/user/project", root: "/home/user/project", home: "/home/user")
     end
 
     def report(**rest)
@@ -1905,12 +1905,6 @@ RSpec.describe Lain::Bench::CLI do
 
       expect(out).to include("in 1 session:")
       expect(out.lines.grep(/\Aask /).size).to eq(1)
-    end
-
-    it "ends with the tripwire replay when asked, and refuses a tripwire rule it cannot read" do
-      expect(report(tripwire: true)).to include("tripwire replay", "hard_stop=10 (default)")
-      expect(report(tripwire_rules: ["hard_stop=13"])).to include("hard_stop=13")
-      expect { report(tripwire_rules: ["nope=1"]) }.to raise_error(described_class::Refusal, /nope.*hard_stop/)
     end
 
     describe "the composed_term arm" do
@@ -1946,6 +1940,28 @@ RSpec.describe Lain::Bench::CLI do
       expect { report(rules: ["/nonexistent/rules.rb"]) }.to raise_error(described_class::Refusal, %r{/nonexistent})
       expect { cli.approval_replay_report(sessions: ["/nonexistent/s.ndjson"], project:) }
         .to raise_error(described_class::Refusal, %r{/nonexistent/s.ndjson})
+    end
+  end
+
+  describe "#tripwire_replay_report" do
+    let(:fixtures) { TripwireReplayFixtures::DIR }
+    let(:sessions) { [File.join(fixtures, "ask.ndjson")] }
+
+    it "prints the tripwire replay, with a false-trip rate once labels are given" do
+      expect(cli.tripwire_replay_report(sessions:)).to include("tripwire replay", "hard_stop=10 (default)",
+                                                               "needs labels")
+      expect(cli.tripwire_replay_report(sessions:, labels: File.join(fixtures, "labels.jsonl")))
+        .to include("false trips: 0 of 1 session")
+    end
+
+    it "adds a row per rule set asked for, and refuses a rule it cannot read" do
+      expect(cli.tripwire_replay_report(sessions:, rules: ["hard_stop=13"])).to include("hard_stop=13")
+      expect { cli.tripwire_replay_report(sessions:, rules: ["nope=1"]) }
+        .to raise_error(described_class::Refusal, /nope.*hard_stop/)
+    end
+
+    it "refuses a session file that is not there" do
+      expect { cli.tripwire_replay_report(sessions: ["/nowhere/s.ndjson"]) }.to raise_error(described_class::Refusal)
     end
   end
 

@@ -26,7 +26,7 @@ module Lain
           @state = nil
         end
 
-        # @param call [Call] the call being replayed
+        # @param call [TripwireReplay::Call] the call being replayed
         # @return [Object] what the block returns
         def answering(call)
           @call = call

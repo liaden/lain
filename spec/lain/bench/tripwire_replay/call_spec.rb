@@ -2,8 +2,8 @@
 
 require "json"
 
-RSpec.describe Lain::Bench::ApprovalReplay::Call do
-  let(:fixtures) { ApprovalReplayFixtures::DIR }
+RSpec.describe Lain::Bench::TripwireReplay::Call do
+  let(:fixtures) { TripwireReplayFixtures::DIR }
 
   def records(name) = Lain::Journal.records(File.foreach(File.join(fixtures, "#{name}.ndjson"))).to_a
 
@@ -42,7 +42,7 @@ RSpec.describe Lain::Bench::ApprovalReplay::Call do
 
   it "places a call where the session header says it ran" do
     expect(joined("ask").map(&:place).uniq)
-      .to eq([Lain::Bench::ApprovalReplay::Place.new(cwd: "/home/user/project", root: "/home/user/project",
+      .to eq([Lain::Bench::TripwireReplay::Place.new(cwd: "/home/user/project", root: "/home/user/project",
                                                      home: "/home/user")])
   end
 
