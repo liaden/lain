@@ -45,9 +45,16 @@ module Lain
         GLOB = /[*?\[{]/
         OUTSIDE = ["", ".", ".."].freeze
         GLOBS = Lockfile::ECOSYSTEMS.keys.map { ":(glob)**/#{_1}" }.freeze
-        TREES = %w[node_modules target vendor/bundle].map { ":(exclude,glob)**/#{_1}/**" }.freeze
+        # A cargo home's extracted crates and git checkouts hold other projects' lockfiles. Cargo names the level
+        # below them `<name>-<16 hex>`, so a bare `registry/src/` elsewhere stays the project's own.
+        CARGO_HOME_TREES = %w[registry/src git/checkouts].freeze
+        HEX = "[0-9a-f]"
+        CARGO_HOME_TREE = %r{(\A|/)(#{CARGO_HOME_TREES.join("|")})/[^/]*-#{HEX}{16}/[^/]+(/|\z)}
+        TREES = ["node_modules", "target", "vendor/bundle", *CARGO_HOME_TREES.map { "#{_1}/*-#{HEX * 16}/*" }]
+                .map { ":(exclude,glob)**/#{_1}/**" }.freeze
         Lockfiles = Data.define(:paths, :past)
-        private_constant :GLOB, :OUTSIDE, :GLOBS, :TREES, :Lockfiles, :BUNDLE_DIR, :SKIPPED
+        private_constant :GLOB, :OUTSIDE, :GLOBS, :TREES, :Lockfiles, :BUNDLE_DIR, :SKIPPED, :CARGO_HOME_TREE,
+                         :CARGO_HOME_TREES, :HEX
 
         # What one reading of the lockfiles found.
         #
@@ -158,7 +165,7 @@ module Lain
         # file; a dependency directory's untracked lockfiles are not the project's, so git is asked to leave them out
         # of the second list, and a tracked one there is still read. Asked by lockfile name, so an ignored
         # `node_modules` is never read here. A tree git cannot list is walked on disk instead, so a broken
-        # index hides nothing.
+        # index hides nothing outside a dependency tree; the walk skips such a tree whole, tracked lockfiles included.
         def self.lockfiles(root, checkout)
           nested = lockfiles_in(listing(root, checkout))
           Lockfiles.new(paths: [*Lockfile::ECOSYSTEMS.keys, *nested.first(MAX_LOCKFILES)],
@@ -202,7 +209,7 @@ module Lain
         # The directories that hold other projects' lockfiles.
         def self.dependency_tree?(path)
           parts = path.split("/", -1)
-          parts.intersect?(SKIPPED) || parts.each_cons(2).any?(BUNDLE_DIR)
+          parts.intersect?(SKIPPED) || parts.each_cons(2).any?(BUNDLE_DIR) || CARGO_HOME_TREE.match?(path)
         end
 
         # What is not read is one change that parks, at the first lockfile past the bound, and stands for every

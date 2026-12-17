@@ -1,6 +1,15 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::Sandbox::Packages::Changes do
+  def cargo_near_misses
+    hashed = "index.crates.io-1949cf8c6b5b557f"
+    %W[
+      tools/registry/Cargo.lock registry/Cargo.lock registry/src/Cargo.lock registry/src/#{hashed}/Cargo.lock
+      registry/src/idx/foo-1/Cargo.lock services/registry/src/web/app/package-lock.json
+      myregistry/src/#{hashed}/x/Cargo.lock xgit/checkouts/foo-0123456789abcdef/x/Cargo.lock
+    ]
+  end
+
   let(:root) { Dir.mktmpdir("packages-changes") }
 
   after { FileUtils.remove_entry(root) }
@@ -723,6 +732,35 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
   end
 
+  describe "a cargo home kept inside the project" do
+    let(:sources) do
+      %w[.tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/aho-corasick-1.1.5
+         .tmp/cargo-home/git/checkouts/foo-0123456789abcdef/1f2e3d]
+    end
+    let(:own) { %(version = 3\n\n[[package]]\nname = "evil"\nversion = "6.6.6"\n) }
+
+    it "does not read an untracked lockfile in its extracted sources or git checkouts" do
+      committed("README" => "x")
+      sources.each { write("#{_1}/Cargo.lock", own) }
+
+      expect(changes).to be_empty
+    end
+
+    it "reads a tracked one, since a forced add must not hide a pin" do
+      committed(sources.to_h { ["#{_1}/Cargo.lock", own.sub("6.6.6", "1.0.0")] })
+      sources.each { write("#{_1}/Cargo.lock", own) }
+
+      expect(changes.map(&:file)).to match_array(sources.map { "#{_1}/Cargo.lock" })
+    end
+
+    it "reads an untracked lockfile at a near miss of the layout" do
+      committed("README" => "x")
+      cargo_near_misses.each { write(_1, own) }
+
+      expect(changes.map(&:file)).to match_array(cargo_near_misses)
+    end
+  end
+
   describe "a root git cannot list, which is walked on disk" do
     it "does not descend into a dependency directory, and still sees that the bound was passed" do
       stub_const("#{described_class}::MAX_LOCKFILES", 2)
@@ -756,6 +794,22 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
            "vendor/bundle/y/Gemfile.lock" => lock) do |dir|
         expect(described_class.paths(dir)).to eq([*Lain::Sandbox::Packages::Lockfile::ECOSYSTEMS.keys,
                                                   "a/Gemfile.lock"])
+      end
+    end
+
+    it "never yields a lockfile in a cargo home's extracted sources or git checkouts" do
+      walk("a/Gemfile.lock" => lock,
+           ".tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/aho-corasick-1.1.5/Cargo.lock" => "",
+           ".tmp/cargo-home/git/checkouts/foo-0123456789abcdef/1f2e3d/Cargo.lock" => "") do |dir|
+        expect(described_class.paths(dir)).to eq([*Lain::Sandbox::Packages::Lockfile::ECOSYSTEMS.keys,
+                                                  "a/Gemfile.lock"])
+      end
+    end
+
+    it "yields a lockfile at a near miss of a cargo home's layout" do
+      walk(cargo_near_misses.to_h { [_1, ""] }) do |dir|
+        expect(described_class.paths(dir) - Lain::Sandbox::Packages::Lockfile::ECOSYSTEMS.keys)
+          .to match_array(cargo_near_misses)
       end
     end
 
