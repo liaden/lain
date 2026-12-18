@@ -233,8 +233,8 @@ module Lain
         # @param fence [String] the lain-fence binary, read once for the probe and the launcher alike
         # @param probe [Lain::Confine::Probe] what the box offers; runs nothing unless confine is reader or
         #   workspace (the default)
-        # @param fresh [#any_under?] the lineage's freshness, which a build tool's port grant reads; by
-        #   default every root counts as fresh, so nothing is granted
+        # @param fresh [#fresh?] the lineage's freshness, which a linter granted by name must pass; by
+        #   default every file counts as fresh, so no linter is granted
         # @param seen [#call] answers the chat's {Lain::Sandbox::SeenHosts}, which first contact with a host reads
         # @param call_sources [Lain::CallContext::Sources] where a call's grants and marks are read from, which the
         #   spawn seam hands every child

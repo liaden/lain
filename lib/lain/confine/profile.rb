@@ -8,7 +8,7 @@ module Lain
   module Confine
     Profile = Data.define(:name, :exec_dirs, :exec_files, :read_dirs, :write_dirs, :masks, :tmpfs_bytes, :trace,
                           :connect_ports, :unix_dirs, :sealed, :call_tmpdir, :homes, :hidden, :private_net, :unmasked,
-                          :ignored_configs, :mise_data, :unread, :toolchain)
+                          :unread, :toolchain)
 
     # What one call may do: run beneath `exec_dirs` and exactly `exec_files`,
     # read beneath `read_dirs`, write beneath `write_dirs`, and never see
@@ -17,15 +17,13 @@ module Lain
     # reach; the reader has neither. `:none` runs as before, `:traced`
     # only watches, `:reader` confines, and `:workspace` confines while
     # writing the project, which `sealed` keeps from planting what runs
-    # later, and `:grant` is a workspace with one build tool's ports, from
-    # {.grant}. A workspace's `call_tmpdir`, once {#for_call} names one, is the
+    # later. A workspace's `call_tmpdir`, once {#for_call} names one, is the
     # dir made for a single call and removed after it. `homes` are the
     # {PrivateHome}s mounted over a home dir, `hidden` the toolchain files a
     # workspace shows empty and never runs, and `private_net` says each stage
     # of the call has a network namespace of its own, holding only loopback,
     # so the stages of one pipeline cannot reach each other over it. `unmasked` says a human let the call
-    # read the project's secrets, so what it wrote is scanned for them after. `ignored_configs` are the roots
-    # whose mise config a granted mise install reads none of, and `mise_data` the dir it installs to. `unread` names
+    # read the project's secrets, so what it wrote is scanned for them after. `unread` names
     # each related directory the call cannot read, with why, which its result's last line says. `toolchain` is the
     # rustup default the call is told by name, since a box withholds the settings file. Both unconfined
     # profiles still run under lain-fence as a reaper, so a stopped call
@@ -76,22 +74,6 @@ module Lain
       RESOLV_CONF = "/etc/resolv.conf"
       # A test suite that asks whether Landlock is active reads this, and skips itself in silence when it cannot.
       LSM_LIST = "/sys/kernel/security/lsm"
-
-      # The TCP ports each build tool fetches on. Landlock bounds a port, never
-      # a host, so a granted port is open to whatever code the build runs, and
-      # `Profiles` grants one only while nothing the build could load is fresh.
-      GRANTS = { "bundle" => [443, 80], "cargo" => [443], "git" => [443], "mise" => [443] }.freeze
-
-      # The backends that build from source or run a plugin's scripts, none of which a granted mise install may use.
-      MISE_REFUSED_BACKENDS = %w[asdf vfox cargo go npm pipx gem spm dotnet].freeze
-
-      # nss-resolve's socket dir: a name resolves through it, so no grant needs a
-      # datagram socket, which the fence refuses whatever the profile says.
-      RESOLVER = "/run/systemd/resolve"
-
-      # Relative to cargo's home: what it fetches into. The rest holds its bin
-      # and its credentials.
-      CARGO_WRITES = %w[registry git .package-cache].freeze
 
       # What a commit in a linked worktree writes in the main checkout's git dir. git rewrites packed-refs by
       # renaming a lock beside it in that dir, which is not granted, so whatever rewrites it fails here.
@@ -165,15 +147,14 @@ module Lain
 
       def initialize(name:, trace:, exec_dirs: [], exec_files: [], read_dirs: [], write_dirs: [], masks: [],
                      connect_ports: [], unix_dirs: [], sealed: [], tmpfs_bytes: TMPFS_BYTES, call_tmpdir: nil,
-                     homes: [], hidden: [], private_net: false, unmasked: false, ignored_configs: [],
-                     mise_data: nil, unread: {}, toolchain: nil)
-        grants = { exec_dirs:, exec_files:, read_dirs:, write_dirs:, masks:, unix_dirs:, hidden:, ignored_configs: }
-        absolute([*grants.values.flatten, *sealed.map(&:path), *homes.map(&:path), *mise_data])
+                     homes: [], hidden: [], private_net: false, unmasked: false, unread: {}, toolchain: nil)
+        grants = { exec_dirs:, exec_files:, read_dirs:, write_dirs:, masks:, unix_dirs:, hidden: }
+        absolute([*grants.values.flatten, *sealed.map(&:path), *homes.map(&:path)])
         raise ArgumentError, "a private network has no host port to connect to" if private_net && connect_ports.any?
 
         super(name:, trace:, tmpfs_bytes:, connect_ports: valid_ports(connect_ports).freeze, sealed: sealed.dup.freeze,
               call_tmpdir: call_tmpdir&.-@, homes: homes.dup.freeze, private_net: private_net == true,
-              unmasked: unmasked == true, mise_data: mise_data&.-@,
+              unmasked: unmasked == true,
               unread: Profile.settled_unread(unread), toolchain:,
               **grants.transform_values { |paths| paths.map(&:-@).freeze })
       end
@@ -227,7 +208,7 @@ module Lain
       #   (subset), private_net (a profile without it covers one with it), trace (true covers false), and
       #   call_tmpdir as a slot: one with a dir of its own is covered only by one with a dir of its own, whichever
       #   dir it is. Not compared:
-      #   name, homes, hidden, sealed, tmpfs_bytes, mise_data, ignored_configs, unread, unmasked.
+      #   name, homes, hidden, sealed, tmpfs_bytes, unread, unmasked.
       def covers?(other)
         return false if other.trace && !trace
 
@@ -250,42 +231,8 @@ module Lain
       end
       private :grants_at_least?
 
-      # A granted mise keeps its state, its cache and sigstore's in the call's own dir, and reads its own config
-      # there, so it trusts nothing a human trusted and writes nothing that lasts beyond its data dir.
-      #
-      # @param session [Array<String>] the names the child would otherwise inherit or be lent
-      # @return [Hash{String => String, nil}] what the call's env must say for the profile to hold, nil unsetting a
-      #   name; none but for a granted mise install
-      def env(session = [])
-        ignored_configs.empty? ? rustup_env : rustup_env.merge(mise_env_for(session))
-      end
-
-      def rustup_env = toolchain ? { "RUSTUP_TOOLCHAIN" => toolchain } : {}
-
-      def mise_env_for(session)
-        own = File.join(call_tmpdir || "/tmp", "mise")
-        Profile.mise_env(ignored_configs, session).merge("MISE_STATE_DIR" => File.join(own, "state"),
-                                                         "MISE_CONFIG_DIR" => File.join(own, "config"),
-                                                         "MISE_CACHE_DIR" => File.join(own, "cache"),
-                                                         "XDG_CACHE_HOME" => File.join(own, "xdg-cache"),
-                                                         "MISE_DATA_DIR" => mise_data)
-      end
-      private :rustup_env, :mise_env_for
-
-      # Read by mise wherever it starts, so no hook, `[env]` script or template in a config under `roots` runs,
-      # and no backend that builds or runs a plugin is used. Every other MISE_ name is unset, since one can trust
-      # a config, name another, or turn a download into a build.
-      #
-      # @param roots [Array<String>] absolute, none holding a path separator
-      # @param session [Array<String>] the names the child would otherwise see
-      # @return [Hash{String => String, nil}]
-      def self.mise_env(roots, session = [])
-        joined = roots.join(File::PATH_SEPARATOR)
-        session.grep(/\AMISE_/).to_h { [_1, nil] }.merge(
-          "MISE_IGNORED_CONFIG_PATHS" => joined, "MISE_CEILING_PATHS" => joined,
-          "MISE_DISABLE_BACKENDS" => MISE_REFUSED_BACKENDS.join(",")
-        )
-      end
+      # @return [Hash{String => String}] what the call's env must say for the profile to hold
+      def env = toolchain ? { "RUSTUP_TOOLCHAIN" => toolchain } : {}
 
       # @return [Boolean] whether the call could read the project's secret files
       def unmasked? = unmasked
@@ -510,20 +457,6 @@ module Lain
          File.join(home, BUNDLE_CONFIG), File.join(home, MISE_SHIMS), RESOLV_CONF]
       end
 
-      # cargo runs its build scripts out of `target/`, so a link or a file
-      # there gets cargo no grant; {#running} grants the real one.
-      #
-      # @param project [String]
-      # @return [Array<String>, nil] the target dir, none when absent, nil when it is not a real directory
-      def self.target(project)
-        path = File.join(project, "target")
-        File.lstat(path).directory? ? [path] : nil
-      rescue Errno::ENOENT
-        []
-      rescue SystemCallError
-        nil
-      end
-
       def self.system_files
         [*landing_file(RESOLV_CONF), LSM_LIST]
       end
@@ -554,52 +487,6 @@ module Lain
         []
       end
       private_class_method :shim_target
-
-      # The workspace profile with a build tool's ports, the resolver's socket
-      # dir, and what the tool writes outside the project: bundle its gem home
-      # and its user cache, cargo its fetched sources; the workspace's exec
-      # rules already run `target/`. Every seal the workspace holds is kept. Where a
-      # write cannot be bounded, the workspace profile comes back unchanged,
-      # with no ports.
-      #
-      # A granted bundle install writes the gem home, which holds the gems lain
-      # itself loads, so the install can change code lain runs later. That was
-      # accepted. The dir RubyGems installs executables to is never granted:
-      # where it sits inside the gem home it is sealed, and where it would sit
-      # there but is absent, bundle gets no grant, since an absent seal is only
-      # checked after the call.
-      #
-      # @param program [String] a key of {GRANTS}
-      # @param root [String] absolute; the project, read and written whole
-      # @param home [String] absolute; where the toolchain grants are looked for
-      # @param tmpdir [String] absolute; the caller's TMPDIR, never home or above it
-      # @param masks [Array<String>] resolved paths hidden from the call
-      # @param exec_files [Array<String>] programs outside /usr the call may run
-      # @param trace [Boolean] false where this kernel cannot trace
-      # @param env [#[]] where bundler's GEM_HOME and BUNDLE_USER_* are read from
-      # @return [Profile] named :grant, or the workspace profile when a write cannot be bounded
-      # @raise [ArgumentError] for a program with no grant
-      # @raise [Unsealable] when a seal is reached through a link inside the writes
-      def self.grant(program:, root:, home:, tmpdir:, masks: [], exec_files: [], trace: true, env: ENV)
-        workspace(root:, home:, tmpdir:, masks:, exec_files:, trace:).granting(program, home:, env:)
-      end
-
-      # @param program [String] a key of {GRANTS}
-      # @param home [String] absolute
-      # @param env [#[]]
-      # @return [Profile] this workspace profile granted `program`'s ports, named :grant; itself when a
-      #   write cannot be bounded
-      # @raise [ArgumentError] for a program with no grant
-      def granting(program, home:, env: ENV)
-        ports = GRANTS.fetch(program) { raise ArgumentError, "no build tool is granted as #{program.inspect}" }
-        tool = BuildTool.of(program, project: read_dirs.first, home:, env:)
-        return self unless tool
-
-        with(name: :grant, connect_ports: ports, unix_dirs: [RESOLVER], read_dirs: [*read_dirs, RESOLVER],
-             write_dirs: [*write_dirs, *tool.writes], sealed: [*sealed, *tool.seals],
-             homes: homes.map { _1.opening(tool.writes) }, private_net: false, hidden: hidden - tool.shown,
-             ignored_configs: tool.ignored_configs, mise_data: tool.mise_data)
-      end
 
       # git's answer is read a line per path, and a TMPDIR at or above home grants home.
       def self.refuse_workspace(root, home, tmpdir)
@@ -696,99 +583,6 @@ module Lain
       end
       private_class_method :linked_git_dir
 
-      BuildTool = Data.define(:writes, :seals, :shown, :ignored_configs, :mise_data)
-
-      # What one build tool needs beyond the workspace, or nil where a write
-      # cannot be bounded. GEM_HOME and CARGO_HOME are read from the host env,
-      # names {Exec::ChildEnv} keeps; a GEM_HOME the worker env lends to one
-      # call is not seen here, so that call's install is denied its writes and
-      # fails closed. No BUNDLE_USER_ name reaches the child, so bundler's cache
-      # is the one beneath ~/.bundle. `shown` are the hidden files the tool runs
-      # as, `ignored_configs` the roots whose config it must not read, and `mise_data` where mise installs.
-      class BuildTool
-        # @param writes [Array<String>]
-        # @param seals [Array<Seal>]
-        # @param shown [Array<String>]
-        # @param ignored_configs [Array<String>]
-        # @param mise_data [String, nil]
-        def initialize(writes:, seals:, shown: [], ignored_configs: [], mise_data: nil) = super
-
-        # @param program [String]
-        # @param project [String]
-        # @param home [String]
-        # @param env [#[]]
-        # @return [BuildTool, nil]
-        def self.of(program, project:, home:, env:)
-          case program
-          when "bundle" then bundle(project, home, env)
-          when "cargo" then cargo(project, home, env)
-          when "mise" then mise(project, home, env)
-          else new(writes: [], seals: [])
-          end
-        end
-
-        # With no GEM_HOME, a child's bundler installs to RubyGems' default dir,
-        # which is this ruby's: a bundle on another ruby is not granted its own,
-        # so its install fails rather than writing somewhere unbounded. A gem
-        # home must look like one, with a specifications dir.
-        def self.bundle(project, home, env)
-          gem_home = named(env, "GEM_HOME") || Gem.default_dir
-          writes = [gem_home, File.join(home, ".bundle", "cache")]
-          return unless writes.all? { bounded?(_1, home) } && File.directory?(File.join(gem_home, "specifications")) &&
-                        holds_nothing?(gem_home, project, home)
-
-          seals = installs_in(Gem.bindir(gem_home), writes)
-          seals && new(writes:, seals:)
-        end
-
-        # cargo's own bin is where its home is meant to hold a reader's grant.
-        def self.cargo(project, home, env)
-          cargo_home = named(env, "CARGO_HOME") || File.join(home, PrivateHome::CARGO)
-          return unless Profile.target(project) && bounded?(cargo_home, home) &&
-                        holds_nothing?(cargo_home, project, home, own: File.join(cargo_home, "bin"))
-
-          new(writes: CARGO_WRITES.map { File.join(cargo_home, _1) }, seals: [])
-        end
-
-        # mise's data dir, which holds what it fetches and installs; `Profile#env` puts the rest of what it
-        # writes in the call's own dir. It must be there already, as lain-fence grants only what exists.
-        def self.mise(project, home, env)
-          data = named(env, "MISE_DATA_DIR") ||
-                 File.join(named(env, "XDG_DATA_HOME") || File.join(home, ".local/share"), "mise")
-          return unless bounded?(data, home) && File.directory?(data) && holds_nothing?(data, project, home, own: data)
-
-          new(writes: [data], seals: [], shown: Profile.mise_binaries(home), ignored_configs: [project],
-              mise_data: data)
-        end
-
-        def self.named(env, key) = env[key].to_s.empty? ? nil : env[key]
-
-        # TMPDIR's rule: never /, home or a dir above it, and only where it says
-        # it is, so a link on the way grants nothing. An absent dir is read
-        # through its longest existing prefix.
-        def self.bounded?(path, home)
-          landed = Landing.eventual(path, cwd: File::SEPARATOR).first
-          landed == File.expand_path(path) && !Landing.under?(Landing.real(home), landed)
-        rescue Landing::Dangling, SystemCallError
-          false
-        end
-
-        # A write over the project or a home dir the reader grants would let the call rewrite what it reads as trusted.
-        def self.holds_nothing?(dir, project, home, own: nil)
-          read = HOME_READ.map { File.join(home, _1) }.reject { own && Landing.under?(_1, own) }
-          [project, *read].none? { Landing.under?(_1, dir) }
-        end
-
-        # @return [Array<Seal>, nil] nil when the dir would sit in a write and is absent
-        def self.installs_in(bindir, writes)
-          return [] unless writes.any? { Landing.under?(bindir, _1) }
-          return unless File.directory?(bindir)
-
-          [Seal.new(path: -Landing.real(bindir), absent: false)]
-        end
-        private_class_method :bundle, :cargo, :mise, :named, :bounded?, :holds_nothing?, :installs_in
-      end
-
       PrivateHome = Data.define(:path, :reads, :writes, :files)
 
       # A home dir the call sees as its own: a dir made for the call mounted
@@ -830,14 +624,6 @@ module Lain
           File.lstat(path).directory? ? [cargo(path, reads: CARGO_READS)] : []
         rescue SystemCallError
           []
-        end
-
-        # @param paths [Array<String>] what a grant writes
-        # @return [PrivateHome] with each of `paths` beneath it bound back writable
-        def opening(paths)
-          opened = paths.select { Landing.under?(_1, path) && _1 != path }
-                        .map { Pathname(_1).relative_path_from(path).to_s }
-          opened.empty? ? self : with(reads: reads - opened, writes: [*writes, *opened].uniq)
         end
 
         # @param call_dir [String] the call's own TMPDIR, removed after it

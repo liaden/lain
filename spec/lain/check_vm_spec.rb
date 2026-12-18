@@ -62,7 +62,6 @@ RSpec.describe "bin/ci/check-vm", :seam do
     write_healthy_answers
     write_guest_root
     sweep(:nonet, netns: "net:[2]")
-    sweep(:grant, netns: "net:[1]", reach: resolver)
     write("start.out", "")
     write("bundle.out", "1 example, 0 failures\n")
     write("bundle.rc", "0")
@@ -73,9 +72,8 @@ RSpec.describe "bin/ci/check-vm", :seam do
   def write_workspace_run
     write("bin/workspace-run", <<~SH, mode: 0o755)
       #!/bin/sh
-      printf '%s|%s|%s\\n' "$*" "${LAIN_ENV_PASS:-}" "${GIT_SSH_COMMAND:-}" >>"$FAKE/calls"
+      printf '%s\\n' "$*" >>"$FAKE/calls"
       case " $* " in
-        *" --grant "*) call=grant ;;
         *" -- true "*) call=start ;;
         *) call=nonet ;;
       esac
@@ -171,7 +169,7 @@ RSpec.describe "bin/ci/check-vm", :seam do
 
   def check(env = {}, dir = @world)
     base = { "PATH" => "#{path("fakes")}:#{ENV.fetch("PATH")}", "FAKE" => @world,
-             "SSH_AUTH_SOCK" => nil, "LAIN_ENV_PASS" => nil, "GIT_SSH_COMMAND" => nil }
+             "SSH_AUTH_SOCK" => nil }
     Open3.capture2e(base.merge(env), path("bin/ci/check-vm"), path("root"), chdir: dir, stdin_data: "")
   end
 
@@ -185,14 +183,11 @@ RSpec.describe "bin/ci/check-vm", :seam do
                            "no host mount", "AppArmor", "inet lain_mac", "rejected a connect to 192.168.5.2:47321")
   end
 
-  it "sweeps through a no-network call and a git grant call" do
+  it "sweeps through a no-network call" do
     out, result = check
 
     expect(result).to be_success, out
-    nonet, grant = calls
-    expect(nonet).not_to include("--grant")
-    expect(grant).to include("--grant git -- git ls-remote --quiet ssh:")
-    expect(grant).to include("|GIT_SSH_COMMAND|")
+    expect(calls.grep(/--grant/)).to be_empty
   end
 
   it "runs from stdin with the current directory as the checkout, as bin/lain-vm sends it" do
@@ -201,7 +196,7 @@ RSpec.describe "bin/ci/check-vm", :seam do
                                   chdir: @world, stdin_data: File.read(source))
 
     expect(result).to be_success, out
-    expect(calls.size).to eq(3)
+    expect(calls.size).to eq(2)
   end
 
   it "starts one sandboxed call over a scratch root and says so" do
@@ -209,7 +204,7 @@ RSpec.describe "bin/ci/check-vm", :seam do
 
     expect(result).to be_success, out
     expect(out).to include("ok   sandbox starts")
-    expect(calls.last).to start_with("--root ").and include(" -- true|")
+    expect(calls.last).to start_with("--root ").and end_with(" -- true")
   end
 
   it "fails when a sandboxed call cannot start" do
@@ -303,24 +298,6 @@ RSpec.describe "bin/ci/check-vm", :seam do
     expect(out).to include("/run/dbus/system_bus_socket")
   end
 
-  it "fails a grant call that reaches a socket beyond the resolver, and names it" do
-    sweep(:grant, netns: "net:[1]", reach: [*resolver, "/run/user/1000/bus"])
-
-    out, result = check
-
-    expect(result).not_to be_success
-    expect(out).to include("/run/user/1000/bus")
-  end
-
-  it "fails a grant call that cannot reach a resolver socket, and names it" do
-    sweep(:grant, netns: "net:[1]", reach: resolver.take(1))
-
-    out, result = check
-
-    expect(result).not_to be_success
-    expect(out).to include(resolver.last)
-  end
-
   it "fails when a sweep did not run" do
     write("nonet.out", "workspace-run: this box cannot sandbox a call\n")
     write("nonet.rc", "69")
@@ -382,16 +359,6 @@ RSpec.describe "bin/ci/check-vm", :seam do
         expect(result).not_to be_success
         expect(out).to include("reached: #{dgram}")
       end
-    end
-
-    it "names a live socket the grant call's own child can reach" do
-      write_unix_table([@socket])
-      FileUtils.touch(path("real-grant"))
-
-      out, result = check
-
-      expect(result).not_to be_success
-      expect(out).to include(@socket)
     end
   end
 

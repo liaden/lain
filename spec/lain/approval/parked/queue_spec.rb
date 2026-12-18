@@ -1790,42 +1790,6 @@ RSpec.describe Lain::Approval::Parked::Queue do
         .and(satisfy { !_1.key?("network") })
     end
 
-    describe "the ports a parked call that reads secrets may be granted" do
-      let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
-      let(:granting) { Lain::Confine::Sandbox::Containment.able(grants: true) }
-
-      def ports_of(command, carried: command, queue: described_class.new(journal:, containment: granting))
-        context = Struct.new(:disclosure, :parsed_command).new(reads_env, carried && Lain::Shell::Parse.new.call(carried))
-        Sync do |task|
-          run = task.async { queue.adjudicate(tool_call("bash", { "command" => command }), context) }
-          pending = task.with_timeout(1) { queue.dequeue }
-          pending.deny(surface: "spec")
-          run.wait
-          pending.containment.ports
-        end
-      end
-
-      it "names the ports a build tool's fetch could be granted" do
-        expect(ports_of("cargo fetch .env")).to eq([443])
-      end
-
-      it "asks the session's verdict, so a program it excludes earns nothing" do
-        no_cargo = Struct.new(:nothing) { def permits?(program) = program != "cargo" }.new
-        queue = described_class.new(journal:, containment: granting,
-                                    verdict: Lain::Shell::Verdict.new(capability_set: no_cargo))
-
-        expect(ports_of("cargo fetch .env", queue:)).to eq([])
-      end
-
-      it "reads a carried parse only for the command it was made of" do
-        expect(ports_of("git fetch", carried: "cargo fetch .env")).to eq([])
-      end
-
-      it "reads the command itself when no parse was carried" do
-        expect(ports_of("cargo fetch .env", carried: nil)).to eq([443])
-      end
-    end
-
     it "says nothing of containment on a call that reads no secret" do
       contained = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
 

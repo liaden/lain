@@ -295,18 +295,6 @@ module Lain
       # @return [Shell::Verdict::Decision] the arm, its reason, and the term
       def decision_for(input, parsed: nil) = decided(input.command, parsed)
 
-      # The words each stage of this call would run as argv, read before the call is approved and without
-      # resolving a program, which is the cheap half of {#planned_request}.
-      #
-      # @param input [Hash] the call's input, as the model sent it
-      # @param context [#worker_env, nil] the session the call runs in
-      # @return [Array<Array<String>>] none on the string arm
-      # @raise [Tool::InvalidInput] when the input does not validate
-      def planned_argvs(input, context)
-        _, decision = planned(input, context)
-        argv_on(arm_for(decision), decision)
-      end
-
       # The request a run of this call would hand its exec, built the same way and before the call is approved,
       # so a layer ahead of the gate can ask the sandbox's own questions of it. It journals nothing.
       #
@@ -426,7 +414,7 @@ module Lain
       def planned_confinement(draft, decision, invocation, cwd, arm)
         parsed = parsed_stages(decision, session_of(invocation).worker_env.with(cwd:))
         stages = plan_resolution(draft, decision, invocation, cwd, arm, parsed:)
-        request_for(stages, session_of(invocation), cwd, argv_on(arm, decision),
+        request_for(stages, session_of(invocation), cwd,
                     tool_use_id: invocation.tool_use_id, grants: parsed&.map(&:executable) || [])
       end
 
@@ -437,7 +425,7 @@ module Lain
 
       def request_planned(checked, decision, worker_env, context, tool_use_id:)
         stages = resolve(checked.command, decision, worker_env)
-        request_for(stages, context || Session::Null.instance, worker_env.cwd, argv_on(arm_for(decision), decision),
+        request_for(stages, context || Session::Null.instance, worker_env.cwd,
                     tool_use_id:, grants: grants_of(decision, worker_env))
       end
 
@@ -481,16 +469,13 @@ module Lain
 
       # The one place a request is built, the run's and a plan's alike. A context no ladder ruled through gets
       # the ruling that allowed nothing.
-      def request_for(stages, context, cwd, argv, tool_use_id:, grants: [])
+      def request_for(stages, context, cwd, tool_use_id:, grants: [])
         shadows = SessionShadows.new(context.worker_env.with(cwd:))
         ruling = context.respond_to?(:ruling) ? context.ruling : Confine::Request::UNRULED
-        Confine::Request.new(ruling:, executables: shadows.over(stages), argv:, cwd:, root: context.worker_env.checkout,
+        Confine::Request.new(ruling:, executables: shadows.over(stages), cwd:, root: context.worker_env.checkout,
                              tool_use_id:, grants: shadows.over(grants),
                              bounds: context.worker_env.bounds || Sensitivity::Bounds::NONE)
       end
-
-      # On the string arm a shell reads the words, so none are vouched for.
-      def argv_on(arm, decision) = arm == :term ? decision.term.stages.map(&:argv) : []
 
       def resolve(command, decision, worker_env)
         return [Shell::Executable.unresolved(command)] unless decision.allow?

@@ -127,9 +127,6 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView::Row do
         { tool: "read_file", input: { "path" => deep_path },
           outstanding: Lain::Approval::Parked::Queue::Outstanding.new(path: deep_path, regions: [1]) }
       ],
-      "a plain call and a ported one" => [{ input: { "command" => "cargo fetch" }, containment: box::ABLE },
-                                          { input: { "command" => "cargo fetch" },
-                                            containment: box::ABLE.with(ports: [443]) }],
       "contained, off and unable" => [{ input: { "command" => "cat .env" }, containment: box::OFF },
                                       { input: { "command" => "cat .env" }, containment: box.unable("no bwrap") }],
       "two short reasons" => [{ input: { "command" => "ls" }, notes: ["one"] },
@@ -387,10 +384,10 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView::Row do
     it "keeps what y does, the release and the open note when nothing else fits, with the requester at its least" do
       path = "/srv/app/config/a.env"
       held = row(tool: "read_file", input: { "path" => path, "x" => "z" * 99 }, who: "implementer-of-billing-webhook",
-                 containment: box::ABLE.with(ports: [443]),
+                 containment: box::ABLE,
                  outstanding: queue::Outstanding.new(path:, regions: [1]))
 
-      expect(held.head).to include("build tool may reach network", "1 region in", "(open the row)")
+      expect(held.head).to include("y runs it contained, without network", "1 region in", "(open the row)")
       expect(held.head.split("  ").first.length).to eq(described_class::SMALL)
     end
   end
@@ -426,12 +423,6 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView::Row do
       expect(head.index("y runs it unconfined")).to be < head.index("lain cannot contain it here")
       expect(head.index("lain cannot contain it here")).to be < head.index("why")
     end
-
-    it "says on a ported call that the build tool may reach the network" do
-      head = row(input: { "command" => "cargo fetch" }, containment: box::ABLE.with(ports: [443])).head
-
-      expect(head).to include("build tool may reach network")
-    end
   end
 
   # A mark the row drew, not one a typed `\[+3]` spells: the escapes come out first.
@@ -451,7 +442,6 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView::Row do
     tools = %w[bash bash bash write_file edit_file read_file mcp__srv__do_thing].freeze
     containments = [Lain::Confine::Sandbox::Containment::NONE, Lain::Confine::Sandbox::Containment::OFF,
                     Lain::Confine::Sandbox::Containment::ABLE,
-                    Lain::Confine::Sandbox::Containment::ABLE.with(ports: [443]),
                     Lain::Confine::Sandbox::Containment.unable("no bwrap")].freeze
     sizes = [8, 30, 90, 400].freeze
 

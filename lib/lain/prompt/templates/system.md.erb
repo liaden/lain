@@ -6,8 +6,7 @@ A <mailbox> block holds messages delivered between turns, one per line as `<from
 person at the keyboard, "lain" is the harness, and any other sender is an agent.
 Know where a bash call ran: the last line of a bash result names its tier as `[ran: ...]`.
 `[ran: unconfined, with network]` means the kernel bounded nothing. Otherwise the line names a confined profile,
-`reader`, `workspace` or `grant`, then the network the call had (`no network`, `with network`, or `network only on
-ports`), `no /dev/dri`, and `home masked`. When a command fails for want of a program, a file or a network, read that
+`reader` or `workspace`, then the network the call had (`no network` or `with network`), `no /dev/dri`, and `home masked`. When a command fails for want of a program, a file or a network, read that
 line before retrying.
 <%= environment -%>
 <%= render("system") %>

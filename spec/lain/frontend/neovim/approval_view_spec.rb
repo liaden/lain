@@ -238,7 +238,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     it "does not change with the containment a call would run under, or with what it reads" do
       secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       able = Lain::Confine::Sandbox::Containment::ABLE
-      cases = [[able, nil], [able, secret], [able.with(ports: [443], unmasks: %w[a.env]), secret],
+      cases = [[able, nil], [able, secret], [able.with(unmasks: %w[a.env]), secret],
                [Lain::Confine::Sandbox::Containment::OFF, secret],
                [Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap"), secret]]
       footers = cases.map do |containment, held|
@@ -330,20 +330,6 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
           expect(terminal_choice(pending)).to include(pending.choice_face)
           expect(row_text).to include("y runs it contained, without network")
           expect(row_text).not_to include("network runs it unconfined")
-        end
-      end
-
-      it "names the ports a build tool may reach" do
-        ported = Lain::Confine::Sandbox::Containment::ABLE.with(ports: [443])
-        Sync do |task|
-          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: ported)
-          asking = task.async { parked_ask(queue, "pwd", 0, secret) }
-          spun_until { queue.one? }
-          view.sweep(queue)
-
-          expect(row_text).to include("TCP ports 443").and include(queue.first.choice_face)
-        ensure
-          asking&.stop
         end
       end
 

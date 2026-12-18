@@ -36,9 +36,8 @@ module Lain
     # profile lets run, on the record written before the call.
     #
     # `network` says whether the call could reach the network: true when its
-    # profile does not confine it, the granted ports when a build tool was
-    # granted some, false otherwise; only the record written before the call carries it, and the leftover, held
-    # and refusal records take the default. `secrets` that a human let it
+    # profile does not confine it, false otherwise; only the record written before the call carries it, and the
+    # leftover, held and refusal records take the default. `secrets` that a human let it
     # read the project's masked files, contained. `held` names what a scan of
     # such a call's writes could not finish and so holds until lain exits,
     # on a record of its own written after the call.

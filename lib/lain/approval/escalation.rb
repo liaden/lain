@@ -160,7 +160,7 @@ module Lain
         # profile that can write.
         #
         # `contained` is a plain allow of a call that reads secrets, a surface's or an automatic rung's, which the
-        # sandbox runs confined with no network beyond a build tool's granted ports; `network` is a human's y on a
+        # sandbox runs confined with no network; `network` is a human's y on a
         # row naming the unconfined grant, to run it unconfined. `unmasked` is a human's y on a row naming the unmask
         # grant, to run it contained with the project's own masks lifted, which no machine may make.
         def initialize(verdict:, rung:, reason:, fault: false, authority: :automatic, final: false, told: nil,

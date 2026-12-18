@@ -473,18 +473,6 @@ RSpec.describe Lain::Exec::Sandboxed do
         expect(recorded).to have_attributes(secrets: false)
       end
 
-      context "when the contained call earned a build tool's ports" do
-        let(:profile) { Lain::Confine::Profile.reader(root:, home:).with(connect_ports: [443, 80]) }
-
-        it "names the ports it could reach rather than saying it had no network" do
-          capture = run(confinement: human(contained: true))
-
-          expect(capture.stderr).to include("files lain masks read as empty or as a decoy in the sandbox", "443, 80",
-                                            "read_file")
-          expect(capture.stderr).not_to include("no network", "without network")
-        end
-      end
-
       context "when the profiles cannot contain the call" do
         let(:profiles) do
           Class.new do
@@ -1689,80 +1677,6 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
-    describe "a call granted its build tool's ports" do
-      let(:server) { TCPServer.new("127.0.0.1", 0) }
-      let(:port) { server.addr[1] }
-      let(:other) { TCPServer.new("127.0.0.1", 0) }
-      let(:datagrams) { UDPSocket.new.tap { _1.bind("127.0.0.1", 0) } }
-      let(:fixture_home) { File.join(@base, "fixture-home").tap { FileUtils.mkdir_p(File.join(_1, ".cargo/bin")) } }
-      let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
-      # Nothing in this lineage was written, and its start is after every file the spec made.
-      let(:fresh) { Lain::Shell::Executable::Fresh.new(start: Time.now + 3600, written: [], stat: Lain::Shell::Executable::Stat.new) }
-      let(:sandboxed) do
-        described_class.new(
-          inner: Lain::Exec::Local.new, launcher:, journal:,
-          profiles: Lain::Confine::Profiles.new(
-            masks: Lain::Confine::MaskList.new(root:, policy: -> { policy }), probe:, home: fixture_home, root:,
-            workspace: true, tmpdir: scratch, fresh:, env: { "GEM_HOME" => File.join(@base, "gems") }
-          )
-        )
-      end
-
-      # The test grants the listener's port in place of 443, so nothing leaves loopback.
-      before { stub_const("Lain::Confine::Profile::GRANTS", { "git" => [port], "cargo" => [port] }) }
-
-      after { [server, other, datagrams].each(&:close) }
-
-      def granted(argv, realpath)
-        stage = Lain::Shell::Executable.new(name: argv.first, resolved: realpath, realpath:, chain: [], shadowed: [],
-                                            anomalies: [], klass: :system, fresh: false, run_files: [], wrappers: [])
-        Lain::Confine::Request.new(ruling: ruling("auto"), executables: [stage], argv: [argv], cwd: root, root:,
-                                   tool_use_id: "toolu_1")
-      end
-
-      def connects = recorded.connects.select { _1["call"] == "connect" && _1["family"] == "AF_INET" }
-
-      it "connects on the granted port, and is refused and recorded on another" do
-        run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}; exec 4<>/dev/tcp/127.0.0.1/#{other.addr[1]}"),
-            confinement: granted(%w[git fetch origin], "/usr/bin/git"))
-
-        expect(recorded.profile).to eq("grant")
-        expect(connects).to contain_exactly(a_hash_including("port" => port, "rc" => 0),
-                                            a_hash_including("port" => other.addr[1], "rc" => -1,
-                                                             "errno" => "EACCES"))
-      end
-
-      it "opens no datagram socket" do
-        capture = run(bash_run("echo x > /dev/udp/127.0.0.1/#{datagrams.addr[1]}"),
-                      confinement: granted(%w[git fetch origin], "/usr/bin/git"))
-
-        expect(capture.exit_status).not_to eq(0)
-        expect(datagrams.recv_nonblock(1, exception: false)).to eq(:wait_readable)
-      end
-
-      it "writes cargo's registry and is refused a write to ~/.cargo/bin" do
-        registry = File.join(fixture_home, ".cargo/registry").tap { FileUtils.mkdir_p(_1) }
-        FileUtils.mkdir_p(File.join(root, "target"))
-        capture = run("echo x > #{registry}/ok && echo x > #{fixture_home}/.cargo/bin/cargo",
-                      confinement: granted(%w[cargo build], "/usr/bin/true"))
-
-        expect(File.exist?(File.join(registry, "ok"))).to be(true)
-        expect(capture.stderr).to match(/cargo: (Permission denied|Read-only file system)/)
-        expect(File.exist?(File.join(fixture_home, ".cargo/bin/cargo"))).to be(false)
-      end
-
-      it "runs under the workspace profile, with no ports, once a file in the project was written" do
-        fresh << Lain::Telemetry::FileWritten.from_stat(File.stat(File.join(root, "README.md")),
-                                                        path: File.join(root, "README.md"), tool_use_id: "tu_0")
-        run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: granted(%w[git fetch origin], "/usr/bin/git"))
-
-        # The plain workspace call has a loopback of its own, where nothing listens on the host's port.
-        expect(recorded.profile).to eq("workspace")
-        expect(connects).to contain_exactly(a_hash_including("port" => port, "rc" => -1,
-                                                             "errno" => a_string_matching(/EACCES|ECONNREFUSED/)))
-      end
-    end
-
     it "runs a piped term under the reader profile and under the trace alone" do
       [composed, judged].each do |confinement|
         expect(run(term(%w[cat README.md], %w[head -1]), confinement:))
@@ -1778,24 +1692,6 @@ RSpec.describe Lain::Exec::Sandboxed do
 
     it "keeps bundler from reading the user's own config, which may hold gem credentials" do
       expect(run(term(%w[printenv BUNDLE_USER_CONFIG])).stdout).to eq("/dev/null\n")
-    end
-
-    describe "a mise install of a version the project pins" do
-      let(:data) { File.join(home, ".local/share/mise") }
-      let(:granted) { Lain::Confine::Profile.reader(root:, home:).with(ignored_configs: [root], mise_data: data) }
-      let(:sandboxed) do
-        described_class.new(inner: Lain::Exec::Local.new, launcher:, journal:,
-                            profiles: Struct.new(:profile) { def for(_request) = profile }.new(granted))
-      end
-
-      it "hands the child the profile's mise env, and none of the session's own MISE_ names" do
-        session = { "MISE_TRUSTED_CONFIG_PATHS" => root, "MISE_ALL_COMPILE" => "1" }
-
-        seen = run(term(%w[env]), env: session).stdout.lines(chomp: true)
-
-        expect(seen).to include("MISE_IGNORED_CONFIG_PATHS=#{root}", "MISE_DATA_DIR=#{data}")
-        expect(seen.grep(/\AMISE_(TRUSTED_CONFIG_PATHS|ALL_COMPILE)=/)).to eq([])
-      end
     end
 
     it "leaves nothing alive in the sandbox once a timeout has killed the call" do

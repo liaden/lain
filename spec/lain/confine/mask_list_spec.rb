@@ -2000,9 +2000,8 @@ RSpec.describe Lain::Confine::MaskList, :seam do
 
     def composed = request(ruling("rules", rule: "composed_term"))
 
-    def request(ruling, executables: [], argv: nil)
-      Lain::Confine::Request.new(ruling:, executables:, cwd: root, root:, tool_use_id: "toolu_1",
-                                 **(argv ? { argv: } : {}))
+    def request(ruling, executables: [])
+      Lain::Confine::Request.new(ruling:, executables:, cwd: root, root:, tool_use_id: "toolu_1")
     end
 
     def elf(file)
@@ -2016,9 +2015,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
     # A lineage that wrote nothing under the project, where each file reads as fresh or not.
     def lineage(fresh:)
       Struct.new(:all) do
-        def any_under?(_root) = false
         def fresh?(_path) = all
-        def making(path) = yield(path)
       end.new(fresh)
     end
 
@@ -2071,25 +2068,6 @@ RSpec.describe Lain::Confine::MaskList, :seam do
 
       expect(profile.hidden).to include(config)
       expect(profile.masks).not_to include(config)
-    end
-
-    it "keeps a pinned mise install's write to mise's data dir" do
-      data = File.join(home, ".local/share/mise").tap { FileUtils.mkdir_p(_1) }
-      mise = File.join(home, ".local/bin/mise").tap { FileUtils.mkdir_p(File.dirname(_1)) }
-      File.write(mise, "#!/bin/sh\n")
-      File.chmod(0o755, mise)
-      write("mise.toml", %([tools]\njq = "1.8.1"\n))
-      registry = Struct.new(:answer) { def backend(**) = answer }.new("aqua:jqlang/jq")
-      fresh = lineage(fresh: true)
-      executable = Lain::Shell::Executable.new(name: "mise", resolved: mise, realpath: mise, chain: [], shadowed: [],
-                                               anomalies: [], klass: :user, fresh: false, run_files: [], wrappers: [])
-      related_after(cached)
-
-      profile = profiles(workspace: true, tmpdir: scratch, fresh:, env: {}, registry:)
-                .for(request(ruling("auto"), executables: [executable], argv: [%w[mise install jq@1.8.1]]))
-
-      expect(profile).to have_attributes(name: :grant, mise_data: data)
-      expect(profile.write_dirs).to include(data)
     end
 
     def related_after(listing)

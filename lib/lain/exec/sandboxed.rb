@@ -86,9 +86,6 @@ module Lain
                   "network. To see a masked file's values, use read_file.".freeze
       NAMED_EMPTY = "%<path>s is masked in the sandbox and reads as empty."
       NAMED_DECOY = "%<path>s is a decoy in the sandbox, not the project's key."
-      CONTAINED_PORTED = "This call ran contained, as it was approved: #{MASKED_IN_GIT}, and it could reach the " \
-                         "host's network only on TCP ports %<ports>s, which its build tool fetches over. To see a " \
-                         "masked file's values, use read_file.".freeze
       RESTORED = "lain put git's index entry for %<path>s back: an empty file or a decoy was staged there in " \
                  "place of the masked file."
       UNSTAGED = "lain took %<path>s back out of git's index: an empty file or a decoy was staged there in place " \
@@ -218,7 +215,7 @@ module Lain
 
       def masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
         guarded(profile, stages(command)) do |bound, guard, masked|
-          run = { command:, cwd:, env:, timeout:, **spawn_options(profile, bound, guard, env, cwd), **sinks }
+          run = { command:, cwd:, env:, timeout:, **spawn_options(profile, bound, guard, cwd), **sinks }
           told_contained(confinement, profile, masked, command:, cwd:, env:) do
             profile.trace ? traced(confinement, profile, run, stages(command)) : @inner.call(**run)
           end
@@ -248,8 +245,8 @@ module Lain
         guard_notice(settled).then { _1.empty? ? capture : appended(capture, _1) }
       end
 
-      def spawn_options(profile, bound, guard, env, cwd)
-        { launch: launch(profile, bound), pinned_env: pinned_env(profile, env, cwd).merge(guard.env),
+      def spawn_options(profile, bound, guard, cwd)
+        { launch: launch(profile, bound), pinned_env: pinned_env(profile, cwd).merge(guard.env),
           **(bound.fds.empty? ? {} : { fds: bound.fds }) }
       end
 
@@ -286,21 +283,19 @@ module Lain
         phrased(bytes.empty? ? NAMED_EMPTY : NAMED_DECOY, path: shown)
       end
 
-      # A build grant keeps its ports under a contained approval, so the line must not claim no network.
       def contained_line(profile, lifted)
         return @lifting.told(lifted).then { |template, values| phrased(template, **values) } if profile.unmasked?
 
-        ports = profile.connect_ports
-        ports.empty? ? CONTAINED : format(CONTAINED_PORTED, ports: ports.join(", "))
+        CONTAINED
       end
 
       # The child inherits this process's env with the call's laid over it, so both name what it would see.
       # bwrap starts the call where PWD says when PWD names the cwd, and a spelling through a link may lie under a
       # root the call cannot see, so PWD names where the cwd lands.
-      def pinned_env(profile, env, cwd)
+      def pinned_env(profile, cwd)
         return {} unless profile.confined?
 
-        CONFINED_ENV.merge(profile.env([*ENV.keys, *env.keys]), { "TMPDIR" => profile.call_tmpdir }.compact,
+        CONFINED_ENV.merge(profile.env, { "TMPDIR" => profile.call_tmpdir }.compact,
                            "PWD" => Landing.real(cwd))
       end
 

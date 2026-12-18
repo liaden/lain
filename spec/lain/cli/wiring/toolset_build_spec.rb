@@ -1442,37 +1442,34 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       expect(scanning.instance_variable_get(:@classifier)).to be(masks)
     end
 
-    describe "the build tool grant its profiles were built with" do
-      let(:git) do
-        Lain::Shell::Executable.new(name: "git", resolved: "/usr/bin/git", realpath: "/usr/bin/git", chain: [],
-                                    shadowed: [], anomalies: [], klass: :system, fresh: false, run_files: [],
-                                    wrappers: [])
-      end
-
+    describe "the lineage's freshness its profiles were built with" do
       around do |example|
-        Dir.mktmpdir("toolset-grant") do |dir|
-          @checkout = File.realpath(dir)
+        Dir.mktmpdir("toolset-fresh") do |dir|
+          @home = File.realpath(dir)
+          @checkout, @bin = %w[checkout .local/bin].map { File.join(@home, _1).tap { |d| FileUtils.mkdir_p(d) } }
           example.run
         end
       end
 
-      def program_for(**over)
-        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "auto", because: "judged")
-        request = Lain::Confine::Request.new(ruling:, executables: [git], argv: [%w[git fetch]], cwd: @checkout,
-                                             root: @checkout, tool_use_id: "toolu_1")
-        profiles = wrapped_profiles(bash_exec(built(reader, **over)))
-        profiles.instance_variable_get(:@granting).build_grant_for(request)
+      def linter_runs?(**over)
+        linter = StaticLinter.write(@bin)
+        stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin"))
+        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "composed_term")
+        request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @checkout, root: @checkout,
+                                             tool_use_id: "toolu_1")
+        paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@home, "state"), "HOME" => @home })
+        wrapped_profiles(bash_exec(built(reader, paths:, **over))).for(request).runs?(linter)
       end
 
-      it "grants a quiet lineage's fetch, reading the freshness it was given" do
+      it "grants a linter by name to a quiet lineage, reading the freshness it was given" do
         quiet = Lain::Shell::Executable::Fresh.new(start: Time.now + 3600, written: [],
                                                    stat: Lain::Shell::Executable::Stat.new)
 
-        expect(program_for(fresh: quiet)).to eq("git")
+        expect(linter_runs?(fresh: quiet)).to be(true)
       end
 
-      it "grants nothing when it was given no freshness" do
-        expect(program_for).to be_nil
+      it "grants no linter by name when it was given no freshness" do
+        expect(linter_runs?).to be(false)
       end
     end
 
@@ -2096,8 +2093,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         build, = opened_boundary(switchboard: -> { board })
         containment = build.board_inputs.fetch(:containment)
 
-        expect(containment.over([], root:).unmasks).to eq([".env"])
-        expect(containment.over([]).unmasks).to eq([".env"])
+        expect(containment.over(root:).unmasks).to eq([".env"])
+        expect(containment.over.unmasks).to eq([".env"])
       end
 
       it "tells the judge the home is hidden and the checkout is not" do

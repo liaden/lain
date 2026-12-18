@@ -473,8 +473,7 @@ module Lain
 
           # Any surface's, since a machine's approval is no more consent to network than a person's plain one.
           #
-          # @return [Boolean] whether an approval is to run the call contained, with no network beyond a build
-          #   tool's granted ports
+          # @return [Boolean] whether an approval is to run the call contained, with no network
           def contained? = approved? && containment.confines? && !network?
 
           # The row's file list goes through the row's mask, as the call does, since a file's name can hold a token.
@@ -825,17 +824,14 @@ module Lain
         # @param mask [#call] `(text, context)` to the text with the session's known secrets masked; it only
         #   changes what a surface shows, never what the call runs
         # @param park_ids [#call] where each park's name comes from; see {RANDOM_PARKS} and {.counted_parks}
-        # @param verdict [Shell::Verdict] the session's one shell verdict, which decides whether bash runs a call
-        #   as argv, so whether a build tool's ports could be granted
         def initialize(journal:, requester: REQUESTER, timeout: DEFAULT_TIMEOUT, clock: RunClock::MONOTONIC,
                        wall: -> { Time.now }, home: nil, file_facts: FileFacts::LIVE, silence: Silence::DENY,
-                       containment: Confine::Sandbox::Containment::NONE, verdict: ::Lain::Shell::Verdict.new(home:),
+                       containment: Confine::Sandbox::Containment::NONE,
                        mask: UNMASKED, park_ids: RANDOM_PARKS)
           @mask = mask
           @park_ids = park_ids
           @journal = journal
           @containment = containment
-          @verdict = verdict
           @silence = silence
           @home = home
           @file_facts = file_facts
@@ -1094,7 +1090,7 @@ module Lain
           return ambient_containment(effect) unless disclosure.secret_bearing?
 
           checkout = context.worker_env.checkout if context.respond_to?(:worker_env)
-          @containment.over(term_argvs(effect, context), root: checkout)
+          @containment.over(root: checkout)
         end
 
         # Only bash runs in the sandbox a session may hold every call in, so a row for any other tool says nothing
@@ -1103,17 +1099,6 @@ module Lain
         def ambient_containment(effect)
           sandboxed = effect.name == BASH && @containment.off? && @containment.sandboxed?
           sandboxed ? @containment : Confine::Sandbox::Containment::NONE
-        end
-
-        # Bash runs argv only for a term the session's verdict allows, and a build grant needs argv, so this
-        # decides as {Tools::Bash} does, off the same verdict and the same parse.
-        def term_argvs(effect, context)
-          command = effect.input["command"] if effect.name == BASH
-          return [] unless command.is_a?(String)
-
-          parsed = ::Lain::Middleware::ParsedCommand.carried(command, context)
-          decision = parsed ? @verdict.of(parsed) : @verdict.call(command)
-          decision.allow? ? decision.term.stages.map(&:argv) : []
         end
 
         def named_of(effect, context)

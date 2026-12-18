@@ -47,7 +47,6 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
     EgressRefused: { host: "example.com", count: 2, turn: 1 },
     "EgressRefused::Flagged": { host: "example.com", regions: 2, values: 3, turn: 1, part: "the messages",
                                 shapes: ["jwt"] },
-    EntryMade: { directory: "/r", entry: "target", ctime: 1_700_000_000_000_000_000 },
     Exec: { tool_use_id: "tu_1", plan: { "boundary" => "sandbox", "parts" => %w[home proxy_part] },
             observed: { "execs" => [{ "path" => "/bin/ls", "argv0" => "ls", "rc" => 0 }], "truncated" => false } },
     ExecImage: { image: "/bin/ls", id: "sha256:abc", listed: true, reason: "listed" },

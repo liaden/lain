@@ -25,8 +25,8 @@ module Lain
       # every program for one opaque command.
       #
       # A {Telemetry::VenvBuilt} record settles a virtualenv entry at the ctime
-      # its package manager's call left, as an entry the sandbox made is
-      # settled, so only a later change or write record makes it fresh again.
+      # its package manager's call left, so only a later change or write record
+      # makes it fresh again.
       # Once the lineage holds a {Telemetry::LeftRunning} or a
       # {Telemetry::WritesUnread}, a build is read as a write instead: a stage
       # left running, or one lain could not read, may have swapped the entry
@@ -42,15 +42,13 @@ module Lain
         WRITTEN_MARK = %("type":"#{WRITTEN}").freeze
         UNREAD = "writes_unread"
         UNREAD_MARK = %("type":"#{UNREAD}").freeze
-        MADE = "entry_made"
-        MADE_MARK = %("type":"#{MADE}").freeze
         VETTED = "config_vetted"
         VETTED_MARK = %("type":"#{VETTED}").freeze
         BUILT = "venv_built"
         BUILT_MARK = %("type":"#{BUILT}").freeze
         LEFT = "left_running"
         LEFT_MARK = %("type":"#{LEFT}").freeze
-        MARKS = [WRITTEN_MARK, UNREAD_MARK, MADE_MARK, VETTED_MARK, BUILT_MARK, LEFT_MARK].freeze
+        MARKS = [WRITTEN_MARK, UNREAD_MARK, VETTED_MARK, BUILT_MARK, LEFT_MARK].freeze
         # A record from before the command was kept names none, and a bar still has to say what it waits on.
         UNNAMED = "a command an older lain did not name"
         # Far above any kernel tick, so it only bounds a clock that stopped.
@@ -88,16 +86,6 @@ module Lain
         end
         private_constant :PATH_OF
 
-        # A torn record degrades the lineage rather than settle a directory on a guess.
-        MADE_OF = lambda do |record|
-          directory = record.fetch("directory")
-          ctime = record.fetch("ctime")
-          raise TypeError, "#{MADE} is torn: #{record.inspect}" unless directory.is_a?(String) && ctime.is_a?(Integer)
-
-          [directory, ctime]
-        end
-        private_constant :MADE_OF
-
         # A torn record degrades the lineage rather than clear a config on a guess.
         VETTED_OF = lambda do |record|
           path = record.fetch("path")
@@ -117,21 +105,15 @@ module Lain
         end
         private_constant :BUILT_OF
 
-        # Relative to the root: what a build writes, left out of the ctime check only.
-        UNWATCHED = %w[target .git/objects].freeze
-        # Where a cargo workspace keeps its members, each watched by its own ctime.
-        MEMBERS = "crates"
-
         # @param paths [Array<String>] the lineage's session files, oldest first
         # @param stat [Stat] the filesystem port
         # @param clock [#call] the lineage's start when it has no file yet
-        # @param journal [#<<] the session's durable journal: where the reason lands when the lineage cannot be
-        #   read, and where an entry the sandbox makes is recorded, for a resume to fold
+        # @param journal [#<<] the session's durable journal: where the reason lands when the lineage cannot be read
         # @return [Fresh]
         def self.for_lineage(paths, stat: Stat.new, clock: WALL_START, journal: Channel::Null.instance)
-          written, unread, made, vetted, lingering = folded(paths)
-          new(start: paths.empty? ? clock.call : first_ts(paths.first), written:, unread:, made:, vetted:, lingering:,
-              stat:, journal:)
+          written, unread, built, vetted, lingering = folded(paths)
+          new(start: paths.empty? ? clock.call : first_ts(paths.first), written:, unread:, built:, vetted:, lingering:,
+              stat:)
         rescue StandardError => e
           unknown(e, journal:, stat:)
         end
@@ -174,8 +156,8 @@ module Lain
         # rather than a line to skip.
         #
         # @return [Array(Array<String>, String, nil, Hash{String=>Integer}, Hash{String=>Integer}, Boolean)] the
-        #   written paths, the last command whose writes went unread, each path's settled ctime (a directory the
-        #   sandbox made an entry in, or a virtualenv entry a package manager built), each git config's ctime once
+        #   written paths, the last command whose writes went unread, each path's settled ctime (a virtualenv
+        #   entry a package manager built), each git config's ctime once
         #   the sandbox vetted it, and whether a call left a stage running
         def self.folded(paths)
           paths.lazy.flat_map { |path| File.foreach(path, encoding: Encoding::UTF_8).lazy }
@@ -185,23 +167,22 @@ module Lain
         end
 
         def self.fold(record, state)
-          written, unread, made, vetted, lingering = state
+          written, unread, built, vetted, lingering = state
           case record["type"]
-          when WRITTEN then [written << PATH_OF.call(record), unread, made, vetted, lingering]
-          when UNREAD then [written, named(record["command"]), made, vetted, lingering]
-          when MADE then [written, unread, made.merge([MADE_OF.call(record)].to_h), vetted, lingering]
-          when VETTED then [written, unread, made, vetted.merge([VETTED_OF.call(record)].to_h), lingering]
+          when WRITTEN then [written << PATH_OF.call(record), unread, built, vetted, lingering]
+          when UNREAD then [written, named(record["command"]), built, vetted, lingering]
+          when VETTED then [written, unread, built, vetted.merge([VETTED_OF.call(record)].to_h), lingering]
           when BUILT then built(BUILT_OF.call(record), state)
-          when LEFT then [written, unread, made, vetted, true]
-          else [written, unread, made, vetted, lingering]
+          when LEFT then [written, unread, built, vetted, true]
+          else [written, unread, built, vetted, lingering]
           end
         end
 
         # A build after a write means the manager's bytes are what is there now; a write after it adds the path back.
-        def self.built((path, ctime), (written, unread, made, vetted, lingering))
-          return [written << path, unread, made, vetted, lingering] if unread || lingering
+        def self.built((path, ctime), (written, unread, built, vetted, lingering))
+          return [written << path, unread, built, vetted, lingering] if unread || lingering
 
-          [written - [path], unread, made.merge(path => ctime), vetted, lingering]
+          [written - [path], unread, built.merge(path => ctime), vetted, lingering]
         end
 
         # @param command [Object] what a record names
@@ -215,22 +196,20 @@ module Lain
         # @param stat [Stat]
         # @param degraded [Boolean] whether to answer every path fresh
         # @param unread [String, nil] the last command the lineage ran whose writes no record names
-        # @param made [Hash{String=>Integer}] each directory's ctime, in nanoseconds, once the sandbox made an entry
-        #   there
+        # @param built [Hash{String=>Integer}] each virtualenv entry's ctime, in nanoseconds, once a package manager
+        #   built it
         # @param vetted [Hash{String=>Integer}] each git config's ctime, in nanoseconds, once the sandbox took out what
         #   git would run from it; a config still at that ctime is no code the model wrote
-        # @param journal [#<<] where an entry the sandbox makes is recorded
         # @param lingering [Boolean] whether a call in the lineage left a stage running
-        def initialize(start:, written:, stat:, degraded: false, unread: nil, made: {}, vetted: {},
-                       journal: Channel::Null.instance, lingering: false)
+        def initialize(start:, written:, stat:, degraded: false, unread: nil, built: {}, vetted: {},
+                       lingering: false)
           @start = nanoseconds(start)
           @written = Set.new(written)
           @stat = stat
           @degraded = degraded
           @unread = unread&.dup&.freeze
-          @made = made.transform_values { at_or_after_start(_1) }
+          @built = built.transform_values { at_or_after_start(_1) }
           @vetted = vetted.dup
-          @journal = journal
           @lingering = lingering
           @lock = Mutex.new
           @generation = 0
@@ -316,58 +295,8 @@ module Lain
           answer
         end
 
-        # Whether anything a build could load changed under `root`, each
-        # workspace member included: a write record anywhere beneath it, or a
-        # ctime after the lineage began on the root, an entry at its top, or a
-        # member under `crates/`. A full walk cost 98 ms on lain's own checkout,
-        # so a change no record names shows only where it adds, removes or
-        # renames an entry at those levels, or rewrites one of them in place: an
-        # in-place edit deeper down, by a command whose write was not recorded,
-        # is missed. The ctime check leaves out `target/` and `.git/objects`; a
-        # write into `target/` that the journal cannot see, from the string arm
-        # or a script, stays a residual that the exec rule for build output there can run.
-        #
-        # It fails closed on what a granted call leaves: in a main checkout a
-        # fetch writes `.git`, a first cargo build makes `target/` and a git add
-        # rewrites the index, each withdrawing the next grant, so a lineage gets
-        # about 1 grant.
-        #
-        # @param root [String] absolute; the checkout
-        # @return [Boolean] true when degraded, when the lineage ran a command
-        #   lain could not read, or when the root cannot be read
-        def any_under?(root) = !unread_command.nil? || changed_under?(root)
-
-        # {#any_under?} by every rule but the unread mark.
-        #
-        # @param root [String] absolute; the checkout
-        # @return [Boolean]
-        def changed_under?(root)
-          return true if @degraded
-
-          real = @stat.real(root)
-          roots = [root, real].uniq
-          @lock.synchronize { @written.any? { |path| roots.any? { Landing.under?(path, _1) } } } ||
-            watched_entries(real).any? { changed?(_1) }
-        rescue StandardError
-          true
-        end
-
         # @return [String, nil] the last command whose writes went unread
         def unread_command = @unread
-
-        # Makes an entry the sandbox itself needs, such as a crate's first `target/`, so that making it is no
-        # change that withdraws a grant: the parent's ctime it leaves becomes that dir's start, unless the
-        # parent had changed already. That start is journaled, so a resume folds it too. The coarse clock is
-        # waited past it, so an entry made later still counts.
-        #
-        # @param path [String] absolute; the entry to make
-        # @yieldparam path [String]
-        # @return [Object] the block's value
-        def making(path)
-          parent = @stat.real(File.dirname(path))
-          quiet = !changed?(parent)
-          yield(path).tap { made(parent, File.basename(path)) if quiet }
-        end
 
         private
 
@@ -416,25 +345,6 @@ module Lain
           @stat.lstat(path).symlink? && @stat.directory?(path) && !tree.reaches?(@stat.real(path), roots)
         end
 
-        def watched?(path, root)
-          return false unless Landing.under?(path, root)
-
-          relative = path.delete_prefix(root).delete_prefix(File::SEPARATOR)
-          UNWATCHED.none? { relative == _1 || relative.start_with?("#{_1}#{File::SEPARATOR}") }
-        end
-
-        def watched_entries(root)
-          [root, *entries(root).select { watched?(_1, root) }, *members(File.join(root, MEMBERS))]
-        end
-
-        def members(directory)
-          @stat.lstat(directory).directory? ? entries(directory) : []
-        rescue Errno::ENOENT
-          []
-        end
-
-        def entries(directory) = @stat.children(directory).map { File.join(directory, _1) }
-
         def written_path(event)
           return event.path if event.is_a?(Telemetry::FileWritten)
           return unless journal_type(event) == WRITTEN
@@ -454,7 +364,7 @@ module Lain
           return @written << path if @unread || @lingering
 
           @written.delete(path)
-          @made[path] = at_or_after_start(ctime)
+          @built[path] = at_or_after_start(ctime)
         end
 
         def unread_command_of(event)
@@ -482,35 +392,16 @@ module Lain
           VETTED_OF.call(Journal.parse(event)) if journal_type(event) == VETTED
         end
 
-        # Settled here, not by folding the record back: the live session holds the value already, and only a
-        # resume needs the record.
-        def made(directory, entry)
-          ctime = nanoseconds(@stat.lstat(directory).ctime)
-          @lock.synchronize { @made[directory] = at_or_after_start(ctime) }
-          record(Telemetry::EntryMade.new(directory:, entry:, ctime:))
-          past_coarse_clock(ctime)
-        end
-
         # The coarse clock can stamp a ctime before the lineage's start, and a settlement must never read a
         # change from before the lineage began as one inside it.
         def at_or_after_start(ctime) = [ctime, @start].max
-
-        # A record that cannot land costs only a resume's settlement, which then fails closed: the root reads
-        # changed, as it did before the entry was made.
-        def record(entry)
-          @journal << entry
-        rescue StandardError
-          nil
-        end
-
-        def past_coarse_clock(floor) = self.class.past_coarse_clock(floor)
 
         def journal_type(event) = event.is_a?(Hash) ? (event["type"] || event[:type]).to_s : nil
 
         def written?(path) = @lock.synchronize { @written.include?(path) }
 
         def changed?(path)
-          nanoseconds(@stat.lstat(path).ctime) > @lock.synchronize { @made.fetch(path, @start) }
+          nanoseconds(@stat.lstat(path).ctime) > @lock.synchronize { @built.fetch(path, @start) }
         rescue Errno::ENOENT, Errno::ENOTDIR
           false
         end

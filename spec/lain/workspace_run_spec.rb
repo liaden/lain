@@ -103,18 +103,6 @@ RSpec.describe "bin/workspace-run", :seam do
     server&.close
   end
 
-  it "prints a TCP connect the grant profile refused on an ungranted port" do
-    server = TCPServer.new("127.0.0.1", 0)
-    port = server.addr[1]
-
-    _out, err, status = run("--grant", "git", "--", "git", "ls-remote", "http://127.0.0.1:#{port}/x")
-
-    expect(status.success?).to be(false)
-    expect(err).to include("workspace-run: refused connect 127.0.0.1:#{port} EACCES")
-  ensure
-    server&.close
-  end
-
   def fixture_home = File.join(@base, "home")
 
   it "writes a private cargo home and the call's own TMPDIR, both gone after the call, the host's home untouched" do
@@ -149,13 +137,6 @@ RSpec.describe "bin/workspace-run", :seam do
 
     expect(status.success?).to be(false)
     expect(err).to include("workspace-run: refused #{mise}").and include("REFUSED by the sandbox")
-  end
-
-  it "refuses a --grant that names a program other than the command's, before running anything" do
-    out, err, status = run("--grant", "cargo", "--", "sh", "-c", "echo ran")
-
-    expect([out, status.exitstatus]).to eq(["", 64])
-    expect(err).to include("--grant cargo").and include("sh")
   end
 
   # Absent, a sealed name is only reported after the call; the tripwire scores the report and stops nothing.

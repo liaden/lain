@@ -171,42 +171,40 @@ RSpec.describe Lain::Confine::Sandbox do
 
     describe "the lineage's freshness", :seam do
       let(:ruling) { Lain::Approval::Escalation::Ruling.allow(rung: "auto", because: "judged") }
-      let(:git) do
-        Lain::Shell::Executable.new(name: "git", resolved: "/usr/bin/git", realpath: "/usr/bin/git", chain: [],
-                                    shadowed: [], anomalies: [], klass: :system, fresh: false, run_files: [],
-                                    wrappers: [])
-      end
-
       let(:masks) do
-        policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: "/home/h", cwd: @repo))
+        policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @repo))
         Lain::Confine::MaskList.new(root: @repo, policy: -> { policy })
       end
 
       around do |example|
         Dir.mktmpdir("lain-sandbox-fresh") do |dir|
-          @repo, @scratch = %w[repo scratch].map { File.join(File.realpath(dir), _1).tap { |d| FileUtils.mkdir_p(d) } }
+          @home = File.realpath(dir)
+          @repo, @scratch, @bin = %w[repo scratch .local/bin].map do |name|
+            File.join(@home, name).tap { FileUtils.mkdir_p(_1) }
+          end
           system(SeedRepo::SCRUB, "git", "init", "-q", chdir: @repo, exception: true)
           example.run
         end
       end
 
-      def fetch_profile(**)
-        request = Lain::Confine::Request.new(ruling:, executables: [git], argv: [%w[git fetch]], cwd: @repo,
-                                             root: @repo, tool_use_id: "toolu_1")
-        described_class.new(root: @repo, home: "/home/h", masks:, probe:, fence:, journal:, workspace: true,
+      def linter_runs?(**)
+        linter = StaticLinter.write(@bin)
+        stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin"))
+        request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1")
+        described_class.new(root: @repo, home: @home, masks:, probe:, fence:, journal:, workspace: true,
                             tmpdir: @scratch, **).wrap(inner, requirer: "Spec")
-                       .instance_variable_get(:@profiles).for(request)
+                       .instance_variable_get(:@profiles).for(request).runs?(linter)
       end
 
-      it "hands the profiles the freshness it was given, which a grant reads" do
+      it "hands the profiles the freshness it was given, which a linter granted by name must pass" do
         quiet = Lain::Shell::Executable::Fresh.new(start: Time.now + 3600, written: [],
                                                    stat: Lain::Shell::Executable::Stat.new)
 
-        expect(fetch_profile(fresh: quiet).name).to eq(:grant)
+        expect(linter_runs?(fresh: quiet)).to be(true)
       end
 
-      it "grants nothing when it was given no freshness" do
-        expect(fetch_profile.name).to eq(:workspace)
+      it "grants no linter by name when it was given no freshness" do
+        expect(linter_runs?).to be(false)
       end
     end
 
@@ -317,16 +315,16 @@ RSpec.describe Lain::Confine::Sandbox do
       answered = described_class::Containment.public_instance_methods - Object.public_instance_methods
 
       expect(answered.reject { deferred.respond_to?(_1) }).to be_empty
-      expect([deferred == able, deferred.to_h, deferred.with(grants: true).grants]).to eq([true, able.to_h, true])
+      expect([deferred == able, deferred.to_h]).to eq([true, able.to_h])
     end
 
     it "gives a short face of what a plain approval does in each state, for a row too narrow for the sentence" do
       able = described_class::Containment::ABLE
 
-      expect([able, able.with(ports: [443]), described_class::Containment.unable("no net"),
+      expect([able, described_class::Containment.unable("no net"),
               described_class::Containment::NONE, described_class::Containment::OFF,
               described_class::Containment.sandboxed("the workspace sandbox")].map(&:short_choice))
-        .to eq(["y runs it contained, without network", "y runs it contained, build tool may reach network",
+        .to eq(["y runs it contained, without network",
                 "y runs it unconfined, with network", "y runs it unconfined, with network",
                 "y runs it unconfined, with network",
                 "y runs it in the sandbox"])
@@ -381,7 +379,7 @@ RSpec.describe Lain::Confine::Sandbox do
     end
 
     it "names the masked files of the call's own root, as an able answer does" do
-      expect(deferred.over([], root: "/srv/app")).to have_attributes(state: :sandboxed, unmasks: ["/srv/app/.env"])
+      expect(deferred.over(root: "/srv/app")).to have_attributes(state: :sandboxed, unmasks: ["/srv/app/.env"])
     end
 
     it "refuses an answer that contradicts what the session chose" do
@@ -406,7 +404,7 @@ RSpec.describe Lain::Confine::Sandbox do
 
     def containment_over(listed, root: nil)
       described_class.new(root: "/srv/project", home: "/home/h", masks: Struct.new(:masks).new(listed),
-                          probe: netting, fence:, journal:).containment.over([], root:)
+                          probe: netting, fence:, journal:).containment.over(root:)
     end
 
     it "names the first 5 of the project's masked files by path, then how many more" do
@@ -444,7 +442,7 @@ RSpec.describe Lain::Confine::Sandbox do
 
     it "says nothing of it on the contained row, which names no grant, and nothing where the box cannot contain" do
       expect(containment_over([mask("/srv/project/.env")]).choice).not_to include("masks lifted")
-      expect(sandbox.containment.over([]).choice).to be_nil
+      expect(sandbox.containment.over.choice).to be_nil
     end
 
     it "says the project holds no masked file where none is listed" do
@@ -452,35 +450,17 @@ RSpec.describe Lain::Confine::Sandbox do
     end
   end
 
-  describe "what a plain approval of a fetch says about the network" do
-    let(:fetch) { [%w[cargo fetch .env]] }
+  describe "what a plain approval says about the network" do
     let(:netted) { ->(argv) { [argv.include?("--status") ? '{"abi":3,"reap":true,"private_net":false}' : "", true] } }
 
-    def able(workspace:)
-      netting = Lain::Confine::Probe.new(fence:, journal:, runner: netted, ptrace_scope: -> { "0" })
-      described_class.new(root: "/srv/project", home: "/home/h", masks:, probe: netting, fence:, journal:, workspace:)
-                     .containment
-    end
+    it "says without network, for a workspace session as for a reader one" do
+      choices = [true, false].map do |workspace|
+        netting = Lain::Confine::Probe.new(fence:, journal:, runner: netted, ptrace_scope: -> { "0" })
+        described_class.new(root: "/srv/project", home: "/home/h", masks:, probe: netting, fence:, journal:, workspace:)
+                       .containment.over.choice
+      end
 
-    it "names the ports a workspace fetch may be granted, and never says it runs without network" do
-      choice = able(workspace: true).over(fetch).choice
-
-      expect(choice).to include("TCP ports 443", "masks read as empty or as a decoy")
-      expect(choice).not_to include("without network", "cannot be read")
-    end
-
-    it "says without network for a reader call, which no grant reaches" do
-      choice = able(workspace: false).over(fetch).choice
-
-      expect(choice).to include("without network")
-      expect(choice).not_to include("443")
-    end
-
-    it "says without network for a workspace call that no build tool's list accepts" do
-      choices = [[%w[git status]], [%w[git fetch --upload-pack=x]], [%w[cargo fetch], %w[cat]], []]
-                .map { able(workspace: true).over(_1).choice }
-
-      expect(choices.map { [_1.include?("without network"), _1.include?("443")] }).to all(eq([true, false]))
+      expect(choices).to all(include("without network", "masks read as empty or as a decoy"))
     end
   end
 

@@ -141,7 +141,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
 
     prompt, result = answered("y\n", exec:, containment: box.containment)
 
-    expect(prompt).to include(box.containment.over([]).choice, "without network")
+    expect(prompt).to include(box.containment.over.choice, "without network")
     expect(sandbox_records.first).to have_attributes(profile: :workspace, network: false)
     expect(result.content).to start_with("exit status: 7").and include(Lain::Exec::Sandboxed::CONTAINED)
     listener.close
@@ -315,27 +315,8 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
     expect(decision).not_to have_key("network")
   end
 
-  it "names the ports a granted build tool reaches, on the row and in the result, and never says no network" do
-    cargo = File.join(Dir.home, ".cargo/bin/cargo")
-    skip("cargo is not installed at #{cargo}") unless File.executable?(cargo)
-    File.write(File.join(@root, "Cargo.toml"), "[package]\nname = \"c\"\nversion = \"0.1.0\"\n")
+  it "says a git fetch runs without network" do
     quiet = Module.new do
-      def self.any_under?(_root) = false
-      def self.fresh?(_path) = true
-      def self.making(path) = yield(path)
-    end
-    box, exec = contained_where_possible(workspace: true, lineage: quiet)
-
-    prompt, result = answered("y\n", exec:, containment: box.containment, command: "cargo fetch .env")
-
-    expect(sandbox_records.first).to have_attributes(profile: :grant, network: ["443"])
-    expect([prompt, result.content]).to all(include("TCP ports 443"))
-    expect([prompt, result.content].join).not_to include("no network", "without network")
-  end
-
-  it "says a git fetch runs without network, which it does: git never runs as argv, so it earns no grant" do
-    quiet = Module.new do
-      def self.any_under?(_root) = false
       def self.fresh?(_path) = true
     end
     box, exec = contained_where_possible(workspace: true, lineage: quiet)
@@ -347,7 +328,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
     expect([prompt, result.content].join).not_to include("TCP port")
   end
 
-  it "says without network on a fetch's row under --confine reader, where no grant reaches" do
+  it "says without network on a fetch's row under --confine reader" do
     box, exec = contained_where_possible(workspace: false)
 
     prompt, = answered("n\n", exec:, containment: box.containment, command: "git fetch")

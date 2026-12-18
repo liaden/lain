@@ -463,11 +463,6 @@ RSpec.describe LainCLI do
         .to include("reads secrets", "contained, without network", "network")
     end
 
-    it "says in --confine's help that a contained build tool's fetch keeps its ports, which the prompt names" do
-      expect(described_class.commands.fetch("chat").options.fetch(:confine).description)
-        .to include("a build tool's fetch keeps its ports", "the prompt names them")
-    end
-
     it "lists --boundary with both its values" do
       expect(described_class.commands.fetch("chat").options.fetch(:boundary).description).to include("ladder, sandbox")
     end

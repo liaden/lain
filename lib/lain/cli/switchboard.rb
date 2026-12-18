@@ -605,7 +605,7 @@ module Lain
       # Over the path policy's own file facts, so a remembered denial lands where the gate's paths do.
       def queue_over(sensitivity, timeout, silence, containment, park_ids)
         Approval::Parked::Queue.new(journal: @journal, timeout:, home: sensitivity.home,
-                                    file_facts: sensitivity.file_facts, silence:, containment:, verdict: @verdict,
+                                    file_facts: sensitivity.file_facts, silence:, containment:,
                                     mask: method(:face_mask), park_ids:)
       end
 

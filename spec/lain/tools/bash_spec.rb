@@ -1232,16 +1232,16 @@ RSpec.describe Lain::Tools::Bash do
 
       def dirs(root) = %w[project scratch].map { File.join(root, _1).tap { |dir| Dir.mkdir(dir) } }
 
-      it "journals the call and withdraws the next build grant under any root" do
+      it "journals the call and marks the lineage as holding an unread write" do
         Dir.mktmpdir do |dir|
-          project, scratch = dirs(File.realpath(dir))
+          _, scratch = dirs(File.realpath(dir))
           journal, fresh, events = lineage
-          before = fresh.any_under?(project)
+          before = fresh.unread_command
           run_in(scratch, %(sh -c "echo x > notes.txt"), journal:)
 
           expect(unread(events).map { [_1.tool_use_id, _1.cwd, _1.command] })
             .to eq([["tu_u", scratch, %(sh -c "echo x > notes.txt")]])
-          expect([before, fresh.any_under?(project)]).to eq([false, true])
+          expect([before, fresh.unread_command]).to eq([nil, %(sh -c "echo x > notes.txt")])
         end
       end
 
@@ -1272,11 +1272,11 @@ RSpec.describe Lain::Tools::Bash do
 
       it "leaves a readable write on the per-path rule" do
         Dir.mktmpdir do |dir|
-          project, scratch = dirs(File.realpath(dir))
+          _, scratch = dirs(File.realpath(dir))
           journal, fresh, events = lineage
           run_in(scratch, "cat > notes.txt", journal:)
 
-          expect([unread(events), fresh.any_under?(project), fresh.any_under?(scratch)]).to eq([[], false, true])
+          expect([unread(events), fresh.unread_command]).to eq([[], nil])
         end
       end
     end
@@ -1933,26 +1933,6 @@ RSpec.describe Lain::Tools::Bash do
         expect(requests.first.executables.map(&:to_journal)).to eq(resolutions.fetch(0).stages)
       end
 
-      def argv_of(command, exec: backend)
-        described_class.new(exec:, journal:, resolver:)
-                       .call({ command: }, Lain::Tool::Invocation.new(tool_use_id: "tu_c", context: ruled.ruled(ruling),
-                                                                      channel:))
-        requests.sole.argv
-      end
-
-      it "carries each stage's argv on the term arm, one per stage" do
-        expect(argv_of("cargo fetch --locked | head -1")).to eq([%w[cargo fetch --locked], %w[head -1]])
-      end
-
-      it "carries no argv on the string arm, where the shell decides what runs" do
-        expect(argv_of("cargo fetch", exec: Class.new(backend.class) { define_method(:takes_term?) { |_| false } }.new))
-          .to eq([])
-      end
-
-      it "carries no argv for a program the verdict sends to the string arm, as it does git and bundle" do
-        expect(%w[git bundle].map { argv_of("#{_1} fetch").tap { requests.clear } }).to eq([[], []])
-      end
-
       it "hands no grants on the term arm, where the stages it resolved are the proof" do
         call_with(ruled.ruled(ruling))
 
@@ -2269,7 +2249,6 @@ RSpec.describe Lain::Tools::Bash do
         it "refuses a plant the term arm runs by its path" do
           ls = plant(File.join(outside, "home"), "ls")
 
-          expect(confinement_of(ls, env: { "PATH" => sys }).argv).to eq([[ls]])
           expect(granted(ls, path: sys)).not_to include(ls)
         end
 

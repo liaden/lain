@@ -10,26 +10,23 @@ require "optparse"
 # approved, and says what the profile refused. The sandbox is built by the constructor production
 # uses, so what passes here is what a confined chat call would get.
 #
-#   bin/workspace-run [--root DIR] [--grant PROGRAM] -- command args...
+#   bin/workspace-run [--root DIR] -- command args...
 #
-#   --root DIR        the project the call may write (default: the current directory)
-#   --grant PROGRAM   hand the call's argv to the profile, so a bundle, cargo or git fetch earns its
-#                     ports; the operator vouches that nothing under the root is fresh
+#   --root DIR   the project the call may write (default: the current directory)
 #
 # A variable the command needs beyond the child-env allowlist, such as CARGO_TARGET_DIR, goes in
 # LAIN_ENV_PASS. Exits with the command's status; 64 for a bad call, 69 where the box cannot sandbox.
 module WorkspaceRun
-  USAGE = "usage: bin/workspace-run [--root DIR] [--grant PROGRAM] -- command args..."
+  USAGE = "usage: bin/workspace-run [--root DIR] -- command args..."
   TIMEOUT = 1800
   REFUSING = %w[EACCES EPERM].freeze
 
   # The lineage a lease has is empty, so nothing is fresh.
   module Quiet
-    def self.any_under?(_root) = false
     def self.fresh?(_path) = false
   end
 
-  Options = Data.define(:root, :grant, :argv)
+  Options = Data.define(:root, :argv)
 
   module_function
 
@@ -51,10 +48,9 @@ module WorkspaceRun
 
   def parse(args)
     head, tail = args.slice_before("--").to_a.then { |before, after| [before || [], after.to_a.drop(1)] }
-    found = { root: Dir.pwd, grant: nil }
+    found = { root: Dir.pwd }
     OptionParser.new do |opts|
       opts.on("--root DIR") { found[:root] = File.expand_path(_1) }
-      opts.on("--grant PROGRAM") { found[:grant] = _1 }
     end.parse!(head)
     Options.new(**found, argv: tail)
   rescue OptionParser::ParseError
@@ -68,15 +64,7 @@ module WorkspaceRun
 
   # @return [Integer, nil] the exit status of a call refused before it runs
   def refusal(options)
-    return usage if options.nil? || options.argv.empty?
-
-    mismatched(options) if options.grant && options.grant != options.argv.first
-  end
-
-  # The grant is earned by the call's own program, so naming another would only read as a grant that never applied.
-  def mismatched(options)
-    warn("workspace-run: --grant #{options.grant} names a program the command does not run (#{options.argv.first})")
-    64
+    usage if options.nil? || options.argv.empty?
   end
 
   def unavailable
@@ -109,8 +97,7 @@ module WorkspaceRun
     ruling = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Escalation::Rules::NAME,
                                                       because: "run by bin/workspace-run", rule: "workspace-run")
     Lain::Confine::Request.new(ruling:, executables: resolver.for(worker).call(term), cwd: options.root,
-                               root: options.root, tool_use_id: "workspace-run",
-                               argv: options.grant ? [options.argv] : [])
+                               root: options.root, tool_use_id: "workspace-run")
   end
 
   def report(journal)

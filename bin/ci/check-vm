@@ -15,8 +15,6 @@ mac_high_port=47321
 host_mount_types=" virtiofs 9p fuse.sshfs nfs nfs4 cifs smb3 "
 dir=""
 no_network_reach=""
-grant_reach="/run/systemd/resolve/io.systemd.Resolve
-/run/systemd/resolve/io.systemd.Resolve.Monitor"
 expected_mac_rules="ct state established,related accept
 ip daddr 192.168.5.2 tcp dport 11434 accept
 ip daddr 192.168.5.2 udp dport 53 accept
@@ -121,7 +119,6 @@ for kind, path in sorted(listed):
 write_sweep() {
   list_sockets >"$1/sockets" || fail "could not list the listening Unix sockets"
   [ -s "$1/sockets" ] || fail "no listening path socket to sweep"
-  # Output goes to stderr, because a grant call's git reads its ssh command's stdout as protocol.
   cat >"$1/sweep.py" <<'PY'
 import os, socket, sys
 
@@ -174,7 +171,7 @@ compare_reach() {
 }
 
 check_sockets() {
-  local no_network grant host_netns call_netns
+  local no_network host_netns call_netns
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   write_sweep "$dir"
@@ -186,12 +183,6 @@ check_sockets() {
     fail "a no-network call does not run in a private network namespace ($call_netns)"
   ok "a no-network call runs in a private network namespace"
   compare_reach no-network "$no_network" "$no_network_reach"
-  # git runs its ssh command inside the grant, so this sweeps what a granted build's own children see.
-  grant=$(LAIN_ENV_PASS=GIT_SSH_COMMAND GIT_SSH_COMMAND="/usr/bin/python3 -I $(printf %q "$dir/sweep.py")" \
-    "$repo/bin/workspace-run" --root "$dir" --grant git -- git ls-remote --quiet ssh://lain-check-vm/sweep 2>&1 </dev/null) ||
-    true
-  require_sweep grant "$grant"
-  compare_reach grant "$grant" "$grant_reach"
 }
 
 # Each rule becomes nft's own wording, so the list compares whole: a missing, extra or reordered rule fails.

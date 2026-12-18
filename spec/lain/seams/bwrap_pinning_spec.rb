@@ -229,15 +229,6 @@ RSpec.describe Lain::Sandbox::Pinning, :seam do
       expect(breaches_of(for_call(workspace))).to eq([])
     end
 
-    it "keeps it for each grant" do
-      made(File.join(root, "target"), *%w[gems/specifications gems/bin data/mise].map { File.join(home, _1) })
-      env = { "GEM_HOME" => File.join(home, "gems"), "MISE_DATA_DIR" => File.join(home, "data", "mise") }
-      granted = Lain::Confine::Profile::GRANTS.keys.map { for_call(workspace).granting(_1, home:, env:) }
-
-      expect(granted.map(&:name)).to eq([:grant] * 4)
-      expect(granted.flat_map { breaches_of(_1) }).to eq([])
-    end
-
     def words(profile, using: launcher)
       term = Lain::Shell::Term.of(%w[true], %w[true])
       bound = using.masked(profile).bind(stages: 2, first_fd: 5, also: { "/tmp/.extra" => "x" }).tap { bounds << _1 }

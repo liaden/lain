@@ -38,8 +38,7 @@ module Lain
                       "runs a command the judge, a rule or bypass approved in the workspace sandbox, reader runs " \
                       "it traced and unconfined; both run a read-only command in the reader sandbox, and a call you " \
                       "approve yourself runs traced and unconfined, except one that reads secrets: a plain y runs " \
-                      "that one contained, without network, in the sandbox, though under workspace a build tool's " \
-                      "fetch keeps its ports and the prompt names them, and only a y on a row that names the " \
+                      "that one contained, without network, in the sandbox, and only a y on a row that names the " \
                       "unconfined grant runs it unconfined, once".freeze
         BENCH_CONFINE = "How far bash is confined in each arm (#{Lain::Bench::CLI::CONFINES.join(", ")}; " \
                         "default #{Lain::Bench::CLI::DEFAULT_CONFINE}). " \

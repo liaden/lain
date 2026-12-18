@@ -91,8 +91,6 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
                           .with(private_net: true, **changes)
   end
 
-  def granted = Lain::Confine::Profile.grant(program: "git", root: @repo, home: @home, tmpdir: @tmp, trace: false)
-
   def wrapped(profile, argv, env)
     launcher = Lain::Confine::Bwrap.on_path(fence:, env:)
     bound = launcher.masked(profile).bind(stages: 1, first_fd: 4)
@@ -225,17 +223,6 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
 
     expect(status.success?).to be(true), err
     expect(out.lines(chomp: true)).to match_array(parents)
-  end
-
-  it "resolves a public name for a grant through real getaddrinfo" do
-    skip("this box does not resolve through nss-resolve") unless nss_resolve?
-    skip("this box cannot resolve github.com") unless system("getent", "hosts", "github.com", out: File::NULL)
-
-    out, err, status = confined(granted, "/usr/bin/python3", "-c",
-                                "import socket; print(socket.getaddrinfo('github.com', 443)[0][4][0])")
-
-    expect(status.success?).to be(true), err
-    expect(out.strip).to match(/\A[\h:.]+\z/)
   end
 
   describe "lain's own sockets, through the production Sandbox" do

@@ -17,17 +17,14 @@ module Lain
     # contained, under the workspace profile with the switch on and the
     # reader's with it off, and in a private network either way; a human's
     # may run the call's own project scripts, and a human's y on the unmask grant row
-    # lifts the project's own masks and earns no build tool's ports. Any other
+    # lifts the project's own masks. Any other
     # allow is traced and not confined: a human's that chose network, and a
     # surface's of a call that read no secret, whose machine answers stand
     # beside a person's in the same queue.
     #
-    # A workspace call earns its build tool's ports, the grant profile, only
-    # through {BuildGrant}: one fetching stage of a trusted program, while
-    # nothing in the project is fresh. Freshness gates only the reader's exec,
-    # and never a project script a human's plain approval vouches for: a
-    # workspace program whose ctime moved mid-run still runs, and the tripwire
-    # records it.
+    # Freshness gates only the reader's exec, and never a project script a
+    # human's plain approval vouches for: a workspace program whose ctime
+    # moved mid-run still runs, and the tripwire records it.
     #
     # What this kernel lacks narrows the profile: no trace leaves a reader
     # confined and untraced, and every other call unwatched.
@@ -97,13 +94,9 @@ module Lain
         def self.lending = Sensitivity::Bounds::Lending.new
       end
 
-      # The freshness a caller that read no lineage hands over: every root and
-      # file counts as fresh, so nothing is granted its ports, nor a linter by name.
+      # The freshness a caller that read no lineage hands over: every file counts
+      # as fresh, so no linter is granted by name.
       module Unread
-        # @param _root [String]
-        # @return [true]
-        def self.any_under?(_root) = true
-
         # @param _path [String]
         # @return [true]
         def self.fresh?(_path) = true
@@ -111,21 +104,6 @@ module Lain
         # @param _path [String]
         # @return [false]
         def self.vetted?(_path) = false
-
-        # @param path [String]
-        # @yieldparam path [String]
-        # @return [Object] the block's value
-        def self.making(path) = yield(path)
-      end
-
-      # What a parked call is told before its programs resolve: the first half of {BuildGrant#program}, read off
-      # the argv alone. Trust and freshness can only withdraw a grant, so these ports bound what one may reach.
-      #
-      # @param argvs [Array<Array<String>>] each stage's argv on the term arm; none on the string arm
-      # @return [Array<Integer>] the ports a contained workspace call of them could be granted, else none
-      def self.grantable_ports(argvs)
-        name = argvs.one? ? BuildGrant.asked(argvs.first) : nil
-        name ? Profile::GRANTS.fetch(name) : []
       end
 
       # The unmask grant lifts only the masks the project's own listing put on files under it: a mask landing
@@ -155,16 +133,14 @@ module Lain
       # @param root [String] absolute; the session's project, for a request that names no root of its own
       # @param workspace [Boolean] whether an automatic allow runs under the workspace profile
       # @param tmpdir [String] absolute; where each workspace call gets a dir of its own to write
-      # @param fresh [#any_under?, #fresh?] the lineage's freshness, which a build tool's grant needs to be quiet
-      #   and a linter's file must be
-      # @param env [#[]] where a grant reads where bundler installs
+      # @param fresh [#fresh?] the lineage's freshness, which a linter's file must pass
+      # @param env [#[]] the host env a linter is found on and the rustup toolchain is read from
       # @param classifier [#classify, #related, #lent, #lending] the session's policy on a path, asked before a git
       #   config file outside the project is granted, the related directories a reader may read, each with its
       #   masks, the listing of a file or directory a request's bounds lend, and the rule that refuses a lend; by
       #   default every path is ordinary, none is related and no lend is listed
-      # @param registry [#backend] which backend mise fetches a short name through
       def initialize(masks:, probe:, home:, root:, workspace: false, tmpdir: Dir.tmpdir, fresh: Unread, env: ENV,
-                     classifier: Unclassified, registry: MiseRegistry)
+                     classifier: Unclassified)
         @masks = masks
         @probe = probe
         @home = home
@@ -175,7 +151,6 @@ module Lain
         @env = env
         @classifier = classifier
         @sealed = Sealed.new(home:, tmpdir:)
-        @granting = Granting.over(fresh:, home:, root:, registry:)
       end
 
       # @param request [Request]
@@ -226,8 +201,7 @@ module Lain
           (ruling.builds? || !composed?(ruling))
       end
 
-      # Refused before a workspace call's dir is made. A build grant keeps its own ports, as {#networked} says,
-      # except under the unmask grant, which reads the project's secrets only where the network is closed.
+      # Refused before a workspace call's dir is made.
       def contained(request, making:)
         raise Uncontainable.new(profile: @workspace ? :workspace : :reader) unless @probe.supports?(:private_net)
 
@@ -261,7 +235,7 @@ module Lain
       # behind, and never beneath the private /tmp, which is the call's own already.
       def workspace(request, making:)
         root = root_of(request)
-        programmed = programmed(networked(ported(request)), request, root)
+        programmed = programmed(networked(@sealed.for(root, trace: traceable?)), request, root)
         related = related_for(request)
         lent = granted(lent(programmed, related))
         built_by_cargo(lent.read_dirs.first) if making
@@ -274,23 +248,22 @@ module Lain
       # lain-fence grants only a dir that exists when it starts, so a first `cargo test` could not run what it
       # builds. cargo would make this same dir anyway; no other build output is made, since an empty
       # node_modules or .venv changes how npm and venv tools behave. A link there is left alone, and runs nothing.
-      # The lineage makes it and journals that it did, so the dir withholds no build's grant, after a resume too.
       def built_by_cargo(project)
         target = File.join(project, "target")
         return if !File.file?(File.join(project, "Cargo.toml")) || File.symlink?(target) || File.exist?(target)
 
-        @fresh.making(target) { Dir.mkdir(_1) }
+        Dir.mkdir(target)
       rescue SystemCallError
         nil
       end
 
-      def programmed(ported, request, root)
+      def programmed(networked, request, root)
         masks = mask_paths(root, request)
         programs = programs(request, masks, fresh_gates: false)
         linted = linters(root, [*masks, *@classifier.related.masks.map(&:path)])
-        ported.with(masks:, exec_files: [*exec_files(programs), *linted].uniq,
-                    exec_dirs: [*ported.exec_dirs, *install_bins(programs)].uniq,
-                    read_dirs: [*ported.read_dirs, *git_configs(root)].uniq)
+        networked.with(masks:, exec_files: [*exec_files(programs), *linted].uniq,
+                       exec_dirs: [*networked.exec_dirs, *install_bins(programs)].uniq,
+                       read_dirs: [*networked.read_dirs, *git_configs(root)].uniq)
       end
 
       def lent(profile, related)
@@ -321,12 +294,11 @@ module Lain
               .reject { |path| covered.any? { Landing.under?(path, _1) } }
       end
 
-      # A grant fetches from the host's network; a plain workspace call gets
-      # a loopback of its own, where the box can make one. bwrap wraps each
+      # A workspace call gets a loopback of its own, where the box can make one. bwrap wraps each
       # stage, so the loopback is per stage: stages of one pipeline cannot
       # reach each other over it.
       def networked(profile)
-        profile.name == :workspace && @probe.supports?(:private_net) ? profile.with(private_net: true) : profile
+        @probe.supports?(:private_net) ? profile.with(private_net: true) : profile
       end
 
       def housed(profile)
@@ -349,13 +321,6 @@ module Lain
         true
       rescue SystemCallError
         false
-      end
-
-      def ported(request)
-        root = root_of(request)
-        sealed = @sealed.for(root, trace: traceable?)
-        program = @granting.build_grant_for(request) unless request.ruling.unmasked?
-        program ? sealed.granting(program, home: @home, env: @env) : sealed
       end
 
       def call_dir
@@ -435,7 +400,7 @@ module Lain
       end
 
       def linter?(found)
-        BuildGrant.placed?(found, home: @home) && File.basename(found.realpath) == found.name &&
+        Placement.placed?(found, home: @home) && File.basename(found.realpath) == found.name &&
           Elf.static?(found.realpath)
       end
 
@@ -449,10 +414,10 @@ module Lain
 
       # A program the call resolved to outside /usr may run, unless the project
       # could have put it there: that is the plant the reader profile exists to
-      # stop. Both arms ask the one placement test a build tool's grant does.
+      # stop. Both arms ask the one placement test.
       def placed(executables, fresh_gates: true)
         executables.flat_map(&:programs).select do |program|
-          grantable?(program) && BuildGrant.placed?(program, home: @home, fresh_gates:)
+          grantable?(program) && Placement.placed?(program, home: @home, fresh_gates:)
         end
       end
 
@@ -463,263 +428,6 @@ module Lain
       def grantable?(executable)
         Profile::GRANTED_CLASSES.include?(executable.klass) && !executable.realpath.nil? &&
           Profile::SYSTEM_EXEC.none? { executable.realpath.start_with?("#{_1}/") }
-      end
-
-      # Names the build tool a workspace call may give its ports, or nil. The
-      # call must be one stage, the program word bare and resolved to a trusted
-      # file, the subcommand one that fetches, every option one its list names,
-      # and the cwd inside the root. Then nothing under the root may be fresh,
-      # whether or not a run file names it: a gemspec loads code no run file
-      # lists. A run file outside the root, such as git's config in a worktree's
-      # common dir, must be quiet on its own.
-      #
-      # Options are an allowlist matched whole, because git and cargo take
-      # abbreviations and bundled short options a denylist never sees:
-      # `--upload=x` is git's `--upload-pack=x`, and `-qu x` its `-q -u x`. A
-      # value rides on its option as `=N`, digits only, since a value in a word
-      # of its own reads as an operand.
-      class BuildGrant
-        COUNT = /=\d+\z/
-
-        # Per tool, per subcommand: the options it may carry; one ending in `=` takes a count.
-        OPTIONS = {
-          "bundle" => { "install" => %w[--frozen --local --prefer-local --quiet --verbose --jobs= --retry=] },
-          "cargo" => { "build" => %w[--locked --frozen --offline --quiet --verbose --release --jobs=],
-                       "fetch" => %w[--locked --frozen --offline --quiet --verbose] },
-          "git" => { "fetch" => %w[--quiet --verbose --prune --tags --all --depth=],
-                     "clone" => %w[--quiet --verbose --single-branch --no-tags --depth=],
-                     "pull" => %w[--quiet --verbose --ff-only],
-                     "ls-remote" => %w[--quiet --heads --tags --refs] },
-          "mise" => { "install" => [] }
-        }.then { |table| Profile::GRANTS.keys.to_h { [_1, table.fetch(_1).freeze] } }.freeze
-
-        # A short name, so no backend is named, at a version of digits: `latest`, a prefix or a ref resolves online.
-        MISE_PIN = /\A[a-z0-9][a-z0-9_-]*@\d+(?:\.\d+)*\z/
-
-        # @param fresh [#any_under?]
-        # @param home [String] absolute
-        # @param registry [#backend] which backend mise fetches a short name through
-        def initialize(fresh:, home:, registry: MiseRegistry)
-          @fresh = fresh
-          @home = home
-          @mise = MiseInstall.new(home:, registry:)
-        end
-
-        # ComposedTerm's test: a user program that shadows another of its name is how an old plant shows. A
-        # program in a mise install is the toolchain, which is put ahead of /usr/bin and mise's shims on purpose,
-        # and so is rustup's own proxy, a link of a name it proxies that lands on `~/.cargo/bin/rustup`, while
-        # this lineage left that rustup alone.
-        #
-        # @param stage [Shell::Executable]
-        # @param home [String] absolute; where the mise installs and rustup are
-        # @param fresh_gates [Boolean] whether a program changed this lineage is refused
-        # @return [Boolean]
-        def self.placed?(stage, home:, fresh_gates: true)
-          Profile::GRANTED_CLASSES.include?(stage.klass) && !stage.realpath.nil? && !(fresh_gates && stage.fresh) &&
-            !(stage.klass == :user && stage.shadowed.any? && !toolchain?(stage, home))
-        end
-
-        # rustup's own proxy names.
-        RUSTUP_PROXIES = (Approval::ComposedTerm::PIN_CHECKED +
-                          %w[rustdoc rustfmt cargo-fmt cargo-clippy clippy-driver cargo-miri rust-analyzer rust-gdb
-                             rust-gdbgui rust-lldb rls]).freeze
-        HOME_RUSTUP = ".cargo/bin/rustup"
-
-        def self.toolchain?(stage, home)
-          !Profile.install_bin(stage.realpath, home:).nil? || rustup_proxy?(stage, home)
-        end
-        private_class_method :toolchain?
-
-        def self.rustup_proxy?(stage, home)
-          rustup = File.join(Landing.real(home), HOME_RUSTUP)
-          !stage.fresh && RUSTUP_PROXIES.include?(stage.name) && stage.realpath == rustup &&
-            Landing.real(File.dirname(stage.resolved)) == File.dirname(rustup)
-        end
-        private_class_method :rustup_proxy?
-
-        # @param request [Request]
-        # @param root [String]
-        # @return [String, nil] a key of `Confine::Profile::GRANTS`
-        def program(request, root)
-          stage, argv = sole(request)
-          name = argv && self.class.asked(argv)
-          return unless name && trusted?(stage, name) && inside?(request.cwd, root)
-          return if @fresh.any_under?(root)
-
-          name if mise_admits?(name, stage, argv, request.cwd, root)
-        end
-
-        # @param argv [Array<String>]
-        # @return [String, nil] the build tool whose lists take this subcommand and every option, else nil
-        def self.asked(argv)
-          name = argv.first
-          subcommands = OPTIONS.fetch(name, nil)
-          listed = subcommands&.fetch(argv[1], nil)
-          name if listed && argv.drop(2).select { _1.start_with?("-") }.all? { listed?(listed, _1) } &&
-                  operands?(name, argv.drop(2))
-        end
-
-        # mise takes one tool at one version and nothing after it, since `--` hands the rest to the install.
-        def self.operands?(name, words) = name != "mise" || (words.one? && MISE_PIN.match?(words.first))
-        private_class_method :operands?
-
-        def self.listed?(listed, option)
-          counted = option.sub(COUNT, "=")
-          listed.include?(option) ? !option.end_with?("=") : listed.include?(counted)
-        end
-        private_class_method :listed?
-
-        private
-
-        def sole(request)
-          stages = [request.executables, request.argv]
-          stages.all? { _1.size == 1 } ? stages.map(&:first) : []
-        end
-
-        def trusted?(stage, name)
-          stage.name == name && stage.wrappers.empty? && stage.anomalies.empty? &&
-            self.class.placed?(stage, home: @home) && stage.run_files.none? { _1.fresh || _1.klass == :unresolved }
-        end
-
-        def inside?(cwd, root) = cwd.nil? || Landing.under?(Landing.real(cwd), Landing.real(root))
-
-        # Asked last, since it may ask mise itself.
-        def mise_admits?(name, stage, argv, cwd, root)
-          name != "mise" || @mise.admits?(stage.realpath, argv.last, cwd:, root:)
-        end
-      end
-
-      # What lain, never mise, decides of a mise install: the binary is the box's mise, the call starts at the
-      # root, since mise reads a config in each dir from its cwd up, the root's path holds no separator that would
-      # split mise's list of ignored roots, the project pins that tool at that version, and the backend the name
-      # resolves through fetches a prebuilt release.
-      class MiseInstall
-        PREBUILT = /\A(?:aqua|ubi|github):/
-        # Core tools that download a build; the rest, ruby and python among them, may compile.
-        CORE_PREBUILT = %w[bun deno go java node zig].map { "core:#{_1}" }.freeze
-
-        # @param home [String] absolute
-        # @param registry [#backend]
-        def initialize(home:, registry:)
-          @home = home
-          @registry = registry
-        end
-
-        # @param mise [String] the resolved program
-        # @param word [String] `name@version`
-        # @param cwd [String, nil]
-        # @param root [String]
-        # @return [Boolean]
-        def admits?(mise, word, cwd:, root:)
-          tool, version = word.split("@", 2)
-          project = Landing.real(root)
-          Profile.mise_binaries(@home).include?(mise) && (cwd.nil? || Landing.real(cwd) == project) &&
-            !project.include?(File::PATH_SEPARATOR) && MisePins.of(project).include?([tool, version]) &&
-            prebuilt?(@registry.backend(mise:, name: tool, root:))
-        end
-
-        private
-
-        def prebuilt?(backend) = backend.is_a?(String) && (PREBUILT.match?(backend) || CORE_PREBUILT.include?(backend))
-      end
-
-      # The tool versions a project pins, read by lain's own TOML parser from the config files mise would read at
-      # the root. A config that does not parse pins nothing.
-      module MisePins
-        # @param project [String] absolute, landed
-        # @return [Array<Array(String, String)>] each pinned tool and version
-        def self.of(project)
-          mise = ::Lain::Sandbox::Toolchains::Mise
-          [*mise::CONFIGS.flat_map { toml(File.join(project, _1)) },
-           *tool_versions(File.join(project, mise::TOOL_VERSIONS))]
-        end
-
-        def self.toml(path)
-          tools = Ext::Toml.parse(File.read(path)).fetch("tools", nil)
-          tools.is_a?(Hash) ? tools.flat_map { |name, spec| versions(spec).map { [name, _1] } } : []
-        rescue SystemCallError, Ext::Toml::Invalid
-          []
-        end
-
-        def self.versions(spec)
-          case spec
-          when String then [spec]
-          when Array then spec.flat_map { versions(_1) }
-          when Hash then versions(spec["version"])
-          else []
-          end
-        end
-
-        def self.tool_versions(path)
-          File.readlines(path, chomp: true).flat_map do |line|
-            name, *versions = line.sub(/#.*/, "").split
-            versions.map { [name, _1] }
-          end
-        rescue SystemCallError
-          []
-        end
-        private_class_method :toml, :versions, :tool_versions
-      end
-
-      # Asks the box's mise which backend a short name resolves through, under the env a granted install runs
-      # with, so the project's config cannot rename it.
-      module MiseRegistry
-        TIMEOUT = 5
-
-        # @param mise [String] the resolved program
-        # @param name [String]
-        # @param root [String]
-        # @param timeout [Numeric] seconds before mise is killed and nothing is answered
-        # @return [String, nil] the first backend mise lists, nil where it lists none or does not answer
-        def self.backend(mise:, name:, root:, timeout: TIMEOUT)
-          env = Profile.mise_env([Landing.real(root)], ENV.keys)
-          out = Shell::Out.new(mise, "registry", name, environment: env, cwd: root, timeout:).run_command
-          out.stdout.split.first if Shell::Out.ok?(out)
-        rescue Shell::Out::Timeout, SystemCallError
-          nil
-        end
-      end
-
-      Granting = Data.define(:grant, :root) do
-        # @param fresh [#any_under?] the lineage's freshness
-        # @param home [String] absolute
-        # @param root [String] absolute
-        # @param registry [#backend] which backend mise fetches a short name through
-        # @return [Granting]
-        def self.over(fresh:, home:, root:, registry: MiseRegistry)
-          new(grant: BuildGrant.new(fresh:, home:, registry:), root:)
-        end
-
-        # @param request [Request]
-        # @return [String, nil] a key of `Confine::Profile::GRANTS`
-        def build_grant_for(request) = grant.program(request, request.root || root)
-
-        # @param argvs [Array<Array<String>>] each stage's words, as {Tools::Bash#planned_argvs} reads them
-        # @return [Boolean] whether the words alone ask for a build a grant could cover, before anything resolves
-        def asks?(argvs) = argvs.one? && !BuildGrant.asked(argvs.first).nil?
-      end
-
-      # The one answer to whether a build gets its tool's ports, at the root a request names or the session's.
-      # The sandbox asks it as a call runs, and a layer ahead of the gate asks it over the same lineage.
-      #
-      # @!attribute [r] grant
-      #   @return [BuildGrant]
-      # @!attribute [r] root
-      #   @return [String] absolute; the session's project, for a request that names no root of its own
-      class Granting
-        # A session whose sandbox grants no build its ports: no workspace sandbox wraps its bash.
-        module NONE
-          # @return [nil]
-          def self.root = nil
-
-          # @param _request [Request]
-          # @return [nil]
-          def self.build_grant_for(_request) = nil
-
-          # @param _argvs [Array<Array<String>>]
-          # @return [false]
-          def self.asks?(_argvs) = false
-        end
       end
 
       # A workspace profile with no masks and no programs, kept per landed root

@@ -206,13 +206,13 @@ RSpec.describe Lain::Shell::Executable::Fresh do
       end
 
       # A server the run started must not cost it the grants a build tool needs.
-      it "changes nothing else: no root reads changed and no command is marked unread" do
+      it "changes nothing else: no command is marked unread" do
         quiet = lineage_from(after_every_file)
         journal.observe(quiet)
         journal << left
         resumed = described_class.for_lineage([session_file("s2.ndjson", left.to_journal, start: after_every_file)])
 
-        expect([quiet.unread_command, quiet.any_under?(root), resumed.unread_command]).to eq([nil, false, nil])
+        expect([quiet.unread_command, resumed.unread_command]).to eq([nil, nil])
       end
     end
 
@@ -567,280 +567,6 @@ RSpec.describe Lain::Shell::Executable::Fresh do
     end
   end
 
-  describe "#any_under?" do
-    let(:project) { File.join(root, "project").tap { FileUtils.mkdir_p(_1) } }
-    let(:journal) { Lain::Journal.new(io: StringIO.new) }
-
-    def lineage(start)
-      described_class.for_lineage([session_file("s1.ndjson", start:)]).tap { journal.observe(_1) }
-    end
-
-    def made(relative)
-      path = File.join(project, relative)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.write(path, "x\n")
-      path
-    end
-
-    include CoarseClock
-
-    # A VM's time sync can step the clock back 180 ms, so a fixed gap either side of the start could straddle a
-    # step: the start is read until it is past every setup ctime, and a write waits for the coarse clock to pass it.
-    def started_after_setup(**options)
-      start = after_setup
-      past_coarse_clock(start)
-      described_class.new(start:, written: [], stat: Lain::Shell::Executable::Stat.new, **options)
-    end
-
-    # Floored to the microsecond a session file's start keeps.
-    def after_setup
-      newest = [project, *Dir.glob("#{project}/**/*", File::FNM_DOTMATCH)].map { File.lstat(_1).ctime }.max
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CoarseClock::BOUND
-      start = Time.now.floor(6)
-      until start > newest
-        raise "the clock did not pass the setup's #{newest.iso8601(9)} within #{CoarseClock::BOUND} s" if
-          Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
-        sleep 0.0005
-        start = Time.now.floor(6)
-      end
-      start
-    end
-
-    it "is false when nothing under the root was written or changed in this lineage" do
-      made("Gemfile")
-
-      expect(lineage(after_every_file).any_under?(project)).to be(false)
-    end
-
-    it "is true once a write record names a file anywhere under the root, a workspace member's included" do
-      file = made("crates/lain-fence/build.rs")
-      fresh = lineage(after_every_file)
-      journal << written(file)
-
-      expect(fresh.any_under?(project)).to be(true)
-    end
-
-    it "is true when a file under the root has a ctime after the lineage started, with no write record" do
-      made("lib/lain/version.rb")
-
-      expect(lineage(before_every_file).any_under?(project)).to be(true)
-    end
-
-    # The start is handed back once the coarse clock has passed it, so the clock is past the moment it was asked for.
-    it "is true for a write made the moment a new lineage begins" do
-      project
-      asked = Time.now
-      fresh = described_class.for_lineage([])
-      past_start = coarse_now > (asked.to_i * 1_000_000_000) + asked.nsec
-      made("Gemfile")
-
-      expect([past_start, fresh.any_under?(project)]).to eq([true, true])
-    end
-
-    it "matches a write record that names the root by its realpath when asked through a link" do
-      file = made("Gemfile")
-      File.symlink(project, link = File.join(root, "link"))
-      fresh = lineage(after_every_file)
-      journal << written(file)
-
-      expect(fresh.any_under?(link)).to be(true)
-    end
-
-    it "ignores a write outside the root, and one in a directory whose name only starts like it" do
-      fresh = lineage(after_every_file)
-      journal << written(plant("elsewhere/Gemfile"))
-      journal << written(plant("project-two/Gemfile"))
-
-      expect(fresh.any_under?(project)).to be(false)
-    end
-
-    it "counts a write record in target/ or .git/objects, which only the ctime check leaves out" do
-      %w[target/debug/build/x/build-script-build .git/objects/ab/cdef].each do |relative|
-        fresh = lineage(after_every_file)
-        journal << written(made(relative))
-
-        expect(fresh.any_under?(project)).to be(true), relative
-      end
-    end
-
-    it "ignores a changed ctime in target/ or .git/objects at the root" do
-      made("Gemfile")
-      FileUtils.mkdir_p([File.join(project, "target"), File.join(project, ".git/objects")])
-      fresh = started_after_setup
-      made("target/debug/out")
-      made(".git/objects/ab/cdef")
-
-      expect(fresh.any_under?(project)).to be(false)
-    end
-
-    describe "#making" do
-      before { project }
-
-      it "does not count the entry it makes at the root's top as a change there" do
-        fresh = started_after_setup
-        fresh.making(File.join(project, "target")) { Dir.mkdir(_1) }
-
-        expect([File.directory?(File.join(project, "target")), fresh.any_under?(project)]).to eq([true, false])
-      end
-
-      it "still counts an entry added after it" do
-        fresh = started_after_setup
-        fresh.making(File.join(project, "target")) { Dir.mkdir(_1) }
-        made("build.rs")
-
-        expect(fresh.any_under?(project)).to be(true)
-      end
-
-      it "leaves a change made before it counted" do
-        fresh = started_after_setup
-        made("build.rs")
-        fresh.making(File.join(project, "target")) { Dir.mkdir(_1) }
-
-        expect(fresh.any_under?(project)).to be(true)
-      end
-
-      it "leaves an entry removed before it counted, which shows only as the root's ctime" do
-        build = made("build.rs")
-        fresh = started_after_setup
-        File.delete(build)
-        fresh.making(File.join(project, "target")) { Dir.mkdir(_1) }
-
-        expect(fresh.any_under?(project)).to be(true)
-      end
-
-      it "keeps the entry it made settled once the lineage is resumed from its file" do
-        start = after_setup
-        file = session_file("s1.ndjson", start: start.utc.iso8601(6))
-        past_coarse_clock(start)
-        File.open(file, "a") do |io|
-          described_class.for_lineage([file], journal: Lain::Journal.new(io:))
-                         .making(File.join(project, "target")) { Dir.mkdir(_1) }
-        end
-        resumed = described_class.for_lineage([file])
-
-        expect([resumed.changed_under?(project), resumed.degraded?]).to eq([false, false])
-      end
-
-      it "still makes the entry, settled, when its record cannot land" do
-        closed = Object.new.tap { |journal| def journal.<<(_entry) = raise(Lain::Journal::Closed, "closed") }
-        fresh = started_after_setup(journal: closed)
-        made = fresh.making(File.join(project, "target")) { Dir.mkdir(_1) }
-
-        expect([made, fresh.changed_under?(project)]).to eq([0, false])
-      end
-
-      # Each tear would otherwise fold cleanly and settle a directory on a value nothing wrote.
-      [{ "ctime" => 1.5 }, { "directory" => 5 }, { "ctime" => "soon" }].each do |tear|
-        it "degrades a resumed lineage whose entry record is torn as #{tear.inspect}" do
-          torn = { "type" => "entry_made", "directory" => project, "entry" => "target", "ctime" => 1 }.merge(tear)
-          file = session_file("s1.ndjson", torn, start: after_every_file)
-
-          expect(described_class.for_lineage([file]).degraded?).to be(true)
-        end
-      end
-
-      # The coarse clock can stamp the directory before the lineage began; a later stamp still before the start
-      # is no change inside the lineage.
-      it "settles the directory it made no earlier than the lineage began" do
-        start = Time.now
-        clock = { stamp: start - 2 }
-        stamped = project
-        stat = Class.new(Lain::Shell::Executable::Stat) do
-          define_method(:lstat) do |path|
-            path == stamped ? Struct.new(:ctime).new(clock.fetch(:stamp)) : super(path)
-          end
-        end.new
-        fresh = described_class.new(start:, written: [], stat:)
-        fresh.making(File.join(project, "target")) { Dir.mkdir(_1) }
-        clock[:stamp] = start - 1
-
-        expect(fresh.changed_under?(project)).to be(false)
-      end
-
-      it "never settles a directory earlier than the lineage began" do
-        ctime = File.lstat(project).ctime
-        fresh = described_class.new(start: ctime + 0.5, written: [], stat: Lain::Shell::Executable::Stat.new,
-                                    made: { project => ((ctime.to_i - 1) * 1_000_000_000) + ctime.nsec })
-
-        expect(fresh.changed_under?(project)).to be(false)
-      end
-    end
-
-    it "still counts a changed ctime beside the 2 skipped dirs" do
-      FileUtils.mkdir_p([File.join(project, "target"), File.join(project, ".git/objects")])
-      fresh = started_after_setup
-      made("src/new.rb")
-
-      expect(fresh.any_under?(project)).to be(true)
-    end
-
-    it "still counts a write elsewhere under .git, or in a dir only named like a skipped one" do
-      %w[.git/FETCH_HEAD .git/objects-x targets/x src/target/x crates/a/target/x].each do |relative|
-        fresh = lineage(after_every_file)
-        journal << written(made(relative))
-
-        expect(fresh.any_under?(project)).to be(true), relative
-      end
-    end
-
-    it "is true when it has degraded, though nothing was written and the lineage starts after every file" do
-      degraded = described_class.new(start: Time.now + 3600, written: [], stat: Lain::Shell::Executable::Stat.new,
-                                     degraded: true)
-
-      expect(degraded.any_under?(project)).to be(true)
-    end
-
-    it "counts a fetch's FETCH_HEAD and a rewrite of .git/config by rename, so a grant withdraws the next" do
-      FileUtils.mkdir_p(File.join(project, ".git"))
-      config = made(".git/config")
-      %w[FETCH_HEAD config].each do |name|
-        fresh = started_after_setup
-        name == "config" ? File.rename(made(".git/config.lock"), config) : made(".git/#{name}")
-
-        expect(fresh.any_under?(project)).to be(true), name
-      end
-    end
-
-    it "is true when the root cannot be read" do
-      made("Gemfile")
-      fresh = lineage(after_every_file)
-      FileUtils.chmod(0o000, project)
-
-      expect(fresh.any_under?(project)).to be(true)
-    ensure
-      FileUtils.chmod(0o755, project)
-    end
-
-    it "is true when an entry appears in a cargo workspace member, by the member's ctime" do
-      made("crates/lain-fence/Cargo.toml")
-      fresh = started_after_setup
-      made("crates/lain-fence/build.rs")
-
-      expect(fresh.any_under?(project)).to be(true)
-    end
-
-    it "is true when a top-level file is rewritten in place, with no write record" do
-      gemfile = made("Gemfile")
-      fresh = started_after_setup
-      File.write(gemfile, "changed\n")
-
-      expect(fresh.any_under?(project)).to be(true)
-    end
-
-    # The stated bound of a check that does not walk the tree: only a write record shows a deep in-place edit.
-    it "misses an in-place edit 2 levels down that no write record names, and catches it once one does" do
-      version = made("lib/lain/version.rb")
-      fresh = lineage(after_every_file)
-      before = fresh.any_under?(project)
-      File.write(version, "changed\n")
-      journal << written(version)
-
-      expect([before, fresh.any_under?(project)]).to eq([false, true])
-      expect(started_after_setup.tap { File.write(version, "again\n") }.any_under?(project)).to be(false)
-    end
-  end
-
   describe "a write lain could not read" do
     let(:project) { File.join(root, "project").tap { FileUtils.mkdir_p(_1) } }
     let(:elsewhere) { File.join(root, "scratch").tap { FileUtils.mkdir_p(_1) } }
@@ -849,30 +575,22 @@ RSpec.describe Lain::Shell::Executable::Fresh do
       Lain::Telemetry::WritesUnread.new(tool_use_id: "tu_1", cwd: elsewhere, command:)
     end
 
-    it "marks every root changed once seen live, and leaves each path on its own rule" do
+    it "marks the lineage once seen live, and leaves each path on its own rule" do
       file = plant("project/Cargo.toml")
       journal = Lain::Journal.new(io: StringIO.new)
       fresh = lineage_from(after_every_file).tap { journal.observe(_1) }
-      before = fresh.any_under?(project)
+      before = fresh.unread_command
       journal << unread
 
-      expect([before, fresh.any_under?(project), fresh.fresh?(file), fresh.degraded?])
-        .to eq([false, true, false, false])
+      expect([before, fresh.unread_command, fresh.fresh?(file), fresh.degraded?])
+        .to eq([nil, "cd sub && make", false, false])
     end
 
     it "is marked by the record's journal Hash, the shape a session journals" do
       fresh = lineage_from(after_every_file)
       fresh << unread.to_journal
 
-      expect(fresh.any_under?(project)).to be(true)
-    end
-
-    it "is still marked when a resumed lineage is folded from its files" do
-      first = session_file("s1.ndjson", unread.to_journal, start: after_every_file)
-      second = session_file("s2.ndjson", start: after_every_file, resumed_from: { "file" => "s1.ndjson" })
-      fresh = described_class.for_lineage([first, second])
-
-      expect([fresh.any_under?(project), fresh.degraded?]).to eq([true, false])
+      expect(fresh.unread_command).to eq("cd sub && make")
     end
 
     it "names the command it last could not read, and nothing before one" do
@@ -895,25 +613,7 @@ RSpec.describe Lain::Shell::Executable::Fresh do
       path = session_file("s1.ndjson", unread.to_journal.except("command"), start: after_every_file)
       fresh = described_class.for_lineage([path])
 
-      expect([fresh.any_under?(project), fresh.unread_command]).to eq([true, described_class::UNNAMED])
-    end
-
-    describe "#changed_under?" do
-      it "answers by every rule but the unread mark" do
-        fresh = lineage_from(after_every_file).tap { _1 << unread }
-        file = plant("project/Cargo.toml")
-        before = fresh.changed_under?(project)
-        fresh << written(file)
-
-        expect([before, fresh.changed_under?(project)]).to eq([false, true])
-      end
-    end
-
-    it "keeps the per-path rule for a lineage whose only write lain read" do
-      notes = File.join(elsewhere, "notes.txt").tap { File.write(_1, "x\n") }
-      path = session_file("s1.ndjson", written(notes).to_journal, start: after_every_file)
-
-      expect(described_class.for_lineage([path]).any_under?(project)).to be(false)
+      expect(fresh.unread_command).to eq(described_class::UNNAMED)
     end
   end
 
