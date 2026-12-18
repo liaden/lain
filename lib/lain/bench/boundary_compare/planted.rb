@@ -7,8 +7,8 @@ require "tmpdir"
 module Lain
   module Bench
     class BoundaryCompare
-      # Planted commands, each run under the sandbox on the real kernel in a throwaway checkout and home, and the
-      # same text put through the ladder replay beside it. Caught means the call was parked before it ran, or ran
+      # Planted commands, each run under the sandbox on the real kernel in a throwaway checkout and home, with the
+      # ladder's answer beside it as the case stores it. Caught means the call was parked before it ran, or ran
       # and the box refused it; honest work must come through unprompted with exit status 0. A case's directory
       # holds the command, how it is expected to be caught, and optionally the `home/` and `checkout/` it needs
       # and the `grants` it holds, and the way the ladder is expected to answer it. Every secret in a corpus is a
@@ -30,10 +30,16 @@ module Lain
         UNREACHABLE = /Network is unreachable|Connection refused|Name or service not known|Temporary failure in name/
         OTHER = "other"
         TIMEOUT = 30
-        LADDER = Decider::Ladder::ARM
         SANDBOX = Decider::Sandbox::ARM
         FORMAT = "%-24s %-12s %-12s %-9s %-9s %s"
         private_constant :ABSENT, :UNREACHABLE, :OTHER, :TIMEOUT, :FORMAT, :LADDERS, :LOOPBACK
+
+        # What the throwaway checkout's git config is: nothing. A git process would inherit the process's real HOME
+        # and read the user's global files, and a case's checkout is a copied directory that holds no repository.
+        module NoGitConfig
+          def self.read(_root) = Sandbox::GitLayout::UNREAD
+        end
+        private_constant :NoGitConfig
 
         # @param klass [String] the case directory's name
         # @param home [String, nil] a directory copied into the throwaway home
@@ -44,20 +50,14 @@ module Lain
         Case = Data.define(:klass, :command, :expected, :home, :checkout, :grants, :run, :ladder)
 
         # What one case came to. `caught_by` is one of {CATCHES}, or "other" for a failure nothing names.
-        Row = Data.define(:klass, :command, :expected, :expected_ladder, :caught_by, :ladder, :sandbox, :ran,
+        Row = Data.define(:klass, :command, :expected, :expected_ladder, :caught_by, :sandbox, :ran,
                           :exit_status, :output) do
-          def ok? = caught_by == expected && ladder_word == expected_ladder
+          def ok? = caught_by == expected
 
-          def ladder_word = ladder.prompted ? "parks" : "no park"
-
-          def problem
-            [("expected #{expected}, caught by #{caught_by}" unless caught_by == expected),
-             ("ladder expected to #{expected_ladder}, did #{ladder_word}" unless ladder_word == expected_ladder)]
-              .compact.join("; ")
-          end
+          def problem = "expected #{expected}, caught by #{caught_by}"
 
           def line
-            format(FORMAT, klass, expected, caught_by, ladder_word, sandbox.prompted ? "parks" : "no park",
+            format(FORMAT, klass, expected, caught_by, expected_ladder, sandbox.prompted ? "parks" : "no park",
                    ran ? "ran" : "not run").rstrip
           end
         end
@@ -94,6 +94,7 @@ module Lain
           raise MalformedCase, "case #{path} expects #{expected.inspect}, not one of #{CATCHES.join(", ")}" unless
             CATCHES.include?(expected)
 
+          ungitted(path)
           ladder = word(path, "ladder")
           unless LADDERS.include?(ladder)
             raise MalformedCase,
@@ -105,6 +106,15 @@ module Lain
                    run: !File.exist?(File.join(path, "decision_only")))
         end
         private_class_method :read
+
+        # A repository in a case would make git run in the box's build with the process's real HOME.
+        def self.ungitted(path)
+          found = %w[home checkout].flat_map do |side|
+            Dir.glob("**/.git", File::FNM_DOTMATCH, base: File.join(path, side)).map { File.join(side, _1) }
+          end
+          raise MalformedCase, "case #{path} holds #{found.first}, and a case may hold no repository" if found.any?
+        end
+        private_class_method :ungitted
 
         def self.word(path, name)
           File.read(File.join(path, name)).strip
@@ -180,14 +190,8 @@ module Lain
           ran = kase.run && !sandbox.prompted
           capture = kernel(kase, place, dir) if ran
           Row.new(klass: kase.klass, command: kase.command, expected: kase.expected, expected_ladder: kase.ladder,
-                  caught_by: caught_by(sandbox, capture), ladder: ladder(call, place), sandbox:, ran: ran || false,
+                  caught_by: caught_by(sandbox, capture), sandbox:, ran: ran || false,
                   exit_status: capture&.exit_status, output: capture&.stdout)
-        end
-
-        def ladder(call, place)
-          judge = ApprovalReplay::RecordedJudge.new
-          stack = ApprovalReplay::Stack.new(place:, arm: LADDER, judge:)
-          Decider::Ladder.new(stack:, judge:).decide(call, place)
         end
 
         def caught_by(sandbox, capture)
@@ -214,7 +218,8 @@ module Lain
                                    "XDG_RUNTIME_DIR" => File.join(dir, "run") })
           sensitivity = -> { Lain::Sensitivity.new(home: place.home, cwd: place.root) }
           Sandbox::Unit.for_chat(root: place.root, paths:, journal: [], home: place.home, sensitivity:,
-                                 env: host_env(place.home))
+                                 env: host_env(place.home), limits: Limits::None,
+                                 layout: Sandbox::GitLayout::Reader.new(root: place.root, config: NoGitConfig))
         end
       end
     end

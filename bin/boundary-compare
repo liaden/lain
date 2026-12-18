@@ -10,18 +10,20 @@ require "optparse"
 require "pathname"
 require "time"
 
-# Compares the approval ladder with the sandbox's decision over journaled calls, the way
+# Compares the approval ladder's frozen answers with the sandbox's decision over journaled calls, the way
 # `bin/runtime-census` and `bin/hot-path-bench` guard their own numbers: `--record` keeps a report,
 # `--check` exits 1 when a recorded row fails an acceptance rule.
 #
 #   bin/boundary-compare [--labels FILE] [--grant SUBJECT]... SESSIONS...           print the comparison
 #   bin/boundary-compare --record [--labels FILE] [--grant SUBJECT]... SESSIONS...  keep it under tmp/boundary-compare
-#   bin/boundary-compare --check [REPORT]                        exit 1 on a failing row; the latest record by default
+#   bin/boundary-compare --check [REPORT]                        exit 1 on a failing row or planted shortfall
 #
 # Not a spec: it reads real journals, and nothing gates on it.
 module BoundaryCompareScript
   REPO_ROOT = Pathname(__dir__).join("..").expand_path
   RECORDS = Pathname(ENV.fetch("BOUNDARY_COMPARE_RECORDS", REPO_ROOT.join("tmp/boundary-compare").to_s))
+  BASELINE = ENV.fetch("BOUNDARY_COMPARE_BASELINE", Lain::Bench::BoundaryCompare::LadderBaseline::PATH)
+  PLANTED = ENV.fetch("BOUNDARY_COMPARE_PLANTED", REPO_ROOT.join("spec/fixtures/boundary_planted").to_s)
   USAGE = "usage: bin/boundary-compare [--labels FILE] [--grant SUBJECT]... [--record] SESSIONS... | --check [REPORT]"
 
   module_function
@@ -57,8 +59,10 @@ module BoundaryCompareScript
   end
 
   def check(path)
+    Lain::Bench::BoundaryCompare::LadderBaseline.load(BASELINE)
     path ||= RECORDS.glob("*.json").max&.to_s or abort("boundary-compare: nothing recorded; run --record first")
-    failures = Lain::Bench::BoundaryCompare::Report.failures(JSON.parse(File.read(path)))
+    failures = Lain::Bench::BoundaryCompare::Check.new(baseline_path: BASELINE, planted_dir: PLANTED,
+                                                       recorded_path: path).failures
     puts(failures.empty? ? "ok" : failures.map { "FAIL #{_1}" })
     exit 1 if failures.any?
   end

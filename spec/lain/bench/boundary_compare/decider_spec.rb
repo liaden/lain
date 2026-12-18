@@ -97,78 +97,27 @@ RSpec.describe Lain::Bench::BoundaryCompare::Decider do
     end
   end
 
-  describe Lain::Bench::BoundaryCompare::Decider::Ladder do
-    let(:dir) { Dir.mktmpdir("lain-boundary-decider") }
-    let(:rules_path) { File.join(ApprovalReplayFixtures::DIR, "rules_a.rb") }
-    let(:script) do
-      [ApprovalReplayFixtures::Scripted.new(id: "tu_1", tool: "bash", input: { "command" => "pwd" }),
-       ApprovalReplayFixtures::Scripted.new(id: "tu_2", tool: "bash", input: { "command" => "cargo build" },
-                                            answers: %i[approve])]
+  describe Lain::Bench::BoundaryCompare::Decider::Stored do
+    let(:stored) do
+      { "arm" => described_class::ARM.name, "session" => "runs/trial/probe.ndjson", "tool_use_id" => "tu_1",
+        "prompted" => true, "verdict" => "park", "rung" => "surfaces", "rule" => "danger:git push" }
     end
-    let(:calls) do
-      path = ApprovalReplayFixtures.record(File.join(dir, "ask.ndjson"), script, approval: :ask,
-                                                                                 policy: "blake3:#{"0" * 64}",
-                                                                                 rules: rules_path)
-      Lain::Bench::TripwireReplay::Call.joined(Lain::Journal.records(File.foreach(path)).to_a, session: path)
-    end
-    let(:ladder) do
-      judge = replay::RecordedJudge.new
-      rules, denied_tools = replay::Arm.new(approval: :ask, rules_path:, approver: :recorded).rules
-      stack = replay::Stack.new(place:, arm: described_class::ARM, judge:, rules:, denied_tools:)
-      described_class.new(stack:, judge:)
+    let(:baseline) { Lain::Bench::BoundaryCompare::LadderBaseline.new(rows: [stored]) }
+
+    def decide(call) = described_class.new(baseline:).decide(call, place)
+
+    it "answers with the stored row, in the shape every arm's rows have, keyed by the call as journaled" do
+      row = decide(bash("tu_1", "git push"))
+
+      expect([row.class, row.arm, row.prompted, row.verdict, row.rung, row.rule])
+        .to eq([replay::Row, described_class::ARM, true, "park", "surfaces", "danger:git push"])
+      expect(row.call_digest).to eq(bash("tu_1", "git push").digest)
     end
 
-    after { FileUtils.remove_entry(dir) }
+    it "says a call with no stored row was not recorded, unanswered and unprompted" do
+      row = decide(bash("tu_2", "ls"))
 
-    it "parks a build the recorded ladder parked, through the production stack" do
-      row = ladder.decide(calls.fetch(1), place)
-
-      expect([row.tool_use_id, row.prompted, row.arm]).to eq(["tu_2", true, described_class::ARM])
-    end
-
-    it "does not park a call the ladder settles without a person" do
-      row = ladder.decide(calls.first, place)
-
-      expect([row.tool_use_id, row.prompted, row.unanswered]).to eq(["tu_1", false, false])
-    end
-
-    describe "a command whose journal masked the account name" do
-      let(:sent) { [] }
-      let(:stack) do
-        sent = self.sent
-        dispatched = Struct.new(:records, :guessed).new([], false)
-        session = ->(call) { (sent << call.input["command"]) && dispatched }
-        Object.new.tap { |fake| fake.define_singleton_method(:session) { |**, &block| block.call(session) } }
-      end
-      let(:masked) { call("tu_m", "bash", { "command" => "ls /home/<lain:user>/.cargo/bin" }) }
-
-      it "dispatches the command with the account read back, and keys its row by the call as journaled" do
-        row = described_class.new(stack:, judge: replay::RecordedJudge.new).decide(masked, place)
-
-        expect([sent, row.call_digest]).to eq([["ls /home/user/.cargo/bin"], masked.digest])
-      end
-
-      it "dispatches a home placeholder under the place's home, not the process's" do
-        homed = call("tu_h", "bash", { "command" => "ls /home/<lain:home>/.cargo" })
-
-        described_class.new(stack:, judge: replay::RecordedJudge.new).decide(homed, place)
-
-        expect(sent).to eq(["ls /home/user/.cargo"])
-      end
-
-      it "dispatches a literal redirect as written" do
-        redirect = call("tu_r", "bash", { "command" => "sort </dev/null >/opt/out.txt" })
-
-        described_class.new(stack:, judge: replay::RecordedJudge.new).decide(redirect, place)
-
-        expect(sent).to eq(["sort </dev/null >/opt/out.txt"])
-      end
-    end
-
-    it "decides each call from its own recorded answers, one call after another" do
-      rows = calls.map { ladder.decide(_1, place) }
-
-      expect(rows.map(&:prompted)).to eq([false, true])
+      expect([row.verdict, row.prompted, row.unanswered]).to eq([described_class::NOT_RECORDED, false, true])
     end
   end
 end

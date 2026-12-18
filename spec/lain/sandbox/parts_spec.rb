@@ -22,9 +22,9 @@ RSpec.describe Lain::Sandbox::Parts do
     end
   end
 
-  def folded
+  def folded(**rest)
     unit = Lain::Sandbox::Unit.for_chat(sensitivity:, root: checkout, paths:, journal:, home: @home)
-    Lain::Sandbox::Parts.standard(unit:, root: checkout, home: @home, sensitivity:)
+    Lain::Sandbox::Parts.standard(unit:, root: checkout, home: @home, sensitivity:, **rest)
   end
 
   def index_of(fold, klass) = fold.to_a.index { _1.instance_of?(klass) }
@@ -49,6 +49,31 @@ RSpec.describe Lain::Sandbox::Parts do
       expect(fold).to be_a(Lain::Sandbox::Parts::Fold)
       expect(fold.gh).to be_a(Lain::Sandbox::GhShim::None)
       expect(fold.overlay).to be_a(Lain::Sandbox::Overlay::None)
+    end
+  end
+
+  describe ".standard probing the host for limits" do
+    it "asks the host through the process's child env when it is given no limits" do
+      allow(Lain::Limits).to receive(:detect).and_return(Lain::Limits::None)
+
+      folded
+
+      expect(Lain::Limits).to have_received(:detect)
+        .with(env: Lain::Exec.child_env(ENV.to_h).compact)
+    end
+
+    it "reads the checkout's git layout as the process sees it when it is given no layout" do
+      allow(Lain::Sandbox::GitLayout::Reader).to receive(:new).and_call_original
+
+      folded
+
+      expect(Lain::Sandbox::GitLayout::Reader).to have_received(:new).with(root: checkout).at_least(:once)
+    end
+
+    it "never asks the host when it is given the limits" do
+      allow(Lain::Limits).to receive(:detect).and_raise("the host was probed")
+
+      expect { folded(limits: Lain::Limits::None) }.not_to raise_error
     end
   end
 

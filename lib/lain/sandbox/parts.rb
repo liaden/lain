@@ -27,18 +27,22 @@ module Lain
       # @param gh_runner [Forge::Gh::Runner, nil] runs a sandboxed gh on the host; a unit given none has no gh
       # @param gh_account [String, nil] the account that runner acts as, as the questions about it name it
       # @param sources [CallContext::Sources] where a call's grants are read from as its binds are made
+      # @param limits [#wrap] how a command is scoped; by default what the host's user bus offers, probed through the
+      #   process's default child env, not the project's `env pass:`: a bus only a passed name reaches is not found,
+      #   and commands then run unscoped
+      # @param layout [GitLayout::Reader] how the checkout's git dirs and config are read; by default as the process
+      #   sees them
       # @return [Fold]
       def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
                         seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, overlaid: -> { false },
-                        gh_runner: nil, gh_account: nil, sources: CallContext::Sources::NULL)
-        # The probe's env is the process's through the default child env, not the project's `env pass:`: a bus only
-        # a passed name reaches is not found, and commands then run unscoped.
-        limits = Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact)
+                        gh_runner: nil, gh_account: nil, sources: CallContext::Sources::NULL,
+                        limits: Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact),
+                        layout: GitLayout::Reader.new(root:))
         tools = Toolchains.discover(env:, root:, home:)
-        layout = GitLayout::Reader.new(root:)
         parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:),
-                 GitIdentity.for(root:, paths: unit.paths, journal: unit.journal), caches(unit, root:, home:, tools:),
-                 tools, gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
+                 GitIdentity.for(root:, paths: unit.paths, journal: unit.journal),
+                 caches(unit, root:, home:, tools:, env:), tools,
+                 gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
                  Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
                  *granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:, layout:)]
         Fold.new([*parts, run_later(unit, root, overlaid, parts, layout)])
@@ -64,9 +68,9 @@ module Lain
                           paths: unit.paths, layout:)
       end
 
-      def self.caches(unit, root:, home:, tools:)
+      def self.caches(unit, root:, home:, tools:, env:)
         shown = [unit.runtime_dir, *targets(tools.binds(CallContext::NONE))]
-        Caches.for(root:, home:, paths: unit.paths, journal: unit.journal, shown:)
+        Caches.for(root:, home:, paths: unit.paths, env:, journal: unit.journal, shown:)
       end
 
       # The stub is put in front of the toolchains' PATH, which nothing after it may set again.

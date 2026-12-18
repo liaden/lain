@@ -47,7 +47,8 @@ module Lain
         end
 
         def to_s
-          "#{[*head, *parks.flat_map { |arm, classes| section(arm, classes) }, "", NOTE, *scores].join("\n")}\n"
+          sections = parks.flat_map { |arm, classes| section(arm, classes) }
+          "#{[*head, *sections, *unrecorded, "", NOTE, *scores].join("\n")}\n"
         end
 
         private
@@ -55,10 +56,17 @@ module Lain
         def arms = @rows.map(&:arm).uniq
 
         def parks
-          @rows.group_by { _1.arm.name }.transform_values do |rows|
+          @rows.reject { recorded_absent?(_1) }.group_by { _1.arm.name }.transform_values do |rows|
             rows.group_by { class_of(_1) }.sort_by { CLASSES.index(_1.first) }
                 .to_h { |name, own| [name, [own.count(&:prompted), own.size]] }
           end
+        end
+
+        def recorded_absent?(row) = row.verdict == Decider::Stored::NOT_RECORDED
+
+        def unrecorded
+          absent = @rows.count { recorded_absent?(_1) }
+          absent.zero? ? [] : ["", "ladder not recorded: #{absent} of #{@calls.size} calls"]
         end
 
         def head = ["boundary compare: #{@rows.size} rows: #{@calls.size} gated calls, #{arms.size} arms"]

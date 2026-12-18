@@ -2,7 +2,7 @@
 
 RSpec.describe Lain::Bench::BoundaryCompare::Report do
   let(:replay) { Lain::Bench::ApprovalReplay }
-  let(:ladder) { Lain::Bench::BoundaryCompare::Decider::Ladder::ARM }
+  let(:ladder) { Lain::Bench::BoundaryCompare::Decider::Stored::ARM }
   let(:sandbox) { Lain::Bench::BoundaryCompare::Decider::Sandbox::ARM }
   let(:place) { ApprovalReplayFixtures.place }
   let(:calls) do

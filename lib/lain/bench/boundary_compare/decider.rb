@@ -38,37 +38,34 @@ module Lain
           call.with(input: call.input.merge("command" => identity.restore_paths(command)))
         end
 
-        # Today's ladder, as the replay builds it over a place: the production approval stack, the recorded
-        # judge, and whoever the session's human answered.
-        class Ladder
+        # The ladder's answer as the frozen baseline stored it: the ladder that gave it is gone, so a call the
+        # baseline holds no row for is "not recorded" and is never decided live.
+        class Stored
           include Decider
 
           ARM = ApprovalReplay::Arm.new(approval: :auto, rules_path: nil, approver: :recorded)
+          NOT_RECORDED = "not recorded"
+          # The rung a not-recorded row carries, so a reader of a report can tell it from a ladder rung.
+          RUNG = "baseline"
 
-          # @param stack [ApprovalReplay::Stack] over the place its calls ran in
-          # @param judge [ApprovalReplay::RecordedJudge] the one the stack was built with
-          def initialize(stack:, judge:)
-            @stack = stack
-            @judge = judge
+          # @param baseline [LadderBaseline]
+          def initialize(baseline:)
+            @baseline = baseline
           end
 
-          def decide(call, place)
-            placed = call.with(place:)
-            approver = ApprovalReplay::Approver.for(:recorded, [placed])
-            @stack.session(approver:) { |dispatch| row(call, placed, approver, dispatch) }
+          def decide(call, _place)
+            stored = @baseline.row_for(call.session, call.tool_use_id)
+            return unrecorded(call) unless stored
+
+            rung, rule, verdict, prompted = stored.values_at("rung", "rule", "verdict", "prompted")
+            Decider.row(call, ARM, rung:, rule:, verdict:, prompted:)
           end
 
           private
 
-          def row(call, placed, approver, dispatch)
-            dispatched = @judge.answering(placed) { dispatch.call(Decider.unmasked(placed, placed.place)) }
-            own = dispatched.records.select { _1["tool_use_id"] == call.tool_use_id }
-            ruled = TripwireReplay::Call.ruling_of(own) || ApprovalReplay::UNRULED
-            rung, rule, verdict = ruled.values_at("rung", "rule", "verdict")
-            Decider.row(call, ARM, rung:, rule:, verdict:,
-                                   prompted: approver.prompted?(call.tool_use_id),
-                                   unanswered: approver.unanswered?(call.tool_use_id),
-                                   state: dispatched.guessed ? "unknown" : "recorded", judge: @judge.state)
+          def unrecorded(call)
+            Decider.row(call, ARM, rung: RUNG, verdict: NOT_RECORDED, prompted: false, unanswered: true,
+                                   state: "unknown")
           end
         end
 
