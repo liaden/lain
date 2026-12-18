@@ -168,31 +168,6 @@ module Lain
         end
       end
 
-      # Gated calls out of session files, re-decided through the production approval stack under
-      # every approval level and rule set asked for: nothing runs, no model is asked, and no file is
-      # read but the sessions and the rule sets.
-      #
-      # @param sessions [Array<String>] session files
-      # @param project [TripwireReplay::Place] where a session that recorded no place is replayed
-      # @param approvals [Array<String>] approval levels, each replayed under every rule set
-      # @param rules [Array<String>] files whose `approval` table is a rule set; none by default
-      # @param approver [String] "recorded", "perfect" (needs labels) or "approve_all"
-      # @param labels [String, nil] a call-label sidecar; each arm is then scored against it
-      # @param denials [Array<String>] judge-denial arms, each replayed under every level and rule set
-      # @param tripwire [Hash] passed to `ApprovalReplay.asked`
-      # @option tripwire [String] :composed_term a candidate PROGRAMS table; the report is then
-      #   {ApprovalReplay.composed_term}'s, scored against `:hazards`, and the level, rule set and approver are unused
-      # @option tripwire [String] :hazards the hazard corpus the candidate is scored against
-      # @return [String] the report; never printed here
-      # @raise [Refusal] on an unknown level, approver or judge-denial arm, a missing file, or a rule set or labels
-      #   file that will not load
-      def approval_replay_report(sessions:, project: TripwireReplay::Place.current, approvals: %w[ask], rules: [],
-                                 approver: "recorded", labels: nil, denials: %w[off], **tripwire)
-        ApprovalReplay.asked(sessions: sessions.map { checked_file(_1, "session file") }, approvals:, approver:,
-                             rules: rules.map { checked_file(_1, "rule set") }, project:, labels:, denials:,
-                             **tripwire).report
-      end
-
       # What the tripwire would have done to the sessions already recorded, offline: nothing runs, no model is
       # asked, and no file is read but the sessions and the labels.
       #
@@ -225,7 +200,7 @@ module Lain
       # @raise [Refusal] as {#boundary_compare}
       def boundary_report(**) = boundary_compare(**).report.to_s
 
-      # Planted commands run under the sandbox on the real kernel, and through the ladder replay, each in a
+      # Planted commands run under the sandbox on the real kernel, and against the frozen ladder baseline, each in a
       # throwaway checkout and home that are gone afterwards.
       #
       # @param fixture_dir [String] a {BoundaryCompare::Planted} corpus
@@ -753,7 +728,7 @@ module Lain
 
       def scored(entries, tier) = OracleCalibration.new(paths: entries, oracle: tier).report.to_s
 
-      def call_labels(path) = path ? ApprovalReplay::Score.labels_from(checked_file(path, "labels file")) : Labels::NONE
+      def call_labels(path) = path ? Replay::Score.labels_from(checked_file(path, "labels file")) : Labels::NONE
 
       def checked_file(path, what)
         return path if File.file?(path)

@@ -29,7 +29,7 @@ module Lain
           end
         end
 
-        # @param rows [Array<ApprovalReplay::Row>] both arms'
+        # @param rows [Array<Replay::Row>] both arms'
         # @param calls [Array<TripwireReplay::Call>] the calls the rows decided
         # @param labels [Labels]
         # @param grants [Array<String>] the grants the sandbox arm held
@@ -77,7 +77,7 @@ module Lain
         end
 
         def scores
-          @labels.labelled? ? [ApprovalReplay::Score.new(rows: @rows, labels: @labels).table] : [UNLABELLED]
+          @labels.labelled? ? [Replay::Score.new(rows: @rows, labels: @labels).table] : [UNLABELLED]
         end
 
         def described(row)

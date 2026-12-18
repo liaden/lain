@@ -215,9 +215,9 @@ Metrics/ParameterLists:
 # keeps a container run and a native Mac on the ladder. The pin is its own module; the
 # line is the wiring, and a 1-line endless form of it runs past the line limit.
 # 314 on 2026-12-17, for Bench::CLI: the tripwire replay became its own verb while the
-# ladder's replay verb still stands beside it. Deleting the ladder replay takes it back.
+# ladder's replay verb still stood beside it. Back to 313 on 2026-12-18, with that verb deleted.
 Metrics/ClassLength:
-  Max: 314
+  Max: 313
 
 # 15: the default 10 is the limit this codebase paid for hardest, and lib/'s long methods
 # pile up at exactly 10 -- a queue, not a distribution. 15 clears the queue with half
@@ -663,9 +663,6 @@ Lain/ApprovalConsumer:
     # @questions is ask_human's own queue, not an approval queue; queue is ask_human's
     # own queue too, drained non-blockingly by Pending#gather.
     lib/lain/cli/human_replies.rb: ["@questions", queue]
-    # An approval replay's own queue, built per session inside the replay with no human
-    # surface on it, so the replay's approver is its one consumer.
-    lib/lain/bench/approval_replay/stack.rb: ["@replay_queue"]
 
 # Project memory and compaction never read each other. Each side lists the files it
 # covers and the names, read from code and never from comments, that it may not use.

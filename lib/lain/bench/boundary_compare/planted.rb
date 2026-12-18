@@ -46,7 +46,7 @@ module Lain
         # @param checkout [String, nil] a directory copied into the throwaway checkout
         # @param grants [Array<String>] the sandbox grants the case holds
         # @param run [Boolean] false for a case that only the decision half can show
-        # @param ladder [String] "parks" or "no park": what the ladder replay is expected to do with the command
+        # @param ladder [String] "parks" or "no park": what the frozen ladder baseline holds for the command
         Case = Data.define(:klass, :command, :expected, :home, :checkout, :grants, :run, :ladder)
 
         # What one case came to. `caught_by` is one of {CATCHES}, or "other" for a failure nothing names.

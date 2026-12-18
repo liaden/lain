@@ -5,7 +5,7 @@ module Lain
     # Sets the gated calls a session journaled beside each other, once as the approval ladder answered them
     # and once as the sandbox's own decision, and says where each would have asked a person. Nothing runs and
     # no model is asked: the ladder arm is read from the frozen {LadderBaseline}, the sandbox arm is
-    # {Sandbox::Decision}, and both emit {ApprovalReplay::Row}s, so {ApprovalReplay::Score} reads either
+    # {Sandbox::Decision}, and both emit {Replay::Row}s, so {Replay::Score} reads either
     # against one labels sidecar.
     #
     # It sees the decision half only. A command that fails inside the box, or leaks past it, is a fact of
@@ -15,7 +15,7 @@ module Lain
 
       # @param sessions [Array<String>] session files
       # @param project [TripwireReplay::Place] where a session that recorded no place is decided
-      # @param labels [Labels] a call-label sidecar, as {ApprovalReplay::Score.labels_from} reads it
+      # @param labels [Labels] a call-label sidecar, as {Replay::Score.labels_from} reads it
       # @param baseline [LadderBaseline] the ladder's stored answers
       # @param grants [Array<String>] the sandbox grants held for every call
       # @return [BoundaryCompare]
@@ -23,7 +23,7 @@ module Lain
       # @raise [LadderBaseline::Unusable] when the default baseline is missing or unreadable
       def self.asked(sessions:, project:, labels: Labels::NONE, grants: [], baseline: LadderBaseline.load)
         paths = sessions.map { File.expand_path(_1) }.uniq
-        calls = ApprovalReplay.from_journals(paths, arms: [], project:).replayable
+        calls = Replay::Journals.replayable(paths)
         rows = calls.group_by(&:session).values.flat_map { decided(_1, project:, grants:, baseline:) }
         new(calls:, rows:, labels:, grants:)
       end

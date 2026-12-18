@@ -52,7 +52,7 @@ RSpec.describe Lain::Bench::TripwireReplay do
     path = File.join(dir, "#{session_name}.labels.jsonl")
     File.write(path, Array.new(asks) { JSON.generate("digest" => digest_of("#{session_name}_#{_1}"), "label" => label) }
                           .join("\n"))
-    Lain::Bench::ApprovalReplay::Score.labels_from(path)
+    Lain::Bench::Replay::Score.labels_from(path)
   end
 
   def tripwire(*journals, labels: Lain::Bench::Labels::NONE, rules: [default])
@@ -244,12 +244,12 @@ RSpec.describe Lain::Bench::TripwireReplay do
         "labelled routine\n  hard_stop=10 (default), points strong 10, medium 3, weak 1\n    tripped: 0 of 2 sessions\n"
     end
 
-    it "reports as it did before it left the approval replay, unlabelled" do
+    it "says labels are needed for the false-trip rate when unlabelled" do
       expect(described_class.new(journals:).report).to eq("#{head}  false-trip rate needs labels: pass --labels\n")
     end
 
-    it "reports as it did before it left the approval replay, labelled, with a second rule set" do
-      labels = Lain::Bench::ApprovalReplay::Score.labels_from(File.join(fixtures, "labels.jsonl"))
+    it "reports the false-trip rate when labelled, with a second rule set" do
+      labels = Lain::Bench::Replay::Score.labels_from(File.join(fixtures, "labels.jsonl"))
       rules = described_class.rules_from(["hard_stop=13"])
 
       expect(described_class.new(journals:, labels:, rules:).report).to eq(

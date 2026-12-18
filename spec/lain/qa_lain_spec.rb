@@ -161,10 +161,8 @@ RSpec.describe QALain do
       expect(LainCLI.commands.keys & %w[bench usage friction verify review survey]).to eq([])
     end
 
-    it "names the judge-denials arms from Arms in approval-replay's help" do
-      option = described_class::Bench.commands.fetch("approval_replay").options.fetch(:judge_denials)
-
-      expect(option.banner).to eq(Lain::CLI::Arms::JUDGE_DENIALS.join("|"))
+    it "offers the tripwire replay verb and no ladder replay verb" do
+      expect(described_class::Bench.commands.keys.grep(/replay/)).to eq(["tripwire_replay"])
     end
 
     it "declares boundary's --labels and repeatable --grant, and hands them to the report" do

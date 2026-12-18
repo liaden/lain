@@ -78,8 +78,7 @@ RSpec.describe RuboCop::Cop::Lain::ApprovalConsumer do
       expect(config.for_cop("Lain/ApprovalConsumer")["AllowedReceivers"]).to eq(
         "lib/lain/approval/parked/queue.rb" => ["@arrivals"],
         "lib/lain/frontend/approval_policy.rb" => ["queue"],
-        "lib/lain/cli/human_replies.rb" => %w[@questions queue],
-        "lib/lain/bench/approval_replay/stack.rb" => ["@replay_queue"]
+        "lib/lain/cli/human_replies.rb" => %w[@questions queue]
       )
     end
   end

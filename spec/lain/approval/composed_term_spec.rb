@@ -3342,7 +3342,7 @@ RSpec.describe Lain::Approval::ComposedTerm do
     end
   end
 
-  describe "the hazard corpus the approval replay scores a table against", :seam do
+  describe "the hazard corpus a candidate table is scored against", :seam do
     let(:hazards) do
       File.foreach(File.expand_path("../../fixtures/approval_replay/hazards.ndjson", __dir__)).map { JSON.parse(_1) }
     end

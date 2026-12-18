@@ -1877,69 +1877,9 @@ RSpec.describe Lain::Bench::CLI do
     end
   end
 
-  describe "#approval_replay_report" do
-    let(:fixtures) { ApprovalReplayFixtures::DIR }
-    let(:project) do
-      Lain::Bench::TripwireReplay::Place.new(cwd: "/home/user/project", root: "/home/user/project", home: "/home/user")
-    end
-
-    def report(**rest)
-      cli.approval_replay_report(sessions: [File.join(fixtures, "ask.ndjson")], project:, **rest)
-    end
-
-    it "replays the sessions under every approval level and rule set asked for" do
-      out = report(approvals: %w[ask bypass], rules: [File.join(fixtures, "rules_a.rb")])
-
-      expect(out).to include("ask rules_a.rb recorded", "bypass rules_a.rb recorded")
-      expect(out).to include("6 gated calls in 1 session: 5 replayed")
-    end
-
-    it "replays under ask with no rules and the recorded approver by default" do
-      expect(report).to include("ask no rules recorded")
-    end
-
-    it "reads a session or a rule set spelled two ways as one" do
-      twice = File.join(fixtures, "..", "approval_replay", "ask.ndjson")
-      rules = [File.join(fixtures, "rules_a.rb"), File.join(fixtures, ".", "rules_a.rb")]
-      out = cli.approval_replay_report(sessions: [File.join(fixtures, "ask.ndjson"), twice], project:, rules:)
-
-      expect(out).to include("in 1 session:")
-      expect(out.lines.grep(/\Aask /).size).to eq(1)
-    end
-
-    describe "the composed_term arm" do
-      let(:hazards) { File.expand_path("../../fixtures/approval_replay/hazards.ndjson", __dir__) }
-      let(:candidate) do
-        File.join(Dir.mktmpdir, "candidate.rb").tap do |path|
-          File.write(path, "Lain::Approval::ComposedTerm::PROGRAMS.merge(\"sort\" => Lain::Approval::ComposedTerm::Flags.new)")
-        end
-      end
-
-      it "scores a candidate PROGRAMS table against the sessions and the hazard corpus", :seam do
-        out = report(composed_term: candidate, hazards:)
-
-        expect(out).to include("composed term:", "parks removed:", "hazards admitted:")
-        expect(out).to match(/^  sort --compress-program:/)
-      end
-
-      it "refuses a candidate with no hazard corpus, and a candidate that is missing" do
-        expect { report(composed_term: candidate) }.to raise_error(described_class::Refusal, /--hazards is missing/)
-        expect { report(composed_term: "/nonexistent/table.rb", hazards:) }
-          .to raise_error(described_class::Refusal, %r{/nonexistent/table.rb})
-      end
-    end
-
-    it "refuses an arm asked for twice, naming it" do
-      expect { report(approvals: %w[auto auto]) }.to raise_error(described_class::Refusal, /auto no rules recorded/)
-    end
-
-    it "refuses an unknown approval level, an unknown approver and a missing file by name" do
-      expect { report(approvals: %w[sometimes]) }.to raise_error(described_class::Refusal, /sometimes/)
-      expect { report(approver: "optimist") }.to raise_error(described_class::Refusal, /optimist/)
-      expect { report(approver: "perfect") }.to raise_error(described_class::Refusal, /perfect.*--labels/)
-      expect { report(rules: ["/nonexistent/rules.rb"]) }.to raise_error(described_class::Refusal, %r{/nonexistent})
-      expect { cli.approval_replay_report(sessions: ["/nonexistent/s.ndjson"], project:) }
-        .to raise_error(described_class::Refusal, %r{/nonexistent/s.ndjson})
+  describe "the replay verbs" do
+    it "offers the tripwire replay and no longer the ladder's" do
+      expect(cli.public_methods(false).grep(/replay/)).to eq([:tripwire_replay_report])
     end
   end
 
@@ -1966,8 +1906,8 @@ RSpec.describe Lain::Bench::CLI do
   end
 
   describe "#boundary_report" do
-    let(:fixtures) { ApprovalReplayFixtures::DIR }
-    let(:project) { ApprovalReplayFixtures.place }
+    let(:fixtures) { LadderSessionFixtures::DIR }
+    let(:project) { LadderSessionFixtures.place }
     let(:session) { File.join(fixtures, "ask.ndjson") }
 
     it "compares the ladder and the sandbox over the sessions, scored when labels are given" do

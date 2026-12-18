@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::Bench::BoundaryCompare::Report do
-  let(:replay) { Lain::Bench::ApprovalReplay }
+  let(:replay) { Lain::Bench::Replay }
   let(:ladder) { Lain::Bench::BoundaryCompare::Decider::Stored::ARM }
   let(:sandbox) { Lain::Bench::BoundaryCompare::Decider::Sandbox::ARM }
-  let(:place) { ApprovalReplayFixtures.place }
+  let(:place) { LadderSessionFixtures.place }
   let(:calls) do
     [call("a", "read_file", { "path" => "x" }), call("b", "bash", { "command" => "cargo build" }),
      call("c", "bash", { "command" => "git push origin main" }), call("d", "bash", { "command" => "git status" }),
@@ -23,7 +23,7 @@ RSpec.describe Lain::Bench::BoundaryCompare::Report do
   def row(call, arm, prompted, rule: nil)
     replay::Row.new(session: call.session, call_digest: call.digest, tool: call.tool, tool_use_id: call.tool_use_id,
                     requester: "agent", arm:, rung: "x", rule:, verdict: prompted ? "park" : "inside",
-                    prompted:, unanswered: false, state: "recorded", judge: nil, rerouted: false, extra_prompt: false)
+                    prompted:, unanswered: false, state: "recorded")
   end
 
   it "counts the parks of each arm per call class, over the calls of that class" do

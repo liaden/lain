@@ -82,11 +82,7 @@ module GateDecisionFoldDiscipline
     "lain/cli/epic_queue.rb" => "picks out a deferral by its word, as the evidence a parked item has a record " \
                                 "behind it; the parked state is the sign-off queue's",
     "lain/journal/projection/waits.rb" => "a hold closes no wait",
-    "lain/bench/approval_replay.rb" => "an approval_decision record's verdict",
     "lain/bench/tripwire_replay/call.rb" => "an approval_decision record's verdict",
-    "lain/bench/approval_replay/recorded_judge.rb" => "a recorded judge's verdict",
-    "lain/bench/approval_replay/report.rb" => "a live approval ruling's verdict",
-    "lain/bench/approval_replay/score.rb" => "a judge's verdict",
     "lain/grader/rubric/scale.rb" => "a grader judge's verdict",
     "lain/qa/answer.rb" => "a QA answer's verdict",
     "lain/review/session/replay.rb" => "a review_verdict record's verdict",

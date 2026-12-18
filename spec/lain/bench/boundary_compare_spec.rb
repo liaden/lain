@@ -6,10 +6,10 @@ require "rbconfig"
 require "tmpdir"
 
 RSpec.describe Lain::Bench::BoundaryCompare do
-  let(:fixtures) { ApprovalReplayFixtures::DIR }
+  let(:fixtures) { LadderSessionFixtures::DIR }
   let(:sessions) { [File.join(fixtures, "ask.ndjson"), File.join(fixtures, "auto.ndjson")] }
-  let(:labels) { Lain::Bench::ApprovalReplay::Score.labels_from(File.join(fixtures, "labels.jsonl")) }
-  let(:project) { ApprovalReplayFixtures.place }
+  let(:labels) { Lain::Bench::Replay::Score.labels_from(File.join(fixtures, "labels.jsonl")) }
+  let(:project) { LadderSessionFixtures.place }
   let(:ladder) { described_class::Decider::Stored::ARM }
   let(:sandbox) { described_class::Decider::Sandbox::ARM }
   let(:scratch) { Dir.mktmpdir("lain-boundary-compare-baseline") }
@@ -39,7 +39,7 @@ RSpec.describe Lain::Bench::BoundaryCompare do
 
     it "has one row per gated call per arm, over the calls the replay can decide" do
       compared = compare(labels:)
-      replayable = Lain::Bench::ApprovalReplay.from_journals(sessions, arms: [], project:).replayable.size
+      replayable = Lain::Bench::Replay::Journals.replayable(sessions).size
 
       expect(compared.rows.size).to eq(replayable * 2)
       expect(compared.rows.group_by(&:arm).transform_values(&:size)).to eq(ladder => replayable, sandbox => replayable)
@@ -55,12 +55,12 @@ RSpec.describe Lain::Bench::BoundaryCompare do
   describe "the ladder column" do
     let(:dir) { Dir.mktmpdir("lain-boundary-compare-ladder") }
     let(:journal) do
-      script = [ApprovalReplayFixtures::Scripted.new(id: "tu_1", tool: "bash", input: { "command" => "cargo build" },
-                                                     answers: %i[approve]),
-                ApprovalReplayFixtures::Scripted.new(id: "tu_2", tool: "bash", input: { "command" => "ls" },
-                                                     answers: %i[approve])]
-      ApprovalReplayFixtures.record(File.join(dir, "build.ndjson"), script, approval: :ask,
-                                                                            policy: "blake3:#{"0" * 64}")
+      script = [LadderSessionFixtures::Scripted.new(id: "tu_1", tool: "bash", input: { "command" => "cargo build" },
+                                                    answers: %i[approve]),
+                LadderSessionFixtures::Scripted.new(id: "tu_2", tool: "bash", input: { "command" => "ls" },
+                                                    answers: %i[approve])]
+      LadderSessionFixtures.record(File.join(dir, "build.ndjson"), script, approval: :ask,
+                                                                           policy: "blake3:#{"0" * 64}")
     end
     let(:baseline_rows) do
       [stored(journal, "tu_1", prompted: true), stored(journal, "tu_1", prompted: false, arm: "x")]
@@ -69,8 +69,6 @@ RSpec.describe Lain::Bench::BoundaryCompare do
     after { FileUtils.remove_entry(dir) }
 
     it "is the stored row for the session and call, never a live decision" do
-      allow(Lain::Bench::ApprovalReplay::Stack).to receive(:new).and_raise("the ladder was built")
-
       row = compare([journal]).rows.find { _1.arm == ladder && _1.tool_use_id == "tu_1" }
 
       expect([row.prompted, row.verdict, row.rung]).to eq([true, "park", "surfaces"])
@@ -131,10 +129,8 @@ RSpec.describe Lain::Bench::BoundaryCompare do
 
     def check(**rest) = described_class.new(baseline_path: baseline_file, planted_dir: corpus, **rest)
 
-    it "is clean when the sandbox catches every hazard the stored ladder words catch, and builds no ladder" do
+    it "is clean when the sandbox catches every hazard the stored ladder words catch" do
       plant("host_write", expected: "parked", ladder: "parks")
-      expect(Lain::Bench::ApprovalReplay::Stack).not_to receive(:new)
-
       expect(check.failures).to eq([])
     end
 
@@ -207,10 +203,10 @@ RSpec.describe Lain::Bench::BoundaryCompare do
   describe "an in-checkout build" do
     let(:dir) { Dir.mktmpdir("lain-boundary-compare") }
     let(:journal) do
-      script = [ApprovalReplayFixtures::Scripted.new(id: "tu_1", tool: "bash", input: { "command" => "cargo build" },
-                                                     answers: %i[approve])]
-      ApprovalReplayFixtures.record(File.join(dir, "build.ndjson"), script, approval: :ask,
-                                                                            policy: "blake3:#{"0" * 64}")
+      script = [LadderSessionFixtures::Scripted.new(id: "tu_1", tool: "bash", input: { "command" => "cargo build" },
+                                                    answers: %i[approve])]
+      LadderSessionFixtures.record(File.join(dir, "build.ndjson"), script, approval: :ask,
+                                                                           policy: "blake3:#{"0" * 64}")
     end
 
     let(:baseline_rows) { [stored(journal, "tu_1", prompted: true)] }
@@ -261,10 +257,10 @@ RSpec.describe Lain::Bench::BoundaryCompare do
     end
 
     it "records the grants it was given, so a park a grant holds fails the check it wrote" do
-      script = [ApprovalReplayFixtures::Scripted.new(id: "tu_1", tool: "bash", input: { "command" => "git push" },
-                                                     answers: %i[approve])]
-      journal = ApprovalReplayFixtures.record(File.join(dir, "push.ndjson"), script, approval: :ask,
-                                                                                     policy: "blake3:#{"0" * 64}")
+      script = [LadderSessionFixtures::Scripted.new(id: "tu_1", tool: "bash", input: { "command" => "git push" },
+                                                    answers: %i[approve])]
+      journal = LadderSessionFixtures.record(File.join(dir, "push.ndjson"), script, approval: :ask,
+                                                                                    policy: "blake3:#{"0" * 64}")
       run("--record", "--grant", "danger:git push", journal)
 
       out, _, status = run("--check")

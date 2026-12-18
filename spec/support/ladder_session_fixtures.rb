@@ -4,12 +4,12 @@ require "async"
 require "fileutils"
 require_relative "tripwire_replay_fixtures"
 
-# The two session files under spec/fixtures/sessions/approval_replay, and how they were made: each
+# The session files under spec/fixtures/sessions/approval_replay, and how they were made: each
 # gated call was ruled by the stack a chat builds -- {Lain::CLI::Switchboard.for} and
-# {Lain::CLI::ToolGuard.stack}, wired here and not through the replay's own Stack -- with a
+# {Lain::CLI::ToolGuard.stack}, wired here -- with a
 # scripted human and judge and a mock interpreter answering each call's scripted output. The
 # bytes are what the record writers produce, so a writer that changes shape makes the committed
-# files stale, and the approval replay spec says so. Regenerate them, with every other session
+# files stale, and the journals spec says so. Regenerate them, with every other session
 # fixture, through bin/regenerate-session-fixtures.
 #
 # The committed files are ruled over {Lain::FileFacts::Recorded}, not the live disk: their project
@@ -17,7 +17,7 @@ require_relative "tripwire_replay_fixtures"
 # for it afterwards because the judge's prompt names the project root, so rewriting the path would
 # leave every judged call's recorded prompt digest naming a different question. A spec that needs
 # the live disk calls {.record} with {Lain::FileFacts::LIVE} over a project it makes itself.
-module ApprovalReplayFixtures
+module LadderSessionFixtures
   include TripwireReplayFixtures
 
   # These sessions were replayed against the ladder, whatever a fresh chat runs.
@@ -219,9 +219,14 @@ module ApprovalReplayFixtures
   # The judge a live session asked, scripted per call. A drifted call was asked under a prompt
   # worded differently from today's, as a session recorded by an older lain was.
   class Judge
+    # The provider behind the prompt builder: the prompt is read and never sent.
+    module NoModel
+      def self.complete(*) = raise(Lain::Error, "a fixture judge asks no model")
+    end
+
     def initialize(script)
       @script = script
-      @prompter = Lain::Approval::Judge.new(provider: Lain::Bench::ApprovalReplay::RecordedJudge::NoModel,
+      @prompter = Lain::Approval::Judge.new(provider: NoModel,
                                             model: "replay", slots: Lain::Prompt::Slots.new(fills: {}))
     end
 

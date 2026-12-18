@@ -4,7 +4,7 @@
 # Regenerates every committed session fixture, so a session format bump is one
 # command. The variance set and the planted compaction corpus are deterministic:
 # scripted Provider::Mock runs, a fixed clock, explicit paths, and their specs
-# assert that a second run yields the committed bytes. The approval replay set
+# assert that a second run yields the committed bytes. The ladder session set
 # is written by its spec support, whose decision latencies are measured and so
 # differ run to run.
 
@@ -15,10 +15,10 @@ require "lain"
 
 $LOAD_PATH.unshift(File.expand_path("../spec", __dir__))
 require "support/session_sections"
-require "support/approval_replay_fixtures"
+require "support/ladder_session_fixtures"
 
 fixtures = File.expand_path("../spec/fixtures", __dir__)
 written = Lain::Bench::VarianceFixtures.write(dir: File.join(fixtures, "sessions/variance")) +
           Lain::Bench::PlantedClaims.generate(File.join(fixtures, "compaction/planted")) +
-          ApprovalReplayFixtures.write.map(&:to_s)
+          LadderSessionFixtures.write.map(&:to_s)
 written.each { |path| puts "wrote #{path} (#{File.size(path)} bytes)" }

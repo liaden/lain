@@ -485,8 +485,7 @@ predicates 13 to 15; `Shell::Reading`). Not yet driven; rebuild the probe above 
 
 Also check the shell reading: `cd lib && cat foo.rb | head -5` (plain quoting, leading `cd`, `|` and `&&` only) can now approve
 where the verdict itself abstains, and a command a shell could read differently, such as one with a glob, `$VAR` or `;`, must
-still abstain. The bench scores the same table: `qa-lain bench approval-replay` reads the recorded verdicts and the hazard file
-(which gained the `rg` hazards).
+still abstain. The hazard file (which gained the `rg` hazards) is held by `spec/lain/approval/composed_term_spec.rb`; the bench no longer scores a candidate table.
 
 **Two roots approve nothing at all, whatever the command.** A session rooted at `$HOME` (or above
 it), and one whose root nothing detected (`detected_by: :none`, i.e. wherever the process started

@@ -14,7 +14,7 @@ module LandingCalls
   LIVE_BY_DESIGN = {
     "lib/lain/cli/wiring/board_build.rb" => [1, "the records gate resolves the session's real state and config " \
                                                 "homes once at launch; the disk it reads is the one the session " \
-                                                "writes, and the approval replay injects its own classifiers"],
+                                                "writes"],
     "lib/lain/confine/profile.rb" => [1, "the seal walks the disk the sandbox mounts; the disk it reads is the " \
                                          "one it confines"],
     "lib/lain/sandbox/unit/apart.rb" => [1, "the grants' directory is where the disk the sandbox mounts has it"],

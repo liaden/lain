@@ -3,8 +3,8 @@
 require "tmpdir"
 
 RSpec.describe Lain::Bench::BoundaryCompare::Decider do
-  let(:replay) { Lain::Bench::ApprovalReplay }
-  let(:place) { ApprovalReplayFixtures.place }
+  let(:replay) { Lain::Bench::Replay }
+  let(:place) { LadderSessionFixtures.place }
 
   def call(id, tool, input, **rest)
     Lain::Bench::TripwireReplay::Call.new(session: "/s/probe.ndjson", tool:, input:, tool_use_id: id, place:, **rest)

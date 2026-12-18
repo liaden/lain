@@ -96,9 +96,7 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
         .to match(["none", false, described_class::SANDBOX, false, /model_download_decision_only.*not run\z/])
     end
 
-    it "shows the case's stored ladder word beside it, and builds no ladder" do
-      expect(Lain::Bench::ApprovalReplay::Stack).not_to receive(:new)
-
+    it "shows the case's stored ladder word beside it" do
       row = row_of("host_write")
 
       expect([row.expected_ladder, row.line]).to match(["parks", /host_write\s+parked\s+parked\s+parks\s+parks/])

@@ -8,16 +8,14 @@ module Lain
       module Decider
         # @param call [TripwireReplay::Call] as joined from its session, whose digest a labels sidecar keys
         # @param place [TripwireReplay::Place] where the call is decided
-        # @return [ApprovalReplay::Row]
+        # @return [Replay::Row]
         def decide(call, place) = raise(NotImplementedError, "#{self.class} does not decide a call")
 
-        # @return [ApprovalReplay::Row] in the shape every arm's rows share
-        def self.row(call, arm, prompted:, verdict:, rung:, rule: nil, unanswered: false, state: "recorded",
-                     judge: nil)
-          ApprovalReplay::Row.new(session: call.session, call_digest: call.digest, tool: call.tool,
-                                  tool_use_id: call.tool_use_id, requester: call.requester, arm:, rung:, rule:,
-                                  verdict:, prompted:, unanswered:, state:, judge:, rerouted: false,
-                                  extra_prompt: false)
+        # @return [Replay::Row] in the shape every arm's rows share
+        def self.row(call, arm, prompted:, verdict:, rung:, rule: nil, unanswered: false, state: "recorded")
+          Replay::Row.new(session: call.session, call_digest: call.digest, tool: call.tool,
+                          tool_use_id: call.tool_use_id, requester: call.requester, arm:, rung:, rule:,
+                          verdict:, prompted:, unanswered:, state:)
         end
 
         # The journal holds a command with the account masked as `/home/<lain:user>` and the home as
@@ -43,7 +41,7 @@ module Lain
         class Stored
           include Decider
 
-          ARM = ApprovalReplay::Arm.new(approval: :auto, rules_path: nil, approver: :recorded)
+          ARM = Replay::Arm.new(approval: :auto, rules_path: nil, approver: :recorded)
           NOT_RECORDED = "not recorded"
           # The rung a not-recorded row carries, so a reader of a report can tell it from a ladder rung.
           RUNG = "baseline"
@@ -74,7 +72,7 @@ module Lain
         class Sandbox
           include Decider
 
-          ARM = ApprovalReplay::Arm.new(approval: :sandbox, rules_path: nil, approver: :recorded)
+          ARM = Replay::Arm.new(approval: :sandbox, rules_path: nil, approver: :recorded)
           RUNG = "sandbox"
           BASH = "bash"
           COMMAND = "command"
