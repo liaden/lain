@@ -97,17 +97,6 @@ module Lain
         # @return [Scanner, Unscanned]
         def self.over(policy) = policy.file_facts.equal?(FileFacts::LIVE) ? new(policy) : Unscanned
 
-        # The digest a call's whole files name this file by, read as {#call} reads it, so a later read of the same
-        # bytes matches the release they were shown under.
-        #
-        # @param path [String] absolute
-        # @return [String, nil] nil past the cap, for a binary, or for anything but a regular file
-        def self.whole_digest(path)
-          File.open(path, OPEN_FLAGS) { |file| digest_of(leading(file)) if file.stat.file? }
-        rescue SystemCallError, IOError
-          nil
-        end
-
         # @param file [IO] open on a regular file
         # @return [String] the first bytes a scan reads, one past the cap so an over-cap file shows as one
         def self.leading(file) = file.read(CAP + 1).to_s
@@ -249,16 +238,6 @@ module Lain
       # @return [Boolean] whether a file it reads holds a region: all an automatic allow is contained for, since
       #   a read lain could not name or scan whole is most of a build or a commit
       def holds_secrets? = holdings.values.any?(&:positive?)
-
-      # All or nothing, so a release built from it never covers a call that read anything lain did not see whole.
-      #
-      # @return [Array<Array(String, String)>] each file it reads, absolute, with its digest; empty unless every
-      #   file was named and scanned whole
-      def whole_files
-        return [] if unnameable || unscanned.any? || digests.empty? || digests.value?(nil)
-
-        digests.to_a.freeze
-      end
 
       # @return [Array<Parked::Queue::Reason>] lain's own words, each path inspected
       def notes

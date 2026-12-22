@@ -9,11 +9,11 @@ module Lain
     # Prefixes each stage with bwrap, then strace, then lain-fence. bwrap is
     # outermost because the fence opens its paths inside bwrap's namespace;
     # strace sits inside bwrap, where its cost simply adds. Each stage gets its
-    # own stack, so the pipeline still wires its stages together. The reader is
+    # own stack, so the pipeline still wires its stages together. A call is
     # given no --connect-port, so the fence refuses all of its TCP.
     #
     # An unconfined profile has no bwrap, whose pid namespace is what ends a
-    # reader's processes with the call, so its fence runs as a reaper only: a
+    # call's processes with the call, so its fence runs as a reaper only: a
     # stop kills every descendant, a setsid one included, and a normal exit
     # leaves background children running.
     class Bwrap
@@ -99,7 +99,7 @@ module Lain
       # @param private_net [Boolean]
       # @return [Array<String>] the bwrap argv a confined call runs under, through its closing "--"
       def namespace_argv(private_net:)
-        profile = Profile.new(name: :reader, trace: false, private_net:)
+        profile = Profile.new(name: :workspace, trace: false, private_net:)
         namespace(profile, [], view_of(profile)).tap { check(_1, profile) }
       end
 
@@ -195,15 +195,14 @@ module Lain
         return [] unless home_hidden?
 
         homes = profile.homes.map(&:path)
-        [@fence, *@strace, *profile.read_dirs, *profile.exec_dirs, *profile.exec_files, *profile.unix_dirs,
-         *profile.write_dirs]
+        [@fence, *@strace, *profile.read_dirs, *profile.exec_dirs, *profile.exec_files, *profile.write_dirs]
           .flat_map { [Pathname(_1).cleanpath.to_s, landings[_1]] }.uniq
           .select { _1 != @home && Landing.under?(_1, @home) }
           .reject { |path| homes.any? { Landing.under?(path, _1) } || refused_grant?(path, landings) }
       end
 
       def under_run(profile, landings)
-        [*profile.read_dirs, *profile.exec_dirs, *profile.exec_files, *profile.unix_dirs]
+        [*profile.read_dirs, *profile.exec_dirs, *profile.exec_files]
           .map { Pathname(_1).cleanpath.to_s }
           .select { _1.start_with?("#{RUN}/", "#{@runtime_root}/") }.uniq
           .reject { refused_grant?(_1, landings) }
@@ -298,8 +297,7 @@ module Lain
 
       def fence(profile)
         grants = { "--exec-dir" => profile.exec_dirs, "--exec-file" => profile.exec_files,
-                   "--read-dir" => profile.read_dirs, "--write-dir" => profile.write_dirs,
-                   "--connect-port" => profile.connect_ports, "--unix-dir" => profile.unix_dirs }
+                   "--read-dir" => profile.read_dirs, "--write-dir" => profile.write_dirs }
         [@fence, *("--private-net" if profile.private_net),
          *grants.flat_map { |flag, values| values.flat_map { [flag, _1.to_s] } }, "--"]
       end

@@ -15,7 +15,7 @@ module Lain
     # `kind:subject`, a label for the human and the journal that nothing parses.
     module Verdict
       SCOPES = %i[project once].freeze
-      GRANTS = %i[unconfined unmask].freeze
+      GRANTS = %i[unconfined].freeze
       GRANT_SEPARATOR = ":"
 
       Base = Data.define(:note, :scope) do
@@ -55,7 +55,7 @@ module Lain
       VARIANTS = [Approve, Hold, Deny].freeze
 
       # @param kind [Symbol] one of {GRANTS}
-      # @param subject [String] what the grant is for: the call it runs unconfined, or the files it unmasks
+      # @param subject [String] what the grant is for: the call it runs unconfined
       # @return [String] the grant's id
       # @raise [ArgumentError] for a kind outside {GRANTS}
       def self.grant(kind, subject)

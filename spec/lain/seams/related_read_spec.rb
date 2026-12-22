@@ -29,6 +29,11 @@ RSpec.describe "A read under a related directory", :seam do
     end
   end
 
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
+  end
+
   def paths = Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@base, "state") })
   def project = Lain::Project.new(root: @repo, cwd: @repo, kind: :project, detected_by: :git)
   def session = @session ||= Lain::Session.new(worker_env: Lain::WorkerEnv.default.with(cwd: @repo))
@@ -105,7 +110,7 @@ end
 
 # The same configured directory, read by an allowed command inside the reader
 # sandbox: the real mask list over the real policy, bwrap, Landlock and the fence.
-RSpec.describe "A related directory inside the reader sandbox", :seam do
+RSpec.describe "A related directory inside the sandbox", :seam do
   let(:fence) { Lain::Confine::Bwrap.fence_binary }
   let(:journal) { RecordingChannel.new }
 
@@ -117,6 +122,11 @@ RSpec.describe "A related directory inside the reader sandbox", :seam do
       seed_sibling
       example.run
     end
+  end
+
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
   end
 
   before do
@@ -163,27 +173,27 @@ RSpec.describe "A related directory inside the reader sandbox", :seam do
 
     expect([cat.exit_status, cat.stdout]).to eq([0, "fn m1() {}\n"]), cat.stderr
     expect([log.exit_status, log.stdout]).to eq([0, "seed\n"]), log.stderr
-    expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq(%i[reader reader])
+    expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq(%i[workspace workspace])
   end
 
   # The mask refuses the read where the sibling file beside it is read.
   it "keeps a related directory's secret masked" do
-    File.write(File.join(@sibling, ".env"), "KEY=value\n")
+    File.write(File.join(@sibling, ".env"), "KEY=zq_secret_val\n")
 
     capture = run_confined("cat #{@sibling}/.env #{@sibling}/src/m1.rs")
 
     expect(capture.stdout).to eq("fn m1() {}\n"), capture.stderr
-    expect(capture.stdout + capture.stderr).not_to include("value")
+    expect(capture.stdout + capture.stderr).not_to include("zq_secret_val")
   end
 
   it "reads a related directory that is not a repository through a walk, its secrets masked" do
     FileUtils.rm_rf(File.join(@sibling, ".git"))
-    File.write(File.join(@sibling, ".env"), "KEY=value\n")
+    File.write(File.join(@sibling, ".env"), "KEY=zq_secret_val\n")
 
     capture = run_confined("cat #{@sibling}/.env #{@sibling}/src/m1.rs")
 
     expect(capture.stdout).to eq("fn m1() {}\n"), capture.stderr
-    expect(capture.stdout + capture.stderr).not_to include("value")
+    expect(capture.stdout + capture.stderr).not_to include("zq_secret_val")
   end
 
   it "reads none of a related directory that is not a repository once its walk runs past the bound" do
@@ -199,13 +209,13 @@ RSpec.describe "A related directory inside the reader sandbox", :seam do
 
   it "hides what lies below a pruned directory, which no listing looks inside" do
     FileUtils.mkdir_p(File.join(@sibling, "tmp", "x"))
-    File.write(File.join(@sibling, "tmp", "x", ".env"), "KEY=value\n")
+    File.write(File.join(@sibling, "tmp", "x", ".env"), "KEY=zq_secret_val\n")
     File.write(File.join(@sibling, "tmp", "top.txt"), "top\n")
 
     capture = run_confined("cat #{@sibling}/tmp/x/.env #{@sibling}/tmp/top.txt")
 
     expect(capture.stdout).to eq("top\n"), capture.stderr
-    expect(capture.stdout + capture.stderr).not_to include("value")
+    expect(capture.stdout + capture.stderr).not_to include("zq_secret_val")
   end
 
   # git lists a nested repository as 1 leaf, so the walk below it is what finds its pruned directories.
@@ -213,13 +223,13 @@ RSpec.describe "A related directory inside the reader sandbox", :seam do
     nested = File.join(@sibling, "nested")
     FileUtils.mkdir_p(File.join(nested, "target", "x"))
     SeedRepo.git(nested, "init", "-q")
-    File.write(File.join(nested, "target", "x", "creds.txt"), "KEY=value\n")
+    File.write(File.join(nested, "target", "x", "creds.txt"), "KEY=zq_secret_val\n")
     File.write(File.join(nested, "ok.txt"), "ok\n")
 
     capture = run_confined("cat #{nested}/target/x/creds.txt #{nested}/ok.txt")
 
     expect(capture.stdout).to eq("ok\n"), capture.stderr
-    expect(capture.stdout + capture.stderr).not_to include("value")
+    expect(capture.stdout + capture.stderr).not_to include("zq_secret_val")
   end
 
   it "refuses the same read where no related directory is configured" do

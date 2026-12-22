@@ -258,7 +258,7 @@ RSpec.describe Lain::Bench::Harness do
       expect(refused).to have_attributes(is_error: true, content: include(@lease, "no human"))
     end
 
-    # `--confine reader`'s guard, over a box whose probe answers without running anything.
+    # the workspace arm's guard, over a box whose probe answers without running anything.
     def reader
       project = Lain::Project.new(root: @lease, cwd: @lease, kind: :project, detected_by: :flag)
       paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@tmp, "state"), "HOME" => File.join(@tmp, "home") })

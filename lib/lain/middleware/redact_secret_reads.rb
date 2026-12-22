@@ -110,7 +110,7 @@ module Lain
       SCANNED_TOOLS = [GUARDED_TOOLS, ROW_TOOLS, COMMAND_TOOLS, MEMORY_TOOLS].freeze
       # A mask nobody declined: a postpone still waits for a human, and a command's release is per requester
       # where a decline would mask the file for every one.
-      UNRULED = %i[postponed released].freeze
+      UNRULED = %i[postponed].freeze
 
       # The provider content-block key this can read. Anything else in an Array
       # result is bytes this detector cannot see -- see {Scan}.
@@ -313,7 +313,7 @@ module Lain
         withheld = withheld_in(carried, path, ledger_key(effect, path), scan)
         return carried unless withheld.masks?
 
-        why = remembered(withheld) || (:released if released_whole?(withheld))
+        why = remembered(withheld)
         return mask(carried, effect, withheld, why) if why
 
         settle(carried, effect, withheld)
@@ -487,16 +487,6 @@ module Lain
       end
 
       def lapsed?(withheld) = withheld.unreleased.all? { @ledger.lapsed?(withheld.key, _1) }
-
-      # A human's y on the unmask grant row of a command that read this file whole, unchanged since. A ref's blob is
-      # keyed apart from the file and is never covered, and a file past the disclosure cap was never digested.
-      def released_whole?(withheld)
-        digest = Approval::Disclosure::Scanner.whole_digest(withheld.path) if withheld.key == withheld.path
-        return false unless digest
-
-        requester = Approval::Parked::Queue.identity_for.name
-        @ledger.released_files?([[withheld.path, digest]], requester:)
-      end
 
       # The await is the only place in this class that can be unwound from
       # outside, and the read-set is already wrong when it is.
@@ -831,8 +821,7 @@ module Lain
           postponed: "the human postponed the release; the release waits for a human. #{ASK}",
           related: "the file lies under a related directory, so its regions are never released.",
           known: "it holds a value lain keeps as a secret, which no release shows.",
-          unattended: "no human is attached to this run to release it.",
-          released: "a human let commands read this file with its secrets masked, which releases none of them."
+          unattended: "no human is attached to this run to release it."
         }.freeze
 
         # @param content [String, Array] the masked result, shaped as it arrived

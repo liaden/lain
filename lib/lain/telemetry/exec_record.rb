@@ -25,11 +25,11 @@ module Lain
     # trace was read; either way the lists are a prefix and absence proves nothing.
     #
     # Each stage's execs start with the launcher's own, lain-fence: under `:traced` as a reaper
-    # that closes the trace descriptors before it spawns the command, under `:reader` confining.
+    # that closes the trace descriptors before it spawns the command, under the workspace profile.
     #
     # Under the `:traced` profile this is an audit trail and not tamper-proof: any process of
     # the same user, the traced command included, can write lines into the trace through
-    # `/proc/<strace pid>/fd`. Under `:reader` Landlock refuses that write.
+    # `/proc/<strace pid>/fd`. Under the workspace profile Landlock refuses that write.
     #
     # `connects` holds each connect, and each sendto, sendmsg or sendmmsg that names an address, over
     # AF_INET, AF_INET6 and AF_UNIX only, as {call:, family:, address:, port:, rc:, errno:, count:}.

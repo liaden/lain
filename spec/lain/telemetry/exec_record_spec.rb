@@ -27,13 +27,13 @@ RSpec.describe Lain::Telemetry::ExecRecord do
 
     it "journals byte for byte with optional fields at their defaults (min)" do
       record = described_class.new(tool_use_id: "tu_1",
-                                   profile: :reader,
+                                   profile: :workspace,
                                    execs: [],
                                    refusals: [],
                                    fd_execs: [],
                                    truncated: false)
       expect(JSON.generate(record.to_journal)).to eq(
-        '{"type":"exec_record","tool_use_id":"tu_1","profile":"reader","execs":[],"refusals":[],' \
+        '{"type":"exec_record","tool_use_id":"tu_1","profile":"workspace","execs":[],"refusals":[],' \
         '"fd_execs":[],"truncated":false,"incomplete":false,"connects":[],"connects_dropped":0}'
       )
     end
@@ -79,7 +79,8 @@ RSpec.describe Lain::Telemetry::ExecRecord do
 
     it "refuses an unknown keyword with ArgumentError" do
       expect do
-        described_class.new(tool_use_id: "t", profile: :reader, execs: [], refusals: [], fd_execs: [], truncated: false,
+        described_class.new(tool_use_id: "t", profile: :workspace, execs: [], refusals: [], fd_execs: [],
+                            truncated: false,
                             bogus: 1)
       end.to raise_error(ArgumentError, /bogus/)
     end

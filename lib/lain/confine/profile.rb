@@ -7,23 +7,20 @@ require "pathname"
 module Lain
   module Confine
     Profile = Data.define(:name, :exec_dirs, :exec_files, :read_dirs, :write_dirs, :masks, :tmpfs_bytes, :trace,
-                          :connect_ports, :unix_dirs, :sealed, :call_tmpdir, :homes, :hidden, :private_net, :unmasked,
+                          :sealed, :call_tmpdir, :homes, :hidden, :private_net,
                           :unread, :toolchain)
 
     # What one call may do: run beneath `exec_dirs` and exactly `exec_files`,
     # read beneath `read_dirs`, write beneath `write_dirs`, and never see
-    # `masks`. `trace` records every exec. `connect_ports` are the TCP ports it may
-    # connect to and `unix_dirs` the directories whose Unix sockets it may
-    # reach; the reader has neither. `:none` runs as before, `:traced`
-    # only watches, `:reader` confines, and `:workspace` confines while
+    # `masks`. `trace` records every exec. `:none` runs as before, `:traced`
+    # only watches, and `:workspace` confines while
     # writing the project, which `sealed` keeps from planting what runs
     # later. A workspace's `call_tmpdir`, once {#for_call} names one, is the
     # dir made for a single call and removed after it. `homes` are the
     # {PrivateHome}s mounted over a home dir, `hidden` the toolchain files a
     # workspace shows empty and never runs, and `private_net` says each stage
     # of the call has a network namespace of its own, holding only loopback,
-    # so the stages of one pipeline cannot reach each other over it. `unmasked` says a human let the call
-    # read the project's secrets, so what it wrote is scanned for them after. `unread` names
+    # so the stages of one pipeline cannot reach each other over it. `unread` names
     # each related directory the call cannot read, with why, which its result's last line says. `toolchain` is the
     # rustup default the call is told by name, since a box withholds the settings file. Both unconfined
     # profiles still run under lain-fence as a reaper, so a stopped call
@@ -40,7 +37,7 @@ module Lain
       TMPFS_BYTES = 1024 * 1024 * 1024
 
       UNCONFINED = %i[none traced].freeze
-      # The classes a reader profile may grant a program outside /usr: one the project could have put there is
+      # The classes a workspace profile may grant a program outside /usr: one the project could have put there is
       # the plant it exists to stop.
       GRANTED_CLASSES = %i[system user].freeze
 
@@ -146,15 +143,13 @@ module Lain
       end
 
       def initialize(name:, trace:, exec_dirs: [], exec_files: [], read_dirs: [], write_dirs: [], masks: [],
-                     connect_ports: [], unix_dirs: [], sealed: [], tmpfs_bytes: TMPFS_BYTES, call_tmpdir: nil,
-                     homes: [], hidden: [], private_net: false, unmasked: false, unread: {}, toolchain: nil)
-        grants = { exec_dirs:, exec_files:, read_dirs:, write_dirs:, masks:, unix_dirs:, hidden: }
+                     sealed: [], tmpfs_bytes: TMPFS_BYTES, call_tmpdir: nil,
+                     homes: [], hidden: [], private_net: false, unread: {}, toolchain: nil)
+        grants = { exec_dirs:, exec_files:, read_dirs:, write_dirs:, masks:, hidden: }
         absolute([*grants.values.flatten, *sealed.map(&:path), *homes.map(&:path)])
-        raise ArgumentError, "a private network has no host port to connect to" if private_net && connect_ports.any?
 
-        super(name:, trace:, tmpfs_bytes:, connect_ports: valid_ports(connect_ports).freeze, sealed: sealed.dup.freeze,
+        super(name:, trace:, tmpfs_bytes:, sealed: sealed.dup.freeze,
               call_tmpdir: call_tmpdir&.-@, homes: homes.dup.freeze, private_net: private_net == true,
-              unmasked: unmasked == true,
               unread: Profile.settled_unread(unread), toolchain:,
               **grants.transform_values { |paths| paths.map(&:-@).freeze })
       end
@@ -171,19 +166,7 @@ module Lain
       end
       private :absolute
 
-      def valid_ports(ports)
-        bad = ports.find { !(_1.is_a?(Integer) && _1.between?(1, 65_535)) }
-        raise ArgumentError, "a connect port must be an integer from 1 to 65535, got #{bad.inspect}" if bad
-
-        ports.dup
-      end
-      private :valid_ports
-
-      def network_phrase(network)
-        return "with network" if network == true
-
-        network ? "network only on ports #{network.join(", ")}" : "no network"
-      end
+      def network_phrase(network) = network ? "with network" : "no network"
       private :network_phrase
 
       def unread_phrase = unread.map { |dir, why| "; not read: #{Utf8.escaped(dir)} (#{Utf8.escaped(why)})" }.join
@@ -204,11 +187,11 @@ module Lain
       #
       # @param other [Profile]
       # @return [Boolean] whether this profile lets a call do everything the other does and masks nothing the other
-      #   shows. Compared: exec_dirs, exec_files, read_dirs, write_dirs, connect_ports, unix_dirs (superset), masks
+      #   shows. Compared: exec_dirs, exec_files, read_dirs, write_dirs (superset), masks
       #   (subset), private_net (a profile without it covers one with it), trace (true covers false), and
       #   call_tmpdir as a slot: one with a dir of its own is covered only by one with a dir of its own, whichever
       #   dir it is. Not compared:
-      #   name, homes, hidden, sealed, tmpfs_bytes, unread, unmasked.
+      #   name, homes, hidden, sealed, tmpfs_bytes, unread.
       def covers?(other)
         return false if other.trace && !trace
 
@@ -223,7 +206,7 @@ module Lain
       private :slot_filled?
       protected :slotted
 
-      GRANT_LISTS = %i[exec_dirs exec_files read_dirs write_dirs connect_ports unix_dirs].freeze
+      GRANT_LISTS = %i[exec_dirs exec_files read_dirs write_dirs].freeze
 
       def grants_at_least?(other)
         (other.private_net || !private_net) && masks.difference(other.masks).empty? &&
@@ -234,25 +217,17 @@ module Lain
       # @return [Hash{String => String}] what the call's env must say for the profile to hold
       def env = toolchain ? { "RUSTUP_TOOLCHAIN" => toolchain } : {}
 
-      # @return [Boolean] whether the call could read the project's secret files
-      def unmasked? = unmasked
-
       # @param net_enforced [Boolean] whether the kernel bounds TCP ports at all; below Landlock ABI 4 a confined
       #   profile with no private network still reaches the host's
-      # @return [Boolean, Array<String>] true when the call could reach the network, the granted ports when only
-      #   they could be, false when none
-      def network(net_enforced: true)
-        return true unless confined? && (net_enforced || private_net)
+      # @return [Boolean] whether the call could reach the network
+      def network?(net_enforced: true) = !(confined? && (net_enforced || private_net))
 
-        connect_ports.map(&:to_s).presence || false
-      end
-
-      # @param net_enforced [Boolean] as for {#network}
+      # @param net_enforced [Boolean] as for {#network?}
       # @return [String] the line a bash result ends with, so the model reads what its run lacked
       def tier_line(net_enforced: true)
         return "[ran: unconfined, with network]" unless confined?
 
-        "[ran: #{name}; #{network_phrase(network(net_enforced:))}; no /dev/dri; #{home_phrase}#{unread_phrase}]"
+        "[ran: #{name}; #{network_phrase(network?(net_enforced:))}; no /dev/dri; #{home_phrase}#{unread_phrase}]"
       end
 
       # A TMPDIR other processes share holds their scratch too, so a call
@@ -313,25 +288,6 @@ module Lain
       NONE = new(name: :none, trace: false)
       TRACED = new(name: :traced, trace: true)
 
-      # @param root [String] absolute; the project, read whole
-      # @param home [String] absolute; where the toolchain grants are looked for
-      # @param masks [Array<String>] resolved paths hidden from the call
-      # @param exec_files [Array<String>] programs outside /usr the call may run
-      # @param trace [Boolean] false where this kernel cannot trace
-      # @param related [Array<String>] absolute; directories outside the project read whole, their masks among `masks`
-      # @param unread [Hash{String => String}] each related directory left unread, with why
-      # @param tmpdir [String] where a call writes its own dir, from which no git dir is read
-      # @return [Profile]
-      # @raise [Tampered] when the root is a clone lain cut whose git dir was tampered with
-      def self.reader(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {},
-                      tmpdir: Dir.tmpdir)
-        refuse_tampered(Landing.real(root), :reader)
-        new(name: :reader, trace:, exec_files:, masks:, write_dirs: SYSTEM_WRITE, unread:,
-            exec_dirs: [*SYSTEM_EXEC, *HOME_EXEC.map { File.join(home, _1) }],
-            read_dirs: [Landing.real(root), *git_reads(root, tmpdir), *related.map { Landing.real(_1) }, *SYSTEM_READ,
-                        *HOME_READ.map { File.join(home, _1) }])
-      end
-
       # git cannot run without the git dir a linked worktree points at, nor without the objects a clone lain cut
       # reads through alternates; the latter comes from lain's own record, never from the alternates file.
       def self.git_reads(root, tmpdir)
@@ -339,7 +295,7 @@ module Lain
       end
       private_class_method :git_reads
 
-      # The reader's reach, plus writes to the project and the caller's TMPDIR,
+      # Reads the project and the system, and writes the project and the caller's TMPDIR,
       # which Ruby and this repo need on the project's filesystem. So a call
       # cannot plant what runs later, each persistence path that exists is
       # bound read-only, each directory above one is bound over itself so it
@@ -387,18 +343,18 @@ module Lain
       def self.workspace(root:, home:, tmpdir:, masks: [], exec_files: [], trace: true, configs: [],
                          execs: ExecRules.project(root))
         refuse_workspace(root, home, tmpdir)
-        refuse_tampered(Landing.real(root), :workspace)
-        reader = reader(root:, home:, masks:, exec_files:, trace:, tmpdir:)
-        project = reader.read_dirs.first
+        project = Landing.real(root)
+        refuse_tampered(project, :workspace)
         git = ::Lain::Sandbox::GitConfig.dirs(project, tmpdir:)
         writes = [project, tmpdir, *commit_writes(project, git)]
         homes = PrivateHome.of(home)
         hooks = hooks_outside(project, git)
-        new(**reader.to_h, name: :workspace, sealed: sealing(project, git, tmpdir, configs), homes:,
-                           write_dirs: [*writes, *homes.map(&:path), *SYSTEM_WRITE],
-                           exec_dirs: [*reader.exec_dirs, *hooks],
-                           read_dirs: [*reader.read_dirs, *parent_git_dir(project, git), *system_files, *hooks],
-                           hidden: hidden(home)).running(execs)
+        new(name: :workspace, trace:, exec_files:, masks:, sealed: sealing(project, git, tmpdir, configs), homes:,
+            write_dirs: [*writes, *homes.map(&:path), *SYSTEM_WRITE],
+            exec_dirs: [*SYSTEM_EXEC, *HOME_EXEC.map { File.join(home, _1) }, *hooks],
+            read_dirs: [project, *git_reads(root, tmpdir), *SYSTEM_READ, *HOME_READ.map { File.join(home, _1) },
+                        *parent_git_dir(project, git), *system_files, *hooks],
+            hidden: hidden(home)).running(execs)
       end
 
       # So a project's own tests run, each rule's directory runs where it is a

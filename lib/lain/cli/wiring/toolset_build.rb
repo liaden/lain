@@ -231,7 +231,7 @@ module Lain
         # @param arms [Lain::CLI::Arms] the bench arms the run was started with
         # @param notes [Lain::Journal::Held] what the box lacks, held for {#record_opened}
         # @param fence [String] the lain-fence binary, read once for the probe and the launcher alike
-        # @param probe [Lain::Confine::Probe] what the box offers; runs nothing unless confine is reader or
+        # @param probe [Lain::Confine::Probe] what the box offers; runs nothing unless confine is
         #   workspace (the default)
         # @param fresh [#fresh?] the lineage's freshness, which a linter granted by name must pass; by
         #   default every file counts as fresh, so no linter is granted
@@ -431,9 +431,9 @@ module Lain
         def boundary_local? = @arms.sandbox_boundary? && @exec.is_a?(Lain::Exec::Local) && @gap.nil?
 
         def boundary_containment
-          Lain::Confine::Sandbox::Containment::Deferred.new(
-            off: true, unmasks: ->(root) { Lain::Confine::Profiles.readable(@masks.masks, root || @root) }
-          ) { Lain::Confine::Sandbox::Containment.sandboxed(SANDBOX_BOUNDARY) }
+          Lain::Confine::Sandbox::Containment::Deferred.new(off: true) do
+            Lain::Confine::Sandbox::Containment.sandboxed(SANDBOX_BOUNDARY)
+          end
         end
 
         # A container is never wrapped, so it never contains a call. The classes arm names no confinement
@@ -484,7 +484,11 @@ module Lain
         # another ref through bash, so its own set, and the request every recording pins, stay as they were.
         def children_floor(base) = Lain::Toolset.new(base.to_a + [Lain::Tools::GitShow.new])
 
-        def bash_exec = Lain::Exec::Priming.over(bounded(@exec), snapshots:)
+        def bash_exec
+          bounded_exec = bounded(@exec)
+          held = bounded_exec.is_a?(Lain::Sandbox::Exec) && @gap.nil?
+          Lain::Exec::Priming.over(bounded_exec, snapshots:, sandbox_holds_checkout: held)
+        end
 
         def bounded(exec)
           return boundary_exec(exec) if @arms.sandbox_boundary?
@@ -558,19 +562,14 @@ module Lain
         def sandboxed(inner)
           taint = -> { @switchboard.call.sensitivity.taint }
           @masks = masks = mask_list(taint)
-          @sandbox = confine_over(masks, taint)
+          @sandbox = confine_over(masks)
           @confined = @sandbox.wrap(inner, requirer: self.class.name)
         end
 
-        # The queue that takes a failed contained run back is the board's, which is built after the toolset.
-        def confine_over(masks, taint)
+        def confine_over(masks)
           Lain::Confine::Sandbox.new(root: @root, home: @in_chat.fetch(:paths).home, masks:, probe: @probe,
-                                     fence: @fence, journal: seam.journal, notes: @notes, fresh: @fresh, taint:,
-                                     secrets: -> { @switchboard.call.secrets }, snapshots:, workspace: @arms.workspace?,
-                                     phone_answered: @human.answers_remotely?,
-                                     ran: lambda { |request, capture|
-                                       @switchboard.call.approvals&.finished(request, capture)
-                                     })
+                                     fence: @fence, journal: seam.journal, notes: @notes, fresh: @fresh, snapshots:,
+                                     phone_answered: @human.answers_remotely?)
         end
 
         def mask_list(taint)

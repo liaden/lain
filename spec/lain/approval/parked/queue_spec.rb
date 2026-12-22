@@ -522,7 +522,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         unable = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment.unable("no bwrap"))
         pending = decided(within: unable, context: secret_context)
 
-        expect([pending.scope, pending.network?, pending.unmasked?]).to eq([:once, true, false])
+        expect([pending.scope, pending.network?]).to eq([:once, true])
         expect(decision_records.sole).to include("grant" => a_string_starting_with("unconfined:"), "scope" => "once")
           .and(satisfy { !_1.key?("network") && !_1.key?("secrets") })
       end
@@ -957,7 +957,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       expect(queue.denied_call(requester: "agent", tool: "list_files", input: { "path" => "/home" }, cwd: "/srv/p"))
         .to be_nil
       expect(queue.allowed_call(requester: "agent", tool: "list_files", input: { "path" => "/home" }, cwd: "/srv/p"))
-        .to have_attributes(authority: :human, contained: false)
+        .to have_attributes(authority: :human)
     end
 
     # Scenario: a postpone is not a remembered denial
@@ -1404,8 +1404,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
     describe "a human's plain yes to a networked call that read no secrets" do
       let(:fetch) { "curl -sL https://example.org/a.tar.gz -o a.tgz" }
-      let(:ledger) { Lain::Sensitivity::Ledger.new }
-      let(:replay) { Lain::Approval::RememberedAllow.new(queue: able, ledger:) }
+      let(:replay) { Lain::Approval::ExactReplay.new(queue: able) }
 
       def answer_plainly
         answered(runs(fetch), in_dir("/srv/p"), within: able) do |pending|
@@ -1418,29 +1417,12 @@ RSpec.describe Lain::Approval::Parked::Queue do
         Lain::Effect::ToolCall.new(tool_use_id: "tu_2", name: "bash", input: { "command" => command })
       end
 
-      def profile_for(ruling)
-        base = Dir.mktmpdir("lain-network-pin")
-        profiles = Lain::Confine::Profiles.new(masks: Struct.new(:masks).new([]), probe: probe_with_strace, home: base,
-                                               root: base)
-        profiles.for(Lain::Confine::Request.new(ruling:, executables: [], cwd: base, root: base, tool_use_id: "tu_1"))
-      ensure
-        FileUtils.remove_entry(base)
-      end
-
-      def probe_with_strace
-        answers = { "bwrap" => ["", true], "strace" => ["strace 6.1", true],
-                    "lain-fence" => ["{\"abi\":6,\"rights\":{},\"skipped\":[]}\n", true] }
-        Lain::Confine::Probe.new(fence: "/x/lain-fence", journal: [], ptrace_scope: -> { "1\n" },
-                                 runner: ->(argv) { answers.fetch(File.basename(argv.first)) })
-      end
-
-      it "replays the identical call in the same directory unconfined, with the network open" do
+      it "replays the identical call in the same directory, as the human's" do
         answer_plainly
 
         ruling = replay.call(call_of(fetch), in_dir("/srv/p"))
 
-        expect([ruling.verdict, ruling.contained?, profile_for(ruling)])
-          .to eq([:allow, false, Lain::Confine::Profile::TRACED])
+        expect([ruling.verdict, ruling.authority]).to eq(%i[allow human])
       end
 
       it "parks a different URL" do
@@ -1556,17 +1538,6 @@ RSpec.describe Lain::Approval::Parked::Queue do
         .to eq(['".env" holds 1 sensitive region', "y runs it unconfined, with network"])
     end
 
-    it "contains a machine surface's approval of a secret-bearing call, as a person's" do
-      contained = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
-      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
-      pending = Sync do |task|
-        run = task.async { contained.adjudicate(tool_call, Struct.new(:disclosure).new(disclosure)) }
-        task.with_timeout(1) { contained.dequeue }.tap { _1.approve(surface: "oracle") }.tap { run.wait }
-      end
-
-      expect(pending).to be_contained
-    end
-
     describe "the grant a row names" do
       let(:disclosure) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
       let(:context) { Struct.new(:disclosure).new(disclosure) }
@@ -1584,7 +1555,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       it "is none on a row the box can run contained, where y runs it contained" do
         pending = decided
 
-        expect(pending).to have_attributes(grant: nil, contained?: true, network?: false, unmasked?: false)
+        expect(pending).to have_attributes(grant: nil, contained?: true, network?: false)
         expect(journal_records(journal_io, "answer").last).not_to have_key("grant")
       end
 
@@ -1592,189 +1563,19 @@ RSpec.describe Lain::Approval::Parked::Queue do
         pending = decided(containment: Lain::Confine::Sandbox::Containment.unable("no bwrap"))
 
         expect(pending.grant_kind).to eq(:unconfined)
-        expect(pending).to have_attributes(network?: true, contained?: false, once?: true, unmasked?: false)
+        expect(pending).to have_attributes(network?: true, once?: true)
       end
 
       it "is taken by no machine surface, whose y is no person's choice" do
         pending = decided(containment: Lain::Confine::Sandbox::Containment.unable("no bwrap"), authority: :automatic)
 
-        expect(pending).to have_attributes(network?: false, unmasked?: false, once?: false)
+        expect(pending).to have_attributes(network?: false, once?: false)
       end
 
       it "is not taken by a n, which refuses the call" do
         pending = decided(Lain::Approval::Verdict::Deny.new, containment: Lain::Confine::Sandbox::Containment.unable("x"))
 
         expect(pending).to have_attributes(network?: false, approved?: false)
-      end
-
-      it "shows the row's grant through the row's mask, so a token in a file name is not shown raw" do
-        token = "ghp_#{"Q" * 36}"
-        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: ["config/#{token}.key"])
-        pending = described_class::Pending.new(
-          effect: tool_call, identity: Lain::Requester.main, clock: -> { 0.0 }, containment: named, grant: :unmask,
-          mask: ->(text) { Lain::Sensitivity::TextMask.text(text, secrets: [token]) }
-        )
-
-        expect(pending.choice_face).to include("masks lifted from <redacted").and(satisfy { !_1.include?(token) })
-        expect(pending.grant).not_to include(token)
-        expect(pending.choice_face("a call")).to start_with("y runs a call cut off from the network")
-      end
-    end
-
-    describe "a contained run that failed" do
-      let(:disclosure) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
-      let(:checkout) { Lain::WorkerEnv.new(cwd: "/srv/p", env: {}, checkout: "/srv/p") }
-      let(:context) { Struct.new(:disclosure, :worker_env).new(disclosure, checkout) }
-      let(:command) { "ls" }
-      let(:effect) { tool_call("bash", { "command" => command }) }
-      let(:listing) do
-        Lain::Confine::Sandbox::Containment::Deferred.new(unmasks: ->(root) { ["#{root}/.env"] }) do
-          Lain::Confine::Sandbox::Containment::ABLE
-        end
-      end
-      let(:within) { described_class.new(journal:, containment: listing) }
-
-      def park(&answer)
-        Sync do |task|
-          run = task.async { within.adjudicate(effect, context) }
-          pending = task.with_timeout(1) { within.dequeue }
-          answer&.call(pending)
-          run.wait
-          pending
-        end
-      end
-
-      def human_yes(pending) = pending.approve(surface: "spec", authority: :human)
-
-      def replayed
-        within.allowed_call(requester: "agent", tool: "bash", input: effect.input, cwd: "/srv/p")
-      end
-
-      it "is told a contained call finished, and takes back its allow only when it did not exit 0" do
-        finishing = lambda do |status, contained: true|
-          ruling = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "x", authority: :human,
-                                                            contained:)
-          request = Lain::Confine::Request.new(ruling:, executables: [], cwd: "/srv/p", root: "/srv/p",
-                                               tool_use_id: "tu_1")
-          within.finished(request, Lain::Exec::Capture.new(exit_status: status, stdout: "", stderr: ""))
-        end
-        park { human_yes(_1) }
-        finishing.call(0)
-        expect(replayed).to be_a(described_class::Remembered)
-
-        park { human_yes(_1) }
-        finishing.call(1, contained: false)
-        expect(replayed).to be_a(described_class::Remembered)
-
-        park { human_yes(_1) }
-        finishing.call(2)
-        expect(replayed).to be_nil
-      end
-
-      def request(id, authority: :human, contained: true)
-        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "x", authority:, contained:)
-        Lain::Confine::Request.new(ruling:, executables: [], cwd: "/srv/p", root: "/srv/p", tool_use_id: id)
-      end
-
-      def capture(status) = Lain::Exec::Capture.new(exit_status: status, stdout: "", stderr: "")
-
-      def failed? = within.contained_failed?(requester: "agent", tool: "bash", input: effect.input, cwd: "/srv/p")
-
-      it "forgets a run once it finished, so a later run that reuses its id is not put against its call" do
-        park { human_yes(_1) }
-        within.finished(request("tu_1"), capture(0))
-
-        within.finished(request("tu_1"), capture(1))
-
-        expect(failed?).to be(false)
-      end
-
-      it "puts only a human's contained run against its call, not an automatic one that reuses the id" do
-        park { human_yes(_1) }
-
-        within.finished(request("tu_1", authority: :automatic), capture(1))
-
-        expect(failed?).to be(false)
-        within.finished(request("tu_1"), capture(1))
-        expect(failed?).to be(false)
-      end
-
-      it "takes back the allow that ran it, so the exact call is no longer replayed" do
-        park { human_yes(_1) }
-        expect(replayed).to be_a(described_class::Remembered)
-
-        within.contained_failed("tu_1")
-
-        expect(replayed).to be_nil
-      end
-
-      it "parks the retry on a row that names grant unconfined for this call, and y runs it unconfined once" do
-        park { human_yes(_1) }
-        within.contained_failed("tu_1")
-        retry_row = park { human_yes(_1) }
-
-        expect(retry_row.grant_kind).to eq(:unconfined)
-        expect(retry_row.choice_face).to include("contained run failed", "unconfined, with network", "this once")
-        expect(retry_row).to have_attributes(network?: true, contained?: false, once?: true)
-        expect(replayed).to be_nil
-      end
-
-      it "parks the retry again after that once, so it never runs unconfined again without a new answer" do
-        park { human_yes(_1) }
-        within.contained_failed("tu_1")
-        park { human_yes(_1) }
-
-        again = park { _1.deny(surface: "spec", authority: :human) }
-
-        expect([again.grant_kind, again.approved?]).to eq([:unconfined, false])
-      end
-
-      it "says on the phone's notes what a y would take" do
-        park { human_yes(_1) }
-        within.contained_failed("tu_1")
-
-        expect(park { _1.deny(surface: "spec") }.notes).to include("y runs it unconfined, with network")
-      end
-
-      context "when the command typed a file lain masks" do
-        let(:command) { "cat .env" }
-
-        it "asks to unmask first, which keeps the network closed, and unconfined after that run fails too" do
-          park { human_yes(_1) }
-          within.contained_failed("tu_1")
-          unmasking = park { human_yes(_1) }
-
-          expect(unmasking.grant_kind).to eq(:unmask)
-          expect(unmasking.grant).to include("/srv/p/.env")
-          expect(unmasking).to have_attributes(unmasked?: true, network?: false, contained?: true, once?: true)
-          expect(journal_records(journal_io, "answer").last).to include("grant" => unmasking.grant)
-          expect(replayed).to be_nil
-
-          within.contained_failed("tu_1")
-          expect(park { _1.deny(surface: "spec") }.grant_kind).to eq(:unconfined)
-        end
-      end
-
-      it "changes nothing for a run nobody reports as failed" do
-        park { human_yes(_1) }
-
-        expect(park { _1.deny(surface: "spec") }.grant).to be_nil
-        expect(replayed).to be_a(described_class::Remembered)
-      end
-
-      it "ignores a failure of a call it never saw run contained, or one a machine allowed" do
-        park { _1.approve(surface: "spec", authority: :automatic) }
-
-        expect { within.contained_failed("tu_1") }.not_to(change { replayed })
-        expect { within.contained_failed("tu_other") }.not_to raise_error
-        expect(park { _1.deny(surface: "spec") }.grant).to be_nil
-      end
-
-      it "counts a y once that ran contained as well, since that run failed just the same" do
-        park { _1.decide(Lain::Approval::Verdict::Approve.new(scope: :once), surface: "spec", authority: :human) }
-        within.contained_failed("tu_1")
-
-        expect(park { _1.deny(surface: "spec") }.grant_kind).to eq(:unconfined)
       end
     end
 
@@ -1791,9 +1592,9 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     it "says nothing of containment on a call that reads no secret" do
-      contained = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
+      able = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
 
-      expect(notes_of(Struct.new(:disclosure).new(Lain::Approval::Disclosure::NONE), queue: contained)).to eq([])
+      expect(notes_of(Struct.new(:disclosure).new(Lain::Approval::Disclosure::NONE), queue: able)).to eq([])
     end
 
     describe "a call under the sandbox boundary" do
@@ -2330,7 +2131,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         .to eq([%i[keyreq effect], %i[keyreq identity], %i[keyreq clock], %i[key timeout],
                 %i[key outstanding], %i[key humans_only], %i[key cwd], %i[key within], %i[key wall],
                 %i[key notes], %i[key file_facts], %i[key silence], %i[key spawn], %i[key named],
-                %i[key containment], %i[key mask], %i[key secrets], %i[key grant], %i[key failed]])
+                %i[key containment], %i[key mask], %i[key secrets], %i[key grant]])
     end
 
     # The other half of the same ruling, one level up: a queue that constructed

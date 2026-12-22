@@ -18,7 +18,7 @@ module Lain
     # group of its own and stays attached to anything the command left
     # running until it exits, so the call reads each stage's trace until it
     # ends or its first process has exited, giving an exec still unfinished a
-    # short grace to close, then stops reading. A reader call's processes live
+    # short grace to close, then stops reading. A confined call's processes live
     # in bwrap's pid namespace, which ends with the call, so its children end
     # with it.
     #
@@ -32,7 +32,7 @@ module Lain
     #
     # Under `:traced` the record is an audit trail, not tamper-proof: a
     # process of the same user can write into the trace through
-    # `/proc/<strace pid>/fd`. The reader profile is the tamper-resistant one,
+    # `/proc/<strace pid>/fd`. The workspace profile is the tamper-resistant one,
     # since Landlock refuses that write.
     class Sandboxed
       TRACE_FD = 3
@@ -61,7 +61,7 @@ module Lain
       UNSEALABLE = "REFUSED by the sandbox, not a transient error: %<link>s is a link inside the project, so the " \
                    "file it leads to could be repointed and run later. Retrying, or running the same effect another " \
                    "way, will be refused again. Stop and tell the human to replace the link with the file, or to " \
-                   "restart with --confine reader, then wait for the answer."
+                   "restart with --confine off, then wait for the answer."
       HOLDS_STATE = "REFUSED by the sandbox, not a transient error: the project root %<path>s holds lain's own " \
                     "state, where the lease records lain trusts live, so a write there could forge one. Retrying " \
                     "will be refused again. Stop and tell the human to run lain from the project itself, then wait " \
@@ -72,10 +72,6 @@ module Lain
       HOME_TMPDIR = "REFUSED by the sandbox, not a transient error: the TMPDIR %<path>s is home or holds it, so a " \
                     "write there would reach home. Retrying will be refused again. Stop and tell the human to set " \
                     "TMPDIR elsewhere and restart, then wait for the answer."
-      UNCONTAINABLE = "REFUSED by the sandbox, not a transient error: this call was approved, but it reads " \
-                      "secrets and this box cannot give it a private network, so it cannot run contained. Retrying " \
-                      "will be refused again. Stop and tell the human this call needs the grant `unconfined` " \
-                      "(unconfined, with network, once); running it again asks them. Then wait."
       UNCONFINED = "REFUSED by the sandbox, not a transient error: this chat runs under --human remote, where a " \
                    "phone answers its calls, so a bash call runs outside the sandbox only when a human approved it " \
                    "and lain can trace it, and this call would run outside it otherwise. Retrying will be refused " \
@@ -95,26 +91,12 @@ module Lain
       DECOY_COMMIT = "Commit %<commit>s holds the empty file or decoy this call read for %<path>s, not the masked " \
                      "file. Once git's index is put back, `git commit --amend --no-edit` repairs the commit when " \
                      "it is the last one; an earlier one needs a rebase."
-      TAINTED = "%<path>s holds a value lain knows as a secret, so until lain exits a read of it asks a human " \
-                "and the sandbox masks it."
-      UNSCANNED = "%<path>s is over 8 MB, so lain did not scan it for secrets, and until lain exits a read of it " \
-                  "asks a human and the sandbox masks it."
-      UNOPENED = "%<path>s holds something lain could not open, so lain did not scan it for secrets, and until " \
-                 "lain exits a read of anything in it asks a human and the sandbox masks it."
-      TAINTED_COMMIT = "Commit %<commit>s holds a value lain knows as a secret at %<path>s. Take it out of the " \
-                       "history before the commit leaves this machine."
-      TAINTED_OBJECT = "Git object %<commit>s, which a ref this call made reaches, holds a value lain knows as a " \
-                       "secret. Delete the ref before it leaves this machine."
-      UNSCANNED_COMMIT = "Commit %<commit>s holds %<path>s, over 8 MB, so lain did not scan it for secrets. Check " \
-                         "it before the commit leaves this machine."
-      UNSCANNED_OBJECT = "Git object %<commit>s, which a ref this call made reaches, is over 8 MB, so lain did " \
-                         "not scan it for secrets. Check it before it leaves this machine."
       # Each profile build that refuses for a path, and the sentence that says why.
       UNBUILT = { Confine::Profiles::NoTmpdir => NO_TMPDIR, Confine::Profile::HomeTmpdir => HOME_TMPDIR,
                   Confine::Profile::HoldsState => HOLDS_STATE, Confine::Profile::Tampered => TAMPERED }.freeze
 
       # Bundler reads the user's config, which may hold gem-source credentials,
-      # and the reader profile grants no home directory to find it in.
+      # and the profile grants no home directory to find it in.
       CONFINED_ENV = { "BUNDLE_USER_CONFIG" => File::NULL }.freeze
 
       # @param inner [Local]
@@ -125,21 +107,10 @@ module Lain
       # @param ceiling [Integer] the output ceiling a refusal is bound for, as {Local}'s is
       # @param reaps [Boolean] whether the fence can run an unconfined call as its reaper; when it
       #   cannot, such a call runs as written, untraced, since the fence would refuse it outright
-      # @param taint [#call] returns the {Sensitivity::Taint} an unmasked call's writes are scanned into;
-      #   read once the call has run, since the toolset holding this exec is built before the policy
-      # @param secrets [#call] returns the known values, a {Sensitivity::Secrets::Source}, read likewise
-      # @param classifier [#classify] the session's policy on a path, so the note leaves out what its name gates
-      # @param masks [#masks] the session's {Confine::MaskList}, so a secrets run's note names what it could read
-      # @param ran [#call] `(confinement, capture)` once a call that built its profile has finished or been refused;
-      #   the approval queue takes back the allow of a contained call that failed
       # @param net_enforced [Boolean] whether the kernel bounds a call's network at all, which Landlock does only
       #   from ABI 4; when false a confined profile without a private network is recorded and worded as networked
       def initialize(inner:, launcher:, profiles:, journal:, ceiling: Tool::Bounds::CEILINGS.fetch("bash"),
-                     reaps: true, taint: Sensitivity::Taint.new.then { |own| -> { own } },
-                     secrets: -> { Sensitivity::Secrets::Source::DEFAULT }, ran: ->(*) {},
-                     classifier: Sensitivity::Policy::Null.instance, masks: Lifting::UNLISTED, net_enforced: true)
-        @scanning = Scanning.new(taint:, secrets:, classifier:)
-        @lifting = Lifting.new(masks)
+                     reaps: true, net_enforced: true)
         @inner = inner
         @launcher = launcher
         @profiles = profiles
@@ -147,7 +118,6 @@ module Lain
         @ceiling = ceiling
         @reaps = reaps
         @tier = Tier.new(net_enforced:)
-        @ran = ran
       end
 
       # @param term [Shell::Term]
@@ -182,14 +152,12 @@ module Lain
           return overmasked(confinement, e, sinks)
         rescue Confine::Profile::Unsealable => e
           return unsealable(confinement, e, sinks)
-        rescue Confine::Profiles::Uncontainable => e
-          return refused_before(e, UNCONTAINABLE, sinks, on: nil)
         rescue Confine::Sandbox::Unconfined => e
           return refused_before(e, UNCONFINED, sinks, on: nil)
         rescue *UNBUILT.keys => e
           return refused_before(e, phrased(unbuilt(e), path: printable(e.path)), sinks)
         end
-        finishing(confinement, profile) { run_under(profile, confinement, command:, cwd:, env:, timeout:, **sinks) }
+        finishing(profile) { run_under(profile, confinement, command:, cwd:, env:, timeout:, **sinks) }
       end
 
       # By kind, so a refusal subclassed later still gets its sentence.
@@ -197,16 +165,14 @@ module Lain
 
       def run_under(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
         refused = unrunnable(profile, confinement.executables)
-        network = profile.network(net_enforced: @tier.net_enforced)
+        network = profile.network?(net_enforced: @tier.net_enforced)
         Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, profile: profile.name, trace: profile.trace,
-                                            granted: granted(profile, confinement), network:,
-                                            secrets: profile.unmasked?).observe(unrunnable: refused)
+                                            granted: granted(profile, confinement), network:)
+                              .observe(unrunnable: refused)
         return refuse(confinement, profile, refused.first, sinks) if refused.any?
 
         @tier.over(profile) do
-          scanned(profile, cwd) do
-            masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
-          end
+          masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
         end
       rescue ::Lain::Sandbox::Pinning::Refused => e
         Displaced.journal(profile, e)
@@ -216,18 +182,10 @@ module Lain
       def masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
         guarded(profile, stages(command)) do |bound, guard, masked|
           run = { command:, cwd:, env:, timeout:, **spawn_options(profile, bound, guard, cwd), **sinks }
-          told_contained(confinement, profile, masked, command:, cwd:, env:) do
+          told_contained(confinement, masked, command:, cwd:, env:) do
             profile.trace ? traced(confinement, profile, run, stages(command)) : @inner.call(**run)
           end
         end
-      end
-
-      def scanned(profile, cwd, &block)
-        return yield unless profile.unmasked?
-
-        capture, told = @scanning.over(profile.read_dirs.first, cwd, profile:, &block)
-        line = told.map { |template, values| "#{phrased(template, **values.transform_values { printable(_1) })}\n" }
-        line.empty? ? capture : appended(capture, line.join)
       end
 
       # The masks are bound from descriptors numbered after every stage's trace, and the guard settles even
@@ -258,13 +216,12 @@ module Lain
           .map { "#{_1}\n" }.join
       end
 
-      def told_contained(confinement, profile, masks, command:, cwd:, env:)
-        lifted = @lifting.readable(profile, confinement.root)
+      def told_contained(confinement, masks, command:, cwd:, env:)
         capture = yield
-        return capture unless confinement.ruling.contained?
+        named = masks.empty? ? "" : named_masks(masks, typed_paths(command, cwd, env.to_h["HOME"]), cwd)
+        return capture unless confinement.ruling.contained? || !named.empty?
 
-        appended(capture, "#{contained_line(profile, lifted)}\n" \
-                          "#{named_masks(masks, typed_paths(command, cwd, env.to_h["HOME"]), cwd)}")
+        appended(capture, "#{CONTAINED}\n#{named}")
       end
 
       def named_masks(masks, typed, cwd)
@@ -283,12 +240,6 @@ module Lain
         phrased(bytes.empty? ? NAMED_EMPTY : NAMED_DECOY, path: shown)
       end
 
-      def contained_line(profile, lifted)
-        return @lifting.told(lifted).then { |template, values| phrased(template, **values) } if profile.unmasked?
-
-        CONTAINED
-      end
-
       # The child inherits this process's env with the call's laid over it, so both name what it would see.
       # bwrap starts the call where PWD says when PWD names the cwd, and a spelling through a link may lie under a
       # root the call cannot see, so PWD names where the cwd lands.
@@ -299,9 +250,9 @@ module Lain
                            "PWD" => Landing.real(cwd))
       end
 
-      def finishing(confinement, profile)
+      def finishing(profile)
         leftovers = Leftovers.new(profile)
-        yield.tap { @ran.call(confinement, _1) }
+        yield
       ensure
         journal_leftovers(leftovers&.settle)
       end
@@ -351,6 +302,11 @@ module Lain
       def worded(capture, record, profile, cwd, confinement)
         line = notice(capture, record, profile, cwd, confinement)
         line.empty? ? capture : appended(capture, line)
+      end
+
+      def refused_text(confinement)
+        ruling = confinement.ruling
+        ruling.human? && ruling.contained? ? REFUSED_CONTAINED : REFUSED
       end
 
       def appended(capture, line)
@@ -404,28 +360,14 @@ module Lain
         executables.flat_map(&:programs).filter_map(&:realpath).uniq.reject { profile.runs?(_1) }
       end
 
-      def refuse(confinement, profile, path, sinks)
+      def refuse(_confinement, profile, path, sinks)
         Telemetry::Exec::Draft.current.observe(execs: [], refusals: [], fd_execs: [], truncated: false) if profile.trace
-        refusal(phrased(refused_text(confinement), path:), sinks)
+        refusal(phrased(REFUSED, path:), sinks)
       end
 
-      def refused_text(confinement)
-        ruling = confinement.ruling
-        ruling.human? && ruling.contained? ? REFUSED_CONTAINED : REFUSED
-      end
-
-      # A path no listed link landed on is masked because a scan could not finish there, not by a link.
-      def overmasked(confinement, overmask, sinks)
-        return refused_before(overmask, held(confinement, overmask), sinks) if @scanning.held?(overmask)
-
+      def overmasked(_confinement, overmask, sinks)
         names = overmask.names.map { printable(_1) }.join(", ")
         refused_before(overmask, phrased(OVERMASKED, names:, path: printable(overmask.path)), sinks)
-      end
-
-      def held(confinement, overmask)
-        project = overmask.path == Landing.real(confinement.root || overmask.path)
-        phrased(Scanning::HELD,
-                path: project ? "the project" : printable(Displaced.within(confinement.root, overmask.path)))
       end
 
       # Named from the root the model works in: a long absolute path reads as high-entropy to the output
@@ -435,7 +377,7 @@ module Lain
         refused_before(error, format(UNSEALABLE, link: printable(link)), sinks, on: error.link)
       end
 
-      def phrased(...) = Scanning.phrased(...)
+      def phrased(...) = Phrasing.phrased(...)
 
       # The profile refused the call before it was built, so the record names the path it refused on.
       def refused_before(error, line, sinks, on: error.path)
@@ -467,7 +409,7 @@ module Lain
         # @return [String]
         def self.told(error, root)
           paths = error.paths.transform_values { Utf8.escaped(within(root, _1)) }
-          Scanning.phrased(error.template, **paths, **error.words)
+          Phrasing.phrased(error.template, **paths, **error.words)
         end
 
         # @param error [::Lain::Sandbox::Pinning::Refused]
@@ -490,49 +432,8 @@ module Lain
         end
       end
 
-      # The project files the unmask grant let a call read, which its note names.
-      class Lifting
-        CONTAINED_SECRETS = "This call ran contained under the unmask grant: lain lifted its masks from " \
-                            "%<files>s, so the call could read them, and it had no network. lain scanned what it " \
-                            "wrote for the values they hold."
-        NOTHING_MASKED = "This call ran contained under the unmask grant, and it had no network; the " \
-                         "project holds no file lain masks."
-        UNLISTED = Struct.new(:masks).new([].freeze).freeze
-
-        # @param masks [#masks]
-        def initialize(masks)
-          @masks = masks
-        end
-
-        # Read before the call, so the note names what it could read rather than what it left behind.
-        #
-        # @param profile [Confine::Profile]
-        # @param root [String, nil] the call's own root; the profile's project when nil
-        # @return [Array<String>] as `Confine::Profiles.readable` names them; none unless the profile is unmasked
-        def readable(profile, root)
-          return [] unless profile.unmasked?
-
-          Confine::Profiles.readable(@masks.masks, root || profile.read_dirs.first)
-        end
-
-        # @param lifted [Array<String>] as {#readable} names them
-        # @return [Array(String, Hash)] the sentence's template and values
-        def told(lifted)
-          return [NOTHING_MASKED, {}] if lifted.empty?
-
-          [CONTAINED_SECRETS, { files: Confine::Sandbox::Containment.listed(lifted) }]
-        end
-      end
-
-      # What an unmasked call wrote that holds a known value, scanned even when the call raised, since what it
-      # wrote before the deadline stays written.
-      class Scanning
-        HELD_SCAN = "lain could not finish scanning what this call wrote, so until lain exits the project at " \
-                    "%<path>s is held: a read of anything in it asks a human and the sandbox masks it."
-        HELD = "REFUSED by the sandbox, not a transient error: lain could not finish scanning what an unmasked " \
-               "call wrote, so until lain exits %<path>s is held. Retrying will be refused again. Stop and " \
-               "tell the human, then wait for the answer."
-
+      # The sentences a refusal and a note say, with a value that would read as a credential left out.
+      module Phrasing
         # The result is scanned whole on its way to the model, and a path or a link's name can read as a
         # credential, which would withhold the sentence saying why the call failed. So such a value is left out,
         # each on its own first and then every one, and the sentence kept; the sandbox record still names it.
@@ -546,75 +447,8 @@ module Lain
                    values.to_h { |key, value| [key, WITHHELD.fetch(key, value)] }].map { format(template, **_1) }
           lines.find { !token.call(_1) } || lines.last
         end
-
-        # @param taint [#call]
-        # @param secrets [#call]
-        # @param classifier [#classify]
-        def initialize(taint:, secrets:, classifier:)
-          @taint = taint
-          @secrets = secrets
-          @classifier = classifier
-        end
-
-        # @param overmask [Confine::Profiles::Overmasked]
-        # @return [Boolean] whether the mask that refused the call is a hold, which no listed link landed on
-        def held?(overmask) = overmask.names.empty? && @taint.call.include?(overmask.path)
-
-        # @param root [String] the project the call writes
-        # @param cwd [String] what each path is named from
-        # @param profile [Confine::Profile] the call's, which a hold's record names
-        # @yieldreturn [Capture]
-        # @return [Array(Capture, Array)] the capture, and each sentence's template and values to say
-        def over(root, cwd, profile:)
-          since = Sensitivity::Taint.mark(root)
-          refs = Sensitivity::Taint.refs(root)
-          ran = false
-          begin
-            capture = yield
-            ran = true
-          ensure
-            scan = scanned(root, since, refs, raises: ran, profile:)
-          end
-          [capture, told(scan, cwd)]
-        end
-
-        private
-
-        # A call that removed its own project leaves nothing to scan, and its result must still come back. Any
-        # other failure holds the whole project, so a defect in the scan gates what the run wrote; it is raised,
-        # its message naming the hold, unless the call's own error is already on its way out.
-        def scanned(root, since, refs, raises:, profile:)
-          @taint.call.scan(root:, since:, refs:, secrets: @secrets.call)
-        rescue StandardError => e
-          return Sensitivity::Taint::NOTHING if e.is_a?(SystemCallError) && !File.directory?(root)
-
-          @taint.call.hold_whole(root)
-          record_hold(root, profile)
-          raise e.exception("#{e.message}\n#{Scanning.phrased(HELD_SCAN, path: Utf8.escaped(root))}") if raises
-
-          Sensitivity::Taint::NOTHING
-        end
-
-        # A hold lasts until lain exits, so the session file says where, beside the error the model reads.
-        def record_hold(path, profile)
-          Telemetry::Exec::Draft.current.plan(held: [path], secrets: profile.unmasked?)
-        end
-
-        def told(scan, cwd)
-          named = ->(path) { path.delete_prefix("#{cwd}/") }
-          [*unnamed(scan.gated).map { [TAINTED, { path: named.call(_1) }] },
-           *unnamed(scan.unscanned).map { [UNSCANNED, { path: named.call(_1) }] },
-           *scan.unopened.map { [UNOPENED, { path: named.call(_1) }] },
-           *scan.commits.map { in_git(TAINTED_COMMIT, TAINTED_OBJECT, *_1) },
-           *scan.unscanned_commits.map { in_git(UNSCANNED_COMMIT, UNSCANNED_OBJECT, *_1) }]
-        end
-
-        # A path the gate already holds by its name says nothing the model does not know.
-        def unnamed(paths) = paths.select { @classifier.classify(_1).ordinary? }
-
-        def in_git(committed, unnamed, commit, path) = path ? [committed, { commit:, path: }] : [unnamed, { commit: }]
       end
-      private_constant :Scanning
+      private_constant :Phrasing
 
       # What a workspace call may leave behind. Each seal is looked at before
       # the call, so only a path that was not there and then was counts: a

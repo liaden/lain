@@ -229,7 +229,7 @@ module Lain
         Thread.new { send(check) }.tap { _1.report_on_exception = false }
       end
 
-      def bwrap_gap = namespace_gap(private_net: false, reason: "bwrap cannot build the reader namespace")
+      def bwrap_gap = namespace_gap(private_net: false, reason: "bwrap cannot build the sandbox namespace")
 
       # bwrap's first line names what the kernel refused, which the journal keeps beside the reason.
       def namespace_gap(private_net:, reason:, extra: [])

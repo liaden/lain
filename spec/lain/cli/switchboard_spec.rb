@@ -5,28 +5,6 @@ require "stringio"
 require "tmpdir"
 
 RSpec.describe Lain::CLI::Switchboard do
-  # A call whose context says it reads secrets.
-  def secret_bearing_call
-    Lain::Effect::ToolCall.new(tool_use_id: "tu_9", name: "write_file", input: { "path" => "a.rb", "content" => "" })
-  end
-
-  def secret_context(inner = nil)
-    held = inner || Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {}))
-    secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
-    SimpleDelegator.new(held).tap { |context| context.define_singleton_method(:disclosure) { secret } }
-  end
-
-  # The pending a secret-bearing call parks as, once the human has answered it.
-  def parked_secret(board, ladder, inner = nil)
-    Sync do |task|
-      ruled = task.async { ladder.rule(secret_bearing_call, secret_context(inner)) }
-      task.with_timeout(1) { board.approvals.dequeue }.tap do |pending|
-        pending.deny(surface: "spec", authority: :human)
-        ruled.wait
-      end
-    end
-  end
-
   let(:journal_io) { StringIO.new }
   let(:journal) { Lain::Journal.new(io: journal_io) }
 
@@ -34,6 +12,12 @@ RSpec.describe Lain::CLI::Switchboard do
   # would answer whatever an example stubbed.
   let(:base) { Lain::Toolset.new(ToolRegistry.names.map { |name| ToolRegistry.build(name) }) }
   let(:judge) { described_class::DEFERRING }
+
+  def secret_context
+    held = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {}))
+    secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+    SimpleDelegator.new(held).tap { |context| context.define_singleton_method(:disclosure) { secret } }
+  end
 
   def switchboard(toolset: base, **rest)
     described_class.new(journal:, model: "claude-opus-4-8", toolset:, **rest)
@@ -84,42 +68,6 @@ RSpec.describe Lain::CLI::Switchboard do
 
       expect(switchboard(containment: off).approvals.containment).to be(off)
       expect(switchboard.approvals.containment).to be(Lain::Confine::Sandbox::Containment::NONE)
-    end
-  end
-
-  describe "what an automatic allow of a secret-bearing call does on a box that cannot contain it" do
-    let(:unable) { Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap") }
-    let(:allowing) do
-      Class.new(Lain::Approval::Rule) do
-        def self.rule_name = "spec_allows"
-        def decide(call) = allow(call, because: "the spec allows it")
-      end.new
-    end
-
-    def parked_under(board, level)
-      board.mode_switch.switch(mode(level), surface: "tty") unless level == :ask
-      parked_secret(board, board.policy_switch.current)
-    end
-
-    it "parks a rule's allow under ask, a judge's under auto and bypass's own, where a human is attended" do
-      boards = { ask: switchboard(containment: unable, rules: [allowing]),
-                 auto: switchboard(containment: unable, judge: judge_answering(:approve)),
-                 bypass: switchboard(containment: unable) }
-      parked = boards.to_h { |level, board| [level, parked_under(board, level)] }
-
-      expect(parked.values.map(&:containment)).to all(be(unable))
-      expect(parked.transform_values { |pending| pending.reasons.map(&:to_s) })
-        .to match(ask: include(format(Lain::Approval::Escalation::HELD, who: "a rule")),
-                  auto: include(format(Lain::Approval::Escalation::HELD, who: "the judge")),
-                  bypass: include(format(Lain::Approval::Escalation::HELD, who: "bypass")))
-    end
-
-    it "refuses a bypass allow where nobody is attended, and parks nothing" do
-      board = switchboard(containment: unable, attended: false)
-      board.mode_switch.switch(mode(:bypass), surface: "tty")
-
-      expect(board.policy_switch.current.rule(secret_bearing_call, secret_context))
-        .to have_attributes(verdict: :deny, final?: true, liftable?: false, told: include("the box lacks bwrap"))
     end
   end
 
@@ -724,16 +672,15 @@ RSpec.describe Lain::CLI::Switchboard do
 
       def approve(pending) = pending.approve(surface: "spec", authority: :human)
 
-      it "allows the repeat under auto with neither the judge nor the human asked, contained as the first ran" do
+      it "allows the repeat under auto with neither the judge nor the human asked" do
         asked = []
         board = switchboard(approval: :auto, judge: judge_answering(:defer, asked),
                             containment: Lain::Confine::Sandbox::Containment::ABLE)
-        first = ruled(board, secret_context) { approve(_1) }
+        ruled(board, secret_context) { approve(_1) }
 
         repeat = ruled(board, secret_context)
 
-        expect([first.contained?, repeat.verdict, repeat.authority, repeat.contained?])
-          .to eq([true, :allow, :human, true])
+        expect([repeat.verdict, repeat.authority]).to eq(%i[allow human])
         expect(asked).to eq(["bash"])
       end
 
@@ -745,103 +692,6 @@ RSpec.describe Lain::CLI::Switchboard do
         ruled(board, secret_context) { parked << _1.tap { |pending| approve(pending) } }
 
         expect(parked.size).to eq(1)
-      end
-    end
-
-    describe "a human's secrets release of files" do
-      let(:whole) do
-        Lain::Approval::Disclosure.new(holdings: { "whisper.h" => 7 }, unnameable: false,
-                                       digests: { File.join(Dir.pwd, "whisper.h") => "blake3:#{"c" * 64}" })
-      end
-      # What a contained run of the command that failed on the file it typed leaves, so the retry's row names the
-      # unmask grant.
-      let(:masking) do
-        Lain::Confine::Sandbox::Containment::Deferred.new(unmasks: ->(_root) { [File.join(Dir.pwd, "whisper.h")] }) do
-          Lain::Confine::Sandbox::Containment::ABLE
-        end
-      end
-
-      def reading_whole
-        held = whole
-        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {}))
-        SimpleDelegator.new(session).tap { |context| context.define_singleton_method(:disclosure) { held } }
-      end
-
-      def bash(command) = Lain::Effect::ToolCall.new(tool_use_id: "tu_w", name: "bash", input: { "command" => command })
-
-      def ruled(board, effect, &human)
-        Sync do |task|
-          ruling = task.async { board.policy_switch.rule(effect, reading_whole) }
-          human&.call(task.with_timeout(1) { board.approvals.dequeue })
-          task.with_timeout(1) { ruling.wait }
-        ensure
-          ruling&.stop
-        end
-      end
-
-      def failed_before(board, command)
-        board.approvals.ran_contained("tu_w", requester: "agent", tool: "bash", input: { "command" => command },
-                                              cwd: Dir.pwd)
-        board.approvals.contained_failed("tu_w")
-        board
-      end
-
-      def board(asked = [])
-        switchboard(approval: :auto, judge: judge_answering(:defer, asked), containment: masking)
-      end
-
-      it "replays for another call reading only those files, contained with the masks standing" do
-        asked = []
-        released = failed_before(board(asked), "grep -n x whisper.h")
-        ruled(released, bash("grep -n x whisper.h")) do |pending|
-          pending.approve(surface: "spec", authority: :human)
-        end
-
-        replayed = ruled(released, bash("sed -n '1,50p' whisper.h"))
-
-        expect(replayed).to have_attributes(verdict: :allow, authority: :human, contained?: true, unmasked?: false)
-        expect(asked).to eq(["bash"])
-      end
-
-      it "is written into the board's one ledger when the human answers, under each approval level that asks" do
-        held = %i[auto ask].map do |approval|
-          released = failed_before(switchboard(approval:, judge: judge_answering(:defer), containment: masking),
-                                   "grep -n x whisper.h")
-          ruled(released, bash("grep -n x whisper.h")) do |pending|
-            pending.approve(surface: "spec", authority: :human)
-          end
-          released.ledger.released_files?(whole.whole_files, requester: "agent")
-        end
-
-        expect(held).to eq([true, true])
-      end
-
-      it "writes nothing into the ledger for a plain yes" do
-        released = board
-        ruled(released, bash("grep -n x whisper.h")) { _1.approve(surface: "spec", authority: :human) }
-
-        expect(released.ledger.released_files?(whole.whole_files, requester: "agent")).to be(false)
-      end
-
-      it "is read off the board's one ledger, the object the guard's inputs hold" do
-        released = board
-        released.ledger.release_files(whole.whole_files, authority: :human, requester: "agent")
-
-        expect(ruled(released, bash("cat whisper.h"))).to have_attributes(verdict: :allow, authority: :human)
-      end
-
-      it "sends a call that does more than read the released files to the judge, and parks what it defers" do
-        asked = []
-        released = board(asked)
-        released.ledger.release_files(whole.whole_files, authority: :human, requester: "agent")
-        parked = []
-
-        ruled(released, bash("cat whisper.h > other.h")) do |pending|
-          parked << pending
-          pending.deny(surface: "spec")
-        end
-
-        expect([asked, parked.map { _1.input["command"] }]).to eq([["bash"], ["cat whisper.h > other.h"]])
       end
     end
 
@@ -3100,18 +2950,6 @@ RSpec.describe Lain::CLI::Switchboard do
 
         expect(ruling).to have_attributes(verdict: :deny, reason: /plan scope cannot confine this command/)
         expect(asked).to be_empty
-      end
-    end
-
-    describe "an automatic allow of a secret-bearing call on a box that cannot contain it" do
-      it "parks a judge's allow under plan auto where a human is attended" do
-        unable = Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap")
-        board(containment: unable, judge: judge_answering(:approve))
-        plan!(:auto)
-
-        parked = parked_secret(board, board.policy_switch.current, session)
-
-        expect(parked.reasons.map(&:to_s)).to include(format(Lain::Approval::Escalation::HELD, who: "the judge"))
       end
     end
 

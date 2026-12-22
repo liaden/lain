@@ -168,7 +168,7 @@ RSpec.describe Lain::Tripwire::Stops do
     def refused_exec_by(requester, id)
       journal << { "type" => "escalation", "tool" => "bash", "tool_use_id" => id, "requester" => requester,
                    "verdict" => "allow", "rung" => "rules", "reason" => "", "final" => false }
-      journal << { "type" => "exec_record", "tool_use_id" => id, "profile" => "reader",
+      journal << { "type" => "exec_record", "tool_use_id" => id, "profile" => "workspace",
                    "execs" => [{ "path" => fence, "argv0" => "lain-fence", "rc" => 0 }],
                    "refusals" => [{ "path" => "/work/planted", "errno" => "EACCES" }], "fd_execs" => [],
                    "truncated" => false, "incomplete" => false, "connects" => [] }

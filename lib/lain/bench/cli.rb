@@ -53,8 +53,7 @@ module Lain
 
       WORKTREE_REACH = "--isolation worktree holds the paths the tools name inside each arm's worktree; a shell " \
                        "command's reads stay open, and so do an opaque command's writes unless --confine workspace " \
-                       "confines them to the worktree; --confine reader confines only a read-only command to the " \
-                       "checkout and runs the rest traced and unconfined"
+                       "confines them to the worktree"
 
       # What `--memory` may name. `empty` is the default and the comparable
       # one: a run that started from whatever the operator's project happened
@@ -402,7 +401,7 @@ module Lain
       #   given.
       # @param price_book [Lain::PriceBook] prices every arm's journal
       # @param memory [String, nil] `--memory`: what each arm's view starts from
-      # @param arms [Lain::CLI::Arms] the bench arms; `confine: :reader` or `:workspace` runs every arm's
+      # @param arms [Lain::CLI::Arms] the bench arms; `confine: :workspace` runs every arm's
       #   bash in the sandbox a chat's is, and the report says so
       # @param probe [#call] `call(journal:, fence:) -> Confine::Probe`, what the box offers
       # @param project [Lain::Project, nil] the checkout the sandbox and its approvals are anchored on;
@@ -670,8 +669,7 @@ module Lain
 
         run = journal || Channel::Null.instance
         Harness::Confinement.new(project: project || Lain::Project::Resolver.default_project,
-                                 paths: paths || Lain::Paths.new, journal: run, probe:,
-                                 workspace: arms.workspace?)
+                                 paths: paths || Lain::Paths.new, journal: run, probe:)
                             .tap { run << Telemetry::RunArms.new(arms: arms.to_header.except("tripwire", "boundary").merge(OPAQUE_REFUSED)) }
       end
 

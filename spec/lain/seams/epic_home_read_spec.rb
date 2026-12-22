@@ -40,6 +40,11 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
     end
   end
 
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
+  end
+
   def mount_epic
     container = Lain::Epic::Home.container(config: Lain::Config.load(root: @root, paths: Lain::Paths.new),
                                            paths: @paths, root: @root)
@@ -167,9 +172,9 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
   end
 end
 
-# The same read root inside the reader sandbox: the real mask list over a real
+# The same read root inside the sandbox: the real mask list over a real
 # policy, bwrap, Landlock and the fence.
-RSpec.describe "The XDG epic home inside the reader sandbox", :seam do
+RSpec.describe "The XDG epic home inside the sandbox", :seam do
   let(:fence) { Lain::Confine::Bwrap.fence_binary }
   let(:journal) { RecordingChannel.new }
 
@@ -181,6 +186,11 @@ RSpec.describe "The XDG epic home inside the reader sandbox", :seam do
       File.write(File.join(@epic, "epic.md"), "zq_epic_mark\n")
       example.run
     end
+  end
+
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
   end
 
   before do
@@ -214,6 +224,6 @@ RSpec.describe "The XDG epic home inside the reader sandbox", :seam do
     expect([read.exit_status, read.stdout]).to eq([0, "zq_epic_mark\n"]), read.stderr
     expect(written.exit_status).not_to eq(0)
     expect(File.read(epic_md)).to eq("zq_epic_mark\n")
-    expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq(%i[reader reader])
+    expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq(%i[workspace workspace])
   end
 end

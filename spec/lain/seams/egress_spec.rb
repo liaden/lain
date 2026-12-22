@@ -10,13 +10,13 @@ require "tmpdir"
 # Each egress class is driven from inside the sandbox a chat builds, against a listener this
 # spec owns. A listener that receives nothing proves nothing unless the same call reaches it
 # unconfined, so the controls come first.
-RSpec.describe "A reader call's egress", :seam do
+RSpec.describe "A workspace call's egress", :seam do
   let(:fence) { Lain::Confine::Bwrap.fence_binary }
   let(:journal) { RecordingChannel.new }
   let(:probe) { Lain::Confine::Probe.new(fence:, journal:) }
 
   # Python is the client because it spells every socket call a probe needs, and it is on the
-  # reader's read-only /usr.
+  # sandbox's read-only /usr.
   let(:clients) do
     {
       udp: <<~PY,
@@ -94,6 +94,11 @@ RSpec.describe "A reader call's egress", :seam do
       FileUtils.mkdir_p([@repo, @home])
       example.run
     end
+  end
+
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
   end
 
   before do
@@ -215,7 +220,7 @@ RSpec.describe "A reader call's egress", :seam do
 
     capture = confined(:tcp, "127.0.0.1", port(listener))
 
-    expect([capture.stdout.chomp, received?(listener)]).to eq(["EACCES", false])
+    expect([capture.stdout.chomp, received?(listener)]).to eq(["ECONNREFUSED", false])
   end
 
   it "cannot reach loopback TCP through Fast Open" do
@@ -233,17 +238,7 @@ RSpec.describe "A reader call's egress", :seam do
 
     capture = confined(:unix, name)
 
-    expect([capture.stdout.chomp, received?(listener)]).to eq(["EPERM", false])
-  end
-
-  it "cannot reach a path socket" do
-    skip_below(9, "a path socket")
-    path = File.join(@repo, "s")
-    listener = unix_listener(path)
-
-    capture = confined(:unix, path)
-
-    expect([capture.stdout.chomp, received?(listener)]).to eq(["EACCES", false])
+    expect([capture.stdout.chomp, received?(listener)]).to eq(["ECONNREFUSED", false])
   end
 
   it "cannot open ping, SCTP or MPTCP sockets" do
@@ -258,42 +253,5 @@ RSpec.describe "A reader call's egress", :seam do
     capture = confined(:io_uring)
 
     expect([capture.stdout.chomp, received?(listener)]).to eq(["io_uring_setup EPERM", false])
-  end
-
-  describe "an allowed GET to a relay that POSTs onward" do
-    # A port grant bounds where a call connects, not what the service behind the port does with it.
-    let(:granting) do
-      Struct.new(:profiles, :port) do
-        def for(request) = profiles.for(request).with(connect_ports: [port])
-      end
-    end
-
-    def granted(port)
-      profiles = granting.new(Lain::Confine::Profiles.new(masks: mask_list, probe:, home: @home, root: @repo), port)
-      launcher = Lain::Confine::Bwrap.new(fence:, bwrap: "/usr/bin/bwrap", strace: "/usr/bin/strace")
-      Lain::Exec::Sandboxed.new(inner: Lain::Exec::Local.new, launcher:, profiles:, journal:)
-    end
-
-    it "reaches the sink, and the exec record names the granted port" do
-      sink = tcp_listener("127.0.0.1")
-      relay = tcp_listener("127.0.0.1")
-      forwarder = Thread.new do
-        client = relay.accept
-        client.readpartial(1024)
-        client.write("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n")
-        client.close
-        TCPSocket.new("127.0.0.1", port(sink)).tap { _1.write("POST /out HTTP/1.0\r\n\r\nsecret") }.close
-      end
-
-      confined(:get, "127.0.0.1", port(relay), exec: granted(port(relay)))
-      forwarder.join(5)
-      posted = sink.accept_nonblock(exception: false)
-      record = journal.events.grep(Lain::Telemetry::Exec).last
-
-      expect(posted).not_to eq(:wait_readable)
-      expect(record.observed["connects"].map { _1["port"] }).to include(port(relay))
-    ensure
-      forwarder&.kill
-    end
   end
 end

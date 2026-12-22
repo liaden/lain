@@ -85,12 +85,11 @@ RSpec.describe "the call id on a call's journal records", :seam do
     let(:fresh) { Lain::Shell::Executable::Fresh.for_lineage([]) }
     let(:policy) { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: Dir.home, cwd: @root)) }
     let(:taint) { Lain::Sensitivity::Taint.new }
-    let(:known) { Struct.new(:known) { def for_reads(_context) = known }.new([]) }
     let(:box) do
       masks = Lain::Confine::MaskList.new(root: @root, policy: -> { policy }, taint: -> { taint })
       probe = Lain::Confine::Probe.new(fence:, journal:)
-      Lain::Confine::Sandbox.new(root: @root, home: Dir.home, masks:, probe:, fence:, journal:, workspace: true,
-                                 tmpdir: File.join(@root, "tmp"), fresh:, taint: -> { taint }, secrets: -> { known })
+      Lain::Confine::Sandbox.new(root: @root, home: Dir.home, masks:, probe:, fence:, journal:,
+                                 tmpdir: File.join(@root, "tmp"), fresh:)
     end
     let(:queue) { Lain::Approval::Parked::Queue.new(journal:, timeout: 30, containment: box.containment) }
     let(:bash) do

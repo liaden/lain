@@ -4,6 +4,14 @@ require "open3"
 require "tmpdir"
 
 RSpec.describe Lain::Exec::Sandboxed do
+  # What a call that only reads the project is given: the system and the home's toolchain read-only, /tmp written.
+  def read_only_profile(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {})
+    profile = Lain::Confine::Profile
+    profile.new(name: :workspace, trace:, exec_files:, masks:, write_dirs: profile::SYSTEM_WRITE, unread:,
+                exec_dirs: [*profile::SYSTEM_EXEC, *profile::HOME_EXEC.map { File.join(home, _1) }],
+                read_dirs: [Lain::Landing.real(root), *related.map { Lain::Landing.real(_1) }, *profile::SYSTEM_READ,
+                            *profile::HOME_READ.map { File.join(home, _1) }])
+  end
   around do |example|
     Dir.mktmpdir("lain-sandboxed", example.metadata.fetch(:under, Dir.tmpdir)) do |dir|
       @base = File.realpath(dir)
@@ -16,7 +24,7 @@ RSpec.describe Lain::Exec::Sandboxed do
   let(:home) { File.join(@base, "home") }
   let(:journal) { [] }
 
-  let(:reader_tier) { "[ran: reader; no network; no /dev/dri; home masked]\n" }
+  let(:workspace_tier) { "[ran: workspace; no network; no /dev/dri; home masked]\n" }
 
   def ruling(rung, rule: nil) = Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", rule:)
 
@@ -40,6 +48,12 @@ RSpec.describe Lain::Exec::Sandboxed do
     Lain::Confine::Request.new(ruling: ruling("judge"), executables: [], cwd: root, root:, tool_use_id: "toolu_1")
   end
 
+  # A human's plain approval, which the sandbox traces and leaves unconfined.
+  def traced
+    ruled = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority: :human)
+    Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:, tool_use_id: "toolu_1")
+  end
+
   def execs = journal.grep(Lain::Telemetry::Exec)
 
   def halves
@@ -55,7 +69,7 @@ RSpec.describe Lain::Exec::Sandboxed do
   end
 
   describe "with its collaborators doubled" do
-    let(:profile) { Lain::Confine::Profile.reader(root:, home:) }
+    let(:profile) { read_only_profile(root:, home:) }
     let(:profiles) { Struct.new(:profile) { def for(_request) = profile }.new(profile) }
     let(:launcher) { Lain::Confine::Bwrap.new(fence: "/x/lain-fence") }
     let(:inner) { inner_class.new }
@@ -99,7 +113,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       expect(capture).to have_attributes(exit_status: 126, stdout: "")
       expect(capture.stderr).to include(format(described_class::REFUSED, path: as_shown(planted)))
       expect(recorded).to have_attributes(execs: [], refusals: [], fd_execs: [])
-      expect(recorded).to have_attributes(profile: "reader", unrunnable: [planted])
+      expect(recorded).to have_attributes(profile: "workspace", unrunnable: [planted])
     end
 
     it "runs nothing when a wrapper the call resolved to lies outside what the profile may run" do
@@ -199,8 +213,8 @@ RSpec.describe Lain::Exec::Sandboxed do
     describe "the tier line" do
       def tail(capture) = capture.stderr.lines.last.chomp
 
-      it "ends a reader run with what it lacked" do
-        expect(tail(run)).to eq("[ran: reader; no network; no /dev/dri; home masked]")
+      it "ends a workspace run with what it lacked" do
+        expect(tail(run)).to eq("[ran: workspace; no network; no /dev/dri; home masked]")
       end
 
       it "starts the line on its own when stderr did not end in a newline, so the line can be found" do
@@ -263,7 +277,7 @@ RSpec.describe Lain::Exec::Sandboxed do
           end
           capture = run
 
-          expect([capture.size, tail(capture)]).to eq([9000, "[ran: reader; no network; no /dev/dri; home masked]"])
+          expect([capture.size, tail(capture)]).to eq([9000, "[ran: workspace; no network; no /dev/dri; home masked]"])
         end
       end
 
@@ -275,21 +289,13 @@ RSpec.describe Lain::Exec::Sandboxed do
         end
       end
 
-      context "with a build granted ports" do
-        let(:profile) { Lain::Confine::Profile.reader(root:, home:).with(connect_ports: [443, 80]) }
-
-        it "names the ports rather than claiming no network" do
-          expect(tail(run)).to eq("[ran: reader; network only on ports 443, 80; no /dev/dri; home masked]")
-        end
-      end
-
       context "when the kernel does not enforce the network rule" do
         let(:sandboxed) do
           described_class.new(inner:, launcher:, profiles:, journal:, ceiling: 4096, net_enforced: false)
         end
 
         it "says with network for a confined profile with no private network" do
-          expect(tail(run)).to eq("[ran: reader; with network; no /dev/dri; home masked]")
+          expect(tail(run)).to eq("[ran: workspace; with network; no /dev/dri; home masked]")
         end
 
         it "records network true" do
@@ -300,7 +306,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
 
       context "when the kernel does not enforce the network rule but the call has a private network" do
-        let(:profile) { Lain::Confine::Profile.reader(root:, home:).with(private_net: true) }
+        let(:profile) { read_only_profile(root:, home:).with(private_net: true) }
         let(:sandboxed) do
           described_class.new(inner:, launcher:, profiles:, journal:, ceiling: 4096, net_enforced: false)
         end
@@ -312,9 +318,9 @@ RSpec.describe Lain::Exec::Sandboxed do
     end
 
     describe "a human's approval of a call that reads secrets" do
-      def human(contained: false, network: false)
+      def human(network: false)
         ruled = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority: :human,
-                                                         contained:, network:)
+                                                         network:)
         Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:, tool_use_id: "toolu_1")
       end
 
@@ -329,7 +335,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
 
       context "with a contained run under a private-net profile" do
-        let(:profile) { Lain::Confine::Profile.reader(root:, home:).with(private_net: true) }
+        let(:profile) { read_only_profile(root:, home:).with(private_net: true) }
 
         it "records no network even when the ruling named it" do
           run(confinement: human(network: true))
@@ -338,28 +344,19 @@ RSpec.describe Lain::Exec::Sandboxed do
         end
       end
 
-      context "with a build granted port 443" do
-        let(:profile) { Lain::Confine::Profile.reader(root:, home:).with(connect_ports: [443]) }
-
-        it "records the granted ports" do
-          run(confinement: human(contained: true))
-
-          expect(recorded).to have_attributes(network: ["443"])
-        end
-      end
-
       it "records no choice of network on a contained call" do
-        run(confinement: human(contained: true))
+        run(confinement: judged)
 
         expect(recorded).to have_attributes(network: false)
       end
 
-      it "tells the model a contained call ran with masked files hidden and no network" do
-        capture = run(confinement: human(contained: true))
+      it "says a human-approved contained run was contained, though it typed no masked file" do
+        ruled = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority: :human,
+                                                         contained: true)
+        contained = Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:,
+                                               tool_use_id: "toolu_1")
 
-        expect(capture.stderr).to include("files lain masks read as empty or as a decoy in the sandbox",
-                                          "it had no network", "read_file", "git status may list each tracked one as M")
-        expect(capture.stderr).not_to include("cannot be read")
+        expect(run(confinement: contained).stderr).to include(described_class::CONTAINED)
       end
 
       it "adds nothing to an ordinary call" do
@@ -368,36 +365,36 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       context "when the command names a masked file" do
         let(:profile) do
-          Lain::Confine::Profile.reader(root:, home:,
-                                        masks: [File.join(root, ".env"), File.join(root, "config/master.key")])
+          read_only_profile(root:, home:,
+                            masks: [File.join(root, ".env"), File.join(root, "config/master.key")])
         end
 
         it "says the file is masked and reads as empty" do
-          capture = run(command: Lain::Shell::Term.of(%w[cat .env]), confinement: human(contained: true))
+          capture = run(command: Lain::Shell::Term.of(%w[cat .env]), confinement: judged)
 
           expect(capture.stderr).to include(".env is masked in the sandbox and reads as empty")
           expect(capture.stderr).not_to include("master.key")
         end
 
         it "says a decoy key is a decoy, not the project's key" do
-          capture = run(command: Lain::Shell::Term.of(%w[cat config/master.key]), confinement: human(contained: true))
+          capture = run(command: Lain::Shell::Term.of(%w[cat config/master.key]), confinement: judged)
 
           expect(capture.stderr).to include("config/master.key is a decoy in the sandbox, not the project's key")
         end
 
         it "names the file a command string wrote" do
-          capture = run(command: "cat .env", confinement: human(contained: true))
+          capture = run(command: "cat .env", confinement: judged)
 
           expect(capture.stderr).to include(".env is masked in the sandbox and reads as empty")
         end
 
         it "names a file typed under the home, in a term and in a string alike" do
-          profile = Lain::Confine::Profile.reader(root: home, home:, masks: [File.join(home, ".env")])
+          profile = read_only_profile(root: home, home:, masks: [File.join(home, ".env")])
           tilde = Struct.new(:profile) { def for(_request) = profile }.new(profile)
           [Lain::Shell::Term.of(%w[cat ~/.env]), "cat ~/.env"].each do |command|
             capture = described_class.new(inner:, launcher:, profiles: tilde, journal:, ceiling: 4096)
                                      .call(command:, cwd: home, env: { "HOME" => home }, timeout: 5,
-                                           confinement: human(contained: true))
+                                           confinement: judged)
 
             expect(capture.stderr).to include(".env is masked in the sandbox and reads as empty")
           end
@@ -405,89 +402,21 @@ RSpec.describe Lain::Exec::Sandboxed do
 
         it "keeps the note printable when a masked name holds a newline or an escape" do
           odd = File.join(root, "a\nb\e[31m")
-          profile = Lain::Confine::Profile.reader(root:, home:, masks: [odd])
+          profile = read_only_profile(root:, home:, masks: [odd])
           odd_profiles = Struct.new(:profile) { def for(_request) = profile }.new(profile)
           capture = described_class.new(inner:, launcher:, profiles: odd_profiles, journal:, ceiling: 4096)
                                    .call(command: Lain::Shell::Term.of(["cat", "a\nb\e[31m"]), cwd: root, env: {},
-                                         timeout: 5, confinement: human(contained: true))
+                                         timeout: 5, confinement: judged)
 
           expect(capture.stderr).to include("is masked in the sandbox").and(satisfy { !_1.include?("\e") })
           expect(capture.stderr.lines.size).to eq(3)
           expect(capture.stderr).to end_with("#{profile.tier_line}\n")
         end
 
-        it "adds only today's line to a command that names no masked file" do
-          capture = run(command: Lain::Shell::Term.of(%w[ls]), confinement: human(contained: true))
+        it "adds nothing to a command that names no masked file" do
+          capture = run(command: Lain::Shell::Term.of(%w[ls]), confinement: judged)
 
-          expect(capture.stderr).to eq("#{described_class::CONTAINED}\n#{tier}")
-        end
-      end
-
-      context "when the human answered secrets" do
-        let(:profile) { Lain::Confine::Profile.reader(root:, home:).with(private_net: true, unmasked: true) }
-        let(:listed) do
-          names = %w[g.key .env config/master.key b.pem a.env d/.env f.key]
-          [*names.map { Lain::Sensitivity::Policy::Mask.new(path: File.join(root, _1), reason: :credential) },
-           Lain::Sensitivity::Policy::Mask.new(path: File.join(root, "child/d/.env"), reason: :credential),
-           Lain::Sensitivity::Policy::Mask.new(path: File.join(home, ".ssh/id_ed25519"), reason: :credential)]
-        end
-        let(:sandboxed) do
-          described_class.new(inner:, launcher:, profiles:, journal:, ceiling: 4096,
-                              masks: Struct.new(:masks).new(listed))
-        end
-
-        def secrets
-          ruled = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority: :human,
-                                                           contained: true, unmasked: true)
-          Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:, tool_use_id: "toolu_1")
-        end
-
-        it "names the first 5 files it could read, and says it had no network" do
-          stderr = run(command: Lain::Shell::Term.of(%w[ls]), confinement: secrets).stderr
-
-          expect(stderr).to include(format(described_class::Lifting::CONTAINED_SECRETS,
-                                           files: ".env, a.env, b.pem, child/d/.env, config/master.key and 3 more"))
-          expect(stderr).not_to include(described_class::CONTAINED, "id_ed25519")
-        end
-
-        it "names the files under the call's own root, not the session's" do
-          child = File.join(root, "child")
-          own = Lain::Confine::Request.new(ruling: secrets.ruling, executables: [], cwd: child, root: child,
-                                           tool_use_id: "toolu_1")
-
-          stderr = run(command: Lain::Shell::Term.of(%w[ls]), confinement: own).stderr
-
-          expect(stderr).to include(format(described_class::Lifting::CONTAINED_SECRETS, files: "d/.env"))
-        end
-
-        it "records that the run had the project's secrets" do
-          run(confinement: secrets)
-
-          expect(recorded).to have_attributes(secrets: true, network: false)
-        end
-      end
-
-      it "records no secrets on a plain contained call" do
-        run(confinement: human(contained: true))
-
-        expect(recorded).to have_attributes(secrets: false)
-      end
-
-      context "when the profiles cannot contain the call" do
-        let(:profiles) do
-          Class.new do
-            def for(_request) = raise(Lain::Confine::Profiles::Uncontainable.new(profile: :reader))
-          end.new
-        end
-
-        it "runs nothing, and the refusal names the grant the call needs" do
-          capture = run(confinement: human(contained: true))
-
-          expect(inner.calls).to be_empty
-          expect(capture.stderr).to include(described_class::UNCONTAINABLE)
-          expect(described_class::UNCONTAINABLE).to include("grant `unconfined`")
-          expect(described_class::UNCONTAINABLE).not_to include("answer")
-          expect(recorded).to have_attributes(profile: "reader", unrunnable: [])
+          expect(capture.stderr).to eq(tier)
         end
       end
 
@@ -511,7 +440,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
     describe "the grants its record names" do
       let(:tool) { File.join(home, ".cargo/bin/rg") }
-      let(:profile) { Lain::Confine::Profile.reader(root:, home:, exec_files: [tool]) }
+      let(:profile) { read_only_profile(root:, home:, exec_files: [tool]) }
       let(:grants) do
         [executable("rg", tool, :user), executable("x", File.join(@base, "elsewhere/x"), :user),
          executable("env", "/usr/bin/env", :system)]
@@ -554,183 +483,9 @@ RSpec.describe Lain::Exec::Sandboxed do
         .to eq("/usr/bin/bwrap")
     end
 
-    describe "a run that could read the project's secrets" do
-      let(:key) { "4f9a2c7d1e8b3a6f0c5d2e9b7a4f1c3e" }
-      let(:taint) { Lain::Sensitivity::Taint.new }
-      let(:secrets) { Struct.new(:known) { def for_reads(_context) = known }.new([key]) }
-      let(:profile) { Lain::Confine::Profile.reader(root:, home:).with(unmasked: true) }
-      let(:sandboxed) do
-        described_class.new(inner:, launcher:, profiles:, journal:, ceiling: 4096, taint: -> { taint },
-                            secrets: -> { secrets })
-      end
-
-      def writing(name, body)
-        inner.behaviour = lambda do |**|
-          File.write(File.join(root, name), body)
-          Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
-        end
-      end
-
-      it "gates a file it wrote that holds a known value, and names it in the note" do
-        writing("leaked.txt", "#{key}\n")
-
-        capture = run
-
-        expect(taint.paths).to eq([File.join(root, "leaked.txt")])
-        expect(capture.stderr).to include(format(described_class::TAINTED, path: "leaked.txt"))
-      end
-
-      it "gates a file too large to scan and says it was not scanned" do
-        writing("big.bin", "a" * (9 * 1024 * 1024))
-
-        expect(run.stderr).to include(format(described_class::UNSCANNED, path: "big.bin"))
-        expect(taint.paths).to eq([File.join(root, "big.bin")])
-      end
-
-      it "names a commit it made that holds a known value" do
-        git = ->(*args) { SeedRepo.git(root, "-c", "user.name=s", "-c", "user.email=s@x", *args).stdout }
-        git.call("init", "-q")
-        File.write(File.join(root, "key"), key)
-        inner.behaviour = lambda do |**|
-          git.call("add", "key")
-          git.call("commit", "-qm", "x")
-          Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
-        end
-
-        stderr = run.stderr
-
-        expect(stderr).to include(format(described_class::TAINTED_COMMIT, commit: git.call("rev-parse", "HEAD").strip,
-                                                                          path: "key"))
-      end
-
-      it "still gates what a call wrote before it raised, and lets the error through" do
-        inner.behaviour = lambda do |**|
-          File.write(File.join(root, "leaked.txt"), key)
-          raise Lain::Exec::Timeout, "deadline"
-        end
-
-        expect { run }.to raise_error(Lain::Exec::Timeout)
-        expect(taint.paths).to eq([File.join(root, "leaked.txt")])
-      end
-
-      it "returns the call's own result when the call removed the project it ran in" do
-        inner.behaviour = lambda do |**|
-          FileUtils.rm_rf(root)
-          Lain::Exec::Capture.new(exit_status: 0, stdout: "done", stderr: "")
-        end
-
-        expect(run).to have_attributes(exit_status: 0, stdout: "done")
-      end
-
-      it "lets any other error from the scan through" do
-        allow(taint).to receive(:scan).and_raise(Errno::EIO)
-
-        expect { run }.to raise_error(Errno::EIO)
-      end
-
-      it "holds the whole project when the scan itself fails, and lets the failure through naming the hold" do
-        allow(taint).to receive(:scan).and_raise(ArgumentError, "a bug in the scan")
-
-        expect { run }.to raise_error(ArgumentError, /\Aa bug in the scan\n.*could not finish scanning/m)
-        expect(taint.paths).to eq([root])
-      end
-
-      it "journals the hold it took, naming the held path, for a human reading the session" do
-        allow(taint).to receive(:scan).and_raise(ArgumentError, "a bug in the scan")
-
-        expect { run }.to raise_error(ArgumentError)
-        expect(recorded).to have_attributes(profile: "reader",
-                                            held: [root], secrets: true)
-      end
-
-      def refused_over_hold(path, names: [])
-        taint.hold_whole(path)
-        held = Struct.new(:error) { def for(_request) = raise(error) }
-                     .new(Lain::Confine::Profiles::Overmasked.new(path:, names:, profile: :workspace))
-        refusing = described_class.new(inner:, launcher:, profiles: held, journal:, taint: -> { taint })
-        refusing.call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
-                      confinement: composed).stderr
-      end
-
-      it "refuses a later contained call in a held project with its own sentence, not a listed link's" do
-        stderr = refused_over_hold(root)
-
-        expect(stderr).to include("so until lain exits the project is held")
-        expect(stderr).not_to include("listed link")
-        expect(recorded).to have_attributes(unrunnable: [root])
-      end
-
-      it "names a listed link that lands on a held path, as any overmask, since a link made that mask" do
-        expect(refused_over_hold(File.join(root, "target"), names: ["link"])).to include("the listed link link")
-      end
-
-      it "names a held directory below the project as what is held, not the project" do
-        stderr = refused_over_hold(File.join(root, "target"))
-
-        expect(stderr).to include("so until lain exits target is held")
-      end
-
-      it "holds the whole project when the scan fails after the call raised, and keeps the call's error" do
-        allow(taint).to receive(:scan).and_raise(ArgumentError, "a bug in the scan")
-        inner.behaviour = ->(**) { raise Lain::Exec::Timeout, "deadline" }
-
-        expect { run }.to raise_error(Lain::Exec::Timeout)
-        expect(taint.paths).to eq([root])
-      end
-
-      it "names a directory it could not open, apart from a file too large to scan" do
-        inner.behaviour = lambda do |**|
-          FileUtils.mkdir_p(File.join(root, "hid"))
-          File.write(File.join(root, "hid/leak"), key)
-          File.chmod(0o000, File.join(root, "hid"))
-          Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
-        end
-
-        expect(run.stderr).to eq("#{format(described_class::UNOPENED, path: "hid")}\n#{tier}")
-      ensure
-        File.chmod(0o755, File.join(root, "hid")) if File.directory?(File.join(root, "hid"))
-      end
-
-      context "when the policy already gates a written file by its name" do
-        let(:policy) do
-          Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:), home:, root:)
-        end
-        let(:sandboxed) do
-          described_class.new(inner:, launcher:, profiles:, journal:, ceiling: 4096, taint: -> { taint },
-                              secrets: -> { secrets },
-                              classifier: policy)
-        end
-
-        it "leaves it out of the note, which names only what the gate did not already hold" do
-          inner.behaviour = lambda do |**|
-            [".env", "leaked.txt"].each { File.write(File.join(root, _1), key) }
-            Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
-          end
-
-          expect(run.stderr).to eq("#{format(described_class::TAINTED, path: "leaked.txt")}\n#{tier}")
-        end
-      end
-
-      it "adds nothing to the output when it wrote no known value" do
-        writing("app.rb", "class App; end\n")
-
-        expect([run.stderr, taint.paths]).to eq([tier, []])
-      end
-
-      context "when the profile keeps the masks" do
-        let(:profile) { Lain::Confine::Profile.reader(root:, home:) }
-
-        it "scans nothing" do
-          writing("leaked.txt", key)
-
-          expect([run.stderr, taint.paths]).to eq([tier, []])
-        end
-      end
-    end
-
     describe "a profile with masks" do
       let(:env_file) { File.join(root, ".env") }
-      let(:profile) { Lain::Confine::Profile.reader(root:, home:, masks: [env_file]) }
+      let(:profile) { read_only_profile(root:, home:, masks: [env_file]) }
 
       def git(*args) = SeedRepo.git(root, "-c", "user.name=s", "-c", "user.email=s@x", *args).stdout
 
@@ -828,13 +583,13 @@ RSpec.describe Lain::Exec::Sandboxed do
         expect(recorded.execs).to be_nil
       end
 
-      it "still confines a reader call" do
-        readers = Struct.new(:profile) { def for(_request) = profile }.new(Lain::Confine::Profile.reader(root:, home:))
+      it "still confines a workspace call" do
+        readers = Struct.new(:profile) { def for(_request) = profile }.new(read_only_profile(root:, home:))
         described_class.new(inner:, launcher:, profiles: readers, journal:, reaps: false)
                        .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
                              confinement: composed)
 
-        expect(recorded).to have_attributes(profile: "reader")
+        expect(recorded).to have_attributes(profile: "workspace")
       end
     end
 
@@ -855,80 +610,26 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
-    describe "a call that finished" do
-      let(:ran) { [] }
-      let(:sandboxed) do
-        described_class.new(inner:, launcher:, profiles:, journal:, ceiling: 4096,
-                            ran: ->(request, capture) { ran << [request.tool_use_id, capture.exit_status] })
-      end
-
-      def approved(contained: true)
-        ruled = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority: :human,
-                                                         contained:)
-        Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:, tool_use_id: "toolu_9")
-      end
-
-      def exiting(status)
-        inner.behaviour = ->(**) { Lain::Exec::Capture.new(exit_status: status, stdout: "", stderr: "") }
-      end
-
-      it "is reported with its request and its exit status, whatever the status was" do
-        exiting(1)
-        run(confinement: approved)
-        exiting(0)
-        run(confinement: approved)
-
-        expect(ran).to eq([["toolu_9", 1], ["toolu_9", 0]])
-      end
-
-      it "is reported when the sandbox refused it, with the sandbox's own status" do
-        planted = File.join(root, "bin/x")
-        run(confinement: Lain::Confine::Request.new(ruling: approved.ruling,
-                                                    executables: [executable("x", planted, :project)],
-                                                    cwd: root, root:, tool_use_id: "toolu_9"))
-
-        expect(ran).to eq([["toolu_9", 126]])
-      end
-
-      it "is not reported when no profile could be built for it" do
-        refusing = Class.new { def for(_request) = raise(Lain::Confine::Profiles::Uncontainable.new(profile: :reader)) }
-        described_class.new(inner:, launcher:, profiles: refusing.new, journal:, ceiling: 4096,
-                            ran: ->(*) { ran << :called })
-                       .call(command: Lain::Shell::Term.of(%w[cat a]), cwd: root, env: {}, timeout: 5,
-                             confinement: approved)
-
-        expect(ran).to be_empty
-      end
-    end
-
     describe "a refusal after a human approved the call contained" do
       let(:planted) { "/srv/project/bin/x" }
 
       def approved(authority, executables: [])
         ruled = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority:,
-                                                         contained: true)
+                                                         contained: authority == :human)
         Lain::Confine::Request.new(ruling: ruled, executables:, cwd: root, root:, tool_use_id: "toolu_1")
       end
 
       def refused_exec = %(10 execve("#{planted}", ["x"], 0x0 /* 0 vars */) = -1 EACCES (Permission denied))
 
-      it "says the human approved it contained, names what cannot run, and names the grant it needs" do
-        stderr = run(confinement: approved(:human, executables: [executable("x", planted, :project)])).stderr
-
-        expect(stderr).to include("approved it contained", as_shown(planted), "grant `unconfined`")
-        expect(stderr).not_to include("answer")
-        expect(stderr).not_to include("ask the human to approve it")
-      end
-
-      it "says the same of a program the trace saw refused" do
+      it "says the human approved it contained, and names the grant that would run it" do
         writing(refused_exec)
         stderr = run(confinement: approved(:human)).stderr
 
-        expect(stderr).to include("approved it contained", "grant `unconfined`")
+        expect(stderr).to include(format(described_class::REFUSED_CONTAINED, path: planted))
         expect(stderr).not_to include("ask the human to approve it")
       end
 
-      it "keeps the plain refusal for a contained ruling from the judge" do
+      it "keeps the plain refusal for an automatic ruling" do
         writing(refused_exec)
 
         expect(run(confinement: approved(:automatic)).stderr)
@@ -1068,7 +769,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         failing("cat: /srv/elsewhere/notes.txt: Permission denied\n")
 
         expect(run.stderr).to end_with(
-          "The reader sandbox limits reads to the project and its related directories. " \
+          "The workspace sandbox limits reads to the project and its related directories. " \
           "To see a masked file, use read_file.\n#{tier}"
         )
       end
@@ -1314,7 +1015,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
 
       it "leaves TMPDIR to the child's env for a profile with no dir of its own" do
-        readers = Struct.new(:profile) { def for(_request) = profile }.new(Lain::Confine::Profile.reader(root:, home:))
+        readers = Struct.new(:profile) { def for(_request) = profile }.new(read_only_profile(root:, home:))
         described_class.new(inner:, launcher:, profiles: readers, journal:)
                        .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
                              confinement: composed)
@@ -1328,10 +1029,10 @@ RSpec.describe Lain::Exec::Sandboxed do
       let(:probe) { Struct.new(:nothing) { def supports?(_layer) = true }.new }
       let(:masks) { Struct.new(:masks) { def landed_on(_path) = [] }.new([]) }
       let(:profiles) do
-        real = Lain::Confine::Profiles.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch)
-        # A port is the host's, so the wrapper takes the call back onto the host's network.
+        real = Lain::Confine::Profiles.new(masks:, probe:, home:, root:, tmpdir: scratch)
+        # The wrapper takes the call back onto the host's network.
         Struct.new(:profiles) do
-          def for(request) = profiles.for(request).with(connect_ports: [8080], private_net: false)
+          def for(request) = profiles.for(request).with(private_net: false)
         end.new(real)
       end
 
@@ -1347,8 +1048,28 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
+    describe "a read-only call and a build, through the production profiles", :seam do
+      let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
+      let(:probe) { Struct.new(:nothing) { def supports?(_layer) = true }.new }
+      let(:masks) { Struct.new(:masks) { def landed_on(_path) = [] }.new([]) }
+      let(:profiles) { Lain::Confine::Profiles.new(masks:, probe:, home:, root:, tmpdir: scratch) }
+
+      def start(rule, builds)
+        ruled = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "approved", rule:, builds:)
+        run(confinement: Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:,
+                                                    tool_use_id: "toolu_#{inner.calls.size}"))
+      end
+
+      it "starts both under the one workspace profile" do
+        start("composed_term", false)
+        start("project_rules", true)
+
+        expect(execs.map { _1.plan["profile"] }).to eq(%w[workspace workspace])
+      end
+    end
+
     # The round's baseline is staged once the profile is chosen and before the
-    # command runs, and only when that profile can write under the slot's root.
+    # command runs.
     describe "priming the round's snapshot" do
       let(:trail) { [] }
       let(:slot) { Lain::Agent::SnapshotSlot.new(root: slot_root) }
@@ -1374,26 +1095,10 @@ RSpec.describe Lain::Exec::Sandboxed do
                          confinement: composed)
       end
 
-      it "skips the prime for a reader whose write dirs lie beside the root" do
-        run_over(Lain::Confine::Profile.reader(root:, home:))
-
-        expect(trail).to eq([:ran])
-      end
-
       it "primes before the command for a profile that writes the root" do
-        run_over(Lain::Confine::Profile.reader(root:, home:).with(write_dirs: [root]))
+        run_over(read_only_profile(root:, home:).with(write_dirs: [root]))
 
         expect(trail).to eq(%i[prime ran])
-      end
-
-      context "with a root under /tmp, which the reader profile writes" do
-        let(:slot_root) { "/tmp/lain-sandboxed-project" }
-
-        it "primes for a reader" do
-          run_over(Lain::Confine::Profile.reader(root:, home:))
-
-          expect(trail).to eq(%i[prime ran])
-        end
       end
 
       # An unconfined profile names no write dir, because it writes anywhere.
@@ -1479,14 +1184,14 @@ RSpec.describe Lain::Exec::Sandboxed do
         expect(recorded).to have_attributes(profile: "workspace", unrunnable: [gone])
       end
 
-      it "refuses a call whose seal is reached through a link, naming the link and the reader arm" do
+      it "refuses a call whose seal is reached through a link, naming the link and the workspace arm" do
         link = File.join(root, ".envrc")
         capture = refused_by(Lain::Confine::Profile::Unsealable.new(path: link, link:))
 
         expect(inner.calls).to be_empty
         expect(capture.exit_status).to eq(Lain::Shell::Pipeline::NOT_PERMITTED)
         expect(capture.stderr).to start_with("lain: REFUSED")
-          .and include(" .envrc is a link", "Stop and tell the human", "--confine reader")
+          .and include(" .envrc is a link", "Stop and tell the human", "--confine off")
         expect(capture.stderr).not_to include(root)
         expect(recorded).to have_attributes(profile: "workspace", unrunnable: [link])
       end
@@ -1584,12 +1289,15 @@ RSpec.describe Lain::Exec::Sandboxed do
 
     def term(*argvs) = Lain::Shell::Term.of(*argvs)
 
+    # The box's own home may add a private cache to the line, so the tier is matched on its fixed part.
+    def box_tier = %r{\[ran: workspace; no network; no /dev/dri; home masked[^\]]*\]}
+
     # /bin/sh may be dash, which has no /dev/tcp and so would exit before any connect.
     def bash_run(script) = "bash -c '#{script}'"
 
-    it "runs a ComposedTerm approval under the reader profile, and journals what it ran" do
+    it "runs a ComposedTerm approval under the workspace profile, and journals what it ran" do
       expect(run(term(%w[cat README.md]))).to have_attributes(exit_status: 0, stdout: "the readme\n")
-      expect(recorded).to have_attributes(tool_use_id: "toolu_1", profile: "reader", trace: true)
+      expect(recorded).to have_attributes(tool_use_id: "toolu_1", profile: "workspace", trace: true)
       expect(recorded.execs).to include(a_hash_including("path" => "/usr/bin/cat", "rc" => 0))
     end
 
@@ -1619,7 +1327,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       it "tells the model the refusal is final when the program had no other copy to fall through to" do
         expect(run("cat README.md", env: { "PATH" => File.dirname(planted) }).stderr)
-          .to end_with("#{format(described_class::REFUSED, path: as_shown(planted))}\n#{reader_tier}")
+          .to match(/#{Regexp.escape(format(described_class::REFUSED, path: as_shown(planted)))}\n#{box_tier}\n\z/)
       end
 
       it "is refused when a term's stage execs it, which then falls through to the next PATH entry" do
@@ -1628,8 +1336,8 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
-    it "traces a judge's approval without confining it" do
-      expect(run(term(["cat", __FILE__]), confinement: judged).exit_status).to eq(0)
+    it "traces a human's plain approval of a call that reads no secret without confining it" do
+      expect(run(term(["cat", __FILE__]), confinement: traced).exit_status).to eq(0)
       expect(recorded).to have_attributes(profile: "traced", trace: true)
       expect(recorded.execs).to include(a_hash_including("path" => "/usr/bin/cat"))
     end
@@ -1645,23 +1353,23 @@ RSpec.describe Lain::Exec::Sandboxed do
       def ruby_run(code) = "#{RbConfig.ruby} -rsocket -e '#{code}'"
 
       it "records a connect with its address, port and rc" do
-        run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: judged)
+        run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: traced)
 
         expect(recorded.connects)
           .to include({ "call" => "connect", "family" => "AF_INET", "address" => "127.0.0.1", "port" => port, "rc" => 0,
                         "errno" => nil, "count" => 1 })
       end
 
-      it "records a refused connect under the reader profile with its errno" do
+      it "records a refused connect under the workspace profile with its errno" do
         run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: composed)
 
         expect(recorded.connects)
-          .to include(a_hash_including("call" => "connect", "port" => port, "rc" => -1, "errno" => "EACCES"))
+          .to include(a_hash_including("call" => "connect", "port" => port, "rc" => -1, "errno" => "ECONNREFUSED"))
       end
 
       it "folds a burst of datagrams to one address into one counted entry" do
         run(ruby_run("s = UDPSocket.new; 2000.times { s.send(%q(x), 0, %q(127.0.0.1), #{udp_port}) }"),
-            confinement: judged)
+            confinement: traced)
 
         expect(recorded.connects.sole).to include("call" => "sendto", "port" => udp_port, "count" => 2000)
       end
@@ -1669,7 +1377,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       it "records a sendto that names an address and nothing for a send on a connected socket" do
         code = "UDPSocket.new.send(%q(x), 0, %q(127.0.0.1), #{udp_port}); " \
                "TCPSocket.new(%q(127.0.0.1), #{port}).send(%q(y), 0)"
-        run(ruby_run(code), confinement: judged)
+        run(ruby_run(code), confinement: traced)
 
         expect(recorded.connects.select { _1["call"] == "sendto" })
           .to eq([{ "call" => "sendto", "family" => "AF_INET", "address" => "127.0.0.1", "port" => udp_port, "rc" => 1,
@@ -1677,8 +1385,8 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
-    it "runs a piped term under the reader profile and under the trace alone" do
-      [composed, judged].each do |confinement|
+    it "runs a piped term under the workspace profile and under the trace alone" do
+      [composed, traced].each do |confinement|
         expect(run(term(%w[cat README.md], %w[head -1]), confinement:))
           .to have_attributes(exit_status: 0, stdout: "the readme\n")
       end
@@ -1687,7 +1395,7 @@ RSpec.describe Lain::Exec::Sandboxed do
     it "still names a missing program as not found" do
       expect(run(term(%w[no-such-program-anywhere])))
         .to have_attributes(exit_status: 127,
-                            stderr: "lain: no-such-program-anywhere: command not found\n#{reader_tier}")
+                            stderr: /\Alain: no-such-program-anywhere: command not found\n#{box_tier}\n\z/)
     end
 
     it "keeps bundler from reading the user's own config, which may hold gem credentials" do
@@ -1704,7 +1412,7 @@ RSpec.describe Lain::Exec::Sandboxed do
     # The traced command inherits none of the trace descriptors, so it cannot write lines of its own into them.
     it "keeps a traced command from adding an exec to its record, or hiding one" do
       forged = %(printf 'execve("/usr/lib/forged", ["forged"], 0x0 /* 0 vars */) = 0\\n' >&3)
-      run("#{forged}; printf x >&3; /usr/bin/id -u", confinement: judged)
+      run("#{forged}; printf x >&3; /usr/bin/id -u", confinement: traced)
 
       paths = recorded.execs.map { _1["path"] }
       expect(paths).to include("/usr/bin/id")
@@ -1717,7 +1425,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       File.write(script, "echo noshebang ran\n")
       File.chmod(0o755, script)
 
-      expect(run(term([script]), confinement: judged))
+      expect(run(term([script]), confinement: traced))
         .to have_attributes(exit_status: 0, stdout: "noshebang ran\n")
     end
 
@@ -1727,7 +1435,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         wrap.call(*args, **kwargs).tap { launched << _1 }
       end
 
-      expect(run("printf x >&3 || echo refused", confinement: judged).stdout).to eq("refused\n")
+      expect(run("printf x >&3 || echo refused", confinement: traced).stdout).to eq("refused\n")
       expect(launched.sole.stages.sole.argv.drop_while { _1 != "--" }.take(4))
         .to eq(["--", fence, "--reap-only", "--"])
     end
@@ -1748,7 +1456,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       # No nohup: the reaper sends nothing to a background child when the command exits on its own.
       it "returns once the traced command exits, keeps its background child running, and lists its execs" do
         seconds = took do
-          expect(run("sleep #{marker} & /usr/bin/true; echo hi", confinement: judged).stdout).to eq("hi\n")
+          expect(run("sleep #{marker} & /usr/bin/true; echo hi", confinement: traced).stdout).to eq("hi\n")
         end
         sleep 0.2
 
@@ -1758,11 +1466,11 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
 
       it "returns once the traced command exits, even while its child holds the output open" do
-        expect(took { run("sleep 3 & echo hi", confinement: judged) }).to be < 2
+        expect(took { run("sleep 3 & echo hi", confinement: traced) }).to be < 2
       end
 
-      # bwrap's pid namespace ends with the call, so the reader's children end with it.
-      it "returns once a reader command exits, and its child ends with it" do
+      # bwrap's pid namespace ends with the call, so the workspace call's children end with it.
+      it "returns once a workspace command exits, and its child ends with it" do
         expect(took { run("sleep #{marker} & echo hi") }).to be < 2
         sleep 0.2
         expect(alive?("sleep #{marker}")).to be(false)
@@ -1770,7 +1478,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       it "times a traced call out within its deadline and the pipeline's grace, and reaps its setsid grandchild" do
         seconds = took do
-          expect { run("setsid sleep #{marker} & sleep #{marker}1", confinement: judged, timeout: 1) }
+          expect { run("setsid sleep #{marker} & sleep #{marker}1", confinement: traced, timeout: 1) }
             .to raise_error(Lain::Exec::Timeout)
         end
         sleep 0.5
@@ -1786,7 +1494,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         end
 
         it "reaps an untraced unconfined call's setsid grandchild on a timeout" do
-          expect { run("setsid sleep #{marker} & sleep #{marker}1", confinement: judged, timeout: 1) }
+          expect { run("setsid sleep #{marker} & sleep #{marker}1", confinement: traced, timeout: 1) }
             .to raise_error(Lain::Exec::Timeout)
           sleep 0.5
 
@@ -1814,7 +1522,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       long = File.join(root, "a-program-name-well-past-thirty-two-bytes")
       File.symlink("/usr/bin/true", long)
 
-      run(term([long]), confinement: judged)
+      run(term([long]), confinement: traced)
 
       expect(recorded.execs).to include(a_hash_including("path" => long, "rc" => 0))
     end
@@ -1848,7 +1556,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       FileUtils.mkdir_p(calltmp)
       loop_body = "n=0; while :; do /usr/bin/true; n=$((n+1)); echo $n > #{count}; done"
       run("nohup sh -c '#{loop_body}' >/dev/null 2>&1 & echo started",
-          confinement: judged, env: { "TMPDIR" => calltmp })
+          confinement: traced, env: { "TMPDIR" => calltmp })
       # Under load the traced loop can take longer than a fixed second to write its first line.
       Timeout.timeout(15) { sleep 0.05 until File.exist?(count) }
       reached = 0
@@ -1869,7 +1577,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         ->(argv) { File.basename(argv.first) == "strace" ? ["", false] : real.call(argv) }
       end
 
-      it "still confines a reader call, and records that it ran untraced" do
+      it "still confines a workspace call, and records that it ran untraced" do
         expect(run(term(%w[cat README.md])).stdout).to eq("the readme\n")
         expect(run(term(["cat", __FILE__])).exit_status).not_to eq(0)
         expect(execs.map { _1.plan["trace"] }).to eq([false, false])

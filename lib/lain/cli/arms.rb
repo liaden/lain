@@ -18,9 +18,9 @@ module Lain
       # subclasses {Lain::Error} so the exe maps it to a clean Thor::Error.
       class Unknown < Error; end
 
-      CONFINE = %i[off classes reader workspace].freeze
+      CONFINE = %i[off classes workspace].freeze
       # The confine arms that put bash in a sandbox; the others leave it to the approval ladder.
-      SANDBOXED = %i[reader workspace].freeze
+      SANDBOXED = %i[workspace].freeze
       JUDGE_FACTS = %i[off facts request].freeze
       TRIPWIRE = %i[observe stop].freeze
       JUDGE_DENIALS = %i[off escalate_only].freeze

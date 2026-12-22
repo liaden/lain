@@ -243,8 +243,8 @@ RSpec.describe Lain::Middleware::ParsedCommand do
     end
 
     # Not because a composed allow never reads secrets (an ls, find or rg allow can): its programs send nothing,
-    # its listing and walk predicates check every name they print, and it runs on the reader profile with masks.
-    it "builds no disclosure for a composed reader's allow under --confine reader, which runs it under the reader" do
+    # its listing and walk predicates check every name they print, and it runs in the sandbox with masks.
+    it "builds no disclosure for a composed reader's allow under --confine workspace, which runs it in the workspace" do
       fence = Lain::Confine::Bwrap.fence_binary
       skip("bwrap is not installed") unless File.executable?("/usr/bin/bwrap")
       skip("lain-fence is not built at #{fence}") unless File.executable?(fence)
@@ -255,13 +255,16 @@ RSpec.describe Lain::Middleware::ParsedCommand do
         original.call(*args, **rest)
       end
 
-      result, = dispatched("cat lib/a.rb", confine: "reader")
+      # The workspace profile refuses a TMPDIR that holds home, and the spec's TMPDIR holds this run's.
+      result, = with_env("TMPDIR" => FileUtils.mkdir_p(File.join(@base, "tmp")).first) do
+        dispatched("cat lib/a.rb", confine: "workspace")
+      end
 
       expect(result).to have_attributes(is_error: false, content: include("foo = 1"))
       expect(settled_by).to include("rung" => "rules", "verdict" => "allow")
       expect(settled_by).not_to have_key("contained")
       expect(disclosures).to eq(0)
-      expect(journal_records(journal_io, "exec").first.dig("plan", "profile")).to eq("reader")
+      expect(journal_records(journal_io, "exec").first.dig("plan", "profile")).to eq("workspace")
     end
 
     it "parks a call naming a path with a NUL byte rather than faulting" do

@@ -127,7 +127,7 @@ RSpec.describe "A string-arm call allowed automatically, inside the workspace pr
     policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: Dir.home, cwd: @root))
     masks = Lain::Confine::MaskList.new(root: @root, policy: -> { policy })
     sandbox = Lain::Confine::Sandbox.new(root: @root, home: Dir.home, masks:, probe:, fence:, journal:,
-                                         workspace: true, tmpdir: File.join(@root, "tmp"), fresh:)
+                                         tmpdir: File.join(@root, "tmp"), fresh:)
     exec = sandbox.wrap(Lain::Exec::Local.new, requirer: "spec")
     sandbox.prime
     resolver = Lain::Shell::Executable::Resolver.new(root: @root, fresh:)

@@ -1,7 +1,15 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::Exec::Sandboxed::Tier do
-  let(:profile) { Lain::Confine::Profile.reader(root: "/p", home: "/h") }
+  # What a call that only reads the project is given: the system and the home's toolchain read-only, /tmp written.
+  def box_profile(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {})
+    profile = Lain::Confine::Profile
+    profile.new(name: :workspace, trace:, exec_files:, masks:, write_dirs: profile::SYSTEM_WRITE, unread:,
+                exec_dirs: [*profile::SYSTEM_EXEC, *profile::HOME_EXEC.map { File.join(home, _1) }],
+                read_dirs: [Lain::Landing.real(root), *related.map { Lain::Landing.real(_1) }, *profile::SYSTEM_READ,
+                            *profile::HOME_READ.map { File.join(home, _1) }])
+  end
+  let(:profile) { box_profile(root: "/p", home: "/h") }
   let(:tier) { "#{profile.tier_line}\n" }
   let(:line) { described_class.new(net_enforced: true) }
 

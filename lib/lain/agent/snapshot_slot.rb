@@ -64,15 +64,11 @@ module Lain
 
         # A silent prime would drop the round's undo with nobody told.
         def self.prime = raise(NotBound, REFUSAL)
-
-        def self.unwritable_by?(_dirs) = raise(NotBound, REFUSAL)
       end
 
       # What an exec built with no chat behind it primes: there is no round to stage.
       module Null
         def self.prime = self
-
-        def self.unwritable_by?(_dirs) = true
       end
 
       # The before-effect hook that primes the round for a call about to run.
@@ -138,15 +134,6 @@ module Lain
 
       # @return [BeforeEffect] the hooks that prime this slot for a call about to run
       def before_effect = self.class.before_effect(-> { self })
-
-      # Against the root's real path, since a profile's write dirs are real paths.
-      #
-      # @param dirs [Array<String>] absolute; where a call may write
-      # @return [Boolean] whether no dir is at, under or above this slot's root
-      def unwritable_by?(dirs)
-        real = Landing.real(@root)
-        dirs.none? { Landing.under?(real, _1) || Landing.under?(_1, real) }
-      end
 
       # The writer duck, so {ToolDelivery} holds one object either way.
       # `pre_images:` is what the turn's tools captured before their first

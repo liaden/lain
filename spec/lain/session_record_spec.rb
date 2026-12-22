@@ -134,9 +134,9 @@ RSpec.describe Lain::SessionRecord::Scribe do
 
   it "writes the arms that are on under one arms key" do
     described_class.new(journal:, context:, toolset:, workspace:,
-                        sections: sections(arms: { "confine" => "reader" }))
+                        sections: sections(arms: { "confine" => "workspace" }))
 
-    expect(of_type("session").first).to include("arms" => { "confine" => "reader" })
+    expect(of_type("session").first).to include("arms" => { "confine" => "workspace" })
   end
 
   it "writes the summarizer tier under one summarizer key" do
@@ -1157,7 +1157,7 @@ RSpec.describe Lain::SessionRecord, ".header" do
     context = Lain::CLI::ContextPipeline.named("prune+cache-breakpoints").context(model: "m", max_tokens: 8,
                                                                                   effort: "low")
     sections = sections(profile: { "provider" => "ollama" }, compaction: { "compact_schedule" => "idle" },
-                        arms: { "confine" => "reader" }, middleware: { "project" => "d1" },
+                        arms: { "confine" => "workspace" }, middleware: { "project" => "d1" },
                         provenance: { "provenance" => { "harness" => "h" } })
     record = described_class.header(context:, toolset:, sections:, resumed_from: { "file" => "a" },
                                     writer: Lain::Liveness::Writer.current)

@@ -16,11 +16,11 @@ RSpec.describe Lain::CLI::Recorded do
     end
 
     it "lays typed arms over the fresh defaults" do
-      typed = Lain::CLI::Arms.from({ confine: "reader" }, Lain::CLI::Arms::UNSET)
+      typed = Lain::CLI::Arms.from({ confine: "off" }, Lain::CLI::Arms::UNSET)
 
       arms = described_class.over(typed:, header: {}, from_header: arms_from_header, fresh: Lain::CLI::Arms::DEFAULT)
 
-      expect(arms).to eq(Lain::CLI::Arms::DEFAULT.with(confine: :reader))
+      expect(arms).to eq(Lain::CLI::Arms::DEFAULT.with(confine: :off))
     end
   end
 

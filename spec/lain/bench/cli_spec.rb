@@ -787,8 +787,8 @@ RSpec.describe Lain::Bench::CLI do
   end
 
   # The production path: arms_report builds the tools and the guard the arms run with, and
-  # --confine reader is what puts the sandbox under their bash.
-  describe "#arms_report under --confine reader", :seam do
+  # --confine workspace is what puts the sandbox under their bash.
+  describe "#arms_report under --confine workspace", :seam do
     let(:journal) { RecordingChannel.new }
     let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: Dir.pwd) }
     let(:execs) { [] }
@@ -802,7 +802,7 @@ RSpec.describe Lain::Bench::CLI do
     let(:probe) do
       ->(journal:, fence:) { Lain::Confine::Probe.new(fence:, journal:, runner: box, ptrace_scope: -> { "0" }) }
     end
-    let(:reader) { Lain::CLI::Arms::OFF.with(confine: :reader) }
+    let(:workspace) { Lain::CLI::Arms::OFF.with(confine: :workspace) }
     let(:looping) do
       loop_turns = Array.new(30) do |i|
         unresolved = { "type" => "tool_use", "id" => "t#{i}", "name" => "nothing#{i}", "input" => {} }
@@ -826,24 +826,24 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "hands every arm's tools a sandboxed exec" do
-      report(reader)
+      report(workspace)
 
       expect(execs.compact).not_to be_empty
       expect(execs.compact).to all(be_a(Lain::Exec::Sandboxed))
     end
 
     it "records the arm as a field of the report header, beside the isolation" do
-      text = report(reader)
+      text = report(workspace)
 
       expect(text.lines.first).to start_with("Arm driver")
-      expect(text).to match(/^  confine:\s+reader$/)
+      expect(text).to match(/^  confine:\s+workspace$/)
     end
 
     it "journals the arms the run was started with, once" do
-      report(reader)
+      report(workspace)
 
       expect(journal.events.grep(Lain::Telemetry::RunArms))
-        .to eq([Lain::Telemetry::RunArms.new(arms: { "confine" => "reader",
+        .to eq([Lain::Telemetry::RunArms.new(arms: { "confine" => "workspace",
                                                      "opaque" => "refused" })])
     end
 
@@ -851,7 +851,7 @@ RSpec.describe Lain::Bench::CLI do
       unroutable = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b" }, root: Dir.pwd)
       refused = begin
         cli.arms_report(fixture_path: File.join(__dir__, "..", "..", "fixtures", "arms", "tasks.yml"),
-                        backend: unroutable, journal:, isolation: "none", arms: reader, probe:)
+                        backend: unroutable, journal:, isolation: "none", arms: workspace, probe:)
       rescue Lain::Error => e
         e
       end
@@ -866,7 +866,7 @@ RSpec.describe Lain::Bench::CLI do
         project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
         allow(Lain::Project::Resolver).to receive(:default_project)
 
-        report(reader, project:, paths: Lain::Paths.new)
+        report(workspace, project:, paths: Lain::Paths.new)
 
         expect(Lain::Project::Resolver).not_to have_received(:default_project)
       end
@@ -876,9 +876,9 @@ RSpec.describe Lain::Bench::CLI do
       let(:box) { ->(_argv) { ["", false] } }
 
       it "says in the report that the arm is degraded, and journals that the sandbox is unavailable once" do
-        text = report(reader)
+        text = report(workspace)
 
-        expect(text).to match(/^  confine:\s+reader \(degraded: the box lacks bwrap and landlock\)$/)
+        expect(text).to match(/^  confine:\s+workspace \(degraded: the box lacks bwrap and landlock\)$/)
         expect(journal.events.grep(Lain::Telemetry::CapabilityDegraded).count { _1.capability == :sandbox }).to eq(1)
         expect(execs.compact).to all(be_a(Lain::Exec::Local))
       end
@@ -900,13 +900,11 @@ RSpec.describe Lain::Bench::CLI do
 
     it "refuses classes, a chat's approval arm, before anything is paid for" do
       expect { report(Lain::CLI::Arms::OFF.with(confine: :classes)) }
-        .to raise_error(described_class::Refusal, /--confine classes.*off, reader or workspace/)
+        .to raise_error(described_class::Refusal, /--confine classes.*off.*workspace/)
       expect(journal.events).to be_empty
     end
 
     context "with --confine workspace" do
-      let(:workspace) { Lain::CLI::Arms::OFF.with(confine: :workspace) }
-
       # The profile each arm's sandbox journals for one judge-approved call, read off the stamped copy the
       # run journal holds.
       def switches
@@ -930,25 +928,6 @@ RSpec.describe Lain::Bench::CLI do
         expect(text).to match(/^  confine:\s+workspace$/)
         expect(journal.events.grep(Lain::Telemetry::RunArms).map(&:arms))
           .to eq([{ "confine" => "workspace", "opaque" => "refused" }])
-      end
-
-      it "leaves the switch off under --confine reader" do
-        report(reader)
-
-        expect(switches.uniq).to eq([:traced])
-      end
-
-      it "tells the harness whether to confine to the worktree, not which arm" do
-        flags = []
-        allow(Lain::Bench::Harness::Confinement).to receive(:new).and_wrap_original do |original, **kwargs|
-          flags << kwargs.fetch(:workspace)
-          original.call(**kwargs)
-        end
-
-        report(workspace)
-        report(reader)
-
-        expect(flags).to eq([true, false])
       end
     end
   end
@@ -997,9 +976,8 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       expect(refused.message).to include("--isolation worktree", "paths the tools name", "a shell command's reads",
-                                         "an opaque command's writes", "--confine reader", "read-only command",
-                                         "--confine workspace confines them to the worktree",
-                                         "the rest traced and unconfined")
+                                         "an opaque command's writes",
+                                         "--confine workspace confines them to the worktree")
       expect(refused.message).not_to include("either way")
     end
 

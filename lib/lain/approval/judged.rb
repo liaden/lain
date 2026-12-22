@@ -77,7 +77,7 @@ module Lain
       NOTHING_NAMED = ::Lain::Shell::Named.new(paths: [].freeze, opaque: false)
       # Unweighable for their size or kind alone, so their exact text is still the exact call a human allowed.
       # A read of the object store is the same read each time, so a human's yes to it replays; a git change
-      # never arrives here, since `remembered_allow` refuses it first.
+      # never arrives here, since the replay refuses it first.
       REPLAYABLE = %i[git_store below_top too_many].freeze
       HUMAN_REMEMBERED = "human_remembered"
       UNWEIGHED = {
@@ -285,7 +285,7 @@ module Lain
       # @param denials [DenialBreaker::Unbroken] what a judge's deny does; applied by default
       # @param masks [Judgement::Masking, Judgement::Unmasked] the sandbox a call the judge approves runs under
       # @param memo [JudgeMemo, JudgeMemo::Off] the approvals an exact repeat is settled by; none by default
-      # @param allows [RememberedAllow, RememberedAllow::None] a human's allows an exact repeat is settled by
+      # @param allows [ExactReplay, ExactReplay::None] a human's allows an exact repeat is settled by
       # @param prefetch [JudgePrefetch, JudgePrefetch::NONE] where a verdict asked for ahead of the call's turn is
       #   taken from; none by default
       # @param script [Judge::Facts::Scripted, Judge::Facts::Unrouted] the facts of a short quoted interpreter
@@ -301,7 +301,7 @@ module Lain
       #   masked over; none by default
       def initialize(judge:, policy:, asking:, journal:, display: ::Lain::Channel::Null.instance, cell: nil,
                      facts: Judge::Facts::Off, request: Judge::Unrequested, denials: DenialBreaker::Off,
-                     masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: RememberedAllow::None,
+                     masks: Judgement::Unmasked, memo: JudgeMemo.off, allows: ExactReplay::None,
                      prefetch: JudgePrefetch::NONE, script: Judge::Facts::Unrouted, clock: ::Lain::RunClock::MONOTONIC,
                      preview: Builders.new(facts:, script:), written: Judgement::Vouched,
                      known: ::Lain::Sensitivity::KnownPaths::NONE)
@@ -442,7 +442,7 @@ module Lain
       def judged(effect, context, facts, verdicts)
         place = place_for(effect, context, facts, verdicts)
         key = JudgeMemo.key(tool: effect.name, input: effect.input, place:)
-        return remembered(effect) if memoized?(key, context) && !@allows.retried?(effect, context)
+        return remembered(effect) if memoized?(key, context)
 
         verdict, cause, read = fetched_or_asked(key, effect, place)
         @memo.approve(key) if verdict == :approve
@@ -480,7 +480,6 @@ module Lain
       end
 
       def ruled(verdict, effect, context, cause, read:)
-        verdict = :defer if verdict == :approve && @allows.retried?(effect, context)
         case verdict
         when :approve then approved(effect, read)
         when :deny then @denials.maps_deny? ? escalated(effect, context, read) : denied(effect, read)

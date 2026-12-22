@@ -52,7 +52,7 @@ module Lain
 
         private
 
-        def plain?(pending) = pending.human? && !(pending.once? || pending.network? || pending.unmasked?)
+        def plain?(pending) = pending.human? && !(pending.once? || pending.network?)
 
         # The human's yes is to this call whether or not the store can hold it for the next.
         def kept(ruling, decided)

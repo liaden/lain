@@ -653,7 +653,7 @@ RSpec.describe Lain::Sandbox::Policy do
     it "is not barred for a leave nothing revoked, though a human's replay is" do
       below = Lain::CallContext.within(call_in) { policy.below(bash(outside), session) }
 
-      expect([barred?, Lain::Approval::RememberedAllow.barred?(below)]).to eq([false, true])
+      expect([barred?, Lain::Approval::ExactReplay.barred?(below)]).to eq([false, true])
     end
 
     it "is barred where the leave's kind, subject and requester were revoked" do
@@ -886,18 +886,16 @@ RSpec.describe Lain::Sandbox::Policy do
       expect(rule(bash(outside, cwd: "sub")).note).to start_with("for this call only: ")
     end
 
-    [%i[network? contained?], %i[unmasked? network?]].each do |chosen, refused|
-      it "keeps no grant for a yes that chose #{chosen}" do
-        chose = { network?: false, unmasked?: false, contained?: true, chosen => true, refused => false }
-        said = { approved?: true, human?: true, once?: false, authority: :human, surface: "tty", approval_note: nil }
-        pending = instance_double(Lain::Approval::Parked::Queue::Pending, containment: able, **said, **chose)
-        choosing = instance_double(Lain::Approval::Parked::Queue, adjudicate: pending)
-        ruling = Lain::CallContext.within(call_in) do
-          described_class::Answers.new(choosing, policy:).call(bash(outside), session)
-        end
-
-        expect([ruling.allow?, grants.to_a]).to eq([true, []])
+    it "keeps no grant for a yes that chose network" do
+      chose = { network?: true, contained?: false }
+      said = { approved?: true, human?: true, once?: false, authority: :human, surface: "tty", approval_note: nil }
+      pending = instance_double(Lain::Approval::Parked::Queue::Pending, containment: able, **said, **chose)
+      choosing = instance_double(Lain::Approval::Parked::Queue, adjudicate: pending)
+      ruling = Lain::CallContext.within(call_in) do
+        described_class::Answers.new(choosing, policy:).call(bash(outside), session)
       end
+
+      expect([ruling.allow?, grants.to_a]).to eq([true, []])
     end
 
     it "holds a call whose input has no digest to the very input it was shown" do

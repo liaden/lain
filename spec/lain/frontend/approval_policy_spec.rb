@@ -1112,7 +1112,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       end
 
       it "approves contained on a y, taking no grant" do
-        expect(answered("y")).to have_attributes(approved?: true, network?: false, unmasked?: false, grant: nil)
+        expect(answered("y")).to have_attributes(approved?: true, network?: false, grant: nil)
       end
 
       it "reads a note asking for network as a plain approval" do
@@ -1124,47 +1124,6 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
         described_class::Asked.new("approve? ", secret).refused { |note| said << note }
 
         expect(said).to eq(["this prompt takes y, y once, n, hold"])
-      end
-
-      it "numbers the masked values of the call and of the file list as 1 line, so 2 values never share a number" do
-        called, named = %w[A B].map { "ghp_#{_1 * 36}" }
-        held = Lain::Approval::Parked::Queue::Pending.new(
-          effect: Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { command: "echo #{called}" }),
-          identity: Lain::Requester.main, clock: -> { 0.0 }, grant: :unmask,
-          containment: Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: ["config/#{named}.key"]),
-          mask: ->(text) { Lain::Sensitivity::TextMask.text(text, secrets: [called, named]) }
-        )
-
-        prompt = shown(held).to_s
-
-        expect(prompt).to include("echo <redacted:1>", "lifted from <redacted:2>")
-      end
-    end
-
-    context "when a contained run of it failed on masked files" do
-      it "names the unmask grant, the files, and that y takes it once" do
-        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[.env config/master.key])
-        held = Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
-                                                          containment: named, grant: :unmask, failed: true)
-
-        expect(shown(held).parts.tail).to include("its contained run failed; y runs it cut off from the network, " \
-                                                  "with lain's masks lifted from .env and config/master.key, which " \
-                                                  "stay released for the rest of this session", "[y/y once/N] ")
-      end
-
-      it "takes the grant on a y, once, and nothing on a n" do
-        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[.env])
-        held = lambda do |line|
-          Lain::Approval::Parked::Queue::Pending.new(effect:, identity: Lain::Requester.main, clock: -> { 0.0 },
-                                                     containment: named, grant: :unmask, failed: true)
-                                                .tap do |row|
-            described_class.new(output:, pastel: Pastel.new(enabled: false), reader: ->(_prompt) { "#{line}\n" })
-                           .decide(row)
-          end
-        end
-
-        expect(held.call("y")).to have_attributes(unmasked?: true, contained?: true, network?: false, once?: true)
-        expect(held.call("n")).to have_attributes(unmasked?: false, approved?: false)
       end
     end
 
@@ -1181,7 +1140,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
       end
 
       it "takes the unconfined grant on a y, for this run alone" do
-        expect(answered("y")).to have_attributes(approved?: true, network?: true, contained?: false, once?: true)
+        expect(answered("y")).to have_attributes(approved?: true, network?: true, once?: true)
       end
 
       it "names the words it takes when it refuses a line" do

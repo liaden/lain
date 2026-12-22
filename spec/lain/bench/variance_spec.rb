@@ -364,20 +364,22 @@ RSpec.describe Lain::Bench::Variance do
     def armed(arms) = record([tool_response("tu_1", "hi"), text_response("done")], arms:)
 
     it "raises when the recordings ran under different bench arms, naming both" do
-      expect { described_class.new(recordings: [armed({ "confine" => "reader" }), reference]) }
+      expect { described_class.new(recordings: [armed({ "confine" => "classes" }), reference]) }
         .to raise_error(Lain::Error,
-                        /differ in bench arms: confine=reader \(1\) vs boundary=sandbox,confine=workspace,/)
+                        /differ in bench arms: confine=classes \(1\) vs boundary=sandbox,confine=workspace,/)
     end
 
     it "pools recordings that ran under the same bench arms" do
-      expect(described_class.new(recordings: [armed({ "confine" => "reader" }),
-                                              armed({ "confine" => "reader" })]).report)
+      expect(described_class.new(recordings: [armed({ "confine" => "classes" }),
+                                              armed({ "confine" => "classes" })]).report)
         .to include("2: byte-identical")
     end
 
     it "raises when the recordings differ only in an arm's value" do
-      expect { described_class.new(recordings: [armed({ "confine" => "reader" }), armed({ "confine" => "classes" })]) }
-        .to raise_error(Lain::Error, /differ in bench arms: confine=reader \(1\) vs confine=classes \(2\)/)
+      expect do
+        described_class.new(recordings: [armed({ "confine" => "classes" }), armed({ "confine" => "workspace" })])
+      end
+        .to raise_error(Lain::Error, /differ in bench arms: confine=classes \(1\) vs confine=workspace \(2\)/)
     end
 
     it "pools recordings that recorded no arms" do

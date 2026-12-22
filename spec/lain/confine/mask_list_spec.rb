@@ -6,6 +6,14 @@ require "timeout"
 require "tmpdir"
 
 RSpec.describe Lain::Confine::MaskList, :seam do
+  # What a call that only reads the project is given: the system and the home's toolchain read-only, /tmp written.
+  def box_profile(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {})
+    profile = Lain::Confine::Profile
+    profile.new(name: :workspace, trace:, exec_files:, masks:, write_dirs: profile::SYSTEM_WRITE, unread:,
+                exec_dirs: [*profile::SYSTEM_EXEC, *profile::HOME_EXEC.map { File.join(home, _1) }],
+                read_dirs: [Lain::Landing.real(root), *related.map { Lain::Landing.real(_1) }, *profile::SYSTEM_READ,
+                            *profile::HOME_READ.map { File.join(home, _1) }])
+  end
   around do |example|
     Dir.mktmpdir("lain-mask-list") do |dir|
       @base = File.realpath(dir)
@@ -855,7 +863,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       listing = described_class.new(root:, policy: -> { raising(Errno::ENOENT.new("a\xFFb".b)) }, journal:)
 
       refused = related_after_masks(listing).refused
-      line = Lain::Confine::Profile.reader(root:, home:, unread: refused).tier_line
+      line = box_profile(root:, home:, unread: refused).tier_line
 
       expect(refused).to eq(sibling => "its walk failed: Errno::ENOENT")
       expect([line.encoding, line.valid_encoding?]).to eq([Encoding::UTF_8, true])
@@ -1143,7 +1151,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
 
     # The real list over a real policy, bwrap, Landlock and the fence: the lend reaches the sandbox on the call's own
     # request, as a bash call's bounds carry it.
-    describe "inside the reader sandbox" do
+    describe "inside the workspace sandbox" do
       let(:fence) { Lain::Confine::Bwrap.fence_binary }
       let(:home) { File.join(@base, "home") }
       let(:sandbox_policy) do
@@ -1152,6 +1160,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       let(:sandboxed) do
         masks = described_class.new(root:, policy: -> { sandbox_policy }, journal:)
         Lain::Confine::Sandbox.new(root:, home:, masks:, fence:, journal:,
+                                   tmpdir: File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) },
                                    probe: Lain::Confine::Probe.new(fence:, journal:))
                               .wrap(Lain::Exec::Local.new, requirer: "Spec")
       end
@@ -1164,8 +1173,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       end
 
       def run_lent(command, lend)
-        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "spec", authority: :human,
-                                                          contained: true)
+        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "auto", because: "spec")
         bounds = sandbox_policy.bounds | Lain::Sensitivity::Bounds.of(reads: [lend])
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "toolu_1",
                                              bounds:)
@@ -2019,7 +2027,9 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       end.new(fresh)
     end
 
-    def profiles(**rest) = Lain::Confine::Profiles.new(masks: cached, probe:, home:, root:, classifier: cached, **rest)
+    def profiles(**rest)
+      Lain::Confine::Profiles.new(masks: cached, probe:, home:, root:, classifier: cached, tmpdir: scratch, **rest)
+    end
 
     it "lists neither cache, and lends both as reads with no mask" do
       started = []
@@ -2064,7 +2074,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       File.write(config, "---\n")
       related_after(cached)
 
-      profile = profiles(workspace: true, tmpdir: scratch).for(request(ruling("auto")))
+      profile = profiles.for(request(ruling("auto")))
 
       expect(profile.hidden).to include(config)
       expect(profile.masks).not_to include(config)
@@ -2076,7 +2086,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
     end
   end
 
-  describe "a contained reader call into a cache outside the project", :seam do
+  describe "a workspace call into a cache outside the project", :seam do
     let(:fence) { Lain::Confine::Bwrap.fence_binary }
     let(:home) { File.join(@base, "home") }
     let(:token) { %w[hf ZqX7mN2vB9kL4pR8sT1wY6].join("_") }
@@ -2088,16 +2098,16 @@ RSpec.describe Lain::Confine::MaskList, :seam do
         system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
     end
 
-    # The reader profile as `Profiles` builds it over the list: the project's masks and each related one.
-    def reader_over(policy)
+    # The workspace profile as `Profiles` builds it over the list: the project's masks and each related one.
+    def workspace_over(policy)
       listing = described_class.new(root:, policy: -> { policy })
       related = listing.tap(&:masks).related
-      Lain::Confine::Profile.reader(root:, home:, masks: [*listing.masks, *related.masks].map(&:path),
-                                    related: [*related.roots, *related.reads])
+      box_profile(root:, home:, masks: [*listing.masks, *related.masks].map(&:path),
+                  related: [*related.roots, *related.reads])
     end
 
     def confined(command, policy)
-      profile = reader_over(policy)
+      profile = workspace_over(policy)
       launcher = Lain::Confine::Bwrap.new(fence:)
       bound = launcher.masked(profile).bind(stages: 1, first_fd: 4)
       argv = launcher.wrap(Lain::Shell::Term.of(["/bin/sh", "-c", command]), profile, trace_fd: 3, bound:)

@@ -19,7 +19,7 @@ RSpec.describe Lain::SessionRecord::Sections do
 
   describe ".of" do
     let(:profile) { instance_double(Lain::CLI::RunProfile, to_header: { "provider" => "ollama" }) }
-    let(:arms) { instance_double(Lain::CLI::Arms, to_header: { "confine" => "reader" }) }
+    let(:arms) { instance_double(Lain::CLI::Arms, to_header: { "confine" => "workspace" }) }
     let(:middleware) { instance_double(Lain::Config::Middleware, to_header: { "project" => "d1" }) }
     let(:provenance) { instance_double(Lain::SessionRecord::Provenance, to_header: { "provenance" => { "a" => "b" } }) }
 
@@ -29,7 +29,7 @@ RSpec.describe Lain::SessionRecord::Sections do
                                     summarizer: { "provider" => "ollama", "model" => "qwen3:4b" })
 
       expect(sections.to_h).to eq(profile: { "provider" => "ollama" }, compaction: { "compact_schedule" => "turn" },
-                                  arms: { "confine" => "reader" }, middleware: { "project" => "d1" },
+                                  arms: { "confine" => "workspace" }, middleware: { "project" => "d1" },
                                   provenance: { "provenance" => { "a" => "b" } },
                                   summarizer: { "provider" => "ollama", "model" => "qwen3:4b" })
       expect([profile, arms, middleware, provenance]).to all(have_received(:to_header).once)

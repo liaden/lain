@@ -3,10 +3,10 @@
 RSpec.describe Lain::Bench::HotPaths do
   let(:row_names) do
     %w[
-      render_chat_10 render_cold_10 bash_true_none bash_true_traced bash_true_reader bash_true_workspace
+      render_chat_10 render_cold_10 bash_true_none bash_true_traced bash_true_workspace
       bash_true_sandbox bash_true_sandbox_proxied mask_list_warm request_1000 request_guarded_1000
       journal_small journal_1000 journal_chained_small journal_chained_1000 mask_first_output wire_ready
-      snapshot_reader_round secrets_for_warm history_scan_launch history_scan_relaunch journal_turn
+      secrets_for_warm history_scan_launch history_scan_relaunch journal_turn
       journal_records_typed
       mask_lockfile_100k
     ]
@@ -137,19 +137,13 @@ RSpec.describe Lain::Bench::HotPaths do
       end
     end
 
-    it "skips the reader, workspace and both sandbox rows by name and measures none of their time", :seam do
+    it "skips the workspace and both sandbox rows by name and measures none of their time", :seam do
       rows = NetworkAccess.permit { described_class.new(turns: 10, reps: 1, sizes: [1_000], probe:).send(:bash_rows) }
-      names = %w[bash_true_reader bash_true_workspace bash_true_sandbox bash_true_sandbox_proxied]
+      names = %w[bash_true_workspace bash_true_sandbox bash_true_sandbox_proxied]
       confined = rows.select { |row| names.include?(row.name) }
 
       expect(confined).to all(have_attributes(skipped: "no bwrap", median_ms: nil))
-      expect(confined.size).to eq(4)
-    end
-
-    it "skips the snapshot round, which runs its call under the reader profile", :seam do
-      row = described_class.new(turns: 10, reps: 1, sizes: [1_000], probe:).send(:snapshot_row)
-
-      expect(row).to have_attributes(name: "snapshot_reader_round", skipped: "no bwrap", median_ms: nil)
+      expect(confined.size).to eq(3)
     end
   end
 
@@ -176,7 +170,7 @@ RSpec.describe Lain::Bench::HotPaths do
     # Without the fence every bash row would time an exit of 127, which reads as fast.
     it "skips every bash row when the fence is missing", :seam do
       expect(bash_rows).to all(have_attributes(skipped: /no lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(6)
+      expect(bash_rows.size).to eq(5)
     end
 
     # An older fence rejects a flag the launcher passes and exits 125, which reads as fast too.
@@ -188,7 +182,7 @@ RSpec.describe Lain::Bench::HotPaths do
       File.utime(Time.at(0), Time.at(0), fence)
 
       expect(bash_rows).to all(have_attributes(skipped: /stale lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(6)
+      expect(bash_rows.size).to eq(5)
     end
   end
 
@@ -301,7 +295,6 @@ RSpec.describe Lain::Bench::HotPaths do
       expect(journal.events.grep(Lain::Telemetry::Exec).map { _1.plan["profile"].to_sym }).to eq([:workspace])
     end
 
-    # Bound, so the snapshot round's reader call skips its prime by profile rather than for want of a slot.
     it "primes the snapshot slot it is handed when its profile writes the root" do
       slot = Lain::Agent::SnapshotSlot.new(root: @scratch)
       allow(slot).to receive(:prime)
@@ -321,12 +314,6 @@ RSpec.describe Lain::Bench::HotPaths do
       NetworkAccess.permit { described_class.new(turns: 10, reps: 1, sizes: [1_000], bash: spy).send(:bash_rows) }
 
       expect(roots).to eq([true])
-    end
-
-    it "refuses a root the reader profile could write, so the snapshot round never measures an unprimed path" do
-      expect { bash.check_unwritable!("workspace", @scratch) }.to raise_error(Lain::Error, /could write/)
-      expect { bash.check_unwritable!("reader", "/") }.to raise_error(Lain::Error, /could write/)
-      expect { bash.check_unwritable!("reader", @scratch) }.not_to raise_error
     end
 
     # What the profile grants is not visible from a run that writes nothing, so it is read off the profile.
@@ -405,12 +392,12 @@ RSpec.describe Lain::Bench::HotPaths do
   end
 
   describe described_class::Check do
-    let(:ceilings) { { "render_chat_10k" => 40.0, "bash_true_reader" => 10.0 } }
+    let(:ceilings) { { "render_chat_10k" => 40.0, "bash_true_workspace" => 10.0 } }
 
-    def logs(chat, reader = [5.0, 5.0, 5.0])
-      chat.zip(reader).map do |c, r|
+    def logs(chat, workspace = [5.0, 5.0, 5.0])
+      chat.zip(workspace).map do |c, r|
         [row("render_chat_10k", c),
-         r.is_a?(String) ? row("bash_true_reader", 0, skipped: r) : row("bash_true_reader", r)]
+         r.is_a?(String) ? row("bash_true_workspace", 0, skipped: r) : row("bash_true_workspace", r)]
       end
     end
 
@@ -425,7 +412,7 @@ RSpec.describe Lain::Bench::HotPaths do
 
     it "does not count a skipped row as a pass" do
       expect(described_class.new(ceilings).failures(logs([1.0, 1.0, 1.0], ["no bwrap", "no bwrap", 5.0])))
-        .to eq(["bash_true_reader is under its 10.0 ms ceiling in only 1 of 3 logs " \
+        .to eq(["bash_true_workspace is under its 10.0 ms ceiling in only 1 of 3 logs " \
                 "(medians skipped: no bwrap, skipped: no bwrap, 5.0 ms)"])
     end
 

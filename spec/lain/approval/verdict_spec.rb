@@ -66,7 +66,7 @@ RSpec.describe Lain::Approval::Verdict do
     end
 
     it "refuses a kind it does not know" do
-      expect { described_class.grant(:network, "x") }.to raise_error(ArgumentError, /unconfined, unmask/)
+      expect { described_class.grant(:network, "x") }.to raise_error(ArgumentError, /unconfined/)
     end
 
     it "has no parser, since the kind of a row comes from the queue and never from the id's text" do

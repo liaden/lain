@@ -33,6 +33,11 @@ RSpec.describe "A symlink is judged where it lands", :seam do
     end
   end
 
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
+  end
+
   def key = File.join(@home, ".ssh", "id_qa")
   def link(name, target, under: @repo) = File.symlink(target, File.join(under, name))
 

@@ -50,7 +50,6 @@ module HotPathBench
     "render_cold_10k" => 111,
     "bash_true_none" => 3.09,
     "bash_true_traced" => 7.92,
-    "bash_true_reader" => 20.5,
     "bash_true_workspace" => 28.4,
     "bash_true_sandbox" => nil,
     "bash_true_sandbox_proxied" => nil,
@@ -64,7 +63,6 @@ module HotPathBench
     "journal_chained_1000000" => 1.08,
     "mask_first_output" => 0.263,
     "wire_ready" => 17.1,
-    "snapshot_reader_round" => 37.9,
     "secrets_for_warm" => 4.87,
     "history_scan_launch" => 217,
     "history_scan_relaunch" => 60,
@@ -181,7 +179,7 @@ module HotPathBench
     fence = Lain::Confine::Bwrap.fence_binary
     policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: Dir.home, cwd: root))
     masks = Lain::Confine::MaskList.new(root:, policy: -> { policy })
-    box = Lain::Confine::Sandbox.new(root:, home: Dir.home, masks:, fence:, journal:, workspace: true,
+    box = Lain::Confine::Sandbox.new(root:, home: Dir.home, masks:, fence:, journal:,
                                      probe: Lain::Confine::Probe.new(fence:, journal:),
                                      tmpdir: File.join(root, "tmp").tap { FileUtils.mkdir_p(_1) })
     exec = box.wrap(Lain::Exec::Local.new, requirer: "bin/hot-path-bench")

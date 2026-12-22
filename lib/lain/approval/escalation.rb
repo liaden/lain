@@ -84,9 +84,6 @@ module Lain
       ABANDONED = "the requester was stopped during this rung, so nobody answered"
       UNDECIDED = "the rung's own ladder decided nothing"
       TYPE = "escalation"
-      UNCONTAINED = "an automatic allow of a call that reads secrets was refused, as lain cannot contain it here"
-      HELD = "%<who>s allowed this call, but it reads secrets and lain cannot run it contained here, so it is " \
-             "not run automatically"
       UNRUNNABLE = "%<who>s allowed this call, but this call's sandbox %<why>s, so it is not run automatically"
       UNSTATED = ::Lain::Confine::Sandbox::Containment::NONE
       EARLIER = "your earlier answer"
@@ -94,8 +91,12 @@ module Lain
       # What one rung said, and everything a journal needs to attribute it.
       # Deeply frozen -- strings interned, `fault` coerced to a strict Boolean --
       # so `Ractor.shareable?` holds and the record is safe to share.
+      UNCONTAINED = "an automatic allow of a call that reads secrets was refused, as lain cannot contain it here"
+      HELD = "%<who>s allowed this call, but it reads secrets and lain cannot run it contained here, so it is " \
+             "not run automatically"
+
       Ruling = Data.define(:verdict, :rung, :reason, :fault, :authority, :final, :told, :said, :rule, :note, :liftable,
-                           :builds, :contained, :network, :unmasked, :shown)
+                           :builds, :contained, :network, :shown)
 
       class Ruling
         # Reopened rather than written in the `Data.define` block: a constant
@@ -159,13 +160,13 @@ module Lain
         # `builds` carries a rule's word that its allow runs a build, which the sandbox reads to choose a
         # profile that can write.
         #
-        # `contained` is a plain allow of a call that reads secrets, a surface's or an automatic rung's, which the
-        # sandbox runs confined with no network; `network` is a human's y on a
-        # row naming the unconfined grant, to run it unconfined. `unmasked` is a human's y on a row naming the unmask
-        # grant, to run it contained with the project's own masks lifted, which no machine may make.
+        # `contained` is a human's plain y of a call that reads secrets, which runs in the sandbox with the
+        # project's masks kept and no network; a human's y of any other call runs traced.
+        #
+        # `network` is a human's y on a row naming the unconfined grant, to run it unconfined.
         def initialize(verdict:, rung:, reason:, fault: false, authority: :automatic, final: false, told: nil,
                        said: nil, rule: nil, note: nil, liftable: false, builds: false, contained: false,
-                       network: false, unmasked: false, shown: nil)
+                       network: false, shown: nil)
           unless VERDICTS.include?(verdict)
             raise Error, "unknown verdict #{verdict.inspect}; expected one of #{VERDICTS.inspect}"
           end
@@ -173,12 +174,10 @@ module Lain
             raise Error, "unknown authority #{authority.inspect}; expected one of #{AUTHORITIES.inspect}"
           end
 
-          unmasking(authority, contained, network) if unmasked == true
-
           super(verdict:, rung: -rung.to_s, reason: -reason.to_s, fault: fault == true, authority:,
                 final: final == true, told: -(told || reason).to_s, liftable: liftable == true,
                 builds: builds == true, contained: contained == true, network: network == true,
-                unmasked: unmasked == true, **spoken_words(said:, rule:, note:, shown:))
+                **spoken_words(said:, rule:, note:, shown:))
         end
 
         def allow? = verdict == :allow
@@ -194,7 +193,6 @@ module Lain
         def builds? = builds
         def contained? = contained
         def network? = network
-        def unmasked? = unmasked
 
         def record
           { "verdict" => verdict.to_s, "rung" => rung, "reason" => reason,
@@ -205,14 +203,7 @@ module Lain
         private
 
         def grant_entry
-          kind = ("unconfined" if network) || ("unmask" if unmasked)
-          kind ? { "grant" => kind } : {}
-        end
-
-        def unmasking(authority, contained, network)
-          raise Error, "only a human may unmask a call" unless authority == :human
-          raise Error, "only a contained call may be unmasked" unless contained == true
-          raise Error, "an unmasked call has no network" if network == true
+          network ? { "grant" => "unconfined" } : {}
         end
 
         def spoken_words(**words) = words.transform_values { |word| spoken(word) }
@@ -226,7 +217,7 @@ module Lain
       # that do not ask.
       class Noted < SimpleDelegator
         def initialize(context, note)
-          super(context)
+          super(context || Session::Null.instance)
           @note = note
         end
 
@@ -380,15 +371,13 @@ module Lain
         Ruling.abstain(rung: ruling.rung, because: "#{BARRED}: #{ruling.reason}", rule: ruling.rule)
       end
 
-      # An automatic allow of a call that reads a file holding a region runs as a human's plain approval does,
-      # since only a human's unconfined grant may send what it read. A read lain cannot name or scan whole does
-      # not count here, though it does for a human's approval: most of a build or a commit is such reads. The
-      # queue settles its own answers. With confinement off nothing confines the run, so the ruling must not
-      # say it was, and the files are never scanned.
+      # An automatic allow of a call that reads a file holding a region parks where the box cannot contain it, since
+      # only a human's unconfined grant may send what it read. A read lain cannot name or scan whole does not count
+      # here, though it does for a human's approval: most of a build or a commit is such reads. With confinement
+      # off nothing confines the run, so the files are never scanned.
       #
-      # A composed reader's allow is not asked either: its programs send nothing, its listing and walk
-      # predicates check every name they print, and it already runs on the reader profile with the masks,
-      # so asking would scan on the hot path for nothing.
+      # A composed reader's allow is not asked either: its programs send nothing, and its listing and walk
+      # predicates check every name they print.
       def contained(ruling, effect, context)
         return ruling unless containable?(ruling)
         return runnable(ruling, effect, context) unless Disclosure.in(context).holds_secrets?
@@ -405,6 +394,8 @@ module Lain
       # Asked before the allow settles, since the sandbox chooses its profile only once the call runs, where a
       # refusal could send the model to a human nobody asked. A human's own allow is not asked: a park preceded it.
       def runnable(ruling, effect, context)
+        return ruling unless containable?(ruling)
+
         why = @containment.unrunnable(ruling) { planned(ruling, effect, context) } unless ruling.human?
         return ruling unless why
 
@@ -998,8 +989,8 @@ module Lain
         end
       end
 
-      # Where an automatic allow the box cannot contain goes when nobody is attended. It refuses for good, and
-      # never names a grant, since no human is there to give it.
+      # Where an automatic allow whose sandbox cannot run its programs goes when nobody is attended. It refuses for
+      # good, and never names a grant, since no human is there to give it.
       class Uncontained
         NAME = "uncontained"
         TOLD = "not run: it reads secrets and lain cannot run it contained on this box (%<because>s)"
@@ -1081,7 +1072,7 @@ module Lain
           return uncontained(pending) if pending.contained? && !pending.containment.able?
 
           Ruling.allow(rung: NAME, because: "#{APPROVED} (#{pending.surface})", authority: pending.authority,
-                       contained: pending.contained?, network: pending.network?, unmasked: pending.unmasked?,
+                       contained: pending.contained?, network: pending.network?,
                        said: pending.approval_note)
         end
 

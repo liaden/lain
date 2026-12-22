@@ -5,284 +5,43 @@ require "yaml"
 
 RSpec.describe Lain::Confine::Profile do
   describe "#network and #tier_line" do
-    let(:reader) { described_class.reader(root: "/p", home: "/h") }
+    let(:confined) do
+      described_class.new(name: :workspace, trace: true, read_dirs: ["/p"], exec_dirs: ["/usr"])
+    end
 
     it "writes an unread directory's reason legibly, whatever bytes it holds, so the line stays UTF-8" do
-      line = described_class.new(name: :reader, trace: false, unread: { "/r" => "failed: a\xFFb".b }).tier_line
+      line = described_class.new(name: :workspace, trace: false, unread: { "/r" => "failed: a\xFFb".b }).tier_line
 
       expect([line.encoding, line.valid_encoding?]).to eq([Encoding::UTF_8, true])
-      expect(line).to eq("[ran: reader; no network; no /dev/dri; home masked; not read: /r (failed: a\uFFFDb)]")
+      expect(line).to eq("[ran: workspace; no network; no /dev/dri; home masked; not read: /r (failed: a\uFFFDb)]")
     end
 
-    it "reports no network for a confined profile with no ports" do
-      expect([reader.network, reader.tier_line]).to eq([false, "[ran: reader; no network; no /dev/dri; home masked]"])
+    it "reports no network for a confined profile" do
+      expect([confined.network?,
+              confined.tier_line]).to eq([false, "[ran: workspace; no network; no /dev/dri; home masked]"])
     end
 
-    it "reports the granted ports as strings" do
-      granted = reader.with(connect_ports: [443, 80])
-
-      expect([granted.network, granted.tier_line])
-        .to eq([%w[443 80], "[ran: reader; network only on ports 443, 80; no /dev/dri; home masked]"])
-    end
-
-    it "reports network when the kernel does not enforce ports" do
-      expect([reader.network(net_enforced: false), reader.tier_line(net_enforced: false)])
-        .to eq([true, "[ran: reader; with network; no /dev/dri; home masked]"])
+    it "reports network when the kernel does not enforce the network rule" do
+      expect([confined.network?(net_enforced: false), confined.tier_line(net_enforced: false)])
+        .to eq([true, "[ran: workspace; with network; no /dev/dri; home masked]"])
     end
 
     it "keeps a private network, which a namespace holds whatever the kernel enforces" do
-      private_net = reader.with(private_net: true)
+      private_net = confined.with(private_net: true)
 
-      expect([private_net.network(net_enforced: false), private_net.tier_line(net_enforced: false)])
-        .to eq([false, "[ran: reader; no network; no /dev/dri; home masked]"])
+      expect([private_net.network?(net_enforced: false), private_net.tier_line(net_enforced: false)])
+        .to eq([false, "[ran: workspace; no network; no /dev/dri; home masked]"])
     end
 
     it "reports an unconfined profile as networked and unconfined, enforced or not" do
-      expect([described_class::TRACED.network(net_enforced: false), described_class::TRACED.tier_line])
+      expect([described_class::TRACED.network?(net_enforced: false), described_class::TRACED.tier_line])
         .to eq([true, "[ran: unconfined, with network]"])
     end
 
     it "names what a private mount holds" do
-      mounted = reader.with(homes: [Lain::Confine::Profile::PrivateHome.new(path: "/h/.cargo", reads: %w[bin])])
+      mounted = confined.with(homes: [Lain::Confine::Profile::PrivateHome.new(path: "/h/.cargo", reads: %w[bin])])
 
-      expect(mounted.tier_line).to eq("[ran: reader; no network; no /dev/dri; home masked, private ~/.cargo]")
-    end
-  end
-
-  describe ".reader" do
-    subject(:profile) do
-      described_class.reader(root: "/p", home: "/h", masks: ["/p/.env"], exec_files: ["/h/.local/bin/grep"])
-    end
-
-    it "runs only system programs, rustup's toolchains and the files it was granted" do
-      expect([profile.name, profile.exec_dirs,
-              profile.exec_files]).to eq([:reader, %w[/usr /h/.rustup/toolchains], ["/h/.local/bin/grep"]])
-    end
-
-    it "reads the project, the system and the home toolchains a version probe needs" do
-      expect(profile.read_dirs).to eq(
-        %w[/p /usr /etc /proc /dev/null /dev/urandom /tmp
-           /h/.rustup /h/.cargo/bin /h/.config/git /h/.gitconfig /h/.local/share/mise/installs]
-      )
-    end
-
-    it "reads a related directory after the project and its git dir, the project first" do
-      Dir.mktmpdir("lain-profile-related") do |dir|
-        base = File.realpath(dir)
-        common = File.join(base, "main", ".git")
-        admin = File.join(common, "worktrees", "p")
-        root, related = %w[p s].map { File.join(base, _1).tap { |d| FileUtils.mkdir_p(d) } }
-        FileUtils.mkdir_p(admin)
-        File.write(File.join(admin, "commondir"), "../..\n")
-        File.write(File.join(root, ".git"), "gitdir: #{admin}\n")
-        File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
-
-        read = described_class.reader(root:, home: "/h", related: [related]).read_dirs
-
-        expect(read.first(4)).to eq([root, common, related, "/usr"])
-      end
-    end
-
-    it "writes nowhere but /dev/null and its own private /tmp, and masks what it was handed" do
-      expect([profile.write_dirs, profile.masks]).to eq([%w[/dev/null /tmp], ["/p/.env"]])
-    end
-
-    it "is masked unless a builder says it is not" do
-      expect([profile.unmasked?, profile.with(unmasked: true).unmasked?, described_class::NONE.unmasked?])
-        .to eq([false, true, false])
-    end
-
-    it "refuses a relative path, which the fence would resolve against whatever cwd it runs in" do
-      expect { described_class.reader(root: "p", home: "/h") }.to raise_error(ArgumentError, /"p"/)
-    end
-
-    it "grants no network" do
-      expect([profile.connect_ports, profile.unix_dirs]).to eq([[], []])
-    end
-
-    it "carries the connect ports and unix dirs it was built with" do
-      granted = described_class.new(name: :reader, trace: false, connect_ports: [443, 80], unix_dirs: ["/run/x"])
-      expect([granted.connect_ports, granted.unix_dirs]).to eq([[443, 80], ["/run/x"]])
-    end
-
-    it "refuses a port outside 1 to 65535 or one that is not an integer" do
-      [0, 70_000, "443"].each do |port|
-        expect { described_class.new(name: :reader, trace: false, connect_ports: [port]) }
-          .to raise_error(ArgumentError, /port/)
-      end
-    end
-
-    it "refuses a relative unix dir" do
-      expect { described_class.new(name: :reader, trace: false, unix_dirs: ["run/x"]) }
-        .to raise_error(ArgumentError, %r{"run/x"})
-    end
-
-    it "is traced and sizes its /tmp" do
-      expect([profile.trace, profile.tmpfs_bytes]).to eq([true, described_class::TMPFS_BYTES])
-    end
-
-    it "drops the trace when told to" do
-      expect(described_class.reader(root: "/p", home: "/h", trace: false).trace).to be(false)
-    end
-
-    it "is confined" do
-      expect(profile).to be_confined
-    end
-
-    it "is deeply frozen" do
-      expect(profile).to be_deeply_frozen
-    end
-
-    it "reads the main checkout's git dir from a linked worktree, which git needs to run at all" do
-      Dir.mktmpdir do |tmp|
-        dir = File.realpath(tmp)
-        common = File.join(dir, "main", ".git")
-        admin = File.join(common, "worktrees", "w")
-        FileUtils.mkdir_p(admin)
-        File.write(File.join(admin, "commondir"), "../..\n")
-        root = FileUtils.mkdir_p(File.join(dir, "w")).first
-        File.write(File.join(root, ".git"), "gitdir: #{admin}\n")
-        File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
-
-        expect(described_class.reader(root:, home: "/h").read_dirs).to include(common)
-      end
-    end
-
-    it "reads the project where it lands, so a linked root is bound where bwrap can see it" do
-      Dir.mktmpdir do |dir|
-        File.symlink(dir, link = "#{dir}-link")
-        expect(described_class.reader(root: link, home: "/h").read_dirs.first).to eq(File.realpath(dir))
-      ensure
-        FileUtils.rm_f(link)
-      end
-    end
-
-    describe "a shared clone, whose objects live in another repository", :seam do
-      around do |example|
-        Dir.mktmpdir do |dir|
-          @dir = File.realpath(dir)
-          FileUtils.mkdir_p(@upstream = File.join(@dir, "upstream"))
-          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @upstream)
-          example.run
-        ensure
-          FileUtils.rm_rf(leases)
-        end
-      end
-
-      def objects = File.join(@upstream, ".git", "objects")
-      # Under lain's lease container, the one tree whose records lain trusts.
-      def leases = File.join(Lain::Paths.new.state_home, "worktrees", Lain::Paths.new.project_hash(@upstream))
-
-      it "reads the objects of the upstream lain cut the lease from, without which git cannot run" do
-        root = File.join(leases, "a")
-        FileUtils.mkdir_p(File.dirname(root))
-        Lain::Isolation::Clone::Registry.new(repo_root: @upstream, root: File.dirname(root),
-                                             shell_out_factory: Lain::Shell::Out.public_method(:new))
-                                        .add(root, SeedRepo.git(@upstream, "rev-parse", "HEAD").stdout.strip,
-                                             reason: "held")
-
-        expect(described_class.reader(root:, home: "/h").read_dirs).to include(objects)
-      end
-
-      it "reads no store lain's record names that is not an objects dir" do
-        root = File.join(leases, "a")
-        FileUtils.mkdir_p([root, elsewhere = File.join(@dir, "elsewhere")])
-        File.write(Lain::Isolation::Clone::Guard.record(root), "#{elsewhere}\n")
-
-        expect(described_class.reader(root:, home: "/h").read_dirs).not_to include(elsewhere)
-      end
-
-      it "trusts no record a call planted beside an ordinary repository: its hooks stay sealed, nothing is granted" do
-        root = File.join(@dir, "pkg")
-        FileUtils.mkdir_p([File.join(root, ".githooks"), hooks = File.join(@dir, "elsewhere")])
-        SeedRepo.git(@dir, "init", "-q", root)
-        SeedRepo.git(root, "config", "core.hooksPath", ".githooks")
-        File.write(File.join(@dir, ".pkg.lease"), "#{objects}\n#{hooks}\n")
-        profile = described_class.workspace(root:, home: "/h", tmpdir: File.join(@dir, "t"))
-
-        expect(profile.sealed.map(&:path)).to include(File.join(root, ".githooks"))
-        expect(profile.read_dirs).not_to include(objects)
-        expect(profile.exec_dirs).not_to include(hooks)
-      end
-
-      it "trusts no record a call planted inside a clone lain cut" do
-        clone = File.join(leases, "a")
-        FileUtils.mkdir_p(leases)
-        Lain::Isolation::Clone::Registry.new(repo_root: @upstream, root: leases,
-                                             shell_out_factory: Lain::Shell::Out.public_method(:new))
-                                        .add(clone, SeedRepo.git(@upstream, "rev-parse", "HEAD").stdout.strip,
-                                             reason: "held")
-        inner = File.join(clone, "sub", "inner")
-        FileUtils.mkdir_p(File.join(inner, ".githooks"))
-        SeedRepo.git(clone, "init", "-q", inner)
-        SeedRepo.git(inner, "config", "core.hooksPath", ".githooks")
-        File.write(File.join(clone, "sub", ".inner.lease"), "#{objects}\n/usr/local\n")
-        profile = described_class.workspace(root: inner, home: "/h", tmpdir: File.join(@dir, "t"))
-
-        expect(profile.sealed.map(&:path)).to include(File.join(inner, ".githooks"))
-        expect(profile.exec_dirs).not_to include("/usr/local")
-      end
-
-      def genuine_clone
-        clone = File.join(leases, "a")
-        FileUtils.mkdir_p(leases)
-        Lain::Isolation::Clone::Registry.new(repo_root: @upstream, root: leases,
-                                             shell_out_factory: Lain::Shell::Out.public_method(:new))
-                                        .add(clone, SeedRepo.git(@upstream, "rev-parse", "HEAD").stdout.strip,
-                                             reason: "held")
-        clone
-      end
-
-      def repo_with_tracked_hooks(root)
-        FileUtils.mkdir_p(File.join(root, ".githooks"))
-        SeedRepo.git(File.dirname(root), "init", "-q", root)
-        SeedRepo.git(root, "config", "core.hooksPath", ".githooks")
-      end
-
-      it "trusts no symlink named like a record beside an ordinary repository, even one aimed at a genuine record" do
-        genuine = Lain::Isolation::Clone::Guard.record(genuine_clone)
-        root = File.join(@dir, "pkg")
-        repo_with_tracked_hooks(root)
-        File.symlink(genuine, File.join(@dir, ".pkg.lease"))
-        profile = described_class.workspace(root:, home: "/h", tmpdir: File.join(@dir, "t"))
-
-        expect(profile.sealed.map(&:path)).to include(File.join(root, ".githooks"))
-        expect(profile.read_dirs).not_to include(objects)
-      end
-
-      # Only lain writes a lease root, so this link cannot be planted by a call; it pins the link check on its own.
-      it "trusts no link named like a record even inside a lease root, aimed at a genuine record" do
-        genuine = Lain::Isolation::Clone::Guard.record(genuine_clone)
-        FileUtils.mkdir_p(fake = File.join(leases, "fake"))
-        File.symlink(genuine, Lain::Isolation::Clone::Guard.record(fake))
-
-        expect(Lain::Isolation::Clone::Guard.cut?(fake)).to be(false)
-      end
-
-      it "trusts no symlink named like a record that a call planted inside a clone" do
-        clone = genuine_clone
-        inner = File.join(clone, "sub", "inner")
-        repo_with_tracked_hooks(inner)
-        File.symlink(Lain::Isolation::Clone::Guard.record(clone), File.join(clone, "sub", ".inner.lease"))
-        profile = described_class.workspace(root: inner, home: "/h", tmpdir: File.join(@dir, "t"))
-
-        expect(profile.sealed.map(&:path)).to include(File.join(inner, ".githooks"))
-      end
-
-      it "reads nothing an alternates file names in a checkout lain did not cut, so a plant widens no read" do
-        root = File.join(@dir, "plain")
-        FileUtils.mkdir_p(File.join(root, ".git", "objects", "info"))
-        File.write(File.join(root, ".git", "objects", "info", "alternates"), "#{objects}\n")
-
-        expect(described_class.reader(root:, home: "/h").read_dirs).not_to include(objects)
-      end
-    end
-
-    it "adds no git dir for an ordinary checkout, whose own .git is under the project" do
-      Dir.mktmpdir do |root|
-        Dir.mkdir(File.join(root, ".git"))
-        expect(described_class.reader(root:, home: "/h").read_dirs.first(2)).to eq([root, "/usr"])
-      end
+      expect(mounted.tier_line).to eq("[ran: workspace; no network; no /dev/dri; home masked, private ~/.cargo]")
     end
   end
 
@@ -342,14 +101,8 @@ RSpec.describe Lain::Confine::Profile do
         expect(workspace.write_dirs).to eq([root, tmpdir, "/dev/null", "/tmp"])
       end
 
-      it "reads and runs what a reader does, and masks what it was handed" do
-        reader = described_class.reader(root:, home: "/h", masks: ["#{root}/.env"])
-        expect([workspace.name, workspace.exec_dirs, workspace.read_dirs.first(reader.read_dirs.size), workspace.masks])
-          .to eq([:workspace, reader.exec_dirs, reader.read_dirs, reader.masks])
-      end
-
       it "grants no network, is traced, confined and deeply frozen" do
-        expect([workspace.connect_ports, workspace.unix_dirs, workspace.trace]).to eq([[], [], true])
+        expect(workspace.trace).to be(true)
         expect(workspace).to be_confined.and be_deeply_frozen
       end
 
@@ -615,16 +368,16 @@ RSpec.describe Lain::Confine::Profile do
                                                 File.join(git, "objects/info/alternates") => false)
       end
 
-      it "refuses a workspace or a reader in a clone whose git dir holds a planted commondir" do
+      it "refuses a workspace in a clone whose git dir holds a planted commondir" do
         File.write(File.join(git, "commondir"), "../evil\n")
 
-        refusals = [-> { workspace }, -> { described_class.reader(root:, home: "/h") }].map do |build|
-          build.call
+        refusal = begin
+          workspace
         rescue described_class::Tampered => e
           [e.profile, e.message[/commondir/]]
         end
 
-        expect(refusals).to eq([%i[workspace] + ["commondir"], %i[reader] + ["commondir"]])
+        expect(refusal).to eq(%i[workspace] + ["commondir"])
       end
 
       it "reads and runs a hooks dir outside the project, which git runs on a commit, and seals it" do
@@ -728,8 +481,6 @@ RSpec.describe Lain::Confine::Profile do
       profile = workspace
 
       expect([*profile.read_dirs, *profile.write_dirs].select { Lain::Landing.under?(_1, git) }).to eq([])
-      expect(described_class.reader(root:, home: "/h", tmpdir:).read_dirs.select { Lain::Landing.under?(_1, git) })
-        .to eq([])
     end
 
     it "takes no admin dir that names the checkout back but is laid out as no worktree's" do
@@ -737,7 +488,7 @@ RSpec.describe Lain::Confine::Profile do
       File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
       File.write(File.join(root, ".git"), "gitdir: #{admin}\n")
 
-      expect(described_class.reader(root:, home: "/h").read_dirs).not_to include(admin)
+      expect(workspace.read_dirs).not_to include(admin)
     end
 
     it "takes no git dir from a parent repository whose commondir names another", :seam do
@@ -777,7 +528,7 @@ RSpec.describe Lain::Confine::Profile do
       File.write(File.join(admin, "config"), "[core]\n\tworktree = #{root}\n")
       File.write(File.join(root, ".git"), "gitdir: #{admin}\n")
 
-      expect(described_class.reader(root:, home: "/h").read_dirs).not_to include(common_dir)
+      expect(workspace.read_dirs).not_to include(common_dir)
     end
 
     it "takes no admin dir inside the project, which a call could swap for a link" do
@@ -787,7 +538,7 @@ RSpec.describe Lain::Confine::Profile do
       File.write(File.join(admin, "gitdir"), "#{File.join(root, ".git")}\n")
       File.write(File.join(root, ".git"), "gitdir: .f/worktrees/w\n")
 
-      expect(described_class.reader(root:, home: "/h").read_dirs).not_to include(common)
+      expect(workspace.read_dirs).not_to include(common)
     end
 
     it "takes no worktree whose common dir is itself a linked admin dir", :seam do
@@ -799,7 +550,7 @@ RSpec.describe Lain::Confine::Profile do
       File.write(File.join(nested, "gitdir"), "#{File.join(project, ".git")}\n")
       File.write(File.join(project, ".git"), "gitdir: #{nested}\n")
 
-      expect(described_class.reader(root: project, home: "/h").read_dirs).not_to include(own)
+      expect(workspace(project).read_dirs).not_to include(own)
     end
 
     it "takes no git dir from a .git directory whose commondir a call could have planted", :seam do
@@ -891,7 +642,7 @@ RSpec.describe Lain::Confine::Profile do
       end
 
       it "keeps the call's dir through a later change to another grant" do
-        expect(workspace.for_call(call_dir, granted: tmpdir).with(connect_ports: [8080]).call_tmpdir).to eq(call_dir)
+        expect(workspace.for_call(call_dir, granted: tmpdir).with(private_net: true).call_tmpdir).to eq(call_dir)
       end
 
       it "refuses a dir that is not beneath the TMPDIR the profile writes" do
@@ -913,8 +664,8 @@ RSpec.describe Lain::Confine::Profile do
 
     it "names no call dir of its own, so nothing removes the TMPDIR it was built with", :seam do
       FileUtils.mkdir_p(root)
-      expect([workspace, described_class::TRACED, described_class.reader(root:, home: "/h")].map(&:call_tmpdir))
-        .to eq([nil, nil, nil])
+      expect([workspace, described_class::TRACED].map(&:call_tmpdir))
+        .to eq([nil, nil])
     end
   end
 
@@ -1023,11 +774,6 @@ RSpec.describe Lain::Confine::Profile do
       expect([workspace.private_net, workspace.with(private_net: true).private_net]).to eq([false, true])
       expect(workspace).to be_deeply_frozen
     end
-
-    it "refuses a private network beside connect ports, which the fence takes as a usage error" do
-      expect { described_class.new(name: :workspace, trace: false, private_net: true, connect_ports: [443]) }
-        .to raise_error(ArgumentError, /private/)
-    end
   end
 
   describe ".install_bin" do
@@ -1047,7 +793,9 @@ RSpec.describe Lain::Confine::Profile do
   end
 
   describe "#runs?" do
-    subject(:profile) { described_class.reader(root: "/p", home: "/h", exec_files: ["/h/.local/bin/grep"]) }
+    subject(:profile) do
+      described_class.new(name: :workspace, trace: true, exec_dirs: ["/usr"], exec_files: ["/h/.local/bin/grep"])
+    end
 
     it "runs a program beneath an exec dir, or one granted by name" do
       expect([profile.runs?("/usr/bin/cat"), profile.runs?("/h/.local/bin/grep")]).to eq([true, true])
@@ -1076,7 +824,7 @@ RSpec.describe Lain::Confine::Profile do
   describe "#covers?" do
     let(:workspace) do
       described_class.new(name: :workspace, trace: true, exec_dirs: %w[/usr], read_dirs: %w[/p /usr /etc],
-                          write_dirs: %w[/p /tmp], connect_ports: [443], unix_dirs: %w[/run/a], masks: %w[/p/.env],
+                          write_dirs: %w[/p /tmp], masks: %w[/p/.env],
                           exec_files: %w[/opt/tool])
     end
 
@@ -1093,8 +841,8 @@ RSpec.describe Lain::Confine::Profile do
     end
 
     it "orders a private network below an open one, and a trace below an untraced call" do
-      private_net = workspace.with(private_net: true, connect_ports: [])
-      open_net = workspace.with(connect_ports: [])
+      private_net = workspace.with(private_net: true)
+      open_net = workspace
       untraced = workspace.with(trace: false)
 
       expect([open_net.covers?(private_net), private_net.covers?(open_net),
@@ -1102,8 +850,6 @@ RSpec.describe Lain::Confine::Profile do
     end
 
     {
-      connect_ports: [443, 80],
-      unix_dirs: %w[/run/a /run/b],
       exec_files: %w[/opt/tool /opt/other]
     }.each do |field, wider_value|
       it "orders #{field} by superset, widening only that field" do
@@ -1125,7 +871,7 @@ RSpec.describe Lain::Confine::Profile do
     end
 
     it "ignores the fields that name or place a call rather than grant it" do
-      other = workspace.with(name: :reader, tmpfs_bytes: 1)
+      other = workspace.with(name: :workspace, tmpfs_bytes: 1)
 
       expect([workspace.covers?(other), other.covers?(workspace)]).to eq([true, true])
     end
@@ -1149,18 +895,12 @@ RSpec.describe Lain::Confine::Profile do
         PropCheck::Generators.array(PropCheck::Generators.choose(0..5).map { "/d#{_1}" }, max: 6, uniq: true)
       end
 
-      def self.ports
-        PropCheck::Generators.array(PropCheck::Generators.choose(0..5).map { 443 + _1 }, max: 4, uniq: true)
-      end
-
       def self.profiles
         PropCheck::Generators.fixed_hash(
-          exec_dirs: paths, exec_files: paths, read_dirs: paths, write_dirs: paths, unix_dirs: paths,
-          connect_ports: ports, masks: paths, trace: PropCheck::Generators.boolean,
+          exec_dirs: paths, exec_files: paths, read_dirs: paths, write_dirs: paths, masks: paths, trace: PropCheck::Generators.boolean,
           private_net: PropCheck::Generators.boolean
         ).map do |fields|
-          described_class.new(name: :workspace, **fields,
-                              connect_ports: fields[:private_net] ? [] : fields[:connect_ports])
+          described_class.new(name: :workspace, **fields)
         end
       end
 
@@ -1172,7 +912,7 @@ RSpec.describe Lain::Confine::Profile do
 
       # Each step only removes grants and adds a mask, so both premises always hold and the property cannot be vacuous.
       def self.degraded(profile)
-        trimmed = %i[exec_dirs exec_files read_dirs write_dirs unix_dirs connect_ports]
+        trimmed = %i[exec_dirs exec_files read_dirs write_dirs]
                   .to_h { |list| [list, profile.public_send(list).drop(1)] }
         profile.with(**trimmed, masks: [*profile.masks, "/d9"])
       end

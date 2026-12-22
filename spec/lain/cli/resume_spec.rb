@@ -1499,21 +1499,21 @@ RSpec.describe Lain::CLI::Resume do
 
     before do
       write_session("20260101T000000-1.ndjson",
-                    [open_header.merge("arms" => { "confine" => "reader" }), *turn_records(two),
+                    [open_header.merge("arms" => { "confine" => "classes" }), *turn_records(two),
                      closed_record(two.head_digest)])
     end
 
     it "names an arm a resume will run differently from the recording" do
       notices = resume.resume_at(resume.locate(""), arms: off, profile: untyped).notices
 
-      expect(notices).to eq(["recorded with --confine reader; continuing with off (the current flags win)"])
+      expect(notices).to eq(["recorded with --confine classes; continuing with off (the current flags win)"])
     end
 
     it "names it for a fork too" do
       point = resume.fork_point("@#{two.head_digest.delete_prefix("blake3:")[0, 12]}")
 
       expect(resume.fork_at(point, arms: off,
-                                   profile: untyped).notices.join).to include("recorded with --confine reader")
+                                   profile: untyped).notices.join).to include("recorded with --confine classes")
     end
   end
 

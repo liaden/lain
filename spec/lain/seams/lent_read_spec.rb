@@ -3,7 +3,7 @@
 require "fileutils"
 require "tmpdir"
 
-# A directory lent to one agent's bounds, inside the reader sandbox: the real
+# A directory lent to one agent's bounds, inside the sandbox: the real
 # mask list over a real policy, bwrap, Landlock and the fence. The lend reaches
 # the sandbox on the call's own request, so a sibling whose bounds lend nothing
 # is bound nothing.
@@ -35,6 +35,11 @@ RSpec.describe "A read lent to one agent's bounds", :seam do
     end
   end
 
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
+  end
+
   before do
     skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
     skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
@@ -48,8 +53,7 @@ RSpec.describe "A read lent to one agent's bounds", :seam do
   def lending(dir) = policy.bounds | Lain::Sensitivity::Bounds.of(reads: [dir])
 
   def run_contained(command, bounds:)
-    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "spec", authority: :human,
-                                                      contained: true)
+    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "auto", because: "spec")
     request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1",
                                          bounds:)
     sandboxed.call(command:, cwd: @repo, env: {}, timeout: 10, confinement: request)

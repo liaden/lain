@@ -11,6 +11,14 @@ require "tmpdir"
 # bwrap leaves them out of its view. Listings run under bwrap alone, because the fence would refuse the read
 # and an empty answer would then prove nothing.
 RSpec.describe "A confined call's view of the runtime sockets", :seam do
+  # What a call that only reads the project is given: the system and the home's toolchain read-only, /tmp written.
+  def box_profile(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {})
+    profile = Lain::Confine::Profile
+    profile.new(name: :workspace, trace:, exec_files:, masks:, write_dirs: profile::SYSTEM_WRITE, unread:,
+                exec_dirs: [*profile::SYSTEM_EXEC, *profile::HOME_EXEC.map { File.join(home, _1) }],
+                read_dirs: [Lain::Landing.real(root), *related.map { Lain::Landing.real(_1) }, *profile::SYSTEM_READ,
+                            *profile::HOME_READ.map { File.join(home, _1) }])
+  end
   let(:fence) { Lain::Confine::Bwrap.fence_binary }
   let(:journal) { RecordingChannel.new }
   let(:resolver) { "/run/systemd/resolve/io.systemd.Resolve" }
@@ -142,11 +150,10 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
     policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @repo, root: @repo),
                                            home: @home, root: @repo)
     masks = Lain::Confine::MaskList.new(root: @repo, policy: -> { policy }, journal:)
-    sandboxed = Lain::Confine::Sandbox.new(root: @repo, home: @home, masks:, fence:, journal:,
+    sandboxed = Lain::Confine::Sandbox.new(root: @repo, home: @home, masks:, fence:, journal:, tmpdir: @tmp,
                                            probe: Lain::Confine::Probe.new(fence:, journal:))
                                       .wrap(Lain::Exec::Local.new, requirer: "Spec")
-    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "spec", authority: :human,
-                                                      contained: true)
+    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "auto", because: "spec")
     request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1",
                                          bounds: policy.bounds)
     sandboxed.call(command:, cwd: @repo, env: {}, timeout: 15, confinement: request)
@@ -389,7 +396,7 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
 
     it "keeps a lain socket out of reach in a missing runtime directory under /tmp when the project is /tmp" do
       runtime = "/tmp/lain-spec-#{SecureRandom.hex(4)}"
-      at_tmp = Lain::Confine::Profile.reader(root: "/tmp", home: @home, trace: false)
+      at_tmp = box_profile(root: "/tmp", home: @home, trace: false)
 
       started, out, err = connected_late(at_tmp, File.join(runtime, "lain", "spawner.sock"), "#{runtime}-go",
                                          env: env_with(runtime), chdir: "/tmp")
@@ -669,7 +676,7 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
         FileUtils.mkdir_p(admin = File.join(@repo, ".f"))
         File.write(File.join(@repo, ".git"), "gitdir: .f\n")
         File.write(File.join(admin, "gitdir"), "#{@repo}/.git\n")
-        reader = Lain::Confine::Profile.reader(root: @repo, home: @home, trace: false)
+        reader = box_profile(root: @repo, home: @home, trace: false)
         File.rename(admin, "#{admin}2")
         File.symlink("#{victim}/.git", admin)
 
@@ -775,7 +782,7 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
   it "starts and runs the term where the runtime directory has no lain folder" do
     runtime = File.join(@base, "empty")
     FileUtils.mkdir_p(runtime)
-    reader = Lain::Confine::Profile.reader(root: @repo, home: @home, trace: false)
+    reader = box_profile(root: @repo, home: @home, trace: false)
 
     out, err, status = confined(reader, "/usr/bin/echo", "ran", env: env_with(runtime))
 
@@ -784,7 +791,7 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
 
   it "keeps the /tmp fallback hidden when the project is /tmp" do
     socket_in_tmp_fallback do |socket|
-      at_tmp = Lain::Confine::Profile.reader(root: "/tmp", home: @home, trace: false)
+      at_tmp = box_profile(root: "/tmp", home: @home, trace: false)
 
       out, err, status = bwrap_alone(at_tmp, "/usr/bin/ls", "-A", "/tmp/lain", env: env_with(nil))
 
@@ -799,7 +806,7 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
     absent = File.join(@base, "no-run")
     aborted = system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--tmpfs", absent, "--", "/usr/bin/true", err: File::NULL)
     stub_const("Lain::Confine::Bwrap::RUN", absent)
-    reader = Lain::Confine::Profile.reader(root: @repo, home: @home, trace: false)
+    reader = box_profile(root: @repo, home: @home, trace: false)
 
     out, err, status = confined(reader, "/usr/bin/echo", "ran", env: env_with(nil))
 

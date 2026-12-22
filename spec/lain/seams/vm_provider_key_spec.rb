@@ -160,7 +160,7 @@ RSpec.describe "A provider key saved in the VM", :seam do
       masks = Lain::Confine::MaskList.new(root: @repo, policy: -> { policy })
       Lain::Confine::Sandbox.new(root: @repo, home: @home, masks:, fence:, journal: sandbox_journal,
                                  probe: Lain::Confine::Probe.new(fence:, journal: sandbox_journal),
-                                 workspace: true, tmpdir: File.join(@repo, "tmp"))
+                                 tmpdir: File.join(@repo, "tmp"))
                             .wrap(Lain::Exec::Local.new, requirer: "Spec")
     end
 

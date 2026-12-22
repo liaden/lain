@@ -490,7 +490,7 @@ RSpec.describe LainCLI do
       expect(Lain::CLI::ChatLaunch).not_to receive(:new)
 
       expect { described_class.start(%w[chat --confine sideways]) }
-        .to output(/--confine.*sideways.*off, classes, reader, workspace/).to_stderr
+        .to output(/--confine.*sideways.*off, classes, workspace/).to_stderr
         .and raise_error(SystemExit) { |error| expect(error.status).not_to eq(0) }
     end
 

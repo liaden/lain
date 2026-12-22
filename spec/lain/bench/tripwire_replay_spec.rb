@@ -32,7 +32,7 @@ RSpec.describe Lain::Bench::TripwireReplay do
   end
 
   def refused_exec(id)
-    Lain::Telemetry::ExecRecord.new(tool_use_id: id, profile: :reader, fd_execs: [], truncated: false,
+    Lain::Telemetry::ExecRecord.new(tool_use_id: id, profile: :workspace, fd_execs: [], truncated: false,
                                     incomplete: false, connects: [],
                                     execs: [{ path: fence, argv0: "lain-fence", rc: 0 }],
                                     refusals: [{ path: "/work/bin/cat", errno: "EACCES" }]).to_journal

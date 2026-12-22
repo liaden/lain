@@ -3,13 +3,14 @@
 module Lain
   module Bench
     module Harness
-      # What `--confine reader` or `workspace` gives a bench run: the sandbox under each agent's bash, and the
-      # read-only rung ahead of the guard's approve-all gate that makes a read-only command earn the reader
-      # profile. Under workspace, a call that gate approves runs in the workspace profile instead of traced.
+      # What a sandboxed `--confine` gives a bench run: the sandbox under each agent's bash, and the
+      # read-only rung ahead of the guard's approve-all gate. A call that gate approves runs in the workspace
+      # profile instead of traced.
       # Both are built as a chat builds them, from the same classes, and the parts that do not depend on
       # the agent (the probe, the mask list, the classifiers) are built once for the whole run.
       class Confinement
         LACKING = "the box lacks %<layers>s"
+        ARM = "workspace"
 
         # Serialises the one mask list the run's agents share.
         class Shared
@@ -57,12 +58,10 @@ module Lain
         # @param paths [Lain::Paths] the state home
         # @param journal [#<<] the run's journal, where the box's own degraded records land
         # @param probe [#call] `call(journal:, fence:) -> Confine::Probe`
-        # @param workspace [Boolean] whether a call the gate approves runs in the workspace profile, not the reader
         # @raise [Lain::Config::Refusal] when the project's sensitivity table is malformed
-        def initialize(project:, paths:, journal:, probe: PROBE, workspace: false)
+        def initialize(project:, paths:, journal:, probe: PROBE)
           @project = project
           @paths = paths
-          @workspace = workspace
           @fence = Confine::Bwrap.fence_binary
           @notes = Once.new(journal)
           @probe = probe.call(journal:, fence: @fence)
@@ -94,7 +93,7 @@ module Lain
         end
 
         # @return [#call] `call(journal:, recorder:, worker_env:) -> Agent::Instrumentation` whose gate lets a
-        #   read-only command through to the reader profile and approves the rest
+        #   read-only command through to the workspace profile and approves the rest
         def instrumentation
           lambda { |journal:, recorder:, worker_env:|
             guard = ::Lain::CLI::ToolGuard.detached(journal:, policy_for: ladder_for(journal))
@@ -104,16 +103,14 @@ module Lain
 
         # @return [String] what the report says the arm is, naming what the box lacks when it lacks anything
         def state
-          return arm if @lacking.empty?
+          return ARM if @lacking.empty?
 
-          "#{arm} (degraded: #{format(LACKING, layers: @lacking.join(" and "))})"
+          "#{ARM} (degraded: #{format(LACKING, layers: @lacking.join(" and "))})"
         end
 
         private
 
         def board = ::Lain::CLI::Wiring::BoardBuild
-
-        def arm = @workspace ? "workspace" : "reader"
 
         def policy
           @policy ||= board.policy(project: @project, paths: @paths,
@@ -122,7 +119,7 @@ module Lain
 
         def sandbox(journal)
           Confine::Sandbox.new(root: @project.root, home: @paths.home, masks: @masks, probe: @probe, fence: @fence,
-                               journal:, notes: @notes, workspace: @workspace, fresh: @fresh)
+                               journal:, notes: @notes, fresh: @fresh)
         end
 
         # `bypass` approves what the read-only rung and the rules leave open, as the guard's own gate did.

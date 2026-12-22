@@ -33,7 +33,7 @@ RSpec.describe Lain::Tripwire::Ledger do
     Lain::Telemetry::ExecResolution.new(tool_use_id: id, stages: programs.map(&:to_journal))
   end
 
-  def exec_record(id: "tu_1", profile: :reader, execs: [ran(fence)], refusals: [], fd_execs: [], truncated: false,
+  def exec_record(id: "tu_1", profile: :workspace, execs: [ran(fence)], refusals: [], fd_execs: [], truncated: false,
                   incomplete: false, connects: [])
     Lain::Telemetry::ExecRecord.new(tool_use_id: id, profile:, execs:, refusals:, fd_execs:, truncated:, incomplete:,
                                     connects:)
@@ -209,7 +209,7 @@ RSpec.describe Lain::Tripwire::Ledger do
     end
   end
 
-  describe "what a reader call resolved" do
+  describe "what a workspace call resolved" do
     before { ledger }
 
     it "counts nothing for a call that ran only the launcher, PATH misses and what it resolved" do
@@ -478,7 +478,7 @@ RSpec.describe Lain::Tripwire::Ledger do
 
     it "adds nothing for a replayed sandbox record written before calls were checked for created seals" do
       approved
-      ledger << { "type" => "sandbox", "tool_use_id" => "tu_1", "profile" => "reader", "trace" => true,
+      ledger << { "type" => "sandbox", "tool_use_id" => "tu_1", "profile" => "workspace", "trace" => true,
                   "refused" => [] }
 
       expect(tripwires).to be_empty
@@ -639,7 +639,7 @@ RSpec.describe Lain::Tripwire::Ledger do
   describe "the one exec record of a call" do
     before { ledger }
 
-    def exec_of(observed, id: "tu_1", profile: "reader", stages: [cat])
+    def exec_of(observed, id: "tu_1", profile: "workspace", stages: [cat])
       Lain::Telemetry::Exec.new(tool_use_id: id, plan: { profile:, stages: stages.map(&:to_journal) }, observed:)
     end
 
@@ -860,7 +860,7 @@ RSpec.describe Lain::Tripwire::Ledger do
   # The Journal turns an observer's error into a record of its own, so a fault never loses the record that caused it.
   it "lands its own fault as a journal_error naming it" do
     ledger
-    write({ "type" => "exec_record", "tool_use_id" => "tu_1", "profile" => "reader", "execs" => 7,
+    write({ "type" => "exec_record", "tool_use_id" => "tu_1", "profile" => "workspace", "execs" => 7,
             "refusals" => 7, "fd_execs" => 7, "truncated" => false })
 
     expect(journal_records(io).map { _1["type"] }).to eq(%w[exec_record journal_error])

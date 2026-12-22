@@ -16,6 +16,11 @@ RSpec.describe "A cargo build the composed_term rule approves", :seam do
     FileUtils.rm_rf(@base) if @base
   end
 
+  # The workspace profile refuses a TMPDIR holding home, as the spec's TMPDIR holds this example's.
+  around do |example|
+    Dir.mktmpdir("lain-seam-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
+  end
+
   let(:registry) { File.join(Dir.home, ".cargo/registry") }
   let(:cached) do
     Dir.glob(File.join(registry, "cache/*/itoa-*.crate")).find do |path|
@@ -132,26 +137,16 @@ RSpec.describe "A cargo build the composed_term rule approves", :seam do
     expect(profiles).to eq(%i[workspace])
   end
 
-  it "keeps a version probe, fmt --check and a plain read on the reader profile" do
+  it "keeps a version probe, fmt --check and a plain read on the workspace profile" do
     ["cargo --version", "cargo fmt --check", "cat Cargo.toml"].each { run(_1) }
 
-    expect(profiles).to eq(%i[reader reader reader])
+    expect(profiles).to eq(%i[workspace workspace workspace])
   end
 
-  it "runs a version probe on the string arm under the reader profile, with the program its stage names" do
+  it "runs a version probe on the string arm under the workspace profile, with the program its stage names" do
     result = run("cargo --version 2>&1 | head -1")
 
     expect(result.content).to start_with("exit status: 0").and(include("cargo 1.")), result.content
-    expect(profiles).to eq(%i[reader])
-  end
-
-  context "when the session was launched with --confine reader" do
-    let(:confine) { :reader }
-
-    it "keeps a locked cargo check on the reader profile" do
-      run("cargo check --locked")
-
-      expect(profiles).to eq(%i[reader])
-    end
+    expect(profiles).to eq(%i[workspace])
   end
 end

@@ -660,7 +660,7 @@ module Lain
                                                             containment: @containment, tools: @toolset)
         end
 
-        asking = releasing(surfaces)
+        asking = surfaces
         Approval::Escalation.new([*deciding(triage, rules), asking], journal: @journal, label: "ask",
                                                                      containment: @containment, asking:,
                                                                      tools: @toolset)
@@ -745,7 +745,7 @@ module Lain
 
       # With no queue no human answered, so nothing stands to be replayed.
       def remembered_allows
-        @approvals ? Approval::RememberedAllow.new(queue: @approvals, ledger: @ledger) : Approval::RememberedAllow::None
+        @approvals ? Approval::ExactReplay.new(queue: @approvals) : Approval::ExactReplay::None
       end
 
       # Over the ladder's own factory, so a leased worker's stages resolve
@@ -785,10 +785,8 @@ module Lain
       end
 
       def attended_asking
-        @approvals && (@attended_asking ||= releasing(surfaces))
+        @approvals && (@attended_asking ||= surfaces)
       end
-
-      def releasing(asking) = Approval::Escalation::Releasing.new(asking, ledger: @ledger)
 
       def surfaces
         return Approval::Escalation::Surfaces.new(@approvals) unless @sandbox_boundary

@@ -6,7 +6,6 @@ RSpec.describe Lain::Exec::Priming do
     Class.new do
       def initialize(trail) = @trail = trail
       def prime = @trail << :prime
-      def unwritable_by?(_dirs) = false
     end.new(trail)
   end
   let(:inner) do
@@ -28,6 +27,38 @@ RSpec.describe Lain::Exec::Priming do
     2.times { priming.call(command: "true", cwd: Dir.pwd, env: {}, timeout: 5) }
 
     expect(trail).to eq([:prime, [:ran, "true"], :prime, [:ran, "true"]])
+  end
+
+  # A role whose checkout is read-only cannot write it under the sandbox that runs its calls, so the round has
+  # nothing to snapshot for it.
+  describe "over an exec whose sandbox holds the checkout read-only for the call" do
+    let(:priming) { described_class.new(inner, snapshots: -> { slot }, sandbox_holds_checkout: true) }
+
+    def call_as(checkout)
+      call = Lain::CallContext.new(call_id: "c", tool_use_id: "t", root: Dir.pwd, checkout:)
+      Lain::CallContext.within(call) { priming.call(command: "true", cwd: Dir.pwd, env: {}, timeout: 5) }
+    end
+
+    it "primes nothing for a call whose checkout is read-only" do
+      call_as(:ro)
+
+      expect(trail).to eq([[:ran, "true"]])
+    end
+
+    it "primes before a call whose checkout is writable" do
+      call_as(:rw)
+
+      expect(trail).to eq([:prime, [:ran, "true"]])
+    end
+
+    it "primes a read-only call when no sandbox holds the checkout, since nothing stops its writes" do
+      bare = described_class.new(inner, snapshots: -> { slot })
+      call = Lain::CallContext.new(call_id: "c", tool_use_id: "t", root: Dir.pwd, checkout: :ro)
+
+      Lain::CallContext.within(call) { bare.call(command: "true", cwd: Dir.pwd, env: {}, timeout: 5) }
+
+      expect(trail.first).to eq(:prime)
+    end
   end
 
   it "answers for a term and a child env as its inner exec does" do
@@ -53,7 +84,6 @@ RSpec.describe Lain::Exec::Priming do
         chosen = Struct.new(:profile) { def for(_request) = profile }.new(profile)
         failing = Class.new do
           def prime = raise(Async::Stop)
-          def unwritable_by?(_dirs) = false
         end.new
         by = described_class.new(chosen, snapshots: -> { failing })
 

@@ -25,7 +25,8 @@ RSpec.describe "a parked call runs the bytes the human was shown", :seam do
         FileUtils.mkdir_p([@state, @cwd])
         File.open(journal_path, "w") do |io|
           @journal_io = io
-          example.run
+          # The workspace profile refuses a TMPDIR that holds home, and this example's home sits under the spec's.
+          Dir.mktmpdir("lain-approved-input-tmp") { |tmp| with_env("TMPDIR" => tmp) { example.run } }
         end
       end
     end

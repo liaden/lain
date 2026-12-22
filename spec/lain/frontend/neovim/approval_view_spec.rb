@@ -238,7 +238,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     it "does not change with the containment a call would run under, or with what it reads" do
       secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
       able = Lain::Confine::Sandbox::Containment::ABLE
-      cases = [[able, nil], [able, secret], [able.with(unmasks: %w[a.env]), secret],
+      cases = [[able, nil], [able, secret],
                [Lain::Confine::Sandbox::Containment::OFF, secret],
                [Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap"), secret]]
       footers = cases.map do |containment, held|
@@ -287,15 +287,15 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
         chosen = parked_secret { said = view.decide(1, verdict, generation:) }
 
         expect(said.pending).to be_nil
-        expect(chosen).to have_attributes(approved?: false, unmasked?: false, network?: false)
+        expect(chosen).to have_attributes(approved?: false, network?: false)
         expect(chosen.surface).not_to eq(described_class::SURFACE)
       end
     end
 
-    it "approves contained on a y, and plainly on a note asking for network" do
+    it "approves without network on a y, and on a note asking for network" do
       chosen = ["y", "approve: network please"].map { |verdict| parked_secret { view.decide(1, verdict, generation:) } }
 
-      expect(chosen.map { [_1.approved?, _1.network?, _1.contained?] }).to eq([[true, false, true]] * 2)
+      expect(chosen.map { [_1.approved?, _1.network?] }).to eq([[true, false]] * 2)
     end
 
     # The footer is one static line, so what a y does to THIS call has to be on its row, in the terminal prompt's
@@ -330,42 +330,6 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
           expect(terminal_choice(pending)).to include(pending.choice_face)
           expect(row_text).to include("y runs it contained, without network")
           expect(row_text).not_to include("network runs it unconfined")
-        end
-      end
-
-      it "names the files the unmask grant lifts the masks from, on the row of a call whose contained run failed" do
-        unmasking = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: %w[a.env b.env])
-        Sync do |task|
-          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: unmasking)
-          queue.ran_contained("tu_1", requester: "agent", tool: "bash", input: { "command" => "cat a.env" },
-                                      cwd: Dir.pwd)
-          queue.contained_failed("tu_1")
-          asking = task.async { parked_ask(queue, "cat a.env", 0, secret) }
-          spun_until { queue.one? }
-          view.sweep(queue)
-
-          expect(row_text).to include("lain's masks lifted from a.env and b.env")
-        ensure
-          asking&.stop
-        end
-      end
-
-      it "keeps a masked token in a file name masked, in the row as in the terminal" do
-        token = "ghp_#{"Q" * 36}"
-        named = Lain::Confine::Sandbox::Containment::ABLE.with(unmasks: ["config/#{token}.key"])
-        masking = ->(text, _context) { Lain::Sensitivity::TextMask.text(text, secrets: [token]) }
-        Sync do |task|
-          queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: named, mask: masking)
-          command = "cat config/#{token}.key"
-          queue.ran_contained("tu_1", requester: "agent", tool: "bash", input: { "command" => command }, cwd: Dir.pwd)
-          queue.contained_failed("tu_1")
-          asking = task.async { parked_ask(queue, command, 0, secret) }
-          spun_until { queue.one? }
-          view.sweep(queue)
-
-          expect(row_text).to include("masks lifted from").and(satisfy { !_1.include?(token) })
-        ensure
-          asking&.stop
         end
       end
 

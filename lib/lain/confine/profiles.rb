@@ -7,27 +7,18 @@ require "tmpdir"
 module Lain
   module Confine
     # Chooses the `Confine::Profile` a call runs under. The ruling decides, never the
-    # resolution: an approval by {Approval::ComposedTerm} rested on the call
-    # only reading, so it runs under the reader profile. One that builds writes
-    # its target dir, so with the workspace switch on it runs under the workspace
-    # profile, and with the switch off it stays on the reader. With the workspace
-    # switch on, an automatic allow by the judge, a rule or bypass runs under the
-    # workspace profile, since no person saw the command. A plain allow of a
-    # call that reads secrets, a surface's or an automatic rung's, runs
-    # contained, under the workspace profile with the switch on and the
-    # reader's with it off, and in a private network either way; a human's
-    # may run the call's own project scripts, and a human's y on the unmask grant row
-    # lifts the project's own masks. Any other
-    # allow is traced and not confined: a human's that chose network, and a
-    # surface's of a call that read no secret, whose machine answers stand
-    # beside a person's in the same queue.
+    # resolution: an automatic allow, by the judge, a rule, a surface or bypass,
+    # runs under the one workspace profile, since no person saw the command. So
+    # does a human's plain y of a call that reads secrets, with its masks kept.
+    # Any other allow is traced and not confined: a human's, whose machine
+    # answers stand beside a person's in the same queue, and one that chose network.
     #
-    # Freshness gates only the reader's exec, and never a project script a
-    # human's plain approval vouches for: a workspace program whose ctime
-    # moved mid-run still runs, and the tripwire records it.
+    # Freshness gates only a linter's exec, and never a project script: a
+    # workspace program whose ctime moved mid-run still runs, and the tripwire
+    # records it.
     #
-    # What this kernel lacks narrows the profile: no trace leaves a reader
-    # confined and untraced, and every other call unwatched.
+    # What this kernel lacks narrows the profile: no trace leaves a call
+    # unwatched, and no private network leaves it on the host's.
     class Profiles
       # A listed link lands on a program or directory the call runs on, so its
       # mask would leave an empty view or an exec that fails for no visible reason.
@@ -37,7 +28,7 @@ module Lain
         # @param path [String] the program or directory the mask would hide
         # @param names [Array<String>] the listed names that landed on it
         # @param profile [Symbol] the profile the call would have run under
-        def initialize(path:, names:, profile: :reader)
+        def initialize(path:, names:, profile: :workspace)
           @path = path
           @names = names
           @profile = profile
@@ -57,21 +48,6 @@ module Lain
           super("cannot make the call's own dir beneath #{path}")
         end
       end
-
-      # A contained call needs a private network, and this box cannot make one.
-      class Uncontainable < Error
-        attr_reader :profile
-
-        # @param profile [Symbol] the profile the call would have run under
-        def initialize(profile:)
-          @profile = profile
-          super("cannot give a contained #{profile} call a private network")
-        end
-      end
-
-      # The rungs whose automatic allow earns the workspace profile, named so a new rung earns nothing by default.
-      WORKSPACE_RUNGS = [Approval::Judged::NAME, Approval::Escalation::Rules::NAME,
-                         Approval::Escalation::Bypass::NAME].freeze
 
       CALL_DIR = "lain-call-"
 
@@ -106,46 +82,24 @@ module Lain
         def self.vetted?(_path) = false
       end
 
-      # The unmask grant lifts only the masks the project's own listing put on files under it: a mask landing
-      # outside the project, and one a scan put on a file an unmasked run wrote, stay.
-      #
-      # @param masks [Array<Sensitivity::Policy::Mask>] as {MaskList#masks} answers them
-      # @param root [String] absolute; the project
-      # @return [Array<String>] the resolved paths the unmask grant lets the call read
-      def self.lifted(masks, root)
-        project = Landing.real(root)
-        masks.reject { _1.reason == Sensitivity::Taint::REASON }.map(&:path)
-             .select { _1 != project && Landing.under?(_1, project) }
-      end
-
-      # @param masks [Array<Sensitivity::Policy::Mask>] as {MaskList#masks} answers them
-      # @param root [String] absolute; the call's own root
-      # @return [Array<String>] what {.lifted} lifts, named from the root and sorted, as a row and a note list them
-      def self.readable(masks, root)
-        project = "#{Landing.real(root).chomp(File::SEPARATOR)}#{File::SEPARATOR}"
-        lifted(masks, root).map { _1.delete_prefix(project) }.sort
-      end
-
       # @param masks [#masks] the session's {MaskList}, asked on every call so a
       #   mask whose file has gone never reaches bwrap, which fails on one
       # @param probe [#supports?] which sandbox layers this kernel offers
       # @param home [String] absolute; where the toolchain grants are looked for
       # @param root [String] absolute; the session's project, for a request that names no root of its own
-      # @param workspace [Boolean] whether an automatic allow runs under the workspace profile
       # @param tmpdir [String] absolute; where each workspace call gets a dir of its own to write
       # @param fresh [#fresh?] the lineage's freshness, which a linter's file must pass
       # @param env [#[]] the host env a linter is found on and the rustup toolchain is read from
       # @param classifier [#classify, #related, #lent, #lending] the session's policy on a path, asked before a git
-      #   config file outside the project is granted, the related directories a reader may read, each with its
+      #   config file outside the project is granted, the related directories a call may read, each with its
       #   masks, the listing of a file or directory a request's bounds lend, and the rule that refuses a lend; by
       #   default every path is ordinary, none is related and no lend is listed
-      def initialize(masks:, probe:, home:, root:, workspace: false, tmpdir: Dir.tmpdir, fresh: Unread, env: ENV,
+      def initialize(masks:, probe:, home:, root:, tmpdir: Dir.tmpdir, fresh: Unread, env: ENV,
                      classifier: Unclassified)
         @masks = masks
         @probe = probe
         @home = home
         @root = root
-        @workspace = workspace
         @tmpdir = tmpdir
         @fresh = fresh
         @env = env
@@ -155,19 +109,18 @@ module Lain
 
       # @param request [Request]
       # @return [Profile]
-      # @raise [Overmasked] when a mask would empty a directory the reader or workspace profile grants
+      # @raise [Overmasked] when a mask would empty a directory the profile grants
       # @raise [Profile::Unsealable] when a workspace seal is reached through a link inside the writes
       # @raise [NoTmpdir] when the TMPDIR cannot hold the workspace call's own dir
       # @raise [Profile::HomeTmpdir] when the TMPDIR a workspace call would write is home or holds it
-      # @raise [Uncontainable] when a contained call needs a private network this box cannot make
       def for(request)
         chosen(request, making: true)&.then { toolchained(_1, request) } || (traceable? ? Profile::TRACED : Profile::NONE)
       end
 
       # @param ruling [Approval::Escalation::Ruling]
-      # @return [Boolean] whether {#for} would choose a confined profile for it, so a caller asks {#unrunnable} only
-      #   of a request worth resolving
-      def confines?(ruling) = (ruling.allow? && ruling.contained?) || workspace?(ruling) || composed?(ruling)
+      # @return [Boolean] whether {#for} would choose the workspace profile for it, so a caller asks {#unrunnable}
+      #   only of a request worth resolving
+      def confines?(ruling) = workspace?(ruling)
 
       # The same choice {#for} makes, without building the sandbox: no call dir is made, nor a build's target dir.
       #
@@ -175,7 +128,7 @@ module Lain
       # @param executables [Enumerable<Shell::Executable>] every program the call is read to exec; the request's own
       #   by default
       # @return [Array<String>] the resolved programs that profile would not run; none for a ruling it does not confine
-      # @raise [Overmasked, Uncontainable, Profile::Unsealable, Profile::HomeTmpdir, Profile::HoldsState,
+      # @raise [Overmasked, Profile::Unsealable, Profile::HomeTmpdir, Profile::HoldsState,
       #   Profile::Tampered] as {#for} does
       def unrunnable(request, executables = request.executables)
         profile = chosen(request, making: false)
@@ -188,26 +141,12 @@ module Lain
 
       def chosen(request, making:)
         ruling = request.ruling
-        return contained(request, making:) if ruling.allow? && ruling.contained?
-        return workspace(request, making:) if workspace?(ruling)
+        return unless workspace?(ruling)
 
-        reader(request) if composed?(ruling)
+        workspace(request, making:)
       end
 
-      def composed?(ruling) = ruling.allow? && ruling.rule == Approval::ComposedTerm.rule_name
-
-      def workspace?(ruling)
-        @workspace && ruling.allow? && !ruling.human? && WORKSPACE_RUNGS.include?(ruling.rung) &&
-          (ruling.builds? || !composed?(ruling))
-      end
-
-      # Refused before a workspace call's dir is made.
-      def contained(request, making:)
-        raise Uncontainable.new(profile: @workspace ? :workspace : :reader) unless @probe.supports?(:private_net)
-
-        profile = @workspace ? workspace(request, making:) : reader(request).with(private_net: true)
-        request.ruling.unmasked? ? profile.with(unmasked: true) : profile
-      end
+      def workspace?(ruling) = ruling.allow? && !ruling.network? && (!ruling.human? || ruling.contained?)
 
       def traceable? = @probe.supports?(:trace)
 
@@ -217,18 +156,6 @@ module Lain
         name = @env["RUSTUP_TOOLCHAIN"]
         rust = ::Lain::Sandbox::Toolchains::Rust
         name && !rust.toolchain_file?(request.cwd || root_of(request)) ? profile.with(toolchain: -name) : profile
-      end
-
-      def reader(request)
-        root = root_of(request)
-        masks = mask_paths(root, request)
-        related = related_for(request)
-        profile = Profile.reader(root:, home: @home, masks: [*masks, *related.masks.map(&:path)].uniq,
-                                 related: [*related.roots, *related.reads], unread: related.refused,
-                                 exec_files: [*exec_files(programs(request, masks, fresh_gates: true)),
-                                              *linters(root, [*masks, *related.masks.map(&:path)])].uniq,
-                                 trace: traceable?)
-        granted(profile.with(read_dirs: [*profile.read_dirs, *git_configs(root)]))
       end
 
       # The call's dirs are made last, so a call refused on the way leaves none
@@ -258,8 +185,8 @@ module Lain
       end
 
       def programmed(networked, request, root)
-        masks = mask_paths(root, request)
-        programs = programs(request, masks, fresh_gates: false)
+        masks = mask_paths(root)
+        programs = programs(request, masks)
         linted = linters(root, [*masks, *@classifier.related.masks.map(&:path)])
         networked.with(masks:, exec_files: [*exec_files(programs), *linted].uniq,
                        exec_dirs: [*networked.exec_dirs, *install_bins(programs)].uniq,
@@ -332,11 +259,9 @@ module Lain
       def root_of(request) = request.root || @root
 
       # A project config file git reads is shown to the call, sealed in a workspace call, since git cannot run
-      # without it; every other mask stands, but those the unmask grant lifts.
-      def mask_paths(root, request)
-        masks = @masks.masks
-        lifted = request.ruling.unmasked? ? self.class.lifted(masks, root) : []
-        masks.map(&:path) - lifted - project_configs(root)
+      # without it; every other mask stands.
+      def mask_paths(root)
+        @masks.masks.map(&:path) - project_configs(root)
       end
 
       def project_configs(root)
@@ -375,13 +300,13 @@ module Lain
       # A parsed guess under a mask is dropped where a resolved stage there
       # refuses the call, since the guess may name a program the shell never runs.
       # On the string arm the one executable is the unresolved command, so a
-      # reader runs what the grants name: Bash's own parse, which agrees with the
+      # call runs what the grants name: Bash's own parse, which agrees with the
       # stages ComposedTerm read because its reading admits only literal commands.
       # A term-arm call carries no grants. A project script a human vouched for
       # is dropped under a mask as a guess is.
-      def programs(request, masks, fresh_gates:)
-        unmasked = [*placed(request.grants, fresh_gates:), *vouched(request)].reject { masked?(_1.realpath, masks) }
-        [*placed(request.executables, fresh_gates:), *unmasked]
+      def programs(request, masks)
+        unmasked = [*placed(request.grants), *vouched(request)].reject { masked?(_1.realpath, masks) }
+        [*placed(request.executables), *unmasked]
       end
 
       # Granted by file rather than by stage, since a hook or a compound command runs one no stage names, and as
@@ -404,8 +329,8 @@ module Lain
           Elf.static?(found.realpath)
       end
 
-      # A human's approval reaches a profile only contained, so it vouches for the call's own project scripts,
-      # one this lineage wrote included: the call has no network to send what they read.
+      # A human's approval reaches a profile only without network, so it vouches for the call's own
+      # project scripts, one this lineage wrote included: the call has no network to send what they read.
       def vouched(request)
         return [] unless request.ruling.human?
 
@@ -413,11 +338,11 @@ module Lain
       end
 
       # A program the call resolved to outside /usr may run, unless the project
-      # could have put it there: that is the plant the reader profile exists to
-      # stop. Both arms ask the one placement test.
-      def placed(executables, fresh_gates: true)
+      # could have put it there: that is the plant the placement test exists to
+      # stop.
+      def placed(executables)
         executables.flat_map(&:programs).select do |program|
-          grantable?(program) && Placement.placed?(program, home: @home, fresh_gates:)
+          grantable?(program) && Placement.placed?(program, home: @home, fresh_gates: false)
         end
       end
 

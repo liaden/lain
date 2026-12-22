@@ -69,12 +69,10 @@ RSpec.describe Lain::Bench::Harness::Confinement do
       journal.events.grep(Lain::Telemetry::Exec).select { _1.tool_use_id == "tu_judged" }.last.plan["profile"].to_sym
     end
 
-    it "runs a judge-approved call in the workspace profile only when the arm is workspace", :seam do
-      workspace = described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true)
-      confined = workspace.tools(Lain::Bench::Harness::TOOLS).call(recorder:, journal: agent_journal)
+    it "runs a judge-approved call in the workspace profile", :seam do
+      allow(Dir).to receive(:tmpdir).and_return(File.join(@base, "tmp").tap { FileUtils.mkdir_p(_1) })
 
-      expect(judged_profile(exec_of(confined), agent_journal)).to eq(:workspace)
-      expect(judged_profile(exec_of(tools), agent_journal)).to eq(:traced)
+      expect(judged_profile(exec_of(tools), agent_journal)).to eq(:workspace)
     end
 
     it "grants a workspace call the mise install a binstub's `env ruby` runs from, as a chat's lineage does", :seam do
@@ -85,7 +83,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
       File.chmod(0o755, File.join(bin, "rake"), File.join(bin, "ruby"))
       # The spec's home sits under TMPDIR, which a workspace call refuses to write.
       allow(Dir).to receive(:tmpdir).and_return(File.join(@base, "tmp").tap { FileUtils.mkdir_p(_1) })
-      workspace = described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true)
+      workspace = described_class.new(project:, paths:, journal: run_journal, probe:)
       profiles = exec_of(workspace.tools(Lain::Bench::Harness::TOOLS).call(recorder:, journal: agent_journal))
                  .instance_variable_get(:@profiles)
       rake = Lain::Shell::Executable::Resolver.new(root:, fresh: Lain::Shell::Executable::Resolver::NeverFresh)
@@ -138,26 +136,26 @@ RSpec.describe Lain::Bench::Harness::Confinement do
 
   describe "#state" do
     it "names the arm when the box offers every layer" do
-      expect(confinement.state).to eq("reader")
+      expect(confinement.state).to eq("workspace")
     end
 
     context "when the box lacks the layers" do
       let(:box) { ->(_argv) { ["", false] } }
 
       it "says the arm is degraded and what the box lacks" do
-        expect(confinement.state).to eq("reader (degraded: the box lacks bwrap and landlock)")
+        expect(confinement.state).to eq("workspace (degraded: the box lacks bwrap and landlock)")
       end
-    end
-
-    it "names the workspace arm when the switch is on" do
-      expect(described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true).state)
-        .to eq("workspace")
     end
   end
 
   # The gate of a bench arm approves everything, so before the read-only rung was put ahead of it
   # every call ran traced and none was ever confined.
   describe "a bash call through the arm's guard stack", :seam do
+    # The workspace profile refuses a TMPDIR that holds home, and the spec's TMPDIR holds this run's.
+    around do |example|
+      with_env("TMPDIR" => FileUtils.mkdir_p(File.join(@base, "tmp")).first) { example.run }
+    end
+
     let(:probe) { Lain::Bench::Harness::PROBE }
     let(:worker_env) { Lain::WorkerEnv.default.with(cwd: root) }
     let(:session) { Lain::Session.new(worker_env:) }
@@ -171,14 +169,14 @@ RSpec.describe Lain::Bench::Harness::Confinement do
 
     def sandbox_record = agent_journal.events.grep(Lain::Telemetry::Exec).find { _1.tool_use_id == "tu_bench" }.plan
 
-    it "runs a read-only command under the reader profile" do
+    it "runs a read-only command under the workspace profile" do
       result = Sync { |task| task.with_timeout(20) { run_bash("cat README.md | wc -l") } }
 
       expect(result.content).to include("2")
-      expect(sandbox_record["profile"]).to eq("reader")
+      expect(sandbox_record["profile"]).to eq("workspace")
     end
 
-    it "earns the reader profile for a read-only command in a leased arm too" do
+    it "runs a read-only command under the workspace profile in a leased arm too" do
       leased = worker_env.with(checkout: root)
       toolset = tools
       layers = confinement.instrumentation.call(journal: agent_journal, recorder:, worker_env: leased)
@@ -191,29 +189,10 @@ RSpec.describe Lain::Bench::Harness::Confinement do
         end
       end
 
-      expect(sandbox_record["profile"]).to eq("reader")
+      expect(sandbox_record["profile"]).to eq("workspace")
     end
 
-    it "does not give the reader profile to a cat that shadows the system one" do
-      planted = File.join(@base, "planted")
-      FileUtils.mkdir_p(planted)
-      File.write(File.join(planted, "cat"), "#!/bin/sh\nexec /usr/bin/cat \"$@\"\n")
-      File.chmod(0o755, File.join(planted, "cat"))
-      shadowed = worker_env.with(checkout: root, env: { "PATH" => "#{planted}:/usr/bin:/bin" })
-      layers = confinement.instrumentation.call(journal: agent_journal, recorder:, worker_env: shadowed)
-                          .tool_middleware.to_a
-      Sync do |task|
-        task.with_timeout(20) do
-          dispatch_call("bash", { "command" => "cat README.md" }, toolset: tools, layers:,
-                                                                  context: Lain::Session.new(worker_env: shadowed),
-                                                                  id: "tu_bench")
-        end
-      end
-
-      expect(sandbox_record["profile"]).not_to eq("reader")
-    end
-
-    it "grants a user program from the home directory its exec under the reader profile" do
+    it "grants a user program from the home directory its exec under the workspace profile" do
       bin = File.join(@base, "home", "bin")
       FileUtils.mkdir_p(bin)
       File.write(File.join(bin, "cat"), "#!/bin/sh\nexec /usr/bin/cat \"$@\"\n")
@@ -229,28 +208,15 @@ RSpec.describe Lain::Bench::Harness::Confinement do
         end
       end
 
-      expect(sandbox_record["profile"]).to eq("reader")
+      expect(sandbox_record["profile"]).to eq("workspace")
       expect(result.content).to include("one")
     end
 
-    it "still approves a command that may write, and traces it rather than confining it" do
+    it "runs a command the gate approves in the workspace profile, where it may write the checkout" do
       result = Sync { |task| task.with_timeout(20) { run_bash("touch made.txt") } }
 
-      expect(result.error?).to be(false)
-      expect(sandbox_record["profile"]).not_to eq("reader")
-    end
-
-    context "when the arm is workspace" do
-      let(:confinement) { described_class.new(project:, paths:, journal: run_journal, probe:, workspace: true) }
-
-      # The workspace profile refuses a TMPDIR that holds home, and the spec's TMPDIR holds this run's.
-      it "runs a command the gate approves in the workspace profile, where it may write the checkout" do
-        tmp = FileUtils.mkdir_p(File.join(@base, "tmp")).first
-        result = with_env("TMPDIR" => tmp) { Sync { |task| task.with_timeout(20) { run_bash("touch made.txt") } } }
-
-        expect([result.error?, sandbox_record["profile"]]).to eq([false, "workspace"])
-        expect(File).to exist(File.join(root, "made.txt"))
-      end
+      expect([result.error?, sandbox_record["profile"]]).to eq([false, "workspace"])
+      expect(File).to exist(File.join(root, "made.txt"))
     end
 
     context "with a real channel under the arm" do

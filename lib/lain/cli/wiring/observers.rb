@@ -241,7 +241,7 @@ module Lain
         # that arm the human hears it once at start rather than from each refused call.
         class Unsealed
           NOTICE = "%<link>s is a link inside the project, so the workspace sandbox refuses every bash call the " \
-                   "judge, a rule or bypass approves; replace the link with its file, or restart with --confine reader"
+                   "judge, a rule or bypass approves; replace the link with its file, or restart with --confine off"
 
           # Asks nothing of a chat whose arm writes no project.
           module Unasked

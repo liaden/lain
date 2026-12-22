@@ -1318,7 +1318,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     let(:probe) do
       Lain::Confine::Probe.new(fence:, journal:, runner:, ptrace_scope: -> { "0" })
     end
-    let(:reader) { Lain::CLI::Arms::OFF.with(confine: :reader) }
+    let(:workspace) { Lain::CLI::Arms::OFF.with(confine: :workspace) }
 
     def bash_exec(toolset) = toolset.fetch("bash").instance_variable_get(:@exec)
 
@@ -1338,35 +1338,18 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     it "gives web_fetch no admission on the ladder arm" do
       allow(Lain::Tools::WebFetch).to receive(:new).and_call_original
-      built(reader)
+      built(workspace)
 
       expect(Lain::Tools::WebFetch).to have_received(:new).with(hash_including(admission: nil))
     end
 
     it "wraps Exec::Local in the sandbox when the probe offers every layer" do
-      exec = bash_exec(built(reader))
+      exec = bash_exec(built(workspace))
 
       expect(exec).to be_a(Lain::Exec::Sandboxed)
       expect(exec.instance_variable_get(:@inner)).to be_a(Lain::Exec::Local)
       expect(exec.instance_variable_get(:@launcher)).to be_a(Lain::Confine::Bwrap)
       expect(degraded).to be_empty
-    end
-
-    it "tells the board's approval queue when a contained call a human approved fails, so its retry parks a grant" do
-      queue = Lain::Approval::Parked::Queue.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
-      board = Struct.new(:approvals).new(queue)
-      exec = bash_exec(built(reader, switchboard: -> { board }))
-      input = { "command" => "git push" }
-      queue.ran_contained("tu_9", requester: Lain::Approval::Parked::Queue.identity_for.name, tool: "bash", input:,
-                                  cwd: Dir.pwd)
-      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "x", authority: :human,
-                                                        contained: true)
-      request = Lain::Confine::Request.new(ruling:, executables: [], cwd: Dir.pwd, root: Dir.pwd, tool_use_id: "tu_9")
-
-      exec.instance_variable_get(:@ran).call(request, Lain::Exec::Capture.new(exit_status: 1, stdout: "", stderr: ""))
-
-      expect(queue.contained_failed?(requester: Lain::Approval::Parked::Queue.identity_for.name, tool: "bash", input:,
-                                     cwd: Dir.pwd)).to be(true)
     end
 
     # Defaulted, a caller that forgot it would read the flags a second time and
@@ -1383,19 +1366,18 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       def profile_for(human)
         ruling = Lain::Approval::Escalation::Ruling.allow(rung: "ask", because: "approved", authority: :human)
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: nil, root: nil, tool_use_id: "tu_1")
-        bash_exec(built(reader, human:)).instance_variable_get(:@profiles).for(request)
+        bash_exec(built(workspace, human:)).instance_variable_get(:@profiles).for(request)
       end
 
-      # User ruling 2026-11-17: a phone approval runs traced, as a terminal approval does.
       it "runs traced when the phone approved it, as at the terminal" do
         expect(profile_for(Lain::CLI::Human.new(kind: :remote))).to eq(Lain::Confine::Profile::TRACED)
       end
 
       it "is refused when the phone answers and no human approved it" do
-        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "remembered")
+        ruling = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "undecided")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: nil, root: nil, tool_use_id: "tu_1")
         remote = Lain::CLI::Human.new(kind: :remote)
-        profiles = bash_exec(built(reader, human: remote)).instance_variable_get(:@profiles)
+        profiles = bash_exec(built(workspace, human: remote)).instance_variable_get(:@profiles)
 
         expect { profiles.for(request) }.to raise_error(Lain::Confine::Sandbox::Unconfined)
       end
@@ -1406,7 +1388,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     end
 
     it "hands the launcher the fence the probe tried, and the programs the probe found on PATH" do
-      launcher = bash_exec(built(reader)).instance_variable_get(:@launcher)
+      launcher = bash_exec(built(workspace)).instance_variable_get(:@launcher)
       on_path = ->(name) { ENV.fetch("PATH").split(":").map { File.join(_1, name) }.find { File.executable?(_1) } }
 
       expect(launcher.instance_variable_get(:@fence)).to eq(fence)
@@ -1416,7 +1398,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     it "reads the mask list through the board's sensitivity, and the profiles from the state's home" do
       board = switchboard
-      profiles = wrapped_profiles(bash_exec(built(reader, switchboard: -> { board })))
+      profiles = wrapped_profiles(bash_exec(built(workspace, switchboard: -> { board })))
       masks = profiles.instance_variable_get(:@masks)
 
       expect(masks.instance_variable_get(:@policy).call).to be(board.sensitivity)
@@ -1425,21 +1407,16 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     end
 
     it "hands the mask list the seam's journal, so a related directory it refuses is journaled" do
-      masks = wrapped_profiles(bash_exec(built(reader))).instance_variable_get(:@masks)
+      masks = wrapped_profiles(bash_exec(built(workspace))).instance_variable_get(:@masks)
 
       expect(masks.instance_variable_get(:@journal)).to be(journal)
     end
 
-    it "hands the sandbox and its mask list the board's taint and known values, read through the board" do
+    it "hands the mask list the board's taint, read through the board" do
       board = switchboard
-      exec = bash_exec(built(reader, switchboard: -> { board }))
-      masks = wrapped_profiles(exec).instance_variable_get(:@masks)
-      scanning = exec.instance_variable_get(:@scanning)
-      read = ->(holder, name) { holder.instance_variable_get(name).call }
+      masks = wrapped_profiles(bash_exec(built(workspace, switchboard: -> { board }))).instance_variable_get(:@masks)
 
-      expect([read.call(scanning, :@taint), read.call(masks, :@taint)]).to all(be(board.sensitivity.taint))
-      expect(read.call(scanning, :@secrets)).to be(board.secrets)
-      expect(scanning.instance_variable_get(:@classifier)).to be(masks)
+      expect(masks.instance_variable_get(:@taint).call).to be(board.sensitivity.taint)
     end
 
     describe "the lineage's freshness its profiles were built with" do
@@ -1453,12 +1430,13 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
       def linter_runs?(**over)
         linter = StaticLinter.write(@bin)
-        stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin"))
+        stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin", "TMPDIR" => File.join(@home, "tmp")))
         ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "composed_term")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @checkout, root: @checkout,
                                              tool_use_id: "toolu_1")
         paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@home, "state"), "HOME" => @home })
-        wrapped_profiles(bash_exec(built(reader, paths:, **over))).for(request).runs?(linter)
+        FileUtils.mkdir_p(File.join(@home, "tmp"))
+        wrapped_profiles(bash_exec(built(workspace, paths:, **over))).for(request).runs?(linter)
       end
 
       it "grants a linter by name to a quiet lineage, reading the freshness it was given" do
@@ -1477,7 +1455,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     # would hand the session's first bash call the NoMethodError. The Wiring primes once it does.
     it "starts no classification and asks nothing of the board while the toolset is built" do
       asked = Queue.new
-      profiles = wrapped_profiles(bash_exec(built(reader, switchboard: -> { asked << :asked and nil })))
+      profiles = wrapped_profiles(bash_exec(built(workspace, switchboard: -> { asked << :asked and nil })))
       sleep 0.3
 
       expect(asked).to be_empty
@@ -1485,7 +1463,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     end
 
     it "primes the mask list it built when told to", :primes do
-      build = build_with(options, arms: reader, probe:, fence:)
+      build = build_with(options, arms: workspace, probe:, fence:)
       masks = wrapped_profiles(bash_exec(build.build(recorder, ask_human:))).instance_variable_get(:@masks)
 
       build.record_opened
@@ -1496,7 +1474,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     it "runs Exec::Docker unwrapped and journals that bash runs in the container" do
       chosen = Lain::Exec::Docker.new(image: "img:1", project: "/srv/project")
 
-      exec = bash_exec(opened(reader, exec: chosen))
+      exec = bash_exec(opened(workspace, exec: chosen))
 
       expect([exec.class, exec.__getobj__]).to eq([Lain::Exec::Priming, chosen])
       expect(degraded.map(&:to_h)).to contain_exactly(
@@ -1506,7 +1484,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     # A session file's first record is its header, which pins the toolset this builds.
     it "journals what the box lacks only once the record opens" do
-      build = build_with(options, arms: reader, probe:, fence:,
+      build = build_with(options, arms: workspace, probe:, fence:,
                                   exec: Lain::Exec::Docker.new(image: "img:1", project: "/srv/project"))
       build.build(recorder, ask_human:)
 
@@ -1517,14 +1495,14 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       let(:runner) { bare_box }
 
       it "falls back to Exec::Local and journals both layers and the sandbox as degraded" do
-        exec = bash_exec(opened(reader))
+        exec = bash_exec(opened(workspace))
 
         expect([exec.class, exec.__getobj__.class]).to eq([Lain::Exec::Priming, Lain::Exec::Local])
         expect(degraded.map(&:capability)).to include(:bwrap, :landlock, :sandbox)
       end
 
       it "names the fence path it looked for" do
-        built(reader)
+        built(workspace)
 
         expect(degraded.find { _1.capability == :landlock }.provider).to include(fence)
       end
@@ -1534,7 +1512,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       let(:runner) { ->(argv) { argv.include?("--status") ? ["", false] : ["", true] } }
 
       it "falls back to Exec::Local and says the sandbox is unavailable" do
-        exec = bash_exec(opened(reader))
+        exec = bash_exec(opened(workspace))
         expect([exec.class, exec.__getobj__.class]).to eq([Lain::Exec::Priming, Lain::Exec::Local])
         expect(degraded.map(&:capability)).to contain_exactly(:landlock, :sandbox)
       end
@@ -1544,7 +1522,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       let(:runner) { ->(argv) { File.basename(argv.first) == "bwrap" ? ["", false] : full_box.call(argv) } }
 
       it "falls back to Exec::Local and says the sandbox is unavailable" do
-        exec = bash_exec(opened(reader))
+        exec = bash_exec(opened(workspace))
         expect([exec.class, exec.__getobj__.class]).to eq([Lain::Exec::Priming, Lain::Exec::Local])
         expect(degraded.map(&:capability)).to contain_exactly(:bwrap, :sandbox)
       end
@@ -1561,16 +1539,11 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       journal.events.grep(Lain::Telemetry::Exec).select { _1.tool_use_id == "tu_judged" }.last.plan["profile"].to_sym
     end
 
-    it "runs a judge-approved call in the workspace profile under --confine workspace, and traced under reader",
-       :seam do
-      expect(judged_profile(bash_exec(built(Lain::CLI::Arms::OFF.with(confine: :workspace))),
-                            journal)).to eq(:workspace)
-      expect(judged_profile(bash_exec(built(reader)), journal)).to eq(:traced)
+    it "runs a judge-approved call in the workspace profile under --confine workspace", :seam do
+      expect(judged_profile(bash_exec(built(workspace)), journal)).to eq(:workspace)
     end
 
     describe "whether the workspace profile's masks guard a judge-approved call" do
-      let(:workspace) { Lain::CLI::Arms::OFF.with(confine: :workspace) }
-
       def masks_workspace?(arms, **over)
         build_with(options, arms:, probe:, fence:, **over).tap { _1.build(recorder, ask_human:) }
                                                           .board_inputs.fetch(:masks).on?
@@ -1592,14 +1565,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           expect(masks_workspace?(workspace)).to be(false)
         end
       end
-
-      it "says they do not under --confine reader, whose judge-approved calls run traced" do
-        expect(masks_workspace?(reader)).to be(false)
-      end
     end
 
     describe "whether a human's plain approval of a secret-bearing call can run contained" do
-      let(:workspace) { Lain::CLI::Arms::OFF.with(confine: :workspace) }
       let(:netted) { ->(argv) { [argv.include?("--status") ? '{"abi":3,"reap":true,"private_net":false}' : "", true] } }
 
       def containment(arms, **over)
@@ -1610,8 +1578,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       context "when the box offers every layer and a private network" do
         let(:runner) { netted }
 
-        it "says it can, under --confine workspace and under --confine reader" do
-          expect([containment(workspace), containment(reader)].map(&:able?)).to eq([true, true])
+        it "says it can, under --confine workspace" do
+          expect(containment(workspace).able?).to be(true)
         end
 
         it "says it cannot when bash runs in a container, which the sandbox never wraps" do
@@ -1687,6 +1655,24 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
         expect(result).to be_error
         expect(contact).to have_received(:call).with("unlisted.example", call:)
+        build.stop_boundary
+      end
+
+      it "primes the snapshot before a call, and not before one whose checkout the sandbox holds read-only" do
+        build, exec = opened_boundary
+        slot = build.instance_variable_get(:@switchboard).call.snapshots
+        allow(slot).to receive(:prime)
+        allow(exec.__getobj__).to receive(:call).and_return(Lain::Exec::Capture.new(exit_status: 0, stdout: "",
+                                                                                    stderr: ""))
+        run = lambda do |checkout|
+          call = Lain::CallContext.new(call_id: "c", tool_use_id: "t", root:, checkout:)
+          Lain::CallContext.within(call) { exec.call(command: "true", cwd: root, env: {}, timeout: 5) }
+        end
+
+        run.call(:rw)
+        run.call(:ro)
+
+        expect(slot).to have_received(:prime).once
         build.stop_boundary
       end
 
@@ -2088,15 +2074,6 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         expect { build.stop_boundary }.not_to raise_error
       end
 
-      it "names the checkout's masked files on a park row, under the call's own root" do
-        board = switchboard
-        build, = opened_boundary(switchboard: -> { board })
-        containment = build.board_inputs.fetch(:containment)
-
-        expect(containment.over(root:).unmasks).to eq([".env"])
-        expect(containment.over.unmasks).to eq([".env"])
-      end
-
       it "tells the judge the home is hidden and the checkout is not" do
         build, = opened_boundary
         masks = build.board_inputs.fetch(:masks)
@@ -2195,7 +2172,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     after { FileUtils.rm_rf(base) }
 
-    it "runs an approved bash call under the reader profile and journals it" do
+    it "runs an approved bash call under the workspace profile and journals it" do
       recorder, session = wiring.run_state(nil)
       wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
       board = wiring.instance_variable_get(:@switchboard)
@@ -2210,7 +2187,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
       sandbox = io.string.lines.map { JSON.parse(_1) }.find { _1["type"] == "exec" }
       expect(result.content).to include("2")
-      expect(sandbox).to include("tool_use_id" => "tu_seam", "plan" => a_hash_including("profile" => "reader"))
+      expect(sandbox).to include("tool_use_id" => "tu_seam", "plan" => a_hash_including("profile" => "workspace"))
     end
   end
 
@@ -2274,12 +2251,6 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       expect(ran).to eq(["workspace", [{ "tool_use_id" => "tu_touch", "profile" => "workspace" }], true])
     end
 
-    it "runs it traced and unconfined under --confine reader" do
-      chat(confine: "reader")
-
-      expect(ran).to eq(["reader", [{ "tool_use_id" => "tu_touch", "profile" => "traced" }], true])
-    end
-
     context "when --boundary sandbox was typed" do
       # Outside the real home, whose entries the judge's masks would otherwise list.
       let(:base) { File.realpath(Dir.mktmpdir("workspace-seam", "/tmp")) }
@@ -2319,16 +2290,16 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       it "refuses the call in words that send the model to the human, and records the refusal" do
         chat
 
-        expect(told).to include("REFUSED", ".envrc is a link", "Stop and tell the human", "--confine reader")
+        expect(told).to include("REFUSED", ".envrc is a link", "Stop and tell the human", "--confine off")
         expect(ran).to eq(["workspace", [{ "tool_use_id" => "tu_touch", "profile" => "workspace" }], false])
         expect(journal_records(io, "exec").sole["observed"]).to include("unrunnable" => [envrc])
       end
 
-      it "tells the human once at start which link it is and that --confine reader runs" do
+      it "tells the human once at start which link it is and that --confine off runs" do
         chat
 
         expect(@wiring.instance_variable_get(:@observers).notices)
-          .to contain_exactly(include(envrc, "--confine reader"))
+          .to contain_exactly(include(envrc, "--confine off"))
       end
     end
   end

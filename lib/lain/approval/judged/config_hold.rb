@@ -7,6 +7,8 @@ module Lain
       # unless the call only reads. What cannot be shown to only read counts as a write, as the name alone did
       # when the classifier held every read of it too.
       class ConfigHold
+        # Each reads only what it is named and writes nothing, with the flags the composed reader rule admits.
+        READERS = %w[cat head tail wc nl grep sort cut tr rev sed].freeze
         VERDICT = ::Lain::Sensitivity::Verdict::TABLE.fetch(:gated).fetch(:protected)
         NONE = ::Lain::Sensitivity::Verdict::TABLE.fetch(:ordinary).fetch(:none)
 
@@ -49,7 +51,17 @@ module Lain
           return @reads_only if defined?(@reads_only)
 
           command = ::Lain::Shell::Named.field_of(@effect.input, ::Lain::Shell::Named::COMMAND)
-          @reads_only = command.is_a?(String) && RememberedAllow.reads_only?(command, @cwd, parse: @parsed)
+          @reads_only = command.is_a?(String) && reads_only_command?(command)
+        end
+
+        def reads_only_command?(command)
+          term, = ::Lain::Shell::Reading.from(@parsed || ::Lain::Shell::Parse.new.call(command), @cwd)
+          !term.nil? && term.stages.all? { reader?(_1.argv) }
+        end
+
+        def reader?(argv)
+          program, *arguments = argv
+          READERS.include?(program) && ComposedTerm::PROGRAMS.fetch(program).admits?(arguments)
         end
       end
     end

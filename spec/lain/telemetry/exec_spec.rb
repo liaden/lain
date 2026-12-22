@@ -3,21 +3,21 @@
 RSpec.describe Lain::Telemetry::Exec do
   describe "the record" do
     it "journals its plan and what was observed under one type" do
-      record = described_class.new(tool_use_id: "tu_1", plan: { "boundary" => "sandbox", "profile" => "reader" },
+      record = described_class.new(tool_use_id: "tu_1", plan: { "boundary" => "sandbox", "profile" => "workspace" },
                                    observed: { "execs" => [{ "path" => "/bin/ls", "argv0" => "ls", "rc" => 0 }] })
 
       expect(JSON.generate(record.to_journal)).to eq(
-        '{"type":"exec","tool_use_id":"tu_1","plan":{"boundary":"sandbox","profile":"reader"},' \
+        '{"type":"exec","tool_use_id":"tu_1","plan":{"boundary":"sandbox","profile":"workspace"},' \
         '"observed":{"execs":[{"path":"/bin/ls","argv0":"ls","rc":0}]}}'
       )
     end
 
     it "names a symbol it was given as the string a journal reader sees" do
-      record = described_class.new(tool_use_id: "tu_1", plan: { profile: :reader, trace: true },
+      record = described_class.new(tool_use_id: "tu_1", plan: { profile: :workspace, trace: true },
                                    observed: { connects: [{ call: "connect", port: 443 }] })
 
       expect(record.to_journal.slice("plan", "observed")).to eq(
-        "plan" => { "profile" => "reader", "trace" => true },
+        "plan" => { "profile" => "workspace", "trace" => true },
         "observed" => { "connects" => [{ "call" => "connect", "port" => 443 }] }
       )
     end
@@ -54,9 +54,9 @@ RSpec.describe Lain::Telemetry::Exec do
     let(:draft) { described_class.new(tool_use_id: "tu_1") }
 
     it "keeps what was planned apart from what was observed" do
-      draft.plan(boundary: "ladder", profile: :reader).observe(execs: [])
+      draft.plan(boundary: "ladder", profile: :workspace).observe(execs: [])
 
-      expect(draft.record).to have_attributes(plan: { "boundary" => "ladder", "profile" => "reader" },
+      expect(draft.record).to have_attributes(plan: { "boundary" => "ladder", "profile" => "workspace" },
                                               observed: { "execs" => [] })
     end
 

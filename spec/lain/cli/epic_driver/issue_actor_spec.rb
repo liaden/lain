@@ -839,7 +839,8 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       Object.new.tap do |gate|
         gate.define_singleton_method(:rule) do |effect, _context|
           contained = Lain::Sensitivity::Policy.unwrapped(effect).tool_use_id.start_with?("o_")
-          Lain::Approval::Escalation::Ruling.allow(rung: "spec", because: "recorded", authority: :human, contained:)
+          Lain::Approval::Escalation::Ruling.allow(rung: "spec", because: "recorded",
+                                                   authority: contained ? :automatic : :human)
         end
       end
     end

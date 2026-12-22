@@ -627,10 +627,10 @@ RSpec.describe Lain::Arm::Driver do
     def wrapped(backend) = Lain::Isolation::Journal.new(backend:, journal: Lain::Channel.new)
 
     it "names the confinement as a field of its own when one was given, and no field when not" do
-      confined = described_class.new(arms, tasks:, spawn_seam:, grader:, confine: "reader").report
+      confined = described_class.new(arms, tasks:, spawn_seam:, grader:, confine: "workspace").report
       plain = described_class.new(arms, tasks:, spawn_seam:, grader:).report
 
-      expect(confined).to match(/^  confine:\s+reader$/)
+      expect(confined).to match(/^  confine:\s+workspace$/)
       expect(plain).not_to include("confine:")
     end
 
@@ -954,7 +954,7 @@ END")
     let(:journal) { Lain::Channel.new }
     let(:sandboxed_seam) do
       lambda do |journal:, **opts|
-        journal << Lain::Telemetry::Exec.new(tool_use_id: "tu_1", plan: { profile: :reader, trace: false })
+        journal << Lain::Telemetry::Exec.new(tool_use_id: "tu_1", plan: { profile: :workspace, trace: false })
         spawn_seam.call(journal:, **opts)
       end
     end

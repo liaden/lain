@@ -2214,7 +2214,7 @@ RSpec.describe Lain::Tools::Bash do
           probe = Struct.new(:nothing) { def supports?(_layer) = true }.new
           tmpdir = File.join(outside, "tmp").tap { FileUtils.mkdir_p(_1) }
           Lain::Confine::Profiles.new(masks: Struct.new(:masks).new([]), probe:, home: File.join(outside, "home"),
-                                      root:, workspace: true, tmpdir:)
+                                      root:, tmpdir:)
         end
         let(:commands) { ["cd . && env PATH=#{File.dirname(planted)} ruby x.rb", "cd . && #{planted} x.rb"] }
         # Holds a few system programs and no ruby, so they resolve while no other ruby is on the session's PATH.

@@ -6,10 +6,18 @@ require "securerandom"
 require "tmpdir"
 
 RSpec.describe Lain::Confine::Bwrap do
+  # What a call that only reads the project is given: the system and the home's toolchain read-only, /tmp written.
+  def box_profile(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {})
+    profile = Lain::Confine::Profile
+    profile.new(name: :workspace, trace:, exec_files:, masks:, write_dirs: profile::SYSTEM_WRITE, unread:,
+                exec_dirs: [*profile::SYSTEM_EXEC, *profile::HOME_EXEC.map { File.join(home, _1) }],
+                read_dirs: [Lain::Landing.real(root), *related.map { Lain::Landing.real(_1) }, *profile::SYSTEM_READ,
+                            *profile::HOME_READ.map { File.join(home, _1) }])
+  end
   subject(:launcher) { described_class.new(fence: "/f/lain-fence", home: "/h") }
 
   let(:term) { Lain::Shell::Term.of(%w[cat README.md]) }
-  let(:reader) { Lain::Confine::Profile.reader(root: "/p", home: "/h", masks: ["/p/.env"], exec_files: ["/h/.local/bin/grep"]) }
+  let(:grepping) { box_profile(root: "/p", home: "/h", masks: ["/p/.env"], exec_files: ["/h/.local/bin/grep"]) }
   let(:opened) { [] }
 
   def argv_of(wrapped) = wrapped.stages.first.argv
@@ -40,8 +48,8 @@ RSpec.describe Lain::Confine::Bwrap do
   def handed = opened.last&.fds || {}
 
   describe "#wrap" do
-    it "puts the reader profile's call inside bwrap, then strace, then the fence" do
-      expect(argv_of(wrapping(launcher, term, reader, trace_fd: 3))).to eq(
+    it "puts a confined call inside bwrap, then strace, then the fence" do
+      expect(argv_of(wrapping(launcher, term, grepping, trace_fd: 3))).to eq(
         %W[/usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc
            --size #{Lain::Confine::Profile::TMPFS_BYTES} --tmpfs /tmp --size 1048576 --tmpfs /run
            --unshare-pid --die-with-parent
@@ -61,7 +69,7 @@ RSpec.describe Lain::Confine::Bwrap do
       let(:extra) { { "/tmp/.extra" => "a" * 200_000 } }
 
       it "binds one of any size, each stage reading it whole from a descriptor of its own" do
-        bound = launcher.masked(reader).bind(stages: 2, first_fd: 5, also: extra)
+        bound = launcher.masked(grepping).bind(stages: 2, first_fd: 5, also: extra)
         opened << bound
 
         expect(bound.fds.values_at(6, 8).map { _1.read.bytesize }).to eq([200_000, 200_000])
@@ -69,7 +77,7 @@ RSpec.describe Lain::Confine::Bwrap do
 
       # The project's own /tmp is then bound back read-only, where bwrap could not make the file.
       it "binds none where the project is /tmp itself" do
-        at_tmp = Lain::Confine::Profile.reader(root: "/tmp", home: "/h", masks: ["/tmp/.env"])
+        at_tmp = box_profile(root: "/tmp", home: "/h", masks: ["/tmp/.env"])
         bound = launcher.masked(at_tmp).bind(stages: 1, first_fd: 4, also: extra)
         opened << bound
 
@@ -90,7 +98,7 @@ RSpec.describe Lain::Confine::Bwrap do
               block.call(file)
             end
           end
-          bound = launcher.masked(reader).bind(stages: 1, first_fd: 4, also: { "/tmp/.extra" => "mine" })
+          bound = launcher.masked(grepping).bind(stages: 1, first_fd: 4, also: { "/tmp/.extra" => "mine" })
           opened << bound
 
           expect(bound.fds.fetch(5).read).to eq("mine")
@@ -105,14 +113,14 @@ RSpec.describe Lain::Confine::Bwrap do
           make.call(*args, **options, &block).tap { made << _1 }
         end
 
-        expect { launcher.masked(reader).bind(stages: 3, first_fd: 4, also: extra) }.to raise_error(Errno::EMFILE)
+        expect { launcher.masked(grepping).bind(stages: 3, first_fd: 4, also: extra) }.to raise_error(Errno::EMFILE)
         expect(made).to all(be_closed)
       end
     end
 
     # A path source would be followed on the host, so a link planted there could read any host file.
     it "binds every mask from a descriptor of each stage's own, and none from a path" do
-      masked = Lain::Confine::Profile.reader(root: "/p", home: "/h", masks: %w[/p/.env /p/config/master.key])
+      masked = box_profile(root: "/p", home: "/h", masks: %w[/p/.env /p/config/master.key])
       stages = wrapping(launcher, Lain::Shell::Term.of(%w[cat a], %w[head -1]), masked).stages
 
       expect(stages.map { |stage| stage.argv.each_cons(5).select { _1[2] == "--ro-bind-data" } }).to eq(
@@ -127,27 +135,19 @@ RSpec.describe Lain::Confine::Bwrap do
       expect(handed.values.map(&:read)).to match(["", /\A\h{32}\z/, "", /\A\h{32}\z/])
     end
 
-    it "gives the reader profile no connect-port or unix-dir flag" do
-      expect(argv_of(wrapping(launcher, term, reader, trace_fd: 3))).not_to include("--connect-port", "--unix-dir")
-    end
-
-    it "turns a profile's network grants into fence flags before the separator" do
-      granted = Lain::Confine::Profile.new(name: :reader, trace: false, connect_ports: [443, 80], unix_dirs: ["/run/x"])
-      argv = argv_of(wrapping(launcher, term, granted, trace_fd: 3))
-      expect(argv[argv.index("/f/lain-fence")..]).to eq(
-        %w[/f/lain-fence --connect-port 443 --connect-port 80 --unix-dir /run/x -- cat README.md]
-      )
+    it "gives a profile no connect-port or unix-dir flag" do
+      expect(argv_of(wrapping(launcher, term, grepping, trace_fd: 3))).not_to include("--connect-port", "--unix-dir")
     end
 
     it "binds back each read dir under /tmp after the private /tmp hides it, then masks" do
-      under = Lain::Confine::Profile.reader(root: "/tmp/p", home: "/h", masks: ["/tmp/p/.env"])
+      under = box_profile(root: "/tmp/p", home: "/h", masks: ["/tmp/p/.env"])
       expect(argv_of(wrapping(launcher, term, under, trace_fd: 3)).each_cons(3).to_a).to include(
         %w[--tmpfs /run --unshare-pid], %w[--ro-bind-try /tmp/p /tmp/p], %w[/tmp/p --perms 0400]
       )
     end
 
     it "binds back a project that is /tmp itself, and a granted program under /tmp" do
-      under = Lain::Confine::Profile.reader(root: "/tmp", home: "/h", exec_files: ["/tmp/x/grep"])
+      under = box_profile(root: "/tmp", home: "/h", exec_files: ["/tmp/x/grep"])
       expect(argv_of(wrapping(launcher, term, under, trace_fd: 3)).each_cons(3).to_a).to include(
         %w[--ro-bind-try /tmp /tmp], %w[--ro-bind-try /tmp/x/grep /tmp/x/grep]
       )
@@ -191,8 +191,8 @@ RSpec.describe Lain::Confine::Bwrap do
         expect(argv[argv.index("/f/lain-fence"), 2]).to eq(%w[/f/lain-fence --private-net])
       end
 
-      it "shares the host's network otherwise, as the reader and a grant do" do
-        [workspace(false), reader].each do |profile|
+      it "shares the host's network otherwise, as a grant does" do
+        [workspace(false), grepping].each do |profile|
           expect(argv_of(wrapping(launcher, term, profile,
                                   trace_fd: 3))).not_to include("--unshare-net", "--private-net")
         end
@@ -327,11 +327,11 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "keeps its private /tmp when the project is elsewhere" do
-      expect(argv_of(wrapping(launcher, term, reader, trace_fd: 3))).not_to include("--ro-bind-try")
+      expect(argv_of(wrapping(launcher, term, grepping, trace_fd: 3))).not_to include("--ro-bind-try")
     end
 
-    it "leaves the trace out of a reader profile that has none" do
-      untraced = Lain::Confine::Profile.reader(root: "/p", home: "/h", trace: false)
+    it "leaves the trace out of a profile that has none" do
+      untraced = box_profile(root: "/p", home: "/h", trace: false)
       expect(argv_of(wrapping(launcher, term, untraced, trace_fd: 3))).not_to include("/usr/bin/strace")
     end
 
@@ -358,9 +358,9 @@ RSpec.describe Lain::Confine::Bwrap do
         .to all(eq(%w[-- /f/lain-fence --reap-only --]))
     end
 
-    it "writes a reader stage's trace straight to its own descriptor" do
+    it "writes a stage's trace straight to its own descriptor" do
       piped = Lain::Shell::Term.of(%w[cat f], %w[head -1])
-      wrapped = wrapping(launcher, piped, reader, trace_fd: 3)
+      wrapped = wrapping(launcher, piped, grepping, trace_fd: 3)
 
       expect(wrapped.stages.map { |stage| stage.argv[stage.argv.index("-o") + 1] }).to eq(%w[/dev/fd/3 /dev/fd/4])
     end
@@ -425,7 +425,7 @@ RSpec.describe Lain::Confine::Bwrap do
     it "resolves bwrap and strace on PATH and launches the ones it found" do
       Dir.mktmpdir("lain-bwrap-path") do |dir|
         found = %w[bwrap strace].map { executable(dir, _1) }
-        traced = Lain::Confine::Profile.new(name: :reader, trace: true)
+        traced = Lain::Confine::Profile.new(name: :workspace, trace: true)
         launcher = described_class.on_path(fence: "/f/lain-fence", env: { "PATH" => dir })
         argv = argv_of(wrapping(launcher, term, traced, trace_fd: 3))
 
@@ -445,8 +445,8 @@ RSpec.describe Lain::Confine::Bwrap do
   end
 
   describe "#namespace_argv" do
-    it "is the namespace a confined reader call runs under, through its closing separator" do
-      bare = Lain::Confine::Profile.new(name: :reader, trace: false)
+    it "is the namespace a confined call runs under, through its closing separator" do
+      bare = Lain::Confine::Profile.new(name: :workspace, trace: false)
       argv = argv_of(wrapping(launcher, term, bare, trace_fd: 3))
 
       expect(launcher.namespace_argv(private_net: false)).to eq(argv[0..argv.index("--")])
@@ -481,7 +481,7 @@ RSpec.describe Lain::Confine::Bwrap do
 
     it "binds a NetworkManager resolv.conf read-only before the /run remount" do
       landing = "/run/NetworkManager/resolv.conf"
-      argv = flags(Lain::Confine::Profile.new(name: :reader, trace: false, read_dirs: [landing]))
+      argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: [landing]))
 
       expect(argv.each_cons(3).to_a).to include(["--ro-bind-try", landing, landing])
       expect(argv.index("--ro-bind-try")).to be < argv.index("--remount-ro")
@@ -489,7 +489,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "binds nothing under /run that the profile did not grant" do
-      binds = flags(reader).each_cons(2).select { _1.first.end_with?("bind-try") && _1.last.start_with?("/run") }
+      binds = flags(grepping).each_cons(2).select { _1.first.end_with?("bind-try") && _1.last.start_with?("/run") }
 
       expect(binds).to eq([])
     end
@@ -498,12 +498,12 @@ RSpec.describe Lain::Confine::Bwrap do
       allow(File).to receive(:directory?).and_call_original
       allow(File).to receive(:directory?).with("/run").and_return(false)
 
-      expect(flags(reader)).not_to include("/run")
+      expect(flags(grepping)).not_to include("/run")
     end
 
     it "hides the whole runtime directory outside /run, before any bind, with no lain folder yet" do
       Dir.mktmpdir("lain-runtime") do |dir|
-        argv = flags(reader, using: at_runtime(dir))
+        argv = flags(grepping, using: at_runtime(dir))
 
         expect(argv.each_cons(2).to_a).to include(["--tmpfs", dir])
         expect(argv.index(dir)).to be < argv.index("--unshare-pid")
@@ -514,7 +514,7 @@ RSpec.describe Lain::Confine::Bwrap do
     it "binds a grant inside a hidden runtime directory back over the mask" do
       Dir.mktmpdir("lain-runtime") do |dir|
         inner = File.join(dir, "project")
-        argv = flags(Lain::Confine::Profile.new(name: :reader, trace: false, read_dirs: [inner]),
+        argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: [inner]),
                      using: at_runtime(dir))
 
         expect(argv.each_cons(3).to_a).to include(["--ro-bind-try", inner, inner])
@@ -537,7 +537,7 @@ RSpec.describe Lain::Confine::Bwrap do
       Dir.mktmpdir("lain-runtime") do |dir|
         missing = File.join(dir, "rt")
 
-        argv = flags(reader, using: at_runtime(missing))
+        argv = flags(grepping, using: at_runtime(missing))
 
         expect(File.stat(missing).mode & 0o777).to eq(0o700)
         expect(argv.each_cons(2).to_a).to include(["--tmpfs", missing])
@@ -546,7 +546,7 @@ RSpec.describe Lain::Confine::Bwrap do
 
     it "makes and hides a missing runtime directory under /tmp when the project is /tmp itself" do
       missing = "/tmp/lain-spec-#{SecureRandom.hex(4)}"
-      at_tmp = Lain::Confine::Profile.reader(root: "/tmp", home: "/h")
+      at_tmp = box_profile(root: "/tmp", home: "/h")
 
       argv = flags(at_tmp, using: at_runtime(missing))
 
@@ -560,7 +560,7 @@ RSpec.describe Lain::Confine::Bwrap do
         File.chmod(0o500, dir)
         gone = File.join(dir, "gone")
 
-        expect(flags(reader, using: at_runtime(gone)).join(" ")).not_to include(gone)
+        expect(flags(grepping, using: at_runtime(gone)).join(" ")).not_to include(gone)
       ensure
         File.chmod(0o700, dir)
       end
@@ -588,9 +588,9 @@ RSpec.describe Lain::Confine::Bwrap do
       end
     end
 
-    { exec_dirs: "/run/x/bin", exec_files: "/run/x/tool", unix_dirs: "/run/x/sockets" }.each do |grant, granted|
+    { exec_dirs: "/run/x/bin", exec_files: "/run/x/tool" }.each do |grant, granted|
       it "binds back what #{grant} names under /run" do
-        argv = flags(Lain::Confine::Profile.new(name: :reader, trace: false, grant => [granted]))
+        argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, grant => [granted]))
 
         expect(argv.each_cons(3).to_a).to include(["--ro-bind-try", granted, granted])
       end
@@ -646,7 +646,7 @@ RSpec.describe Lain::Confine::Bwrap do
     it "refuses a grant of a link under /tmp that lands in /run" do
       Dir.mktmpdir("l", "/tmp") do |dir|
         File.symlink("/run/systemd", link = File.join(dir, "link"))
-        argv = flags(Lain::Confine::Profile.new(name: :reader, trace: false, read_dirs: [link]))
+        argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: [link]))
 
         expect(argv).not_to include(link)
       end
@@ -655,14 +655,14 @@ RSpec.describe Lain::Confine::Bwrap do
     it "refuses a grant under /run that is a link holding /run" do
       allow(File).to receive(:realpath).and_call_original
       allow(File).to receive(:realpath).with("/run/x/link").and_return("/")
-      argv = flags(Lain::Confine::Profile.new(name: :reader, trace: false, read_dirs: ["/run/x/link"]))
+      argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: ["/run/x/link"]))
 
       expect(argv).not_to include("/run/x/link")
     end
 
     it "does not take a path that climbs out of /run for a grant under it" do
       climbing = "/run/../tmp/host"
-      argv = flags(Lain::Confine::Profile.new(name: :reader, trace: false, read_dirs: [climbing]))
+      argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: [climbing]))
 
       expect(argv.join(" ")).not_to include("/tmp/host")
     end
@@ -692,20 +692,20 @@ RSpec.describe Lain::Confine::Bwrap do
     it "leaves a runtime directory under the private /run or /tmp alone" do
       present("/run/user/1/lain", "/tmp/lain")
 
-      expect(flags(reader, using: at_runtime("/run/user/1"))).not_to include("/run/user/1/lain")
-      expect(flags(reader, using: at_runtime("/tmp"))).not_to include("/tmp/lain")
+      expect(flags(grepping, using: at_runtime("/run/user/1"))).not_to include("/run/user/1/lain")
+      expect(flags(grepping, using: at_runtime("/tmp"))).not_to include("/tmp/lain")
     end
 
     it "hides the /tmp fallback when the project is /tmp itself" do
       present("/tmp/lain")
-      at_tmp = Lain::Confine::Profile.reader(root: "/tmp", home: "/h")
+      at_tmp = box_profile(root: "/tmp", home: "/h")
 
       expect(flags(at_tmp, using: at_runtime("/tmp")).each_cons(2).to_a).to include(%w[--tmpfs /tmp/lain])
     end
 
     it "binds nothing for a read grant of a runtime directory under /run" do
       present("/run/user/1")
-      wide = Lain::Confine::Profile.new(name: :reader, trace: false, read_dirs: ["/run/user/1"])
+      wide = Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: ["/run/user/1"])
 
       expect(flags(wide, using: at_runtime("/run/user/1"))).not_to include("/run/user/1")
     end
@@ -761,7 +761,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "hides home behind a small tmpfs before any bind, and makes it read-only after every mount" do
-      argv = flags(reader)
+      argv = flags(grepping)
 
       expect(argv.each_cons(4).to_a).to include(["--size", Lain::Confine::Bwrap::RUN_BYTES.to_s, "--tmpfs", @home])
       expect(argv.index(@home)).to be < argv.index("--unshare-pid")
@@ -769,12 +769,11 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "binds back read-only each grant under home, before the writes" do
-      read, exec, tool, sockets, project = under_home("read", "exec", "tool", "sockets", "project")
-      granted = workspace(read_dirs: [read, project], exec_dirs: [exec], exec_files: [tool], unix_dirs: [sockets],
-                          write_dirs: [project])
+      read, exec, tool, project = under_home("read", "exec", "tool", "project")
+      granted = workspace(read_dirs: [read, project], exec_dirs: [exec], exec_files: [tool], write_dirs: [project])
       triples = flags(granted).each_cons(3).to_a
 
-      expect(triples).to include(*[read, exec, tool, sockets, project].map { ["--ro-bind-try", _1, _1] })
+      expect(triples).to include(*[read, exec, tool, project].map { ["--ro-bind-try", _1, _1] })
       expect(triples.index(["--ro-bind-try", project, project]))
         .to be < triples.index(["--bind-try", project, project])
     end
@@ -812,7 +811,7 @@ RSpec.describe Lain::Confine::Bwrap do
     it "leaves a missing runtime directory under home unmade, since the hidden home already covers it" do
       missing = File.join(@home, "rt")
 
-      flags(reader, using: at_home("XDG_RUNTIME_DIR" => missing))
+      flags(grepping, using: at_home("XDG_RUNTIME_DIR" => missing))
 
       expect(File).not_to exist(missing)
     end
@@ -820,7 +819,7 @@ RSpec.describe Lain::Confine::Bwrap do
     it "mounts nothing over a home that is absent, is /, or is under the private /tmp" do
       Dir.mktmpdir("h", "/tmp") do |under_tmp|
         ["/h-absent-#{SecureRandom.hex(4)}", "/", under_tmp].each do |home|
-          expect(flags(reader, using: at_home(home)).each_cons(2).to_a).not_to include(["--tmpfs", home])
+          expect(flags(grepping, using: at_home(home)).each_cons(2).to_a).not_to include(["--tmpfs", home])
         end
       end
     end
@@ -831,7 +830,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
   end
 
-  describe "a reader call on this box", :seam do
+  describe "a confined call on this box", :seam do
     let(:fence) { described_class.fence_binary }
 
     before do
@@ -857,7 +856,7 @@ RSpec.describe Lain::Confine::Bwrap do
       File.write(File.join(project, ".env"), "SECRET=1\n")
     end
 
-    def env_reader = Lain::Confine::Profile.reader(root: project, home:, masks: [File.join(project, ".env")])
+    def env_reader = box_profile(root: project, home:, masks: [File.join(project, ".env")])
 
     def confined(*argv)
       plant
@@ -892,8 +891,8 @@ RSpec.describe Lain::Confine::Bwrap do
       plant
       FileUtils.mkdir_p(File.join(project, "config"))
       File.write(File.join(project, "config/master.key"), "real\n")
-      profile = Lain::Confine::Profile.reader(root: project, home:, trace: false,
-                                              masks: %w[.env config/master.key].map { File.join(project, _1) })
+      profile = box_profile(root: project, home:, trace: false,
+                            masks: %w[.env config/master.key].map { File.join(project, _1) })
       piped = Lain::Shell::Term.of(%w[cat .env config/master.key], %w[cat config/master.key])
 
       outs = wrapping(described_class.new(fence:), piped, profile).stages.map { run(_1.argv) }
@@ -912,7 +911,7 @@ RSpec.describe Lain::Confine::Bwrap do
     it "reads a masked key as empty when it is no Rails key, with no credentials beside it" do
       FileUtils.mkdir_p(File.join(project, "config"))
       File.write(key = File.join(project, "config/server.key"), "PRIVATE\n")
-      profile = Lain::Confine::Profile.reader(root: project, home:, masks: [key])
+      profile = box_profile(root: project, home:, masks: [key])
 
       expect(run(argv_of(wrapping(described_class.new(fence:), Lain::Shell::Term.of(["cat", key]), profile))))
         .to eq(["", "", true])
@@ -931,7 +930,7 @@ RSpec.describe Lain::Confine::Bwrap do
 
       def read_pair(masks)
         script = "base64 -w0 config/master.key; echo; base64 -w0 config/credentials.yml.enc"
-        profile = Lain::Confine::Profile.reader(root: project, home:, masks: masks.map { File.join(project, _1) })
+        profile = box_profile(root: project, home:, masks: masks.map { File.join(project, _1) })
         out, = run(argv_of(wrapping(described_class.new(fence:), Lain::Shell::Term.of(["sh", "-c", script]), profile)))
         out.lines(chomp: true).map { _1.unpack1("m") }
       end
@@ -982,28 +981,6 @@ RSpec.describe Lain::Confine::Bwrap do
       expect(confined("sh", "-c", "echo x > /tmp/scratch && cat /tmp/scratch")).to eq(["x\n", "", true])
     end
 
-    describe "with a granted connect port" do
-      def connect_to(port, granted)
-        plant
-        profile = Lain::Confine::Profile.reader(root: project, home:).then do |reader|
-          Lain::Confine::Profile.new(**reader.to_h, connect_ports: granted)
-        end
-        script = "exec 3<>/dev/tcp/127.0.0.1/#{port}"
-        run(argv_of(wrapping(described_class.new(fence:), Lain::Shell::Term.of(["bash", "-c", script]), profile,
-                             trace_fd: 3)))
-      end
-
-      it "connects to the granted port and is refused another" do
-        granted = TCPServer.new("127.0.0.1", 0)
-        other = TCPServer.new("127.0.0.1", 0)
-        ports = [granted, other].map { _1.addr[1] }
-        expect([connect_to(ports.first, [ports.first]).last, connect_to(ports.last, [ports.first]).last])
-          .to eq([true, false])
-      ensure
-        [granted, other].compact.each(&:close)
-      end
-    end
-
     describe "over a repo whose listed links land on a home credential" do
       def ssh = File.join(home, ".ssh")
 
@@ -1023,7 +1000,7 @@ RSpec.describe Lain::Confine::Bwrap do
       end
 
       def wrapped(argv, trace: true)
-        profile = Lain::Confine::Profile.reader(root: project, home:, masks: listed_masks, trace:)
+        profile = box_profile(root: project, home:, masks: listed_masks, trace:)
         argv_of(wrapping(described_class.new(fence:), Lain::Shell::Term.of(argv), profile, trace_fd: 3))
       end
 
@@ -1461,7 +1438,7 @@ RSpec.describe Lain::Confine::Bwrap do
       end
     end
 
-    # bwrap's layer alone shows the empty file, as for a reader, so the fence is not what hides the secret.
+    # bwrap's layer alone shows the empty file, as for any confined call, so the fence is not what hides the secret.
     it "shows R/.env as an empty file, so nothing of it is readable" do
       File.write(File.join(root, ".env"), "SECRET=1\n")
       full = wrapped(%w[cat .env])

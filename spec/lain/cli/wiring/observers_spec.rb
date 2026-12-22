@@ -569,7 +569,7 @@ RSpec.describe Lain::CLI::Wiring::Observers do
 
         it "says once, under workspace, which link refuses every automatically approved call", :seam do
           expect(notices_under(:workspace)).to contain_exactly(
-            include(File.join(linked, ".envrc"), "--confine reader")
+            include(File.join(linked, ".envrc"), "--confine off")
           )
         end
 
@@ -579,10 +579,6 @@ RSpec.describe Lain::CLI::Wiring::Observers do
           sandbox_on(->(_argv) { ["", false] })
 
           expect(observers.notices).to contain_exactly(include("bash runs unconfined"))
-        end
-
-        it "says nothing under reader, which writes nothing there" do
-          expect(notices_under(:reader)).to be_empty
         end
 
         it "says nothing under workspace once the link is a file", :seam do

@@ -132,15 +132,6 @@ RSpec.describe "the snapshot a round stages", :seam do
   describe "when a round stages" do
     before { sandbox! }
 
-    it "stages nothing for a round whose only bash call runs under the reader profile" do
-      File.binwrite(in_project("a.txt"), "kept\n")
-      chat([bash("cat a.txt")], options: ladder)
-
-      expect(profiles).to eq([:reader])
-      expect(git_adds).to eq([])
-      expect(undo).to eq(Lain::CLI::Command::Undo::NOTHING)
-    end
-
     it "undoes a workspace bash round" do
       File.binwrite(in_project("a.txt"), "before\n")
       chat([bash("printf after > a.txt")], options: ladder)
@@ -160,7 +151,7 @@ RSpec.describe "the snapshot a round stages", :seam do
       expect(contents("a.txt")).to eq("before\n")
     end
 
-    it "stages before a write_file that follows a reader bash call in the round" do
+    it "stages before a write_file that follows a bash call in the round" do
       File.binwrite(in_project("a.txt"), "kept\n")
       chat([bash("cat a.txt"), write_file("b.txt", "made\n")])
 
@@ -191,26 +182,6 @@ RSpec.describe "the snapshot a round stages", :seam do
 
       expect(results.sole["content"]).to start_with("refused tool \"bash\"")
       expect(git_adds).to eq([])
-    end
-  end
-
-  # The reader profile writes /tmp, so a project there is one its calls can change.
-  describe "a project under /tmp" do
-    around do |example|
-      Dir.mktmpdir("lain-snapshot-gate-tmp-project", "/tmp") do |project|
-        @project = File.realpath(project)
-        example.run
-      end
-    end
-
-    before { sandbox! }
-
-    it "stages for a reader bash call" do
-      File.binwrite(in_project("a.txt"), "kept\n")
-      chat([bash("cat a.txt")], options: ladder)
-
-      expect(profiles).to eq([:reader])
-      expect(git_adds.size).to eq(2)
     end
   end
 end

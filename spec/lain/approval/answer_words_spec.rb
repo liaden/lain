@@ -6,7 +6,7 @@ RSpec.describe "the answer words the sentences name" do
   let(:containment) { Lain::Confine::Sandbox::Containment }
   let(:scan) { /\banswer\s+`?(y once|once|hold|network|secrets|[a-z]+)/i }
   let(:model_facing) do
-    named = [sandboxed, sandboxed::Lifting, containment, Lain::CLI::Exe::ExecFlags].flat_map do |owner|
+    named = [sandboxed, containment, Lain::CLI::Exe::ExecFlags].flat_map do |owner|
       owner.constants.map { |name| ["#{owner.name.demodulize}::#{name}", owner.const_get(name)] }
     end
     named.select { |_, value| value.is_a?(String) }.to_h
@@ -49,11 +49,10 @@ RSpec.describe "the answer words the sentences name" do
     expect(unparsed(table)).to eq([])
   end
 
-  it "names the grant a refused contained call needs, and no answer word, in the 2 refusals that offered network" do
-    refusals = model_facing.slice("Sandboxed::REFUSED_CONTAINED", "Sandboxed::UNCONTAINABLE").values
+  it "names no answer word in the refusal of a call a human approved contained" do
+    refusal = model_facing.fetch("Sandboxed::REFUSED_CONTAINED")
 
-    expect(refusals).to all(include("grant `unconfined`"))
-    expect(refusals.flat_map { _1.scan(scan).flatten }).to eq([])
+    expect(refusal.scan(scan).flatten).to eq([])
   end
 
   it "quotes the dead words network and secrets in no model-facing or prompt string" do
@@ -66,14 +65,14 @@ RSpec.describe "the answer words the sentences name" do
   end
 
   it "fails, naming the constant and the word, for a sentence that says answer allow" do
-    expect(unparsed(quoted("Sandboxed::REFUSED_CONTAINED" => "they can answer allow to run it"))).to eq(
-      [["Sandboxed::REFUSED_CONTAINED", "allow"]]
+    expect(unparsed(quoted("Sandboxed::REFUSED" => "they can answer allow to run it"))).to eq(
+      [["Sandboxed::REFUSED", "allow"]]
     )
   end
 
   it "fails for a sentence that still says answer network" do
-    expect(unparsed(quoted("Sandboxed::UNCONTAINABLE" => "only the answer `network` can run it"))).to eq(
-      [["Sandboxed::UNCONTAINABLE", "network"]]
+    expect(unparsed(quoted("Sandboxed::UNCONFINED" => "only the answer `network` can run it"))).to eq(
+      [["Sandboxed::UNCONFINED", "network"]]
     )
   end
 

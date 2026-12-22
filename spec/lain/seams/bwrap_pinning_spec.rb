@@ -2,6 +2,14 @@
 
 # Every bwrap argv lain builds, judged as data: nothing here starts bwrap.
 RSpec.describe Lain::Sandbox::Pinning, :seam do
+  # What a call that only reads the project is given: the system and the home's toolchain read-only, /tmp written.
+  def box_profile(root:, home:, masks: [], exec_files: [], trace: true, related: [], unread: {})
+    profile = Lain::Confine::Profile
+    profile.new(name: :workspace, trace:, exec_files:, masks:, write_dirs: profile::SYSTEM_WRITE, unread:,
+                exec_dirs: [*profile::SYSTEM_EXEC, *profile::HOME_EXEC.map { File.join(home, _1) }],
+                read_dirs: [Lain::Landing.real(root), *related.map { Lain::Landing.real(_1) }, *profile::SYSTEM_READ,
+                            *profile::HOME_READ.map { File.join(home, _1) }])
+  end
   around do |example|
     Dir.mktmpdir("bwrap-pinning") do |dir|
       @dir = File.realpath(dir)
@@ -208,7 +216,7 @@ RSpec.describe Lain::Sandbox::Pinning, :seam do
       written(*masks.first(2))
       made(masks.last, File.join(home, ".rustup"))
 
-      expect(breaches_of(Lain::Confine::Profile.reader(root:, home:, masks:, trace: false))).to eq([])
+      expect(breaches_of(box_profile(root:, home:, masks:, trace: false))).to eq([])
     end
 
     it "keeps it for a workspace, whose seals are pinned" do

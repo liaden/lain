@@ -21,7 +21,6 @@ module Lain
       CHAT_BODY = ("lorem ipsum dolor sit amet " * 14).freeze
       SAMPLE_OUTPUT = "build ok\nAPI_TOKEN=sk-ant-api03-#{"a1B2c3D4" * 8}\ndone\n".freeze
 
-      SNAPSHOT_FILES = 2_000
       HISTORY_PATHS = 2_000
       HISTORY_SENSITIVE = 9
       HISTORY_REFS = 20
@@ -47,7 +46,7 @@ module Lain
       # @return [Array<Row>] one per measured row, in the table's order
       def rows
         [*render_rows, *bash_rows, mask_list_row, *request_rows, *journal_rows, mask_row, wire_row,
-         snapshot_row, *history_rows, journal_turn_row, journal_records_row, mask_lockfile_row]
+         *history_rows, journal_turn_row, journal_records_row, mask_lockfile_row]
       end
 
       # @param reps [Integer]
@@ -78,7 +77,7 @@ module Lain
         Dir.mktmpdir("hot-path-workspace") do |scratch|
           git_init(scratch)
           bash = @bash.call(probe: @probe || Corpus.probe, scratch: File.realpath(scratch))
-          %w[none traced reader workspace sandbox sandbox_proxied].map do |profile|
+          %w[none traced workspace sandbox sandbox_proxied].map do |profile|
             reason = bash.unavailable(profile)
             if reason
               skipped("bash_true_#{profile}", reason)
@@ -162,26 +161,6 @@ module Lain
         Dir.mktmpdir("hot-path-wiring") do |dir|
           measure(@reps, name: "wire_ready") { Corpus.wire_agent(dir) }
         end
-      end
-
-      # A reader round's snapshot over a project the size of a real one: the stage a round that cannot write
-      # the root no longer pays.
-      def snapshot_row
-        Dir.mktmpdir("hot-path-snapshot") do |dir|
-          base = File.realpath(dir)
-          root = File.join(base, "project")
-          Corpus.tree(root, SNAPSHOT_FILES)
-          bash = @bash.call(probe: @probe || Corpus.probe, scratch: root, root:)
-          reason = bash.unavailable("reader")
-          reason ? skipped("snapshot_reader_round", reason) : snapshot_measured(bash, root, File.join(base, "state"))
-        end
-      end
-
-      def snapshot_measured(bash, root, state)
-        bash.check_unwritable!("reader", root)
-        round = SnapshotRound.new(root:, state:) { |slot| bash.caller_for("reader", snapshots: -> { slot }) }
-        round.call
-        measure(@reps, name: "snapshot_reader_round") { round.call }
       end
 
       def history_rows
@@ -409,39 +388,9 @@ module Lain
         end
       end
 
-      # One bash `true` call, run in the reader sandbox, delivered over a shadow-git snapshot slot that the
-      # call's exec primes only when its profile can write the root.
-      class SnapshotRound
-        # @param root [String] the project tree
-        # @param state [String] the state home the shadow store lives in
-        # @yieldparam slot [Agent::SnapshotSlot] the round's slot, which the call's exec is bound to
-        # @yieldreturn [#call] runs the bash `true` through the sandbox
-        def initialize(root:, state:)
-          FileUtils.mkdir_p(state)
-          @session = ::Lain::Session.new(root:)
-          slot = Agent::SnapshotSlot.new(root:, scope: :shadow_git, paths: Paths.new(env: { "HOME" => state }))
-          call = yield slot
-          handler = Effect::Handler::Mock.new do |_effect, _|
-            call.call
-            Tool::Result.ok("")
-          end
-          @delivery = Agent::ToolDelivery.new(runner: Agent::ToolRunner.new(handler:), snapshots: slot)
-          @response = Response.new(content: [{ "type" => "tool_use", "id" => "bench", "name" => "bash",
-                                               "input" => { "command" => "true" } }], stop_reason: :tool_use)
-          @timeline = Dag::Factory.timeline(store: Dag::Factory.store)
-                                  .commit(role: :user, content: [{ "type" => "text", "text" => "go" }])
-                                  .commit(role: :assistant, content: @response.content)
-        end
-
-        def call = Sync { @delivery.perform(@response, timeline: @timeline, session: @session) { nil } }
-      end
-      private_constant :SnapshotRound
-
       # Runs `true` through {Exec::Sandboxed} under each profile the box can give.
       class Bash
         STALE_FENCE = "stale lain-fence: run bundle exec rake compile"
-        ALLOWED = Approval::Escalation::Ruling.allow(rung: "rules", because: "bench",
-                                                     rule: Approval::ComposedTerm.rule_name)
         JUDGED = Approval::Escalation::Ruling.allow(rung: Approval::Judged::NAME, because: "bench")
         NoMasks = Struct.new(:nothing) do
           def masks = []
@@ -472,7 +421,7 @@ module Lain
         def unavailable(profile)
           gap = case profile
                 when "traced" then ("no strace" unless @probe.supports?(:trace))
-                when "reader", "workspace" then reader_gap
+                when "workspace" then workspace_gap
                 when "sandbox" then ("no bwrap" unless @probe.supports?(:bwrap))
                 when "sandbox_proxied" then proxied_gap
                 end
@@ -492,18 +441,6 @@ module Lain
           request = request_for(profile)
           cwd = root_for(profile)
           -> { sandboxed.call(command: "true", cwd:, env: {}, timeout: 10, confinement: request) }
-        end
-
-        # A profile that can write the root makes the round stage, which would hide the skip a reader
-        # round is measured for.
-        #
-        # @param profile [String]
-        # @param path [String] absolute
-        # @raise [Error] when `path` is at, under or above a directory the profile writes
-        def check_unwritable!(profile, path)
-          writable = profiles(profile).for(request_for(profile)).write_dirs
-          clash = writable.find { Landing.under?(path, _1) || Landing.under?(_1, path) }
-          raise Error, "the #{profile} profile could write #{clash}, which holds #{path}" if clash
         end
 
         private
@@ -548,7 +485,7 @@ module Lain
           "the runtime dir is too long for a socket beneath it"
         end
 
-        def reader_gap
+        def workspace_gap
           missing = %i[bwrap landlock].reject { @probe.supports?(_1) }
           "no #{missing.join(" and no ")}" if missing.any?
         end
@@ -563,17 +500,16 @@ module Lain
         def profiles(profile)
           probe = profile == "none" ? NoTrace.new : @probe
           Confine::Profiles.new(masks: NoMasks.new, probe:, home: Dir.home, root: root_for(profile),
-                                workspace: profile == "workspace", fresh: Shell::Executable::Fresh.for_lineage([]))
+                                fresh: Shell::Executable::Fresh.for_lineage([]))
         end
 
         def root_for(profile) = profile == "workspace" ? @scratch : @root
 
         def request_for(profile)
-          ruling = { "reader" => ALLOWED, "workspace" => JUDGED }[profile]
-          return Confine::Request::NONE unless ruling
+          return Confine::Request::NONE unless profile == "workspace"
 
           root = root_for(profile)
-          Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "bench")
+          Confine::Request.new(ruling: JUDGED, executables: [], cwd: root, root:, tool_use_id: "bench")
         end
 
         def fence_stale?(fence)

@@ -18,13 +18,11 @@ RSpec.describe Lain::Confine::Profiles do
   let(:probe) { instance_double(Lain::Confine::Probe, supports?: true) }
   let(:masks) { Struct.new(:masks).new([]) }
 
-  def profiles_for(workspace)
-    described_class.new(masks:, probe:, home:, root:, workspace:, tmpdir: File.join(@base, "tmp"))
-  end
+  let(:profiles) { described_class.new(masks:, probe:, home:, root:, tmpdir: File.join(@base, "tmp")) }
 
   # The human rulings production builds: a parked y is rung surfaces, a remembered one rung auto, neither with a rule.
-  def request(authority:, rung:, builds:, contained:)
-    ruling = Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", authority:, builds:, contained:)
+  def request(authority:, rung:, builds:)
+    ruling = Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", authority:, builds:)
     Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "toolu_1", grants: [])
   end
 
@@ -34,18 +32,16 @@ RSpec.describe Lain::Confine::Profiles do
       rung: PropCheck::Generators.one_of(*[Lain::Approval::Judged::NAME, Lain::Approval::Escalation::Rules::NAME,
                                            Lain::Approval::Escalation::Bypass::NAME]
                                              .map { PropCheck::Generators.constant(_1) }),
-      builds: PropCheck::Generators.boolean, contained: PropCheck::Generators.boolean,
-      workspace: PropCheck::Generators.boolean
+      builds: PropCheck::Generators.boolean
     )
   end
 
   generator = cases
 
-  it "gives a human's allow a profile covering the automatic allow's, for every rung, build and workspace setting",
+  it "gives a human's allow a profile covering the automatic allow's, for every rung and build",
      :seam, aggregate_failures: false do
     forall(call: generator) do |call:|
-      profiles = profiles_for(call[:workspace])
-      shape = call.slice(:builds, :contained)
+      shape = call.slice(:builds)
       automatic = profiles.for(request(authority: :automatic, rung: call[:rung], **shape))
       human = profiles.for(request(authority: :human, rung: call[:human_rung], **shape))
 

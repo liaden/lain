@@ -322,7 +322,7 @@ RSpec.describe Lain::Exec::Local do
     it "is ignored when it is a request, and refused loudly when it is anything else" do
       expect(backend.call(command: "printf hi", cwd: Dir.pwd, env: {}, timeout: 10,
                           confinement: Lain::Confine::Request::NONE).stdout).to eq("hi")
-      expect { backend.call(command: "printf hi", cwd: Dir.pwd, env: {}, timeout: 10, confinement: :reader) }
+      expect { backend.call(command: "printf hi", cwd: Dir.pwd, env: {}, timeout: 10, confinement: :workspace) }
         .to raise_error(NoMatchingPatternError)
     end
   end

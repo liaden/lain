@@ -3,14 +3,15 @@
 require "json"
 
 RSpec.describe Lain::Telemetry::RunArms do
-  subject(:event) { described_class.new(arms: { "confine" => "reader" }) }
+  subject(:event) { described_class.new(arms: { "confine" => "workspace" }) }
 
   it "journals as a run_arms record naming the arms that are on" do
-    expect(JSON.parse(JSON.generate(event.to_journal))).to eq("type" => "run_arms", "arms" => { "confine" => "reader" })
+    expect(JSON.parse(JSON.generate(event.to_journal))).to eq("type" => "run_arms",
+                                                              "arms" => { "confine" => "workspace" })
   end
 
   it "is deeply frozen, whatever it was handed" do
-    given = { "confine" => +"reader" }
+    given = { "confine" => +"workspace" }
 
     expect(Ractor.shareable?(described_class.new(arms: given))).to be(true)
     expect(given["confine"]).not_to be_frozen
@@ -18,15 +19,15 @@ RSpec.describe Lain::Telemetry::RunArms do
 
   describe "settled record" do
     it "journals byte for byte with every field set" do
-      record = described_class.new(arms: { "confine" => "reader", "judge" => true })
+      record = described_class.new(arms: { "confine" => "workspace", "judge" => true })
       expect(JSON.generate(record.to_journal)).to eq(
-        '{"type":"run_arms","arms":{"confine":"reader","judge":true}}'
+        '{"type":"run_arms","arms":{"confine":"workspace","judge":true}}'
       )
     end
 
     it "is deeply frozen when built from mutable input" do
       given = {
-        arms: { "confine" => "reader", "judge" => true }
+        arms: { "confine" => "workspace", "judge" => true }
       }
       mutable = given.transform_values { |value| value.is_a?(String) ? value.dup : value }
       expect(described_class.new(**mutable)).to be_deeply_frozen
@@ -34,7 +35,7 @@ RSpec.describe Lain::Telemetry::RunArms do
 
     it "refuses a missing arms, naming it" do
       given = {
-        arms: { "confine" => "reader", "judge" => true }
+        arms: { "confine" => "workspace", "judge" => true }
       }
       expect { described_class.new(**given.except(:arms)) }.to raise_error(ArgumentError, /arms/)
     end

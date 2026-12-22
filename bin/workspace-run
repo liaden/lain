@@ -81,7 +81,7 @@ module WorkspaceRun
     home = Dir.home
     policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root))
     masks = Lain::Confine::MaskList.new(root:, policy: -> { policy })
-    Lain::Confine::Sandbox.new(root:, home:, masks:, probe:, fence:, journal:, workspace: true, fresh: Quiet)
+    Lain::Confine::Sandbox.new(root:, home:, masks:, probe:, fence:, journal:, fresh: Quiet)
                           .tap(&:prime).wrap(Lain::Exec::Local.new, requirer: "bin/workspace-run")
   end
 

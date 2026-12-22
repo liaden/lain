@@ -362,29 +362,6 @@ RSpec.describe Lain::Agent::SnapshotSlot do
     end
   end
 
-  describe "#unwritable_by?" do
-    it "is false for a write dir at, under or above the root" do
-      filled = slot
-      reaching = [[root], [File.join(root, "sub")], [File.dirname(root)]]
-
-      expect(reaching.map { filled.unwritable_by?(_1) }).to eq([false, false, false])
-    end
-
-    # A profile's write dirs are real paths, so a root spelled through a link is compared as one.
-    it "is false for the real path of a root spelled through a symlink" do
-      Dir.mktmpdir("lain-slot-link") do |dir|
-        link = File.join(dir, "project")
-        File.symlink(root, link)
-
-        expect(described_class.new(root: link).unwritable_by?([File.realpath(root)])).to be(false)
-      end
-    end
-
-    it "is true when every write dir lies beside the root" do
-      expect(slot.unwritable_by?(["/dev/null", "#{root}-beside"])).to be(true)
-    end
-  end
-
   describe ".before_effect" do
     it "primes the slot its thunk answers" do
       filled = slot
@@ -529,17 +506,15 @@ RSpec.describe Lain::Agent::SnapshotSlot do
     end
 
     # A silent prime would drop the round's undo with nobody told.
-    it "refuses a prime and a reach question" do
+    it "refuses a prime" do
       expect { described_class.prime }.to raise_error(Lain::Agent::SnapshotSlot::NotBound)
-      expect { described_class.unwritable_by?(["/tmp"]) }.to raise_error(Lain::Agent::SnapshotSlot::NotBound)
     end
   end
 
   # What an exec built with no chat behind it holds: no round, so nothing to stage.
   describe described_class::Null do
-    it "primes nothing and is reached by no write dir" do
+    it "primes nothing" do
       expect(described_class.prime).to be(described_class)
-      expect(described_class.unwritable_by?(["/"])).to be(true)
     end
   end
 end

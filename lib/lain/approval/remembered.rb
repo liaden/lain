@@ -7,7 +7,7 @@ module Lain
     #
     # Nothing writes an answer from the prompt into the config: the human edits
     # it by hand, and this rule only reads what they left. A prompt's answer is
-    # held for the session alone, by {Parked::Queue} and {RememberedAllow}.
+    # held for the session alone, by {Parked::Queue}.
     # Almost every tool-approval UI offers permanent-YES and nothing else, so a
     # user repeatedly asked about something they will never want answers `n`
     # forever or eventually answers `y` out of fatigue. BOTH directions are

@@ -459,16 +459,16 @@ RSpec.describe Lain::CLI::Wiring do
   describe "the bench arms" do
     include LadderWiring
 
-    let(:arm_options) { { grace: 5, confine: "reader", judge_facts: "facts", tripwire: "observe" } }
+    let(:arm_options) { { grace: 5, confine: "classes", judge_facts: "facts", tripwire: "observe" } }
     let(:armed) { new_wiring(options: arm_options, chronicle:, status_feed:) }
 
     it "answers the parsed flags" do
-      expect([armed.arms.confine, armed.arms.judge_facts, armed.arms.tripwire]).to eq(%i[reader facts observe])
+      expect([armed.arms.confine, armed.arms.judge_facts, armed.arms.tripwire]).to eq(%i[classes facts observe])
     end
 
     it "refuses a bad value when the wiring is built" do
       expect { new_wiring(options: { confine: "sideways" }, chronicle:, status_feed:) }
-        .to raise_error(Lain::CLI::Arms::Unknown, /off, classes, reader/)
+        .to raise_error(Lain::CLI::Arms::Unknown, /off, classes, workspace/)
     end
 
     describe "the session header" do
@@ -488,7 +488,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       it "holds the arms that are on" do
-        expect(header_of(armed)).to include("arms" => { "confine" => "reader", "judge_facts" => "facts",
+        expect(header_of(armed)).to include("arms" => { "confine" => "classes", "judge_facts" => "facts",
                                                         "tripwire" => "observe", "boundary" => "ladder" })
       end
 
@@ -752,21 +752,21 @@ RSpec.describe Lain::CLI::Wiring do
       socket_tmpdir("lain-wiring-prime") do |dir|
         root = File.realpath(dir)
         env = { "XDG_STATE_HOME" => File.join(root, "s"), "HOME" => File.join(root, "h") }
-        reader = wiring_over(options: { grace: 5, approval: "auto", confine: "reader" }, chronicle:,
-                             status_feed:, paths: Lain::Paths.new(env: SpecHome.env(env)),
-                             project: throwaway_project(root))
+        confined = wiring_over(options: { grace: 5, approval: "auto", confine: "workspace" }, chronicle:,
+                               status_feed:, paths: Lain::Paths.new(env: SpecHome.env(env)),
+                               project: throwaway_project(root))
         board_existed = []
         allow(Lain::Confine::MaskList).to receive(:new).and_wrap_original do |original, **kwargs|
           original.call(**kwargs).tap do |list|
             allow(list).to receive(:prime) do
-              board_existed << !reader.instance_variable_get(:@switchboard).nil?
+              board_existed << !confined.instance_variable_get(:@switchboard).nil?
               list
             end
           end
         end
-        recorder, session = reader.run_state(nil)
+        recorder, session = confined.run_state(nil)
 
-        reader.wire_agent(channel:, recorder:, session:, backend:)
+        confined.wire_agent(channel:, recorder:, session:, backend:)
 
         expect(board_existed).to eq([true])
       end
@@ -1166,7 +1166,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
     end
 
-    describe "under --confine reader --tripwire observe, on this box", :seam do
+    describe "under --confine workspace --tripwire observe, on this box", :seam do
       let(:base) { File.realpath(socket_tmpdir("wiring-tripwire-seam")) }
       let(:project_root) { File.join(base, "repo") }
       # Outside the project, since a project directory on PATH alone makes the ladder abstain.
@@ -1176,7 +1176,7 @@ RSpec.describe Lain::CLI::Wiring do
         Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io), journal_path: "seam.ndjson")
       end
       let(:tripped) do
-        wiring_over(options: { grace: 5, approval: "auto", confine: "reader", tripwire: "observe" },
+        wiring_over(options: { grace: 5, approval: "auto", confine: "workspace", tripwire: "observe" },
                     chronicle:, status_feed:, project: throwaway_project(project_root),
                     paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"),
                                                   "HOME" => File.join(base, "h") }))
@@ -6745,10 +6745,12 @@ RSpec.describe Lain::CLI::Wiring do
   describe "the judge auto approval asks" do
     include LadderWiring
 
+    # A developer's own shim shadowing rm would send the call to the sandbox's planning, which is not this group's
+    # subject.
     around do |example|
       socket_tmpdir("lain-wiring-judge") do |state|
         @state = File.realpath(state)
-        example.run
+        with_env("PATH" => "/usr/bin:/bin") { example.run }
       end
     end
 

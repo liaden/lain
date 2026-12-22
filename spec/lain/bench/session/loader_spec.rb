@@ -125,18 +125,18 @@ RSpec.describe Lain::Bench::Session::Loader do
     it "rebuilds the recorded arms from the header" do
       lines = entries.map do |line|
         record = JSON.parse(line)
-        record.key?("context_class") ? JSON.generate(record.merge("arms" => { "confine" => "reader" })) : line
+        record.key?("context_class") ? JSON.generate(record.merge("arms" => { "confine" => "workspace" })) : line
       end
-      expect(described_class.new(lines).recording.arms).to eq("confine" => "reader")
+      expect(described_class.new(lines).recording.arms).to eq("confine" => "workspace")
     end
 
     it "drops a retired round budget or dedup key rather than pooling it" do
       lines = entries.map do |line|
         record = JSON.parse(line)
-        arms = { "round_budget" => "window", "round_dedup" => "off", "confine" => "reader" }
+        arms = { "round_budget" => "window", "round_dedup" => "off", "confine" => "workspace" }
         record.key?("context_class") ? JSON.generate(record.merge("arms" => arms)) : line
       end
-      expect(described_class.new(lines).recording.arms).to eq("confine" => "reader")
+      expect(described_class.new(lines).recording.arms).to eq("confine" => "workspace")
     end
 
     it "refuses a header whose arms hold a value outside an arm's set, rather than pooling it" do
@@ -172,7 +172,7 @@ RSpec.describe Lain::Bench::Session::Loader do
     end
 
     it "rebuilds the opaque policy from the run_arms record" do
-      extra = "#{JSON.generate("type" => "run_arms", "arms" => { "confine" => "reader", "opaque" => "refused" })}\n"
+      extra = "#{JSON.generate("type" => "run_arms", "arms" => { "confine" => "workspace", "opaque" => "refused" })}\n"
       expect(described_class.new(entries.to_a + [extra]).recording.opaque).to eq("refused")
     end
 

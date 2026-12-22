@@ -284,18 +284,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
-    it "writes a human's secrets answer into the run's ledger at ask, as the ladder arm does" do
-      in_tree do |root, home|
-        [true, false].each do |sandbox_boundary|
-          board = board_over(root, home, options: { approval: "ask" }, judge:, sandbox_boundary:)
-          bottom = board.send(:ladders, board.instance_variable_get(:@classifiers)).fetch(:ask).to_a.last
-
-          expect(bottom).to be_a(Lain::Approval::Escalation::Releasing)
-          expect(bottom.queue).to be(board.approvals)
-        end
-      end
-    end
-
     it "asks the sandbox before a judge's preview of bash, and of no other tool" do
       in_tree do |root, home|
         board = boxed(root, home)
@@ -1481,14 +1469,14 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       in_tree do |root, home|
         built = Lain::Approval::Judgement::Masking.new(Object.new)
         boards = { "workspace" => built, "workspace on a degraded box" => Lain::Approval::Judgement::Unmasked,
-                   "reader" => built, "classes" => built, "off" => built }
+                   "classes" => built, "off" => built }
         names = boards.to_h do |label, masks|
           arms = Lain::CLI::Arms.from(confine: label.split.first)
           [label, board_over(root, home, arms:, masks:).ladder.to_a[1].instance_variable_get(:@rules).map(&:name)]
         end
 
         expect(names).to eq("workspace" => %w[lease_commit composed_term],
-                            "workspace on a degraded box" => %w[composed_term], "reader" => %w[composed_term],
+                            "workspace on a degraded box" => %w[composed_term],
                             "classes" => %w[composed_term], "off" => %w[composed_term])
       end
     end

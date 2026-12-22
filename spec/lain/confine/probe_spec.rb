@@ -64,7 +64,7 @@ RSpec.describe Lain::Confine::Probe do
 
       expect([broken.supports?(:bwrap), broken.supports?(:landlock)]).to eq([false, false])
       expect(journal.find { _1.capability == :bwrap }.provider)
-        .to eq("bwrap cannot build the reader namespace: No such file or directory - /x/bwrap")
+        .to eq("bwrap cannot build the sandbox namespace: No such file or directory - /x/bwrap")
     end
 
     it "raises on a layer it does not know" do
@@ -119,7 +119,7 @@ RSpec.describe Lain::Confine::Probe do
 
       expect(subject.supports?(:bwrap)).to be(false)
       expect(journal.map { [_1.capability, _1.provider] }).to eq(
-        [[:bwrap, "bwrap cannot build the reader namespace: Creating new namespace failed: Operation not permitted"]]
+        [[:bwrap, "bwrap cannot build the sandbox namespace: Creating new namespace failed: Operation not permitted"]]
       )
     end
   end

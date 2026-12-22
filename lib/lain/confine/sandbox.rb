@@ -58,7 +58,7 @@ module Lain
         def self.for(_request) = raise(Unconfined.new(profile: Profile::NONE.name))
       end
 
-      Containment = Data.define(:state, :because, :unmasks)
+      Containment = Data.define(:state, :because)
 
       # Whether a plain approval of a call that reads secrets can run it
       # contained: under a confined profile with no network. `:able` can,
@@ -68,20 +68,13 @@ module Lain
       # far as running it contained goes.
       # `:unstated` is a queue nobody told, or a call that reads no secrets: a plain approval of one runs it
       # unconfined, which {UNSTATED_CHOICE} says where a surface shows it.
-      # `unmasks` names the project files the unmask grant would let a parked call read.
       class Containment
         ABLE_CHOICE = "y runs %<call>s contained, without network, where files lain masks read as empty or as a " \
                       "decoy"
         UNSTATED_CHOICE = "y runs %<call>s unconfined, with network"
-        FAILED_LEAD = "its contained run failed"
         UNCONFINED_CHOICE = "y runs %<call>s unconfined, with network, this once"
-        UNMASK_CHOICE = "y runs %<call>s cut off from the network, with lain's masks lifted from %<files>s, which " \
-                        "stay released for the rest of this session, and gates any file it writes that holds a secret"
-        NOTHING_MASKED_CHOICE = "y runs %<call>s cut off from the network, where the project holds no file " \
-                                "lain masks, and gates any file it writes that holds a secret"
         SHORT_ABLE = "y runs it contained, without network"
         SHORT_UNCONFINED = "y runs it unconfined, with network"
-        SHORT_UNMASK = "y runs it contained, masks lifted"
         SHORT_SANDBOXED = "y runs it in the sandbox"
         SHOWN = 5
         UNABLE_NOTE = "lain cannot contain it here (%<because>s)"
@@ -113,17 +106,8 @@ module Lain
           items.size > 1 ? "#{items[0...-1].join(", ")} and #{items.last}" : items.first.to_s
         end
 
-        # @param call [String] how the answer names the call
-        # @param files [Array<String>] what the unmask grant lifts the masks from; none says the project holds none
-        # @return [String] what y does on a row naming the unmask grant
-        def self.unmask_choice(call:, files:)
-          return format(NOTHING_MASKED_CHOICE, call:) if files.empty?
-
-          format(UNMASK_CHOICE, call:, files: listed(files))
-        end
-
-        def initialize(state:, because: nil, unmasks: [])
-          super(state:, because: because&.then { -_1.to_s }, unmasks: unmasks.map(&:-@).freeze)
+        def initialize(state:, because: nil)
+          super(state:, because: because&.then { -_1.to_s })
         end
 
         # A value already names its files; only {Deferred} lists them, under the call's own root. The keyword is
@@ -192,20 +176,17 @@ module Lain
         # bwrap, about 3 ms, which a chat launch should not pay before any call reads secrets. Off is the
         # session's choice, never the box's answer, so {#off?} needs no answer.
         class Deferred
-          delegate :state, :because, :unmasks, :confines?, :able?, :sandboxed?, :unstated?, :note,
+          delegate :state, :because, :confines?, :able?, :sandboxed?, :unstated?, :note,
                    :choice, :short_choice, :to_h, :with,
                    :members, :deconstruct, :deconstruct_keys, :==, :eql?, :hash, to: :resolved
 
-          # @param unmasks [#call] `(root)` to the files the unmask grant would lift the masks from under that root,
-          #   relative and in order; read on each park, since the project's files change
           # @param unrunnable [#call] `(ruling, &plan)` to why the call's sandbox would refuse to run it, or nil;
           #   asked before an automatic allow settles, and never of the box's own answer
           # @param off [Boolean] whether the session chose that no call runs contained, which the answer must agree
           #   with, so {#off?} asks nothing
           # @yieldreturn [Containment] able or unable, or sandboxed where `off`, asked for once
-          def initialize(off: false, unmasks: ->(_root) { [] }, unrunnable: ->(_ruling, &) {}, &answer)
+          def initialize(off: false, unrunnable: ->(_ruling, &) {}, &answer)
             @off = off
-            @unmasks = unmasks
             @unrunnable = unrunnable
             @answer = answer
             @mutex = Mutex.new
@@ -215,11 +196,8 @@ module Lain
           def off? = @off
 
           # @param root [String, nil] the call's own root; the session's when nil
-          # @return [Containment] as {Containment#over}, naming the files the unmask grant would lift where it can
-          def over(root: nil)
-            over = resolved.over
-            over.able? || over.sandboxed? ? over.with(unmasks: @unmasks.call(root)) : over
-          end
+          # @return [Containment] as {Containment#over}
+          def over(root: nil) = resolved.over(root:)
 
           # @param ruling [Approval::Escalation::Ruling] the allow the call would run under
           # @yieldreturn [Array(Request, Array<Shell::Executable>), nil] the request the run will carry, and every
@@ -258,7 +236,7 @@ module Lain
       end
 
       # A box without the layers cannot make a sandbox; the run says so, because the session
-      # still records the reader arm.
+      # still records the confinement arm.
       #
       # @param inner [Exec::Local, Exec::Docker]
       # @param journal [#<<]
@@ -278,23 +256,15 @@ module Lain
       # @param fence [String] the lain-fence binary, read once for the probe and the launcher alike
       # @param journal [#<<] receives the sandbox's own records
       # @param notes [#<<] receives the degraded record; the journal unless a run says otherwise
-      # @param workspace [Boolean] whether an automatic allow runs under the workspace profile
       # @param tmpdir [String] absolute; where each workspace call gets a dir of its own to write
       # @param fresh [#fresh?] the lineage's freshness; by default every file is fresh, so no linter is granted
       #   by name
       # @param phone_answered [Boolean] whether a call that would run unconfined is refused rather than run,
       #   unless a human approved it and it runs traced
-      # @param taint [#call] returns the {Sensitivity::Taint} an unmasked call's writes are scanned into
-      # @param secrets [#call] returns the known values that scan looks for
       # @param snapshots [#call] answers the round's {Agent::SnapshotSlot}, which the exec primes
-      # @param ran [#call] `(confinement, capture)` for each call that finished, as {Exec::Sandboxed} takes it
-      def initialize(root:, home:, masks:, probe:, fence:, journal:, notes: journal, workspace: false,
+      def initialize(root:, home:, masks:, probe:, fence:, journal:, notes: journal,
                      tmpdir: Dir.tmpdir, fresh: Profiles::Unread, phone_answered: false,
-                     taint: Sensitivity::Taint.new.then { |own| -> { own } },
-                     secrets: -> { Sensitivity::Secrets::Source::DEFAULT },
-                     snapshots: -> { Agent::SnapshotSlot::Null }, ran: ->(_confinement, _capture) {})
-        @ran = ran
-        @scanning = { taint:, secrets:, classifier: masks }
+                     snapshots: -> { Agent::SnapshotSlot::Null })
         @snapshots = snapshots
         @root = root
         @home = home
@@ -303,7 +273,7 @@ module Lain
         @fence = fence
         @journal = journal
         @notes = notes
-        @profiling = { workspace:, tmpdir:, fresh: }
+        @profiling = { tmpdir:, fresh: }
         @phone_answered = phone_answered
         @built = false
       end
@@ -317,13 +287,12 @@ module Lain
 
         @built = true
         Exec::Sandboxed.new(inner:, launcher:, profiles:, journal: @journal, reaps: @probe.supports?(:reap),
-                            net_enforced: @probe.abi >= NET_ABI, masks: @masks, ran: @ran, **@scanning)
+                            net_enforced: @probe.abi >= NET_ABI)
       end
 
       # @return [Containment::Deferred] whether this box can run a call contained, with no network
       def containment
-        Containment::Deferred.new(unmasks: ->(root) { readable(root) },
-                                  unrunnable: ->(ruling, &plan) { unrunnable(ruling, &plan) }) { contained_here }
+        Containment::Deferred.new(unrunnable: ->(ruling, &plan) { unrunnable(ruling, &plan) }) { contained_here }
       end
 
       # Starts the mask classification of a sandbox that was built.
@@ -345,8 +314,6 @@ module Lain
         Containment::ABLE
       end
 
-      def readable(root) = Profiles.readable(@masks.masks, root || @root)
-
       # Planned only for a ruling that earns a confined profile, since a plan resolves every program. A sandbox that
       # wrapped no exec, as on a box lacking a layer, runs the call bare, so nothing would refuse it; the probe's
       # answer is read once, so a box cannot lose a layer after the wrap.
@@ -359,7 +326,7 @@ module Lain
         request, programs = yield
         refused = request ? checking.unrunnable(request, programs) : []
         "cannot run #{Containment.listed(refused.map { shown(_1) })}" unless refused.empty?
-      rescue Profiles::Overmasked, Profiles::Uncontainable, Profile::Unsealable, Profile::HomeTmpdir,
+      rescue Profiles::Overmasked, Profile::Unsealable, Profile::HomeTmpdir,
              Profile::HoldsState, Profile::Tampered
         nil
       end

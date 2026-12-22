@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::Telemetry::Sandbox do
-  def record = described_class.new(tool_use_id: "tu_1", profile: :reader, trace: false, refused: [])
+  def record = described_class.new(tool_use_id: "tu_1", profile: :workspace, trace: false, refused: [])
 
   it "journals no arm or task of its own" do
     expect(record.to_journal).to eq(
-      "type" => "sandbox", "tool_use_id" => "tu_1", "profile" => :reader, "trace" => false, "refused" => [],
+      "type" => "sandbox", "tool_use_id" => "tu_1", "profile" => :workspace, "trace" => false, "refused" => [],
       "created_sealed" => [], "kept_tmpdir" => nil, "granted" => [], "network" => false, "secrets" => false,
       "held" => []
     )
@@ -73,11 +73,11 @@ RSpec.describe Lain::Telemetry::Sandbox do
 
     it "journals byte for byte with optional fields at their defaults (nil)" do
       record = described_class.new(tool_use_id: "tu_1",
-                                   profile: :reader,
+                                   profile: :workspace,
                                    trace: false,
                                    refused: [])
       expect(JSON.generate(record.to_journal)).to eq(
-        '{"type":"sandbox","tool_use_id":"tu_1","profile":"reader","trace":false,"refused":[],' \
+        '{"type":"sandbox","tool_use_id":"tu_1","profile":"workspace","trace":false,"refused":[],' \
         '"created_sealed":[],"kept_tmpdir":null,"granted":[],"network":false,"secrets":false,"held":[]}'
       )
     end
@@ -109,7 +109,7 @@ RSpec.describe Lain::Telemetry::Sandbox do
 
     it "refuses an unknown keyword with ArgumentError" do
       expect do
-        described_class.new(tool_use_id: "t", profile: :reader, trace: false, refused: [],
+        described_class.new(tool_use_id: "t", profile: :workspace, trace: false, refused: [],
                             bogus: 1)
       end.to raise_error(ArgumentError, /bogus/)
     end

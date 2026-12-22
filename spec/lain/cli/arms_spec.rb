@@ -3,9 +3,9 @@
 RSpec.describe Lain::CLI::Arms do
   describe ".from" do
     it "parses the three flags into symbols" do
-      arms = described_class.from({ confine: "reader", judge_facts: "facts", tripwire: "observe" })
+      arms = described_class.from({ confine: "off", judge_facts: "facts", tripwire: "observe" })
 
-      expect([arms.confine, arms.judge_facts, arms.tripwire]).to eq(%i[reader facts observe])
+      expect([arms.confine, arms.judge_facts, arms.tripwire]).to eq(%i[off facts observe])
     end
 
     it "runs the safe arms when no flag was typed, and keeps judge facts off" do
@@ -14,9 +14,9 @@ RSpec.describe Lain::CLI::Arms do
       expect([arms.confine, arms.tripwire, arms.judge_facts]).to eq(%i[workspace observe off])
     end
 
-    it "takes reader and workspace as the arms that build a sandbox, workspace the stronger" do
+    it "takes workspace as the one arm that builds a sandbox" do
       expect(described_class.from({ confine: "workspace" }).confine).to eq(:workspace)
-      expect(described_class::SANDBOXED).to eq(%i[reader workspace])
+      expect(described_class::SANDBOXED).to eq(%i[workspace])
       expect(described_class::CONFINE.last).to eq(:workspace)
     end
 
@@ -26,7 +26,7 @@ RSpec.describe Lain::CLI::Arms do
 
     it "refuses a confine value outside the set, naming the allowed values" do
       expect { described_class.from({ confine: "sideways" }) }
-        .to raise_error(described_class::Unknown, /sideways.*off, classes, reader, workspace/)
+        .to raise_error(described_class::Unknown, /sideways.*off, classes, workspace/)
     end
 
     it "takes stop as the tripwire arm stronger than observe" do
@@ -76,8 +76,8 @@ RSpec.describe Lain::CLI::Arms do
   end
 
   describe "differs_from_default" do
-    it "names a reader confine as weaker than the workspace default" do
-      expect(described_class.from({ confine: "reader" }).differs_from_default).to eq([:confine])
+    it "names an off confine as weaker than the workspace default" do
+      expect(described_class.from({ confine: "off" }).differs_from_default).to eq([:confine])
     end
   end
 
@@ -91,9 +91,9 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "are ignored in an old header rather than read back" do
-      header = { "arms" => { "round_budget" => "static", "round_dedup" => "on", "confine" => "reader" } }
+      header = { "arms" => { "round_budget" => "static", "round_dedup" => "on", "confine" => "off" } }
 
-      expect(described_class.from_header(header).to_h).to eq(confine: :reader, judge_facts: :off, tripwire: :observe,
+      expect(described_class.from_header(header).to_h).to eq(confine: :off, judge_facts: :off, tripwire: :observe,
                                                              judge_denials: :off, boundary: :ladder,
                                                              judge_history: :off)
     end
@@ -149,10 +149,10 @@ RSpec.describe Lain::CLI::Arms do
 
   describe ".from_header" do
     it "reads the arms a session header recorded" do
-      header = { "arms" => { "confine" => "reader", "tripwire" => "observe" } }
+      header = { "arms" => { "confine" => "off", "tripwire" => "observe" } }
 
       expect(described_class.from_header(header))
-        .to eq(described_class.new(confine: :reader, judge_facts: :off, tripwire: :observe, judge_denials: :off,
+        .to eq(described_class.new(confine: :off, judge_facts: :off, tripwire: :observe, judge_denials: :off,
                                    boundary: :ladder,
                                    judge_history: :off))
     end
@@ -188,10 +188,10 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "tell the stronger values from the weaker ones" do
-      reader = described_class::DEFAULT.with(confine: :reader, tripwire: :stop, judge_facts: :request)
+      strong = described_class::DEFAULT.with(tripwire: :stop, judge_facts: :request)
 
-      expect([reader.workspace?, reader.sandboxed?, reader.tripwire_stops?, reader.judge_facts?,
-              reader.judge_requests?]).to eq([false, true, true, true, true])
+      expect([strong.workspace?, strong.sandboxed?, strong.tripwire_stops?, strong.judge_facts?,
+              strong.judge_requests?]).to eq([true, true, true, true, true])
       expect(described_class::DEFAULT.with(confine: :classes)).to have_attributes(classes?: true, sandboxed?: false)
     end
   end
@@ -216,8 +216,8 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "names only the arms that are on, as strings" do
-      expect(described_class.from({ confine: "reader", tripwire: "stop" }).to_header)
-        .to eq("confine" => "reader", "tripwire" => "stop", "boundary" => "sandbox")
+      expect(described_class.from({ tripwire: "stop" }).to_header)
+        .to eq("confine" => "workspace", "tripwire" => "stop", "boundary" => "sandbox")
     end
   end
 end

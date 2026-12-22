@@ -4,7 +4,7 @@ RSpec.describe Lain::Confine::Trace do
   def trace_io(lines) = StringIO.new("#{lines.join("\n")}\n")
 
   def record_of(lines, cap: described_class::CAP)
-    described_class.new(trace_io(lines), cap:).record(tool_use_id: "toolu_1", profile: :reader)
+    described_class.new(trace_io(lines), cap:).record(tool_use_id: "toolu_1", profile: :workspace)
   end
 
   let(:lines) do
@@ -154,7 +154,7 @@ RSpec.describe Lain::Confine::Trace do
 
     it "carries the call it was read for and is not truncated" do
       record = record_of(lines)
-      expect([record.tool_use_id, record.profile, record.truncated]).to eq(["toolu_1", :reader, false])
+      expect([record.tool_use_id, record.profile, record.truncated]).to eq(["toolu_1", :workspace, false])
     end
 
     it "is complete when every exec it holds has closed" do
@@ -183,7 +183,7 @@ RSpec.describe Lain::Confine::Trace do
 
     it "is incomplete when its last line is cut short" do
       record = described_class.new(StringIO.new("#{lines.join("\n")}\n11 execve(\"/usr/b"))
-                              .record(tool_use_id: "toolu_1", profile: :reader)
+                              .record(tool_use_id: "toolu_1", profile: :workspace)
       expect(record.incomplete).to be(true)
     end
 

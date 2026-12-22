@@ -35,16 +35,15 @@ module Lain
 
         ARM_CONFINE = "Bash confinement (#{Lain::CLI::Arms::CONFINE.join(", ")}; " \
                       "default #{Lain::CLI::Arms::DEFAULT.confine}): workspace " \
-                      "runs a command the judge, a rule or bypass approved in the workspace sandbox, reader runs " \
-                      "it traced and unconfined; both run a read-only command in the reader sandbox, and a call you " \
-                      "approve yourself runs traced and unconfined, except one that reads secrets: a plain y runs " \
-                      "that one contained, without network, in the sandbox, and only a y on a row that names the " \
-                      "unconfined grant runs it unconfined, once".freeze
+                      "runs a command the judge, a rule or bypass approved in the workspace sandbox, without " \
+                      "network, with lain's masks kept, and a call you approve yourself runs traced and " \
+                      "unconfined, except one that reads secrets: a plain y runs that one contained, without " \
+                      "network, in the sandbox, and only a y on a row that names the unconfined grant runs it " \
+                      "unconfined, once".freeze
         BENCH_CONFINE = "How far bash is confined in each arm (#{Lain::Bench::CLI::CONFINES.join(", ")}; " \
                         "default #{Lain::Bench::CLI::DEFAULT_CONFINE}). " \
-                        "reader runs a read-only command whose paths stay in the checkout in the reader sandbox; " \
-                        "any other command runs traced and unconfined, or in the workspace sandbox under " \
-                        "workspace. A command whose paths cannot be read is refused in a lease".freeze
+                        "Under workspace every command runs in the workspace sandbox; otherwise it runs traced and " \
+                        "unconfined. A command whose paths cannot be read is refused in a lease".freeze
         ARM_JUDGE_FACTS = "Bench arm: what the auto judge is told about a command " \
                           "(#{Lain::CLI::Arms::JUDGE_FACTS.join(", ")}; default #{Lain::CLI::Arms::DEFAULT.judge_facts})".freeze
         ARM_JUDGE_DENIALS = "Bench arm: what a judge's refusal does under auto approval: applied, or handed to a " \

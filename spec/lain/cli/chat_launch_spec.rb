@@ -1933,16 +1933,6 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
       expect(resumed_notices(chat)).to be_empty
     end
 
-    it "keeps a session recorded under reader in reader, and says what a fresh chat runs" do
-      write_armed("confine" => "reader", "tripwire" => "observe")
-
-      chat = armed_launch(resume: "")
-
-      expect(chat.wiring.arms.confine).to eq(:reader)
-      expect(resumed_notices(chat)).to eq(["running with --confine reader, as recorded; a fresh chat runs " \
-                                           "workspace (pass --confine workspace to run it)"])
-    end
-
     it "keeps an old header's every-arm-off rather than the launch defaults, and says what a fresh chat runs" do
       write_armed({}, nil)
 
@@ -1972,22 +1962,22 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
     end
 
     it "runs a typed arm over the recording and names it in a notice" do
-      write_armed("confine" => "reader", "tripwire" => "observe")
+      write_armed("confine" => "classes", "tripwire" => "observe")
 
       chat = armed_launch(resume: "", confine: "off")
 
       expect(chat.wiring.arms).to have_attributes(confine: :off, tripwire: :observe)
-      expect(resumed_notices(chat)).to eq(["recorded with --confine reader; continuing with off " \
+      expect(resumed_notices(chat)).to eq(["recorded with --confine classes; continuing with off " \
                                            "(the current flags win)"])
     end
 
     it "runs a typed arm over a forked recording and names it in a notice" do
-      write_armed("confine" => "reader", "tripwire" => "observe")
+      write_armed("confine" => "classes", "tripwire" => "observe")
 
       chat = armed_launch(fork: "@#{head_prefix}", confine: "off")
 
       expect(chat.wiring.arms).to have_attributes(confine: :off, tripwire: :observe)
-      expect(resumed_notices(chat)).to eq(["recorded with --confine reader; continuing with off " \
+      expect(resumed_notices(chat)).to eq(["recorded with --confine classes; continuing with off " \
                                            "(the current flags win)"])
     end
 

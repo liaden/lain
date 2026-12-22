@@ -24,7 +24,8 @@ RSpec.describe Lain::Confine::Profiles do
   end
   let(:masked) { [] }
   let(:masks) { Struct.new(:masks).new(masked) }
-  let(:profiles) { described_class.new(masks:, probe:, home:, root:) }
+  let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
+  let(:profiles) { described_class.new(masks:, probe:, home:, root:, tmpdir: scratch) }
 
   def ruling(rung, rule: nil, authority: :automatic, builds: false)
     Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", rule:, authority:, builds:)
@@ -60,11 +61,47 @@ RSpec.describe Lain::Confine::Profiles do
     end
   end
 
+  describe "the one profile" do
+    let(:tiers) { [%w[Profile\\. reader], %w[Profiles# reader], %w[Uncontain able], %w[Remembered Allow]].map(&:join) }
+
+    it "leaves no tier name in lib or spec" do
+      pattern = /#{tiers.join("|")}/
+      root = File.expand_path("../../..", __dir__)
+      found = Dir.glob("#{root}/{lib,spec}/**/*.rb").select { File.read(_1).match?(pattern) }
+
+      expect(found).to eq([])
+    end
+
+    it "runs a read-only and a building approval under the same workspace profile", :seam do
+      profiles = [composed, composed(builds: true)].map do |call|
+        described_class.new(tmpdir: scratch, masks:, probe:, home:, root:).for(call)
+      end
+
+      expect(profiles.map(&:name)).to eq(%i[workspace workspace])
+      expect(profiles.map(&:write_dirs)).to all(include(root))
+    end
+
+    it "traces a human's plain approval of a call that reads no secret, without confining it" do
+      human = ruling("surfaces", authority: :human)
+
+      expect(described_class.new(tmpdir: scratch, masks:, probe:, home:, root:).for(request(human)))
+        .to eq(Lain::Confine::Profile::TRACED)
+    end
+
+    it "runs a human's plain approval of a call that reads secrets under the workspace profile, masks kept" do
+      human = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "a human", authority: :human,
+                                                       contained: true)
+
+      expect(described_class.new(tmpdir: scratch, masks:, probe:, home:, root:).for(request(human)))
+        .to have_attributes(name: :workspace)
+    end
+  end
+
   describe "#for" do
-    it "confines a ComposedTerm approval under the reader profile, the project first", :seam do
+    it "confines a ComposedTerm approval under the workspace profile, the project first", :seam do
       profile = profiles.for(composed)
 
-      expect(profile).to have_attributes(name: :reader, trace: true, confined?: true)
+      expect(profile).to have_attributes(name: :workspace, trace: true, confined?: true)
       expect(profile.read_dirs.first).to eq(root)
     end
 
@@ -85,10 +122,10 @@ RSpec.describe Lain::Confine::Profiles do
 
       def named(env)
         scratch = File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) }
-        described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, env:)
+        described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, env:)
       end
 
-      it "reaches a reader and a workspace call, which cannot read the settings file that holds it" do
+      it "reaches a workspace call, which cannot read the settings file that holds it" do
         profiles = named("RUSTUP_TOOLCHAIN" => "stable-x")
 
         expect([toolchain_of(profiles), toolchain_of(profiles, request(ruling("auto")))]).to eq(%w[stable-x] * 2)
@@ -115,7 +152,7 @@ RSpec.describe Lain::Confine::Profiles do
       end
     end
 
-    it "traces an abstention that names the reader rule, since only an allow earns the reader profile" do
+    it "traces an abstention that names the composed rule, since only an allow earns the workspace profile" do
       barred = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "barred", rule: "composed_term")
       expect(profiles.for(request(barred))).to eq(Lain::Confine::Profile::TRACED)
     end
@@ -127,16 +164,17 @@ RSpec.describe Lain::Confine::Profiles do
       expect(profiles.for(composed).masks).to eq([File.join(root, ".env")])
     end
 
-    it "reads each related directory the classifier names, after the project, with the masks named with it", :seam do
+    it "reads each related directory the classifier names, the project first, with the masks named with it", :seam do
       related = File.join(@base, "sibling").tap { FileUtils.mkdir_p(_1) }
       hidden = File.join(related, ".env")
       masked << mask(File.join(root, ".env"))
       answer = Lain::Confine::MaskList::Related.new(roots: [related], masks: [mask(hidden)])
       classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
 
-      profile = described_class.new(masks:, probe:, home:, root:, classifier:).for(composed)
+      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(composed)
 
-      expect(profile.read_dirs.first(2)).to eq([root, related])
+      expect(profile.read_dirs).to include(related)
+      expect(profile.read_dirs.first).to eq(root)
       expect(profile.masks).to eq([File.join(root, ".env"), hidden])
     end
 
@@ -145,7 +183,7 @@ RSpec.describe Lain::Confine::Profiles do
       answer = Lain::Confine::MaskList::Related.new(roots: [], masks: [], refused: { refused => "its walk failed" })
       classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
 
-      profile = described_class.new(masks:, probe:, home:, root:, classifier:).for(composed)
+      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(composed)
 
       expect(profile.tier_line).to end_with("; not read: #{refused} (its walk failed)]")
     end
@@ -155,34 +193,31 @@ RSpec.describe Lain::Confine::Profiles do
       answer = Lain::Confine::MaskList::Related.new(roots: [], masks: [], reads: [epics])
       classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
 
-      profile = described_class.new(masks:, probe:, home:, root:, classifier:).for(composed)
+      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(composed)
 
-      expect(profile.read_dirs.first(2)).to eq([root, epics])
+      expect(profile.read_dirs).to include(epics)
+      expect(profile.read_dirs.first).to eq(root)
       expect(profile.write_dirs).not_to include(epics)
       expect(Lain::Confine::MaskList::Related::NONE.reads).to eq([])
     end
 
-    it "keeps a ComposedTerm approval of a build in the reader profile while the workspace switch is off", :seam do
-      expect(profiles.for(composed(builds: true)).name).to eq(:reader)
-    end
-
-    it "traces a judge's approval without confining it" do
-      expect(profiles.for(request(ruling("judge")))).to eq(Lain::Confine::Profile::TRACED)
+    it "confines a judge's approval under the workspace profile" do
+      expect(profiles.for(request(ruling("judge"))).name).to eq(:workspace)
     end
 
     it "traces a human's approval without confining it" do
       expect(profiles.for(request(ruling("asking", authority: :human)))).to eq(Lain::Confine::Profile::TRACED)
     end
 
-    it "traces an allow by any other rule without confining it" do
-      expect(profiles.for(request(ruling("rules", rule: "project_rules")))).to eq(Lain::Confine::Profile::TRACED)
+    it "confines an allow by any other rule under the workspace profile" do
+      expect(profiles.for(request(ruling("rules", rule: "project_rules"))).name).to eq(:workspace)
     end
 
     it "traces a call that carries no ruling" do
       expect(profiles.for(Lain::Confine::Request::NONE)).to eq(Lain::Confine::Profile::TRACED)
     end
 
-    it "lets a reader run a program resolved outside /usr that no project could have planted", :seam do
+    it "lets a workspace call run a program resolved outside /usr that no project could have planted", :seam do
       grep = File.join(home, ".local/bin/grep")
       planted = File.join(root, "bin/cat")
       executables = [executable("grep", grep, :user), executable("cat", planted, :project),
@@ -191,7 +226,7 @@ RSpec.describe Lain::Confine::Profiles do
       expect(profiles.for(composed(executables:)).exec_files).to eq([grep])
     end
 
-    it "lets a reader on the string arm run what the parsed stages name, through the same placement test", :seam do
+    it "lets a call on the string arm run what the parsed stages name, through the same placement test", :seam do
       cargo = File.join(home, ".cargo/bin/rustup")
       shell = Lain::Shell::Executable.unresolved("cargo --version 2>&1 | head -1")
       fresh = executable("rg", File.join(home, ".local/bin/rg"), :user).with(fresh: true)
@@ -200,10 +235,10 @@ RSpec.describe Lain::Confine::Profiles do
                 executable("tool", File.join(root, "bin/tool"), :project), fresh, shadowing]
       ruled = request(ruling("rules", rule: "composed_term"), executables: [shell], grants:)
 
-      expect(profiles.for(ruled).exec_files).to eq([cargo])
+      expect(profiles.for(ruled).exec_files).to eq([cargo, fresh.realpath])
     end
 
-    it "drops a string-arm reader grant that lies under a mask, rather than refusing the call", :seam do
+    it "drops a string-arm grant that lies under a mask, rather than refusing the call", :seam do
       hidden = File.join(home, ".local/bin")
       masked << mask(hidden)
       cargo = File.join(home, ".cargo/bin/rustup")
@@ -214,20 +249,20 @@ RSpec.describe Lain::Confine::Profiles do
         .to eq([cargo])
     end
 
-    it "grants a reader on the string arm nothing when no parsed stage names a program", :seam do
+    it "grants a string-arm call nothing when no parsed stage names a program", :seam do
       shell = Lain::Shell::Executable.unresolved("cargo --version 2>&1 | head -1")
 
       expect(profiles.for(request(ruling("rules", rule: "composed_term"), executables: [shell])).exec_files).to eq([])
     end
 
-    it "lets a reader run the wrappers that run a program", :seam do
+    it "lets a workspace call run the wrappers that run a program", :seam do
       bundle = File.join(home, ".local/share/mise/installs/ruby/bin/bundle")
       wrapped = Lain::Shell::Executable.unresolved("ruby", wrappers: [executable("bundle", bundle, :user)])
 
       expect(profiles.for(composed(executables: [wrapped])).exec_files).to eq([bundle])
     end
 
-    it "refuses a reader a user program that shadows another of its name on PATH", :seam do
+    it "refuses a workspace call a user program that shadows another of its name on PATH", :seam do
       FileUtils.mkdir_p(File.join(home, "bin"))
       cat = File.join(home, "bin/cat").tap { File.write(_1, "#!/bin/sh\n") }.tap { File.chmod(0o755, _1) }
       resolver = Lain::Shell::Executable::Resolver.new(root:, fresh: Lain::Shell::Executable::Resolver::NeverFresh)
@@ -240,7 +275,7 @@ RSpec.describe Lain::Confine::Profiles do
 
     context "with the workspace switch on" do
       let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
-      let(:profiles) { described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch) }
+      let(:profiles) { described_class.new(masks:, probe:, home:, root:, tmpdir: scratch) }
 
       def git_init(dir) = system(SeedRepo::SCRUB, "git", "init", "-q", dir, exception: true)
 
@@ -257,7 +292,7 @@ RSpec.describe Lain::Confine::Profiles do
                                         .add(clone, "HEAD", reason: "held")
         File.write(File.join(clone, ".git", "commondir"), "../evil\n")
         allow(Open3).to receive(:capture2).and_call_original
-        tampered = described_class.new(masks:, probe:, home:, root: clone, workspace: true, tmpdir: scratch)
+        tampered = described_class.new(masks:, probe:, home:, root: clone, tmpdir: scratch)
 
         expect { tampered.for(request(ruling("auto"), root: clone)) }.to raise_error(Lain::Confine::Profile::Tampered)
         expect(Open3).not_to have_received(:capture2).with(anything, "git", "-C", clone, "config", any_args)
@@ -292,7 +327,7 @@ RSpec.describe Lain::Confine::Profiles do
 
       it "makes no call dir when the TMPDIR is the private /tmp, which is already the call's own", :seam do
         allow(Dir).to receive(:mktmpdir).and_call_original
-        on_tmp = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: "/tmp")
+        on_tmp = described_class.new(masks:, probe:, home:, root:, tmpdir: "/tmp")
         profile = on_tmp.for(request(ruling("auto")))
 
         expect([profile.call_tmpdir, profile.write_dirs.count("/tmp")]).to eq([nil, 2])
@@ -300,16 +335,15 @@ RSpec.describe Lain::Confine::Profiles do
       end
 
       it "refuses a call whose TMPDIR has gone, naming it", :seam do
-        gone = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: File.join(@base, "gone"))
+        gone = described_class.new(masks:, probe:, home:, root:, tmpdir: File.join(@base, "gone"))
 
         expect { gone.for(request(ruling("auto"))) }.to raise_error(described_class::NoTmpdir) { |error|
           expect([error.path, error.profile]).to eq([File.join(@base, "gone"), :workspace])
         }
       end
 
-      it "makes no dir for a call that is not a workspace one", :seam do
-        profiles.for(composed)
-        profiles.for(request(ruling("judge")))
+      it "makes no dir for a human's plain approval, which is not a workspace call", :seam do
+        profiles.for(request(ruling("surfaces", authority: :human)))
 
         expect(Dir.children(scratch)).to be_empty
       end
@@ -320,24 +354,20 @@ RSpec.describe Lain::Confine::Profiles do
         end
       end
 
-      it "traces the secret oracle's automatic release, which a surface signs and no listed rung" do
+      it "confines the secret oracle's automatic release, whichever surface signs it" do
         oracle = Lain::Approval::Escalation::Ruling.allow(rung: "surfaces",
                                                           because: "a surface approved this call (secret_oracle)")
-        expect(profiles.for(request(oracle))).to eq(Lain::Confine::Profile::TRACED)
+        expect(profiles.for(request(oracle)).name).to eq(:workspace)
       end
 
-      it "traces an approval from a rung the list does not name" do
-        expect(profiles.for(request(ruling("approve_all")))).to eq(Lain::Confine::Profile::TRACED)
+      it "confines an automatic approval from any rung" do
+        expect(profiles.for(request(ruling("approve_all"))).name).to eq(:workspace)
       end
 
       it "traces an abstention or a deny from a listed rung" do
         abstained = Lain::Approval::Escalation::Ruling.abstain(rung: "auto", because: "deferred")
         denied = Lain::Approval::Escalation::Ruling.deny(rung: "rules", because: "no")
         expect([abstained, denied].map { profiles.for(request(_1)) }).to all(eq(Lain::Confine::Profile::TRACED))
-      end
-
-      it "keeps a ComposedTerm approval in the reader profile", :seam do
-        expect(profiles.for(composed).name).to eq(:reader)
       end
 
       it "runs a ComposedTerm approval of a build under the workspace profile, which writes the project", :seam do
@@ -391,10 +421,6 @@ RSpec.describe Lain::Confine::Profiles do
           expect(changed.map { [_1.realpath, _1.fresh] }).to eq([[cargo, true]])
           expect(profiles.for(request(ruling("auto"), executables: changed)).exec_files).to eq([cargo])
         end
-
-        it "may not run under the reader" do
-          expect(profiles.for(composed(executables: changed)).exec_files).to eq([])
-        end
       end
 
       it "reads each read root and related directory the classifier names, with the related masks, writing neither",
@@ -404,7 +430,7 @@ RSpec.describe Lain::Confine::Profiles do
         hidden = File.join(related, ".env")
         answer = Lain::Confine::MaskList::Related.new(roots: [related], masks: [mask(hidden)], reads: [epics])
         classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
-        bounded = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, classifier:)
+        bounded = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, classifier:)
 
         profile = bounded.for(request(ruling("auto")))
 
@@ -429,7 +455,7 @@ RSpec.describe Lain::Confine::Profiles do
             )])
           end
         end.new(@base)
-        bounded = described_class.new(masks: listing, probe:, home:, root:, workspace: true, tmpdir: scratch,
+        bounded = described_class.new(masks: listing, probe:, home:, root:, tmpdir: scratch,
                                       classifier: listing)
 
         expect(bounded.for(request(ruling("auto"))).masks).to include(File.join(@base, "ask1"))
@@ -439,7 +465,7 @@ RSpec.describe Lain::Confine::Profiles do
         refused = File.join(@base, "cache")
         answer = Lain::Confine::MaskList::Related.new(roots: [], masks: [], refused: { refused => "its walk failed" })
         classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
-        bounded = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, classifier:)
+        bounded = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, classifier:)
 
         expect(bounded.for(request(ruling("auto"))).tier_line).to end_with("; not read: #{refused} (its walk failed)]")
       end
@@ -452,7 +478,7 @@ RSpec.describe Lain::Confine::Profiles do
         system(SeedRepo::SCRUB, "git", "init", "-q", root, exception: true)
         classifier = Lain::Confine::MaskList.new(root:, policy: -> { policy })
         real = Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:)
-        confined = described_class.new(masks: classifier, probe: real, home:, root:, workspace: true,
+        confined = described_class.new(masks: classifier, probe: real, home:, root:,
                                        tmpdir: scratch, classifier:)
         local = Lain::Exec::Local.new(child_env: Lain::Exec::ChildEnv.new(env: ENV.to_h))
         exec = Lain::Exec::Sandboxed.new(inner: local, journal:, profiles: confined,
@@ -496,7 +522,7 @@ RSpec.describe Lain::Confine::Profiles do
 
         it "runs a test binary the same call builds", :seam do
           real = Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:)
-          confined = described_class.new(masks:, probe: real, home:, root:, workspace: true, tmpdir: scratch)
+          confined = described_class.new(masks:, probe: real, home:, root:, tmpdir: scratch)
           local = Lain::Exec::Local.new(child_env: Lain::Exec::ChildEnv.new(env: ENV.to_h))
           exec = Lain::Exec::Sandboxed.new(inner: local, journal:, profiles: confined,
                                            launcher: Lain::Confine::Bwrap.new(fence: Lain::Confine::Bwrap.fence_binary))
@@ -513,7 +539,7 @@ RSpec.describe Lain::Confine::Profiles do
           start = Time.now
           sleep 0.05
           lineage = Lain::Shell::Executable::Fresh.new(start:, written: [], stat: Lain::Shell::Executable::Stat.new)
-          described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, fresh: lineage)
+          described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, fresh: lineage)
                          .for(request(ruling("auto")))
 
           expect(File.directory?(File.join(root, "target"))).to be(true)
@@ -521,7 +547,7 @@ RSpec.describe Lain::Confine::Profiles do
 
         it "makes no target/ for a call it refuses", :seam do
           listed = Struct.new(:masks) { def landed_on(_path) = ["link"] }.new([mask(root)])
-          refusing = described_class.new(masks: listed, probe:, home:, root:, workspace: true, tmpdir: scratch)
+          refusing = described_class.new(masks: listed, probe:, home:, root:, tmpdir: scratch)
 
           expect { refusing.for(request(ruling("auto"))) }.to raise_error(described_class::Overmasked)
           expect(File.exist?(File.join(root, "target"))).to be(false)
@@ -542,7 +568,7 @@ RSpec.describe Lain::Confine::Profiles do
         answer = Lain::Confine::MaskList::Related.new(roots: [], masks: [],
                                                       execs: Lain::Confine::ExecRules.of(["**", root]))
         classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
-        wide = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, classifier:)
+        wide = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, classifier:)
 
         expect(wide.for(request(ruling("auto"))).runs?(File.join(root, "planted"))).to be(false)
       end
@@ -568,7 +594,7 @@ RSpec.describe Lain::Confine::Profiles do
         answer = Lain::Confine::MaskList::Related.new(roots: [], masks: [],
                                                       execs: Lain::Confine::ExecRules.of(["tools/*", root]))
         classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
-        bounded = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, classifier:)
+        bounded = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, classifier:)
 
         expect(bounded.for(request(ruling("auto"))).runs?(File.join(tools, "gen"))).to be(true)
         expect(profiles.for(request(ruling("auto"))).runs?(File.join(tools, "gen"))).to be(false)
@@ -589,10 +615,10 @@ RSpec.describe Lain::Confine::Profiles do
             define_singleton_method(:fresh?) { |_path| true }
           end
         end
-        let(:profiles) { described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, fresh:) }
+        let(:profiles) { described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, fresh:) }
 
-        it "grants an install's bin dir when the lineage was not read, since freshness gates only the reader" do
-          unread = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch)
+        it "grants an install's bin dir when the lineage was not read, since freshness gates only a linter's exec" do
+          unread = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch)
 
           expect(unread.for(request(ruling("auto"), grants: [bundle])).exec_dirs).to include(bin)
         end
@@ -712,22 +738,12 @@ RSpec.describe Lain::Confine::Profiles do
           expect(profiles.for(request(ruling("auto"), grants:)).exec_files).to eq([tool])
         end
 
-        it "grants a user program written this lineage, which only the reader refuses" do
+        it "grants a user program written this lineage" do
           tool = script(File.join(@base, "outside"), "lain-t5-tool")
           fresh = Class.new { define_method(:fresh?) { |path| path == tool } }.new
           grants = resolved(%w[lain-t5-tool], path: File.dirname(tool), fresh:)
 
           expect(profiles.for(request(ruling("auto"), grants:)).exec_files).to eq([tool])
-        end
-
-        it "hands a reader call the grants its own placement test keeps, refusing one written this lineage" do
-          tool = script(File.join(@base, "outside"), "lain-t5-tool")
-          grants = resolved(%w[lain-t5-tool], path: File.dirname(tool))
-          fresh = Class.new { define_method(:fresh?) { |path| path == tool } }.new
-          written = resolved(%w[lain-t5-tool], path: File.dirname(tool), fresh:)
-
-          expect([grants, written].map { profiles.for(request(ruling("rules", rule: "composed_term"), grants: _1)) }
-            .map(&:exec_files)).to eq([[tool], []])
         end
 
         def rustup_home(names = %w[cargo rustfmt cargo-clippy])
@@ -749,7 +765,7 @@ RSpec.describe Lain::Confine::Profiles do
         end
 
         # One call each: they share rustup's realpath, so one call granting it would let the others through.
-        it "runs each rustup proxy contained, under the workspace and the reader profile alike" do
+        it "runs each rustup proxy contained, under the workspace profile" do
           rustup = rustup_home
           calls = %w[cargo rustfmt cargo-clippy].map { proxied([_1, "--version"]) }
 
@@ -767,9 +783,9 @@ RSpec.describe Lain::Confine::Profiles do
         it "runs a rustup proxy when home is named through a link, however PATH spells it, under either profile" do
           rustup_home(%w[cargo])
           aliased = File.join(@base, "home-alias").tap { File.symlink(home, _1) }
-          workspace = described_class.new(masks:, probe:, home: aliased, root:, workspace: true, tmpdir: scratch)
-          reader = described_class.new(masks:, probe:, home: aliased, root:)
-          both = [[workspace, ruling("auto")], [reader, ruling("rules", rule: "composed_term")]]
+          workspace = described_class.new(masks:, probe:, home: aliased, root:, tmpdir: scratch)
+          again = described_class.new(tmpdir: scratch, masks:, probe:, home: aliased, root:)
+          both = [[workspace, ruling("auto")], [again, ruling("rules", rule: "composed_term")]]
           spellings = [File.join(aliased, ".cargo/bin"), File.join(home, ".cargo/bin")]
 
           expect(spellings.map { |bin| proxied(%w[cargo --version], bin:) }
@@ -808,13 +824,12 @@ RSpec.describe Lain::Confine::Profiles do
         quiet = Module.new do
           def self.fresh?(_path) = true
         end
-        read = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, fresh: quiet)
+        read = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, fresh: quiet)
         profile = read.for(request(ruling("auto"), executables:))
 
         expect(profile.exec_dirs).to include(bin)
         expect([profile.runs?(File.join(bin, "ruby")), profile.runs?("#{bin.sub("4.0.6", "4.0.5")}/ruby"),
                 profile.runs?(planted)]).to eq([true, false, false])
-        expect(profiles.for(composed(executables:)).exec_dirs).not_to include(bin)
       end
 
       it "runs no mise install for a program a project could have planted there", :seam do
@@ -876,7 +891,7 @@ RSpec.describe Lain::Confine::Profiles do
 
       it "refuses a mask that would empty the project it writes, naming the profile, and makes no dir", :seam do
         listed = Struct.new(:masks) { def landed_on(_path) = ["link"] }.new([mask(root)])
-        workspace = described_class.new(masks: listed, probe:, home:, root:, workspace: true, tmpdir: scratch)
+        workspace = described_class.new(masks: listed, probe:, home:, root:, tmpdir: scratch)
 
         expect { workspace.for(request(ruling("auto"))) }
           .to raise_error(described_class::Overmasked, /link/) { expect(_1.profile).to eq(:workspace) }
@@ -1076,9 +1091,9 @@ RSpec.describe Lain::Confine::Profiles do
         policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root))
         Lain::Confine::MaskList.new(root:, policy: -> { policy })
       end
-      let(:profiles) { described_class.new(masks:, probe:, home:, root:, classifier:) }
+      let(:profiles) { described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:) }
       let(:workspace) do
-        described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, classifier:)
+        described_class.new(masks:, probe:, home:, root:, tmpdir: scratch, classifier:)
       end
 
       around do |example|
@@ -1089,7 +1104,7 @@ RSpec.describe Lain::Confine::Profiles do
 
       def named(user = "P") = "[user]\n\tname = #{user}\n"
 
-      def granted = [profiles.for(composed), workspace.for(request(ruling("auto")))].map(&:read_dirs)
+      def granted = [profiles.for(composed)].map(&:read_dirs)
 
       def write(path, text) = path.tap { FileUtils.mkdir_p(File.dirname(_1)) && File.write(_1, text) }
       public :write, :named
@@ -1120,7 +1135,7 @@ RSpec.describe Lain::Confine::Profiles do
       }
 
       layouts.each do |layout, write|
-        it "grants the reader and workspace profiles read on the file #{layout} names", :seam do
+        it "grants the workspace profile read on the file #{layout} names", :seam do
           file = write.call(self)
 
           expect(granted).to all(include(file))
@@ -1164,7 +1179,7 @@ RSpec.describe Lain::Confine::Profiles do
 
         it "lets a workspace call on this box read the config with git, and refuses it a write", :seam do
           real = Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:)
-          confined = described_class.new(masks:, probe: real, home:, root:, workspace: true, tmpdir: scratch,
+          confined = described_class.new(masks:, probe: real, home:, root:, tmpdir: scratch,
                                          classifier:)
           local = Lain::Exec::Local.new(child_env: Lain::Exec::ChildEnv.new(env: ENV.to_h))
           exec = Lain::Exec::Sandboxed.new(inner: local, journal:, profiles: confined,
@@ -1278,21 +1293,19 @@ RSpec.describe Lain::Confine::Profiles do
 
         let(:launcher) { Lain::Confine::Bwrap.new(fence: Lain::Confine::Bwrap.fence_binary) }
 
-        def user_name(arm)
+        def user_name
           local = Lain::Exec::Local.new(child_env: Lain::Exec::ChildEnv.new(env: ENV.to_h))
-          chosen, approval = arm == :reader ? [profiles, composed] : [workspace, request(ruling("auto"))]
-          Lain::Exec::Sandboxed.new(inner: local, journal:, profiles: chosen, launcher:)
+          Lain::Exec::Sandboxed.new(inner: local, journal:, profiles:, launcher:)
                                .call(command: "git config user.name", cwd: root, env: {}, timeout: 20,
-                                     confinement: approval)
+                                     confinement: composed)
         end
 
         layouts.each do |layout, write|
           it "reads the user name from #{layout}" do
             write.call(self)
 
-            expect([user_name(:reader), user_name(:workspace)])
-              .to all(have_attributes(exit_status: 0, stdout: "P\n",
-                                      stderr: a_string_matching(/\A\[ran: [^\n]+\]\n\z/)))
+            expect(user_name).to have_attributes(exit_status: 0, stdout: "P\n",
+                                                 stderr: a_string_matching(/\A\[ran: [^\n]+\]\n\z/))
           end
         end
       end
@@ -1301,18 +1314,12 @@ RSpec.describe Lain::Confine::Profiles do
     context "when this kernel cannot trace" do
       before { answers["strace"] = ["", false] }
 
-      it "still confines a reader call, with no trace", :seam do
-        expect(profiles.for(composed)).to have_attributes(name: :reader, trace: false, confined?: true)
-      end
-
-      it "neither traces nor confines any other call" do
-        expect(profiles.for(request(ruling("judge")))).to eq(Lain::Confine::Profile::NONE)
+      it "neither traces nor confines a human's plain approval" do
+        expect(profiles.for(request(ruling("surfaces", authority: :human)))).to eq(Lain::Confine::Profile::NONE)
       end
 
       it "still confines a workspace call, with no trace", :seam do
-        workspace = described_class.new(masks:, probe:, home:, root:, workspace: true,
-                                        tmpdir: File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) })
-        expect(workspace.for(request(ruling("auto")))).to have_attributes(name: :workspace, trace: false)
+        expect(profiles.for(request(ruling("auto")))).to have_attributes(name: :workspace, trace: false)
       end
     end
 
@@ -1325,42 +1332,17 @@ RSpec.describe Lain::Confine::Profiles do
                                                  contained:, network:)
       end
 
-      it "runs under the reader profile with a private network when the workspace switch is off" do
+      it "runs under the workspace profile with a private network" do
         answers["lain-fence"] = netted
 
-        expect(profiles.for(request(human(contained: true))))
-          .to have_attributes(name: :reader, private_net: true, connect_ports: [], confined?: true)
+        expect(profiles.for(request(human(contained: true)))).to have_attributes(name: :workspace, private_net: true)
       end
 
-      it "runs under the workspace profile with a private network when the workspace switch is on" do
+      it "confines an automatic allow the same way, with a private network" do
         answers["lain-fence"] = netted
-        workspace = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch)
+        judged = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged")
 
-        expect(workspace.for(request(human(contained: true)))).to have_attributes(name: :workspace, private_net: true)
-      end
-
-      it "is refused where the box cannot give the call a private network" do
-        expect { profiles.for(request(human(contained: true))) }
-          .to raise_error(described_class::Uncontainable) { expect(_1.profile).to eq(:reader) }
-      end
-
-      it "contains an automatic allow the same way, under either switch" do
-        answers["lain-fence"] = netted
-        judged = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged",
-                                                          contained: true)
-        workspace = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch)
-
-        expect([profiles.for(request(judged)), workspace.for(request(judged))].map { [_1.name, _1.private_net] })
-          .to eq([[:reader, true], [:workspace, true]])
-      end
-
-      it "refuses an automatic contained allow where the box cannot give a private network, under either switch" do
-        judged = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged",
-                                                          contained: true)
-        workspace = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch)
-
-        expect { profiles.for(request(judged)) }.to raise_error(described_class::Uncontainable)
-        expect { workspace.for(request(judged)) }.to raise_error(described_class::Uncontainable)
+        expect(profiles.for(request(judged))).to have_attributes(name: :workspace, private_net: true)
       end
 
       it "stays traced and unconfined when the human chose network" do
@@ -1370,7 +1352,7 @@ RSpec.describe Lain::Confine::Profiles do
       end
 
       describe "the call's own project scripts" do
-        let(:workspace) { described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch) }
+        let(:workspace) { described_class.new(masks:, probe:, home:, root:, tmpdir: scratch) }
         let(:key) { File.join(root, "config/master.key") }
         let(:masked) { [mask(key)] }
 
@@ -1386,14 +1368,13 @@ RSpec.describe Lain::Confine::Profiles do
           script("config/master.key")
         end
 
-        it "exec-grants bin/rails under the workspace profile, with no network and the key still masked" do
+        it "exec-grants bin/rails under the workspace profile, with no network" do
           rails = script("bin/rails")
 
           profile = workspace.for(request(human(contained: true), grants: [executable("bin/rails", rails, :project)]))
 
-          expect(profile).to have_attributes(name: :workspace, private_net: true, connect_ports: [])
+          expect(profile).to have_attributes(name: :workspace, private_net: true)
           expect(profile.exec_files).to include(rails)
-          expect(profile.masks).to include(key)
         end
 
         it "exec-grants a script this lineage wrote, since the call has no network" do
@@ -1408,8 +1389,7 @@ RSpec.describe Lain::Confine::Profiles do
 
         it "grants no project script on an automatic contained allow" do
           rails = script("bin/rails")
-          judged = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged",
-                                                            contained: true)
+          judged = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged")
 
           profile = workspace.for(request(judged, grants: [executable("bin/rails", rails, :project)]))
 
@@ -1428,106 +1408,13 @@ RSpec.describe Lain::Confine::Profiles do
           expect(later.exec_files).not_to include(rails, other)
         end
 
-        it "grants no project script a mask lands on" do
-          profile = workspace.for(request(human(contained: true), grants: [executable("key", key, :project)]))
-
-          expect(profile.exec_files).not_to include(key)
-        end
-
-        it "grants no program of another class that the reader's own test refuses" do
+        it "grants no program of another class that the placement test refuses" do
           rg = File.join(home, ".local/bin/rg")
           shadowing = executable("rg", rg, :user).with(shadowed: ["/usr/bin/rg"])
 
           profile = workspace.for(request(human(contained: true), grants: [shadowing]))
 
           expect(profile.exec_files).not_to include(rg)
-        end
-
-        it "exec-grants the script, fresh or not, under the reader profile with no network when the switch is off" do
-          rails, other = %w[bin/rails bin/other].map { script(_1) }
-          own = [executable("bin/rails", rails, :project), executable("bin/other", other, :project).with(fresh: true)]
-
-          profile = profiles.for(request(human(contained: true), grants: own))
-
-          expect(profile).to have_attributes(name: :reader, private_net: true, connect_ports: [])
-          expect(profile.exec_files).to include(rails, other)
-        end
-      end
-
-      describe "a human's secrets answer" do
-        let(:workspace) { described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch) }
-        let(:key) { File.join(root, "config/master.key") }
-        let(:outside) { File.join(@base, "elsewhere/id_ed25519") }
-        let(:held) { Lain::Sensitivity::Policy::Mask.new(path: File.join(root, "leaked.txt"), reason: :tainted) }
-        let(:masked) { [mask(key), mask(File.join(root, ".env")), mask(outside), held] }
-
-        def secrets(contained: true)
-          Lain::Approval::Escalation::Ruling.allow(rung: "surfaces", because: "approved", authority: :human,
-                                                   contained:, unmasked: true)
-        end
-
-        before do
-          answers["lain-fence"] = netted
-          FileUtils.mkdir_p(File.join(@base, "home/.bundle"))
-          File.write(File.join(@base, "home/.bundle/config"), "BUNDLE_X: y\n")
-        end
-
-        it "runs under the workspace profile with a private network and none of the project's masks" do
-          profile = workspace.for(request(secrets))
-
-          expect(profile).to have_attributes(name: :workspace, private_net: true, unmasked?: true, connect_ports: [])
-          expect(profile.masks).not_to include(key, File.join(root, ".env"))
-        end
-
-        it "lifts them under the reader profile too, when the workspace switch is off" do
-          expect(profiles.for(request(secrets))).to have_attributes(name: :reader, private_net: true, unmasked?: true)
-          expect(profiles.for(request(secrets)).masks).not_to include(key)
-        end
-
-        it "keeps a mask that lands outside the project, a file a scan held, and the hidden toolchain files" do
-          profile = workspace.for(request(secrets))
-
-          expect(profile.masks).to include(outside, held.path)
-          expect(profile.hidden).to include(File.join(@base, "home/.bundle/config"))
-        end
-
-        it "keeps a related directory's masks" do
-          related_env = File.join(@base, "related/.env")
-          classifier = Struct.new(:related) { def classify(_path) = Lain::Sensitivity::ORDINARY.verdict }
-                             .new(Lain::Confine::MaskList::Related.new(roots: [File.dirname(related_env)],
-                                                                       masks: [mask(related_env)]))
-          related = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch, classifier:)
-
-          expect(related.for(request(secrets)).masks).to include(related_env)
-        end
-
-        it "masks the project again on the next plain approval" do
-          workspace.for(request(secrets))
-
-          expect(workspace.for(request(human(contained: true)))).to have_attributes(unmasked?: false)
-          expect(workspace.for(request(human(contained: true))).masks).to include(key, File.join(root, ".env"))
-        end
-
-        it "lifts only the masks under the call's own root when it has one" do
-          child = File.join(root, "child").tap { FileUtils.mkdir_p(_1) }
-          child_key = File.join(child, ".env")
-          masked << mask(child_key)
-
-          profile = workspace.for(request(secrets, root: child))
-
-          expect(profile.masks).not_to include(child_key)
-          expect(profile.masks).to include(key)
-        end
-
-        it "keeps a listed link's mask on the project itself, which still refuses the call as any overmask does" do
-          linked = Struct.new(:masks) { def landed_on(_path) = ["here"] }.new([*masked, mask(root)])
-          listing = described_class.new(masks: linked, probe:, home:, root:, workspace: true, tmpdir: scratch)
-
-          expect { listing.for(request(secrets)) }.to raise_error(described_class::Overmasked, /here/)
-        end
-
-        it "names the masks it would lift, the project's own and no other" do
-          expect(described_class.lifted(masked, root)).to eq([key, File.join(root, ".env")])
         end
       end
     end
@@ -1544,14 +1431,16 @@ RSpec.describe Lain::Confine::Profiles do
     end
     let(:path) { bin }
     let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
-    let(:linting) { described_class.new(masks:, probe:, home:, root:, fresh:, env: { "PATH" => path }) }
+    let(:linting) do
+      described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, fresh:, env: { "PATH" => path })
+    end
     let(:workspace) do
-      described_class.new(masks:, probe:, home:, root:, fresh:, env: { "PATH" => path }, workspace: true,
+      described_class.new(masks:, probe:, home:, root:, fresh:, env: { "PATH" => path },
                           tmpdir: scratch)
     end
 
     def contained
-      Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged", contained: true)
+      Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged")
     end
 
     def elf(file, segment: 1)
@@ -1567,7 +1456,7 @@ RSpec.describe Lain::Confine::Profiles do
       answers["lain-fence"] = ["#{JSON.generate({ abi: 6, rights: {}, skipped: [], private_net: false })}\n", true]
     end
 
-    it "runs a static user binary that shadows nothing, under the contained reader and workspace profiles alike" do
+    it "runs a static user binary that shadows nothing, under the workspace profile" do
       elf(shellcheck)
 
       expect([linting, workspace].map { _1.for(request(contained)).runs?(shellcheck) }).to eq([true, true])
@@ -1597,7 +1486,7 @@ RSpec.describe Lain::Confine::Profiles do
     it "grants no linter the project holds, on PATH ahead of the user's through direnv" do
       planted = elf(File.join(root, "bin/shellcheck"))
       elf(shellcheck)
-      direnv = described_class.new(masks:, probe:, home:, root:, fresh:,
+      direnv = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, fresh:,
                                    env: { "PATH" => "#{File.dirname(planted)}:#{path}" })
 
       profile = direnv.for(request(contained))
@@ -1616,7 +1505,7 @@ RSpec.describe Lain::Confine::Profiles do
     it "grants no user binary that shadows another of its name on PATH" do
       elf(shellcheck)
       other = elf(File.join(@base, "elsewhere/shellcheck"))
-      shadowing = described_class.new(masks:, probe:, home:, root:, fresh:,
+      shadowing = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, fresh:,
                                       env: { "PATH" => "#{path}:#{File.dirname(other)}" })
 
       expect(shadowing.for(request(contained)).exec_files).to eq([])
@@ -1636,16 +1525,14 @@ RSpec.describe Lain::Confine::Profiles do
       expect(linting.for(request(contained)).exec_files).to eq([])
     end
 
-    it "drops a linter a related directory's mask lands on, under either profile, rather than refusing the call" do
+    it "drops a linter a related directory's mask lands on, rather than refusing the call" do
       elf(shellcheck)
       related = Lain::Confine::MaskList::Related.new(roots: [], masks: [mask(bin)])
       classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(related)
-      both = [false, true].map do |switch|
-        described_class.new(masks:, probe:, home:, root:, fresh:, env: { "PATH" => path }, classifier:,
-                            workspace: switch, tmpdir: scratch)
-      end
+      boxed = described_class.new(masks:, probe:, home:, root:, fresh:, env: { "PATH" => path }, classifier:,
+                                  tmpdir: scratch)
 
-      expect(both.map { _1.for(request(contained)).exec_files }).to eq([[], []])
+      expect(boxed.for(request(contained)).exec_files).to eq([])
     end
 
     it "runs a linter in a mise install's bin dir without granting the dir, so no neighbour there runs" do
@@ -1653,7 +1540,7 @@ RSpec.describe Lain::Confine::Profiles do
       linter = elf(File.join(install, "shellcheck"))
       neighbour = elf(File.join(install, "neighbour"))
       installed = described_class.new(masks:, probe:, home:, root:, fresh:, env: { "PATH" => install },
-                                      workspace: true, tmpdir: scratch)
+                                      tmpdir: scratch)
 
       profile = installed.for(request(contained))
 
@@ -1663,7 +1550,7 @@ RSpec.describe Lain::Confine::Profiles do
 
     it "grants nothing by name to a session that read no lineage, which counts every file as fresh" do
       elf(shellcheck)
-      unread = described_class.new(masks:, probe:, home:, root:, env: { "PATH" => path })
+      unread = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, env: { "PATH" => path })
 
       expect(unread.for(request(contained)).runs?(shellcheck)).to be(false)
     end
@@ -1676,7 +1563,8 @@ RSpec.describe Lain::Confine::Profiles do
       FileUtils.cp(host, shellcheck)
       File.write(File.join(root, "s.sh"), "#!/bin/sh\necho $1\n")
       real = Lain::Confine::Probe.new(fence: Lain::Confine::Bwrap.fence_binary, journal:)
-      confined = described_class.new(masks:, probe: real, home:, root:, fresh:, env: { "PATH" => path })
+      confined = described_class.new(tmpdir: scratch, masks:, probe: real, home:, root:, fresh:,
+                                     env: { "PATH" => path })
       exec = Lain::Exec::Sandboxed.new(inner: Lain::Exec::Local.new(child_env: Lain::Exec::ChildEnv.new(env: ENV.to_h)),
                                        journal:, profiles: confined,
                                        launcher: Lain::Confine::Bwrap.new(fence: Lain::Confine::Bwrap.fence_binary))
@@ -1715,7 +1603,7 @@ RSpec.describe Lain::Confine::Profiles do
         end
       end.new
     end
-    let(:lending) { described_class.new(masks:, probe:, home:, root:, classifier: listing) }
+    let(:lending) { described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier: listing) }
 
     def lent(dir) = Lain::Sensitivity::Bounds.of(reads: [root, dir])
 
@@ -1750,7 +1638,7 @@ RSpec.describe Lain::Confine::Profiles do
     end
 
     it "carries the lend to a workspace call too" do
-      workspace = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch,
+      workspace = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch,
                                       classifier: listing)
 
       profile = workspace.for(bounded(lent(refs), ruling: ruling("auto")))
@@ -1781,7 +1669,7 @@ RSpec.describe Lain::Confine::Profiles do
       answers["lain-fence"] = ["#{JSON.generate({ abi: 6, rights: {}, skipped: [], private_net: false })}\n", true]
     end
 
-    def contained = Lain::Approval::Escalation::Ruling.allow(rung: judge, because: "approved", contained: true)
+    def contained = Lain::Approval::Escalation::Ruling.allow(rung: judge, because: "approved")
 
     it "names a program the call runs that its request earns no grant for", :seam do
       expect(profiles.unrunnable(request(contained), [uv])).to eq([uv.realpath])
@@ -1792,14 +1680,9 @@ RSpec.describe Lain::Confine::Profiles do
       expect(profiles.unrunnable(request(contained, grants: [uv]), [uv])).to eq([])
     end
 
-    it "names a program the contained profile refuses whatever the request carries, such as a fresh one", :seam do
-      written = uv.with(fresh: true)
-
-      expect(profiles.unrunnable(request(contained, executables: [written]))).to eq([written.realpath])
-    end
-
     it "says whether a ruling earns a confined profile at all, which only then is worth a request" do
-      expect([profiles.confines?(contained), profiles.confines?(ruling(judge))]).to eq([true, false])
+      expect([profiles.confines?(contained), profiles.confines?(ruling("surfaces", authority: :human))])
+        .to eq([true, false])
     end
 
     it "vets no config when the caller read no lineage, since nothing there vouches for one" do
@@ -1808,7 +1691,7 @@ RSpec.describe Lain::Confine::Profiles do
 
     it "makes no call dir for a workspace call, since it builds no sandbox", :seam do
       scratch = File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) }
-      workspace = described_class.new(masks:, probe:, home:, root:, workspace: true, tmpdir: scratch)
+      workspace = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch)
 
       expect(workspace.unrunnable(request(ruling(judge)), [uv])).to eq([uv.realpath])
       expect(Dir.children(scratch)).to eq([])

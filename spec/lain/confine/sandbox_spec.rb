@@ -15,6 +15,21 @@ RSpec.describe Lain::Confine::Sandbox do
 
   def degraded = journal.events.grep(Lain::Telemetry::CapabilityDegraded)
 
+  # A checkout of its own, for an example whose call earns the workspace profile, which makes a dir of its own to write.
+  def with_checkout
+    Dir.mktmpdir("lain-sandbox-checkout") do |dir|
+      @home = File.realpath(dir)
+      @repo, @scratch = %w[repo scratch].map { |name| File.join(@home, name).tap { FileUtils.mkdir_p(_1) } }
+      system(SeedRepo::SCRUB, "git", "init", "-q", chdir: @repo, exception: true)
+      yield
+    end
+  end
+
+  def checkout_masks
+    policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @repo))
+    Lain::Confine::MaskList.new(root: @repo, policy: -> { policy })
+  end
+
   describe "#wrap" do
     it "wraps the exec in the sandbox when the probe offers every layer" do
       exec = sandbox.wrap(inner, requirer: "Spec")
@@ -80,35 +95,31 @@ RSpec.describe Lain::Confine::Sandbox do
 
     # The slot a chat binds after this sandbox is built, read once a call's profile is chosen.
     it "primes the snapshot slot it was given once the exec chooses a call's profile" do
-      slot = Lain::Agent::SnapshotSlot.new(root: "/srv/project")
-      allow(slot).to receive(:prime)
-      slotted = described_class.new(root: "/srv/project", home: "/home/h", masks:, probe:, fence:, journal:,
-                                    snapshots: -> { slot })
-      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "auto", because: "judged")
-      request = Lain::Confine::Request.new(ruling:, executables: [], cwd: nil, root: nil, tool_use_id: "toolu_1")
+      with_checkout do
+        slot = Lain::Agent::SnapshotSlot.new(root: @repo)
+        allow(slot).to receive(:prime)
+        slotted = described_class.new(root: @repo, home: @home, masks: checkout_masks, probe:, fence:, journal:,
+                                      tmpdir: @scratch, snapshots: -> { slot })
+        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "ask", because: "approved", authority: :human)
+        request = Lain::Confine::Request.new(ruling:, executables: [], cwd: nil, root: nil, tool_use_id: "toolu_1")
 
-      slotted.wrap(inner, requirer: "Spec").instance_variable_get(:@profiles).for(request)
+        slotted.wrap(inner, requirer: "Spec").instance_variable_get(:@profiles).for(request)
 
-      expect(slot).to have_received(:prime)
-    end
-
-    it "leaves the workspace profile off unless it is asked for" do
-      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "auto", because: "judged")
-      request = Lain::Confine::Request.new(ruling:, executables: [], cwd: nil, root: nil, tool_use_id: "toolu_1")
-      profiles = sandbox.wrap(inner, requirer: "Spec").instance_variable_get(:@profiles)
-
-      expect(profiles.for(request)).to eq(Lain::Confine::Profile::TRACED)
+        expect(slot).to have_received(:prime)
+      end
     end
 
     # --human remote: a phone answers, and a call no human approved could write
     # the devices file or reach the relay as a phone, so it would approve itself.
     context "when it refuses an unconfined call" do
+      around { |example| with_checkout { example.run } }
+
       let(:sandbox) do
-        described_class.new(root: "/srv/project", home: "/home/h", masks:, probe:, fence:, journal:,
-                            phone_answered: true)
+        described_class.new(root: @repo, home: @home, masks: checkout_masks, probe:, fence:, journal:,
+                            tmpdir: @scratch, phone_answered: true)
       end
 
-      def request_for(ruling, dir = "/srv/project")
+      def request_for(ruling, dir = @repo)
         Lain::Confine::Request.new(ruling:, executables: [], cwd: dir, root: dir, tool_use_id: "toolu_1")
       end
 
@@ -118,15 +129,14 @@ RSpec.describe Lain::Confine::Sandbox do
         sandbox.wrap(inner, requirer: "Spec").instance_variable_get(:@profiles).for(request_for(ruling))
       end
 
-      # User ruling 2026-11-17: a phone approval runs traced, as a terminal approval does.
       it "runs a phone-approved bash call traced, as at the terminal" do
         expect(profile_for(phone_approved)).to eq(Lain::Confine::Profile::TRACED)
       end
 
-      it "refuses a call the rules allowed outside the sandbox, naming --human remote, and runs nothing" do
+      it "refuses a call no human approved outside the sandbox, naming --human remote, and runs nothing" do
         Dir.mktmpdir("lain-sandbox-unconfined") do |dir|
           marker = File.join(dir, "ran")
-          ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "remembered")
+          ruling = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "undecided")
           capture = sandbox.wrap(inner, requirer: "Spec")
                            .call(command: "touch #{marker}", cwd: dir, env: {}, timeout: 5,
                                  confinement: request_for(ruling, dir))
@@ -191,7 +201,7 @@ RSpec.describe Lain::Confine::Sandbox do
         linter = StaticLinter.write(@bin)
         stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin"))
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1")
-        described_class.new(root: @repo, home: @home, masks:, probe:, fence:, journal:, workspace: true,
+        described_class.new(root: @repo, home: @home, masks:, probe:, fence:, journal:,
                             tmpdir: @scratch, **).wrap(inner, requirer: "Spec")
                        .instance_variable_get(:@profiles).for(request).runs?(linter)
       end
@@ -220,8 +230,10 @@ RSpec.describe Lain::Confine::Sandbox do
         ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "composed_term")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: repo, root: repo, tool_use_id: "toolu_1")
 
+        scratch = File.join(base, "scratch").tap { |dir| FileUtils.mkdir_p(dir) }
         read = with_env("GIT_CONFIG_GLOBAL" => netrc) do
-          described_class.new(root: repo, home:, masks: listed, probe:, fence:, journal:).wrap(inner, requirer: "Spec")
+          described_class.new(root: repo, home:, masks: listed, probe:, fence:, journal:, tmpdir: scratch)
+                         .wrap(inner, requirer: "Spec")
                          .instance_variable_get(:@profiles).for(request).read_dirs
         end
 
@@ -364,7 +376,7 @@ RSpec.describe Lain::Confine::Sandbox do
   describe "a call that runs in the workspace sandbox" do
     let(:containment) { described_class::Containment }
     let(:sandboxed) { containment.sandboxed("the workspace sandbox") }
-    let(:deferred) { containment::Deferred.new(off: true, unmasks: ->(root) { ["#{root}/.env"] }) { sandboxed } }
+    let(:deferred) { containment::Deferred.new(off: true) { sandboxed } }
 
     it "says where the call runs, offers no answer past y, and contains nothing" do
       expect(sandboxed).to have_attributes(note: "it runs in the workspace sandbox", choice: nil, off?: true,
@@ -376,10 +388,6 @@ RSpec.describe Lain::Confine::Sandbox do
       unread = containment::Deferred.new(off: true) { (asked << :asked) && sandboxed }
 
       expect([unread.off?, asked]).to eq([true, []])
-    end
-
-    it "names the masked files of the call's own root, as an able answer does" do
-      expect(deferred.over(root: "/srv/app")).to have_attributes(state: :sandboxed, unmasks: ["/srv/app/.env"])
     end
 
     it "refuses an answer that contradicts what the session chose" do
@@ -394,73 +402,15 @@ RSpec.describe Lain::Confine::Sandbox do
     end
   end
 
-  describe "what the unmask grant says it unmasks" do
-    let(:netted) { ->(argv) { [argv.include?("--status") ? '{"abi":3,"reap":true,"private_net":false}' : "", true] } }
-    let(:netting) { Lain::Confine::Probe.new(fence:, journal:, runner: netted, ptrace_scope: -> { "0" }) }
-
-    def mask(path, reason = :credential) = Lain::Sensitivity::Policy::Mask.new(path:, reason:)
-
-    def unmasking(over) = described_class::Containment.unmask_choice(call: "it", files: over.unmasks)
-
-    def containment_over(listed, root: nil)
-      described_class.new(root: "/srv/project", home: "/home/h", masks: Struct.new(:masks).new(listed),
-                          probe: netting, fence:, journal:).containment.over(root:)
-    end
-
-    it "names the first 5 of the project's masked files by path, then how many more" do
-      names = %w[g.key .env config/master.key b.pem a.env d/.env f.key]
-      listed = [*names.map { mask("/srv/project/#{_1}") }, mask("/home/h/.ssh/id_ed25519"),
-                mask("/srv/project/leaked.txt", :tainted)]
-
-      choice = unmasking(containment_over(listed))
-
-      expect(choice).to include("y runs it cut off from the network, with lain's masks lifted from " \
-                                ".env, a.env, b.pem, config/master.key, d/.env and 2 more, which stay released for " \
-                                "the rest of this session")
-      expect(choice).not_to include("f.key", "g.key", "id_ed25519", "leaked.txt")
-    end
-
-    it "names every file when there are 5 or fewer, with and before the last" do
-      expect(unmasking(containment_over([mask("/srv/project/.env")])))
-        .to include("masks lifted from .env, which stay released for the rest of this session, and gates")
-      expect(unmasking(containment_over(%w[b.env a.env c.env].map { mask("/srv/project/#{_1}") })))
-        .to include("masks lifted from a.env, b.env and c.env, which stay released for the rest of this session")
-    end
-
-    it "escapes a control character in a file name, so the row cannot move the terminal's cursor" do
-      choice = unmasking(containment_over([mask("/srv/project/.env\e[2Jx")]))
-
-      expect(choice).to include('masks lifted from .env\\e[2Jx, which stay released for the rest of this session')
-      expect(choice).not_to include("\e")
-    end
-
-    it "names the files under the call's own root when it has one" do
-      listed = [mask("/srv/project/.env"), mask("/srv/project/child/.env"), mask("/srv/project/child/config/k.key")]
-
-      expect(containment_over(listed, root: "/srv/project/child").unmasks).to eq(%w[.env config/k.key])
-    end
-
-    it "says nothing of it on the contained row, which names no grant, and nothing where the box cannot contain" do
-      expect(containment_over([mask("/srv/project/.env")]).choice).not_to include("masks lifted")
-      expect(sandbox.containment.over.choice).to be_nil
-    end
-
-    it "says the project holds no masked file where none is listed" do
-      expect(unmasking(containment_over([]))).to include("where the project holds no file lain masks, and gates")
-    end
-  end
-
   describe "what a plain approval says about the network" do
     let(:netted) { ->(argv) { [argv.include?("--status") ? '{"abi":3,"reap":true,"private_net":false}' : "", true] } }
 
-    it "says without network, for a workspace session as for a reader one" do
-      choices = [true, false].map do |workspace|
-        netting = Lain::Confine::Probe.new(fence:, journal:, runner: netted, ptrace_scope: -> { "0" })
-        described_class.new(root: "/srv/project", home: "/home/h", masks:, probe: netting, fence:, journal:, workspace:)
-                       .containment.over.choice
-      end
+    it "says without network" do
+      netting = Lain::Confine::Probe.new(fence:, journal:, runner: netted, ptrace_scope: -> { "0" })
+      choice = described_class.new(root: "/srv/project", home: "/home/h", masks:, probe: netting, fence:, journal:)
+                              .containment.over.choice
 
-      expect(choices).to all(include("without network", "masks read as empty or as a decoy"))
+      expect(choice).to include("without network", "masks read as empty or as a decoy")
     end
   end
 
@@ -519,7 +469,7 @@ RSpec.describe Lain::Confine::Sandbox do
       judging = policy
       masks = Lain::Confine::MaskList.new(root: repo, policy: -> { judging })
       described_class.new(root: repo, home:, masks:, probe: Lain::Confine::Probe.new(fence:, journal:), fence:,
-                          journal:, workspace: true, tmpdir:).wrap(Lain::Exec::Local.new, requirer: "Spec")
+                          journal:, tmpdir:).wrap(Lain::Exec::Local.new, requirer: "Spec")
     end
 
     def judged(command, tmpdir: scratch)
@@ -536,7 +486,7 @@ RSpec.describe Lain::Confine::Sandbox do
       judging = policy
       masks = Lain::Confine::MaskList.new(root:, policy: -> { judging })
       described_class.new(root:, home:, masks:, probe: Lain::Confine::Probe.new(fence:, journal:), fence:,
-                          journal:, workspace: true, tmpdir: scratch).wrap(Lain::Exec::Local.new, requirer: "Spec")
+                          journal:, tmpdir: scratch).wrap(Lain::Exec::Local.new, requirer: "Spec")
     end
 
     def judged_in(exec, root, command)
@@ -784,7 +734,7 @@ RSpec.describe Lain::Confine::Sandbox do
 
     def call(command)
       exec = described_class.new(root: clone, home:, masks:, probe: Lain::Confine::Probe.new(fence:, journal:), fence:,
-                                 journal:, workspace: true, tmpdir: scratch)
+                                 journal:, tmpdir: scratch)
                             .wrap(Lain::Exec::Local.new, requirer: "Spec")
       ruling = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged")
       request = Lain::Confine::Request.new(ruling:, executables: [], cwd: clone, root: clone, tool_use_id: "toolu_1")
@@ -844,7 +794,7 @@ RSpec.describe Lain::Confine::Sandbox do
 
     it "refuses a workspace call rooted at the lease root, which holds the records lain trusts" do
       exec = described_class.new(root: leases, home:, masks:, probe: Lain::Confine::Probe.new(fence:, journal:), fence:,
-                                 journal:, workspace: true, tmpdir: scratch)
+                                 journal:, tmpdir: scratch)
                             .wrap(Lain::Exec::Local.new, requirer: "Spec")
       ruling = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged")
       request = Lain::Confine::Request.new(ruling:, executables: [], cwd: leases, root: leases, tool_use_id: "toolu_1")
@@ -898,7 +848,7 @@ RSpec.describe Lain::Confine::Sandbox do
     end
   end
 
-  describe "a reader call whose listed link lands on what the call runs on", :seam do
+  describe "a workspace call whose listed link lands on what the call runs on", :seam do
     let(:fence) { Lain::Confine::Bwrap.fence_binary }
 
     before do
@@ -932,7 +882,8 @@ RSpec.describe Lain::Confine::Sandbox do
       judging = policy
       masks = Lain::Confine::MaskList.new(root: repo, policy: -> { judging })
       described_class.new(root: repo, home:, masks:, probe: Lain::Confine::Probe.new(fence:, journal:), fence:,
-                          journal:).wrap(Lain::Exec::Local.new, requirer: "Spec")
+                          journal:, tmpdir: File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) })
+                     .wrap(Lain::Exec::Local.new, requirer: "Spec")
     end
 
     def cat_plain(exec, command: "cat plain.txt", executables: [])
@@ -1025,29 +976,20 @@ RSpec.describe Lain::Confine::Sandbox do
       Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: repo, root: repo), home:, root: repo)
     end
 
-    def remote_exec(workspace:)
+    def remote_exec
       judging = policy
       masks = Lain::Confine::MaskList.new(root: repo, policy: -> { judging })
       described_class.new(root: repo, home:, masks:, probe: Lain::Confine::Probe.new(fence:, journal:), fence:,
-                          journal:, workspace:, tmpdir: scratch, phone_answered: true)
+                          journal:, tmpdir: scratch, phone_answered: true)
                      .wrap(Lain::Exec::Local.new, requirer: "Spec")
     end
 
-    # A judge's approval runs under the workspace profile; a composed term under the reader.
-    def ruling_for(profile)
-      if profile == :workspace
-        Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged")
-      else
-        Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "composed_term")
-      end
-    end
-
-    def confined(profile, command)
-      request = Lain::Confine::Request.new(ruling: ruling_for(profile), executables: [], cwd: repo, root: repo,
-                                           tool_use_id: "toolu_1")
-      remote_exec(workspace: profile == :workspace)
+    def confined(command)
+      ruling = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "judged")
+      request = Lain::Confine::Request.new(ruling:, executables: [], cwd: repo, root: repo, tool_use_id: "toolu_1")
+      remote_exec
         .call(command:, cwd: repo, env: {}, timeout: 10, confinement: request)
-        .tap { expect(journal.events.grep(Lain::Telemetry::Exec).last.plan["profile"]).to eq(profile.to_s) }
+        .tap { expect(journal.events.grep(Lain::Telemetry::Exec).last.plan["profile"]).to eq("workspace") }
     end
 
     def accepted?
@@ -1074,19 +1016,17 @@ RSpec.describe Lain::Confine::Sandbox do
       expect([connected.stdout, accepted?]).to eq(["connected\ntried\n", true])
     end
 
-    %i[workspace reader].each do |profile|
-      it "cannot write the devices file under the #{profile} profile" do
-        path = devices
-        capture = confined(profile, append_to(path))
+    it "cannot write the devices file under the workspace profile" do
+      path = devices
+      capture = confined(append_to(path))
 
-        expect([capture.stdout, File.read(path)]).to eq(["tried\n", "pixel 0123\n"])
-      end
+      expect([capture.stdout, File.read(path)]).to eq(["tried\n", "pixel 0123\n"])
+    end
 
-      it "cannot connect to the relay's loopback port under the #{profile} profile" do
-        capture = confined(profile, connect)
+    it "cannot connect to the relay's loopback port under the workspace profile" do
+      capture = confined(connect)
 
-        expect([capture.stdout, accepted?]).to eq(["tried\n", false])
-      end
+      expect([capture.stdout, accepted?]).to eq(["tried\n", false])
     end
   end
 end

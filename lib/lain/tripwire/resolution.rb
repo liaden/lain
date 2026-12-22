@@ -11,7 +11,7 @@ module Lain
       end
 
       # @param path [String]
-      # @return [Boolean] whether an unchanged program a reader profile may grant resolved to it
+      # @return [Boolean] whether an unchanged program a workspace profile may grant resolved to it
       def toolchain?(path) = @programs.any? { unchanged?(_1) && paths(_1).include?(path) }
 
       # @param path [String]
