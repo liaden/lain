@@ -882,16 +882,6 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           end
         end
 
-        it "runs a version probe in its lease with no pending parked", :seam do
-          parked = run_call("bash", { "command" => "rustc --version" }) do |subagent|
-            Sync { dispatch(subagent) }
-            switchboard.approvals.map { |pending| [pending.requester, pending.input] }
-          end
-
-          expect(parked).to be_empty
-          expect(Lain::Canonical.dump(provider.last_request.messages)).to match(/rustc \d/)
-        end
-
         it "still asks for a read that leaves its lease" do
           parked = run_call("bash", { "command" => "cat ../outside" }) { |subagent| parked_after(subagent) }
 
@@ -1431,7 +1421,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       def linter_runs?(**over)
         linter = StaticLinter.write(@bin)
         stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin", "TMPDIR" => File.join(@home, "tmp")))
-        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "composed_term")
+        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "spec_rule")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @checkout, root: @checkout,
                                              tool_use_id: "toolu_1")
         paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@home, "state"), "HOME" => @home })
@@ -2153,7 +2143,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     let(:wiring) do
       project = Lain::Project.new(root: project_root, cwd: project_root, kind: :project, detected_by: :flag)
       Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
-                            options: { grace: 5, approval: "auto", boundary: "ladder" }, chronicle: recording,
+                            options: { grace: 5, approval: "bypass", boundary: "ladder" }, chronicle: recording,
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                             paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"),
                                                           "HOME" => File.join(base, "h") }),
@@ -2311,7 +2301,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     let(:switchboard) do
       Lain::CLI::Wiring::BoardBuild.for(
         human: Lain::CLI::Human.new(kind: :terminal),
-        chronicle:, options: { approval: :auto }, judge: Lain::CLI::Switchboard::DEFERRING, model: "test-model",
+        chronicle:, options: { approval: :bypass }, judge: Lain::CLI::Switchboard::DEFERRING, model: "test-model",
         project:, paths:, toolset: Lain::Toolset.new([Lain::Tools::Bash.new]),
         arms: Lain::CLI::Arms::OFF.with(confine: :workspace),
         verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths: Lain::Paths.new), resolver:,
@@ -2333,8 +2323,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     after { FileUtils.rm_rf([project_root, outside]) }
 
-    # ComposedTerm only approves under auto with class confinement, and not when HOME holds the root.
-    it "hands the exec the composed_term ruling, the stages the journal resolved and the call's id" do
+    it "hands the exec the ruling, the stages the journal resolved and the call's id" do
       File.write(File.join(project_root, "README.md"), "hi\n")
       bash = build_with(options, switchboard: -> { switchboard }, root: project_root, paths:, exec:, resolver:)
              .build(recorder, ask_human:).fetch("bash")
@@ -2349,7 +2338,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
       resolved = journal.events.grep(Lain::Telemetry::Exec)
       expect(result).to be_ok
-      expect(requests).to contain_exactly(have_attributes(ruling: have_attributes(allow?: true, rule: "composed_term"),
+      expect(requests).to contain_exactly(have_attributes(ruling: have_attributes(allow?: true, rung: "bypass"),
                                                           tool_use_id: "tu_prod"))
       expect(requests.first.executables.map(&:to_journal)).to eq(resolved.fetch(0).plan["stages"])
     end

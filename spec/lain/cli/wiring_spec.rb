@@ -831,13 +831,6 @@ RSpec.describe Lain::CLI::Wiring do
         Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => command, "cwd" => @root })
       end
 
-      it "allows a system cat, and the reason names the file that runs" do
-        ruling = board_on_path("/usr/bin").policy_switch.rule(bash_of("cat README.md"), nil)
-
-        expect(ruling).to have_attributes(verdict: :allow, rule: "composed_term")
-        expect(ruling.reason).to include("/usr/bin/cat")
-      end
-
       it "hands the ladder the resolver the bash tool holds" do
         board = board_on_path("/usr/bin")
         rule = board.ladder.to_a[1].instance_variable_get(:@rules).last
@@ -941,11 +934,24 @@ RSpec.describe Lain::CLI::Wiring do
           expect(stage.to_journal).to include("klass" => "project", "resolved" => File.join(@root, "bin", "check"))
         end
 
-        it "approves cat README.md in the rules rung, naming the image's file" do
-          ruling = docked_on_path { _1.policy_switch.rule(bash_of("cat README.md"), nil) }
+        it "leaves cat README.md to the asking rung, which the judge answers, and no rule ever does" do
+          approving = Lain::Provider::Mock.new(responses: [text_response("approve")])
+          allow(Lain::CLI::Wiring::BoardBuild).to receive(:for).and_wrap_original do |original, **kwargs|
+            original.call(**kwargs, judge: Lain::Approval::Judge.new(provider: approving, model: "m",
+                                                                     slots: Lain::Prompt::Slots.new(fills: {})))
+          end
+          judged = wiring_over(options: { grace: 5, approval: "auto", confine: "workspace", exec: "docker",
+                                          boundary: "ladder" },
+                               chronicle:, status_feed:, project: throwaway_project(@root),
+                               paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @home }))
 
-          expect(ruling).to have_attributes(verdict: :allow, rule: "composed_term")
-          expect(ruling.reason).to include("/bin/cat")
+          board, ruling = docked_on_path(judged) do |built|
+            [built, Sync { |task| task.with_timeout(5) { built.policy_switch.rule(bash_of("cat README.md"), nil) } }]
+          end
+
+          expect(judged.send(:exec_backend).backend).to be_a(Lain::Exec::Docker)
+          expect(board.ladder.to_a[1].instance_variable_get(:@rules).map(&:name)).to eq(%w[shadowed_program])
+          expect([ruling.rung, ruling.rule]).to eq(["auto", nil])
         end
 
         it "applies a judge approve of an image program under --judge-facts facts, parking nothing" do
@@ -1177,7 +1183,7 @@ RSpec.describe Lain::CLI::Wiring do
         Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io), journal_path: "seam.ndjson")
       end
       let(:tripped) do
-        wiring_over(options: { grace: 5, approval: "auto", confine: "workspace", tripwire: "observe" },
+        wiring_over(options: { grace: 5, approval: "bypass", confine: "workspace", tripwire: "observe" },
                     chronicle:, status_feed:, project: throwaway_project(project_root),
                     paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"),
                                                   "HOME" => File.join(base, "h") }))
@@ -1204,7 +1210,7 @@ RSpec.describe Lain::CLI::Wiring do
         FileUtils.rm_rf(base)
       end
 
-      # Planted once the call has resolved, so the ladder approved a system cat and only the kernel meets the plant.
+      # Planted once the call has resolved, so the ladder approved the cat and only the kernel meets the plant.
       def plant_before_each_exec
         allow(Lain::Exec::Sandboxed).to receive(:new).and_wrap_original do |original, **kwargs|
           original.call(**kwargs).tap do |exec|

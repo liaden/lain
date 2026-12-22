@@ -25,9 +25,8 @@ module Lain
   # resolving links here would both disagree with that and put a syscall in a
   # classifier whose whole contract is that it makes none. The hole has a name
   # and a spec rather than a stat -- and the one caller that cannot afford it
-  # closes it on its own side: {Approval::ComposedTerm} resolves a word and
-  # classifies where it LANDS as well as what it says, because nobody is asked
-  # about what that rule approves.
+  # closes it on its own side: the triage rung resolves a word and
+  # classifies where it LANDS as well as what it says.
   #
   # The two halves err in OPPOSITE directions. The widen-never-
   # sharpen rule applies to the GATED half only, where a

@@ -167,18 +167,22 @@ RSpec.describe Lain::Middleware::ParsedCommand do
       ENV["PATH"] = was
     end
 
+    def paths
+      Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@base, "state"), "HOME" => File.join(@base, "home"),
+                             **short_runtime_env, **(@runtime || {}) })
+    end
+
     def board(**options)
       wiring = Lain::CLI::Wiring.new(
         human: Lain::CLI::Human.new(kind: :terminal),
         options: { grace: 5, approval: "auto", confine: "off", boundary: "ladder", **options }.compact,
         chronicle:,
         status_feed: instance_double(Lain::StatusFeed, bind_store: nil), project: throwaway_project(@root),
-        paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@base, "state"),
-                                      "HOME" => File.join(@base, "home"),
-                                      **short_runtime_env, **(@runtime || {}) })
+        paths:
       )
       recorder, session = wiring.run_state(nil)
-      backend = backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: judge, root: @root)
+      backend = backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: judge, root: @root,
+                                                                                      paths:)
       wiring.wire_agent(recorder:, session:, backend:)
       [wiring.instance_variable_get(:@switchboard), session]
     end
@@ -207,7 +211,14 @@ RSpec.describe Lain::Middleware::ParsedCommand do
 
     def settled_by = journal_records(journal_io, "escalation").last
 
+    # The rules rung's allow here is the config's own, since no built-in rule approves a read.
+    def remembering(command)
+      write_config(@root, %(approval do\n  allow "bash", command: #{command.inspect}\nend\n), paths:)
+    end
+
     it "parses the command exactly once, and runs it on a rule's approval" do
+      remembering("cd lib && grep -n foo a.rb | head")
+
       result, parses = dispatched("cd lib && grep -n foo a.rb | head")
 
       expect(result).to have_attributes(is_error: false, content: include("1:foo = 1"))
@@ -235,36 +246,13 @@ RSpec.describe Lain::Middleware::ParsedCommand do
         ->(path) { (scans += 1) && scanner.call(path) }
       end
 
+      remembering("cat lib/a.rb")
+
       result, = dispatched("cat lib/a.rb")
 
       expect(result).to have_attributes(is_error: false, content: include("foo = 1"))
       expect(settled_by).to include("rung" => "rules", "verdict" => "allow")
       expect([disclosures, scans]).to eq([0, 0])
-    end
-
-    # Not because a composed allow never reads secrets (an ls, find or rg allow can): its programs send nothing,
-    # its listing and walk predicates check every name they print, and it runs in the sandbox with masks.
-    it "builds no disclosure for a composed reader's allow under --confine workspace, which runs it in the workspace" do
-      fence = Lain::Confine::Bwrap.fence_binary
-      skip("bwrap is not installed") unless File.executable?("/usr/bin/bwrap")
-      skip("lain-fence is not built at #{fence}") unless File.executable?(fence)
-      File.write(File.join(@root, ".env"), "API_TOKEN=ghp_#{SecureRandom.alphanumeric(36)}\n")
-      disclosures = 0
-      allow(Lain::Approval::Disclosure).to receive(:of).and_wrap_original do |original, *args, **rest|
-        disclosures += 1
-        original.call(*args, **rest)
-      end
-
-      # The workspace profile refuses a TMPDIR that holds home, and the spec's TMPDIR holds this run's.
-      result, = with_env("TMPDIR" => FileUtils.mkdir_p(File.join(@base, "tmp")).first) do
-        dispatched("cat lib/a.rb", confine: "workspace")
-      end
-
-      expect(result).to have_attributes(is_error: false, content: include("foo = 1"))
-      expect(settled_by).to include("rung" => "rules", "verdict" => "allow")
-      expect(settled_by).not_to have_key("contained")
-      expect(disclosures).to eq(0)
-      expect(journal_records(journal_io, "exec").first.dig("plan", "profile")).to eq("workspace")
     end
 
     it "parks a call naming a path with a NUL byte rather than faulting" do

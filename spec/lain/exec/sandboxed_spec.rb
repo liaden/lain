@@ -39,8 +39,8 @@ RSpec.describe Lain::Exec::Sandboxed do
     Lain::Sensitivity::Regions.detect(line).empty? ? path : described_class::PATH_WITHHELD
   end
 
-  def composed(executables: [executable("cat", "/usr/bin/cat", :system)])
-    Lain::Confine::Request.new(ruling: ruling("rules", rule: "composed_term"), executables:, cwd: root, root:,
+  def rules_allow(executables: [executable("cat", "/usr/bin/cat", :system)])
+    Lain::Confine::Request.new(ruling: ruling("rules", rule: "spec_rule"), executables:, cwd: root, root:,
                                tool_use_id: "toolu_1")
   end
 
@@ -95,7 +95,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
     def tier = "#{profile.tier_line}\n"
 
-    def run(command: Lain::Shell::Term.of(%w[cat README.md]), timeout: 5, confinement: composed)
+    def run(command: Lain::Shell::Term.of(%w[cat README.md]), timeout: 5, confinement: rules_allow)
       sandboxed.call(command:, cwd: root, env: {}, timeout:, confinement:)
     end
 
@@ -107,7 +107,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
     it "runs nothing when a program the call resolved to lies outside what the profile may run" do
       planted = File.join(root, "bin/cat")
-      capture = run(confinement: composed(executables: [executable("cat", planted, :project)]))
+      capture = run(confinement: rules_allow(executables: [executable("cat", planted, :project)]))
 
       expect(inner.calls).to be_empty
       expect(capture).to have_attributes(exit_status: 126, stdout: "")
@@ -120,7 +120,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       planted = File.join(root, "bin/nice")
       wrapped = Lain::Shell::Executable.unresolved("cat", wrappers: [executable("nice", planted, :project)])
 
-      capture = run(confinement: composed(executables: [wrapped]))
+      capture = run(confinement: rules_allow(executables: [wrapped]))
 
       expect([inner.calls, capture.exit_status, recorded.unrunnable]).to eq([[], 126, [planted]])
     end
@@ -239,7 +239,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       it "carries no line when the call was refused before it ran, since nothing ran" do
         planted = File.join(root, "bin/cat")
-        capture = run(confinement: composed(executables: [executable("cat", planted, :project)]))
+        capture = run(confinement: rules_allow(executables: [executable("cat", planted, :project)]))
 
         expect(capture.exit_status).to eq(126)
         expect(described_class::Tier.last_line(capture.stderr)).to be_nil
@@ -250,7 +250,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         raising = Struct.new(:error) { def for(_request) = raise(error) }.new(error)
         capture = described_class.new(inner:, launcher:, profiles: raising, journal:)
                                  .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {},
-                                       timeout: 5, confinement: composed)
+                                       timeout: 5, confinement: rules_allow)
 
         expect(described_class::Tier.last_line(capture.stderr)).to be_nil
       end
@@ -447,7 +447,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
 
       def granting(grants)
-        Lain::Confine::Request.new(ruling: ruling("rules", rule: "composed_term"), cwd: root, root:,
+        Lain::Confine::Request.new(ruling: ruling("rules", rule: "spec_rule"), cwd: root, root:,
                                    tool_use_id: "toolu_1", executables: [executable("cat", "/usr/bin/cat", :system)],
                                    grants:)
       end
@@ -470,7 +470,7 @@ RSpec.describe Lain::Exec::Sandboxed do
     end
 
     it "bounds its refusal by the ceiling it was given" do
-      capture = run(confinement: composed(executables: [executable("cat", File.join(root, "bin/cat"), :project)]))
+      capture = run(confinement: rules_allow(executables: [executable("cat", File.join(root, "bin/cat"), :project)]))
       expect(capture.ceiling).to eq(4096)
     end
 
@@ -587,7 +587,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         readers = Struct.new(:profile) { def for(_request) = profile }.new(read_only_profile(root:, home:))
         described_class.new(inner:, launcher:, profiles: readers, journal:, reaps: false)
                        .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
-                             confinement: composed)
+                             confinement: rules_allow)
 
         expect(recorded).to have_attributes(profile: "workspace")
       end
@@ -982,7 +982,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
 
       it "removes the dir after a call it refused to start", :seam do
-        run(confinement: composed(executables: [executable("cat", File.join(root, "bin/cat"), :project)]))
+        run(confinement: rules_allow(executables: [executable("cat", File.join(root, "bin/cat"), :project)]))
 
         expect([inner.calls, File.exist?(call_dir)]).to eq([[], false])
       end
@@ -1018,7 +1018,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         readers = Struct.new(:profile) { def for(_request) = profile }.new(read_only_profile(root:, home:))
         described_class.new(inner:, launcher:, profiles: readers, journal:)
                        .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
-                             confinement: composed)
+                             confinement: rules_allow)
 
         expect(inner.calls.sole[:pinned_env]).not_to include("TMPDIR")
       end
@@ -1048,26 +1048,6 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
-    describe "a read-only call and a build, through the production profiles", :seam do
-      let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
-      let(:probe) { Struct.new(:nothing) { def supports?(_layer) = true }.new }
-      let(:masks) { Struct.new(:masks) { def landed_on(_path) = [] }.new([]) }
-      let(:profiles) { Lain::Confine::Profiles.new(masks:, probe:, home:, root:, tmpdir: scratch) }
-
-      def start(rule, builds)
-        ruled = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "approved", rule:, builds:)
-        run(confinement: Lain::Confine::Request.new(ruling: ruled, executables: [], cwd: root, root:,
-                                                    tool_use_id: "toolu_#{inner.calls.size}"))
-      end
-
-      it "starts both under the one workspace profile" do
-        start("composed_term", false)
-        start("project_rules", true)
-
-        expect(execs.map { _1.plan["profile"] }).to eq(%w[workspace workspace])
-      end
-    end
-
     # The round's baseline is staged once the profile is chosen and before the
     # command runs.
     describe "priming the round's snapshot" do
@@ -1092,7 +1072,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       def run_over(profile)
         primed_over.call(Struct.new(:profile) { def for(_request) = profile }.new(profile))
                    .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
-                         confinement: composed)
+                         confinement: rules_allow)
       end
 
       it "primes before the command for a profile that writes the root" do
@@ -1112,7 +1092,7 @@ RSpec.describe Lain::Exec::Sandboxed do
         raising = Struct.new(:error) { def for(_request) = raise(error) }
         primed_over.call(raising.new(Lain::Confine::Sandbox::Unconfined.new(profile: :none)))
                    .call(command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5,
-                         confinement: composed)
+                         confinement: rules_allow)
 
         expect(trail).to eq([])
       end
@@ -1123,7 +1103,7 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       def refused_by(error)
         described_class.new(inner:, launcher:, profiles: raising.new(error), journal:).call(
-          command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5, confinement: composed
+          command: Lain::Shell::Term.of(%w[cat README.md]), cwd: root, env: {}, timeout: 5, confinement: rules_allow
         )
       end
 
@@ -1283,7 +1263,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       File.write(File.join(root, "README.md"), "the readme\n")
     end
 
-    def run(command, confinement: composed, env: {}, timeout: 10)
+    def run(command, confinement: rules_allow, env: {}, timeout: 10)
       sandboxed.call(command:, cwd: root, env: { "LC_ALL" => "C", **env }, timeout:, confinement:)
     end
 
@@ -1295,7 +1275,7 @@ RSpec.describe Lain::Exec::Sandboxed do
     # /bin/sh may be dash, which has no /dev/tcp and so would exit before any connect.
     def bash_run(script) = "bash -c '#{script}'"
 
-    it "runs a ComposedTerm approval under the workspace profile, and journals what it ran" do
+    it "runs a rules-rung allow under the workspace profile, and journals what it ran" do
       expect(run(term(%w[cat README.md]))).to have_attributes(exit_status: 0, stdout: "the readme\n")
       expect(recorded).to have_attributes(tool_use_id: "toolu_1", profile: "workspace", trace: true)
       expect(recorded.execs).to include(a_hash_including("path" => "/usr/bin/cat", "rc" => 0))
@@ -1361,7 +1341,7 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
 
       it "records a refused connect under the workspace profile with its errno" do
-        run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: composed)
+        run(bash_run("exec 3<>/dev/tcp/127.0.0.1/#{port}"), confinement: rules_allow)
 
         expect(recorded.connects)
           .to include(a_hash_including("call" => "connect", "port" => port, "rc" => -1, "errno" => "ECONNREFUSED"))
@@ -1386,7 +1366,7 @@ RSpec.describe Lain::Exec::Sandboxed do
     end
 
     it "runs a piped term under the workspace profile and under the trace alone" do
-      [composed, traced].each do |confinement|
+      [rules_allow, traced].each do |confinement|
         expect(run(term(%w[cat README.md], %w[head -1]), confinement:))
           .to have_attributes(exit_status: 0, stdout: "the readme\n")
       end
@@ -1507,7 +1487,7 @@ RSpec.describe Lain::Exec::Sandboxed do
     it "records the exec of every stage of a three-stage term, run after run" do
       File.write(File.join(root, "f"), "a\nb\n")
       programs = %w[/usr/bin/cat /usr/bin/head /usr/bin/wc]
-      [composed(executables: []), judged].each do |confinement|
+      [rules_allow(executables: []), judged].each do |confinement|
         lost = Array.new(20) do
           journal.clear
           run(term(%w[cat f], %w[head -1], %w[wc -l]), confinement:)

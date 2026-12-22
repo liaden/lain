@@ -245,7 +245,7 @@ RSpec.describe "A symlink is judged where it lands", :seam do
     end
 
     def run_confined(command)
-      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "composed_term")
+      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "spec_rule")
       request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1")
       sandboxed.call(command:, cwd: @repo, env: {}, timeout: 10, confinement: request)
     end

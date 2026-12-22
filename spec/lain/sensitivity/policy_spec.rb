@@ -1130,14 +1130,15 @@ RSpec.describe Lain::Sensitivity::Policy do
 
         { checkout => "secrets/prod.yml", sub => "../secrets/prod.yml" }.each do |cwd, relative|
           worker = factory.for(Lain::WorkerEnv.new(cwd:, env: {}, checkout:))
-          bash = Lain::Approval::Rule::Call.for(tool: Lain::Tools::Bash.new(verdict: Lain::Shell::Verdict.new),
-                                                input: { "command" => "cat #{relative}", "cwd" => cwd })
+          bash = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash",
+                                            input: { "command" => "cat #{relative}", "cwd" => cwd })
 
           [secret, relative].each do |path|
             expect(board.gates?(call("read_file", { "path" => path }), cwd:, within: checkout)).to be(true), path
           end
           expect(board.filter.sift([secret], within: checkout) { |row| [row] }.kept).to be_empty
-          expect(Lain::Approval::ComposedTerm.new(sensitivity: worker).decide(bash)).to be_nil
+          expect(Lain::Approval::Escalation::Triage.new(sensitivity: worker, policy: board).call(bash, nil))
+            .to have_attributes(verdict: :abstain, rung: "triage", reason: start_with("shell verdict allow"))
         end
       end
     end

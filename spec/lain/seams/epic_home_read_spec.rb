@@ -118,14 +118,11 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
     !File.exist?(at("issues", "b.md")) && contents == %W[zq_epic_mark\n zq_issue_mark\n]
   end
 
-  # The sandbox hides a home, which holds the epic home and the cargo caches, from bash by design; only the ladder
-  # lets a shell read there, so the two examples that cat and ls it run under it.
-  it "reads epic.md with read_file and with bash cat, asking no approval" do
-    seen = researching([["read_file", { "path" => at("epic.md") }], ["bash", { "command" => "cat #{at("epic.md")}" }]],
-                       boundary: "ladder")
+  it "reads epic.md with read_file, asking no approval" do
+    seen = researching([["read_file", { "path" => at("epic.md") }]])
 
     expect(seen.map(&:tool)).to be_empty
-    expect([result_of("tu_child0"), result_of("tu_child1")]).to all(include("zq_epic_mark"))
+    expect(result_of("tu_child0")).to include("zq_epic_mark")
   end
 
   # A researcher is leased a scratch directory, and its lease refuses every
@@ -147,19 +144,16 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
   end
 
   # The cargo caches are read roots of a Rust project's session, as the epic home is of every session.
-  it "reads a crate's source with read_file and lists the registry with bash, asking no approval" do
+  it "reads a crate's source with read_file, asking no approval" do
     File.write(File.join(@root, "Cargo.toml"), "[package]\nname = \"x\"\n")
-    registry = File.join(@home, ".cargo/registry/src")
-    source = File.join(registry, "index.crates.io-1949cf8c6b5b557f/whisper-rs-0.16.0/src/lib.rs")
+    source = File.join(@home, ".cargo/registry/src/index.crates.io-1949cf8c6b5b557f/whisper-rs-0.16.0/src/lib.rs")
     FileUtils.mkdir_p(File.dirname(source))
     File.write(source, "zq_crate_mark\n")
 
-    seen = by_the_agent([["read_file", { "path" => source }], ["bash", { "command" => "ls #{registry}" }]],
-                        boundary: "ladder")
+    seen = by_the_agent([["read_file", { "path" => source }]])
 
     expect(seen.map(&:tool)).to be_empty
-    expect([result_of("tu_agent0"), result_of("tu_agent1")])
-      .to match([include("zq_crate_mark"), include("index.crates.io-1949cf8c6b5b557f")])
+    expect(result_of("tu_agent0")).to include("zq_crate_mark")
   end
 
   it "parks a read of a credential in the epic home, as in the project" do
@@ -210,7 +204,7 @@ RSpec.describe "The XDG epic home inside the sandbox", :seam do
   end
 
   def run_confined(command)
-    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "composed_term")
+    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "spec_rule")
     request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1")
     sandboxed.call(command:, cwd: @repo, env: {}, timeout: 10, confinement: request)
   end

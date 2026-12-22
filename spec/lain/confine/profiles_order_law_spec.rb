@@ -21,8 +21,8 @@ RSpec.describe Lain::Confine::Profiles do
   let(:profiles) { described_class.new(masks:, probe:, home:, root:, tmpdir: File.join(@base, "tmp")) }
 
   # The human rulings production builds: a parked y is rung surfaces, a remembered one rung auto, neither with a rule.
-  def request(authority:, rung:, builds:)
-    ruling = Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", authority:, builds:)
+  def request(authority:, rung:)
+    ruling = Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", authority:)
     Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "toolu_1", grants: [])
   end
 
@@ -31,19 +31,17 @@ RSpec.describe Lain::Confine::Profiles do
       human_rung: PropCheck::Generators.one_of(*%w[surfaces auto].map { PropCheck::Generators.constant(_1) }),
       rung: PropCheck::Generators.one_of(*[Lain::Approval::Judged::NAME, Lain::Approval::Escalation::Rules::NAME,
                                            Lain::Approval::Escalation::Bypass::NAME]
-                                             .map { PropCheck::Generators.constant(_1) }),
-      builds: PropCheck::Generators.boolean
+                                             .map { PropCheck::Generators.constant(_1) })
     )
   end
 
   generator = cases
 
-  it "gives a human's allow a profile covering the automatic allow's, for every rung and build",
+  it "gives a human's allow a profile covering the automatic allow's, for every rung",
      :seam, aggregate_failures: false do
     forall(call: generator) do |call:|
-      shape = call.slice(:builds)
-      automatic = profiles.for(request(authority: :automatic, rung: call[:rung], **shape))
-      human = profiles.for(request(authority: :human, rung: call[:human_rung], **shape))
+      automatic = profiles.for(request(authority: :automatic, rung: call[:rung]))
+      human = profiles.for(request(authority: :human, rung: call[:human_rung]))
 
       expect(human.covers?(automatic)).to be(true), "#{call.inspect}: #{human.name} does not cover #{automatic.name}"
     end

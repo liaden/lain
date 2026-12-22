@@ -8,9 +8,8 @@ module Lain
       # /usr/bin and mise's shims on purpose, and so is rustup's own proxy, a link of a name it proxies that lands
       # on `~/.cargo/bin/rustup`, while this lineage left that rustup alone.
       module Placement
-        RUSTUP_PROXY_NAMES = (Approval::ComposedTerm::PIN_CHECKED +
-                                 %w[rustdoc rustfmt cargo-fmt cargo-clippy clippy-driver cargo-miri rust-analyzer
-                                    rust-gdb rust-gdbgui rust-lldb rls]).freeze
+        RUSTUP_PROXY_NAMES = %w[rustc cargo rustup rustdoc rustfmt cargo-fmt cargo-clippy clippy-driver cargo-miri
+                                rust-analyzer rust-gdb rust-gdbgui rust-lldb rls].freeze
         CARGO_BIN_RUSTUP = ".cargo/bin/rustup"
 
         # @param stage [Shell::Executable]

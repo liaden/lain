@@ -151,27 +151,8 @@ RSpec.describe "A leased child's shell calls are judged in its own worktree", :s
     end
   end
 
-  # Scenario: an ordinary read in the child's worktree is approved
-  describe "an ordinary read in the child's worktree" do
-    it "is approved automatically when the call names the worktree as its cwd" do
-      expect(outcome(child, "cat README.md", cwd: checkout)).to eq(:approved)
-      expect(rulings.last).to include("rung" => "rules", "verdict" => "allow")
-      expect(board.approvals.each.count).to eq(0)
-    end
-
-    it "is approved automatically when the call names no cwd" do
-      expect(outcome(child, "cat README.md")).to eq(:approved)
-      expect(rulings.last).to include("rung" => "rules", "verdict" => "allow")
-    end
-  end
-
   # Scenario: the parent's judgements are unchanged
   describe "the parent" do
-    it "has its `cat README.md` approved against the project root" do
-      expect(outcome(parent, "cat README.md", worker_env: parent_env)).to eq(:approved)
-      expect(rulings.last).to include("rung" => "rules", "verdict" => "allow")
-    end
-
     it "still confines its own calls to the project, so the child's worktree parks for a human" do
       pending_call = parked(parent, "cat README.md", cwd: checkout)
 
@@ -384,10 +365,12 @@ RSpec.describe "A leased child's shell calls are judged in its own worktree", :s
     end
 
     it "bars a command for the parent once a child's automatically approved output was withheld" do
+      auto!
       told = Sync { run(child, "cat README.md", answer: key) }
 
       expect(told.content).to include("withheld")
-      expect(outcome(parent, "cat README.md", worker_env: parent_env)).to eq(:parked)
+      expect(outcome(parent, "cat README.md", worker_env: parent_env))
+        .to match([:refused, a_string_including("only a human may approve it")])
     end
   end
 

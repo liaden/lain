@@ -165,7 +165,7 @@ RSpec.describe Lain::Confine::Sandbox do
         it "refuses every call with the same sentence rather than running it on the bare exec" do
           Dir.mktmpdir("lain-sandbox-unconfined") do |dir|
             marker = File.join(dir, "ran")
-            ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "composed_term")
+            ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "spec_rule")
             request = Lain::Confine::Request.new(ruling:, executables: [], cwd: dir, root: dir, tool_use_id: "toolu_1")
             capture = sandbox.wrap(inner, requirer: "Spec")
                              .call(command: "touch #{marker}", cwd: dir, env: {}, timeout: 5, confinement: request)
@@ -227,7 +227,7 @@ RSpec.describe Lain::Confine::Sandbox do
         netrc = File.join(base, ".netrc").tap { File.write(_1, "[user]\n\tname = P\n") }
         policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: repo))
         listed = Lain::Confine::MaskList.new(root: repo, policy: -> { policy })
-        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "composed_term")
+        ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "spec_rule")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: repo, root: repo, tool_use_id: "toolu_1")
 
         scratch = File.join(base, "scratch").tap { |dir| FileUtils.mkdir_p(dir) }
@@ -887,7 +887,7 @@ RSpec.describe Lain::Confine::Sandbox do
     end
 
     def cat_plain(exec, command: "cat plain.txt", executables: [])
-      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "composed_term")
+      ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "spec_rule")
       request = Lain::Confine::Request.new(ruling:, executables:, cwd: repo, root: repo, tool_use_id: "toolu_1")
       exec.call(command:, cwd: repo, env: {}, timeout: 10, confinement: request)
     end

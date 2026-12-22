@@ -7,8 +7,91 @@ module Lain
       # unless the call only reads. What cannot be shown to only read counts as a write, as the name alone did
       # when the classifier held every read of it too.
       class ConfigHold
-        # Each reads only what it is named and writes nothing, with the flags the composed reader rule admits.
-        READERS = %w[cat head tail wc nl grep sort cut tr rev sed].freeze
+        # The flags that make a reader do more than read what it is named: the SHORT letters and the LONG names the
+        # real binary accepts. A short word is refused when ANY of its characters is one, and a long word when it is
+        # a prefix of one of the names OR one of the names is a prefix of IT, because GNU `getopt_long` takes any
+        # unambiguous prefix and `grep --exclude-from=` extends a listed `--exclude`. It over-refuses: a refusal
+        # costs one hold.
+        Flags = Data.define(:short, :long) do
+          def initialize(short: [], long: [])
+            super(short: short.map(&:-@).freeze, long: long.map(&:-@).freeze)
+          end
+
+          def admits?(arguments) = arguments.none? { |word| disqualifies?(word) }
+
+          private
+
+          def disqualifies?(word)
+            return false if word == "--"
+            return extends_or_abbreviates?(word.split("=", 2).first) if word.start_with?("--")
+            return word.delete_prefix("-").chars.intersect?(short) if word.start_with?("-")
+
+            false
+          end
+
+          def extends_or_abbreviates?(written)
+            long.any? { |flag| flag.start_with?(written) || written.start_with?(flag) }
+          end
+        end
+
+        # `sed -n` with scripts that only print lines, by number, range or pattern: nothing that writes, reads
+        # another file, runs or substitutes.
+        class Prints
+          ADDRESS = %r{(?:\d+|\$|/[^/\\\n]*/)}
+          SCRIPT = /\A#{ADDRESS}(?:,#{ADDRESS})?p(?:;#{ADDRESS}(?:,#{ADDRESS})?p)*\z/
+          QUIET = %w[--quiet --silent].freeze
+          LONG = [*QUIET, "--regexp-extended", "--separate", "--unbuffered"].freeze
+          SHORT = /\A-[nErsu]+\z/
+          EXPRESSION = "-e"
+          EXPRESSION_LONG = /\A--expression=/
+
+          def admits?(arguments)
+            scripts, options, operands = parts(arguments.dup)
+            scripts = operands.first(1) if scripts.empty?
+            !options.nil? && quiet?(options) && scripts.any? && scripts.all? { _1.to_s.match?(SCRIPT) }
+          end
+
+          private
+
+          # @return [Array(Array<String>, Array<String>, Array<String>)] scripts, options and operands; nil options
+          #   for a word no table here reads
+          def parts(words)
+            scripts = []
+            options = []
+            operands = []
+            until words.empty?
+              word = words.shift
+              if word == EXPRESSION then scripts << words.shift
+              elsif word.match?(EXPRESSION_LONG) then scripts << word.delete_prefix("--expression=")
+              elsif LONG.include?(word) || word.match?(SHORT) then options << word
+              elsif word.start_with?("-") then return [scripts, nil, operands]
+              else operands << word
+              end
+            end
+            [scripts, options, operands]
+          end
+
+          def quiet?(switches) = switches.any? { QUIET.include?(_1) || (_1.match?(SHORT) && _1.include?("n")) }
+        end
+
+        # Each reads only what it is named and writes nothing, with the flags that keep it so.
+        READERS = {
+          "cat" => Flags.new,
+          "head" => Flags.new,
+          "tail" => Flags.new(short: %w[f F], long: %w[--follow --retry]),
+          "wc" => Flags.new(long: %w[--files0-from]),
+          "nl" => Flags.new,
+          "grep" => Flags.new(short: %w[r R f d],
+                              long: %w[--recursive --dereference-recursive --directories
+                                       --include --exclude --exclude-dir --exclude-from --file]),
+          "sort" => Flags.new(short: %w[o T],
+                              long: %w[--output --compress-program --files0-from
+                                       --random-source --temporary-directory]),
+          "cut" => Flags.new,
+          "tr" => Flags.new,
+          "rev" => Flags.new,
+          "sed" => Prints.new
+        }.freeze
         VERDICT = ::Lain::Sensitivity::Verdict::TABLE.fetch(:gated).fetch(:protected)
         NONE = ::Lain::Sensitivity::Verdict::TABLE.fetch(:ordinary).fetch(:none)
 
@@ -61,7 +144,7 @@ module Lain
 
         def reader?(argv)
           program, *arguments = argv
-          READERS.include?(program) && ComposedTerm::PROGRAMS.fetch(program).admits?(arguments)
+          READERS.key?(program) && READERS.fetch(program).admits?(arguments)
         end
       end
     end

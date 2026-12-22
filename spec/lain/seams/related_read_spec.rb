@@ -160,7 +160,7 @@ RSpec.describe "A related directory inside the sandbox", :seam do
   end
 
   def call(sandbox, command)
-    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "composed_term")
+    ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "spec_rule")
     request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1")
     sandbox.call(command:, cwd: @repo, env: {}, timeout: 10, confinement: request)
   end

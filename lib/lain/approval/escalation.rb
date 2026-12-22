@@ -95,7 +95,7 @@ module Lain
              "not run automatically"
 
       Ruling = Data.define(:verdict, :rung, :reason, :fault, :authority, :final, :told, :said, :rule, :note, :liftable,
-                           :builds, :contained, :network, :shown)
+                           :contained, :network, :shown)
 
       class Ruling
         # Reopened rather than written in the `Data.define` block: a constant
@@ -156,16 +156,13 @@ module Lain
         # `shown` is the 1 line a person sees for a refusal in place of `said`, which is written for the
         # model and runs long. Display only: no record and no tool_result carries it.
         #
-        # `builds` carries a rule's word that its allow runs a build, which the sandbox reads to choose a
-        # profile that can write.
-        #
         # `contained` is a human's plain y of a call that reads secrets, which runs in the sandbox with the
         # project's masks kept and no network; a human's y of any other call runs traced.
         #
         # `network` is a human's y on a row naming the unconfined grant, to run it unconfined.
         def initialize(verdict:, rung:, reason:, fault: false, authority: :automatic, final: false, told: nil,
-                       said: nil, rule: nil, note: nil, liftable: false, builds: false, contained: false,
-                       network: false, shown: nil)
+                       said: nil, rule: nil, note: nil, liftable: false, contained: false, network: false,
+                       shown: nil)
           unless VERDICTS.include?(verdict)
             raise Error, "unknown verdict #{verdict.inspect}; expected one of #{VERDICTS.inspect}"
           end
@@ -175,7 +172,7 @@ module Lain
 
           super(verdict:, rung: -rung.to_s, reason: -reason.to_s, fault: fault == true, authority:,
                 final: final == true, told: -(told || reason).to_s, liftable: liftable == true,
-                builds: builds == true, contained: contained == true, network: network == true,
+                contained: contained == true, network: network == true,
                 **spoken_words(said:, rule:, note:, shown:))
         end
 
@@ -189,7 +186,6 @@ module Lain
         def human? = authority == :human
         def final? = final
         def liftable? = liftable
-        def builds? = builds
         def contained? = contained
         def network? = network
 
@@ -359,9 +355,6 @@ module Lain
       # only a human's unconfined grant may send what it read. A read lain cannot name or scan whole does not count
       # here, though it does for a human's approval: most of a build or a commit is such reads. With confinement
       # off nothing confines the run, so the files are never scanned.
-      #
-      # A composed reader's allow is not asked either: its programs send nothing, and its listing and walk
-      # predicates check every name they print.
       def contained(ruling, effect, context)
         return ruling unless containable?(ruling) && Disclosure.in(context).holds_secrets?
         return uncontainable(ruling, effect, context) if @containment.state == :unable
@@ -385,7 +378,7 @@ module Lain
       end
 
       def containable?(ruling)
-        ruling.allow? && ruling.rung != Surfaces::NAME && ruling.rule != ComposedTerm.rule_name && !@containment.off?
+        ruling.allow? && ruling.rung != Surfaces::NAME && !@containment.off?
       end
 
       # A rung's own ladder that decided nothing, cleanly, abstained, as a
@@ -612,8 +605,7 @@ module Lain
           return Ruling.fault(rung: NAME, because: broke(outcome.faults.first)) if outcome.faulted? && !outcome.allow?
           return Ruling.abstain(rung: NAME, because: NO_OPINION, note: outcome.why_not) unless outcome.decided?
 
-          Ruling.allow(rung: NAME, because: attributed(outcome.decision), rule: outcome.decision.rule,
-                       builds: outcome.decision.builds)
+          Ruling.allow(rung: NAME, because: attributed(outcome.decision), rule: outcome.decision.rule)
         end
 
         # The model is told the rule's own reason: the journal's attribution

@@ -9,8 +9,8 @@ module Lain
     # the two disagree about what "outside the root" means, and would put a
     # stat syscall in a check that must stay free.
     #
-    # {ComposedTerm} asks it about every word of a shell command it would
-    # approve with nobody asked.
+    # The session's confinement is built over it, and the lease commit rule and the sandbox's units ask it where a
+    # path lies.
     class Root
       TILDE = "~"
 

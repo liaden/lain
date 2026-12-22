@@ -738,16 +738,12 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         end
       end
 
-      it "asks nothing of a read_file of a crate's source, nor of a bash listing of the registry" do
+      it "asks nothing of a read_file of a crate's source" do
         in_tree do |root, home|
           cargo_project(root)
           source = crate_source(home)
-          board = board_over(root, home)
 
-          ruling = board.ladder.rule(bash_of("ls #{caches(home).first}", "cwd" => root), nil)
-
-          expect(board.sensitivity.gates?(read_of(source), cwd: root)).to be(false)
-          expect([ruling.allow?, ruling.rule]).to eq([true, "composed_term"])
+          expect(board_over(root, home).sensitivity.gates?(read_of(source), cwd: root)).to be(false)
         end
       end
 
@@ -909,13 +905,12 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     # The two vocabularies, asserted apart. A project that RESTRICTS paths and
     # grants no call shapes must come back with a live path boundary and NO
     # remembered answer -- the `[sensitivity]` table must never arrive at the
-    # deterministic rung as one. The term-approval rule is the whole chain here,
-    # which is what makes its absence readable.
+    # deterministic rung as one. The chain is empty here, which is what makes its absence readable.
     it "keeps the sensitivity table out of the approval rung" do
       in_tree(config: "sensitivity denied: %w[*.secret]\n") do |root, home|
         board = board_for(root, home)
 
-        expect(board.ladder.to_a[1].instance_variable_get(:@rules).map(&:name)).to eq(%w[composed_term])
+        expect(board.ladder.to_a[1].instance_variable_get(:@rules).map(&:name)).to eq(%w[shadowed_program])
         expect(board.sensitivity.denial(read_of(File.join(root, "a.secret")), cwd: root)&.reason).to eq(:configured)
       end
     end
@@ -1334,16 +1329,10 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       in_tree do |root, home|
         board = board_for(root, home)
 
-        answer = board.policy_switch.call(bash_of("cat .kube/config", "cwd" => root), nil)
-
-        expect(rulings.first).to include("rung" => "triage", "verdict" => "abstain", "faulted" => false)
-        # And what the abstention now COSTS, said out loud rather than left to a
-        # discarded return value: anchored on the project root this path is
-        # ordinary, so the term rule approves it with no human. Anchored on home
-        # it would have DENIED at triage, which is what makes this the example
-        # that can tell the two cwds apart.
-        expect(answer).to be(true)
-        expect(rulings.last).to include("rung" => "rules", "verdict" => "allow")
+        while_parked(board, bash_of("cat .kube/config", "cwd" => root)) do
+          expect(rulings.first).to include("rung" => "triage", "verdict" => "abstain", "faulted" => false)
+          expect(rulings.last).to include("rung" => "rules", "verdict" => "abstain")
+        end
       end
     end
 
@@ -1365,36 +1354,11 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     end
   end
 
-  # The rung that can APPROVE, driven through a real assembled ladder rather
-  # than against the rule. What is under test here is the WIRING: a rule built
-  # but never appended, or appended holding a classifier that protects nothing,
-  # passes every example in composed_term_spec.rb and decides nothing in a live
-  # session -- which is how the three unwired guards in this codebase shipped.
-  describe "the term-approval rule, on the production path" do
-    it "approves a fully safe pipeline at the rules rung, with no human asked" do
-      in_tree do |root, home|
-        board = board_over(root, home)
-
-        expect(board.policy_switch.call(bash_of("cat README.md | head -20", "cwd" => root), nil)).to be(true)
-        expect(rulings.last).to include("rung" => "rules", "verdict" => "allow", "faulted" => false)
-        expect(rulings.last["reason"]).to start_with("composed_term:")
-        expect(board.approvals.each.count).to eq(0)
-      end
-    end
-
-    # The motivating pipeline from the Intent, and the one the `-r` refusal
-    # narrowed: `grep -rn foo lib | wc -l` no longer qualifies, `grep -n` does.
-    it "approves the non-recursive pipeline and leaves the recursive one to a human" do
-      in_tree do |root, home|
-        board = board_over(root, home)
-
-        expect(board.policy_switch.call(bash_of("grep -n foo lib | wc -l", "cwd" => root), nil)).to be(true)
-        while_parked(board, bash_of("grep -rn foo lib | wc -l", "cwd" => root)) do
-          expect(rulings.last).to include("rung" => "rules", "verdict" => "abstain")
-        end
-      end
-    end
-
+  # The rules rung, driven through a real assembled ladder rather than against a rule. What is under test here is
+  # the WIRING: a rule built but never appended, or appended holding a classifier that protects nothing, passes
+  # its own spec and decides nothing in a live session -- which is how the three unwired guards in this codebase
+  # shipped.
+  describe "the rules rung, on the production path" do
     # The blocker, through the shipped ladder: triage DOWNGRADES a bare denied
     # word to an abstention, so this rung is the only thing standing between
     # `cat .netrc` and an approval nobody made.
@@ -1406,6 +1370,28 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
           expect(rulings.map { |ruling| ruling["rung"] }).to eq(%w[triage rules])
           expect(rulings.first).to include("rung" => "triage", "verdict" => "abstain")
           expect(rulings.last).to include("rung" => "rules", "verdict" => "abstain")
+        end
+      end
+    end
+
+    it "parks a call whose program is a user binary shadowing a system one, and says so on the row" do
+      in_tree do |root, home|
+        bin = File.join(home, "ubin").tap { FileUtils.mkdir_p(_1) }
+        File.write(File.join(bin, "cat"), "#!/bin/sh\nexec /usr/bin/cat \"$@\"\n")
+        File.chmod(0o755, File.join(bin, "cat"))
+        fresh = Lain::Shell::Executable::Fresh.for_lineage([], clock: -> { Time.now + 3600 })
+        board = board_over(root, home, options: { approval: "ask" },
+                                       resolver: Lain::Shell::Executable::Resolver.new(root:, fresh:),
+                                       worker_env: Lain::WorkerEnv.new(cwd: root, env: { "PATH" => "#{bin}:/usr/bin" }))
+
+        Sync do |task|
+          call = task.async { board.policy_switch.call(bash_of("cat x", "cwd" => root), nil) }
+          pending = task.with_timeout(1) { board.approvals.dequeue }
+
+          expect(pending.notes)
+            .to include(a_string_matching(%r{\Acat resolved to #{bin}/cat \(user\), shadowing /\S+/cat\z}))
+        ensure
+          call&.stop
         end
       end
     end
@@ -1437,31 +1423,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
-    it "tells the term rule's allow from a config rule's allow, on the ruling and in the journal" do
-      in_tree(config: %(approval do\n  allow "bash", command: "make check"\nend\n)) do |root, home|
-        board = board_over(root, home)
-
-        composed = board.ladder.rule(bash_of("cat README.md | head -20", "cwd" => root), nil)
-        remembered = board.ladder.rule(bash_of("make check"), nil)
-
-        expect([composed.rule, remembered.rule]).to eq(%w[composed_term remembered])
-        expect(rulings.select { |ruling| ruling["verdict"] == "allow" }.map { |ruling| ruling["rule"] })
-          .to eq(%w[composed_term remembered])
-      end
-    end
-
-    # IDENTITY at the construction site, on the triage-factory example's shape:
-    # every behavioural example above still passes on a board whose rule was
-    # handed a classifier refusing nothing, so the object is asserted directly.
-    it "appends the rule to the remembered chain, holding the real factory" do
-      in_tree do |root, home|
-        rules = board_over(root, home).ladder.to_a[1].instance_variable_get(:@rules)
-
-        expect(rules.map(&:name)).to eq(%w[composed_term])
-        expect(rules.last.instance_variable_get(:@sensitivity)).to be_a(described_class::Classifiers)
-      end
-    end
-
     # A commit runs hooks that read files the chat may have edited, so the rule
     # approving one is built only where the workspace sandbox was built to hold
     # the call: the arm says workspace and the toolset wrapped bash in it.
@@ -1475,9 +1436,8 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
           [label, board_over(root, home, arms:, masks:).ladder.to_a[1].instance_variable_get(:@rules).map(&:name)]
         end
 
-        expect(names).to eq("workspace" => %w[lease_commit composed_term],
-                            "workspace on a degraded box" => %w[composed_term],
-                            "off" => %w[composed_term])
+        expect(names).to eq("workspace" => %w[lease_commit shadowed_program],
+                            "workspace on a degraded box" => %w[shadowed_program], "off" => %w[shadowed_program])
       end
     end
 
@@ -1543,18 +1503,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
-    it "approves a reader of a file in the XDG epic home, a read root of the session" do
-      in_tree do |root, home|
-        board = board_over(root, home)
-        epic = File.join(board.sensitivity.read_roots.last, "demo").tap { FileUtils.mkdir_p(_1) }
-        File.write(File.join(epic, "epic.md"), "an epic\n")
-
-        ruling = board.ladder.rule(bash_of("cat #{epic}/epic.md", "cwd" => root), nil)
-
-        expect([ruling.allow?, ruling.rule]).to eq([true, "composed_term"])
-      end
-    end
-
     it "does not approve a bash write into the XDG epic home, which parks for a human" do
       in_tree do |root, home|
         board = board_over(root, home)
@@ -1568,7 +1516,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
 
     describe "a home-relative word, with the HOME the bash child is lent", :seam do
       # The bash tool holds the board's verdict, as {Lain::CLI::Wiring} hands it,
-      # because the term rule reads the term off the tool it would dispatch.
+      # because the shell reading reads the term off the tool it would dispatch.
       def homed_board(root, home)
         verdict = described_class.shell_verdict(project: project_at(root), paths: Lain::Paths.new, home:)
         tools = toolset.to_a.map { _1.name == "bash" ? Lain::Tools::Bash.new(verdict:) : _1 }
@@ -1584,17 +1532,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       def expect_left_by_the_rules(board, command, root)
         while_parked(board, bash_of(command, "cwd" => root)) do
           expect(rulings.last).to include("rung" => "rules", "verdict" => "abstain"), command
-        end
-      end
-
-      it "approves a reader of the XDG epic home with no model asked" do
-        in_tree do |root, home|
-          board = homed_board(root, home)
-          epic = epic_under(board, home)
-
-          ruling = board.ladder.rule(bash_of("grep -n Blocked #{epic}", "cwd" => root), nil)
-
-          expect([ruling.allow?, ruling.rule]).to eq([true, "composed_term"])
         end
       end
 
@@ -1785,41 +1722,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
-    it "approves an ordinary read of a file that exists, with nobody asked" do
-      in_tree do |root, home|
-        readme = File.join(root, "README.md")
-        File.write(readme, "# A project\n\nNothing to see.\n")
-        File.chmod(0o644, readme)
-        board = board_over(root, home)
-
-        expect(board.policy_switch.call(bash_of("cat README.md | head -20", "cwd" => root), nil)).to be(true)
-        expect(rulings.last).to include("rung" => "rules", "verdict" => "allow")
-      end
-    end
-
-    it "settles sleep by the rules rung under auto, never asking the judge" do
-      in_tree do |root, home|
-        asked = []
-        board = board_over(root, home, options: { approval: "auto" }, judge: ->(**) { asked.push(:judge) && :deny })
-
-        expect(board.policy_switch.call(bash_of("sleep 1", "cwd" => root), nil)).to be(true)
-        expect(rulings.last).to include("rung" => "rules", "verdict" => "allow", "rule" => "composed_term")
-        expect(asked).to eq([])
-      end
-    end
-
-    it "approves a read-only probe with nobody asked, sequences included" do
-      in_tree do |root, home|
-        board = board_over(root, home)
-
-        ["pwd", "ls -la", "pwd && ls -la", "which cargo", "rustc --version"].each do |command|
-          expect(board.policy_switch.call(bash_of(command, "cwd" => root), nil)).to be(true)
-          expect(rulings.last).to include("rung" => "rules", "verdict" => "allow")
-        end
-        expect(board.approvals.each.count).to eq(0)
-      end
-    end
-
     it "leaves a rustup proxy's --version and a listing of credentials parking for a human" do
       in_tree do |root, home|
         File.write(File.join(root, "rust-toolchain.toml"), "[toolchain]\npath = \"/proc/self/cwd/tc\"\n")
@@ -1847,97 +1749,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         end
       end
     end
-
-    # Over the real file, whose base64 blob is a high-entropy run: the approval
-    # holds only while the detector knows a public key is not a secret.
-    it "still approves the public half of a key pair with nobody asked" do
-      in_tree do |root, home|
-        pub = File.join(root, "id_ed25519.pub")
-        line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRIVMdBD52mo93GQUaBiP1vMNsCtBXvXV5RzHSnbH8E dev@example.com"
-        File.write(pub, "#{line}\n")
-        File.chmod(0o644, pub)
-        expect(File.file?(pub)).to be(true)
-        board = board_over(root, home)
-
-        expect(board.policy_switch.call(bash_of("cat id_ed25519.pub", "cwd" => root), nil)).to be(true)
-        expect(rulings.last).to include("rung" => "rules", "verdict" => "allow")
-      end
-    end
-  end
-
-  # The auto ladder under `--confine workspace`, handed a resolver and a worker
-  # env as Wiring hands them, and a judge that records being asked so "left
-  # to the judge" is observable without parking.
-  describe "the term-approval rule, ruled by the resolved class" do
-    let(:asked) { [] }
-    let(:judge) { ->(**) { asked.push(:judge) && :deny } }
-
-    # By default the lineage starts in the future, so no file reads as fresh.
-    def classed_board(root, home, path:, confine: :workspace, since: Time.now + 3600)
-      fresh = Lain::Shell::Executable::Fresh.for_lineage([], clock: -> { since })
-      board_over(root, home, options: { approval: "auto" }, judge:,
-                             arms: Lain::CLI::Arms.from(confine: confine.to_s),
-                             resolver: Lain::Shell::Executable::Resolver.new(root:, fresh:),
-                             worker_env: Lain::WorkerEnv.new(cwd: root, env: { "PATH" => path }))
-    end
-
-    def planted_cat(dir)
-      FileUtils.mkdir_p(dir)
-      File.join(dir, "cat").tap do |cat|
-        File.write(cat, "#!/bin/sh\nexec /usr/bin/cat \"$@\"\n")
-        File.chmod(0o755, cat)
-      end
-      dir
-    end
-
-    it "allows a system stage, naming the file that runs" do
-      in_tree do |root, home|
-        File.write(File.join(root, "README.md"), "# A project\n")
-        board = classed_board(root, home, path: "/usr/bin")
-
-        expect(board.policy_switch.call(bash_of("cat README.md", "cwd" => root), nil)).to be(true)
-        expect(rulings.last).to include("rung" => "rules", "verdict" => "allow", "rule" => "composed_term")
-        expect(rulings.last["reason"]).to include("/usr/bin/cat")
-        expect(asked).to eq([])
-      end
-    end
-
-    it "leaves a project file to the judge" do
-      in_tree do |root, home|
-        File.write(File.join(root, "README.md"), "# A project\n")
-        board = classed_board(root, home, path: "#{planted_cat(File.join(root, "bin"))}:/usr/bin")
-
-        expect(board.policy_switch.call(bash_of("cat README.md", "cwd" => root), nil)).to be(false)
-        expect(rulings.find { |ruling| ruling["rung"] == "rules" }).to include("verdict" => "abstain")
-        expect(asked).to eq([:judge])
-      end
-    end
-
-    it "rules a leased child by its own PATH" do
-      in_tree do |root, home|
-        checkout = File.join(File.dirname(root), "lease")
-        File.write(File.join(FileUtils.mkdir_p(checkout).first, "x"), "x\n")
-        # The lineage starts in the future, so nothing is fresh: the planted cat
-        # is refused for lying in the checkout, not for being new.
-        board = classed_board(root, home, path: "/usr/bin")
-        leased = Lain::WorkerEnv.new(cwd: checkout, checkout:,
-                                     env: { "PATH" => "#{planted_cat(File.join(checkout, "bin"))}:/usr/bin" })
-
-        expect(board.policy_for(leased).call(bash_of("cat x", "cwd" => checkout), nil)).to be(false)
-        expect(asked).to eq([:judge])
-        expect(board.policy_switch.call(bash_of("cat README.md", "cwd" => root), nil)).to be(true)
-      end
-    end
-
-    it "changes nothing under --confine off" do
-      in_tree do |root, home|
-        File.write(File.join(root, "README.md"), "# A project\n")
-        board = classed_board(root, home, path: "#{planted_cat(File.join(root, "bin"))}:/usr/bin", confine: :off)
-
-        expect(board.policy_switch.call(bash_of("cat README.md", "cwd" => root), nil)).to be(true)
-        expect(asked).to eq([])
-      end
-    end
   end
 
   # An exemption subtracts from the gated half, so one pattern broad enough to
@@ -1960,7 +1771,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         board = board_over(root, home)
         rules = board.ladder.to_a[1].instance_variable_get(:@rules)
 
-        expect(rules.map(&:name)).to eq(%w[remembered composed_term])
+        expect(rules.map(&:name)).to eq(%w[remembered shadowed_program])
         expect(board.policy_switch.call(bash_of("cat README.md | head -20", "cwd" => root), nil)).to be(false)
         expect(rulings.last["reason"]).to start_with("remembered:")
       end
@@ -2184,165 +1995,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       expect(factory.confinement("bad\0dir").real_landing).to eq("/home/u/work")
     end
 
-    describe "#content" do
-      def confined_factory(home, root)
-        described_class.new(home:, cwd: root, confinement: Lain::Approval::Root.new(root))
-      end
-
-      def put(root, name, body, mode: 0o644)
-        File.join(root, name).tap do |path|
-          FileUtils.mkdir_p(File.dirname(path))
-          File.write(path, body)
-          File.chmod(mode, path)
-        end
-      end
-
-      it "admits a world-readable regular file with no region in it" do
-        in_tree do |root, home|
-          put(root, "lib/app.rb", "puts 1\n")
-
-          expect(confined_factory(home, root).content(nil).admits?("lib/app.rb")).to be(true)
-          expect(confined_factory(home, root).content("lib").admits?("app.rb")).to be(true)
-        end
-      end
-
-      it "refuses a regular file that is not world-readable" do
-        in_tree do |root, home|
-          put(root, "deploy_key", "opaque\n", mode: 0o640)
-
-          expect(confined_factory(home, root).content(nil).admits?("deploy_key")).to be(false)
-        end
-      end
-
-      it "refuses a world-readable file whose first bytes carry a region" do
-        in_tree do |root, home|
-          put(root, "notes.txt", "API_KEY=sk-ant-api03-QZ9vK2mR7xT4wL8nB3jH6yD1sA5fG0pE\n")
-
-          expect(confined_factory(home, root).content(nil).admits?("notes.txt")).to be(false)
-        end
-      end
-
-      # The scan is bounded because it is paid on every judged call, and what it
-      # did not read it does not vouch for: `tail` prints exactly those bytes.
-      it "refuses a file larger than the scan, whatever lies past it" do
-        in_tree do |root, home|
-          put(root, "big.log", "#{"x" * (64 * 1024)}\nplain\n")
-          put(root, "exact.log", "x" * (64 * 1024))
-          factory = confined_factory(home, root)
-
-          expect(factory.content(nil).admits?("big.log")).to be(false)
-          expect(factory.content(nil).admits?("exact.log")).to be(true)
-        end
-      end
-
-      it "judges the file a symlink lands on, not the link" do
-        in_tree do |root, home|
-          put(root, "keys/deploy", "opaque\n", mode: 0o600)
-          File.symlink(File.join(root, "keys", "deploy"), File.join(root, "keylink"))
-
-          expect(confined_factory(home, root).content(nil).admits?("keylink")).to be(false)
-        end
-      end
-
-      # The name is the classifier's question, asked by the predicate before
-      # this one; a second name rule here would be a second table to drift.
-      it "judges a file by its bytes alone, whatever its name says" do
-        in_tree do |root, home|
-          %w[password.txt secrets/prod.yml].each { |name| put(root, name, "hunter2\n") }
-          factory = confined_factory(home, root)
-
-          expect(%w[password.txt secrets/prod.yml].map { |word| factory.content(nil).admits?(word) }).to all(be(true))
-        end
-      end
-
-      # A word that names nothing on disk -- a flag, a pattern, a file not yet
-      # there -- has no bytes to ask about; and `grep -n foo lib` reads no
-      # directory as content.
-      it "admits a word naming nothing, and a directory" do
-        in_tree do |root, home|
-          FileUtils.mkdir_p(File.join(root, "lib"))
-          FileUtils.chmod(0o700, File.join(root, "lib"))
-          factory = confined_factory(home, root)
-
-          expect(%w[-n foo missing.txt lib].map { |word| factory.content(nil).admits?(word) }).to all(be(true))
-        end
-      end
-
-      # Nothing outside the root is opened to answer, and the content answer
-      # fails closed wherever the root answer does.
-      it "admits nothing the confinement does not contain" do
-        in_tree do |root, home|
-          FileUtils.mkdir_p([root, home])
-          outside = put(home, "notes.txt", "plain\n")
-          factory = confined_factory(home, root)
-
-          expect(factory.content(nil).admits?(outside)).to be(false)
-          expect(factory.content("bad\0dir").admits?("missing.txt")).to be(false)
-          expect(described_class.new(home:, cwd: root).content(nil).admits?("missing.txt")).to be(false)
-        end
-      end
-
-      # A FIFO blocks an open for read until a writer arrives, and a device can
-      # block a read forever. Neither may hang the ladder, and neither is a file
-      # whose bytes can be asked about, so neither is admitted.
-      it "refuses a named pipe without blocking on it" do
-        in_tree do |root, home|
-          FileUtils.mkdir_p(root)
-          File.mkfifo(File.join(root, "pipe"))
-          factory = confined_factory(home, root)
-
-          allow(File).to receive(:open).and_call_original
-
-          answer = Timeout.timeout(2) { factory.content(nil).admits?("pipe") }
-
-          expect(answer).to be(false)
-          expect(File).not_to have_received(:open).with(File.join(root, "pipe"), anything)
-        end
-      end
-
-      # The path is judged, then opened, and it can change in between. Each swap
-      # below is REAL, made on disk the moment the pre-open check has answered.
-      describe "a path swapped between the check and the open" do
-        def swap_after_check(path)
-          allow(File).to receive(:file?).and_wrap_original do |original, asked|
-            original.call(asked).tap { yield if asked == path }
-          end
-        end
-
-        # Opened non-blocking, or the open waits for a writer forever; and the
-        # descriptor is asked again, or a writer-less FIFO reads as an empty,
-        # clean file.
-        it "refuses a regular file that became a named pipe, without blocking" do
-          in_tree do |root, home|
-            path = put(root, "notes.txt", "plain\n")
-            swap_after_check(path) do
-              File.delete(path)
-              File.mkfifo(path)
-            end
-
-            answer = Timeout.timeout(2) { confined_factory(home, root).content(nil).admits?("notes.txt") }
-
-            expect(answer).to be(false)
-          end
-        end
-
-        # The word's landing is already resolved, so a link at the open is a
-        # swap, and following it would read a file nothing placed in the root.
-        it "refuses a regular file that became a link to a clean file outside the root" do
-          in_tree do |root, home|
-            outside = put(home, "clean.txt", "plain\n")
-            path = put(root, "notes.txt", "plain\n")
-            swap_after_check(path) do
-              File.delete(path)
-              File.symlink(outside, path)
-            end
-
-            expect(confined_factory(home, root).content(nil).admits?("notes.txt")).to be(false)
-          end
-        end
-      end
-    end
-
     # A leased worker runs its commands in its own checkout, which sits outside
     # the project root, so the factory it is judged by is anchored there.
     describe "#for" do
@@ -2377,18 +2029,6 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
           expect(leased.confinement(nil).contains?("README.md")).to be(true)
           expect(leased.confinement(checkout).contains?("README.md")).to be(true)
           expect(leased.confinement(root).contains?("README.md")).to be(false)
-          expect(leased.content(nil).admits?("README.md")).to be(true)
-        end
-      end
-
-      it "asks what a word holds in the checkout, following a link there" do
-        in_checkout do |root, home, checkout|
-          File.write(File.join(checkout, "key.txt"), "opaque\n")
-          File.chmod(0o600, File.join(checkout, "key.txt"))
-          File.symlink("key.txt", File.join(checkout, "keylink"))
-
-          expect(project_factory(root, home).for(leased_at(checkout)).content(nil).admits?("keylink")).to be(false)
-          expect(project_factory(root, home).content(nil).admits?("keylink")).to be(true)
         end
       end
 

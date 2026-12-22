@@ -125,7 +125,7 @@ module Lain
         # `bypass` approves what the read-only rung and the rules leave open, as the guard's own gate did.
         def ladder_for(journal)
           lambda { |worker_env|
-            rules = board.approving([], @classifiers.for(worker_env), classes: true)
+            rules = board.approving([], @classifiers.for(worker_env))
             Approval::Escalation.bypass(tools: @ruling_tools, journal:, rules:)
           }
         end

@@ -229,18 +229,18 @@ module Lain
         # @param blocking [#blocking] as {.approving}
         # @return [#call] `(remembered, factory) -> rules`, {.approving} as those arms build it
         def approving_under(arms, masks, child_env, blocking)
-          classes = arms.sandboxed?
-          workspace = classes && masks.on?
-          ->(remembered, each) { approving(remembered, each, classes:, workspace:, child_env:, blocking:) }
+          workspace = arms.sandboxed? && masks.on?
+          ->(remembered, each) { approving(remembered, each, workspace:, child_env:, blocking:) }
         end
 
         # The deterministic rung's chain: this root's remembered answers, and
-        # then the rules that can approve a parsed term with no human.
+        # then the lease commit rule where the workspace sandbox holds it, and the rule that only explains a shadowed
+        # program.
         #
         # APPENDED, and the order is the precedence. {Approval::Ladder}
         # settles on the first rule with an opinion, so a human's remembered
-        # `deny` still outranks anything the allowlist would have approved. Prepending would silently overturn an
-        # answer a person gave.
+        # `deny` still outranks anything the lease commit rule would have approved. Prepending would silently
+        # overturn an answer a person gave.
         #
         # The chain is the trusted config's; this adds to it and does not own
         # it, which is why the remembered rules are threaded through rather than
@@ -249,10 +249,9 @@ module Lain
         # own factory.
         #
         # @param remembered [Array<Lain::Approval::Rule>] call shapes `.lain/config.rb` pre-approves, kept
-        #   ahead of the composed term
-        # @param factory [#call, #confinement, #content, #executables] the `cwd -> #classify` factory,
-        #   on {Lain::Approval::ComposedTerm}'s terms
-        # @param classes [Boolean] whether the composed term rules by the resolved class
+        #   ahead of the lease commit rule
+        # @param factory [#call, #confinement, #executables, #environment, #run_file] the `cwd -> #classify`
+        #   factory, on {Lain::Approval::LeaseCommit}'s terms
         # @param workspace [Boolean] whether the workspace sandbox holds an automatic allow, the one place a
         #   commit's hooks, which run files the chat may have edited, are bounded; only then may a lease commit
         #   be approved by rule
@@ -260,10 +259,10 @@ module Lain
         #   rule judges git's env by
         # @param blocking [#blocking] what the packages of a lease's root hold that a commit of its lockfile waits on
         # @return [Array<Lain::Approval::Rule>]
-        def approving(remembered, factory, classes: false, workspace: false, child_env: Lain::Exec::ChildEnv::DEFAULT,
+        def approving(remembered, factory, workspace: false, child_env: Lain::Exec::ChildEnv::DEFAULT,
                       blocking: Lain::Sandbox::Units::NONE)
           [*remembered, *(Lain::Approval::LeaseCommit.new(sensitivity: factory, child_env:, blocking:) if workspace),
-           Lain::Approval::ComposedTerm.new(sensitivity: factory, classes:)].freeze
+           Lain::Approval::ShadowedProgram.new(sensitivity: factory)].freeze
         end
 
         # The session's ONE {Lain::Shell::Verdict}, over the programs this
@@ -523,13 +522,10 @@ module Lain
         # under the root by construction, so an unresolvable call would be
         # placed inside the project. It confines nothing instead.
         #
-        # It and {#content} are the one place in this boundary that asks the
-        # filesystem. The classifier stays lexical by contract, but the approver
-        # authorizes an exec that follows every symlink the path crosses -- a
-        # link a clone can ship -- and prints whatever the file holds, so a word
-        # must land under the root both as written and as the kernel will
-        # resolve it, and its bytes must be ones a masked read would have sent.
-        # Both can only REMOVE an approval.
+        # {#confinement} is the one place in this boundary that asks the filesystem. The classifier stays lexical by
+        # contract, but the lease commit rule authorizes a git that follows every symlink the path crosses -- a link
+        # a clone can ship -- so a word must land under the root both as written and as the kernel will resolve it.
+        # That can only REMOVE an approval.
         class Classifiers
           # A cwd-anchored question about the root, answered twice: lexically
           # from the directory the call named, and again where that path really
@@ -590,68 +586,10 @@ module Lain
             end
           end
 
-          # What a word's file holds, asked of the file itself. The classifier
-          # judges a NAME, so a key under an ordinary one -- `deploy_key`, a
-          # hardlink, a block pasted into notes -- reads as ordinary, and the
-          # program the approver lets run prints it.
-          #
-          # A regular file is admitted only when its owner left it readable by
-          # everyone, which the tools that write a credential decline to do, and
-          # when its bytes carry no region `read_file` would have masked. What
-          # its name says is the classifier's question, asked before this one. A word
-          # naming nothing on disk, or a directory, has no bytes to ask about.
-          # Only a word the confinement contains is ever opened, so no file
-          # outside the root is read to answer, and anything else that exists --
-          # a FIFO, a socket, a device -- is refused unopened, since opening or
-          # reading one can block the ladder.
-          class Content
-            # Paid on every judged call, so bounded -- and a file larger than
-            # this is refused rather than half-read: `tail` prints exactly the
-            # bytes a prefix scan never saw, and what was not read is not vouched
-            # for.
-            SCAN_BOUND = 64 * 1024
-            WORLD_READABLE = 0o004
-
-            # The landing is already resolved, so a link at the open is a swap;
-            # non-blocking, so a FIFO swapped in cannot hold the open.
-            OPEN_FLAGS = File::RDONLY | File::NONBLOCK | File::NOFOLLOW
-
-            # @param confinement [Confinement] the same call's root answer
-            def initialize(confinement)
-              @confinement = confinement
-              freeze
-            end
-
-            def admits?(word) = @confinement.contains?(word) && releasable?(word)
-
-            private
-
-            def releasable?(word)
-              path = @confinement.landing_of(word)
-              return true if !File.exist?(path) || File.directory?(path)
-
-              File.file?(path) && File.open(path, OPEN_FLAGS) { |file| unsealed?(file) }
-            rescue StandardError
-              false
-            end
-
-            # The descriptor is asked again, because the path can be swapped
-            # between the check above and the open. One byte past the bound is
-            # read rather than the size trusted, so a file growing after the stat
-            # is still refused.
-            def unsealed?(file)
-              stat = file.stat
-              return false unless stat.file? && stat.mode.anybits?(WORLD_READABLE)
-
-              bytes = file.read(SCAN_BOUND + 1).to_s
-              bytes.bytesize <= SCAN_BOUND && Lain::Sensitivity::Regions.detect(bytes).empty?
-            end
-          end
-
           # One classifier per root a `/`-anchored pattern is read from, asked
           # together: a path any of them denies is denied, and one any of them
-          # gates is gated. An exempted word ranks above a plain one, because
-          # the approving rule refuses what an exemption names.
+          # gates is gated. An exempted word ranks above a plain one when the
+          # verdicts are merged.
           class Strictest
             # @param classifiers [Array<#classify>] at least one
             # @return [#classify] the only classifier when there is one
@@ -755,14 +693,6 @@ module Lain
           rescue StandardError
             @nowhere
           end
-
-          # Built over {#confinement} for the same cwd, so the file whose bytes
-          # are asked about is the one the root answer placed, and a call that
-          # confines nothing admits nothing.
-          #
-          # @param cwd [String, nil] as on {#call}
-          # @return [Content] never nil, and never raising
-          def content(cwd) = Content.new(confinement(cwd))
 
           # Classed where the command will run, as {#executables} classes a stage's run files.
           #

@@ -2771,6 +2771,25 @@ RSpec.describe Lain::Approval::Judged do
       end
     end
 
+    # The sed forms and sort --compress-program are held by the reader tables, which config_hold_spec pins on their own.
+    # Each names the config and a flag that makes a reader write, run or read elsewhere, so it is not "only reading".
+    # The note is the one a protected path earns, so a row cannot pass because something else held the call.
+    ["sort -o out .lain/config.rb", "sort -ro/x .lain/config.rb",
+     "wc --files0-from=.lain/config.rb", "wc --f=.lain/config.rb", "grep --exclude-from=README.md x .lain/config.rb",
+     "grep -hr x .lain/config.rb", "tail -f .lain/config.rb"].each do |command|
+      it "holds `#{command}` as a write of the config, without asking the judge" do
+        expect(parked(bash(command, "cwd" => checkout))).to match([:deny, 0, 1, unlooked])
+      end
+    end
+
+    ["sed -n 1,3p .lain/config.rb", "sort .lain/config.rb", "wc -l .lain/config.rb"].each do |command|
+      it "still weighs `#{command}` like any checkout file" do
+        ruling = ruled(rung(answering("approve")), bash(command, "cwd" => checkout), within: leased)
+
+        expect([ruling.verdict, asked_human.size]).to eq([:allow, 0])
+      end
+    end
+
     it "weighs `grep x .lain/config.rb` like any checkout file" do
       ruling = ruled(rung(answering("approve")), bash("grep x .lain/config.rb", "cwd" => checkout), within: leased)
 

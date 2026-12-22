@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "open3"
 require "stringio"
 require "tmpdir"
 
@@ -2109,6 +2110,51 @@ RSpec.describe Lain::Approval::Escalation do
       ladder(rules_rung(allower)).rule(effect, barred)
 
       expect(rulings.first).to include("verdict" => "abstain", "rule" => allower.name)
+    end
+  end
+
+  # Scenario: no composed-term code or rule name remains
+  describe "the deleted read-only allowlist" do
+    let(:names) do
+      Regexp.union(%w[Composed Term].join, %w[composed term].join("_"), %w[PIN CHECKED].join("_"),
+                   %w[VERSION PROBES].join("_"))
+    end
+
+    it "is named nowhere in lib or spec" do
+      files = Dir.glob(File.expand_path("../../../{lib,spec}/**/*.rb", __dir__))
+      named = files.select { |file| File.read(file).match?(names) }
+
+      expect([files.empty?, named]).to eq([false, []])
+    end
+  end
+
+  # Scenario: a read the deleted allowlist approved now reaches the asking rung
+  describe "a read-only git call over a checkout, with the rules rung holding nothing" do
+    around do |example|
+      Dir.mktmpdir("escalation-docker") do |dir|
+        @home = File.join(File.realpath(dir), "home").tap { FileUtils.mkdir_p(_1) }
+        @root = File.join(File.realpath(dir), "project").tap { FileUtils.mkdir_p(_1) }
+        Open3.capture2e(SeedRepo::SCRUB, "git", "init", "-q", @root)
+        example.run
+      end
+    end
+
+    it "is ruled by the asking rung and by no rule" do
+      fresh = Lain::Shell::Executable::Fresh.for_lineage([], clock: -> { Time.now + 3600 })
+      lent = { "PATH" => "/usr/bin" }
+      factory = Lain::CLI::Wiring::BoardBuild::Classifiers.new(
+        home: @home, cwd: @root, root: @root, confinement: Lain::Approval::Root.new(@root),
+        resolver: Lain::Shell::Executable::Resolver.new(root: @root, fresh:),
+        worker_env: Lain::WorkerEnv.new(cwd: @root, env: lent)
+      )
+      rules = Lain::CLI::Wiring::BoardBuild.approving([], factory)
+      read = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash",
+                                        input: { "command" => "git log --oneline -3", "cwd" => @root })
+
+      ladder(rules_rung(*rules), EscalationSpecSupport::Fixed.new("judge", :allow)).call(read, nil)
+
+      expect(rulings.last).to include("rung" => "judge", "verdict" => "allow")
+      expect(rulings.last).not_to have_key("rule")
     end
   end
 end

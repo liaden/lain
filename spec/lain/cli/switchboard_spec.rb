@@ -776,7 +776,9 @@ RSpec.describe Lain::CLI::Switchboard do
 
     def board
       @board ||= switchboard(classifiers:, rules: [remembered],
-                             approving: Lain::CLI::Wiring::BoardBuild.method(:approving))
+                             approving: lambda { |rules, factory|
+                               Lain::CLI::Wiring::BoardBuild.approving(rules, factory, workspace: true)
+                             })
     end
 
     def policy_for(worker_env) = board.guard_inputs.policy_for.call(worker_env)
@@ -801,7 +803,7 @@ RSpec.describe Lain::CLI::Switchboard do
     it "keeps the remembered answers ahead of the approving rule, and leaves the parent's ladder as it was" do
       rules = policy_for(leased).current.to_a[1].instance_variable_get(:@rules)
 
-      expect(rules.map(&:name)).to eq(%w[remembered composed_term])
+      expect(rules.map(&:name)).to eq(%w[remembered lease_commit shadowed_program])
       expect(factories_of(board.ladder)).to all(be(classifiers))
     end
 

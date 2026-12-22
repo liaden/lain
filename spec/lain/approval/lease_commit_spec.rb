@@ -88,6 +88,16 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
     expect(File).to exist(File.join(@base, "hook-ran"))
   end
 
+  it "reads no allowlist table for a commit: the chain is its own rule and the one that only explains" do
+    root = cut(main)
+    factory = Lain::CLI::Wiring::BoardBuild::Classifiers.new(home: @home, cwd: root, root:,
+                                                             confinement: Lain::Approval::Root.new(root))
+
+    rules = Lain::CLI::Wiring::BoardBuild.approving([], factory, workspace: true)
+
+    expect(rules.map(&:name)).to eq(%w[lease_commit shadowed_program])
+  end
+
   it "has no opinion on a commit in an ordinary project" do
     expect(decided(main, "git commit -m x")).to be_nil
   end

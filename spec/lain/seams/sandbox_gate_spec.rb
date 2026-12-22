@@ -103,6 +103,17 @@ RSpec.describe "bash gated by the sandbox decision", :seam do
     expect(rulings.last).to include("rung" => "sandbox", "verdict" => "allow")
   end
 
+  context "with a read-only git call" do
+    let(:calls) { [["tu_1", "bash", { "command" => "git log --oneline -3" }]] }
+
+    it "runs inside with no park and no judge request" do
+      ask
+
+      expect([ran.size, judge_requests.size, journal_records(journal_io, "park").size]).to eq([1, 0, 0])
+      expect(rulings.last).to include("rung" => "sandbox", "verdict" => "allow")
+    end
+  end
+
   context "when the turn holds 2 builds, which is what a prefetch needs to start" do
     let(:calls) do
       [["tu_1", "bash", { "command" => "cargo build" }], ["tu_2", "bash", { "command" => "cargo test" }]]

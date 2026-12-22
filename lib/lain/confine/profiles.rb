@@ -273,8 +273,8 @@ module Lain
       # A parsed guess under a mask is dropped where a resolved stage there
       # refuses the call, since the guess may name a program the shell never runs.
       # On the string arm the one executable is the unresolved command, so a
-      # call runs what the grants name: Bash's own parse, which agrees with the
-      # stages ComposedTerm read because its reading admits only literal commands.
+      # call runs what the grants name: Bash's own parse, which is read
+      # only where it admits literal commands.
       # A term-arm call carries no grants. A project script a human vouched for
       # is dropped under a mask as a guess is.
       def programs(request, masks)

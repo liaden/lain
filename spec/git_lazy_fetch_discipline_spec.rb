@@ -18,10 +18,6 @@ module GitLazyFetchDiscipline
   # a spawn added elsewhere in the same file is still found.
   NOT_SPAWNING = {
     "lain/shell/programs.rb" => { OPTION_DIRECTED: "lists program names the shell reader treats alike" },
-    "lain/approval/composed_term.rb" => {
-      GIT: "is the label a printed approval row shows",
-      LOCATORS: "names the cargo config keys that locate a source"
-    },
     "lain/isolation/worktree/registry.rb" => { LABEL: "names the backend in a refusal" },
     "lain/sandbox/danger.rb" => { MENTION_HEADS: "names the program words a command too long to parse is matched on" },
     "lain/shell/executable/run_files/python_builds/locations.rb" => {
@@ -144,9 +140,6 @@ RSpec.describe "git lazy fetch discipline" do
 
   # Each file that spawns git, and a drive through it.
   sites = {
-    "lain/approval/composed_term/repository.rb" => lambda {
-      Lain::Approval::ComposedTerm::Repository.git("rev-parse", "HEAD", directory: repo)
-    },
     "lain/approval/lease_commit.rb" => lambda {
       rule = Lain::Approval::LeaseCommit.allocate
       git = Struct.new(:resolved).new("git")

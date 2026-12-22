@@ -18,7 +18,7 @@ RSpec.describe "the launch line for the harness improver's suggestions", :e2e do
   once(:journey) do
     E2E::Cassette.serve("improve_notice") do |upstream, _cassette|
       sandbox = E2E::Sandbox.create(files:)
-      session = record_session(sandbox, upstream, flags, [[listing, "y"], [refused, "n"], [claim, nil]])
+      session = record_session(sandbox, upstream, flags, [[listing, "y"], [refused, "n"], [claim, "y"]])
       settle(session)
       { quiet: launch(sandbox, upstream, flags), pass: await_pass(sandbox),
         announced: launch(sandbox, upstream, flags), repeated: launch(sandbox, upstream, flags) }

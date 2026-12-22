@@ -1916,7 +1916,7 @@ RSpec.describe Lain::Tools::Bash do
           end
         end.new
       end
-      let(:ruling) { Lain::Approval::Escalation::Ruling.allow(rung: "spec", because: "spec", rule: "composed_term") }
+      let(:ruling) { Lain::Approval::Escalation::Ruling.allow(rung: "spec", because: "spec", rule: "spec_rule") }
       let(:ruled) { Lain::Middleware::WithholdAutomaticOutput::Carried.new(Lain::Session::Null.instance, barred: false) }
 
       def call_with(context)

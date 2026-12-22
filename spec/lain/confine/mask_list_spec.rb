@@ -2006,7 +2006,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", rule:, authority: :automatic)
     end
 
-    def composed = request(ruling("rules", rule: "composed_term"))
+    def composed = request(ruling("rules", rule: "spec_rule"))
 
     def request(ruling, executables: [])
       Lain::Confine::Request.new(ruling:, executables:, cwd: root, root:, tool_use_id: "toolu_1")

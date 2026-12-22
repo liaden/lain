@@ -64,8 +64,9 @@ module Lain
                  "did not write"
 
       # @param sensitivity [#confinement, #executables, #environment, #run_file] the `cwd -> #classify`
-      #   factory, on {ComposedTerm}'s terms; its confinement says where the call runs, its executables what
-      #   git runs, its environment what the call is lent and its run file how a file git reads is classed
+      #   factory, on {CLI::Wiring::BoardBuild::Classifiers}' terms; its confinement says where the call runs, its
+      #   executables what git runs, its environment what the call is lent and its run file how a file git reads is
+      #   classed
       # @param child_env [Lain::Exec::ChildEnv] what a bash child inherits, and so what lain's own git asks run with
       # @param leases [#enclosing, #tampered] which clone lain cut a directory lies in, and what was planted there
       # @param blocking [#blocking] what the packages of a lease's root hold that a commit of its lockfile waits on, as
@@ -159,7 +160,7 @@ module Lain
       def mentions_commit?(input) = [GIT, COMMIT].all? { input.command.to_s.include?(_1) }
 
       # The verdict abstains on every git command, since git runs what its options name, so an abstention is
-      # read as {ComposedTerm} reads one, and a deny is never read again.
+      # read as a rule reads one, and a deny is never read again.
       def read(call)
         return unless call.tool.respond_to?(:decision_for)
 

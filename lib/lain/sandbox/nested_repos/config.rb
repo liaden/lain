@@ -4,13 +4,23 @@ module Lain
   module Sandbox
     class NestedRepos
       # The text of a git config with every setting that names a program, an include or a working tree elsewhere
-      # taken out, by the same lists the approval rule reads a repository by. A line this cannot place goes too, and
-      # so does every entry under a header it cannot place, since git may read what this cannot.
+      # taken out, by the lists below. A line this cannot place goes too, and so does every entry under a header it
+      # cannot place, since git may read what this cannot.
       #
       # A setting the config held before is left, when it is given as one of `held`: what is taken out is what the
       # call added or changed.
       class Config
-        Repository = Approval::ComposedTerm::Repository
+        # Sections and keys whose value is a program to run, a file to include, or a working tree elsewhere; matched
+        # case-insensitively, as git does. A partial clone fetches a missing object on read, so what a fetch runs or
+        # reaches through counts as well.
+        SECTIONS = %w[include includeif pager filter difftool mergetool gpg credential protocol url].freeze
+        KEYS = %w[pager fsmonitor external textconv command process clean smudge driver program editor hookspath
+                  sshcommand askpass gitproxy alternaterefscommand packobjectshook difffilter cmd helper worktree
+                  showsignature partialclone promisor uploadpack receivepack vcs].freeze
+        BLANK = /\A\s*(?:[#;].*)?\z/
+        ENTRY = /\A\s*([A-Za-z][A-Za-z0-9-]*)\s*(?:=.*)?\z/
+        # git reads a value ending in a backslash on into the next line, which a reading line by line cannot place.
+        CONTINUED = /\\\s*\z/
         UNREADABLE = "a line git could read as config"
         HEADER = /\A\s*\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\\n]|\\.)*)")?\s*\](?:\s*[#;].*)?\s*\z/
         Entry = Data.define(:lines, :key)
@@ -49,8 +59,8 @@ module Lain
         def start(line)
           text = line.chomp
           header = text.match(HEADER)
-          entry = text.match(Repository::ENTRY)
-          if text.match?(Repository::BLANK) then @kept << line
+          entry = text.match(ENTRY)
+          if text.match?(BLANK) then @kept << line
           elsif header then open_section(header, line)
           else begin_entry(line, entry && entry[1])
           end
@@ -65,12 +75,12 @@ module Lain
 
         def begin_entry(line, key)
           @entry = Entry.new(lines: [line], key:)
-          close_entry unless line.chomp.match?(Repository::CONTINUED)
+          close_entry unless line.chomp.match?(CONTINUED)
         end
 
         def continue_entry(line)
           @entry.lines << line
-          close_entry unless line.chomp.match?(Repository::CONTINUED)
+          close_entry unless line.chomp.match?(CONTINUED)
         end
 
         def close_entry
@@ -82,7 +92,7 @@ module Lain
         def judge(entry)
           return if @unplaced
 
-          dangerous = Repository::KEYS.include?(entry.key.downcase) || dangerous_section?
+          dangerous = KEYS.include?(entry.key.downcase) || dangerous_section?
           dangerous ? stays?(entry, qualified(entry.key)) : @kept.concat(entry.lines)
         end
 
@@ -109,7 +119,7 @@ module Lain
           true
         end
 
-        def dangerous_section? = @section && Repository::SECTIONS.include?(@section.first.split(".").first.downcase)
+        def dangerous_section? = @section && SECTIONS.include?(@section.first.split(".").first.downcase)
 
         def qualified(key) = [*@section, key].compact.join(".").force_encoding(Encoding::UTF_8).scrub
       end

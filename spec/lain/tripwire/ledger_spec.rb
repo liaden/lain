@@ -55,7 +55,7 @@ RSpec.describe Lain::Tripwire::Ledger do
 
   def write(*records) = records.each { journal << _1 }
 
-  # A ComposedTerm allow names the requester before the call resolves and runs.
+  # A rules allow names the requester before the call resolves and runs.
   def approved(*programs, id: "tu_1", requester: "agent")
     write(escalation(rung: "rules", verdict: "allow", id:, requester:),
           resolution(*(programs.empty? ? [cat] : programs), id:))

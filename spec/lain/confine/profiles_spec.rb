@@ -27,16 +27,16 @@ RSpec.describe Lain::Confine::Profiles do
   let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
   let(:profiles) { described_class.new(masks:, probe:, home:, root:, tmpdir: scratch) }
 
-  def ruling(rung, rule: nil, authority: :automatic, builds: false)
-    Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", rule:, authority:, builds:)
+  def ruling(rung, rule: nil, authority: :automatic)
+    Lain::Approval::Escalation::Ruling.allow(rung:, because: "approved", rule:, authority:)
   end
 
   def request(ruling, executables: [], root: self.root, grants: [])
     Lain::Confine::Request.new(ruling:, executables:, cwd: root, root:, tool_use_id: "toolu_1", grants:)
   end
 
-  def composed(executables: [], builds: false)
-    request(ruling("rules", rule: "composed_term", builds:), executables:)
+  def rules_allow(executables: [])
+    request(ruling("rules", rule: "spec_rule"), executables:)
   end
 
   def executable(name, realpath, klass)
@@ -72,15 +72,6 @@ RSpec.describe Lain::Confine::Profiles do
       expect(found).to eq([])
     end
 
-    it "runs a read-only and a building approval under the same workspace profile", :seam do
-      profiles = [composed, composed(builds: true)].map do |call|
-        described_class.new(tmpdir: scratch, masks:, probe:, home:, root:).for(call)
-      end
-
-      expect(profiles.map(&:name)).to eq(%i[workspace workspace])
-      expect(profiles.map(&:write_dirs)).to all(include(root))
-    end
-
     it "traces a human's plain approval of a call that reads no secret, without confining it" do
       human = ruling("surfaces", authority: :human)
 
@@ -98,8 +89,8 @@ RSpec.describe Lain::Confine::Profiles do
   end
 
   describe "#for" do
-    it "confines a ComposedTerm approval under the workspace profile, the project first", :seam do
-      profile = profiles.for(composed)
+    it "confines a rules-rung allow under the workspace profile, the project first", :seam do
+      profile = profiles.for(rules_allow)
 
       expect(profile).to have_attributes(name: :workspace, trace: true, confined?: true)
       expect(profile.read_dirs.first).to eq(root)
@@ -108,17 +99,17 @@ RSpec.describe Lain::Confine::Profiles do
     it "confines a call to the root its request names, as a worktree child's does", :seam do
       child = File.join(@base, "child")
       FileUtils.mkdir_p(child)
-      ruled = request(ruling("rules", rule: "composed_term"), root: child)
+      ruled = request(ruling("rules", rule: "spec_rule"), root: child)
 
       expect(profiles.for(ruled).read_dirs.first).to eq(child)
     end
 
     it "falls back to the session's root when the request names none", :seam do
-      expect(profiles.for(request(ruling("rules", rule: "composed_term"), root: nil)).read_dirs.first).to eq(root)
+      expect(profiles.for(request(ruling("rules", rule: "spec_rule"), root: nil)).read_dirs.first).to eq(root)
     end
 
     describe "the default rustup toolchain the session env names", :seam do
-      def toolchain_of(profiles, call = composed) = profiles.for(call).env["RUSTUP_TOOLCHAIN"]
+      def toolchain_of(profiles, call = rules_allow) = profiles.for(call).env["RUSTUP_TOOLCHAIN"]
 
       def named(env)
         scratch = File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) }
@@ -141,7 +132,7 @@ RSpec.describe Lain::Confine::Profiles do
         it "is left out where the directory the call runs in holds #{file}, below the root" do
           sub = File.join(root, "crates", "x").tap { FileUtils.mkdir_p(_1) }
           File.write(File.join(sub, file), "[toolchain]\nchannel = \"1.80\"\n")
-          there = request(ruling("rules", rule: "composed_term")).with(cwd: sub)
+          there = request(ruling("rules", rule: "spec_rule")).with(cwd: sub)
 
           expect(toolchain_of(named("RUSTUP_TOOLCHAIN" => "stable-x"), there)).to be_nil
         end
@@ -152,8 +143,8 @@ RSpec.describe Lain::Confine::Profiles do
       end
     end
 
-    it "traces an abstention that names the composed rule, since only an allow earns the workspace profile" do
-      barred = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "barred", rule: "composed_term")
+    it "traces an abstention that names a rule, since only an allow earns the workspace profile" do
+      barred = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "barred", rule: "spec_rule")
       expect(profiles.for(request(barred))).to eq(Lain::Confine::Profile::TRACED)
     end
 
@@ -161,7 +152,7 @@ RSpec.describe Lain::Confine::Profiles do
       profiles
       masked << mask(File.join(root, ".env"))
 
-      expect(profiles.for(composed).masks).to eq([File.join(root, ".env")])
+      expect(profiles.for(rules_allow).masks).to eq([File.join(root, ".env")])
     end
 
     it "reads each related directory the classifier names, the project first, with the masks named with it", :seam do
@@ -171,7 +162,7 @@ RSpec.describe Lain::Confine::Profiles do
       answer = Lain::Confine::MaskList::Related.new(roots: [related], masks: [mask(hidden)])
       classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
 
-      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(composed)
+      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(rules_allow)
 
       expect(profile.read_dirs).to include(related)
       expect(profile.read_dirs.first).to eq(root)
@@ -183,7 +174,7 @@ RSpec.describe Lain::Confine::Profiles do
       answer = Lain::Confine::MaskList::Related.new(roots: [], masks: [], refused: { refused => "its walk failed" })
       classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
 
-      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(composed)
+      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(rules_allow)
 
       expect(profile.tier_line).to end_with("; not read: #{refused} (its walk failed)]")
     end
@@ -193,7 +184,7 @@ RSpec.describe Lain::Confine::Profiles do
       answer = Lain::Confine::MaskList::Related.new(roots: [], masks: [], reads: [epics])
       classifier = Struct.new(:related) { def classify(_) = Lain::Sensitivity::ORDINARY.verdict }.new(answer)
 
-      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(composed)
+      profile = described_class.new(tmpdir: scratch, masks:, probe:, home:, root:, classifier:).for(rules_allow)
 
       expect(profile.read_dirs).to include(epics)
       expect(profile.read_dirs.first).to eq(root)
@@ -223,7 +214,7 @@ RSpec.describe Lain::Confine::Profiles do
       executables = [executable("grep", grep, :user), executable("cat", planted, :project),
                      executable("head", "/usr/bin/head", :system)]
 
-      expect(profiles.for(composed(executables:)).exec_files).to eq([grep])
+      expect(profiles.for(rules_allow(executables:)).exec_files).to eq([grep])
     end
 
     it "lets a call on the string arm run what the parsed stages name, through the same placement test", :seam do
@@ -233,7 +224,7 @@ RSpec.describe Lain::Confine::Profiles do
       shadowing = executable("cat", File.join(home, "bin/cat"), :user).with(shadowed: ["/usr/bin/cat"])
       grants = [executable("cargo", cargo, :user), executable("head", "/usr/bin/head", :system),
                 executable("tool", File.join(root, "bin/tool"), :project), fresh, shadowing]
-      ruled = request(ruling("rules", rule: "composed_term"), executables: [shell], grants:)
+      ruled = request(ruling("rules", rule: "spec_rule"), executables: [shell], grants:)
 
       expect(profiles.for(ruled).exec_files).to eq([cargo, fresh.realpath])
     end
@@ -245,21 +236,21 @@ RSpec.describe Lain::Confine::Profiles do
       shell = Lain::Shell::Executable.unresolved("tool | cargo --version")
       grants = [executable("tool", File.join(hidden, "tool"), :user), executable("cargo", cargo, :user)]
 
-      expect(profiles.for(request(ruling("rules", rule: "composed_term"), executables: [shell], grants:)).exec_files)
+      expect(profiles.for(request(ruling("rules", rule: "spec_rule"), executables: [shell], grants:)).exec_files)
         .to eq([cargo])
     end
 
     it "grants a string-arm call nothing when no parsed stage names a program", :seam do
       shell = Lain::Shell::Executable.unresolved("cargo --version 2>&1 | head -1")
 
-      expect(profiles.for(request(ruling("rules", rule: "composed_term"), executables: [shell])).exec_files).to eq([])
+      expect(profiles.for(request(ruling("rules", rule: "spec_rule"), executables: [shell])).exec_files).to eq([])
     end
 
     it "lets a workspace call run the wrappers that run a program", :seam do
       bundle = File.join(home, ".local/share/mise/installs/ruby/bin/bundle")
       wrapped = Lain::Shell::Executable.unresolved("ruby", wrappers: [executable("bundle", bundle, :user)])
 
-      expect(profiles.for(composed(executables: [wrapped])).exec_files).to eq([bundle])
+      expect(profiles.for(rules_allow(executables: [wrapped])).exec_files).to eq([bundle])
     end
 
     it "refuses a workspace call a user program that shadows another of its name on PATH", :seam do
@@ -270,7 +261,7 @@ RSpec.describe Lain::Confine::Profiles do
                           .call(Lain::Shell::Term.of(%w[cat README.md]))
 
       expect(shadowing.map { [_1.realpath, _1.shadowed.any?] }).to eq([[cat, true]])
-      expect(profiles.for(composed(executables: shadowing)).exec_files).to eq([])
+      expect(profiles.for(rules_allow(executables: shadowing)).exec_files).to eq([])
     end
 
     context "with the workspace switch on" do
@@ -368,13 +359,6 @@ RSpec.describe Lain::Confine::Profiles do
         abstained = Lain::Approval::Escalation::Ruling.abstain(rung: "auto", because: "deferred")
         denied = Lain::Approval::Escalation::Ruling.deny(rung: "rules", because: "no")
         expect([abstained, denied].map { profiles.for(request(_1)) }).to all(eq(Lain::Confine::Profile::TRACED))
-      end
-
-      it "runs a ComposedTerm approval of a build under the workspace profile, which writes the project", :seam do
-        profile = profiles.for(composed(builds: true))
-
-        expect(profile.name).to eq(:workspace)
-        expect(profile.write_dirs).to include(root)
       end
 
       it "traces a call that carries no ruling" do
@@ -766,7 +750,9 @@ RSpec.describe Lain::Confine::Profiles do
         end
 
         def under_both(stages)
-          [request(ruling("auto"), executables: stages), composed(executables: stages)].map { refused_by(profiles, _1) }
+          [request(ruling("auto"), executables: stages), rules_allow(executables: stages)].map do |call|
+            refused_by(profiles, call)
+          end
         end
 
         # One call each: they share rustup's realpath, so one call granting it would let the others through.
@@ -790,7 +776,7 @@ RSpec.describe Lain::Confine::Profiles do
           aliased = File.join(@base, "home-alias").tap { File.symlink(home, _1) }
           workspace = described_class.new(masks:, probe:, home: aliased, root:, tmpdir: scratch)
           again = described_class.new(tmpdir: scratch, masks:, probe:, home: aliased, root:)
-          both = [[workspace, ruling("auto")], [again, ruling("rules", rule: "composed_term")]]
+          both = [[workspace, ruling("auto")], [again, ruling("rules", rule: "spec_rule")]]
           spellings = [File.join(aliased, ".cargo/bin"), File.join(home, ".cargo/bin")]
 
           expect(spellings.map { |bin| proxied(%w[cargo --version], bin:) }
@@ -1109,7 +1095,7 @@ RSpec.describe Lain::Confine::Profiles do
 
       def named(user = "P") = "[user]\n\tname = #{user}\n"
 
-      def granted = [profiles.for(composed)].map(&:read_dirs)
+      def granted = [profiles.for(rules_allow)].map(&:read_dirs)
 
       def write(path, text) = path.tap { FileUtils.mkdir_p(File.dirname(_1)) && File.write(_1, text) }
       public :write, :named
@@ -1160,7 +1146,7 @@ RSpec.describe Lain::Confine::Profiles do
           masked << mask(shared) << mask(env_file)
         end
 
-        def both = [profiles.for(composed), workspace.for(request(ruling("auto")))]
+        def both = [profiles.for(rules_allow), workspace.for(request(ruling("auto")))]
 
         it "masks it in neither profile, while the other masked file stays masked", :seam do
           expect(both.map(&:masks)).to all(eq([env_file]))
@@ -1302,7 +1288,7 @@ RSpec.describe Lain::Confine::Profiles do
           local = Lain::Exec::Local.new(child_env: Lain::Exec::ChildEnv.new(env: ENV.to_h))
           Lain::Exec::Sandboxed.new(inner: local, journal:, profiles:, launcher:)
                                .call(command: "git config user.name", cwd: root, env: {}, timeout: 20,
-                                     confinement: composed)
+                                     confinement: rules_allow)
         end
 
         layouts.each do |layout, write|
@@ -1465,7 +1451,7 @@ RSpec.describe Lain::Confine::Profiles do
       elf(shellcheck)
 
       expect([linting, workspace].map { _1.for(request(contained)).runs?(shellcheck) }).to eq([true, true])
-      expect(linting.for(composed).runs?(shellcheck)).to be(true)
+      expect(linting.for(rules_allow).runs?(shellcheck)).to be(true)
     end
 
     it "grants nothing, and still builds the profile, for a linter whose headers claim an unreachable offset" do
@@ -1605,7 +1591,7 @@ RSpec.describe Lain::Confine::Profiles do
 
     def lent(dir) = Lain::Sensitivity::Bounds.of(reads: [root, dir])
 
-    def bounded(bounds, ruling: ruling("rules", rule: "composed_term"))
+    def bounded(bounds, ruling: ruling("rules", rule: "spec_rule"))
       Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "toolu_1", bounds:)
     end
 

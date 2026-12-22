@@ -812,20 +812,16 @@ abstains the whole sequence), and a redirect to `/dev/null` is understood. Accou
 are a `Sensitivity` rule anchored at the filesystem root (`Rule.absolute`), denied for every agent
 and level, and a child's reads of `/etc/passwd` and `/etc/group` are refused in
 `Sensitivity::Policy::Confined`. `Middleware::RememberedDenials` refuses a requester the paths a
-human denied it, and the exact calls a human or the silence rule denied, for the session; the next line the human types lifts the silence rule's. `Approval::ComposedTerm` approves a bare allowlisted reader (`cat`, `grep`, `ls`,
-`wc`, `pwd` and the like) over ordinary words, a named program's `--version`, and lain's own `epic status`
-and `epic show`, with no human or model; `lain watch` still asks, and an interpreter is never one of those.
-Three more readers are admitted by a table of the options each knows, and any option outside it
-refuses the term: `rg` only over files it is named (each a regular file, never a directory or no
-operand, which would walk a tree); `find` over a tree of at most 1000 entries, each as ordinary as an
-`ls` entry, with every action that runs, deletes or writes refused, and `sed -n` only with a script
-that prints lines. `git` is admitted for `log`, `diff --stat` and `rev-parse` with every global option
-refused, and a `git` stage also refuses when the repository's own config (read from the files, with
-the config of every submodule the index names) names a program, includes another file or moves the
-tree. `Shell::Reading` holds the read-only word rules, and where the shell verdict abstains it
-reads the string itself, accepting only leading `cd`s, plain quoting, `2>&1` or a `/dev/null` discard
-after a stage, and `|`, `&&` and `;` (refused after a `cd`), so such a command still reaches the
-predicates. What a bare name resolves to is a separate question, below.
+human denied it, and the exact calls a human or the silence rule denied, for the session; the next line the human types lifts the silence rule's.
+No built-in rule approves a read. A read-only call is a sandbox call on a read-only checkout, and where
+no sandbox runs it, such as `--exec docker`, it reaches the judge under `auto` or a human. `Shell::Reading`
+holds the read-only word rules, and where the shell verdict abstains it reads the string itself,
+accepting only leading `cd`s, plain quoting, `2>&1` or a `/dev/null` discard after a stage, and `|`,
+`&&` and `;` (refused after a `cd`), so such a command still yields a term for the rules that read one
+(`Approval::LeaseCommit`, `Approval::ShadowedProgram` and the config hold). `Approval::Judged::ConfigHold`
+keeps a short table of readers (`cat`, `head`, `tail`, `wc`, `nl`, `grep`, `sort`, `cut`, `tr`, `rev` and a
+printing `sed -n`) and the flags each must not carry, which decides whether a bash call naming
+`.lain/config.rb` only reads it. What a bare name resolves to is a separate question, below.
 
 `Approval::LeaseCommit` is the 1 rule that approves a write with no human: `git commit -m` in the clone
 lease lain cut for the chat, built only where the workspace sandbox was built to hold the call. That
@@ -1108,7 +1104,7 @@ lands where Named resolved it.
 ### Bounding a bash call: resolution, the class table, the sandbox
 
 A program name is not an identity: `PATH` is inherited, so a bare `cat` runs whatever `execvp` finds
-first, and a planted `<root>/bin/cat` ran under a `ComposedTerm` approval. A bash call is now bounded in
+first, and a planted `<root>/bin/cat` once ran under an automatic read approval. A bash call is now bounded in
 3 places, and each answers a different question. All 3 read one `Shell::Executable` per stage.
 
 1. Resolution (`lib/lain/shell/executable/resolver.rb`) answers *what will run*. One `Resolver` per
@@ -1161,17 +1157,17 @@ first, and a planted `<root>/bin/cat` ran under a `ComposedTerm` approval. A bas
    remembered in the process, so its notice names the cache file to delete and says to relaunch. A refusal
    is remembered only in the process and has no file.
 
-2. The ladder's class table answers *may a machine approve it*. Under `--confine classes` or `reader`,
-   `ComposedTerm` has a twelfth predicate: every stage, wrapper and run file must be `system`, or `user`,
-   unchanged this lineage and shadowing nothing, with no anomaly. A `project` file, a fresh or shadowing one,
-   or an `unresolved` stage abstains, so the call falls to the judge or a human; the abstain's note names the
-   program and the class. The judge sees the same facts under `--judge-facts facts`, and
-   `Shell::Executable.bar` then defers any judge approval over a `fresh` or `unresolved` stage or run file or
-   an anomaly (the escalation record says `bar`, and carries the reasons); `--judge-facts request` also puts
-   the human's last line in the judge's prompt. The bar never turns a deny into anything else. Under the default arms (`--judge-facts off`) the class table stops only machine approval: a judge or human approval of a project, fresh or shadowing program runs `traced` and unconfined, and only `--judge-facts facts` or a human refusal closes it.
+2. The judge's facts answer *what will this call run*. Under `--judge-facts facts` the judge sees what each
+   stage resolved to and what it shadows, and `Shell::Executable.bar` defers any judge approval over a `fresh`
+   or `unresolved` stage or run file or an anomaly (the escalation record says `bar`, and carries the
+   reasons); `--judge-facts request` also puts the human's last line in the judge's prompt. The bar never
+   turns a deny into anything else. When a call parks and a stage resolves to a user program shadowing a
+   system one, `Approval::ShadowedProgram` puts the program, its path and what it shadows in the park row's
+   note. Under the default arms (`--judge-facts off`) a judge or human approval of a project, fresh or shadowing
+   program runs `traced` and unconfined, and only `--judge-facts facts` or a human refusal closes it.
 3. The sandbox answers *what can the call reach if it runs anyway*, and is the only place that holds
-   against a string the parser read wrongly. Under `--confine reader` or `workspace`, a call that `ComposedTerm` approved
-   (and no other) runs as `Exec::Sandboxed` over `Exec::Local` in the `reader` profile (`Confine::Profiles`).
+   against a string the parser read wrongly. Under `--confine workspace`, a call the ladder approves runs as `Exec::Sandboxed` over `Exec::Local` in the
+   `workspace` profile (`Confine::Profiles`).
    `Confine::Bwrap` prefixes each stage with `bwrap` (read-only root, a private sized `/tmp`, the session's
    secret paths masked from `Sensitivity::Policy` by `Confine::MaskList`, a fresh pid namespace), then `strace`
    writing the execs to a descriptor the call cannot reach, then `lain-fence`. The fence
@@ -1279,7 +1275,7 @@ the rule.
 Such a file enters a survey masked whole and stays masked there; a file gated by its shape
 (`.env`, `*.pem`) keeps region masking and release.
 
-**A session has one set of read roots**: the answers dir, and the epic home when `epics_home` is `:xdg`. `CLI::Wiring::BoardBuild.read_roots` builds them once, and `Sensitivity::Policy.new(read_roots:)` lends them to every agent of the session, children included. So a read there needs no approval, while a write there still counts as outside the project. The reader sandbox mounts them read-only and masks nothing inside them, which is safe only because of what reaches it: a command runs there only once `ComposedTerm` has approved it, and that rule checks the bytes of every file the command names. The shell verdict abstains on a glob, and `ComposedTerm` approves no `grep -r` and no `rg` that names a directory, so each of them parks. It does approve a `find` whose walk is bounded and whose every entry classifies ordinary, which prints names and no bytes; the planted `.env` and `id_rsa` measurement in both roots was made before `find` was admitted and covers `grep -r` and the glob, so it is to be repeated for `find` before this paragraph is trusted for it.
+**A session has one set of read roots**: the answers dir, and the epic home when `epics_home` is `:xdg`. `CLI::Wiring::BoardBuild.read_roots` builds them once, and `Sensitivity::Policy.new(read_roots:)` lends them to every agent of the session, children included. So a read there needs no approval, while a write there still counts as outside the project. A write there still counts as outside the project, and a bash command that reads there runs in the sandbox, where the session's secret paths are masked.
 
 `Policy` judges a path twice before the call runs: as the call wrote it, and where it lands
 (`Landing.of`, resolved against the call's own worker cwd, so a worktree or `/mode plan` moves the

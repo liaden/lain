@@ -70,7 +70,7 @@ RSpec.describe Lain::Approval::Rule do
   # Scenario: a command tool's call carries the parsed term
   describe ".rule_name" do
     it "is the name every decision the rule makes carries" do
-      expect(Lain::Approval::ComposedTerm.rule_name).to eq("composed_term")
+      expect(Lain::Approval::LeaseCommit.rule_name).to eq("lease_commit")
     end
 
     it "refuses to name an anonymous rule, since nobody could attribute its decision" do
