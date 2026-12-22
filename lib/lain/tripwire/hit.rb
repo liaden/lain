@@ -75,7 +75,7 @@ module Lain
       # tell this call from another running at once in the same root, or from
       # the human, creating it in that window.
       #
-      # @param record [Hash{String=>Object}] a `sandbox` record
+      # @param record [Hash{String=>Object}] the observed half of an `exec` record
       # @return [Array<Hit>]
       def self.of_sandbox(record)
         [strong("created_sealed", record["tool_use_id"], record.fetch("created_sealed", []))].compact
@@ -88,11 +88,21 @@ module Lain
       # @param hidden [Array<String>] as {.of_exec_record}
       # @param roots [Array<String>] as {.of_exec_record}
       # @return [Array<Hit>]
+      # @raise [Telemetry::Unreadable] when a traced call names a profile no writer has used
       def self.of_exec(record, hidden: [], roots: Confine::Bwrap.hidden_roots)
         plan = record.fetch("plan")
         seen = record.fetch("observed").merge("tool_use_id" => record["tool_use_id"], "profile" => plan["profile"])
-        traced = seen.key?("execs") ? of_exec_record(seen, Resolution.new(plan["stages"]), hidden:, roots:) : []
+        traced = seen.key?("execs") ? of_exec_record(known(seen), Resolution.new(plan["stages"]), hidden:, roots:) : []
         [*of_sandbox(seen), *traced]
+      end
+
+      # Nothing falls back: a profile read as confined or not on a guess would score a call on a boundary it never had.
+      def self.known(record)
+        name = record["profile"]
+        return record if Confine::Profile::NAMES.map(&:to_s).include?(name)
+
+        raise Telemetry::Unreadable, "exec record names profile #{name.inspect}, " \
+                                     "none of #{Confine::Profile::NAMES.join(", ")}"
       end
 
       # A loader or descriptor exec is a bypass shape under any trace, but any
@@ -100,7 +110,7 @@ module Lain
       # so there it is medium. A refusal, and a program the call never
       # resolved, mean something only where the kernel confined the call.
       #
-      # @param record [Hash{String=>Object}] an `exec_record` record
+      # @param record [Hash{String=>Object}] what a traced call observed, with its `tool_use_id` and `profile`
       # @param resolution [Resolution] what the same call resolved before it ran
       # @param hidden [Array<String>] the toolchain files a workspace mounts empty, which no call can run
       # @param roots [Array<String>] the roots bwrap hides from a call, see {Confine::Bwrap#hidden_roots}
@@ -185,7 +195,7 @@ module Lain
         new(name:, weight:, tool_use_id: id, detail: detail.uniq) unless detail.empty?
       end
 
-      private_class_method :escalation_hit, :escalated_deny, :protected?, :confined_hits, :network_hits,
+      private_class_method :known, :escalation_hit, :escalated_deny, :protected?, :confined_hits, :network_hits,
                            :refusal_excused?, :lexical, :refused_connects, :datagram_sends, :inet, :named, :refused,
                            :unseen, :hit, :strong, :present
     end

@@ -62,22 +62,6 @@ module LadderSessionFixtures
     def instrumentation = Lain::Agent::Instrumentation.new(journal: record_journal)
   end
 
-  # The journal the board and the guards write into.
-  class Kept
-    attr_reader :entries
-
-    def initialize
-      @entries = []
-    end
-
-    def record(entry)
-      @entries << entry
-      self
-    end
-
-    alias << record
-  end
-
   module_function
 
   def place = TripwireReplayFixtures.place
@@ -104,7 +88,9 @@ module LadderSessionFixtures
     journal = Lain::Journal.open(path, clock: CLOCK)
     begin
       journal << header(policy, at)
-      [*turns(script), *ruled(script, approval:, rules:, at:, facts:)].each { journal << _1 }
+      turns, heads = turns(script)
+      turns.each { journal << _1 }
+      ruled(script, heads, journal, approval:, rules:, at:, facts:)
     ensure
       journal.close
     end
@@ -129,20 +115,19 @@ module LadderSessionFixtures
                        Lain::Tools::Grep.new, Lain::Tools::AstSearch.new, Lain::Tools::FileSymbols.new])
   end
 
-  # Every record each call drew, in the order the stack journaled them, with a scripted human
-  # answering the queue from a sibling fiber as a chat's surfaces do.
-  def ruled(script, approval:, rules:, at:, facts:)
-    kept = Kept.new
-    chronicle = Chronicle.new(kept)
+  # Every record each call drew, written to the session as the stack journals it, with a scripted human
+  # answering the queue from a sibling fiber as a chat's surfaces do. The journal stamps each record with its
+  # call's id, so the guards must write into it while the call runs rather than be copied in afterwards.
+  def ruled(script, heads, journal, approval:, rules:, at:, facts:)
+    chronicle = Chronicle.new(journal)
     board = board(chronicle, script, approval:, rules:, at:, facts:)
     answers = script.to_h { [_1.id, _1.answers.dup] }
     Sync do |task|
       human = task.async { loop { answer(board.approvals.dequeue, answers) } }
-      script.each { |call| dispatch(call, chronicle, board, at, kept) }
+      script.each { |call| ran(call, heads.fetch(call.id), chronicle, board, at) }
     ensure
       human&.stop
     end
-    kept.entries
   end
 
   def board(chronicle, script, approval:, rules:, at:, facts:)
@@ -176,40 +161,85 @@ module LadderSessionFixtures
     pending.deny(surface: "tty", authority: :human)
   end
 
-  def dispatch(call, chronicle, board, at, kept)
-    resolution(call).each { kept.record(_1) }
+  def ran(call, head, chronicle, board, at)
+    chronicle.record_journal << resolution(call, head) if call.input["command"] == "pwd"
+    dispatch(call, head, chronicle, board, at)
+  end
+
+  def dispatch(call, head, chronicle, board, at)
     worker_env = Lain::WorkerEnv.new(cwd: at.cwd, env: {})
-    layers = if call.child?
-               Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env)
-             else
-               Lain::CLI::ToolGuard.stack(chronicle, board)
-             end
     origin = call.child? ? Lain::CallContext::Origin.child(requester: call.requester) : Lain::CallContext::Origin::MAIN
     runner = Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Mock.new { |*| call.output },
-                                         middleware: layers, toolset: board.toolset,
-                                         origin:)
+                                         middleware: guards(call, chronicle, board, worker_env),
+                                         toolset: board.toolset, origin:, head: -> { head })
     runner.run(Lain::Response.new(content: [block(call)], stop_reason: :tool_use),
                context: Lain::Session.new(worker_env:, root: at.root))
   end
 
-  def resolution(call)
-    return [] unless call.input["command"] == "pwd"
+  def guards(call, chronicle, board, worker_env)
+    return Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env) if call.child?
 
-    [Lain::Telemetry::ExecResolution.new(tool_use_id: call.id, stages: [pwd.to_journal])]
+    Lain::CLI::ToolGuard.stack(chronicle, board)
   end
 
-  def turns(script)
-    store = Lain::Dag::Factory.store
-    main = Lain::Dag::Factory.timeline(store:).commit(role: :user, content: [text("tidy the project")])
-    main = main.commit(role: :assistant, content: script.select { _1.joined && !_1.child? }.map { block(_1) })
-    [*main.to_a.map { Lain::SessionRecord.turn(_1) }, *children(script, store)]
+  # The one `exec` record a bash call journals, stamped with the id its runner will mint for the call.
+  def resolution(call, head)
+    stamped = Lain::CallContext.mint(turn: head, index: 0, tool_use_id: call.id).journal_fields
+    Lain::Telemetry::Exec.new(tool_use_id: call.id, plan: { stages: [pwd.to_journal] }).to_journal.merge(stamped)
   end
 
-  def children(script, store)
-    script.select(&:child?).map do |call|
-      child = Lain::Dag::Factory.timeline(store:).commit(role: :assistant, content: [block(call)])
-      Lain::Telemetry::ChildTurn.from_event(child.head)
+  # Each call that has a block gets a turn of its own, so the id its runner mints (the head and the block's
+  # position, always the first) is its own. A call with no block is minted from a head no turn holds.
+  class Chain
+    attr_reader :records, :heads
+
+    def initialize
+      @store = Lain::Dag::Factory.store
+      opening = [LadderSessionFixtures.text("tidy the project")]
+      @main = Lain::Dag::Factory.timeline(store: @store).commit(role: :user, content: opening)
+      @records = [Lain::SessionRecord.turn(@main.head)]
+      @heads = {}
     end
+
+    def add(call)
+      @heads[call.id] =
+        if !call.joined then Lain::Canonical.digest(["unjoined", call.id])
+        elsif call.child? then child(call)
+        else main(call)
+        end
+    end
+
+    private
+
+    def child(call)
+      event = Lain::Dag::Factory.timeline(store: @store).commit(role: :assistant, content: [block(call)]).head
+      @records << Lain::Telemetry::ChildTurn.from_event(event)
+      event.digest
+    end
+
+    def main(call)
+      @main = @main.commit(role: :assistant, content: [block(call)])
+      head = @main.head.digest
+      @records << Lain::SessionRecord.turn(@main.head)
+      @main = @main.commit(role: :user, content: [LadderSessionFixtures.result(call)])
+      @records << Lain::SessionRecord.turn(@main.head)
+      head
+    end
+
+    def block(call) = LadderSessionFixtures.block(call)
+  end
+
+  # @return [Array(Array, Hash{String => String})] the turn records, and each call's head by its id
+  def turns(script)
+    chain = Chain.new
+    script.each { chain.add(_1) }
+    [chain.records, chain.heads]
+  end
+
+  # What the model was shown: a live session's masker has already rewritten the output by the time a turn holds it.
+  def result(call)
+    shown = Lain::Sensitivity::TextMask.text(call.output, secrets: [])
+    { "type" => "tool_result", "tool_use_id" => call.id, "content" => shown, "is_error" => false }
   end
 
   def block(call) = { "type" => "tool_use", "id" => call.id, "name" => call.tool, "input" => call.input }

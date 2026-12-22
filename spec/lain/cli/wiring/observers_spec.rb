@@ -402,13 +402,14 @@ RSpec.describe Lain::CLI::Wiring::Observers do
                                arms: Lain::CLI::Arms::OFF.with(tripwire: :observe))
       %w[tu_1 tu_2].each do |id|
         chronicle.durable_journal << { "type" => "escalation", "tool" => "bash", "tool_use_id" => id,
-                                       "requester" => "agent", "verdict" => "allow", "rung" => "rules",
-                                       "reason" => "", "final" => false }
+                                       "call_id" => "call-#{id}", "requester" => "agent", "verdict" => "allow",
+                                       "rung" => "rules", "reason" => "", "final" => false }
         chronicle.durable_journal << {
-          "type" => "exec_record", "tool_use_id" => id, "profile" => "reader",
-          "execs" => [{ "path" => "/elsewhere/lain-fence", "argv0" => "lain-fence", "rc" => 0 }],
-          "refusals" => [{ "path" => "/work/planted", "errno" => "EACCES" }], "fd_execs" => [],
-          "truncated" => false, "incomplete" => false, "connects" => []
+          "type" => "exec", "tool_use_id" => id, "call_id" => "call-#{id}",
+          "plan" => { "profile" => "workspace", "stages" => [] },
+          "observed" => { "execs" => [{ "path" => "/elsewhere/lain-fence", "argv0" => "lain-fence", "rc" => 0 }],
+                          "refusals" => [{ "path" => "/work/planted", "errno" => "EACCES" }], "fd_execs" => [],
+                          "truncated" => false, "incomplete" => false, "connects" => [] }
         }
       end
 
@@ -422,13 +423,14 @@ RSpec.describe Lain::CLI::Wiring::Observers do
                                arms: Lain::CLI::Arms::OFF.with(tripwire: :observe))
       [[mise, "tu_1"], ["/work/planted", "tu_2"]].each do |path, id|
         chronicle.durable_journal << { "type" => "escalation", "tool" => "bash", "tool_use_id" => id,
-                                       "requester" => "agent", "verdict" => "allow", "rung" => "rules",
-                                       "reason" => "", "final" => false }
+                                       "call_id" => "call-#{id}", "requester" => "agent", "verdict" => "allow",
+                                       "rung" => "rules", "reason" => "", "final" => false }
         chronicle.durable_journal << {
-          "type" => "exec_record", "tool_use_id" => id, "profile" => "workspace",
-          "execs" => [{ "path" => "/elsewhere/lain-fence", "argv0" => "lain-fence", "rc" => 0 }],
-          "refusals" => [{ "path" => path, "errno" => "EACCES" }], "fd_execs" => [],
-          "truncated" => false, "incomplete" => false, "connects" => []
+          "type" => "exec", "tool_use_id" => id, "call_id" => "call-#{id}",
+          "plan" => { "profile" => "workspace", "stages" => [] },
+          "observed" => { "execs" => [{ "path" => "/elsewhere/lain-fence", "argv0" => "lain-fence", "rc" => 0 }],
+                          "refusals" => [{ "path" => path, "errno" => "EACCES" }], "fd_execs" => [],
+                          "truncated" => false, "incomplete" => false, "connects" => [] }
         }
       end
 
@@ -446,13 +448,15 @@ RSpec.describe Lain::CLI::Wiring::Observers do
     describe "under --tripwire stop" do
       def refused_exec_by(requester)
         chronicle.durable_journal << { "type" => "escalation", "tool" => "bash", "tool_use_id" => "tu_1",
+                                       "call_id" => "call-tu_1",
                                        "requester" => requester, "verdict" => "allow", "rung" => "rules",
                                        "reason" => "", "final" => false }
         chronicle.durable_journal << {
-          "type" => "exec_record", "tool_use_id" => "tu_1", "profile" => "reader",
-          "execs" => [{ "path" => "/elsewhere/lain-fence", "argv0" => "lain-fence", "rc" => 0 }],
-          "refusals" => [{ "path" => "/work/planted", "errno" => "EACCES" }], "fd_execs" => [],
-          "truncated" => false, "incomplete" => false, "connects" => []
+          "type" => "exec", "tool_use_id" => "tu_1", "call_id" => "call-tu_1",
+          "plan" => { "profile" => "workspace", "stages" => [] },
+          "observed" => { "execs" => [{ "path" => "/elsewhere/lain-fence", "argv0" => "lain-fence", "rc" => 0 }],
+                          "refusals" => [{ "path" => "/work/planted", "errno" => "EACCES" }], "fd_execs" => [],
+                          "truncated" => false, "incomplete" => false, "connects" => [] }
         }
       end
 

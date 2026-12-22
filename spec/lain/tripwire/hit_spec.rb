@@ -66,13 +66,14 @@ RSpec.describe Lain::Tripwire::Hit, :seam do
   end
 
   def folded(record, program)
-    ledger << { "type" => "escalation", "tool" => "bash", "tool_use_id" => "tu_1",
+    ledger << { "type" => "escalation", "tool" => "bash", "tool_use_id" => "tu_1", "call_id" => "call-1",
                 "requester" => Lain::Requester.main.name, "verdict" => "allow", "rung" => "auto", "reason" => "",
                 "final" => false }
-    ledger << { "type" => "exec_resolution", "tool_use_id" => "tu_1",
-                "stages" => [{ "name" => File.basename(program), "resolved" => program, "realpath" => program,
-                               "chain" => [], "klass" => "system", "fresh" => false }] }
-    ledger << record
+    stage = { "name" => File.basename(program), "resolved" => program, "realpath" => program, "chain" => [],
+              "klass" => "system", "fresh" => false }
+    ledger << { "type" => "exec", "tool_use_id" => "tu_1", "call_id" => "call-1",
+                "plan" => { "profile" => "workspace", "stages" => [stage] },
+                "observed" => record.except("type", "tool_use_id", "profile") }
     journal.map { Lain::Journal.hash_of(_1)["signal"] }.compact
   end
 
@@ -194,5 +195,30 @@ RSpec.describe Lain::Tripwire::Hit, :seam do
       expect(scored("#{planted}; rm -f #{planted}; ln -s #{mise} #{planted}")).to eq([["refused_exec", [planted]]])
       expect(File.symlink?(planted)).to be(true)
     end
+  end
+end
+
+RSpec.describe Lain::Tripwire::Hit, ".of_exec" do
+  def exec_record(profile:, execs: [])
+    { "type" => "exec", "tool_use_id" => "tu_1", "call_id" => "call-1",
+      "plan" => { "profile" => profile, "stages" => [] },
+      "observed" => { "execs" => execs, "refusals" => [], "fd_execs" => [], "truncated" => false } }
+  end
+
+  it "refuses a profile name no writer has used, naming the field and the value, and falls back on nothing" do
+    expect { described_class.of_exec(exec_record(profile: "reader")) }
+      .to raise_error(Lain::Telemetry::Unreadable, /profile "reader"/)
+  end
+
+  it "reads the profiles a call can run under" do
+    expect(%w[none traced workspace].map { described_class.of_exec(exec_record(profile: _1)) }).to all(eq([]))
+  end
+
+  it "reads a record whose plan names no profile, as the sandbox boundary writes it, when nothing was traced" do
+    sandboxed = { "type" => "exec", "tool_use_id" => "tu_1", "call_id" => "call-1",
+                  "plan" => { "boundary" => "sandbox", "sandbox" => "none", "reason" => "ran on the host" },
+                  "observed" => {} }
+
+    expect(described_class.of_exec(sandboxed)).to eq([])
   end
 end

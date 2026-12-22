@@ -1201,11 +1201,11 @@ lacks a layer (no user namespaces, no Landlock, no `strace` or a `ptrace_scope` 
 `capability_degraded` per layer through `Confine::Probe`, and when bwrap or Landlock is missing there is no sandbox
 at all: the exec stays `Exec::Local` and the chat prints a startup notice that bash runs unconfined. A missing layer
 is never read as a granted one, and an unsandboxed call has no trace in its `observed`, so the tripwire sees nothing
-of its execs. Sessions written before this record hold `sandbox`, `exec_resolution`, `shell_arm` and `exec_record`
-instead, and the tripwire and the approval replay still read them.
+of its execs. The tripwire and the approval replay read only this record, and join a call's records on the
+`call_id` the journal stamps on them.
 
 The tripwire (`lib/lain/tripwire/`) is a `Journal` observer, so it folds every record, teed or not. It counts
-signals per requester (strong: a `fresh` program or run file, read from the `exec` plan's stages (or an old `exec_resolution`) under any profile, and
+signals per requester (strong: a `fresh` program or run file, read from the `exec` plan's stages under any profile, and
 under a confining (`reader`) profile only, a refused exec, an exec the call did not resolve, and a descriptor or
 loader exec; under `traced` the descriptor and loader exec count at medium and the other 2 not at all; medium: a final deny on a protected path, a re-ask after a human's deny; weak:
 the judge's own deny) and writes a `tripwire` record per signal. At a score of 10 the record says

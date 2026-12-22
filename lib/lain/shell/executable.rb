@@ -42,7 +42,7 @@ module Lain
       def to_journal
         { "name" => name, "resolved" => resolved, "realpath" => realpath, "chain" => chain, "shadowed" => shadowed,
           "anomalies" => anomalies.map(&:to_s), "klass" => klass.to_s, "fresh" => fresh,
-          "run_files" => run_files.map(&:to_journal), "wrappers" => wrappers.map(&:to_journal), "skipped" => skipped }
+          "wrappers" => wrappers.map(&:to_journal), "skipped" => skipped }
       end
 
       # @return [Array<Executable>] every wrapper that runs this one, outermost first, then this one

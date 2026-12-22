@@ -1493,13 +1493,6 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
     expect(stage(%w[make])).to be_deeply_frozen
   end
 
-  it "journals each run file" do
-    touch("Makefile")
-
-    expect(stage(%w[make]).to_journal["run_files"])
-      .to eq([{ "path" => File.join(root, "Makefile"), "klass" => "project", "fresh" => false }])
-  end
-
   it "is not what LandedFlags reads its build inputs from" do
     source = File.read(File.expand_path("../../../../lib/lain/isolation/merge_coordinator/landed_flags.rb", __dir__))
 

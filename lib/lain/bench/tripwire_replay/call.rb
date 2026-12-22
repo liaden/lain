@@ -3,22 +3,16 @@
 module Lain
   module Bench
     class TripwireReplay
-      Call = Data.define(:session, :tool, :input, :tool_use_id, :requester, :child, :place, :rulings, :decisions,
-                         :landings, :ambiguous)
+      Call = Data.define(:session, :tool, :input, :tool_use_id, :call_id, :requester, :child, :place, :rulings,
+                         :decisions, :landings)
 
-      # One gated call out of a session file, joined to everything the file says about it: the
-      # tool_use block that made it (in a main `turn` or a child's `child_turn`), every ruling a
-      # rung journaled on it (`escalation`, and `read_refused` from the layer ahead of the gate),
-      # the human's `approval_decision` verdicts in order, and where its `exec` plan, or an older
-      # `exec_resolution`, says each program landed.
+      # One gated call out of a session file, joined on its `call_id` to everything the file says about it: the
+      # tool_use block that made it (in a main `turn` or a child's `child_turn`), every ruling a rung
+      # journaled on it (`escalation`, and `read_refused` from the layer ahead of the gate), the human's
+      # `answer` to each park it drew, in order, and where its `exec` plan says each program landed.
       #
-      # `approval_decision` is the shape the attempt 3 and 4 journals hold. A chat writes a `park` and an
-      # `answer` now, and {.placed} lifts each answer into that shape before the join, so the one reader
-      # serves both until the ladder half of the replay goes.
-      #
-      # A ruled call whose block is missing is kept, with no input, so a report can say it was
-      # not replayed rather than lose it; so is an id {Join} could not split between the calls
-      # sharing it.
+      # A ruled call whose block is missing is kept, with no input, so a report can say it was not replayed
+      # rather than lose it.
       class Call
         GATED = %w[escalation read_refused].freeze
         MAIN = Requester.main.name
@@ -32,8 +26,8 @@ module Lain
           Join.new(placed(records)).shares.map { of(_1, session:, place:) }
         end
 
-        # An answer names its park, and the park names the call, its input and who asked: lifted so the
-        # join places it as it places an `approval_decision`. An answer to no park in the file stays out.
+        # An answer names its park and the park names the call, so the answer takes its park's call id, which the
+        # surface that wrote it could not stamp. An answer to no park in the file stays out.
         def self.placed(records)
           parks = records.select { _1["type"] == "park" && _1["kind"] == "approval" }
                          .to_h { [_1["park_id"], _1["subject"]] }
@@ -60,22 +54,18 @@ module Lain
           first = said.find { GATED.include?(_1["type"]) }
           block = share.block&.block
           new(session:, tool: block ? block["name"] : first["tool"], input: block&.fetch("input"),
-              tool_use_id: share.id, requester: first["requester"] || MAIN, child: share.block&.child == true, place:,
-              rulings: said.select { GATED.include?(_1["type"]) }, decisions: verdicts(said), landings: landings(said),
-              ambiguous: share.ambiguous)
+              tool_use_id: first["tool_use_id"], call_id: share.id, requester: first["requester"] || MAIN,
+              child: share.block&.child == true, place:, rulings: said.select { GATED.include?(_1["type"]) },
+              decisions: verdicts(said), landings: landings(said))
         end
 
-        def self.lifted_if_parked(answer, parks) = parks[answer["park_id"]]&.then { lifted(answer, _1) }
-
-        def self.lifted(answer, subject)
-          answer.merge("type" => "approval_decision", "tool_use_id" => subject["tool_use_id"],
-                       "requester" => subject["requester"], "input_digest" => subject["input_digest"],
-                       "timed_out" => answer["surface"] == Approval::Parked::Queue::TIMEOUT_SURFACE).compact
+        def self.lifted_if_parked(answer, parks)
+          parks[answer["park_id"]]&.then { answer.merge("call_id" => _1["call_id"]) }
         end
 
         # A decision the clock or a stopped requester made is nobody's answer, so it is not replayed as one.
         def self.verdicts(said)
-          said.select { _1["type"] == "approval_decision" && answered?(_1) }.map { word(_1) }
+          said.select { _1["type"] == "answer" && answered?(_1) }.map { word(_1) }
         end
 
         # A `y once` is its own word, apart from "approve", so it replays as an approval the queue does not remember.
@@ -84,29 +74,22 @@ module Lain
         end
 
         def self.answered?(decision)
-          decision["timed_out"] != true && decision["surface"] != Approval::Parked::Queue::ABANDONED_SURFACE
+          [Approval::Parked::Queue::TIMEOUT_SURFACE, Approval::Parked::Queue::ABANDONED_SURFACE]
+            .exclude?(decision["surface"])
         end
 
         def self.landings(said)
-          said.filter_map { stages_of(_1) }.flat_map { programs(_1) }
+          said.select { _1["type"] == "exec" }.flat_map { programs(_1.dig("plan", "stages")) }
               .select { _1["resolved"] && _1["realpath"] }.to_h { [_1["resolved"], _1["realpath"]] }
-        end
-
-        # Both shapes are read until the older one is deleted.
-        def self.stages_of(record)
-          case record["type"]
-          when "exec" then record.dig("plan", "stages")
-          when "exec_resolution" then record["stages"]
-          end
         end
 
         def self.programs(stages) = Array(stages).flat_map { [*programs(_1["wrappers"]), _1] }
 
-        private_class_method :placed, :lifted_if_parked, :lifted, :ruling, :of, :verdicts, :word, :answered?,
-                             :landings, :stages_of, :programs
+        private_class_method :placed, :lifted_if_parked, :ruling, :of, :verdicts, :word, :answered?, :landings,
+                             :programs
 
-        def initialize(session:, tool:, input:, tool_use_id:, requester: MAIN, child: false, place: nil, rulings: [],
-                       decisions: [], landings: {}, ambiguous: false)
+        def initialize(session:, tool:, input:, tool_use_id:, call_id: nil, requester: MAIN, child: false, place: nil,
+                       rulings: [], decisions: [], landings: {})
           super
         end
 

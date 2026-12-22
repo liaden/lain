@@ -15,15 +15,20 @@ RSpec.describe Lain::Bench::TripwireReplay do
 
   def digest_of(id) = Lain::Canonical.digest(["bash", command(id), nil])
 
+  # The id the runner mints for each block of a turn, which the replay recomputes to place a record.
+  def calls = (@calls ||= {})
+
   def turn(ids)
-    { "type" => "turn", "role" => "assistant",
+    digest = "turn-#{ids.first}"
+    ids.each_with_index { |id, index| calls[id] = Lain::CallContext.mint(turn: digest, index:, tool_use_id: id).call_id }
+    { "type" => "turn", "digest" => digest, "role" => "assistant",
       "content" => ids.map { { "type" => "tool_use", "id" => _1, "name" => "bash", "input" => command(_1) } } }
   end
 
   def reask(id, requester)
-    { "type" => "escalation", "tool" => "bash", "tool_use_id" => id, "requester" => requester, "verdict" => "deny",
-      "rung" => Lain::Middleware::RememberedDenials::RUNG, "reason" => "again", "faulted" => false,
-      "authority" => "human", "final" => false }.compact
+    { "type" => "escalation", "tool" => "bash", "tool_use_id" => id, "call_id" => calls[id], "requester" => requester,
+      "verdict" => "deny", "rung" => Lain::Middleware::RememberedDenials::RUNG, "reason" => "again",
+      "faulted" => false, "authority" => "human", "final" => false }.compact
   end
 
   def judge_deny(id, requester)
@@ -32,10 +37,13 @@ RSpec.describe Lain::Bench::TripwireReplay do
   end
 
   def refused_exec(id)
-    Lain::Telemetry::ExecRecord.new(tool_use_id: id, profile: :workspace, fd_execs: [], truncated: false,
-                                    incomplete: false, connects: [],
-                                    execs: [{ path: fence, argv0: "lain-fence", rc: 0 }],
-                                    refusals: [{ path: "/work/bin/cat", errno: "EACCES" }]).to_journal
+    seen = Lain::Telemetry::ExecRecord.new(tool_use_id: id, profile: :workspace, fd_execs: [], truncated: false,
+                                           incomplete: false, connects: [],
+                                           execs: [{ path: fence, argv0: "lain-fence", rc: 0 }],
+                                           refusals: [{ path: "/work/bin/cat", errno: "EACCES" }]).to_journal
+    Lain::Telemetry::Exec.new(tool_use_id: id, plan: { profile: "workspace", stages: [] },
+                              observed: seen.except("type", "tool_use_id", "profile"))
+                         .to_journal.merge("call_id" => calls[id])
   end
 
   def write(name, records)
@@ -135,7 +143,9 @@ RSpec.describe Lain::Bench::TripwireReplay do
         FileUtils.mkdir_p(File.dirname(mise))
         File.write(mise, "")
         allow(Dir).to receive(:home).and_return(File.realpath(home))
-        record = refused_exec("h1").merge("refusals" => [{ "path" => mise, "errno" => "EACCES" }])
+        plain = refused_exec("h1")
+        record = plain.merge("observed" => plain["observed"].merge("refusals" => [{ "path" => mise,
+                                                                                    "errno" => "EACCES" }]))
         path = write("hidden", [turn(%w[h1]), reask("h1", "subagent:a").merge("verdict" => "allow", "rung" => "rules"),
                                 record])
 

@@ -14,10 +14,6 @@ RSpec.describe Lain::Bench::Replay::Journals do
   # hands its queue no wall clock and a write here reads the real one.
   def unclocked(path) = File.foreach(path).map { pinned(JSON.parse(_1).except("latency", "deadline")) }
 
-  # The fixtures keep the shape the attempt 3 and 4 journals hold for an approval, while the builder
-  # writes today's park and answer; every other record is compared whole.
-  def approval_pair?(record) = %w[awaiting_human approval_decision park answer].include?(record["type"])
-
   def pinned(record) = record.merge(record.slice("latency_ms", "waited_ms").transform_values { 0 })
 
   describe "the committed fixtures" do
@@ -27,8 +23,8 @@ RSpec.describe Lain::Bench::Replay::Journals do
         LadderSessionFixtures.write(dir)
 
         %w[ask.ndjson auto.ndjson].each do |name|
-          expect(unclocked(File.join(dir, name)).reject { approval_pair?(_1) })
-            .to eq(unclocked(File.join(fixtures, name)).reject { approval_pair?(_1) }),
+          expect(unclocked(File.join(dir, name)))
+            .to eq(unclocked(File.join(fixtures, name))),
                 "#{name} is stale; regenerate it as the builder's header says"
         end
       end

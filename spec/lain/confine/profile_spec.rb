@@ -814,6 +814,18 @@ RSpec.describe Lain::Confine::Profile do
     end
   end
 
+  describe ".confines?" do
+    it "answers for the 3 names a profile has, as a symbol or as a journal spells it" do
+      expect(%i[none traced workspace].map { described_class.confines?(_1) }).to eq([false, false, true])
+      expect(%w[none traced workspace].map { described_class.confines?(_1) }).to eq([false, false, true])
+    end
+
+    it "refuses a name no profile has rather than calling it confined" do
+      expect { described_class.confines?("reader") }.to raise_error(ArgumentError, /profile "reader"/)
+      expect { described_class.confines?(nil) }.to raise_error(ArgumentError, /profile nil/)
+    end
+  end
+
   describe "TRACED" do
     it "is traced and not confined" do
       expect([described_class::TRACED.name, described_class::TRACED.trace, described_class::TRACED.confined?])

@@ -1011,7 +1011,7 @@ RSpec.describe Lain::SessionRecord::Replay do
 
       resumed = described_class.new(lines).session(on: Lain::Bench::Session.load(lines).timeline)
 
-      expect(types).to include("approval_decision", "escalation")
+      expect(types).to include("park", "answer", "escalation")
       expect(resumed.withheld?(Lain::Session::Withheld::Source.file("/home/user/project/.env"))).to be(true)
     end
 

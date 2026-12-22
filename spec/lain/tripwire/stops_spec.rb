@@ -166,12 +166,13 @@ RSpec.describe Lain::Tripwire::Stops do
     let(:fence) { "/elsewhere/target/release/lain-fence" }
 
     def refused_exec_by(requester, id)
-      journal << { "type" => "escalation", "tool" => "bash", "tool_use_id" => id, "requester" => requester,
-                   "verdict" => "allow", "rung" => "rules", "reason" => "", "final" => false }
-      journal << { "type" => "exec_record", "tool_use_id" => id, "profile" => "workspace",
-                   "execs" => [{ "path" => fence, "argv0" => "lain-fence", "rc" => 0 }],
-                   "refusals" => [{ "path" => "/work/planted", "errno" => "EACCES" }], "fd_execs" => [],
-                   "truncated" => false, "incomplete" => false, "connects" => [] }
+      journal << { "type" => "escalation", "tool" => "bash", "tool_use_id" => id, "call_id" => "call-#{id}",
+                   "requester" => requester, "verdict" => "allow", "rung" => "rules", "reason" => "", "final" => false }
+      journal << { "type" => "exec", "tool_use_id" => id, "call_id" => "call-#{id}",
+                   "plan" => { "profile" => "workspace", "stages" => [] },
+                   "observed" => { "execs" => [{ "path" => fence, "argv0" => "lain-fence", "rc" => 0 }],
+                                   "refusals" => [{ "path" => "/work/planted", "errno" => "EACCES" }], "fd_execs" => [],
+                                   "truncated" => false, "incomplete" => false, "connects" => [] } }
     end
 
     it "cannot deadlock over 1,000 interleaved rounds" do

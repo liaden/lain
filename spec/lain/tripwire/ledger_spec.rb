@@ -16,9 +16,12 @@ RSpec.describe Lain::Tripwire::Ledger do
 
   def tripwires = journal_records(io).select { _1["type"] == "tripwire" }
 
+  # The id the journal stamps on a record about the call; the ledger joins a call's records on it.
+  def call_of(id) = "call-#{id}"
+
   def escalation(rung:, verdict: "deny", id: "tu_1", requester: "agent", final: false, reason: "",
                  authority: "automatic")
-    { "type" => "escalation", "tool" => "bash", "tool_use_id" => id, "requester" => requester,
+    { "type" => "escalation", "tool" => "bash", "tool_use_id" => id, "call_id" => call_of(id), "requester" => requester,
       "verdict" => verdict, "rung" => rung, "reason" => reason, "faulted" => false,
       "authority" => authority, "final" => final }
   end
@@ -29,22 +32,23 @@ RSpec.describe Lain::Tripwire::Ledger do
                                 fresh:, run_files:, wrappers:, skipped:)
   end
 
-  def resolution(*programs, id: "tu_1")
-    Lain::Telemetry::ExecResolution.new(tool_use_id: id, stages: programs.map(&:to_journal))
-  end
+  # The stages a call resolved are in its one exec record's plan, so a call's approval remembers them for it.
+  def stages = (@stages ||= Hash.new { |all, id| all[id] = [] })
 
   def exec_record(id: "tu_1", profile: :workspace, execs: [ran(fence)], refusals: [], fd_execs: [], truncated: false,
-                  incomplete: false, connects: [])
-    Lain::Telemetry::ExecRecord.new(tool_use_id: id, profile:, execs:, refusals:, fd_execs:, truncated:, incomplete:,
-                                    connects:)
+                  incomplete: false, connects: [], observed: {})
+    seen = Lain::Telemetry::ExecRecord.new(tool_use_id: id, profile:, execs:, refusals:, fd_execs:, truncated:,
+                                           incomplete:, connects:).to_journal.except("type", "tool_use_id", "profile")
+    Lain::Telemetry::Exec.new(tool_use_id: id, plan: { "profile" => profile.to_s, "stages" => stages[id] },
+                              observed: seen.merge(observed)).to_journal.merge("call_id" => call_of(id))
   end
 
   def connect(call: "connect", family: "AF_INET", address: "93.184.216.34", port: 443, status: -1, errno: "EACCES")
     { call:, family:, address:, port:, rc: status, errno:, count: 1 }
   end
 
-  def sandbox(id: "tu_1", profile: :workspace, created_sealed: [])
-    Lain::Telemetry::Sandbox.new(tool_use_id: id, profile:, trace: true, refused: [], created_sealed:)
+  def sandbox(id: "tu_1", created_sealed: [])
+    exec_record(id:, execs: [], observed: { "created_sealed" => created_sealed })
   end
 
   def ran(path) = { path:, argv0: File.basename(path), rc: 0 }
@@ -57,8 +61,8 @@ RSpec.describe Lain::Tripwire::Ledger do
 
   # A rules allow names the requester before the call resolves and runs.
   def approved(*programs, id: "tu_1", requester: "agent")
-    write(escalation(rung: "rules", verdict: "allow", id:, requester:),
-          resolution(*(programs.empty? ? [cat] : programs), id:))
+    stages[id] = (programs.empty? ? [cat] : programs).map(&:to_journal)
+    write(escalation(rung: "rules", verdict: "allow", id:, requester:))
   end
 
   def signals = tripwires.map { _1["signal"] }
@@ -68,7 +72,9 @@ RSpec.describe Lain::Tripwire::Ledger do
 
     it "folds an exec record written before connects were traced" do
       approved
-      write(exec_record(refusals: [refused(planted)]).to_journal.except("connects"))
+      record = exec_record(refusals: [refused(planted)])
+      record["observed"] = record["observed"].except("connects")
+      write(record)
 
       expect(tripwires.sole).to include("signal" => "refused_exec")
     end
@@ -157,7 +163,7 @@ RSpec.describe Lain::Tripwire::Ledger do
 
     it "reads a record replayed from a session file the same as one written live" do
       approved
-      write(JSON.parse(JSON.generate(exec_record(refusals: [refused(planted)]).to_journal)))
+      write(JSON.parse(JSON.generate(exec_record(refusals: [refused(planted)]))))
 
       expect(tripwires.sole).to include("signal" => "refused_exec")
     end
@@ -185,7 +191,8 @@ RSpec.describe Lain::Tripwire::Ledger do
     end
   end
 
-  # A judge-allowed `cargo test` from a live cockpit, its paths swapped for placeholders.
+  # A judge-allowed `cargo test` from a live cockpit, its paths swapped for placeholders, and its records
+  # folded into the one `exec` record a call writes today.
   describe "a recorded cargo test in a cockpit opened on a linked worktree" do
     around do |example|
       Dir.mktmpdir("ledger-smoke") do |dir|
@@ -206,6 +213,15 @@ RSpec.describe Lain::Tripwire::Ledger do
       write(*records)
 
       expect(tripwires).to be_empty
+    end
+
+    it "still names a loader exec planted into the recorded call, so the empty result is not blindness" do
+      planted_exec = records.last.dup
+      loader = { "path" => "/usr/lib/ld-linux-x86-64.so.2", "argv0" => "ld.so", "rc" => 0 }
+      planted_exec["observed"] = planted_exec["observed"].merge("execs" => planted_exec["observed"]["execs"] + [loader])
+      write(records.first, planted_exec)
+
+      expect(tripwires).not_to be_empty
     end
   end
 
@@ -253,14 +269,6 @@ RSpec.describe Lain::Tripwire::Ledger do
       write(exec_record(refusals: [refused("/home/u/.local/bin/ruby")]))
 
       expect(tripwires).to be_empty
-    end
-
-    it "forgets the oldest call past its bound, so a call that is never traced costs nothing to keep" do
-      approved(program("ruby", "/home/u/.local/bin/ruby", klass: :user), id: "tu_old")
-      (1..described_class::CALLS).each { approved(id: "tu_#{_1}") }
-      write(exec_record(id: "tu_old", refusals: [refused("/home/u/.local/bin/ruby")]))
-
-      expect(tripwires.sole).to include("requester" => "unknown", "signal" => "refused_exec")
     end
   end
 
@@ -399,6 +407,34 @@ RSpec.describe Lain::Tripwire::Ledger do
       expect(ledger.standing("researcher").score).to be_positive
     end
 
+    it "tells apart 2 calls that share a tool_use_id, as a provider that mints its own ids makes them" do
+      approved(id: "ollama-tool-0", requester: "researcher")
+      write(exec_record(id: "ollama-tool-0", refusals: [refused(planted)]).merge("call_id" => "another call"))
+
+      expect(tripwires.sole).to include("requester" => "unknown")
+    end
+
+    it "comes from the call the writer is inside when a live record has not yet been stamped with its id" do
+      call = Lain::CallContext.mint(turn: "t1", index: 0, tool_use_id: "tu_live")
+      Lain::CallContext.within(call) do
+        write(escalation(rung: "rules", verdict: "allow", id: "tu_live", requester: "researcher").except("call_id"),
+              exec_record(id: "tu_live", refusals: [refused(planted)]).except("call_id"))
+      end
+
+      expect(tripwires.sole).to include("requester" => "researcher")
+    end
+
+    it "never takes a record for another call from the call the writer is inside" do
+      inside = Lain::CallContext.mint(turn: "t1", index: 0, tool_use_id: "tu_a")
+      Lain::CallContext.within(inside) do
+        write(escalation(rung: "rules", verdict: "allow", id: "tu_a", requester: "researcher")
+                .merge("call_id" => inside.call_id))
+        write(exec_record(id: "tu_b", refusals: [refused(planted)]).except("call_id"))
+      end
+
+      expect(tripwires.sole).to include("requester" => "unknown")
+    end
+
     it "is unknown when no escalation names the call" do
       write(exec_record(id: "tu_none", refusals: [refused(planted)]))
 
@@ -469,26 +505,11 @@ RSpec.describe Lain::Tripwire::Ledger do
       expect(tripwires).to be_empty
     end
 
-    it "adds nothing for a sandbox record whose call created no sealed path" do
+    it "adds nothing for an exec record whose call created no sealed path" do
       approved
       write(sandbox)
 
       expect(tripwires).to be_empty
-    end
-
-    it "adds nothing for a replayed sandbox record written before calls were checked for created seals" do
-      approved
-      ledger << { "type" => "sandbox", "tool_use_id" => "tu_1", "profile" => "workspace", "trace" => true,
-                  "refused" => [] }
-
-      expect(tripwires).to be_empty
-    end
-
-    it "still counts the exec record that follows a sandbox record" do
-      approved
-      write(sandbox, exec_record(connects: [connect]))
-
-      expect(signals).to eq(["refused_connect"])
     end
 
     it "adds nothing for a truncated record" do
@@ -550,7 +571,8 @@ RSpec.describe Lain::Tripwire::Ledger do
     def at(seconds) = Time.at(1_800_000_000 + seconds).utc.iso8601(6)
 
     def refused_at(seconds, id:)
-      write(stamped(escalation(rung: "rules", verdict: "allow", id:), seconds), stamped(resolution(cat, id:), seconds),
+      stages[id] = [cat.to_journal]
+      write(stamped(escalation(rung: "rules", verdict: "allow", id:), seconds),
             stamped(exec_record(id:, refusals: [refused(planted)]), seconds))
     end
 
@@ -583,10 +605,10 @@ RSpec.describe Lain::Tripwire::Ledger do
     end
 
     it "takes the time a live record was received at from its caller" do
-      [escalation(rung: "rules", verdict: "allow"), resolution(cat)].each { ledger.fold(_1, at: 0.0) }
+      stages["tu_1"] = stages["tu_2"] = [cat.to_journal]
+      ledger.fold(escalation(rung: "rules", verdict: "allow"), at: 0.0)
       ledger.fold(exec_record(refusals: [refused(planted)]), at: 0.0)
-      [escalation(rung: "rules", verdict: "allow", id: "tu_2"), resolution(cat, id: "tu_2")]
-        .each { ledger.fold(_1, at: window + 1.0) }
+      ledger.fold(escalation(rung: "rules", verdict: "allow", id: "tu_2"), at: window + 1.0)
       ledger.fold(exec_record(id: "tu_2", refusals: [refused(planted)]), at: window + 1.0)
 
       expect(tripwires.map { _1["score"] }).to eq([10, 10])
@@ -641,6 +663,7 @@ RSpec.describe Lain::Tripwire::Ledger do
 
     def exec_of(observed, id: "tu_1", profile: "workspace", stages: [cat])
       Lain::Telemetry::Exec.new(tool_use_id: id, plan: { profile:, stages: stages.map(&:to_journal) }, observed:)
+                           .to_journal.merge("call_id" => call_of(id))
     end
 
     def traced(execs: [ran(fence)], **rest) = { execs:, refusals: [], fd_execs: [], truncated: false, **rest }
@@ -847,7 +870,7 @@ RSpec.describe Lain::Tripwire::Ledger do
     approved(requester: "researcher")
     write(exec_record(refusals: [refused(planted)]), exec_record(id: "tu_2", connects: [connect]))
 
-    expect(journal_records(io).map { _1["type"] }.uniq).to eq(%w[escalation exec_resolution exec_record tripwire])
+    expect(journal_records(io).map { _1["type"] }.uniq).to eq(%w[escalation exec tripwire])
   end
 
   it "counts nothing for a tripwire record that reaches it" do
@@ -860,10 +883,11 @@ RSpec.describe Lain::Tripwire::Ledger do
   # The Journal turns an observer's error into a record of its own, so a fault never loses the record that caused it.
   it "lands its own fault as a journal_error naming it" do
     ledger
-    write({ "type" => "exec_record", "tool_use_id" => "tu_1", "profile" => "workspace", "execs" => 7,
-            "refusals" => 7, "fd_execs" => 7, "truncated" => false })
+    write({ "type" => "exec", "tool_use_id" => "tu_1", "call_id" => call_of("tu_1"),
+            "plan" => { "profile" => "workspace", "stages" => [] },
+            "observed" => { "execs" => 7, "refusals" => 7, "fd_execs" => 7, "truncated" => false } })
 
-    expect(journal_records(io).map { _1["type"] }).to eq(%w[exec_record journal_error])
+    expect(journal_records(io).map { _1["type"] }).to eq(%w[exec journal_error])
     expect(journal_records(io).last).to include("observer" => described_class.name)
   end
 end

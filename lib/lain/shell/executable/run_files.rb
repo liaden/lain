@@ -10,10 +10,7 @@ module Lain
       # unsafe direction, so whatever cannot be read from the words is nil.
       class RunFiles
         # One run file, classed the way its stage's program is.
-        Entry = Data.define(:path, :klass, :fresh) do
-          # @return [Hash{String=>Object}] JSON-safe, for a journal record
-          def to_journal = { "path" => path, "klass" => klass.to_s, "fresh" => fresh }
-        end
+        Entry = Data.define(:path, :klass, :fresh)
 
         # A path git reads as its own config. It is a String so every other reader of a run file list sees a plain
         # path; only the resolver asks, to let a config the sandbox vetted be no code for git alone.

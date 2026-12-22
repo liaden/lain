@@ -36,6 +36,7 @@ module Lain
       # is granted whole; tmpfs would otherwise take up to half of RAM.
       TMPFS_BYTES = 1024 * 1024 * 1024
 
+      NAMES = %i[none traced workspace].freeze
       UNCONFINED = %i[none traced].freeze
       # The classes a workspace profile may grant a program outside /usr: one the project could have put there is
       # the plant it exists to stop.
@@ -251,7 +252,13 @@ module Lain
 
       # @param name [Symbol, String] a profile's name, as a record journals it
       # @return [Boolean] whether a profile of that name bounds what the call may reach
-      def self.confines?(name) = !UNCONFINED.include?(name.to_sym)
+      # @raise [ArgumentError] for a name no profile has, since calling it confined would grant it a boundary
+      def self.confines?(name)
+        known = name&.to_sym
+        raise ArgumentError, "profile #{name.inspect} is none of #{NAMES.join(", ")}" unless NAMES.include?(known)
+
+        !UNCONFINED.include?(known)
+      end
 
       # @param path [String] a resolved program
       # @return [Boolean] whether the fence lets the call exec it, and nothing hides it

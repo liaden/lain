@@ -28,6 +28,23 @@ RSpec.describe Lain::Journal::Projection::Waits do
     { "type" => "journal_error", "error" => "IOError: closed stream", "entry_class" => entry_class.name }
   end
 
+  describe "every committed session" do
+    sessions = Dir[File.join(__dir__, "../../../fixtures/sessions/*/*.ndjson")]
+
+    # One example over the scan, so the suite's example count does not move with the fixture tree.
+    it "folds through the waits, the ledger and the loader, none raising" do
+      folded = sessions.map do |path|
+        lines = File.readlines(path)
+        ledger = Lain::Tripwire::Ledger.new(journal: [])
+        waits = described_class.over(lines.map { |line| Lain::Telemetry.read(JSON.parse(line), strict: false) })
+        lines.each { ledger << JSON.parse(_1) }
+        [waits.open, Lain::Bench::Session.load(lines).class]
+      end
+
+      expect(folded).to eq(Array.new(5) { [[], Lain::Bench::Session::Recording] })
+    end
+  end
+
   describe "the laws" do
     include_examples "an incremental fold", projection: described_class, population: -> { [read.call] }
   end

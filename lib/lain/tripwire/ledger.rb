@@ -11,22 +11,21 @@ module Lain
     # anyone, and the score and records are the same either way.
     #
     # A bash call's own records name no requester, so the escalation that ruled
-    # the call is what names it, joined on `tool_use_id`.
+    # the call is what names it, joined on `call_id`: a provider reuses its `tool_use_id`s.
     #
     # A Journal tells its observers under its own monitor, so the score is kept
     # under a lock of this object's and the record written once it is released;
     # a thread asking for a standing then never waits on the journal.
     #
-    # A call of an older session that ran untraced journalled a resolution no exec record followed,
-    # so what is kept per call is bounded: past {CALLS} the oldest is dropped. A session of today holds
-    # one `exec` record per call, and the three older record types are still read.
+    # What is kept per call is bounded: past {CALLS} the oldest requester is dropped, and a record
+    # of a call forgotten is attributed to no one.
     #
     # The score counts only the hits of the last {WINDOW}, so a long session's
     # friction does not add up to `would_stop`. The ledger reads no clock: a
     # hit's time is what its caller hands {#fold}, or a replayed record's `ts`.
     class Ledger
       UNKNOWN = "unknown"
-      FOLDED = %w[escalation exec exec_resolution exec_record sandbox].freeze
+      FOLDED = %w[escalation exec].freeze
       CALLS = 256
       # Seconds a hit counts toward the score: long enough that a burst of probing within one task still adds up, short
       # enough that a day of ordinary friction does not.
@@ -117,7 +116,6 @@ module Lain
         @stopping = stops.stopping(rules:)
         @lock = Mutex.new
         @requesters = {}
-        @resolutions = {}
         @standings = {}
       end
 
@@ -169,24 +167,28 @@ module Lain
       end
 
       def hits(record)
-        id = record["tool_use_id"]
+        id = call_of(record)
         case record["type"]
         when "escalation" then escalated(record, id)
-        when "exec" then attributed(id, Hit.of_exec(record, hidden: @hidden, roots: @roots))
-        when "exec_resolution" then keep(@resolutions, id, resolved(record)).then { [] }
-        when "sandbox" then attributed(id, Hit.of_sandbox(record))
-        else attributed(id, Hit.of_exec_record(record, @resolutions.delete(id) || resolved(record),
-                                               hidden: @hidden, roots: @roots))
+        else attributed(id, Hit.of_exec(record, hidden: @hidden, roots: @roots))
         end
+      end
+
+      # A Journal tells its observers the entry as given, before it stamps the call onto the line it writes, so a
+      # record folded live has no `call_id` yet. The observer runs in the writer's own fiber, which is still
+      # inside the call the record is about.
+      def call_of(record)
+        return record["call_id"] if record["call_id"]
+
+        call = CallContext.current
+        call.call_id unless call.none? || call.tool_use_id != record["tool_use_id"]
       end
 
       def escalated(record, id)
         requester = record["requester"]
-        keep(@requesters, id, requester) if requester
+        keep(@requesters, id, requester) if requester && id
         Hit.of_escalation(record).map { [requester || requester_of(id), _1] }
       end
-
-      def resolved(record) = Resolution.new(record["stages"])
 
       def keep(calls, id, value)
         calls.delete(id)

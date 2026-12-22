@@ -28,7 +28,7 @@ RSpec.describe Lain::Shell::Executable do
       expect(executable.to_journal).to eq(
         "name" => "cat", "resolved" => "/usr/bin/cat", "realpath" => "/usr/bin/cat", "chain" => ["/usr/bin/cat"],
         "shadowed" => [], "anomalies" => ["empty_path_entry"], "klass" => "system", "fresh" => false,
-        "run_files" => [], "wrappers" => [wrapper.to_journal], "skipped" => ["/home/u/noexec/cat"]
+        "wrappers" => [wrapper.to_journal], "skipped" => ["/home/u/noexec/cat"]
       )
       expect(JSON.parse(JSON.generate(executable.to_journal))).to eq(executable.to_journal)
     end

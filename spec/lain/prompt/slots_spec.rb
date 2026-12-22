@@ -284,7 +284,7 @@ RSpec.describe Lain::Prompt::Slots do
   describe "the execution tiers paragraph" do
     let(:confined) { Lain::Confine::Profile.new(name: :workspace, trace: true, read_dirs: ["/p"]) }
     let(:lines) do
-      [*%i[workspace grant].map { confined.with(name: _1).tier_line }, confined.tier_line(net_enforced: false),
+      [confined.tier_line, confined.tier_line(net_enforced: false),
        Lain::Confine::Profile::TRACED.tier_line, Lain::Confine::Profile::NONE.tier_line]
     end
 
