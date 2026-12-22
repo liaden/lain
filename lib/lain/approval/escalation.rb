@@ -84,7 +84,6 @@ module Lain
       ABANDONED = "the requester was stopped during this rung, so nobody answered"
       UNDECIDED = "the rung's own ladder decided nothing"
       TYPE = "escalation"
-      UNRUNNABLE = "%<who>s allowed this call, but this call's sandbox %<why>s, so it is not run automatically"
       UNSTATED = ::Lain::Confine::Sandbox::Containment::NONE
       EARLIER = "your earlier answer"
 
@@ -227,23 +226,12 @@ module Lain
         end
       end
 
-      # A call parked because its sandbox would refuse to run it, carrying the clause that says why, so a rung
-      # nobody attends can refuse it in those words.
-      class Unrunnable < Noted
-        attr_reader :unrunnable
-
-        def initialize(context, note, why)
-          super(context, note)
-          @unrunnable = why
-        end
-      end
-
       # `bypass` approval's ladder: the same deterministic rungs, so a triage deny
       # or a rule deny still decides, and {Bypass} where the queue would be.
       def self.bypass(tools:, journal:, rules: [], triage: Triage.new, containment: UNSTATED,
                       asking: Uncontained.new(containment))
         deciding = Rules.new(rules:, tools:, faults: Faults.new(journal))
-        new([triage, deciding, Bypass.new], journal:, label: "bypass", containment:, asking:, tools:)
+        new([triage, deciding, Bypass.new], journal:, label: "bypass", containment:, asking:)
       end
 
       # Whether the context a call is judged in bars it from automatic approval.
@@ -266,14 +254,10 @@ module Lain
       #   contained; unstated leaves the sandbox to refuse one it cannot
       # @param asking [#call] where an automatic allow the session cannot contain goes: the human's queue
       #   where one is attended, else {Uncontained}, which refuses it
-      # @param tools [#fetch] the live capability set, whose tool plans the request a run of the call will carry, so
-      #   the sandbox is asked about that request before an automatic allow settles
-      def initialize(rungs = [], journal:, tools:, label: TYPE, containment: UNSTATED,
-                     asking: Uncontained.new(containment))
+      def initialize(rungs = [], journal:, label: TYPE, containment: UNSTATED, asking: Uncontained.new(containment))
         @label = -label.to_s
         @containment = containment
         @asking = asking
-        @tools = tools
         @rungs = rungs.to_a.freeze
         # Every rung names itself HERE, while the ladder is BUILT, and the
         # answer is KEPT: asking a rung for its name inside the rescue clause,
@@ -315,7 +299,7 @@ module Lain
       # @return [Escalation] this ladder with every rung that judges by an agent's bounds asking by that cell
       def holding(cell)
         seated = @rungs.map { |rung| rung.respond_to?(:holding) ? rung.holding(cell) : rung }
-        self.class.new(seated, journal: @journal, tools: @tools, label: @label, containment: @containment,
+        self.class.new(seated, journal: @journal, label: @label, containment: @containment,
                                asking: @asking)
       end
 
@@ -379,46 +363,17 @@ module Lain
       # A composed reader's allow is not asked either: its programs send nothing, and its listing and walk
       # predicates check every name they print.
       def contained(ruling, effect, context)
-        return ruling unless containable?(ruling)
-        return runnable(ruling, effect, context) unless Disclosure.in(context).holds_secrets?
+        return ruling unless containable?(ruling) && Disclosure.in(context).holds_secrets?
         return uncontainable(ruling, effect, context) if @containment.state == :unable
 
-        runnable(ruling.with(contained: true), effect, context)
-      end
-
-      def uncontainable(ruling, effect, context)
-        held = format(HELD, who: allower(ruling))
-        parked(ruling, held, effect, Noted.new(context, Parked::Queue::Reason.own(held)))
-      end
-
-      # Asked before the allow settles, since the sandbox chooses its profile only once the call runs, where a
-      # refusal could send the model to a human nobody asked. A human's own allow is not asked: a park preceded it.
-      def runnable(ruling, effect, context)
-        return ruling unless containable?(ruling)
-
-        why = @containment.unrunnable(ruling) { planned(ruling, effect, context) } unless ruling.human?
-        return ruling unless why
-
-        held = format(UNRUNNABLE, who: allower(ruling), why:)
-        parked(ruling, held, effect, Unrunnable.new(context, Parked::Queue::Reason.own(held), why))
-      end
-
-      # The request is the tool's own plan of its run, the ruling laid in, so the sandbox reads the grants the run
-      # will carry. A tool that plans nothing, an unknown one, and an input it refuses leave the sandbox nothing.
-      def planned(ruling, effect, context)
-        tool = @tools.fetch(effect.name)
-        return unless tool.respond_to?(:planned_run)
-
-        request, programs = tool.planned_run(effect.input, context, tool_use_id: effect.tool_use_id)
-        [request.with(ruling:), programs]
-      rescue Toolset::UnknownTool, Tool::InvalidInput
-        nil
+        ruling.with(contained: true)
       end
 
       # The rung's allow is journaled before the park, so the stream still says which rung would have run it.
-      def parked(ruling, held, effect, noted)
+      def uncontainable(ruling, effect, context)
+        held = format(HELD, who: allower(ruling))
         record(Ruling.abstain(rung: ruling.rung, because: held, rule: ruling.rule), effect)
-        @asking.call(effect, noted)
+        @asking.call(effect, Noted.new(context, Parked::Queue::Reason.own(held)))
       end
 
       # A human's allow here is their earlier yes replayed, which the judge never gave.
@@ -989,13 +944,11 @@ module Lain
         end
       end
 
-      # Where an automatic allow whose sandbox cannot run its programs goes when nobody is attended. It refuses for
-      # good, and never names a grant, since no human is there to give it.
+      # Where an automatic allow of a call that reads secrets, on a box that cannot contain it, goes when nobody is
+      # attended. It refuses for good, and never names a grant, since no human is there to give it.
       class Uncontained
         NAME = "uncontained"
         TOLD = "not run: it reads secrets and lain cannot run it contained on this box (%<because>s)"
-        UNRUNNABLE = "an automatic allow was refused, as this call's sandbox %<why>s"
-        UNRUNNABLE_TOLD = "not run: this call's sandbox %<why>s, so retrying it will be refused again"
 
         # @param containment [Confine::Sandbox::Containment, Confine::Sandbox::Containment::Deferred]
         #   the session's, which says why it cannot contain
@@ -1006,17 +959,9 @@ module Lain
 
         def name = NAME
 
-        def call(_effect, context)
-          return unrunnable(context.unrunnable) if context.respond_to?(:unrunnable)
-
+        def call(_effect, _context)
           because = @containment.because
           Ruling.deny(rung: NAME, because: "#{UNCONTAINED}: #{because}", final: true, told: format(TOLD, because:))
-        end
-
-        private
-
-        def unrunnable(why)
-          Ruling.deny(rung: NAME, because: format(UNRUNNABLE, why:), final: true, told: format(UNRUNNABLE_TOLD, why:))
         end
       end
 

@@ -8,7 +8,7 @@ module AskingLadder
                     triage: Lain::Approval::Escalation::Triage.new)
     asking = Lain::Approval::Escalation::Surfaces.new(queue)
     ruling = Lain::Approval::Escalation::Rules.new(rules:, tools:, faults: Lain::Approval::Escalation::Faults.new(journal))
-    Lain::Approval::Escalation.new([triage, ruling, asking], tools:, journal:, asking:, label: "ask")
+    Lain::Approval::Escalation.new([triage, ruling, asking], journal:, asking:, label: "ask")
   end
 end
 

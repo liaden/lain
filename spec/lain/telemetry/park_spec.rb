@@ -50,7 +50,7 @@ RSpec.describe Lain::Telemetry::Park do
     end
 
     it "makes a park that names a grant a grant subject, carrying the grant's id" do
-      parked = described_class.approval(pending(grant: :unconfined))
+      parked = described_class.approval(pending(containment: Lain::Confine::Sandbox::Containment.unable("no bwrap")))
 
       expect(parked.to_journal.fetch("subject")).to include("type" => "grant", "grant" => parked.grant,
                                                             "tool_use_id" => "tu_1")

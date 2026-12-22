@@ -2182,30 +2182,6 @@ RSpec.describe Lain::Tools::Bash do
         expect(confinement.grants.flat_map(&:programs).map(&:name)).to eq(%w[env ls])
       end
 
-      it "plans the request a run of the call hands its exec, its grants included" do
-        crate
-        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: ENV.to_h.merge("PATH" => path)))
-        planned = described_class.new(resolver:).planned_request({ "command" => "cd sub && cargo run" }, session,
-                                                                 tool_use_id: "tu_g")
-
-        ran = confinement_of("cd sub && cargo run", env: { "PATH" => path })
-        expect(planned.grants.map(&:realpath)).to eq(ran.grants.map(&:realpath))
-        expect(planned.executables.map(&:klass)).to eq(ran.executables.map(&:klass))
-      end
-
-      it "plans a run whose programs are the request's own, resolved once" do
-        bound = 0
-        counting = SimpleDelegator.new(resolver)
-        counting.define_singleton_method(:for) { |env| (bound += 1) && __getobj__.for(env) }
-        session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
-
-        request, programs = described_class.new(resolver: counting)
-                                           .planned_run({ "command" => "true && ls" }, session, tool_use_id: "tu_g")
-
-        expect(programs).to eq(request.executables)
-        expect(bound).to eq(1)
-      end
-
       describe "a user program the session's PATH finds another program for", :seam do
         let(:outside) { File.realpath(Dir.mktmpdir) }
         let(:planted) { plant(File.join(outside, "home"), "ruby") }

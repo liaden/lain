@@ -2131,7 +2131,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         .to eq([%i[keyreq effect], %i[keyreq identity], %i[keyreq clock], %i[key timeout],
                 %i[key outstanding], %i[key humans_only], %i[key cwd], %i[key within], %i[key wall],
                 %i[key notes], %i[key file_facts], %i[key silence], %i[key spawn], %i[key named],
-                %i[key containment], %i[key mask], %i[key secrets], %i[key grant]])
+                %i[key containment], %i[key mask], %i[key secrets]])
     end
 
     # The other half of the same ruling, one level up: a queue that constructed

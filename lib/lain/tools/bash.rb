@@ -295,34 +295,6 @@ module Lain
       # @return [Shell::Verdict::Decision] the arm, its reason, and the term
       def decision_for(input, parsed: nil) = decided(input.command, parsed)
 
-      # The request a run of this call would hand its exec, built the same way and before the call is approved,
-      # so a layer ahead of the gate can ask the sandbox's own questions of it. It journals nothing.
-      #
-      # @param input [Hash] the call's input, as the model sent it
-      # @param context [#worker_env, nil] the session the call runs in
-      # @param tool_use_id [String]
-      # @return [Confine::Request]
-      # @raise [Tool::InvalidInput] when the input does not validate
-      def planned_request(input, context, tool_use_id:)
-        checked, decision = planned(input, context)
-        request_planned(checked, decision, planned_env(checked, context), context, tool_use_id:)
-      end
-
-      # The request a run of this call would hand its exec, as {#planned_request} builds it, and the programs
-      # the run checks: the request's own stages.
-      #
-      # @param input [Hash] the call's input, as the model sent it
-      # @param context [#worker_env, nil] the session the call runs in
-      # @param tool_use_id [String]
-      # @return [Array(Confine::Request, Array<Shell::Executable>)]
-      # @raise [Tool::InvalidInput] when the input does not validate
-      def planned_run(input, context, tool_use_id:)
-        checked, decision = planned(input, context)
-        worker_env = planned_env(checked, context)
-        request = request_planned(checked, decision, worker_env, context, tool_use_id:)
-        [request, request.executables]
-      end
-
       protected
 
       # Exit status rides in the returned content, NOT `is_error`: a nonzero
@@ -418,23 +390,6 @@ module Lain
                     tool_use_id: invocation.tool_use_id, grants: parsed&.map(&:executable) || [])
       end
 
-      def planned_env(checked, context)
-        worker_env = (context || Session::Null.instance).worker_env
-        worker_env.with(cwd: worker_env.resolve(checked.cwd))
-      end
-
-      def request_planned(checked, decision, worker_env, context, tool_use_id:)
-        stages = resolve(checked.command, decision, worker_env)
-        request_for(stages, context || Session::Null.instance, worker_env.cwd,
-                    tool_use_id:, grants: grants_of(decision, worker_env))
-      end
-
-      def planned(input, context)
-        checked = validate_input!(input)
-        command = checked.command
-        [checked, decided(command, Middleware::ParsedCommand.carried(command, context))]
-      end
-
       # Resolved where the command runs, since a relative PATH entry and a build
       # tool's run files are read from there.
       #
@@ -454,8 +409,6 @@ module Lain
 
         Parsed.new(resolver: @resolver, worker_env:).of(decision.parse)
       end
-
-      def grants_of(decision, worker_env) = parsed_stages(decision, worker_env)&.map(&:executable) || []
 
       def recorded(parsed, stages, arm)
         entries = parsed&.map { Parsed.entry(_1) } || stages.map(&:to_journal)

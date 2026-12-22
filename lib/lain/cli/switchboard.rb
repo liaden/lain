@@ -581,8 +581,7 @@ module Lain
       def confined_ladder(label, triage:, rules:, asking:, otherwise:, root:)
         bottom = Unconfinable.new(asking:, otherwise:, root:)
         Approval::Escalation.new([*deciding(triage, rules), bottom],
-                                 journal: @journal, label:, containment: @containment, asking: uncontained_asking,
-                                 tools: @toolset)
+                                 journal: @journal, label:, containment: @containment, asking: uncontained_asking)
       end
 
       # The deterministic rungs. Under the sandbox a remembered allow must not answer before its decision does, so
@@ -657,13 +656,12 @@ module Lain
       def build_ladder(triage:, rules:)
         unless @approvals
           return Approval::Escalation.new([Unattended.new], journal: @journal, label: "ask",
-                                                            containment: @containment, tools: @toolset)
+                                                            containment: @containment)
         end
 
         asking = surfaces
         Approval::Escalation.new([*deciding(triage, rules), asking], journal: @journal, label: "ask",
-                                                                     containment: @containment, asking:,
-                                                                     tools: @toolset)
+                                                                     containment: @containment, asking:)
       end
 
       # `auto` approval's ladder: the deterministic rungs, then the judge. An
@@ -673,7 +671,7 @@ module Lain
       def judged_ladder(triage:, rules:, classifiers:, written:)
         Approval::Escalation.new(
           [*deciding(triage, rules), unreplayed(judged(classifiers, written))],
-          journal: @journal, label: "auto", containment: @containment, asking: uncontained_asking, tools: @toolset
+          journal: @journal, label: "auto", containment: @containment, asking: uncontained_asking
         )
       end
 
@@ -774,7 +772,7 @@ module Lain
                                   otherwise: bypass_bottom(worker_env))
         Approval::Escalation.new([*deciding(triage, rules), bottom],
                                  journal: @journal, label: "bypass", containment: @containment,
-                                 asking: uncontained_asking, tools: @toolset)
+                                 asking: uncontained_asking)
       end
 
       def bypass_bottom(worker_env)

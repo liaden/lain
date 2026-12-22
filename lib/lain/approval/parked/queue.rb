@@ -253,17 +253,14 @@ module Lain
           # they are read off the command when first asked. `containment` is what
           # a plain approval of this call does when it reads secrets; a call that
           # reads none is handed the unstated one.
-          # `grant` is the kind of grant the row names, which a human's y takes. A row for a call the box cannot
-          # contain names the unconfined grant on its own.
           # `mask` takes the face's text alone and returns it with known secrets masked. `secrets` is what of the
           # call's reads bore secrets when it parked, which a human's yes was shown, as {Queue.secrets_of} names it.
           def initialize(effect:, identity:, clock:, timeout: DEFAULT_TIMEOUT,
                          outstanding: Outstanding::NONE, humans_only: false, cwd: ::Lain::Session.cwd_of(nil),
                          within: cwd, wall: -> { Time.now }, notes: [], file_facts: ::Lain::FileFacts::LIVE,
                          silence: Silence::DENY, spawn: nil, named: nil,
-                         containment: ::Lain::Confine::Sandbox::Containment::NONE, mask: UNMASKED, secrets: [],
-                         grant: nil)
-            keep_asked(secrets, grant)
+                         containment: ::Lain::Confine::Sandbox::Containment::NONE, mask: UNMASKED, secrets: [])
+            @secrets = secrets.dup.freeze
             @mask = mask
             @spawn = spawn
             @containment = containment
@@ -279,12 +276,6 @@ module Lain
             @identity = identity
             begin_asking(clock)
           end
-
-          def keep_asked(secrets, grant)
-            @secrets = secrets.dup.freeze
-            @asked = { grant: }.freeze
-          end
-          private :keep_asked
 
           def begin_asking(clock)
             @clock = clock
@@ -438,7 +429,7 @@ module Lain
 
           # @return [Symbol, nil] one of {Verdict::GRANTS}
           def grant_kind
-            @asked.fetch(:grant) || (:unconfined if containment.confines? && !containment.able?)
+            :unconfined if containment.confines? && !containment.able?
           end
 
           # @return [Boolean] whether a human's y took the unconfined grant, so the call runs with network
@@ -976,15 +967,12 @@ module Lain
                                 notes: notes_of(context, disclosure), named: named_of(effect, context),
                                 cwd: ::Lain::Session.cwd_of(context),
                                 within: ::Lain::Sensitivity::Policy.base_of(context),
-                                file_facts: @file_facts, silence: @silence, **unrunnable_grant(context),
+                                file_facts: @file_facts, silence: @silence,
                                 spawn: ::Lain::CallContext.current.spawn, containment:,
                                 secrets: Queue.secrets_of(disclosure),
                                 mask: ->(text) { @mask.call(text, context) })
           park(moor(pending))
         end
-
-        # A call the sandbox would refuse to run is asked about with the unconfined grant.
-        def unrunnable_grant(context) = context.respond_to?(:unrunnable) ? { grant: :unconfined } : {}
 
         # The containment stays off the reasons, which the desk's rows follow with what y does; the phone's only words
         # for that are the grant's.

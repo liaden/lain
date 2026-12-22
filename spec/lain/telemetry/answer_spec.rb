@@ -41,8 +41,9 @@ RSpec.describe Lain::Telemetry::Answer do
   end
 
   it "names the grant a human's yes took, and none a refused row" do
-    taken = described_class.of(answered(grant: :unconfined))
-    refused = described_class.of(answered(Lain::Approval::Verdict::Deny.new, grant: :unconfined))
+    unable = Lain::Confine::Sandbox::Containment.unable("no bwrap")
+    taken = described_class.of(answered(containment: unable))
+    refused = described_class.of(answered(Lain::Approval::Verdict::Deny.new, containment: unable))
 
     expect([taken.to_journal["grant"], refused.to_journal.key?("grant")]).to eq([taken.grant, false])
     expect(taken.grant).to start_with("unconfined:")

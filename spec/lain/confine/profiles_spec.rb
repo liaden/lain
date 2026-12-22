@@ -760,8 +760,13 @@ RSpec.describe Lain::Confine::Profiles do
           argvs.flat_map { resolved(_1, path: "#{bin}:#{File.join(@base, "sysbin")}", fresh:) }
         end
 
+        def refused_by(profiles, request)
+          profile = profiles.for(request)
+          request.executables.flat_map(&:programs).filter_map(&:realpath).uniq.reject { profile.runs?(_1) }
+        end
+
         def under_both(stages)
-          [request(ruling("auto"), executables: stages), composed(executables: stages)].map { profiles.unrunnable(_1) }
+          [request(ruling("auto"), executables: stages), composed(executables: stages)].map { refused_by(profiles, _1) }
         end
 
         # One call each: they share rustup's realpath, so one call granting it would let the others through.
@@ -789,7 +794,7 @@ RSpec.describe Lain::Confine::Profiles do
           spellings = [File.join(aliased, ".cargo/bin"), File.join(home, ".cargo/bin")]
 
           expect(spellings.map { |bin| proxied(%w[cargo --version], bin:) }
-            .map { |stages| both.map { |each, rung| each.unrunnable(request(rung, executables: stages)) } })
+            .map { |stages| both.map { |each, rung| refused_by(each, request(rung, executables: stages)) } })
             .to all(eq([[], []]))
         end
 
@@ -805,14 +810,14 @@ RSpec.describe Lain::Confine::Profiles do
           File.delete(File.join(File.dirname(rustup_home), "cargo"))
           plant = script(File.join(home, ".cargo/bin"), "cargo")
 
-          expect(profiles.unrunnable(request(ruling("auto"), executables: proxied(%w[cargo --version]))))
+          expect(refused_by(profiles, request(ruling("auto"), executables: proxied(%w[cargo --version]))))
             .to eq([plant])
         end
 
         it "refuses a link to rustup under a name rustup does not proxy" do
           rustup = rustup_home(%w[cat])
 
-          expect(profiles.unrunnable(request(ruling("auto"), executables: proxied(%w[cat README.md]))))
+          expect(refused_by(profiles, request(ruling("auto"), executables: proxied(%w[cat README.md]))))
             .to eq([rustup])
         end
       end
@@ -1463,13 +1468,6 @@ RSpec.describe Lain::Confine::Profiles do
       expect(linting.for(composed).runs?(shellcheck)).to be(true)
     end
 
-    it "reads it as runnable where the planner asks, so a call naming it parks for nothing" do
-      elf(shellcheck)
-      named = executable("shellcheck", shellcheck, :user)
-
-      expect(linting.unrunnable(request(contained), [named])).to eq([])
-    end
-
     it "grants nothing, and still builds the profile, for a linter whose headers claim an unreachable offset" do
       elf(shellcheck)
       File.binwrite(shellcheck, [2**63].pack("Q<"), 32)
@@ -1661,40 +1659,9 @@ RSpec.describe Lain::Confine::Profiles do
     end
   end
 
-  describe "#unrunnable" do
-    let(:uv) { executable("uv", File.join(home, ".local/bin/uv"), :user) }
-    let(:judge) { Lain::Approval::Judged::NAME }
-
-    before do
-      answers["lain-fence"] = ["#{JSON.generate({ abi: 6, rights: {}, skipped: [], private_net: false })}\n", true]
-    end
-
-    def contained = Lain::Approval::Escalation::Ruling.allow(rung: judge, because: "approved")
-
-    it "names a program the call runs that its request earns no grant for", :seam do
-      expect(profiles.unrunnable(request(contained), [uv])).to eq([uv.realpath])
-    end
-
-    it "names nothing when the request grants every program the call runs", :seam do
-      expect(profiles.unrunnable(request(contained, executables: [uv]))).to eq([])
-      expect(profiles.unrunnable(request(contained, grants: [uv]), [uv])).to eq([])
-    end
-
-    it "says whether a ruling earns a confined profile at all, which only then is worth a request" do
-      expect([profiles.confines?(contained), profiles.confines?(ruling("surfaces", authority: :human))])
-        .to eq([true, false])
-    end
-
+  describe "an unread lineage" do
     it "vets no config when the caller read no lineage, since nothing there vouches for one" do
       expect(Lain::Confine::Profiles::Unread.vetted?("/work/.git/config")).to be(false)
-    end
-
-    it "makes no call dir for a workspace call, since it builds no sandbox", :seam do
-      scratch = File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) }
-      workspace = described_class.new(masks:, probe:, home:, root:, tmpdir: scratch)
-
-      expect(workspace.unrunnable(request(ruling(judge)), [uv])).to eq([uv.realpath])
-      expect(Dir.children(scratch)).to eq([])
     end
   end
 end

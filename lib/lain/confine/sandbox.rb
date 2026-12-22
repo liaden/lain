@@ -76,7 +76,6 @@ module Lain
         SHORT_ABLE = "y runs it contained, without network"
         SHORT_UNCONFINED = "y runs it unconfined, with network"
         SHORT_SANDBOXED = "y runs it in the sandbox"
-        SHOWN = 5
         UNABLE_NOTE = "lain cannot contain it here (%<because>s)"
         OFF_NOTE = "it will run unconfined, with network, because %<because>s"
         SANDBOXED_NOTE = "it runs in %<because>s"
@@ -94,18 +93,6 @@ module Lain
         # @return [Containment]
         def self.sandboxed(because) = new(state: :sandboxed, because:)
 
-        # The one spelling of a list of files on a row or in a note: the first {SHOWN}, then how many more, with
-        # "and" before the last, each escaped so a name cannot move the terminal's cursor.
-        #
-        # @param names [Array<String>] in the order to show them
-        # @return [String]
-        def self.listed(names)
-          shown = names.first(SHOWN).map { Utf8.escaped(_1) }
-          more = names.size - shown.size
-          items = more.positive? ? [*shown, "#{more} more"] : shown
-          items.size > 1 ? "#{items[0...-1].join(", ")} and #{items.last}" : items.first.to_s
-        end
-
         def initialize(state:, because: nil)
           super(state:, because: because&.then { -_1.to_s })
         end
@@ -115,10 +102,6 @@ module Lain
         #
         # @return [Containment] this one
         def over(root: nil) = root.then { self }
-
-        # @param _ruling [Approval::Escalation::Ruling]
-        # @return [nil] a value knows no sandbox, so it says nothing of what one would refuse to run, and plans nothing
-        def unrunnable(_ruling) = nil
 
         # @return [Boolean] whether a plain approval of a secret-bearing call is meant to run contained
         def confines? = %i[able unable].include?(state)
@@ -180,14 +163,11 @@ module Lain
                    :choice, :short_choice, :to_h, :with,
                    :members, :deconstruct, :deconstruct_keys, :==, :eql?, :hash, to: :resolved
 
-          # @param unrunnable [#call] `(ruling, &plan)` to why the call's sandbox would refuse to run it, or nil;
-          #   asked before an automatic allow settles, and never of the box's own answer
           # @param off [Boolean] whether the session chose that no call runs contained, which the answer must agree
           #   with, so {#off?} asks nothing
           # @yieldreturn [Containment] able or unable, or sandboxed where `off`, asked for once
-          def initialize(off: false, unrunnable: ->(_ruling, &) {}, &answer)
+          def initialize(off: false, &answer)
             @off = off
-            @unrunnable = unrunnable
             @answer = answer
             @mutex = Mutex.new
           end
@@ -198,12 +178,6 @@ module Lain
           # @param root [String, nil] the call's own root; the session's when nil
           # @return [Containment] as {Containment#over}
           def over(root: nil) = resolved.over(root:)
-
-          # @param ruling [Approval::Escalation::Ruling] the allow the call would run under
-          # @yieldreturn [Array(Request, Array<Shell::Executable>), nil] the request the run will carry, and every
-          #   program the call is read to exec; nil when the tool plans none
-          # @return [String, nil] the clause saying what the call's sandbox cannot do, such as "cannot run ~/bin/x"
-          def unrunnable(ruling, &plan) = @unrunnable.call(ruling, &plan)
 
           private
 
@@ -291,9 +265,7 @@ module Lain
       end
 
       # @return [Containment::Deferred] whether this box can run a call contained, with no network
-      def containment
-        Containment::Deferred.new(unrunnable: ->(ruling, &plan) { unrunnable(ruling, &plan) }) { contained_here }
-      end
+      def containment = Containment::Deferred.new { contained_here }
 
       # Starts the mask classification of a sandbox that was built.
       #
@@ -312,30 +284,6 @@ module Lain
         return Containment.unable(NO_PRIVATE_NET) unless @probe.supports?(:private_net)
 
         Containment::ABLE
-      end
-
-      # Planned only for a ruling that earns a confined profile, since a plan resolves every program. A sandbox that
-      # wrapped no exec, as on a box lacking a layer, runs the call bare, so nothing would refuse it; the probe's
-      # answer is read once, so a box cannot lose a layer after the wrap.
-      # A profile that cannot be built is refused by the run in its own words and journaled there, so it is left to
-      # the run rather than made a fault. Named in the clause, since naming them as this class loads loops
-      # back through the approval ladder, which reads this class's own constants.
-      def unrunnable(ruling)
-        return if !@built || !checking.confines?(ruling)
-
-        request, programs = yield
-        refused = request ? checking.unrunnable(request, programs) : []
-        "cannot run #{Containment.listed(refused.map { shown(_1) })}" unless refused.empty?
-      rescue Profiles::Overmasked, Profile::Unsealable, Profile::HomeTmpdir,
-             Profile::HoldsState, Profile::Tampered
-        nil
-      end
-
-      def shown(path) = path.start_with?("#{@home}/") ? File.join("~", path.delete_prefix("#{@home}/")) : path
-
-      def checking
-        @checking ||= Profiles.new(masks: @masks, probe: @probe, home: @home, root: @root, classifier: @masks,
-                                   **@profiling)
       end
 
       def profiles

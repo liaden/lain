@@ -501,7 +501,7 @@ RSpec.describe Lain::Approval::Judged do
   end
 
   it "does not let an automatic surface's allow stand over a judge fault" do
-    ladder = Lain::Approval::Escalation.new([rung(answering { raise IOError, "down" })], journal:, tools: Lain::Toolset.new([]))
+    ladder = Lain::Approval::Escalation.new([rung(answering { raise IOError, "down" })], journal:)
 
     ruling = Sync do |task|
       settled = task.async { ladder.rule(bash, context) }
@@ -919,16 +919,16 @@ RSpec.describe Lain::Approval::Judged do
 
     def write(path) = call("write_file", { "path" => path, "content" => "written\n" })
 
-    def gate_over(tool)
+    def gate_over
       brief = Lain::Approval::Parked::Queue.new(journal:, timeout: 0.05)
       judged = rung(scripted, asking: Lain::Approval::Escalation::Surfaces.new(brief))
-      ladder = Lain::Approval::Escalation.new([judged], journal:, label: "auto", tools: Lain::Toolset.new([tool]))
+      ladder = Lain::Approval::Escalation.new([judged], journal:, label: "auto")
       Lain::Middleware::Gate.new(policy: ladder, sensitivity: policy)
     end
 
     def through_gate(effect)
       tool = Lain::Tools::WriteFile.new
-      stack = Lain::Middleware::Stack.new([gate_over(tool)])
+      stack = Lain::Middleware::Stack.new([gate_over])
       written = lambda do |inner|
         File.write(File.expand_path(effect.input["path"], root), effect.input["content"])
         inner.merge(result: Lain::Tool::Result.ok("ran"))
@@ -1732,7 +1732,7 @@ RSpec.describe Lain::Approval::Judged do
     def laddered(scripted, **rest)
       ladder_journal = Lain::Journal.new(io: ladder_io)
       Lain::Approval::Escalation.new([rung(scripted, journal: ladder_journal, **rest)], journal: ladder_journal,
-                                                                                        label: "auto", tools: Lain::Toolset.new([]))
+                                                                                        label: "auto")
     end
 
     def refusing = ->(*) { Lain::Approval::Escalation::Ruling.deny(rung: "x", because: "y") }
@@ -1761,7 +1761,7 @@ RSpec.describe Lain::Approval::Judged do
       judge = JudgedSpecSupport.judge(answering("approve"), model: "glm-5.3")
       ladder_journal = Lain::Journal.new(io: ladder_io)
       rung = described_class.new(judge:, policy:, asking: refusing, journal: ladder_journal, clock: -> { now += 0.04 })
-      ladder = Lain::Approval::Escalation.new([rung], journal: ladder_journal, label: "auto", tools: Lain::Toolset.new([]))
+      ladder = Lain::Approval::Escalation.new([rung], journal: ladder_journal, label: "auto")
 
       Sync { ladder.call(bash, context) }
 
@@ -1788,7 +1788,7 @@ RSpec.describe Lain::Approval::Judged do
                                                    auto: -> { true }, journal: ladder_journal)
       holder << described_class.new(judge: JudgedSpecSupport.judge(answering("approve")), policy:, asking: refusing,
                                     journal: ladder_journal, prefetch: fetching)
-      ladder = Lain::Approval::Escalation.new(holder, journal: ladder_journal, label: "auto", tools: Lain::Toolset.new([]))
+      ladder = Lain::Approval::Escalation.new(holder, journal: ladder_journal, label: "auto")
       calls = %w[a b].map { Lain::Effect::ToolCall.new(tool_use_id: _1, name: "bash", input: { "command" => "make #{_1}" }) }
 
       Sync do
@@ -1844,7 +1844,7 @@ RSpec.describe Lain::Approval::Judged do
       scripted = answering("deny")
       ladder_journal = Lain::Journal.new(io: ladder_io)
       ladder = Lain::Approval::Escalation.new([faulty, rung(scripted, journal: ladder_journal)],
-                                              journal: ladder_journal, label: "auto", tools: Lain::Toolset.new([]))
+                                              journal: ladder_journal, label: "auto")
 
       ruling = Sync { ladder.call(bash, context) }
 
@@ -1899,8 +1899,7 @@ RSpec.describe Lain::Approval::Judged do
       judge = ->(**) { :approve }
       judged = described_class.new(judge:, policy:, asking: Lain::Approval::Judged::Unattended.new,
                                    journal: Lain::Journal.new(io: ladder_io))
-      ladder = Lain::Approval::Escalation.new([judged], journal: Lain::Journal.new(io: ladder_io), label: "auto",
-                                                        tools: Lain::Toolset.new([]))
+      ladder = Lain::Approval::Escalation.new([judged], journal: Lain::Journal.new(io: ladder_io), label: "auto")
 
       Sync { ladder.call(bash, context) }
 
@@ -1912,8 +1911,7 @@ RSpec.describe Lain::Approval::Judged do
       judge = ->(**) { :approve }
       judged = described_class.new(judge:, policy:, asking: Lain::Approval::Judged::Unattended.new,
                                    journal: Lain::Journal.new(io: ladder_io))
-      ladder = Lain::Approval::Escalation.new([judged], journal: Lain::Journal.new(io: ladder_io), label: "auto",
-                                                        tools: Lain::Toolset.new([]))
+      ladder = Lain::Approval::Escalation.new([judged], journal: Lain::Journal.new(io: ladder_io), label: "auto")
 
       Sync { ladder.call(bash, context) }
 
@@ -2549,30 +2547,6 @@ RSpec.describe Lain::Approval::Judged do
         expect(rulings.map { [_1.verdict, _1.rung] }).to eq([[:deny, "surfaces"]] * 3)
         expect(scripted.prompts).to be_empty
         expect(escalations.map { _1.values_at("reason", "note") }).to eq([["unjudgeable", unlooked]] * 3)
-      end
-
-      it "still parks a judge's allow whose sandbox cannot run the program" do
-        containment = Lain::Confine::Sandbox::Containment::Deferred.new(
-          unrunnable: ->(*, &) { "cannot run /usr/bin/python3" }
-        ) { Lain::Confine::Sandbox::Containment::ABLE }
-        planner = Class.new do
-          def planned_run(_input, _context, tool_use_id:)
-            [Lain::Confine::Request.new(ruling: Lain::Confine::Request::UNRULED, executables: [], cwd: "/",
-                                        root: nil, tool_use_id:), []]
-          end
-        end.new
-        tools = Struct.new(:tool) { def fetch(_name) = tool }.new(planner)
-        asking = Lain::Approval::Escalation::Surfaces.new(queue)
-        judged = scripted_rung(answering("approve"))
-        ladder = Lain::Approval::Escalation.new([judged], journal:, containment:, tools:, asking:)
-        held = format(Lain::Approval::Escalation::UNRUNNABLE, who: "the judge", why: "cannot run /usr/bin/python3")
-
-        pending = Sync do |task|
-          ruling = task.async { ladder.rule(bash(heredoc), context) }
-          task.with_timeout(1) { queue.dequeue }.tap { _1.deny(surface: "human_spec") }.tap { ruling.wait }
-        end
-
-        expect(pending.reasons.map(&:to_s)).to include(held)
       end
     end
 

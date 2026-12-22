@@ -114,37 +114,12 @@ module Lain
       # @raise [NoTmpdir] when the TMPDIR cannot hold the workspace call's own dir
       # @raise [Profile::HomeTmpdir] when the TMPDIR a workspace call would write is home or holds it
       def for(request)
-        chosen(request, making: true)&.then { toolchained(_1, request) } || (traceable? ? Profile::TRACED : Profile::NONE)
-      end
+        return toolchained(workspace(request), request) if workspace?(request.ruling)
 
-      # @param ruling [Approval::Escalation::Ruling]
-      # @return [Boolean] whether {#for} would choose the workspace profile for it, so a caller asks {#unrunnable}
-      #   only of a request worth resolving
-      def confines?(ruling) = workspace?(ruling)
-
-      # The same choice {#for} makes, without building the sandbox: no call dir is made, nor a build's target dir.
-      #
-      # @param request [Request] the request the run will carry, its grants included
-      # @param executables [Enumerable<Shell::Executable>] every program the call is read to exec; the request's own
-      #   by default
-      # @return [Array<String>] the resolved programs that profile would not run; none for a ruling it does not confine
-      # @raise [Overmasked, Profile::Unsealable, Profile::HomeTmpdir, Profile::HoldsState,
-      #   Profile::Tampered] as {#for} does
-      def unrunnable(request, executables = request.executables)
-        profile = chosen(request, making: false)
-        return [] unless profile
-
-        executables.flat_map(&:programs).filter_map(&:realpath).uniq.reject { profile.runs?(_1) }
+        traceable? ? Profile::TRACED : Profile::NONE
       end
 
       private
-
-      def chosen(request, making:)
-        ruling = request.ruling
-        return unless workspace?(ruling)
-
-        workspace(request, making:)
-      end
 
       def workspace?(ruling) = ruling.allow? && !ruling.network? && (!ruling.human? || ruling.contained?)
 
@@ -160,16 +135,14 @@ module Lain
 
       # The call's dirs are made last, so a call refused on the way leaves none
       # behind, and never beneath the private /tmp, which is the call's own already.
-      def workspace(request, making:)
+      def workspace(request)
         root = root_of(request)
         programmed = programmed(networked(@sealed.for(root, trace: traceable?)), request, root)
         related = related_for(request)
         lent = granted(lent(programmed, related))
-        built_by_cargo(lent.read_dirs.first) if making
+        built_by_cargo(lent.read_dirs.first)
         profile = granted(lent.running(related.execs | ExecRules.project(root)))
-        return profile if !making || Profile::SYSTEM_WRITE.include?(@tmpdir)
-
-        housed(profile.for_call(call_dir, granted: @tmpdir))
+        Profile::SYSTEM_WRITE.include?(@tmpdir) ? profile : housed(profile.for_call(call_dir, granted: @tmpdir))
       end
 
       # lain-fence grants only a dir that exists when it starts, so a first `cargo test` could not run what it
