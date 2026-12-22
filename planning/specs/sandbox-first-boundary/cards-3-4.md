@@ -756,7 +756,7 @@ Spec file: `spec/lain/shell/executable/run_files_spec.rb`
 
 ---
 
-### T192: Delete the run-file machinery of Shell::Executable (keep what Docker needs)          [risk: high]
+### T192: Delete the run-file trust of Shell::Executable (keep what Docker and the written-code check need)          [risk: high]
 
 **Depends on:** Q5, T191, T190, T193
 **Files:** `lib/lain/shell/executable.rb`, `lib/lain/shell/executable/run_files.rb`, `lib/lain/shell/executable/resolver.rb`, `lib/lain/shell/executable/fresh.rb`, `lib/lain/tools/bash.rb`, `lib/lain/approval/lease_commit.rb`, `lib/lain/approval/judge/facts.rb`, `lib/lain/cli/tool_guard.rb`, `lib/lain/cli/wiring/board_build.rb`, `lib/lain/cli/wiring/observers.rb`, `lib/lain/cli/wiring/toolset_build.rb`, `lib/lain/tripwire/resolution.rb`, `lib/lain/telemetry/exec_resolution.rb`, `spec/lain/shell/executable_spec.rb`, `spec/lain/shell/executable/run_files_spec.rb`, `spec/lain/shell/executable/resolver_spec.rb`, `spec/lain/shell/executable/fresh_spec.rb`, `spec/lain/approval/lease_commit_spec.rb`, `spec/lain/approval/judge/facts_spec.rb`, `spec/lain/cli/tool_guard_spec.rb`, `spec/lain/cli/wiring/board_build_spec.rb`, `spec/lain/cli/wiring/observers_spec.rb`, `spec/lain/cli/wiring/toolset_build_spec.rb`, `spec/lain/tripwire/ledger_spec.rb`, `spec/lain/tripwire/hit_spec.rb`, `spec/lain/telemetry/exec_resolution_spec.rb`, `spec/lain/tools/bash_spec.rb`, plus the other spec files that name `Shell::Executable` (list them with `grep -rlE "Shell::Executable|Resolver::NULL|NeverFresh|Fresh::" spec`; 43 today)
@@ -764,17 +764,19 @@ Spec file: `spec/lain/shell/executable/run_files_spec.rb`
 **Shared-file wiring:** none
 **Reachable from:** deletion. What stays: `Cli::ExecBackend#resolver` -> `Shell::Executable::Resolver` and `Exec::Docker::Resolver`.
 
-The report counts 1,464 lines of `Shell::Executable` as "most of" deleted. That is wrong while Docker keeps the ladder: `Exec::Docker::Resolver` builds `Shell::Executable::Resolver.new(root:, fresh:, stat:, host_env:)` over `MountedStat`, `ListedStat`, `MountedFresh` and `RealpathWalk`, and `Docker::Image`/`Export` use `ListedStat::Entry` and `RealpathWalk`. Those stay, with `Executable`, `Resolver`, `Stat`, `Fresh` (about 1,260 of the 1,560 lines). What goes: `RunFiles` (296 lines) and everything that exists to answer "which files does this program read when it starts" (`Executable#run_files`, `Resolver#with_run_files`, the `RunFiles::Entry` use, the `klass`/`fresh` of run files), `Executable.trusted_class?` and its 4 callers (`composed_term.rb` is already gone by T193; `lease_commit.rb` `trusted_file?`, replaced by "git inside the sandbox is allowed", with the hook-tamper check kept), the three build-work tripwire signals' resolution reader (`tripwire/resolution.rb#fresh_run_files`, if stage 2a left it), and `Judge::Facts`' run-file lines. About 520 lib lines, 750 spec lines. The remaining 730 lib lines wait for the `Exec::Docker` decision.
+The report counts 1,464 lines of `Shell::Executable` as "most of" deleted. That is wrong while Docker keeps the ladder: `Exec::Docker::Resolver` builds `Shell::Executable::Resolver.new(root:, fresh:, stat:, host_env:)` over `MountedStat`, `ListedStat`, `MountedFresh` and `RealpathWalk`, and `Docker::Image`/`Export` use `ListedStat::Entry` and `RealpathWalk`. Those stay, with `Executable`, `Resolver`, `Stat`, `Fresh`.
+
+The run-file machinery stays too, by the user's ruling that the written-code check is kept: `RunFiles`, `Executable#run_files` and `Resolver#with_run_files` are read by `ToolGuard::LeasedPolicy::WrittenCode` and the opaque refusal, by `LeaseCommit`'s hook-tamper check and by `Executable#bar`. What goes: `Executable.trusted_class?` and its callers (`composed_term.rb` is already gone by T193; `lease_commit.rb` `trusted_file?` is replaced, the hook-tamper check kept: a run file this lineage wrote or lain could not resolve still stops the commit, and a project hook it did not write no longer does, because the sandbox holds it), and `Judge::Facts`' run-file lines. The git binary and the user's configs still refuse a project file. `tripwire/resolution.rb#fresh_run_files` is already gone. About 30 lib lines and 20 spec lines.
 
 Docker still needs: everything in the `Reuse` line above, plus `Fresh` as the `fresh:` collaborator.
 
 **Acceptance criteria**
 
 ```gherkin
-Scenario: a stage resolves to a program path without run files
+Scenario: a stage resolves to a program path
   Given the host Resolver and a project with a Gemfile
   When "bundle exec rspec" is resolved
-  Then the Executable names bundle's realpath and has no run_files member
+  Then the Executable names bundle's realpath
 ```
 Spec file: `spec/lain/shell/executable/resolver_spec.rb`
 
@@ -787,18 +789,19 @@ Scenario: the docker resolver still resolves from the image listing
 Spec file: `spec/lain/exec/docker/resolver_spec.rb` (already exists; must stay green unchanged)
 
 ```gherkin
-Scenario: a leased clone commit runs without asking, and a tampered hook still stops it
+Scenario: a leased clone commit runs without asking, and a planted hook still stops it
   Given a clone lease with lain's own hooks path
-  When "git add -A && git commit -m x" is run through the sandbox arm
+  When "git add <path> && git commit -m x" is run through the sandbox arm
   Then it is allowed
-  And with a planted hook in the clone the hook-tamper check refuses it
+  And with a hook this run wrote in the clone the hook-tamper check refuses it
 ```
 Spec file: `spec/lain/approval/lease_commit_spec.rb`
 
 ```gherkin
-Scenario: nothing outside Docker names the removed members
-  When "grep -rnE 'run_files|RunFiles|trusted_class\\?|trusted_file\\?' lib spec" runs
-  Then it matches nothing
+Scenario: nothing names the removed trust members, and run files are read only where they are kept
+  When "grep -rnE 'trusted_class\\?|trusted_file\\?' lib spec" runs
+  Then it matches nothing outside the spec that names them
+  And "run_files" is read in lib only by WrittenCode, LeaseCommit and Shell::Executable
 ```
 Spec file: `spec/lain/shell/executable_spec.rb`
 

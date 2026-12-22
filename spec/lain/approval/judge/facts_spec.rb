@@ -85,12 +85,13 @@ RSpec.describe Lain::Approval::Judge::Facts do
     end
   end
 
-  it "names what a build tool stage runs" do
+  it "names a build tool stage by its program alone, not the files it would read" do
     File.write(File.join(root, "Makefile"), "test:\n\ttrue\n")
 
-    expect(lines_of(facts_of("make test")))
-      .to include("make -> /usr/bin/make [system]",
-                  "Makefile -> #{root}/Makefile [project; unchanged since before session]")
+    lines = lines_of(facts_of("make test"))
+
+    expect(lines).to include("make -> /usr/bin/make [system]")
+    expect(lines.grep(/Makefile/)).to eq([])
   end
 
   it "bars an interpreter stage as unresolved, since the Verdict does not let it through" do

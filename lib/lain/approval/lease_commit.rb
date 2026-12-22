@@ -41,7 +41,6 @@ module Lain
       ATTACHED_MESSAGE = "--message="
       SWITCHES = %w[-a --all -q --quiet].freeze
       OWN_GIT_DIR = ".git"
-      OWN_CONFIG = File.join(OWN_GIT_DIR, "config")
       STORE = %w[HEAD objects packed-refs index].freeze
       REFS = "refs"
       USER_CONFIG_ENV = %w[GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM].freeze
@@ -214,7 +213,7 @@ module Lain
         git = @sensitivity.executables(term, cwd).last
         checks = {
           "own_repository" => -> { own_repository?(clone, landing) }, "git_env_free" => -> { git_env_free?(env) },
-          "trusted_git" => -> { trusted_git?(clone, git) }, "nothing_nested" => -> { nothing_nested?(clone, git, env) },
+          "trusted_git" => -> { trusted_git?(git) }, "nothing_nested" => -> { nothing_nested?(clone, git, env) },
           "user_configs_held" => -> { user_configs_held?(git, env, landing, cwd) },
           "no_filter" => -> { no_filter?(git, env, landing) }
         }
@@ -271,8 +270,8 @@ module Lain
         end
       end
 
-      def trusted_git?(clone, git)
-        trusted?(git) && git.run_files.all? { (trusted_file?(_1) || own_config?(clone, _1)) && !env_shebang?(_1.path) }
+      def trusted_git?(git)
+        trusted?(git) && git.run_files.all? { unplanted?(_1) && !env_shebang?(_1.path) }
       end
 
       # A trusted hook that finds its interpreter on PATH runs whatever PATH names first.
@@ -298,7 +297,7 @@ module Lain
         return false if home.nil?
 
         configs = user_configs(env, home).map { File.expand_path(_1, landing) }
-        configs.all? { !present?(_1) || trusted_file?(@sensitivity.run_file(_1, cwd)) } &&
+        configs.all? { !present?(_1) || outside_project?(@sensitivity.run_file(_1, cwd)) } &&
           reads_only?(git, env, landing, configs)
       end
 
@@ -326,14 +325,15 @@ module Lain
       end
 
       def trusted?(stage)
-        trusted_file?(stage) && stage.anomalies.empty? && stage.wrappers.empty? && stage.shadowed.empty?
+        outside_project?(stage) && stage.anomalies.empty? && stage.wrappers.empty? && stage.shadowed.empty?
       end
 
-      def trusted_file?(file) = Shell::Executable.trusted_class?(file.klass, file.fresh)
+      # The sandbox holds whatever git runs or reads, so a run file's class does not decide; one this lineage wrote,
+      # or one lain could not resolve, stays refused.
+      def unplanted?(file) = !file.fresh && file.klass != :unresolved
 
-      def own_config?(clone, file)
-        !file.fresh && Landing.real(file.path) == Landing.real(File.join(clone, OWN_CONFIG))
-      end
+      # The git binary and the user's config are not the project's to supply.
+      def outside_project?(file) = unplanted?(file) && file.klass != :project
 
       def present?(path)
         stat = File.lstat(path)

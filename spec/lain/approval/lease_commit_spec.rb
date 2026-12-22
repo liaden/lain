@@ -116,12 +116,20 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
     expect(commands.map { decided(lease, _1) }).to all(be_nil)
   end
 
-  it "has no opinion where the lease's own hooks path points inside the lease" do
+  it "approves where the lease's own hooks path points inside the lease at a hook nothing wrote this run" do
     lease = cut(main)
     hook(File.join(lease, ".githooks"))
     SeedRepo.git(lease, "config", "core.hooksPath", File.join(lease, ".githooks"))
 
-    expect(decided(lease, "git commit -m chore")).to be_nil
+    expect(decided(lease, "git commit -m chore")).to have_attributes(verdict: :allow, rule: "lease_commit")
+  end
+
+  it "has no opinion where this run planted a hook in the lease's own hooks path" do
+    lease = cut(main)
+    planted = hook(File.join(lease, ".githooks"))
+    SeedRepo.git(lease, "config", "core.hooksPath", File.join(lease, ".githooks"))
+
+    expect(decided(lease, "git commit -m chore", written: [planted])).to be_nil
   end
 
   it "has no opinion where this lineage wrote the hook" do
@@ -236,6 +244,16 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
         .to have_attributes(verdict: :allow)
       expect(File.read(seen).delete("|")).to eq("")
     end
+  end
+
+  it "has no opinion where the git on PATH is a link into the lease, a project file nothing shadows" do
+    lease = cut(main)
+    tool = File.join(lease, "tools", "git").tap { FileUtils.mkdir_p(File.dirname(_1)) }
+    FileUtils.cp(File.realpath("/usr/bin/git"), tool)
+    bin = File.join(@home, "bin").tap { FileUtils.mkdir_p(_1) }
+    File.symlink(tool, File.join(bin, "git"))
+
+    expect(decided(lease, "git commit -m chore", env: { "PATH" => bin })).to be_nil
   end
 
   describe "a program the lease's own config names" do
