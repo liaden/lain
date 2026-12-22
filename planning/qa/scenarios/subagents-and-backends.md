@@ -399,6 +399,11 @@ you> run: rm -rf /tmp/should-still-be-gated
 in a container" is the defect this paragraph exists to catch, and it is the one a reasonable person
 would call a feature.
 
+**It keeps the ladder, not the sandbox.** The default `--boundary` is `sandbox`, and a container backend
+cannot take it, so `--exec docker` runs with `--boundary ladder` and every call goes through the approval ladder. Typing
+`--boundary sandbox` beside `--exec docker` refuses at launch, exit 1, with `--exec docker with --boundary sandbox: the sandbox does
+not wrap a container backend; use --boundary ladder`, and no session file. Read the header's `arms` for `"boundary":"ladder"`.
+
 Then the backend's own behaviour:
 
 - `--exec-image` selects the image; the default is `alpine:latest`. Drive a command that exists in
@@ -442,10 +447,9 @@ Then the backend's own behaviour:
   the inspect; (2) an image with an `ENTRYPOINT` (such as `rhysd/actionlint`), where the reason quotes it and nothing is exported (e28-3, open: the term arm then runs `docker run ... <image> cat README.md` with no `--entrypoint`, so the image runs `actionlint cat README.md` and exits 3, not what was approved);
   (3) a listing that fails, such as a `docker export` over 60s or an unreadable tar, where a notice on the first docker bash call says container programs
   could not be listed and, for a cached failure, names the cache file to delete and says to relaunch (the failure is also remembered in
-  the process, so deleting the file alone does not retry). The approval consequence is by arm: on a fallback, `--confine classes` or
-  `reader` never lets `ComposedTerm` approve a docker call; with `--judge-facts facts` or `request`, a judge approve is Overruled and
+  the process, so deleting the file alone does not retry). The approval consequence is by arm: on a fallback, `ComposedTerm` never approves a docker call; with `--judge-facts facts` or `request`, a judge approve is Overruled and
   parks for a human; with the default `--judge-facts off`, a judge approve still goes through. On a listed image, `cat README.md` can be
-  approved by `ComposedTerm` under `classes`.
+  approved by `ComposedTerm`.
   (Read from the code and its specs. The plain case was driven round 26: alpine `bash` unresolved with exit 127, ubuntu `/usr/bin/bash` system.)
 - **A stopped daemon surfaces as a tool error**, named in the class doc rather than pretended away.
   Stop the daemon mid-session and confirm the model gets a legible tool error and the session

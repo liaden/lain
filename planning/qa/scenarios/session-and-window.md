@@ -603,8 +603,8 @@ regression; a refusal for the second is too.
 
 ### 9c: the bench arm flags
 
-Four flags select bench arms: `--confine off|workspace`, `--judge-facts off|facts|request`,
-`--tripwire observe|stop` and `--judge-denials off|escalate_only`. The defaults are `workspace`, `off`, `observe` and `off`: a plain launch runs the workspace sandbox and the
+These flags select bench arms: `--confine off|workspace`, `--judge-facts off|facts|request`,
+`--tripwire observe|stop` and `--judge-denials off|escalate_only` (`--boundary ladder|sandbox` and `--judge-history off|calls|calls_and_grants` are two more chat arms, not driven here). The defaults are `workspace`, `off`, `observe` and `off`: a plain launch runs the workspace sandbox and the
 observe-only tripwire, and every chat runs the window round budget with dedup (there is no flag for either). An unknown value refuses at launch, exit 1, with no session file and no tmux session
 (`unknown --confine value "bogus", expected one of off, workspace`); so does `--tripwire off`, `--round-budget` and `--round-dedup` (unknown option). The header (the `session` record)
 records only the arms that are on, as `"arms":{"confine":"workspace","tripwire":"observe"}` for a plain launch. A launch with `--confine off` writes only `{"tripwire":"observe"}`; a header older than the arms has no `arms` key at all. The arms act: `--confine` and `--tripwire` change what
@@ -615,8 +615,8 @@ but not that it ran. A box that cannot build the sandbox still records `confine:
 did not record is off, and a header with no `arms` key at all (every session on disk before the arms existed) resumes with every arm off,
 not with today's defaults (the tripwire reads observe, since it cannot be off). An arm that resumes weaker than a fresh chat's default and was not typed gets one notice, for example
 `running without --confine (off), as recorded; a fresh chat runs workspace (pass --confine workspace to run it)` (and the tripwire's
-equivalent); a resumed reader session keeps reader and says `running with --confine reader, as recorded; a fresh chat runs workspace (pass --confine workspace to run it)`, and a resumed workspace session prints no confine notice (undriven since the workspace default landed); a typed flag that differs from the record gets `recorded with --confine reader; continuing with off (the current flags win)`.
-The safe arms are on by default since 2026-10-17 (`06375702`), and `--confine` defaults to `workspace` since `b3fc2f67`: a `composed_term`-approved `cat` journals `sandbox profile:"reader"` and an `exec_record` through `lain-fence`, and a human-approved call runs `traced` (driven round 26). A judge-approved or rule-approved call is predicted to journal `sandbox profile:"workspace"`; undriven, so read the profile before believing it. `--api-base` under `--provider anthropic` is no longer silent: the startup notice reads `--api-base reaches nothing: the anthropic chat does not use it and no summarizer runs on ollama`, or names the one summarizer it does reach (a26-1 fixed, T63).
+equivalent); a resumed workspace session prints no confine notice (undriven since the workspace default landed); a typed flag that differs from the record gets `recorded with --confine workspace; continuing with off (the current flags win)`. A session whose header records `reader` or `classes` (the retired values) no longer resumes: it refuses by name with `the session header records confine "reader", expected one of off, workspace`; old sessions are disposable, so there is no compat step.
+The safe arms are on by default since 2026-10-17 (`06375702`), and `--confine` defaults to `workspace` since `b3fc2f67`: an approved call is expected to journal `sandbox profile:"workspace"` and an `exec_record` through `lain-fence`, and a human-approved call runs `traced` (driven round 26; the `reader` profile is retired); undriven since, so read the profile before believing it. `--api-base` under `--provider anthropic` is no longer silent: the startup notice reads `--api-base reaches nothing: the anthropic chat does not use it and no summarizer runs on ollama`, or names the one summarizer it does reach (a26-1 fixed, T63).
 Driving every arm is
 [`bash-confinement.md`](bash-confinement.md); this section only reads the header.
 
@@ -684,7 +684,7 @@ shim runs `ruby exe/lain`.
 - **Unhappy path 2, a broken Ruby leaves the old shim.** Run `bin/install-shim` with a `ruby` that fails on `PATH`: it exits non-zero
   and the shim written before is byte for byte unchanged, not empty.
 
-**11b: the confinement probes run at once.** At launch under `--confine reader` the 3 layer checks (`bwrap`, `landlock` through the
+**11b: the confinement probes run at once.** At launch under `--confine workspace` the 3 layer checks (`bwrap`, `landlock` through the
 fence, and `trace`) each run in their own thread and are joined, so a launch pays the slowest, not their sum.
 
 - **Happy path.** The launch's journal holds the same probe verdicts as before, in the same order, and the pane prints nothing extra.
@@ -742,8 +742,8 @@ and no longer parses a text line that does not contain `"type":"<type>"`. Nothin
   prints `[]`. No lain writer emits the spaced form, so this is a finding only if one does.
 
 **12d: `/undo` after a round that could not write, and after one that did.** The shadow-git snapshot is staged once per round, and only
-before a call that can write, so a round of reads stages nothing. `--confine` must not be `off` for the reader skip to apply; run the first
-2 steps under `--confine reader` or `workspace` and again under `--confine off`, where every bash call primes.
+before a call that can write, so a round of reads stages nothing. `--confine` must not be `off` for the skip to apply (the exec primes only once it has chosen a profile); run the first
+2 steps under `--confine workspace` and again under `--confine off`, where every bash call primes.
 
 1. **Reads only.** In a fresh git project, ask for `read_file README.md` and `grep` for a word, 1 turn. Then `/undo`: the reply is
    `nothing to undo: no file-changing turn is left`.
