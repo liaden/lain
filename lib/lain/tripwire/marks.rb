@@ -6,22 +6,21 @@ module Lain
     # A mark never decays. A child starts with the marks its parent held at the spawn, and its parent takes the
     # child's when a completion message ends the spawn.
     #
-    # The state is the ordered set of facts the records told, replayed to read a lineage's marks. Facts that place a
-    # record (a call's start, a turn's calls, a park's call) replay first, since the call may sit in the other half of
-    # a split journal. `combine` is associative and idempotent, and a homomorphism over concatenation in time order;
+    # The state is the ordered set of facts the records told, replayed to read a lineage's marks, and the
+    # {Journal::Projection::CallLineage} that places each call, which may sit in the other half of a split journal.
+    # `combine` is associative and idempotent, and a homomorphism over concatenation in time order;
     # it does not commute, since whether a read came before a spawn decides what the child holds. A call no start
-    # placed is main's; one several children started counts for each; a record naming no call counts for every
-    # lineage. `foreign_target` is set by a park, or a session admit, that says its host first appeared in tool
-    # output. `leave_refused` is a policy refusal of a grant or host a human had said no to: in the lineage that
+    # placed is main's. `foreign_target` is set by a park, or a session admit, that says its host first appeared in
+    # tool output. `leave_refused` is a policy refusal of a grant or host a human had said no to: in the lineage that
     # asked, or, when the refusal names no lineage, in each lineage that holds that no. A park naming no grant asks
     # nothing.
     class Marks < Journal::Projection
       NAMES = %i[touched_secret foreign_target leave_refused host_run_write].freeze
 
-      MAIN = Sandbox::SeenHosts::MAIN
-      UNPLACED = Sandbox::SeenHosts::UNPLACED
+      MAIN = Journal::Projection::CallLineage::MAIN
+      UNPLACED = Journal::Projection::CallLineage::UNPLACED
+      EVERY = Journal::Projection::CallLineage::EVERY
       NO_MARKS = {}.freeze
-      PLACING = %i[start turn placed at].freeze
       POLICY_REFUSALS = %i[ungranted judge_denied].freeze
       UNMASK = "unmask:"
 
@@ -50,34 +49,39 @@ module Lain
       # @param homes [Array<String>] the state homes of lain; only the directories lain itself writes in them are
       #   exempt, since a read of what it keeps there marks nothing
       # @return [Marks]
-      def self.unit(homes: []) = new({ log: {}.freeze, homes: LainHomes.new(homes) })
+      def self.unit(homes: []) = new({ log: {}.freeze, homes: LainHomes.new(homes), calls: CallLineage.unit })
 
-      # @param state [Hash] the facts so far and the homes; none for the fold over no records
-      def initialize(state = { log: {}.freeze, homes: LainHomes.new([]) }) = super
+      # @param state [Hash] the facts so far, the homes and the placing; none for the fold over no records
+      def initialize(state = { log: {}.freeze, homes: LainHomes.new([]), calls: CallLineage.unit }) = super
+
+      # @return [CallLineage] where each call of the records so far was placed
+      def calls = state.fetch(:calls)
 
       # @param record [Telemetry::Journalable, Telemetry::Untyped]
       # @param at [String, #call, nil] when the record was written, or what answers it; {#held} says it of the marks
       # @return [Marks] self for a record that tells no fact
       def step(record, at: nil)
-        facts = Facts.new(record, homes, at).to_a
-        fresh = facts.reject { log.key?(_1) }
-        fresh.empty? ? self : joined(log.merge(fresh.to_h { [_1, true] }))
+        placed = calls.step(record)
+        fresh = Facts.new(record, homes, at).to_a.reject { log.key?(_1) }
+        return self if fresh.empty? && placed == calls
+
+        joined(log.merge(fresh.to_h { [_1, true] }), placed)
       end
 
       # @param other [Marks]
       # @return [Marks]
-      def combine(other) = joined(log.merge(other.log))
+      def combine(other) = joined(log.merge(other.log), calls.combine(other.calls))
 
       # @param lineage [String] {MAIN} or a child's spawn digest
       # @return [Hash{Symbol=>Telemetry::Journalable}] each mark held, with the first record that set it
-      def for(lineage) = Replay.new(log.keys).marks(lineage)
+      def for(lineage) = Replay.new(log.keys, calls).marks(lineage)
 
       # @param lineage [String] {MAIN} or a child's spawn digest
       # @return [Hash{Symbol=>Held}] each mark held, with what the record that set it says
-      def held(lineage) = Replay.new(log.keys).held(lineage)
+      def held(lineage) = Replay.new(log.keys, calls).held(lineage)
 
       # @return [Hash{Symbol=>Hash}] every lineage's marks
-      def value = Replay.new(log.keys).all
+      def value = Replay.new(log.keys, calls).all
 
       protected
 
@@ -87,7 +91,7 @@ module Lain
 
       private
 
-      def joined(merged) = self.class.new({ log: merged, homes: })
+      def joined(merged, placed) = self.class.new({ log: merged, homes:, calls: placed })
 
       # Folding keeps the facts, not the lineages they land in, because placing needs a record the other half may hold.
       class Facts
@@ -110,8 +114,6 @@ module Lain
 
         def tell
           case @record
-          when Telemetry::ToolCalled then called
-          when Telemetry::ChildTurn then turn_calls
           when Telemetry::Message then message
           when Telemetry::SourceMasked then secret(@record.key)
           when Telemetry::SearchRedacted, Telemetry::ReadReleased, Telemetry::ReadRefused then secret(@record.path)
@@ -132,25 +134,7 @@ module Lain
 
         def by_spawn(spawn) = [:spawn, spawn.to_s]
 
-        def called
-          return [] unless @record.phase == "start"
-
-          lineage = placed(@record)
-          lineage ? [[:start, @record.tool_use_id, lineage]] : []
-        end
-
-        def placed(record)
-          return record.spawn unless record.spawn.empty?
-
-          UNPLACED unless record.who.empty?
-        end
-
         def human_no? = @record.verdict == "deny" && @record.answered_by == "human"
-
-        def turn_calls
-          uses = Array(@record.payload["content"]).select { _1.is_a?(Hash) && _1["type"] == "tool_use" }
-          uses.empty? ? [] : [[:turn, @record.digest, uses.map { _1["id"] }]]
-        end
 
         def message
           return [[:spawn, @record.digest, @record.payload["spawned_from"].to_s]] if @record.kind == :spawn
@@ -184,7 +168,7 @@ module Lain
           scope = by_spawn(@record.spawn)
           key = @record.subject["grant"] || @record.grant_subject
           asks = key ? [[:ask, key, scope, @record], [:parked, @record.park_id, key, scope]] : []
-          [*unmasking(scope), *foreign(scope), *placing, *asks]
+          [*unmasking(scope), *foreign(scope), *asks]
         end
 
         def unmasking(scope)
@@ -195,11 +179,6 @@ module Lain
         end
 
         def foreign(scope) = @record.foreign ? [mark(:foreign_target, scope)] : []
-
-        def placing
-          call = @record.subject["call_id"]
-          call ? [[:placed, call, @record.spawn.to_s]] : []
-        end
       end
       private_constant :Facts
 
@@ -241,19 +220,17 @@ module Lain
       end
       private_constant :LainHomes
 
-      # Placing facts go first so where a mark lands never depends on whether its call's start was read before it.
+      # The placing is complete before any fact replays, so where a mark lands never depends on whether its call's
+      # start was read before it.
       class Replay
-        def initialize(log)
-          @starts = Hash.new { |hash, id| hash[id] = [] }
-          @turns = {}
+        def initialize(log, calls)
+          @calls = calls
           @parents = {}
           @held = Hash.new { |hash, lineage| hash[lineage] = {} }
-          @placed = {}
           @refused = Set.new
           @parked = {}
           @at = {}
-          placing, told = log.partition { PLACING.include?(_1.first) }
-          (placing + told).each { |fact| play(fact) }
+          log.each { |fact| play(fact) }
         end
 
         def marks(lineage)
@@ -268,13 +245,7 @@ module Lain
 
         def play(fact)
           kind, *rest = fact
-          case kind
-          when :start then @starts[rest[0]] |= [rest[1]]
-          when :turn then @turns[rest[0]] = rest[1]
-          when :at then @at[rest[0]] ||= rest[1]
-          when :placed then @placed[rest[0]] = [rest[1].empty? ? MAIN : rest[1]]
-          else told(kind, rest)
-          end
+          kind == :at ? @at[rest[0]] ||= rest[1] : told(kind, rest)
         end
 
         def told(kind, rest)
@@ -290,7 +261,7 @@ module Lain
         end
 
         def spawned(spawn, head)
-          parent = spawning_lineage(head)
+          parent = @calls.spawn_parent(head) || MAIN
           @parents[spawn] = parent
           @held[spawn] = held_from(parent)
         end
@@ -322,33 +293,19 @@ module Lain
         def lineages(scope)
           kind, id = scope
           case kind
-          when :call then call_lineages(id)
-          when :call_id then @placed.fetch(id, [UNPLACED])
+          when :call then @calls.lineages_of(id)
+          when :call_id then @calls.placed(id)
           else [id.empty? ? MAIN : id]
           end
         end
 
-        def call_lineages(id)
-          return [UNPLACED] if id.to_s.empty?
-
-          @starts.key?(id) ? @starts.fetch(id) : [MAIN]
-        end
-
         def join(parent, marks)
-          into = parent == :every ? [MAIN, *@held.keys].uniq : [parent]
+          into = parent == EVERY ? [MAIN, *@held.keys].uniq : [parent]
           into.each { |lineage| marks.each { |name, record| @held[lineage][name] ||= record } }
         end
 
         def held_from(parent)
-          parent == :every ? @held.values.inject({}) { |all, held| held.merge(all) } : @held.fetch(parent, NO_MARKS).dup
-        end
-
-        def spawning_lineage(head)
-          ids = @turns[head]
-          return MAIN unless ids
-
-          owners = ids.flat_map { call_lineages(_1) }.uniq
-          owners.one? && owners != [UNPLACED] ? owners.first : :every
+          parent == EVERY ? @held.values.inject({}) { |all, held| held.merge(all) } : @held.fetch(parent, NO_MARKS).dup
         end
       end
       private_constant :Replay

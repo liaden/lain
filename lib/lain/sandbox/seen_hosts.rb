@@ -10,14 +10,15 @@ module Lain
     # children. It takes what its parent had been shown at the spawn, so a set it shares with its parent is an
     # edge to the parent's and never a copy. Whatever cannot be placed counts for more lineages, never fewer:
     # what an unplaced call was shown counts for all of them, and a child whose parent cannot be told takes
-    # every set. What a child is handed as its task is not folded. 2 cases still answer not foreign wrongly: a
+    # every set, which includes a child whose turn made a call no start placed beside its own, since that call may
+    # be main's. What a child is handed as its task is not folded. 2 cases still answer not foreign wrongly: a
     # child whose start for an id another child also started is lost, since its own result, or the spawn its
     # call made, then counts as the other's, and a child whose turn is byte for byte main's, since the scribe
     # writes that turn as main's alone and a spawn made from it takes main's set.
     class SeenHosts < Journal::Projection
-      MAIN = "main"
-      UNPLACED = "unplaced"
-      EVERY = "every"
+      MAIN = Journal::Projection::CallLineage::MAIN
+      UNPLACED = Journal::Projection::CallLineage::UNPLACED
+      EVERY = Journal::Projection::CallLineage::EVERY
 
       URL = %r{[a-z][a-z0-9+.-]*://(?:[^/\s?#@]*@)?(?<host>[a-z0-9.-]+)}i
       HOST_PORT = %r{(?<![\w.@/-])(?<host>(?:[a-z0-9-]+\.)+[a-z0-9-]+):\d{1,5}\b}i
@@ -242,39 +243,14 @@ module Lain
         end
       end
 
-      # Which children started a call id. A provider that mints ids repeats them, so an id names no one agent.
-      #
-      # @!attribute [r] child
-      #   @return [String, nil] the first spawn that started it, or {UNPLACED}
-      # @!attribute [r] shared
-      #   @return [Integer, nil] when a second spawn started it
-      Call = Data.define(:child, :shared) do
-        # @return [String] the lineage a child turn's result of this id was shown to
-        def child_lineage = shared || child.nil? ? UNPLACED : child
-
-        # Only the main chat's calls write an output, and they journal no start, so one whose id a child
-        # started too may be main's.
-        #
-        # @return [String] the lineage an output of this id was shown to
-        def output_lineage = child.nil? ? MAIN : UNPLACED
-
-        def started_by(lineage, now)
-          return with(child: lineage) if child.nil?
-
-          child == lineage ? self : with(shared: shared || now)
-        end
-      end
-
-      NOT_STARTED = Call.new(child: nil, shared: nil)
-
       # One host shown to one lineage, by which call and when in the fold.
       Sighting = Data.define(:call, :at)
 
       # A lineage holding what another had been shown before a moment in the fold.
       Edge = Data.define(:to, :at)
 
-      NOTHING = { now: 0, seen: {}, named: [], calls: {}, turns: {}, edges: {}, child_spawner: false,
-                  unread: false }.freeze
+      NOTHING = { now: 0, seen: {}, named: [], calls: Journal::Projection::CallLineage.unit, shared: {}, mains: {},
+                  edges: {}, child_spawner: false, unread: false }.freeze
 
       # @return [SeenHosts]
       def self.unit = new
@@ -296,7 +272,7 @@ module Lain
         case record
         when Telemetry::ToolCalled then called(record)
         when Telemetry::ToolOutput then output(record)
-        when Telemetry::ChildTurn then child_turn(record.digest, record.payload)
+        when Telemetry::ChildTurn then child_turn(calls.step(record), record.payload)
         when Telemetry::Message then record.kind == :spawn ? spawned(record) : self
         when Telemetry::Untyped then untyped(record.fields)
         when Hash then untyped(record)
@@ -350,15 +326,24 @@ module Lain
         moved(edges: edges.merge(lineage => [*edges[lineage], *added]))
       end
 
-      def started(id, before, after) = after == before ? self : moved(calls: calls.merge(id => after))
+      # The call's first starter and its second are what a result and a spawn tell apart; a third changes neither.
+      def started(id, stepped)
+        starters = calls.starters(id)
+        second = starters.one? && stepped.starters(id).size == 2
+        return with(calls: stepped) unless starters.empty? || second
+
+        moved(calls: stepped, shared: second ? shared.merge(id => now) : shared)
+      end
 
       # The scribe writes 2 children's identical turns once, so a later starter of an id may have been shown
       # what is on record only for the first. A lineage with no spawn record already holds every set.
-      def sharing(lineage, call)
-        return self unless call.shared && edges.key?(lineage) && lineage != call.child
-        return self if edges.fetch(lineage).any? { _1.to == call.child && _1.at >= call.shared }
+      def sharing(lineage, id)
+        moment = shared[id]
+        child = calls.starters(id).first
+        return self unless moment && edges.key?(lineage) && lineage != child
+        return self if edges.fetch(lineage).any? { _1.to == child && _1.at >= moment }
 
-        holding(lineage, [call.child])
+        holding(lineage, [child])
       end
 
       private
@@ -371,11 +356,11 @@ module Lain
 
       def calls = state.fetch(:calls)
 
-      def turns = state.fetch(:turns)
+      def shared = state.fetch(:shared)
+
+      def mains = state.fetch(:mains)
 
       def edges = state.fetch(:edges)
-
-      def call(id) = calls.fetch(id, NOT_STARTED)
 
       def with(**changes) = self.class.new(state.merge(changes))
 
@@ -415,22 +400,19 @@ module Lain
       end
 
       def called(record)
-        lineage = lineage_of(record)
-        return self if record.phase != "start" || lineage == MAIN
+        lineage = Journal::Projection::CallLineage.placing(record)
+        return self if record.phase != "start" || lineage.nil?
 
-        before = call(record.tool_use_id)
-        after = before.started_by(lineage, now)
+        id = record.tool_use_id
         fold = edges.key?(lineage) ? self : with(child_spawner: true)
-        fold.started(record.tool_use_id, before, after).sharing(lineage, after)
+        fold.started(id, calls.with_start(id, lineage)).sharing(lineage, id)
       end
 
-      def lineage_of(record)
-        return record.spawn unless record.spawn.empty?
-
-        record.who.empty? ? MAIN : UNPLACED
+      # Only the main chat's calls write an output, and they journal no start, so one whose id a child started
+      # too may be main's.
+      def output(record)
+        shown(calls.starters(record.tool_use_id).empty? ? MAIN : UNPLACED, record.tool_use_id, record.bytes)
       end
-
-      def output(record) = shown(call(record.tool_use_id).output_lineage, record.tool_use_id, record.bytes)
 
       def spawned(record)
         resumed = record.payload["resumed_from"]
@@ -448,13 +430,13 @@ module Lain
       def spawner?(only) = only.nil? || only.empty? || only.include?(Tools::Subagent::NAME)
 
       # The lineage that committed a turn. A child's turn names no spawn, so it is read off the starts of the
-      # calls the turn made.
+      # calls the turn made. A turn main and a child both committed names neither.
       def owner(digest)
-        ids = turns.fetch(digest, [])
-        return MAIN if ids == MAIN
+        parent = calls.spawn_parent(digest)
+        return parent.nil? ? MAIN : EVERY if mains.key?(digest)
 
-        children = ids.map { call(_1) }.select(&:child).map(&:child_lineage).uniq
-        children.one? && children != [UNPLACED] ? children.first : EVERY
+        # A child's calls whose starts are not on record yet read as main's, and a child's start may still come.
+        parent && parent != MAIN ? parent : EVERY
       end
 
       def untyped(fields)
@@ -462,11 +444,13 @@ module Lain
         return self unless %w[turn child_turn].include?(type.to_s)
 
         fields = fields.deep_stringify_keys
-        type.to_s == "turn" ? main_turn(fields) : child_turn(fields["digest"], fields["payload"])
+        return main_turn(fields) if type.to_s == "turn"
+
+        child_turn(calls.with_turn(fields["digest"], fields["payload"]), fields["payload"])
       end
 
       def main_turn(fields)
-        fold = committed(fields["digest"], MAIN)
+        fold = committed(fields["digest"])
         return fold unless fields["role"] == "user"
 
         blocks(fields, "text").inject(told(fold, fields) { MAIN }) do |folded, block|
@@ -474,18 +458,14 @@ module Lain
         end
       end
 
-      def child_turn(digest, body)
-        ids = blocks(body, "tool_use").map { _1["id"] }
-        fold = ids.empty? ? self : committed(digest, ids)
-        told(fold, body) { |id| call(id).child_lineage }
+      def child_turn(placed, body) = told(with(calls: placed), body) { |id| result_lineage(id) }
+
+      def result_lineage(id)
+        starters = calls.starters(id)
+        starters.one? ? starters.first : UNPLACED
       end
 
-      # A turn main and a child both committed names neither.
-      def committed(digest, by)
-        return self if digest.nil? || turns[digest] == by
-
-        with(turns: turns.merge(digest => turns.key?(digest) ? [] : by))
-      end
+      def committed(digest) = digest.nil? || mains.key?(digest) ? self : with(mains: mains.merge(digest => true))
 
       def told(fold, body)
         blocks(body, "tool_result").inject(fold) do |folded, block|

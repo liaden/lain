@@ -269,6 +269,13 @@ RSpec.describe Lain::Sandbox::SeenHosts do
       expect(shown?(seen, "child.example", "sp3")).to be(true)
     end
 
+    it "takes every set when a call no start placed made the turn beside a child's own call" do
+      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), result("tu_9", "https://late.example"),
+                  child_asks("c2", "tu_3", "tu_4"), called("tu_3", "sp1"), spawned("sp2", "c2"))
+
+      expect(shown?(seen, "late.example", "sp2")).to be(true)
+    end
+
     it "takes every set when a child call that names no spawn made the turn" do
       seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), child_result("tu_2", "https://child.example"),
                   child_asks("c2", "tu_3"), called("tu_3", "", who: "worker"), spawned("sp2", "c2"))
