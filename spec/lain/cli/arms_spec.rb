@@ -16,8 +16,7 @@ RSpec.describe Lain::CLI::Arms do
 
     it "takes workspace as the one arm that builds a sandbox" do
       expect(described_class.from({ confine: "workspace" }).confine).to eq(:workspace)
-      expect(described_class::SANDBOXED).to eq(%i[workspace])
-      expect(described_class::CONFINE.last).to eq(:workspace)
+      expect(described_class::CONFINE).to eq(%i[off workspace])
     end
 
     it "turns the confine arm off when its flag says off, and the tripwire stays observing" do
@@ -26,7 +25,14 @@ RSpec.describe Lain::CLI::Arms do
 
     it "refuses a confine value outside the set, naming the allowed values" do
       expect { described_class.from({ confine: "sideways" }) }
-        .to raise_error(described_class::Unknown, /sideways.*off, classes, workspace/)
+        .to raise_error(described_class::Unknown, /sideways.*off, workspace/)
+    end
+
+    %w[classes reader].each do |retired|
+      it "refuses the retired confine value #{retired} by name" do
+        expect { described_class.from({ confine: retired }) }
+          .to raise_error(described_class::Unknown, /--confine value "#{retired}", expected one of off, workspace/)
+      end
     end
 
     it "takes stop as the tripwire arm stronger than observe" do
@@ -63,7 +69,7 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "takes an unset arm from the arms it is laid over, and a typed one wins" do
-      recorded = described_class.new(confine: :classes, judge_facts: :facts, tripwire: :stop,
+      recorded = described_class.new(confine: :workspace, judge_facts: :facts, tripwire: :stop,
                                      judge_denials: :escalate_only, boundary: :ladder,
                                      judge_history: :off)
 
@@ -158,11 +164,18 @@ RSpec.describe Lain::CLI::Arms do
     end
 
     it "reads an arm the header left out as off, and a header with no arms as OFF" do
-      expect(described_class.from_header({ "arms" => { "confine" => "classes" } }))
-        .to eq(described_class.new(confine: :classes, judge_facts: :off, tripwire: :observe, judge_denials: :off,
+      expect(described_class.from_header({ "arms" => { "confine" => "workspace" } }))
+        .to eq(described_class.new(confine: :workspace, judge_facts: :off, tripwire: :observe, judge_denials: :off,
                                    boundary: :ladder,
                                    judge_history: :off))
       expect(described_class.from_header({ "model" => "qwen3:4b" })).to eq(described_class::OFF)
+    end
+
+    %w[classes reader].each do |retired|
+      it "refuses a header recording confine #{retired}, naming the session header" do
+        expect { described_class.from_header({ "arms" => { "confine" => retired } }) }
+          .to raise_error(described_class::Unknown, /session header records confine "#{retired}".*off, workspace/)
+      end
     end
 
     it "refuses a recorded value outside an arm's set, naming the session header" do
@@ -175,7 +188,7 @@ RSpec.describe Lain::CLI::Arms do
     it "answer the questions callers ask of the launch defaults" do
       arms = described_class::DEFAULT
 
-      expect([arms.workspace?, arms.sandboxed?, arms.classes?]).to eq([true, true, true])
+      expect(arms.sandboxed?).to be(true)
       expect([arms.tripwire_stops?, arms.judge_facts?, arms.judge_requests?])
         .to eq([false, false, false])
     end
@@ -183,16 +196,15 @@ RSpec.describe Lain::CLI::Arms do
     it "read an unset arm as off" do
       arms = described_class::UNSET
 
-      expect([arms.workspace?, arms.sandboxed?, arms.classes?, arms.tripwire_stops?, arms.judge_facts?,
-              arms.judge_requests?]).to all(be(false))
+      expect([arms.sandboxed?, arms.tripwire_stops?, arms.judge_facts?, arms.judge_requests?]).to all(be(false))
     end
 
     it "tell the stronger values from the weaker ones" do
       strong = described_class::DEFAULT.with(tripwire: :stop, judge_facts: :request)
 
-      expect([strong.workspace?, strong.sandboxed?, strong.tripwire_stops?, strong.judge_facts?,
-              strong.judge_requests?]).to eq([true, true, true, true, true])
-      expect(described_class::DEFAULT.with(confine: :classes)).to have_attributes(classes?: true, sandboxed?: false)
+      expect([strong.sandboxed?, strong.tripwire_stops?, strong.judge_facts?, strong.judge_requests?])
+        .to eq([true, true, true, true])
+      expect(described_class::DEFAULT.with(confine: :off).sandboxed?).to be(false)
     end
   end
 

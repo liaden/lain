@@ -144,8 +144,8 @@ RSpec.describe Lain::Bench::CLI do
 
   subject(:cli) { described_class.new }
 
-  it "offers every chat confine arm but classes" do
-    expect(described_class::CONFINES).to eq((Lain::CLI::Arms::CONFINE - [:classes]).map(&:to_s))
+  it "offers every chat confine arm" do
+    expect(described_class::CONFINES).to eq(Lain::CLI::Arms::CONFINE.map(&:to_s))
     expect(described_class::CONFINES).to include(described_class::DEFAULT_CONFINE)
   end
 
@@ -896,12 +896,6 @@ RSpec.describe Lain::Bench::CLI do
       report(Lain::CLI::Arms::OFF)
 
       expect(journal.events.grep(Lain::Telemetry::Exec)).to be_empty
-    end
-
-    it "refuses classes, a chat's approval arm, before anything is paid for" do
-      expect { report(Lain::CLI::Arms::OFF.with(confine: :classes)) }
-        .to raise_error(described_class::Refusal, /--confine classes.*off.*workspace/)
-      expect(journal.events).to be_empty
     end
 
     context "with --confine workspace" do

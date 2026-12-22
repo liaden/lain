@@ -9,7 +9,7 @@
 (the `exec_resolution` record), `Approval::ComposedTerm`'s class predicate, `Approval::Judged` and
 `Shell::Executable.bar`, `Exec::Sandboxed` over `Exec::Local` with `Confine::Bwrap`, `strace` and
 `crates/lain-fence` (Landlock plus a seccomp filter against executable memfds), `Confine::Probe`
-and its `capability_degraded` records, and `Tripwire::Ledger`. The flags are `--confine off|classes|reader|workspace`
+and its `capability_degraded` records, and `Tripwire::Ledger`. The flags are `--confine off|workspace`
 (default `workspace`), `--tripwire observe|stop` (default `observe`) and `--judge-facts off|facts|request`
 (default `off`).
 

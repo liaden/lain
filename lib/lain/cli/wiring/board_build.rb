@@ -229,8 +229,8 @@ module Lain
         # @param blocking [#blocking] as {.approving}
         # @return [#call] `(remembered, factory) -> rules`, {.approving} as those arms build it
         def approving_under(arms, masks, child_env, blocking)
-          classes = arms.classes?
-          workspace = arms.workspace? && masks.on?
+          classes = arms.sandboxed?
+          workspace = classes && masks.on?
           ->(remembered, each) { approving(remembered, each, classes:, workspace:, child_env:, blocking:) }
         end
 

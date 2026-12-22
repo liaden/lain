@@ -18,9 +18,7 @@ module Lain
       # subclasses {Lain::Error} so the exe maps it to a clean Thor::Error.
       class Unknown < Error; end
 
-      CONFINE = %i[off classes workspace].freeze
-      # The confine arms that put bash in a sandbox; the others leave it to the approval ladder.
-      SANDBOXED = %i[workspace].freeze
+      CONFINE = %i[off workspace].freeze
       JUDGE_FACTS = %i[off facts request].freeze
       TRIPWIRE = %i[observe stop].freeze
       JUDGE_DENIALS = %i[off escalate_only].freeze
@@ -92,13 +90,7 @@ module Lain
       end
 
       # @return [Boolean] whether bash runs in a sandbox
-      def sandboxed? = SANDBOXED.include?(confine)
-
-      # @return [Boolean] whether a gate-approved call runs in the workspace profile
-      def workspace? = confine == :workspace
-
-      # @return [Boolean] whether approval uses the command classes; an unset arm reads as off
-      def classes? = !confine.nil? && confine != :off
+      def sandboxed? = confine == :workspace
 
       # @return [Boolean] whether a tripped wire stops the run
       def tripwire_stops? = tripwire == :stop

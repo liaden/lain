@@ -251,7 +251,7 @@ module Lain
           # @param arms [Arms]
           # @param project [#root]
           # @return [Unsealed, Unasked]
-          def self.for(arms:, project:) = arms.workspace? ? new(project.root) : Unasked
+          def self.for(arms:, project:) = arms.sandboxed? ? new(project.root) : Unasked
 
           # @param root [String]
           def initialize(root)

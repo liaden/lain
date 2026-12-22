@@ -1603,11 +1603,6 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       it "says confinement is off under --confine off" do
         expect(containment(Lain::CLI::Arms::OFF).note).to end_with("because confinement is off")
       end
-
-      it "says bash is not sandboxed under --confine classes" do
-        expect(containment(Lain::CLI::Arms::OFF.with(confine: :classes)))
-          .to have_attributes(confines?: false, note: end_with("because bash is not sandboxed"))
-      end
     end
 
     describe "under --boundary sandbox" do
@@ -2318,7 +2313,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         human: Lain::CLI::Human.new(kind: :terminal),
         chronicle:, options: { approval: :auto }, judge: Lain::CLI::Switchboard::DEFERRING, model: "test-model",
         project:, paths:, toolset: Lain::Toolset.new([Lain::Tools::Bash.new]),
-        arms: Lain::CLI::Arms::OFF.with(confine: :classes),
+        arms: Lain::CLI::Arms::OFF.with(confine: :workspace),
         verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths: Lain::Paths.new), resolver:,
         worker_env: session.worker_env
       ).bind_session(session).bind_snapshots(Lain::Agent::SnapshotSlot.new(root: project_root))

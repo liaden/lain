@@ -28,7 +28,6 @@ module Lain
       # is told.
       class ToolsetBuild
         UNWRAPPED = "bash runs in a container lain does not confine"
-        UNSANDBOXED = "bash is not sandboxed"
         SANDBOX_BOUNDARY = "the workspace sandbox"
 
         # The role the chat's own subagent spawns, named ONCE: what it may do
@@ -418,7 +417,7 @@ module Lain
         def board_masks
           return @unit.hidden if boundary_local?
 
-          @arms.workspace? && wrapped? ? Approval::Judgement::Masking.new(@masks) : Approval::Judgement::Unmasked
+          @arms.sandboxed? && wrapped? ? Approval::Judgement::Masking.new(@masks) : Approval::Judgement::Unmasked
         end
 
         # The chat's unit is read at each call, since #boundary makes it after this.
@@ -436,11 +435,9 @@ module Lain
           end
         end
 
-        # A container is never wrapped, so it never contains a call. The classes arm names no confinement
-        # yet leaves bash unsandboxed, so it is said apart from --confine off.
+        # A container is never wrapped, so it never contains a call.
         def containment
           return boundary_containment if boundary_local?
-          return Lain::Confine::Sandbox::Containment.off(UNSANDBOXED) if @arms.classes? && !@arms.sandboxed?
           return Lain::Confine::Sandbox::Containment::OFF unless @arms.sandboxed?
           return Lain::Confine::Sandbox::Containment.unable(UNWRAPPED) unless @sandbox
 

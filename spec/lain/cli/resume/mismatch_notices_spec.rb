@@ -35,15 +35,15 @@ RSpec.describe Lain::CLI::Resume::MismatchNotices do
   it "says an arm the header did not record was recorded without it" do
     path = session_with(arms: at_defaults.except("confine"))
 
-    expect(notices(path, typed(confine: :classes)))
-      .to eq(["recorded without --confine (off); continuing with classes (the current flags win)"])
+    expect(notices(path, typed(confine: :workspace)))
+      .to eq(["recorded without --confine (off); continuing with workspace (the current flags win)"])
   end
 
   it "says what a fresh chat runs when an untyped arm keeps a recording weaker than the default" do
-    path = session_with(arms: at_defaults("confine" => "classes"))
+    path = session_with(arms: at_defaults("confine" => "off"))
 
     expect(notices(path, typed))
-      .to eq(["running with --confine classes, as recorded; a fresh chat runs workspace " \
+      .to eq(["running without --confine (off), as recorded; a fresh chat runs workspace " \
               "(pass --confine workspace to run it)"])
   end
 

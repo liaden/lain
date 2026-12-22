@@ -27,7 +27,7 @@ RSpec.describe Lain::CLI::Recorded do
   describe ".over with a recorded header" do
     let(:header) do
       { "provider" => "ollama", "model" => "recorded", "compact_keep" => 4,
-        "arms" => { "confine" => "classes", "judge_facts" => "facts", "tripwire" => "observe" } }
+        "arms" => { "confine" => "off", "judge_facts" => "facts", "tripwire" => "observe" } }
     end
 
     it "keeps the one arm typed and every other field as recorded" do
@@ -35,7 +35,7 @@ RSpec.describe Lain::CLI::Recorded do
 
       arms = described_class.over(typed:, header:, from_header: arms_from_header, fresh: Lain::CLI::Arms::DEFAULT)
 
-      expect(arms).to eq(Lain::CLI::Arms.new(confine: :classes, judge_facts: :request, tripwire: :observe,
+      expect(arms).to eq(Lain::CLI::Arms.new(confine: :off, judge_facts: :request, tripwire: :observe,
                                              judge_denials: :off, boundary: :ladder,
                                              judge_history: :off))
     end

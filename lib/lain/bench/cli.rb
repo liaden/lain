@@ -44,8 +44,8 @@ module Lain
       # environment and cuts nothing.
       CONTAINING_BACKENDS = %w[worktree].freeze
 
-      # The `--confine` values a bench arm takes; a chat's `classes` would change nothing here.
-      CONFINES = (Lain::CLI::Arms::CONFINE - [:classes]).map(&:to_s).freeze
+      # The `--confine` values a bench arm takes: the chat arm's own set.
+      CONFINES = Lain::CLI::Arms::CONFINE.map(&:to_s).freeze
       DEFAULT_CONFINE = "off"
 
       # {Variance} compares it, so runs under different opaque policies are refused rather than pooled.
@@ -657,15 +657,9 @@ module Lain
         suite
       end
 
-      # Only the sandboxed arms change what the tools can do, so only they build a sandbox. `classes` is a
-      # chat's approval arm and would change nothing here, so it is refused rather than reported as applied.
+      # Only the sandboxed arm changes what the tools can do, so only it builds a sandbox.
       def confinement_for(arms, journal:, probe:, project:, paths:)
-        return Harness::Confinement::Off unless arms.classes?
-
-        unless arms.sandboxed?
-          raise Refusal, "--confine #{arms.confine} is a chat arm: bench arms take --confine " \
-                         "#{CONFINES[..-2].join(", ")} or #{CONFINES.last}"
-        end
+        return Harness::Confinement::Off unless arms.sandboxed?
 
         run = journal || Channel::Null.instance
         Harness::Confinement.new(project: project || Lain::Project::Resolver.default_project,

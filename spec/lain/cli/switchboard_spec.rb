@@ -1797,7 +1797,7 @@ RSpec.describe Lain::CLI::Switchboard do
       dir
     end
 
-    # Under `--confine classes` a planted cat is left to the auto rung, and `--non-interactive` refuses at once
+    # Under `--confine workspace` a planted cat is left to the auto rung, and `--non-interactive` refuses at once
     # what that rung hands down, rather than parking it.
     def board_in(root, home, judge_facts:, resolver: nil, request: Lain::Approval::Judge::Unrequested,
                  path: "#{planted_cat(File.join(root, "bin"))}:/usr/bin", lineage: Lain::Shell::Executable::Fresh::Unmarked)
@@ -1811,7 +1811,7 @@ RSpec.describe Lain::CLI::Switchboard do
         judge: Lain::Approval::Judge.new(provider: judge_provider, model: "m",
                                          slots: Lain::Prompt::Slots.new(fills: {})),
         verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths: Lain::Paths.new),
-        arms: Lain::CLI::Arms.from(confine: "classes", judge_facts:),
+        arms: Lain::CLI::Arms.from(confine: "workspace", judge_facts:),
         resolver:, request:, fresh: lineage,
         worker_env: Lain::WorkerEnv.new(cwd: root, env: { "PATH" => path })
       )

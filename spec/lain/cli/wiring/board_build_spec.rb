@@ -1469,7 +1469,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       in_tree do |root, home|
         built = Lain::Approval::Judgement::Masking.new(Object.new)
         boards = { "workspace" => built, "workspace on a degraded box" => Lain::Approval::Judgement::Unmasked,
-                   "classes" => built, "off" => built }
+                   "off" => built }
         names = boards.to_h do |label, masks|
           arms = Lain::CLI::Arms.from(confine: label.split.first)
           [label, board_over(root, home, arms:, masks:).ladder.to_a[1].instance_variable_get(:@rules).map(&:name)]
@@ -1477,7 +1477,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
 
         expect(names).to eq("workspace" => %w[lease_commit composed_term],
                             "workspace on a degraded box" => %w[composed_term],
-                            "classes" => %w[composed_term], "off" => %w[composed_term])
+                            "off" => %w[composed_term])
       end
     end
 
@@ -1865,7 +1865,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     end
   end
 
-  # The auto ladder under `--confine classes`, handed a resolver and a worker
+  # The auto ladder under `--confine workspace`, handed a resolver and a worker
   # env as Wiring hands them, and a judge that records being asked so "left
   # to the judge" is observable without parking.
   describe "the term-approval rule, ruled by the resolved class" do
@@ -1873,7 +1873,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     let(:judge) { ->(**) { asked.push(:judge) && :deny } }
 
     # By default the lineage starts in the future, so no file reads as fresh.
-    def classed_board(root, home, path:, confine: :classes, since: Time.now + 3600)
+    def classed_board(root, home, path:, confine: :workspace, since: Time.now + 3600)
       fresh = Lain::Shell::Executable::Fresh.for_lineage([], clock: -> { since })
       board_over(root, home, options: { approval: "auto" }, judge:,
                              arms: Lain::CLI::Arms.from(confine: confine.to_s),

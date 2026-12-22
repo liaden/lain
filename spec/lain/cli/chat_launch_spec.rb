@@ -1947,37 +1947,37 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
     end
 
     it "says so for a kept arm weaker than the default" do
-      write_armed("confine" => "classes", "tripwire" => "observe")
+      write_armed("confine" => "off", "tripwire" => "observe")
 
       notices = resumed_notices(armed_launch(resume: ""))
 
-      expect(notices).to eq(["running with --confine classes, as recorded; a fresh chat runs workspace " \
+      expect(notices).to eq(["running without --confine (off), as recorded; a fresh chat runs workspace " \
                              "(pass --confine workspace to run it)"])
     end
 
     it "says nothing for a weaker arm the human typed over the same recording" do
-      write_armed("confine" => "classes", "tripwire" => "observe")
+      write_armed("confine" => "off", "tripwire" => "observe")
 
-      expect(resumed_notices(armed_launch(resume: "", confine: "classes"))).to be_empty
+      expect(resumed_notices(armed_launch(resume: "", confine: "off"))).to be_empty
     end
 
     it "runs a typed arm over the recording and names it in a notice" do
-      write_armed("confine" => "classes", "tripwire" => "observe")
+      write_armed("confine" => "workspace", "tripwire" => "observe")
 
       chat = armed_launch(resume: "", confine: "off")
 
       expect(chat.wiring.arms).to have_attributes(confine: :off, tripwire: :observe)
-      expect(resumed_notices(chat)).to eq(["recorded with --confine classes; continuing with off " \
+      expect(resumed_notices(chat)).to eq(["recorded with --confine workspace; continuing with off " \
                                            "(the current flags win)"])
     end
 
     it "runs a typed arm over a forked recording and names it in a notice" do
-      write_armed("confine" => "classes", "tripwire" => "observe")
+      write_armed("confine" => "workspace", "tripwire" => "observe")
 
       chat = armed_launch(fork: "@#{head_prefix}", confine: "off")
 
       expect(chat.wiring.arms).to have_attributes(confine: :off, tripwire: :observe)
-      expect(resumed_notices(chat)).to eq(["recorded with --confine classes; continuing with off " \
+      expect(resumed_notices(chat)).to eq(["recorded with --confine workspace; continuing with off " \
                                            "(the current flags win)"])
     end
 

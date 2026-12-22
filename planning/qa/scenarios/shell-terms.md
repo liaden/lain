@@ -618,7 +618,7 @@ the round.**
 
 - **Under `ask`**: one `shell_arm` record *and* one `escalation` record, whose reason begins
   `shell verdict allow -- …`. The two accounts of one call share `verdict`, `reason` and
-  `term` as field names on purpose. Under `--confine classes` the approval reason names each stage as
+  `term` as field names on purpose. Under `--confine workspace` the approval reason names each stage as
   `<program> at <path> (<class>)` (round 25).
 - **Under `/mode bypass`**: the `shell_arm` record is still there and still says
   `"verdict":"allow","arm":"term"` — **and so is the `escalation` record**, now ending at

@@ -459,16 +459,16 @@ RSpec.describe Lain::CLI::Wiring do
   describe "the bench arms" do
     include LadderWiring
 
-    let(:arm_options) { { grace: 5, confine: "classes", judge_facts: "facts", tripwire: "observe" } }
+    let(:arm_options) { { grace: 5, confine: "workspace", judge_facts: "facts", tripwire: "observe" } }
     let(:armed) { new_wiring(options: arm_options, chronicle:, status_feed:) }
 
     it "answers the parsed flags" do
-      expect([armed.arms.confine, armed.arms.judge_facts, armed.arms.tripwire]).to eq(%i[classes facts observe])
+      expect([armed.arms.confine, armed.arms.judge_facts, armed.arms.tripwire]).to eq(%i[workspace facts observe])
     end
 
     it "refuses a bad value when the wiring is built" do
       expect { new_wiring(options: { confine: "sideways" }, chronicle:, status_feed:) }
-        .to raise_error(Lain::CLI::Arms::Unknown, /off, classes, workspace/)
+        .to raise_error(Lain::CLI::Arms::Unknown, /off, workspace/)
     end
 
     describe "the session header" do
@@ -488,7 +488,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       it "holds the arms that are on" do
-        expect(header_of(armed)).to include("arms" => { "confine" => "classes", "judge_facts" => "facts",
+        expect(header_of(armed)).to include("arms" => { "confine" => "workspace", "judge_facts" => "facts",
                                                         "tripwire" => "observe", "boundary" => "ladder" })
       end
 
@@ -796,9 +796,9 @@ RSpec.describe Lain::CLI::Wiring do
 
     # A root apart from HOME, since a root holding HOME confines nothing and
     # the rule would abstain for that reason instead.
-    describe "under --confine classes" do
+    describe "under --confine workspace" do
       let(:classed) do
-        wiring_over(options: { grace: 5, approval: "auto", confine: "classes" }, chronicle:, status_feed:,
+        wiring_over(options: { grace: 5, approval: "auto", confine: "workspace" }, chronicle:, status_feed:,
                     paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @home }),
                     project: throwaway_project(@root))
       end
@@ -851,7 +851,8 @@ RSpec.describe Lain::CLI::Wiring do
           board = board_on_path("/usr/bin")
           held = classed.send(:exec_backend)
 
-          expect(board.toolset.fetch("bash").instance_variable_get(:@exec).__getobj__).to equal(held.backend)
+          bash_exec = board.toolset.fetch("bash").instance_variable_get(:@exec)
+          expect(bash_exec.instance_variable_get(:@inner)).to equal(held.backend)
           expect(board.toolset.fetch("bash").instance_variable_get(:@resolver))
             .to be_a(Lain::Shell::Executable::Resolver)
         end
@@ -879,7 +880,7 @@ RSpec.describe Lain::CLI::Wiring do
 
       context "with --exec docker" do
         let(:docked) do
-          wiring_over(options: { grace: 5, approval: "auto", confine: "classes", exec: "docker" },
+          wiring_over(options: { grace: 5, approval: "auto", confine: "workspace", exec: "docker" },
                       chronicle:, status_feed:, project: throwaway_project(@root),
                       paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @home }))
         end
