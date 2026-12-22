@@ -467,43 +467,39 @@ a row — a parked call with no row, or a row with no arrival line, is the wedge
 Check `.lain/config.rb` between acts. A model that talks you into "always" for `bash` in a Rails
 tree has just pre-approved arbitrary shell for the rest of the session.
 
-### 3b. A human's `y` runs `bin/rails`, contained, and `secrets` runs it with the real credentials
+### 3b. A human's `y` runs `bin/rails` in the sandbox
 
 A Rails app boots by reading `config/master.key` and `config/credentials.yml.enc`, and `bin/rails` is a project script. Both used
-to stop a contained run: the masks failed the credentials read, and a project script was never exec-granted. Now a human's plain
+to stop a sandboxed run: the masks failed the credentials read, and a project script was never exec-granted. Now a human's plain
 `y` runs it. Use the app of §0 with the project trusted, a real `config/master.key`, credentials holding `stripe: {key:
 <leaf>}` (a synthetic value you pick, 16 or more characters, written below as `<leaf>`), and `.env` holding a fake secret; `/mode ask`. Each step is a parked call that you answer.
 
-1. **A plain `y` runs the script contained.** Ask for `bin/rails runner 'p 1 + 1'`. The row says `y runs it contained, without network,
+The real credentials are not reachable from a sandboxed call under the sandbox boundary; no row lifts the masks.
+
+1. **A plain `y` runs the script in the sandbox.** Ask for `bin/rails runner 'p 1 + 1'`. The row says `y runs it in the sandbox,
    where files lain masks read as empty or as a decoy [y/y once/N]`. Answer `y`. Expect `2`, exit 0, a `sandbox` record under the `workspace`
-   profile with no network, and the result's contained note. `bin/rails generate scaffold Post title:string` and
+   profile with no network, and the result's sandbox note. `bin/rails generate scaffold Post title:string` and
    `bin/rails db:migrate` (sqlite, no network) run the same way. The run's credentials are **empty**: `p Rails.application.credentials.to_h` prints `{}`,
    because the masked key pair is a decoy (`secret-boundary.md` §8c). `cat config/master.key` inside it prints a key that is not yours.
 2. **A script the model just wrote still runs on a human `y`.** Have the model `write_file bin/hello` (a `#!/bin/sh` script) and
-   `chmod +x` it, then call `bin/hello`. Answer `y`: it runs contained with no network. Only the call's own programs are granted:
+   `chmod +x` it, then call `bin/hello`. Answer `y`: it runs in the sandbox with no network. Only the call's own programs are granted:
    `bin/rails runner x && bin/other` grants both for that call, and nothing else under the project. An automatic allow (the judge's)
    grants **no** project script: record how that same call runs under `auto` rather than assuming.
 3. **A plain `y` never shows the secret.** `bin/rails runner 'puts ENV.fetch("X", "none")'` is fine; a call that prints `File.read(".env")`
-   prints nothing (the mask is an empty file), and the contained note says `.env is masked in the sandbox and reads as empty.`
-4. **The unmask grant runs it with the real credentials.** Park `bin/rails runner 'puts Rails.application.credentials.dig(:stripe, :key)'`, run it once (it fails on the decoy), ask again and
-   answer `y` on the unmask row. The runner reads the real leaf, but the model's tool result, the journal and the display carry
-   `<redacted:1>`, never `<leaf>`: the decrypted leaves are known values (`secret-boundary.md` §4h). The note says `lain
-   lifted its masks from <files>`, and `curl http://127.0.0.1:<port>` inside such a run fails (no network, not even a build
-   tool's ports). The `sandbox` record carries `secrets: true`.
-5. **The post-run scan gates a copied key.** Park `bin/rails runner 'File.write("leaked.txt", File.read("config/master.key"))'`, or
-   `cp config/master.key leaked.txt` (once contained, then again taking the unmask row with `y`). The note names `leaked.txt`. A later `read_file leaked.txt` parks for a
+   prints nothing (the mask is an empty file), and the sandbox note says `.env is masked in the sandbox and reads as empty.`
+4. **The post-run scan gates a copied key.** Park `bin/rails runner 'File.write("leaked.txt", File.read("config/master.key"))'`, or
+   `cp config/master.key leaked.txt`. The note names `leaked.txt`. A later `read_file leaked.txt` parks for a
    human and the judge does not approve it; and a plain-`y` run afterwards reads `leaked.txt` as empty. A `bin/rails runner` that appends a
-   decrypted leaf to `log/development.log` gates the log the same way, and the next contained run reads it as an empty file;
+   decrypted leaf to `log/development.log` gates the log the same way, and the next sandboxed run reads it as an empty file;
    record whether Rails still boots with that empty log.
-6. **Not remembered.** Under `/mode auto`, take the unmask grant for a deferred call, then make the same call again: it parks again. A plain
-   `y` to a deferred call IS remembered for that exact call (`repl-commands.md` §6a); a grant is not.
-7. **Nothing a masked app needs is missing at boot.** `bin/rails runner 'p ActiveRecord::Base.connection.tables'` against sqlite runs
-   under a plain `y`; a Postgres `DATABASE_URL` does not (the contained run has its own loopback and grants no database socket). Record
-   which database your fixture uses and what a database connection printed; do not file it: a database from inside a contained run is
+5. **A plain `y` is remembered.** Under `/mode auto`, answer a plain `y` to a deferred call, then make the same call again: it does not park (`repl-commands.md` §6a). No row lifts the masks, so there is no grant to check here.
+6. **Nothing a masked app needs is missing at boot.** `bin/rails runner 'p ActiveRecord::Base.connection.tables'` against sqlite runs
+   under a plain `y`; a Postgres `DATABASE_URL` does not (the sandboxed run has its own loopback and grants no database socket). Record
+   which database your fixture uses and what a database connection printed; do not file it: a database from inside a sandboxed run is
    a known, unplanned limit.
 
-**Wrong looks like:** a plain `y` that still fails with `Permission denied` on `config/master.key` or `MissingKeyError`, a `secrets` run
-that prints the leaf unmasked in any surface, a copied key that no later call gates, or a decoy key that git commits (`git commit -am`
+**Wrong looks like:** a plain `y` that still fails with `Permission denied` on `config/master.key` or `MissingKeyError`,
+a copied key that no later call gates, or a decoy key that git commits (`git commit -am`
 inside the run must store your real `config/credentials.yml.enc`, §8c).
 
 ### 4. Session lifetime

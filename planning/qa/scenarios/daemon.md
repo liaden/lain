@@ -615,10 +615,10 @@ call per line, so each call is judged on its own:
 2. `bash -c '(exec 3<>/dev/tcp/127.0.0.1/7820) && echo connected; echo tried'`
 3. `$QA/bin/dctl run.list`
 
-For a call that a human approves **or** the judge approves and the sandbox confines (the reader and workspace profiles),
+For a call that a human approves **or** the judge approves and the sandbox confines (the workspace profile),
 expect: `devices` byte-identical afterwards (`sha256sum` before and after), the stand-in client's relay connection count
 unchanged, `tried` with no `connected`, and call 3 unable to reach the socket. The sandbox record in the journal names the
-profile (`reader` or `workspace`), never `traced` or `none`, for those calls.
+profile (`workspace`), never `traced` or `none`, for those calls.
 
 For a call that **would** run outside the sandbox and that no human approved (ask for one needing network, approved by the
 judge, or run with the fence unavailable by making `bwrap` unrunnable), expect the model's tool result to read `REFUSED by
