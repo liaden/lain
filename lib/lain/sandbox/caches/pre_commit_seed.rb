@@ -255,6 +255,9 @@ module Lain
         REPO = /\Arepo[A-Za-z0-9_]+\z/
         PYTHON = "/usr/bin/python3"
         UNREAD = "cannot read the pre-commit cache %<home>s: %<reason>s"
+        # Neither script does more than open one small sqlite file, so a child that outlives this is stalled, and a
+        # chat start must fail by name rather than wait for a caller's watchdog.
+        BOUND = 20
         LEFT = "the environment of %<url>s at %<rev>s was left out of the private cache: it holds %<path>s, which is " \
                "not copied, and may not run without it"
         ROWS = <<~PYTHON
@@ -344,11 +347,14 @@ module Lain
 
         def python(script, *, input:)
           out = Shell::Out.new(PYTHON, "-I", "-S", "-c", script, *, input: JSON.generate(input),
-                                                                    environment: ENV.to_h.transform_values { nil })
+                                                                    environment: ENV.to_h.transform_values { nil },
+                                                                    timeout: BOUND)
           out.run_command
           return out.stdout if out.exitstatus&.zero?
 
           raise Unread, unread(out.stderr)
+        rescue Shell::Out::Timeout
+          raise Unread, unread("no answer within #{BOUND}s")
         rescue SystemCallError, JSON::JSONError => e
           raise Unread, unread(Error.reason_of(e))
         end

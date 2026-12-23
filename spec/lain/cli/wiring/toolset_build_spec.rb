@@ -2763,7 +2763,15 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     end
 
     context "when the chat is built by CLI::Wiring", :seam do
-      around { |example| with_short_runtime_dir { example.run } }
+      around do |example|
+        Dir.mktmpdir("wired-state") do |state|
+          state = File.realpath(state)
+          cache = Dir.mkdir(File.join(state, "pre-commit")) && File.join(state, "pre-commit")
+          with_short_runtime_dir do
+            with_env("XDG_STATE_HOME" => File.join(state, "state"), "PRE_COMMIT_HOME" => cache) { example.run }
+          end
+        end
+      end
 
       let(:offline_backend_class) do
         Class.new(Lain::CLI::Backend) do
@@ -2787,6 +2795,19 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         recorder, session = wiring.run_state(nil)
         backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: wired_provider)
         [wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:), wiring.send(:toolset_build)]
+      end
+
+      it "seeds nothing from the developer's own pre-commit cache" do
+        developer = File.join(Dir.home, ".cache", "pre-commit")
+        read = []
+        allow(Lain::Sandbox::Caches::PreCommitSeed).to receive(:new).and_wrap_original do |new, **kept|
+          read << kept.fetch(:home)
+          new.call(**kept)
+        end
+
+        wired
+
+        expect(read).not_to include(developer)
       end
 
       it "constructs the epic Subagent, and the chat's own research Subagent still grants only researcher" do

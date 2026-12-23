@@ -445,6 +445,16 @@ RSpec.describe Lain::Sandbox::Caches::PreCommitSeed do
     expect { seed.fill(@dest) }.to raise_error(described_class::Unread, /#{Regexp.escape(@cache)}/)
   end
 
+  it "names the cache and the wait when the program does not exit" do
+    hung = File.join(@base, "hung-python")
+    File.write(hung, "#!/bin/sh\nexec sleep 30\n")
+    File.chmod(0o755, hung)
+    stub_const("#{described_class}::PYTHON", hung)
+    stub_const("#{described_class}::BOUND", 0.3)
+
+    expect { seed.fill(@dest) }.to raise_error(described_class::Unread, /#{Regexp.escape(@cache)}.*0\.3s/)
+  end
+
   it "names the program it has not got" do
     stub_const("#{described_class}::PYTHON", "/usr/bin/no-such-python")
 
