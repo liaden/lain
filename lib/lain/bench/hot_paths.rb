@@ -77,7 +77,7 @@ module Lain
         Dir.mktmpdir("hot-path-workspace") do |scratch|
           git_init(scratch)
           bash = @bash.call(probe: @probe || Corpus.probe, scratch: File.realpath(scratch))
-          %w[none traced workspace sandbox sandbox_proxied].map do |profile|
+          %w[none traced workspace sandbox sandbox_proxied ro rw].map do |profile|
             reason = bash.unavailable(profile)
             if reason
               skipped("bash_true_#{profile}", reason)
@@ -388,7 +388,8 @@ module Lain
         end
       end
 
-      # Runs `true` through {Exec::Sandboxed} under each profile the box can give.
+      # Runs `true` through {Exec::Sandboxed} under each profile the box can give, and through the sandbox boundary
+      # as a call that holds the checkout read-only (`ro`) or writable with its round's snapshot primed (`rw`).
       class Bash
         STALE_FENCE = "stale lain-fence: run bundle exec rake compile"
         JUDGED = Approval::Escalation::Ruling.allow(rung: Approval::Judged::NAME, because: "bench")
@@ -409,10 +410,15 @@ module Lain
           @root = root || Dir.pwd
           @journal = journal
           @started = []
+          @state_dir = nil
         end
 
         # @return [void]
-        def close = @started.slice!(0..).each(&:stop)
+        def close
+          @started.slice!(0..).each(&:stop)
+          FileUtils.rm_rf(@state_dir) if @state_dir
+          @state_dir = nil
+        end
 
         # Every profile runs under the fence, and a missing or stale one exits 127 or 125 at once,
         # which would read as a fast row.
@@ -423,7 +429,7 @@ module Lain
                 when "traced" then ("no strace" unless @probe.supports?(:trace))
                 when "workspace" then workspace_gap
                 when "sandbox" then ("no bwrap" unless @probe.supports?(:bwrap))
-                when "sandbox_proxied" then proxied_gap
+                when "sandbox_proxied", "ro", "rw" then proxied_gap
                 end
           gap || fence_gap
         end
@@ -434,6 +440,7 @@ module Lain
         def caller_for(profile, snapshots: -> { Agent::SnapshotSlot::Null })
           return boundary_caller(proxied: false) if profile == "sandbox"
           return boundary_caller(proxied: true) if profile == "sandbox_proxied"
+          return checkout_caller(profile.to_sym) if %w[ro rw].include?(profile)
 
           sandboxed = Exec::Sandboxed.new(inner: Exec::Local.new, launcher: Confine::Bwrap.new(fence: Confine::Bwrap.fence_binary),
                                           profiles: Exec::Priming::ByProfile.new(profiles(profile), snapshots:),
@@ -448,7 +455,7 @@ module Lain
         # The plain row runs in no call, where the proxy part adds nothing; the proxied row starts the unit and runs
         # in a call, so its command has the forwarder and its socket.
         def boundary_caller(proxied:)
-          exec = Sandbox::Exec.new(inner: Exec::Local.new, units: Sandbox::Units.new(chat: -> { unit }))
+          exec = boundary_exec
           run = -> { exec.call(command: "true", cwd: @scratch, env: {}, timeout: 10) }
           return run unless proxied
 
@@ -456,6 +463,27 @@ module Lain
           call = CallContext.mint(turn: "bench", index: 0, tool_use_id: "bench")
           -> { CallContext.within(call, &run) }
         end
+
+        # A chat's bash exec: the unit started, as a chat's is, and the round's snapshot primed unless the call holds
+        # the checkout read-only. Each call opens a round, as a turn does, so every rep stages a baseline.
+        def checkout_caller(checkout)
+          start(unit) unless @started.include?(unit)
+          exec = Exec::Priming.over(boundary_exec, snapshots: -> { slot }, sandbox_holds_checkout: true)
+          call = CallContext.mint(turn: "bench", index: 0, tool_use_id: "bench").with(checkout:)
+          lambda do
+            slot.arm if checkout == :rw
+            CallContext.within(call) { exec.call(command: "true", cwd: @scratch, env: {}, timeout: 10) }
+          end
+        end
+
+        def boundary_exec = Sandbox::Exec.new(inner: Exec::Local.new, units: Sandbox::Units.new(chat: -> { unit }))
+
+        # Its shadow store lives under a state home of its own, never the user's.
+        def slot
+          @slot ||= Agent::SnapshotSlot.new(root: @scratch, scope: :shadow_git, paths: Corpus.state(state_dir))
+        end
+
+        def state_dir = @state_dir ||= Dir.mktmpdir("hot-path-state")
 
         def start(unit)
           @started << unit

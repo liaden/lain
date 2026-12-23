@@ -4,7 +4,8 @@ RSpec.describe Lain::Bench::HotPaths do
   let(:row_names) do
     %w[
       render_chat_10 render_cold_10 bash_true_none bash_true_traced bash_true_workspace
-      bash_true_sandbox bash_true_sandbox_proxied mask_list_warm request_1000 request_guarded_1000
+      bash_true_sandbox bash_true_sandbox_proxied bash_true_ro bash_true_rw mask_list_warm request_1000
+      request_guarded_1000
       journal_small journal_1000 journal_chained_small journal_chained_1000 mask_first_output wire_ready
       secrets_for_warm history_scan_launch history_scan_relaunch journal_turn
       journal_records_typed
@@ -137,13 +138,13 @@ RSpec.describe Lain::Bench::HotPaths do
       end
     end
 
-    it "skips the workspace and both sandbox rows by name and measures none of their time", :seam do
+    it "skips the workspace and every sandbox row by name and measures none of their time", :seam do
       rows = NetworkAccess.permit { described_class.new(turns: 10, reps: 1, sizes: [1_000], probe:).send(:bash_rows) }
-      names = %w[bash_true_workspace bash_true_sandbox bash_true_sandbox_proxied]
+      names = %w[bash_true_workspace bash_true_sandbox bash_true_sandbox_proxied bash_true_ro bash_true_rw]
       confined = rows.select { |row| names.include?(row.name) }
 
       expect(confined).to all(have_attributes(skipped: "no bwrap", median_ms: nil))
-      expect(confined.size).to eq(3)
+      expect(confined.size).to eq(5)
     end
   end
 
@@ -170,7 +171,7 @@ RSpec.describe Lain::Bench::HotPaths do
     # Without the fence every bash row would time an exit of 127, which reads as fast.
     it "skips every bash row when the fence is missing", :seam do
       expect(bash_rows).to all(have_attributes(skipped: /no lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(5)
+      expect(bash_rows.size).to eq(7)
     end
 
     # An older fence rejects a flag the launcher passes and exits 125, which reads as fast too.
@@ -182,7 +183,7 @@ RSpec.describe Lain::Bench::HotPaths do
       File.utime(Time.at(0), Time.at(0), fence)
 
       expect(bash_rows).to all(have_attributes(skipped: /stale lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(5)
+      expect(bash_rows.size).to eq(7)
     end
   end
 
@@ -275,6 +276,69 @@ RSpec.describe Lain::Bench::HotPaths do
     end
   end
 
+  describe "the checkout rows' calls", :seam do
+    around do |example|
+      Dir.mktmpdir("hot-path-checkout") do |dir|
+        @scratch = File.realpath(dir)
+        example.run
+      ensure
+        @bash&.close
+      end
+    end
+
+    def bash = @bash ||= described_class.const_get(:Bash).new(probe: described_class::Corpus.probe, scratch: @scratch)
+
+    def argvs
+      argv = []
+      allow(Lain::Sandbox::Argv).to receive(:for).and_wrap_original do |original, *args, **given|
+        original.call(*args, **given).tap { argv << _1 }
+      end
+      argv
+    end
+
+    def slots
+      built = []
+      allow(Lain::Agent::SnapshotSlot).to receive(:new).and_wrap_original do |original, *args, **given|
+        original.call(*args, **given).tap do |slot|
+          allow(slot).to receive(:prime).and_call_original
+          built << slot
+        end
+      end
+      built
+    end
+
+    it "runs the ro row with the checkout bound read-only and primes no snapshot" do
+      skip(bash.unavailable("ro")) if bash.unavailable("ro")
+      argv = argvs
+      built = slots
+
+      capture = bash.caller_for("ro").call
+
+      expect(capture.exit_status).to eq(0)
+      expect(argv.sole.each_cons(3).to_a).to include(["--ro-bind", @scratch, @scratch])
+      expect(built).to be_empty
+    end
+
+    it "runs the rw row with the checkout writable and primes the round's snapshot once per call" do
+      skip(bash.unavailable("rw")) if bash.unavailable("rw")
+      argv = argvs
+      built = slots
+      staged = 0
+      allow(Lain::Workspace::Snapshot).to receive(:new).and_wrap_original do |original, *args, **given|
+        staged += 1
+        original.call(*args, **given)
+      end
+      call = bash.caller_for("rw")
+
+      captures = [call.call, call.call]
+
+      expect(captures.map(&:exit_status)).to eq([0, 0])
+      expect(argv.last.each_cons(3).to_a).to include(["--bind", @scratch, @scratch])
+      expect(built.sole).to have_received(:prime).twice
+      expect(staged).to eq(1)
+    end
+  end
+
   describe "the workspace row's call", :seam do
     around do |example|
       Dir.mktmpdir("hot-path-scratch") do |dir|
@@ -323,6 +387,28 @@ RSpec.describe Lain::Bench::HotPaths do
       expect(profile.write_dirs).to include(@scratch)
       expect(profile.write_dirs.none? { Lain::Landing.under?(Dir.pwd, _1) }).to be(true)
       expect(profile.sealed.map(&:path)).to include(File.join(@scratch, ".git", "config"))
+    end
+  end
+
+  describe "bin/hot-path-bench" do
+    bench = File.expand_path("../../../bin/hot-path-bench", __dir__)
+    before { load bench unless defined?(HotPathBench) }
+
+    it "budgets every checkout row, seeded later from recorded logs" do
+      expect(HotPathBench::CEILINGS).to include("bash_true_ro" => nil, "bash_true_rw" => nil)
+    end
+
+    it "names no row after the removed reader profile" do
+      table = File.expand_path("../../../lib/lain/bench/hot_paths.rb", __dir__)
+
+      expect([bench, table].map { File.read(_1).lines.grep(/reader/) }).to eq([[], []])
+    end
+
+    it "measures every shell-read row without raising", :seam do
+      measured = HotPathBench.shell_read_rows(described_class.new(turns: 10, reps: 1, sizes: [1_000]))
+
+      expect(measured.map(&:name)).to eq(HotPathBench::SHELL_SHAPES.keys)
+      expect(measured).to all(have_attributes(skipped: nil, reps: HotPathBench::SHELL_REPS))
     end
   end
 

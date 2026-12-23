@@ -53,6 +53,8 @@ module HotPathBench
     "bash_true_workspace" => 28.4,
     "bash_true_sandbox" => nil,
     "bash_true_sandbox_proxied" => nil,
+    "bash_true_ro" => nil,
+    "bash_true_rw" => nil,
     "bash_true_workspace_masked" => 27.1,
     "request_100000" => 1.17,
     "request_1000000" => 2.98,
@@ -216,16 +218,11 @@ module HotPathBench
     end
   }.freeze
 
-  # What a bash call's approval reads of its command: the paths it names and the programs it runs.
+  # What a bash call's approval reads of its command: the paths it names.
   def shell_read_rows(hot_paths)
-    runs = Lain::Tools::Bash::ShellRuns.new(home: "/home/bench")
-    resolve = ->(argv) { Lain::Shell::Executable.unresolved(argv.first).with(resolved: "/usr/bin/#{argv.first}") }
     SHELL_SHAPES.map do |name, shape|
       command = shape.call(Lain::Shell::Parse::MAX_BYTES - 1)
-      hot_paths.measure(SHELL_REPS, name:) do
-        Lain::Shell::Named.of(command, cwd: "/p", home: "/home/bench")
-        runs.executables(command, env: -> { {} }, &resolve)
-      end
+      hot_paths.measure(SHELL_REPS, name:) { Lain::Shell::Named.of(command, cwd: "/p", home: "/home/bench") }
     end
   end
 
