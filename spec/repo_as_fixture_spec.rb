@@ -74,8 +74,13 @@ module RepoAsFixture
   # name, a subscript on a directory constant (`Dir[`, `Dir.[]`, `Dir::[]`), or
   # a shell-out. A file with none of them cannot violate, so the syntax-tree
   # walk is skipped for it; that walk is nearly all of the scan's cost over
-  # ~1,300 files.
-  TREE_READ_TEXT = /glob|children|entries|each_child|each_entry|\b(?:Dir|Pathname)\s*(?:\.|::)?\s*\[|`|%x/
+  # ~1,800 files. A backtick counts only on a line that is not a comment: they
+  # fill the prose, and without that exclusion most of the tree matched.
+  TREE_READ_TEXT = /\b(?:glob|children|entries|each_child|each_entry)\b|\b(?:Dir|Pathname)\s*(?:\.|::)?\s*\[|%x/
+
+  # Kept apart from the words above: in one alternation Ruby stops using a
+  # literal search for them and the scan slows several-fold.
+  SHELL_OUT_TEXT = /^[ \t]*(?:`|(?:\#\{|[^\#\s`])[^\n]*`)/
 
   # The inclusion routes are matched on the same raw text for the same reason.
   MINTING_TEXT = /\b(?:#{(EXAMPLE_METHODS + INCLUSION_METHODS).join("|")})\b/
@@ -132,12 +137,16 @@ module RepoAsFixture
   module Walk
     module_function
 
-    def each_node(node, &block)
+    def each_node(node)
       return to_enum(:each_node, node) unless block_given?
       return unless node.is_a?(Prism::Node)
 
-      yield node
-      node.compact_child_nodes.each { |child| each_node(child, &block) }
+      pending = [node]
+      until pending.empty?
+        current = pending.pop
+        yield current
+        pending.concat(current.compact_child_nodes.reverse)
+      end
     end
   end
 
@@ -148,12 +157,24 @@ module RepoAsFixture
   class Sources
     include Walk
 
-    def initialize(root)
-      @anchored = []
-      @rooted = []
-      defined = definitions(root)
-      grow_anchored(defined)
-      grow_rooted(defined)
+    # The nodes a tree read is built from. A file with none of them anywhere
+    # cannot violate, however its text reads, so {Scanner} stops there.
+    def self.read_candidate?(node) = scan_call?(node) || node.is_a?(Prism::XStringNode)
+
+    def self.scan_call?(node)
+      return false unless node.is_a?(Prism::CallNode)
+
+      node.name.to_s == "[]" ? directory_constant?(node.receiver) : SCAN_METHODS.include?(node.name.to_s)
+    end
+
+    def self.directory_constant?(receiver)
+      receiver.is_a?(Prism::ConstantReadNode) && SUBSCRIPT_RECEIVERS.include?(receiver.name.to_s)
+    end
+
+    def initialize(nodes)
+      @defined = definitions(nodes)
+      @resolved = { anchored: {}, rooted: {} }
+      @pending = []
     end
 
     # A shell-out counts whatever it runs (`git ls-files`, `nproc`): a count
@@ -171,8 +192,8 @@ module RepoAsFixture
 
     # `name => the expression it was defined from`, for the shapes a spec file
     # uses to hold a scan: a constant, a local, and a `def` returning one.
-    def definitions(root)
-      each_node(root).with_object({}) do |node, found|
+    def definitions(nodes)
+      nodes.each_with_object({}) do |node, found|
         case node
         when Prism::ConstantWriteNode, Prism::ConstantPathWriteNode,
              Prism::LocalVariableWriteNode,
@@ -187,21 +208,21 @@ module RepoAsFixture
     # Both properties travel by NAME as well as by expression: `ROOT =
     # Pathname(__dir__)` makes `ROOT` anchored, and `DOCS = ROOT.glob(...)` then
     # makes `DOCS` rooted, three statements from the only `__dir__` in the file.
-    # So each is a fixed point over the definitions rather than one walk --
-    # iterated because a definition may be written above the one it depends on.
-    #
-    # Each predicate reads the set being built, so the set is PUBLISHED every
-    # round rather than returned at the end.
-    def grow_anchored(defined)
-      @anchored += (grown = ungrown(defined, @anchored) { |value| anchored?(value) }) until grown&.empty?
-    end
+    # A name is resolved on first ask, through the names its definition reads,
+    # so only the definitions a question reaches are ever walked. A name met
+    # again while it is being resolved is a cycle and answers false; that
+    # answer is kept only once nothing is pending, since inside the cycle it is
+    # not yet the whole truth.
+    def resolve(kind, name)
+      known = @resolved.fetch(kind)
+      return known[name] if known.key?(name)
+      return false if @defined[name].nil? || @pending.include?([kind, name])
 
-    def grow_rooted(defined)
-      @rooted += (grown = ungrown(defined, @rooted) { |value| reads_tree?(value) }) until grown&.empty?
-    end
-
-    def ungrown(defined, known, &predicate)
-      defined.except(*known).select { |_, value| yield(value) }.keys
+      @pending.push([kind, name])
+      answer = yield(@defined[name])
+      @pending.pop
+      known[name] = answer if answer || @pending.empty?
+      answer
     end
 
     # The WHOLE path argument spelled as a literal, and not re-anchored: a
@@ -220,28 +241,17 @@ module RepoAsFixture
 
     def key_name(key) = key.is_a?(Prism::SymbolNode) ? key.value.to_s : nil
 
-    def scan_call?(node)
-      case node
-      when Prism::CallNode
-        node.name.to_s == "[]" ? directory_constant?(node.receiver) : SCAN_METHODS.include?(node.name.to_s)
-      else
-        false
-      end
-    end
-
-    def directory_constant?(receiver)
-      receiver.is_a?(Prism::ConstantReadNode) && SUBSCRIPT_RECEIVERS.include?(receiver.name.to_s)
-    end
+    def scan_call?(node) = self.class.scan_call?(node)
 
     def anchored?(node)
       each_node(node).any? do |inner|
         inner.is_a?(Prism::SourceFileNode) ||
           (inner.is_a?(Prism::CallNode) && ANCHOR_METHODS.include?(inner.name.to_s)) ||
-          @anchored.include?(read_name(inner))
+          resolve(:anchored, read_name(inner)) { |value| anchored?(value) }
       end
     end
 
-    def rooted_read?(node) = @rooted.include?(read_name(node))
+    def rooted_read?(node) = resolve(:rooted, read_name(node)) { |value| reads_tree?(value) }
 
     # Namespaced and bare constants answer the same name, which is what lets
     # `DeletionMap::ROOT` resolve to the `ROOT =` written inside that module.
@@ -273,34 +283,50 @@ module RepoAsFixture
     # @param source [String] the whole spec file
     # @return [Array<Violation>]
     def scan(source)
+      return skipped(source) unless reads_and_mints?(source)
+
       result = Prism.parse(source)
       # `.value` is a ProgramNode even for unparseable bytes, so `.failure?` is
       # the only question that can answer "was this really read?".
       raise "could not parse #{@path}" if result.failure?
 
-      reads_and_mints?(source) ? scan_tree(result.value) : []
+      scan_tree(result.value)
     end
 
     private
 
-    def reads_and_mints?(source) = source.match?(TREE_READ_TEXT) && source.match?(MINTING_TEXT)
+    # Still checked for syntax, without materialising the tree: refusing an
+    # unreadable file must not depend on its text looking harmless.
+    def skipped(source)
+      raise "could not parse #{@path}" unless Prism.parse_success?(source)
+
+      []
+    end
+
+    def reads_and_mints?(source)
+      (source.match?(TREE_READ_TEXT) || source.match?(SHELL_OUT_TEXT)) && source.match?(MINTING_TEXT)
+    end
 
     def scan_tree(root)
+      @nodes = each_node(root).to_a
+      return [] unless @nodes.any? { |node| Sources.read_candidate?(node) }
+
       @root = root
       @sources = nil
-      (generated_examples(root) + scan_derived_inclusions(root)).uniq
+      (generated_examples(root) + scan_derived_inclusions).uniq
     end
 
     # Built on first use: most files have no example under an iterating call,
     # and for those the definitions pass would answer a question nobody asked.
-    def sources = (@sources ||= Sources.new(@root))
+    def sources = (@sources ||= Sources.new(@nodes))
 
     # One descent carrying the iterating calls above the node, in place of a
     # per-node ancestor list, so an example can ask what it is nested inside.
-    def generated_examples(node, iterators = [])
-      own = minting_call?(node) ? violations_under(node, iterators) : []
+    def generated_examples(node, iterators = [], found = [])
+      found.concat(violations_under(node, iterators)) if minting_call?(node)
       inner = iterator?(node) ? iterators + [node] : iterators
-      own + node.compact_child_nodes.flat_map { |child| generated_examples(child, inner) }
+      node.compact_child_nodes.each { |child| generated_examples(child, inner, found) }
+      found
     end
 
     def violations_under(example, iterators)
@@ -324,12 +350,12 @@ module RepoAsFixture
 
     # The other route: the loop lives in the shared group, so the corpus handed
     # to it is what decides how many examples exist.
-    def scan_derived_inclusions(root)
-      each_node(root).select { |node| inclusion_call?(node) && sources.reads_tree?(node.arguments) }
-                     .map do |node|
-                       Violation.new(@path, node.location.start_line,
-                                     "#{node.name} handed a repository scan")
-                     end
+    def scan_derived_inclusions
+      @nodes.select { |node| inclusion_call?(node) && sources.reads_tree?(node.arguments) }
+            .map do |node|
+              Violation.new(@path, node.location.start_line,
+                            "#{node.name} handed a repository scan")
+            end
     end
 
     def inclusion_call?(node)
@@ -442,6 +468,20 @@ RSpec.describe "the repository is not a spec fixture" do
 
     it "still refuses a file it would otherwise skip when it cannot be parsed" do
       expect { flagged("it 'x' do") }.to raise_error(/could not parse self_test/)
+    end
+
+    it "builds no syntax tree for a file whose text cannot hold the shape" do
+      allow(Prism).to receive(:parse).and_call_original
+
+      expect(flagged(%(it("x") { expect(1).to eq(1) }))).to be_empty
+      expect(Prism).not_to have_received(:parse)
+    end
+
+    it "does not take a backtick in a comment for a shell-out" do
+      allow(Prism).to receive(:parse).and_call_original
+
+      expect(flagged(%(# the `git` command\nit("x") { }))).to be_empty
+      expect(Prism).not_to have_received(:parse)
     end
 
     it "does not flag a repository scan performed inside an example" do
