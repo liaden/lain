@@ -896,17 +896,17 @@ Scenario: a command whose paths cannot be read is opaque, and nothing classifies
   Given Named.of("find . -exec sed -i s/a/b/ {} +", cwd: "/p", home: "/h")
   When opaque? is read
   Then it is true
-  And Escalation::Triage under boundary :ladder and the docker backend parks it
+  And Escalation::Triage abstains on it, and the ladder under boundary :ladder and the docker backend parks it without asking the judge
 ```
-Spec file: `spec/lain/approval/escalation_spec.rb`
+Spec files: `spec/lain/approval/escalation_spec.rb`, `spec/lain/approval/judged_spec.rb`
 
 ```gherkin
-Scenario: a secret path named in a docker bash call is still denied
+Scenario: a secret path named in a docker bash call is still parked
   Given Sensitivity::Policy and the ladder boundary, and "cat .env"
   When the call is gated
-  Then the ruling is a deny that names the path
+  Then the ruling parks it as a protected_target naming the path, rather than denying it, because the default rules park a secret read
 ```
-Spec file: `spec/lain/sensitivity/policy_spec.rb`
+Spec file: `spec/lain/approval/judgement_spec.rb`
 
 ```gherkin
 Scenario: none of the classification names remain

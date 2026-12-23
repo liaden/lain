@@ -474,6 +474,7 @@ module Lain
       # One call's weighing, holding what every step reads.
       class Weighing
         WHOLE_TREE = "**"
+        GIT_DIR = ".git"
 
         def initialize(bounds:, masks:, verdict:, env:)
           @env = env
@@ -491,7 +492,8 @@ module Lain
           return walked(effect, named, -> { script.call(read) }, scripted: true) if read
           return Unweighable.new(reason: :opaque) if named.opaque?
           return discarded(named.paths.filter_map(&:discard).first) if named.paths.any?(&:discard)
-          return Unweighable.new(reason: :below_top) if named.paths.any? { below_top?(_1) }
+          return Unweighable.new(reason: :git_change) if named.paths.any?(&:destructive?)
+          return below_top(effect, named) if named.paths.any? { below_top?(_1) }
 
           walked(effect, named, facts)
         end
@@ -507,10 +509,32 @@ module Lain
           history, walking = named.paths.partition { history_masked?(_1, own) }
           reached = walking.map { Judged::Reach.of(_1, facts: @files) }
           return Unweighable.new(reason: :too_many) if reached.any?(&:nil?)
-          return store_reason(named) if reached_store?(walking, reached)
+
+          walks = walking.zip(reached)
+          return stored(effect, named, walks) if reached_store?(walking, reached)
 
           resolved = facts.call
-          barred(resolved) || weighed(effect, walking.zip(reached), resolved, history: history.any?, own:, scripted:)
+          barred(resolved) || weighed(effect, walks, resolved, history: history.any?, own:, scripted:)
+        end
+
+        # A secret the call also reaches is named first, since a yes to the replayable reason is no yes to that.
+        def below_top(effect, named)
+          walks = named.paths.filter_map { |path| (reach = Judged::Reach.of(path, facts: @files)) && [path, reach] }
+          protected_in(effect, walks) || Unweighable.new(reason: :below_top)
+        end
+
+        def stored(effect, named, walks)
+          protected_in(effect, walks, hidden: store_files(walks)) || store_reason(named)
+        end
+
+        # What the store holds is what the store reason is for, so it is not named as a secret of its own.
+        def store_files(walks) = walks.flat_map(&:last).select { _1.split("/").include?(GIT_DIR) }
+
+        # A secret file a command names or a walk reaches parks as itself, ahead of the store it also reaches.
+        def protected_in(effect, walks, hidden: [])
+          named = [*Sensitivity::Policy.path_in(effect), *walks.reject { |path, _| path.needle }.flat_map(&:last)]
+          target = (named - hidden).find { !@verdicts[_1].oracle_approvable? }
+          Unweighable.new(reason: :protected_target, details: [target]) if target
         end
 
         # A read or an ordinary write of the store may be replayed after a human's yes; a command that can
@@ -528,9 +552,8 @@ module Lain
         def weighed(effect, walks, facts, history:, own:, scripted:)
           found = own.runs_git? ? [] : walks.flat_map { |_, entries| entries.drop(1) }
           hidden = found.select { hidden?(_1) }
-          named = [*Sensitivity::Policy.path_in(effect), *walks.flat_map(&:last)]
-          target = (named - hidden).find { !@verdicts[_1].oracle_approvable? }
-          return Unweighable.new(reason: :protected_target, details: [target]) if target
+          protected = protected_in(effect, walks, hidden:)
+          return protected if protected
 
           Weighable.new(facts: hidden.empty? && !history ? facts : facts.masking(hidden, history:), scripted:)
         end

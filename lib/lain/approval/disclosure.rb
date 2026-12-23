@@ -180,7 +180,7 @@ module Lain
       # @param listing [Boolean] the call is {Shell::PureListing}, so it opens none of the files it names
       # @return [Disclosure]
       def self.of(named, cwd:, scan:, listing: false)
-        read = listing ? [] : named.paths.reject { _1.written || _1.guess || _1.directory }
+        read = listing ? [] : named.paths.reject { _1.written || _1.directory }
         files, bulk = read.partition { _1.pattern.nil? }
         counts = counted(files, scan)
         new(holdings: held(counts, cwd), unnameable: named.opaque?, unscanned: unscanned(bulk, counts, cwd),

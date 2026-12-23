@@ -56,11 +56,14 @@ module Lain
         def secret_in(named, words, parsed, root:, cwd:, home:)
           spelled = words.flat_map { [_1, _1.delete_prefix("@")] }.uniq
           dirs = [root, cwd, *stage_directories(parsed, root:, home:)].uniq
-          placed = named.paths.map(&:resolved)
+          placed = placed_files(named)
           written = dirs.product(spelled).filter_map { |dir, word| expanded(word, dir, home) }
           secret = ->(path) { @sensitivity.judge(path, cwd: root).secret? }
           placed.find(&secret) || written.lazy.select(&secret).find { on_disk?(_1) }
         end
+
+        # A path the parse only guessed at is a file when it is there, like a word out of a script body.
+        def placed_files(named) = named.paths.filter_map { _1.resolved if !_1.guess || on_disk?(_1.resolved) }
 
         # Where each stage runs, so a word after a `cd` is looked for there.
         def stage_directories(parsed, root:, home:)

@@ -51,6 +51,109 @@ RSpec.describe Lain::Approval::Judgement, :seam do
     dir
   end
 
+  describe "a command that reads a directory whole" do
+    before do
+      File.write(File.join(root, ".env"), "PASSWORD=hunter2\n")
+      FileUtils.mkdir_p(File.join(root, "keys"))
+      File.write(File.join(root, "keys", "server.pem"), "-----BEGIN PRIVATE KEY-----\n")
+    end
+
+    it "parks a recursive read, a copy, an archive and a sync of the project, with or without the masks" do
+      commands = ["grep -r x .", "grep -rn KEY src .", "grep -r PASSWORD", "find . -name '*.pem'", "find -name '*.pem'",
+                  "cp -r . /tmp/lain-judgement-x", "tar czf - .", "rg x", "ag KEY", "zip -r out.zip .",
+                  "rsync -a . /tmp/lain-judgement-y", "diff -r . /tmp"]
+
+      [described_class::Unmasked, masking].each do |masks|
+        expect(reasons(commands, masks:).values).to all(be_a(Symbol))
+      end
+    end
+
+    it "leaves a non-recursive grep of a directory and a read of a named file to the weighing" do
+      expect(judged("grep x src")).to be_a(described_class::Weighable)
+    end
+
+    it "weighs a search whose pattern word is named like a secret, since a pattern is no file" do
+      expect(judged("grep -r PASSWORD src")).to be_a(described_class::Weighable)
+    end
+
+    it "parks as the secret file it reaches, not as the replayable store, when the walk also reaches the store" do
+      ["tar --create --file=- keys", "cp --target-directory=/tmp/lain-judgement-z -r keys",
+       "diff -r -x '*.md' keys src", "tar czf - .", "cp -r keys /tmp/lain-judgement-z"].each do |command|
+        parked = judged(command)
+
+        expect(parked).to have_attributes(reason: :protected_target), command
+        expect(parked.details.first).to start_with(root), command
+      end
+      expect(judged("tar --create --file=- keys").details).to eq([File.join(root, "keys", "server.pem")])
+    end
+  end
+
+  describe "a read of a secret file" do
+    before { File.write(File.join(root, ".env"), "PASSWORD=hunter2\n") }
+
+    it "parks as a protected target under the default rules, with or without the masks, rather than being denied" do
+      [described_class::Unmasked, masking].each do |masks|
+        expect(parked("cat .env", masks:)).to eq([:protected_target, [File.join(root, ".env")]])
+      end
+    end
+
+    def parked(command, **) = judged(command, **).then { [_1.reason, _1.details] }
+  end
+
+  describe "a git write run below its checkout's top level" do
+    it "names a secret file the call reaches ahead of the replayable reason" do
+      File.write(File.join(root, ".env"), "PASSWORD=hunter2\n")
+      FileUtils.rm_rf(File.join(root, ".git"))
+
+      expect(judged("git stash")).to have_attributes(reason: :protected_target, details: [File.join(root, ".env")])
+    end
+
+    it "parks an add, a commit and a stage of files, which name a tree the judge cannot see" do
+      commands = ["cd src && git commit -m zz", "cd src && git add a.rb", "git -C src add a.rb", "cd src && git add .",
+                  "cd src && git rm --cached a.rb", "cd src && git commit -am zz"]
+
+      expect(reasons(commands).values).to all(be_a(Symbol))
+    end
+
+    it "parks a discard whether or not the walk reaches the store" do
+      commands = ["cd src && git checkout -- .", "cd src && git restore .", "git -C src restore .",
+                  "cd src && git rm -r .", "git restore src/a.rb", "git rm -r src"]
+
+      expect(reasons(commands).values).to all(be_a(Symbol))
+    end
+  end
+
+  describe "a git add of a secret file" do
+    before { File.write(File.join(root, ".env"), "PASSWORD=hunter2\n") }
+
+    it "parks as a protected target, not as a store read, with or without -f" do
+      expect(reasons(["git add .env", "git add -f .env"]).values).to eq(%i[protected_target protected_target])
+    end
+  end
+
+  describe "a search whose pattern looks like a secret file" do
+    before { File.write(File.join(root, ".env"), "PASSWORD=hunter2\n") }
+
+    it "does not name the pattern as the protected target, and names a root it was given" do
+      expect(judged("grep -r PASSWORD .").details).to eq([File.join(root, ".env")])
+      expect(judged("rg -A 3 x .env")).to have_attributes(reason: :protected_target, details: [File.join(root, ".env")])
+    end
+  end
+
+  describe "a git add or commit" do
+    it "weighs a named add and a commit, which the thin check does not class as a discard or a rewrite" do
+      commands = ["git add src/a.rb", "git commit -m x", "git --no-pager commit -m x"]
+
+      expect(commands.map { judged(_1) }).to all(be_a(described_class::Weighable))
+    end
+
+    it "parks an add or a commit of the whole tree, or with an option it cannot tell is plain, as a store write" do
+      commands = ["git add -A", "git add .", "git commit -am x", "git commit --no-verify -m x"]
+
+      expect(reasons(commands).values).to all(eq(:git_store))
+    end
+  end
+
   describe "a git command that rewrites history or discards work" do
     def parked(command, **) = judged(command, **).then { [_1.reason, _1.details] }
 
@@ -73,13 +176,10 @@ RSpec.describe Lain::Approval::Judgement, :seam do
       expect(reasons(commands)).to eq(commands.to_h { [_1, :rewrite] })
     end
 
-    it "says a revision it could not read rather than falling back to the object-store reason" do
-      expect(parked("git reset --hard -z x")).to eq([:rewrite, []])
-    end
-
-    it "parks a glob pathspec write as discarding the paths it names" do
-      expect(parked("git restore '*.rb'")).to eq([:discards, ["*.rb"]])
-      expect(parked("git checkout -- .")).to eq([:discards, ["."]])
+    it "parks a pathspec write that discards work under the reason that cannot be replayed" do
+      expect(parked("git restore '*.rb'")).to eq([:git_change, []])
+      expect(parked("git checkout -- .")).to eq([:git_change, []])
+      expect(parked("git checkout .")).to eq([:discards, ["."]])
     end
 
     it "parks each other history rewrite or work discard under its own reason, never the store" do
@@ -91,10 +191,10 @@ RSpec.describe Lain::Approval::Judgement, :seam do
       expect(reasons(forms.keys)).to eq(forms)
     end
 
-    it "keeps a soft or mixed reset and an amend weighable, since they keep the work" do
-      kept = ["git reset --soft HEAD~1", "git reset HEAD~1", "git commit --amend -m x"]
+    it "parks a soft or mixed reset and an amend too, since the history they move is not told apart from a rewrite" do
+      moved = ["git reset --soft HEAD~1", "git reset HEAD~1", "git commit --amend -m x"]
 
-      expect(kept.map { judged(_1) }).to all(be_a(described_class::Weighable))
+      expect(reasons(moved).values).to eq([:git_change] * 3)
     end
 
     it "names a command that can discard or rewrite as that, and leaves an ordinary write to the store reason" do

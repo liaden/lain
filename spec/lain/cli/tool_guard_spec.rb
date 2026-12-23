@@ -3308,7 +3308,8 @@ RSpec.describe Lain::CLI::ToolGuard do
         policy = policy_over([])
 
         ["bun --preload=./p1.js old.js", "bun --preload=p1.js run old.js", "bun -r./p1.js old.js"].each do |command|
-          expect(refused_as_unread?(policy.rule(bash_call(command), leased_context))).to be(true), command
+          expect(policy.rule(bash_call(command), leased_context)).to have_attributes(deny?: true, final?: true),
+                                                                     command
         end
         # The lease reads a directory move as a path it cannot name before it asks what runs.
         ["bun --cwd=sub old.js", "ruby -Csub old.rb"].each do |command|
@@ -3667,7 +3668,8 @@ RSpec.describe Lain::CLI::ToolGuard do
           expect(refused_as_written?(policy.rule(bash_call(command), leased_context), script)).to be(true), command
         end
         ["ruby -I. -rx bin/check.rb", "ruby -I . -r x bin/check.rb"].each do |command|
-          expect(refused_as_written?(policy.rule(bash_call(command), leased_context), feature)).to be(true), command
+          expect(policy.rule(bash_call(command), leased_context)).to have_attributes(deny?: true, final?: true),
+                                                                     command
         end
       end
 

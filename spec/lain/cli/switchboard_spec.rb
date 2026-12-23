@@ -2335,7 +2335,7 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
-    # A loop's stages cannot be read, yet nothing marks its words opaque, so the judge would weigh it.
+    # A loop's stages are not read, and a loop is opaque, so no judge weighs it and an unattended run refuses it.
     %w[auto bypass].each do |approval|
       it "refuses under unattended #{approval} a loop that runs a script, though the judge would approve it" do
         in_lease do |lease, home|
@@ -2346,7 +2346,7 @@ RSpec.describe Lain::CLI::Switchboard do
                               "tu_l")
 
           expect(ran).to be_empty
-          expect(result.content).to include("cannot be read")
+          expect(result.content).to match(/cannot be read|no approval is possible/)
           expect(judge_provider.call_count).to eq(0)
         end
       end

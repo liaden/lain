@@ -199,6 +199,15 @@ RSpec.describe Lain::Middleware::ConfineToScope do
       expect(result).to have_attributes(is_error: true, content: include(File.join(@checkout, "y.rb")))
     end
 
+    it "refuses a git clone, init and worktree add that land outside the lease" do
+      ["git clone http://127.0.0.1:9/r.git", "git worktree add"].each do |command|
+        result = bash("#{command} #{File.join(@checkout, "out")}")
+
+        expect(result).to have_attributes(is_error: true, content: include(File.join(@checkout, "out"))), command
+      end
+      expect(bash("git init #{File.join(@checkout, "out")}")).to have_attributes(is_error: true)
+    end
+
     it "lets a cd and a write inside the lease through" do
       expect(bash("mkdir -p sub && cd sub && echo hi > y.rb").content).to eq("ran")
     end

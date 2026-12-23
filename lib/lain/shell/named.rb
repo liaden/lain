@@ -19,29 +19,31 @@ module Lain
     # direction, because every consumer parks on it, so nothing here guesses.
     # A bare word is named as a path too (`frobnicate password src` names
     # `/p/password`): a word that is not a file costs a false positive, while
-    # skipping one that is would be a bypass. Only an operand whose role
-    # {OperandRoles} is certain of, such as grep's pattern, goes unnamed.
+    # skipping one that is would be a bypass. Two short lists, {Writes} and
+    # {Recursive}, say which operands a program writes and which it reads
+    # whole; every other operand is named and none goes unnamed.
     class Named
       # @!attribute word [String] as the model wrote it, quotes included
       # @!attribute resolved [String] absolute; for a glob, its fixed directory
-      # @!attribute written [Boolean] whether the command writes it, as far as
-      #   {#written} knows
+      # @!attribute written [Boolean] an output redirect's target, or a file {Writes} says its program writes
       # @!attribute directory [Boolean] a `cd` target the later stages run in
       # @!attribute pattern [String, nil] the absolute glob this path stands
       #   for, with a quoted glob character escaped: the word's own glob, or
       #   `<root>/**` for a search root such as find's
       # @!attribute guess [Boolean] one of several places an unknown program's
       #   attached value could start, so most of them name no real file
-      # @!attribute git [Boolean] a tree a git subcommand reads or writes, so its
-      #   history is reached through `.git` even where that is a pointer file;
-      #   with no pattern, the `.git` a checkout-local write lands in
+      # @!attribute git [Boolean] a tree a git subcommand reads, so its history is
+      #   reached through `.git` even where that is a pointer file
+      # @!attribute needle [Boolean] the pattern a searcher looks for, which names no file
       # @!attribute discard [Discard, nil] what the git command that names this path throws away, if anything
       # @!attribute destructive [Boolean] the git command that names this path can discard work or rewrite
       #   history, or is one nothing here can classify
-      Path = Data.define(:word, :resolved, :written, :directory, :pattern, :guess, :git, :discard, :destructive) do
+      Path = Data.define(:word, :resolved, :written, :directory, :pattern, :guess, :git, :discard, :destructive,
+                         :needle) do
         # Data has no per-member defaults, so the keywords are defaulted here.
-        def initialize(guess: false, git: false, discard: nil, destructive: false, **) = super
+        def initialize(guess: false, git: false, discard: nil, destructive: false, needle: false, **) = super
 
+        # The `.git` beside the directory a git write runs in, which is not there when it runs below the top.
         def checkout_git? = git && pattern.nil?
 
         def destructive? = destructive
@@ -176,7 +178,7 @@ module Lain
       def self.from(result, cwd:, home:)
         return UNREADABLE unless cwd.is_a?(String) && cwd.start_with?("/")
 
-        Walk.new(LoopReading.unrolled(result) || result, cwd:, home:).named
+        Walk.new(result, cwd:, home:).named
       end
 
       # Read by the same walk that binds each `cd`, so a stage's words and its directory come from one reading.
@@ -194,9 +196,8 @@ module Lain
 
       def opaque? = opaque
 
-      # A lower bound: an output redirect's target, and the operands and output
-      # options of the writers {Argv} lists. A program it does not list may
-      # write any path it names, and that path is named as read.
+      # A lower bound: an output redirect's target and what {Writes} knows. A
+      # program not listed there may write any path it names, which is named as read.
       #
       # @return [Array<Path>]
       def written = paths.select(&:written)
@@ -227,6 +228,12 @@ module Lain
         # @!attribute wild [Boolean] it holds a bare glob character, not only a fill
         Literal = Data.define(:text, :glob_at, :tilde, :pattern, :filled, :wild) do
           def glob? = !glob_at.nil?
+
+          # @return [String, nil] a relative word with its `..` folded, which a link may make wrong; nil for any
+          #   other, which resolves as it stands or not at all
+          def folded_in(dir)
+            File.expand_path(text, dir).freeze unless glob? || tilde || text.start_with?("/")
+          end
 
           def take(count)
             with(text: text[...count], glob_at: (glob_at if glob_at && glob_at < count),
@@ -298,77 +305,19 @@ module Lain
         private_class_method :span, :wildcard_joined, :double, :quoted, :filled
       end
 
-      # A program's words read as options, option values and operands, from the
-      # value-taking options this object knows per program. Unquoted, because
-      # bash passes `'-C'` as `-C`.
+      # A program's words read as options and operands. Unquoted, because bash passes `'-C'` as `-C`. No program's
+      # value-taking options are known here ({Writes} lists the few it needs), so a cluster is read as all of its
+      # letters and a value that starts with `-` as an option: both can only find more than is there, which every
+      # reader treats as the safe direction.
       class Argv
-        COPIES = ["St", %w[--suffix --target-directory]].freeze
-        GREP = ["efmABCDd", %w[
-          --regexp --file --max-count --after-context --before-context --context --directories --devices
-          --include --exclude --exclude-dir --exclude-from --label
-        ]].freeze
-        CC = ["DILo", %w[--output]].freeze
-        AWK = ["fvFeE", %w[--file --assign --field-separator --source --exec]].freeze
-        CURL_DATA = ["dFHXAue", %w[
-          --data --data-ascii --data-raw --data-binary --data-urlencode --json --form --header --request
-          --user-agent --user --referer
-        ]].freeze
-
-        CURL_FILES = ["KTbcEDrmwxyYzCUQtP", %w[
-          --config --upload-file --cookie --cookie-jar --cert --dump-header --range --max-time --write-out --proxy
-          --speed-time --speed-limit --time-cond --continue-at --proxy-user --quote --telnet-option --ftp-port
-        ]].freeze
-
-        # Values a program sends rather than opens. A commit's message is read
-        # by {GitWrite}, which knows that subcommand's clusters.
-        DATA_OPTIONS = { "curl" => CURL_DATA, "gh api" => ["f", %w[--raw-field]] }.freeze
-        SHORT_NAMES = { "F" => "--form" }.freeze
-        # curl reads the file after an `@`; a URL-encoded field's `@` counts
-        # only before any `=`, and a form field is read by {CurlForm}.
-        FILE_AT = /\A@/
-        FILE_FORMS = { "--data-urlencode" => /\A[^=@]*@/ }.freeze
-        FORM = "--form"
-
-        # Without these a value reads as an operand or as a cluster of flags:
-        # `-e s/a/b/` is sed's script, not its file, and `-Ispec` is not ruby's
-        # `-e`.
-        VALUES = {
-          "cp" => COPIES, "mv" => COPIES, "ln" => COPIES,
-          "install" => ["mogSt", %w[--mode --owner --group --suffix --target-directory]],
-          "sed" => ["efl", %w[--expression --file --line-length]],
-          "ruby" => ["IrCxE", []], "perl" => ["IMm", []], "python" => ["WX", []],
-          "tar" => ["fCIFTXbgHKLNV", %w[
-            --file --directory --use-compress-program --info-script --new-volume-script --files-from
-            --exclude-from --to-command
-          ]],
-          "git" => ["Cco", %w[--output --output-directory --git-dir --namespace --work-tree]],
-          "bundle" => ["", %w[--path --gemfile --jobs --retry --without --with]],
-          "sort" => ["oTSkt", %w[--output --temporary-directory --buffer-size --key --field-separator]],
-          "curl" => ["o#{CURL_DATA.first}#{CURL_FILES.first}", ["--output", *CURL_DATA.last, *CURL_FILES.last]],
-          "wget" => ["OP", %w[--output-document --directory-prefix]],
-          "rg" => ["efgmABCtTjMrEd", %w[
-            --regexp --file --glob --max-count --type --type-not --threads --replace --ignore-file --iglob
-            --max-depth --max-filesize --max-columns --encoding --engine --sort --sortr --type-add --type-clear
-            --pre --pre-glob --colors --color --colour --context-separator --field-context-separator
-            --field-match-separator --path-separator --hostname-bin --hyperlink-format --dfa-size-limit
-            --regex-size-limit --after-context --before-context --context
-          ]],
-          "ag" => ["GgmABC", []], "ack" => ["mABC", []],
-          **Programs::AWKS.to_h { [_1, AWK] },
-          **%w[grep egrep fgrep zgrep].to_h { [_1, GREP] },
-          **%w[cc gcc g++ c++ clang clang++ ld as rustc go].to_h { [_1, CC] }
-        }.freeze
-
-        NONE = ["", [].freeze].freeze
-        LETTERS = /\A[A-Za-z0-9]*/
         TAR_CLUSTER = /\A[A-Za-z]+\z/
+        LETTERS = /\A[A-Za-z0-9]*/
 
         attr_reader :words
 
         # @param words [Array<String>] unquoted, after the program
         # @param command [String] the program's canonical name
         def initialize(words, command)
-          @command = command
           @old_tar = command == "tar" && TAR_CLUSTER.match?(words.first.to_s)
           @words = @old_tar ? ["-#{words.first}", *words.drop(1)] : words
           @end = @words.index("--") || @words.size
@@ -380,11 +329,11 @@ module Lain
 
         def options = @words.each_index.select { option?(_1) }
 
-        # @return [Array<Integer>] neither an option nor an option's separate value
-        def operands
-          separate = values(*VALUES.fetch(@command, NONE)).reject { option?(_1) }
-          @words.each_index.reject { option?(_1) || separate.include?(_1) }
-        end
+        # @return [Boolean] the word is the old-style tar cluster, whose values all come from the words after it
+        def old_tar?(index) = @old_tar && index.zero?
+
+        # @return [Array<Integer>] the words that are not options
+        def operands = @words.each_index.reject { option?(_1) }
 
         # @param letters [String] short options
         # @param longs [Array<String>] long options
@@ -393,355 +342,35 @@ module Lain
         def flag?(letters, longs, before: nil)
           options.take_while { before.nil? || _1 < before }.any? do |index|
             word = @words[index]
-            longs.include?(word.partition("=").first) ||
-              (!word.start_with?("--") && cluster(index).count(letters).positive?)
+            abbreviates?(word, longs) || (!word.start_with?("--") && cluster(index).count(letters).positive?)
           end
-        end
-
-        # A cluster's letters stop at its first value-taking letter, because
-        # what follows is that letter's value. An old-style tar cluster takes
-        # every value from the words after it, so all of it is letters.
-        #
-        # @param index [Integer]
-        # @return [String]
-        def cluster(index)
-          letters = @words[index][1..][LETTERS]
-          return letters if @old_tar && index.zero?
-
-          value_at = letters.index(/[#{value_letters}]/) unless value_letters.empty?
-          value_at ? letters[..value_at] : letters
-        end
-
-        # @param letters [String] short options
-        # @param longs [Array<String>] long options
-        # @return [Array<Integer>] the word holding each one's value: the
-        #   option itself when attached, else a later word
-        def values(letters, longs)
-          options.flat_map do |index|
-            word = @words[index]
-            word.start_with?("--") ? long_value(index, longs) : short_value(index, letters)
-          end
-        end
-
-        # @param letters [String] short options
-        # @param longs [Array<String>] long options
-        # @return [Array<String>] each one's value
-        def value_texts(letters, longs)
-          values(letters, longs).filter_map { value_text(_1) }
         end
 
         # @param index [Integer] a short option's word
-        # @return [Integer, nil] where its attached value starts, or nil when
-        #   this program's value-taking letters are not known
-        def value_offset(index)
-          return if value_letters.empty? || (@old_tar && index.zero?)
+        # @return [String]
+        def cluster(index) = @words[index][1..][LETTERS]
 
-          at = @words[index][1..][LETTERS].index(/[#{value_letters}]/)
-          at ? at + 2 : @words[index].size
-        end
-
-        # @return [Hash{Integer=>Array<Range>, nil}] each data option's value
-        #   word, to the spans of its text that name a file it reads, or nil
-        #   when they cannot be told
-        def data_files
-          letters, longs = DATA_OPTIONS[data_key]
-          return {} unless letters
-
-          options.filter_map { data_value(_1, letters, longs) }.to_h
-        end
-
-        # @param index [Integer] the word holding the value
-        # @param start [Integer] where the value starts in it
-        # @param name [String] the option's long name, or its letter
-        # @return [Array(Integer, Array<Range>), Array(Integer, nil)]
-        def data_at(index, start, name)
-          text = @words[index].to_s[start..].to_s
-          long = SHORT_NAMES.fetch(name, name)
-          spans = long == FORM ? CurlForm.files(text) : at_file(FILE_FORMS.fetch(long, FILE_AT).match(text), text)
-          [index, spans&.map { (_1.begin + start)...(_1.end + start) }]
-        end
-
-        private
-
-        def value_letters = VALUES.fetch(@command, NONE).first
-
-        def data_key = DATA_OPTIONS.key?(@command) ? @command : "#{@command} #{operands.first&.then { @words[_1] }}"
-
-        def data_value(index, letters, longs)
-          name, start = data_option(index, letters, longs)
-          data_at(start ? index : index + 1, start || 0, name) if name
-        end
-
-        def at_file(match, text) = match ? [match.end(0)...text.size] : []
-
-        # @return [Array(String, Integer), Array(String, nil), nil] the option's
-        #   name, and where its value starts when attached
-        def data_option(index, letters, longs)
-          word = @words[index]
-          if word.start_with?("--")
-            name = word.partition("=").first
-            [name, (name.size + 1 if word.include?("="))] if longs.include?(name)
-          else
-            at = letter_at(index, letters)
-            [word[at + 1], (at + 2 if at + 2 < word.size)] if at
-          end
-        end
-
-        def value_text(index)
-          word = @words[index]
-          return word unless word && option?(index)
-
-          word.start_with?("--") ? word.partition("=").last : word[value_offset(index)..]
-        end
-
-        def long_value(index, longs)
-          name, equals, = @words[index].partition("=")
-          return [] unless longs.include?(name)
-
-          [equals.empty? ? index + 1 : index]
-        end
-
-        def short_value(index, letters)
-          return old_tar_values(letters) if @old_tar && index.zero?
-
-          at = letter_at(index, letters)
-          return [] if at.nil?
-
-          [at == @words[index].size - 2 ? index + 1 : index]
-        end
-
-        def letter_at(index, letters)
-          all = value_letters + letters
-          run = @words[index][1..]
-          at = run[LETTERS].index(/[#{all}]/) unless all.empty?
-          at if at && letters.include?(run[at])
-        end
-
-        def old_tar_values(letters)
-          taken = @words.first[1..].chars.select { value_letters.include?(_1) }
-          taken.each_index.select { letters.include?(taken[_1]) }.map { _1 + 1 }
-        end
-      end
-
-      # A git write that lands in this checkout, read by its own subcommand's
-      # options rather than git's shared value letters, under which `commit -o`
-      # and `restore -m`, both flags, would swallow the pathspec after them.
-      class GitWrite
-        NONE = ["", [].freeze].freeze
-
-        # @!attribute flags [String] short options that take no value
-        # @!attribute valued [String] short options that take the rest of the cluster or the next word
-        # @!attribute attached [String] short options whose value can only be attached
-        # @!attribute long_values [Array<String>] long options that take the next word when no `=` gives a value
-        # @!attribute files [String] value options whose value names a file
-        # @!attribute refused [Array(String, Array<String>)] options that leave it out of the class
-        # @!attribute whole [Array(String, Array<String>)] options that reach the whole tree
-        # @!attribute message [Array(String, Array<String>), nil] one of which a commit needs, or it opens an editor
-        # @!attribute paths [Symbol] which operands are pathspecs: `:all`, `:separated` (after `--`), `:none`
-        # @!attribute writes_paths [Boolean] it writes the files its pathspecs name, not only reads them
-        # @!attribute rewrites [Boolean] a whole-tree option writes the tree, not only reads it
-        Reading = Data.define(:flags, :valued, :attached, :long_values, :files, :refused, :whole, :message, :paths,
-                              :writes_paths, :rewrites) do
-          def initialize(flags: "", valued: "", attached: "", long_values: [].freeze, files: "", refused: NONE,
-                         whole: NONE, message: nil, paths: :all, writes_paths: false, rewrites: false)
-            super
-          end
-
-          def plain = flags + refused.first + whole.first
-
-          # A letter that takes a value ends the cluster even where it is also
-          # refused, as commit's `-c` is.
-          def stops?(letter) = valued.include?(letter) || attached.include?(letter) || !plain.include?(letter)
-        end
-
-        # A stash, a tag and every other branch are shared with the main
-        # checkout, so only writes to this checkout's files, index and own
-        # branch are here. A skipped hook, a pathspec read from a file the judge
-        # never sees, and an editor or prompt a headless run would wait on
-        # forever are refused.
-        NOT_LOCAL = %w[--no-verify --pathspec-from-file].freeze
-        READINGS = {
-          "commit" => Reading.new(
-            flags: "qvsizo", valued: "mFtCc", attached: "uS", files: "Ft",
-            long_values: %w[
-              --author --date --message --file --template --reuse-message --reedit-message --fixup --squash --cleanup
-              --trailer --pathspec-from-file
-            ].freeze,
-            refused: ["nepc", %w[--edit --patch --interactive --reedit-message].freeze], whole: ["a", %w[--all].freeze],
-            message: ["mF", %w[--message --file --no-edit --reuse-message].freeze]
-          ),
-          "add" => Reading.new(flags: "nvfN", long_values: %w[--chmod].freeze,
-                               refused: ["ipe", %w[--interactive --patch --edit].freeze],
-                               whole: ["Au", %w[--all --update --no-ignore-removal].freeze]),
-          "restore" => Reading.new(flags: "WSqm", valued: "s", long_values: %w[--source --conflict].freeze,
-                                   refused: ["p", %w[--patch].freeze], writes_paths: true),
-          "rm" => Reading.new(flags: "fnrq", writes_paths: true),
-          "mv" => Reading.new(flags: "fknv", writes_paths: true),
-          "reset" => Reading.new(flags: "qN", refused: ["p", %w[--patch].freeze],
-                                 whole: ["", %w[--hard --merge --keep].freeze], rewrites: true),
-          "checkout" => Reading.new(flags: "qfm", long_values: %w[--conflict].freeze,
-                                    refused: ["pbBtl", %w[--patch --orphan --track].freeze],
-                                    whole: ["", %w[--detach].freeze], paths: :separated, writes_paths: true,
-                                    rewrites: true),
-          "switch" => Reading.new(flags: "fmq", long_values: %w[--conflict].freeze,
-                                  refused: ["cCt", %w[--create --force-create --orphan --track].freeze],
-                                  whole: ["d", %w[--detach].freeze], paths: :none, rewrites: true)
-        }.freeze
-        MESSAGE = "--message"
-        # The subcommands whose pathspec write overwrites work; a move only relocates it.
-        DISCARDING = %w[restore rm checkout].freeze
-        TOP = %w[. ./].freeze
-        # git expands these itself, so the files they match are known only to it.
-        MAGIC = /\A:|[*?\[]/
-
-        # @param words [Array<String>] after the program, the subcommand first
-        # @return [GitWrite, nil] nil for anything but a checkout-local write
-        def self.of(words)
-          reading = READINGS[words.first]
-          write = reading && new(words, reading)
-          write if write&.local?
-        end
-
-        def initialize(words, reading)
-          @words = words
-          @reading = reading
-          @separator = nil
-          @shorts = {}
-          @longs = {}
-          @taken = Set.new
-          @unknown = false
-          (1...words.size).each { scan(_1) }
-        end
-
-        # A letter the subcommand does not know might take a value, so the
-        # pathspecs cannot be told from it. Its cwd is the top level, so a
-        # relative pathspec with no `..` is the only one known, lexically, to
-        # stay inside; a link inside the tree is still followed.
-        def local?
-          !@unknown && !has?(@reading.refused.first, [*@reading.refused.last, *NOT_LOCAL]) &&
-            (@reading.message.nil? || has?(*@reading.message)) &&
-            (@reading.paths == :all || whole? || pathspecs.any?) && pathspecs.none? { outside?(@words[_1]) }
-        end
-
-        # @return [Array<Integer>] the words, among those after the program, it takes as pathspecs
-        def pathspecs
-          case @reading.paths
-          when :none then []
-          when :separated then separated
-          else (1...(@separator || @words.size)).reject { @taken.include?(_1) || option?(_1) } + separated
-          end
-        end
-
-        def written = @reading.writes_paths ? pathspecs : []
-
-        # @return [Array<Symbol>] `:git` for the `.git` it lands in, then
-        #   `:root` or `:written` when it reaches the whole tree
-        def implied
-          matched = pathspecs.any? { MAGIC.match?(@words[_1]) }
-          return [:git] unless whole? || matched
-
-          writes = (whole? && @reading.rewrites) || (matched && @reading.writes_paths)
-          [:git, writes ? :written : :root]
-        end
-
-        # @return [Discard, nil] what a whole-tree write of this subcommand throws away
-        def discard
-          return Discard.new(kind: :rewrite, details: [revision]) if whole? && @reading.rewrites
-          return if keeps_worktree?
-
-          reached = pathspecs.map { @words[_1] }.select { MAGIC.match?(_1) || TOP.include?(_1) }
-          Discard.new(kind: :discards, details: reached) if DISCARDING.include?(@words.first) && reached.any?
-        end
-
-        # @return [Hash{Integer=>Integer}] each `-m` or `--message` value's word,
-        #   to where the message starts in it
-        def messages
-          shorts = @shorts.filter_map { |index, letters| value_at(index, letters.size + 1) if letters.end_with?("m") }
-          longs = @longs.filter_map { |index, name| value_at(index, name.size + 1) if message_long?(name) }
-          (shorts + longs).to_h
-        end
-
-        # @return [Integer, nil] where an attached message or template file starts
-        def file_offset(index)
-          letters = @shorts[index]
-          letters.size + 1 if letters && !letters.empty? && @reading.files.include?(letters[-1])
-        end
-
-        private
-
-        def option?(index) = @words[index].start_with?("-") && @words[index] != "-"
-
-        def message_long?(name) = name.size > 2 && MESSAGE.start_with?(name)
-
-        def value_at(index, start)
-          word = @words[index]
-          word.size > start || word.include?("=") ? [index, start] : [index + 1, 0]
-        end
-
-        def revision
-          index = (1...(@separator || @words.size)).find { !@taken.include?(_1) && !option?(_1) }
-          index ? @words[index] : HEAD
-        end
-
-        # `--cached` and `--staged` touch the index alone, so the file on disk keeps its edits.
-        def keeps_worktree? = has?("", %w[--cached --staged]) && !has?("W", %w[--worktree])
-
-        def outside?(text) = text.start_with?("/", "~") || text.split("/").include?("..")
-
-        def separated = @separator ? ((@separator + 1)...@words.size).to_a : []
-
-        def whole? = has?(*@reading.whole)
-
-        # git takes any unambiguous prefix of a long option, so a prefix counts as the option.
-        def has?(letters, longs)
-          @shorts.each_value.any? { _1.count(letters).positive? } ||
-            @longs.each_value.any? { |name| name.size > 2 && longs.any? { _1.start_with?(name) } }
-        end
-
-        # A `--` ends the options only where it is not the value an option before it takes.
-        def scan(index)
-          return if @separator
-          return @separator = index if @words[index] == "--" && !@taken.include?(index)
-
-          read(index)
-        end
-
-        def read(index)
-          return if @taken.include?(index) || !option?(index)
-
-          text = @words[index]
-          text.start_with?("--") ? read_long(index, text) : read_short(index, text[1..])
-        end
-
-        def read_long(index, text)
-          name, equals, = text.partition("=")
-          @longs[index] = name
-          @taken << (index + 1) if equals.empty? && @reading.long_values.include?(name)
-        end
-
-        def read_short(index, run)
-          at = run.each_char.find_index { @reading.stops?(_1) } || run.size
-          @shorts[index] = run[0..at]
-          read_stop(index, run[at], last: at == run.size - 1)
-        end
-
-        # The first letter that is not a plain flag: a value's, an attached
-        # value's, or one this subcommand does not know.
-        def read_stop(index, letter, last:)
-          return if letter.nil?
-
-          valued = @reading.valued.include?(letter)
-          @unknown ||= !valued && !@reading.attached.include?(letter)
-          @taken << (index + 1) if valued && last
+        # GNU getopt takes any unambiguous prefix of a long option, so one that is not still counts, which can
+        # only find more than is there.
+        #
+        # @param word [String]
+        # @param longs [Array<String>]
+        # @return [Boolean]
+        def abbreviates?(word, longs)
+          name = word.partition("=").first
+          word.start_with?("--") && name.size > 2 && longs.any? { _1.start_with?(name) }
         end
       end
 
       # The one table of git commands that must never replay, and the wording of why a park says so. A
       # subcommand in no table is refused too: what lain cannot classify it cannot call ordinary.
       module GitDiscard
-        HARD = GitWrite::READINGS.fetch("reset").whole.last
+        HARD = %w[--hard --merge --keep].freeze
         DROPS = %w[drop clear].freeze
         WORKING_TREE = "the working tree"
+        TOP = %w[. ./].freeze
+        # git expands these itself, so the files they match are known only to it.
+        MAGIC = /\A:|[*?\[]/
 
         # @param rest [Array<String>] the words after the subcommand, up to its `--`
         # @param letters [String] the short options that count
@@ -764,9 +393,10 @@ module Lain
 
         def self.dropping?(rest) = DROPS.include?(rest.reject { _1.start_with?("-") }.first)
 
-        # With no revision named a reset is to HEAD; a word it cannot place may be an option's value, so none is read.
+        # With no revision named a reset is to HEAD; a word it cannot place may be an option's value, so it is
+        # reported as the first word that is not an option.
         def self.reset(rest)
-          Discard.new(kind: :rewrite, details: rest.none? { !_1.start_with?("-") } ? [HEAD] : [])
+          Discard.new(kind: :rewrite, details: [rest.find { !_1.start_with?("-") } || HEAD])
         end
 
         def self.always(kind) = ->(_) { Discard.new(kind:) }
@@ -779,7 +409,7 @@ module Lain
         # the revision, and a first one ending in `/` or holding a glob is not a branch name.
         def self.pathspecs(rest)
           operands = rest.reject { _1.start_with?("-") }
-          path = ->(word) { GitWrite::TOP.include?(word) || word.end_with?("/") || GitWrite::MAGIC.match?(word) }
+          path = ->(word) { TOP.include?(word) || word.end_with?("/") || MAGIC.match?(word) }
           operands.size > 1 ? operands.drop(1) : operands.select(&path)
         end
 
@@ -796,9 +426,18 @@ module Lain
           end
         end
 
+        # A detach moves HEAD off its branch, so commits made there can be left behind.
+        def self.moved(subcommand)
+          lambda do |rest|
+            forced(subcommand).call(rest) ||
+              (Discard.new(kind: :rewrite, details: [rest.reject { _1.start_with?("-") }.last || HEAD]) if
+                flag?(rest, subcommand == "switch" ? "d" : "", %w[--detach]))
+          end
+        end
+
         RULES = {
           "reset" => ->(rest) { reset(rest) if flag?(rest, "", HARD) },
-          "checkout" => forced("checkout"), "switch" => forced("switch"),
+          "checkout" => moved("checkout"), "switch" => moved("switch"),
           "rebase" => lacking(:rebase, "", %w[--abort --quit]), "filter-branch" => always(:filter_branch),
           "filter-repo" => always(:filter_branch), "update-ref" => always(:ref_moved),
           "clean" => lacking(:clean, "n", %w[--dry-run]),
@@ -877,18 +516,17 @@ module Lain
         def self.of(subcommand, words) = RULES[subcommand]&.call(words.take_while { _1 != "--" })
       end
 
-      # What a program does with the words {Argv} read, where this object
-      # knows it: whether it runs other programs or moves to another directory,
-      # what it writes, and what it searches recursively.
-      class Program
+      # What a stage's program does that no word shows: whether it runs other programs, moves to another
+      # directory or extracts outside it, so its paths cannot be named; and what a git command does to work and
+      # history. It knows no program's operands: every other word is a path, or a guess at one.
+      class Runs
         RUNS_OTHERS = (Programs::TAKES_A_COMMAND - %w[find bundle] + Programs::WRAPPERS + Programs::PRIVILEGE +
                        Programs::SHELL_ESCAPES).freeze
         ALWAYS_OPAQUE = %w[irb deno busybox].freeze
         FROM_A_FILE = (Programs::INTERPRETERS - %w[sed] - Programs::AWKS).freeze
+        NO_FLAGS = ["", [].freeze].freeze
         STDIN_SCRIPT = %r{\A(-|/dev/stdin|/dev/fd/\d+|/proc/[^/]+/fd/\d+)\z}
         ASKS_FOR_HELP = %w[--version -v -V --help -h -version -help].freeze
-        # gawk's other options load, include, dump or profile to files the words do not show.
-        AWK_OPTION = /\A(--\z|-[Fv]|--(field-separator|assign)(=|\z))/
 
         TARS = %w[bsdtar gtar].freeze
 
@@ -899,9 +537,17 @@ module Lain
             --to-command --use-compress-program --checkpoint-action --info-script --new-volume-script
           ]],
           "rsync" => ["e", %w[--rsh --rsync-path]],
-          "sort" => ["", %w[--compress-program]]
+          "sort" => ["", %w[--compress-program]],
+          "fd" => ["xX", %w[--exec --exec-batch]], "fdfind" => ["xX", %w[--exec --exec-batch]],
+          "rg" => ["", %w[--pre]], "ag" => ["", %w[--pager]]
         }.freeze
 
+        # git's own options that take the next word, so it is not the subcommand.
+        GIT_VALUED = %w[-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source].freeze
+        STAGING = %w[add commit].freeze
+        STORES = %w[add commit stash rm mv].freeze
+        FILE_LETTERS = { "curl" => "TK" }.freeze
+        PLAIN_STAGING_OPTION = /\A(-[mqsv]+|--(message(=.*)?|quiet|signoff|verbose))\z/
         GIT_PATCH = ["puSGLUc", %w[
           --patch --unified --patch-with-stat --patch-with-raw --word-diff --color-words --cc --remerge-diff
         ]].freeze
@@ -914,10 +560,16 @@ module Lain
         GIT_REV_PATHS = %w[show cat-file diff grep ls-tree archive blame log].freeze
         REV_PATH = /\A[^:]*:(?:[0-3]:)?(.*)\z/m
         UNZIP_ABSOLUTE = /\A-[^-]*:/
+        # The one sed form read as a script: a line or range, then `p`, `d` or `q`. Any other script, and any
+        # option that could hand it one, may hold an `e`, `r` or `w` command that nothing here reads.
+        SED_OPTION = /\A(-[nsEzur]+|-i\S*|--quiet|--silent|--sandbox|--in-place(=\S*)?)\z/
+        # A print, delete or quit over a line range, or a substitution whose flags cannot run or write anything.
+        SED_SCRIPT = Regexp.union(
+          /\A\s*(?:\d+|\$)?(?:,\s*(?:\d+|\$))?\s*[pdq]\s*\z/,
+          /\As(.)(?:(?!\1)[^\\\n])*\1(?:(?!\1)[^\\\n])*\1[gIiMmp0-9]*\s*\z/
+        )
 
         FIND_ACTIONS = %w[-exec -execdir -ok -okdir -delete -fprint -fprint0 -fprintf -fls].freeze
-        FIND_FLAGS = %w[-H -L -P].freeze
-        FIND_EXPRESSION = /\A[-(!]/
 
         # A list of exceptions rather than of directory changers, so a program
         # nobody listed -- ninja, bsdtar, pnpm -- stays opaque on `-C`.
@@ -927,33 +579,13 @@ module Lain
         ).freeze
         DIRECTORY_LONG = %w[--directory --chdir --cwd --work-tree].freeze
         OWN_FLAG = { "ls" => %w[--directory], "install" => %w[--directory] }.freeze
-
-        WRITES_EVERY_OPERAND = %w[tee touch mkdir rm rmdir mv truncate chmod chown chgrp].freeze
-        WRITES_THE_DESTINATION = %w[cp ln install rsync scp].freeze
-        TARGET = ["t", %w[--target-directory]].freeze
-        OUTPUTS = {
-          "sort" => ["o", %w[--output]], "curl" => ["o", %w[--output]],
-          "wget" => ["OP", %w[--output-document --directory-prefix]],
-          **%w[cc gcc g++ c++ clang clang++ ld as rustc go].to_h { [_1, ["o", %w[--output]]] }
-        }.freeze
-        GIT_OUTPUTS = ["o", %w[--output --output-directory]].freeze
-        TAR_WRITES = ["cruA", %w[--create --append --update --concatenate]].freeze
-        TOP_LEVEL = "--one-top-level="
-
-        GREPS = %w[grep egrep fgrep zgrep].freeze
-        RECURSES = {
-          **GREPS.to_h { [_1, ["rR", %w[--recursive --dereference-recursive]]] },
-          "cp" => ["rRa", %w[--recursive --archive]], "zip" => ["r", %w[--recurse-paths]],
-          "diff" => ["r", %w[--recursive]], "rsync" => ["ra", %w[--recursive --archive]], "scp" => ["r", []]
-        }.freeze
-        ALWAYS_RECURSES = %w[rg ag ack].freeze
         # jq reads a module's file, from its library path, for each of these; a filter file may hold any of them.
         JQ_LOADS = /\b(?:import|include|modulemeta)\b/
 
         # @param texts [Array<String>] the stage's unquoted words, program first
         # @param untrusted [Boolean] the name may not be the program that runs,
         #   so only a reading that makes it opaque applies, never one that
-        #   claims to know what it reads, writes or where it runs
+        #   claims to know what a git command does
         # @param unread [Boolean] a word is not the literal bash hands the program, so it may be any option
         def initialize(texts, untrusted: false, unread: false)
           @written_name = texts.first.to_s
@@ -962,30 +594,34 @@ module Lain
           @untrusted = untrusted
           @unread = unread
           @argv = Argv.new(texts.drop(1), @command)
-          @displaced = OperandRoles.displaced?(@command, @argv)
-          @git_from = git? ? subcommand_at : 0
-          @git_write = GitWrite.of(@argv.words.drop(@git_from)) if git?
+          @subcommand = git_subcommand if @command == "git"
+          @writes = Writes.new(@command, texts.drop(1), subcommand: @subcommand)
+          @recursive = Recursive.new(@command, texts.drop(1))
+          @scripts = Spelled.script_words(texts).map { _1 - 1 }.freeze
         end
+
+        # @param index [Integer] into the words after the program
+        # @return [Boolean] the word is program text or a commit's message, which names no file
+        def script?(index) = @scripts.include?(index)
+
+        def untrusted? = @untrusted
 
         def git? = @command == "git" && !@untrusted
 
         # @return [Discard, nil] what this git command throws away
         def discard
-          return unless git?
+          return unless git? && @subcommand
 
-          return @git_write.discard if @git_write
-
-          GitDiscard.of(word(operands.first), @argv.words.drop(operands.first.to_i + 1))
+          GitDiscard.of(word(@subcommand), @argv.words.drop(@subcommand + 1))
         end
 
         # A git run through a wrapper is built untrusted, so its subcommand cannot be told and it counts
         # whatever it says; any other is judged by {GitDiscard.destructive?}.
         def destructive?
           return true if @command == "git" && @untrusted
-          return false unless git?
+          return false unless git? && @subcommand
 
-          subcommand = word(operands.first)
-          !subcommand.empty? && GitDiscard.destructive?(subcommand, @argv.words.drop(operands.first + 1))
+          GitDiscard.destructive?(word(@subcommand), @argv.words.drop(@subcommand + 1))
         end
 
         # A written pathspec such as `.` reaches the store without being a path the command implies, so every
@@ -996,126 +632,109 @@ module Lain
           paths.map { _1.is_a?(Path) ? _1.with(discard: found, destructive: changes) : _1 }
         end
 
-        def opaque? = runs_others? || changes_directory? || extracts_outside?
+        # @param index [Integer] into the words after the program
+        # @return [Integer, nil] where the file name this word writes starts, or nil when it writes nothing
+        def writes_at(index) = (@writes_at ||= @untrusted ? {} : @writes.targets.to_h)[index]
 
-        # Every path it names may be one it writes.
-        def untrusted? = @untrusted
+        # @return [Boolean] it writes the directory it runs in, because it names no other
+        def writes_here? = !@untrusted && @writes.here?
+
+        # @return [Array<Integer>] the words it reads everything below
+        def roots = @untrusted ? [] : @recursive.roots
+
+        # @param index [Integer] into the words after the program
+        # @return [Boolean] the word is the pattern a search looks for, which names no file
+        def needle?(index) = !@untrusted && @recursive.needle == index
+
+        # @return [Boolean] it reads everything below the directory it runs in, and names no other
+        def reads_cwd? = !@untrusted && @recursive.cwd?
+
+        # @return [Boolean] a git command that adds to the checkout's own store, so the `.git` beside its
+        #   directory is written
+        def writes_store? = git? && STORES.include?(word(@subcommand))
+
+        # @return [String] the letters of the options whose attached value is a file the program reads
+        def file_letters = @untrusted ? "" : FILE_LETTERS.fetch(@command, "")
+
+        def opaque? = runs_others? || changes_directory? || extracts_outside?
 
         # @param index [Integer] into the words after the program
         def option?(index) = @argv.option?(index)
 
-        # @param index [Integer] into the words after the program
-        def value_offset(index)
-          return if @untrusted
+        # Whether it reads the working tree the directory it runs in holds, without a word naming it.
+        def reads_tree?
+          return false unless git?
 
-          return @argv.words[index].size if @command == "find"
+          subcommand = word(@subcommand)
+          return widens_staging? if STAGING.include?(subcommand)
+          return false if GitReads.facet?(subcommand, :tree_free) || git_stats_only?
 
-          @git_write&.file_offset(index - @git_from) || @argv.value_offset(index)
+          subcommand != "log" || @argv.flag?(*GIT_PATCH) || git_body?
         end
 
-        # @return [Hash{Integer=>Array<Range>, nil}] see {Argv#data_files}
-        def data_files = @untrusted ? {} : @argv.data_files.merge(commit_messages)
-
-        # @return [Array<Integer>] the operands it reads as text rather than as files
-        def unnamed
-          return [] if @untrusted
-
-          roles = OperandRoles.of(@command, operands.size, displaced: @displaced)
-          operands.zip(roles).filter_map { |index, role| index unless role == :file }
-        end
-
-        # `dd if=x` opens `x`; the whole word names no file.
-        def assignments? = @command == "dd" && !@untrusted
-
-        # @return [Array<Integer>] the words, or the option words holding an
-        #   attached value, that this program writes
-        def written
-          return [] if @untrusted
-
-          case @command
-          when *WRITES_EVERY_OPERAND then operands + @argv.values(*TARGET)
-          when *WRITES_THE_DESTINATION then destination
-          when "sed" then in_place
-          when "dd" then operands.select { word(_1).start_with?("of=") }
-          when "git" then git_written
-          when "tar" then tar_written
-          when "zip" then operands.first(1)
-          when "bundle" then @argv.values("", %w[--path])
-          else OUTPUTS.key?(@command) ? @argv.values(*OUTPUTS[@command]) : []
-          end
-        end
-
-        # @return [Array<Integer>] the words it searches everything under
-        def roots
-          return [] if @untrusted
-
-          case @command
-          when "find" then find_roots
-          when "git" then @git_write ? from_subcommand(@git_write.pathspecs) : []
-          when *ALWAYS_RECURSES then searched
-          when *RECURSES.keys then recursive_roots
-          when "tar" then tar_creates? ? operands : []
-          else []
-          end
-        end
-
-        # @return [Array<Symbol>] `:root` when it searches the directory it runs
-        #   in without naming it, `:written` when it writes there, which covers
-        #   the reading too
-        def implied
-          return [] if @untrusted
-
-          if implied_write? then [:written]
-          elsif @git_write then @git_write.implied
-          elsif (@command == "find" && find_roots.empty?) || (searches? && searched.empty?) || git_tree? then [:root]
-          else []
-          end
-        end
-
-        # @return [Hash{Integer=>String}] each `<rev>:<path>` operand's path
-        def rev_paths
-          return {} if @untrusted || !(@command == "git" && GIT_REV_PATHS.include?(word(operands.first)))
-
-          operands.drop(1).each_with_object({}) do |index, found|
-            match = REV_PATH.match(word(index))
-            found[index] = match[1] if match
-          end
-        end
-
-        # A git's one `-C`, written before the subcommand, names the directory
-        # it runs in, so its stage can be read from there. A writing
-        # subcommand is read only where the `-C` leads it alone, because its
-        # write is read from the subcommand on, and another global option
-        # could move where that write lands.
+        # A git's one `-C DIR`, written before the subcommand, names the directory it runs in, so its stage can
+        # be read from there. A subcommand that is not read-only is read so only where the `-C` leads it alone,
+        # because another global option could move where its write lands.
         #
         # @return [Integer, nil] the word, among those after the program, that holds the directory
         def git_directory
-          subcommand = operands.first
-          return unless @command == "git" && !@untrusted && subcommand
+          return unless git? && @subcommand
 
-          found = @argv.values("C", [])
-          entered = found.first if found.one? && found.first < subcommand && directory_option?(found.first)
-          entered if entered && (GitReads.facet?(word(subcommand), :read_only) || leads_subcommand?(entered))
+          moves = (0...@subcommand).select { @argv.option?(_1) && word(_1).start_with?("-C") }
+          at = moves.first
+          at + 1 if moves.one? && word(at) == "-C" && (GitReads.facet?(word(@subcommand), :read_only) ||
+                                                           (at.zero? && at + 2 == @subcommand))
+        end
+
+        # @return [Array<String>] each `<rev>:<path>` operand's path
+        def rev_paths
+          return [] unless git? && GIT_REV_PATHS.include?(word(@subcommand))
+
+          @argv.operands.select { _1 > @subcommand }.filter_map { REV_PATH.match(word(_1))&.[](1) }
         end
 
         private
 
         def word(index) = index ? @argv.words[index].to_s : ""
 
-        def operands = @argv.operands
+        # An add or commit that names files stages those files, and one the thin check does not know, a
+        # whole-tree pathspec or an option that could widen it reaches everything in the tree.
+        def widens_staging?
+          rest = @argv.words.each_index.select { _1 > @subcommand }
+          rest.any? do |index|
+            text = word(index)
+            @argv.option?(index) ? !PLAIN_STAGING_OPTION.match?(text) : GitDiscard::TOP.include?(text) || GitDiscard::MAGIC.match?(text)
+          end
+        end
+
+        # The first word that is not an option or the value of one of git's own.
+        def git_subcommand
+          words = @argv.words
+          index = 0
+          index += GIT_VALUED.include?(words[index]) ? 2 : 1 while index < words.size && @argv.option?(index)
+          index if index < words.size
+        end
 
         def runs_others?
           ([@name, @command].intersect?(RUNS_OTHERS) && !bare_env?) || ALWAYS_OPAQUE.include?(@command) ||
             (@command == "find" && @argv.words.intersect?(FIND_ACTIONS)) ||
-            (PROGRAM_OPTIONS.key?(@command) && @argv.flag?(*PROGRAM_OPTIONS[@command], before: global_end)) ||
+            (PROGRAM_OPTIONS.key?(@command) && @argv.flag?(*PROGRAM_OPTIONS[@command], before: @subcommand)) ||
             (@command == "bundle" && @argv.words.first != "install") || runs_code? || runs_a_helper?
         end
 
         def runs_a_helper? = sed_runs? || jq_loads? || opens_in_program?
 
+        # `--sandbox` refuses the commands that reach outside, so it lets any script by.
+        def sed_runs?
+          return false if @command != "sed" || @argv.flag?("", %w[--sandbox])
+
+          script = @argv.operands.first
+          !(script && SED_SCRIPT.match?(word(script)) && @argv.options.all? { SED_OPTION.match?(word(_1)) })
+        end
+
         # `git grep -O<cmd>` runs the command on the files it matched.
         def opens_in_program?
-          git? && word(operands.first) == "grep" && @argv.options.any? { |index| pager_option?(word(index)) }
+          git? && word(@subcommand) == "grep" && @argv.options.any? { |index| pager_option?(word(index)) }
         end
 
         def pager_option?(option)
@@ -1123,88 +742,47 @@ module Lain
           option.match?(/\A-[^-]*O/) || (name.size > 4 && "--open-files-in-pager".start_with?(name))
         end
 
-        # git's own options come before its subcommand; `git log -c` is log's.
-        def global_end = @command == "git" ? operands.first : nil
-
         # With nothing to run, env prints the environment the child was lent.
         def bare_env? = @written_name == "env" && !@untrusted && @argv.words.empty?
-
-        def subcommand_at
-          entered = git_directory
-          entered && leads_subcommand?(entered) ? operands.first : 0
-        end
-
-        # @param entered [Integer] the word holding the `-C` directory
-        def leads_subcommand?(entered) = entered + 1 == operands.first && word(0).start_with?("-C")
-
-        def from_subcommand(indexes) = indexes.map { _1 + @git_from }
-
-        def commit_messages
-          subcommand = operands.first
-          return {} unless git? && word(subcommand) == "commit"
-
-          write = GitWrite.new(@argv.words.drop(subcommand), GitWrite::READINGS["commit"])
-          write.messages.to_h { |index, start| @argv.data_at(index + subcommand, start, GitWrite::MESSAGE) }
-        end
 
         # Each of these may write a name the archive or patch chose, anywhere.
         def extracts_outside?
           case @command
           when "tar" then @argv.flag?("P", %w[--absolute-names])
           when "cpio" then @argv.flag?("i", %w[--extract]) && !@argv.flag?("", %w[--no-absolute-filenames])
-          when "git" then word(operands.first) == "apply" && @argv.words.include?("--unsafe-paths")
+          when "git" then word(@subcommand) == "apply" && @argv.words.include?("--unsafe-paths")
           when "unzip" then @argv.options.any? { UNZIP_ABSOLUTE.match?(word(_1)) }
           else false
           end
         end
 
+        # An awk program could call `system` or pipe to a command, and nothing here reads one.
         def runs_code?
           if Programs::SHELLS.include?(@command)
             @argv.flag?("cs", %w[--command]) || stdin_script?
           elsif Programs::AWKS.include?(@command)
-            !awk_reads_only?
+            true
           elsif FROM_A_FILE.include?(@command)
-            @argv.flag?(*Programs::INLINE_CODE.fetch(@command, Argv::NONE)) || stdin_script?
+            @argv.flag?(*Programs::INLINE_CODE.fetch(@command, NO_FLAGS)) || stdin_script?
           else
             false
           end
         end
 
-        # A program file could hold any command, so only an inline one is read.
-        def awk_reads_only?
-          program = operands.first
-          !program.nil? && @argv.options.all? { AWK_OPTION.match?(word(_1)) } && AwkScript.reads_only?(word(program))
-        end
-
-        # No script operand reads the program from stdin, unless all it asked
-        # for was a version or help.
+        # An option before the script could take it as a value, so the program may read stdin; only a first word
+        # that is no option is the script, unless all it asked for was a version or help.
         def stdin_script?
-          script = operands.first
-          return STDIN_SCRIPT.match?(word(script)) if script
+          return STDIN_SCRIPT.match?(word(0)) if @argv.words.any? && !@argv.option?(0)
 
           !@argv.words.intersect?(ASKS_FOR_HELP)
         end
 
-        # A script file sed has not been shown could hold any command, so only
-        # `--sandbox`, which refuses the ones that reach outside, lets it by.
-        def sed_runs?
-          return false unless @command == "sed" && !@argv.flag?("", %w[--sandbox])
-
-          @argv.flag?("f", %w[--file]) || sed_scripts.any? { !SedScript.safe?(_1) }
-        end
-
-        def sed_scripts
-          from_options = @argv.value_texts("e", %w[--expression])
-          from_options.empty? ? operands.first(1).map { word(_1) } : from_options
-        end
-
         def jq_loads?
-          @command == "jq" && (@argv.flag?("f", %w[--from-file]) || operands.any? { JQ_LOADS.match?(word(_1)) })
+          @command == "jq" && (@argv.flag?("f", %w[--from-file]) || @argv.operands.any? { JQ_LOADS.match?(word(_1)) })
         end
 
         def changes_directory?
-          entered = git_directory
-          own = entered && (@argv.option?(entered) ? entered : entered - 1)
+          own = git_directory && (git_directory - 1)
           @argv.options.any? { _1 != own && moves?(_1) }
         end
 
@@ -1214,62 +792,19 @@ module Lain
             (!option.start_with?("--") && @argv.cluster(index).count(directory_letters).positive?)
         end
 
-        # `-C` itself, not a cluster that happens to end in the letter.
-        def directory_option?(value)
-          @argv.option?(value) ? word(value).start_with?("-C") : word(value - 1) == "-C"
-        end
-
         def own_flag?(option) = !@untrusted && OWN_FLAG.fetch(@command, []).include?(option)
 
         # An exception for `-C` narrows; an untrusted program keeps the default.
         def directory_letters = @untrusted ? "C#{DIRECTORY_LETTERS[@command]}" : DIRECTORY_LETTERS[@command]
 
-        def destination
-          return operands if @command == "install" && @argv.flag?("d", %w[--directory])
-
-          targets = @argv.values(*TARGET)
-          targets.empty? ? operands.last(1) : targets
-        end
-
-        def in_place
-          return [] unless @argv.flag?("i", %w[--in-place])
-
-          @displaced ? operands : operands.drop(1)
-        end
-
-        def git_written
-          subcommand, *rest = operands
-          return from_subcommand(@git_write.written) if @git_write
-
-          case word(subcommand)
-          when "clone" then rest.size >= 2 ? rest.last(1) : []
-          when "init" then rest
-          when "worktree" then word(rest.first) == "add" ? rest.drop(1) : []
-          when "archive", "format-patch", "diff" then @argv.values(*GIT_OUTPUTS) + git_dir
-          else git_dir
-          end
-        end
-
-        def git_dir = GitReads.facet?(word(operands.first), :read_only) ? [] : @argv.values("", %w[--git-dir])
-
         # Only a subcommand `GitReads` calls tree-free prints no file contents, because nearly every other one
         # can print a blob, a patch or a commit body (a body can quote any file); `log` joins them
         # when it prints neither, and `diff` when it prints only names and counts.
-        def git_tree?
-          return false unless @command == "git"
-
-          subcommand = word(operands.first)
-          return false if GitReads.facet?(subcommand, :tree_free) || git_stats_only?
-
-          subcommand != "log" || @argv.flag?(*GIT_PATCH) || git_body?
-        end
-
         def git_stats_only?
-          subcommand = operands.first
-          return false unless word(subcommand) == "diff" && !@unread
+          return false unless word(@subcommand) == "diff" && !@unread
 
-          global, own = @argv.options.map { [_1, word(_1)] }.partition { |index, _| index < subcommand }
-          Named.git_stats_only?(word(subcommand), options: own.map(&:last), global: global.map(&:last))
+          global, own = @argv.options.map { [_1, word(_1)] }.partition { |index, _| index < @subcommand }
+          Named.git_stats_only?("diff", options: own.map(&:last), global: global.map(&:last))
         end
 
         def git_body?
@@ -1279,174 +814,6 @@ module Lain
           format = chosen == "--oneline" ? "oneline" : chosen.partition("=").last
           format.empty? || GIT_BODY_FORMATS.include?(format) || GIT_BODY.match?(format)
         end
-
-        def implied_write?
-          subcommand, *rest = operands
-          case [@command, word(subcommand)]
-          in ["git", "clone"] then rest.size < 2
-          in ["git", "init"] then rest.empty?
-          in ["bundle", "install"] then true
-          else false
-          end
-        end
-
-        def tar_creates? = @argv.flag?(*TAR_WRITES)
-
-        def tar_written
-          archive = tar_creates? ? @argv.values("f", %w[--file]) : []
-          archive + @argv.words.each_index.select { word(_1).start_with?(TOP_LEVEL) }
-        end
-
-        def find_roots
-          indexes = @argv.words.each_index.drop_while { FIND_FLAGS.include?(word(_1)) }
-          indexes.take_while { !FIND_EXPRESSION.match?(word(_1)) }
-        end
-
-        def searches? = ALWAYS_RECURSES.include?(@command) || (GREPS.include?(@command) && recursive?)
-
-        def recursive? = @argv.flag?(*RECURSES.fetch(@command))
-
-        # A searcher's first operand is its pattern unless an option gave one.
-        def searched = @displaced ? operands : operands.drop(1)
-
-        def recursive_roots
-          return [] unless recursive?
-
-          case @command
-          when "cp" then @argv.values(*TARGET).empty? ? operands[0...-1] : operands
-          when "rsync", "scp" then operands[0...-1]
-          when "zip" then operands.drop(1)
-          when "diff" then operands
-          else searched
-          end
-        end
-      end
-
-      # An inline awk program read for what reaches past the files it is given:
-      # `system` and a pipe run a command, `getline` reads a file or a command,
-      # `ARGV` and `ARGC` choose the files read, `@` loads, includes or calls
-      # code by name, and a `>` after a `print` may be its output redirect.
-      # Matched anywhere in the text, a string or regex included, so nothing
-      # can hide inside one; the cost is a false positive.
-      module AwkScript
-        REACHES_OUT = /system|getline|ARGV|ARGC|@|\|/
-        PRINT_REDIRECT = /print.*>/m
-        OR = "||"
-
-        # @param program [String]
-        # @return [Boolean]
-        def self.reads_only?(program)
-          !program.gsub(OR, "").match?(REACHES_OUT) && !program.match?(PRINT_REDIRECT)
-        end
-      end
-
-      # A curl form field's value read for the files curl opens, as curl's
-      # own parser reads them: an `@` file and each one after a `,`, or one
-      # `<` file, then a `headers=@` or `headers=<` file after any `;`. A name
-      # ends at a `;`, and among `@` uploads at a `,` too; blanks around an
-      # unquoted name are not part of it. A quoted name is read when it holds
-      # no backslash, which curl unescapes.
-      module CurlForm
-        BLANKS = /[ \t\n\v\f\r]*/
-        HEADERS = /headers=[@<]/i
-        QUOTED = /"([^"\\]*)"/
-        ESCAPED = /"(?:[^"\\]|\\.)*"/m
-        UPLOAD_NAME = /[^;,]*/
-        FIELD_NAME = /[^;]*/
-
-        # @param text [String] the field, `name=value`
-        # @return [Array<Range>, nil] nil when a name cannot be read for certain
-        def self.files(text)
-          equals = text.index("=")
-          return [] if equals.nil?
-
-          scanner = StringScanner.new(text)
-          scanner.pos = equals + 1
-          upload = !scanner.skip(/@/).nil?
-          found = part(scanner, upload, upload || !scanner.skip(/</).nil?)
-          found.concat(part(scanner, upload, true)) while upload && scanner.skip(/,/)
-          found.include?(:unread) ? nil : found
-        end
-
-        def self.part(scanner, upload, read)
-          name = word(scanner, upload)
-          found = read ? [name] : []
-          found.concat(parameter(scanner, upload)) while scanner.skip(/;/)
-          found
-        end
-
-        def self.parameter(scanner, upload)
-          scanner.skip(BLANKS)
-          headers = scanner.skip(HEADERS)
-          name = word(scanner, upload)
-          headers ? [name] : []
-        end
-
-        # @return [Range, Symbol] the name's span, or `:unread`
-        def self.word(scanner, upload)
-          scanner.skip(BLANKS)
-          start = scanner.pos
-          return quoted(scanner, upload, start) if scanner.check(ESCAPED)
-
-          scanner.skip(upload ? UPLOAD_NAME : FIELD_NAME)
-          start...(start + scanner.matched.rstrip.size)
-        end
-
-        # curl ignores what follows a closing quote, up to the name's end.
-        def self.quoted(scanner, upload, start)
-          name = scanner.scan(QUOTED) ? (start + 1)...(scanner.pos - 1) : :unread
-          scanner.skip(ESCAPED) if name == :unread
-          scanner.skip(upload ? UPLOAD_NAME : FIELD_NAME)
-          name
-        end
-        private_class_method :part, :parameter, :word, :quoted
-      end
-
-      # A sed script read for the commands that reach outside sed: `e` runs one,
-      # `r` and `R` read a file in, `w` and `W` write one, and an `s` command
-      # flagged `e` or `w` does the same. Letters inside a regex, an `s` body, a
-      # label or a text command's text are not commands. Anything it cannot
-      # read through is unsafe.
-      class SedScript
-        OUTSIDE = /[erRwW]/
-        SKIPPED = /\s+|[;!{}$,~+=#]|\d+/
-        LABEL = /[:btT][^;\n]*/
-        TEXT = /[aic][^\n]*/
-        FLAGS = /[^;\n}]*/
-
-        # @param script [String]
-        # @return [Boolean]
-        def self.safe?(script)
-          scanner = StringScanner.new(script)
-          safe = true
-          safe = command_safe?(scanner) while safe && !scanner.eos?
-          safe
-        end
-
-        def self.command_safe?(scanner)
-          if scanner.scan(SKIPPED) || scanner.scan(LABEL) || scanner.scan(TEXT) then true
-          elsif scanner.scan(%r{/}) then closed?(scanner, "/")
-          elsif scanner.scan(/\\(.)/m) then closed?(scanner, scanner[1])
-          elsif scanner.scan(/[sy]/) then substitution_safe?(scanner, scanner.matched)
-          else !OUTSIDE.match?(scanner.getch)
-          end
-        end
-
-        # The flags are read here rather than as commands, because the `i` flag
-        # would read as the `i` command and swallow the rest of the line.
-        def self.substitution_safe?(scanner, kind)
-          delimiter = scanner.getch
-          return false if delimiter.nil? || delimiter.match?(/[\\\n]/)
-          return false unless 2.times.all? { closed?(scanner, delimiter) }
-
-          kind == "y" || !scanner.scan(FLAGS).match?(/[ew]/)
-        end
-
-        def self.closed?(scanner, delimiter)
-          quoted = Regexp.escape(delimiter)
-          !scanner.scan(/(?:[^\\#{quoted}]|\\.)*#{quoted}/m).nil?
-        end
-        private_class_method :command_safe?, :substitution_safe?, :closed?
       end
 
       # Where a parse's compound statements bound its stages and redirects:
@@ -1719,7 +1086,7 @@ module Lain
         # A mover leaves later words where the walk cannot place them, so the flag it sets is what tells a gate that
         # a relative path after it may be somewhere else; those later paths are still named, for a disclosure scan.
         #
-        # @param program [Program]
+        # @param program [Runs]
         # @param words [Walk::Words]
         # @return [Boolean]
         def stage?(program, words)
@@ -1735,6 +1102,101 @@ module Lain
         # Argv reads an option's letters from its text, but bash hands the
         # program digits where a fill sits, so the cluster it runs is unknown.
         def filled_option?(words) = words.literals.any? { _1&.filled && _1.text.start_with?("-") }
+      end
+
+      # What a call spells out that no stage's reading covers: the words a `for` loop runs over, which its body reads
+      # through a variable, and every word of every stage.
+      module Spelled
+        LIST = /\bfor\s+[A-Za-z_]\w*\s+in\s+([^;\n]*?)\s*[;\n]\s*do\b/
+
+        MESSAGE_COMMANDS = %w[commit tag merge notes revert stash].freeze
+        AWK_VALUED = %w[-F -v].freeze
+        ASSIGNMENT = /\A\w+=/
+
+        # @param result [Parse::Result]
+        # @return [Array<Array(String, Word, Boolean)>] each word of each stage, and each a redirect folds into its
+        #   target, as written, as read, and whether it is program text, a message or from a broken parse; one that
+        #   cannot be read is left out
+        def self.words(result)
+          result.stages.flat_map { |stage| stage_words(stage, result.broken?) }
+        end
+
+        def self.stage_words(stage, broken)
+          seen = stage.argv.map(&:scrub)
+          lead = seen.take_while { _1.match?(ASSIGNMENT) }.size
+          program = script_words(seen.drop(lead).map { Word.literal_text(_1) }).map { _1 + lead }
+          [*stage.argv, *stage.redirects.flat_map(&:extra_words)].each_with_index.filter_map do |raw, index|
+            (literal = Word.read(raw)) && [raw, literal, broken || program.include?(index)]
+          end
+        end
+
+        # @param texts [Array<String, nil>] a stage's unquoted words, program first
+        # @return [Array<Integer>] the words that are program text or a commit's message, which name no file
+        def self.script_words(texts)
+          name = Programs.canonical(texts.first.to_s.rpartition("/").last)
+          rest = texts.drop(1).map(&:to_s)
+          found =
+            if Programs::AWKS.include?(name) then awk_program(rest)
+            elsif name == "git" then message(rest)
+            elsif Programs::SHELLS.include?(name) then inline(rest, "c", [])
+            elsif Programs::INLINE_CODE.key?(name) then inline(rest, *Programs::INLINE_CODE.fetch(name))
+            else []
+            end
+          found.map { _1 + 1 }
+        end
+
+        def self.inline(words, letters, longs)
+          words.each_with_index do |word, index|
+            return [] unless word.start_with?("-")
+
+            name, equals, = word.partition("=")
+            return [equals.empty? ? index + 1 : index] if word.start_with?("--") && longs.include?(name)
+
+            cluster = word.delete_prefix("-")
+            at = cluster.index(/[#{letters}]/) unless word.start_with?("--")
+            return [cluster.size > at + 1 ? index : index + 1] if at && cluster[0, at].match?(/\A[a-zA-Z]*\z/)
+          end
+          []
+        end
+
+        def self.awk_program(words)
+          skip = false
+          words.each_with_index do |word, index|
+            return [] if word.start_with?("-f", "--file")
+
+            if skip then skip = false
+            elsif AWK_VALUED.include?(word) then skip = true
+            elsif !word.start_with?("-") then return [index]
+            end
+          end
+          []
+        end
+
+        def self.message(words)
+          return [] unless MESSAGE_COMMANDS.include?(words.find { !_1.start_with?("-") })
+
+          words.each_with_index.flat_map do |word, index|
+            attached = word.match?(/\A--message=|\A-[a-z]*m./)
+            apart = word == "--message" || word.match?(/\A-[a-z]*m\z/)
+            if attached
+              [index]
+            else
+              (apart ? [index + 1] : [])
+            end
+          end
+        end
+        private_class_method :stage_words, :inline, :awk_program, :message
+
+        # @param source [String] the command
+        # @param cwd [String] absolute
+        # @param home [String, nil]
+        # @return [Array<Path>] what the lists name, each as a read
+        def self.reads(source, cwd:, home:)
+          source.b.scan(LIST).flat_map do |(list)|
+            text = "cat #{list.force_encoding(source.encoding)}"
+            Named.from(Parse.new.call(text), cwd:, home:).paths.map { |path| path.with(written: false) }
+          end
+        end
       end
 
       # One pass over a parse, stage by stage, carrying the directory a bound
@@ -1790,7 +1252,7 @@ module Lain
         def initialize(result, cwd:, home:)
           @result = result
           @home = home if home.is_a?(String) && home.start_with?("/")
-          @dir = cwd
+          @dir = @start = cwd
           @moved = false
           @placing = false
           @globs_changed = false
@@ -1802,10 +1264,24 @@ module Lain
 
         # @return [Named]
         def named
-          return UNREADABLE unless readable?
+          return Named.new(paths: swept.freeze, opaque: true) unless readable?
 
           compound_redirects && @result.stages.each_index.all? { |index| step(index) }
+          @paths.concat(swept) if @opaque
           Named.new(paths: @paths.uniq.freeze, opaque: @opaque)
+        end
+
+        # What lain cannot follow may read any file the command spells out, so every literal word, every redirect
+        # target and every word a `for` loop lists counts as a read. A `cd` it could not bind may have moved the
+        # shell, so the words are placed from where the call began as well as from where the walk stopped.
+        def swept = [@start, @dir].uniq.flat_map { Walk.new(@result, cwd: _1, home: @home).spelled }.uniq
+
+        # @return [Array<Path>] every word and redirect target the call spells out, read as it would be from here,
+        #   each a guess when it is program text or the parse is broken, since the words are then no file's
+        def spelled
+          found = Spelled.words(@result).map { |raw, lit, guess| path(raw, lit, written: false, guess:, fold: true) }
+          [*found, *@result.redirects.map { redirect_path(_1) }].grep(Path) +
+            Spelled.reads(@result.source, cwd: @dir, home: @home)
         end
 
         # @return [Array<Array(Array<String>, String)>, nil]
@@ -1961,12 +1437,18 @@ module Lain
 
         def name(stage, words)
           inner = unbundled(words)
-          program = Program.new(inner.texts, untrusted: !inner.equal?(words),
-                                             unread: inner.literals.any? { _1.nil? || _1.filled || _1.glob? })
-          opaque = Opacity.new(dir: @dir, home: @home).stage?(program, inner)
-          named = opaque ? [:opaque] : stage_paths(stage, inner, program)
+          runs = Runs.new(inner.texts, untrusted: !inner.equal?(words),
+                                       unread: inner.literals.any? { _1.nil? || _1.filled || _1.glob? })
+          opaque = Opacity.new(dir: @dir, home: @home).stage?(runs, inner)
+          named = opaque ? [:opaque, *opaque_reads(stage, inner, runs)] : stage_paths(stage, inner, runs)
           @opaque ||= named.include?(:opaque)
           @paths.concat(named.grep(Path))
+        end
+
+        # What an opaque stage's own words name outright, placed as a plain program's would be, on top of the
+        # sweep of the whole call.
+        def opaque_reads(stage, words, runs)
+          [*word_paths(words, runs).grep(Path).map { _1.with(written: false) }, *redirect_paths(stage)]
         end
 
         # `bundle exec X` runs X as the bundle resolves it -- a binstub, or a
@@ -1980,23 +1462,26 @@ module Lain
           Words.new(raws: words.raws.drop(2), literals: words.literals.drop(2))
         end
 
-        def stage_paths(stage, words, program)
-          named = [*program_path(words), *program_paths(words, program), *redirect_paths(stage)]
-          program.untrusted? ? named.map { possibly_written(_1) } : named
+        def stage_paths(stage, words, runs)
+          named = [*program_path(words), *program_paths(words, runs), *redirect_paths(stage)]
+          runs.untrusted? ? named.flat_map { possibly_written(_1) } : named
         end
 
-        def program_paths(words, program)
-          index = program.git_directory
-          return within_directory(words, program) if index.nil?
+        # What an untrusted name runs is not known, so anything it names may be what it writes.
+        def possibly_written(found) = found.is_a?(Path) ? [found.with(written: true), found] : found
 
-          entered = word_paths(words, program, only: index).map { _1.is_a?(Path) ? _1.with(directory: true) : _1 }
+        def program_paths(words, runs)
+          index = runs.git_directory
+          return within_directory(words, runs) if index.nil?
+
+          entered = word_paths(words, runs, only: index).map { _1.is_a?(Path) ? _1.with(directory: true) : _1 }
           return [:opaque] unless entered.one? && entered.first.is_a?(Path) && entered.first.pattern.nil?
 
-          [*entered, *in_directory(entered.first.resolved) { within_directory(words, program, except: index) }]
+          [*entered, *in_directory(entered.first.resolved) { within_directory(words, runs, except: index) }]
         end
 
-        def within_directory(words, program, except: nil)
-          program.marked_with_git_effect([*word_paths(words, program, except:), *implied_paths(program)])
+        def within_directory(words, runs, except: nil)
+          runs.marked_with_git_effect([*word_paths(words, runs, except:), *implied_paths(runs)])
         end
 
         # Every later `..` is unsafe there, as after a `cd`.
@@ -2009,14 +1494,14 @@ module Lain
           @dir, @moved = before
         end
 
-        def possibly_written(found) = found.is_a?(Path) ? found.with(written: true) : found
+        def implied_paths(runs)
+          [*runs.rev_paths.map { rev_path(_1.delete_prefix("./")) }, *(dotgit if runs.writes_store?),
+           *(tree(git: true) if runs.reads_tree?),
+           *(tree if runs.reads_cwd?), *(tree(written: true, git: runs.git?) if runs.writes_here?)]
+        end
 
         # A path inside a revision is relative to the tree's root, which may sit
         # above the cwd, so it may match anywhere below it.
-        def rev_paths(program)
-          program.rev_paths.values.map { rev_path(_1.delete_prefix("./")) }
-        end
-
         def rev_path(inside)
           return :opaque if inside.start_with?("/") || inside.split("/").include?("..")
 
@@ -2024,13 +1509,8 @@ module Lain
                    directory: false, pattern: File.join(@dir, "**", inside).freeze)
         end
 
-        def implied_paths(program)
-          [*rev_paths(program), *program.implied.map { _1 == :git ? dotgit : tree(_1, program) }]
-        end
-
-        def tree(kind, program)
-          Path.new(word: "", resolved: @dir, written: kind == :written, directory: false,
-                   pattern: File.join(@dir, "**").freeze, git: program.git?)
+        def tree(written: false, git: false)
+          Path.new(word: "", resolved: @dir, written:, directory: false, pattern: File.join(@dir, "**").freeze, git:)
         end
 
         def dotgit
@@ -2047,83 +1527,86 @@ module Lain
           path(words.raws.first, literal, written: false) if literal.text.include?("/")
         end
 
-        def word_paths(words, program, only: nil, except: nil)
-          written = program.written
-          roots = program.roots
-          data = program.data_files
-          unnamed = program.unnamed
-          chosen(words, only, except).flat_map do |index|
-            literal = words.literals[index + 1]
-            if literal.nil? then [:opaque]
-            elsif unnamed.include?(index) then []
-            elsif data.key?(index) then data_paths(words.raws[index + 1], literal, data[index])
-            else argument_paths(words, index, program, written: written.include?(index), root: roots.include?(index))
-            end
-          end
+        def word_paths(words, runs, only: nil, except: nil)
+          chosen = words.raws.drop(1).each_index.select { (only.nil? || _1 == only) && _1 != except }
+          chosen.flat_map { runs.script?(_1) ? [] : word_path(words.raws[_1 + 1], words.literals[_1 + 1], runs, _1) }
         end
 
-        def argument_paths(words, index, program, written:, root:)
-          raw = words.raws[index + 1]
-          literal = words.literals[index + 1]
-          return option_paths(raw, literal, program.value_offset(index), written) if program.option?(index)
+        def word_path(raw, literal, runs, index)
+          return [:opaque] if literal.nil?
 
-          operand_paths(raw, literal, written:, root:, assignment: program.assignments?, git: program.git?)
+          found = argument_paths(raw, literal, runs.option?(index), runs.file_letters)
+          found = found.flat_map { _1.is_a?(Path) ? [whole_tree(_1), _1] : _1 } if runs.roots.include?(index)
+          found = found.map { _1.is_a?(Path) ? _1.with(needle: true) : _1 } if runs.needle?(index)
+          offset = runs.writes_at(index)
+          offset ? as_written(found, raw, literal, offset) : found
         end
 
-        def chosen(words, only, except)
-          words.raws.drop(1).each_index.select { (only.nil? || _1 == only) && _1 != except }
+        def whole_tree(found) = found.pattern ? found : found.with(pattern: File.join(found.resolved, "**").freeze)
+
+        def as_written(found, raw, literal, offset)
+          return found.map { _1.is_a?(Path) ? _1.with(written: true) : _1 } if offset.zero?
+
+          target = path(raw, literal.drop(offset), written: true)
+          found.reject { target.is_a?(Path) && _1.is_a?(Path) && _1.resolved == target.resolved } + [target].compact
         end
 
-        # Where the program's value letters are not known, an attached value
-        # could start after any letter: `-xzf/x` might be `zf/x`, `f/x` or `/x`.
-        def option_paths(raw, literal, offset, written)
+        def argument_paths(raw, literal, option, file_letters = "")
+          return option_paths(raw, literal, file_letters) if option
+
+          operand_paths(raw, literal)
+        end
+
+        # No program's value letters are known, so an attached value could start after any letter:
+        # `-xzf/x` might be `zf/x`, `f/x` or `/x`.
+        def option_paths(raw, literal, file_letters)
           text = literal.text
           return [] if text == "--"
 
           unless text.start_with?("--")
-            cuts = offset ? [offset] : (2..text[SHORT_LETTERS].to_s.size)
-            return cuts.map { path(raw, literal.drop(_1), written:, guess: offset.nil?) }
+            cuts = 2..text[SHORT_LETTERS].to_s.size
+            return cuts.flat_map { cut_paths(raw, literal.drop(_1), guess: !file_letters.include?(text[_1 - 1])) }
           end
 
           match = LONG_VALUE.match(text)
           return [] if match.nil?
 
-          value_paths(raw, literal, match.end(0), written:)
+          value_paths(raw, literal, match.end(0))
         end
 
-        # `cat a=b` opens `a=b`, so a name=value operand names the whole word and its
-        # value; `dd if=x` opens only `x`, so dd names the value alone.
-        def operand_paths(raw, literal, written:, root:, assignment:, git:)
-          whole = path(raw, literal, written:, root:, git: root && git)
+        # `cat a=b` opens `a=b`, and `dd if=x` opens only `x`; nothing here knows which program it is, so
+        # a name=value operand names the whole word and its value.
+        # The files a word holds come first, so a park that names one names a file and not `if=` plus its value.
+        def operand_paths(raw, literal) = [*reads_inside(raw, literal), path(raw, literal, written: false)].compact
+
+        # What a word holds that is read as well as the word: the file after `=`, or one after a leading `@`.
+        def reads_inside(raw, literal)
           match = UnreadMoves::ASSIGNMENT.match(literal.text)
-          return [whole] if match.nil?
+          return [at_file(raw, literal)].compact if match.nil?
 
-          [*(whole unless assignment), *value_paths(raw, literal, match.end(0), written:)]
+          value_paths(raw, literal, match.end(0))
         end
 
-        # A value bash would glob may expand to more words, or to an `@` name,
-        # so it is known only where its one file runs to its end.
-        def data_paths(raw, literal, files)
-          return [:opaque] if files.nil? || (literal.wild && !(files.one? && files.first.end == literal.text.size))
-
-          files.map { file_path(raw, literal, _1) }
+        def cut_paths(raw, value, guess:)
+          [*reads_inside(raw, value), path(raw, value, written: false, guess:)].compact
         end
 
-        def file_path(raw, literal, span)
-          file = literal.take(span.end).drop(span.begin)
-          file.glob_at&.negative? ? :opaque : path(raw, file, written: false)
+        # curl reads the file an `@` names, wherever the option that carries it is spelled.
+        def at_file(raw, literal)
+          path(raw, literal.drop(1), written: false) if literal.text.start_with?("@")
         end
 
         # Bash expands a `~` after the `=` of an argument shaped like an
         # assignment, and after a `:` in one; `/bin/sh` in posix mode expands
         # neither. Which applies depends on the shell and the argument's shape,
         # so a leading `~` is named both ways, and one after a `:` is opaque.
-        def value_paths(raw, literal, offset, written:)
+        def value_paths(raw, literal, offset)
           value = literal.drop(offset)
           tilde = value.text.start_with?("~")
           return [:opaque] if value.text.include?(":~") || value.glob_at&.negative?
 
-          [path(raw, value, written:), (path(raw, value.with(tilde: true), written:) if tilde)].compact
+          [path(raw, value, written: false), (path(raw, value.with(tilde: true), written: false) if tilde),
+           at_file(raw, value)].compact
         end
 
         def redirect_path(redirect)
@@ -2136,23 +1619,23 @@ module Lain
           found unless found.is_a?(Path) && found.resolved == File::NULL
         end
 
-        def path(raw, literal, written:, root: false, guess: false, git: false)
+        # `fold` names a relative word that climbs out of a directory by folding the `..`, which a link in between
+        # may make wrong, for the sweep that would rather name too many files than miss one. An absolute one stays
+        # unnamed: the park for it is a human's, and the output mask resolves the file once it is read.
+        def path(raw, literal, written:, guess: false, fold: false)
           return if literal.text.empty? || literal.text == LONE_DASH
 
-          resolved = resolve(literal)
+          resolved = resolve(literal) || (literal.folded_in(@dir) if fold)
           return :opaque if resolved.nil?
 
-          Path.new(word: -raw, resolved:, written:, directory: false, pattern: pattern(literal, resolved, root),
-                   guess:, git:)
+          Path.new(word: -raw, resolved:, written:, directory: false, pattern: pattern(literal, resolved), guess:)
         end
 
-        def pattern(literal, resolved, root)
-          if literal.glob?
-            fixed = literal.text[0...literal.glob_at][%r{\A.*/}].to_s
-            File.join(resolved, literal.pattern.split("/", -1).drop(fixed.count("/")).join("/")).freeze
-          elsif root
-            File.join(resolved, "**").freeze
-          end
+        def pattern(literal, resolved)
+          return unless literal.glob?
+
+          fixed = literal.text[0...literal.glob_at][%r{\A.*/}].to_s
+          File.join(resolved, literal.pattern.split("/", -1).drop(fixed.count("/")).join("/")).freeze
         end
 
         # A quoted `~` is a file name, so a relative path is joined rather than
@@ -2195,7 +1678,7 @@ module Lain
         def stage_end(stage) = [stage.byte_range.end, *stage.redirects.map { _1.byte_range.end }].max
       end
 
-      private_constant :Argv, :GitWrite, :Program, :AwkScript, :SedScript, :Walk
+      private_constant :Argv, :Runs, :Walk
     end
   end
 end

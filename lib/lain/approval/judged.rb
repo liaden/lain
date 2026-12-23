@@ -55,7 +55,6 @@ module Lain
       REWRITE_HEAD = "it resets the working tree and index to HEAD, discarding uncommitted changes"
       REWRITE = "it moves HEAD or the branch to %<detail>s, which can leave commits unreachable or discard " \
                 "uncommitted changes"
-      UNREAD_REVISION = "a revision it could not read"
       DISCARDS = "it can discard uncommitted changes to %<detail>s"
       REBASE = "it rebases, which rewrites the branch's commits"
       FILTER_BRANCH = "it rewrites every commit it reaches"
@@ -399,9 +398,7 @@ module Lain
         reason = unweighed.reason
         return REWRITE_HEAD if reason == :rewrite && unweighed.details == [::Lain::Shell::Named::HEAD]
 
-        detail = unweighed.details.join(", ")
-        detail = UNREAD_REVISION if detail.empty? && reason == :rewrite
-        format(UNWEIGHED.fetch(reason), detail:)
+        format(UNWEIGHED.fetch(reason), detail: unweighed.details.join(", "))
       end
 
       # A weighable call has passed the resolved-program bar already.

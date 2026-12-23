@@ -30,6 +30,53 @@ RSpec.describe Lain::Approval::Disclosure do
 
   def said(disclosure) = disclosure.notes.map(&:to_s)
 
+  describe "an opaque stage over a secret file" do
+    before { write(".env", "API_TOKEN=#{token}\n") }
+
+    it "holds the secret, since the file it names is read whatever the stage does" do
+      ["awk 1 .env", "awk '{print}' .env", "sed '' .env", "sed -e s/a/b/ .env", "sed -n -e p .env",
+       "for f in .env; do cat $f; done", "bundle exec cat .env"].each do |command|
+        expect(disclosed(command)).to be_holds_secrets, command
+      end
+    end
+
+    it "holds the secret a redirect or a loop body names, whichever stage reads it" do
+      FileUtils.mkdir_p(File.join(@dir, "keys"))
+      marker = %w[PRIVATE KEY].join(" ")
+      write("keys/server.pem",
+            "-----BEGIN #{marker}-----\n#{[SecureRandom.random_bytes(96)].pack("m0")}\n-----END #{marker}-----\n")
+      ["awk 1 < .env", "awk 1 0<.env", "sed '' < .env", "awk 1 < keys/server.pem", "awk 1 2>/dev/null <.env",
+       "for f in x; do cat .env; done", "for f in x; do cp .env /tmp/rev4-out; done",
+       "for f in x; do cat keys/server.pem; done"].each do |command|
+        expect(disclosed(command)).to be_holds_secrets, command
+      end
+    end
+  end
+
+  describe "a root a recursive program names, which may be a file" do
+    before { write(".env", "API_TOKEN=#{token}\n") }
+
+    it "scans the file as well as the tree below it" do
+      ["grep -r x .env", "cp -r .env /tmp/x", "tar czf - .env", "diff -r .env /dev/null"].each do |command|
+        expect(disclosed(command)).to be_holds_secrets, command
+      end
+    end
+  end
+
+  describe "a word that may or may not be a file" do
+    before do
+      write(".env", "API_TOKEN=#{token}\n")
+      FileUtils.mkdir_p(File.join(@dir, "src"))
+      write("src/a.rb", "puts 1\n")
+    end
+
+    it "is scanned as a read, so the file it names is not missed behind an option cluster" do
+      ["grep -f.env src/a.rb", "tar -czf - -T.env", "wc -l.env"].each do |command|
+        expect(disclosed(command)).to be_holds_secrets, command
+      end
+    end
+  end
+
   describe "a call that only lists a file" do
     def listed(command) = disclosed(command, trust: trusting)
 

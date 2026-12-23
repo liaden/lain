@@ -153,6 +153,27 @@ RSpec.describe Lain::Approval::ExactReplay do
     expect(described_class.new(queue:).call(effect, big)).to be_nil
   end
 
+  it "does not replay a yes to an opaque awk given while .env held no secret, once it holds one" do
+    Dir.mktmpdir("lain-replay") do |dir|
+      dir = File.realpath(dir)
+      scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(dir, "home"), cwd: dir))
+      disclose = lambda do
+        named = Lain::Shell::Named.from(Lain::Shell::Parse.new.call("awk 1 .env"), cwd: dir,
+                                                                                   home: File.join(dir, "home"))
+        held = Lain::Approval::Disclosure.of(named, cwd: dir, scan:)
+        SimpleDelegator.new(in_dir(dir)).tap { |context| context.define_singleton_method(:disclosure) { held } }
+      end
+      File.write(File.join(dir, ".env"), "MODE=dev\n")
+      approved_by_human(disclose.call)
+
+      expect(described_class.new(queue:).call(effect, disclose.call)).to have_attributes(verdict: :allow)
+
+      File.write(File.join(dir, ".env"), "API_TOKEN=ghp_#{"b2" * 18}\n")
+
+      expect(described_class.new(queue:).call(effect, disclose.call)).to be_nil
+    end
+  end
+
   it "answers nothing for a call barred from automatic approval" do
     approved_by_human(in_dir("/srv/p"))
     barred = Lain::Middleware::WithholdAutomaticOutput::Carried.new(in_dir("/srv/p"), barred: true)

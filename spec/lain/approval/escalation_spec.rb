@@ -600,6 +600,33 @@ RSpec.describe Lain::Approval::Escalation do
       expect(rulings.select { _1["verdict"] == "allow" }).to all(include("contained" => true))
     end
 
+    ["awk 1 .env", "awk 1 < .env", "for f in x; do cat .env; done"].each do |command|
+      context "when the call is #{command} over a secret file" do
+        let(:dir) { File.realpath(Dir.mktmpdir("lain-escalation")) }
+        let(:secret) do
+          File.write(File.join(dir, ".env"), "API_TOKEN=ghp_#{"a1" * 18}\n")
+          parsed = Lain::Shell::Parse.new.call(command)
+          named = Lain::Shell::Named.from(parsed, cwd: dir, home: File.join(dir, "home"))
+          scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(dir, "home"), cwd: dir))
+          Lain::Approval::Disclosure.of(named, cwd: dir, scan:)
+        end
+
+        after { FileUtils.rm_rf(dir) }
+
+        it "runs contained under bypass where the box can contain it" do
+          expect(ladder(described_class::Bypass.new).rule(effect, context))
+            .to have_attributes(verdict: :allow, contained?: true)
+        end
+
+        it "is not run under bypass where the box cannot contain it" do
+          unable = Lain::Confine::Sandbox::Containment.unable("the box lacks bwrap")
+          bare = described_class.new([described_class::Bypass.new], journal:, containment: unable)
+
+          expect(bare.rule(effect, context)).to have_attributes(verdict: :deny)
+        end
+      end
+    end
+
     it "is not contained when the call reads no secret" do
       plain = Struct.new(:disclosure).new(Lain::Approval::Disclosure::NONE)
 
@@ -1507,6 +1534,13 @@ RSpec.describe Lain::Approval::Escalation do
       expect(rulings.first["reason"]).to include(described_class::Triage::NOT_SAFE)
       expect(classifiers.paths)
         .to eq(Lain::Shell::Named.of("ls -la", cwd: Lain::Session.cwd_of(nil), home: nil).paths.map(&:resolved))
+    end
+
+    it "abstains on a command whose paths cannot be read, which it never classifies by program" do
+      expect(Lain::Shell::Named.of("find . -exec sed -i s/a/b/ {} +", cwd: "/p", home: "/h")).to be_opaque
+      expect(triaged("find . -exec sed -i s/a/b/ {} +")).to be(false)
+
+      expect(rulings.first).to include("rung" => "triage", "verdict" => "abstain", "faulted" => false)
     end
 
     # Scenario: an unparseable command still abstains

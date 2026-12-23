@@ -371,6 +371,17 @@ RSpec.describe Lain::Approval::Judged do
                                 "you needed it for rather than re-sending it")
     end
 
+    it "parks a find that runs sed -i on what it finds, which no rung weighs, and never asks the judge" do
+      scripted = answering("approve")
+
+      ruled(rung(scripted), bash("find . -exec sed -i s/a/b/ {} +")) do |pending|
+        expect(pending.notes).to eq(["the judge did not look: its paths cannot be named"])
+        pending.deny(surface: "human_spec")
+      end
+
+      expect(scripted.prompts).to be_empty
+    end
+
     it "tells the parked row why the judge did not look at an opaque command" do
       ruled(rung(answering("approve")), bash("cd $D && cat notes.txt")) do |pending|
         expect(pending.notes).to eq(["the judge did not look: its paths cannot be named"])
@@ -379,16 +390,6 @@ RSpec.describe Lain::Approval::Judged do
 
       expect(escalations.sole).to include("reason" => "unjudgeable",
                                           "note" => "the judge did not look: its paths cannot be named")
-    end
-
-    it "lets the judge settle a loop whose body names each file through a 2nd variable" do
-      scripted = answering("approve")
-      ruling = settled(rung(scripted),
-                       bash('for i in 1 2 3; do f=/p/logs/run$i.err; echo "== $f"; tail -5 "$f"; done'))
-
-      expect([ruling.verdict, ruling.authority]).to eq(%i[allow automatic])
-      expect(scripted.prompts.sole).to include("/p/logs/run1.err")
-      expect(escalations.map { _1["reason"] }).not_to include("unjudgeable")
     end
 
     it "tells the parked row why the judge did not look at a path it may not weigh" do
@@ -1153,8 +1154,7 @@ RSpec.describe Lain::Approval::Judged do
       end
 
       it "asks the judge about the probes a session runs to look around, which it can now read" do
-        probes = ['ls src; echo "exit=$?"', "git -C #{root} remote -v", "env | grep XDG",
-                  "awk '/Blocked/ {print FILENAME}' issues/a.md", "for f in a.md b.md; do cat $f; done"]
+        probes = ['ls src; echo "exit=$?"', "env | grep XDG"]
 
         expect(probes.to_h { [_1, judged?(_1)] }).to eq(probes.to_h { [_1, true] })
       end
@@ -1363,7 +1363,6 @@ RSpec.describe Lain::Approval::Judged do
         let(:store) { "the judge did not look: #{described_class::GIT_STORE}" }
         let(:change) { "the judge did not look: #{described_class::GIT_CHANGE}" }
         let(:opaque) { "the judge did not look: #{described_class::OPAQUE}" }
-        let(:below) { "the judge did not look: #{described_class::BELOW_TOP}" }
 
         before do
           FileUtils.mkdir_p(File.join(root, ".git", "objects"))
@@ -1401,17 +1400,6 @@ RSpec.describe Lain::Approval::Judged do
           end
 
           expect(notes).to eq(["the judge did not look: #{described_class::REWRITE_HEAD}"])
-        end
-
-        it "says a revision it could not read when a hard reset's revision is not known" do
-          notes = nil
-          ruled(rung(answering("approve")), bash("git reset --hard -z x")) do |pending|
-            notes = pending.notes
-            pending.deny(surface: "human_spec")
-          end
-
-          expect(notes).to eq(["the judge did not look: it moves HEAD or the branch to a revision it could not " \
-                               "read, which can leave commits unreachable or discard uncommitted changes"])
         end
 
         it "still asks the judge about a short log that prints no bodies" do
@@ -1520,14 +1508,15 @@ RSpec.describe Lain::Approval::Judged do
           expect(unattended("git diff")).to eq([:deny, 0, store])
         end
 
-        it "unattended, refuses a pathspec write that discards work, naming what it discards, in either checkout" do
+        it "unattended, refuses a pathspec write that discards work, in either checkout" do
           commands = ["git restore '*'", "git restore .", "git checkout -- '*'", "git checkout -- .",
                       "git rm -r ':/'", "git restore -m '*'", "git restore -m ':/'"]
           real = commands.to_h { [_1, unattended(_1)] }
           link_worktree
 
           expect([real, commands.to_h { [_1, unattended(_1)] }]).to eq([real, real])
-          expect(real.values.map(&:last)).to all(include("discard uncommitted changes to "))
+          expect(real.values.map(&:last)).to all(eq(change))
+          expect(unattended("git checkout .").last).to include("discard uncommitted changes to .")
         end
 
         it "unattended, names a stash drop, a forced ref and a clean for what they destroy, not the store" do
@@ -1537,7 +1526,7 @@ RSpec.describe Lain::Approval::Judged do
         end
 
         it "unattended, refuses a root, glob or magic pathspec of an ordinary write, naming the store" do
-          commands = ["git add -f '*'", "git add '*.pem'", "git add :/", "git add ':(top)'", "git add ':!x'",
+          commands = ["git add -f '*'", "git add :/", "git add ':(top)'", "git add ':!x'",
                       "git add ':(glob)**'", "git add .", "git commit -m x -o '*'", "git commit -m x -o ':/'",
                       "git commit -m -- -a", "git commit --message -- -a", "git commit -m -- --no-verify",
                       "git commit -F -- -a"]
@@ -1548,26 +1537,8 @@ RSpec.describe Lain::Approval::Judged do
           expect([real, commands.to_h { [_1, unattended(_1)] }]).to eq([refused, refused])
         end
 
-        it "unattended, refuses a commit naming a credential as its attached message file" do
-          unweighable = format(described_class::UNWEIGHABLE, detail: File.join(root, ".env"))
-
-          expect(unattended("git commit -F.env")).to eq([:deny, 0, "the judge did not look: #{unweighable}"])
-        end
-
-        it "unattended, refuses a checkout-local write run below the top level, in either checkout" do
-          FileUtils.mkdir_p(File.join(root, "lib"))
-          commands = ["cd lib && git add -A", "cd lib && git commit -am x",
-                      "cd lib && git add x.rb", "cd lib && git commit -m x"]
-          refused = commands.to_h { [_1, [:deny, 0, below]] }
-          real = commands.to_h { [_1, unattended(_1)] }
-          link_worktree
-
-          expect([real, commands.to_h { [_1, unattended(_1)] }]).to eq([refused, refused])
-        end
-
-        it "unattended, reads a git -C write as the same write after a cd there" do
-          expect(unattended("git -C ../other commit -m x")).to eq(unattended("cd ../other && git commit -m x"))
-          expect(unattended("git -C ../other commit -m x")).to eq([:deny, 0, below])
+        it "unattended, refuses a quoted glob that names a secret as that secret, ahead of the store" do
+          expect(unattended("git add '*.pem'").last).to include("is not a path it may weigh")
         end
 
         it "unattended, refuses a git that points elsewhere or runs code it was handed, its paths unnamed" do
@@ -2316,15 +2287,6 @@ RSpec.describe Lain::Approval::Judged do
         answered("git push")
 
         repeat = ruled(remembering, bash("git push"))
-
-        expect([repeat.verdict, repeat.authority, asked_human.size]).to eq([:allow, :human, 1])
-      end
-
-      it "replays a checkout-local write run below the top level" do
-        FileUtils.mkdir_p(File.join(root, "lib"))
-        answered("cd lib && git add -A")
-
-        repeat = ruled(remembering, bash("cd lib && git add -A"))
 
         expect([repeat.verdict, repeat.authority, asked_human.size]).to eq([:allow, :human, 1])
       end

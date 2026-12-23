@@ -7,6 +7,150 @@ RSpec.describe Lain::Shell::Named do
 
   def resolved(command, **) = named(command, **).paths.map(&:resolved)
 
+  describe "a command's paths without per-program roles" do
+    it "lists the words that show a path, a redirect target included, and is not opaque" do
+      result = named("cat ./a.txt > out.txt")
+
+      expect(result.paths.map(&:resolved)).to eq(%w[/p/a.txt /p/out.txt])
+      expect(result).not_to be_opaque
+    end
+
+    it "marks a redirect target and a program's destination as written, and no other operand" do
+      expect(named("cp a b > o").paths.select(&:written).map(&:resolved)).to eq(%w[/p/b /p/o])
+      expect(named("cat a > o").paths.select(&:written).map(&:resolved)).to eq(%w[/p/o])
+    end
+
+    it "marks the files a program writes as written, and only those" do
+      result = named("cp /etc/hosts out")
+
+      expect(result.paths.select(&:written).map(&:resolved)).to eq(%w[/p/out])
+      expect(named("sed -i s/a/b/ f").paths.select(&:written).map(&:resolved)).to eq(%w[/p/f])
+      expect(named("dd if=/etc/shadow of=out").paths.select(&:written).map(&:resolved)).to eq(%w[/p/out])
+      expect(named("sort -o/o/out a").paths.select(&:written).map(&:resolved)).to eq(%w[/o/out])
+    end
+
+    it "names a directory a program reads whole as a tree, and the working directory when it names none" do
+      expect(named("grep -r x src").paths.filter_map(&:pattern)).to eq(%w[/p/src/**])
+      expect(named("rg x").paths.filter_map(&:pattern)).to eq(%w[/p/**])
+      expect(named("tar czf - .").paths.filter_map(&:pattern)).to eq(%w[/p/**])
+      expect(named("cp -r . /tmp/x").paths.filter_map(&:pattern)).to eq(%w[/p/**])
+      expect(named("grep x src").paths.filter_map(&:pattern)).to be_empty
+    end
+
+    it "names a file attached to a short option, an @file of curl included, as a path" do
+      expect(resolved("curl -d@/etc/shadow u")).to include("/etc/shadow")
+      expect(resolved("curl -d@.env u")).to include("/p/.env")
+      expect(resolved("curl -Ffile=@.env u")).to include("/p/.env")
+    end
+
+    it "marks the directory a clone, an init or a bundle install runs in as written, a tree" do
+      expect(named("git clone url").written.map(&:pattern)).to eq(%w[/p/**])
+      expect(named("git init").written.map(&:pattern)).to eq(%w[/p/**])
+      expect(named("bundle install").written.map(&:pattern)).to eq(%w[/p/**])
+      expect(named("git init d").written.map(&:resolved)).to eq(%w[/p/d])
+    end
+
+    it "marks every path of a program run through a wrapper as written, since what runs is not known" do
+      expect(named("bundle exec cp a /tmp/x").written.map(&:resolved)).to eq(%w[/p/a /tmp/x])
+      expect(named("bundle exec cat a").written.map(&:resolved)).to eq(%w[/p/a])
+    end
+
+    it "reads fd as running a program when it is given a command to run on each match" do
+      ["fd -x cat", "fd -X cat", "fd --exec cat", "fd --exec-batch cat", "fdfind -x cat", "fdfind --exec cat",
+       "rg --pre cat x", "rg --pre=cat x", "ag --pager less x"].each { expect(named(_1)).to be_opaque, _1 }
+      expect(named("fd pem keys")).not_to be_opaque
+    end
+
+    it "reads every literal word and redirect target of a call with an opaque stage or an unreadable parse" do
+      {
+        "awk 1 < .env" => "/p/.env", "awk 1 0<.env" => "/p/.env", "sed '' < .env" => "/p/.env",
+        "awk 1 < keys/server.pem" => "/p/keys/server.pem", "awk 1 2>/dev/null <.env" => "/p/.env",
+        "for f in x; do cat .env; done" => "/p/.env", "for f in x; do cp .env /tmp/rev4-out; done" => "/p/.env",
+        "for f in x; do cat keys/server.pem; done" => "/p/keys/server.pem", "awk 1 x | cat .env" => "/p/.env",
+        "case x in x) cat .env;; esac" => "/p/.env", "f() { cat .env; }; f" => "/p/.env"
+      }.each do |command, file|
+        result = named(command)
+
+        expect(result).to be_opaque, command
+        expect(result.paths.reject(&:written).map(&:resolved)).to include(file), command
+      end
+    end
+
+    it "keeps an opaque stage's own redirect targets, and names a word that climbs out of a directory" do
+      expect(named("awk 1 < .env > out.txt").paths.map(&:resolved)).to include("/p/.env")
+      expect(named("for f in .env; do cat $f; done").paths.reject(&:guess).map(&:resolved)).to include("/p/.env")
+      expect(resolved("awk 1 ./src/../.env")).to include("/p/.env")
+      expect(resolved("awk 1 a/../../.env")).to include("/.env")
+    end
+
+    it "names no path from a commit message or from the program text an interpreter or awk is handed" do
+      ["git commit -m \"rotate token handling\"", "git commit --message=\"a b\"", "git commit -am msg",
+       "bash -c 'echo token'", "python3 -c 'print(TOKEN)'", "ruby -e 'puts ENV[1]'", "node -e 'x'",
+       "perl -ne '/secret/'", "awk '/token/'", "awk -F= '/API_KEY/ {print $1}'"].each do |command|
+        words = named(command).paths.reject(&:guess).map(&:word)
+
+        expect(words.grep(/token|msg|a b|echo|print|puts|secret|API|\A'x'\z/)).to be_empty, command
+      end
+      expect(resolved("awk '/token/' app.log")).to include("/p/app.log")
+      expect(resolved("awk 1 .env")).to include("/p/.env")
+      expect(resolved("ruby -r./.env x.rb")).to include("/p/.env")
+      expect(resolved("git commit -m msg a.rb")).to include("/p/a.rb")
+    end
+
+    it "names the files after an inline program as reads, and the program's own words as guesses" do
+      swept = named("awk '/token/' app.log").paths
+      expect(swept.reject(&:guess).map(&:resolved)).to include("/p/app.log")
+      expect(swept.select(&:guess).map(&:word)).to include("'/token/'")
+    end
+
+    it "never raises on a byte that is not valid text, in a for loop, an opaque stage or a heredoc" do
+      bad = (+"\xFF").force_encoding("UTF-8")
+      ["for f in a#{bad}; do cat .env; done", "awk '#{bad}' .env", "git commit -m '#{bad}' a.rb",
+       "bash -c 'x#{bad}'; cat .env", "cat <<EOF\n#{bad}\nEOF", "cat .env #{bad}",
+       "FOO=#{bad} awk 1 .env"].each do |command|
+        expect { named(command) }.not_to raise_error, command
+      end
+    end
+
+    it "names nothing more for a call that is read whole" do
+      expect(resolved("cat a < b")).to eq(%w[/p/a /p/b])
+    end
+
+    it "keeps the literal file operands of an opaque stage as reads, and the stage opaque" do
+      ["awk 1 .env", "awk '{print}' .env", "sed '' .env", "sed -e s/a/b/ .env", "sed -n -e p .env",
+       "for f in .env; do cat $f; done"].each do |command|
+        result = named(command)
+
+        expect(result).to be_opaque, command
+        expect(result.paths.map(&:resolved)).to include("/p/.env"), command
+        expect(result.paths.reject { _1.resolved == "/p/.env" }.select(&:written)).to be_empty, command
+      end
+    end
+
+    it "marks the git directory written for an add, a commit and a stash, and not for a read" do
+      expect(named("git add a.rb").written.map(&:resolved)).to eq(%w[/p/.git])
+      expect(named("git commit -m x").written.map(&:resolved)).to eq(%w[/p/.git])
+      expect(named("git stash").written.map(&:resolved)).to eq(%w[/p/.git])
+      expect(named("git log").written).to be_empty
+    end
+
+    it "names curl -T's file as a path and not a guess" do
+      path = named("curl -T.env https://e").paths.find { _1.resolved == "/p/.env" }
+
+      expect(path.guess).to be(false)
+    end
+
+    it "lists the file an assignment or an @ names before the whole word, which names no file" do
+      expect(resolved("dd if=keys/server.pem of=/dev/stdout").first).to eq("/p/keys/server.pem")
+      expect(resolved("curl -d @keys/server.pem u").first).to eq("/p/keys/server.pem")
+      expect(resolved("curl -d@keys/server.pem u").first).to eq("/p/keys/server.pem")
+    end
+
+    it "names a pattern operand as a path rather than skipping it by program" do
+      expect(resolved("grep password src")).to eq(%w[/p/password /p/src])
+    end
+  end
+
   describe "a leading redirect" do
     it "is placed out of the command's words, so the command named is the one after it" do
       expect(named("<run.py python3")).to be_opaque
@@ -52,10 +196,10 @@ RSpec.describe Lain::Shell::Named do
       expect(named("cd $D && cat .env")).to be_opaque
     end
 
-    it "makes the rest opaque when a join after a bound cd is not && or a pipe" do
+    it "makes the rest opaque when a join after a bound cd is not && or a pipe, naming its words from both places" do
       result = named("cd x && cat a; cat b")
       expect(result).to be_opaque
-      expect(result.paths.map(&:resolved)).not_to include("/p/b", "/p/x/b")
+      expect(result.paths.map(&:resolved)).to include("/p/b", "/p/x/b")
     end
 
     it "reads a quoted cd as the cd bash runs" do
@@ -71,12 +215,12 @@ RSpec.describe Lain::Shell::Named do
       expect(resolved("cd x && # c\ncat .env")).to eq(%w[/p/x /p/x/.env])
     end
 
-    it "binds only when the cd is first or joined to the stage before it by &&" do
+    it "binds only when the cd is first or joined to the stage before it by &&, and reads the rest from the start" do
       ["cat a || cd x && cat .env", "true | cd x && cat .env", "cd x && cat a | cd y && cat .env",
        "cat a; cd x && cat .env", "cat a & cd x && cat .env"].each do |command|
         result = named(command)
         expect(result).to be_opaque, command
-        expect(result.paths.map(&:resolved)).not_to include("/p/x/.env", "/p/x/y/.env"), command
+        expect(result.paths.map(&:resolved)).to include("/p/.env"), command
       end
     end
 
@@ -145,11 +289,6 @@ RSpec.describe Lain::Shell::Named do
       end
     end
 
-    it "marks a find's search root as reaching everything under it" do
-      root = named("find src -name x").paths.find { _1.resolved == "/p/src" }
-      expect(root.pattern).to eq("/p/src/**")
-    end
-
     it "makes a shell or interpreter reading code from stdin opaque" do
       ["bash -s", "bash -s x", "sh -", "ruby -", "python3 -", "bash /dev/stdin", "ruby /dev/fd/0",
        "python /proc/self/fd/0"].each do |command|
@@ -170,24 +309,15 @@ RSpec.describe Lain::Shell::Named do
       expect(named("python3.14 x.py")).not_to be_opaque
     end
 
-    it "reads an interpreter's value-taking options, so a value is not taken for inline code" do
-      ["ruby -Ilib -Ispec x.rb", "perl -Ilib x.pl", "python -W ignore x.py"].each do |command|
-        expect(named(command)).not_to be_opaque, command
-      end
-      expect(resolved("ruby -Ilib -Ispec x.rb")).to include("/p/x.rb")
-      expect(named("perl -Iexe x.pl")).not_to be_opaque
-      expect(named("python -W ignore")).to be_opaque
+    it "makes an interpreter opaque when an option comes before its script, since it may take the script as a value" do
+      ["ruby -Ilib -Ispec x.rb", "perl -Ilib x.pl", "python -W ignore x.py", "ruby -W x.rb", "ruby -r json"]
+        .each { expect(named(_1)).to be_opaque, _1 }
     end
 
     it "does not take a version or help request for code on stdin" do
       ["ruby --version", "ruby -v", "python3 --help", "bash --version"].each do |command|
         expect(named(command)).not_to be_opaque, command
       end
-    end
-
-    it "reads ruby's -W as a flag, so the script after it is the script" do
-      expect(resolved("ruby -W x.rb")).to eq(%w[/p/x.rb])
-      expect(named("ruby -W x.rb")).not_to be_opaque
     end
 
     it "makes ruby's -C and -x directory options opaque" do
@@ -244,13 +374,6 @@ RSpec.describe Lain::Shell::Named do
         expect(patterns(command)).to include("/p/**"), command
       end
       expect(patterns("git status")).to be_empty
-    end
-
-    it "marks a git read of the whole tree as git's and read only, and a recursive grep's as neither" do
-      reads = ["git log", "git diff HEAD~1 -- crates/store", "git branch -a", "grep -rn x ."]
-      whole_tree = ->(command) { named(command).paths.select { _1.pattern == "/p/**" }.map { [_1.git, _1.written] } }
-
-      expect(reads.to_h { [_1, whole_tree.call(_1)] }).to eq(reads.to_h { [_1, [[!_1.start_with?("grep"), false]]] })
     end
 
     it "reads the whole tree for log only when it prints file contents or commit bodies" do
@@ -319,26 +442,6 @@ RSpec.describe Lain::Shell::Named do
 
       def written_besides_dotgit(command) = named(command).written.map(&:resolved) - ["/p/.git"]
 
-      it "names its paths and the .git directory as written, never the whole tree" do
-        {
-          "git add lib/x.rb spec/x_spec.rb" => %w[/p/lib/x.rb /p/spec/x_spec.rb], "git commit -m msg" => [],
-          "git commit -m msg lib/x.rb" => %w[/p/lib/x.rb], "git restore f" => %w[/p/f],
-          "git reset HEAD -- f" => %w[/p/f], "git rm f" => %w[/p/f], "git mv a b" => %w[/p/a /p/b],
-          "git checkout -- f" => %w[/p/f], "git commit --amend --no-edit" => [], "git commit -F msg.txt" => [],
-          "git commit --reuse-message=HEAD" => []
-        }.each do |command, pathspecs|
-          expect([dotgit(command), whole_tree(command), pathspecs - resolved(command)]).to eq([[true], [], []]), command
-        end
-      end
-
-      it "writes the paths rm, restore, mv and checkout name, and only reads those add, commit and reset name" do
-        expected = { "git rm f" => %w[/p/f], "git restore f" => %w[/p/f], "git mv a b" => %w[/p/a /p/b],
-                     "git checkout -- f" => %w[/p/f], "git add f" => [], "git commit -m x f" => [],
-                     "git reset HEAD -- f" => [] }
-
-        expect(expected.to_h { |command, _| [command, written_besides_dotgit(command)] }).to eq(expected)
-      end
-
       it "keeps a commit's message and message file out of its pathspecs" do
         ["git commit -m lib", "git commit --message lib", "git commit -F lib", "git commit -t lib",
          "git commit --file lib"].each { expect(patterns(_1)).not_to include("/p/lib/**"), _1 }
@@ -351,51 +454,8 @@ RSpec.describe Lain::Shell::Named do
         end
       end
 
-      it "reads the whole tree, as git, for every file it may take: a root, glob or magic pathspec, or -A" do
-        reads = ["git add .", "git add ./", "git add -f '*'", "git add '*.pem'", "git add 'lib/?.rb'",
-                 "git add '[a-z]*'", "git add :/", "git add ':(top)'", "git add ':!x'", "git add ':(glob)**'",
-                 "git add -A", "git add --all", "git add -u", "git commit -a -m x", "git commit -am x",
-                 "git commit --al -m x", "git reset -- '*'", "git commit -m x -o '*'", "git commit -m x -o ':/'"]
-
-        expect(reads.to_h { [_1, whole_tree(_1)] }).to eq(reads.to_h { [_1, [[false, true]]] })
-        expect(patterns("git add lib")).to include("/p/lib/**")
-        expect(patterns("git commit -qm x -o lib")).to include("/p/lib/**")
-      end
-
-      it "writes the whole tree, as git, for a hard reset, a detach, or a root, glob or magic pathspec it writes" do
-        writes = ["git reset --hard", "git reset --hard HEAD~1", "git switch --detach v1", "git switch -d v1",
-                  "git checkout --detach v1", "git restore '*'", "git restore .", "git checkout -- '*'",
-                  "git checkout -- .", "git rm -r ':/'", "git rm '*.rb'", "git mv ':(top)a' b", "git restore -m '*'",
-                  "git restore -m ':/'"]
-
-        expect(writes.to_h { [_1, whole_tree(_1)] }).to eq(writes.to_h { [_1, [[true, true]]] })
-      end
-
       describe "what a git command discards" do
         def discards(command) = named(command).paths.filter_map(&:discard).uniq.map { [_1.kind, _1.details] }
-
-        it "reads the revision a reset or detach moves to from git's own parse, wherever it stands" do
-          {
-            "git reset --hard epic/nyotes" => ["epic/nyotes"], "git reset --hard" => ["HEAD"],
-            "git reset -q --hard epic/nyotes" => ["epic/nyotes"], "git reset --keep HEAD~3" => ["HEAD~3"],
-            "git reset --hard 'epic/nyotes'" => ["epic/nyotes"], "git reset --hard epic/nyotes --" => ["epic/nyotes"],
-            "git reset --hard epic/nyotes && git status" => ["epic/nyotes"],
-            "echo reset && git reset --hard epic/nyotes" => ["epic/nyotes"],
-            "git checkout --conflict merge --detach v1" => ["v1"], "git switch -d v1" => ["v1"],
-            "cd lib && git reset --hard x" => ["x"], "git -C lib reset --hard x" => ["x"]
-          }.each { |command, ref| expect(discards(command)).to eq([[:rewrite, ref]]), command }
-        end
-
-        it "carries no revision when git's parse does not reach it" do
-          expect(discards("git reset --hard -z x")).to eq([[:rewrite, []]])
-        end
-
-        it "names the paths a glob or root pathspec write discards" do
-          {
-            "git restore '*'" => ["*"], "git restore ." => ["."], "git checkout -- '*.rb'" => ["*.rb"],
-            "git rm '*.rb'" => ["*.rb"], "git rm -r ':/'" => [":/"], "git restore ./" => ["./"]
-          }.each { |command, paths| expect(discards(command)).to eq([[:discards, paths]]), command }
-        end
 
         it "names the other forms that rewrite history or throw work away, each by its own kind" do
           {
@@ -422,22 +482,6 @@ RSpec.describe Lain::Shell::Named do
             "git switch --discard main" => :discards, "git checkout --forc main" => :discards,
             "git reset --ha HEAD~1" => :rewrite
           }.each { |command, kind| expect(discards(command).map(&:first)).to eq([kind]), command }
-        end
-
-        it "names the pathspecs a checkout discards without a --, and not the branch it switches to" do
-          {
-            "git checkout ." => ["."], "git checkout ./" => ["./"], "git checkout src/" => ["src/"],
-            "git checkout HEAD ." => ["."], "git checkout HEAD src/a.rb" => ["src/a.rb"], "git checkout ':/'" => [":/"],
-            "git -C src checkout ." => ["."]
-          }.each { |command, paths| expect(discards(command)).to eq([[:discards, paths]]), command }
-          expect(discards("git checkout feature/x")).to be_empty
-        end
-
-        it "has a rule for every subcommand git's own table marks as rewriting" do
-          readings = described_class.const_get(:GitWrite)::READINGS
-          rewriting = readings.select { |_, reading| reading.rewrites }.keys
-
-          expect(rewriting - described_class::GitDiscard::RULES.keys).to be_empty
         end
 
         it "keeps a sentence only for the forms it is true of" do
@@ -529,47 +573,17 @@ RSpec.describe Lain::Shell::Named do
         expect(named("git grep -n foo").opaque?).to be(false)
       end
 
-      it "keeps in the class the forms each subcommand reads as it says" do
-        ["git add lib/x.rb", "git commit -m msg", "git commit --amend -m x", "git commit --squash=HEAD -m x",
-         "git reset main~0", "git reset --soft HEAD~1", "git rm --cached f", "git commit -m x -i lib",
-         "git restore -s base lib", "git checkout -m -- lib/x.rb", "git add lib", "git commit -qm x -o lib"]
-          .each { expect(dotgit(_1)).to eq([true]), _1 }
+      it "reaches the whole tree for a write it cannot tell is a plain add or commit of named files" do
+        ["git commit -Xm x", "git add -o f", "git commit -a", "git commit --amend", "git commit -e -m x", "git add -p",
+         "git add --pathspec-from-file=list", "git commit --no-verify -m x", "git commit -n -m x", "git add -A",
+         "git --git-dir=/x/.git add .", "git stash clear", "git tag -d v1", "git push", "git restore -p",
+         "git mv a b"].each { expect(patterns(_1)).to include("/p/**"), _1 }
       end
 
-      it "leaves out a short option cluster holding a letter its subcommand does not know" do
-        ["git commit -Xm x", "git add -o f", "git restore -t '*'", "git rm -m '*'", "git reset -m '*'",
-         "git mv -r a b"].each { expect(dotgit(_1)).to be_empty, _1 }
-      end
-
-      it "leaves out a write that opens an editor or prompts, which a headless run would wait on forever" do
-        ["git commit", "git commit -a", "git commit --amend", "git commit -e -m x", "git commit --edit -m x",
-         "git commit -c HEAD", "git commit -p -m x", "git commit --interactive -m x", "git add -e", "git add --edit",
-         "git add -p", "git add --patch", "git add -i", "git restore -p", "git reset -p", "git checkout -p -- f"]
-          .each { expect(dotgit(_1)).to be_empty, _1 }
-      end
-
-      it "leaves out a write to the shared store, a skipped hook and a pathspec read from a file" do
-        ["git stash clear", "git tag -d v1", "git branch -D feature", "git switch -c topic", "git switch topic",
-         "git checkout topic", "git push", "git commit --no-verify -m x", "git commit -n -m x",
-         "git commit --no-verif -m x", "git add --pathspec-from-file=list", "git --git-dir=/x/.git add .",
-         "git --namespace=n commit -m x", "git --no-pager commit -m x"].each do |command|
-          expect([dotgit(command), patterns(command).include?("/p/**")]).to eq([[], true]), command
+      it "marks the git directory written for a plain add or commit, and leaves a named file out of the tree" do
+        ["git add a.rb", "git commit -m x"].each do |command|
+          expect([dotgit(command), patterns(command)]).to eq([[true], []]), command
         end
-      end
-
-      it "leaves out a write naming a path outside the tree, as source or destination" do
-        ["git mv lib/x.rb ../moved.rb", "git mv lib/x.rb /tmp/moved.rb", "git mv /tmp/x lib/x.rb", "git add ../other/f",
-         "git rm lib/../../f", "git restore ~/f", "git checkout -- ../f", "git commit -m x -- /etc/f"]
-          .each { expect(dotgit(_1)).to be_empty, _1 }
-      end
-
-      it "reads a `--` that is an option's value as that value, not as the end of its options" do
-        expect(%w[-m --message -F].to_h { [_1, whole_tree("git commit #{_1} -- -a")] })
-          .to eq(%w[-m --message -F].to_h { [_1, [[false, true]]] })
-        expect(["git commit -m -- --no-verify", "git checkout --conflict -- -f lib/x.rb"].map { dotgit(_1) })
-          .to eq([[], []])
-        expect([dotgit("git commit -m x -- -a"), whole_tree("git commit -m x -- -a")]).to eq([[true], []])
-        expect(resolved("git commit -m x -- -a")).to include("/p/-a")
       end
 
       it "stays opaque where git points elsewhere or runs code it was handed" do
@@ -578,40 +592,9 @@ RSpec.describe Lain::Shell::Named do
           .each { expect(named(_1)).to be_opaque, _1 }
       end
     end
-
-    it "names --git-dir as written on a subcommand that writes, and diff's --output" do
-      expect(named("git --git-dir=/etc/.git commit -m x").written.map(&:resolved)).to include("/etc/.git")
-      expect(named("git --git-dir=/etc/.git log").written).to be_empty
-      expect(named("git diff --output=/etc/x").written.map(&:resolved)).to eq(%w[/etc/x])
-    end
   end
 
   describe "an operand that names no file" do
-    it "reads echo's words as text" do
-      result = named('echo "exit=$?"')
-      expect(result.paths).to be_empty
-      expect(result).not_to be_opaque
-    end
-
-    it "still names where echo's output is written" do
-      result = named("echo x > out")
-      expect(result.paths.map(&:resolved)).to eq(%w[/p/out])
-      expect(result.written.map(&:resolved)).to eq(%w[/p/out])
-    end
-
-    it "reads a searcher's first operand as its pattern" do
-      expect(resolved("grep -E 'abc|def' notes.txt")).to eq(%w[/p/notes.txt])
-      expect(resolved("rg secret src")).to eq(%w[/p/src])
-    end
-
-    it "names every operand once an option gave the pattern" do
-      expect(resolved("grep -e abc notes.txt")).to include("/p/notes.txt")
-      expect(resolved("grep -f patterns.txt x")).to eq(%w[/p/patterns.txt /p/x])
-      expect(resolved("grep --file=patterns.txt x")).to eq(%w[/p/patterns.txt /p/x])
-      expect(resolved("grep -if patterns.txt x")).to eq(%w[/p/patterns.txt /p/x])
-      expect(resolved("rg -f patterns.txt x")).to eq(%w[/p/patterns.txt /p/x])
-    end
-
     it "names every operand when an abbreviated long option gave the pattern" do
       %w[--regex=x --reg=x --rege=x].each do |option|
         expect(resolved("grep #{option} f")).to include("/p/f"), option
@@ -619,32 +602,12 @@ RSpec.describe Lain::Shell::Named do
       expect(resolved("egrep --reg=x f")).to include("/p/f")
     end
 
-    it "searches under every operand when an abbreviated long option gave the pattern" do
-      expect(named("grep -r --reg=x dir").paths.map(&:pattern)).to include("/p/dir/**")
-    end
-
     it "names a file an rg option reads before the pattern" do
       expect(resolved("rg --ignore-file .secret pat .")).to include("/p/.secret", "/p")
     end
 
-    it "reads rg's encoding and depth options as taking a value, so the pattern after them is not named" do
-      expect(resolved("rg -E utf8 secret f")).to eq(%w[/p/utf8 /p/f])
-      expect(resolved("rg -d 2 secret f")).to eq(%w[/p/2 /p/f])
-    end
-
-    it "searches under every ack operand when it lists files or an option gave the pattern" do
-      expect(named("ack -f dir").paths.map(&:pattern)).to include("/p/dir/**")
-      expect(named("ack --match x dir").paths.map(&:pattern)).to include("/p/dir/**")
-    end
-
     it "names every operand of rg --files, which takes no pattern" do
-      expect(resolved("rg --files .env")).to eq(%w[/p/.env])
-    end
-
-    it "reads a sed script and a jq filter as program text" do
-      expect(resolved("sed -n '5,9p' a.c")).to eq(%w[/p/a.c])
-      expect(resolved("jq '.x' b.json")).to eq(%w[/p/b.json])
-      expect(resolved("sed -e 's/a/b/' a.c")).to include("/p/a.c")
+      expect(resolved("rg --files .env").uniq).to eq(%w[/p/.env])
     end
 
     it "names a sandboxed sed script read from a file" do
@@ -664,15 +627,6 @@ RSpec.describe Lain::Shell::Named do
       expect(resolved("jq -L lib '.x' b.json")).to include("/p/lib", "/p/b.json")
       expect(resolved("jq --slurpfile n s.json '.x' b.json")).to include("/p/s.json", "/p/b.json")
       expect(resolved("jq --rawfile n s.txt '.x' b.json")).to include("/p/s.txt", "/p/b.json")
-    end
-
-    it "reads an inline awk program as program text, and keeps a program file opaque" do
-      expect(resolved("awk '{print}' b")).to eq(%w[/p/b])
-      expect(named("awk -f prog.awk b")).to be_opaque
-    end
-
-    it "reads printf's format as text and names the words after it" do
-      expect(resolved("printf '%s' a")).to eq(%w[/p/a])
     end
 
     it "names every word of a program it does not list" do
@@ -697,15 +651,22 @@ RSpec.describe Lain::Shell::Named do
       end
     end
 
-    it "reads a script whose letters sit inside an s command, a regex or a label" do
-      ["sed 's/a/b/g' f", "sed -n '/^#/p' f", "sed -n '/error/p' f", "sed -i 's/re/we/' f", "sed 'b end; :end' f",
-       "sed 's|/etc|/w|' f"].each do |command|
+    it "names the file of a line or range print, the one script it reads" do
+      ["sed -n 5p f", "sed -n 1,3p f", "sed '$d' f", "sed -sn 2q f"].each do |command|
+        expect(resolved(command)).to include("/p/f"), command
         expect(named(command)).not_to be_opaque, command
       end
     end
 
-    it "reads a script given as an option's value, attached or after =" do
-      ["sed -es/a/b/ f", "sed --expression=p f"].each { expect(named(_1)).not_to be_opaque, _1 }
+    it "is opaque for any other script or an option that could hand it one" do
+      ["sed s/a/b/e f", "sed 's/a/b/w out' f", "sed -i 1d,w f", "sed --expr='w out' p", "sed -e p -e 'w out' f"]
+        .each { expect(named(_1)).to be_opaque, _1 }
+    end
+
+    it "names the file of a plain substitution, whose flags cannot run or write anything" do
+      ["sed s/a/b/ f", "sed -n 's/a/b/gp' f", "sed -i.bak s/a/b/ f"].each do |command|
+        expect(named(command)).not_to be_opaque, command
+      end
     end
 
     it "trusts --sandbox, which refuses those commands" do
@@ -716,9 +677,8 @@ RSpec.describe Lain::Shell::Named do
   describe "bundle" do
     it "names what bundle exec runs as a plain program, with none of its own readings" do
       result = named("bundle exec cat .env")
-      expect(result.paths.map(&:resolved)).to eq(%w[/p/.env])
+      expect(result.paths.map(&:resolved).uniq).to eq(%w[/p/.env])
       expect(result).not_to be_opaque
-      expect(named("bundle exec cat .env").written.map(&:resolved)).to eq(%w[/p/.env])
     end
 
     it "keeps every rule that makes what bundle exec runs opaque" do
@@ -729,17 +689,9 @@ RSpec.describe Lain::Shell::Named do
       end
     end
 
-    it "marks every path under bundle exec as possibly written" do
-      expect(named("bundle exec cp .env /etc/x").written.map(&:resolved)).to eq(%w[/p/.env /etc/x])
-    end
-
-    it "names bundle install's --path as written" do
-      expect(named("bundle install --path /etc/v").written.map(&:resolved)).to include("/etc/v")
-    end
-
     it "names a script runner under bundle exec" do
       result = named("bundle exec rspec spec/x_spec.rb")
-      expect(result.paths.map(&:resolved)).to eq(%w[/p/spec/x_spec.rb])
+      expect(result.paths.map(&:resolved).uniq).to eq(%w[/p/spec/x_spec.rb])
       expect(result).not_to be_opaque
     end
 
@@ -748,45 +700,10 @@ RSpec.describe Lain::Shell::Named do
         expect(named(command)).to be_opaque, command
       end
     end
-
-    it "names bundle install's project as written" do
-      result = named("bundle install --quiet")
-      expect(result).not_to be_opaque
-      expect(result.written.map(&:pattern)).to eq(["/p/**"])
-    end
   end
 
   describe "a recursive reader" do
     def patterns(command) = named(command).paths.filter_map(&:pattern)
-
-    it "marks its roots, or the directory it runs in when none is named" do
-      expect(patterns("grep -r x src")).to eq(%w[/p/src/**])
-      expect(patterns("grep -R x")).to eq(%w[/p/**])
-      expect(patterns("grep -e x -r lib")).to eq(%w[/p/lib/**])
-      expect(patterns("rg x")).to eq(%w[/p/**])
-      expect(patterns("rg x lib")).to eq(%w[/p/lib/**])
-      expect(patterns("ag --noagrc x lib")).to eq(%w[/p/lib/**])
-      expect(patterns("ack --noenv x lib")).to eq(%w[/p/lib/**])
-      expect(patterns("find -name x")).to eq(%w[/p/**])
-    end
-
-    it "marks the sources of a recursive copy or archive" do
-      expect(patterns("cp -r src dst")).to eq(%w[/p/src/**])
-      expect(patterns("cp -a src dst")).to eq(%w[/p/src/**])
-      expect(patterns("tar czf a.tgz src")).to eq(%w[/p/src/**])
-      expect(patterns("zip -r a.zip src")).to eq(%w[/p/src/**])
-    end
-
-    it "marks the sources of a recursive rsync or scp" do
-      ["rsync -r src dst", "rsync -a src dst", "rsync -av src dst", "rsync --recursive src dst",
-       "rsync --archive src dst", "scp -r src host:dst"].each { expect(patterns(_1)).to eq(%w[/p/src/**]), _1 }
-      expect(patterns("rsync src dst")).to be_empty
-    end
-
-    it "marks every operand of a recursive diff" do
-      expect(patterns("diff -r a b")).to eq(%w[/p/a/** /p/b/**])
-      expect(patterns("diff a b")).to be_empty
-    end
 
     it "marks nothing for a grep that does not recurse" do
       expect(patterns("grep x f")).to be_empty
@@ -797,48 +714,18 @@ RSpec.describe Lain::Shell::Named do
     describe "of git, before its subcommand" do
       def directories(command) = named(command).paths.select(&:directory).map(&:resolved)
 
-      it "names its directory instead of turning opaque" do
-        ["git -C sibling log 2>&1", "git -Csibling log", "git -C sibling status"].each do |command|
-          result = named(command)
-          expect(result).not_to be_opaque, command
-          expect(directories(command)).to eq(%w[/p/sibling]), command
-        end
-      end
+      it "names its directory instead of turning opaque, and reads the rest of the command there" do
+        result = named("git -C sibling show a.rb")
 
-      it "names its directory for merge-base, a read-only subcommand" do
-        expect(directories("git --no-pager -C sibling merge-base main HEAD")).to eq(%w[/p/sibling])
-      end
-
-      it "names a directory outside the working one as the directory it runs in" do
-        expect(directories("git -C /outside log")).to eq(%w[/outside])
-        expect(directories("git -C ../other log")).to eq(%w[/other])
-      end
-
-      it "resolves the rest of the command against that directory" do
-        expect(resolved("git -C sibling grep x -- .env")).to include("/p/sibling/.env")
-        expect(resolved("git -C sibling grep x -- .env")).not_to include("/p/.env")
-        expect(named("git -C sibling diff").paths.filter_map(&:pattern)).to eq(%w[/p/sibling/**])
-        expect(named("git -C sibling show HEAD:.env").paths.filter_map(&:pattern)).to include("/p/sibling/**/.env")
-      end
-
-      it "reads a global option before it as a path, not as the subcommand" do
-        result = named("git --git-dir=/etc -C a log")
+        expect(directories("git -C sibling show a.rb")).to eq(%w[/p/sibling])
+        expect(result.paths.map(&:resolved)).to include("/p/sibling/a.rb")
         expect(result).not_to be_opaque
-        expect(result.paths.map(&:resolved)).to include("/etc", "/p/a")
       end
 
-      it "keeps a redirect in the directory the command was given" do
-        expect(resolved("git -C sibling log > out")).to include("/p/out")
-      end
-
-      it "reads a writing subcommand in that directory, whatever the subcommand" do
-        ["git -C sibling commit -m x", "git -C sibling checkout .", "git -C sibling add -A",
-         "git -C sibling clone url", "git -C sibling remote -v", "git -C sibling branch"].each do |command|
-          expect(named(command)).not_to be_opaque, command
-          expect(directories(command)).to eq(%w[/p/sibling]), command
-        end
-        expect(named("git -C sibling commit -m x").written.map(&:resolved)).to eq(%w[/p/sibling/.git])
-        expect(named("git -C sibling add -A").written.map(&:resolved)).to eq(%w[/p/sibling/.git])
+      it "reads a writing subcommand there only where the -C leads it, and stays opaque otherwise" do
+        expect(named("git -C sibling commit -m x")).not_to be_opaque
+        expect(named("git --no-pager -C sibling commit -m x")).to be_opaque
+        expect(named("git -Csibling log")).to be_opaque
       end
 
       it "stays opaque with no subcommand after it" do
@@ -904,135 +791,6 @@ RSpec.describe Lain::Shell::Named do
     end
   end
 
-  describe "a program that writes its file arguments" do
-    def written(command) = named(command).written.map(&:resolved)
-
-    it "names every file argument as written for tee, touch, mkdir, rm, rmdir, mv and truncate" do
-      expect(written("echo hi | tee -a log out")).to eq(%w[/p/log /p/out])
-      expect(written("touch a b")).to eq(%w[/p/a /p/b])
-      expect(written("mkdir -p d")).to eq(%w[/p/d])
-      expect(written("rm -rf d")).to eq(%w[/p/d])
-      expect(written("rmdir d")).to eq(%w[/p/d])
-      expect(written("mv a b")).to eq(%w[/p/a /p/b])
-      expect(written("truncate -s 0 f")).to eq(%w[/p/0 /p/f])
-    end
-
-    it "names the program written as a path by its last segment" do
-      expect(written("/bin/rm f")).to eq(%w[/p/f])
-    end
-
-    it "names only cp's destination as written" do
-      result = named("cp /etc/hosts out")
-      expect(result.written.map(&:resolved)).to eq(%w[/p/out])
-      expect(result.paths.map(&:resolved)).to include("/etc/hosts")
-    end
-
-    it "names cp's target-directory as written, and its operands as read" do
-      expect(written("cp -t d a")).to eq(%w[/p/d])
-      expect(written("cp -rt d a")).to eq(%w[/p/d])
-      expect(written("cp --target-directory=d a")).to eq(%w[/p/d])
-      expect(written("cp -tdst a")).to eq(%w[/p/dst])
-    end
-
-    it "names ln's and install's destination or target directory as written" do
-      expect(written("ln -s /etc/shadow link")).to eq(%w[/p/link])
-      expect(written("install -m 755 a /usr/local/bin/a")).to eq(%w[/usr/local/bin/a])
-      expect(written("ln -t /etc a")).to eq(%w[/etc])
-      expect(written("install -t /etc a")).to eq(%w[/etc])
-    end
-
-    it "names mv's target directory as written" do
-      expect(written("mv --target-directory=/etc a")).to include("/etc")
-    end
-
-    it "names every operand of chmod, chown and chgrp as written" do
-      expect(written("chmod 777 /etc/shadow")).to include("/etc/shadow")
-      expect(written("chown me /etc/shadow")).to include("/etc/shadow")
-      expect(written("chgrp g /etc/shadow")).to include("/etc/shadow")
-    end
-
-    it "names dd's of= as written and its if= as read" do
-      result = named("dd if=/etc/shadow of=out")
-      expect(result.written.map(&:resolved)).to include("/p/out")
-      expect(result.written.map(&:resolved)).not_to include("/etc/shadow")
-      expect(result.paths.map(&:resolved)).to include("/etc/shadow")
-    end
-
-    it "names an output option's value as written, attached or apart" do
-      expect(written("sort -o /etc/x a")).to eq(%w[/etc/x])
-      expect(written("sort -o/o/out a")).to eq(%w[/o/out])
-      expect(written("gcc -o/etc/x a.c")).to eq(%w[/etc/x])
-      expect(written("curl -o /etc/x http://h")).to eq(%w[/etc/x])
-      expect(written("curl --output=/etc/x http://h")).to eq(%w[/etc/x])
-    end
-
-    it "names every sed -i operand as written when the script came from an option" do
-      expect(written("sed -e s/a/b/ -i f")).to eq(%w[/p/f])
-      expect(written("sed -i --expression=s/a/b/ f g")).to eq(%w[/p/f /p/g])
-      result = named("sed --sandbox -f script -i f")
-      expect(result.written.map(&:resolved)).to eq(%w[/p/f])
-      expect(result.paths.map(&:resolved)).to include("/p/script")
-    end
-
-    it "names sed -i's files as written, and not its script" do
-      result = named("sed -i 's/a/b/' f g")
-      expect(result.written.map(&:resolved)).to eq(%w[/p/f /p/g])
-      expect(result.paths.map(&:resolved)).not_to include("/p/s/a/b")
-    end
-
-    it "names every sed -i operand as written when an abbreviated long option gave the script" do
-      expect(written("sed -i --expr=s/a/b/ f")).to eq(%w[/p/f])
-    end
-
-    it "names nothing written for sed without -i" do
-      expect(written("sed 's/a/b/' f")).to be_empty
-    end
-
-    it "names the destination of rsync, scp and git clone as written" do
-      expect(written("rsync -av src /etc/")).to eq(%w[/etc])
-      expect(written("scp a host:x")).to eq(%w[/p/host:x])
-      expect(written("git clone url /etc/x")).to eq(%w[/etc/x])
-    end
-
-    it "names the directory it runs in as written for a git clone or init with no directory" do
-      expect(named("git clone url").written.map(&:pattern)).to eq(%w[/p/**])
-      expect(named("git init").written.map(&:pattern)).to eq(%w[/p/**])
-      expect(written("git init d")).to eq(%w[/p/d])
-    end
-
-    it "names git worktree add's path, and git archive's and format-patch's output, as written" do
-      expect(written("git worktree add ../wt")).to eq(%w[/wt])
-      expect(written("git archive -o /tmp/a.tar HEAD")).to eq(%w[/tmp/a.tar])
-      expect(written("git format-patch -o out HEAD")).to eq(%w[/p/out])
-    end
-
-    it "names tar's archive as written when it creates, appends or updates" do
-      expect(written("tar -cf /tmp/a.tar src")).to eq(%w[/tmp/a.tar])
-      expect(written("tar czf out.tgz src")).to eq(%w[/p/out.tgz])
-      expect(written("tar -rf a.tar x")).to eq(%w[/p/a.tar])
-      expect(written("tar cfT out.tar list")).to eq(%w[/p/out.tar])
-      expect(written("tar -xf a.tar")).to be_empty
-    end
-
-    it "names tar's --one-top-level as written" do
-      expect(written("tar -xf a.tar --one-top-level=/etc")).to eq(%w[/etc])
-    end
-
-    it "names wget's directory prefix, zip's archive and install -d's operands as written" do
-      expect(written("wget -P /tmp u")).to eq(%w[/tmp])
-      expect(written("wget --directory-prefix=/tmp u")).to eq(%w[/tmp])
-      expect(written("zip -r out.zip src")).to eq(%w[/p/out.zip])
-      expect(written("install -d a b")).to eq(%w[/p/a /p/b])
-      expect(named("install --directory a b")).not_to be_opaque
-      expect(written("install --directory a b")).to eq(%w[/p/a /p/b])
-    end
-
-    it "reads the cc family's -D, -I and -L as values, not as a cluster holding -C" do
-      expect(named("gcc -DCONFIG a.c")).not_to be_opaque
-      expect(named("gcc -I/usr/C -LC a.c")).not_to be_opaque
-    end
-  end
-
   describe "the program" do
     it "is named when written as a path, and not when bare" do
       expect(resolved("/tmp/evil/cat f")).to eq(%w[/tmp/evil/cat /p/f])
@@ -1058,7 +816,7 @@ RSpec.describe Lain::Shell::Named do
 
     it "names a word the grammar folds into a redirect, which bash passes to the program" do
       expect(resolved("cat >/dev/null /etc/shadow")).to eq(%w[/etc/shadow])
-      expect(named("tee >/dev/null out").written.map(&:resolved)).to eq(%w[/p/out])
+      expect(resolved("tee >/dev/null out")).to eq(%w[/p/out])
     end
 
     it "does not name /dev/null" do
@@ -1096,10 +854,6 @@ RSpec.describe Lain::Shell::Named do
     end
 
     it "reads a bang, and a backslash bash keeps, inside double quotes" do
-      result = named('sed -i "s/a!/b\\./" notes.txt')
-
-      expect(result).not_to be_opaque
-      expect(result.written.map(&:resolved)).to eq(["/p/notes.txt"])
       expect(resolved('cat "a!b" "c\\.d"')).to eq(["/p/a!b", "/p/c\\.d"])
     end
 
@@ -1117,7 +871,7 @@ RSpec.describe Lain::Shell::Named do
 
     it "names a word after the end-of-options marker even when it starts with a dash" do
       expect(resolved("cat -- -x")).to eq(%w[/p/-x])
-      expect(named("rm -- -rf").written.map(&:resolved)).to eq(%w[/p/-rf])
+      expect(resolved("rm -- -rf")).to eq(%w[/p/-rf])
     end
 
     it "names a short option's attached value" do
@@ -1126,17 +880,6 @@ RSpec.describe Lain::Shell::Named do
 
     it "names every place an attached value could start when the program's options are not known" do
       expect(resolved("pack -xzf/x")).to include("/x", "/p/f/x")
-    end
-
-    it "names none of find's expression words as paths" do
-      result = named("find . -name foo")
-      expect(result.paths.map(&:resolved)).to include("/p")
-      expect(result.paths.map(&:resolved)).not_to include("/p/ame", "/p/me", "/p/e", "/p/-name")
-    end
-
-    it "names only the value of a dd operand" do
-      result = named("dd if=/etc/shadow of=x")
-      expect(result.paths.map(&:resolved)).to contain_exactly("/etc/shadow", "/p/x")
     end
 
     it "marks the places an unknown program's attached value could start as guesses" do
@@ -1241,15 +984,15 @@ RSpec.describe Lain::Shell::Named do
   describe "the probes a session runs to look around" do
     it "reads each one, naming its paths" do
       probes = {
-        'ls src; echo "exit=$?"' => "/p/src",
-        "git -C /p/n remote -v" => "/p/n",
-        "awk '/Blocked/ {print FILENAME}' issues/a.md" => "/p/issues/a.md",
-        "for f in a.md b.md; do cat $f; done" => "/p/b.md"
+        'ls src; echo "exit=$?"' => "/p/src"
       }
 
       expect(probes.keys.to_h { [_1, [named(_1).opaque?, resolved(_1).include?(probes[_1])]] })
         .to eq(probes.keys.to_h { [_1, [false, true]] })
-      expect(named("env | grep XDG")).to have_attributes(opaque: false, paths: [])
+      expect(resolved("env | grep XDG")).to eq(%w[/p/XDG])
+      expect(resolved("git -C /p/n remote -v")).to include("/p/n")
+      expect(named("awk '/Blocked/ {print FILENAME}' issues/a.md")).to be_opaque
+      expect(named("for f in a.md b.md; do cat $f; done")).to be_opaque
     end
 
     it "reads $?, $$ and $# inside double quotes as digits, so the word names its fixed directory and a pattern" do
@@ -1268,12 +1011,6 @@ RSpec.describe Lain::Shell::Named do
       expect(described_class.stages(Lain::Shell::Parse.new.call('echo "exit=$?"'), cwd: "/p", home: nil)).to be_nil
     end
 
-    it "reads a git -C before the subcommand as git's own, naming a write at its directory" do
-      result = named("git -C /outside commit -m x")
-      expect(result).not_to be_opaque
-      expect(result.written.map(&:resolved)).to eq(%w[/outside/.git])
-    end
-
     it "reads a bare env as a reader naming nothing" do
       expect([named("env").opaque?, resolved("env")]).to eq([false, []])
     end
@@ -1281,135 +1018,20 @@ RSpec.describe Lain::Shell::Named do
     it "reads only the word env as a bare env, not a program of that name elsewhere" do
       ["./env", "bin/env", "/usr/bin/env"].each { expect(named(_1)).to be_opaque, _1 }
     end
-
-    it "reads an awk program that only reads, as filters and reports" do
-      ["awk '{print}' f", "awk -F: '$3 > 100 {print $1}' f", "awk -v n=2 'NR == n || /x/' f",
-       "gawk '{ printf \"%s\\n\", $1 }' f", "awk 'END {print NR}' f"].each do |command|
-        expect(named(command)).not_to be_opaque, command
-        expect(resolved(command)).to include("/p/f"), command
-      end
-    end
-
-    it "unrolls a for loop over literal paths, reading its body once per word" do
-      expect(resolved("for f in a.md b.md; do cat $f; done")).to eq(%w[/p/a.md /p/b.md])
-      expect(resolved("for f in a b\ndo\n  wc -l \"$f\" ${f}.txt\ndone")).to eq(%w[/p/a /p/a.txt /p/b /p/b.txt])
-      expect(named("for f in a b; do sed -n 1p $f > $f.out; done").written.map(&:resolved))
-        .to eq(%w[/p/a.out /p/b.out])
-      expect(resolved("for f in a; do cat '$f'; done")).to eq(%w[/p/$f])
-    end
   end
 
   describe "a data option" do
-    it "names no path for a curl body, method or header" do
-      result = named(%(curl -X POST 127.0.0.1:11434/api/chat -d '{"model":"x"}'))
-      expect(result.paths.map(&:resolved)).to eq(%w[/p/127.0.0.1:11434/api/chat])
-      expect(result).not_to be_opaque
-      expect(resolved("curl -sS -H 'Accept: x' -A agent -u me:pw -e ref --data-raw b u")).to eq(%w[/p/u])
-      expect(resolved("curl --data-ascii x --request PUT --user-agent a --referer r u")).to eq(%w[/p/u])
-    end
-
-    it "names every file curl reads at an @ as a read path" do
-      { "curl -d @a.json u" => "/p/a.json", "curl --data-binary @a u" => "/p/a", "curl --json @a u" => "/p/a",
-        "curl -H @h u" => "/p/h", "curl -F x=@a u" => "/p/a", "curl --data-urlencode n@a u" => "/p/a",
-        "curl -d@a u" => "/p/a", "curl --data=@a u" => "/p/a", "curl -sSd @a u" => "/p/a",
-        "curl --data-urlencode @a u" => "/p/a", "curl -d @/etc/shadow u" => "/etc/shadow" }.each do |command, file|
-        result = named(command)
-        expect(result.paths.map(&:resolved)).to include(file), command
-        expect(result.paths.map(&:resolved)).not_to include("/p/@a", "/p/x=@a", "/p/n@a"), command
-        expect(result.written).to be_empty, command
-        expect(result).not_to be_opaque, command
-      end
-    end
-
-    it "reads a value-holding letter as the end of a curl cluster, so -dfoo writes nothing" do
-      expect(named("curl -dfoo u").written).to be_empty
-    end
-
     it "reads a curl URL-encoded field's = before its @ as content, not a file" do
       expect(resolved("curl --data-urlencode n=a@b u")).not_to include("/p/b")
-    end
-
-    it "names no path for a commit's message or a gh api field" do
-      expect(resolved('git commit -m "fix bug"')).not_to include("/p/fix bug")
-      expect(resolved("git commit --message=msg")).not_to include("/p/msg")
-      expect(resolved("git commit --mess=msg x")).not_to include("/p/msg")
-      expect(resolved("gh api -f body=hi repos/x")).not_to include("/p/body=hi", "/p/hi")
     end
 
     it "keeps git's -m a flag before the subcommand and in log" do
       expect(resolved("git log -m lib")).to include("/p/lib")
     end
 
-    it "keeps a data value bash would glob opaque" do
-      expect(named("curl -H Accept:*/* u")).to be_opaque
-    end
-
-    it "reads a data value holding only a fill as data" do
-      expect(named('curl -d "code=$?" u')).not_to be_opaque
-      expect(resolved('curl -d "code=$?" u')).to eq(%w[/p/u])
-    end
-
-    it "keeps a data value opaque where a glob sits beside a fill" do
-      ['git commit -m "$?"*', 'curl -d "$?"* u'].each { expect(named(_1)).to be_opaque, _1 }
-    end
-
-    it "reads a commit's cluster as git does, so a letter after -F, -t or -S is not its message" do
-      named_files = {
-        "git commit -Fm.secret" => "/p/m.secret", "git commit -Fm .env" => "/p/.env",
-        "git commit -tm .env" => "/p/.env", "git commit -qFmsg" => "/p/msg",
-        "git commit -Sm msg .env" => "/p/msg", "git commit -cm .env" => "/p/.env",
-        "git -C sub commit -cm .env" => "/p/sub/.env", "git commit --pathspec-from-file -m msg" => "/p/msg"
-      }
-      named_files.each { |command, file| expect(resolved(command)).to include(file), command }
-    end
-
-    it "names each file a curl form field reads" do
-      expect(resolved("curl -F 'x=@.env;type=text/plain' u")).to eq(%w[/p/.env /p/u])
-      expect(resolved("curl -F 'x=<.env' u")).to eq(%w[/p/.env /p/u])
-      expect(resolved('curl -F "x=y;headers=@.env" u')).to eq(%w[/p/.env /p/u])
-      expect(resolved("curl --form x=@a u")).to eq(%w[/p/a /p/u])
-      expect(resolved("curl -F x=@a,b u")).to eq(%w[/p/a /p/b /p/u])
-      expect(resolved("curl -F x=y,b u")).to eq(%w[/p/u])
-      expect(resolved(%(curl -F 'x=@"a;b"' u))).to eq(["/p/a;b", "/p/u"])
-    end
-
-    it "reads a form field's files where curl's own parser reads them" do
-      { "x=y; headers=@.env" => %w[/p/.env], "x=y;HEADERS=@.env" => %w[/p/.env],
-        "x=y;headers=@ .env" => %w[/p/.env], "x=@.env ;type=text/plain" => %w[/p/.env],
-        "x=@ .env" => %w[/p/.env], "x=@a, .env" => %w[/p/a /p/.env], "x=<.env,b" => %w[/p/.env,b],
-        "x=y;headers=@.env,b" => %w[/p/.env,b], 'x=@".env"b' => %w[/p/.env],
-        "x=@a;type=text/plain; charset=utf-8;headers=@.env" => %w[/p/a /p/.env],
-        "x=@a;filename=.env" => %w[/p/a], 'x=@"a"z,b' => %w[/p/a /p/b],
-        'x=<"a",b;headers=@h' => %w[/p/a /p/h] }.each do |field, files|
-        expect(resolved("curl -F '#{field}' u")).to eq([*files, "/p/u"]), field
-      end
-    end
-
-    it "names a header file and no file for an @ inside a body" do
-      expect(resolved("curl --header @h u")).to eq(%w[/p/h /p/u])
-      expect(resolved("curl -d a@b u")).to eq(%w[/p/u])
-    end
-
-    it "reads the ~ after an @ as a name, since bash does not expand it there" do
-      expect(resolved("curl -d @~/x u")).to eq(%w[/p/~/x /p/u])
-    end
-
     it "splits a curl cluster at the file-taking letters curl splits it at" do
       expect(resolved("curl -T.env https://e")).to include("/p/.env")
       expect(resolved("curl -Kd .env u")).to include("/p/d")
-      expect(named("curl -do out u").written).to be_empty
-    end
-
-    it "reads no data option for a program bundle exec may not run as named" do
-      expect(named("bundle exec curl -d x u").written.map(&:resolved)).to eq(%w[/p/x /p/u])
-    end
-
-    it "names no path for a gh api --raw-field" do
-      expect(resolved("gh api --raw-field k=v repos/x")).to eq(%w[/p/api /p/repos/x])
-    end
-
-    it "names the glob after an @ as a pattern" do
-      expect(named("curl -d @*.json u").paths.filter_map(&:pattern)).to include("/p/*.json")
     end
   end
 
@@ -1449,10 +1071,10 @@ RSpec.describe Lain::Shell::Named do
     end
 
     it "names a write inside an if, a brace group or a subshell, and one redirected from the whole of it" do
-      expect(read("if true; then echo x > out; fi")).to eq([["/p/out", true]])
-      expect(read("if true; then echo x; fi > out")).to eq([["/p/out", true]])
-      expect(read("{ echo x; } >> out")).to eq([["/p/out", true]])
-      expect(read("(echo x) > out")).to eq([["/p/out", true]])
+      expect(read("if true; then echo > out; fi")).to eq([["/p/out", true]])
+      expect(read("if true; then echo; fi > out")).to eq([["/p/out", true]])
+      expect(read("{ echo; } >> out")).to eq([["/p/out", true]])
+      expect(read("(echo) > out")).to eq([["/p/out", true]])
     end
 
     it "makes a redirect after a compound opaque when a cd may have moved where bash opens it" do
@@ -1610,10 +1232,10 @@ RSpec.describe Lain::Shell::Named do
   end
 
   describe "what cannot be read" do
-    it "makes an uncovered or broken parse opaque, naming nothing" do
+    it "makes an uncovered or broken parse opaque, naming only what a loop lists" do
       result = named("for f in *.key; do cat $f; done")
       expect(result).to be_opaque
-      expect(result.paths).to be_empty
+      expect(result.paths.map(&:resolved)).to include("/p")
     end
 
     it "makes a shopt or set stage, and everything after it, opaque" do
