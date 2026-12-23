@@ -580,8 +580,7 @@ module Lain
 
         def subject(effect, context)
           tool = @tools.fetch(effect.name)
-          command = Shell::Named.field_of(effect.input, Shell::Named::COMMAND)
-          parsed = Middleware::ParsedCommand.carried(command, context) if tool.respond_to?(:decision_for)
+          parsed = Middleware::ParsedCommand.carried(effect.command, context) if tool.respond_to?(:decision_for)
           Rule::Call.for(tool: parsed ? Parsed.new(tool, parsed) : tool, input: effect.input)
         end
 

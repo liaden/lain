@@ -1261,6 +1261,17 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(content).not_to include("redacted")
     end
 
+    it "shows a Cargo.lock bash prints, its checksum lines unmasked" do
+      # Uppercase, because only the lockfile exemption keeps a digest of this shape unmasked.
+      write("Cargo.lock", "checksum = \"#{hex("serde").upcase}\"\nchecksum = \"#{hex("rand").upcase}\"\n")
+      call = Lain::Effect::ToolCall.new(tool_use_id: "tu_bash", name: "bash", input: { "command" => "cat Cargo.lock" })
+
+      content = Sync { dispatch(call, tool: Lain::Tools::Bash.new) }.fetch(:result).content
+
+      expect(content).to include(hex("serde").upcase, hex("rand").upcase)
+      expect(content).not_to include("redacted")
+    end
+
     it "still masks an uppercase 64-hex value in a file the policy does not call checksums" do
       # Uppercase, because lowercase hex of a digest's width with no hint reads as a digest.
       path = write("notes.txt", "build #{hex("notes").upcase}\n")

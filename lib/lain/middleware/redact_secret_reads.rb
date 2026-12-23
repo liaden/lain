@@ -354,8 +354,7 @@ module Lain
       end
 
       def output_input(context, effect)
-        command = Shell::Named.field_of(effect.input, Shell::Named::COMMAND)
-        parse = ParsedCommand.carried(command, context) || (Shell::Parse.new.call(command) if command.is_a?(String))
+        parse = ParsedCommand.parse_of(effect.command, context)
         ::Lain::Sensitivity::ScanInput.of_bash("", parse:, named: ParsedCommand.named_in(effect, context, home: nil),
                                                    policy: @related, secrets: @secrets.for(context),
                                                    known: @known_paths)

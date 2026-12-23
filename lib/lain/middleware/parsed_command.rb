@@ -15,6 +15,8 @@ module Lain
     # and so does the call's {Approval::Disclosure}: built here rather than in a
     # rung, because a rung that adds a note changes what the rungs below it see.
     class ParsedCommand < Base
+      BASH = "bash"
+
       # @!attribute parsed_command [Shell::Parse::Result, nil] nil when the call names no command
       # @!attribute named_command [Shell::Named] the paths the gate reads off that parse
       # @!attribute disclosure [Approval::Disclosure] what the call's files hold
@@ -38,12 +40,26 @@ module Lain
         def disclosure = @disclosure ||= @disclose.call
       end
 
+      # What a call that is not a command names: nothing, so nothing is held against it. A bash call that names no
+      # command is {Shell::Named::UNREADABLE} instead, which stays opaque.
+      Absent = Shell::Named.new(paths: [].freeze, opaque: false)
+
       # @param context [Object]
       # @param effect [Lain::Effect]
       # @param home [String, nil]
-      # @return [Shell::Named] the paths a {ParsedCommand} left on the context, else a fresh parse's
+      # @return [Shell::Named] the paths a {ParsedCommand} left on the context, else a fresh parse's; {Absent}
+      #   for a call to any tool but bash
       def self.named_in(effect, context, home:)
+        return Absent unless effect.name == BASH
+
         context.respond_to?(:named_command) ? context.named_command : Shell::Named.for_call(effect, context, home:)
+      end
+
+      # @param command [Object] the command a reader is about to judge or run
+      # @param context [Object]
+      # @return [Shell::Parse::Result, nil] {.carried}, else a fresh parse; nil for a command that is not a String
+      def self.parse_of(command, context)
+        carried(command, context) || (Shell::Parse.new.call(command) if command.is_a?(String))
       end
 
       # A member between the gate's parse and its reader may rewrite the command, so a parse is used only for
@@ -72,7 +88,7 @@ module Lain
 
       def call(env, &app)
         effect = ::Lain::Sensitivity::Policy.unwrapped(env.fetch(:effect))
-        return downstream(env, &app) unless effect.tool_call? && effect.name == "bash"
+        return downstream(env, &app) unless effect.tool_call? && effect.name == BASH
 
         named, context = carry(effect, env[:context])
         downstream(env.merge(named:, context:), &app)
@@ -108,7 +124,7 @@ module Lain
       end
 
       def parse(effect)
-        command = Shell::Named.field_of(effect.input, Shell::Named::COMMAND)
+        command = effect.command
         Shell::Parse.new.call(command) if command.is_a?(String)
       end
     end

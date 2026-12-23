@@ -1858,7 +1858,7 @@ RSpec.describe Lain::Approval::Judged do
         judge: JudgedSpecSupport.judge(scripted)
       )
 
-      call = Struct.new(:name, :input, :tool_use_id).new("bash", { "command" => "ls" }, "tu_1")
+      call = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "ls" })
       allowed = Sync { board.policy_switch.call(call, nil) }
 
       expect(allowed).to be(true)

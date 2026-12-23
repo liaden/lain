@@ -73,7 +73,6 @@ module Lain
       UNJUDGEABLE = "unjudgeable"
       BASH = "bash"
       CALL = "%<tool>s(%<input>s)"
-      NOTHING_NAMED = ::Lain::Shell::Named.new(paths: [].freeze, opaque: false)
       # Unweighable for their size or kind alone, so their exact text is still the exact call a human allowed.
       # A read of the object store is the same read each time, so a human's yes to it replays; a git change
       # never arrives here, since the replay refuses it first.
@@ -250,8 +249,7 @@ module Lain
           @policy = policy
           @effect = effect
           @where = { cwd: ::Lain::Session.cwd_of(context), within: ::Lain::Sensitivity::Policy.base_of(context) }.freeze
-          command = ::Lain::Shell::Named.field_of(effect.input, ::Lain::Shell::Named::COMMAND)
-          parsed = ::Lain::Middleware::ParsedCommand.carried(command, context)
+          parsed = ::Lain::Middleware::ParsedCommand.carried(effect.command, context)
           @config = ConfigHold.new(policy:, effect:, parsed:, **@where)
         end
 
@@ -591,7 +589,7 @@ module Lain
       def outside_of?(held, path, writes, cwd) = writes ? held.writes_outside?(path, cwd:) : held.outside?(path, cwd:)
 
       def facts_for(effect, context, builder = @builders.facts, **read)
-        command = command_in(effect.input)
+        command = effect.command
         cwd = command_cwd(effect, context)
         return Judge::Facts::NONE unless effect.name == BASH && command.is_a?(String) && cwd
 
@@ -627,14 +625,9 @@ module Lain
 
       def named_by_field(effect) = ::Lain::Sensitivity::Policy.path_in(effect)
 
-      # A command's cwd says nothing about the files it reads.
       def named_in(effect, context)
-        return NOTHING_NAMED unless effect.name == BASH
-
         ::Lain::Middleware::ParsedCommand.named_in(effect, context, home: @policy.home)
       end
-
-      def command_in(input) = input.is_a?(Hash) ? input["command"] || input[:command] : nil
 
       def command_cwd(effect, context)
         File.expand_path(named_by_field(effect) || ".", ::Lain::Session.cwd_of(context))

@@ -133,7 +133,7 @@ module Lain
         def reads_only?
           return @reads_only if defined?(@reads_only)
 
-          command = ::Lain::Shell::Named.field_of(@effect.input, ::Lain::Shell::Named::COMMAND)
+          command = @effect.command
           @reads_only = command.is_a?(String) && reads_only_command?(command)
         end
 

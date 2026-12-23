@@ -294,10 +294,10 @@ module Lain
       # @param context [Object, nil] as {#call} is handed it
       # @return [Object] what the call needs, and who answers it
       def decide(effect, call, context)
-        command = Shell::Named.field_of(effect.input, "command")
+        command = effect.command
         return Decided.undecided(NO_COMMAND) unless command.is_a?(String)
 
-        parsed = parse_of(command, context)
+        parsed = Middleware::ParsedCommand.parse_of(command, context)
         why = undecidable(parsed, effect, call, context)
         return Decided.undecided(why) if why
 
@@ -401,10 +401,6 @@ module Lain
 
       def landed(path) = File.realpath(path)
 
-      def parse_of(command, context)
-        Middleware::ParsedCommand.carried(command, context) || Shell::Parse.new.call(command)
-      end
-
       # The call itself where it has no digest, or no directory: a person is asked all the same.
       def bound(effect, context)
         parts = [effect.input, Session.cwd_of(context)]
@@ -416,8 +412,8 @@ module Lain
       # Each leave is asked about, since the judge's yes was to the whole call, and a once leave's yes was to that
       # call alone. What cannot be told counts as revoked.
       def revoked?(effect, call, context)
-        command = Shell::Named.field_of(effect.input, "command")
-        leaves = Decision.leaves(parse_of(command, context), root: call.root)
+        command = effect.command
+        leaves = Decision.leaves(Middleware::ParsedCommand.parse_of(command, context), root: call.root)
         leaves.any? { _1.once? || revoked_for?(_1, call.origin.requester) }
       rescue StandardError, SystemStackError
         true

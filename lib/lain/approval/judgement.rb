@@ -132,7 +132,7 @@ module Lain
         # @param home [String, nil] what a `~` in a command names
         # @return [Object] the context, its named command the one each wrapper runs; itself when no wrapper is read
         def of(effect, context, home:)
-          command = effect.name == "bash" ? Named.field_of(effect.input, Named::COMMAND) : nil
+          command = effect.command if effect.name == "bash"
           return context unless command.is_a?(String) && Command.named_in(effect, context, home:).opaque?
 
           carried = Command.carried(command, context)
@@ -545,7 +545,7 @@ module Lain
 
         def barred(facts) = (Unweighable.new(reason: :barred, details: facts.bar) unless facts.bar.empty?)
 
-        def command_of(effect) = effect.input.is_a?(Hash) ? effect.input["command"] || effect.input[:command] : nil
+        def command_of(effect) = effect.command
 
         # The sandbox hides a file on disk, never the index or an object a git command reads, and a
         # rev-path names its file as a walk would, so a command that runs git has nothing hidden.

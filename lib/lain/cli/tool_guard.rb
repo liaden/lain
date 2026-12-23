@@ -725,7 +725,7 @@ module Lain
           worker_env = ::Lain::Session.worker_env_of(context)
           command = command_of(effect)
           script = SCRIPT.of(command)
-          parsed = script ? script_parse(command, context) : carried(effect, context) || parse(command)
+          parsed = script ? script_parse(command, context) : Middleware::ParsedCommand.parse_of(command, context)
           read = ::Lain::Shell::Stages.for_input(effect.input, worker_env:, resolver: @resolver, home: @home, parsed:)
           return UNKNOWN unless read.known? && parsed
 
@@ -738,7 +738,7 @@ module Lain
 
         # The lone `-` the grammar leaves uncovered is the heredoc's, so the stage reads as the judge's script does.
         def script_parse(command, context)
-          (Middleware::ParsedCommand.carried(command, context) || parse(command)).with(uncovered: [])
+          Middleware::ParsedCommand.parse_of(command, context).with(uncovered: [])
         end
 
         def parse(command) = (::Lain::Shell::Parse.new.call(command) if command.is_a?(String))
@@ -817,12 +817,10 @@ module Lain
           read.known? ? ran(read.stages, placed, parsed, depth:) : UNKNOWN
         end
 
-        def command_of(effect) = ::Lain::Shell::Named.field_of(effect.input, ::Lain::Shell::Named::COMMAND)
+        def command_of(effect) = effect.command
 
         # As the resolver lays the worker's env over the host's.
         def env_of(worker_env) = ENV.to_h.merge(worker_env.env).compact
-
-        def carried(effect, context) = Middleware::ParsedCommand.carried(command_of(effect), context)
       end
 
       # The files an interpreter reads its program from on stdin: a `<` redirect's literal target, or the literal

@@ -7,6 +7,18 @@ RSpec.describe Lain::Effect do
   let(:approval) { Lain::Effect::Approval.new(effect: tool_call) }
   let(:model_call) { Lain::Effect::ModelCall.new(request: :some_request) }
 
+  describe "ToolCall#command" do
+    def call(input) = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input:)
+
+    it "reads the command under a String or a Symbol key" do
+      expect([call({ "command" => "ls" }).command, call({ command: "pwd" }).command]).to eq(%w[ls pwd])
+    end
+
+    it "is nil when the input names none or is not a Hash" do
+      expect([call({ "path" => "a" }).command, call("ls").command, call(nil).command]).to all(be_nil)
+    end
+  end
+
   describe "kind predicates" do
     # The reading sites (the handlers and the gate) ask an effect what it is rather than
     # matching its class, so the predicate must be TOTAL over the vocabulary --

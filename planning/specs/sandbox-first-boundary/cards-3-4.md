@@ -962,16 +962,18 @@ Scenario: the parked-call display still names the path
 Spec file: `spec/lain/approval/parked/queue_spec.rb`
 
 ```gherkin
-Scenario: named.rb is thin
-  When "wc -l lib/lain/shell/named.rb" runs
-  Then it reports at most 600 lines
+Scenario: named.rb offers only its surviving API
+  When the class-level methods of Shell::Named are listed
+  Then they are of, for_call, for_input, directory_of, resolved, field_of, from, stages and git_stats_only?
 ```
-Spec file: `spec/lain/shell/named_spec.rb` (assert on a public method list: the surviving API only)
+Spec file: `spec/lain/shell/named_spec.rb`
+
+Amended after the card landed: the 600-line target is dropped. Safety parity with the T194 landing wins, and `named.rb` is 1684 lines because it holds T194's fail-closed rules (Walk, Runs, GitDiscard, Descriptors, Compounds, Spelled, SetOptions) beside Word and Argv. `ParsedCommand::Absent` is the empty, non-opaque answer for a call to any tool but bash; a bash call naming no command stays `Named::UNREADABLE`, opaque. `Shell::Stages` stays, since `Tools::Bash`, `CLI::ToolGuard` and `Sandbox::Decision` use it.
 
 **Stop and report if:**
 - A consumer needs a method T194's survivors dropped. Add it to this card's list and say who calls it.
 - `spec/lain/approval/parked/queue_spec.rb` is not in Files because the queue's display does not use the removed members; if it does, list it (the file is large and shared with T188 and T196: this card waits for both only through T194 and T193, so confirm no edit of the same lines).
-- `Shell::Stages` (89 lines) has 2 users; if one is deleted code, delete `Stages` too and say so.
+- `Shell::Stages` (89 lines) has live users (bash, tool_guard, sandbox/decision), so it stays.
 
 ---
 

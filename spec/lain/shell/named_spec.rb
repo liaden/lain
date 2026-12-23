@@ -7,6 +7,12 @@ RSpec.describe Lain::Shell::Named do
 
   def resolved(command, **) = named(command, **).paths.map(&:resolved)
 
+  it "offers only the surviving class-level API" do
+    own = described_class.singleton_methods(false) - Data.singleton_methods - %i[new [] members inspect]
+
+    expect(own).to match_array(%i[of for_call for_input directory_of resolved field_of from stages git_stats_only?])
+  end
+
   describe "a command's paths without per-program roles" do
     it "lists the words that show a path, a redirect target included, and is not opaque" do
       result = named("cat ./a.txt > out.txt")

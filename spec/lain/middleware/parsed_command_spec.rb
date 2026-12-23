@@ -40,6 +40,30 @@ RSpec.describe Lain::Middleware::ParsedCommand do
     expect(run(read)[:named]).to be_nil
   end
 
+  describe "the paths of a call with no command field" do
+    let(:read) { Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "read_file", input: { "path" => "a" }) }
+
+    it "are ParsedCommand::Absent, empty and not opaque" do
+      named = described_class.named_in(read, context, home: "/home/u")
+
+      expect(named).to equal(described_class::Absent).and(have_attributes(paths: [], opaque?: false))
+    end
+
+    it "stay opaque for a bash call that names no command" do
+      expect(described_class.named_in(bash({}), context, home: "/home/u")).to equal(Lain::Shell::Named::UNREADABLE)
+    end
+  end
+
+  describe ".parse_of" do
+    it "answers the context's parse of that command, else a fresh one, else nothing for a non-String" do
+      carried = run(bash({ "command" => "cat a" })).fetch(:context)
+
+      expect(described_class.parse_of("cat a", carried)).to equal(carried.parsed_command)
+      expect(described_class.parse_of("cat b", carried)).to have_attributes(source: "cat b")
+      expect(described_class.parse_of(nil, carried)).to be_nil
+    end
+  end
+
   it "reads an approval around a bash call as the call" do
     wrapped = Lain::Effect::Approval.new(effect: bash({ "command" => "cat a" }))
 

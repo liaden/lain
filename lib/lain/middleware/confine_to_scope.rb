@@ -108,7 +108,7 @@ module Lain
         effect = env.fetch(:effect)
         return [] unless effect.name == "bash"
 
-        @reach.call(effect.input["command"] || effect.input[:command], cwd, env[:named])
+        @reach.call(effect.command, cwd, env[:named])
       end
 
       # A location that cannot be resolved at all keeps a NUL byte no confined

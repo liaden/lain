@@ -40,6 +40,9 @@ module Lain
 
       def tool_call? = true
 
+      # @return [Object, nil] the `command` field under its String or Symbol key; nil for an input that holds none
+      def command = input.is_a?(Hash) ? input["command"] || input[:command] : nil
+
       private
 
       def frozen(input) = Ractor.shareable?(input) ? input : Ractor.make_shareable(input.deep_dup)

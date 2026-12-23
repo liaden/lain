@@ -1061,6 +1061,19 @@ RSpec.describe Lain::Approval::Parked::Queue do
           .to eq("/srv/p/.env" => "not your business", "/srv/p" => nil, "/srv/p/README.md" => nil)
       end
 
+      it "shows the paths the gate's stack read, resolved, and not its directory" do
+        effect = runs("cat ./dir/file")
+        stack = Lain::Middleware::ParsedCommand.new(home: "/home/u", scan: Lain::Approval::Disclosure::Unscanned)
+        named, = stack.carry(effect, in_dir("/srv/p/sub"))
+        carried = Lain::Middleware::ParsedCommand::Parsed.new(in_dir("/srv/p"), nil, named,
+                                                              -> { Lain::Approval::Disclosure::NONE })
+
+        denied_by_human(effect, carried)
+
+        expect(remembered_of("/srv/p/sub/dir/file", "/srv/p/sub/dir", "/srv/p/dir/file"))
+          .to eq("/srv/p/sub/dir/file" => "not your business", "/srv/p/sub/dir" => nil, "/srv/p/dir/file" => nil)
+      end
+
       it "names its paths from the call's own cwd" do
         denied_by_human(runs("cat .env", "cwd" => "sub"), in_dir("/srv/p"))
 
