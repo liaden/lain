@@ -43,7 +43,8 @@ module Lain
                  GitIdentity.for(root:, paths: unit.paths, journal: unit.journal),
                  caches(unit, root:, home:, tools:, env:), tools,
                  gh(unit, tools:, runner: gh_runner, account: gh_account, root:, board:, tell:),
-                 Environment.from(env, pass: env_pass), *network(unit, root:, board:, seen:, tell:, first_contact:),
+                 Environment.from(env, pass: env_pass, paths: unit.paths),
+                 *network(unit, root:, board:, seen:, tell:, first_contact:),
                  *granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:, layout:)]
         Fold.new([*parts, run_later(unit, root, overlaid, parts, layout)])
       end

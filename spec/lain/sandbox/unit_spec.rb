@@ -110,12 +110,13 @@ RSpec.describe Lain::Sandbox::Unit do
   end
 
   it "hands the standard parts every other keyword it was given" do
-    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run })
+    paths = Lain::Paths.new(env: { "HOME" => "/home/tester", "XDG_RUNTIME_DIR" => @run,
+                                   "XDG_STATE_HOME" => File.join(@run, "state") })
     made = described_class.for_chat(sensitivity:, root: "/srv/app", paths:, journal:, home: "/home/tester", mounts:,
                                     env: { "LAIN_SPEC_PASSED" => "yes" }, env_pass: %w[LAIN_SPEC_PASSED])
 
     passed = made.parts.grep(Lain::Sandbox::Environment).sole.env(Lain::CallContext::NONE)
-    expect(passed).to eq("LAIN_SPEC_PASSED" => "yes", **Lain::Exec::Pycache.env)
+    expect(passed).to eq("LAIN_SPEC_PASSED" => "yes", **Lain::Exec::Pycache.env(paths))
   end
 
   it "keeps the floor and first contact its proxy asks, so a fetch is asked what a command is asked" do

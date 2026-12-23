@@ -442,7 +442,8 @@ module Lain
           return boundary_caller(proxied: true) if profile == "sandbox_proxied"
           return checkout_caller(profile.to_sym) if %w[ro rw].include?(profile)
 
-          sandboxed = Exec::Sandboxed.new(inner: Exec::Local.new, launcher: Confine::Bwrap.new(fence: Confine::Bwrap.fence_binary),
+          sandboxed = Exec::Sandboxed.new(inner: Exec::Local.new(paths: unit_paths),
+                                          launcher: Confine::Bwrap.new(fence: Confine::Bwrap.fence_binary),
                                           profiles: Exec::Priming::ByProfile.new(profiles(profile), snapshots:),
                                           journal: @journal)
           request = request_for(profile)
@@ -476,7 +477,9 @@ module Lain
           end
         end
 
-        def boundary_exec = Sandbox::Exec.new(inner: Exec::Local.new, units: Sandbox::Units.new(chat: -> { unit }))
+        def boundary_exec
+          Sandbox::Exec.new(inner: Exec::Local.new(paths: unit_paths), units: Sandbox::Units.new(chat: -> { unit }))
+        end
 
         # Its shadow store lives under a state home of its own, never the user's.
         def slot
@@ -492,11 +495,19 @@ module Lain
 
         def unit
           @unit ||= begin
-            paths = Paths.new
+            paths = unit_paths
             chat = Sensitivity.new(home: Dir.home, cwd: @scratch, records: Sensitivity::Records.of(paths))
             sensitivity = -> { chat }
             Sandbox::Unit.for_chat(root: @scratch, paths:, journal: @journal, home: Dir.home, sensitivity:)
           end
+        end
+
+        # The runtime dir stays the caller's, since a socket beneath it has a length bound the row measures; the
+        # sensitivity and the sandbox's home still name the real home, which is what its masking is timed against.
+        def unit_paths
+          runtime = ENV.fetch("XDG_RUNTIME_DIR", nil)
+          env = { "HOME" => state_dir, "XDG_STATE_HOME" => File.join(state_dir, "state") }
+          Paths.new(env: runtime ? env.merge("XDG_RUNTIME_DIR" => runtime) : env)
         end
 
         def proxied_gap

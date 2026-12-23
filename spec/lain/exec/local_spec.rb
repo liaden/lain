@@ -295,6 +295,16 @@ RSpec.describe Lain::Exec::Local do
       expect(prefix.stdout.chomp).to eq(Lain::Exec::Pycache.env.fetch("PYTHONPYCACHEPREFIX"))
     end
 
+    it "keeps the pycache directory under the state home it was given" do
+      Dir.mktmpdir("local-state") do |dir|
+        paths = Lain::Paths.new(env: { "HOME" => dir, "XDG_STATE_HOME" => File.join(dir, "state") })
+        capture = described_class.new(paths:).call(command: "printenv PYTHONPYCACHEPREFIX", cwd: Dir.pwd, env: ENV.to_h,
+                                                   timeout: 10)
+
+        expect(capture.stdout.chomp).to start_with(paths.pycache_dir)
+      end
+    end
+
     it "hands it to a term too, so the arm a command took cannot change what python loads" do
       capture = backend.call(command: Lain::Shell::Term.of(%w[printenv PYTHONPYCACHEPREFIX]), cwd: Dir.pwd,
                              env: ENV.to_h, timeout: 10)

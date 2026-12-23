@@ -339,6 +339,33 @@ RSpec.describe Lain::Bench::HotPaths do
     end
   end
 
+  describe "the sandbox rows' state", :seam do
+    around do |example|
+      socket_tmpdir("hot-path-real-state") do |dir|
+        @real = File.realpath(dir)
+        @scratch = File.realpath(FileUtils.mkdir_p(File.join(@real, "checkout")).first)
+        @real_state = FileUtils.mkdir_p(File.join(@real, "state")).first
+        @run = File.join(@real, "run").tap { Dir.mkdir(_1, 0o700) }
+        with_env("HOME" => @real, "XDG_STATE_HOME" => @real_state, "XDG_RUNTIME_DIR" => @run) { example.run }
+      ensure
+        @bash&.close
+      end
+    end
+
+    it "writes nothing under the user's state directory from the plain and rw rows" do
+      @bash = described_class.const_get(:Bash).new(probe: described_class::Corpus.probe, scratch: @scratch)
+      skip(@bash.unavailable("rw")) if @bash.unavailable("rw")
+      expect(Dir.home).to eq(@real)
+
+      %w[sandbox rw].each { @bash.caller_for(_1).call }
+      state_home = @bash.send(:unit).paths.state_home
+
+      left = Dir.glob(File.join(@real_state, "**", "*"), File::FNM_DOTMATCH) - [File.join(@real_state, ".")]
+      expect(left).to eq([])
+      expect(state_home).not_to start_with(@real_state)
+    end
+  end
+
   describe "the workspace row's call", :seam do
     around do |example|
       Dir.mktmpdir("hot-path-scratch") do |dir|

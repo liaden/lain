@@ -25,9 +25,11 @@ module Lain
       #   shorter TERM->KILL grace without giving up the real process-group kill
       # @param ceiling [Integer] the output ceiling the bytes are bound for
       # @param child_env [#call] decides what a child inherits and is lent
+      # @param paths [Paths] whose state home keeps the child's pycache directory
       def initialize(pipeline: Shell::Pipeline.new, ceiling: Tool::Bounds::CEILINGS.fetch("bash"),
-                     child_env: ChildEnv::DEFAULT)
+                     child_env: ChildEnv::DEFAULT, paths: Paths.new)
         @pipeline = pipeline
+        @paths = paths
         @ceiling = ceiling
         @child_env = child_env
         freeze
@@ -81,7 +83,7 @@ module Lain
 
       private
 
-      def given(env, pinned_env) = @child_env.call(env).merge(Pycache.env, pinned_env)
+      def given(env, pinned_env) = @child_env.call(env).merge(Pycache.env(@paths), pinned_env)
 
       def term(command) = command.is_a?(String) ? Shell::Term.of([SHELL, "-c", command]) : command
     end

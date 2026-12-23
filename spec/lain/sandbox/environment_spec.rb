@@ -6,57 +6,62 @@ RSpec.describe Lain::Sandbox::Environment do
   let(:call) { Data.define(:checkout, :none?).new(checkout: :rw, none?: true) }
   let(:host) { { "SKIP" => "ruby-checks", "ANTHROPIC_API_KEY" => "sk-live", "PATH" => "/host/bin", "OTHER" => "x" } }
 
+  let(:state) { Dir.mktmpdir("environment-state") }
+  let(:paths) { Lain::Paths.new(env: { "HOME" => state, "XDG_STATE_HOME" => File.join(state, "state") }) }
+
+  after { FileUtils.rm_rf(state) }
+
   describe ".from" do
     it "refuses a secret-shaped name in the project's pass list with the shared sentence" do
-      expect { described_class.from(host, pass: %w[GH_TOKEN]) }
+      expect { described_class.from(host, pass: %w[GH_TOKEN], paths:) }
         .to raise_error(Lain::Exec::ChildEnv::Refused, format(Lain::Exec::ChildEnv::REFUSAL, names: "GH_TOKEN"))
     end
 
     it "refuses a secret-shaped name in LAIN_ENV_PASS" do
-      expect { described_class.from(host.merge("LAIN_ENV_PASS" => "SKIP,GH_TOKEN"), pass: []) }
+      expect { described_class.from(host.merge("LAIN_ENV_PASS" => "SKIP,GH_TOKEN"), pass: [], paths:) }
         .to raise_error(Lain::Exec::ChildEnv::Refused, /GH_TOKEN/)
     end
   end
 
   describe "#env" do
     it "sets a project-passed name to the host's value" do
-      expect(described_class.from(host, pass: %w[SKIP]).env(call)).to include("SKIP" => "ruby-checks")
+      expect(described_class.from(host, pass: %w[SKIP], paths:).env(call)).to include("SKIP" => "ruby-checks")
     end
 
     it "names lain's pycache prefix, so python loads no bytecode from the checkout" do
-      expect(described_class.from(host, pass: []).env(call))
-        .to eq(Lain::Exec::Pycache.env)
+      expect(described_class.from(host, pass: [], paths:).env(call))
+        .to eq(Lain::Exec::Pycache.env(paths))
     end
 
     it "keeps lain's pycache prefix over one the human passes" do
       env = host.merge("PYTHONPYCACHEPREFIX" => "/home/h/own")
 
-      expect(described_class.from(env, pass: %w[PYTHONPYCACHEPREFIX]).env(call))
-        .to eq(Lain::Exec::Pycache.env)
+      expect(described_class.from(env, pass: %w[PYTHONPYCACHEPREFIX], paths:).env(call))
+        .to eq(Lain::Exec::Pycache.env(paths))
     end
 
     it "sets a name LAIN_ENV_PASS lists" do
       env = host.merge("LAIN_ENV_PASS" => "SKIP")
 
-      expect(described_class.from(env, pass: []).env(call)).to include("SKIP" => "ruby-checks")
+      expect(described_class.from(env, pass: [], paths:).env(call)).to include("SKIP" => "ruby-checks")
     end
 
     it "sets nothing but the pycache prefix when nothing is passed, so the provider key stays out" do
-      expect(described_class.from(host, pass: []).env(call).keys).to eq(%w[PYTHONPYCACHEPREFIX])
+      expect(described_class.from(host, pass: [], paths:).env(call).keys).to eq(%w[PYTHONPYCACHEPREFIX])
     end
 
     it "omits a passed name the host does not export" do
-      expect(described_class.from(host, pass: %w[ABSENT]).env(call).keys).to eq(%w[PYTHONPYCACHEPREFIX])
+      expect(described_class.from(host, pass: %w[ABSENT], paths:).env(call).keys).to eq(%w[PYTHONPYCACHEPREFIX])
     end
 
     it "leaves a name a part sets to that part, however it is passed" do
-      expect(described_class.from(host, pass: %w[PATH SKIP]).env(call).keys).to eq(%w[SKIP PYTHONPYCACHEPREFIX])
+      expect(described_class.from(host, pass: %w[PATH SKIP], paths:).env(call).keys).to eq(%w[SKIP PYTHONPYCACHEPREFIX])
     end
 
     it "refuses a loader variable that is passed, so it never reaches a command" do
       env = host.merge("LD_PRELOAD" => "/evil.so")
 
-      expect { described_class.from(env, pass: %w[LD_PRELOAD SKIP]) }.to raise_error(Lain::Exec::ChildEnv::Refused)
+      expect { described_class.from(env, pass: %w[LD_PRELOAD SKIP], paths:) }.to raise_error(Lain::Exec::ChildEnv::Refused)
     end
   end
 
@@ -83,7 +88,7 @@ RSpec.describe Lain::Sandbox::Environment do
         parts = extra_parts + [Lain::Sandbox::Toolchains.discover(env: host, root: File.join(home, "app"), home:),
                                Lain::Sandbox::Caches.for(root: File.join(home, "app"), paths:, env: host).tap(&:start),
                                Lain::Sandbox::ProxyPart.new(server: Object.new)]
-        set = env_of(parts + [described_class.from(host, pass: [])], call.with(none?: false))
+        set = env_of(parts + [described_class.from(host, pass: [], paths:)], call.with(none?: false))
 
         expect(set).to include("CARGO_HOME", "PATH", "TMPDIR", "HTTPS_PROXY")
         expect(set - described_class::OWNED).to be_empty
@@ -94,7 +99,7 @@ RSpec.describe Lain::Sandbox::Environment do
 
     it "reaches argv only as lain's pycache prefix when passed, the cache homes and proxy names among them" do
       env = parts_names.to_h { [_1, "/host/#{_1}"] }
-      argv = Lain::Sandbox::Argv.for([described_class.from(env, pass: parts_names)], call.with(none?: true),
+      argv = Lain::Sandbox::Argv.for([described_class.from(env, pass: parts_names, paths:)], call.with(none?: true),
                                      term: ["true"], home: "/home/tester")
 
       expect(argv.each_cons(2).select { _1.first == "--setenv" }.map(&:last)).to eq(%w[PYTHONPYCACHEPREFIX])
@@ -105,13 +110,13 @@ RSpec.describe Lain::Sandbox::Environment do
     it "lets a toolchain location no part sets reach argv" do
       env = { "MISE_DATA_DIR" => "/host/mise", "XDG_DATA_HOME" => "/host/data", "UV_TOOL_DIR" => "/host/uv" }
 
-      expect(described_class.from(env, pass: env.keys).env(call)).to include(env)
+      expect(described_class.from(env, pass: env.keys, paths:).env(call)).to include(env)
     end
 
     it "lets a name no part sets through when the project passes it" do
       env = { "LANG" => "C.UTF-8", "TERM" => "xterm", "GIT_CONFIG_GLOBAL" => "/x" }
 
-      expect(described_class.from(env, pass: env.keys).env(call)).to include(env)
+      expect(described_class.from(env, pass: env.keys, paths:).env(call)).to include(env)
     end
   end
 
@@ -124,7 +129,7 @@ RSpec.describe Lain::Sandbox::Environment do
       Dir.mktmpdir do |dir|
         home = File.join(File.realpath(dir), "home")
         FileUtils.mkdir_p(File.join(home, "app"))
-        part = described_class.from(env, pass: %w[SKIP])
+        part = described_class.from(env, pass: %w[SKIP], paths:)
         argv = Lain::Sandbox::Argv.for([Lain::Sandbox::Home.new(root: File.join(home, "app")), part], call,
                                        term: ["/bin/sh", "-c", script], home:)
         Open3.capture3(*argv).first

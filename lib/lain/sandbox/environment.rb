@@ -15,24 +15,27 @@ module Lain
 
       # @param env [#to_h] the host environment
       # @param pass [Array<String>] the project's `env pass:` names
+      # @param paths [::Lain::Paths] the unit's, whose state home keeps the pycache directory
       # @return [Environment]
       # @raise [::Lain::Exec::ChildEnv::Refused] when a passed name is secret-shaped
-      def self.from(env, pass:)
+      def self.from(env, pass:, paths:)
         rule = ::Lain::Exec::ChildEnv.from(env, pass:)
-        new(env.to_h.select { |name, _| rule.passes?(name) && !withheld?(name) }.freeze)
+        new(env.to_h.select { |name, _| rule.passes?(name) && !withheld?(name) }.freeze, paths)
       end
 
       def self.withheld?(name) = OWNED.include?(name) || ::Lain::Exec::ChildEnv::SCRUB.match?(name)
 
       # @param passed [Hash{String => String}] each passed name the host exports
-      def initialize(passed)
+      # @param paths [::Lain::Paths]
+      def initialize(passed, paths)
         @passed = passed
+        @paths = paths
         freeze
       end
 
       # @param _call [#checkout]
       # @return [Hash{String => String}]
-      def env(_call) = @passed.merge(::Lain::Exec::Pycache.env)
+      def env(_call) = @passed.merge(::Lain::Exec::Pycache.env(@paths))
 
       private_class_method :withheld?
     end
