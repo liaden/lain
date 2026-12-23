@@ -4,11 +4,10 @@ require "active_support/core_ext/string/inflections"
 
 module Lain
   module Approval
-    Disclosure = Data.define(:holdings, :unnameable, :unscanned, :binaries, :digests)
+    Disclosure = Data.define(:holdings, :unscanned, :binaries, :digests)
 
     # What a bash call would reach before it runs: how many sensitive regions
-    # each file it reads holds, whether lain could name its files at all, and
-    # which reads it did not scan whole. Built by {Middleware::ParsedCommand}
+    # each file it reads holds and which reads it did not scan whole. Built by {Middleware::ParsedCommand}
     # at most once per call, so the parked row and the judge read the same
     # facts and no file is read twice.
     #
@@ -16,8 +15,6 @@ module Lain
     #   @return [Hash{String => Integer}] each file the call reads, as the row
     #     names it (relative to the session's directory when below it), and its
     #     count, at most {Scanner::CEILING}
-    # @!attribute [r] unnameable
-    #   @return [Boolean] whether lain could not name the files the call touches
     # @!attribute [r] unscanned
     #   @return [Array<String>] each read lain did not scan whole, named as in holdings: a glob, a
     #     directory or search root, a file past the cap, or one it could not open as a regular file
@@ -183,7 +180,7 @@ module Lain
         read = listing ? [] : named.paths.reject { _1.written || _1.directory }
         files, bulk = read.partition { _1.pattern.nil? }
         counts = counted(files, scan)
-        new(holdings: held(counts, cwd), unnameable: named.opaque?, unscanned: unscanned(bulk, counts, cwd),
+        new(holdings: held(counts, cwd), unscanned: unscanned(bulk, counts, cwd),
             binaries: binaries(counts, cwd), digests: digests(counts))
       end
 
@@ -224,26 +221,28 @@ module Lain
       def names(list) = Ractor.make_shareable(list.map { -_1.to_s }.uniq)
       private :names
 
-      def initialize(holdings:, unnameable:, unscanned: [], binaries: [], digests: {})
+      def initialize(holdings:, unscanned: [], binaries: [], digests: {})
         super(holdings: Ractor.make_shareable(holdings.to_h { |path, count| [-path.to_s, Integer(count)] }),
-              unnameable: unnameable == true, unscanned: names(unscanned), binaries: names(binaries),
+              unscanned: names(unscanned), binaries: names(binaries),
               digests: Ractor.make_shareable(digests.to_h { |path, digest| [-path.to_s, digest&.then { -_1.to_s }] }))
       end
 
-      NONE = new(holdings: {}, unnameable: false)
+      NONE = new(holdings: {})
 
       # @return [Boolean] whether a file it reads holds a region, or what it reads is not wholly known
-      def secret_bearing? = holds_secrets? || unnameable || unscanned.any?
+      def secret_bearing? = holds_secrets? || unscanned.any?
 
       # @return [Boolean] whether a file it reads holds a region: all an automatic allow is contained for, since
       #   a read lain could not name or scan whole is most of a build or a commit
       def holds_secrets? = holdings.values.any?(&:positive?)
 
+      # @param opaque [Boolean] whether the call's parse could not name the files it touches, which the disclosure
+      #   does not know: the caller reads it from the parse it carries
       # @return [Array<Parked::Queue::Reason>] lain's own words, each path inspected
-      def notes
+      def notes(opaque: false)
         [*held_notes,
          *binary_notes,
-         *(Parked::Queue::Reason.own(UNNAMEABLE) if unnameable),
+         *(Parked::Queue::Reason.own(UNNAMEABLE) if opaque),
          *(Parked::Queue::Reason.own(format(UNSCANNED, paths: unscanned.map(&:inspect).join(", "))) if unscanned.any?)]
       end
 

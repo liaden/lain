@@ -121,7 +121,7 @@ RSpec.describe Lain::Approval::ExactReplay do
   end
 
   def reading_secrets(context, holdings: { ".env" => 1 })
-    held = Lain::Approval::Disclosure.new(holdings:, unnameable: false)
+    held = Lain::Approval::Disclosure.new(holdings:)
     SimpleDelegator.new(context).tap { |reading| reading.define_singleton_method(:disclosure) { held } }
   end
 
@@ -147,7 +147,7 @@ RSpec.describe Lain::Approval::ExactReplay do
 
   it "answers nothing once the call reads a file lain did not scan whole, which the yes was not shown" do
     approved_by_human(in_dir("/srv/p"))
-    unscanned = Lain::Approval::Disclosure.new(holdings: {}, unnameable: false, unscanned: ["big.log"])
+    unscanned = Lain::Approval::Disclosure.new(holdings: {}, unscanned: ["big.log"])
     big = SimpleDelegator.new(in_dir("/srv/p")).tap { |held| held.define_singleton_method(:disclosure) { unscanned } }
 
     expect(described_class.new(queue:).call(effect, big)).to be_nil

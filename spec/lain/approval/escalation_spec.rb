@@ -516,7 +516,7 @@ RSpec.describe Lain::Approval::Escalation do
   end
 
   describe "a human's approval of a call that reads secrets" do
-    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
+    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }) }
     let(:context) { Struct.new(:disclosure).new(secret) }
     let(:containment) { Lain::Confine::Sandbox::Containment::ABLE }
     let(:queue) { Lain::Approval::Parked::Queue.new(journal:, timeout: 1, containment:) }
@@ -588,7 +588,7 @@ RSpec.describe Lain::Approval::Escalation do
   end
 
   describe "an automatic allow of a call that reads secrets" do
-    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
+    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }) }
     let(:context) { Struct.new(:disclosure).new(secret) }
 
     it "is contained when the judge, bypass or a rule allows it, and the record says so" do

@@ -236,7 +236,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
     end
 
     it "does not change with the containment a call would run under, or with what it reads" do
-      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
       able = Lain::Confine::Sandbox::Containment::ABLE
       cases = [[able, nil], [able, secret],
                [Lain::Confine::Sandbox::Containment::OFF, secret],
@@ -258,7 +258,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
   end
 
   describe "a call that reads secrets" do
-    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
+    let(:secret) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }) }
     let(:containment) { Lain::Confine::Sandbox::Containment::ABLE }
 
     def parked_ask(queue, command, index, disclosure)
@@ -612,7 +612,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
 
     it "names no word beyond y, y once, n and hold in the remedy, on a plain row and a secret-reading one alike" do
       plain = gated { |_queue| view.decide(1, "y looks fine", generation:) }[:outcome].report
-      offering = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      offering = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
       reading = Sync do |task|
         queue = Lain::Approval::Parked::Queue.new(journal:, timeout: 5, containment: Lain::Confine::Sandbox::Containment::ABLE)
         context = Struct.new(:identity, :disclosure, :parsed_command)

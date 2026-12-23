@@ -483,7 +483,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
       let(:able) { described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE) }
 
       def secret_context
-        held = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+        held = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
         Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: "/srv/p", env: {}))
                      .tap { |context| context.define_singleton_method(:disclosure) { held } }
       end
@@ -1367,7 +1367,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
   describe "the exact call a human allowed" do
     def in_dir(cwd) = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd:, env: {}))
 
-    let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
+    let(:reads_env) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }) }
     let(:able) { described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE) }
 
     def runs(command) = tool_call("bash", { "command" => command })
@@ -1537,14 +1537,14 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     it "follows the ladder's notes with the call's disclosure, in lain's words" do
-      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
       disclosing = Lain::Approval::Escalation::Noted.new(Struct.new(:disclosure).new(disclosure), "a rung's note")
 
       expect(notes_of(disclosing)).to eq(["a rung's note", '".env" holds 1 sensitive region'])
     end
 
     it "keeps the containment's note out of the reasons, and tells the phone only the grant a y would take" do
-      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      disclosure = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
       unable = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment.unable("no bwrap"))
 
       expect(notes_of(Struct.new(:disclosure).new(disclosure), queue: unable))
@@ -1552,7 +1552,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
     end
 
     describe "the grant a row names" do
-      let(:disclosure) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false) }
+      let(:disclosure) { Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }) }
       let(:context) { Struct.new(:disclosure).new(disclosure) }
 
       def decided(verdict = Lain::Approval::Verdict::Approve.new, containment: Lain::Confine::Sandbox::Containment::ABLE,
@@ -1608,6 +1608,37 @@ RSpec.describe Lain::Approval::Parked::Queue do
       able = described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE)
 
       expect(notes_of(Struct.new(:disclosure).new(Lain::Approval::Disclosure::NONE), queue: able)).to eq([])
+    end
+
+    describe "a bash call lain cannot name the files of" do
+      let(:able) { described_class.new(journal:, containment: Lain::Confine::Sandbox::Containment::ABLE) }
+      let(:opaque) { Lain::Shell::Named.new(paths: [].freeze, opaque: true) }
+      let(:named) { Lain::Shell::Named.new(paths: [].freeze, opaque: false) }
+
+      def context_of(named)
+        Struct.new(:disclosure, :named_command).new(Lain::Approval::Disclosure::NONE, named)
+      end
+
+      def parked(context, within: able)
+        Sync do |task|
+          run = task.async { within.adjudicate(tool_call("bash", { "command" => "cat $(ls)" }), context) }
+          task.with_timeout(1) { within.dequeue }.tap { _1.approve(surface: "tty") }.tap { run.wait }
+        end
+      end
+
+      it "runs under the containment a secret-reading call would, with no region held or read unscanned" do
+        expect(parked(context_of(opaque)).containment.confines?).to be(true)
+      end
+
+      it "says why, in lain's words" do
+        expect(parked(context_of(opaque)).reasons.map(&:to_s)).to include("lain cannot name the files it touches")
+      end
+
+      it "leaves a call lain could name uncontained and unremarked" do
+        pending = parked(context_of(named))
+
+        expect([pending.containment.confines?, pending.reasons.map(&:to_s)]).to eq([false, []])
+      end
     end
 
     describe "a call under the sandbox boundary" do

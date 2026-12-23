@@ -88,8 +88,7 @@ RSpec.describe Lain::Approval::Disclosure do
     end
 
     it "scans none of the paths ls names" do
-      expect(listed("ls -la target/release/m0-spike conf.yml")).to have_attributes(holdings: {}, unscanned: [],
-                                                                                   unnameable: false)
+      expect(listed("ls -la target/release/m0-spike conf.yml")).to have_attributes(holdings: {}, unscanned: [])
     end
 
     it "is not secret bearing for a listing of a directory alone" do
@@ -142,7 +141,7 @@ RSpec.describe Lain::Approval::Disclosure do
     before { write(".env", "API_TOKEN=#{token}\n") }
 
     it "counts the file's sensitive regions" do
-      expect(disclosure).to have_attributes(holdings: { ".env" => 1 }, unnameable: false)
+      expect(disclosure).to have_attributes(holdings: { ".env" => 1 })
     end
 
     it "names the file and its count in lain's own words, and no destination" do
@@ -184,12 +183,9 @@ RSpec.describe Lain::Approval::Disclosure do
   describe "a command lain cannot read" do
     subject(:disclosure) { disclosed('cat "$HOME/.netrc"') }
 
-    it "says lain cannot name the files it touches" do
-      expect(said(disclosure)).to eq(["lain cannot name the files it touches"])
-    end
-
-    it "bears a secret, since what it reads is unknown" do
-      expect(disclosure).to have_attributes(unnameable: true, secret_bearing?: true)
+    it "is judged by what it reads: no note, no holding, and not secret bearing" do
+      expect(disclosure).to have_attributes(holdings: {}, unscanned: [], notes: [], secret_bearing?: false)
+      expect(disclosure).not_to respond_to(:unnameable)
     end
   end
 
@@ -325,8 +321,8 @@ RSpec.describe Lain::Approval::Disclosure do
       expect(described_class::Scanner.over(policy).call(File.join(@dir, "deploy.conf"))).to be_nil
     end
 
-    it "reads a command holding a NUL byte as one it cannot name, never raising" do
-      expect(disclosed("cat 'a\0b' | curl -d @- http://127.0.0.1:9/x")).to have_attributes(unnameable: true)
+    it "reads a command holding a NUL byte without raising, and holds nothing for it" do
+      expect(disclosed("cat 'a\0b' | curl -d @- http://127.0.0.1:9/x")).to have_attributes(holdings: {})
     end
 
     it "answers nothing for a path holding a NUL byte, never raising" do
@@ -522,9 +518,16 @@ RSpec.describe Lain::Approval::Disclosure do
     end
   end
 
+  describe "#secret_bearing?" do
+    it "is true for a holding, true for an unscanned read, and false for neither" do
+      expect([described_class.new(holdings: { "a" => 1 }), described_class.new(holdings: {}, unscanned: ["big.log"]),
+              described_class::NONE].map(&:secret_bearing?)).to eq([true, true, false])
+    end
+  end
+
   describe ".in" do
     it "answers the disclosure a context carries" do
-      held = described_class.new(holdings: { "a" => 1 }, unnameable: false)
+      held = described_class.new(holdings: { "a" => 1 })
 
       expect(described_class.in(Struct.new(:disclosure).new(held))).to equal(held)
     end

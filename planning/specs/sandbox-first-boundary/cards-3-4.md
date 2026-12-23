@@ -980,12 +980,12 @@ Amended after the card landed: the 600-line target is dropped. Safety parity wit
 ### T196: Delete Disclosure's unnameable field          [risk: medium]
 
 **Depends on:** Q5, T193, T195
-**Files:** `lib/lain/approval/disclosure.rb`, `spec/lain/approval/disclosure_spec.rb`, `spec/lain/approval/escalation_spec.rb`, `spec/lain/approval/escalation/releasing_spec.rb`, `spec/lain/approval/parked/queue_spec.rb`, `spec/lain/approval/remembered_allow_spec.rb`, `spec/lain/cli/switchboard_spec.rb`, `spec/lain/cli/repl/approval_surfaces_spec.rb`, `spec/lain/frontend/neovim/approval_view_spec.rb`, `spec/lain/frontend/neovim/runtime/62_approval_spec.rb`, `spec/lain/middleware/parsed_command_spec.rb`
-**Reuse:** what stays: `Scanner`, `Scanner.whole_digest` (read by `redact_secret_reads.rb:478`, `switchboard.rb:652`, `tool_guard.rb:730`), `holdings`, `holds_secrets?`, `digests`, `whole_files`, `binaries`, `unscanned`, `notes`
+**Files:** `lib/lain/approval/disclosure.rb`, `lib/lain/approval/judged.rb`, `lib/lain/approval/parked/queue.rb`, `spec/lain/approval/disclosure_spec.rb`, `spec/lain/approval/escalation_spec.rb`, `spec/lain/approval/exact_replay_spec.rb`, `spec/lain/approval/judged_spec.rb`, `spec/lain/approval/parked/queue_spec.rb`, `spec/lain/cli/switchboard_spec.rb`, `spec/lain/cli/repl/approval_surfaces_spec.rb`, `spec/lain/frontend/neovim/approval_view_spec.rb`, `spec/lain/frontend/neovim/runtime/62_approval_spec.rb`, `spec/lain/middleware/parsed_command_spec.rb`
+**Reuse:** what stays: `Scanner`, `Scanner.whole_digest` (read by `redact_secret_reads.rb:478`, `switchboard.rb:652`, `tool_guard.rb:730`), `holdings`, `holds_secrets?`, `digests`, `binaries`, `unscanned`, `notes`
 **Shared-file wiring:** none
 **Reachable from:** deletion. `Disclosure.in(context)` stays the entry point the secret-read leave reads.
 
-Delete the `unnameable` member of the `Disclosure` Data (`disclosure.rb:8`), its `@!attribute` lines (`:25-26`), `UNNAMEABLE` (`:41`), the `unnameable:` keyword of `#initialize` and `NONE`, `unnameable: named.opaque?` in `Disclosure.of` (`:316`), and its 3 readers: `secret_bearing?` (`:368`), the guard in `whole_files` (`:382`) and the note in `notes` (`:393`). Path naming no longer gates under the sandbox default, so a call lain cannot name is no longer secret-bearing for that alone; a read it did not scan whole still is, through `unscanned`. `Sinks`, `sent_note`, `IDENTIFYING`, `sinks:` and `identifying:` are not this card's: T67 deletes them in stage 0a. `Epic::GateDecision::UNNAMEABLE` (`epic/gate_decision.rb:147`) is a different constant and stays. About 12 lib and 25 spec lines.
+Delete the `unnameable` member of the `Disclosure` Data (`disclosure.rb:8`), its `@!attribute` lines (`:25-26`), the `unnameable:` keyword of `#initialize` and `NONE`, `unnameable: named.opaque?` in `Disclosure.of` (`:316`), and its readers: `secret_bearing?` (`:368`) and the note in `notes` (`:393`), which becomes `notes(opaque:)` so `UNNAMEABLE` stays on Disclosure and `Parked::Queue` passes the carried parse's opacity, keeping the contained park (`containment_for`) and the row note. `Judged#disclosed` passes the same opacity, since a masked short heredoc script is judged though its parse is opaque. Path naming no longer gates under the sandbox default, so a call lain cannot name is no longer secret-bearing for that alone; a read it did not scan whole still is, through `unscanned`. `Sinks`, `sent_note`, `IDENTIFYING`, `sinks:` and `identifying:` are not this card's: T67 deletes them in stage 0a. `Epic::GateDecision::UNNAMEABLE` (`epic/gate_decision.rb:147`) is a different constant and stays. About 12 lib and 25 spec lines.
 
 **Acceptance criteria**
 
@@ -1007,12 +1007,13 @@ Scenario: a secret-bearing call is still recognized
 Spec file: `spec/lain/approval/disclosure_spec.rb`
 
 ```gherkin
-Scenario: an opaque call is judged by what it reads
+Scenario: an opaque call is judged by what it reads and still parked contained
   Given a bash call whose paths Shell::Named cannot name, reading no file that holds a region and nothing unscanned
-  When Disclosure.of builds it
-  Then it has no unnameable attribute, secret_bearing? is false, and whole_files lists every file it read with its digest
+  When Disclosure.of builds it and Parked::Queue parks it
+  Then it has no unnameable attribute and secret_bearing? is false
+  And the parked row runs under the containment, with the note "lain cannot name the files it touches", because the carried parse is opaque
 ```
-Spec file: `spec/lain/approval/disclosure_spec.rb`
+Spec files: `spec/lain/approval/disclosure_spec.rb`, `spec/lain/approval/parked/queue_spec.rb`
 
 **Stop and report if:**
 - `Disclosure.new` is called with `unnameable:` in a lib file (`grep -rn "unnameable:" lib`): fix each call site; today only `disclosure.rb` itself does.

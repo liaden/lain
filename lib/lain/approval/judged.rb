@@ -552,7 +552,7 @@ module Lain
         cwd = ::Lain::Session.cwd_of(context)
         Judge::Place.new(root:, cwd:, requester: Parked::Queue.identity_for.name,
                          outside: outside(effect, context, cwd),
-                         facts: disclosed(facts, context), request: request_for(effect, context),
+                         facts: disclosed(facts, effect, context), request: request_for(effect, context),
                          human_checkout: (@policy.root unless root == @policy.root),
                          read_roots: read_roots(context), related: @policy.related_directories,
                          classified: classified(effect, context, cwd, verdicts), known: @known)
@@ -560,8 +560,8 @@ module Lain
 
       def request_for(effect, context) = (@request.call(context) unless opaque?(effect, context))
 
-      def disclosed(facts, context)
-        notes = Disclosure.in(context).notes
+      def disclosed(facts, effect, context)
+        notes = Disclosure.in(context).notes(opaque: opaque?(effect, context))
         notes.empty? ? facts : Disclosed.new(facts, notes)
       end
 

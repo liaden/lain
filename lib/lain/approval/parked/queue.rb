@@ -959,12 +959,13 @@ module Lain
         # yield point between them.
         def admit(effect, context, outstanding)
           disclosure = Disclosure.in(context)
-          containment = containment_for(effect, context, disclosure)
+          named = named_of(effect, context)
+          containment = containment_for(effect, context, disclosure, named)
           pending = Pending.new(effect:, identity: Queue.identity_for(@requester), clock: @clock,
                                 timeout: @timeout, wall: @wall, outstanding:,
                                 humans_only: context.respond_to?(:automatic_approval_barred?) &&
                                              context.automatic_approval_barred?,
-                                notes: notes_of(context, disclosure), named: named_of(effect, context),
+                                notes: notes_of(context, disclosure, named), named:,
                                 cwd: ::Lain::Session.cwd_of(context),
                                 within: ::Lain::Sensitivity::Policy.base_of(context),
                                 file_facts: @file_facts, silence: @silence,
@@ -976,18 +977,20 @@ module Lain
 
         # The containment stays off the reasons, which the desk's rows follow with what y does; the phone's only words
         # for that are the grant's.
-        def notes_of(context, disclosure)
-          [*(context.parked_because if context.respond_to?(:parked_because)), *disclosure.notes]
+        def notes_of(context, disclosure, named)
+          [*(context.parked_because if context.respond_to?(:parked_because)), *disclosure.notes(opaque: opaque?(named))]
         end
 
         # Under the root a bash call runs under, as the sandbox reads it, so the row names the files the run would
         # lift.
-        def containment_for(effect, context, disclosure)
-          return ambient_containment(effect) unless disclosure.secret_bearing?
+        def containment_for(effect, context, disclosure, named)
+          return ambient_containment(effect) unless disclosure.secret_bearing? || opaque?(named)
 
           checkout = context.worker_env.checkout if context.respond_to?(:worker_env)
           @containment.over(root: checkout)
         end
+
+        def opaque?(named) = named&.opaque? == true
 
         # Only bash runs in the sandbox a session may hold every call in, so a row for any other tool says nothing
         # of it. `off?` goes first because a deferred containment answers it unasked, and a park should not spawn

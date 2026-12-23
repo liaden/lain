@@ -375,7 +375,8 @@ RSpec.describe Lain::Approval::Judged do
       scripted = answering("approve")
 
       ruled(rung(scripted), bash("find . -exec sed -i s/a/b/ {} +")) do |pending|
-        expect(pending.notes).to eq(["the judge did not look: its paths cannot be named"])
+        expect(pending.notes).to eq(["the judge did not look: its paths cannot be named",
+                                     "lain cannot name the files it touches"])
         pending.deny(surface: "human_spec")
       end
 
@@ -384,7 +385,8 @@ RSpec.describe Lain::Approval::Judged do
 
     it "tells the parked row why the judge did not look at an opaque command" do
       ruled(rung(answering("approve")), bash("cd $D && cat notes.txt")) do |pending|
-        expect(pending.notes).to eq(["the judge did not look: its paths cannot be named"])
+        expect(pending.notes).to eq(["the judge did not look: its paths cannot be named",
+                                     "lain cannot name the files it touches"])
         pending.deny(surface: "human_spec")
       end
 
@@ -429,7 +431,7 @@ RSpec.describe Lain::Approval::Judged do
 
     it "does not mark a call it never judged" do
       ruled(rung(answering("approve")), bash("cat ~/.ssh/id_rsa")) do |pending|
-        expect(pending.reasons.map(&:own?)).not_to include(true)
+        expect(pending.reasons.map(&:own?)).to eq([false, true])
         pending.deny(surface: "human_spec")
       end
     end
@@ -2397,7 +2399,7 @@ RSpec.describe Lain::Approval::Judged do
 
         answered('cargo test "$X"', approve: false)
 
-        expect([asked_human.size, asked_human.last.notes]).to eq([2, [opaque]])
+        expect([asked_human.size, asked_human.last.notes]).to eq([2, [opaque, "lain cannot name the files it touches"]])
       end
 
       it "parks a call naming a protected target again" do
@@ -2472,6 +2474,7 @@ RSpec.describe Lain::Approval::Judged do
         expect(prompt.lines.map(&:chomp))
           .to include(format(Lain::Approval::Judge::Facts::SCRIPT, interpreter: "python3"))
         expect(prompt).to include(body.lines.map { "| #{_1}" }.join)
+        expect(prompt).to include(Lain::Approval::Disclosure::UNNAMEABLE)
         expect(escalations).to be_empty
       end
 

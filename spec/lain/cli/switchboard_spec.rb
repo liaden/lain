@@ -15,7 +15,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
   def secret_context
     held = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: Dir.pwd, env: {}))
-    secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+    secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
     SimpleDelegator.new(held).tap { |context| context.define_singleton_method(:disclosure) { secret } }
   end
 

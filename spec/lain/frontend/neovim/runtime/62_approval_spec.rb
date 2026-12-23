@@ -173,7 +173,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
 
     it "takes the unconfined grant on :LainAnswer y where the box cannot contain a call that reads secrets" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
-      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
       reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
 
       frontend.run do |handle|
@@ -192,7 +192,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
 
     it "refuses :LainAnswer network and :LainAnswer secrets, which are no verdicts, and leaves the call parked" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
-      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
       reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
 
       frontend.run do |handle|
@@ -216,7 +216,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # holds the buffer, not a spy.
     it "shows in the live buffer what a plain y does to a call that reads secrets" do
       frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
-      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 }, unnameable: false)
+      secret = Lain::Approval::Disclosure.new(holdings: { ".env" => 1 })
       reading = ->(queue, effect) { queue.call(effect, Struct.new(:disclosure).new(secret)) }
 
       frontend.run do |handle|
