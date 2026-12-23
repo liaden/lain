@@ -312,7 +312,7 @@ Red once. Most carry a `STARVED` line; these do not: 3 of the 4 `StdinPump` exam
 - `SuiteProfile the hooks under spec/support/suite_profile`
 - `test-only Nulls are named nowhere in lib/ or exe/`
 - `bin/workspace-run reports a sealed toolchain file`
-- `A related directory inside the reader sandbox refuses a read under a related directory that is not a repository`
+- `A related directory inside the reader sandbox refuses a read under a related directory that is not a repository` (retired 2026-12-22: the reader sandbox is gone and the group is now `A related directory inside the sandbox`, so a red under the new name is a regression, not this flake)
 - `Lain::Review::Source::Diffed#files over a real branch`
 
 Red once with no `STARVED` line: `Lain::Sensitivity::Policy#mask_paths against #judge ... does 1 realpath per directory`, `Lain::TestLayout::Guard ... holds over lain's own spec tree`, `lain nvim plugin ... honors a state_path override`, `a plain chat against a faulty upstream names an endpoint that refuses connections` (each green alone) and `Lain::Ext::Bm25 on another thread ... lets the calling thread keep running while it works` (not re-run alone).
@@ -352,7 +352,7 @@ Not a flake, from the same run, and fixed in it: `Lain::CLI::Wiring` "sends a fi
 
 Not flakes, from the same run, and fixed in it:
 
-- `Lain::Bench::ApprovalReplay the disk is never asked while a call of any tool the replay holds is re-decided at any level` was red 3 of 3 on the base at seed 37921: the first I18n lookup loaded its locale files inside the disk guard. The guard now warms I18n first.
+- `Lain::Bench::ApprovalReplay the disk is never asked while a call of any tool the replay holds is re-decided at any level` was red 3 of 3 on the base at seed 37921: the first I18n lookup loaded its locale files inside the disk guard. The guard now warms I18n first. (retired 2026-12-22 with `Lain::Bench::ApprovalReplay`; its spec is deleted, and `tripwire-replay` replaced the command.)
 - `a plain chat's inline prompts over a real terminal a cockpit's command> over typeahead runs a /approve typed just before the call parked, once it has` was red in 3 landing suites (seeds 17971 and 127) and green in 12 runs alone. A parked call's decision woke the call before its record was written, and under the io_uring selector that write yields, so the call could settle first. The decision is now written before the call wakes. A red under this name again is a regression.
 
 Added 2026-11-23, from the bottleneck fixes run's landing hooks. Each was red once in a landing suite, green alone, and green 3 of 3 runs of its file on the base and on the card:

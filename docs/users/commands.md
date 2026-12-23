@@ -991,8 +991,16 @@ those rungs.
   So `cat .e*` or `grep -r x .` beside a credential goes straight to you. So do a glob with more
   than 64 matches, a tree of more than 2,000 entries, a `shopt` or `set`, and a command whose
   paths lain cannot name for certain: an expansion such as `$HOME`, a loop, inline code, or a `cd`
-  not joined to the next command by `&&`. These lists are known to be incomplete: some readers
-  lain does not know still reach the judge. A script a command runs (`bash x.sh`, `make`) is
+  not joined to the next command by `&&`.
+
+  Under the default sandbox boundary, bash runs in the sandbox with the checkout bound, so what a
+  command can reach is decided by the sandbox, not by listing the paths its words name. The
+  listing above is the thin lister the ladder keeps, and it applies only under the ladder boundary
+  and under `--exec docker`. It fails
+  closed: a command it cannot fully place parks for you instead of going to the judge, so some
+  searches that used to be judged now ask, for example `rg token src`, `rg -A 3 foo src`,
+  `rg --type ruby foo src` and `grep -rn -A 3 foo src`. A plain `rg foo src`, `git status`,
+  `make` and `bundle exec rspec` are unchanged. A script a command runs (`bash x.sh`, `make`) is
   judged by the command's words, never by what the script reads.
 
   A git write that stays inside the checkout (`git add`, `commit`, `restore`, `reset`, `rm`, `mv`
@@ -1099,8 +1107,8 @@ only when every word of it is ordinary and under the project root. That includes
   Code that source pulls in by itself, such as `#[path]`, `include!` or a symlinked `build.rs`, is
   the workspace sandbox's to stop, not this rule's. Anything else goes to the judge. `check`,
   `clippy`, `build` and `test` write the target directory, so a rule-approved one runs under the
-  workspace sandbox profile when the workspace switch is on, and under the reader profile (where
-  the build cannot write `target/`) when it is off. `fmt --check` stays on the reader.
+  workspace sandbox profile: the build can write `target/` and nothing outside the checkout.
+  `fmt --check` runs there too.
 
 #### Cycling approval from the keyboard
 
