@@ -441,23 +441,23 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
     end
   end
 
-  it "runs ruby, bundler, cargo and git in a workspace call as they run outside it" do
-    script = File.expand_path("../../../bin/workspace-run", __dir__)
-    commands = { "ruby" => ["ruby", "-e", "print RUBY_VERSION"], "bundle" => %w[bundle --version],
-                 "cargo" => %w[cargo --version], "git" => %w[git rev-parse --is-inside-work-tree] }
-    found = commands.select { |name, _| Lain::Shell::Path.find(name, path: ENV.fetch("PATH", "")) }
-    skip("none of ruby, bundle, cargo or git is on PATH") if found.empty?
-    env = ENV.to_h.merge("XDG_STATE_HOME" => File.join(@base, "state"), "XDG_CACHE_HOME" => File.join(@base, "cache"))
+  describe "a workspace call to a toolchain command" do
+    { "ruby" => ["ruby", "-e", "print RUBY_VERSION"], "bundle" => %w[bundle --version],
+      "cargo" => %w[cargo --version], "git" => %w[git rev-parse --is-inside-work-tree] }.each do |name, argv|
+      it "runs #{name} as it runs outside the workspace" do
+        skip("#{name} is not on PATH") unless Lain::Shell::Path.find(name, path: ENV.fetch("PATH", ""))
+        script = File.expand_path("../../../bin/workspace-run", __dir__)
+        env = ENV.to_h.merge("XDG_STATE_HOME" => File.join(@base, "state"),
+                             "XDG_CACHE_HOME" => File.join(@base, "cache"))
 
-    answers = found.transform_values do |argv|
-      plain, = Bundler.with_unbundled_env { Open3.capture2(*argv, chdir: @repo, stdin_data: "") }
-      inside, = Open3.capture3(env, "timeout", "60", RbConfig.ruby, script, "--root", @repo, "--", *argv,
-                               chdir: @repo, stdin_data: "")
-      [plain, inside]
+        plain, = Bundler.with_unbundled_env { Open3.capture2(*argv, chdir: @repo, stdin_data: "") }
+        inside, = Open3.capture3(env, "timeout", "25", RbConfig.ruby, script, "--root", @repo, "--", *argv,
+                                 chdir: @repo, stdin_data: "")
+
+        expect(plain).to be_present
+        expect(inside).to eq(plain)
+      end
     end
-
-    expect(answers.transform_values(&:last)).to eq(answers.transform_values(&:first))
-    expect(answers.values.map(&:first)).to all(be_present)
   end
 
   describe "a shell that reached its directory through a link under home" do
