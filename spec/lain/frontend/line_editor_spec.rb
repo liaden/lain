@@ -1414,7 +1414,8 @@ RSpec.describe Lain::Frontend::LineEditor do
       reader, writer, pid = spawn_child(term, dir, out, mode, steps.size)
       drawn = Queue.new
       answerer = answer_cursor_queries(reader, writer, drawn)
-      steps.each { |step| send_step(writer, drawn, **step) }
+      budget = StagedWait::Budget.new
+      steps.each { |step| send_step(writer, drawn, budget, **step) }
       Process.wait(pid)
       File.exist?(out) ? File.read(out).split("\n") : nil
     ensure
@@ -1422,8 +1423,8 @@ RSpec.describe Lain::Frontend::LineEditor do
       answerer&.join(2)
     end
 
-    def send_step(writer, drawn, keys:, settle: 0, on_write: nil)
-      drawn.pop(timeout: 10) or raise "prompt never drew"
+    def send_step(writer, drawn, budget, keys:, settle: 0, on_write: nil)
+      budget.take("prompt drawn before typing #{keys.inspect}", drawn)
       on_write&.call
       writer.write(keys.delete_suffix("\r"))
       sleep(settle)

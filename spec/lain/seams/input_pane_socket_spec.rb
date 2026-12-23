@@ -192,6 +192,9 @@ module InputPaneSocket
       @lock = Mutex.new
       @chats = []
       @spent = []
+      @budget = StagedWait::Budget.new(evidence: lambda {
+        "the chat said:\n#{chat_err}\nthe pane showed:\n#{screen[-800..] || screen}"
+      })
     end
 
     def env = WarmCockpit.env(@dir, "LAIN_SPEC_GRACE" => "30")
@@ -240,30 +243,20 @@ module InputPaneSocket
 
     # A chat that died first answers false at once, so the example fails with
     # its stderr rather than at the watchdog.
-    def bound?(chat)
-      settles { File.exist?(File.join(@dir, "bound")) || (Process.waitpid(chat, Process::WNOHANG) && false) }
+    def await_bound(chat, within: 20)
+      bound = settles("bound", within:) { File.exist?(File.join(@dir, "bound")) || (Process.waitpid(chat, Process::WNOHANG) && false) }
+      raise StagedWait::Stalled, "\"bound\": the chat died first\n#{chat_err}" unless bound
     end
 
     def chat_err = File.exist?(File.join(@dir, "chat.err")) ? File.read(File.join(@dir, "chat.err")) : ""
 
-    # Whatever the block answers once it stops answering nil, or nil at the
-    # deadline: two processes and a PTY settle on their own clock.
-    def settles(within: 20)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + within
-      Enumerator.produce { sleep(0.02) && yield }
-                .find { |answer| !answer.nil? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline }
-    end
+    # Whatever the block answers once it stops answering nil: two processes and a PTY settle on their own
+    # clock, and one that never does fails as `stage`.
+    def settles(stage = nil, within: 20, &block) = @budget.settle(stage, within:, &block)
 
     # What the block reads once it has held still for `ticks` publish ticks: whatever the last change drew has
     # drawn by then. The whole screen is no such measure, since a clock moving under a fleet keeps writing to it.
-    # Bounded like {#settles}, so a block that never holds still fails the example rather than hanging it.
-    def quiet(ticks: 4, within: 20)
-      samples = Enumerator.produce(yield) do
-        sleep(0.05 * ticks)
-        yield
-      end
-      samples.each_cons(2).lazy.take((within / (0.05 * ticks)).ceil).find { |was, now| was == now }&.last
-    end
+    def quiet(stage = nil, ticks: 4, within: 20, &block) = @budget.hold(stage, step: 0.05 * ticks, within:, &block)
 
     private
 
@@ -324,7 +317,7 @@ RSpec.describe "a chat fed by an input pane", :seam do
   end
 
   def expect_bound(chat)
-    expect(cockpit.bound?(chat)).to be(true), -> { "the chat never bound; its stderr:\n#{cockpit.chat_err}" }
+    cockpit.await_bound(chat)
   end
 
   # Anonymous inodes are skipped: the chat keeps the VM's own eventfd and
@@ -543,6 +536,14 @@ RSpec.describe "a chat fed by an input pane", :seam do
     end
   end
 
+  it "fails a chat that never binds with the stage it was in and the chat's stderr, not the watchdog" do
+    cockpit.watch_screen
+    chat = cockpit.chat("lines", script: "$stderr.puts('no socket yet'); $stderr.flush; sleep 30")
+
+    expect { cockpit.await_bound(chat, within: 0.5) }
+      .to raise_error(StagedWait::Stalled, /"bound".*no socket yet/m)
+  end
+
   it "keeps text typed at a queued review offer as the pane's unsent draft when it is dropped", :daemon do
     cockpit_at("lines")
     queue = offer("https://github.com/fuze/api/pull/12")
@@ -637,7 +638,7 @@ RSpec.describe "a chat fed by an input pane", :seam do
     queue = dropped_offer_with("maybe")
     cockpit.quiet { cockpit.screen }
     FileUtils.touch(File.join(dir, "approve"))
-    cockpit.settles { cockpit.screen.include?("[y/N]") || nil }
+    cockpit.settles { cockpit.screen.include?("[y/y once/N]") || nil }
     cockpit.quiet { cockpit.screen }
     cockpit.type("y\r")
     approved = cockpit.settles { cockpit.heard.find { |record| record.key?("approved") } }

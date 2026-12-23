@@ -157,10 +157,11 @@ RSpec.describe "the approval key in an input pane", :seam do
                  .map { |record| record.values_at("from_approval", "to_approval") }.to_a
   end
 
-  def wait_for(timeout: 20)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-    sleep 0.05 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-    raise "timed out; the chat said:\n#{lines_of("chat.err").join}" unless yield
+  def wait_for(stage = nil, timeout: 20, &block)
+    @budget ||= StagedWait::Budget.new(evidence: lambda {
+      "the chat said:\n#{lines_of("chat.err").join}\nthe pane showed:\n#{screen}"
+    })
+    @budget.settle(stage || @budget.name_of(block), within: timeout) { yield || nil }
   end
 
   it "flips auto to ask at once while a call is parked, and the call still waits for its answer" do
