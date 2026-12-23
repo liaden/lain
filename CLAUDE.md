@@ -33,7 +33,7 @@ export LAIN_SPEC_WORKERS=12                             # .envrc is gitignored; 
 ```
 
 ```bash
-bundle exec rake pspec         # THE suite command: ~121s at 12 workers, 33,640 examples, 2026-11-04.
+bundle exec rake pspec         # THE suite command: ~220s at 12 workers, 47,299 examples, 2026-12-23.
                                # It always runs the :slow files (it sets LAIN_SLOW=1), and so do
                                # the commit hook and CI, which both go through it.
 bundle exec rspec              # the quick local loop: skips the :slow files (spec/support/slow_files.rb).
@@ -273,7 +273,7 @@ commit-grouping rule below.
 `bin/spec-census` is the spec tree's worklist, the sibling of `bin/comment-census`: it reports
 assertion shapes that structurally cannot fail (`sole_raise_error`, `nested_expect`) and public `lib/`
 methods only `spec/` ever names. Run it on demand. `--check` is a ratchet — `count <= ceiling`, seeded
-at 184 and 76 — and exits non-zero, but **nothing gates on it**, deliberately: one pass costs ~5s and
+at 184 and 49 — and exits non-zero, but **nothing gates on it**, deliberately: one pass costs ~5s and
 106MB and parses `spec/` twice, which is not a per-commit price. Raising a ceiling goes in its own
 commit, saying why.
 
