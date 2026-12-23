@@ -829,12 +829,13 @@ the live-looking stale `[y/N]` (F106) — are gone **in the cockpit** by constru
 reader they raced no longer exists there. The plain `--no-nvim` chat keeps its inline prompt, with
 guards; the last part of this section drives it.
 
-**Run this section under `--approval ask`.** A launched chat is `auto`, where the judge may answer
-the call before any surface sees it. Force a gated call that no rule approves — `cargo build` is
-enough, since `cargo` is on `ComposedTerm`'s allowlist for `--version` alone (`shell-terms.md` §4). **`ls -la` no
-longer parks:** `ls` joined the shell rule's allowlist, so in the project root it runs with no
-surface asked, and every transcript below that parks `ls -la` is a record from before that change.
-Compare the surfaces:
+**Run this section under `--boundary ladder --approval ask`.** A launched chat is `auto`, where the judge may answer
+the call before any surface sees it, and its default boundary is the sandbox, where a call inside the checkout runs in the box
+and no surface is asked (`shell-terms.md`, "Read this first"). The ladder boundary is where a gated call reaches a person, which is
+what `spec/e2e/cockpit_approval_spec.rb` launches with. No built-in rule approves a shell command from its words any more, so
+`ls -la` and `cargo build` both park there (read off `spec/lain/approval/escalation_spec.rb`, which shows a read-only `git log`
+settled by the asking rung and no rule; not driven for this section). The transcripts below that park `ls -la` are records
+from before the sandbox boundary, kept for their shape. Compare the surfaces:
 
 | surface | check |
 |---|---|

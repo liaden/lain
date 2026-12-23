@@ -304,7 +304,7 @@ three doors disagreeing (F96): at `human>` with the parent's own `ask_human` par
 `rewound 3 turns: …` — then answering the question **re-committed all three rewound turns** on top
 of the new head, and the next request carried them. Since 2026-09-14 `/rewind` shares `/undo`'s
 in-flight predicate and refuses while any run holds the dispatch lock, naming the parked call and
-restating what the human typed. Park the call with a command that really parks, such as `git status --short` under `ask`: `wc -l` is approved by `composed_term` even there, so nothing parks and `/rewind` and `/fork` act (round 28). f27-3, still open: the `/fork` refusal says "a question is parked for you right now" when what is parked is an approval:
+restating what the human typed. Park the call with a command that really parks, such as `git status --short` under `--boundary ladder --approval ask`: under the default sandbox boundary a call inside the checkout runs in the box and nothing parks, so `/rewind` and `/fork` act. f27-3, still open: the `/fork` refusal says "a question is parked for you right now" when what is parked is an approval:
 
     /rewind 3 refused: this turn's 1 tool call is still in flight (ask_human), and settling it would commit its turns over a rewound head. Nothing moved -- answer or stop it, then rewind.
 
@@ -540,7 +540,7 @@ you> /mode
 ```
 
 Must read `checkout auto`, and the HUD must show no approval lighter. Then ask the model for one
-gated `bash` that no rung refuses and no rule approves first (`git status --short`, say; round 28: `wc -l README.md` is approved by `composed_term` at the rules rung, so it never reaches the judge and nothing parks even under `ask`), and check:
+gated `bash` that no rung refuses and no rule approves first (`git status --short`, say), and launch with `--boundary ladder`: under the default sandbox boundary a call inside the checkout is answered by the `sandbox` rung and never reaches the judge. Then check:
 
 1. **The judge answered, not a human.** Nothing parks (`/approve` answers `no pending approvals`) when
    the judge approves. The journal carries an `escalation` record at rung `auto` whose reason is
@@ -560,7 +560,7 @@ gated `bash` that no rung refuses and no rule approves first (`git status --shor
    answer `y`, and have the model make the **same** call again in the same directory. Expect the repeat to run with nothing
    parking and no judge child for it: the journal carries an `escalation` record at rung `auto` whose authority is the human's
    earlier answer, and a contained call runs contained again exactly as the first one did. Then the limits, each a fresh park:
-   a different command; the same command from a child agent (another requester is asked); a call whose `y` took a grant (unconfined or unmask: never
+   a different command; the same command from a child agent (another requester is asked); a call whose `y` took the `unconfined` grant (never
    remembered); an approval that released detected regions; and the same call after you answered `n` or `/deny`
    to it (a denial wins). Under `/mode ask` and `/mode bypass` the repeat parks again as before: this memory is the `auto`
    ladder's alone. **Wrong looks like:** a repeat that asks twice at `auto`, a remembered grant, or a child
@@ -587,7 +587,7 @@ you> /mode bypass
 you> /mode
 ```
 
-`bypass` is the **same ladder** `ask` runs, the triage rung, then the rule chain, with
+Launch with `--boundary ladder` for 6b as well; under the sandbox boundary the rule chain only denies and the sandbox policy decides, so the rung listing below would not match. `bypass` is the **same ladder** `ask` runs, the triage rung, then the rule chain, with
 `Escalation::Bypass` at the bottom. `Mode::Resolution` selects a pre-built policy per approval
 level rather than building one, and it hands the gate no `ApproveAll`.
 
