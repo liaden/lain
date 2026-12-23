@@ -71,13 +71,28 @@ RSpec.describe Lain::CLI::TmuxSurface do
                      WINDOW_NAME_FORMAT).first.lines.map(&:strip)
     end
 
-    # The server reaps a pane asynchronously to the client that opened the
-    # window, so what a pane exited with is something to wait for rather than
-    # to read the instant #window returns -- measured here at roughly one
-    # premature read in ten. That asymmetry is why the pair of methods below
-    # exists at all, and why {FleetWindows} holds its check for a whole turn
-    # instead of issuing it behind the open.
-    def settle = sleep(0.25)
+    # The server reaps a pane on its own loop, asynchronously to the client that
+    # opened the window, so a pane's fate is something to wait for rather than
+    # to read the instant #window returns. That asymmetry is why {FleetWindows}
+    # holds its check for a whole turn instead of issuing it behind the open. A
+    # fixed sleep only moves the race under load, so this waits on the state
+    # itself and fails with the last thing it read.
+    def await(what, deadline: 15)
+      give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + deadline
+      reading = yield
+      while !reading[:done] && Process.clock_gettime(Process::CLOCK_MONOTONIC) < give_up
+        sleep(0.02)
+        reading = yield
+      end
+      raise "tmux never showed #{what}; last reading #{reading[:seen].inspect}" unless reading[:done]
+    end
+
+    def await_status(target)
+      await("an exit status for #{target}") do
+        status = surface.window_state(target:).status
+        { done: !status.nil?, seen: status }
+      end
+    end
 
     it "opens a real window" do
       placement = surface.window(command: "sleep 60", name: "probe", target_session: "lain")
@@ -135,14 +150,14 @@ RSpec.describe Lain::CLI::TmuxSurface do
     # the open lost this race 2 times in 20 when measured here.
     it "holds the corpse of a window whose command exited non-zero, and names the status it died with" do
       surface.window(command: "exit 42", name: "corpse", target_session: "lain", keep_failed: true)
-      settle
+      await_status("lain:=corpse")
 
       expect(surface.window_state(target: "lain:=corpse").status).to eq(42)
     end
 
     it "wins that race every time over a burst, so a status is never a coin flip" do
       20.times { |i| surface.window(command: "exit 42", name: "burst#{i}", target_session: "lain", keep_failed: true) }
-      settle
+      20.times { |i| await_status("lain:=burst#{i}") }
 
       statuses = Array.new(20) { |i| surface.window_state(target: "lain:=burst#{i}").status }
       expect(statuses).to all(eq(42))
@@ -169,7 +184,11 @@ RSpec.describe Lain::CLI::TmuxSurface do
 
     it "keeps a cleanly exiting window's pane out of the way -- `failed`, not `on`" do
       surface.window(command: "true", name: "clean", target_session: "lain", keep_failed: true)
-      settle
+      # A sibling that dies non-zero holds a corpse, so once its status reads the
+      # server has processed exits and an absent "clean" is a reaping, not a delay.
+      surface.window(command: "false", name: "sibling", target_session: "lain", keep_failed: true)
+      await_status("lain:=sibling")
+      await("the clean window reaped") { { done: !tmux_windows.include?("clean"), seen: tmux_windows } }
 
       expect(tmux_windows).not_to include("clean")
     end
