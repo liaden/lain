@@ -394,8 +394,8 @@ RSpec.describe Lain::Bench::HotPaths do
     bench = File.expand_path("../../../bin/hot-path-bench", __dir__)
     before { load bench unless defined?(HotPathBench) }
 
-    it "budgets every checkout row, seeded later from recorded logs" do
-      expect(HotPathBench::CEILINGS).to include("bash_true_ro" => nil, "bash_true_rw" => nil)
+    it "budgets every checkout row" do
+      expect(HotPathBench::CEILINGS.values_at("bash_true_ro", "bash_true_rw")).to all(be_a(Numeric).and(be_positive))
     end
 
     it "names no row after the removed reader profile" do
