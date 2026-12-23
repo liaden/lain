@@ -1029,22 +1029,22 @@ Spec file: `spec/lain/approval/disclosure_spec.rb`
 **Shared-file wiring:** none
 **Reachable from:** `Tools::Bash#request_for` -> `Confine::Request.new` -> `Exec::Sandboxed#call`
 
-`Confine::Request` carries one `Executable` per stage so the profile could decide; with one profile it needs only the program path and whether it exists. Drop `klass`, `fresh`, `run_files` from what the request carries, drop `Bash::SessionShadows` (a shadowed-program check that fed the tier choice) if nothing else reads `shadowed`, and let `Sandboxed` refuse a stage whose program does not exist or is not executable with the existing words. Docker is unaffected: it never builds a `Confine::Request`.
+`Exec::Sandboxed` answers a term whose first pipeline names a program that does not exist or is not executable with "program not found: <name>" and exit 127, by a plain path check (`Shell::Path.find` over PATH entries laid on the call's cwd, or the file test for a program with a slash); nothing is spawned. A later pipeline is left to the shell, since an earlier one may build its program. It is not a sandbox refusal: the REFUSED wording and the `unrunnable` field stay for real profile refusals, and a missing program is not recorded. The request keeps `klass`, `fresh` and `shadowed` on its executables, and `Bash::SessionShadows` stays: the workspace profile's plant check reads them (`Confine::Profiles#programs`, `#placed`, `#vouched`, `#grantable?`, `Confine::Profiles::Placement.placed?`, and `Confine::Profile::GRANTED_CLASSES`). `run_files` stays on `Shell::Executable` because `Executable#bar`, `WrittenCode` and `LeaseCommit` read it. The `Fresh` build in `Bench::HotPaths` (`hot_paths.rb:503`) stays. Docker is unaffected: it never builds a `Confine::Request`.
 
 **Acceptance criteria**
 
 ```gherkin
-Scenario: a missing program is refused with the sandbox's wording
+Scenario: a missing program is told as not found
   Given the sandbox arm
   When "nosuchprog --x" runs through Exec::Sandboxed
-  Then the result says REFUSED by the sandbox and names nosuchprog, and nothing is spawned
+  Then the result says "program not found: nosuchprog" with exit 127, and nothing is spawned
 ```
 Spec file: `spec/lain/exec/sandboxed_spec.rb`
 
 ```gherkin
 Scenario: the request carries a path and nothing from the freshness model
   When Confine::Request is built for "bundle exec rspec"
-  Then its executables answer path and exists and do not respond to klass or fresh
+  Then its executables still answer klass, fresh and shadowed, because the workspace profile's plant check reads them (`Confine::Profiles::Placement.placed?`, `Confine::Profiles#programs`)
 ```
 Spec file: `spec/lain/confine/request_spec.rb`
 

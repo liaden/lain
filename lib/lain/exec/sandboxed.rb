@@ -41,6 +41,7 @@ module Lain
       REFUSED = "REFUSED by the sandbox, not a transient error: this call may not run %<path>s. Retrying, or " \
                 "running the same effect another way, will be refused again. Stop and tell the human which " \
                 "program the call needs, then wait for the answer."
+      NOT_FOUND = "program not found: %<program>s"
       REFUSED_CONTAINED = "REFUSED by the sandbox, not a transient error: a human approved it contained, " \
                           "so this call may not run %<path>s there. Retrying, or running the same effect " \
                           "another way, will be refused again. Stop and tell the human this call needs the grant " \
@@ -169,7 +170,8 @@ module Lain
         Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, profile: profile.name, trace: profile.trace,
                                             granted: granted(profile, confinement), network:)
                               .observe(unrunnable: refused)
-        return refuse(confinement, profile, refused.first, sinks) if refused.any?
+        stopped = stopped_before_run(profile, refused, missing(command, cwd, env), sinks)
+        return stopped if stopped
 
         @tier.over(profile) do
           masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
@@ -177,6 +179,12 @@ module Lain
       rescue ::Lain::Sandbox::Pinning::Refused => e
         Displaced.journal(profile, e)
         Displaced.capture(e, confinement.root, ceiling: @ceiling, **sinks)
+      end
+
+      def stopped_before_run(profile, refused, absent, sinks)
+        return not_found(absent.first, profile, sinks) if absent.any?
+
+        refuse(profile, refused.first, sinks) if refused.any?
       end
 
       def masked_run(profile, confinement, command:, cwd:, env:, timeout:, **sinks)
@@ -354,15 +362,41 @@ module Lain
       # What /usr holds runs under every confined profile, so no grant is what let it run.
       def system_exec?(path) = Confine::Profile::SYSTEM_EXEC.any? { path.start_with?("#{_1}/") }
 
+      # Only the first pipeline must exist before anything runs; a later one may be built by an earlier one.
+      # A string is the shell's to resolve.
+      def missing(command, cwd, env)
+        return [] if command.is_a?(String)
+
+        path = search_path(env, cwd)
+        command.pipelines.first&.stages.to_a.filter_map(&:program).reject { runnable?(_1, path, cwd) }.uniq
+      end
+
+      def search_path(env, cwd)
+        env.to_h.fetch("PATH") { ENV.fetch("PATH", "") }.split(":", -1)
+           .map { File.expand_path(_1.empty? ? "." : _1, cwd) }.join(":")
+      end
+
+      def runnable?(program, path, cwd)
+        return Shell::Path.find(program, path:) unless program.include?("/")
+
+        file = File.expand_path(program, cwd)
+        File.file?(file) && File.executable?(file)
+      end
+
       def unrunnable(profile, executables)
         return [] unless profile.confined?
 
         executables.flat_map(&:programs).filter_map(&:realpath).uniq.reject { profile.runs?(_1) }
       end
 
-      def refuse(_confinement, profile, path, sinks)
+      def refuse(profile, path, sinks)
         Telemetry::Exec::Draft.current.observe(execs: [], refusals: [], fd_execs: [], truncated: false) if profile.trace
         refusal(phrased(REFUSED, path:), sinks)
+      end
+
+      def not_found(program, profile, sinks)
+        Telemetry::Exec::Draft.current.observe(execs: [], refusals: [], fd_execs: [], truncated: false) if profile.trace
+        refusal(phrased(NOT_FOUND, program: printable(program)), sinks, status: Shell::Pipeline::NOT_FOUND)
       end
 
       def overmasked(_confinement, overmask, sinks)
@@ -386,10 +420,10 @@ module Lain
         refusal(line, sinks)
       end
 
-      def refusal(line, sinks)
+      def refusal(line, sinks, status: Shell::Pipeline::NOT_PERMITTED)
         Capture::Bounded.new(ceiling: @ceiling, **sinks)
                         .take(:stderr, "#{Shell::Pipeline::PREFIX}#{line}\n")
-                        .finish(Shell::Pipeline::NOT_PERMITTED)
+                        .finish(status)
       end
 
       # A call whose mounts would land somewhere else, or cannot be read.

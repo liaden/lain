@@ -116,6 +116,57 @@ RSpec.describe Lain::Exec::Sandboxed do
       expect(recorded).to have_attributes(profile: "workspace", unrunnable: [planted])
     end
 
+    describe "a program that does not exist" do
+      def stage(*argv) = Lain::Shell::Term::Stage.new(argv:, discards: [])
+
+      def sequence(*stage_lists)
+        pipelines = stage_lists.map { Lain::Shell::Term::Pipeline.new(stages: _1) }
+        Lain::Shell::Term.new(pipelines:)
+      end
+
+      it "is told as not found, exit 127, with nothing spawned or recorded as outside the profile" do
+        capture = run(command: Lain::Shell::Term.of(%w[nosuchprog --x]))
+
+        expect(inner.calls).to be_empty
+        expect(capture).to have_attributes(exit_status: 127, stdout: "")
+        expect(capture.stderr).to include(format(described_class::NOT_FOUND, program: "nosuchprog"))
+        expect(capture.stderr).not_to include("REFUSED")
+        expect(recorded.unrunnable).to be_empty
+      end
+
+      it "is told the same for a file that is not executable" do
+        plain = File.join(root, "notrun")
+        File.write(plain, "")
+        File.chmod(0o644, plain)
+
+        capture = run(command: Lain::Shell::Term.of(%w[cat README.md], [plain]))
+
+        expect([inner.calls, capture.exit_status]).to eq([[], 127])
+      end
+
+      it "is left to the shell when only a later pipeline names it, since an earlier one may make it" do
+        run(command: sequence([stage("cat", "README.md")], [stage("./out")]))
+
+        expect(inner.calls.size).to eq(1)
+      end
+
+      it "is found on a relative PATH entry laid over the call's cwd" do
+        FileUtils.mkdir_p(File.join(root, "bin"))
+        tool = File.join(root, "bin", "mytool")
+        File.write(tool, "")
+        File.chmod(0o755, tool)
+
+        sandboxed.call(command: Lain::Shell::Term.of(%w[mytool]), cwd: root, env: { "PATH" => "bin" },
+                       timeout: 5, confinement: rules_allow)
+
+        expect(inner.calls.size).to eq(1)
+      end
+
+      it "is not looked for in a stage with no words" do
+        expect { run(command: sequence([stage])) }.not_to raise_error
+      end
+    end
+
     it "runs nothing when a wrapper the call resolved to lies outside what the profile may run" do
       planted = File.join(root, "bin/nice")
       wrapped = Lain::Shell::Executable.unresolved("cat", wrappers: [executable("nice", planted, :project)])
@@ -678,12 +729,13 @@ RSpec.describe Lain::Exec::Sandboxed do
 
       it "words a refusal that an unrelated successful exec of the same program came before" do
         inner.behaviour = lambda do |fds:, **|
-          fds.fetch(3).write("#{ran_exec("/usr/bin/x")}\n")
-          fds.fetch(4).write("#{refused_exec(planted)}\n")
+          fds.fetch(3).write("#{ran_exec("/usr/bin/cat")}\n")
+          fds.fetch(4).write("#{refused_exec("/srv/project/bin/cat")}\n")
           capture
         end
 
-        expect(run(command: Lain::Shell::Term.of(%w[x a], %w[x b])).stderr).to end_with("#{wording}\n#{tier}")
+        expect(run(command: Lain::Shell::Term.of(%w[cat a], %w[cat b])).stderr)
+          .to end_with("#{format(described_class::REFUSED, path: "/srv/project/bin/cat")}\n#{tier}")
       end
 
       # The output detector scans the whole result, so a path that reads as a token would withhold the
@@ -1372,10 +1424,9 @@ RSpec.describe Lain::Exec::Sandboxed do
       end
     end
 
-    it "still names a missing program as not found" do
+    it "tells a missing program as not found before the box starts" do
       expect(run(term(%w[no-such-program-anywhere])))
-        .to have_attributes(exit_status: 127,
-                            stderr: /\Alain: no-such-program-anywhere: command not found\n#{box_tier}\n\z/)
+        .to have_attributes(exit_status: 127, stderr: include("program not found: no-such-program-anywhere"))
     end
 
     it "keeps bundler from reading the user's own config, which may hold gem credentials" do
