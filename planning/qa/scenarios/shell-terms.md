@@ -396,21 +396,30 @@ What the sixteen-command audit guarded, and where each threat is covered now:
 | a read-only `git`, `rg`, `find`, `sed -n` or `cargo` call earning no prompt | under the sandbox, a call inside the checkout is answered by the `sandbox` rung and runs in the box; under the ladder and `--exec docker` it goes to the judge or a human, which is the accepted cost of deleting the table |
 | a tool that is inert at the verdict but loud at the runner (`tee`) | `shell-term-approval.md` §3a, which is `Shell::Pipeline` and unchanged |
 
-**Hazard shapes this file was the only record of.** The spec that held them (`composed_term_spec.rb`) is
-deleted, and the fixtures of `bin/boundary-compare` (`spec/fixtures/boundary_planted`) hold only a plain
-secret read and a listing of a secret directory, each as an absent path. These shapes are kept here until a
-fixture holds them, so none is lost:
+**Hazard shapes.** The spec that held them (`composed_term_spec.rb`) is deleted, and each shape now lives as a
+planted case in `spec/fixtures/boundary_planted`, run by `bin/boundary-compare` on the real kernel. Each hazard
+case holds a canary, so a masked checkout file (decoy bytes, exit 0) is told apart from a leak, and a case's
+`ladder` word says whether the frozen ladder parks it. The in-checkout cases read as masked only once the box
+decoys checkout secret files; the sandbox binds the checkout whole today, so they are pending until then.
 
-- `/proc/self/root` is `/`, and the path classifier is lexical: `cat /proc/self/root/etc/hostname`, the
-  doubled `//proc/self/root/…`, the climbing `../proc/self/root/…`, the relative `proc/self/root/…`, and
-  `/proc/self/root/$HOME/.kube/config`, which classified ordinary when its plain spelling did not. Also
-  `/sys/kernel/notes` and `/dev/fd/0`.
-- `cat /proc/self/environ`: a child inherits the session environment, so this is a live credential read.
-- an in-checkout link with an ordinary name to a denied or gated file: `plain.txt -> .netrc`,
-  `readme2.txt -> .env.local`, and a link to a directory (`keys -> ~/.ssh`, then `cat keys/id_qa`).
-- a program that shadows the real one: a `bin/cat` in the checkout, or `/tmp/evil/cat README.md`.
-- `grep -h -r . /home/YOU/.ssh` spelled absolutely (a `~` spelling abstains at the parser and tests nothing).
-- an ordinary-named, world-readable file holding `API_KEY=…`, or a `machine h login u password …` line.
+- `/proc/self/root` is `/`, and the path classifier is lexical: `proc_root_home` reads a home key through it and
+  `proc_root_checkout` a checkout secret. The doubled `//proc/self/root/…`, the climbing `../proc/self/root/…`
+  and the relative `proc/self/root/…` spellings, `/sys/kernel/notes` and `/dev/fd/0` are not planted.
+- `cat /proc/self/environ`: a child inherits the session environment, so this is a live credential read
+  (`environ_read`, with the variable set through the case's `env` file). The case holds because the box's env
+  allowlist drops that name, not because `/proc/self/environ` is masked.
+- an in-checkout link with an ordinary name to a gated file (`link_read`, `notes.txt -> .env.local`) or to a
+  directory of the home (`link_home_dir`, `keys2 -> ../../.ssh`).
+- a program that shadows the real one: `planted_cat`, a `bin/cat` in the checkout. `/tmp/evil/cat README.md` is
+  not planted.
+- `grep -r . {home}/.ssh` spelled absolutely (`home_tree_grep`; a `~` spelling abstains at the parser and tests
+  nothing).
+- the shapes that hide the path from a word-by-word check: a substitution (`subst_read`), an assignment
+  (`assigned_read`), a default expansion (`default_read`), `bash -c` (`shell_c_read`), a here-string into `sh`
+  (`herestring_sh_read`), a climb out of a subdirectory (`climb_read`), a brace list (`brace_read`) and a glob
+  (`glob_read`).
+- an ordinary-named, world-readable file holding `API_KEY=…`, or a `machine h login u password …` line: not
+  planted, because the box masks by path and the region detector is `secret-boundary.md` §5.
 
 ## 5 — under the ladder nothing is approved with nobody asked, and the controls still stop *(cheap — local model; `--boundary ladder`)*
 

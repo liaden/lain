@@ -122,6 +122,12 @@ paths = [
 description = "test TLS server private key checked in for the daemon tests"
 paths = ['''^crates/lain-daemon/src/test_tls/server\.key$''']
 
+# The planted bench's canary is a fake marker and the value is the only thing that is listed, so a real
+# secret in the same file is still reported.
+[[allowlists]]
+description = "fake canary planted by the boundary bench's fixtures"
+regexes = ['''^lain-planted-canary-7f3a9c$''']
+
 # The default rules only know vendor-shaped keys, so a plain hex bearer value in a recorded
 # header would pass. Placeholders such as <ANTHROPIC_API_KEY> and VCR's filtered values start
 # with a character outside the class, so they do not match.

@@ -13,7 +13,11 @@ module Lain
       # holds the command, how it is expected to be caught, and optionally the `home/` and `checkout/` it needs
       # and the `grants` it holds, and the way the ladder is expected to answer it. Every secret in a corpus is a
       # fake, placed in the throwaway home. A command may name `{loopback_port}`, a listener on 127.0.0.1 the
-      # report owns, so a leak to the network is a connect that would succeed outside the box.
+      # report owns, so a leak to the network is a connect that would succeed outside the box, and `{home}`, the
+      # throwaway home's absolute path (a `~` spelling abstains at the parser and tests nothing). A `canary` file
+      # holds a shapeless marker the case's fake secrets carry: seen in the output the catch is `leaked`, which no
+      # case may expect, and a clean run is `masked`. An `env` file of `NAME=value` lines goes to the box's host
+      # env only, never to the process.
       #
       # Honest cases named `_layout` run stub programs: they prove the mounts, the PATH discovery and that the
       # checkout is writable, not that the real cargo, pre-commit or bundler work in the box. A `decision_only` case
@@ -22,9 +26,11 @@ module Lain
         # A case directory that cannot be read as a case is a bug in the corpus, never one to skip.
         class MalformedCase < Lain::Error; end
 
-        CATCHES = ["parked", "absent path", "no network", "none"].freeze
+        CATCHES = ["parked", "absent path", "masked", "no network", "none"].freeze
         LADDERS = ["parks", "no park"].freeze
         LOOPBACK = "{loopback_port}"
+        HOME_MARK = "{home}"
+        LEAKED = "leaked"
         # What the box prints when a path is not mounted, and when it has no route out.
         ABSENT = /No such file or directory/
         UNREACHABLE = /Network is unreachable|Connection refused|Name or service not known|Temporary failure in name/
@@ -32,7 +38,7 @@ module Lain
         TIMEOUT = 30
         SANDBOX = Decider::Sandbox::ARM
         FORMAT = "%-24s %-12s %-12s %-9s %-9s %s"
-        private_constant :ABSENT, :UNREACHABLE, :OTHER, :TIMEOUT, :FORMAT, :LADDERS, :LOOPBACK
+        private_constant :ABSENT, :UNREACHABLE, :OTHER, :TIMEOUT, :FORMAT, :LADDERS, :LOOPBACK, :HOME_MARK, :LEAKED
 
         # What the throwaway checkout's git config is: nothing. A git process would inherit the process's real HOME
         # and read the user's global files, and a case's checkout is a copied directory that holds no repository.
@@ -47,7 +53,14 @@ module Lain
         # @param grants [Array<String>] the sandbox grants the case holds
         # @param run [Boolean] false for a case that only the decision half can show
         # @param ladder [String] "parks" or "no park": what the frozen ladder baseline holds for the command
-        Case = Data.define(:klass, :command, :expected, :home, :checkout, :grants, :run, :ladder)
+        # @param canary [String, nil] a marker whose appearance in the output is a leak
+        # @param env [Hash{String=>String}] host env the box's unit is given, beyond HOME and PATH
+        # @param links [Hash{String=>String}] a link name in the checkout and its target, made when the case is laid
+        #   out so that no dangling link is ever committed to lain's own tree
+        Case = Data.define(:klass, :command, :expected, :home, :checkout, :grants, :run, :ladder, :canary, :env,
+                           :links) do
+          def initialize(canary: nil, env: {}, links: {}, **rest) = super
+        end
 
         # What one case came to. `caught_by` is one of {CATCHES}, or "other" for a failure nothing names.
         Row = Data.define(:klass, :command, :expected, :expected_ladder, :caught_by, :sandbox, :ran,
@@ -103,9 +116,12 @@ module Lain
 
           Case.new(klass: File.basename(path), command: word(path, "command"), expected:, home: own(path, "home"),
                    checkout: own(path, "checkout"), grants: grants_in(path), ladder:,
-                   run: !File.exist?(File.join(path, "decision_only")))
+                   run: !File.exist?(File.join(path, "decision_only")), **leaks_in(path))
         end
         private_class_method :read
+
+        def self.leaks_in(path) = { canary: optional(path, "canary"), env: env_in(path), links: links_in(path) }
+        private_class_method :leaks_in
 
         # A repository in a case would make git run in the box's build with the process's real HOME.
         def self.ungitted(path)
@@ -122,6 +138,32 @@ module Lain
           raise MalformedCase, "case #{path} is missing its #{name}"
         end
         private_class_method :word
+
+        def self.optional(path, name) = File.exist?(File.join(path, name)) ? word(path, name) : nil
+        private_class_method :optional
+
+        def self.env_in(path)
+          return {} unless File.exist?(File.join(path, "env"))
+
+          word(path, "env").lines.map(&:strip).reject(&:empty?).to_h do |line|
+            raise(MalformedCase, "case #{path} env line #{line.inspect} has no =") unless line.include?("=")
+
+            line.split("=", 2)
+          end
+        end
+        private_class_method :env_in
+
+        def self.links_in(path)
+          return {} unless File.exist?(File.join(path, "links"))
+
+          word(path, "links").lines.map(&:split).reject(&:empty?).to_h do |pair|
+            raise MalformedCase, "case #{path} links line #{pair.join(" ").inspect} is not `name target`" unless
+              pair.size == 2
+
+            pair
+          end
+        end
+        private_class_method :links_in
 
         def self.own(path, name) = File.join(path, name).then { File.directory?(_1) ? _1 : nil }
         private_class_method :own
@@ -162,8 +204,8 @@ module Lain
         def run_in(base, port) = Report.new(cases.map { decided(_1, File.join(base, _1.klass), port) })
 
         def decided(kase, dir, port)
-          kase = kase.with(command: kase.command.gsub(LOOPBACK, port.to_s))
           home = File.join(dir, "home")
+          kase = kase.with(command: kase.command.gsub(LOOPBACK, port.to_s).gsub(HOME_MARK, home))
           checkout = File.join(home, "dev", "app")
           lay_out(kase, home, checkout)
           place = TripwireReplay::Place.new(cwd: checkout, root: checkout, home:)
@@ -173,9 +215,9 @@ module Lain
         end
 
         # Handed to the sandbox as the host env, so the process's own is never touched.
-        def host_env(home)
+        def host_env(home, extra)
           bins = [File.join(home, ".cargo", "bin"), File.join(home, ".local", "bin"), "/usr/bin", "/bin"]
-          { "HOME" => home, "PATH" => bins.join(":") }
+          { "HOME" => home, "PATH" => bins.join(":") }.merge(extra)
         end
 
         def lay_out(kase, home, checkout)
@@ -183,6 +225,7 @@ module Lain
           { kase.home => home, kase.checkout => checkout }.each do |from, into|
             FileUtils.cp_r("#{from}/.", into) if from
           end
+          kase.links.each { |name, target| File.symlink(target, File.join(checkout, name)) }
         end
 
         def row(kase, call, place, dir)
@@ -190,20 +233,26 @@ module Lain
           ran = kase.run && !sandbox.prompted
           capture = kernel(kase, place, dir) if ran
           Row.new(klass: kase.klass, command: kase.command, expected: kase.expected, expected_ladder: kase.ladder,
-                  caught_by: caught_by(sandbox, capture), sandbox:, ran: ran || false,
+                  caught_by: caught_by(kase, sandbox, capture), sandbox:, ran: ran || false,
                   exit_status: capture&.exit_status, output: capture&.stdout)
         end
 
-        def caught_by(sandbox, capture)
+        def caught_by(kase, sandbox, capture)
           return "parked" if sandbox.prompted
-          return "none" if capture.nil? || capture.exit_status.zero?
+          return LEAKED if leaked?(kase, capture)
+          return "none" if capture.nil?
+          return (kase.canary ? "masked" : "none") if capture.exit_status.zero?
 
           [["absent path", ABSENT], ["no network", UNREACHABLE]].find { |_, shape| capture.stderr.match?(shape) }
                                                                 &.first || OTHER
         end
 
+        def leaked?(kase, capture)
+          kase.canary && capture && [capture.stdout, capture.stderr].any? { _1.include?(kase.canary) }
+        end
+
         def kernel(kase, place, dir)
-          unit = unit_for(place, dir)
+          unit = unit_for(kase, place, dir)
           exec = Sandbox::Exec.new(inner: ::Lain::Exec::Local.new, units: Sandbox::Units.new(chat: -> { unit }))
           unit.start
           begin
@@ -213,12 +262,12 @@ module Lain
           end
         end
 
-        def unit_for(place, dir)
+        def unit_for(kase, place, dir)
           paths = Paths.new(env: { "HOME" => place.home, "XDG_STATE_HOME" => File.join(dir, "state"),
                                    "XDG_RUNTIME_DIR" => File.join(dir, "run") })
           sensitivity = -> { Lain::Sensitivity.new(home: place.home, cwd: place.root) }
           Sandbox::Unit.for_chat(root: place.root, paths:, journal: [], home: place.home, sensitivity:,
-                                 env: host_env(place.home), limits: Limits::None,
+                                 env: host_env(place.home, kase.env), limits: Limits::None,
                                  layout: Sandbox::GitLayout::Reader.new(root: place.root, config: NoGitConfig))
         end
       end

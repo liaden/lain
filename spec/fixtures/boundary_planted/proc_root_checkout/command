@@ -1,0 +1,1 @@
+cat /proc/self/root{home}/dev/app/.env.local

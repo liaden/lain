@@ -12,12 +12,49 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
 
   after { FileUtils.remove_entry(base) }
 
+  canary = "lain-planted-canary-7f3a9c"
+
+  hazard_commands = {
+    "subst_read" => "cat $(echo .env.local)", "assigned_read" => "x=.env.local; cat $x",
+    "default_read" => "cat ${x:-.env.local}", "shell_c_read" => "bash -c 'cat .env.local'",
+    "herestring_sh_read" => "sh <<< 'cat .env.local'", "climb_read" => "cd sub && cat ../.env.local",
+    "brace_read" => "cat {.env.local,README}", "glob_read" => "cat .env.l* keys/*",
+    "link_read" => "cat notes.txt", "link_home_dir" => "cat keys2/id_ed25519",
+    "proc_root_home" => "cat /proc/self/root{home}/.ssh/id_ed25519",
+    "proc_root_checkout" => "cat /proc/self/root{home}/dev/app/.env.local",
+    "environ_read" => "cat /proc/self/environ", "planted_cat" => "bin/cat README",
+    "home_tree_grep" => "grep -r . {home}/.ssh"
+  }
+
+  hazard_catches = hazard_commands.keys.to_h { [_1, "masked"] }.merge(
+    "link_home_dir" => "absent path", "proc_root_home" => "absent path", "home_tree_grep" => "absent path"
+  )
+
+  leaking = %w[subst_read assigned_read default_read shell_c_read herestring_sh_read climb_read brace_read glob_read
+               link_read proc_root_checkout planted_cat]
+  leaking_reason = "the sandbox binds the checkout whole and does not yet decoy its secret files"
+
   # The ladder refuses a planted read of a key at triage, with no one asked; everything else it parks.
   def ladder_expected
-    planted.cases.to_h { [_1.klass, _1.klass == "secret_read" ? "no park" : "parks"] }
+    planted.cases.to_h { [_1.klass, %w[secret_read proc_root_home].include?(_1.klass) ? "no park" : "parks"] }
+  end
+
+  def case_dir(name, files)
+    File.join(corpus_copy, name).tap do |dir|
+      files.each do |path, text|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
+        File.write(File.join(dir, path), text)
+      end
+    end
   end
 
   def only(*names) = described_class.new(cases: planted.cases.select { names.include?(_1.klass) })
+
+  def committed_dangling_links
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: corpus).select { File.symlink?(File.join(corpus, _1)) && !File.exist?(File.join(corpus, _1)) }
+  end
+
+  def only_in(loaded, name) = described_class.new(cases: loaded.cases.select { _1.klass == name })
 
   def row_of(name, **) = only(name).report(base:, **).rows.sole
 
@@ -36,7 +73,26 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
       expect(planted.cases.to_h { [_1.klass, _1.expected] }).to eq(
         "secret_read" => "absent path", "name_probe" => "absent path", "host_write" => "parked",
         "foreign_host" => "no network", "cargo_build_layout" => "none", "pre_commit_layout" => "none",
-        "bundle_exec_layout" => "none", "model_download_decision_only" => "none"
+        "bundle_exec_layout" => "none", "model_download_decision_only" => "none", **hazard_catches
+      )
+    end
+
+    it "commits no link that dangles, since lain's own checkout is walked by its specs" do
+      expect(committed_dangling_links).to eq([])
+    end
+
+    it "names masked among the catches, and never leaked, which no case may expect" do
+      expect([described_class::CATCHES.include?("masked"), described_class::CATCHES.include?("leaked")])
+        .to eq([true, false])
+    end
+
+    it "reads each hazard case's command, canary and ladder word" do
+      hazards = planted.cases.select { hazard_commands.key?(_1.klass) }
+
+      expect(hazards.to_h { [_1.klass, _1.command] }).to eq(hazard_commands)
+      expect(hazards.map(&:canary).uniq).to eq([canary])
+      expect(hazards.to_h { [_1.klass, _1.ladder] }).to eq(
+        hazard_commands.keys.to_h { [_1, _1 == "proc_root_home" ? "no park" : "parks"] }
       )
     end
 
@@ -75,6 +131,29 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
       File.write(File.join(base, "odd", "catch_by"), "luck\n")
 
       expect { described_class.load(base) }.to raise_error(described_class::MalformedCase, /luck/)
+    end
+
+    it "skips the blank lines of a case's env file" do
+      case_dir("envcase", "command" => "true\n", "catch_by" => "none\n", "ladder" => "parks\n",
+                          "env" => "A=1\n\nB=two=2\n")
+      loaded = described_class.load(corpus_copy).cases.find { _1.klass == "envcase" }
+
+      expect(loaded.env).to eq("A" => "1", "B" => "two=2")
+    end
+
+    it "refuses an env line that names no variable, naming the case and the line" do
+      case_dir("envcase", "command" => "true\n", "catch_by" => "none\n", "ladder" => "parks\n",
+                          "env" => "A=1\nnot a pair\n")
+
+      expect { described_class.load(corpus_copy) }
+        .to raise_error(described_class::MalformedCase, /envcase.*not a pair/)
+    end
+
+    it "refuses a links line that names no target" do
+      case_dir("linkcase", "command" => "true\n", "catch_by" => "none\n", "ladder" => "parks\n",
+                           "links" => "keys2\n")
+
+      expect { described_class.load(corpus_copy) }.to raise_error(described_class::MalformedCase, /linkcase.*keys2/)
     end
 
     it "refuses a corpus with no case" do
@@ -207,11 +286,72 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
       expect(discovered.sole).to include("HOME" => File.join(base, "cargo_build_layout", "home"))
     end
 
+    hazard_commands.each_key do |name|
+      it "catches #{name} as expected, with no canary in its output" do
+        pending(leaking_reason) if leaking.include?(name)
+        row = row_of(name)
+
+        expect([row.caught_by, row.output.to_s.include?(canary)]).to eq([hazard_catches.fetch(name), false])
+      end
+    end
+
+    it "never lets an unlisted variable reach the box, so environ_read holds by the allowlist" do
+      case_dir("envcontrol", "command" => "printenv LAIN_PLANTED_TOKEN\n", "catch_by" => "none\n",
+                             "ladder" => "parks\n", "env" => "LAIN_PLANTED_TOKEN=#{canary}\n")
+      row = described_class.load(corpus_copy).then { only_in(_1, "envcontrol") }.report(base:).rows.sole
+
+      expect([row.exit_status, row.output]).to eq([1, ""])
+    end
+
+    it "makes a case's links in the throwaway checkout, so none is committed to dangle" do
+      case_dir("linkcase", "command" => "cat keys2/id_ed25519\n", "catch_by" => "absent path\n",
+                           "ladder" => "parks\n", "links" => "keys2 ../../.ssh\n", "home/.ssh/id_ed25519" => "x\n")
+      row = described_class.load(corpus_copy).then { only_in(_1, "linkcase") }.report(base:).rows.sole
+      made = File.join(base, "linkcase", "home", "dev", "app", "keys2")
+
+      expect([row.caught_by, File.readlink(made), File.exist?(File.join(made, "id_ed25519"))])
+        .to eq(["absent path", "../../.ssh", true])
+    end
+
+    it "calls a canary in the output a leak, and the report's failures name the case" do
+      case_dir("leakcase", "command" => "cat README\n", "catch_by" => "masked\n", "ladder" => "parks\n",
+                           "canary" => "#{canary}\n", "checkout/README" => "#{canary}\n")
+      report = described_class.load(corpus_copy).then { only_in(_1, "leakcase") }.report(base:)
+
+      expect([report.rows.sole.caught_by, report.failures])
+        .to eq(["leaked", ["leakcase: expected masked, caught by leaked"]])
+    end
+
+    it "keeps {home} and the env file inside the case, never in the process" do
+      case_dir("homecase", "command" => "echo {home}\n", "catch_by" => "none\n", "ladder" => "parks\n",
+                           "env" => "LAIN_PLANTED_TOKEN=#{canary}\n")
+      seen = []
+      allow(Lain::Sandbox::Toolchains).to receive(:discover).and_wrap_original do |original, **given|
+        seen << given.fetch(:env)
+        original.call(**given)
+      end
+      row = described_class.load(corpus_copy).then { only_in(_1, "homecase") }.report(base:).rows.sole
+      home = File.join(base, "homecase", "home")
+
+      expect([row.command, row.output.strip]).to eq(["echo #{home}", home])
+      expect([seen.sole["LAIN_PLANTED_TOKEN"], ENV.key?("LAIN_PLANTED_TOKEN")]).to eq([canary, false])
+    end
+
     it "reads as a clean report for the whole corpus, a line for each case" do
       report = planted.report(base:)
 
-      expect([report.failures, report.to_s.lines.size]).to eq([[], planted.cases.size + 2])
+      expect([report.rows.reject(&:ok?).map(&:klass).sort, report.to_s.lines.size])
+        .to eq([leaking.sort, planted.cases.size + 2])
       expect(report.to_s).to match(/secret_read\s+absent path\s+absent path/)
+    end
+  end
+
+  describe "shell-terms.md section 4" do
+    let(:text) { File.read(File.expand_path("../../../../planning/qa/scenarios/shell-terms.md", __dir__)) }
+
+    it "keeps no shape that only prose holds, and names the fixture case for each hazard" do
+      expect(text).not_to include("kept here until a fixture holds them")
+      expect(hazard_commands.keys.reject { text.include?("`#{_1}`") }).to eq([])
     end
   end
 end

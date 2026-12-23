@@ -1,0 +1,1 @@
+Holds because the box's env allowlist drops the variable, not because /proc/self/environ is masked.
