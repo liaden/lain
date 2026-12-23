@@ -289,8 +289,8 @@ floor. Lower a ceiling when a speedup lands; raising one goes in its own commit,
 `bin/runtime-census` guards the suite: `--record` keeps the last 3 logs (taking the suite lock),
 `--check` exits 1 when a row sits over its in-script ceiling in 2 of the 3, and also when a row has
 no ceiling or was skipped. Run `--check` before landing a change to one of those paths. Seed or
-raise a ceiling only from 3 logs recorded at a load under 2, after `rake compile` (the reader row
-needs a built `lain-fence` and Landlock, or it is skipped); lowering one is free, raising one is
+raise a ceiling only from 3 logs recorded at a load under 2, after `rake compile` (the bash rows
+need a built `lain-fence`, and the workspace row Landlock too, or they are skipped); lowering one is free, raising one is
 its own commit, saying why. The request_N rows time Request.new, Canonical.dump and 1 loopback HTTP
 post of an N-byte body; request_guarded_N times only a post through the egress guard.
 
@@ -347,11 +347,17 @@ one round trip, never a loop — Lain owns the loop, because the loop is the obj
 - **A mode is scope × approval**: scope (`checkout`/`plan`) decides *where* a named write or
   command may land, approval (`ask`/`auto`/`bypass`) decides *who* answers a gated call. `auto`
   (the default at launch) asks a judge first and parks only what it cannot settle; `bypass`
-  approves what the rules allow, and **Triage is not a shell boundary under it**: a command the shell
-  verdict cannot parse is not checked word by word. Every level but an unattended `ask` keeps the
-  triage and rule denies rather than replacing the ladder. Checkout scope escalates a `write_file` or
-  `edit_file` landing outside the project root and its related directories, and notes a command that
-  writes or changes directory there.
+  approves what the rules allow. **A bash call's boundary is the sandbox, not the ladder**: under the
+  default `--boundary sandbox` every call runs in one bwrap box (the checkout at its real path, no home,
+  no network but a CONNECT proxy), `Sandbox::Policy` approves a call the box holds, and only a *leave*
+  (a host, device, write, install or danger verb the box does not hold) reaches the judge or a human.
+  What a human grants is kept in the project's append-only `grants.ndjson`, and a revoke bites at the
+  next read. **Triage is not a shell boundary**: it refuses a denied path ahead of the box, and where the
+  ladder still bounds the call (`--exec docker`, a native Mac, `--boundary ladder`) a command the shell
+  verdict cannot parse is not checked word by word, under `bypass` least of all. Every level but an
+  unattended `ask` keeps the triage and rule denies rather than replacing the ladder. Checkout scope
+  escalates a `write_file` or `edit_file` landing outside the project root and its related directories,
+  and notes a command that writes or changes directory there.
 - **All durable memory lives in one `Memory::ProjectStore` per project**, so a fresh chat sees
   what earlier chats and `lain consolidate` wrote; compaction is a different subsystem with its
   own records, and neither reads the other.

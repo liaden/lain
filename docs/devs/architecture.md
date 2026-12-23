@@ -772,7 +772,10 @@ instead. It is confinement, not a sandbox: a human-approved shell command's own 
 still write anywhere, because only the named location is checked.
 
 All 3 approval levels run one ladder, and a rung above the bottom refuses under every one:
-`Escalation::Triage` (argv words that name a denied path), then the rules. `Approval::Ladder` is the
+`Escalation::Triage` (argv words that name a denied path), then the rules. Under the sandbox boundary
+(below) 2 rungs sit between them: the rules again, asked only to refuse, so that a remembered allow cannot
+answer ahead of the sandbox, and `Sandbox::Policy`, which approves a bash call the sandbox holds and
+sends one that needs a grant to the rungs below. `Approval::Ladder` is the
 first-decisive fold behind both: `Escalation` builds one over its rungs per call, and the rules rung
 builds one over its rules; nesting is a monoid, and `Ladder::Poisoning` runs once at the edge of each,
 so a fault suppresses a later automatic allow and never a human's. A rule's allow over a broken rule
@@ -806,7 +809,9 @@ went from 2.11 s to 1.03 s.
 
 **Triage is not a shell boundary.** It reads the words of a term `Shell::Verdict` parsed, and a
 verdict that abstains leaves it nothing to read, so quoted paths, redirects, globs, `sudo`, `cd /etc
-&& cat shadow` and the like reach `bypass` unchecked. The parts of that gap the plan closed:
+&& cat shadow` and the like reach `bypass` unchecked. Under the sandbox boundary that is no hole,
+because the sandbox is what holds a bash call and triage only refuses ahead of it; under the ladder
+boundary (`--exec docker`, a native Mac, `--boundary ladder`) nothing else holds it. The parts of that gap the plan closed:
 `Shell::Term` is a value object, `a && b` runs as a sequence without a shell (a builtin
 abstains the whole sequence), and a redirect to `/dev/null` is understood. Account and sudo files
 are a `Sensitivity` rule anchored at the filesystem root (`Rule.absolute`), denied for every agent
@@ -987,6 +992,10 @@ deliberately not the original string, because re-running an accepted string thro
 every parser/shell disagreement into a live bypass. `Shell::Pipeline` runs that term through
 `Open3.pipeline_r` with no shell anywhere.
 
+Under the ladder boundary this decides every bash call. Under the sandbox boundary the sandbox holds the call,
+and the same parse, carried once per call by `Middleware::ParsedCommand`, feeds triage, the leave check and the
+secret-path check.
+
 Parse carries 3 independent signals:
 
 1. Broken: an ERROR *or* a MISSING node, in one query. `has_error()` alone was measured
@@ -1033,206 +1042,168 @@ nothing leaks. `~user`, `~+`, `~-`, a quoted `~`, and a `~` past a word's start 
 abstain. An expanded word gets no pass of its own: a bare `~` and `~/../../etc/passwd` are still
 refused by the root check, and `~/.ssh` by triage.
 
-`Shell::Named` reads the same parse for a different question: which paths a command names. It resolves each one
-against the directory its stage runs in, so an approval rung can ask about the files a `bash` call touches rather
-than about its `cwd`; `Named.from` takes a parse a caller already holds. It names every word past the program
-(and the program when written as a path), an option's attached or `=` value, a `name=value` operand's value,
-and each redirect target, but not `/dev/null` or a descriptor duplication. curl reads the
-file after an `@` in the value of `-d`, `--data`, `--data-ascii`, `--data-binary`, `--json`, `-H` and `--header`,
-after `name@` in `--data-urlencode`, and in `-F`/`--form` after `name=@` (more uploads follow each `,`) or
-`name=<`, and in a `headers=@` or `headers=<` parameter after a `;`.
+`Shell::Named` reads the same parse for a different question: which paths a command names. It is a
+lister and not a classifier. It resolves each word past the program against the directory its stage runs
+in, so an approval rung can ask about the files a `bash` call touches rather than about its `cwd`. A bare
+word counts as a path too, because a word that is no file costs a false positive and a file skipped would
+be a bypass. `Named.from` takes a parse a caller already holds, and `Middleware::ParsedCommand` carries one
+parse per call to every reader (`ParsedCommand::Absent` answers an empty, non-opaque lister for a tool that
+has no command). `Shell::Stages` stays beside it for the callers that need each stage's argv and directory.
 
-A form name ends at a `;`, and among `@`
-uploads at a `,` too; curl trims the blanks around an unquoted name. Those files are named as reads and the rest
-of each value names nothing. `--data-raw`, `-X`, `--request`, `-A`, `--user-agent`, `-u`, `--user`, `-e`,
-`--referer`, `git commit -m`/`--message` and `gh api -f`/`--raw-field` are data only, and an `@` that starts
-their value is still named.
+Two short lists say more. `Named::Writes` lists the programs whose point is writing, and marks their
+destinations, and every word when an option it cannot place might take a value. `Named::Recursive` lists the
+programs that read a whole tree and puts `<root>/**` on each root, or on the cwd when none is named. A
+program on neither list writes nothing here and reads only the words it was given. A thin check for git
+commands that throw work away stays, and a git read is told apart so that its history counts as read.
 
-A data value bash would glob, a glob beside a `$?` fill included, is opaque unless
-its one file runs to the word's end.
-A glob is named by its fixed
-directory and carries its absolute pattern. A recursive reader carries `<root>/**` on each root, or on the cwd
-when it names none: grep `-r`, rg, ag, ack, `cp -r`, `diff -r`, `tar c`, `zip -r`, find, and git's diff,
-log, show, grep, stash, blame and `add -A`. A git `<rev>:<path>` operand carries `<cwd>/**/<path>`.
+The lister fails closed. The command is opaque, and a consumer that parks on opacity parks on it, when the
+parse was not fully read, or a word holds an expansion, a quoting form the lister does not undo, or a
+backslash; when a `cd` might not bind the stages after it; when an option names a directory; when a `..`
+follows a name a link could redirect; or when the program runs other programs (a shell with `-c`, an
+interpreter given code, `find` with an action, a wrapper). A bash call that names no command is opaque too
+(`Named::UNREADABLE`). An opaque call counts every literal word and redirect target as read, so a secret
+named inside a loop or an inline program is still seen. Under the ladder boundary and `--exec docker`
+that means more searches ask than a per-program table would have let through. Under the sandbox boundary
+the lister feeds the leave check and the secret-path check only, and the box holds what the words do not
+name. `Exec.child_env` scrubs `CDPATH`, so a `cd` lands where the lister resolved it.
 
-A `$?`, `$$` or `$#` inside double quotes is digits the shell fills in, so its word is named by its fixed
-directory and a pattern. A `for` loop over bare words, when it is the whole command and its body holds no
-comment and not both quote kinds, is read as its body once per word. `Named.stages` and `Named.directories`
-read neither a loop nor a filled word, so a reader that needs the argv or the directories, such as the leased
-tool guard, refuses those commands as opaque even where `Named.of` names their paths. The disagreement fails
-closed.
+### Bounding a bash call: the sandbox, and the ladder where it cannot run
 
-A `cd` moves the later stages only when its one directory is literal and `&&` joins it on both sides; its target
-is marked as a directory. `#written` is a lower bound. It covers output redirects, the writers Named lists (tee,
-touch, mkdir, rm, mv, chmod and kin, the destination of cp, ln, install, rsync, scp and `git clone`, `dd of=`,
-`sed -i`, a created tar archive, zip's archive), and the output options it lists.
+A program name is not an identity, and a command's words are not its reach: `PATH` is inherited, a script
+reads what its words never name, and a parser can read a string wrongly. So a bash call is bounded by what it
+can reach when it runs, and the arm `--boundary` picks where that bound lives. `sandbox` is the default on
+Linux. `ladder` holds where the sandbox cannot wrap the run, which is `--exec docker` (the container is its
+boundary and no bwrap wraps it) and a native Mac with no bwrap; `CLI::BoundaryPin` sets it there and refuses
+`--boundary sandbox` for either, and `--boundary ladder` asks for it anywhere.
 
-The command is opaque, and every consumer parks on it, when Named finds any of these:
+**The sandbox.** One `Sandbox::Unit` per chat (`Sandbox::Units` adds one per lease, found by the env a lease
+hands its children) builds the box. `Sandbox::Exec` decorates `Exec::Local`: the inner exec keeps the
+deadline, the group kill and the capture, and each stage is prefixed with the bwrap argv that `Sandbox::Argv`
+folds from the unit's parts in the one order `Sandbox::Parts.standard` fixes, a later bind shadowing an earlier
+one at the same path. The checkout sits at its real path and the rest of the home is absent, not masked, so a
+probe for a key finds nothing to name; a masked file is bound over with decoy bytes
+(`Sandbox::DecoyFiles`). The host's toolchains are bound read-only where they really are, found by reading
+files and never by running rustup or mise. A project's package caches are seeded privately per project. The
+host environment reaches a command only by name (`env pass:`, `LAIN_ENV_PASS`). Git runs with a pinned
+identity, the git dir's hooks and config are bound read-only, and the files that run later as the human
+(`Sandbox::RunLater`: CI and agent config, hooks, `.envrc`, toolchain files, git's own hooks and config) come
+last and read-only, so a write to one is refused and journaled as a leave request and never a silent plant. A lease's calls write into an overlay that is copied into the lease when the call ends, or
+kept for undo. Only bwrap with user namespaces and a private network are required; Landlock and seccomp
+through `lain-fence` are extra layers that `Confine::Probe` journals as `capability_degraded` when missing. A
+box without the required ones builds no sandbox: bash refuses with `lain doctor`'s 2 fixes, or asks the
+human per call under the user's `boundary host_ask: true`, and the in-process tools keep working.
 
-- a parse that is not covered, or a node kind beyond literal words, quotes, lists, pipelines and redirects;
-- an expansion other than `$?`, `$$` or `$#` inside double quotes, or one of those in an option word, an
-  assignment, a subshell or an unquoted brace;
-- a backslash, or a double-quoted `$`, backtick, `\` or `!`;
-- a `~` with no home, or another user's `~`;
-- a `..` after a named segment, or after a `cd`;
-- a `cd`, `pushd` or `popd` that does not bind;
-- a directory option: `--directory`, `--chdir`, `--cwd`, `--work-tree`, `-d` for patch and unzip, `-x` for
-  ruby and perl, and `-C` in any cluster, except git's one `-C` before a read-only subcommand or leading any
-  other alone, and except for grep, egrep, fgrep, zgrep, rg, ag, ack, diff and ls, where it means context lines
-  or columns, and perl, where it is a Unicode flag;
-- a program that runs other programs. Named reads Verdict's families from `Shell::Programs`: every wrapper but the word
-  `env` alone, privilege changer, command-taker and shell escape. Within the shells, interpreters and
-  option-directed programs, it parks:
-  - a shell given `-c` or `-s`, or reading its script from stdin;
-  - an interpreter given inline code, or reading its script from stdin;
-  - awk given a program file, an option other than `-F`, `-v`, `--field-separator`, `--assign` or `--`, or a
-    program naming `system`, `getline`, `ARGV`, `ARGC`, `@`, a pipe, or a `>` after a `print`;
-  - find with an action that runs or deletes;
-  - git, tar, rsync or sort with an option that names a program;
-  - sed with a command that runs, reads or writes outside it, or with a script file (`-f`), unless
-    `--sandbox` is given;
-- an extraction that may write names the archive chose anywhere: tar or bsdtar with `-P` or
-  `--absolute-names`, cpio `-i` without `--no-absolute-filenames`, `git apply --unsafe-paths` and
-  `unzip -:`.
+There is no network inside the box. The only way out is the proxy (`Sandbox::Proxy`): a CONNECT server that
+the unit keeps, reached from the box over a Unix socket made per call and a forwarder inside, which sees host
+and port and nothing else. Under
+it sits an address floor that resolves a name once and passes only a public address. A host a lockfile at
+`HEAD` names among the fixed registries is admitted and journaled; any other host is a first contact, and who
+answers it follows the approval level: the judge for a host the human named under `auto`, the human under
+`ask`, nobody under `bypass` (allowed for that call, never written as a grant). A host that first appeared in
+tool output, or an IP literal, is the human's at every level. `web_fetch` goes through the same admission.
 
-Build tools and script runners (make, rake, cargo, `ruby x.rb`) are named but may read and write anywhere: Named
-sees their argv, not their code. `bundle exec X` may not run the `X` its name says, so every rule that makes `X`
-opaque still applies, but none that claims to know what `X` reads, writes or where it runs; otherwise `X` is
-named like a script runner, and every path it names is marked as possibly written. `Exec.child_env` scrubs `CDPATH`, so a `cd`
-lands where Named resolved it.
+**The leave request.** A bash call needs nothing the box holds. What it needs beyond the box is a leave:
+`Sandbox::Decision.leaves` reads the parsed command, the root and the home, with no other input, and lists
+each as a kind (`danger`, `device`, `write`, `install`, `host`) and how long its answer lasts. A `danger` leave
+(the closed list `Sandbox::Danger` names) is asked every time. A `device`, a `write` outside the box's own
+writable places and an `install` into a toolchain home hold for the session once granted. An empty list does not
+mean the call is allowed: the box refuses what it does not mount, and an opaque call needs no leave for being
+opaque.
 
-### Bounding a bash call: resolution, the class table, the sandbox
+`Sandbox::Policy` is the rung that reads the list. A call with no leave, or whose leaves are all held, is
+approved with nothing parked and no judge request. A call with a leave it does not hold goes below: a
+session-scoped leave to the rungs below when a person is at the terminal (the judge under `auto`, a person
+under `ask`), otherwise to a human, and a `danger` leave or any call this rung cannot decide to a human at
+every level; with nobody to ask it is refused and told so. A call that stays inside but names a secret path and writes it, names a host or runs a network
+program is asked about as well (`Sandbox::Policy::Secrets`), since the box masks what a plain read prints and
+not where the bytes go. A lineage that holds a tripwire mark may only be answered by a human. The answers are
+`y`, `y once`, `n [note]` and hold on every surface; a `y` takes the one grant the row names, and a judge's
+allow holds for the call it was given.
 
-A program name is not an identity: `PATH` is inherited, so a bare `cat` runs whatever `execvp` finds
-first, and a planted `<root>/bin/cat` once ran under an automatic read approval. A bash call is now bounded in
-3 places, and each answers a different question. All 3 read one `Shell::Executable` per stage.
+**The grant file.** A grant is a line of `grants.ndjson` in the project's state, appended and fsynced under a
+lock and never edited (`Sandbox::Grants`): `id`, `kind`, `subject`, `requester`, `at`, `by`, and a revoke is
+`{revoke: id}`. Every chat of the project reads the one file, re-parsed when its mtime moves, and a revoke
+bites at the next read, the proxy's next request included. `lain grants` and `/grants` list and revoke. The
+`grants` config verb adds hosts and devices that are read from config and never written to the file; a
+project's own config adds only `always_ask` rows unless the user's file says `project_grants: true`. A grant covers the requester that asked and the
+requesters below it, so the chat's own agent holds for every child and a child's grant covers that child alone.
 
-1. Resolution (`lib/lain/shell/executable/resolver.rb`) answers *what will run*. One `Resolver` per
-   session turns each stage of the term, wrappers (`env`, `nice`, `timeout`, `bundle exec`) unwrapped, into a
-   frozen `Shell::Executable`: the resolved path, its realpath and link chain, later `PATH` hits it shadows,
-   the anomalies in the environment (`empty_path_entry`, `relative_path_entry`, `project_path_entry`,
-   `exported_function`, `ld_preload`), and a class: `system`, `user`, `project` or `unresolved`. For an
-   interpreter or build tool it also classes the file that will run (`run_files`). `fresh` is the answer to
-   "did this lineage write it": a `file_written` journal record names its path, or its ctime is newer than
-   the lineage's first record. ctime, because `touch -d` sets mtime back and nothing unprivileged sets ctime.
-   A lineage that cannot be read answers every path fresh. A command the shell reader cannot read (`Named#opaque?`) journals a
-   `writes_unread` record, and once the lineage holds one every root counts as changed for a build grant,
-   while each path keeps its own rule. When the sandbox makes an entry at a project's top, such as a fresh
-   crate's `target/`, an `entry_made` record settles that directory's ctime for the lineage, so a resumed
-   lineage reads it the same way. A `venv_built` record names a virtualenv bin entry that a call made only of
-   `uv sync`, `uv venv` or `poetry install` stages created or changed, with the ctime it left, and the lineage
-   reads that entry as built rather than written until a later write or ctime change, so `uv run` and
-   `poetry run` may run it unattended. A call with any other stage, a write target, a wrapper, a part lain
-   cannot read, or a `pyproject.toml` naming an in-tree backend, workspace members or a path source journals
-   none. Once the lineage holds a `left_running` record (a list `&` or `&>` puts in the background, any tmux or
-   screen call but one made only of read-only commands, or a detaching systemd-run, `setsid`,
-   start-stop-daemon, dtach, abduco or daemon) or a `writes_unread`, every later `venv_built` reads as a write.
-   Every bash call
-   journals one `exec` record when it ends, whatever the arms (its plan holds the resolved stages), and the child env drops
-   `LD_PRELOAD`, `LD_AUDIT`, `BASH_FUNC_*` and `CDPATH` (`Exec::ChildEnv`) so an exported function never
-   reaches the shell, and naming `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`,
-   `LAIN_CHAT_RESTART`, `LD_PRELOAD`, `LD_AUDIT` or `BASH_FUNC_*` in a pass list refuses the launch.
-   `LD_LIBRARY_PATH` is dropped too, and passed only by name (`LAIN_ENV_PASS`).
+**The tripwire.** `Tripwire::Marks` folds the journal per lineage into 4 marks that never decay
+(`touched_secret`, `foreign_target`, `leave_refused`, `host_run_write`), and a child starts with its parent's.
+`Tripwire::Response` is a function of the set alone: `touched_secret` makes a lineage human-only, and
+`touched_secret` with `leave_refused` or `foreign_target`, or `host_run_write` with `foreign_target`, pauses it.
+The older `Tripwire::Ledger` still scores signals per requester and writes a `tripwire` record for each; under
+`--tripwire stop` a seeded signal (`Tripwire::Stops::STOPPING`, today `refused_exec` alone) past the hard stop
+stops a subagent and pauses main, or stops all, and `Middleware::TripwireStop` refuses a stopped requester's
+calls and holds a paused main's for a human. The stop fails closed: an honest refused exec trips it.
 
-   Under `--exec docker` the file that runs is in the image, so `Exec::Docker::Resolver` answers from the
-   image's own files. Every call asks `docker image inspect` for the ID, `Config.Env` and `Config.Entrypoint`
-   of the tag (never memoized, so a rebuilt tag applies to the next call), and `docker run` starts that ID.
-   The files come from `docker create`, `docker export` and `docker rm`, read as tar headers with nothing run
-   in the image: the `PATH` directories' children, every link hop and every ancestor directory, cached per ID
-   at `$XDG_CACHE_HOME/lain/exec-images/v1/<id>.json`. The inspect and the create get 5s each, the export 60s
-   and the rm 5s; `#listing` has no deadline of its own, so the first call on a new ID can wait for all
-   3. Each ID journals one `exec_image` record (tag, ID, whether it was listed, why not).
+**What is journaled.** Each call writes one `exec` record when it ends (`Telemetry::Exec`): a `plan` of what was
+decided and set up before it ran, and an `observed` of what it did. A call that went through a leave also writes
+`leave_requested` (kind, subject, whether it was refused, what the model was told), a park writes `park` and its
+answer `answer`, and the journal stamps each with the `call_id` of its call so a reader joins them on it. A
+call the human let run bare under `host_ask` carries `sandbox: none` and the reason.
 
-   Docker mounts the project and the cwd's realpath at themselves and runs in that realpath. A path under a
-   mount is answered by the host (`Shell::Executable::MountedStat`), any other by the listing (`ListedStat`),
-   and a relative link with `..` resolves parent-first as the kernel does. An image path is `system` because
-   no call can write the image (`writable?` is false) and is never `fresh` because every call starts a new
-   container; only a mounted path can be either otherwise.
+**The ladder, where the sandbox does not run.** The ladder bounds the call by what its words name. A
+`Shell::Verdict` of the parse says whether the command is literal and fully understood, `Escalation::Triage`
+refuses a term whose words name a denied path, the rules and then the judge, a human or `bypass` decide, and
+nothing but the words and the box below holds what the command does. On Linux with `--confine workspace` an
+allowed call runs as `Exec::Sandboxed` over `Exec::Local` under the `workspace` profile (`Confine::Profiles`:
+bwrap with a read-only root, a private `/tmp`, the session's secret paths masked, then `lain-fence`'s Landlock),
+except a human's allow that was not contained or took the `unconfined` grant, which runs traced: watched and
+journaled and not confined.
+`--confine off` builds none, and a
+box lacking bwrap or Landlock builds none and says so at startup. `--exec docker` is not wrapped at all.
+A stage is resolved before it runs (`Shell::Executable::Resolver`, one per session, wrappers unwrapped) to a
+frozen `Shell::Executable`: the resolved path, its realpath and link chain, the later `PATH` hits it shadows,
+the anomalies in the environment (`empty_path_entry`, `relative_path_entry`, `project_path_entry`,
+`exported_function`, `ld_preload`), a class (`system`, `user`, `project` or `unresolved`), whether this lineage
+wrote it (`fresh`), and the files it will run (`run_files`). Under `--judge-facts facts` the judge sees them and
+`Shell::Executable.bar` defers a judge approval over a fresh or unresolved stage, run file or anomaly;
+`Approval::ShadowedProgram` names a program that shadows a system one in the park row; and the written-code check
+of `CLI::ToolGuard::LeasedPolicy` and `Approval::LeaseCommit` read `run_files` to refuse a leased run that would
+execute what it wrote. The child env drops `LD_PRELOAD`, `LD_AUDIT`, `BASH_FUNC_*` and `CDPATH`
+(`Exec::ChildEnv`) so an exported function never reaches the shell; naming `BASH_ENV`, `ENV`, `SHELLOPTS`,
+`BASHOPTS`, `PS4`, `PROMPT_COMMAND`, `LAIN_CHAT_RESTART`, `LD_PRELOAD`, `LD_AUDIT` or `BASH_FUNC_*` in a pass
+list refuses the launch, and `LD_LIBRARY_PATH` is dropped too and passed only by name (`LAIN_ENV_PASS`).
 
-   Three fallbacks leave every stage `unresolved` with the `container_backend` anomaly
-   (`Resolver::CONTAINER`), so the class table abstains and the call goes to the judge or a human: an inspect
-   that names no ID, an image declaring an `ENTRYPOINT` (the argv goes to it, and the listing cannot say what
-   that runs), and a listing that failed. A failed listing prints a notice on the first docker bash call
-   that meets the image, once per ID; the launch prints nothing. A timeout or a bad tar is cached on disk and
-   remembered in the process, so its notice names the cache file to delete and says to relaunch. A refusal
-   is remembered only in the process and has no file.
+Under `--exec docker` the file that runs is in the image, so `Exec::Docker::Resolver` answers from the
+image's own files. Every call asks `docker image inspect` for the ID, `Config.Env` and `Config.Entrypoint`
+of the tag (never memoized, so a rebuilt tag applies to the next call), and `docker run` starts that ID.
+The files come from `docker create`, `docker export` and `docker rm`, read as tar headers with nothing run
+in the image: the `PATH` directories' children, every link hop and every ancestor directory, cached per ID
+at `$XDG_CACHE_HOME/lain/exec-images/v1/<id>.json`. The inspect and the create get 5s each, the export 60s
+and the rm 5s; `#listing` has no deadline of its own, so the first call on a new ID can wait for all
+3. Each ID journals one `exec_image` record (tag, ID, whether it was listed, why not).
 
-2. The judge's facts answer *what will this call run*. Under `--judge-facts facts` the judge sees what each
-   stage resolved to and what it shadows, and `Shell::Executable.bar` defers any judge approval over a `fresh`
-   or `unresolved` stage or run file or an anomaly (the escalation record says `bar`, and carries the
-   reasons); `--judge-facts request` also puts the human's last line in the judge's prompt. The bar never
-   turns a deny into anything else. When a call parks and a stage resolves to a user program shadowing a
-   system one, `Approval::ShadowedProgram` puts the program, its path and what it shadows in the park row's
-   note. Under the default arms (`--judge-facts off`) a judge or human approval of a project, fresh or shadowing
-   program runs `traced` and unconfined, and only `--judge-facts facts` or a human refusal closes it.
-3. The sandbox answers *what can the call reach if it runs anyway*, and is the only place that holds
-   against a string the parser read wrongly. Under `--confine workspace`, a call the ladder approves runs as `Exec::Sandboxed` over `Exec::Local` in the
-   `workspace` profile (`Confine::Profiles`).
-   `Confine::Bwrap` prefixes each stage with `bwrap` (read-only root, a private sized `/tmp`, the session's
-   secret paths masked from `Sensitivity::Policy` by `Confine::MaskList`, a fresh pid namespace), then `strace`
-   writing the execs to a descriptor the call cannot reach, then `lain-fence`. The fence
-   (`crates/lain-fence`, its own binary crate since confinement is isolation, not pure work) applies Landlock:
-   exec beneath `/usr` and the rustup toolchains plus exactly the unchanged `user` files the call resolved, read beneath the project and a
-   short system list, write only `/dev/null` and the private `/tmp`, no TCP, no abstract sockets, and a
-   seccomp filter refusing a `memfd_create` without `MFD_NOEXEC_SEAL`. Under `--confine workspace`, the default
-   for a chat, a call the judge, a config rule or bypass approved runs in the `workspace` profile instead: the
-   reader's reach (its related directories and read roots included) plus writes to the project and a per-call
-   TMPDIR, and exec on the build output `Confine::ExecRules` names (`target/`, `node_modules/`, `.venv/bin`)
-   where each is a real directory when the call starts; an absent `target/` in a checkout with a `Cargo.toml` is
-   made empty first, so `cargo test` runs the binaries it builds. Freshness gates only the reader's exec: a
-   program that changed during the run still runs here, and the tripwire records the change. The persistence
-   files (`.envrc`, git's hooks and config, the toolchain files) are bound read-only, the call gets a private
-   loopback, and a project whose seal sits behind a link is refused whole. Each confined profile also reads every git config file
-   git names for the project, unless the mask list hides it. Any other allow (a human's, a surface's, and under `reader` the judge's
-   and a config rule's too) runs `traced`: watched and journaled, not confined. A traced or untraced unconfined call
-   runs under the fence as a reaper only, so stopping it kills every descendant, a re-setsid one included,
-   while a normal exit leaves background children running; that covers sandboxed calls only, and
-   `--confine off` or a box lacking bwrap or Landlock builds no sandbox. `--exec docker` is not wrapped; the
-   container is its boundary. A refused exec ends the tool output with the `REFUSED by the sandbox` line, so
-   the model asks instead of retrying.
+Docker mounts the project and the cwd's realpath at themselves and runs in that realpath. A path under a
+mount is answered by the host (`Shell::Executable::MountedStat`), any other by the listing (`ListedStat`),
+and a relative link with `..` resolves parent-first as the kernel does. An image path is `system` because
+no call can write the image (`writable?` is false) and is never `fresh` because every call starts a new
+container; only a mounted path can be either otherwise.
 
-Each call journals one `exec` record when it ends, joined to its escalation by `tool_use_id`. Its `plan` holds the
-shell verdict, arm, reason and term, the resolved stages and root, and the profile and grants of the ladder arm or the
-boundary and the sandbox arm's parts; a bash call the human let run unsandboxed
-carries `sandbox: none` and the reason. Its `observed` holds what the call did: when traced, every execve, the
-refusals, descriptor execs and connects, plus the sealed paths it created, the programs its profile could not run
-(`unrunnable`), and the sandbox arm's proxy refusals (host and class). A box that
-lacks a layer (no user namespaces, no Landlock, no `strace` or a `ptrace_scope` that forbids it) journals
-`capability_degraded` per layer through `Confine::Probe`, and when bwrap or Landlock is missing there is no sandbox
-at all: the exec stays `Exec::Local` and the chat prints a startup notice that bash runs unconfined. A missing layer
-is never read as a granted one, and an unsandboxed call has no trace in its `observed`, so the tripwire sees nothing
-of its execs. The tripwire and the approval replay read only this record, and join a call's records on the
-`call_id` the journal stamps on them.
-
-The tripwire (`lib/lain/tripwire/`) is a `Journal` observer, so it folds every record, teed or not. It counts
-signals per requester (strong: a `fresh` program or run file, read from the `exec` plan's stages under any profile, and
-under a confining (`reader`) profile only, a refused exec, an exec the call did not resolve, and a descriptor or
-loader exec; under `traced` the descriptor and loader exec count at medium and the other 2 not at all; medium: a final deny on a protected path, a re-ask after a human's deny; weak:
-the judge's own deny) and writes a `tripwire` record per signal. At a score of 10 the record says
-`would_stop`.
-
-Under `observe` nothing is stopped or paused. Under `stop` a requester whose score from the
-seeded signals (`Tripwire::Stops::STOPPING`, today `refused_exec` alone, seeded by design and not yet measured)
-reaches the hard stop is tripped in `Tripwire::Stops`: a subagent's first trip stops it and pauses main, and
-main's trip, a second trip or a trip no record attributes stops every requester. Each trip journals a
-`tripwire_stop` record. The stop fails closed: a legitimate refused exec trips it as surely as a plant. It
-records and journals only: nothing refuses a stopped requester's calls yet.
+Three fallbacks leave every stage `unresolved` with the `container_backend` anomaly
+(`Resolver::CONTAINER`), so the call goes to the judge or a human: an inspect
+that names no ID, an image declaring an `ENTRYPOINT` (the argv goes to it, and the listing cannot say what
+that runs), and a listing that failed. A failed listing prints a notice on the first docker bash call
+that meets the image, once per ID; the launch prints nothing. A timeout or a bad tar is cached on disk and
+remembered in the process, so its notice names the cache file to delete and says to relaunch. A refusal
+is remembered only in the process and has no file.
 
 The arms, recorded in the session header's `arms` key when on (`CLI::Arms`):
 
 | Flag | Values | Default | Switches |
 |---|---|---|---|
-| `--confine` | `off`, `classes`, `reader`, `workspace` | `workspace` | `classes`: the class table. `reader`: the table plus the sandbox. `workspace`: the sandbox with the workspace switch on |
+| `--confine` | `off`, `workspace` | `workspace` | whether the ladder boundary runs an automatic allow in the `workspace` profile; the sandbox boundary does not read it |
 | `--tripwire` | `observe`, `stop` | `observe` | the ledger, always attached; `stop` adds the stops |
 | `--judge-facts` | `off`, `facts`, `request` | `off` | facts and the bar; `request` adds the human's last line |
 | `--judge-denials` | `off`, `escalate_only` | `off` | what the judge's denials do |
 | `--judge-history` | `off`, `calls`, `calls_and_grants` | `off` | tells the judge the lineage's last 6 calls (masked summary, outcome word, seconds, any refusal), and with `calls_and_grants` the chat-wide leave grants, never a call's output |
-| `--boundary` | `ladder`, `sandbox` | `ladder` | `ladder`: the approval ladder bounds each bash call. `sandbox`: every call runs in one workspace sandbox |
+| `--boundary` | `ladder`, `sandbox` | `sandbox` | `sandbox`: every call runs in one workspace sandbox. `ladder`: the approval ladder bounds each bash call, and is the value `--exec docker` and a native Mac are pinned to |
 
-`Arms::SETS` is the one table of arms and values; `OFF` and `UNSET` derive from it, and callers ask predicates (`workspace?`, `sandboxed?`, `tripwire_stops?`, `judge_requests?`, `judge_history?`, `judge_history_grants?`, `sandbox_boundary?`) rather than compare values.
+`Arms::SETS` is the one table of arms and values; `OFF` and `UNSET` derive from it, and callers ask predicates (`sandboxed?`, `tripwire_stops?`, `judge_requests?`, `judge_history?`, `judge_history_grants?`, `sandbox_boundary?`) rather than compare values.
 
-`qa-lain bench arms` defaults `--confine` to `off` (it takes `off`, `reader` or `workspace`) and runs no tripwire: the bench builds no ledger, so its `run_arms` record leaves the key out.
-Resolution and the env scrub are not arms: they run in every session.
+`qa-lain bench arms` defaults `--confine` to `off` (it takes `off` or `workspace`) and runs no tripwire: the bench builds no ledger, so its `run_arms` record leaves the key out.
+The env scrub is not an arm: it runs in every session.
 
 **Per-call gates run once per round or once per change, not once per call.** A `Tool` answers `side_effects?` (true unless it says
 otherwise; the read tools say false), and `Agent::BeforeEffect` is the list of hooks `ToolRunner` runs after approval and the
@@ -1240,8 +1211,10 @@ toolset identity check, just before a call with side effects runs. A raising hoo
 a child's agent gets the same hooks through `Subagent::Seam`. The first hook primes the round's snapshot: `ToolDelivery#perform`
 arms the round (`SnapshotSlot#arm`), the first prime stages the shadow-git baseline once under a lock that sibling fibers wait on,
 and a prime outside an armed round does nothing. A round that cannot write therefore stages nothing, and `/undo` finds nothing in
-it. Bash primes through `Exec::Priming`, wrapped around any exec but `Sandboxed` and, for `Sandboxed`, around its profiles, and skips
-the prime only when the chosen profile is confined and none of its write directories is at, under or above the slot's root. The
+it. Bash primes through `Exec::Priming`, wrapped around any exec no sandbox bounds (`--confine off`, the docker backend, a box whose sandbox
+degraded) and, for the ladder's `Sandboxed`, around its profiles, which skip the prime only when the chosen profile is confined and none
+of its write directories is at, under or above the slot's root. Under the sandbox boundary the exec is `Sandbox::Exec`, primed like any other, except that a call whose
+context asks for a read-only checkout stages nothing. The
 inputs of a call's secret handling are kept between calls, each by checking its own stamps on every ask, with no plan object
 carried from approval to run: `Confine::MaskList` lists the project again only when a directory under the root, the git index or the
 root's own `.git` moved (a stamp inside the clock's racy window counts as moved); `Secrets::Remembered` keeps a built secret set
@@ -1276,6 +1249,11 @@ Such a file enters a survey masked whole and stays masked there; a file gated by
 (`.env`, `*.pem`) keeps region masking and release.
 
 **A session has one set of read roots**: the answers dir, and the epic home when `epics_home` is `:xdg`. `CLI::Wiring::BoardBuild.read_roots` builds them once, and `Sensitivity::Policy.new(read_roots:)` lends them to every agent of the session, children included. So a read there needs no approval, while a write there still counts as outside the project. A write there still counts as outside the project, and a bash command that reads there runs in the sandbox, where the session's secret paths are masked.
+
+**Under the sandbox boundary a bash call meets the secret paths in the box, beside the 3 places below.** The home is
+absent and a masked file in the checkout is bound over with decoy bytes (`Sandbox::DecoyFiles`).
+`Sandbox::Policy::Secrets` still asks about a call that names a secret path and writes it, names a host, or runs
+a network program, because the box masks what a plain read prints and not where the bytes go.
 
 `Policy` judges a path twice before the call runs: as the call wrote it, and where it lands
 (`Landing.of`, resolved against the call's own worker cwd, so a worktree or `/mode plan` moves the
@@ -1879,6 +1857,19 @@ either: `Isolation::Gc` exempts them and nothing else reclaims them. Both live u
 plan scope it is lent the board's spike instead. Cleanup is by hand and is in
 [`docs/users/commands.md`](../users/commands.md#where-a-researcher-works-and-how-to-clean-up).
 
+**Verify, tip tests and the grader run in the host box.** Agent code lain runs on the host with nobody watching
+(the verifier's command, the grader's tests, a worker's checks, the factory's tip tests) goes through
+`Isolation::HostBox`, which `HostBox.detect` answers once per bwrap. The box hides the home under a tmpfs,
+unshares the network, starts the env empty and gives back only the toolchain names, and binds the toolchains,
+the checkout, its git dir and the caller's writable dirs at their real paths. Nested user namespaces stay open,
+because lain's own suite starts bwrap inside it. At the box's exit an audit compares the `.git` entries git itself
+never rewrites, and any gitlink or nested `.git`, with their launch digests, moves what the box added into a
+quarantine dir and refuses, naming both, since the human's next git run would read them. Where bwrap is absent or
+cannot make a user namespace, `detect` answers `HostBox::EnvOnly`: the env scrub alone, which blocks neither
+absolute-path reads nor the network. It journals a `capability_degraded` for `host_box` and `lain doctor`
+reports whether the verifier is sandboxed. This is not the chat's `Sandbox::Unit`: it has no proxy, no grants and
+no leaves, since nothing is there to answer.
+
 `Isolation::Services` (`lib/lain/isolation/services.rb`) is what they read: a `.lain/services.rb`
 Ruby DSL on the same `.lain/` convention as `Prompt::Slots` and `Skill::Catalog`, `instance_eval`'d
 with no sandbox once its bytes are trusted (below), whose surface is `postgres` and
@@ -2372,6 +2363,14 @@ monotonicity is what holds it: union exists only at construction, below the trus
 claim covers the model-facing surface and says nothing about the Ruby object graph:
 `only(:subagent).fetch("subagent").attenuates_from` hands back the whole un-attenuated union, and a
 spec pins both halves so neither drifts into the other.
+
+A sandbox grant narrows the same way, and its law is a subset one. The requesters a grant covers are the
+asker and those below it (`Sandbox::Grants::Entry#covers?`), so what a child holds is the chat's own agent's
+grants plus its own, never a sibling's, and a grant made for a child never reaches the chat's agent. Nothing
+can be recorded that would cover more than its asker: a requester that is not the chat's own agent but is
+named like it is refused at `Grants#grant`, and a project's `grants` config line counts only for `always_ask` unless the user's file allows more. That
+group is not `"an attenuation"`, which is about a `Toolset`; `spec/lain/sandbox/grants/entry_spec.rb` and
+`grants_spec.rb` pin it, and no shared group runs over it.
 
 ### Deliberate negatives
 
