@@ -789,11 +789,15 @@ module Lain
         #   against, defaulted from {RunClock::MONOTONIC} because that constant
         #   is spec'd to have exactly one site -- and because it lets a spec pin
         #   the poll in probe counts rather than in wall time
-        def self.watching(tmux:, target:, session:, noun:, consequence:, clock: RunClock::MONOTONIC)
-          new(tmux:, target:, session:, noun:, consequence:, clock:)
+        # @param grace [Float] seconds from the spawn to keep asking; injectable so
+        #   a spec of the report is not at the mercy of how slowly a loaded box
+        #   starts the shell that dies
+        def self.watching(tmux:, target:, session:, noun:, consequence:, clock: RunClock::MONOTONIC, grace: GRACE)
+          new(tmux:, target:, session:, noun:, consequence:, clock:, grace:)
         end
 
-        def initialize(tmux:, target:, session:, noun:, consequence:, clock: RunClock::MONOTONIC)
+        def initialize(tmux:, target:, session:, noun:, consequence:, clock: RunClock::MONOTONIC, grace: GRACE)
+          @grace = grace
           @tmux = tmux
           @target = target
           @session = session
@@ -807,7 +811,7 @@ module Lain
         #   both "it is alive" and "tmux would not say", deliberately: the two
         #   have the same consequence, which is that `lain up` attaches.
         def call
-          deadline = @spawned_at + GRACE
+          deadline = @spawned_at + @grace
           verdict = probe
           verdict = wait_and_probe while verdict == :alive && @clock.call < deadline
           verdict.is_a?(String) ? report(verdict) : nil
@@ -1280,7 +1284,8 @@ module Lain
                      gc_schedule: GcSchedule.for(cwd:, paths:),
                      improve_schedule: ImproveSchedule.for(cwd:, paths:),
                      improve_notice: ImproveNotice.for(cwd:, paths:),
-                     host: TmuxHost.new(session:, socket:, cwd:, shell_out_factory:))
+                     corpse_grace: PaneCorpse::GRACE,
+                     host: TmuxHost.new(session:, socket:, cwd:, shell_out_factory:, corpse_grace:))
         @session = session
         @host = host
         @cwd = cwd

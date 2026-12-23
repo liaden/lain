@@ -22,7 +22,9 @@ module Lain
         # @param socket [String, nil] tmux's `-L`; the default socket when nil
         # @param cwd [String] the directory every pane is pinned to
         # @param shell_out_factory [#call] `Shell::Out.new`, or a double
-        def initialize(session:, socket:, cwd:, shell_out_factory:)
+        # @param corpse_grace [Float] how long {PaneCorpse} keeps asking whether a pane died
+        def initialize(session:, socket:, cwd:, shell_out_factory:, corpse_grace: PaneCorpse::GRACE)
+          @corpse_grace = corpse_grace
           @session = session
           @cwd = cwd
           @shell_out_factory = shell_out_factory
@@ -223,10 +225,12 @@ module Lain
         # session from outside.
         def watch_panes(chat:, input:)
           @corpse = PaneCorpse.watching(tmux: @tmux, target: chat, session: @session,
-                                        noun: "chat", consequence: "so this did not attach")
+                                        noun: "chat", consequence: "so this did not attach",
+                                        grace: @corpse_grace)
           @input_corpse = PaneCorpse.watching(tmux: @tmux, target: input, session: @session, noun: "input",
                                               consequence: "so this cockpit has no keyboard -- a chat reading " \
-                                                           "its human from a pane reads no stdin of its own")
+                                                           "its human from a pane reads no stdin of its own",
+                                              grace: @corpse_grace)
         end
 
         # Split off the CHAT pane rather than the window, which is what puts it

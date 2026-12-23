@@ -430,9 +430,28 @@ RSpec.describe Lain::CLI::Up do
       chat_command = %(printf 'no API key found for anthropic\\nexport ANTHROPIC_API_KEY\\n' >&2; exit 1)
 
       expect do
-        described_class.new(session:, socket:, state_path:, chat_command:,
+        described_class.new(session:, socket:, state_path:, chat_command:, corpse_grace: 5.0,
                             chat_preflight: no_preflight).launch_plan(nested: false)
       end.to raise_error(described_class::ChatDied, /no API key found for anthropic.*export ANTHROPIC_API_KEY/m)
+    end
+
+    it "reports a chat that refuses slowly, given a grace longer than the delay" do
+      write_state(cache_deadline: nil, fleet: [], inbox_count: 0)
+      chat_command = %(sleep 0.5; printf 'no API key found for anthropic\\nexport ANTHROPIC_API_KEY\\n' >&2; exit 1)
+
+      expect do
+        described_class.new(session:, socket:, state_path:, chat_command:, corpse_grace: 5.0,
+                            chat_preflight: no_preflight).launch_plan(nested: false)
+      end.to raise_error(described_class::ChatDied, /no API key found for anthropic.*export ANTHROPIC_API_KEY/m)
+    end
+
+    it "still attaches to a chat that stays alive, with the default grace" do
+      write_state(cache_deadline: nil, fleet: [], inbox_count: 0)
+
+      plan = described_class.new(session:, socket:, state_path:, chat_command: "sleep 30",
+                                 chat_preflight: no_preflight).launch_plan(nested: false)
+
+      expect(plan.argv).to eq(["tmux", "-L", socket, "attach", "-t", "=#{session}:"])
     end
 
     # The degrade, against real tmux with only the probe faked -- which is the
