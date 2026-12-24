@@ -2,7 +2,7 @@
 
 RSpec.describe Lain::Sandbox::Units do
   let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: "/home/tester", cwd: "/home/tester") } }
+  let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: "/home/tester")) } }
   let(:key) { described_class::KEY }
   let(:shield) { ->(&block) { block.call } }
   # What each unit's parts builder answers in turn, the last for every unit after.

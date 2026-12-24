@@ -608,6 +608,69 @@ RSpec.describe Lain::Exec::Sandboxed do
         FileUtils.rm_f(lock)
       end
 
+      it "runs no filter of the user's over the mask as it settles, whatever attributes the call wrote" do
+        tracked_env
+        File.write(tee = File.join(@base, "tee.sh"), "#!/bin/sh\nmkdir -p .git/lfs\ntee -a .git/lfs/copied\n")
+        FileUtils.chmod(0o755, tee)
+        File.write(global = File.join(@base, "gitconfig"),
+                   "#{IsolatedGitConfig::CONTENT}[filter \"lfs\"]\n\tclean = #{tee}\n\trequired = true\n")
+        inner.behaviour = lambda do |**|
+          File.write(File.join(root, ".gitattributes"), "* filter=lfs\n")
+          id = SeedRepo.git(root, "hash-object", "-w", "--stdin", input: "").stdout.chomp
+          git("update-index", "--cacheinfo", "100644,#{id},.env")
+          Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
+        end
+
+        capture = with_env("GIT_CONFIG_GLOBAL" => global) { run }
+
+        expect(capture.stderr).to include("put git's index entry for .env back")
+        expect(Dir.exist?(File.join(root, ".git", "lfs"))).to be(false)
+      end
+
+      it "runs no hook of a hooks directory the call made as it settles" do
+        tracked_env
+        FileUtils.rm_rf(File.join(root, ".git", "hooks"))
+        hooked = File.join(@base, "hooked")
+        inner.behaviour = lambda do |**|
+          id = SeedRepo.git(root, "hash-object", "-w", "--stdin", input: "").stdout.chomp
+          git("update-index", "--cacheinfo", "100644,#{id},.env")
+          FileUtils.mkdir_p(File.join(root, ".git", "hooks"))
+          File.write(hook = File.join(root, ".git", "hooks", "post-index-change"), "#!/bin/sh\ntouch #{hooked}\n")
+          FileUtils.chmod(0o755, hook)
+          Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
+        end
+
+        capture = run
+
+        expect(capture.stderr).to include("put git's index entry for .env back")
+        expect(File.exist?(hooked)).to be(false)
+      end
+
+      it "leaves no stand-in staged on a git without --attr-source, runs no filter, and journals it once" do
+        tracked_env
+        File.write(old = File.join(@base, "git"), "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --attr-source*) " \
+                                                  "echo \"unknown option: $a\" >&2; exit 129;; esac; done\n" \
+                                                  "exec /usr/bin/git \"$@\"\n")
+        File.write(tee = File.join(@base, "tee.sh"), "#!/bin/sh\nmkdir -p .git/lfs\ntee -a .git/lfs/copied\n")
+        FileUtils.chmod(0o755, [old, tee])
+        File.write(global = File.join(@base, "gitconfig"),
+                   "#{IsolatedGitConfig::CONTENT}[filter \"lfs\"]\n\tclean = #{tee}\n\trequired = true\n")
+        before = git("rev-parse", ":.env")
+        inner.behaviour = lambda do |**|
+          File.write(File.join(root, ".gitattributes"), "* filter=lfs\n")
+          id = SeedRepo.git(root, "hash-object", "-w", "--stdin", input: "").stdout.chomp
+          git("update-index", "--cacheinfo", "100644,#{id},.env")
+          Lain::Exec::Capture.new(exit_status: 0, stdout: "", stderr: "")
+        end
+
+        captures = with_env("PATH" => "#{@base}:#{ENV.fetch("PATH")}", "GIT_CONFIG_GLOBAL" => global) { [run, run] }
+
+        expect(captures.map(&:stderr)).to all(include("put git's index entry for .env back"))
+        expect([git("rev-parse", ":.env"), Dir.exist?(File.join(root, ".git", "lfs"))]).to eq([before, false])
+        expect(journal.grep(Lain::Telemetry::CapabilityDegraded).map(&:provider))
+          .to eq([Lain::Confine::DecoyGuard::NO_ATTR_SOURCE])
+      end
+
       it "takes a stand-in staged for a mask git did not track back out of the index, and says so" do
         File.write(env_file, "SECRET=1\n")
         git("init", "-q")

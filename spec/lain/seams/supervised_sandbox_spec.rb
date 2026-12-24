@@ -7,7 +7,7 @@ require "tmpdir"
 # Sandbox::Exec every call shares: the actor's bash runs in a unit of its own, as a leased child's does.
 RSpec.describe "A supervisor-adopted actor's bash runs in a sandbox unit of its own", :seam do
   let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
+  let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @home)) } }
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
                            "XDG_STATE_HOME" => File.join(@home, "state") })

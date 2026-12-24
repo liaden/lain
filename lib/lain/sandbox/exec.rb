@@ -54,7 +54,7 @@ module Lain
         Telemetry::Exec::Draft.current.plan(boundary: BOUNDARY, parts: unit.parts.map { named(_1) })
         landing = shown(unit, cwd)
         plain = env.except(Units::KEY)
-        ran(unit, current) do
+        ran(unit, current, told: { command:, cwd: landing }) do
           @inner.call(**rest, command:, cwd: landing, env: plain, timeout:, launch: launch(unit, current, landing))
         end
       rescue Pinning::Refused => e
@@ -97,7 +97,7 @@ module Lain
       end
 
       # A timeout is a result to report, so it unwinds nothing while the parts run.
-      def ran(unit, current, &block)
+      def ran(unit, current, told:, &block)
         begin
           unit.parts.each { _1.arm(current) }
           outcome = reported(&block)
@@ -105,7 +105,7 @@ module Lain
           crash = e
           raise
         ensure
-          notes = after(unit, current, crash, outcome)
+          notes = after(unit, current, crash, outcome, told)
         end
         outcome.is_a?(::Lain::Exec::Timeout) ? timed_out(outcome, notes) : noted(outcome, notes)
       end
@@ -151,10 +151,10 @@ module Lain
         Argv.for(unit.parts, current, term:, home: unit.home, masks: unit.masks, chdir: landing)
       end
 
-      def after(unit, current, crash, outcome)
+      def after(unit, current, crash, outcome, told)
         capture = outcome if outcome.is_a?(::Lain::Exec::Capture)
         unit.in_turn(unit.parts, unwinding: crash) do |part|
-          part.after(current, journal: unit.journal, capture:)
+          part.after(current, journal: unit.journal, capture:, **told)
         end.compact.flatten
       ensure
         # Taken even when a later part's after leaves, or the proxy keeps this call's refusals for the unit's life.

@@ -3,7 +3,7 @@
 RSpec.describe Lain::Sandbox::Exec, :seam do
   include_context "with a part under a real unit"
 
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: checkout) } }
+  let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: checkout)) } }
   let(:parts) { @extra && ->(root:, **) { fold(Lain::Sandbox::Home.new(root:), *@extra) } }
 
   # RSpec does not rescue these, so 1 let out would end the run with every later example unrun and 0 failures.
@@ -765,7 +765,7 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
 
   let(:gate) { nil }
   let(:journal) { [] }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: checkout) } }
+  let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: checkout)) } }
   let(:parts) { @parts }
   let(:spawned) { [] }
   let(:inner) do
@@ -828,7 +828,9 @@ RSpec.describe Lain::Sandbox::Exec, "what it checks before a launch" do
   it "names a refused path relative to the lease's root, not the chat's" do
     swap
     chat_root = File.join(@home, "dev", "chat").tap { FileUtils.mkdir_p(_1) }
-    chat = unit_for(root: chat_root, sensitivity: -> { Lain::Sensitivity.new(home: @home, cwd: chat_root) })
+    chat = unit_for(root: chat_root, sensitivity: lambda {
+      Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: chat_root))
+    })
     units = units_of(chat)
     lease = Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.new(cwd: checkout, env: {}),
                                        origin: Lain::Isolation::Lease::Origin.new(path: checkout))

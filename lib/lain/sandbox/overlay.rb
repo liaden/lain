@@ -39,6 +39,9 @@ module Lain
       STOPPED = "keeping the writes of a call stopped part way: %<reason>s, so part of the lease may already have " \
                 "changed and the rest of the writes are not in it; they are dropped when its hold ends"
       OPAQUE = /overlay\.opaque="y"/
+      DECOYED = "%<path>s is a secret file the sandbox shows as a decoy, so the call's change to it was not kept and " \
+                "the lease's file is unchanged."
+      NO_LAYER = ->(_call) { DecoyLayer::NONE }
       # Built outside the overlay, so they last the lease and not the call.
       OUTSIDE = %w[target].freeze
 
@@ -85,7 +88,7 @@ module Lain
 
       # The upper and work directory of one stage of one call: a pipeline's stages each mount their own, since
       # the kernel refuses a second mount of the same upper while the first is in use.
-      Stage = Data.define(:upper, :work)
+      Stage = Data.define(:upper, :work, :masked, :served)
       private_constant :Stage
 
       # @param lease [Isolation::Lease] with a checkout of its own, which is the lower
@@ -93,11 +96,14 @@ module Lain
       #   journaled
       # @param tmp [String] where the uppers live, beside no lease, so landing never reads them
       # @param keep [Boolean] whether each call's writes are copied into the lease as the call ends
-      def initialize(lease:, probe:, tmp: Dir.tmpdir, keep: true)
+      # @param layer [#call] answers the call's decoy layer, which lies over the lease and whose files the call's
+      #   writes never reach the lease at
+      def initialize(lease:, probe:, tmp: Dir.tmpdir, keep: true, layer: NO_LAYER)
         @lower = lease.origin.path
         @probe = probe
         @tmp = tmp
         @keep = keep
+        @layer = layer
         @gate = Gate.new
         @stages = Hash.new { |hash, id| hash[id] = [] }
         @pending = []
@@ -129,7 +135,7 @@ module Lain
         return [] unless mounts?(call)
 
         @gate.enter(call.call_id)
-        @stages[call.call_id] << new_stage
+        @stages[call.call_id] << new_stage(@layer.call(call))
         []
       end
 
@@ -139,7 +145,7 @@ module Lain
         stage = mounts?(call) && @stages.fetch(call.call_id, []).last
         return [] unless stage
 
-        ["--overlay-src", @lower, "--overlay", stage.upper, stage.work, @lower, *outside]
+        ["--overlay-src", @lower, *@layer.call(call).words, "--overlay", stage.upper, stage.work, @lower, *outside]
       end
 
       # Ends the call: its writes go into the lease, or wait for {#keep} or {#undo}, and the lease is free again.
@@ -180,9 +186,10 @@ module Lain
 
       def mounts?(call) = active? && call.checkout == :rw
 
-      def new_stage
+      def new_stage(layer)
         dir = Dir.mktmpdir("call", @dir)
-        Stage.new(upper: File.join(dir, "upper"), work: File.join(dir, "work")).tap do |stage|
+        Stage.new(upper: File.join(dir, "upper"), work: File.join(dir, "work"), masked: layer.masked,
+                  served: layer.served).tap do |stage|
           FileUtils.mkdir([stage.upper, stage.work])
         end
       end
@@ -200,9 +207,9 @@ module Lain
 
       # What was not kept stays in its upper, so a refusal or a failed copy never costs the call's writes.
       def kept(stages)
-        keep_stages(stages)
+        dropped = keep_stages(stages)
         stages.each { discard(_1) }
-        []
+        dropped.map { format(DECOYED, path: Utf8.escaped(_1)) }
       rescue Error => e
         @pending.concat(stages)
         [e.message]
@@ -210,12 +217,17 @@ module Lain
 
       # Everything that can be known is checked before the first byte is copied, so a refusal is of the whole keep.
       # A directory's mode is applied last, since one the call made read-only could not be written into otherwise.
+      #
+      # @return [Array<String>] each decoyed file whose change was left out
       def keep_stages(stages)
-        found = stages.flat_map { entries(_1.upper) }
+        masked = stages.flat_map(&:masked).uniq
+        covered, copies, found = sorted(stages, masked)
         found.each { refuse(_1) }
-        replaced = found.select { replaces?(_1) }.map(&:first)
+        opaque = found.select { replaces?(_1) }
+        replaced = replaced_of(opaque, masked)
         found.each { copy(_1, replaced) }
         modes(found)
+        [*left_out(masked, covered + opaque), *copies.map { _1[1] }].uniq
       rescue SystemCallError => e
         raise Error, format(STOPPED, reason: Utf8.escaped(e.message))
       end
@@ -259,6 +271,33 @@ module Lain
         return if Landing.under?(File.expand_path(link, File.dirname(File.join(@lower, rel))).b, @lower.b)
 
         raise Error, format(ESCAPES, path: Utf8.escaped(rel), target: Utf8.escaped(link))
+      end
+
+      # The decoyed file itself, or what would remove or replace a directory holding one; a directory the call only
+      # wrote inside is kept, and its decoyed files are left out one by one.
+      def covers?(entry, masked)
+        _, rel, stat = entry
+        masked.any? { |file| file == rel || (Landing.under?(file, rel) && !stat.directory?) }
+      end
+
+      # What covers a decoyed file, what copies a decoy's bytes, and the rest, which is kept.
+      def sorted(stages, masked)
+        served = stages.flat_map(&:served).to_set
+        covered, rest = stages.flat_map { entries(_1.upper) }.partition { covers?(_1, masked) }
+        [covered, *rest.partition { served_copy?(_1, served) }]
+      end
+
+      def left_out(masked, over) = masked.select { |file| over.any? { Landing.under?(file, _1[1]) } }
+
+      # A decoy's bytes the call copied under another name would land in the lease as a file of their own.
+      def served_copy?(entry, served)
+        path, _, stat = entry
+        stat.file? && served.any? { _1.bytesize == stat.size } && served.include?(File.binread(path))
+      end
+
+      # A directory holding a decoyed file is never emptied whole, since the lease's file would go with it.
+      def replaced_of(opaque, masked)
+        opaque.select { |entry| masked.none? { Landing.under?(_1, entry[1]) } }.map(&:first)
       end
 
       def known?(stat) = stat.file? || stat.directory? || stat.symlink? || whiteout?(stat)

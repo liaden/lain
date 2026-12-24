@@ -56,4 +56,11 @@ RSpec.describe Lain::Sandbox::DecoyFiles do
 
     expect([File.exist?(old), File.exist?(fresh)]).to eq([false, true])
   end
+
+  it "binds a file entry read-only from the file holding its bytes, and a directory as a read-only tmpfs" do
+    words = files.binds([["/srv/app/.env", "decoy"], ["/srv/app/secrets", nil]])
+
+    expect(words).to eq(["--ro-bind", files.path_for("decoy"), "/srv/app/.env",
+                         "--tmpfs", "/srv/app/secrets", "--remount-ro", "/srv/app/secrets"])
+  end
 end

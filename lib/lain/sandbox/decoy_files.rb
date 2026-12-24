@@ -28,6 +28,15 @@ module Lain
         path
       end
 
+      # @param entries [Array<Array(String, String)>] as {Confine::Decoys#entries} answers them
+      # @return [Array<String>] a file bound read-only from the file of its bytes, and a directory as an empty
+      #   read-only tmpfs
+      def binds(entries)
+        entries.flat_map do |path, bytes|
+          bytes ? ["--ro-bind", path_for(bytes), path] : ["--tmpfs", path, "--remount-ro", path]
+        end
+      end
+
       private
 
       def intact?(path, bytes)

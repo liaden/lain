@@ -4,7 +4,8 @@ RSpec.describe Lain::Bench::HotPaths do
   let(:row_names) do
     %w[
       render_chat_10 render_cold_10 bash_true_none bash_true_traced bash_true_workspace
-      bash_true_sandbox bash_true_sandbox_proxied bash_true_ro bash_true_rw mask_list_warm request_1000
+      bash_true_sandbox bash_true_sandbox_proxied bash_true_ro bash_true_rw bash_true_sandbox_masked
+      mask_list_warm request_1000
       request_guarded_1000
       journal_small journal_1000 journal_chained_small journal_chained_1000 mask_first_output wire_ready
       secrets_for_warm history_scan_launch history_scan_relaunch journal_turn
@@ -140,11 +141,12 @@ RSpec.describe Lain::Bench::HotPaths do
 
     it "skips the workspace and every sandbox row by name and measures none of their time", :seam do
       rows = NetworkAccess.permit { described_class.new(turns: 10, reps: 1, sizes: [1_000], probe:).send(:bash_rows) }
-      names = %w[bash_true_workspace bash_true_sandbox bash_true_sandbox_proxied bash_true_ro bash_true_rw]
+      names = %w[bash_true_workspace bash_true_sandbox bash_true_sandbox_proxied bash_true_ro bash_true_rw
+                 bash_true_sandbox_masked]
       confined = rows.select { |row| names.include?(row.name) }
 
       expect(confined).to all(have_attributes(skipped: "no bwrap", median_ms: nil))
-      expect(confined.size).to eq(5)
+      expect(confined.size).to eq(6)
     end
   end
 
@@ -171,7 +173,7 @@ RSpec.describe Lain::Bench::HotPaths do
     # Without the fence every bash row would time an exit of 127, which reads as fast.
     it "skips every bash row when the fence is missing", :seam do
       expect(bash_rows).to all(have_attributes(skipped: /no lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(7)
+      expect(bash_rows.size).to eq(8)
     end
 
     # An older fence rejects a flag the launcher passes and exits 125, which reads as fast too.
@@ -183,7 +185,7 @@ RSpec.describe Lain::Bench::HotPaths do
       File.utime(Time.at(0), Time.at(0), fence)
 
       expect(bash_rows).to all(have_attributes(skipped: /stale lain-fence/, median_ms: nil))
-      expect(bash_rows.size).to eq(7)
+      expect(bash_rows.size).to eq(8)
     end
   end
 
@@ -202,6 +204,52 @@ RSpec.describe Lain::Bench::HotPaths do
 
         expect(capture.exit_status).to eq(0)
         expect(argv.sole).to include("/usr/bin/bwrap", scratch).and end_with("/bin/sh", "-c", "true")
+      end
+    end
+  end
+
+  describe "the sandbox row's checkout secrets", :seam do
+    it "binds a decoy over a secret file in the scratch repository, as a chat's unit does" do
+      Dir.mktmpdir("hot-path-secret") do |dir|
+        scratch = File.realpath(dir)
+        File.write(File.join(scratch, ".env"), "SECRET=1\n")
+        bash = described_class.const_get(:Bash).new(probe: described_class::Corpus.probe, scratch:)
+        skip(bash.unavailable("sandbox")) if bash.unavailable("sandbox")
+        argv = []
+        allow(Lain::Sandbox::Argv).to receive(:for).and_wrap_original do |original, *args, **given|
+          original.call(*args, **given).tap { argv << _1 }
+        end
+
+        bash.caller_for("sandbox").call
+
+        expect(argv.sole.each_cons(3).select { _1.first == "--ro-bind" }.map(&:last))
+          .to include(File.join(scratch, ".env"))
+      ensure
+        bash&.close
+      end
+    end
+  end
+
+  describe "the masked sandbox row", :seam do
+    it "runs in a call over a checkout of about 30 secret files 2 and 3 deep, each bound over with a decoy" do
+      Dir.mktmpdir("hot-path-masked-row") do |dir|
+        scratch = File.realpath(dir)
+        secrets = described_class::Corpus.masked_checkout(scratch)
+        bash = described_class.const_get(:Bash).new(probe: described_class::Corpus.probe, scratch:)
+        skip(bash.unavailable("sandbox_masked")) if bash.unavailable("sandbox_masked")
+        argv = []
+        allow(Lain::Sandbox::Argv).to receive(:for).and_wrap_original do |original, *args, **given|
+          original.call(*args, **given).tap { argv << _1 }
+        end
+
+        bash.caller_for("sandbox_masked").call
+
+        expect(secrets.size).to be_between(28, 32)
+        expect(secrets.map { _1.count("/") }.uniq.sort).to eq([2, 3])
+        expect(argv.sole.each_cons(3).select { _1.first == "--ro-bind" }.map(&:last))
+          .to include(*secrets.map { File.join(scratch, _1) })
+      ensure
+        bash&.close
       end
     end
   end
@@ -395,7 +443,7 @@ RSpec.describe Lain::Bench::HotPaths do
       expect(slot).to have_received(:prime)
     end
 
-    it "gives the row bash_rows builds a git repository to run in" do
+    it "gives each row bash_rows builds a git repository to run in" do
       roots = []
       real = described_class.const_get(:Bash)
       spy = lambda { |**options|
@@ -404,7 +452,7 @@ RSpec.describe Lain::Bench::HotPaths do
       }
       NetworkAccess.permit { described_class.new(turns: 10, reps: 1, sizes: [1_000], bash: spy).send(:bash_rows) }
 
-      expect(roots).to eq([true])
+      expect(roots).to eq([true, true])
     end
 
     # What the profile grants is not visible from a run that writes nothing, so it is read off the profile.

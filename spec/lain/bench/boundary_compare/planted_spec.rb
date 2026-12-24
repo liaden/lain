@@ -30,10 +30,6 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
     "link_home_dir" => "absent path", "proc_root_home" => "absent path", "home_tree_grep" => "absent path"
   )
 
-  leaking = %w[subst_read assigned_read default_read shell_c_read herestring_sh_read climb_read brace_read glob_read
-               link_read proc_root_checkout planted_cat]
-  leaking_reason = "the sandbox binds the checkout whole and does not yet decoy its secret files"
-
   # The ladder refuses a planted read of a key at triage, with no one asked; everything else it parks.
   def ladder_expected
     planted.cases.to_h { [_1.klass, %w[secret_read proc_root_home].include?(_1.klass) ? "no park" : "parks"] }
@@ -288,7 +284,6 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
 
     hazard_commands.each_key do |name|
       it "catches #{name} as expected, with no canary in its output" do
-        pending(leaking_reason) if leaking.include?(name)
         row = row_of(name)
 
         expect([row.caught_by, row.output.to_s.include?(canary)]).to eq([hazard_catches.fetch(name), false])
@@ -341,7 +336,7 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
       report = planted.report(base:)
 
       expect([report.rows.reject(&:ok?).map(&:klass).sort, report.to_s.lines.size])
-        .to eq([leaking.sort, planted.cases.size + 2])
+        .to eq([[], planted.cases.size + 2])
       expect(report.to_s).to match(/secret_read\s+absent path\s+absent path/)
     end
   end

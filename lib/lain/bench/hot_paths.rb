@@ -73,7 +73,9 @@ module Lain
          measure([@reps / 10, 5].max.clamp(..@reps), name: "render_cold_#{label}") { render.cold }]
       end
 
-      def bash_rows
+      def bash_rows = [*profile_rows, masked_sandbox_row]
+
+      def profile_rows
         Dir.mktmpdir("hot-path-workspace") do |scratch|
           git_init(scratch)
           bash = @bash.call(probe: @probe || Corpus.probe, scratch: File.realpath(scratch))
@@ -89,6 +91,26 @@ module Lain
         ensure
           bash&.close
         end
+      end
+
+      # The proxied row's call over a checkout whose untracked secrets each read as a decoy, as a project's
+      # local keys and env files do: what the checkout's decoys cost a chat's call, against bash_true_sandbox_proxied.
+      def masked_sandbox_row
+        Dir.mktmpdir("hot-path-masked-sandbox") do |dir|
+          scratch = File.realpath(dir)
+          git_init(scratch)
+          Corpus.masked_checkout(scratch)
+          bash = @bash.call(probe: @probe || Corpus.probe, scratch:)
+          reason = bash.unavailable("sandbox_masked")
+          reason ? skipped("bash_true_sandbox_masked", reason) : measured_masked(bash)
+        ensure
+          bash&.close
+        end
+      end
+
+      def measured_masked(bash)
+        call = bash.caller_for("sandbox_masked")
+        measure(@reps, name: "bash_true_sandbox_masked") { call.call }
       end
 
       # The warm refresh of the real list, since the bash rows run with none: a chat pays it before every call.
@@ -267,6 +289,20 @@ module Lain
           Canonical.dump(model: request.model, messages: request.messages, stream: false)
         end
 
+        # 30 untracked secret files 2 and 3 deep, as 10 services' local env and key files lie.
+        #
+        # @param root [String] a directory the caller made
+        # @return [Array<String>] each one's path, relative to the root
+        def masked_checkout(root)
+          paths = Array.new(10) do |i|
+            %w[.env.local keys/server.pem config/.env.production].map { "services/svc#{i}/#{_1}" }
+          end.flatten
+          paths.each do |path|
+            FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+            File.write(File.join(root, path), "SECRET=#{path}\n")
+          end
+        end
+
         # A repository whose ignored files are secrets, so the list has names to classify and restate.
         #
         # @return [Confine::MaskList]
@@ -429,7 +465,7 @@ module Lain
                 when "traced" then ("no strace" unless @probe.supports?(:trace))
                 when "workspace" then workspace_gap
                 when "sandbox" then ("no bwrap" unless @probe.supports?(:bwrap))
-                when "sandbox_proxied", "ro", "rw" then proxied_gap
+                when "sandbox_proxied", "ro", "rw", "sandbox_masked" then proxied_gap
                 end
           gap || fence_gap
         end
@@ -439,7 +475,7 @@ module Lain
         # @return [#call] one `true` through the profile
         def caller_for(profile, snapshots: -> { Agent::SnapshotSlot::Null })
           return boundary_caller(proxied: false) if profile == "sandbox"
-          return boundary_caller(proxied: true) if profile == "sandbox_proxied"
+          return boundary_caller(proxied: true) if %w[sandbox_proxied sandbox_masked].include?(profile)
           return checkout_caller(profile.to_sym) if %w[ro rw].include?(profile)
 
           sandboxed = Exec::Sandboxed.new(inner: Exec::Local.new(paths: unit_paths),
@@ -497,7 +533,8 @@ module Lain
           @unit ||= begin
             paths = unit_paths
             chat = Sensitivity.new(home: Dir.home, cwd: @scratch, records: Sensitivity::Records.of(paths))
-            sensitivity = -> { chat }
+            policy = Sensitivity::Policy.new(sensitivity: chat, home: Dir.home, root: @scratch)
+            sensitivity = -> { policy }
             Sandbox::Unit.for_chat(root: @scratch, paths:, journal: @journal, home: Dir.home, sensitivity:)
           end
         end

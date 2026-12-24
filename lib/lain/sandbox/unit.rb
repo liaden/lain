@@ -160,7 +160,7 @@ module Lain
       end
 
       # @return [Hidden]
-      def hidden = Hidden.new(parts:, roots: [*Argv.roots(home), *masks])
+      def hidden = Hidden.new(parts: parts.viewed, roots: [*Argv.roots(home), *masks])
 
       # Yields every part, whatever an earlier one raises or throws. An exit, a cancel or an interrupt waits for the
       # rest and then goes on, the first of them, an exit or a cancel before any other and an interrupt after. A

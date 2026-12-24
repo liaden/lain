@@ -88,13 +88,8 @@ module Lain
         [*listed.roots.flat_map { [OPTIONS.fetch("read"), _1, _1] }, *masked(listed.masks.map(&:path))]
       end
 
-      # One that lands in the checkout is left alone, since the writable bind there must stay whole.
-      def masked(paths)
-        outside = paths.reject { holds?(@root, _1) }
-        @decoys.entries(outside).flat_map do |path, bytes|
-          bytes ? ["--ro-bind", @decoy_files.path_for(bytes), path] : ["--tmpfs", path, "--remount-ro", path]
-        end
-      end
+      # One that lands in the checkout is left to {CheckoutSecrets}, which binds it after the run-later binds.
+      def masked(paths) = @decoy_files.binds(@decoys.entries(paths.reject { holds?(@root, _1) }))
 
       def related_landing(directory, chat)
         landing = real(directory)

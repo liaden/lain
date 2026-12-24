@@ -265,7 +265,9 @@ module Lain
         def unit_for(kase, place, dir)
           paths = Paths.new(env: { "HOME" => place.home, "XDG_STATE_HOME" => File.join(dir, "state"),
                                    "XDG_RUNTIME_DIR" => File.join(dir, "run") })
-          sensitivity = -> { Lain::Sensitivity.new(home: place.home, cwd: place.root) }
+          chat = Lain::Sensitivity.new(home: place.home, cwd: place.root, root: place.root)
+          policy = Lain::Sensitivity::Policy.new(sensitivity: chat, home: place.home, root: place.root)
+          sensitivity = -> { policy }
           Sandbox::Unit.for_chat(root: place.root, paths:, journal: [], home: place.home, sensitivity:,
                                  env: host_env(place.home, kase.env), limits: Limits::None,
                                  layout: Sandbox::GitLayout::Reader.new(root: place.root, config: NoGitConfig))

@@ -19,13 +19,28 @@ module Lain
     # Git names a path in bytes, so every path here is compared as binary.
     class DecoyGuard
       ATTRIBUTES = "/tmp/.lain-decoy-attributes"
+      PAD = "\n"
       FILTER = "laindecoy"
       TIMEOUT = 10
       KEPT = 64
-      # An attributes line splits on whitespace and reads glob characters, so only a plain path gets one.
+      # An attributes line splits on whitespace and reads glob characters, so any other path is written quoted.
       PLAIN = %r{\A[\w./@+-]+\z}n
-      # The masks' own paths, never a glob that could reach further.
-      LITERAL = { "GIT_LITERAL_PATHSPECS" => "1" }.freeze
+      GLOB = /[*?\[\\]/n
+      QUOTED = { '"' => '\\"', "\\" => "\\\\" }.freeze
+      # The masks' own paths, never a glob that could reach further. A run can write the repository's config and
+      # attributes, and the user's own config may name a filter that keeps what it cleans under .git, so the host's
+      # git reads neither the user's nor the system's config, runs no hook a run may have written, and reads no
+      # attributes but those of an empty tree.
+      HOST = { "GIT_LITERAL_PATHSPECS" => "1", "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_NOSYSTEM" => "1" }.freeze
+      PINS = [*Isolation::Checkout::FSMONITOR_OFF, *Isolation::SealedGit::HOOKS_OFF,
+              "core.attributesFile=#{File::NULL}"].freeze
+      # Given only to a git that writes the index, the one that reads files. A git older than 2.42 takes none and
+      # is asked again without it: a filter the run's attributes name is then one the blanked drivers and the
+      # missing user and system config leave undefined, so it runs nothing.
+      EMPTY_TREE = { "sha1" => "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+                     "sha256" => "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321" }.freeze
+      # The repository's own config is still read, so each filter it defines is blanked for a command that reads a file.
+      DRIVER_KEYS = { "clean" => "", "smudge" => "", "process" => "", "required" => "false" }.freeze
       # The bytes an ANSI-C quoted word holds as themselves; every other is written `\xNN`.
       ANSI_C_PLAIN = ((32..126).to_a - ["'", "\\"].map(&:ord)).freeze
       # What moves when the index or HEAD does: git writes each by rename, so a new inode marks every write.
@@ -33,8 +48,48 @@ module Lain
       ASKED = ["--show-toplevel", "--git-common-dir", "--show-object-format",
                *STAMPED.flat_map { ["--git-path", _1] }].freeze
 
-      Settled = Data.define(:restored, :unstaged, :failed, :commits) do
-        def initialize(restored: [], unstaged: [], failed: [], commits: []) = super
+      RESTORED = "lain put git's index entry for %<path>s back: an empty file or a decoy was staged there in " \
+                 "place of the masked file."
+      UNSTAGED = "lain took %<path>s back out of git's index: an empty file or a decoy was staged there in place " \
+                 "of the masked file, which git did not track."
+      UNDONE = "lain could not undo it when an empty file or a decoy was staged at %<path>s, so git's index " \
+               "still holds it in place of the masked file; `%<command>s` undoes it."
+      DECOY_COMMIT = "Commit %<commit>s holds the empty file or decoy this call read for %<path>s, not the masked " \
+                     "file. Once git's index is put back, `git commit --amend --no-edit` repairs the commit when " \
+                     "it is the last one; an earlier one needs a rebase."
+      SWITCHED = "The switch from %<from>s to %<to>s changed %<path>s, which the sandbox shows as a decoy, so the " \
+                 "file on disk still holds %<from>s's bytes; to finish it on the host, run: %<command>s"
+      SWITCHED_HELD = "The switch from %<from>s to %<to>s changed %<path>s, which the sandbox shows as a decoy, so " \
+                      "the file on disk still holds changes of its own that git never saw; lain offers no command, " \
+                      "since checking it out would discard them."
+      NO_ATTR_SOURCE = "its git takes no --attr-source, so the host's git read the run's attributes as it put the " \
+                       "index back, with every filter blanked; git 2.42 or later takes it"
+      FILLED = ->(template, **values) { format(template, **values) }
+      private_constant :FILLED
+
+      Settled = Data.define(:restored, :unstaged, :failed, :commits, :switched, :held, :unshielded) do
+        def initialize(restored: [], unstaged: [], failed: [], commits: [], switched: [], held: [], unshielded: false)
+          super
+        end
+
+        # @param phrase [#call] `(template, **values)`, how a sentence is filled
+        # @return [Array<String>] a sentence for each repair, each path escaped
+        def notes(phrase = FILLED) = [*repairs(phrase), *switches(phrase)]
+
+        private
+
+        def repairs(phrase)
+          [*restored.map { phrase.call(RESTORED, path: Utf8.escaped(_1)) },
+           *unstaged.map { phrase.call(UNSTAGED, path: Utf8.escaped(_1)) },
+           *failed.map { |path, command| phrase.call(UNDONE, path: Utf8.escaped(path), command:) },
+           *commits.map { |commit, path| phrase.call(DECOY_COMMIT, commit:, path: Utf8.escaped(path)) }]
+        end
+
+        def switches(phrase)
+          finished = switched.map { |path, from, to, command| [SWITCHED, path, { from:, to:, command: }] }
+          [*finished, *held.map { |path, from, to| [SWITCHED_HELD, path, { from:, to: }] }]
+            .map { |template, path, values| phrase.call(template, path: Utf8.escaped(path), **values) }
+        end
       end
       Entry = Data.define(:path, :mode, :blob, :bytes) do
         # @return [Boolean] whether git tracked the path before the run
@@ -53,6 +108,9 @@ module Lain
           digest = format == "sha256" ? Digest::SHA256 : Digest::SHA1
           digest.hexdigest("blob #{bytes.bytesize}\0".b + bytes.b)
         end
+
+        # @return [String, nil] the branch HEAD names, read off the file rather than asked of git
+        def branch_name = branch&.delete_prefix(File.join(common, "refs/heads/"))
 
         private
 
@@ -96,24 +154,68 @@ module Lain
       LISTINGS = Memo.new
       private_constant :NO_REPO, :REPOS, :LISTINGS
 
+      # A decoy the size of its index entry sends git past the size check to the content, which the clean filter maps
+      # back to the blob, so a tracked mask reads as unchanged. No byte of the blob is used; the length shows.
+      #
       # @param root [String, nil] the project the call runs in
       # @param masks [Hash{String => String}] each masked path and the bytes the call reads there
+      # @param sized [Boolean] whether each tracked mask's decoy is padded to its blob's size, which {#sized} answers
       # @return [DecoyGuard] holding HEAD, the index blobs of the masks git tracks, and the rest by path
-      def self.before(root:, masks:)
+      def self.before(root:, masks:, sized: false)
         under = inside(root, masks)
         return NONE if under.empty?
 
-        gits = dot_gits(root.b)
-        repo = REPOS.kept(root.b, gits) { located(Isolation::WalkedCheckout.of(root)) || (NO_REPO if gits.none?) }
-        return NONE if repo.nil? || repo == NO_REPO
+        repo = repo_at(root)
+        return Absent.new(root, under) if repo == NO_REPO
+        return NONE if repo.nil?
 
         stamps = repo.stamps
-        entries, head = LISTINGS.kept([repo.top, under], stamps) { listed(repo, under) }
+        entries, head = LISTINGS.kept([repo.top, under, sized], stamps) { listed(repo, under, sized:) }
         entries ? new(repo, entries, head:, stamps:) : NONE
+      end
+
+      # @param root [String]
+      # @return [Array, Symbol] what moves with the index and HEAD of the repository holding the root, :none outside one
+      def self.stamps(root) = repo_at(root).then { _1.is_a?(Repo) ? _1.stamps : :none }
+
+      def self.repo_at(root)
+        gits = dot_gits(root.b)
+        REPOS.kept(root.b, gits) { located(Isolation::WalkedCheckout.of(root)) || (NO_REPO if gits.none?) }
+      end
+
+      # A guard over masks a run made a repository around: each is listed as git did not track it, and the
+      # stand-in a commit took in is named.
+      #
+      # @param root [String]
+      # @param masks [Hash{String => String}] as {.before} was given them
+      # @return [DecoyGuard] NONE when no repository holds the root
+      def self.made(root:, masks:)
+        repo = located(Isolation::WalkedCheckout.of(root)) or return NONE
+        entries = inside(root, masks).sort.map do |path, bytes|
+          Entry.new(path: path.delete_prefix("#{repo.top}/"), mode: nil, blob: nil, bytes:)
+        end
+        new(repo, entries, head: nil)
+      end
+
+      # Every blob the index holds under the root now, which {#pristine} later judges a file's bytes against.
+      # Every path is taken, since which are secret is not known yet.
+      #
+      # @param root [String]
+      # @return [Hash{String => String}] each tracked file's absolute path, binary, and its blob; none outside a repo
+      def self.recorded(root:)
+        repo = located(checkout = Isolation::WalkedCheckout.of(root)) or return {}
+        listing = git(checkout, "ls-files", "-s", "-z", "--full-name").to_s
+        listing.split("\0").each_with_object({}) do |line, blobs|
+          _mode, blob, stage, path = line.split(/[ \t]/, 4)
+          blobs[File.join(repo.top, path).b] = blob if stage == "0"
+        end
       end
 
       # A root with no `.git` at it or above it stays no repository until one appears. A failure while one
       # stands is never kept, since it would leave the root unguarded for the life of the process.
+      #
+      # @param root [String] binary
+      # @return [Array<Integer, nil>] the inode of each `.git` from the root up, nil where there is none
       def self.dot_gits(root) = Pathname(root).ascend.map { DecoyGuard.stamp(File.join(_1, ".git"))&.first }
 
       # A file's identity and times, nil when it is not there.
@@ -128,17 +230,26 @@ module Lain
       end
 
       # One git command over a checkout. The run may have written the repository's config, so no fsmonitor
-      # it names runs. The positional arguments after the checkout are the subcommand and its own.
+      # it names runs.
       #
       # @param checkout [Isolation::Checkout]
+      # @param args [Array<String>] the subcommand and its own arguments
       # @param input [String, nil] stdin
+      # @param object_format [String, nil] the repository's, which names the empty tree its attributes come from
+      # @param env [Hash{String => String, nil}] laid over {HOST}
+      # @param without [#call, nil] told when git took no `--attr-source` and was asked again without it
       # @return [String, nil] stdout as binary, nil when git failed
-      def self.git(checkout, *, input: nil)
-        shell = checkout.run(*, env: LITERAL, timeout: TIMEOUT, input:, pins: Isolation::Checkout::FSMONITOR_OFF)
-        shell.stdout.b if Shell::Out.ok?(shell)
+      def self.git(checkout, *args, input: nil, object_format: nil, env: {}, without: nil)
+        argv = object_format ? ["--attr-source=#{EMPTY_TREE.fetch(object_format)}", *args] : args
+        shell = checkout.run(*argv, env: HOST.merge(env), timeout: TIMEOUT, input:, pins: PINS)
+        return shell.stdout.b if Shell::Out.ok?(shell)
+
+        git(checkout, *args, input:, env:).tap { without&.call } if object_format && unsupported?(shell)
       rescue Shell::Out::Timeout, SystemCallError
         nil
       end
+
+      def self.unsupported?(shell) = shell.stderr.to_s.match?(/unknown option.*--attr-source/)
 
       def self.inside(root, masks)
         return {} unless root
@@ -154,8 +265,11 @@ module Lain
                  attributes: user_attributes(checkout))
       end
 
+      # Only the user's own config is asked, since the run can write the repository's to name any file on the host.
       def self.user_attributes(checkout)
-        named = git(checkout, "config", "--path", "--get", "core.attributesFile").to_s.chomp
+        global = { "GIT_CONFIG_GLOBAL" => ENV.fetch("GIT_CONFIG_GLOBAL", nil) }
+        named = git(checkout, "config", "--global", "--includes", "--path", "--get", "core.attributesFile",
+                    env: global).to_s.chomp
         path = named.empty? ? xdg_attributes : named
         File.file?(path) ? File.binread(path) : ""
       rescue SystemCallError
@@ -167,18 +281,36 @@ module Lain
         File.join(config.empty? ? File.join(Dir.home, ".config") : config, "git", "attributes")
       end
 
-      def self.listed(repo, masks)
+      def self.listed(repo, masks, sized: false)
         checkout = Isolation::WalkedCheckout.of(repo.top)
         listing = git(checkout, "ls-files", "-s", "-z", "--", *masks.keys) or return
         tracked = listing.split("\0").to_h { |line| line.split(/[ \t]/, 4).then { [_1.last, _1] } }
-        entries = masks.sort.filter_map do |path, bytes|
-          relative = path.delete_prefix("#{repo.top}/")
-          mode, blob, stage = tracked[relative]
-          Entry.new(path: relative, mode:, blob:, bytes:) unless stage && stage != "0"
-        end
+        sizes = sized ? sizes(checkout, masks.keys) : {}
+        entries = masks.sort.filter_map { |path, bytes| entry(repo, tracked, sizes, path, bytes) }
         [entries, git(checkout, "rev-parse", "-q", "--verify", "HEAD")&.chomp]
       end
-      private_class_method :inside, :dot_gits, :located, :user_attributes, :xdg_attributes, :listed
+
+      def self.entry(repo, tracked, sizes, path, bytes)
+        relative = path.delete_prefix("#{repo.top}/")
+        mode, blob, stage = tracked[relative]
+        return if stage && stage != "0"
+
+        Entry.new(path: relative, mode:, blob:, bytes: blob ? padded(path, bytes, sizes[relative]) : bytes)
+      end
+
+      def self.sizes(checkout, paths)
+        listing = git(checkout, "ls-files", "-z", "--format=%(objectsize)%x09%(path)", "--", *paths).to_s
+        listing.split("\0").to_h { |line| line.split("\t", 2).then { [_1.last, Integer(_1.first, exception: false)] } }
+      end
+
+      # A sealed credentials decoy is left as it is, since padding would break the seal that lets an app boot.
+      def self.padded(path, bytes, size)
+        return bytes if size.nil? || bytes.bytesize >= size || Decoys::CREDENTIALS.match?(path)
+
+        (bytes.b + (PAD * (size - bytes.bytesize))).freeze
+      end
+      private_class_method :repo_at, :unsupported?, :inside, :located, :user_attributes, :xdg_attributes, :listed,
+                           :entry, :sizes, :padded
 
       # @param repo [Repo, nil]
       # @param entries [Array<Entry>]
@@ -190,16 +322,79 @@ module Lain
         @head = head
         @stamps = stamps
         @checkout = Isolation::WalkedCheckout.of(repo.top) if repo
+        @from = repo&.branch_name
       end
 
       NONE = new(nil, [], head: nil)
+
+      # Masks under a root no repository held as the run was armed. Nothing is handed the run, and a repository
+      # that appeared while it ran is guarded at the settle, as though git had tracked none of them.
+      class Absent
+        # @param root [String]
+        # @param masks [Hash{String => String}] the masks under the root
+        def initialize(root, masks)
+          @root = root
+          @masks = masks
+        end
+
+        # @return [Hash] nothing, as {DecoyGuard#binds} for a guard with no tracked mask
+        def binds = {}
+
+        # @return [Hash] nothing, as {DecoyGuard#env} for a guard with no tracked mask
+        def env = {}
+
+        # @param masks [Hash{String => String}]
+        # @return [Hash{String => String}] the masks as given, since nothing was tracked to pad them to
+        def sized(masks) = masks
+
+        # @param _recorded [Hash]
+        # @return [Array] none, since nothing was tracked
+        def pristine(_recorded) = []
+
+        # @param _paths [Array<String>]
+        # @return [Absent] itself
+        def without(_paths) = self
+
+        # @return [Settled] what {DecoyGuard#settle} repaired in a repository the run made, or nothing
+        def settle
+          return Settled.new if DecoyGuard.dot_gits(@root.b).none?
+
+          DecoyGuard.made(root: @root, masks: @masks).settle
+        end
+      end
 
       # @return [Hash{String => String}] the attributes file to bind into the run, at {ATTRIBUTES}
       def binds
         return {} if filterable.empty?
 
-        lines = filterable.map { |entry, index| "/#{entry.path} filter=#{FILTER}#{index}\n".b }
+        lines = filterable.map { |entry, index| "#{pattern(entry.path)} filter=#{FILTER}#{index} -diff\n".b }
         { ATTRIBUTES => [@repo.attributes, *lines].join }
+      end
+
+      # @param masks [Hash{String => String}] as {.before} was given them
+      # @return [Hash{String => String}] each path's bytes as the call reads them, a tracked one's padded when sized
+      def sized(masks)
+        held = @entries.to_h { [File.join(@repo.top, _1.path).b, _1.bytes] }
+        masks.to_h { |path, bytes| [path, held.fetch(path.b, bytes)] }
+      end
+
+      # A tracked mask the work tree holds as the blob recorded for it hides nothing `git show` does not print, and a
+      # project's committed test keys have to read as themselves, so a caller leaves these undecoyed. The blob is the
+      # one {.recorded} saw before any run, since a run that stages a guess would otherwise learn it was right.
+      #
+      # @param recorded [Hash{String => String}] as {.recorded} answers
+      # @return [Array<String>] each such mask's absolute path
+      def pristine(recorded)
+        @entries.map { File.join(@repo.top, _1.path) }
+                .select { |path| (blob = recorded[path.b]) && @repo.blob_id(read(path)) == blob }
+      end
+
+      # @param paths [Array<String>] absolute, as {#pristine} names them
+      # @return [DecoyGuard] guarding every mask but those
+      def without(paths)
+        left = paths.to_set(&:b)
+        kept = @entries.reject { left.include?(File.join(@repo.top, _1.path).b) }
+        kept.size == @entries.size ? self : self.class.new(@repo, kept, head: @head, stamps: @stamps)
       end
 
       # @return [Hash{String => String}] git config for the run, through the environment
@@ -207,11 +402,7 @@ module Lain
         return {} if filterable.empty?
 
         cleans = tracked.each_with_index.map { |entry, index| clean(entry, index) }
-        config = [["core.attributesFile", ATTRIBUTES], *cleans]
-        pairs = config.each_with_index.flat_map do |(key, value), index|
-          [["GIT_CONFIG_KEY_#{index}", key], ["GIT_CONFIG_VALUE_#{index}", value]]
-        end
-        { "GIT_CONFIG_COUNT" => config.size.to_s, **pairs.to_h }
+        config_env([["core.attributesFile", ATTRIBUTES], *cleans])
       end
 
       # Nothing runs unless the index or HEAD moved. When one did, every tracked mask git still holds whole
@@ -240,9 +431,42 @@ module Lain
       def settled(back:, out:, decoys:, restored:, unstaged:)
         failed = undos(back - restored, "update-index", "--cacheinfo") { cacheinfo(_1) } +
                  undos(out - unstaged, "rm", "--cached", "-f", "--", &:path)
-        Settled.new(restored: restored.map { shown(_1.path) }, unstaged: unstaged.map { shown(_1.path) }, failed:,
-                    commits: head == @head ? [] : commits(decoys))
+        now = head
+        Settled.new(restored: names(restored), unstaged: names(unstaged), failed:, unshielded: @unshielded == true,
+                    **(now == @head ? {} : moved(now, decoys)))
       end
+
+      def names(entries) = entries.map { shown(_1.path) }
+
+      # A file whose bytes were not the blob before the call held changes of its own, which a checkout of it
+      # on the host would discard, so it is named with no command.
+      def moved(now, decoys)
+        to = @repo.branch_name || now
+        commits = commits(decoys)
+        switched, held = left_behind(now, decoys, commits.map(&:last)).partition do |entry|
+          @repo.blob_id(host_bytes(entry)) == entry.blob
+        end
+        { commits:, switched: switched.map { [shown(_1.path), from, to, finish(_1, to)] },
+          held: held.map { [shown(_1.path), from, to] } }
+      end
+
+      # Each tracked mask whose blob the move changed while the file kept other bytes, since a decoy stood
+      # over it; a commit leaves the blob as it was, so only a switch, reset or rebase is named.
+      def left_behind(now, decoys, committed)
+        tracked.select do |entry|
+          blob = git("rev-parse", "-q", "--verify", "#{now}:#{entry.path}")&.chomp
+          blob && blob != entry.blob && !decoys.include?(blob) && !committed.include?(shown(entry.path)) &&
+            @repo.blob_id(host_bytes(entry)) != blob
+        end
+      end
+
+      def from = @from || @head.to_s
+
+      def host_bytes(entry) = read(File.join(@repo.top, entry.path))
+
+      def read(path) = File.file?(path) ? File.binread(path) : ""
+
+      def finish(entry, to) = "git -C #{[@repo.top, "checkout", to, "--", entry.path].map { pasteable(_1) }.join(" ")}"
 
       # Pasted into a shell from wherever the human stands, so it names the repo and quotes every word.
       def undos(entries, *argv)
@@ -269,9 +493,26 @@ module Lain
 
       def clean(entry, index) = ["filter.#{FILTER}#{index}.clean", "git cat-file blob #{entry.blob}"]
 
-      def filterable = tracked.each_with_index.select { |entry, _| PLAIN.match?(entry.path) }
+      def filterable = tracked.each_with_index.to_a
 
-      def git(*, input: nil) = self.class.git(@checkout, *, input:)
+      # Quoted in C's style, as git reads a pattern that starts with a quote, each glob character escaped first.
+      def pattern(path)
+        return "/#{path}" if PLAIN.match?(path)
+
+        literal = "/#{path}".b.gsub(GLOB) { "\\#{_1}" }
+        quoted = literal.each_byte.map { |byte| quoted_byte(byte) }.join
+        "\"#{quoted}\""
+      end
+
+      def quoted_byte(byte)
+        char = byte.chr
+        return QUOTED.fetch(char, char) if byte.between?(32, 126)
+
+        format("\\%03o", byte)
+      end
+
+      def git(*, input: nil) = self.class.git(@checkout, *, input:, env: unfiltered, **shield)
+      def shield = { object_format: (@repo.format unless @unshielded), without: -> { @unshielded = true } }
 
       def head = git("rev-parse", "-q", "--verify", "HEAD")&.chomp
 
@@ -291,8 +532,26 @@ module Lain
         return true if entries.empty?
         return false unless git("update-index", *entries.flat_map { ["--cacheinfo", cacheinfo(_1)] })
 
-        git("update-index", "-q", "--refresh")
+        git("add", "--refresh", "--", *entries.map(&:path))
         true
+      end
+
+      # A write of the index reads back any entry it finds racily clean, so every filter the repository's config
+      # defines is blanked for each git here. Its first is asked after the run, when the config stands as it left it.
+      def unfiltered
+        @unfiltered ||= begin
+          listed = self.class.git(@checkout, "config", "-z", "--name-only", "--get-regexp", "^filter\\.",
+                                  **shield)
+          drivers = listed.to_s.split("\0").map { _1.sub(/\.[^.]*\z/, "") }.uniq
+          config_env(drivers.product(DRIVER_KEYS.to_a).map { |driver, (key, value)| ["#{driver}.#{key}", value] })
+        end
+      end
+
+      def config_env(config)
+        pairs = config.each_with_index.flat_map do |(key, value), index|
+          [["GIT_CONFIG_KEY_#{index}", key], ["GIT_CONFIG_VALUE_#{index}", value]]
+        end
+        { "GIT_CONFIG_COUNT" => config.size.to_s, **pairs.to_h }
       end
 
       # `-f`, since the stand-in staged differs from both the file and HEAD, which git's own check refuses.

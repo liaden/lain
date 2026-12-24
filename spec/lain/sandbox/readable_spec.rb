@@ -156,4 +156,16 @@ RSpec.describe Lain::Sandbox::Readable do
       expect([wider.settled, wider.absent?(File.join(@home, "x"))]).to eq([wider, true])
     end
   end
+
+  describe "over a started unit's hidden view" do
+    include_context "with a part under a real unit"
+
+    it "reads a decoyed secret of the checkout as present, as read_file asks about it" do
+      FileUtils.mkdir_p(checkout)
+      File.write(File.join(checkout, ".env.local"), "env bytes\n")
+      started = unit_for(limits: Lain::Limits::None).tap(&:start)
+
+      expect(described_class.over(started.hidden).absent?(File.join(checkout, ".env.local"))).to be(false)
+    end
+  end
 end

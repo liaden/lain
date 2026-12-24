@@ -41,7 +41,7 @@ RSpec.describe Lain::Sandbox::GitLayout do
   end
 
   describe "one bash call through the standard parts", :seam do
-    let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
+    let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @home)) } }
     let(:units) { [] }
 
     after { units.each(&:stop) }
@@ -153,7 +153,7 @@ RSpec.describe Lain::Sandbox::GitLayout do
         gate.define_singleton_method(:synchronize) { |&block| (asked << true) && mutex.synchronize(&block) }
       end
     end
-    let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
+    let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @home)) } }
 
     # The standard parts' git dir and run-later binds, sharing one reader, with the run-later binds' lock given.
     def started(root)

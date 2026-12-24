@@ -3,9 +3,9 @@
 module Lain
   module Sandbox
     # What a unit's sandbox is made of, in the one order its parts are folded: a later part's bind shadows an
-    # earlier one's at the same path. The run-later binds come last, after {Home}, which binds the checkout read-write,
-    # and after {Granted}, which binds the chat's related directories read-only and then the grants, so no write
-    # grant over a run-later path makes it writable.
+    # earlier one's at the same path. The run-later binds come after {Home}, which binds the checkout read-write, and
+    # after {Granted}, which binds the chat's related directories read-only and then the grants, so no write grant over
+    # a run-later path makes it writable. The checkout's decoys come last, so no bind after them shows a secret again.
     module Parts
       # The board of a unit built with none: its first contact has no one to ask, so no host is let in.
       NO_BOARD = -> { raise Error, "this sandbox was built with no switchboard to ask about a host" }
@@ -32,12 +32,13 @@ module Lain
       #   and commands then run unscoped
       # @param layout [GitLayout::Reader] how the checkout's git dirs and config are read; by default as the process
       #   sees them
+      # @param taint [#call] answers the session's {Sensitivity::Taint}, whose files are decoyed beside the listed ones
       # @return [Fold]
       def self.standard(unit:, root:, home:, sensitivity:, env_pass: [], env: ENV, board: NO_BOARD,
                         seen: -> { SeenHosts.unknown }, tell: ->(**) {}, first_contact: nil, overlaid: -> { false },
                         gh_runner: nil, gh_account: nil, sources: CallContext::Sources::NULL,
                         limits: Limits.detect(env: ::Lain::Exec.child_env(ENV.to_h).compact),
-                        layout: GitLayout::Reader.new(root:))
+                        layout: GitLayout::Reader.new(root:), taint: -> { Sensitivity::Taint::NONE })
         tools = Toolchains.discover(env:, root:, home:)
         parts = [Scope.for(limits:, journal: unit.journal), Home.new(root:),
                  GitIdentity.for(root:, paths: unit.paths, journal: unit.journal),
@@ -46,7 +47,24 @@ module Lain
                  Environment.from(env, pass: env_pass, paths: unit.paths),
                  *network(unit, root:, board:, seen:, tell:, first_contact:),
                  *granted_and_held(unit, root:, home:, sensitivity:, tell:, sources:, layout:)]
-        Fold.new([*parts, run_later(unit, root, overlaid, parts, layout)])
+        later = run_later(unit, root, overlaid, parts, layout)
+        Fold.new([*parts, later,
+                  secrets(unit, root:, home:, sensitivity:, taint:, overlaid:, earlier: [*parts, later])])
+      end
+
+      # @param unit [Unit] whose journal, paths and emptied directories the part uses
+      # @param root [String]
+      # @param home [String]
+      # @param sensitivity [#call]
+      # @param taint [#call]
+      # @param overlaid [#call]
+      # @param earlier [Array<Part>] every part before it, whose binds its parent binds must not bury
+      # @return [CheckoutSecrets]
+      def self.secrets(unit, root:, home:, sensitivity:, taint:, overlaid:, earlier:)
+        list = Confine::MaskList.new(root:, policy: sensitivity, taint:, journal: unit.journal)
+        CheckoutSecrets.new(root:, list:, hidden_roots: [*Argv.roots(home), *unit.masks], overlaid:,
+                            earlier: ->(call) { earlier.flat_map { _1.binds(call) } }, journal: unit.journal,
+                            decoy_files: DecoyFiles.new(dir: unit.paths.container("decoys", key: "masks")))
       end
 
       # {GitDir} comes after {Granted}, so no write grant over the git dir makes its hooks or config writable.
@@ -133,14 +151,15 @@ module Lain
       def self.targets(words) = words.select { _1.start_with?(File::SEPARATOR) }.uniq
 
       # A lease's parts, which add an {Overlay} of the lease after the {Home} that binds its checkout, since the
-      # overlay is mounted over that bind.
+      # overlay is mounted over that bind. The overlay lays the checkout's decoys over the lease as a layer of its own.
       #
       # @param lease [Isolation::Lease]
       # @param probe [#supports?] answers whether bwrap mounts an overlay here
       # @param parts [Fold] what the lease's unit builds before the overlay is added
       # @return [Fold]
       def self.for_lease(lease:, probe:, parts:)
-        Fold.new([*parts.first(2), Overlay.new(lease:, probe:), *parts.drop(2)])
+        overlay = Overlay.new(lease:, probe:, layer: parts.secrets.method(:layer_for))
+        Fold.new([*parts.first(2), overlay, *parts.drop(2)])
       end
     end
   end

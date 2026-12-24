@@ -9,7 +9,12 @@ require "fileutils"
 RSpec.shared_context "with a part under a real unit" do
   let(:journal) { RecordingChannel.new }
   let(:checkout) { File.join(@home, "dev", "app") }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
+  let(:sensitivity) do
+    lambda do
+      Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: checkout, root: checkout),
+                                    home: @home, root: checkout)
+    end
+  end
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
                            "XDG_STATE_HOME" => File.join(@home, "state") })

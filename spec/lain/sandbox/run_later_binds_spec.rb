@@ -1406,6 +1406,16 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       expect(parents(built(overlaid: -> { true }))).to eq([])
     end
 
+    it "stay read-only in a read-only call, so no run-later file can be planted beside the bound one" do
+      ro = call.with(call_id: "call-ro", checkout: :ro)
+
+      capture = Lain::CallContext.within(ro) do
+        exec.call(command: "echo x > .cargo/config", cwd: checkout, env: {}, timeout: 10)
+      end
+
+      expect([capture.exit_status.zero?, File.exist?(File.join(checkout, ".cargo", "config"))]).to eq([false, false])
+    end
+
     it "are left alone where an earlier part already binds something at or beneath them" do
       earlier = ["--ro-bind", File.join(checkout, ".cargo", "registry"), File.join(checkout, ".cargo", "registry")]
 

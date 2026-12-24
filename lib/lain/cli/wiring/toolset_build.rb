@@ -517,7 +517,8 @@ module Lain
           Lain::Sandbox::Unit.for_chat(root: @root, paths:, journal: seam.journal, home: paths.home,
                                        sensitivity: -> { @switchboard.call.guard_inputs.sensitivity },
                                        probe: @probe, env_pass: @in_chat.fetch(:config).env_pass,
-                                       board: -> { @switchboard.call }, sources: @seam.call_sources, **@chat_unit)
+                                       board: -> { @switchboard.call }, sources: @seam.call_sources,
+                                       taint: -> { @switchboard.call.guard_inputs.sensitivity.taint }, **@chat_unit)
         end
 
         # What the bash tool's own row masks, so the call's worker env is masked here as there.

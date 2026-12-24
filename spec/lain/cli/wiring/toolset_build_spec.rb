@@ -1628,6 +1628,15 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         [build, bash_exec(build.build(recorder, ask_human:))].tap { build.record_opened }
       end
 
+      it "hands the chat unit's checkout decoys the board's taint, read through the board" do
+        build, = opened_boundary
+        secrets = build.instance_variable_get(:@unit).parts.secrets
+        taint = secrets.instance_variable_get(:@list).instance_variable_get(:@taint).call
+
+        expect(taint).to be(build.instance_variable_get(:@switchboard).call.guard_inputs.sensitivity.taint)
+        build.stop_boundary
+      end
+
       it "asks the chat unit's own first contact of a host web_fetch reaches" do
         build = build_with(options, arms: boundary, probe:, fence:, root:, paths:)
         toolset = build.build(recorder, ask_human:)
@@ -2120,7 +2129,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           expect(seen.join).to include("it runs in the workspace sandbox")
           expect(seen.join).not_to match(/cannot contain it here|unconfined, with network|will not run it/)
           expect(result.content).to include("ran")
-          expect(File.read(File.join(root, "copied"))).to include("TOKEN=")
+          expect(File.read(File.join(root, "copied"))).not_to include("TOKEN=")
         end
       end
     end

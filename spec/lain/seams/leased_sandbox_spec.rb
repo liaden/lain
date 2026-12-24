@@ -9,7 +9,12 @@ require "tmpdir"
 # the one Sandbox::Exec that every child's bash shares.
 RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam do
   let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
+  let(:sensitivity) do
+    lambda do
+      Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @repo, root: @repo),
+                                    home: @home, root: @repo)
+    end
+  end
   let(:key) { Lain::Sandbox::Units::KEY }
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
@@ -121,6 +126,91 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
       end.value
 
       expect(seen).to eq([false, ""])
+    end
+
+    # A tracked secret git holds unchanged is not decoyed, so each is committed and then edited in the lease, as a
+    # human edits a key the repo carries a placeholder for.
+    def committed_secrets
+      FileUtils.mkdir_p(File.join(@repo, "keys"))
+      File.write(File.join(@repo, "keys", "server.pem"), "committed pem\n")
+      File.write(File.join(@repo, ".env.local"), "committed env\n")
+      SeedRepo.git(@repo, "add", "-A", "-f")
+      SeedRepo.git(@repo, "commit", "-q", "-m", "secrets")
+    end
+
+    def held_edited(edits = { ".env.local" => "old env\n", "keys/server.pem" => "old pem\n" })
+      cloned = Lain::Isolation::Leases.new(backend: Lain::CLI::IsolationBackend.resolve("worktree", root: @repo),
+                                           units:)
+      chat.start
+      cloned.hold("dev", journal:) do |worker_env, *|
+        edits.each { |path, text| File.write(File.join(worker_env.checkout, path), text) }
+        yield worker_env
+      end.value
+    end
+
+    def lease_files(worker_env)
+      Dir.glob("**/*", File::FNM_DOTMATCH, base: worker_env.checkout)
+         .reject { _1.start_with?(".git") || File.directory?(File.join(worker_env.checkout, _1)) }
+         .to_h { [_1, File.read(File.join(worker_env.checkout, _1))] }
+    end
+
+    it "shows an edited secret of the lease as a decoy, and binds no host directory over the overlay" do
+      canary = "lain-planted-canary-7f3a9c"
+      committed_secrets
+      argv = []
+      allow(Lain::Sandbox::Argv).to receive(:for).and_wrap_original do |original, *args, **given|
+        original.call(*args, **given).tap { argv << _1 }
+      end
+      shown, lease = held_edited("keys/server.pem" => "#{canary}\n") do |worker_env|
+        [run_bash(worker_env, "cat keys/server.pem; echo rc=$?"), worker_env.checkout]
+      end
+
+      expect(shown).to include("rc=0")
+      expect(shown).not_to include(canary)
+      expect(argv.last.each_cons(2).to_a).not_to include(["--bind", File.join(lease, "keys")])
+    end
+
+    it "keeps the lease's secret files as they were after a call writes them, and names each in the notes" do
+      committed_secrets
+      shown, kept = held_edited do |worker_env|
+        told = run_bash(worker_env, "printf x > .env.local; sed -i s/o/n/ keys/server.pem; rm -f keys/server.pem; true")
+        [told, %w[.env.local keys/server.pem].map { File.read(File.join(worker_env.checkout, _1)) }]
+      end
+
+      expect(kept).to eq(["old env\n", "old pem\n"])
+      expect(shown).to include(".env.local is a secret file the sandbox shows as a decoy")
+        .and include("keys/server.pem is a secret file the sandbox shows as a decoy")
+    end
+
+    it "keeps a decoyed file whose directory the call removed whole, and names it" do
+      committed_secrets
+      shown, files = held_edited { |worker_env| [run_bash(worker_env, "rm -rf keys; true"), lease_files(worker_env)] }
+
+      expect(files["keys/server.pem"]).to eq("old pem\n")
+      expect(shown).to include("keys/server.pem is a secret file the sandbox shows as a decoy")
+    end
+
+    it "keeps a decoyed file whose directory the call replaced, and the rest of what the call wrote there" do
+      committed_secrets
+      shown, files = held_edited do |worker_env|
+        [run_bash(worker_env, "rm -rf keys && mkdir keys && echo new > keys/other; true"), lease_files(worker_env)]
+      end
+
+      expect(files.slice("keys/server.pem",
+                         "keys/other")).to eq("keys/server.pem" => "old pem\n", "keys/other" => "new\n")
+      expect(shown).to include("keys/server.pem is a secret file the sandbox shows as a decoy")
+    end
+
+    it "keeps no copy of a decoy the call made under another name, and keeps an empty file beside an empty decoy" do
+      committed_secrets
+      edits = { ".env.local" => "old env\n", "keys/server.pem" => "old pem\n", ".env.production" => "untracked env\n" }
+      shown, files = held_edited(edits) do |worker_env|
+        [run_bash(worker_env, "cp .env.local copied.env && touch empty.txt; true"), lease_files(worker_env)]
+      end
+
+      expect(files.keys).not_to include("copied.env")
+      expect(files["empty.txt"]).to eq("")
+      expect(shown).to include("copied.env is a secret file the sandbox shows as a decoy")
     end
   end
 

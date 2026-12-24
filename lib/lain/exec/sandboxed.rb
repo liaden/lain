@@ -38,6 +38,7 @@ module Lain
       TRACE_FD = 3
       BOUNDARY = "ladder"
       TRACE_GRACE = 0.5
+      UNSHIELDED = :decoy_guard_attr_source
       REFUSED = "REFUSED by the sandbox, not a transient error: this call may not run %<path>s. Retrying, or " \
                 "running the same effect another way, will be refused again. Stop and tell the human which " \
                 "program the call needs, then wait for the answer."
@@ -83,15 +84,6 @@ module Lain
                   "network. To see a masked file's values, use read_file.".freeze
       NAMED_EMPTY = "%<path>s is masked in the sandbox and reads as empty."
       NAMED_DECOY = "%<path>s is a decoy in the sandbox, not the project's key."
-      RESTORED = "lain put git's index entry for %<path>s back: an empty file or a decoy was staged there in " \
-                 "place of the masked file."
-      UNSTAGED = "lain took %<path>s back out of git's index: an empty file or a decoy was staged there in place " \
-                 "of the masked file, which git did not track."
-      UNDONE = "lain could not undo it when an empty file or a decoy was staged at %<path>s, so git's index " \
-               "still holds it in place of the masked file; `%<command>s` undoes it."
-      DECOY_COMMIT = "Commit %<commit>s holds the empty file or decoy this call read for %<path>s, not the masked " \
-                     "file. Once git's index is put back, `git commit --amend --no-edit` repairs the commit when " \
-                     "it is the last one; an earlier one needs a rebase."
       # Each profile build that refuses for a path, and the sentence that says why.
       UNBUILT = { Confine::Profiles::NoTmpdir => NO_TMPDIR, Confine::Profile::HomeTmpdir => HOME_TMPDIR,
                   Confine::Profile::HoldsState => HOLDS_STATE, Confine::Profile::Tampered => TAMPERED }.freeze
@@ -119,6 +111,7 @@ module Lain
         @ceiling = ceiling
         @reaps = reaps
         @tier = Tier.new(net_enforced:)
+        @unshielded = Concurrent::AtomicBoolean.new
       end
 
       # @param term [Shell::Term]
@@ -208,7 +201,15 @@ module Lain
           bound.close
           settled = guard.settle
         end
+        told_unshielded(profile) if settled.unshielded
         guard_notice(settled).then { _1.empty? ? capture : appended(capture, _1) }
+      end
+
+      def told_unshielded(profile)
+        return unless @unshielded.make_true
+
+        @journal << Telemetry::CapabilityDegraded.new(capability: UNSHIELDED, requirer: profile.read_dirs.first,
+                                                      provider: Confine::DecoyGuard::NO_ATTR_SOURCE)
       end
 
       def spawn_options(profile, bound, guard, cwd)
@@ -216,13 +217,7 @@ module Lain
           **(bound.fds.empty? ? {} : { fds: bound.fds }) }
       end
 
-      def guard_notice(settled)
-        [*settled.restored.map { phrased(RESTORED, path: printable(_1)) },
-         *settled.unstaged.map { phrased(UNSTAGED, path: printable(_1)) },
-         *settled.failed.map { |path, command| phrased(UNDONE, path: printable(path), command:) },
-         *settled.commits.map { |commit, path| phrased(DECOY_COMMIT, commit:, path: printable(path)) }]
-          .map { "#{_1}\n" }.join
-      end
+      def guard_notice(settled) = settled.notes(Phrasing.method(:phrased)).map { "#{_1}\n" }.join
 
       def told_contained(confinement, masks, command:, cwd:, env:)
         capture = yield

@@ -46,12 +46,12 @@ RSpec.describe Lain::Sandbox::Pinning, :seam do
       instance_double(Lain::Sandbox::Unit, journal: [], paths:, runtime_dir: File.join(@dir, "run", "unit"),
                                            grants: Lain::Sandbox::Grants.new(File.join(@dir, "grants")),
                                            remake_runtime_dir: nil, mounts: Lain::Sandbox::Mountinfo::IDENTITY,
-                                           approved: Lain::Sandbox::Packages::Approved.new)
+                                           approved: Lain::Sandbox::Packages::Approved.new, masks: [])
     end
 
     def breaches_of(checkout:, masks: [])
       unit = chat_unit
-      sensitivity = -> { Lain::Sensitivity.new(home:, cwd: root) }
+      sensitivity = -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root)) }
       parts = Lain::Sandbox::Parts.standard(unit:, root:, home:, sensitivity:)
       call = Lain::CallContext.mint(turn: "d1", index: 0, tool_use_id: "tu_1").with(checkout:)
       breaches(described_class.for(parts, call, term: %w[true], home:, masks:, chdir: root))

@@ -296,13 +296,14 @@ module Lain
       # Each directory between the checkout and a bound name is bound over itself, which is what keeps it from being
       # renamed away and remade with a file of the call's own in the bound one's place; writes inside still land. In a
       # lease the overlay already keeps a rename out of the host. One an earlier part binds under is left, since a bind
-      # of the directory would hide it.
+      # of the directory would hide it. A read-only call's are read-only, or a run-later file could be made beside one.
       def parent_binds(scan, call)
         return [] if scan.parents.empty? || @overlaid.call
 
         held = @earlier.call(call).select { _1.start_with?("/") }
         free = scan.parents.reject { |dir| held.any? { Landing.under?(_1, dir) } }
-        free.sort_by { _1.count("/") }.flat_map { ["--bind", _1, _1] }
+        option = call.checkout == :ro ? "--ro-bind" : "--bind"
+        free.sort_by { _1.count("/") }.flat_map { [option, _1, _1] }
       end
 
       def ancestors(path, top)

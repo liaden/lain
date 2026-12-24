@@ -3,7 +3,7 @@
 RSpec.describe Lain::Sandbox::Unit do
   let(:journal) { RecordingChannel.new }
   let(:events) { [] }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: "/home/tester", cwd: "/srv/app") } }
+  let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: "/srv/app")) } }
   # 1 filesystem, so no example depends on what is mounted on the box it runs on.
   let(:mounts) { mountinfo }
 

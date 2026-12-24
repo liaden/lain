@@ -1081,8 +1081,33 @@ hands its children) builds the box. `Sandbox::Exec` decorates `Exec::Local`: the
 deadline, the group kill and the capture, and each stage is prefixed with the bwrap argv that `Sandbox::Argv`
 folds from the unit's parts in the one order `Sandbox::Parts.standard` fixes, a later bind shadowing an earlier
 one at the same path. The checkout sits at its real path and the rest of the home is absent, not masked, so a
-probe for a key finds nothing to name; a masked file is bound over with decoy bytes
-(`Sandbox::DecoyFiles`). The host's toolchains are bound read-only where they really are, found by reading
+probe for a key finds nothing to name. Each secret file the session's path policy names in the checkout is bound
+over read-only with decoy bytes, an empty file or a Rails key's stand-in (`Sandbox::CheckoutSecrets`, over
+`Confine::MaskList`, `Confine::Decoys` and `Sandbox::DecoyFiles`; `Sandbox::Granted` does the same in a related
+directory), and nothing new is asked. A tracked file whose bytes are the blob the index held when the first unit
+over the checkout started is left as itself, since its bytes are in git's objects anyway and a project's
+committed test keys must read as themselves. The record is taken again when the index or HEAD moved between
+calls, so a human pull or commit is seen, and never from a move made during a call, so a call cannot confirm a guess
+by staging it. An untracked, ignored or edited tracked secret is decoyed, and so is every
+hard link of it in the checkout, found by inode with `find`, so a link the listing does not hold (one in a pruned
+tmp, node_modules or .venv directory) is decoyed too; a link outside the checkout, or one `find` cannot reach,
+fails the call closed and names the file. The list is asked as each call is armed, so a secret made after launch is covered from the
+next call; one made during a call, or between the arm and the spawn, reads as itself in that call, a race
+accepted as the cost of asking once per call. The part comes last, and binds the shallowest directory between
+the checkout and a decoy over itself, so the decoy cannot be moved off its file; in a lease's overlay the decoys
+are a read-only layer of the overlay instead (`Sandbox::DecoyLayer`), and the copy-back leaves out every decoyed
+path and any copy of a non-empty decoy's bytes. A read gets the decoy. A write to one is refused, and noted when
+the shell's error names the path; a command given as a string that names one is told it reads as a decoy.
+`Confine::DecoyGuard` keeps a decoy out of git's index as on the ladder, guards a repository the call makes at
+the settle, and pads an edited tracked secret's decoy to its blob's size so status and diff stay clean (`-diff`
+keeps a diff from printing it), so the length of a tracked secret is visible in the box. Its own git on the host
+reads no user or system config, runs no hooks and reads no attributes, and blanks every filter the repository's config defines, so no
+filter the call writes runs over a secret. A branch switch that moves HEAD past an edited secret is named with
+both heads and no command, since the file on disk holds edits a checkout would discard. Not covered: a secret file the list leaves out (below the top
+level of a tmp, vendor, target or node_modules directory, and in a .venv, venv, __pycache__, .tox, .mypy_cache or
+.pytest_cache directory), and a tracked, staged or stashed secret's bytes in git's objects. The in-process tools
+still read the real file, gated by the path policy. The host's toolchains are bound read-only where they really
+are, found by reading
 files and never by running rustup or mise. A project's package caches are seeded privately per project. The
 host environment reaches a command only by name (`env pass:`, `LAIN_ENV_PASS`). Git runs with a pinned
 identity, the git dir's hooks and config are bound read-only, and the files that run later as the human
@@ -1223,7 +1248,11 @@ of the decrypted credential leaves are unmoved; and `Sensitivity::ScanInput` car
 that scan it share 1 detection. Every git call over the project root goes through `Isolation::WalkedCheckout`, which passes
 `--git-dir` and `--work-tree` for the repository the walk found, because git reads `core.worktree` and `core.bare` from a config the
 workspace may have written; a scan in `walked_checkout_spec` names the few sites that deliberately do not (the clone a lease cuts, which a pin would break, and
-those that open a git directory or a lease's own clone).
+those that open a git directory or a lease's own clone). On the ladder `Confine::DecoyGuard` hardens its own host git the same way
+as in the box (no user or system config, no hooks, no attributes, every filter the repository defines blanked), guards a
+repository the call makes, writes `-diff` and quotes a path that is not plain in its attributes lines, and gives the `SWITCHED`
+and `SWITCHED_HELD` notes after a move of HEAD. A git older than 2.42 runs the guard's index writes without `--attr-source`,
+which the other layers make safe, and journals that once per unit.
 
 ## The secret boundary
 
@@ -1251,7 +1280,9 @@ Such a file enters a survey masked whole and stays masked there; a file gated by
 **A session has one set of read roots**: the answers dir, and the epic home when `epics_home` is `:xdg`. `CLI::Wiring::BoardBuild.read_roots` builds them once, and `Sensitivity::Policy.new(read_roots:)` lends them to every agent of the session, children included. So a read there needs no approval, while a write there still counts as outside the project. A write there still counts as outside the project, and a bash command that reads there runs in the sandbox, where the session's secret paths are masked.
 
 **Under the sandbox boundary a bash call meets the secret paths in the box, beside the 3 places below.** The home is
-absent and a masked file in the checkout is bound over with decoy bytes (`Sandbox::DecoyFiles`).
+absent and each secret file in the checkout that git does not hold as the blob recorded
+at start is bound over with decoy bytes at every call (`Sandbox::CheckoutSecrets`); a tracked, staged or stashed
+secret still reads through git's objects.
 `Sandbox::Policy::Secrets` still asks about a call that names a secret path and writes it, names a host, or runs
 a network program, because the box masks what a plain read prints and not where the bytes go.
 

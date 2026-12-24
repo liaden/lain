@@ -419,7 +419,7 @@ RSpec.describe Lain::Sandbox::Overlay, :seam do
     unit = instance_double(Lain::Sandbox::Unit, journal:, runtime_dir: File.join(run, "unit"), paths:,
                                                 grants: Lain::Sandbox::Grants.new(File.join(@home, "grants")),
                                                 remake_runtime_dir: nil, mounts: Lain::Sandbox::Mountinfo::IDENTITY,
-                                                approved: Lain::Sandbox::Packages::Approved.new)
+                                                approved: Lain::Sandbox::Packages::Approved.new, masks: [])
     parts = Lain::Sandbox::Parts.standard(unit:, root: leased, home: @home, sensitivity:)
 
     expect(parts.map(&:class)).not_to include(described_class)

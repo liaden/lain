@@ -73,6 +73,24 @@ RSpec.describe "what a sandboxed command can reach of the human's credentials", 
     end
   end
 
+  describe "the checkout's secret files" do
+    let(:canary) { "lain-planted-canary-7f3a9c" }
+
+    before do
+      File.write(File.join(@root, ".env.local"), "#{canary}\n")
+      File.write(File.join(@root, "README"), "the readme text\n")
+    end
+
+    it "reads a decoy for .env.local and the real bytes of README, and parks nothing" do
+      parked = []
+      shown = bash("cat .env.local README") { |task| parked << next_park(task) }
+
+      expect(shown).to include("the readme text")
+      expect(shown).not_to include(canary)
+      expect(parked).to eq([])
+    end
+  end
+
   describe "a socket the human's session holds" do
     let(:sockets) { File.join(@base, "sockets").tap { FileUtils.mkdir_p(_1) } }
 

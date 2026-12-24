@@ -2,7 +2,7 @@
 
 RSpec.describe Lain::Sandbox::Parts do
   let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: @home, cwd: @home) } }
+  let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: @home, cwd: @home)) } }
   let(:checkout) { File.join(@home, "dev", "app") }
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_RUNTIME_DIR" => File.join(@home, "run"),
@@ -35,6 +35,13 @@ RSpec.describe Lain::Sandbox::Parts do
 
       expect(index_of(fold, Lain::Sandbox::RunLaterBinds)).to be > index_of(fold, Lain::Sandbox::Home)
       expect(index_of(fold, Lain::Sandbox::RunLaterBinds)).to be > index_of(fold, Lain::Sandbox::Granted)
+    end
+
+    it "folds the checkout's decoys last, after the run-later binds" do
+      fold = folded
+
+      expect(fold.to_a.last).to be_a(Lain::Sandbox::CheckoutSecrets)
+      expect(index_of(fold, Lain::Sandbox::CheckoutSecrets)).to be > index_of(fold, Lain::Sandbox::RunLaterBinds)
     end
 
     it "folds the git dir after Granted" do

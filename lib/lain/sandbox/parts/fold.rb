@@ -29,6 +29,14 @@ module Lain
 
         # @return [GhShim, GhShim::None]
         def gh = grep(GhShim).first || GhShim::None.new
+
+        # @return [CheckoutSecrets, CheckoutSecrets::None]
+        def secrets = grep(CheckoutSecrets).first || CheckoutSecrets::None.new
+
+        # A decoy keeps a file's name and hides only its bytes, which the path policy gates for the in-process tools.
+        #
+        # @return [Fold] every part but {CheckoutSecrets}, as what the sandbox shows is judged by name
+        def viewed = Fold.new(grep_v(CheckoutSecrets))
       end
     end
   end

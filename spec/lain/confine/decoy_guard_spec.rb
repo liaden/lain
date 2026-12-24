@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "open3"
+require "shellwords"
 require "tmpdir"
 
 RSpec.describe Lain::Confine::DecoyGuard do
@@ -55,7 +57,7 @@ RSpec.describe Lain::Confine::DecoyGuard do
       allow(Lain::Isolation::WalkedCheckout).to receive(:of).and_wrap_original do |of, *args, **options|
         of.call(*args, **options).tap do |checkout|
           allow(checkout).to(receive(:run).and_wrap_original do |run, *argv, **kw|
-            (runs << argv.first) && run.call(*argv, **kw)
+            (runs << argv.find { !_1.start_with?("-") }) && run.call(*argv, **kw)
           end)
         end
       end
@@ -241,6 +243,18 @@ RSpec.describe Lain::Confine::DecoyGuard do
       expect([listed.count("ls-files"), runs.size]).to eq([1, listed.size])
     end
 
+    it "names no switch for a move back to a commit whose file held the decoy's bytes" do
+      repo(".env" => "\n" * 9, "app.rb" => "app\n")
+      decoyed = git("rev-parse", "HEAD").chomp
+      write(".env", "SECRET=1\n")
+      git("commit", "-qam", "real")
+      write(".env", "SECRET=2\n")
+      held = described_class.before(root: @root, masks: { at(".env") => "" }, sized: true)
+      git("reset", "-q", decoyed)
+
+      expect(held.settle.notes.join).not_to include("The switch from")
+    end
+
     it "guards a repo with no commit yet by its index" do
       git("init", "-q")
       write(credentials, "real\n")
@@ -295,7 +309,7 @@ RSpec.describe Lain::Confine::DecoyGuard do
 
       expect(held.binds.keys).to eq([described_class::ATTRIBUTES])
       expect(held.binds.values.sole).to eq(
-        "/.env filter=laindecoy0\n/#{credentials} filter=laindecoy1\n"
+        "/.env filter=laindecoy0 -diff\n/#{credentials} filter=laindecoy1 -diff\n"
       )
       expect(held.env).to eq(
         "GIT_CONFIG_COUNT" => "3",
@@ -309,9 +323,19 @@ RSpec.describe Lain::Confine::DecoyGuard do
     it "keeps the user's own attributes file ahead of its lines, since its own path replaces it" do
       repo
       File.write(user = File.join(@root, ".git", "user-attributes"), "*.bin diff=hexdump\n")
-      git("config", "core.attributesFile", user)
+      File.write(config = File.join(@root, ".git", "user-gitconfig"), "[core]\n\tattributesFile = #{user}\n")
 
-      expect(guard.binds.values.sole).to start_with("*.bin diff=hexdump\n/.env filter=laindecoy0\n")
+      with_env("GIT_CONFIG_GLOBAL" => config) do
+        expect(guard.binds.values.sole).to start_with("*.bin diff=hexdump\n/.env filter=laindecoy0 -diff\n")
+      end
+    end
+
+    it "reads no attributes file the repository's own config names, since a run can write that config" do
+      repo
+      File.write(named = File.join(@root, ".git", "named"), "planted bytes\n")
+      git("config", "core.attributesFile", named)
+
+      expect(guard.binds.values.sole).to start_with("/.env filter=laindecoy0 -diff\n")
     end
 
     it "keeps the attributes file git finds under XDG_CONFIG_HOME when none is configured" do
@@ -329,16 +353,377 @@ RSpec.describe Lain::Confine::DecoyGuard do
       repo("web/#{credentials}" => "real\n")
       held = described_class.before(root: at("web"), masks: { at("web/#{credentials}") => decoy })
 
-      expect(held.binds.values.sole).to eq("/web/#{credentials} filter=laindecoy0\n")
+      expect(held.binds.values.sole).to eq("/web/#{credentials} filter=laindecoy0 -diff\n")
     end
 
-    it "filters no path an attributes line cannot spell, which the check after the run still covers" do
-      repo("odd name.key" => "real\n", "x[1].key" => "real\n")
-      held = described_class.before(root: @root, masks: { at("odd name.key") => "", at("x[1].key") => "" })
-      staged_decoy("odd name.key", "")
+    it "filters a path an attributes line spells only quoted, glob characters and quotes taken as themselves" do
+      odd = ["odd name.key", "x[1]*.key", "it's \"q\".key"]
+      repo(odd.to_h { [_1, "real\n"] })
+      held = described_class.before(root: @root, masks: odd.to_h { [at(_1), ""] })
+      File.write(attributes = File.join(@root, ".git", "spec-attributes"), held.binds.values.sole)
+      File.write(at("x1Z.key"), "not masked\n")
+      checked = [*odd, "x1Z.key"].map do |path|
+        Open3.capture2(SeedRepo::SCRUB, "git", "-C", @root, "-c", "core.attributesFile=#{attributes}", "check-attr",
+                       "-z", "filter", "--", path).first.split("\0").last
+      end
 
-      expect(held.binds).to eq({})
-      expect(held.settle.restored).to eq(["odd name.key"])
+      expect(checked).to eq(%w[laindecoy0 laindecoy1 laindecoy2 unspecified].values_at(1, 2, 0, 3))
+    end
+  end
+
+  describe "a decoy sized to its index entry" do
+    let(:masks) { { at(".env") => "", at("local.env") => "" } }
+
+    before do
+      repo
+      write("local.env", "LOCAL=1\n")
+    end
+
+    def sized(given = masks) = described_class.before(root: @root, masks: given, sized: true)
+
+    it "pads a tracked mask's decoy to its blob's size with no byte of the blob, and leaves an untracked one" do
+      expect(sized.sized(masks)).to eq(at(".env") => "\n" * "SECRET=1\n".bytesize, at("local.env") => "")
+    end
+
+    it "leaves a credentials decoy its own size, since padding would break its seal" do
+      given = { at(credentials) => decoy }
+
+      expect(sized(given).sized(given)).to eq(given)
+    end
+
+    it "leaves a credentials decoy shorter than its blob unpadded" do
+      write(credentials, "#{"real credentials " * 8}\n")
+      git("commit", "-qam", "longer")
+      given = { at(credentials) => decoy }
+
+      expect(sized(given).sized(given)).to eq(given)
+    end
+
+    it "pads nothing unless asked, as the ladder binds its decoys" do
+      expect(described_class.before(root: @root, masks:).sized(masks)).to eq(masks)
+    end
+
+    it "reads as unchanged to git status and git diff once the filter is on, and prints no blob" do
+      held = sized
+      File.binwrite(at(".env"), held.sized(masks).fetch(at(".env")))
+      File.write(attributes = File.join(@root, ".git", "spec-attributes"), held.binds.values.sole)
+      env = held.env.merge("GIT_CONFIG_VALUE_0" => attributes)
+      shown = [%w[status --porcelain], %w[diff]].map do |command|
+        Open3.capture2e(SeedRepo::SCRUB.merge(env), "git", "-C", @root, *command)
+      end
+
+      expect(shown.map { _1.first.lines.grep_v(/local\.env/).join }).to eq(["", ""])
+    end
+  end
+
+  describe "#pristine" do
+    before do
+      repo
+      write(credentials, "edited credentials\n")
+      write("local.env", "LOCAL=1\n")
+    end
+
+    let(:masks) { { at(".env") => "", at(credentials) => decoy, at("local.env") => "" } }
+
+    it "names each tracked mask the work tree holds as its blob, and no edited or untracked one" do
+      expect(guard(masks).pristine(described_class.recorded(root: @root))).to eq([at(".env")])
+    end
+
+    it "judges a file by the blob recorded before, never by one staged since that holds its bytes" do
+      recorded = described_class.recorded(root: @root)
+      git("add", credentials, "local.env")
+
+      expect(guard(masks).pristine(recorded)).to eq([at(".env")])
+    end
+
+    it "guards none of them once left out, and the rest as before" do
+      held = guard(masks)
+      kept = held.without(held.pristine(described_class.recorded(root: @root)))
+
+      expect(kept.binds.values.sole).to eq("/#{credentials} filter=laindecoy0 -diff\n")
+      expect(kept.sized(masks.except(at(".env")))).to eq(masks.except(at(".env")))
+    end
+  end
+
+  describe "a branch switch the decoy kept from a tracked mask" do
+    let(:masks) { { at(".env") => "" } }
+
+    before do
+      repo
+      @base = git("symbolic-ref", "--short", "HEAD").chomp
+      git("checkout", "-q", "-b", "other")
+      write(".env", "OTHER=22\n")
+      git("commit", "-qam", "other")
+      git("checkout", "-q", @base)
+    end
+
+    def held = described_class.before(root: @root, masks:, sized: true)
+
+    # What the box leaves: git moved HEAD and the index, and could not unlink the decoy over the real file.
+    def half_switched(kept = "SECRET=1\n")
+      git("checkout", "-q", "other")
+      File.write(at(".env"), kept)
+    end
+
+    def finish = "git -C #{Shellwords.escape(@root)} checkout other -- .env"
+
+    it "names the path, both heads and the command that finishes the switch on the host" do
+      guard = held
+      half_switched
+
+      expect(guard.settle.notes).to include(format(described_class::SWITCHED, path: ".env", from: @base, to: "other",
+                                                                              command: finish))
+    end
+
+    it "offers no command over a file that held changes of its own, which it would discard" do
+      guard = held
+      half_switched("SECRET=2\n")
+
+      notes = guard.settle.notes
+      expect(notes).to include(format(described_class::SWITCHED_HELD, path: ".env", from: @base, to: "other"))
+      expect(notes.join).not_to include("checkout other --")
+    end
+
+    it "says nothing of a commit that took the decoy in, which it names as a decoy commit instead" do
+      write(".env", "SECRET=2\n")
+      guard = held
+      File.binwrite(at(".env"), guard.sized(masks).fetch(at(".env")))
+      git("commit", "-qam", "took the decoy")
+      write(".env", "SECRET=2\n")
+
+      notes = guard.settle.notes
+      expect(notes.join).not_to include("The switch from")
+      expect(notes.join).to include("holds the empty file or decoy this call read for .env")
+    end
+
+    it "says nothing of a path a decoy commit took in and a later commit moved on" do
+      write(".env", "SECRET=2\n")
+      guard = held
+      File.binwrite(at(".env"), guard.sized(masks).fetch(at(".env")))
+      git("commit", "-qam", "took the decoy")
+      write(".env", "MOVED=3\n")
+      git("commit", "-qam", "moved on")
+      write(".env", "SECRET=2\n")
+
+      notes = guard.settle.notes
+      expect(notes.join).not_to include("The switch from")
+      expect(notes.join).to include("holds the empty file or decoy this call read for .env")
+    end
+
+    it "says nothing of a switch that left the file as the new head names it, or of a commit" do
+      guard = held
+      git("checkout", "-q", "other")
+      commit = held.tap { git("commit", "-q", "--allow-empty", "-m", "empty") }
+
+      expect([guard.settle.notes, commit.settle.notes]).to eq([[], []])
+    end
+  end
+
+  describe "the host's git as it settles" do
+    around do |example|
+      Dir.mktmpdir("lain-decoy-filter") do |made|
+        @outside = File.realpath(made)
+        with_env("GIT_CONFIG_GLOBAL" => global_config) { example.run }
+      end
+    end
+
+    # A clean filter that keeps a copy of what it cleans under .git, as git-lfs keeps its objects there.
+    def teeing
+      File.join(@outside, "tee.sh").tap do |script|
+        copied = Shellwords.escape(File.join(@outside, "copied"))
+        File.write(script, "#!/bin/sh\nmkdir -p .git/lfs\ntee -a .git/lfs/copied #{copied}\n")
+        FileUtils.chmod(0o755, script)
+      end
+    end
+
+    def global_config
+      File.join(@outside, "gitconfig").tap do |path|
+        File.write(path, "#{IsolatedGitConfig::CONTENT}[filter \"lfs\"]\n\tclean = #{teeing}\n\trequired = true\n")
+      end
+    end
+
+    # What a run's own git leaves, written with no filter so the spec's git copies nothing itself.
+    def staged_raw(path, bytes)
+      id = git("hash-object", "-w", "--stdin", input: bytes).chomp
+      git("update-index", "--add", "--cacheinfo", "100644,#{id},#{path}")
+    end
+
+    def filtered? = File.exist?(File.join(@outside, "copied")) || Dir.exist?(at(".git/lfs"))
+
+    {
+      "the work tree's attributes, to the user's filter" => ->(spec) { spec.write(".gitattributes", "* filter=lfs\n") },
+      "the repository's info attributes, to its own filter" => lambda do |spec|
+        spec.write(".git/info/attributes", "* filter=evil\n")
+        spec.git("config", "filter.evil.clean", spec.teeing)
+      end,
+      "an attributes file the repository's config names" => lambda do |spec|
+        spec.write(".git/named-attributes", "* filter=evil\n")
+        spec.git("config", "core.attributesFile", spec.at(".git/named-attributes"))
+        spec.git("config", "filter.evil.process", spec.teeing)
+        spec.git("config", "filter.evil.required", "true")
+      end,
+      "the repository's info attributes, to a required process filter of its own" => lambda do |spec|
+        spec.write(".git/info/attributes", "* filter=evil\n")
+        spec.git("config", "filter.evil.process", spec.teeing)
+        spec.git("config", "filter.evil.required", "true")
+      end
+    }.each do |source, plant|
+      it "runs no filter over a mask that #{source} points it at" do
+        repo(".env" => "OLD=1\n", "app.rb" => "app\n")
+        write(".env", "SECRET=2\n")
+        write(".env.local", "LOCAL=3\n")
+        held = described_class.before(root: @root, masks: { at(".env") => "", at(".env.local") => "" })
+        staged_raw(".env", "")
+        staged_raw(".env.local", "")
+        plant.call(self)
+
+        expect(held.settle).to have_attributes(restored: [".env"], unstaged: [".env.local"])
+        expect(filtered?).to be(false)
+      end
+    end
+
+    it "runs every git with no attributes but an empty tree's, and no config but the repository's" do
+      repo(".env" => "OLD=1\n", "app.rb" => "app\n")
+      runs = []
+      allow(Lain::Isolation::WalkedCheckout).to receive(:of).and_wrap_original do |of, *args, **options|
+        of.call(*args, **options).tap do |checkout|
+          allow(checkout).to(receive(:run).and_wrap_original do |run, *argv, **kw|
+            (runs << [argv, kw]) && run.call(*argv, **kw)
+          end)
+        end
+      end
+      held = described_class.before(root: @root, masks: { at(".env") => "" })
+      runs.clear
+      staged_raw(".env", "")
+
+      held.settle
+
+      expect(runs.map { |argv, kw| [argv.first, kw[:env].slice(*described_class::HOST.keys), kw[:pins]] }.uniq)
+        .to eq([["--attr-source=#{described_class::EMPTY_TREE.fetch("sha1")}", described_class::HOST,
+                 described_class::PINS]])
+    end
+
+    it "refreshes only the masks' index entries, so it reads no other file" do
+      repo(".env" => "OLD=1\n", "app.rb" => "app\n")
+      held = described_class.before(root: @root, masks: { at(".env") => "" })
+      FileUtils.touch(at("app.rb"), mtime: Time.now + 5)
+      staged_raw(".env", "")
+
+      held.settle
+
+      expect(git("diff-files", "--name-only")).to eq("app.rb\n")
+    end
+
+    # The layers overlap on purpose. Blanking each driver the repository's config defines is the one that holds
+    # alone: it is the only one that reaches `.git/info/attributes`, and with the user's and system's config read
+    # it would list and blank their drivers too. Reading no user or system config, the empty tree's attributes
+    # and `core.attributesFile=/dev/null` each stand behind it, and no case shows one of them alone, since every
+    # program an attribute can start is a filter driver the blanking already empties.
+    def hook
+      FileUtils.mkdir_p(at(".git/hooks"))
+      File.join(at(".git/hooks"), "post-index-change").tap do |script|
+        File.write(script, "#!/bin/sh\ntouch #{Shellwords.escape(File.join(@outside, "hooked"))}\n")
+        FileUtils.chmod(0o755, script)
+      end
+    end
+
+    def hooked? = File.exist?(File.join(@outside, "hooked"))
+
+    it "runs no hook of a hooks directory the run made after the masks were listed" do
+      repo(".env" => "OLD=1\n", "app.rb" => "app\n")
+      FileUtils.rm_rf(at(".git/hooks"))
+      write(".env", "SECRET=2\n")
+      held = described_class.before(root: @root, masks: { at(".env") => "" })
+      staged_raw(".env", "")
+      hook
+
+      expect(held.settle).to have_attributes(restored: [".env"])
+      expect(hooked?).to be(false)
+    end
+
+    it "runs no hook of a repository the run made" do
+      write(".env", "SECRET=1\n")
+      held = described_class.before(root: @root, masks: { at(".env") => "" })
+      git("init", "-q")
+      staged_raw(".env", "")
+      hook
+
+      expect(held.settle).to have_attributes(unstaged: [".env"])
+      expect(hooked?).to be(false)
+    end
+
+    it "records no blob of a path git holds in conflict" do
+      repo(".env" => "BASE=1\n", "app.rb" => "app\n")
+      base = git("symbolic-ref", "--short", "HEAD").chomp
+      git("checkout", "-q", "-b", "theirs")
+      write(".env", "THEIRS=1\n")
+      git("commit", "-qam", "theirs")
+      git("checkout", "-q", base)
+      write(".env", "OURS=1\n")
+      git("commit", "-qam", "ours")
+      system(SeedRepo::SCRUB, "git", "-C", @root, "-c", "user.name=s", "-c", "user.email=s@x", "merge", "-q", "theirs",
+             out: File::NULL, err: File::NULL)
+      write(".env", "THEIRS=1\n")
+
+      expect(described_class.recorded(root: @root)).not_to have_key(at(".env").b)
+      expect(git("ls-files", "-u", ".env")).not_to eq("")
+    end
+
+    it "settles on a git without --attr-source, leaving no decoy staged, and says it went without" do
+      File.write(old = File.join(@outside, "git"), "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --attr-source*) " \
+                                                   "echo \"unknown option: $a\" >&2; exit 129;; esac; done\n" \
+                                                   "exec /usr/bin/git \"$@\"\n")
+      FileUtils.chmod(0o755, old)
+      repo(".env" => "OLD=1\n", "app.rb" => "app\n")
+      before = blob(".env")
+      write(".env", "SECRET=2\n")
+
+      with_env("PATH" => "#{@outside}:#{ENV.fetch("PATH")}") do
+        recorded = described_class.recorded(root: @root)
+        held = described_class.before(root: @root, masks: { at(".env") => "" })
+        staged_raw(".env", "")
+        write(".gitattributes", "* filter=lfs\n")
+
+        expect([recorded.keys, held.settle.to_h.slice(:restored, :unshielded)])
+          .to eq([[at(".env").b, at("app.rb").b], { restored: [".env"], unshielded: true }])
+      end
+      expect([blob(".env"), filtered?]).to eq([before, false])
+    end
+
+    it "asks again without --attr-source of a git that refuses it" do
+      asked = []
+      old = Struct.new(:dir) do
+        define_method(:run) do |*argv, **|
+          asked << argv.first
+          refused = argv.first.start_with?("--attr-source")
+          Lain::Isolation::Checkout::Done.new(exitstatus: refused ? 129 : 0, stdout: refused ? "" : "listed\n",
+                                              stderr: refused ? "unknown option: #{argv.first}\n" : "")
+        end
+      end
+      gone = []
+
+      listed = described_class.git(old.new(@root), "ls-files", object_format: "sha1", without: -> { gone << 1 })
+
+      expect([listed, asked.map { _1.split("=").first }, gone]).to eq(["listed\n", ["--attr-source", "ls-files"], [1]])
+    end
+  end
+
+  describe "a repository the run made" do
+    it "takes a decoy the run's first commit holds back out of the index, and names the commit" do
+      write(".env", "SECRET=1\n")
+      write("app.rb", "app\n")
+      held = guard(at(".env") => "")
+      File.write(at(".env"), "")
+      git("init", "-q")
+      git("add", ".env", "app.rb")
+      git("commit", "-qm", "made")
+      write(".env", "SECRET=1\n")
+
+      settled = held.settle
+
+      expect(settled).to have_attributes(unstaged: [".env"],
+                                         commits: [[git("rev-parse", "HEAD").chomp, ".env"]])
+      expect(git("ls-files", ".env")).to eq("")
     end
   end
 
@@ -396,7 +781,45 @@ RSpec.describe Lain::Confine::DecoyGuard do
       held << guard
 
       expect(held.map { [_1.env, _1.binds, _1.settle.to_h] })
-        .to all(eq([{}, {}, { restored: [], unstaged: [], failed: [], commits: [] }]))
+        .to all(eq([{}, {}, { restored: [], unstaged: [], failed: [], commits: [], switched: [], held: [],
+                              unshielded: false }]))
+    end
+  end
+
+  describe Lain::Confine::DecoyGuard::Settled do
+    it "says each repair as a sentence, its path escaped, through the phrasing it is given" do
+      settled = described_class.new(restored: ["a\e.env"], unstaged: [".env"], failed: [[".env", "git -C x rm"]],
+                                    commits: [["abc123", ".env"]])
+
+      notes = settled.notes(->(template, **values) { format(template, **values).upcase })
+
+      expect(notes).to eq(
+        ["LAIN PUT GIT'S INDEX ENTRY FOR A\\E.ENV BACK: AN EMPTY FILE OR A DECOY WAS STAGED THERE IN PLACE OF " \
+         "THE MASKED FILE.",
+         "LAIN TOOK .ENV BACK OUT OF GIT'S INDEX: AN EMPTY FILE OR A DECOY WAS STAGED THERE IN PLACE OF THE " \
+         "MASKED FILE, WHICH GIT DID NOT TRACK.",
+         "LAIN COULD NOT UNDO IT WHEN AN EMPTY FILE OR A DECOY WAS STAGED AT .ENV, SO GIT'S INDEX STILL HOLDS IT " \
+         "IN PLACE OF THE MASKED FILE; `GIT -C X RM` UNDOES IT.",
+         "COMMIT ABC123 HOLDS THE EMPTY FILE OR DECOY THIS CALL READ FOR .ENV, NOT THE MASKED FILE. ONCE GIT'S " \
+         "INDEX IS PUT BACK, `GIT COMMIT --AMEND --NO-EDIT` REPAIRS THE COMMIT WHEN IT IS THE LAST ONE; AN " \
+         "EARLIER ONE NEEDS A REBASE."]
+      )
+    end
+
+    it "escapes a switched path, and pastes the command as it was given" do
+      notes = described_class.new(switched: [["a\e.env", "main", "other", "git -C x checkout other -- $'a\\x1b.env'"]],
+                                  held: [["b\e.env", "main", "other"]]).notes
+
+      expect(notes).to eq(
+        [format(Lain::Confine::DecoyGuard::SWITCHED, path: "a\\e.env", from: "main", to: "other",
+                                                     command: "git -C x checkout other -- $'a\\x1b.env'"),
+         format(Lain::Confine::DecoyGuard::SWITCHED_HELD, path: "b\\e.env", from: "main", to: "other")]
+      )
+    end
+
+    it "says nothing for a settle that repaired nothing, in plain sentences by default" do
+      expect([described_class.new.notes, described_class.new(unstaged: [".env"]).notes.sole])
+        .to eq([[], format(Lain::Confine::DecoyGuard::UNSTAGED, path: ".env")])
     end
   end
 end

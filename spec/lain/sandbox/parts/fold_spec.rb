@@ -2,7 +2,7 @@
 
 RSpec.describe Lain::Sandbox::Parts::Fold do
   let(:journal) { RecordingChannel.new }
-  let(:sensitivity) { -> { Lain::Sensitivity.new(home: "/home/tester", cwd: "/srv/app") } }
+  let(:sensitivity) { -> { Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: "/home/tester", cwd: "/srv/app")) } }
   let(:mounts) { Lain::Sandbox::Mountinfo.new("31 2 8:2 / / rw - ext4 /dev/disk rw\n") }
   let(:call) { a_call(call_id: "call-1", tool_use_id: "tu_1") }
 
@@ -44,6 +44,19 @@ RSpec.describe Lain::Sandbox::Parts::Fold do
     expect(fold.map(&:class)).to eq([Lain::Sandbox::Scope, Lain::Sandbox::Home])
   end
 
+  it "views every part but the checkout's decoys, which keep a file's name and hide only its bytes" do
+    home = Lain::Sandbox::Home.new(root: "/srv/app")
+    secrets = Lain::Sandbox::CheckoutSecrets.new(
+      root: "/srv/app", list: Struct.new(:masks).new([]), hidden_roots: [], overlaid: -> { false },
+      earlier: ->(_call) { [] }, decoy_files: Lain::Sandbox::DecoyFiles.new(dir: File.join(@run, "decoys")), journal:
+    )
+    scope = Lain::Sandbox::Scope.for(limits: Lain::Limits::None, journal:)
+
+    viewed = described_class.new([scope, home, secrets]).viewed
+
+    expect([viewed.class, viewed.to_a]).to eq([described_class, [scope, home]])
+  end
+
   describe "in a unit built with a fold holding only a Home" do
     let(:unit) { unit_over(parts: home_only) }
 
@@ -68,6 +81,13 @@ RSpec.describe Lain::Sandbox::Parts::Fold do
 
     it "reads as a lease with no overlay on" do
       expect(unit.parts.overlay).not_to be_active
+    end
+
+    it "answers null checkout decoys, whose layer for any call is no layer" do
+      secrets = unit.parts.secrets
+
+      expect(secrets).to be_a(Lain::Sandbox::CheckoutSecrets::None)
+      expect([secrets.layer_for(call).words, secrets.layer_for(call).masked]).to eq([[], []])
     end
   end
 
