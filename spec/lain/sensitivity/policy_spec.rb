@@ -1382,6 +1382,44 @@ RSpec.describe Lain::Sensitivity::Policy do
     end
   end
 
+  describe "judging the paths one call names, with a memo of each directory's landing" do
+    let(:base) { File.realpath(Dir.mktmpdir("lain-memo")) }
+    let(:project) { File.join(base, "project") }
+    let(:deep) { (1..60).map { |depth| File.join(project, *Array.new(depth, "a"), "cd") } }
+    let(:policy) do
+      described_class.new(sensitivity: Lain::Sensitivity.new(home: base, cwd: project, root: project), home: base,
+                          root: project)
+    end
+
+    before { FileUtils.mkdir_p(File.join(project, "a")) }
+
+    after { FileUtils.rm_rf(base) }
+
+    it "asks the disk about each ancestor once however deep the chain goes" do
+      asked = 0
+      counting = Class.new(SimpleDelegator) do
+        define_method(:realpath) { |*args| (asked += 1) && super(*args) }
+      end.new(Lain::FileFacts::LIVE)
+      by = described_class.new(sensitivity: Lain::Sensitivity.new(home: base, cwd: project, root: project), home: base,
+                               root: project, file_facts: counting)
+      memo = {}
+
+      deep.each { by.judge(_1, cwd: project, memo:) }
+
+      expect(asked).to be < deep.size * 6
+    end
+
+    it "gives the verdicts it gives without one, for every path" do
+      memo = {}
+      paths = [*deep, File.join(project, ".env"), File.join(project, "a", ".env"), File.join(project, "x", "y", ".env"),
+               File.join(base, ".ssh", "id_rsa"), File.join(project, "a", "..", "z")]
+      File.symlink(File.join(project, "a"), File.join(project, "link"))
+      paths << File.join(project, "link", "deeper", ".env")
+
+      expect(paths.map { policy.judge(_1, cwd: project, memo:) }).to eq(paths.map { policy.judge(_1, cwd: project) })
+    end
+  end
+
   describe "judging a path where it lands" do
     around do |example|
       Dir.mktmpdir("lain-policy-landing") do |dir|

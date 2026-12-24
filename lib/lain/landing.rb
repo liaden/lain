@@ -49,13 +49,15 @@ module Lain
     # @param home [String, nil] the lexical home, spelled as configured
     # @param root [String, nil] the lexical project root, spelled as configured
     # @param facts [FileFacts::Live, FileFacts::Recorded] what the disk is asked through
+    # @param memo [Hash{String => String}] where each path already resolved in this call landed; a caller judging
+    #   many paths of one call shares it, so nested directories are walked once; it never outlives the call
     # @return [Array<String>] the real path first, then the same path re-spelled
     #   under the lexical home and root when their real paths differ, so a rule
     #   anchored on either spelling still matches
     # @raise [Dangling] when the path or a prefix is a link to nothing
     # @raise [SystemCallError] when no prefix resolves
-    def of(path, cwd:, home: nil, root: nil, facts: FileFacts::LIVE)
-      real = resolve(path.start_with?(File::SEPARATOR) ? path : File.join(cwd, path), facts)
+    def of(path, cwd:, home: nil, root: nil, facts: FileFacts::LIVE, memo: {})
+      real = resolve(path.start_with?(File::SEPARATOR) ? path : File.join(cwd, path), facts, memo)
       [real, *[home, root].compact.filter_map { |lexical| respell(real, lexical, facts) }]
     end
 
@@ -70,16 +72,17 @@ module Lain
     # @param hops [Integer] how many dangling links to follow, the kernel's
     #   own symlink limit by default
     # @param facts [FileFacts::Live, FileFacts::Recorded] as on {.of}
+    # @param memo [Hash{String => String}] as on {.of}
     # @return (see .of)
     # @raise [Dangling] past `hops` links
     # @raise [SystemCallError] when no prefix resolves
-    def eventual(path, cwd:, home: nil, root: nil, hops: HOPS, facts: FileFacts::LIVE)
+    def eventual(path, cwd:, home: nil, root: nil, hops: HOPS, facts: FileFacts::LIVE, memo: {})
       absolute = path.start_with?(File::SEPARATOR) ? path : File.join(cwd, path)
-      of(absolute, cwd:, home:, root:, facts:)
+      of(absolute, cwd:, home:, root:, facts:, memo:)
     rescue Dangling
       raise if hops.zero?
 
-      eventual(through(absolute, facts), cwd:, home:, root:, hops: hops - 1, facts:)
+      eventual(through(absolute, facts), cwd:, home:, root:, hops: hops - 1, facts:, memo:)
     end
 
     # Where a path lands, when that is somewhere other than its own name --
@@ -97,14 +100,18 @@ module Lain
       nil
     end
 
-    def resolve(path, facts)
+    def resolve(path, facts, memo)
+      memo.fetch(path) { memo[path] = resolved(path, facts, memo) }
+    end
+
+    def resolved(path, facts, memo)
       facts.realpath(path)
     rescue Errno::ENOENT
       parent = File.dirname(path)
       raise if parent == path
       raise Dangling, "#{path} is a link to nothing" if facts.symlink?(path)
 
-      lexical(File.join(resolve(parent, facts), File.basename(path)))
+      lexical(File.join(resolve(parent, facts, memo), File.basename(path)))
     end
 
     # The deepest prefix that is a link to nothing, swapped for its target.
@@ -145,6 +152,6 @@ module Lain
 
     def directory(path) = path.end_with?(File::SEPARATOR) ? path : "#{path}#{File::SEPARATOR}"
 
-    private_class_method :resolve, :through, :respell, :directory
+    private_class_method :resolve, :resolved, :through, :respell, :directory
   end
 end

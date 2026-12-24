@@ -4,7 +4,9 @@ require "strscan"
 
 module Lain
   module Shell
-    Named = Data.define(:paths, :opaque)
+    Named = Data.define(:paths, :opaque, :plain_opaque, :wrapped) do
+      def initialize(paths:, opaque:, plain_opaque: opaque, wrapped: [].freeze) = super
+    end
 
     # The paths a bash command names, resolved against the directory each stage
     # runs in, so an approval rung can ask about the files a call touches rather
@@ -22,6 +24,12 @@ module Lain
     # skipping one that is would be a bypass. Two short lists, {Writes} and
     # {Recursive}, say which operands a program writes and which it reads
     # whole; every other operand is named and none goes unnamed.
+    #
+    # A program no list names may run one that is (`uv run grep -r KEY .`), so each later word that names a runner
+    # or a reader of trees is also read as a command of its own. `opaque` is then the whole command's,
+    # `plain_opaque` the same without those readings, and `wrapped` each of them by itself, so a consumer can pair
+    # a reading's opacity with every word of the call but the ones that only hand it on. A writer among them is
+    # read for what it writes alone, and past a few such words the stage is opaque and none is read.
     class Named
       # @!attribute word [String] as the model wrote it, quotes included
       # @!attribute resolved [String] absolute; for a glob, its fixed directory
@@ -61,6 +69,28 @@ module Lain
       Discard = Data.define(:kind, :details) do
         def initialize(kind:, details: [])
           super(kind:, details: Ractor.make_shareable(details.map { -_1.to_s }))
+        end
+      end
+
+      # One program a wrapper may run, read as the command its words would make from there on.
+      #
+      # @!attribute opaque [Boolean] whether its words leave out what it opens
+      # @!attribute words [Array<String>] the words it was read from, program first
+      # @!attribute before [Array<String>] the words of its stage ahead of it, which only hand it on
+      # @!attribute scripts [Array<String>] those of its words that are program text, quotes removed, which name no file
+      # @!attribute stage [Integer] where the stage it was read from starts in the command
+      # @!attribute writes [Array<Path>] what a writer among them writes, kept apart from the call's paths so
+      #   that it is no leave
+      Reading = Data.define(:opaque, :words, :before, :scripts, :stage, :writes) do
+        # @param named [Array<Path, Symbol>] a reading's paths, and `:opaque` when it leaves out what it opens
+        # @param hop [Handed::Hop] the words it was read from, those ahead of them, and whether it is a writer's
+        # @param stage [Integer]
+        def self.of(named, hop, stage:)
+          texts = hop.words.texts
+          new(opaque: !hop.writer && named.include?(:opaque), words: texts.map(&:-@).freeze,
+              before: hop.before.map(&:-@).freeze, stage:,
+              scripts: Spelled.script_words(texts).map { -texts[_1] }.freeze,
+              writes: (hop.writer ? named.grep(Path).select(&:written) : []).freeze)
         end
       end
 
@@ -195,6 +225,9 @@ module Lain
       def self.stages(result, cwd:, home:) = Walk.new(result, cwd:, home:).stages
 
       def opaque? = opaque
+
+      # @return [Boolean] the command is opaque without the readings of a program a wrapper may run
+      def plain_opaque? = plain_opaque
 
       # A lower bound: an output redirect's target and what {Writes} knows. A
       # program not listed there may write any path it names, which is named as read.
@@ -529,6 +562,7 @@ module Lain
         ASKS_FOR_HELP = %w[--version -v -V --help -h -version -help].freeze
 
         TARS = %w[bsdtar gtar].freeze
+        BUNDLES = %w[bundle bundler].freeze
 
         # The options through which these name a program to run.
         PROGRAM_OPTIONS = {
@@ -571,6 +605,14 @@ module Lain
 
         FIND_ACTIONS = %w[-exec -execdir -ok -okdir -delete -fprint -fprint0 -fprintf -fls].freeze
 
+        # Derived from the readings themselves, so a program is listed when something here already knows it.
+        # A writer alone is read through for what it writes and no more: `pip install -r /etc/r.txt` runs no
+        # `install` the call must leave for.
+        HANDS_ON = [*Programs::RUNNERS, *Recursive::PLAIN.keys].to_set.freeze
+        WRITERS = [*Writes::EVERY_OPERAND, *Writes::DESTINATION, *Writes::OUTPUTS.keys,
+                   *Writes::PLAIN.keys].to_set.freeze
+        LISTED = (HANDS_ON | WRITERS).freeze
+
         # A list of exceptions rather than of directory changers, so a program
         # nobody listed -- ninja, bsdtar, pnpm -- stays opaque on `-C`.
         DIRECTORY_LETTERS = Hash.new("C").merge(
@@ -582,17 +624,58 @@ module Lain
         # jq reads a module's file, from its library path, for each of these; a filter file may hold any of them.
         JQ_LOADS = /\b(?:import|include|modulemeta)\b/
 
+        # @param name [String] a program's last path segment
+        # @return [String] the name the readings are keyed by
+        def self.command_of(name)
+          return "tar" if TARS.include?(name)
+
+          BUNDLES.include?(name) ? "bundle" : Programs.canonical(name)
+        end
+
+        # @param word [String] a program as written, path included
+        # @return [Boolean] whether some reading here knows the program, as a runner, a reader of trees or a writer
+        def self.listed?(word) = LISTED.include?(command_of(word.rpartition("/").last))
+
+        # @param word [String] a program as written, path included
+        # @return [Boolean] whether it is a runner or a reader of trees, which a wrapper may hand its words to
+        def self.hands_on?(word) = HANDS_ON.include?(command_of(word.rpartition("/").last))
+
+        # @param word [String] a program as written, path included
+        # @return [Boolean] whether the lists of what a program writes know it
+        def self.writes?(word) = WRITERS.include?(command_of(word.rpartition("/").last))
+
+        # A bare `.` is a directory far oftener than the `source` builtin it spells.
+        PROGRAM_NAME = /\A[A-Za-z][\w.+-]*\z/
+
+        # @param literals [Array<Word::Literal, nil>] a stage's words, program first
+        # @return [Array<Integer>] each later word whose last path segment names a program some reading lists
+        def self.wrapped_at(literals)
+          literals.each_index.drop(1).select do |index|
+            name = literals[index]&.text.to_s.rpartition("/").last
+            PROGRAM_NAME.match?(name) && LISTED.include?(command_of(name)) && !bundled_exec?(literals, index)
+          end
+        end
+
+        # The `exec` of `bundle exec` is bundle's own word, read with it, and no builtin of that name.
+        def self.bundled_exec?(literals, index)
+          literals[index].text == "exec" && BUNDLES.include?(literals[index - 1]&.text.to_s.rpartition("/").last)
+        end
+        private_class_method :bundled_exec?
+
         # @param texts [Array<String>] the stage's unquoted words, program first
         # @param untrusted [Boolean] the name may not be the program that runs,
         #   so only a reading that makes it opaque applies, never one that
         #   claims to know what a git command does
         # @param unread [Boolean] a word is not the literal bash hands the program, so it may be any option
-        def initialize(texts, untrusted: false, unread: false)
+        # @param wrapped [Boolean] an unlisted program runs this one, so it is read as an untrusted name is, except
+        #   that no word it names is marked as possibly written: the plain reading of the words already stands
+        def initialize(texts, untrusted: false, unread: false, wrapped: false)
           @written_name = texts.first.to_s
           @name = @written_name.rpartition("/").last
-          @command = TARS.include?(@name) ? "tar" : Programs.canonical(@name)
+          @command = Runs.command_of(@name)
           @untrusted = untrusted
           @unread = unread
+          @wrapped = wrapped
           @argv = Argv.new(texts.drop(1), @command)
           @subcommand = git_subcommand if @command == "git"
           @writes = Writes.new(@command, texts.drop(1), subcommand: @subcommand)
@@ -603,8 +686,6 @@ module Lain
         # @param index [Integer] into the words after the program
         # @return [Boolean] the word is program text or a commit's message, which names no file
         def script?(index) = @scripts.include?(index)
-
-        def untrusted? = @untrusted
 
         def git? = @command == "git" && !@untrusted
 
@@ -639,15 +720,27 @@ module Lain
         # @return [Boolean] it writes the directory it runs in, because it names no other
         def writes_here? = !@untrusted && @writes.here?
 
-        # @return [Array<Integer>] the words it reads everything below
-        def roots = @untrusted ? [] : @recursive.roots
+        # @return [Boolean] every word it names may be written, since the name may not be the program that runs
+        def writes_anything? = @untrusted && !@wrapped
+
+        # An untrusted name's operands are still read whole when the program it names is the reader, because a
+        # reading that leaves out a tree only hides one.
+        #
+        # Kept, since asking the words each time is as long as the words, once per word.
+        #
+        # @return [Set<Integer>] the words it reads everything below
+        def roots = (@roots ||= @recursive.roots.to_set)
 
         # @param index [Integer] into the words after the program
         # @return [Boolean] the word is the pattern a search looks for, which names no file
-        def needle?(index) = !@untrusted && @recursive.needle == index
+        def needle?(index) = !@untrusted && (@needle ||= [@recursive.needle]).first == index
 
         # @return [Boolean] it reads everything below the directory it runs in, and names no other
-        def reads_cwd? = !@untrusted && @recursive.cwd?
+        def reads_cwd? = (@reads_cwd ||= [@recursive.cwd?]).first
+
+        # @param indexes [Array<Integer>] into the words, program first, of program text a wrapped shell runs
+        # @return [Runs] this, with those words program text too
+        def skipping(indexes) = tap { @scripts = [*@scripts, *indexes.map { _1 - 1 }].freeze }
 
         # @return [Boolean] a git command that adds to the checkout's own store, so the `.git` beside its
         #   directory is written
@@ -1087,7 +1180,7 @@ module Lain
         # a relative path after it may be somewhere else; those later paths are still named, for a disclosure scan.
         #
         # @param program [Runs]
-        # @param words [Walk::Words]
+        # @param words [Words]
         # @return [Boolean]
         def stage?(program, words)
           program.opaque? || filled_option?(words) || descriptor?(words.texts.first) ||
@@ -1114,21 +1207,38 @@ module Lain
         ASSIGNMENT = /\A\w+=/
 
         # @param result [Parse::Result]
+        # @param scripts [#call] given a stage and its words, the indexes of program text a wrapped shell runs
         # @return [Array<Array(String, Word, Boolean)>] each word of each stage, and each a redirect folds into its
         #   target, as written, as read, and whether it is program text, a message or from a broken parse; one that
         #   cannot be read is left out
-        def self.words(result)
-          result.stages.flat_map { |stage| stage_words(stage, result.broken?) }
+        def self.words(result, scripts = ->(*) { [] })
+          result.stages.flat_map { |stage| stage_words(stage, result.broken?, scripts) }
         end
 
-        def self.stage_words(stage, broken)
+        def self.stage_words(stage, broken, scripts)
           seen = stage.argv.map(&:scrub)
           lead = seen.take_while { _1.match?(ASSIGNMENT) }.size
-          program = script_words(seen.drop(lead).map { Word.literal_text(_1) }).map { _1 + lead }
+          program = program_words(stage, seen, lead, scripts)
           [*stage.argv, *stage.redirects.flat_map(&:extra_words)].each_with_index.filter_map do |raw, index|
             (literal = Word.read(raw)) && [raw, literal, broken || program.include?(index)]
           end
         end
+
+        # @return [Array<Integer>] the argv indexes of program text, the stage's own and a wrapped shell's
+        def self.program_words(stage, seen, lead, scripts)
+          own = script_words(seen.drop(lead).map { Word.literal_text(_1) })
+          [*own, *wrapped_scripts(stage, lead, scripts)].map { _1 + lead }
+        end
+        private_class_method :program_words
+
+        # The program text a shell run through an unlisted program takes is no file's name there either.
+        def self.wrapped_scripts(stage, lead, scripts)
+          raws = stage.argv.drop(lead)
+          words = Words.new(raws:, literals: raws.map { Word.read(_1) })
+          inner = Handed.unbundled(words)
+          scripts.call(stage, inner).map { _1 + words.texts.size - inner.texts.size }
+        end
+        private_class_method :wrapped_scripts
 
         # @param texts [Array<String, nil>] a stage's unquoted words, program first
         # @return [Array<Integer>] the words that are program text or a commit's message, which name no file
@@ -1199,9 +1309,119 @@ module Lain
         end
       end
 
+      # `inside` is read by several checks per stage on the bash-call path, so it is taken once, here. An
+      # unreadable word stays as written in `texts`; naming it makes the command opaque.
+      Words = Data.define(:raws, :literals, :texts, :inside) do
+        def initialize(raws:, literals:)
+          texts = literals.zip(raws).map { |literal, raw| literal&.text || raw }
+          super(raws:, literals:, texts:, inside: UnreadMoves.inside(texts))
+        end
+
+        # A cd the walk would bind, found behind `time`, `command`, `builtin` or `!`, which it does not read through.
+        def cd_behind_a_wrapper? = inside.size < texts.size && Walk::DIRECTORY_CHANGERS.include?(inside.first)
+      end
+
+      # Words that only hand the stage on to the program they name, so what runs is read from there.
+      module Handed
+        # `bundle exec X` runs X as the bundle resolves it -- a binstub, or a gem's code loaded first -- so X may
+        # not be the program its name says, and only the readings that make it opaque still apply.
+        #
+        # @param words [Words]
+        # @return [Words] those after `bundle exec`, or the same words
+        def self.unbundled(words)
+          bundle, exec, program = words.texts
+          return words unless Runs::BUNDLES.include?(bundle.to_s.rpartition("/").last) && exec == "exec" &&
+                              program && !program.start_with?("-")
+
+          from(words, 2)
+        end
+
+        # Past this many readings in one stage, the stage is read as opaque and none is made. Each reading walks
+        # the words from its own start, so a stage costs readings times words, and a command may be as long as
+        # {Parse::MAX_BYTES} of one-letter operands.
+        MOST_READINGS = 8
+
+        # One reading a stage's later word asks for: a runner or a reader of trees is read as an untrusted name, a
+        # writer as written and only for what it writes, which the call's paths do not carry.
+        Hop = Data.define(:words, :before, :writer)
+
+        # A program no reading lists may hand its words to a runner or a reader of trees: `uv run grep -r KEY .`
+        # runs grep. Any later word may be that program, since an option's value can come first, so each is also
+        # read as the command it would run, from there on.
+        #
+        # @param words [Words]
+        # @return [Array<Hop>, nil] none for a listed program; nil past {MOST_READINGS}
+        def self.hops(words)
+          return [] if Runs.listed?(words.texts.first.to_s)
+
+          asked = readings_asked(words)
+          return if asked.size > MOST_READINGS
+
+          asked.map { |at, writer| Hop.new(words: unbundled(from(words, at)), before: words.texts.first(at), writer:) }
+        end
+
+        def self.readings_asked(words)
+          Runs.wrapped_at(words.literals).flat_map do |at|
+            program = words.texts[at].to_s
+            [(false if Runs.hands_on?(program)), (true if Runs.writes?(program))].compact.map { [at, _1] }
+          end
+        end
+        private_class_method :readings_asked
+
+        # @param words [Words]
+        # @param opaque [Array<Hop>] the readers among the words that read as opaque: only a shell's program text
+        #   names no file
+        # @return [Array<Integer>] the indexes in the words of the program text those readers run
+        def self.script_indexes(words, opaque)
+          opaque.flat_map do |hop|
+            shift = words.texts.size - hop.words.texts.size
+            Spelled.script_words(hop.words.texts).map { _1 + shift }
+          end
+        end
+
+        def self.from(words, at) = Words.new(raws: words.raws.drop(at), literals: words.literals.drop(at))
+        private_class_method :from
+      end
+
+      # The walk's reading of a stage that an unlisted program may hand on to another: its own words, then one
+      # reading for each later word that names a program. Mixed into {Walk}, which owns `reading` and the state.
+      module Wrapping
+        private
+
+        def name(stage, words)
+          return if @placing
+
+          inner = Handed.unbundled(words)
+          readings = (Handed.hops(inner) || halt)&.to_h { [_1, through(stage, _1)] }.to_h
+          plain = reading(stage, inner, untrusted: !inner.equal?(words), scripts: scripts_of(inner, readings))
+          @opaque ||= plain.include?(:opaque)
+          @paths.concat(plain.grep(Path))
+          readings.each { |hop, found| keep(stage, hop, found) }
+        end
+
+        # @return [Array<Integer>] the program text of the opaque readers among a stage's later words
+        def opaque_scripts(stage, words)
+          scripts_of(words, (Handed.hops(words) || []).to_h { [_1, through(stage, _1)] })
+        end
+
+        def scripts_of(words, readings)
+          opaque = readings.select { |_, found| found.include?(:opaque) }.keys
+          Handed.script_indexes(words, opaque)
+        end
+
+        def through(stage, hop) = reading(stage, hop.words, untrusted: !hop.writer, wrapped: !hop.writer)
+
+        def keep(stage, hop, found)
+          @wrapped << Reading.of(found, hop, stage: stage.byte_range.begin)
+          @paths.concat(found.grep(Path)) unless hop.writer
+        end
+      end
+
       # One pass over a parse, stage by stage, carrying the directory a bound
       # `cd` moved to. Mutable while it walks; what it hands back is frozen.
       class Walk
+        include Wrapping
+
         # Literal structure and the compound statements whose keywords the parse
         # places. Anything else -- an expansion, a function, a case -- is read as
         # opaque. A simple expansion, an assignment and a heredoc are here only
@@ -1237,18 +1457,6 @@ module Lain
         LONE_DASH = "-"
         RECURSIVE = "**"
 
-        # `inside` is read by several checks per stage on the bash-call path, so it is taken once, here. An
-        # unreadable word stays as written in `texts`; naming it makes the command opaque.
-        Words = Data.define(:raws, :literals, :texts, :inside) do
-          def initialize(raws:, literals:)
-            texts = literals.zip(raws).map { |literal, raw| literal&.text || raw }
-            super(raws:, literals:, texts:, inside: UnreadMoves.inside(texts))
-          end
-
-          # A cd the walk would bind, found behind `time`, `command`, `builtin` or `!`, which it does not read through.
-          def cd_behind_a_wrapper? = inside.size < texts.size && DIRECTORY_CHANGERS.include?(inside.first)
-        end
-
         def initialize(result, cwd:, home:)
           @result = result
           @home = home if home.is_a?(String) && home.start_with?("/")
@@ -1258,6 +1466,7 @@ module Lain
           @globs_changed = false
           @paths = []
           @opaque = false
+          @wrapped = []
           @directories = []
           @compounds = Compounds.new(result)
         end
@@ -1267,8 +1476,9 @@ module Lain
           return Named.new(paths: swept.freeze, opaque: true) unless readable?
 
           compound_redirects && @result.stages.each_index.all? { |index| step(index) }
-          @paths.concat(swept) if @opaque
-          Named.new(paths: @paths.uniq.freeze, opaque: @opaque)
+          @paths.concat(swept) if opaque_somewhere?
+          Named.new(paths: @paths.uniq.freeze, opaque: opaque_somewhere?, plain_opaque: @opaque,
+                    wrapped: @wrapped.freeze)
         end
 
         # What lain cannot follow may read any file the command spells out, so every literal word, every redirect
@@ -1279,7 +1489,9 @@ module Lain
         # @return [Array<Path>] every word and redirect target the call spells out, read as it would be from here,
         #   each a guess when it is program text or the parse is broken, since the words are then no file's
         def spelled
-          found = Spelled.words(@result).map { |raw, lit, guess| path(raw, lit, written: false, guess:, fold: true) }
+          found = Spelled.words(@result, method(:opaque_scripts)).map do |raw, lit, guess|
+            path(raw, lit, written: false, guess:, fold: true)
+          end
           [*found, *@result.redirects.map { redirect_path(_1) }].grep(Path) +
             Spelled.reads(@result.source, cwd: @dir, home: @home)
         end
@@ -1435,14 +1647,13 @@ module Lain
           resolve(literal) if literal && !literal.text.start_with?("-") && !literal.glob?
         end
 
-        def name(stage, words)
-          inner = unbundled(words)
-          runs = Runs.new(inner.texts, untrusted: !inner.equal?(words),
-                                       unread: inner.literals.any? { _1.nil? || _1.filled || _1.glob? })
-          opaque = Opacity.new(dir: @dir, home: @home).stage?(runs, inner)
-          named = opaque ? [:opaque, *opaque_reads(stage, inner, runs)] : stage_paths(stage, inner, runs)
-          @opaque ||= named.include?(:opaque)
-          @paths.concat(named.grep(Path))
+        def opaque_somewhere? = @opaque || @wrapped.any?(&:opaque)
+
+        def reading(stage, words, untrusted:, wrapped: false, scripts: [])
+          runs = Runs.new(words.texts, untrusted:, wrapped:,
+                                       unread: words.literals.any? { _1.nil? || _1.filled || _1.glob? })
+          opaque = Opacity.new(dir: @dir, home: @home).stage?(runs, words)
+          opaque ? [:opaque, *opaque_reads(stage, words, runs)] : stage_paths(stage, words, runs.skipping(scripts))
         end
 
         # What an opaque stage's own words name outright, placed as a plain program's would be, on top of the
@@ -1451,21 +1662,12 @@ module Lain
           [*word_paths(words, runs).grep(Path).map { _1.with(written: false) }, *redirect_paths(stage)]
         end
 
-        # `bundle exec X` runs X as the bundle resolves it -- a binstub, or a
-        # gem's code loaded first -- so X may not be the program its name says,
-        # and only the readings that make it opaque still apply.
-        def unbundled(words)
-          bundle, exec, program = words.texts
-          return words unless bundle.to_s.rpartition("/").last == "bundle" && exec == "exec" &&
-                              program && !program.start_with?("-")
-
-          Words.new(raws: words.raws.drop(2), literals: words.literals.drop(2))
-        end
-
         def stage_paths(stage, words, runs)
-          named = [*program_path(words), *program_paths(words, runs), *redirect_paths(stage)]
-          runs.untrusted? ? named.flat_map { possibly_written(_1) } : named
+          [*possibly(runs, [*program_path(words)]), *program_paths(words, runs),
+           *possibly(runs, redirect_paths(stage))]
         end
+
+        def possibly(runs, named) = runs.writes_anything? ? named.flat_map { possibly_written(_1) } : named
 
         # What an untrusted name runs is not known, so anything it names may be what it writes.
         def possibly_written(found) = found.is_a?(Path) ? [found.with(written: true), found] : found
@@ -1536,7 +1738,8 @@ module Lain
           return [:opaque] if literal.nil?
 
           found = argument_paths(raw, literal, runs.option?(index), runs.file_letters)
-          found = found.flat_map { _1.is_a?(Path) ? [whole_tree(_1), _1] : _1 } if runs.roots.include?(index)
+          trees = runs.roots.include?(index) ? found.grep(Path).map { whole_tree(_1) } : []
+          found = [*trees, *possibly(runs, found)]
           found = found.map { _1.is_a?(Path) ? _1.with(needle: true) : _1 } if runs.needle?(index)
           offset = runs.writes_at(index)
           offset ? as_written(found, raw, literal, offset) : found
@@ -1678,7 +1881,7 @@ module Lain
         def stage_end(stage) = [stage.byte_range.end, *stage.redirects.map { _1.byte_range.end }].max
       end
 
-      private_constant :Argv, :Runs, :Walk
+      private_constant :Argv, :Runs, :Walk, :Handed, :Words, :Wrapping
     end
   end
 end

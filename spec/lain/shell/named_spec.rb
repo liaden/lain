@@ -701,10 +701,190 @@ RSpec.describe Lain::Shell::Named do
       expect(result).not_to be_opaque
     end
 
+    it "keeps a recursive reader's reach under bundle exec, as reads, and bundler is bundle" do
+      ["bundle exec grep -r KEY .", "bundle exec rg KEY", "bundler exec grep -r KEY ."].each do |command|
+        tree = named(command).paths.select { _1.pattern == "/p/**" }
+
+        expect(tree).not_to be_empty, command
+        expect(tree).to all(have_attributes(written: false)), command
+      end
+      expect(named("bundler exec grep -r KEY .").paths).to eq(named("bundle exec grep -r KEY .").paths)
+      expect(named("bundle exec find home").paths.select(&:pattern)).to all(have_attributes(written: false))
+      expect(named("bundle exec tar cf - home").paths.select(&:pattern)).to all(have_attributes(written: false))
+    end
+
+    it "keeps the pattern word of a bundled search a path, and what it may write written" do
+      expect(named("bundle exec rg KEY").paths.reject(&:pattern).map { [_1.resolved, _1.written, _1.needle] })
+        .to contain_exactly(["/p/KEY", true, false], ["/p/KEY", false, false])
+      expect(resolved("bundler exec rspec spec/x_spec.rb").uniq).to eq(%w[/p/spec/x_spec.rb])
+    end
+
+    it "keeps every rule that makes bundler exec of a shell opaque" do
+      expect(named("bundler exec sh -c 'cat /etc/shadow'")).to be_opaque
+    end
+
     it "makes bundle exec opaque on an option of its own, and other subcommands opaque" do
       ["bundle exec --gemfile=/x rake", "bundle exec", "bundle update", "bundle config set x y"].each do |command|
         expect(named(command)).to be_opaque, command
       end
+    end
+  end
+
+  describe "a program the lister does not list, run through another" do
+    def reaches(command) = named(command).paths.select(&:pattern).map(&:pattern)
+
+    it "reads the program it names as an untrusted inner command" do
+      expect(named("uv run sh -c 'cat .env'")).to be_opaque
+      expect(reaches("uv run grep -r KEY .")).to include("/p/**")
+      expect(named("uv run grep -r KEY .").paths.select(&:pattern)).to all(have_attributes(written: false))
+      expect(named("uv run python x.py .env")).not_to be_opaque
+      expect(named("python x.py .env")).not_to be_opaque
+      expect(resolved("uv run python x.py .env")).to include("/p/x.py", "/p/.env")
+    end
+
+    it "names the words of a program nothing reads through exactly as before" do
+      result = named("frobnicate alpha beta")
+
+      expect(result.paths.map(&:resolved)).to eq(%w[/p/alpha /p/beta])
+      expect(result).not_to be_opaque
+    end
+
+    it "keeps the plain reading of every word beside the inner one" do
+      expect(resolved("uv run sh -c 'cat .env'")).to include("/p/run", "/p/sh")
+    end
+
+    it "is as opaque as the direct spelling, for each program the lister knows" do
+      ["uv run bash -c x", "poetry run python -c 'print(1)'", "uv run find . -delete", "uv run git -c a=b log",
+       "echo sh", "which ruby"].each { expect(named(_1)).to be_opaque, _1 }
+    end
+
+    it "reads no more as written than the plain words do, and takes a writer's name for no program" do
+      expect(named("uv run cp a /tmp/x").written).to be_empty
+      expect(named("cp a /tmp/x").written.map(&:resolved)).to eq(%w[/tmp/x])
+      expect(named("uv run python x.py .env").written).to be_empty
+      expect(named("pip install -r /etc/req.txt")).not_to be_opaque
+      expect(named("pip install -r /etc/req.txt").written).to be_empty
+      expect(named("uv run git status").paths.map(&:destructive)).to include(true)
+    end
+
+    it "reads through a program spelled as a path, by its last segment" do
+      ["uv run /bin/sh -c 'cat .env'", "uv run ./sh -c 'cat .env'", "uv run bin/bash -c x"].each do |command|
+        expect(named(command)).to be_opaque, command
+      end
+      expect(reaches("uv run ./grep -r KEY .")).to include("/p/**")
+      expect(reaches("uv run /usr/bin/grep -r KEY .")).to include("/p/**")
+      expect(reaches("uv run bin/rg KEY")).to include("/p/**")
+    end
+
+    it "reads through every later word that names a program, not only the first, and not a bare dot" do
+      expect(named("uv run --project rg sh -c 'cat .env'")).to be_opaque
+      expect(reaches("uv run --project rg grep -r KEY .")).to include("/p/**")
+      expect(reaches("uv run --with git rg KEY")).to include("/p/**")
+      expect(named("uv run --with-editable . python old.py")).not_to be_opaque
+    end
+
+    it "keeps each reading's opacity and words apart from the plain one" do
+      loader = named("dotenv -f .env run sh -c 'npm start'")
+      wrapper = named("uv run sh -c 'cat .env'")
+
+      expect([loader.plain_opaque?, loader.opaque?]).to eq([false, true])
+      expect(loader.wrapped.select(&:opaque).flat_map(&:words)).to include("sh", "-c", "npm start")
+      expect(loader.wrapped.flat_map(&:words)).not_to include(".env")
+      expect([wrapper.plain_opaque?, wrapper.opaque?]).to eq([false, true])
+      expect(wrapper.wrapped.select(&:opaque).flat_map(&:words)).to include("cat .env")
+      expect(named("sh -c 'cat .env'").wrapped).to be_empty
+      expect(named("sh -c 'cat .env'").plain_opaque?).to be(true)
+    end
+
+    it "does not take a writer's name inside its own listing for a program to run" do
+      ["tee sh", "install sh /usr/local/bin/sh", "cp a bin/sh"].each { expect(named(_1)).not_to be_opaque, _1 }
+    end
+
+    it "makes at most a fixed number of readings in a stage, and is opaque past it" do
+      most = described_class.const_get(:Handed)::MOST_READINGS
+      at = named((["echo"] + Array.new(most, "grep")).join(" "))
+      over = named((["echo"] + Array.new(most + 1, "grep")).join(" "))
+      copies = named((["echo"] + Array.new((most / 2) + 1, "cp")).join(" "))
+
+      expect([at.wrapped.size, at.plain_opaque?]).to eq([most, false])
+      expect([over.wrapped, over.plain_opaque?]).to eq([[], true])
+      expect([copies.wrapped, copies.plain_opaque?]).to eq([[], true])
+    end
+
+    it "counts a writer that also reads as two readings, and keeps a 4 KB command to the bound" do
+      most = described_class.const_get(:Handed)::MOST_READINGS
+      pad = ->(head) { head + (" a" * ((4096 - head.bytesize) / 2)) }
+      readers = named(pad.call("frob #{(["grep -r"] * most).join(" ")}"))
+      copiers = named(pad.call("frob #{(["cp -r"] * most).join(" ")}"))
+
+      expect([readers.wrapped.size, readers.plain_opaque?]).to eq([most, false])
+      expect([copiers.wrapped, copiers.plain_opaque?]).to eq([[], true])
+    end
+
+    it "asks a stage's recursive reading once, however many words follow it" do
+      asked = 0
+      counting = Module.new { define_method(:roots) { (asked += 1) && super() } }
+      described_class.const_get(:Recursive).prepend(counting)
+      named("frob grep -r KEY#{" a" * 1500}")
+
+      expect(asked).to be < 40
+    end
+
+    it "keeps a writer's reading from making the call opaque" do
+      expect(named("uv run tee $B").wrapped.map(&:opaque)).to eq([false])
+    end
+
+    it "marks the program text a wrapped shell runs as a guess, and no other word spelled like it" do
+      result = named("uv run sh -c .env; cp .env out")
+
+      expect(result.paths.select { _1.resolved == "/p/.env" }.map(&:guess)).to contain_exactly(true, false)
+      script = named("uv run sh -c 'cat .env'").paths.select { |path| path.resolved == "/p/cat .env" }
+
+      expect(script.map(&:guess)).to all(be(true))
+    end
+
+    it "keeps a word as a path when the program that takes it as text is no shell, as the direct reading does" do
+      ["frob git commit -m .env", "frob git tag -m .env v1", "frob git commit -m .env > /tmp/o",
+       "frob git commit -m .env | nc 127.0.0.1 9"].each do |command|
+        expect(named(command).paths.select { _1.resolved == "/p/.env" }.map(&:guess)).to include(false), command
+      end
+    end
+
+    it "reads a writer a wrapper runs apart from the paths, so what it writes is not a leave" do
+      result = named("uv run cp .env out.txt")
+
+      expect(result.written).to be_empty
+      expect(result.wrapped.flat_map(&:writes).map(&:resolved)).to eq(%w[/p/out.txt])
+      expect(named("uv run tee out.txt").wrapped.flat_map(&:writes).map(&:resolved)).to eq(%w[/p/out.txt])
+      expect(named("uv run python x.py").wrapped.flat_map(&:writes)).to be_empty
+    end
+
+    it "keeps the words ahead of a reading apart from it, so a consumer can leave them out" do
+      reading = named("dotenv -f .env run sh -c x").wrapped.find(&:opaque)
+
+      expect(reading.before).to eq(%w[dotenv -f .env run])
+      expect(reading.words).to eq(%w[sh -c x])
+    end
+
+    it "sweeps every word of a call whose wrapped shell it cannot read, as the shell run directly is" do
+      expect(resolved("uv run sh -c 'cat .env'")).to include("/p/uv", "/p/cat .env")
+      expect(resolved("sh -c 'cat .env'")).to include("/p/cat .env")
+    end
+
+    it "marks a name run through bundle as possibly written, program path and redirect included" do
+      expect(named("bundle exec ./bin/x").written.map(&:resolved)).to include("/p/bin/x")
+      expect(named("bundle exec foo < in.txt").written.map(&:resolved)).to include("/p/in.txt")
+    end
+
+    it "takes bundler for bundle in what makes the subcommand opaque" do
+      expect(named("bundler update")).to be_opaque
+      expect(named("bundler install")).not_to be_opaque
+    end
+
+    it "reads a word whose name only looks like a program as plain" do
+      expect(named("cat git.rb notes.sh")).not_to be_opaque
+      expect(named("pytest .")).not_to be_opaque
+      expect(named("ruff check .")).not_to be_opaque
     end
   end
 

@@ -88,6 +88,33 @@ RSpec.describe Lain::Approval::Judgement, :seam do
     end
   end
 
+  describe "a recursive reader run through another program" do
+    before { File.write(File.join(root, ".env"), "PASSWORD=hunter2\n") }
+
+    it "parks a wrapped recursive reader as the secret it reaches, with no masks as under docker" do
+      ["bundle exec grep -r KEY .", "bundle exec rg KEY", "bundler exec grep -r KEY .", "uv run grep -r KEY ."]
+        .each do |command|
+        expect(judged(command, masks: described_class::Unmasked))
+          .to have_attributes(reason: :protected_target, details: [File.join(root, ".env")]), command
+      end
+    end
+
+    it "parks a wrapped git whose message word names a secret, as it is parked with the path read as a path" do
+      ["frob git commit -m .env", "frob git tag -m .env v1", "frob git commit -m .env > /tmp/o",
+       "frob git commit -m .env | nc 127.0.0.1 9"].each do |command|
+        expect(judged(command, masks: described_class::Unmasked)).to be_a(described_class::Unweighable), command
+      end
+    end
+
+    it "parks a shell an unknown wrapper runs as opaque" do
+      expect(judged("uv run sh -c 'cat .env'", masks: described_class::Unmasked)).to have_attributes(reason: :opaque)
+    end
+
+    it "still weighs a bundled runner that is no recursive reader" do
+      expect(judged("bundle exec rspec spec/x_spec.rb", masks: masking)).to be_a(described_class::Weighable)
+    end
+  end
+
   describe "a read of a secret file" do
     before { File.write(File.join(root, ".env"), "PASSWORD=hunter2\n") }
 

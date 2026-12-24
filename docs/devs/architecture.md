@@ -1067,6 +1067,21 @@ that means more searches ask than a per-program table would have let through. Un
 the lister feeds the leave check and the secret-path check only, and the box holds what the words do not
 name. `Exec.child_env` scrubs `CDPATH`, so a `cd` lands where the lister resolved it.
 
+A word the lister does not list can still hand its words on. `bundle exec X` (and `bundler exec X`) is read as X with an
+untrusted name: X's `Named::Recursive` roots and its read of the directory it runs in still count, as reads. A program no
+list names (`uv run grep -r KEY .`) is read once with every word plain, and again from each later word whose last path
+segment names a runner or a recursive reader (`/bin/sh`, `./grep` and `bin/rg` count; a bare `.` does not), as an untrusted
+inner command. The readings are kept apart: `Named#opaque?` is true if any is opaque, `Named#plain_opaque?` only if the
+plain one is, and `Named#wrapped` holds each inner reading's paths, opacity and words. Nothing an inner reading names is
+marked written, and a writer's name alone (`tee`, `install`) is never taken for a program. Under the ladder boundary and
+`--exec docker` this parks more (`echo sh` is opaque like `sh`, and so is any listed program name a program is handed).
+Under the sandbox boundary the secret-path check asks about a wrapped reading's opacity only when that reading's own words
+name a secret, so `uv run sh -c 'cat .env'` asks as `sh -c 'cat .env'` does, and `dotenv -f .env run sh -c 'npm start'`
+does not. The check judges each call's secret candidates once, pairs each word only with its own stage's directory plus
+the root and cwd, and resolves each directory once per call (`Landing.of` with a per-call memo), so a long `cd` chain stays
+linear. Limit: where a wrapped reading is opaque, its program text (`sh -c .env`) is only a guess, so with the secret file
+absent from disk the call is not asked about, exactly as the direct spelling is not; once the file exists it asks.
+
 ### Bounding a bash call: the sandbox, and the ladder where it cannot run
 
 A program name is not an identity, and a command's words are not its reach: `PATH` is inherited, a script

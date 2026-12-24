@@ -28,7 +28,7 @@ RSpec.shared_examples "a sensitivity policy" do |config|
     gates?: [%i[req], { cwd: :keyreq, within: :key }],
     denial: [%i[req], { cwd: :keyreq, named: :key }],
     classify: [%i[req], { within: :key }],
-    judge: [%i[req], { cwd: :keyreq, within: :key }],
+    judge: [%i[req], { cwd: :keyreq, within: :key, memo: :key }],
     write_verdict: [%i[req], { cwd: :keyreq, within: :key }],
     confined: [%i[req], {}],
     bounds: [[], {}],

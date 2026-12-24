@@ -479,10 +479,11 @@ module Lain
         # @param path [String] as the call wrote it
         # @param cwd [String] absolute
         # @param within [String] absolute
+        # @param memo [Hash{String => String}] as {Policy#judge}
         # @return [Verdict] the policy's own verdict for a denied path or one
         #   inside a root, and the stricter of it and {OUTSIDE_PROJECT} for any other
-        def judge(path, cwd:, within: cwd)
-          verdict = @policy.judge(path, cwd:, within:)
+        def judge(path, cwd:, within: cwd, memo: {})
+          verdict = @policy.judge(path, cwd:, within:, memo:)
           verdict.denied? || held?(File.expand_path(path, cwd)) ? verdict : verdict | OUTSIDE_PROJECT
         end
 
@@ -698,14 +699,16 @@ module Lain
       # @param cwd [String] absolute; what the tool resolves a relative path against
       # @param within [String] absolute; where directory names start counting
       #   outside the root, see {.base_of}
+      # @param memo [Hash{String => String}] where each path already resolved in one call landed, shared by the paths
+      #   that call names; never kept between calls, since a link can change in between
       # @return [Sensitivity::Verdict]
-      def judge(path, cwd:, within: cwd)
+      def judge(path, cwd:, within: cwd, memo: {})
         path, cwd, within = [path, cwd, within].map { self.class.text_of(_1) }
         written = [@sensitivity.classify(path, within:), *from_cwd(path, cwd, within)]
         denied = written.find(&:denied?)
         return denied if denied
 
-        verdict = strictest([*written, *landed(path, cwd, within), *checkout_ruby(path, cwd, within)])
+        verdict = strictest([*written, *landed(path, cwd, within, memo), *checkout_ruby(path, cwd, within)])
         tainted?(path, cwd) ? verdict | TAINTED : verdict
       end
 
@@ -1008,13 +1011,13 @@ module Lain
       # Resolved as {WorkerEnv#resolve} resolves it, so the landing judged is the
       # file the tool then opens. A spelling equal to the name already judged is
       # skipped: every listing row is absolute, and most land on themselves.
-      def landed(path, cwd, within)
+      def landed(path, cwd, within, memo = {})
         named = File.expand_path(path, cwd)
         judged = path.start_with?(File::SEPARATOR) ? named : nil
-        Landing.of(named, cwd:, **@landing_anchors, facts: @file_facts).reject { _1 == judged }
+        Landing.of(named, cwd:, **@landing_anchors, facts: @file_facts, memo:).reject { _1 == judged }
                .map { @sensitivity.classify(_1, within:) }
       rescue Landing::Dangling
-        [MALFORMED, *eventually(named, cwd, within)]
+        [MALFORMED, *eventually(named, cwd, within, memo)]
       rescue SystemCallError, ArgumentError, EncodingError
         [MALFORMED]
       end
@@ -1042,8 +1045,9 @@ module Lain
       # The suffix is read first because a listing judges every row it keeps here.
       def ruby_named?(path, home) = File.basename(path).end_with?(RUBY) && (!home.nil? || !path.start_with?(TILDE))
 
-      def eventually(named, cwd, within)
-        Landing.eventual(named, cwd:, **@landing_anchors, facts: @file_facts).map { @sensitivity.classify(_1, within:) }
+      def eventually(named, cwd, within, memo)
+        landings = Landing.eventual(named, cwd:, **@landing_anchors, facts: @file_facts, memo:)
+        landings.map { @sensitivity.classify(_1, within:) }
       rescue Landing::Dangling, SystemCallError, ArgumentError, EncodingError
         []
       end
