@@ -32,7 +32,8 @@ module HotPathBench
   RECORDS = REPO_ROOT.join("tmp/hot-path-bench")
   PADDINGS = [0, 512, 1024, 2048].freeze
   CHILD_TIMEOUT = 1800
-  PASSED_THROUGH = %w[PATH HOME TMPDIR LD_LIBRARY_PATH LANG BUNDLE_GEMFILE GEM_HOME GEM_PATH RUBYLIB].freeze
+  PASSED_THROUGH = %w[PATH HOME TMPDIR LD_LIBRARY_PATH LANG BUNDLE_GEMFILE GEM_HOME GEM_PATH RUBYLIB
+                      XDG_RUNTIME_DIR].freeze
   NOISY = 0.10
   # Without these glibc trims the heap top after the large chained journal line is freed and the next record
   # refaults about 2 MB, so the row flips between 0.8 and 1.3 ms on which repetitions are the majority;
