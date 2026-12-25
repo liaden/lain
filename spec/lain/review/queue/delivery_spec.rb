@@ -136,7 +136,7 @@ RSpec.describe Lain::Review::Queue::Delivery, :seam do
 
   def clone_at(path, origin)
     dir = FileUtils.mkdir_p(File.join(@dir, "roots", path)).first
-    FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+    SeedRepo.into(dir, {})
     SeedRepo.git(dir, "remote", "add", "origin", origin)
     dir
   end

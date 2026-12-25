@@ -341,7 +341,7 @@ RSpec.describe Lain::Isolation::HostBox do
 
     it "refuses a clone lain cut whose git dir holds a name that redirects git", :seam do
       main = File.join(@dir, "main")
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main.tap { FileUtils.mkdir_p(_1) })
+      SeedRepo.into(main, {})
       lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
       clone = lease.origin.path
       File.write(File.join(clone, ".git", "commondir"), "#{@dir}/elsewhere\n")

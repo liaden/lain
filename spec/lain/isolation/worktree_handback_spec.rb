@@ -61,7 +61,7 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
 
   # Copied, not rebuilt: five git subprocesses per example for a directory that
   # is identical every time (see {SeedRepo}).
-  def init_repo(dir) = FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", dir)
+  def init_repo(dir) = SeedRepo.into(dir, seed_files)
 
   # A method, not a constant: a constant assigned inside a top-level
   # `RSpec.describe do ... end` is lexically scoped to Object, so a second

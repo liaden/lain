@@ -31,7 +31,7 @@ RSpec.describe Lain::Isolation::Worktree, :seam do
   # is identical every time (see {SeedRepo}). A method, not a constant --
   # a constant inside a top-level `RSpec.describe do ... end` lands on Object,
   # where a second spec file spelling the same name silently clobbers it.
-  def init_repo(dir) = FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", dir)
+  def init_repo(dir) = SeedRepo.into(dir, seed_files)
 
   def seed_files = { "README" => "seed\n" }
 

@@ -34,23 +34,21 @@ RSpec.describe Lain::CLI::EpicDriver::TipTests, :seam do
 
   def tmp = File.join(@root, "tips")
 
-  def git(*) = SeedRepo.git(repo, *).stdout.strip
-
   def commit(message, files)
     files.each do |path, body|
       FileUtils.mkdir_p(File.dirname(File.join(repo, path)))
       File.write(File.join(repo, path), body)
     end
-    git("add", "-A")
-    git("commit", "-q", "-m", message)
-    git("rev-parse", "HEAD")
+    seed_git(repo, "add", "-A")
+    seed_git(repo, "commit", "-q", "-m", message)
+    seed_git(repo, "rev-parse", "HEAD")
   end
 
   def tip_tests(harness: rspec) = described_class.new(repo_root: repo, harness:, journal:, tmp:)
 
   def journaled = journal_records(io, "tests_ran")
 
-  def worktrees = git("worktree", "list", "--porcelain").scan(/^worktree (.+)$/).flatten
+  def worktrees = seed_git(repo, "worktree", "list", "--porcelain").scan(/^worktree (.+)$/).flatten
 
   # Loading the spec file raises before any example is defined, which rspec
   # counts outside the examples.
@@ -117,7 +115,7 @@ RSpec.describe Lain::CLI::EpicDriver::TipTests, :seam do
   # human's worktree whose directory is gone, and the commits only it held.
   it "leaves another worktree's registration standing when that tree's directory is gone" do
     other = File.join(@root, "elsewhere", "human-tree")
-    git("worktree", "add", "-q", "--detach", other, "HEAD")
+    seed_git(repo, "worktree", "add", "-q", "--detach", other, "HEAD")
     FileUtils.rm_rf(other)
 
     tip_tests.call("a", commit("a passing suite", target => passing))

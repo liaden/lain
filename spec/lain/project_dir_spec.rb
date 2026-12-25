@@ -604,8 +604,7 @@ RSpec.describe Lain::ProjectDir do
     around do |example|
       Dir.mktmpdir("lain-project-dir-clone") do |base|
         @main = File.join(File.realpath(base), "main")
-        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @main.tap { FileUtils.mkdir_p(_1) })
-        SeedRepo.git(@main, "branch", "-M", "main")
+        SeedRepo.into(@main, {})
         FileUtils.mkdir_p(File.join(@main, ".lain"))
         File.write(File.join(@main, ".lain", "config.rb"), "")
         example.run

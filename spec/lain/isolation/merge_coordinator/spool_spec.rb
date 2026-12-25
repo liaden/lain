@@ -280,7 +280,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Spool do
     around do |example|
       Dir.mktmpdir("lain-spool-repo") do |repo|
         @repo = File.realpath(repo)
-        FileUtils.cp_r("#{SeedRepo.at({ "f" => "a\n" })}/.", @repo)
+        SeedRepo.into(@repo, { "f" => "a\n" })
         @home = Lain::Isolation::MergeCoordinator::Home.for(repo_root: @repo, branch: "main")
         example.run
       end

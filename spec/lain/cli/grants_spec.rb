@@ -7,7 +7,7 @@ RSpec.describe Lain::CLI::Grants do
   around do |example|
     Dir.mktmpdir("lain-cli-grants") do |dir|
       @repo = File.realpath(dir)
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", @repo)
+      SeedRepo.into(@repo, {})
       Dir.mktmpdir("lain-cli-grants-state") do |state|
         Dir.mktmpdir("lain-cli-grants-home") do |home|
           with_env("XDG_STATE_HOME" => state, "HOME" => File.realpath(home)) do

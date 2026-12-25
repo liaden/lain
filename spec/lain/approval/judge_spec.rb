@@ -43,6 +43,8 @@ module JudgeSpecSupport
 end
 
 RSpec.describe Lain::Approval::Judge do
+  in_tmpdir(:@root)
+
   let(:slots) { Lain::Prompt::Slots.new(fills: {}) }
 
   def answering(text) = JudgeSpecSupport::ScriptedProvider.new { text_response(text) }
@@ -130,7 +132,7 @@ RSpec.describe Lain::Approval::Judge do
       end
     end
     let(:backend) do
-      Lain::CLI::Backend.new({ provider: "anthropic", model: "claude-opus-5-5" }, root: Dir.pwd).tap do |built|
+      Lain::CLI::Backend.new({ provider: "anthropic", model: "claude-opus-5-5" }, root: @root).tap do |built|
         allow(built).to receive(:provider).and_return(provider)
         built.journal_slot.bind(journal)
         built.attach(board, [], spend: shared)

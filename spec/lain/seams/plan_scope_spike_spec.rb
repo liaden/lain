@@ -30,7 +30,7 @@ RSpec.describe "Plan scope confines a session to a spike", :seam do
   end
 
   def seed_repo
-    FileUtils.cp_r("#{SeedRepo.at({ "README.md" => "a readme\n" })}/.", @repo)
+    SeedRepo.into(@repo, { "README.md" => "a readme\n" })
     FileUtils.mkdir_p(File.join(@repo, "lib"))
     File.write(File.join(@repo, "lib", "a.rb"), "committed\n")
     git("add", "lib/a.rb")

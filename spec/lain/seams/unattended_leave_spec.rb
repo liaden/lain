@@ -38,14 +38,7 @@ RSpec.describe "a leave in a run nobody attends", :seam do
   let(:fetch) { ["tu_1", "bash", { "command" => "curl -s https://#{host}/" }] }
   let(:provider) { Lain::Provider::Mock.new(responses: [tool_response(fetch), text_response("settled")]) }
   let(:backend) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, **)
-        super(options, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root)
+    OfflineBackend.over(provider, root: @root)
   end
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@base, "state"),

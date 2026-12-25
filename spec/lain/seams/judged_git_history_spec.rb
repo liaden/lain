@@ -21,7 +21,7 @@ RSpec.describe "A judge-approved git log over a secret in history", :seam do
       @home = File.join(base, "home")
       @root = File.join(base, "repo")
       FileUtils.mkdir_p(@home)
-      FileUtils.cp_r("#{SeedRepo.at({ ".env" => "APP_COLOUR=#{secret}\n", "README" => "seed\n" })}/.", @root)
+      SeedRepo.into(@root, { ".env" => "APP_COLOUR=#{secret}\n", "README" => "seed\n" })
       SeedRepo.git(@root, "rm", "-q", ".env")
       SeedRepo.git(@root, "commit", "-q", "-m", "drop the env file")
       example.run

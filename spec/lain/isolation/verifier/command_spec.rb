@@ -9,8 +9,6 @@ require "tmpdir"
 # Runs real commands through the production construction path, in a plain
 # directory standing in for a checkout: the command never asks git anything.
 RSpec.describe Lain::Isolation::Verifier::Command, :seam do
-  include HomeSwap
-
   around do |example|
     Dir.mktmpdir("lain-verifier-command") do |dir|
       @dir = File.realpath(dir)
@@ -297,7 +295,11 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
       key = File.join(home, ".ssh", "id_ed25519")
       script = "cat #{key.shellescape} || { echo 'FAILED: reads_ssh_key'; exit 1; }"
 
-      verification = with_home(home) { verifier(["sh", "-c", script]).call(candidate) }
+      mise = ENV.fetch("MISE_DATA_DIR") { File.join(Dir.home, ".local", "share", "mise") }
+      verification = with_env("HOME" => home, "MISE_DATA_DIR" => mise) do
+        expect(Dir.home).to eq(home)
+        verifier(["sh", "-c", script]).call(candidate)
+      end
 
       expect(verification).to have_attributes(outcome: :failed, detail: /reads_ssh_key.*No such file/m)
     end

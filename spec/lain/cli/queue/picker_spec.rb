@@ -195,7 +195,7 @@ RSpec.describe Lain::CLI::Queue::Picker do
   describe "lain queue pick", :seam do
     around do |example|
       Dir.mktmpdir("lain-picker-repo") do |repo|
-        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", repo)
+        SeedRepo.into(repo, {})
         Dir.mktmpdir("lain-picker-state") do |state|
           Dir.chdir(repo) { with_env("XDG_STATE_HOME" => state, "PATH" => "#{@dir}:#{tools}") { example.run } }
         end

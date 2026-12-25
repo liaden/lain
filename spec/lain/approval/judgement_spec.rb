@@ -22,7 +22,7 @@ RSpec.describe Lain::Approval::Judgement, :seam do
 
   before do
     FileUtils.mkdir_p(home)
-    FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", root)
+    SeedRepo.into(root, {})
     FileUtils.mkdir_p([File.join(root, "src"), File.join(root, ".lain-views")])
     File.write(File.join(root, "src", "a.rb"), "1\n")
     File.write(File.join(root, ".lain-views", "x.md"), "Given a view\n")
@@ -46,7 +46,7 @@ RSpec.describe Lain::Approval::Judgement, :seam do
 
   def repo(dir, *files)
     FileUtils.mkdir_p(dir)
-    FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", dir)
+    SeedRepo.into(dir, {})
     files.each { File.write(File.join(dir, _1), "x\n") }
     dir
   end

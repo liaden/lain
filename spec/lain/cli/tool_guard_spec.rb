@@ -1640,7 +1640,7 @@ RSpec.describe Lain::CLI::ToolGuard do
           @base = File.realpath(dir)
           @lease = File.join(@base, "lease")
           @repo = FileUtils.mkdir_p(File.join(@base, "repo")).first
-          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @repo)
+          SeedRepo.into(@repo, {})
           SeedRepo.git(@repo, "worktree", "add", "-q", "-b", "wt", @lease)
           example.run
         end

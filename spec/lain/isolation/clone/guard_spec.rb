@@ -14,8 +14,7 @@ RSpec.describe Lain::Isolation::Clone::Guard, :seam do
   after { Array(@leases).each { _1.release(discard: true) } }
 
   def seeded(main)
-    FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main.tap { FileUtils.mkdir_p(_1) })
-    SeedRepo.git(main, "branch", "-M", "main")
+    SeedRepo.into(main, {})
     main
   end
 

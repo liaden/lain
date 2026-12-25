@@ -11,7 +11,7 @@ RSpec.describe Lain::Review::Queue::Checkouts, :seam do
 
   def clone_at(path, origin, at: Time.utc(2026, 11, 1))
     dir = FileUtils.mkdir_p(File.join(root, path)).first
-    FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+    SeedRepo.into(dir, {})
     SeedRepo.git(dir, "remote", "add", "origin", origin)
     stamp = { "GIT_COMMITTER_DATE" => at.iso8601, "GIT_AUTHOR_DATE" => at.iso8601 }
     SeedRepo.git(dir, "commit", "-q", "--allow-empty", "-m", "later", env: stamp)

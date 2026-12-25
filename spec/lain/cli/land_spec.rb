@@ -13,16 +13,15 @@ RSpec.describe Lain::CLI::Land, :seam do
       Dir.mktmpdir("lain-land-state") do |state|
         @repo = File.realpath(repo)
         @state = File.realpath(state)
-        FileUtils.cp_r("#{SeedRepo.at({ "f" => "a\n" })}/.", @repo)
-        git(@repo, "branch", "-M", "main")
+        SeedRepo.into(@repo, { "f" => "a\n" })
         File.write(File.join(@repo, ".git", "info", "exclude"), ".lain/\n", mode: "a")
         @worktree = File.join(@state, "w-alpha")
         @outside = File.join(@state, "outside")
         FileUtils.mkdir_p(@outside)
-        git(@repo, "worktree", "add", "-q", "--detach", @worktree)
+        seed_git(@repo, "worktree", "add", "-q", "--detach", @worktree)
         File.write(File.join(@worktree, "alpha"), "alpha\n")
-        git(@worktree, "add", "alpha")
-        git(@worktree, "commit", "-q", "-m", "alpha work")
+        seed_git(@worktree, "add", "alpha")
+        seed_git(@worktree, "commit", "-q", "-m", "alpha work")
         example.run
       end
     end
@@ -38,15 +37,13 @@ RSpec.describe Lain::CLI::Land, :seam do
 
   def land(cwd: @worktree, **) = described_class.new(cwd:, paths:, spawner:, sink:, **)
 
-  def git(dir, *) = SeedRepo.git(dir, *).stdout.strip
-
   def home = Lain::Isolation::MergeCoordinator::Home.for(repo_root: @repo, branch: "main")
 
   def spool = Lain::Isolation::MergeCoordinator::Spool.new(home)
 
   def ref_for(id) = Lain::Isolation::Worktree::Handback::Naming.new(id).ref
 
-  def commit = git(@worktree, "rev-parse", "HEAD")
+  def commit = seed_git(@worktree, "rev-parse", "HEAD")
 
   def queued(id = "w-alpha")
     spool.enqueue(Lain::Isolation::LandingQueue::Worker.new(id:, ref: ref_for(id), sha: commit))
@@ -69,7 +66,7 @@ RSpec.describe Lain::CLI::Land, :seam do
     it "anchors HEAD under the worktree's name, queues it, starts a drainer and says the entry id" do
       said = land.enqueue(branch: "main")
 
-      expect(git(@repo, "rev-parse", ref_for("w-alpha"))).to eq(commit)
+      expect(seed_git(@repo, "rev-parse", ref_for("w-alpha"))).to eq(commit)
       expect(spool.pending.map { |entry| entry.worker.to_h })
         .to eq([{ id: "w-alpha", ref: ref_for("w-alpha"), sha: commit }])
       argv, options = spawned.sole
@@ -80,11 +77,11 @@ RSpec.describe Lain::CLI::Land, :seam do
 
     it "takes the ref and the id when given, and counts its place behind what is already queued" do
       queued("w-earlier")
-      git(@worktree, "branch", "topic")
+      seed_git(@worktree, "branch", "topic")
 
       said = land.enqueue("topic", branch: "main", id: "named")
 
-      expect(git(@repo, "rev-parse", ref_for("named"))).to eq(commit)
+      expect(seed_git(@repo, "rev-parse", ref_for("named"))).to eq(commit)
       expect(spool.pending.map { |entry| entry.worker.id }).to eq(%w[w-earlier named])
       expect(said).to include("position 2")
     end
@@ -97,7 +94,7 @@ RSpec.describe Lain::CLI::Land, :seam do
     end
 
     it "refuses to guess a branch when the main worktree is detached, and queues nothing" do
-      git(@repo, "switch", "-q", "--detach")
+      seed_git(@repo, "switch", "-q", "--detach")
 
       expect { land.enqueue }.to raise_error(Lain::Error, /detached HEAD/)
       expect(spool.pending).to be_empty
@@ -168,8 +165,8 @@ RSpec.describe Lain::CLI::Land, :seam do
 
       before do
         File.write(File.join(clone, "chore"), "done\n")
-        git(clone, "add", "chore")
-        git(clone, "commit", "-q", "-m", "chore work")
+        seed_git(clone, "add", "chore")
+        seed_git(clone, "commit", "-q", "-m", "chore work")
       end
 
       after { lease.release(discard: true) }
@@ -183,7 +180,7 @@ RSpec.describe Lain::CLI::Land, :seam do
 
         expect(spool.pending).to eq([entry])
         expect(entry.worker.sha).to eq(clone_head)
-        expect(git(@repo, "rev-parse", ref_for("chore-3"))).to eq(clone_head)
+        expect(seed_git(@repo, "rev-parse", ref_for("chore-3"))).to eq(clone_head)
         expect(spawned.sole.first).to include("--project", @repo)
       end
 
@@ -202,19 +199,19 @@ RSpec.describe Lain::CLI::Land, :seam do
         entry = land(cwd: sub).queued("HEAD", id: "chore-3")
 
         expect(entry.worker.sha).to eq(clone_head)
-        expect(git(@repo, "rev-parse", ref_for("chore-3"))).to eq(clone_head)
+        expect(seed_git(@repo, "rev-parse", ref_for("chore-3"))).to eq(clone_head)
       end
 
       it "raises the CLI error naming the commit and the clone when the fetch is refused" do
-        tree = git(clone, "rev-parse", "HEAD^{tree}")
+        tree = seed_git(clone, "rev-parse", "HEAD^{tree}")
         bad = SeedRepo.git(clone, "hash-object", "-t", "commit", "--literally", "-w", "--stdin",
                            input: "tree #{tree}\nauthor n 0 +0000\ncommitter n 0 +0000\n\nbad\n").stdout.strip
-        git(clone, "update-ref", "refs/heads/bad", bad)
+        seed_git(clone, "update-ref", "refs/heads/bad", bad)
 
         expect { land(cwd: clone).queued("refs/heads/bad", id: "chore-3") }
           .to raise_error(Lain::Error, /\A#{bad} could not be fetched from #{Regexp.escape(clone)}: /)
       ensure
-        git(clone, "update-ref", "-d", "refs/heads/bad")
+        seed_git(clone, "update-ref", "-d", "refs/heads/bad")
       end
 
       it "refuses a clone whose git dir holds a planted name, and queues nothing" do
@@ -239,7 +236,7 @@ RSpec.describe Lain::CLI::Land, :seam do
         .to raise_error(Lain::Project::Trust::Untrusted, /#{config}.*lain trust/m)
       expect(spawned).to be_empty
       expect(spool.pending).to be_empty
-      expect(git(@repo, "for-each-ref", ref_for("w-alpha"))).to be_empty
+      expect(seed_git(@repo, "for-each-ref", ref_for("w-alpha"))).to be_empty
     end
   end
 
@@ -252,7 +249,7 @@ RSpec.describe Lain::CLI::Land, :seam do
       said = land(cwd: @state).drain(branch: "main", project: @repo)
 
       expect(spool.result(entry_id).report).to have_attributes(kind: :merged)
-      expect(git(@repo, "merge-base", "--is-ancestor", commit, "main")).to eq("")
+      expect(seed_git(@repo, "merge-base", "--is-ancestor", commit, "main")).to eq("")
       expect(said).to include("1 batch", "main")
     end
 
@@ -363,7 +360,7 @@ RSpec.describe Lain::CLI::Land, :seam do
     end
 
     it "exits 64 when no branch is named and the main worktree is detached" do
-      git(@repo, "switch", "-q", "--detach")
+      seed_git(@repo, "switch", "-q", "--detach")
       status = nil
       Dir.chdir(@worktree) do
         expect { status = exit_of { LainCLI.start(["land", "wait", "#{"0" * 19}1-1-abcd"], debug: true) } }

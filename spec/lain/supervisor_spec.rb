@@ -1461,7 +1461,7 @@ RSpec.describe Lain::Supervisor do
       # is identical every time (see {SeedRepo}). A method, not a constant --
       # a constant inside a top-level `RSpec.describe do ... end` lands on Object,
       # where a second spec file spelling the same name silently clobbers it.
-      def init_repo(dir) = FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", dir)
+      def init_repo(dir) = SeedRepo.into(dir, seed_files)
 
       def seed_files = { "seed.txt" => "seed\n" }
 
@@ -1989,7 +1989,7 @@ RSpec.describe Lain::Supervisor do
           Dir.mktmpdir("lain-retire-worktrees") do |worktrees|
             @repo_root = File.realpath(repo)
             @worktrees = File.realpath(worktrees)
-            FileUtils.cp_r("#{SeedRepo.at({ "seed.txt" => "seed\n" })}/.", @repo_root)
+            SeedRepo.into(@repo_root, { "seed.txt" => "seed\n" })
             example.run
           end
         end
@@ -2002,9 +2002,7 @@ RSpec.describe Lain::Supervisor do
       end
       let(:real_retirement) { Lain::Isolation::Worktree::Handback::Retirement.over(isolation: backend, journal:) }
 
-      def git(dir, *args) = SeedRepo.git(dir, *args).stdout.strip
-
-      def parent_state = [git(@repo_root, "rev-parse", "HEAD"), git(@repo_root, "status", "--porcelain")]
+      def parent_state = [seed_git(@repo_root, "rev-parse", "HEAD"), seed_git(@repo_root, "status", "--porcelain")]
 
       def committing(provider)
         CoreGraph.subagent(provider:, toolset: CoreGraph.toolset([RetireCommitTool.new]),
@@ -2030,14 +2028,14 @@ RSpec.describe Lain::Supervisor do
                                        retirement: real_retirement)) do |supervisor, _task|
           actor, env = committed(supervisor, commits)
           actor.settle
-          expect(git(env.cwd, "log", "-1", "--format=%s")).to eq("actor-work")
-          commit = git(env.cwd, "rev-parse", "HEAD")
+          expect(seed_git(env.cwd, "log", "-1", "--format=%s")).to eq("actor-work")
+          commit = seed_git(env.cwd, "rev-parse", "HEAD")
           before = parent_state
 
           report = supervisor.retire(row_of(supervisor, actor))
 
           expect(report.sha).to eq(commit)
-          expect(git(@repo_root, "rev-parse", report.ref)).to eq(commit)
+          expect(seed_git(@repo_root, "rev-parse", report.ref)).to eq(commit)
           expect(parent_state).to eq(before)
           expect(Dir.exist?(env.cwd)).to be(false)
           supervisor.stop
@@ -2077,8 +2075,8 @@ RSpec.describe Lain::Supervisor do
           failed, env = committed(supervisor, failing)
           addresses << failed.address
           expect { failed.settle }.to raise_error(Lain::Error, /after the commit/)
-          expect(git(env.cwd, "log", "-1", "--format=%s")).to eq("actor-work")
-          failed_commit = git(env.cwd, "rev-parse", "HEAD")
+          expect(seed_git(env.cwd, "log", "-1", "--format=%s")).to eq("actor-work")
+          failed_commit = seed_git(env.cwd, "rev-parse", "HEAD")
           before = parent_state
 
           report = supervisor.retire(row_of(supervisor, failed))
@@ -2087,7 +2085,7 @@ RSpec.describe Lain::Supervisor do
           expect(parent_state).to eq(before)
         end
 
-        expect(git(@repo_root, "rev-parse", report.ref)).to eq(failed_commit)
+        expect(seed_git(@repo_root, "rev-parse", report.ref)).to eq(failed_commit)
         handbacks = records.grep(Lain::Telemetry::Handback)
         expect(handbacks.map { |record| [record.worker_key, record.sync] }).to eq([[worker(1), :current],
                                                                                    [worker(2), nil]])
@@ -2100,7 +2098,7 @@ RSpec.describe Lain::Supervisor do
         expect(notes.select { |m| m.payload["lifecycle"] == "failed" }.map(&:from)).to eq(addresses.last(1))
       end
 
-      def worker_refs = git(@repo_root, "for-each-ref", "--format=%(objectname)", "refs/lain/worker/").split
+      def worker_refs = seed_git(@repo_root, "for-each-ref", "--format=%(objectname)", "refs/lain/worker/").split
 
       # Two runs' supervisors each mint their first actor the same default id,
       # so the second run's retirement meets the first run's anchor on its ref.
@@ -2112,7 +2110,7 @@ RSpec.describe Lain::Supervisor do
                                          retirement: real_retirement)) do |supervisor, _task|
             actor, env = committed(supervisor, commits)
             actor.settle
-            shas << git(env.cwd, "rev-parse", "HEAD")
+            shas << seed_git(env.cwd, "rev-parse", "HEAD")
             reports << supervisor.retire(row_of(supervisor, actor))
             supervisor.stop
           end
@@ -2120,24 +2118,24 @@ RSpec.describe Lain::Supervisor do
 
         expect(reports.map(&:kind)).to eq(%i[declined failed])
         expect(reports.last.detail).to include("already anchors #{shas.first}")
-        expect(git(@repo_root, "rev-parse", reports.first.ref)).to eq(shas.first)
+        expect(seed_git(@repo_root, "rev-parse", reports.first.ref)).to eq(shas.first)
         expect(worker_refs).to include(shas.first, shas.last)
         # The refused commit is kept on a ref the report names, so an operator
         # can find it.
         kept = Lain::Isolation::Worktree::Handback::Naming.new("#{worker(1)} refused #{shas.last}").ref
         expect(reports.last.detail).to include("kept on #{kept}")
-        expect(git(@repo_root, "rev-parse", kept)).to eq(shas.last)
+        expect(seed_git(@repo_root, "rev-parse", kept)).to eq(shas.last)
       end
 
       # The working branch has moved past the parent's own HEAD, as an epic
       # branch does once an earlier issue lands on it.
       it "reads an actor that committed nothing as nothing, though its base is ahead of the parent" do
         scratch = File.join(@worktrees, "ahead")
-        git(@repo_root, "worktree", "add", "-q", "-b", "epic", scratch)
+        seed_git(@repo_root, "worktree", "add", "-q", "-b", "epic", scratch)
         File.write(File.join(scratch, "landed.txt"), "an earlier issue landed\n")
-        git(scratch, "add", "landed.txt")
-        git(scratch, "commit", "-q", "-m", "landed")
-        git(@repo_root, "worktree", "remove", "--force", scratch)
+        seed_git(scratch, "add", "landed.txt")
+        seed_git(scratch, "commit", "-q", "-m", "landed")
+        seed_git(@repo_root, "worktree", "remove", "--force", scratch)
         epic = Lain::Isolation::WorkingBranch.new("epic", repo_root: @repo_root,
                                                           git: Lain::Isolation::Checkout.new(@repo_root))
         ahead = Lain::Isolation::Worktree.new(repo_root: @repo_root, root: @worktrees, base: epic)
@@ -2283,7 +2281,7 @@ RSpec.describe Lain::Supervisor do
             committing(failing).launch_actor("work", worker_env:)
           end
           expect { failed.settle }.to raise_error(Lain::Error, /after the commit/)
-          failed_sha = git(env.cwd, "rev-parse", "HEAD")
+          failed_sha = seed_git(env.cwd, "rev-parse", "HEAD")
           supervisor.adopt(role: "issue", worker_id: "issue.demo.b") do |worker_env|
             committing(commits).launch_actor("work", worker_env:)
           end
@@ -2293,7 +2291,7 @@ RSpec.describe Lain::Supervisor do
         end
 
         expect(report.sha).to eq(failed_sha)
-        expect(git(@repo_root, "rev-parse", report.ref)).to eq(failed_sha)
+        expect(seed_git(@repo_root, "rev-parse", report.ref)).to eq(failed_sha)
       end
     end
   end

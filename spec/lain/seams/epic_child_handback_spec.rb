@@ -16,8 +16,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild, "an issue orchestrator's childre
       @root = File.realpath(dir)
       @repo = File.join(@root, "repo")
       FileUtils.mkdir_p(@repo)
-      FileUtils.cp_r("#{SeedRepo.at({ "seed.txt" => "seed\n" })}/.", @repo)
-      %w[a b].each { |id| git(@repo, "worktree", "add", "-q", "-b", "issue-#{id}", checkout(id)) }
+      SeedRepo.into(@repo, { "seed.txt" => "seed\n" })
+      %w[a b].each { |id| seed_git(@repo, "worktree", "add", "-q", "-b", "issue-#{id}", checkout(id)) }
       example.run
     end
   end
@@ -36,8 +36,6 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild, "an issue orchestrator's childre
                         **SpecNulls.unloaded_project)
   end
 
-  def git(dir, *args) = SeedRepo.git(dir, *args).stdout.strip
-
   def checkout(id) = File.join(@root, "issue-#{id}")
 
   def children(name) = File.join(@root, "children-#{name}").tap { |dir| FileUtils.mkdir_p(dir) }
@@ -51,7 +49,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild, "an issue orchestrator's childre
   end
 
   def anchors
-    git(@repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/lain/worker/").split("\n").to_h(&:split)
+    seed_git(@repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/lain/worker/").split("\n").to_h(&:split)
   end
 
   def plan_turns(id)
@@ -86,9 +84,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild, "an issue orchestrator's childre
     raise "refusing to commit in #{dir}" unless dir.start_with?("#{@root}/")
 
     File.write(File.join(dir, "#{name}.txt"), "#{name}\n")
-    git(dir, "add", "#{name}.txt")
-    git(dir, "commit", "-q", "-m", "#{name} work")
-    git(dir, "rev-parse", "HEAD")
+    seed_git(dir, "add", "#{name}.txt")
+    seed_git(dir, "commit", "-q", "-m", "#{name} work")
+    seed_git(dir, "rev-parse", "HEAD")
   end
 
   def fleet_of(messages)
@@ -136,15 +134,15 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild, "an issue orchestrator's childre
   end
 
   it "lands a grandchild's commit on the issue's branch, and never moves the chat's" do
-    chat_tip = git(@repo, "rev-parse", "HEAD")
+    chat_tip = seed_git(@repo, "rev-parse", "HEAD")
     build.build(recorder, ask_human:)
 
     run_plan("a")
 
-    expect(git(checkout("a"), "log", "-1", "--format=%s")).to eq("dev work a")
-    expect(git(checkout("a"), "show", "issue-a:dev.txt")).to eq("dev a")
-    expect(git(@repo, "rev-parse", "HEAD")).to eq(chat_tip)
-    expect(git(@repo, "status", "--porcelain")).to eq("")
+    expect(seed_git(checkout("a"), "log", "-1", "--format=%s")).to eq("dev work a")
+    expect(seed_git(checkout("a"), "show", "issue-a:dev.txt")).to eq("dev a")
+    expect(seed_git(@repo, "rev-parse", "HEAD")).to eq(chat_tip)
+    expect(seed_git(@repo, "status", "--porcelain")).to eq("")
   end
 
   # Each issue's dev child is worker 1 of its own lane, and every worktree of
@@ -155,7 +153,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild, "an issue orchestrator's childre
     run_plan("a")
     run_plan("b")
 
-    expect(anchors.values).to contain_exactly(git(@repo, "rev-parse", "issue-a"), git(@repo, "rev-parse", "issue-b"))
+    expect(anchors.values).to contain_exactly(seed_git(@repo, "rev-parse", "issue-a"),
+                                              seed_git(@repo, "rev-parse", "issue-b"))
     expect(anchors.keys).to all(include("issue.demo."))
   end
 

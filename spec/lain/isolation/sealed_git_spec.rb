@@ -11,8 +11,7 @@ RSpec.describe Lain::Isolation::SealedGit, :seam do
     Dir.mktmpdir("lain-sealed") do |dir|
       @base = File.realpath(dir)
       @repo = File.join(@base, "repo").tap { FileUtils.mkdir_p(_1) }
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @repo)
-      git(@repo, "branch", "-M", "main")
+      SeedRepo.into(@repo, {})
       @root = Lain::CLI::IsolationBackend.worktree_root(@repo, paths: Lain::Paths.new)
       example.run
     ensure

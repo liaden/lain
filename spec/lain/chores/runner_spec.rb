@@ -14,7 +14,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
       @dir = File.realpath(dir)
       @main = File.join(@dir, "main")
       @lease_path = File.join(@dir, "lease")
-      [@main, @lease_path].each { |repo| FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", repo.tap { FileUtils.mkdir_p(_1) }) }
+      [@main, @lease_path].each { |repo| SeedRepo.into(repo, {}) }
       example.run
     end
   end
@@ -32,7 +32,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
   let(:lander) { instance_double(Lain::CLI::Land, queued: entry, wait: 0) }
   let(:landed_from) { [] }
 
-  let(:base) { git(@lease_path, "rev-parse", "HEAD") }
+  let(:base) { seed_git(@lease_path, "rev-parse", "HEAD") }
 
   let(:backend) do
     leasing = method(:lease_for)
@@ -53,8 +53,6 @@ RSpec.describe Lain::Chores::Runner, :seam do
     @logs = File.join(@dir, "logs").tap { FileUtils.mkdir_p(_1) }
   end
 
-  def git(dir, *) = SeedRepo.git(dir, *).stdout.strip
-
   def chores(*lines) = File.write(todos, "# Chores\n#{lines.map { "#{_1}\n" }.join}")
 
   def line = File.readlines(todos, chomp: true).fetch(1)
@@ -70,8 +68,8 @@ RSpec.describe Lain::Chores::Runner, :seam do
       File.write(File.join(session_dir(root), "2026-10-28T00-00-00-chat.ndjson"), filed) if files
       if commit
         File.write(File.join(root, "foo_spec.rb"), "# spec\n")
-        git(root, "add", "foo_spec.rb")
-        git(root, "commit", "-q", "-m", "add a spec")
+        seed_git(root, "add", "foo_spec.rb")
+        seed_git(root, "commit", "-q", "-m", "add a spec")
       end
       command ||= ["sh", "-c", "#{"printf '%s\\n' #{stderr.shellescape} >&2; " if stderr}exit #{exit}"]
       Process.spawn(*command, pgroup: options.fetch(:pgroup), err: options.fetch(:err))
@@ -83,8 +81,8 @@ RSpec.describe Lain::Chores::Runner, :seam do
       root = options.fetch(:chdir)
       FileUtils.mkdir_p(File.join(root, "planning"))
       File.write(File.join(root, report), "# x and y: research\n")
-      git(root, "add", report)
-      git(root, "commit", "-q", "-m", "research x and y")
+      seed_git(root, "add", report)
+      seed_git(root, "commit", "-q", "-m", "research x and y")
       chat(exit: 0).call(*argv, **options)
     end
   end
@@ -107,7 +105,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
     let!(:outcomes) { runner(spawner: chat(commit: true)).to_a }
     let(:item) { Lain::Chores::Item.parse("- [ ] add a spec for Foo#bar") }
-    let(:head) { git(@lease_path, "rev-parse", "HEAD") }
+    let(:head) { seed_git(@lease_path, "rev-parse", "HEAD") }
 
     it "claims the line before the chat runs, and cuts a lease named by the item's id" do
       expect(spawns.sole[:line]).to start_with("- [~] add a spec for Foo#bar  <!-- lain pid=#{Process.pid} ")
@@ -158,7 +156,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
     outcome = runner(spawner: chat(exit: 1, commit: true)).to_a.sole
 
-    head = git(@lease_path, "rev-parse", "HEAD")
+    head = seed_git(@lease_path, "rev-parse", "HEAD")
     expect(outcome.status).to eq(:landed)
     expect(lander).to have_received(:queued).with("HEAD", id: outcome.item.id)
     expect(line).to eq("- [x] add a spec for Foo#bar  <!-- landed; chat exited 1 #{head} #{session} -->")
@@ -520,7 +518,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
         outcome = runner(spawner: chat(commit: true)).to_a.sole
 
         expect(outcome.status).to eq(:failed)
-        head = git(@lease_path, "rev-parse", "HEAD")
+        head = seed_git(@lease_path, "rev-parse", "HEAD")
         expect(line).to eq("- [!] add a spec for Foo#bar  <!-- #{said} #{head} #{session} -->")
         expect(releases).to be_empty
         expect(notes.sole.last).to eq("failed: #{said} #{head} #{session}")
@@ -532,7 +530,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
       runner(spawner: chat(exit: 1, commit: true)).to_a
 
-      head = git(@lease_path, "rev-parse", "HEAD")
+      head = seed_git(@lease_path, "rev-parse", "HEAD")
       expect(line).to eq("- [!] add a spec for Foo#bar  <!-- not landed; chat exited 1 #{head} #{session} -->")
     end
 
@@ -541,7 +539,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
       runner(spawner: chat(exit: 1, commit: true)).to_a
 
-      head = git(@lease_path, "rev-parse", "HEAD")
+      head = seed_git(@lease_path, "rev-parse", "HEAD")
       expect(line).to eq("- [!] add a spec for Foo#bar  " \
                          "<!-- no landing entry-1 was queued for main; chat exited 1 #{head} #{session} -->")
     end
@@ -551,7 +549,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
       runner(spawner: chat(commit: true)).to_a
 
-      head = git(@lease_path, "rev-parse", "HEAD")
+      head = seed_git(@lease_path, "rev-parse", "HEAD")
       expect(line)
         .to eq("- [!] add a spec for Foo#bar  <!-- no landing entry-1 was queued for main #{head} #{session} -->")
       expect(releases).to be_empty
@@ -563,7 +561,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
       outcome = runner(spawner: chat(commit: true)).to_a.sole
 
-      head = git(@lease_path, "rev-parse", "HEAD")
+      head = seed_git(@lease_path, "rev-parse", "HEAD")
       expect(outcome.status).to eq(:landed)
       expect(line).to eq("- [x] add a spec for Foo#bar  " \
                          "<!-- landed; release failed: cannot remove the checkout #{head} #{session} -->")
@@ -618,7 +616,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
       outcome = runner(spawner: chat(command: %w[sleep 30], commit: true), chat_timeout: 0.2).to_a.sole
 
-      head = git(@lease_path, "rev-parse", "HEAD")
+      head = seed_git(@lease_path, "rev-parse", "HEAD")
       expect(outcome.status).to eq(:landed)
       expect(line).to eq("- [x] add a spec for Foo#bar  <!-- landed; timed out #{head} #{session} -->")
     end
@@ -710,8 +708,8 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
     outcome = runner(spawner: reporting(report)).to_a.sole
 
-    head = git(@lease_path, "rev-parse", "HEAD")
-    expect(git(@lease_path, "show", "#{head}:#{report}")).to eq("# x and y: research")
+    head = seed_git(@lease_path, "rev-parse", "HEAD")
+    expect(seed_git(@lease_path, "show", "#{head}:#{report}")).to eq("# x and y: research")
     expect(landed_from).to eq([@lease_path])
     expect(lander).to have_received(:queued).with("HEAD", id: outcome.item.id)
     expect(outcome).to have_attributes(status: :researched, sha: head)
@@ -758,19 +756,19 @@ RSpec.describe Lain::Chores::Runner, :seam do
     let(:real_backend) { Lain::CLI::IsolationBackend.resolve("worktree", root: @main, paths:) }
 
     before do
-      git(@main, "branch", "-M", "main")
+      seed_git(@main, "branch", "-M", "main")
       chores("- [ ] add a spec for Foo#bar")
     end
 
     it "cuts a lease that holds no chore file, and leaves the main checkout's tracked state alone" do
-      status = git(@main, "status", "--porcelain", "--untracked-files=no")
+      status = seed_git(@main, "status", "--porcelain", "--untracked-files=no")
 
       outcome = runner(spawner: chat(commit: true), backend: real_backend).to_a.sole
 
       expect(spawns.sole[:todos_in_lease]).to be(false)
       expect(spawns.sole[:options][:chdir]).not_to eq(@main)
       expect(outcome.status).to eq(:landed)
-      expect(git(@main, "status", "--porcelain", "--untracked-files=no")).to eq(status)
+      expect(seed_git(@main, "status", "--porcelain", "--untracked-files=no")).to eq(status)
       expect(File).not_to exist(spawns.sole[:options][:chdir])
     end
 
@@ -837,7 +835,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
                                     logs: @logs, max_cost: 2, wait_timeout: 60, spawner: reporting(report)).to_a.sole
 
       expect(outcome.status).to eq(:researched), outcome.summary
-      expect(git(@main, "show", "main:#{report}")).to eq("# x and y: research")
+      expect(seed_git(@main, "show", "main:#{report}")).to eq("# x and y: research")
     end
 
     it "adds how the chat exited to a HEAD it cannot read" do

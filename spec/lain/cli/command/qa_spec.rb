@@ -246,7 +246,7 @@ RSpec.describe Lain::CLI::Command::QA do
     # The plan lands in the BASE commit, so the range under test holds exactly
     # what the card claims and nothing the fixture brought with it.
     def seeded
-      FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", @root)
+      SeedRepo.into(@root, {})
       git("add", "-A")
       git("commit", "-q", "-m", "the plan")
       base = git("rev-parse", "HEAD").strip

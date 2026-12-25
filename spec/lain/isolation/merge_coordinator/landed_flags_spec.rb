@@ -7,7 +7,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::LandedFlags, :seam do
   around do |example|
     Dir.mktmpdir("lain-landed-flags") do |repo|
       @repo = File.realpath(repo)
-      FileUtils.cp_r("#{SeedRepo.at({ "a.rb" => "a\n" })}/.", @repo)
+      SeedRepo.into(@repo, { "a.rb" => "a\n" })
       example.run
     end
   end

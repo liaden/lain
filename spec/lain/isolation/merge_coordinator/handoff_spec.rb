@@ -18,7 +18,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Handoff, :seam do
           @repo = File.realpath(repo)
           @trees = File.realpath(trees)
           @state = File.realpath(state)
-          FileUtils.cp_r("#{SeedRepo.at({ "f" => "seed\n" })}/.", @repo)
+          SeedRepo.into(@repo, { "f" => "seed\n" })
           git("switch", "-q", "-c", "feat")
           File.write(File.join(@repo, ".git", "info", "exclude"), ".lain/\n", mode: "a")
           example.run

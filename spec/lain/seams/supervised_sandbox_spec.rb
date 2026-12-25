@@ -37,7 +37,7 @@ RSpec.describe "A supervisor-adopted actor's bash runs in a sandbox unit of its 
       @repo = File.join(@home, "dev", "app")
       @spill = File.join(@home, "spill")
       FileUtils.mkdir_p([@repo, @spill])
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", @repo)
+      SeedRepo.into(@repo, {})
       with_env("HOME" => @home) { example.run }
     end
   end
@@ -86,14 +86,7 @@ RSpec.describe "A supervisor-adopted actor's bash runs in a sandbox unit of its 
     let(:chronicle) { Lain::CLI::Chronicle.new(journal: RecordingChannel.new, journal_path: "supervised-sandbox.ndjson") }
     let(:options) { { grace: 5, approval: "bypass", exec: "local", isolation: "worktree", boundary: "sandbox" } }
     let(:backend) do
-      Class.new(Lain::CLI::Backend) do
-        def initialize(options, mock:, **)
-          super(options, **)
-          @mock = mock
-        end
-
-        def provider(**) = @mock
-      end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @repo)
+      OfflineBackend.over(provider, root: @repo)
     end
     let(:wiring) do
       Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options:, chronicle:, paths:,

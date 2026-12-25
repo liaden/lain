@@ -26,14 +26,7 @@ RSpec.describe "the failure line a person is shown", :seam do
   let(:channel) { Lain::Channel.new }
 
   def backend_for(provider)
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, **)
-        super(options, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root)
+    OfflineBackend.over(provider, root: @root)
   end
 
   def wiring(approval, **options)

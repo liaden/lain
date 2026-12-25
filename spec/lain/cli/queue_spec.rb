@@ -120,7 +120,7 @@ RSpec.describe Lain::CLI::Queue, :seam do
   around do |example|
     Dir.mktmpdir("lain-cli-queue") do |dir|
       @repo = File.realpath(dir)
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", @repo)
+      SeedRepo.into(@repo, {})
       Dir.mktmpdir("lain-cli-queue-state") do |state|
         with_env("XDG_STATE_HOME" => state) { example.run }
       end
@@ -766,7 +766,7 @@ RSpec.describe Lain::CLI::Queue, :seam do
 
       before do
         FileUtils.mkdir_p(clone)
-        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", clone)
+        SeedRepo.into(clone, {})
         SeedRepo.git(clone, "remote", "add", "origin", "https://github.com/acme/api.git")
         paths = Lain::Paths.new
         FileUtils.mkdir_p(File.dirname(paths.user_config))

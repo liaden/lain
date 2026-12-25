@@ -99,7 +99,20 @@ RSpec.describe Lain::Ext::Bm25 do
   # this many documents takes a few hundred milliseconds and a search a few dozen, long
   # enough for both to show.
   describe "on another thread" do
-    include GapShare
+    # Polls from the calling thread while `worker` runs and answers the longest gap between polls as a share of the
+    # whole call: near 1.0 held, under 0.1 released even on a loaded box, because a share scales with the call where a
+    # fixed clock bound does not.
+    def longest_gap_share(worker)
+      started = last = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      longest = 0
+      while worker.alive?
+        sleep 0.001
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        longest = [longest, now - last].max
+        last = now
+      end
+      longest / (last - started)
+    end
 
     def synthetic(count, words = 30)
       rng = Random.new(1)

@@ -35,7 +35,7 @@ RSpec.describe "A researcher spawn leases its own kept, confined directory", :se
   end
 
   def seed(dir, files)
-    FileUtils.cp_r("#{SeedRepo.at(files)}/.", dir)
+    SeedRepo.into(dir, files)
   end
 
   def git(*args, dir: @other) = SeedRepo.git(dir, *args).stdout

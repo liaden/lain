@@ -36,12 +36,10 @@ require "stringio"
 # nothing observed arrival at arity three then either -- there is simply one
 # file to fix now rather than two to reconcile.
 #
-# The reactor dance is spec/support/parked_approvals.rb, not a fresh one:
-# `ParkedApprovals.park` already generalises queue_concurrency_spec's
-# Sync/async/spin-until shape to N against a REAL queue, and it SPINS until
-# `queue.count == count` before yielding -- so a build that quietly parks one
-# pending instead of three times out loudly here rather than going green on a
-# single-pending measurement.
+# `park` below generalises queue_concurrency_spec's Sync/async/spin-until shape
+# to N against a REAL queue, and it SPINS until `queue.count == count` before
+# yielding -- so a build that quietly parks one pending instead of three times
+# out loudly here rather than going green on a single-pending measurement.
 #
 # Proven RED with two probes, both applied to the real queue and reverted: the
 # read-yield-write lost update in `admit` (which reds all three examples on the
@@ -52,13 +50,34 @@ require "stringio"
 # that file gone all three are.
 RSpec.describe "Approval::Parked::Queue with three pendings parked at once" do
   let(:journal_io) { StringIO.new }
-
   # Long enough that the queue's own fail-closed window is never the thing
   # under test here -- these examples answer in microseconds.
   let(:queue) { Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal_io), timeout: 5) }
 
+  # One gated tool call, distinguishable by its tool_use_id: the input carries the same id as the command so a surface
+  # can correlate what it rendered back to the pending that raised it.
+  def effect(id)
+    Lain::Effect::ToolCall.new(tool_use_id: id, name: "bash", input: { "command" => id })
+  end
+
+  # Parks `count` gated calls on the caller's REAL queue and yields only once every one is admitted and undecided.
+  # Bounded on the reactor the fibers run on, so a queue that never admits fails loudly rather than hanging into
+  # "fewer examples, zero failures".
+  def park(queue, count:, timeout: 5)
+    Sync do |task|
+      fibers = Array.new(count) { |n| task.async { queue.call(effect("tu_#{n}"), nil) } }
+      task.with_timeout(timeout) do
+        Async::Task.current.sleep(0.001) until queue.count == count
+
+        yield(queue)
+      end
+    ensure
+      fibers&.each(&:stop)
+    end
+  end
+
   it "holds three individually addressable pendings at once" do
-    ParkedApprovals.park(queue, count: 3) do |parked|
+    park(queue, count: 3) do |parked|
       expect(parked.count).to eq(3)
 
       addressed = %w[tu_0 tu_1 tu_2].map { |id| parked.find { |pending| pending.tool_use_id == id } }
@@ -79,7 +98,7 @@ RSpec.describe "Approval::Parked::Queue with three pendings parked at once" do
   # indistinguishable from one nobody has answered by any field a surface
   # reads, but it cannot have a resolved promise -- only a decide resolves one.
   it "decides the pending that was answered and leaves the other two undecided" do
-    ParkedApprovals.park(queue, count: 3) do |parked|
+    park(queue, count: 3) do |parked|
       answered = parked.find { |pending| pending.tool_use_id == "tu_1" }
       others = parked.reject { |pending| pending.tool_use_id == "tu_1" }
 
@@ -101,7 +120,7 @@ RSpec.describe "Approval::Parked::Queue with three pendings parked at once" do
   # "oldest first" contract {Queue#each} documents for the surfaces that render
   # it.
   it "drops only the answered pending from the parked list" do
-    ParkedApprovals.park(queue, count: 3) do |parked|
+    park(queue, count: 3) do |parked|
       parked.find { |pending| pending.tool_use_id == "tu_1" }.approve(surface: "spec")
 
       expect(settled_down_to(parked, 2)).to be(true), -> { unsettled_message(parked) }
@@ -111,7 +130,7 @@ RSpec.describe "Approval::Parked::Queue with three pendings parked at once" do
     end
   end
 
-  # Bounded HERE, not by ParkedApprovals' timeout. The fixture's `timeout:`
+  # Bounded HERE, not by `park`'s timeout. Its `timeout:`
   # documents itself as the wait for every pending to be ADMITTED, which
   # licenses a later refactor to move its `yield` outside `with_timeout` -- and
   # a spin relying on someone else's undertaking then runs to the spec

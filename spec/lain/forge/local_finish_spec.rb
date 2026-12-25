@@ -9,8 +9,7 @@ RSpec.describe Lain::Forge::LocalFinish, :seam do
   around do |example|
     Dir.mktmpdir do |tmp|
       @root = File.join(File.realpath(tmp), "project")
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", @root)
-      git("branch", "-M", "main")
+      SeedRepo.into(@root, {})
       git("switch", "-q", "-c", "epic/frugirl-mvp")
       commit("README" => "the epic's work\n", "NEW" => "added by the epic\n")
       git("switch", "-q", "main")

@@ -8,6 +8,8 @@
 # directly with no middleware stack anywhere near it. A QA round measured that
 # gap as zero oracle records.
 RSpec.describe Lain::Provider::Journaled do
+  in_tmpdir(:@root)
+
   let(:journal) { RecordingChannel.new }
 
   let(:reply) do
@@ -152,7 +154,7 @@ RSpec.describe Lain::Provider::Journaled do
   # is already journaled by that middleware; the measured gap is the oracle.
   describe "what is deliberately NOT wrapped" do
     it "leaves the chat provider CLI::Backend builds undecorated" do
-      backend = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64 }, root: Dir.pwd)
+      backend = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64 }, root: @root)
 
       expect(backend.provider).not_to be_a(described_class)
     end

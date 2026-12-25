@@ -36,7 +36,7 @@ RSpec.describe "A leased child's shell calls are judged in its own worktree", :s
       @home = File.join(base, "home")
       @repo = File.join(base, "repo")
       FileUtils.mkdir_p([@home, @repo])
-      FileUtils.cp_r("#{SeedRepo.at({ "README.md" => "a readme\n" })}/.", @repo)
+      SeedRepo.into(@repo, { "README.md" => "a readme\n" })
       FileUtils.mkdir_p(File.join(@repo, "vault"))
       write_config(@repo, "sensitivity denied: %w[/vault/]\n", paths:)
       File.write(File.join(@repo, "vault", "token"), "opaque\n")
@@ -288,8 +288,7 @@ RSpec.describe "A leased child's shell calls are judged in its own worktree", :s
 
     def offline_backend
       mock = provider
-      Class.new(Lain::CLI::Backend) { define_method(:provider) { |**| mock } }
-           .new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @repo)
+      OfflineBackend.over(mock, root: @repo)
     end
 
     def worktree_wiring

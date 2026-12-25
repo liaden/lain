@@ -9,8 +9,6 @@ require "socket"
 # it resolves its own project, not lain's. The adapter is a duck (rspec first,
 # a runtime-free Command adapter proving the seam); detection is loud.
 RSpec.describe Lain::Grader::TestHarness do
-  include HomeSwap
-
   # The real rspec_mini fixture: 2 passing, 1 failing, printing deprecation noise.
   let(:fixture) { File.expand_path("../../fixtures/projects/rspec_mini", __dir__) }
   let(:rspec_mini) { fixture }
@@ -178,7 +176,11 @@ RSpec.describe Lain::Grader::TestHarness do
           write_key_project(dir, key)
           env = worker_env_for(dir, worker_env_class)
 
-          run = with_home(home) { described_class.new(dir).run(env) }
+          mise = ENV.fetch("MISE_DATA_DIR") { File.join(Dir.home, ".local", "share", "mise") }
+          run = with_env("HOME" => home, "MISE_DATA_DIR" => mise) do
+            expect(Dir.home).to eq(home)
+            described_class.new(dir).run(env)
+          end
           open = described_class.new(dir, box: Lain::Isolation::HostBox::EnvOnly).run(env)
 
           expect([open.failed, run.failed]).to eq([[], ["box reads the key"]])

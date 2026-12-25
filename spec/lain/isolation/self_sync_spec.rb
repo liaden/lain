@@ -59,7 +59,7 @@ RSpec.describe Lain::Isolation::SelfSync, :seam do
       Dir.mktmpdir("lain-sync-worktrees") do |root|
         @repo = File.realpath(repo)
         @root = File.realpath(root)
-        FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", @repo)
+        SeedRepo.into(@repo, seed_files)
         git(@repo, "switch", "-q", "-c", "feat")
         example.run
       ensure

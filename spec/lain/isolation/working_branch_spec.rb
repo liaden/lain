@@ -54,8 +54,7 @@ RSpec.describe Lain::Isolation::WorkingBranch, :seam do
   around do |example|
     Dir.mktmpdir("lain-working-branch") do |repo|
       @repo_root = File.realpath(repo)
-      FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", @repo_root)
-      run_git(@repo_root, "branch", "-M", "main")
+      SeedRepo.into(@repo_root, seed_files)
       example.run
     end
   end

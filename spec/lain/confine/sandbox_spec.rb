@@ -700,7 +700,7 @@ RSpec.describe Lain::Confine::Sandbox do
       Dir.mktmpdir("lain-sandbox-clone") do |dir|
         @base = File.realpath(dir)
         FileUtils.mkdir_p([upstream, home, scratch])
-        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", upstream)
+        SeedRepo.into(upstream, {})
         SeedRepo.git(upstream, "config", "--unset", "core.hooksPath")
         FileUtils.mkdir_p(File.join(upstream, ".git", "hooks"))
         File.write(hook = File.join(upstream, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho upstream-hook-ran >&2\n")

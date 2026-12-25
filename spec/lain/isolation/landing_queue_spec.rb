@@ -14,8 +14,8 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
   around do |example|
     Dir.mktmpdir("lain-landing-queue") do |repo|
       @repo = File.realpath(repo)
-      FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", @repo)
-      git("switch", "-q", "-c", "epic/demo")
+      SeedRepo.into(@repo, seed_files)
+      seed_git(@repo, "switch", "-q", "-c", "epic/demo")
       File.write(File.join(@repo, ".git", "info", "exclude"), ".state/\n")
       example.run
     end
@@ -57,9 +57,7 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
                          environment: Lain::GitEnv::SCRUB).run_command
   end
 
-  def git(*) = SeedRepo.git(@repo, *).stdout.strip
-
-  def tip = git("rev-parse", "refs/heads/epic/demo")
+  def tip = seed_git(@repo, "rev-parse", "refs/heads/epic/demo")
 
   def contains?(sha) = shell("merge-base", "--is-ancestor", sha, "refs/heads/epic/demo").exitstatus.zero?
 
@@ -68,14 +66,14 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
   # A worker's committed work, cut from the branch tip and anchored under the
   # ref a handback would write, with the parent put back on the epic branch.
   def worker(id, from: tip, **files)
-    git("switch", "-q", "--detach", from)
+    seed_git(@repo, "switch", "-q", "--detach", from)
     files.each { |path, body| File.write(File.join(@repo, path), body) }
-    git("add", *files.keys)
-    git("commit", "-q", "-m", "#{id} work")
-    sha = git("rev-parse", "HEAD")
+    seed_git(@repo, "add", *files.keys)
+    seed_git(@repo, "commit", "-q", "-m", "#{id} work")
+    sha = seed_git(@repo, "rev-parse", "HEAD")
     ref = Lain::Isolation::Worktree::Handback::Naming.new(id).ref
-    git("update-ref", ref, sha)
-    git("switch", "-q", "epic/demo")
+    seed_git(@repo, "update-ref", ref, sha)
+    seed_git(@repo, "switch", "-q", "epic/demo")
     described_class::Worker.new(id:, ref:, sha:)
   end
 
@@ -133,7 +131,7 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
   describe "what does not integrate" do
     it "answers nothing_to_do for a commit the branch already holds, and verifies nothing" do
       w1 = worker("w1", "f" => "a\nB1\nc\n")
-      git("merge", "-q", "--ff-only", w1.sha)
+      seed_git(@repo, "merge", "-q", "--ff-only", w1.sha)
 
       result = queue.call([w1])
 
@@ -152,7 +150,7 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
         .to have_attributes(kind: :conflicted, ref: w3.ref, paths: ["f"], detail: Lain::Isolation::CandidateDesk::STANDS)
       expect(tip).to eq(w1.sha)
       expect(merging?).to be(false)
-      expect(git("rev-parse", w3.ref)).to eq(w3.sha)
+      expect(seed_git(@repo, "rev-parse", w3.ref)).to eq(w3.sha)
     end
 
     it "asks nobody to re-sync when rebase_retries is 0" do
@@ -209,7 +207,7 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
       result = queue.call([w1, w3], resync:)
 
       expect(result.report("w3")).to have_attributes(kind: :merged, sha: rebased, fast_forward: true)
-      expect(git("rev-parse", w3.ref)).to eq(rebased)
+      expect(seed_git(@repo, "rev-parse", w3.ref)).to eq(rebased)
     end
   end
 
@@ -254,13 +252,13 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
 
     it "lands a verified batch as one candidate, checked in the project's scratch checkout" do
       w1 = worker("w1", "f" => "a\nB1\nc\n")
-      git("commit", "-q", "--allow-empty", "-m", "a sibling landed")
+      seed_git(@repo, "commit", "-q", "--allow-empty", "-m", "a sibling landed")
 
       result = candidate("exit 0").call([w1])
 
       expect(result.verification.outcome).to eq(:passed)
       expect(contains?(w1.sha)).to be(true)
-      expect(git("worktree", "list", "--porcelain")).to include("worktree #{verify_tree}\n")
+      expect(seed_git(@repo, "worktree", "list", "--porcelain")).to include("worktree #{verify_tree}\n")
       expect(handbacks.map { |record| record.outcome.to_s }).to eq(["merged"])
     end
 
@@ -313,7 +311,7 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
   describe ".candidate run from a linked worktree" do
     it "verifies in the scratch checkout keyed by the main worktree" do
       linked = File.join(@repo, ".state", "linked")
-      git("worktree", "add", "-q", "--detach", linked)
+      seed_git(@repo, "worktree", "add", "-q", "--detach", linked)
       w1 = worker("w1", "f" => "a\nB1\nc\n")
 
       described_class.candidate(root: linked, base:, journal:, paths:,
@@ -321,7 +319,7 @@ RSpec.describe Lain::Isolation::LandingQueue, :seam do
                      .call([w1])
 
       keyed = Lain::Isolation::VerifyCheckout.for(repo_root: @repo, branch: "epic/demo", paths:, keep: []).path
-      expect(git("worktree", "list", "--porcelain")).to include("worktree #{keyed}\n")
+      expect(seed_git(@repo, "worktree", "list", "--porcelain")).to include("worktree #{keyed}\n")
     end
 
     it "judges the candidate by a verify it is given in place of the configured one" do

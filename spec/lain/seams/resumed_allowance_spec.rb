@@ -29,8 +29,7 @@ RSpec.describe "a resumed chat keeps the skill's allowance", :seam do
 
   def backend
     provider = Lain::Provider::Ollama.new(config: zero_retry_config)
-    Class.new(Lain::CLI::Backend) { define_method(:provider) { |**| provider } }
-         .new({ provider: "ollama", model:, max_tokens: 64 }, root: project_dir)
+    OfflineBackend.over(provider, root: project_dir, options: { model: })
   end
 
   def chat(path, resumed: nil)

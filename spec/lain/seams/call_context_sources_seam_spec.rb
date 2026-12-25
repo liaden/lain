@@ -36,14 +36,7 @@ RSpec.describe "the grants and marks a call is dispatched with", :seam do
   let(:responses) { [tool_response(fetch), text_response("settled")] }
   let(:provider) { Lain::Provider::Mock.new(responses:) }
   let(:backend) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, **)
-        super(options, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root)
+    OfflineBackend.over(provider, root: @root)
   end
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@base, "state"),

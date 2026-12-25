@@ -8,6 +8,8 @@ require "tmpdir"
 # reason this one exists is that an attachment's bytes must outlive the turn
 # that made them while only its digest rides the Timeline.
 RSpec.describe Lain::Attachment::Store, :seam do
+  in_tmpdir(:@root)
+
   subject(:store) { described_class.for(root: project, paths: paths_at(state)) }
 
   around do |example|
@@ -183,7 +185,7 @@ RSpec.describe Lain::Attachment::Store, :seam do
   # addressing two directories. Both consumers are still to be written, so what
   # is provable today is that there is exactly one object to hand them.
   describe "the run's one store, from the real toolset construction path" do
-    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @root) }
     let(:chronicle) { Lain::CLI::Chronicle::Null.new }
     let(:recorder) { Lain::Memory::Recorder.new }
     let(:ask_human) { Lain::Tools::AskHuman.new(parent: -> { CoreGraph.timeline }) }

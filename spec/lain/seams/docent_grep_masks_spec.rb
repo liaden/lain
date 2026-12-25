@@ -12,14 +12,7 @@ RSpec.describe "A diff docent's grep after a release was answered", :seam do
   let(:journal_path) { File.join(@root, "session.ndjson") }
   let(:journal) { Lain::Journal.open(journal_path) }
   let(:backend) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider)
+    OfflineBackend.over(provider, root: @root)
   end
 
   around { |example| with_short_runtime_dir { example.run } }

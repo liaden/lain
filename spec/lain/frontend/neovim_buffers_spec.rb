@@ -497,9 +497,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
 
       def backend
         mock = Lain::Provider::Mock.new(responses: [])
-        Class.new(Lain::CLI::Backend) do
-          define_method(:provider) { |**| mock }
-        end.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
+        OfflineBackend.over(mock, root: epic_root)
       end
 
       def chat(input)

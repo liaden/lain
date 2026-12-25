@@ -110,18 +110,6 @@ RSpec.describe "a critique of a held review", :seam do
 
   let(:journal) { [] }
 
-  # The exe's backend with its provider replaced, for the chats run below.
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
-
   # A server that reports the window it serves, so the run's book is one a
   # critique may size against.
   let(:provider_class) { Class.new(Lain::Provider::Mock) { def context_window_tokens(_model) = 32_768 } }
@@ -384,7 +372,7 @@ RSpec.describe "a critique of a held review", :seam do
                                     status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                                     stdin:)
     holds << held_before_first_prompt(editor)
-    backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: }, mock: provider)
+    backend = OfflineBackend.over(provider, root: @root, options: { max_tokens: })
     Timeout.timeout(60) { @wiring.run(backend:, resumed: nil, nvim: nil) }
     @wiring.conductor.close(reason: :exit)
     output.string

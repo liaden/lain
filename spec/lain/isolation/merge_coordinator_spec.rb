@@ -10,7 +10,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Home, :seam do
     Dir.mktmpdir("lain-coordinator-home") do |base|
       @repo = File.join(File.realpath(base), "repo")
       @linked = File.join(File.realpath(base), "linked")
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", FileUtils.mkdir_p(@repo).first)
+      SeedRepo.into(@repo, {})
       example.run
     end
   end
@@ -168,7 +168,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator, ".main_root", :seam do
     Dir.mktmpdir("lain-coordinator-root") do |base|
       @repo = File.join(File.realpath(base), "repo")
       @linked = File.join(File.realpath(base), "linked")
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", FileUtils.mkdir_p(@repo).first)
+      SeedRepo.into(@repo, {})
       example.run
     end
   end

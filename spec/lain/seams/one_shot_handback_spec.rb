@@ -28,17 +28,7 @@ RSpec.describe "A one-shot child's commits come home on the chat path", :seam do
   let(:script) { [] }
   let(:provider) { OneShotHandbackProvider.new(responses: script) }
   let(:status_feed) { instance_double(Lain::StatusFeed, bind_store: nil) }
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
-  let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
+  let(:backend) { OfflineBackend.over(provider, root: @repo) }
 
   around { |example| with_short_runtime_dir { example.run } }
 
@@ -46,7 +36,7 @@ RSpec.describe "A one-shot child's commits come home on the chat path", :seam do
     Dir.mktmpdir("lain-handback-repo") do |repo|
       Dir.mktmpdir("lain-handback-state") do |state|
         @repo = File.realpath(repo)
-        FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", @repo)
+        SeedRepo.into(@repo, seed_files)
         git("switch", "-q", "-c", "feat")
         with_env("XDG_STATE_HOME" => File.realpath(state)) { Dir.chdir(@repo) { example.run } }
       end

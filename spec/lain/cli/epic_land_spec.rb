@@ -19,11 +19,11 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
   around do |example|
     Dir.mktmpdir do |tmp|
       @tmp = tmp
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+      SeedRepo.into(root, {})
       FileUtils.mkdir_p(sessions_dir)
-      git("branch", "-M", "main")
+      seed_git(root, "branch", "-M", "main")
       commit("app/models/order.rb" => "class Order\nend\n")
-      git("switch", "-q", "-c", "epic/demo")
+      seed_git(root, "switch", "-q", "-c", "epic/demo")
       write_layout
       write_epic
       example.run
@@ -58,41 +58,41 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
                          environment: Lain::GitEnv::SCRUB).run_command
   end
 
-  def git(*) = SeedRepo.git(root, *).stdout.strip
-
   def commit(files)
     files.each do |path, body|
       FileUtils.mkdir_p(File.dirname(File.join(root, path)))
       File.write(File.join(root, path), body)
     end
-    git("add", *files.keys)
-    git("commit", "-q", "-m", "work on #{files.keys.join(", ")}")
-    git("rev-parse", "HEAD")
+    seed_git(root, "add", *files.keys)
+    seed_git(root, "commit", "-q", "-m", "work on #{files.keys.join(", ")}")
+    seed_git(root, "rev-parse", "HEAD")
   end
 
-  def tip = git("rev-parse", "refs/heads/epic/demo")
+  def tip = seed_git(root, "rev-parse", "refs/heads/epic/demo")
 
   def contains?(sha) = shell("merge-base", "--is-ancestor", sha, "refs/heads/epic/demo").exitstatus.zero?
 
   # A worker's commit, anchored where a handback anchors it.
   def worker(id, files)
-    git("switch", "-q", "--detach", tip)
+    seed_git(root, "switch", "-q", "--detach", tip)
     sha = commit(files)
-    git("update-ref", Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.#{id}.1").ref, sha)
-    git("switch", "-q", "epic/demo")
+    seed_git(root, "update-ref", Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.#{id}.1").ref, sha)
+    seed_git(root, "switch", "-q", "epic/demo")
     sha
   end
 
   def red_worker(id, attempt: 1)
-    git("switch", "-q", "--detach", tip)
+    repo = root
+    seed_git(repo, "switch", "-q", "--detach", tip)
     path = "spec/unit/models/order_spec.rb"
-    FileUtils.mkdir_p(File.join(root, File.dirname(path)))
-    File.write(File.join(root, path), "RSpec.describe Order do\nend\n")
-    git("add", path)
-    git("commit", "-q", "-m", Lain::Epic::RedCommit.subject(path, "c0ffee"))
-    sha = git("rev-parse", "HEAD")
-    git("update-ref", Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.#{id}.#{attempt}").ref, sha)
-    git("switch", "-q", "epic/demo")
+    FileUtils.mkdir_p(File.join(repo, File.dirname(path)))
+    File.write(File.join(repo, path), "RSpec.describe Order do\nend\n")
+    seed_git(repo, "add", path)
+    seed_git(repo, "commit", "-q", "-m", Lain::Epic::RedCommit.subject(path, "c0ffee"))
+    sha = seed_git(repo, "rev-parse", "HEAD")
+    seed_git(repo, "update-ref", Lain::Isolation::Worktree::Handback::Naming.new("issue.demo.#{id}.#{attempt}").ref,
+             sha)
+    seed_git(repo, "switch", "-q", "epic/demo")
     sha
   end
 
@@ -187,7 +187,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
       expect(progress.status("a")).to eq(Lain::Epic::DONE)
       expect(output).to include("landed a at #{sha} onto epic/demo", "verification passed")
       expect(merges).to all(include("--ff-only"))
-      expect(git("status", "--porcelain", "--untracked-files=no")).to eq("")
+      expect(seed_git(root, "status", "--porcelain", "--untracked-files=no")).to eq("")
     end
 
     it "keeps the issue in flight and epic/demo where it was when the verify command fails" do
@@ -353,7 +353,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
   describe "a crash mid-landing resumes" do
     it "moves the issue to done and does not merge again" do
       sha = worker("a", "README" => "a's work\n")
-      git("merge", "-q", "--ff-only", sha)
+      seed_git(root, "merge", "-q", "--ff-only", sha)
       session(plan_approval("a"), implementation_approval("a", sha), landed_record("a", sha))
       calls.clear
 
@@ -368,7 +368,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
     it "finds the landing a chat filed under the project root when run from a subdirectory, and merges nothing" do
       sub = File.join(root, "sub").tap { |dir| FileUtils.mkdir_p(dir) }
       sha = worker("a", "README" => "a's work\n")
-      git("merge", "-q", "--ff-only", sha)
+      seed_git(root, "merge", "-q", "--ff-only", sha)
       filed = paths.filing_dir(root:)
       File.open(File.join(filed, "chat.ndjson"), "a") do |io|
         journal = Lain::Journal.new(io:, clock: -> { "2026-01-01T00:00:00Z" })
@@ -399,13 +399,15 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
     def landing_branch = Lain::Isolation::WorkingBranch.epic("demo", repo_root: root)
 
     def held_by_landings(&)
-      git("switch", "-q", "main")
+      seed_git(root, "switch", "-q", "main")
       Lain::CLI::EpicDriver::Factory::LandingCheckout.new(repo_root: root, path: landings_path, branch: landing_branch)
                                                      .cut.tap(&)
     end
 
     def listed(path)
-      git("worktree", "list", "--porcelain").split("\n\n").find { |entry| entry.start_with?("worktree #{path}\n") }.to_s
+      seed_git(root, "worktree", "list", "--porcelain").split("\n\n").find do |entry|
+        entry.start_with?("worktree #{path}\n")
+      end.to_s
     end
 
     # Only the landings checkout: the verify checkout stays locked between batches, for reuse.
@@ -421,7 +423,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
       output = command.land("a", "demo")
 
       expect(contains?(sha)).to be(true)
-      expect(git("symbolic-ref", "HEAD")).to eq("refs/heads/main")
+      expect(seed_git(root, "symbolic-ref", "HEAD")).to eq("refs/heads/main")
       expect(output).to include("landed a at #{sha} onto epic/demo")
       expect(lock_listed?).to be(false)
       expect(listed(verify_path)).to include("detached")
@@ -431,7 +433,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
     it "cuts the checkout itself when none stands yet" do
       sha = worker("a", "README" => "a's work\n")
       session(plan_approval("a"), implementation_approval("a", sha))
-      git("switch", "-q", "main")
+      seed_git(root, "switch", "-q", "main")
 
       command.land("a", "demo")
 
@@ -444,7 +446,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
       session(plan_approval("a"), implementation_approval("a", sha))
       held_by_landings(&:release)
       fixture = File.join(sessions_dir, "fixture.ndjson")
-      git("worktree", "lock", "--reason", "somebody else's run", landings_path)
+      seed_git(root, "worktree", "lock", "--reason", "somebody else's run", landings_path)
       before = tip
 
       expect { command.land("a", "demo") }.to raise_error(Lain::Error) { |error|
@@ -459,7 +461,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
       sha = worker("a", "README" => "a's work\n")
       session(plan_approval("a"), implementation_approval("a", sha))
       commit("README" => "a rival edit\n")
-      git("switch", "-q", "main")
+      seed_git(root, "switch", "-q", "main")
 
       command.land("a", "demo")
 
@@ -502,7 +504,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
   describe "a commit epic/demo already holds" do
     it "is refused when no landing of the issue put it there, and the issue stays in flight" do
       sha = worker("a", "README" => "a's work\n")
-      git("merge", "-q", "--ff-only", sha)
+      seed_git(root, "merge", "-q", "--ff-only", sha)
       session(plan_approval("a"), implementation_approval("a", sha))
 
       expect { command.land("a", "demo") }.to raise_error(Lain::Forge::LocalLanding::AlreadyOnBranch, %r{epic/demo})

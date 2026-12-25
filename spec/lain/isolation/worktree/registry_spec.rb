@@ -13,7 +13,7 @@ RSpec.describe Lain::Isolation::Worktree::Registry, :seam do
       @dir = File.realpath(dir)
       @repo = File.join(@dir, "repo")
       FileUtils.mkdir_p(@repo)
-      FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", @repo)
+      SeedRepo.into(@repo, {})
       example.run
     end
   end

@@ -31,6 +31,8 @@ end
 # an operator can see it -- and "the sink is threaded" is exactly the kind of
 # claim that passes an end-to-end spec while being wired to the Null.
 RSpec.describe Lain::CLI::CompactionMount do
+  in_tmpdir(:@root)
+
   let(:channel) { RecordingChannel.new }
   let(:journal) { RecordingChannel.new }
   let(:chronicle) { Lain::CLI::Chronicle.new(journal:, journal_path: "mount-spec-fake-session.ndjson") }
@@ -48,7 +50,7 @@ RSpec.describe Lain::CLI::CompactionMount do
   end
 
   def backend_for(**overrides)
-    Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64, **overrides }, root: Dir.pwd)
+    Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64, **overrides }, root: @root)
   end
 
   def mount(backend, **overrides) = described_class.new(backend:, provider:, chronicle:, **overrides)

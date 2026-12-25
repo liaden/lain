@@ -11,7 +11,7 @@ RSpec.describe Lain::Epic::SpikeSplit, :seam do
   around do |example|
     Dir.mktmpdir("lain-spike-split") do |tmp|
       @tmp = File.realpath(tmp)
-      FileUtils.cp_r("#{SeedRepo.at("TOPLEVEL" => "top\n")}/.", top)
+      SeedRepo.into(top, { "TOPLEVEL" => "top\n" })
       FileUtils.mkdir_p([root, sessions_dir])
       git("branch", "-M", "main")
       write("README" => "seed\n", "docs/old.md" => "old\n", "docs/résumé.md" => "old résumé\n", "docs/a" => "a\n")

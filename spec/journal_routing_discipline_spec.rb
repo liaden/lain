@@ -49,17 +49,7 @@ RSpec.describe Lain::CLI::Wiring, "the journal routing discipline" do
                                text_response("parent done")
                              ])
   end
-  let(:backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
-  let(:backend) { backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
+  let(:backend) { OfflineBackend.over(provider, root: @state) }
   let(:record) { RecordingChannel.new }
   let(:chronicle) { Lain::CLI::Chronicle.new(journal: record, journal_path: "routing-discipline-session.ndjson") }
   let(:display) { RecordingChannel.new }
@@ -147,7 +137,7 @@ RSpec.describe Lain::CLI::Wiring, "the journal routing discipline" do
     around do |example|
       Dir.mktmpdir("lain-routing-repo") do |repo|
         repo = File.realpath(repo)
-        FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", repo)
+        SeedRepo.into(repo, {})
         SeedRepo.git(repo, "switch", "-q", "-c", "feat")
         with_env("XDG_STATE_HOME" => @state) { Dir.chdir(repo) { example.run } }
       end

@@ -34,14 +34,7 @@ RSpec.describe "bash gated by the sandbox decision", :seam do
   let(:calls) { [["tu_1", "bash", { "command" => "cargo build" }]] }
   let(:provider) { Lain::Provider::Mock.new(responses:) }
   let(:backend) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, **)
-        super(options, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root)
+    OfflineBackend.over(provider, root: @root)
   end
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@base, "state"),

@@ -12,17 +12,7 @@ RSpec.describe "A spawned child's read outside its scope", :seam do
   let(:script) { [] }
   let(:provider) { Lain::Provider::Mock.new(responses: script) }
   let(:status_feed) { instance_double(Lain::StatusFeed, bind_store: nil) }
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
-  let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider) }
+  let(:backend) { OfflineBackend.over(provider, root: File.dirname(@root)) }
 
   around do |example|
     # A socket path is short, so the sandbox's runtime directory cannot sit under a long TMPDIR.

@@ -40,17 +40,6 @@ RSpec.shared_context "with a sandbox chat" do
     Lain::Provider::Mock.new(responses: [tool_response(*calls), *responses])
   end
 
-  def backend_over(provider)
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, **)
-        super(options, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root)
-  end
-
   def wiring_for(approval)
     chronicle = Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io),
                                          journal_path: "sandbox-chat.ndjson")
@@ -63,7 +52,7 @@ RSpec.shared_context "with a sandbox chat" do
   def ask_through(wiring)
     recorder, @session = wiring.run_state(nil)
     chatting = wiring.wire_agent(channel: Lain::Channel.new, recorder:, session: @session,
-                                 backend: backend_over(@provider))
+                                 backend: OfflineBackend.over(@provider, root: @root))
     Sync do |task|
       answering = task.async { yield task } if block_given?
       task.with_timeout(20) { chatting.ask("go") }

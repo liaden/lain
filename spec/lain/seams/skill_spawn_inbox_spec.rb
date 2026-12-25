@@ -58,23 +58,6 @@ end
 RSpec.describe "a human question raised while a skill spawn is dispatched", :seam do
   around { |example| with_short_runtime_dir { example.run } }
 
-  # The exe's own backend with its provider replaced -- repl_spec's shape, and
-  # the reason nothing here touches the network.
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
-
-  let(:backend_options) { { provider: "ollama", model: nil, max_tokens: 64 } }
-
-  def backend_over(provider) = offline_backend_class.new(backend_options, mock: provider)
-
   def mock_for(*responses) = Lain::Provider::Mock.new(responses:)
 
   def asks_human(question)
@@ -111,7 +94,8 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
     end
     @stdin = CountingStdin.new(input)
     wiring = chat_wiring(tty_factory, dir, @stdin, **options)
-    Timeout.timeout(seconds) { wiring.run(backend: backend_over(provider), resumed: nil, nvim: nil) }
+    backend = OfflineBackend.over(provider, root: File.join(dir, "p"))
+    Timeout.timeout(seconds) { wiring.run(backend:, resumed: nil, nvim: nil) }
     wiring.conductor.close(reason: :exit)
     output.string
   end

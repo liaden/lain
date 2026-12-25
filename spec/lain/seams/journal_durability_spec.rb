@@ -49,17 +49,6 @@ RSpec.describe "when the session record reaches the disk", :seam do
                              journal_path: File.join(@state, "session.ndjson"))
   end
 
-  let(:backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root:)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
-
   before do
     log = events
     sizes = wal_sizes
@@ -95,8 +84,7 @@ RSpec.describe "when the session record reaches the disk", :seam do
   def chat(*rounds)
     wiring = self.wiring
     recorder, session = wiring.run_state(nil)
-    backend = backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                mock: Lain::Provider::Mock.new(responses: responses(rounds)), root: @project)
+    backend = OfflineBackend.over(Lain::Provider::Mock.new(responses: responses(rounds)), root: @project)
     spy_on(backend.provider)
     agent = wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
     board = wiring.role_spawn.seam.tool_middleware.board.call

@@ -2141,7 +2141,7 @@ RSpec.describe Lain::CLI::Switchboard do
     # parent's script as one it came with.
     describe "a child leased a checkout of what the unattended parent committed" do
       def seeded(lease, files)
-        FileUtils.cp_r("#{SeedRepo.at(files)}/.", lease)
+        SeedRepo.into(lease, files)
       end
 
       def git(dir, *) = SeedRepo.git(dir, *)
@@ -2219,7 +2219,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
       # The run's own sync, as its editorless copy of the environment is what a resume hands the child.
       def leases_over(lease)
-        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED.merge("came.py" => "print(1)\n"))}/.", lease)
+        SeedRepo.into(lease, "came.py" => "print(1)\n")
         Lain::Isolation::Leases.new(backend: backend.new(lease, children),
                                     sync: Lain::Isolation::SelfSync.new(base: Lain::Isolation::WorkingBranch::NONE),
                                     before_restore: Lain::CLI::ToolGuard::LEASES.method(:start))
@@ -3210,7 +3210,7 @@ RSpec.describe Lain::CLI::Switchboard do
       Dir.mktmpdir("lain-board-quit") do |dir|
         base_dir = File.realpath(dir)
         @repo = File.join(base_dir, "repo").tap { FileUtils.mkdir_p(_1) }
-        FileUtils.cp_r("#{SeedRepo.at({ "a.rb" => "one\n" })}/.", @repo)
+        SeedRepo.into(@repo, { "a.rb" => "one\n" })
         @spike = Lain::Isolation::Spike.new(repo_root: @repo, root: File.join(base_dir, "worktrees"), cwd: @repo)
         example.run
       end

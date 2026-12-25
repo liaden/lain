@@ -17,13 +17,11 @@ RSpec.describe Lain::Isolation::Verifier do
 
   def verification_of(**) = Lain::Isolation::LandingQueue::Verification.new(**)
 
-  def git(repo, *) = SeedRepo.git(repo, *).stdout.strip
-
   describe "the command strategy", :seam do
     it "passes the candidate it was given when the command exits 0 in the checkout" do
       checkout = File.join(@dir, "checkout")
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED.merge("ok" => ""))}/.", FileUtils.mkdir_p(checkout).first)
-      sha = git(checkout, "rev-parse", "HEAD")
+      SeedRepo.into(checkout, "ok" => "")
+      sha = seed_git(checkout, "rev-parse", "HEAD")
       verifier = described_class.from(isolation(verify: ["sh", "-c", "test -f ok"]), paths:)
 
       verification = verifier.call(Lain::Isolation::Candidate.new(sha:, path: checkout))
@@ -56,16 +54,16 @@ RSpec.describe Lain::Isolation::Verifier do
 
     it "is built by its registered name and lands a queue as its verify" do
       repo = File.join(@dir, "repo")
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", FileUtils.mkdir_p(repo).first)
-      git(repo, "switch", "-q", "-c", "epic/demo")
-      git(repo, "switch", "-q", "--detach")
+      SeedRepo.into(repo, {})
+      seed_git(repo, "switch", "-q", "-c", "epic/demo")
+      seed_git(repo, "switch", "-q", "--detach")
       File.write(File.join(repo, "w"), "work\n")
-      git(repo, "add", "w")
-      git(repo, "commit", "-q", "-m", "w1 work")
-      sha = git(repo, "rev-parse", "HEAD")
+      seed_git(repo, "add", "w")
+      seed_git(repo, "commit", "-q", "-m", "w1 work")
+      sha = seed_git(repo, "rev-parse", "HEAD")
       ref = Lain::Isolation::Worktree::Handback::Naming.new("w1").ref
-      git(repo, "update-ref", ref, sha)
-      git(repo, "switch", "-q", "epic/demo")
+      seed_git(repo, "update-ref", ref, sha)
+      seed_git(repo, "switch", "-q", "epic/demo")
       base = Lain::Isolation::WorkingBranch.new("epic/demo", repo_root: repo,
                                                              git: Lain::Isolation::Checkout.new(repo))
 

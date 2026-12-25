@@ -9,8 +9,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Batch, :seam do
       Dir.mktmpdir("lain-batch-state") do |state|
         @repo = File.realpath(repo)
         @state = File.realpath(state)
-        FileUtils.cp_r("#{SeedRepo.at({ "f" => "a\n" })}/.", @repo)
-        git("branch", "-M", "main")
+        SeedRepo.into(@repo, { "f" => "a\n" })
         example.run
       end
     end
@@ -49,9 +48,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Batch, :seam do
     )
   end
 
-  def git(*) = SeedRepo.git(@repo, *).stdout.strip
-
-  def tip = git("rev-parse", "refs/heads/main")
+  def tip = seed_git(@repo, "rev-parse", "refs/heads/main")
 
   def on_branch?(sha)
     Lain::Shell::Out.new("git", "-C", @repo, "merge-base", "--is-ancestor", sha, "refs/heads/main",
@@ -59,14 +56,14 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Batch, :seam do
   end
 
   def worker(id, from: tip, files: { id => "#{id}\n" })
-    git("switch", "-q", "--detach", from)
+    seed_git(@repo, "switch", "-q", "--detach", from)
     files.each { |path, body| File.write(File.join(@repo, path), body) }
-    git("add", *files.keys)
-    git("commit", "-q", "-m", "#{id} work")
-    sha = git("rev-parse", "HEAD")
+    seed_git(@repo, "add", *files.keys)
+    seed_git(@repo, "commit", "-q", "-m", "#{id} work")
+    sha = seed_git(@repo, "rev-parse", "HEAD")
     ref = Lain::Isolation::Worktree::Handback::Naming.new(id).ref
-    git("update-ref", ref, sha)
-    git("switch", "-q", "main")
+    seed_git(@repo, "update-ref", ref, sha)
+    seed_git(@repo, "switch", "-q", "main")
     queue_class::Worker.new(id:, ref:, sha:)
   end
 
@@ -74,8 +71,8 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Batch, :seam do
 
   def commit(name, body)
     File.write(File.join(@repo, name), body)
-    git("add", name)
-    git("commit", "-q", "-m", "#{name} on main")
+    seed_git(@repo, "add", name)
+    seed_git(@repo, "commit", "-q", "-m", "#{name} on main")
   end
 
   def race = commit("racing", "#{verified.size}\n")
@@ -205,7 +202,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Batch, :seam do
       expect(outcome.reports.map(&:ref)).to eq(landing.map(&:ref))
       expect(outcome.reports).to all(have_attributes(kind: :declined,
                                                      detail: "the branch moved 3 times during verification"))
-      expect(landing.map { |each| [git("rev-parse", each.ref), on_branch?(each.sha)] })
+      expect(landing.map { |each| [seed_git(@repo, "rev-parse", each.ref), on_branch?(each.sha)] })
         .to eq(landing.map { |each| [each.sha, false] })
     end
 
@@ -215,7 +212,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Batch, :seam do
       it "keeps what the desk said of the unmoved ones and gives the moving branch only to the declined" do
         older = tip
         already = worker("w0")
-        git("merge", "-q", "--ff-only", already.sha)
+        seed_git(@repo, "merge", "-q", "--ff-only", already.sha)
         commit("f", "TIP\n")
         conflicted = worker("w1", from: older, files: { "f" => "B1\n" })
         clean = worker("w2")

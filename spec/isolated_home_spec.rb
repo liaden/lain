@@ -35,3 +35,13 @@ RSpec.describe "the suite's home" do
     expect(bare).to be_empty
   end
 end
+
+RSpec.describe "the suite's XDG homes" do
+  it "names a spec-owned directory for the config and state homes, not the developer's" do
+    developer = [File.join(Dir.home, ".config"), File.join(Dir.home, ".local", "state")]
+
+    expect([ENV.fetch("XDG_CONFIG_HOME"), ENV.fetch("XDG_STATE_HOME")]).to all(
+      satisfy { |dir| File.directory?(dir) && !developer.include?(dir) && dir.include?("lain-") }
+    )
+  end
+end

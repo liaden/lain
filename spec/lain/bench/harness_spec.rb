@@ -317,7 +317,7 @@ RSpec.describe Lain::Bench::Harness do
 
     def cut_worktree
       repo = File.join(@tmp, "repo").tap { FileUtils.mkdir_p(_1) }
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", repo)
+      SeedRepo.into(repo, {})
       FileUtils.mkdir_p(File.join(repo, "bin"))
       File.write(File.join(repo, "bin", "check.sh"), "true\n")
       SeedRepo.git(repo, "add", "-A")

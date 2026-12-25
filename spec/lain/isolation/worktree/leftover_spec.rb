@@ -13,8 +13,7 @@ RSpec.describe Lain::Isolation::Worktree::Leftover, :seam do
       Dir.mktmpdir("lain-leftover-root") do |root|
         @repo_root = File.realpath(repo)
         @root = File.realpath(root)
-        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", @repo_root)
-        run_git(@repo_root, "branch", "-M", "main")
+        SeedRepo.into(@repo_root, {})
         example.run
       end
     end

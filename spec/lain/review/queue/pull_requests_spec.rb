@@ -44,11 +44,9 @@ RSpec.describe Lain::Review::Queue::PullRequests, :seam do
     expect(described_class::REQUESTS).to eq("is:open is:pr review-requested:@me archived:false")
   end
 
-  def git(*args) = SeedRepo.git(dir, *args).stdout.strip
-
   def commit(message)
-    git("commit", "-q", "--allow-empty", "-m", message)
-    git("rev-parse", "HEAD")
+    seed_git(dir, "commit", "-q", "--allow-empty", "-m", message)
+    seed_git(dir, "rev-parse", "HEAD")
   end
 
   def asking(number, via: :direct, repo: "fuze/api", head: "a" * 40, paths: [], mine: nil, truncated: false)
@@ -92,7 +90,7 @@ RSpec.describe Lain::Review::Queue::PullRequests, :seam do
   end
 
   describe "a request I reviewed before" do
-    let(:old) { git("rev-parse", "HEAD") }
+    let(:old) { seed_git(dir, "rev-parse", "HEAD") }
     let(:head) { commit("one") && commit("two") }
     let(:requests) { [asking(12, head:, mine: old)] }
 
@@ -111,7 +109,7 @@ RSpec.describe Lain::Review::Queue::PullRequests, :seam do
       it "names the commits added when the clone's config sets #{key}" do
         old
         head
-        git("config", key, key == "core.bare" ? "true" : File.join(File.dirname(dir), "gone", "missing"))
+        seed_git(dir, "config", key, key == "core.bare" ? "true" : File.join(File.dirname(dir), "gone", "missing"))
 
         expect(rows.first).to have_attributes(rank: :re_review, reason: "direct, re-review: 2 commits")
       end
@@ -138,7 +136,7 @@ RSpec.describe Lain::Review::Queue::PullRequests, :seam do
       allow(checkouts).to receive(:for).with("fuze/api").and_return(dir)
 
       expect(rows.first).to have_attributes(reason: "direct")
-      expect(rows.first.request.repo_root).to eq(git("rev-parse", "--show-toplevel"))
+      expect(rows.first.request.repo_root).to eq(seed_git(dir, "rev-parse", "--show-toplevel"))
     end
 
     it "says there is none when the repo has no clone" do

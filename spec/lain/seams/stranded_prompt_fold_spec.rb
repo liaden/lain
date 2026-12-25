@@ -24,9 +24,7 @@ RSpec.describe "a stranded prompt folded into the next ask", :seam do
   end
   let(:backend) do
     provider = Lain::Provider::Ollama.new(config: zero_retry_config)
-    Class.new(Lain::CLI::Backend) do
-      define_method(:provider) { |**| provider }
-    end.new({ provider: "ollama", model:, max_tokens: 64 }, root: Dir.pwd)
+    OfflineBackend.over(provider, root: project_dir, options: { model: })
   end
   let(:warnings) { [] }
   let(:project_dir) { File.realpath(Dir.mktmpdir("fold-seam")) }

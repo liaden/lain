@@ -8,20 +8,18 @@ RSpec.describe Lain::Review::Queue::Request, :seam do
   around do |example|
     Dir.mktmpdir("lain-queue-request") do |repo|
       @repo = File.realpath(repo)
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", @repo)
+      SeedRepo.into(@repo, {})
       example.run
     end
   end
 
-  let(:base) { git("rev-parse", "HEAD") }
+  let(:base) { seed_git(@repo, "rev-parse", "HEAD") }
   let(:head) do
     base
-    git("commit", "-q", "--allow-empty", "-m", "work")
-    git("rev-parse", "HEAD")
+    seed_git(@repo, "commit", "-q", "--allow-empty", "-m", "work")
+    seed_git(@repo, "rev-parse", "HEAD")
   end
   let(:url) { "https://github.com/fuze/api/pull/12" }
-
-  def git(*) = SeedRepo.git(@repo, *).stdout.strip
 
   def load(hash, checkouts: Lain::Review::Queue::Checkouts.new(roots: [])) = described_class.load(hash, checkouts:)
 
@@ -59,7 +57,7 @@ RSpec.describe Lain::Review::Queue::Request, :seam do
     it "takes a root under a non-ASCII path" do
       accented = File.join(@repo, "caf\u00e9")
       FileUtils.mkdir_p(accented)
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", accented)
+      SeedRepo.into(accented, {})
       sha = SeedRepo.git(accented, "rev-parse", "HEAD").stdout.strip
 
       expect(load(hash.merge("base" => sha, "head" => sha, "repo_root" => accented)).repo_root).to eq(accented)
@@ -123,14 +121,14 @@ RSpec.describe Lain::Review::Queue::Request, :seam do
 
       sha = request.review_line[%r{\A/review ([0-9a-f]{40}) --base HEAD\z}, 1]
 
-      expect([git("rev-parse", "#{sha}^"), git("show", "#{sha}:README")])
-        .to eq([git("rev-parse", "HEAD"), "changed after listing"])
+      expect([seed_git(@repo, "rev-parse", "#{sha}^"), seed_git(@repo, "show", "#{sha}:README")])
+        .to eq([seed_git(@repo, "rev-parse", "HEAD"), "changed after listing"])
     end
 
     ["core.worktree", "core.bare"].each do |key|
       it "loads a dirty tree of the project when #{key} names something else" do
         elsewhere = File.join(File.dirname(@repo), "#{File.basename(@repo)}-elsewhere").tap { FileUtils.mkdir_p(_1) }
-        git("config", key, key == "core.bare" ? "true" : elsewhere)
+        seed_git(@repo, "config", key, key == "core.bare" ? "true" : elsewhere)
 
         expect(load(hash).repo_root).to eq(@repo)
       ensure

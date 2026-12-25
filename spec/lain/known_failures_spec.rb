@@ -20,7 +20,7 @@ RSpec.describe "bin/known-failures" do
   around do |example|
     Dir.mktmpdir("known-failures-spec") do |dir|
       @root = File.realpath(dir)
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @root)
+      SeedRepo.into(@root, {})
       FileUtils.mkdir_p([fake_bin, payload, File.join(@root, "spec")])
       fake_commands
       example.run

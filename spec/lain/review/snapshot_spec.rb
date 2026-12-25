@@ -7,7 +7,7 @@ RSpec.describe Lain::Review::Snapshot, :seam do
   around do |example|
     Dir.mktmpdir("lain-review-snapshot") do |repo|
       @repo = File.realpath(repo)
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", @repo)
+      SeedRepo.into(@repo, {})
       example.run
     end
   end

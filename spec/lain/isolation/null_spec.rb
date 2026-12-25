@@ -69,7 +69,7 @@ RSpec.describe Lain::Isolation::Null do
     it "answers the nearest repository at or above the root it was built with", :seam do
       repo = File.join(@dir, "repo")
       FileUtils.mkdir_p(repo)
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", repo)
+      SeedRepo.into(repo, {})
       nested = File.join(repo, "a", "b")
       FileUtils.mkdir_p(nested)
 

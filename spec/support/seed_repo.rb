@@ -70,8 +70,8 @@ module SeedRepo
 
   class GitFailed < StandardError; end
 
-  # Two key shapes share it: the seed files hash for {.at}, and `[:layout, dir]`
-  # or `[:derived, key]` for the copy-returning builders.
+  # Two key shapes share it: the seed files hash for {.at}, and `[:layout, dir]`,
+  # `[:derived, key]` or `[:into, files]` for the copy-returning builders.
   TEMPLATES = Concurrent::Map.new
   private_constant :TEMPLATES
 
@@ -104,6 +104,16 @@ module SeedRepo
     def derived(key, into:, &block)
       seed = at(SEED)
       copy_into(TEMPLATES.compute_if_absent([:derived, key]) { build_derived(seed, &block) }, into)
+    end
+
+    # A copy of the single "seed" commit over SEED.merge(files), with its branch renamed to `main`.
+    #
+    # @param dir [String] a directory the caller owns and removes
+    # @param files [Hash{String=>String}] path => contents merged over {SEED} in that commit
+    # @return [String] `dir`
+    def into(dir, files)
+      seed = at(SEED.merge(files))
+      copy_into(TEMPLATES.compute_if_absent([:into, files]) { build_on_main(seed) }, dir)
     end
 
     # @param dir [String] the repository to run in
@@ -145,6 +155,12 @@ module SeedRepo
       dir
     end
 
+    def build_on_main(seed)
+      dir = new_template(seed)
+      git(dir, "branch", "-M", "main")
+      dir
+    end
+
     def build_derived(seed)
       dir = new_template(seed)
       yield dir
@@ -167,3 +183,11 @@ module SeedRepo
     end
   end
 end
+
+# `git` in a seeded directory, as a spec's own helper: stripped stdout, and the pinned config of {SeedRepo.git}.
+module SeedGit
+  # @return [String] stripped stdout
+  def seed_git(dir, *, input: nil) = SeedRepo.git(dir, *, input:).stdout.strip
+end
+
+RSpec.configure { |config| config.include SeedGit }

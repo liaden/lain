@@ -1681,7 +1681,7 @@ RSpec.describe Lain::Frontend::Intake do
       it "shows a non-ASCII branch as the bytes it sends", :seam do
         Dir.mktmpdir("lain-offer") do |repo|
           root = File.realpath(repo)
-          FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+          SeedRepo.into(root, {})
           branch = Lain::Review::Queue::Request.load(
             { "kind" => "branch", "branch" => "fé", "repo_root" => root },
             checkouts: Lain::Review::Queue::Checkouts.new(roots: [])

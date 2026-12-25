@@ -64,7 +64,7 @@ module GithubPrFixture
     def build(rich)
       dir = Dir.mktmpdir("lain-review-github-template")
       SpecCleanup.remove_at_exit(dir)
-      FileUtils.cp_r("#{SeedRepo.at("shared.rb" => "a\nb\nc\n")}/.", dir)
+      SeedRepo.into(dir, { "shared.rb" => "a\nb\nc\n" })
       diverge(dir)
       enrich(dir) if rich
       publish(dir)

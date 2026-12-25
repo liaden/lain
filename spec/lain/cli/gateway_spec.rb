@@ -135,7 +135,7 @@ RSpec.describe Lain::CLI::Gateway do
 
     before do
       FileUtils.mkdir_p(repo)
-      FileUtils.cp_r("#{SeedRepo.at({ ".gitignore" => ".env\n" })}/.", repo)
+      SeedRepo.into(repo, { ".gitignore" => ".env\n" })
       File.write(File.join(repo, ".env"), "TOKEN=at-start-secret-abcdef0123456789\n")
     end
 

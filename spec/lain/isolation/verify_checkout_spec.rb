@@ -9,7 +9,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
       Dir.mktmpdir("lain-state") do |state|
         @repo = File.realpath(repo)
         @state = File.realpath(state)
-        FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", @repo)
+        SeedRepo.into(@repo, {})
         example.run
       end
     end
@@ -19,16 +19,14 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
   let(:keep) { [] }
   let(:checkout) { described_class.for(repo_root: @repo, branch: "main", paths:, keep:) }
 
-  def git(*args) = SeedRepo.git(@repo, *args).stdout.strip
-
   def commit(name)
     File.write(File.join(@repo, name), "#{name}\n")
-    git("add", name)
-    git("commit", "-m", name)
-    git("rev-parse", "HEAD")
+    seed_git(@repo, "add", name)
+    seed_git(@repo, "commit", "-m", name)
+    seed_git(@repo, "rev-parse", "HEAD")
   end
 
-  def listed = git("worktree", "list", "--porcelain")
+  def listed = seed_git(@repo, "worktree", "list", "--porcelain")
 
   def head_at(dir) = SeedRepo.git(dir, "rev-parse", "HEAD").stdout.strip
 
@@ -48,7 +46,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
     it "never lists the verify worktree as holding a branch" do
       checkout.at(commit("one"))
 
-      expect(listed.scan(/^branch (.+)$/).flatten).to eq(["refs/heads/#{git("branch", "--show-current")}"])
+      expect(listed.scan(/^branch (.+)$/).flatten).to eq(["refs/heads/#{seed_git(@repo, "branch", "--show-current")}"])
     end
 
     it "keeps one worktree across uses, beside the main checkout" do
@@ -152,8 +150,8 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
 
       def vanish
         @vanished = true
-        git("worktree", "unlock", checkout.path)
-        git("worktree", "remove", "--force", checkout.path)
+        seed_git(@repo, "worktree", "unlock", checkout.path)
+        seed_git(@repo, "worktree", "remove", "--force", checkout.path)
       end
     end
 
@@ -189,7 +187,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
     before do
       Lain::Isolation::Clone::Registry.new(repo_root: @repo, root: @root,
                                            shell_out_factory: Lain::Shell::Out.public_method(:new))
-                                      .add(clone, git("rev-parse", "HEAD"), reason: "held")
+                                      .add(clone, seed_git(@repo, "rev-parse", "HEAD"), reason: "held")
     end
 
     # An absent commondir naming a git dir a call wrote, whose config runs a program as core.fsmonitor.
@@ -203,7 +201,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
     end
 
     it "runs every git call pinned to the clone's own git dir" do
-      over_clone.at(git("rev-parse", "HEAD"))
+      over_clone.at(seed_git(@repo, "rev-parse", "HEAD"))
 
       expect(asked.map(&:last).uniq).to eq([File.join(clone, ".git")])
     end
@@ -211,7 +209,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
     it "refuses a tampered clone by name, and runs nothing it planted" do
       plant_commondir
 
-      expect { over_clone.at(git("rev-parse", "HEAD")) }.to raise_error(Lain::Error, /commondir/)
+      expect { over_clone.at(seed_git(@repo, "rev-parse", "HEAD")) }.to raise_error(Lain::Error, /commondir/)
       expect(File.exist?(marker)).to be(false)
     end
   end
@@ -224,7 +222,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
 
     it "is refused by the object that cut it, before its lock is claimed, and runs nothing" do
       marker = File.join(@state, "marker")
-      sha = git("rev-parse", "HEAD")
+      sha = seed_git(@repo, "rev-parse", "HEAD")
       stood = checkout.at(sha).path
       planted = File.join(@state, "planted").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.git(planted, "init", "-q")
@@ -248,14 +246,14 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
         Lain::Shell::Out.new(*argv, **options)
       end
       verifying = described_class.for(repo_root: @repo, branch: "main", paths:, keep:, shell_out_factory: recording)
-      sha = git("rev-parse", "HEAD")
+      sha = seed_git(@repo, "rev-parse", "HEAD")
       2.times { verifying.at(sha) }
 
       expect(asked).to eq([Dir.glob(File.join(@repo, ".git", "worktrees", "*")).first])
     end
 
     it "is refused when its lock names another run, with that lock left as it was" do
-      sha = git("rev-parse", "HEAD")
+      sha = seed_git(@repo, "rev-parse", "HEAD")
       stood = checkout.at(sha).path
       SeedRepo.git(@repo, "worktree", "unlock", stood)
       SeedRepo.git(@repo, "worktree", "lock", "--reason", "another run", stood)

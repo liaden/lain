@@ -16,8 +16,7 @@ RSpec.describe Lain::CLI::EpicFinish, :seam do
   around do |example|
     Dir.mktmpdir do |tmp|
       @tmp = File.realpath(tmp)
-      FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
-      git(root, "branch", "-M", "main")
+      SeedRepo.into(root, {})
       git(root, "switch", "-q", "-c", "epic/demo")
       commit("README" => "the epic's work\n")
       git(root, "switch", "-q", "main")

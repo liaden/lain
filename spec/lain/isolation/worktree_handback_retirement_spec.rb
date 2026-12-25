@@ -46,7 +46,7 @@ RSpec.describe Lain::Isolation::Worktree::Handback::Retirement do
   describe Lain::Isolation::Worktree::Handback::Retirement::Anchor, :seam do
     it "fails the outcome with SelfSync::Failed naming the commit and the source when the fetch fails" do
       Dir.mktmpdir("lain-retire-repo") do |repo|
-        FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", repo)
+        SeedRepo.into(repo, {})
         unknown = "0" * 40
         head = Struct.new(:exitstatus, :stdout, :stderr) do
           def run_command = self
@@ -85,7 +85,7 @@ RSpec.describe Lain::Isolation::Worktree::Handback::Retirement do
         Dir.mktmpdir("lain-retire-worktrees") do |worktrees|
           @repo_root = File.realpath(repo)
           @root = File.realpath(worktrees)
-          FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", @repo_root)
+          SeedRepo.into(@repo_root, {})
           example.run
         end
       end

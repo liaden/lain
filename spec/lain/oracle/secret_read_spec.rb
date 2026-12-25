@@ -23,6 +23,8 @@ module SecretReadSpecSupport
 end
 
 RSpec.describe Lain::Oracle::SecretRead do
+  in_tmpdir(:@root)
+
   # The provider {Oracle::Model} was constructed over, captured at the one
   # construction site -- decorators and all.
   def model_provider(**opts)
@@ -82,8 +84,8 @@ RSpec.describe Lain::Oracle::SecretRead do
     # thing this builder refuses to read is a working provider selector one
     # object over.
     it "refuses a knob that genuinely selects a remote summarizer tier" do
-      expect { Lain::CLI::Backend.new({ summarizer_provider: "anthropic" }, root: Dir.pwd) }.not_to raise_error
-      expect { Lain::CLI::Backend.new({ summarizer_provider: "not-a-provider" }, root: Dir.pwd) }
+      expect { Lain::CLI::Backend.new({ summarizer_provider: "anthropic" }, root: @root) }.not_to raise_error
+      expect { Lain::CLI::Backend.new({ summarizer_provider: "not-a-provider" }, root: @root) }
         .to raise_error(Lain::CLI::UnknownProvider)
 
       expect(provider_built).to be_a(Lain::Provider::Ollama)

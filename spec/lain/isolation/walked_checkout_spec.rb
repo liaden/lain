@@ -100,8 +100,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
 
     it "is the clone's own checkout, which pins its own repository" do
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
-      SeedRepo.git(main, "branch", "-M", "main")
+      SeedRepo.into(main, {})
       lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
       @leases = [lease]
 
@@ -114,8 +113,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
       File.write(program, "#!/bin/sh\ntouch '#{marker}'\ncat\n")
       File.chmod(0o755, program)
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
-      SeedRepo.git(main, "branch", "-M", "main")
+      SeedRepo.into(main, {})
       @leases = [Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")]
       clone = @leases.first.origin.path
       sub = File.join(clone, "sub").tap { FileUtils.mkdir_p(_1) }
@@ -150,8 +148,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
 
     def cut(backend_class)
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
-      SeedRepo.git(main, "branch", "-M", "main")
+      SeedRepo.into(main, {})
       base = Lain::Isolation::WorkingBranch.checked_out(repo_root: main)
       leases = Lain::CLI::IsolationBackend.worktree_root(main, paths: Lain::Paths.new)
       @leases = [backend_class.new(repo_root: main, root: leases, base:).acquire("lease")]
@@ -315,8 +312,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
     let(:pinned) { Lain::Isolation::GitIdentity.new(name: "Landing Pin", email: "pin@example.test") }
     let(:clone) do
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
-      SeedRepo.git(main, "branch", "-M", "main")
+      SeedRepo.into(main, {})
       lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
       @leases = [lease]
       lease.origin.path

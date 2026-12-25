@@ -142,7 +142,7 @@ RSpec.describe Lain::CLI::Epic do
       end
 
       before do
-        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", root)
+        SeedRepo.into(root, {})
         FileUtils.mkdir_p(lease_root)
         write_epic("alpha", graph_of(issue("a", status: "in_flight"), issue("b", status: "in_flight")))
       end

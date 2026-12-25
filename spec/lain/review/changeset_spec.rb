@@ -45,7 +45,7 @@ module ChangesetRepo
     def build
       dir = Dir.mktmpdir("lain-changeset-template")
       SpecCleanup.remove_at_exit(dir)
-      FileUtils.cp_r("#{SeedRepo.at(seed)}/.", dir)
+      SeedRepo.into(dir, seed)
       PINS.each { |key, value| git(dir, "config", key, value) }
       Shape.new(dir:, **commits(dir))
     end

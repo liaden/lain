@@ -14,7 +14,7 @@ RSpec.describe Lain::Isolation::Clone::Registry, :seam do
       @base = File.realpath(dir)
       @root = File.join(Lain::Paths.new.state_home, "worktrees", Lain::Paths.new.project_hash(@upstream))
       FileUtils.mkdir_p([@upstream, @root])
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @upstream)
+      SeedRepo.into(@upstream, {})
       example.run
     ensure
       FileUtils.rm_rf([@root, "#{@root}-other"]) if @root

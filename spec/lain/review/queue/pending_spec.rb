@@ -42,7 +42,7 @@ RSpec.describe Lain::Review::Queue::Pending do
 
   def clone_at(name)
     dir = FileUtils.mkdir_p(File.join(@dir, "roots", name)).first
-    FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+    SeedRepo.into(dir, {})
     dir
   end
 

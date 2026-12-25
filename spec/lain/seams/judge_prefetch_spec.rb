@@ -69,14 +69,7 @@ RSpec.describe "a turn's gated calls are judged at once under auto", :seam do
     )
   end
   let(:backend) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, **)
-        super(options, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @state)
+    OfflineBackend.over(provider, root: @state)
   end
   let(:wiring) do
     Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),

@@ -15,8 +15,7 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
   after { Array(@leases).each { _1.release(discard: true) } }
 
   def seeded(main)
-    FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main.tap { FileUtils.mkdir_p(_1) })
-    SeedRepo.git(main, "branch", "-M", "main")
+    SeedRepo.into(main, {})
     # The seed turns hooks off, and these examples are about the hooks a lease runs.
     SeedRepo.git(main, "config", "--unset", "core.hooksPath")
     main

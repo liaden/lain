@@ -13,8 +13,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
       Dir.mktmpdir("lain-candidate-state") do |state|
         @repo = File.realpath(repo)
         @state = File.realpath(state)
-        FileUtils.cp_r("#{SeedRepo.at({ "f" => "a\nb\nc\n", "h" => "x\n" })}/.", @repo)
-        git("branch", "-M", "main")
+        SeedRepo.into(@repo, { "f" => "a\nb\nc\n", "h" => "x\n" })
         example.run
       end
     end
@@ -47,11 +46,9 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
     end
   end
 
-  def git(*) = SeedRepo.git(@repo, *).stdout.strip
-
   def git_in(dir, *) = SeedRepo.git(dir, *).stdout.strip
 
-  def tip(name = branch) = git("rev-parse", "refs/heads/#{name}")
+  def tip(name = branch) = seed_git(@repo, "rev-parse", "refs/heads/#{name}")
 
   # Scrubbed as the subject scrubs, and answering a nonzero exit rather than raising.
   def asked?(*args)
@@ -63,7 +60,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
 
   def merging? = asked?("rev-parse", "--verify", "--quiet", "MERGE_HEAD")
 
-  def candidate_refs = git("for-each-ref", "--format=%(refname)", "refs/lain/candidate/")
+  def candidate_refs = seed_git(@repo, "for-each-ref", "--format=%(refname)", "refs/lain/candidate/")
 
   def handbacks = journal.grep(Lain::Telemetry::Handback)
 
@@ -77,15 +74,15 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
   # A worker's committed work, cut from `from` and anchored under the ref a
   # handback would write, with the parent put back where it stood.
   def worker(id, from: tip, **files)
-    standing = git("branch", "--show-current")
-    git("switch", "-q", "--detach", from)
+    standing = seed_git(@repo, "branch", "--show-current")
+    seed_git(@repo, "switch", "-q", "--detach", from)
     files.each { |path, body| File.write(File.join(@repo, path.to_s), body) }
-    git("add", *files.keys.map(&:to_s))
-    git("commit", "-q", "-m", "#{id} work")
-    sha = git("rev-parse", "HEAD")
+    seed_git(@repo, "add", *files.keys.map(&:to_s))
+    seed_git(@repo, "commit", "-q", "-m", "#{id} work")
+    sha = seed_git(@repo, "rev-parse", "HEAD")
     ref = Lain::Isolation::Worktree::Handback::Naming.new(id).ref
-    git("update-ref", ref, sha)
-    git("switch", "-q", standing)
+    seed_git(@repo, "update-ref", ref, sha)
+    seed_git(@repo, "switch", "-q", standing)
     queue_class::Worker.new(id:, ref:, sha:)
   end
 
@@ -101,7 +98,8 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
       expect([contains?(w1.sha), contains?(w2.sha), contains?(at_t)]).to eq([true, true, true])
       expect(verified.map { |each| [each[:candidate].sha, each[:merging]] }).to eq([[tip, false]])
       expect(verified.first[:candidate].path).not_to eq(@repo)
-      expect([merging?, git("status", "--porcelain"), git("rev-parse", "HEAD")]).to eq([false, "", tip])
+      expect([merging?, seed_git(@repo, "status", "--porcelain"),
+              seed_git(@repo, "rev-parse", "HEAD")]).to eq([false, "", tip])
       expect(handbacks.map { |record| [record.worker_key, record.outcome, record.ref] })
         .to eq([[Lain::Isolation::Worktree::Handback::Naming.new("w1").key, :merged, w1.ref],
                 [Lain::Isolation::Worktree::Handback::Naming.new("w2").key, :merged, w2.ref]])
@@ -110,8 +108,8 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
     end
 
     it "fast-forwards whatever the repository's merge config says" do
-      git("config", "branch.main.mergeOptions", "--squash")
-      git("config", "merge.verifySignatures", "true")
+      seed_git(@repo, "config", "branch.main.mergeOptions", "--squash")
+      seed_git(@repo, "config", "merge.verifySignatures", "true")
       w1 = worker("w1", f: "a\nB1\nc\n")
 
       result = queue.call([w1])
@@ -158,7 +156,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
       expect([tip, handbacks, candidate_refs]).to eq([at_t, [], ""])
       expect([result.report("w1"), result.report("w2")])
         .to all(have_attributes(kind: :declined, detail: a_string_including("3 examples failed")))
-      expect(git("rev-parse", w1.ref)).to eq(w1.sha)
+      expect(seed_git(@repo, "rev-parse", w1.ref)).to eq(w1.sha)
     end
   end
 
@@ -170,13 +168,13 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
 
       result = queue.call([w1])
 
-      expect(git("log", "-1", "--format=%s", branch)).to eq("k in #{File.basename(@repo)}")
+      expect(seed_git(@repo, "log", "-1", "--format=%s", branch)).to eq("k in #{File.basename(@repo)}")
       expect([contains?(w1.sha), result.stale_tip, handbacks, candidate_refs]).to eq([false, true, [], ""])
     end
   end
 
   describe "a branch moved backward during verification" do
-    let(:verify) { verdict(:passed) { git("reset", "-q", "--hard", "HEAD~1") } }
+    let(:verify) { verdict(:passed) { seed_git(@repo, "reset", "-q", "--hard", "HEAD~1") } }
 
     it "is stale, and the candidate is not landed over the rewind" do
       commit_in(@repo, "h", "moved on\n")
@@ -207,7 +205,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
   describe "a staged rename of a file the candidate writes" do
     it "names the renamed-away path, not only its new name" do
       w1 = worker("w1", h: "y\n")
-      git("mv", "h", "h2")
+      seed_git(@repo, "mv", "h", "h2")
 
       result = queue.call([w1])
 
@@ -219,18 +217,20 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
     let(:branch) { "epic/demo" }
 
     it "fast-forwards that worktree and leaves the parent's HEAD and index alone" do
-      git("branch", branch)
+      seed_git(@repo, "branch", branch)
       landings = File.join(@state, "landings-demo")
-      git("worktree", "add", "-q", landings, branch)
+      seed_git(@repo, "worktree", "add", "-q", landings, branch)
       w1 = worker("w1", from: tip, f: "a\nB1\nc\n")
       w2 = worker("w2", from: tip, g: "new\n")
-      before = [git("symbolic-ref", "HEAD"), git("rev-parse", "HEAD"), git("ls-files", "-s")]
+      before = [seed_git(@repo, "symbolic-ref", "HEAD"), seed_git(@repo, "rev-parse", "HEAD"),
+                seed_git(@repo, "ls-files", "-s")]
 
       queue.call([w1, w2])
 
       expect([git_in(landings, "rev-parse", "HEAD"), git_in(landings, "status", "--porcelain")]).to eq([tip, ""])
       expect([contains?(w1.sha), contains?(w2.sha)]).to eq([true, true])
-      expect([git("symbolic-ref", "HEAD"), git("rev-parse", "HEAD"), git("ls-files", "-s")]).to eq(before)
+      expect([seed_git(@repo, "symbolic-ref", "HEAD"), seed_git(@repo, "rev-parse", "HEAD"),
+              seed_git(@repo, "ls-files", "-s")]).to eq(before)
       expect(candidate_refs).to eq("")
     end
   end
@@ -274,7 +274,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
     let(:branch) { "side" }
 
     it "moves by compare-and-swap" do
-      git("branch", branch)
+      seed_git(@repo, "branch", branch)
       w1 = worker("w1", from: tip, f: "a\nB1\nc\n")
       w2 = worker("w2", from: tip, g: "new\n")
 
@@ -287,18 +287,18 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
     context "when another writer moves it during verification" do
       let(:verify) do
         verdict(:passed) do
-          racing = git("commit-tree", "#{branch}^{tree}", "-p", branch, "-m", "racing")
-          git("update-ref", "refs/heads/#{branch}", racing)
+          racing = seed_git(@repo, "commit-tree", "#{branch}^{tree}", "-p", branch, "-m", "racing")
+          seed_git(@repo, "update-ref", "refs/heads/#{branch}", racing)
         end
       end
 
       it "loses the compare-and-swap and says stale_tip" do
-        git("branch", branch)
+        seed_git(@repo, "branch", branch)
         w1 = worker("w1", from: tip, f: "a\nB1\nc\n")
 
         result = queue.call([w1])
 
-        expect(git("log", "-1", "--format=%s", branch)).to eq("racing")
+        expect(seed_git(@repo, "log", "-1", "--format=%s", branch)).to eq("racing")
         expect([contains?(w1.sha), result.stale_tip, handbacks, candidate_refs]).to eq([false, true, [], ""])
       end
     end
@@ -309,13 +309,13 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
       let(:verify) do
         verdict(:passed) do
           FileUtils.rm_rf(gone)
-          listed << git("worktree", "list", "--porcelain")
+          listed << seed_git(@repo, "worktree", "list", "--porcelain")
         end
       end
 
       it "counts the prunable entry as holding nothing, and moves by compare-and-swap" do
-        git("branch", branch)
-        git("worktree", "add", "-q", gone, branch)
+        seed_git(@repo, "branch", branch)
+        seed_git(@repo, "worktree", "add", "-q", gone, branch)
         w1 = worker("w1", from: tip, f: "a\nB1\nc\n")
 
         result = queue.call([w1])
@@ -361,7 +361,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
       end
 
       expect([joined.kind, joined.fast_forward]).to eq([:merged, false])
-      line = git("log", "-1", "--format=%an|%ae|%cn|%ce|%G?", joined.sha)
+      line = seed_git(@repo, "log", "-1", "--format=%an|%ae|%cn|%ce|%G?", joined.sha)
       expect(line).to eq("Test|test@example.com|Test|test@example.com|N")
     end
   end
@@ -409,7 +409,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
     end
 
     it "pins the identity on the compare-and-swap of a branch checked out nowhere" do
-      git("branch", "side")
+      seed_git(@repo, "branch", "side")
       swapped = Lain::Isolation::WorkingBranch.new("side", repo_root: @repo, git: Lain::Isolation::Checkout.new(@repo))
       swapping = described_class.new(
         repo_root: @repo, base: swapped, journal:, strategy: Lain::Isolation::MergeStrategy::DEFAULT,
@@ -506,7 +506,7 @@ RSpec.describe Lain::Isolation::CandidateDesk, :seam do
 
       expect([contains?(w2.sha), contains?(w1.sha)]).to eq([true, false])
       expect(result.report("w1")).to have_attributes(kind: :conflicted, paths: ["f"], ref: w1.ref)
-      expect(git("rev-parse", w1.ref)).to eq(w1.sha)
+      expect(seed_git(@repo, "rev-parse", w1.ref)).to eq(w1.sha)
       expect([handbacks.map(&:worker_key), candidate_refs]).to eq([["w2"], ""])
     end
   end

@@ -16,14 +16,12 @@ RSpec.describe Lain::Isolation::Clone, :seam do
       # Under lain's lease container, the one tree whose records lain trusts.
       @root = File.join(Lain::Paths.new.state_home, "worktrees", Lain::Paths.new.project_hash(@upstream))
       FileUtils.mkdir_p(@upstream)
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", @upstream)
+      SeedRepo.into(@upstream, {})
       example.run
     ensure
       FileUtils.rm_rf(@root) if @root
     end
   end
-
-  def git(dir, *) = SeedRepo.git(dir, *).stdout.strip
 
   def try_git(dir, *)
     Lain::Shell::Out.new("git", "-C", dir, *, environment: Lain::GitEnv::SCRUB).run_command
@@ -31,13 +29,13 @@ RSpec.describe Lain::Isolation::Clone, :seam do
 
   def commit_in(dir, body = "work\n")
     File.write(File.join(dir, "README"), body)
-    git(dir, *identity, "commit", "-q", "-am", "work")
-    git(dir, "rev-parse", "HEAD")
+    seed_git(dir, *identity, "commit", "-q", "-am", "work")
+    seed_git(dir, "rev-parse", "HEAD")
   end
 
   def in_upstream?(commit) = Lain::Shell::Out.ok?(try_git(@upstream, "cat-file", "-e", "#{commit}^{commit}"))
 
-  def pins = git(@upstream, "for-each-ref", "--format=%(refname) %(objectname)", "refs/lain/lease/").split("\n")
+  def pins = seed_git(@upstream, "for-each-ref", "--format=%(refname) %(objectname)", "refs/lain/lease/").split("\n")
   def pin_of(path) = "refs/lain/lease/#{Lain::Paths.new.project_hash(@root)}/#{File.basename(path)}"
 
   def dead_pid = Process.spawn("true").tap { |pid| Process.wait(pid) }
@@ -50,7 +48,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
 
       expect(File.directory?(File.join(path, ".git"))).to be(true)
       expect(File.realpath(alternates)).to eq(File.realpath(File.join(@upstream, ".git", "objects")))
-      expect([git(path, "rev-parse", "HEAD"), try_git(path, "symbolic-ref", "-q", "HEAD").stdout])
+      expect([seed_git(path, "rev-parse", "HEAD"), try_git(path, "symbolic-ref", "-q", "HEAD").stdout])
         .to eq([base.tip, ""])
     ensure
       lease&.release
@@ -59,7 +57,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
     it "keeps no branch or remote ref in the clone that upstream could prune from under it" do
       lease = backend.acquire("worker-1")
 
-      expect(git(lease.worker_env.cwd, "for-each-ref", "--format=%(refname)")).to eq("")
+      expect(seed_git(lease.worker_env.cwd, "for-each-ref", "--format=%(refname)")).to eq("")
     ensure
       lease&.release
     end
@@ -67,7 +65,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
     it "registers no worktree in upstream" do
       lease = backend.acquire("worker-1")
 
-      expect(git(@upstream, "worktree", "list", "--porcelain")).not_to include(lease.worker_env.cwd)
+      expect(seed_git(@upstream, "worktree", "list", "--porcelain")).not_to include(lease.worker_env.cwd)
     ensure
       lease&.release
     end
@@ -75,7 +73,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
     it "runs upstream's hooks, as git resolves them for upstream, from the clone's config" do
       hooks = File.join(@upstream, "custom-hooks")
       FileUtils.mkdir_p(hooks)
-      git(@upstream, "config", "core.hooksPath", hooks)
+      seed_git(@upstream, "config", "core.hooksPath", hooks)
       File.write(File.join(hooks, "pre-commit"), "#!/bin/sh\necho upstream-hook-ran >&2\nexit 1\n")
       File.chmod(0o755, File.join(hooks, "pre-commit"))
       lease = backend.acquire("worker-1")
@@ -83,7 +81,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
       File.write(File.join(path, "README"), "work\n")
       committed = try_git(path, *identity, "commit", "-q", "-am", "work")
 
-      expect(git(path, "config", "--local", "core.hooksPath")).to eq(hooks)
+      expect(seed_git(path, "config", "--local", "core.hooksPath")).to eq(hooks)
       expect([committed.exitstatus, committed.stderr]).to match([1, /upstream-hook-ran/])
     ensure
       lease&.release
@@ -185,7 +183,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
       outcome = Lain::Isolation::Worktree::Handback.new(repo_root: @upstream, base: Lain::Isolation::WorkingBranch::NONE)
                                                    .anchor(lease, worker_id: "worker-1")
 
-      expect([before, outcome.kind, git(@upstream, "rev-parse", outcome.ref)]).to eq([false, :declined, commit])
+      expect([before, outcome.kind, seed_git(@upstream, "rev-parse", outcome.ref)]).to eq([false, :declined, commit])
     ensure
       lease&.release
     end
@@ -196,7 +194,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
       commit = commit_in(path)
       lease.release
 
-      anchors = git(@upstream, "for-each-ref", "--format=%(objectname)", "refs/lain/worker/").split("\n")
+      anchors = seed_git(@upstream, "for-each-ref", "--format=%(objectname)", "refs/lain/worker/").split("\n")
 
       expect([File.exist?(path), pins, anchors]).to eq([false, [], [commit]])
       expect(backend.retained?(path)).to be(false)
@@ -226,7 +224,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
     describe "refs that exist only in the clone" do
       def held_upstream?(commit)
         in_upstream?(commit) &&
-          !git(@upstream, "for-each-ref", "--contains", commit, "--format=%(refname)", "refs/lain/").empty?
+          !seed_git(@upstream, "for-each-ref", "--contains", commit, "--format=%(refname)", "refs/lain/").empty?
       end
 
       def release_after
@@ -241,8 +239,8 @@ RSpec.describe Lain::Isolation::Clone, :seam do
         stash = nil
         path = release_after do |dir|
           File.write(File.join(dir, "README"), "stashed\n")
-          git(dir, *identity, "stash", "push", "-q")
-          stash = git(dir, "rev-parse", "refs/stash")
+          seed_git(dir, *identity, "stash", "push", "-q")
+          stash = seed_git(dir, "rev-parse", "refs/stash")
         end
 
         expect([File.exist?(path), held_upstream?(stash)]).to eq([false, true])
@@ -252,8 +250,8 @@ RSpec.describe Lain::Isolation::Clone, :seam do
         commit = nil
         path = release_after do |dir|
           commit = commit_in(dir)
-          git(dir, "branch", "topic")
-          git(dir, "reset", "-q", "--hard", base.tip)
+          seed_git(dir, "branch", "topic")
+          seed_git(dir, "reset", "-q", "--hard", base.tip)
         end
 
         expect([File.exist?(path), held_upstream?(commit)]).to eq([false, true])
@@ -263,8 +261,8 @@ RSpec.describe Lain::Isolation::Clone, :seam do
         commit = nil
         release_after do |dir|
           commit = commit_in(dir)
-          git(dir, "tag", "mark")
-          git(dir, "reset", "-q", "--hard", base.tip)
+          seed_git(dir, "tag", "mark")
+          seed_git(dir, "reset", "-q", "--hard", base.tip)
         end
 
         expect(held_upstream?(commit)).to be(true)
@@ -274,7 +272,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
         commit = nil
         release_after do |dir|
           commit = commit_in(dir)
-          git(dir, "reset", "-q", "--hard", base.tip)
+          seed_git(dir, "reset", "-q", "--hard", base.tip)
         end
 
         expect(held_upstream?(commit)).to be(true)
@@ -283,10 +281,10 @@ RSpec.describe Lain::Isolation::Clone, :seam do
 
     describe "a ref the clone holds that upstream cannot take" do
       def plant_unfetchable_ref(dir)
-        tree = git(dir, "rev-parse", "HEAD^{tree}")
+        tree = seed_git(dir, "rev-parse", "HEAD^{tree}")
         bad = SeedRepo.git(dir, "hash-object", "-t", "commit", "--literally", "-w", "--stdin",
                            input: "tree #{tree}\nauthor n 0 +0000\ncommitter n 0 +0000\n\nbad\n").stdout.strip
-        git(dir, "update-ref", "refs/heads/bad", bad)
+        seed_git(dir, "update-ref", "refs/heads/bad", bad)
       end
 
       it "refuses the release and keeps the clone, rather than removing what could not be anchored" do
@@ -295,7 +293,7 @@ RSpec.describe Lain::Isolation::Clone, :seam do
         plant_unfetchable_ref(path)
 
         expect { lease.release }.to raise_error(Lain::Isolation::Worktree::Refused)
-        expect([File.directory?(path), git(path, "rev-parse", "refs/heads/bad").empty?]).to eq([true, false])
+        expect([File.directory?(path), seed_git(path, "rev-parse", "refs/heads/bad").empty?]).to eq([true, false])
       end
     end
   end

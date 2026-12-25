@@ -52,7 +52,7 @@ module DivergedRepo
     def build(rich)
       dir = Dir.mktmpdir("lain-review-branch-template")
       SpecCleanup.remove_at_exit(dir)
-      FileUtils.cp_r("#{SeedRepo.at("shared.rb" => "a\nb\nc\n", "long.rb" => long_file)}/.", dir)
+      SeedRepo.into(dir, { "shared.rb" => "a\nb\nc\n", "long.rb" => long_file })
       oids = diverge(dir)
       if rich
         enrich(dir)

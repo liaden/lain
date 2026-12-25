@@ -10,7 +10,7 @@ RSpec.describe Lain::Isolation::Worktree::RepoLock, :seam do
       @dir = File.realpath(dir)
       @repo = File.join(@dir, "repo")
       FileUtils.mkdir_p(@repo)
-      FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", @repo)
+      SeedRepo.into(@repo, {})
       example.run
     end
   end
@@ -85,7 +85,7 @@ RSpec.describe Lain::Isolation::Worktree::RepoLock, :seam do
   it "does not wait on a lock held for another repository" do
     other = File.join(@dir, "other")
     FileUtils.mkdir_p(other)
-    FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", other)
+    SeedRepo.into(other, {})
     reached = nil
     described_class.for(@repo).synchronize do
       Thread.new { described_class.for(other).synchronize { reached = true } }.join(2)

@@ -39,14 +39,7 @@ RSpec.describe "first contact with a host", :seam do
   let(:responses) { [tool_response(fetch), text_response("settled")] }
   let(:provider) { Lain::Provider::Mock.new(responses:) }
   let(:backend) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, **)
-        super(options, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root)
+    OfflineBackend.over(provider, root: @root)
   end
   let(:paths) do
     Lain::Paths.new(env: { "HOME" => @home, "XDG_STATE_HOME" => File.join(@base, "state"),
@@ -211,7 +204,7 @@ RSpec.describe "first contact with a host", :seam do
     let(:config) { nil }
 
     before do
-      FileUtils.cp_r("#{SeedRepo.at("Cargo.lock" => lock)}/.", @root)
+      SeedRepo.into(@root, { "Cargo.lock" => lock })
       next unless config
 
       project_dir = Lain::ProjectDir.new(root: @root, paths:)

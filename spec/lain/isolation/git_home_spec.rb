@@ -21,7 +21,7 @@ RSpec.describe Lain::Isolation::GitHome, :seam do
   end
 
   def seeded_repo(name)
-    FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", FileUtils.mkdir_p(File.join(@base, name)).first)
+    SeedRepo.into(File.join(@base, name), {})
     File.join(@base, name)
   end
 

@@ -1158,9 +1158,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
     # Only the network edge is faked; provider resolution, context, slots and
     # spawn policies stay the real Backend's, exactly as the exe wires them.
     def offline_backend
-      Class.new(Lain::CLI::Backend) do
-        def provider(**) = Lain::Provider::Mock.new(responses: [])
-      end.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
+      OfflineBackend.over(Lain::Provider::Mock.new(responses: []), root: @dir)
     end
 
     def launched

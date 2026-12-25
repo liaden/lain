@@ -275,7 +275,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
     it "says a dirty-tree request's own reason when the tree has nothing to snapshot" do
       Dir.mktmpdir("lain-offer-clean") do |repo|
         root = File.realpath(repo)
-        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+        SeedRepo.into(root, {})
         offer({ "kind" => "dirty", "repo_root" => root })
 
         expect([note, rail.published.kind]).to eq(
@@ -433,7 +433,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
       it "is refused naming the field for a request whose line cannot be rebuilt" do
         Dir.mktmpdir("lain-offer-clean") do |repo|
           root = File.realpath(repo)
-          FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+          SeedRepo.into(root, {})
 
           expect(offering({ "kind" => "dirty", "repo_root" => root }))
             .to eq(["offer.reply", { "offer_id" => 7, "outcome" => "refused", "field" => "repo_root" }])

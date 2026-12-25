@@ -675,7 +675,7 @@ RSpec.describe Lain::Isolation::Leases do
     end
     let(:git_leases) { described_class.new(backend: git_backend) }
 
-    before { FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", FileUtils.mkdir_p(repo).first) }
+    before { SeedRepo.into(repo, {}) }
 
     def stopped_with_work(lasting: true, skeleton: "class Skeleton; end\n")
       kept = nil
@@ -791,8 +791,7 @@ RSpec.describe Lain::Isolation::Leases do
     end
 
     before do
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", FileUtils.mkdir_p(repo).first)
-      SeedRepo.git(repo, "branch", "-M", "main")
+      SeedRepo.into(repo, {})
     end
 
     it "comes back with its uncommitted file in a fresh checkout after the run closed" do

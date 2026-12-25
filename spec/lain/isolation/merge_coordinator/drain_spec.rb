@@ -11,8 +11,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
       Dir.mktmpdir("lain-drain-state") do |state|
         @repo = File.realpath(repo)
         @state = File.realpath(state)
-        FileUtils.cp_r("#{SeedRepo.at({ "f" => "a\n" })}/.", @repo)
-        git("branch", "-M", "main")
+        SeedRepo.into(@repo, { "f" => "a\n" })
         File.write(File.join(@repo, ".git", "info", "exclude"), ".lain/\n", mode: "a")
         example.run
       end
@@ -33,9 +32,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
 
   def drain(**) = described_class.for(repo_root: @repo, branch: "main", paths:, **)
 
-  def git(*) = SeedRepo.git(@repo, *).stdout.strip
-
-  def tip = git("rev-parse", "refs/heads/main")
+  def tip = seed_git(@repo, "rev-parse", "refs/heads/main")
 
   def on_branch?(sha)
     Lain::Shell::Out.new("git", "-C", @repo, "merge-base", "--is-ancestor", sha, "refs/heads/main",
@@ -44,7 +41,9 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
 
   # Each worker writes a file of its own, so a second landing of the same
   # work would be a second first-parent commit touching it.
-  def landings_of(file) = git("log", "--format=%H", "--first-parent", "refs/heads/main", "--", file).lines.size
+  def landings_of(file)
+    seed_git(@repo, "log", "--format=%H", "--first-parent", "refs/heads/main", "--", file).lines.size
+  end
 
   def worker(id, from: tip, file: id)
     ref = Lain::Isolation::Worktree::Handback::Naming.new(id).ref
@@ -107,10 +106,10 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
       w1 = worker("w1", from: base, file: "dir/w1")
 
       expect(spawned.size).to eq(1)
-      expect(git("rev-parse", "#{w1.ref}^")).to eq(base)
-      expect(git("rev-parse", w1.ref)).to eq(w1.sha)
-      expect(git("show", "#{w1.sha}:dir/w1")).to eq("w1")
-      expect(git("show", "#{w1.sha}:f")).to eq("a")
+      expect(seed_git(@repo, "rev-parse", "#{w1.ref}^")).to eq(base)
+      expect(seed_git(@repo, "rev-parse", w1.ref)).to eq(w1.sha)
+      expect(seed_git(@repo, "show", "#{w1.sha}:dir/w1")).to eq("w1")
+      expect(seed_git(@repo, "show", "#{w1.sha}:f")).to eq("a")
     end
   end
 
@@ -135,7 +134,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
     it "journals under the main worktree's project and verifies in its tree when it drains from a linked worktree" do
       configure(verify: passing)
       linked = File.join(@state, "linked")
-      git("worktree", "add", "-q", "--detach", linked)
+      seed_git(@repo, "worktree", "add", "-q", "--detach", linked)
       w1 = worker("w1")
       spool.enqueue(w1)
 
@@ -151,7 +150,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
     it "reads the main worktree's config when it drains from a linked worktree, so main's failing verify holds" do
       configure(verify: ["sh", "-c", "exit 1"])
       linked = File.join(@state, "linked")
-      git("worktree", "add", "-q", "--detach", linked)
+      seed_git(@repo, "worktree", "add", "-q", "--detach", linked)
       w1 = worker("w1")
       entry = spool.enqueue(w1)
 
@@ -219,7 +218,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
     it "counts a worker already on main as landed" do
       configure(verify: passing)
       w1 = worker("w1")
-      git("merge", "-q", "--ff-only", w1.sha)
+      seed_git(@repo, "merge", "-q", "--ff-only", w1.sha)
       entry = spool.enqueue(w1)
 
       drain.call
@@ -245,7 +244,8 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
       racing = lambda do |*argv, **options|
         if options.fetch(:environment, {}).key?(Lain::Isolation::SuiteLock::HELD_VARIABLE)
           verifies << argv
-          git("update-ref", "refs/heads/main", git("commit-tree", "main^{tree}", "-p", "main", "-m", "racing"))
+          seed_git(@repo, "update-ref", "refs/heads/main",
+                   seed_git(@repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "racing"))
         end
         Lain::Shell::Out.new(*argv, **options)
       end
@@ -288,15 +288,15 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
 
     it "counts a worker that conflicts as declined, not ejected" do
       configure(verify: passing)
-      git("switch", "-q", "--detach", tip)
+      seed_git(@repo, "switch", "-q", "--detach", tip)
       File.write(File.join(@repo, "f"), "theirs\n")
-      git("commit", "-q", "-am", "w1 edits f")
-      w1sha = git("rev-parse", "HEAD")
+      seed_git(@repo, "commit", "-q", "-am", "w1 edits f")
+      w1sha = seed_git(@repo, "rev-parse", "HEAD")
       w1ref = Lain::Isolation::Worktree::Handback::Naming.new("w1").ref
-      git("update-ref", w1ref, w1sha)
-      git("switch", "-q", "main")
+      seed_git(@repo, "update-ref", w1ref, w1sha)
+      seed_git(@repo, "switch", "-q", "main")
       File.write(File.join(@repo, "f"), "ours\n")
-      git("commit", "-q", "-am", "main edits f")
+      seed_git(@repo, "commit", "-q", "-am", "main edits f")
       w1 = Lain::Isolation::LandingQueue::Worker.new(id: "w1", ref: w1ref, sha: w1sha)
       spool.enqueue(w1)
 
@@ -406,7 +406,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
     it "declines the earlier entry as superseded and lands only the later one" do
       configure(verify: passing)
       first = worker("w1")
-      amended = worker("w1", from: git("rev-parse", "main"), file: "w1-amended")
+      amended = worker("w1", from: seed_git(@repo, "rev-parse", "main"), file: "w1-amended")
       entries = [first, amended].map { |each| spool.enqueue(each) }
 
       drain.call
@@ -422,7 +422,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
   describe "an amended worker enqueued after a continuation" do
     it "declines both earlier entries, judged against the last one" do
       configure(verify: passing)
-      base = git("rev-parse", "main")
+      base = seed_git(@repo, "rev-parse", "main")
       first = worker("w1")
       continued = worker("w1", from: first.sha, file: "w1-more")
       amended = worker("w1", from: base, file: "w1-amended")
@@ -440,7 +440,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Drain, :seam do
   describe "asking whether a queued entry continues a later one" do
     it "asks git once per pair of shas however many batches it takes" do
       configure(verify: passing)
-      base = git("rev-parse", "main")
+      base = seed_git(@repo, "rev-parse", "main")
       chain = [worker("w1", from: base, file: "w1-old"), worker("w1", from: base)]
       2.times { |index| chain << worker("w1", from: chain.last.sha, file: "w1-#{index}") }
       chain.each { |each| spool.enqueue(each) }

@@ -10,16 +10,6 @@ require "tmpdir"
 # real {Lain::Exec::ChildEnv}, and a real bash call runs through the real guard
 # stack; only the model's provider is a stand-in.
 RSpec.describe "a passed value's secret masked in bash output", :seam do
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root:)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
   let(:dsn) { "postgres://app:hunter2xyz@db.local/app" }
 
   around { |example| with_short_runtime_dir { example.run } }
@@ -52,8 +42,7 @@ RSpec.describe "a passed value's secret masked in bash output", :seam do
 
   def run_tool(name, input)
     built = wiring
-    backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                        mock: Lain::Provider::Mock.new(responses: []), root: @root)
+    backend = OfflineBackend.over(Lain::Provider::Mock.new(responses: []), root: @root)
     recorder, session = built.run_state(nil)
     built.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
     board = built.instance_variable_get(:@switchboard)

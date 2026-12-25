@@ -8,6 +8,8 @@ require "stringio"
 # which a duplicated policy starts to drift -- so it is exercised here against a
 # bare includer rather than only through the two providers in `admission_spec.rb`.
 RSpec.describe Lain::Provider::Admitted do
+  in_tmpdir(:@root)
+
   # A minimal includer: the three messages the module depends on, and nothing
   # else. Depending on MESSAGES rather than on an includer's ivars is what lets
   # the two real arms resolve their endpoints differently -- and what lets each
@@ -310,7 +312,7 @@ RSpec.describe Lain::Provider::Admitted do
   describe "a provider built through CLI::Backend" do
     let(:io) { StringIO.new }
     let(:journal) { Lain::Journal.new(io:) }
-    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", api_base: endpoint }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", api_base: endpoint }, root: @root) }
 
     before do
       # {Backend::Summarizer::RunJournal}'s late binding: the run's journal is

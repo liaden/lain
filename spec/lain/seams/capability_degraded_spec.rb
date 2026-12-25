@@ -76,20 +76,6 @@ RSpec.describe "capability degradation on the chat path", :seam do
                              ])
   end
 
-  # The real Backend, with only the constructed provider swapped -- provider
-  # resolution's one line is what a spec cannot reach without a live socket;
-  # the model, the slots, the Context and its `#requires` all stay the real
-  # ones. wiring_spec.rb's `offline_backend_class`, same shape and same reason.
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, wired:, root: Dir.pwd)
-        super(options, root:)
-        @wired = wired
-      end
-
-      def provider(**) = @wired
-    end
-  end
   let(:io) { StringIO.new }
   let(:chronicle) do
     Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:), journal_path: "capability-seam.ndjson")
@@ -108,7 +94,7 @@ RSpec.describe "capability degradation on the chat path", :seam do
   end
 
   def wire_a_chat(provider)
-    backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, wired: provider)
+    backend = OfflineBackend.over(provider, root: File.join(@base, "project"))
     wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
                                    status_feed:, project: throwaway_project(File.join(@base, "project")),
                                    paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@base, "state"),

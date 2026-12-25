@@ -10,7 +10,7 @@ RSpec.describe Lain::Isolation::Spike, :seam do
       @repo = File.join(base, "repo")
       @root = File.join(base, "worktrees")
       FileUtils.mkdir_p(@repo)
-      FileUtils.cp_r("#{SeedRepo.at({ "a.rb" => "one\n", "lib.rb" => "lib\n" })}/.", @repo)
+      SeedRepo.into(@repo, { "a.rb" => "one\n", "lib.rb" => "lib\n" })
       example.run
     ensure
       @leases&.each(&:release)

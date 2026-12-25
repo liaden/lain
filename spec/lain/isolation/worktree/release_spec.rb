@@ -11,7 +11,7 @@ RSpec.describe Lain::Isolation::Worktree::Release, :seam do
         @outside = File.realpath(outside)
         # Under lain's lease container, the one tree whose records lain trusts.
         @root = Lain::CLI::IsolationBackend.worktree_root(@repo_root, paths: Lain::Paths.new)
-        FileUtils.cp_r("#{SeedRepo.at({ "README" => "seed\n" })}/.", @repo_root)
+        SeedRepo.into(@repo_root, {})
         example.run
       ensure
         FileUtils.rm_rf(@root) if @root

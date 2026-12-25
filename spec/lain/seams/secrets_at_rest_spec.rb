@@ -9,16 +9,6 @@ require "tmpdir"
 # file in a spelling the masks know. The agent is assembled by the production
 # wiring over a real Journal; only the model's provider is a stand-in.
 RSpec.describe "a lent secret in the session file", :seam do
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root:)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
   let(:lent) { canary }
   let(:canary) { "notreal-quiet-harbour-lantern-moss" }
   let(:decoy_fixture) { File.expand_path("../../fixtures/secrets/decoy.env", __dir__) }
@@ -72,7 +62,7 @@ RSpec.describe "a lent secret in the session file", :seam do
                                    status_feed: Lain::StatusFeed.new(path: File.join(@state, "state.json")),
                                    project:, paths: @paths)
     lend_canary(wiring, project)
-    backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock:, root: @root)
+    backend = OfflineBackend.over(mock, root: @root)
     recorder, session = wiring.run_state(nil)
     agent = wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
     Sync { |task| task.with_timeout(60) { agent.ask("go") } }

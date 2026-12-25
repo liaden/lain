@@ -89,6 +89,8 @@ end
 # build that guard with the real {CLI::ToolGuard}, so a child is gated by the
 # same builder a chat's own stack comes from.
 RSpec.describe "Subagent gating" do
+  in_tmpdir(:@root)
+
   let(:store) { Lain::Dag::Factory.store }
   let(:parent) do
     Lain::Dag::Factory.timeline(store:)
@@ -458,7 +460,7 @@ RSpec.describe "Subagent gating" do
     # The run's spawn wiring over `board`, built as a chat builds it, with the
     # scripted provider every child it spawns talks to.
     def wired(provider)
-      backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
+      backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @root)
       the_board = board
       build = Lain::CLI::Wiring::ToolsetBuild.new(
         human: Lain::CLI::Human.new(kind: :terminal),
