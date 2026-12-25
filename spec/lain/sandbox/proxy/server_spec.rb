@@ -60,7 +60,18 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
 
   def named(name) = Lain::Requester.new(name:)
 
-  def descriptors = Dir.children("/proc/self/fd").size
+  # Each by number and target, so one that closed elsewhere in the process cannot stand in for one left open.
+  def descriptors
+    Dir.children("/proc/self/fd").filter_map do |fd|
+      [fd, File.readlink("/proc/self/fd/#{fd}")]
+    rescue Errno::ENOENT
+      nil
+    end
+  end
+
+  # What is there now and was not then. Another example's thread or descriptor may end at any time, so 2 whole
+  # lists need never match again.
+  def new_since(threads, open) = [Thread.list - threads, descriptors - open]
 
   # With the collector off, so nothing it would close is taken for closed.
   def left_behind
@@ -68,7 +79,7 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
     threads = Thread.list
     before = descriptors
     yield
-    [Thread.list - threads, descriptors - before]
+    new_since(threads, before)
   ensure
     GC.enable
   end
@@ -1357,7 +1368,7 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       end
     end
 
-    expect(left).to eq([[], 0])
+    expect(left).to eq([[], []])
   end
 
   it "leaves no thread and no descriptor where a listener's shutdown is refused, and does not wait out the grace" do
@@ -1367,7 +1378,7 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
     end
     left = left_behind { 6.times { |number| served_and_closed("call-#{number}") } }
 
-    expect(left).to eq([[], 0])
+    expect(left).to eq([[], []])
   end
 
   it "never pauses its acceptor for a socket it shut" do
@@ -1392,7 +1403,7 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       allow(Socket).to receive(:new).and_call_original
     end
 
-    expect(left).to eq([[], 0])
+    expect(left).to eq([[], []])
   end
 
   it "leaves no descriptor and no thread of a call that spent its socket where a shutdown is refused" do
@@ -1402,14 +1413,15 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
     end
     server
     left = left_behind do
-      before = [Thread.list, descriptors]
+      threads = Thread.list
+      before = descriptors
       socket = connect_to("paste.example:443")
       answer(socket)
       socket.close
-      wait_until(reason: "the threads and descriptors gone") { [Thread.list, descriptors] == before }
+      wait_until(reason: "the threads and descriptors gone") { new_since(threads, before) == [[], []] }
     end
 
-    expect(left).to eq([[], 0])
+    expect(left).to eq([[], []])
   end
 
   it "keeps a tunnel's place until both its threads have ended" do
@@ -1445,7 +1457,7 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect(passing.size).to be >= 4
     end
 
-    expect(left).to eq([[], 0])
+    expect(left).to eq([[], []])
   end
 
   it "bounds a call by default" do

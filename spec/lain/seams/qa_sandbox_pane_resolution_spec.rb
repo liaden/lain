@@ -446,7 +446,11 @@ RSpec.describe "manual-QA sandbox pane resolution", :seam do
     end
     server = tmux("display-message", "-p", "-t", "panes", "\#{pid}").strip
 
-    held = Dir["/proc/#{server}/fd/*"].filter_map { |fd| File.readlink(fd) }
+    held = Dir["/proc/#{server}/fd/*"].filter_map do |fd|
+      File.readlink(fd)
+    rescue Errno::ENOENT
+      nil
+    end
 
     expect(held).not_to include(lock_path)
   end

@@ -427,7 +427,9 @@ module Lain
 
         # The one test for "bash runs in a Sandbox::Exec". A box with a gap refuses or runs bash bare, so the board
         # must take the unsandboxed path there, not trust a sandbox that is not holding the call.
-        def boundary_local? = @arms.sandbox_boundary? && @exec.is_a?(Lain::Exec::Local) && @gap.nil?
+        def boundary_local? = sandboxing_local? && @gap.nil?
+
+        def sandboxing_local? = @arms.sandbox_boundary? && @exec.is_a?(Lain::Exec::Local)
 
         def boundary_containment
           Lain::Confine::Sandbox::Containment::Deferred.new(off: true) do
@@ -459,6 +461,7 @@ module Lain
           @exec = exec
           @verdict = verdict
           @resolver = resolver
+          @gap = Lain::Sandbox::Gap.of(probe) if sandboxing_local?
           @units = sandbox_units
         end
 
@@ -504,7 +507,6 @@ module Lain
         def boundary(inner)
           paths = @in_chat.fetch(:paths)
           @masks = mask_list(-> { @switchboard.call.sensitivity.taint })
-          @gap = Lain::Sandbox::Gap.of(@probe)
           @unit = chat_unit(paths) unless @gap
           Lain::Sandbox::Exec.new(inner:, units: @units, gap: @gap, host_ask:,
                                   secrets: method(:secrets_lent))

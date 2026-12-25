@@ -1924,6 +1924,12 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           expect(inputs.fetch(:sandbox_grants)).to eq(Lain::Sandbox::Unit::NONE.grants)
         end
 
+        it "holds no sandbox unit for any lease" do
+          build, = gapped
+
+          expect(build.blocking).to be(Lain::Sandbox::Units::NONE)
+        end
+
         it "makes no unit, so no runtime directory, when the record opens" do
           build, = gapped
           build.record_opened

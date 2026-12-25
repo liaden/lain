@@ -66,10 +66,11 @@ RSpec.describe Lain::Daemon::Spawner::PaneListener, :seam do
     nil
   end
 
-  # nil once the process is gone: a program that exits at once can be reaped before it is read.
+  # nil once the process is gone: a program that exits at once can be reaped before it is read, which
+  # fails the open, or between the open and the read, which fails the read.
   def stat(pid)
     File.read("/proc/#{pid}/stat").split(") ").last.split
-  rescue Errno::ENOENT
+  rescue Errno::ENOENT, Errno::ESRCH
     nil
   end
 

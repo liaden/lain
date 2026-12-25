@@ -498,8 +498,12 @@ RSpec.describe Lain::Frontend::Neovim::RpcThread, "attached to a live editor" do
 
   after { @editor&.reap }
 
+  # The first render makes the buffer, and the editor may not have run it when a poll looks.
   def journal
-    @editor.connect.exec_lua('return vim.api.nvim_buf_get_lines(vim.fn.bufnr("lain://journal"), 0, -1, false)', [])
+    @editor.connect.exec_lua(<<~LUA, [])
+      local buf = vim.fn.bufnr("lain://journal")
+      return buf == -1 and {} or vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    LUA
   end
 
   def rpc
