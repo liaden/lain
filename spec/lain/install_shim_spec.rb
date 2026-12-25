@@ -33,7 +33,7 @@ RSpec.describe "bin/install-shim" do
               "LD_LIBRARY_PATH" => ENV.fetch("LD_LIBRARY_PATH", nil) }
     unset = %w[BUNDLE_GEMFILE RUBYOPT BUNDLE_BIN_PATH RUBYLIB].to_h { |k| [k, nil] }
 
-    Dir.mktmpdir("lain-shim-cwd") do |cwd|
+    in_tmpdir(prefix: "lain-shim-cwd") do |cwd|
       out, = Open3.capture2e(unset.merge(clean), File.join(target, "lain"), "help", chdir: cwd)
       expect(out).to include("Commands:").and(satisfy { |o| !o.include?("OTHER-LAIN") })
     end

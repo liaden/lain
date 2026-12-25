@@ -52,7 +52,7 @@ RSpec.describe ConformanceCorpus do
   end
 
   it "refuses a corpus file with one byte changed, naming the file and its expected digest" do
-    Dir.mktmpdir("corpus") do |dir|
+    in_tmpdir(prefix: "corpus") do |dir|
       FileUtils.cp_r("#{described_class::DIR}/.", dir)
       target = File.join(dir, "store.ndjson")
       bytes = File.binread(target)
@@ -258,15 +258,16 @@ RSpec.describe ConformanceCorpus do
       expect(multibyte.count { _1.bytesize > _1.length }).to be_positive
     end
 
-    %w[detect recurrences entropy].each do |name|
-      it "regenerates #{name} byte for byte from the manifest's seed" do
+    where(:name) { [["detect"], ["recurrences"], ["entropy"]] }
+    with_them do
+      it "regenerates byte for byte from the manifest's seed" do
         regenerated = described_class.in_utf8 do
           described_class.vectors(name, described_class.recorded_seed + described_class::FILES.index(name))
         end
         expect(regenerated).to eq(described_class.read(described_class.path(name)))
       end
 
-      it "re-derives every #{name} vector from the current implementation" do
+      it "re-derives every vector from the current implementation" do
         expect(described_class.underived(name)).to be_empty
       end
     end

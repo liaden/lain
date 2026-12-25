@@ -234,6 +234,8 @@ module HandoffSeam
 end
 
 RSpec.describe "a handoff when no cut can make room", :seam do
+  in_tmpdir(:@root)
+
   let(:journal_io) { StringIO.new }
   let(:journal) { Lain::Journal.new(io: journal_io) }
   let(:session) { Lain::Session.new(journal:) }
@@ -409,8 +411,9 @@ RSpec.describe "a handoff when no cut can make room", :seam do
     # keep_last tail ON PURPOSE, so a resume under ANY `--compact-keep` has to
     # render it -- reverting the `holds?` half would drop the cut at a wider
     # keep, and reverting the `refuse_past` half would raise at every keep.
-    [1, 2, 4, 8, 12, 20, 100].each do |keep|
-      it "renders the same bytes at --compact-keep #{keep} as the live render sent" do
+    where(:keep) { [[1], [2], [4], [8], [12], [20], [100]] }
+    with_them do
+      it "renders the same bytes as the live render sent" do
         line, live = handed_off_chat
 
         messages, session = resumed(line, keep_last: keep)
@@ -428,7 +431,7 @@ RSpec.describe "a handoff when no cut can make room", :seam do
     let(:flags) { { provider: "ollama", model: "qwen3:4b", max_tokens: 64 } }
 
     def live_line
-      live = Lain::CLI::Backend.new(flags.merge(compact_strategy: arm), root: Dir.pwd)
+      live = Lain::CLI::Backend.new(flags.merge(compact_strategy: arm), root: @root)
       built = Lain::Compaction::Source.new(
         need: Lain::Compaction::Need.new(byte_threshold: 1_000_000),
         cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
@@ -446,7 +449,7 @@ RSpec.describe "a handoff when no cut can make room", :seam do
     def resumed_text(compaction)
       line = live_line
       session = Lain::SessionRecord::Replay.new(journal_io.string.each_line).session(on: line)
-      backend = Lain::CLI::Backend.new(flags, compaction:, root: Dir.pwd)
+      backend = Lain::CLI::Backend.new(flags, compaction:, root: @root)
       built = backend.pipeline_source(cache_profile: Lain::CacheProfile::NO_CACHING)
       Lain::Canonical.dump(built.context_for(base: context, timeline: line, usage: nil, session:)
                                 .render(timeline: line, toolset:, workspace: Lain::Workspace.empty).messages)
@@ -546,8 +549,9 @@ RSpec.describe "a handoff when no cut can make room", :seam do
       )
     end
 
-    [1, 2, 4].each do |earlier|
-      it "hands off and answers the ask after #{earlier} earlier asks" do
+    where(:earlier) { [[1], [2], [4]] }
+    with_them do
+      it "hands off and answers the ask" do
         chat = agent(advancing)
         chat.ask("first question: #{"the lazy dog slept. " * 30}")
         earlier.times { |index| chat.ask("follow-up #{index}: #{"the lazy dog slept. " * 30}") }

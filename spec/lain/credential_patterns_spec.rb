@@ -179,9 +179,32 @@ RSpec.describe Lain::CredentialPatterns do
         end
       end
 
-      ["a", "Z", "7", "_", "x-", "my", "gitlab-x-", "--", " --", "a\n--", "x\\-", "%zz", "%3", "[abcm", "m", "\\u00",
-       "\\uzzzz", "\\x", "n", "u0022"].each do |lead|
-        it "finds no token after #{lead.inspect}, in Ruby or in Rust" do
+      where(:lead) do
+        [
+          ["a"],
+          ["Z"],
+          ["7"],
+          ["_"],
+          ["x-"],
+          ["my"],
+          ["gitlab-x-"],
+          ["--"],
+          [" --"],
+          ["a\n--"],
+          ["x\\-"],
+          ["%zz"],
+          ["%3"],
+          ["[abcm"],
+          ["m"],
+          ["\\u00"],
+          ["\\uzzzz"],
+          ["\\x"],
+          ["n"],
+          ["u0022"]
+        ]
+      end
+      with_them do
+        it "finds no token after it, in Ruby or Rust" do
           found = tokens.reject do |id, token|
             [ruby_starts(id, lead + token), rust_starts(id, lead + token)] == [[], []]
           end

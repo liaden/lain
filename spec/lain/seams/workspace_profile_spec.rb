@@ -175,7 +175,7 @@ RSpec.describe "A string-arm call allowed automatically, inside the workspace pr
     linked = File.symlink?(proxy) && File.basename(File.realpath(proxy)) == "rustup"
     skip("#{proxy} is not a link to rustup") unless linked
 
-    Dir.mktmpdir("lain-sysbin") do |sysbin|
+    in_tmpdir(prefix: "lain-sysbin") do |sysbin|
       File.write(File.join(sysbin, "rustfmt"), "#!/bin/sh\necho shadowed\n")
       File.chmod(0o755, File.join(sysbin, "rustfmt"))
       result = call("rustfmt --version", rung: Lain::Approval::Judged::NAME,

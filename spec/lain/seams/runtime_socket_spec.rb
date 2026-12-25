@@ -440,10 +440,17 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
   end
 
   describe "a workspace call to a toolchain command" do
-    { "ruby" => ["ruby", "-e", "print RUBY_VERSION"], "bundle" => %w[bundle --version],
-      "cargo" => %w[cargo --version], "git" => %w[git rev-parse --is-inside-work-tree] }.each do |name, argv|
-      it "runs #{name} as it runs outside the workspace" do
-        skip("#{name} is not on PATH") unless Lain::Shell::Path.find(name, path: ENV.fetch("PATH", ""))
+    where(:case_name, :argv) do
+      [
+        ["ruby", ["ruby", "-e", "print RUBY_VERSION"]],
+        ["bundle", %w[bundle --version]],
+        ["cargo", %w[cargo --version]],
+        ["git", %w[git rev-parse --is-inside-work-tree]]
+      ]
+    end
+    with_them do
+      it "runs as it runs outside the workspace" do
+        skip("#{case_name} is not on PATH") unless Lain::Shell::Path.find(case_name, path: ENV.fetch("PATH", ""))
         script = File.expand_path("../../../bin/workspace-run", __dir__)
         env = ENV.to_h.merge("XDG_STATE_HOME" => File.join(@base, "state"),
                              "XDG_CACHE_HOME" => File.join(@base, "cache"))

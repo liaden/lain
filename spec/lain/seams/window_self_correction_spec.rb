@@ -25,6 +25,8 @@ require "tmpdir"
 RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :seam do
   around { |example| with_short_runtime_dir { example.run } }
 
+  in_tmpdir(:@root)
+
   let(:model) { "qwen3:4b" }
   let(:num_ctx) { 16_384 }
   # SMALLER than `--num-ctx`, which is the case that moves both halves of the
@@ -72,7 +74,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
 
   def backend
     @backend ||= priced(Lain::CLI::Backend).new({ provider: "ollama", model:, max_tokens: 1024,
-                                                  num_ctx:, compact_keep: 2 }, root: Dir.pwd)
+                                                  num_ctx:, compact_keep: 2 }, root: @root)
   end
 
   # {Lain::CLI::Backend#context_window} exactly, with the probe clock injected.
@@ -97,7 +99,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
   def turn_stack
     Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
                           status_feed: instance_double(Lain::StatusFeed),
-                          project: Lain::Project.new(root: Dir.pwd, cwd: Dir.pwd, kind: :project,
+                          project: Lain::Project.new(root: @root, cwd: @root, kind: :project,
                                                      detected_by: :flag))
                      .send(:turn_phase, -> {}, backend.context_window, backend.middleware)
   end
@@ -435,7 +437,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
       @backend ||= begin
         provider = Lain::Provider::Ollama.new(config: zero_retry_config)
         Class.new(priced(Lain::CLI::Backend)) { define_method(:provider) { |**| provider } }
-             .new({ provider: "ollama", model:, max_tokens: 64, compact_fallback: "none" }, root: Dir.pwd)
+             .new({ provider: "ollama", model:, max_tokens: 64, compact_fallback: "none" }, root: @root)
       end
     end
 

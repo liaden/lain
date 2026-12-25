@@ -53,14 +53,14 @@ RSpec.describe SuiteProfile do
 
   describe "the missing rbspy message" do
     it "names cargo install rbspy and exits 1" do
-      Dir.mktmpdir do |empty|
+      in_tmpdir do |empty|
         expect(main("rbspy", path: empty)).to eq(1)
         expect(err.string).to include("cargo install rbspy")
       end
     end
 
     it "is found on PATH" do
-      Dir.mktmpdir do |bin|
+      in_tmpdir do |bin|
         File.write(File.join(bin, "rbspy"), "")
         File.chmod(0o755, File.join(bin, "rbspy"))
 
@@ -75,7 +75,7 @@ RSpec.describe SuiteProfile do
 
   describe "the commands a lens would run (--dry-run)" do
     def dry(lens, root: Dir.mktmpdir)
-      Dir.mktmpdir do |bin|
+      in_tmpdir do |bin|
         File.write(File.join(bin, "rbspy"), "")
         File.chmod(0o755, File.join(bin, "rbspy"))
         main(lens, "--dry-run", path: bin, root:)
@@ -163,7 +163,7 @@ RSpec.describe SuiteProfile do
 
   describe SuiteProfile::Summary::Gc do
     it "totals GC time per file and names the suite end" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         rows = [{ file: "./a_spec.rb", wall: 2.0, time: 500, total_allocated_objects: 1_000_000,
                   minor_gc_count: 3, major_gc_count: 1 },
                 { file: "./a_spec.rb", wall: 1.0, time: 250, total_allocated_objects: 1_000_000,
@@ -184,7 +184,7 @@ RSpec.describe SuiteProfile do
 
   describe SuiteProfile::Summary::Spawns do
     it "merges the workers' tallies and ranks call sites" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         one = [{ shape: "status", site: "x.rb:1", n: 2 }, { shape: "log", site: "y.rb:2", n: 1 }]
         two = [{ shape: "status", site: "x.rb:1", n: 3 }]
         File.write(File.join(dir, "w1x1.ndjson"), one.map(&:to_json).join("\n"))
@@ -218,7 +218,7 @@ RSpec.describe SuiteProfile do
 
   describe "the stack report command" do
     it "merges every worker's dump through stackprof" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "dumps"))
         %w[a b].each { |n| File.write(File.join(dir, "dumps", "#{n}.dump"), "") }
 
@@ -258,7 +258,7 @@ RSpec.describe SuiteProfile do
     RUBY
 
     def run_probe(code, hook_paths, env)
-      Dir.mktmpdir do |cwd|
+      in_tmpdir do |cwd|
         out, status = Open3.capture2e(env, RbConfig.ruby, "-e", code, *hook_paths, chdir: cwd, unsetenv_others: false)
         [out, status.success?, Dir.children(cwd)]
       end

@@ -118,8 +118,9 @@ RSpec.describe "bin/ci/install-spec-binaries" do
     expect(install(host: "denied", failing: [:persist])).to eq([1, "1", []])
   end
 
-  %i[persist move].each do |step|
-    it "keeps an existing persist file and removes only the temporary file when the #{step} fails" do
+  where(:step) { [[:persist], [:move]] }
+  with_them do
+    it "keeps an existing persist file and removes only the temp file when it fails" do
       File.write(File.join(box, "etc/sysctl.d", persist_file), "kept\n")
       expect(install(host: "denied", failing: [step])).to eq([1, "1", [persist_file]])
       expect(persisted_text).to eq("kept\n")

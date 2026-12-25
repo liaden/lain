@@ -501,8 +501,9 @@ RSpec.describe Lain::Sensitivity do
   # their own process may legitimately read an environ, and being wrong here
   # costs one prompt. Nothing here claims all of `/proc` is off limits.
   describe "gated, the process filesystem" do
-    %w[environ cmdline].each do |name|
-      it "gates /proc/self/#{name}, which carries the session's own credentials" do
+    where(:name) { [["environ"], ["cmdline"]] }
+    with_them do
+      it "gates the file, which carries the session's own credentials" do
         verdict = classify("/proc/self/#{name}")
 
         expect(verdict).to be_gated
@@ -510,7 +511,7 @@ RSpec.describe Lain::Sensitivity do
         expect(verdict).to be_credential
       end
 
-      it "gates another process's /proc/PID/#{name} too, not only self's" do
+      it "gates the file of another process too, not only self's" do
         expect(classify("/proc/1/#{name}")).to be_gated
         expect(classify("/proc/12345/#{name}")).to be_gated
       end
@@ -541,8 +542,9 @@ RSpec.describe Lain::Sensitivity do
   end
 
   describe "gated, out of scope" do
-    %w[Downloads Documents Desktop Pictures].each do |dir|
-      it "gates ~/#{dir} for a reason that is not credential shape" do
+    where(:dir) { [["Downloads"], ["Documents"], ["Desktop"], ["Pictures"]] }
+    with_them do
+      it "gates the folder for a reason that is not credential shape" do
         verdict = classify("#{home}/#{dir}/report.pdf")
 
         expect(verdict).to be_gated
@@ -1361,8 +1363,9 @@ RSpec.describe Lain::Sensitivity do
 
     # One sample per key type the id_* rows already name, so a glob over any
     # of them is counted against the keys kept under other names in ~/.ssh.
-    %w[rsa dsa ecdsa ed25519].each do |type|
-      it "counts *_#{type} as lifting the ~/.ssh entry too, so the per-entry cap refuses it" do
+    where(:type) { [["rsa"], ["dsa"], ["ecdsa"], ["ed25519"]] }
+    with_them do
+      it "counts it as lifting the ~/.ssh entry, so the cap refuses it" do
         expect { Lain::Sensitivity::Rules.from({ "exempt" => ["*_#{type}"] }) }
           .to raise_error(Lain::Config::Refusal, %r{lifts 2 .*"id_#{type}\*".*"~/\.ssh"})
       end

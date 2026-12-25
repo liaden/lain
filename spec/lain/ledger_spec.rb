@@ -290,8 +290,9 @@ RSpec.describe Lain::Ledger do
       expect(priced(timeline)).to eq(BigDecimal(1))
     end
 
-    [["a string that is not a time", "garbage"], ["an Integer", 1_761_400_000]].each do |label, stamp|
-      it "prices a record whose ts is #{label} at the standard rate without raising" do
+    where(:case_name, :stamp) { [["a string that is not a time", "garbage"], ["an Integer", 1_761_400_000]] }
+    with_them do
+      it "prices it at the standard rate" do
         timeline = paid(Lain::Dag::Factory.timeline(store:), stamp)
 
         expect(priced(timeline)).to eq(BigDecimal(1))

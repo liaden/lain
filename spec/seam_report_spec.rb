@@ -19,7 +19,7 @@ RSpec.describe "LAIN_SEAM_REPORT" do
   end
 
   def run_rspec(spec_source, report:)
-    Dir.mktmpdir("seam_report") do |dir|
+    in_tmpdir(prefix: "seam_report") do |dir|
       path = File.join(dir, "git_user_spec.rb")
       File.write(path, spec_source)
       env = { "LAIN_SEAM_REPORT" => report ? "1" : nil }

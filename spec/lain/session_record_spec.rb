@@ -893,7 +893,7 @@ RSpec.describe Lain::SessionRecord::Replay do
       # The security property: the refusal has to survive the resume, or the
       # boundary only holds within a single process.
       it "still refuses edit_file after replaying a partial read", :seam do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           path = File.join(dir, "hello.txt")
           File.write(path, "hello world")
           journaled.record_read(path, lines: 1..1)
@@ -956,7 +956,7 @@ RSpec.describe Lain::SessionRecord::Replay do
       # a resumed write_file over a masked file would replace the secret on disk
       # with the placeholder the model was shown.
       it "still refuses write_file after replaying a masked read", :seam do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           path = File.join(dir, ".env")
           File.write(path, "API_KEY=sk-ant-api03-QZ9vK2mR7xT4wL8nB3jH6yD1sA5fG0pE\n")
           journaled.record_read(path)

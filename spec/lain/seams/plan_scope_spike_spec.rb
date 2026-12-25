@@ -97,7 +97,7 @@ RSpec.describe "Plan scope confines a session to a spike", :seam do
   end
 
   def toolset_build(provider)
-    backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
+    backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @repo)
     the_board = board
     Lain::CLI::Wiring::ToolsetBuild.new(
       human: Lain::CLI::Human.new(kind: :terminal),

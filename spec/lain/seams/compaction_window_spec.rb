@@ -19,6 +19,8 @@ require "stringio"
 # three objects downstream, and every double between them is a place it could
 # hide. Nothing is doubled below except the model itself.
 RSpec.describe "a guessed context window never authorises a rewrite", :seam do
+  in_tmpdir(:@root)
+
   # Nothing resident: the ordinary state of a box with no runner up, and the
   # answer that leaves the shipped table's fallback in charge. This is the
   # `/api/ps` shape `spec/support/ollama_probe.rb` already defaults to, said
@@ -46,7 +48,7 @@ RSpec.describe "a guessed context window never authorises a rewrite", :seam do
   # class's nil -- which is the whole premise of the published arm, and is
   # exercised rather than assumed only when that provider is the one built.
   def backend_for(model:, provider: "ollama")
-    Lain::CLI::Backend.new({ provider:, model:, max_tokens: 1024, compact_keep: 2 }, root: Dir.pwd)
+    Lain::CLI::Backend.new({ provider:, model:, max_tokens: 1024, compact_keep: 2 }, root: @root)
   end
 
   # A real Agent over the run's REAL pipeline source, which is what
@@ -163,7 +165,7 @@ RSpec.describe "a guessed context window never authorises a rewrite", :seam do
 
     def backend
       Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 4_096, compact_keep: 2 },
-                             root: Dir.pwd)
+                             root: @root)
     end
 
     def compactions = decisions.count { |record| record["compacted"] }
@@ -249,7 +251,7 @@ RSpec.describe "a guessed context window never authorises a rewrite", :seam do
 
       def starved_chat(**flags)
         chat = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 4_096, compact_keep: 2,
-                                        **flags }, root: Dir.pwd)
+                                        **flags }, root: @root)
         egress = Lain::Sensitivity::Secrets::Egress.new(refused: [], flagged: [])
         chat.egress_literals.bind(Class.new { define_method(:egress) { |**| egress } }.new,
                                   ledger: Lain::Sensitivity::Ledger.new)

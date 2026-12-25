@@ -42,8 +42,9 @@ RSpec.describe Lain::CLI::ChatLaunch, "closing a crashed chat", :seam do
     expect { launch.call { |_notice| nil } }.to raise_error(IOError, "closed stream")
   end
 
-  [NoMethodError, Lain::Error].each do |raised|
-    it "tells the sandbox's stop of a #{raised} unwinding past the chat" do
+  where(:raised) { [[NoMethodError], [Lain::Error]] }
+  with_them do
+    it "tells the sandbox's stop of the unwinding error" do
       allow(wiring).to receive(:run).and_raise(raised, "boom")
 
       expect { launch.call { |_notice| nil } }.to raise_error(raised)

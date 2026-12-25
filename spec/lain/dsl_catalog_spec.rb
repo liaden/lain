@@ -28,7 +28,7 @@ RSpec.describe Lain::DslCatalog do
 
   # Writes the subclass's DSL file under a throwaway root, trusts it, and loads it.
   def load_from(catalog_class, source)
-    Dir.mktmpdir("lain-dsl-catalog") do |root|
+    in_tmpdir(prefix: "lain-dsl-catalog") do |root|
       path = File.join(root, catalog_class.dsl_path)
       FileUtils.mkdir_p(File.dirname(path))
       File.write(path, source)
@@ -39,7 +39,7 @@ RSpec.describe Lain::DslCatalog do
 
   describe ".load" do
     it "is an EMPTY catalog when the project has no DSL file, never an error" do
-      Dir.mktmpdir("lain-dsl-catalog-empty") do |root|
+      in_tmpdir(prefix: "lain-dsl-catalog-empty") do |root|
         catalog = catalog_class.load(root:)
 
         expect(catalog).to be_empty
@@ -79,7 +79,7 @@ RSpec.describe Lain::DslCatalog do
       it "refuses before evaluating it, naming the file and `lain trust`" do
         builder = recording_builder
         catalog_class.define_singleton_method(:builder) { builder }
-        Dir.mktmpdir("lain-dsl-catalog-untrusted") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-untrusted") do |root|
           path = File.join(root, catalog_class.dsl_path)
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, "things\n")
@@ -93,7 +93,7 @@ RSpec.describe Lain::DslCatalog do
       it "evaluates the file once its bytes are trusted" do
         builder = recording_builder
         catalog_class.define_singleton_method(:builder) { builder }
-        Dir.mktmpdir("lain-dsl-catalog-trusted") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-trusted") do |root|
           path = File.join(root, catalog_class.dsl_path)
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, "things\n")
@@ -109,7 +109,7 @@ RSpec.describe Lain::DslCatalog do
       it "hands the builder the bytes trust digested, not a second read of the file" do
         builder = recording_builder
         catalog_class.define_singleton_method(:builder) { builder }
-        Dir.mktmpdir("lain-dsl-catalog-reread") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-reread") do |root|
           path = File.join(root, catalog_class.dsl_path)
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, "things\n")
@@ -127,7 +127,7 @@ RSpec.describe Lain::DslCatalog do
       # Presence is decided by what trust read, so a file gone by then is an
       # absent file rather than a lookup that raises.
       it "is empty when the file is gone by the time trust reads the project" do
-        Dir.mktmpdir("lain-dsl-catalog-vanished") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-vanished") do |root|
           path = File.join(root, catalog_class.dsl_path)
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, "things\n")
@@ -143,7 +143,7 @@ RSpec.describe Lain::DslCatalog do
       # Another catalog's file is not this launch's business, so a sibling
       # nobody can read must not refuse a catalog that never reads it.
       it "is empty without reading the project when its own file is absent" do
-        Dir.mktmpdir("lain-dsl-catalog-sibling") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-sibling") do |root|
           sibling = File.join(root, ".lain", "other.rb")
           FileUtils.mkdir_p(File.dirname(sibling))
           File.write(sibling, "anything\n")
@@ -154,7 +154,7 @@ RSpec.describe Lain::DslCatalog do
       end
 
       it "needs no trust when the project declares no DSL file at all" do
-        Dir.mktmpdir("lain-dsl-catalog-bare") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-bare") do |root|
           expect(catalog_class.load(root:, paths: isolated_paths(root))).to be_empty
         end
       end
@@ -167,7 +167,7 @@ RSpec.describe Lain::DslCatalog do
     end
 
     it "refuses to load a subclass that names no builder" do
-      Dir.mktmpdir("lain-dsl-catalog-no-builder") do |root|
+      in_tmpdir(prefix: "lain-dsl-catalog-no-builder") do |root|
         path = File.join(root, ".lain", "things.rb")
         FileUtils.mkdir_p(File.dirname(path))
         File.write(path, "things\n")
@@ -230,7 +230,7 @@ RSpec.describe Lain::DslCatalog do
       # not `load_from`, because a raise unwinds past the `return` that hands
       # the path back.
       it "names path:line from a real syntax error in a Summarizer DSL file" do
-        Dir.mktmpdir("lain-dsl-catalog-syntax") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-syntax") do |root|
           path = File.join(root, ".lain", "summarizers.rb")
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, "summarizer \"x\" do\n")
@@ -242,7 +242,7 @@ RSpec.describe Lain::DslCatalog do
       end
 
       it "headlines an unclosed block at the line that opened it, not the end of the file" do
-        Dir.mktmpdir("lain-dsl-catalog-unclosed") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-unclosed") do |root|
           path = File.join(root, ".lain", "summarizers.rb")
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, "summarizer \"x\" do\n  a\n  b\n  c\n  d\n  e\n")
@@ -254,7 +254,7 @@ RSpec.describe Lain::DslCatalog do
       end
 
       it "names path:line from a real bad-keyword raise inside a Services DSL file" do
-        Dir.mktmpdir("lain-dsl-catalog-services") do |root|
+        in_tmpdir(prefix: "lain-dsl-catalog-services") do |root|
           path = File.join(root, ".lain", "services.rb")
           FileUtils.mkdir_p(File.dirname(path))
           File.write(path, "postgres bogus_kwarg: 1\n")

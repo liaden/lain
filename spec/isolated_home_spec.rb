@@ -12,7 +12,7 @@ RSpec.describe "the suite's home" do
       with_env("HOME" => home) do
         paths = Lain::Paths.new(env: SpecHome.env("XDG_RUNTIME_DIR" => "/run/user/7"))
 
-        Dir.mktmpdir { |root| expect { Lain::Config.middleware(root:, paths:) }.not_to raise_error }
+        in_tmpdir { |root| expect { Lain::Config.middleware(root:, paths:) }.not_to raise_error }
         expect(paths.user_config).not_to start_with(home)
       end
     end

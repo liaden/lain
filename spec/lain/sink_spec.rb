@@ -116,7 +116,7 @@ RSpec.describe Lain::Sink do
       Lain::Sink::IOAdapter.new(channel, tool_use_id: "toolu_9", stream: :stderr).write("deprecated")
       channel.close
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "session.ndjson")
         journal = Lain::Journal.open(path)
         while (event = channel.pop)

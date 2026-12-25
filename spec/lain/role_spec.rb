@@ -25,7 +25,7 @@ RSpec.describe Lain::Role do
   # A throwaway project with an optional .lain/slots/ tree. Keys are slot paths
   # under .lain/slots ("system", "role/test_engineer"); values are the file body.
   def with_project(slots = {})
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       slots.each do |rel, body|
         path = File.join(root, ".lain", "slots", "#{rel}.md")
         FileUtils.mkdir_p(File.dirname(path))
@@ -266,7 +266,7 @@ RSpec.describe Lain::Role do
     end
 
     it "places a child: the bulk defers its working directory and the role tail ends by naming it" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/w/issue-1", env: {})
         bulk, tail = sre.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:, worker_env:)
@@ -279,7 +279,7 @@ RSpec.describe Lain::Role do
     end
 
     it "names a working directory under the home from ~" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/home/ada/w/issue-1", env: { "HOME" => "/home/ada/" })
         tail = sre.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:, worker_env:)
@@ -293,7 +293,7 @@ RSpec.describe Lain::Role do
     # A process under LANG=C reads a directory's name as bytes, and the role
     # text it joins is UTF-8.
     it "names a non-ASCII working directory read as bytes" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/w/caf\u00e9".b, env: {})
         tail = researcher.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:, worker_env:)
@@ -322,7 +322,7 @@ RSpec.describe Lain::Role do
     end
 
     it "ends a placed child's tail with the toolchain card, before the working directory, and leaves the bulk alone" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         worker_env = Lain::WorkerEnv.new(cwd: "/w/issue-1", env: {})
         toolchain = toolchain_over(root, ".ruby-version", "4.0.10\n")
@@ -338,7 +338,7 @@ RSpec.describe Lain::Role do
     end
 
     it "appends the card to an unplaced child's tail only, and a persona carries it" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         toolchain = toolchain_over(root, "Cargo.toml", "[package]\n")
 
@@ -352,7 +352,7 @@ RSpec.describe Lain::Role do
     end
 
     it "keeps today's render for a caller that names no worker environment" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
         system = sre.child_context(Lain::Context.new(model: "probe", max_tokens: 64), slots:).system
 
@@ -423,7 +423,7 @@ RSpec.describe Lain::Role do
     end
 
     it "keeps the environment block when the judge is placed in a working directory" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.mkdir_p(File.join(root, ".lain", "slots"))
         File.write(File.join(root, ".lain", "slots", "system.md"), planted)
         slots = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)

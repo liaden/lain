@@ -362,7 +362,7 @@ RSpec.describe Lain::Supervisor do
       journal = Lain::Channel.new
       actor = journaled_lifecycle(journal)
 
-      Dir.mktmpdir("supervisor-spec") do |dir|
+      in_tmpdir(prefix: "supervisor-spec") do |dir|
         path = File.join(dir, "state.json")
         feed = Lain::StatusFeed.new(path:)
         fleet_after_each = journal.drain.grep(Lain::Telemetry::Message).map do |event|
@@ -2054,7 +2054,7 @@ RSpec.describe Lain::Supervisor do
         messages = records.grep(Lain::Telemetry::Message)
         farewell = messages.select { |message| message.payload["lifecycle"] == "stopped" }
         expect(farewell.map(&:from)).to eq([actor.address])
-        Dir.mktmpdir("supervisor-retire") do |dir|
+        in_tmpdir(prefix: "supervisor-retire") do |dir|
           feed = Lain::StatusFeed.new(path: File.join(dir, "state.json"))
           messages.each { |message| feed << message }
           expect(JSON.parse(File.read(File.join(dir, "state.json")))["fleet"]).to eq([])
@@ -2182,7 +2182,7 @@ RSpec.describe Lain::Supervisor do
           parent: parent_timeline, journal:, mode: :actor, log:
         )
 
-        Dir.mktmpdir("lain-elsewhere") do |dir|
+        in_tmpdir(prefix: "lain-elsewhere") do |dir|
           elsewhere = File.realpath(dir)
           supervised(described_class.new(journal:, isolation: backend,
                                          retirement: real_retirement)) do |supervisor, _task|

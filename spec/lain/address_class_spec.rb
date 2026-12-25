@@ -3,23 +3,43 @@
 RSpec.describe Lain::AddressClass do
   describe ".row" do
     # One address inside each cidr of the table web_fetch refused under; the labels are its refusal text.
-    {
-      "127.0.0.1" => "loopback", "::1" => "loopback",
-      "169.254.0.1" => "link-local", "fe80::1" => "link-local",
-      "10.1.2.3" => "private", "172.16.0.1" => "private", "192.168.1.1" => "private",
-      "fc00::1" => "unique-local",
-      "0.0.0.0" => "unspecified", "::" => "unspecified",
-      "100.64.0.1" => "carrier-grade NAT", "192.0.0.1" => "IETF protocol assignment",
-      "224.0.0.1" => "multicast", "240.0.0.1" => "reserved", "255.255.255.255" => "reserved",
-      "198.18.0.1" => "benchmarking",
-      "::2" => "IPv4-compatible IPv6", "::ffff:0:0:1" => "IPv4-translated",
-      "64:ff9b::1" => "NAT64", "64:ff9b:1::a9fe:a9fe" => "local NAT64", "64:ff9b:1:ffff::1" => "local NAT64",
-      "fec0::1" => "site-local", "2002::1" => "6to4",
-      "192.0.2.1" => "documentation", "198.51.100.1" => "documentation", "203.0.113.1" => "documentation",
-      "192.88.99.1" => "6to4 relay", "2001:db8::1" => "documentation",
-      "ff00::1" => "multicast", "2001::1" => "Teredo", "100::1" => "discard"
-    }.each do |address, label|
-      it "labels #{address} #{label}" do
+    where(:address, :label) do
+      [
+        ["127.0.0.1", "loopback"],
+        ["::1", "loopback"],
+        ["169.254.0.1", "link-local"],
+        ["fe80::1", "link-local"],
+        ["10.1.2.3", "private"],
+        ["172.16.0.1", "private"],
+        ["192.168.1.1", "private"],
+        ["fc00::1", "unique-local"],
+        ["0.0.0.0", "unspecified"],
+        ["::", "unspecified"],
+        ["100.64.0.1", "carrier-grade NAT"],
+        ["192.0.0.1", "IETF protocol assignment"],
+        ["224.0.0.1", "multicast"],
+        ["240.0.0.1", "reserved"],
+        ["255.255.255.255", "reserved"],
+        ["198.18.0.1", "benchmarking"],
+        ["::2", "IPv4-compatible IPv6"],
+        ["::ffff:0:0:1", "IPv4-translated"],
+        ["64:ff9b::1", "NAT64"],
+        ["64:ff9b:1::a9fe:a9fe", "local NAT64"],
+        ["64:ff9b:1:ffff::1", "local NAT64"],
+        ["fec0::1", "site-local"],
+        ["2002::1", "6to4"],
+        ["192.0.2.1", "documentation"],
+        ["198.51.100.1", "documentation"],
+        ["203.0.113.1", "documentation"],
+        ["192.88.99.1", "6to4 relay"],
+        ["2001:db8::1", "documentation"],
+        ["ff00::1", "multicast"],
+        ["2001::1", "Teredo"],
+        ["100::1", "discard"]
+      ]
+    end
+    with_them do
+      it "labels the address with the row's label" do
         expect(described_class.row(address).label).to eq(label)
       end
     end
@@ -39,16 +59,29 @@ RSpec.describe Lain::AddressClass do
   end
 
   describe ".of" do
-    {
-      "127.0.0.1" => :loopback, "::1" => :loopback,
-      "0.0.0.0" => :unspecified, "::" => :unspecified,
-      "10.0.0.1" => :private, "192.168.1.1" => :private, "fc00::1" => :private,
-      "169.254.0.1" => :link_local, "fe80::1" => :link_local,
-      "100.100.100.200" => :metadata, "168.63.129.16" => :metadata, "192.0.0.192" => :metadata,
-      "169.254.169.254" => :metadata, "fd00:ec2::254" => :metadata,
-      "224.0.0.1" => :reserved, "8.8.8.8" => :public, "2606:4700::1" => :public
-    }.each do |address, klass|
-      it "classes #{address} as #{klass}" do
+    where(:address, :klass) do
+      [
+        ["127.0.0.1", :loopback],
+        ["::1", :loopback],
+        ["0.0.0.0", :unspecified],
+        ["::", :unspecified],
+        ["10.0.0.1", :private],
+        ["192.168.1.1", :private],
+        ["fc00::1", :private],
+        ["169.254.0.1", :link_local],
+        ["fe80::1", :link_local],
+        ["100.100.100.200", :metadata],
+        ["168.63.129.16", :metadata],
+        ["192.0.0.192", :metadata],
+        ["169.254.169.254", :metadata],
+        ["fd00:ec2::254", :metadata],
+        ["224.0.0.1", :reserved],
+        ["8.8.8.8", :public],
+        ["2606:4700::1", :public]
+      ]
+    end
+    with_them do
+      it "classes the address as the row's class" do
         expect(described_class.of(address)).to eq(klass)
       end
     end

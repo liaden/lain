@@ -304,8 +304,9 @@ RSpec.describe LainCLI do
       end
     end
 
-    %w[observe stop].each do |arm|
-      it "keeps the guarded tool stack under --tripwire #{arm}" do
+    where(:arm) { [["observe"], ["stop"]] }
+    with_them do
+      it "keeps the guarded tool stack under --tripwire with this arm" do
         expect(wired_tool_stack(arm).map(&:class)).to eq(guarded)
       end
     end
@@ -977,7 +978,7 @@ RSpec.describe LainCLI do
     end
 
     it "prints nothing at all for a session that did not earn a pass, not even a newline" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         open_session = File.join(dir, "open.ndjson")
         File.write(open_session, %({"type":"session"}\n))
 
@@ -1055,7 +1056,7 @@ RSpec.describe "exe/lain outside its own repository", :seam do
   # fails LOUDLY and by name. A real project's Gemfile would work too and would
   # make the failure depend on what happens to be installed.
   def hostile_project
-    Dir.mktmpdir("lain-foreign-project") do |dir|
+    in_tmpdir(prefix: "lain-foreign-project") do |dir|
       File.write(File.join(dir, "Gemfile"),
                  %(source "https://rubygems.org"\ngem "a-gem-that-cannot-exist-#{SecureRandom.hex(6)}"\n))
       yield dir
@@ -1080,7 +1081,7 @@ RSpec.describe "exe/lain outside its own repository", :seam do
   # requiring a build.
   it "boots with no bundler at all when no Gemfile sits beside it, as the packaged gem does not" do
     hostile_project do |dir|
-      Dir.mktmpdir("lain-fake-gem") do |gem_dir|
+      in_tmpdir(prefix: "lain-fake-gem") do |gem_dir|
         installed = File.join(gem_dir, "exe")
         FileUtils.mkdir_p([installed, File.join(gem_dir, "lib/lain/boot")])
         FileUtils.cp(exe, File.join(installed, "lain"))
@@ -1106,7 +1107,7 @@ RSpec.describe "exe/lain outside its own repository", :seam do
   end
 
   it "starts from its cached load path in a project whose Gemfile it cannot resolve" do
-    Dir.mktmpdir("lain-load-path") do |cache|
+    in_tmpdir(prefix: "lain-load-path") do |cache|
       probe = File.join(cache, "probe.rb")
       record = "#{cache}/bundler".dump
       File.write(probe, %(at_exit { File.write(#{record}, "\#{defined?(Bundler::SharedHelpers)}\\n", mode: "a") }))

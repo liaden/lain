@@ -50,7 +50,7 @@ RSpec.describe QALain do
     end
 
     it "reviews a branch as text" do
-      Dir.mktmpdir("qa-lain-review") do |dir|
+      in_tmpdir(prefix: "qa-lain-review") do |dir|
         git(dir, "init", "-q", "-b", "main")
         File.write(File.join(dir, "a.rb"), "a\n")
         git(dir, "add", ".")
@@ -68,7 +68,7 @@ RSpec.describe QALain do
     end
 
     it "says on stderr that an exported GH_TOKEN won over the configured account" do
-      Dir.mktmpdir("qa-lain-review-note") do |dir|
+      in_tmpdir(prefix: "qa-lain-review-note") do |dir|
         git(dir, "init", "-q", "-b", "main")
         env = { "HOME" => dir, "XDG_STATE_HOME" => File.join(dir, "state"), "XDG_CACHE_HOME" => File.join(dir, "cache"),
                 "LAIN_GH_ACCOUNT" => "joel-fuze", "GH_TOKEN" => "exported-secret" }
@@ -101,7 +101,7 @@ RSpec.describe QALain do
   describe "the QA sandbox shims", :seam do
     it "writes a lain and a qa-lain shim, each under the pinned ruby" do
       pinned = File.read(File.join(root, ".ruby-version")).strip.delete_prefix("ruby-")
-      Dir.mktmpdir("qa-shim") do |home|
+      in_tmpdir(prefix: "qa-shim") do |home|
         script = File.join(root, ".claude/skills/manual-qa/scripts/qa-sandbox.sh")
         _, err, status = Open3.capture3({ "HOME" => home }, "bash", script, "shimtag", root)
         shims = %w[lain qa-lain].map { File.read(File.join(home, "tmp/lain-qa-shimtag/shim", _1)) }
@@ -137,8 +137,9 @@ RSpec.describe QALain do
       expect(described_class.commands.keys).to include("usage", "friction", "verify")
     end
 
-    %w[usage friction verify].each do |verb|
-      it "prints #{verb}'s usage for `#{verb} --help`" do
+    where(:verb) { [["usage"], ["friction"], ["verify"]] }
+    with_them do
+      it "prints its usage for --help" do
         expect(help_for(verb)).to include("Usage:", verb)
       end
     end
@@ -268,8 +269,9 @@ RSpec.describe QALain do
   describe "the model flag band on the bench commands" do
     band = %i[provider api_base model max_tokens temperature seed num_batch num_ctx]
 
-    %w[record arms].each do |name|
-      it "declares the whole band on `qa-lain bench #{name}`, with no provider default to outrank the environment" do
+    where(:name) { [["record"], ["arms"]] }
+    with_them do
+      it "declares the whole band, no provider default" do
         options = described_class::Bench.commands.fetch(name).options
 
         expect(options.keys.map(&:to_sym)).to include(*band)

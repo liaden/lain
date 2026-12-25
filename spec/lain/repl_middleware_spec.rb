@@ -55,7 +55,7 @@ RSpec.describe "the repl phase's Middleware::Stack" do
     end
 
     def with_library
-      Dir.mktmpdir { |root| yield Lain::Skill::Library.load(root:) }
+      in_tmpdir { |root| yield Lain::Skill::Library.load(root:) }
     end
 
     def around(name, trace)

@@ -6,7 +6,7 @@ require "tmpdir"
 RSpec.describe Lain::WorkerEnv do
   describe ".default" do
     it "carries the live process working directory" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         Dir.chdir(dir) do
           expect(described_class.default.cwd).to eq(Dir.pwd)
         end
@@ -18,7 +18,7 @@ RSpec.describe Lain::WorkerEnv do
     end
 
     it "reads the current directory fresh on each call, not once at load" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         Dir.chdir(dir) do
           expect(described_class.default.cwd).to eq(File.realpath(dir))
         end
@@ -58,7 +58,7 @@ RSpec.describe Lain::WorkerEnv do
     end
 
     it "carries the bounds cut for it, and stays shareable" do
-      Dir.mktmpdir("lain-worker-env-bounds") do |dir|
+      in_tmpdir(prefix: "lain-worker-env-bounds") do |dir|
         root = File.join(File.realpath(dir), "project").tap { FileUtils.mkdir_p(_1) }
         lease = File.join(File.realpath(dir), "children", "w1").tap { FileUtils.mkdir_p(_1) }
         policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: dir, cwd: root, root:),

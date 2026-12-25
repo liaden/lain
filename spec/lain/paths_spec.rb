@@ -14,7 +14,7 @@ RSpec.describe Lain::Paths do
 
   describe "#review_counts" do
     it "names the file under state_home and creates nothing" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         p = paths("XDG_STATE_HOME" => File.join(tmp, "state"))
 
         expect(p.review_counts).to eq(File.join(tmp, "state", "lain", "reviews.json"))
@@ -25,7 +25,7 @@ RSpec.describe Lain::Paths do
 
   describe "#review_counts for a project root" do
     it "is 1 file per root beside the user's, and creates nothing" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         p = paths("XDG_STATE_HOME" => File.join(tmp, "state"))
         mine = p.review_counts(tmp)
 
@@ -50,7 +50,7 @@ RSpec.describe Lain::Paths do
     end
 
     it "uses XDG_STATE_HOME, suffixed with /lain, and sessions_dir starts with it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         state_home = File.join(tmp, "x")
         p = paths("XDG_STATE_HOME" => state_home)
 
@@ -64,7 +64,7 @@ RSpec.describe Lain::Paths do
     end
 
     it "names the spawner's pane socket under runtime_dir, and creates nothing" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect(paths("XDG_RUNTIME_DIR" => tmp).spawner_socket).to eq(File.join(tmp, "lain", "spawner.sock"))
         expect(Dir.children(tmp)).to be_empty
       end
@@ -73,7 +73,7 @@ RSpec.describe Lain::Paths do
 
   describe "#pycache_dir" do
     it "is under the state home, outside any project, and creates nothing" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect(paths("XDG_STATE_HOME" => tmp).pycache_dir).to eq(File.join(tmp, "lain", "pycache"))
         expect(Dir.children(tmp)).to be_empty
       end
@@ -309,7 +309,7 @@ RSpec.describe Lain::Paths do
     end
 
     it "defaults to the current working directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         Dir.chdir(tmp) { expect(paths.project_hash).to eq(paths.project_hash(tmp)) }
       end
     end
@@ -353,7 +353,7 @@ RSpec.describe Lain::Paths do
     end
 
     it "creates nothing, unlike #sessions_dir" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         state = File.join(tmp, "state")
         paths("XDG_STATE_HOME" => state).container("epics", key: "deadbeef1234")
 
@@ -371,7 +371,7 @@ RSpec.describe Lain::Paths do
     end
 
     it "is what #sessions_dir is composed from" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         p = paths("XDG_STATE_HOME" => tmp)
 
         expect(p.sessions_dir(project: "deadbeef1234"))
@@ -382,7 +382,7 @@ RSpec.describe Lain::Paths do
 
   describe "#sessions_dir" do
     it "nests under state_home/sessions/<project-hash> and creates it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         p = paths("XDG_STATE_HOME" => tmp)
         dir = p.sessions_dir(project: "deadbeef1234")
 
@@ -392,7 +392,7 @@ RSpec.describe Lain::Paths do
     end
 
     it "defaults project: to the current project_hash" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         p = paths("XDG_STATE_HOME" => tmp)
         expect(p.sessions_dir).to eq("#{tmp}/lain/sessions/#{p.project_hash}")
       end
@@ -401,7 +401,7 @@ RSpec.describe Lain::Paths do
 
   describe "#review_queue_log" do
     it "names queue/log.ndjson under state_home and creates its directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         file = paths("XDG_STATE_HOME" => tmp).review_queue_log
 
         expect([file, Dir.exist?(File.dirname(file)), File.exist?(file)])
@@ -414,7 +414,7 @@ RSpec.describe Lain::Paths do
     let(:id) { "d529dd0c6e5597ac7e4a3e2dea65c3fcc6173f4cae713c409265c1dd9914a11b" }
 
     it "names a file under cache_home keyed by format version and image ID, and creates its directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         file = paths("XDG_CACHE_HOME" => tmp).exec_image_listing(id)
 
         expect(file).to eq("#{tmp}/lain/exec-images/v1/#{id}.json")
@@ -423,7 +423,7 @@ RSpec.describe Lain::Paths do
     end
 
     it "refuses a key that is not an image ID, so no name can leave the directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { paths("XDG_CACHE_HOME" => tmp).exec_image_listing("../../evil") }
           .to raise_error(ArgumentError, /image ID/)
         expect(Dir.exist?("#{tmp}/lain/exec-images")).to be(false)

@@ -216,7 +216,7 @@ RSpec.describe Lain::Supervisor, "as an actor reactor" do
 
     expect(twin_a.address).not_to eq(twin_b.address)
 
-    Dir.mktmpdir("w3-probe-b") do |dir|
+    in_tmpdir(prefix: "w3-probe-b") do |dir|
       path = File.join(dir, "state.json")
       feed = Lain::StatusFeed.new(path:)
       both_live.each { |record| feed << record }
@@ -242,7 +242,7 @@ RSpec.describe Lain::Supervisor, "as an actor reactor" do
     records = journal.drain.grep(Lain::Telemetry::Message)
     expect(records.map(&:kind)).to eq(%i[spawn message message])
 
-    Dir.mktmpdir("w3-probe-d") do |dir|
+    in_tmpdir(prefix: "w3-probe-d") do |dir|
       path = File.join(dir, "state.json")
       feed = Lain::StatusFeed.new(path:)
       fleet_after_each = records.map do |record|
@@ -318,7 +318,7 @@ RSpec.describe Lain::Supervisor, "as an actor reactor" do
 
     records = journal.drain.grep(Lain::Telemetry::Message)
     expect(farewells(records).map(&:from)).to eq([actor.address])
-    Dir.mktmpdir("reactor-retire") do |dir|
+    in_tmpdir(prefix: "reactor-retire") do |dir|
       path = File.join(dir, "state.json")
       feed = Lain::StatusFeed.new(path:)
       records.each { |record| feed << record }

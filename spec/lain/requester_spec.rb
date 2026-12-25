@@ -30,8 +30,9 @@ RSpec.describe Lain::Requester do
   end
 
   describe "a name that is not one bare word is refused" do
-    ["a\nb", "agent\ragent", "agent\e[2K\ragent", "not the agent", "", nil].each do |forged|
-      it "refuses #{forged.inspect}" do
+    where(:forged) { [["a\nb"], ["agent\ragent"], ["agent\e[2K\ragent"], ["not the agent"], [""], [nil]] }
+    with_them do
+      it "refuses this name" do
         expect { described_class.new(name: forged) }.to raise_error(ArgumentError, /must name who is asking/)
       end
     end

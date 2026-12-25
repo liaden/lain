@@ -196,7 +196,7 @@ RSpec.describe CommentCensus do
     end
 
     it "finds them through the CLI" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "sample.rb"), source)
         stdout, _stderr, = run_cli("--tickets", File.join(dir, "sample.rb"))
 
@@ -231,7 +231,7 @@ RSpec.describe CommentCensus do
     # comment, so a third-party token can legitimately appear in the AMBIGUOUS
     # listing's echoed text -- what must not happen is its being LISTED.
     it "leaves the third-party sites alone through the CLI" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "sample.rb"), source)
         stdout, _stderr, = run_cli("--tickets", File.join(dir, "sample.rb"))
         banned = stdout[/^PROJECT SCHEMES.*?(?=\n\n)/m].to_s
@@ -333,7 +333,7 @@ RSpec.describe CommentCensus do
     end
 
     it "fails the check on a retired claim, through the CLI" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "sample.rb"), "# `lain.rb` loads `lain/cli` before `lain/shell`.\nx = 1\n")
         stdout, _stderr, status = run_cli("--check-load-order", File.join(dir, "sample.rb"))
 

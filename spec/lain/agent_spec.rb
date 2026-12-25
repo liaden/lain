@@ -602,7 +602,7 @@ RSpec.describe Lain::Agent do
 
   describe "the files a tool round wrote" do
     it "reports a real write_file to the display channel, by display_as, relative to the project root" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         worker_env = Lain::WorkerEnv.new(cwd: dir, env: {})
         display = []
         a = agent([tool_response(["tu_1", "write_file", { "path" => "notes.md", "content" => "hi\n" }]),
@@ -1123,8 +1123,9 @@ RSpec.describe Lain::Agent do
         expect(a.timeline.head.meta).to eq({})
       end
 
-      [nil, ""].each do |id|
-        it "drops a cut-off tool call with id #{id.inspect}, so the next ask still reaches the provider" do
+      where(:id) { [[nil], [""]] }
+      with_them do
+        it "drops the cut-off call; the next ask reaches the provider" do
           provider = CoreGraph.provider(cut_off(:truncated, [{ "type" => "text", "text" => "part" },
                                                              { "type" => "tool_use", "id" => id, "name" => "echo",
                                                                "input" => {} }]),

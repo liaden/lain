@@ -22,6 +22,8 @@ module StdinRegularFile
     require "lain"
 
     dir = ARGV.fetch(0)
+    project = File.join(dir, "p")
+    FileUtils.mkdir_p(project)
     text = ->(words) { Lain::Response.new(content: [{ "type" => "text", "text" => words }], stop_reason: :end_turn) }
     bash = { "type" => "tool_use", "id" => "tu_bash", "name" => "bash",
              "input" => { "command" => "echo \"$(printf ran)\"" } }
@@ -30,9 +32,7 @@ module StdinRegularFile
                                                     text.call("ran it"), text.call("three"), text.call("unexpected")])
     backend = Class.new(Lain::CLI::Backend) do
       define_method(:provider) { |**| provider }
-    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
-    project = File.join(dir, "p")
-    FileUtils.mkdir_p(project)
+    end.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: project)
     wiring = Lain::CLI::Wiring.new(
       human: Lain::CLI::Human.new(kind: :terminal),
       # The `y` this file answers is the ladder's approval prompt reading the shared stdin.
@@ -100,7 +100,7 @@ end
 
 RSpec.describe "a chat whose stdin is a regular file", :seam do
   it "asks each prompt exactly once, in file order, across a bash call through the string arm" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       asked, output, status = StdinRegularFile.run(dir)
 
       expect(status).to be_success, output
@@ -110,7 +110,7 @@ RSpec.describe "a chat whose stdin is a regular file", :seam do
   end
 
   it "leaves the shared offset where the reader left it, across a command through the string arm" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       read, output, status = StdinRegularFileArm.run(dir, %(echo "$(printf ran)"))
 
       expect(status).to be_success, output

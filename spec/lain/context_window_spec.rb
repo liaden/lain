@@ -60,14 +60,17 @@ RSpec.describe Lain::ContextWindow do
     describe "legacy Anthropic ids do not over-estimate" do
       subject(:book) { described_class.default }
 
-      {
-        "claude-opus-4-5" => 200_000,
-        "claude-opus-4-1-20250805" => 200_000,
-        "claude-sonnet-4-5-20250929" => 200_000,
-        "claude-sonnet-4-20250514" => 200_000,
-        "claude-3-5-sonnet-20241022" => 200_000
-      }.each do |model, real_window|
-        it "resolves #{model} to its real #{real_window}-token window" do
+      where(:model, :real_window) do
+        [
+          ["claude-opus-4-5", 200_000],
+          ["claude-opus-4-1-20250805", 200_000],
+          ["claude-sonnet-4-5-20250929", 200_000],
+          ["claude-sonnet-4-20250514", 200_000],
+          ["claude-3-5-sonnet-20241022", 200_000]
+        ]
+      end
+      with_them do
+        it "resolves to its real window" do
           expect(book.window_tokens(model)).to eq(real_window)
         end
       end
@@ -75,13 +78,16 @@ RSpec.describe Lain::ContextWindow do
       # Regression pin: the new, more specific legacy keys must not shadow
       # the current-generation ids that still correctly resolve via the bare
       # family token.
-      {
-        "claude-opus-4-8" => 1_000_000,
-        "claude-sonnet-4-6" => 1_000_000,
-        "claude-haiku-4-5" => 200_000,
-        "claude-haiku-5-5" => 1_000_000
-      }.each do |model, real_window|
-        it "still resolves current-generation #{model} to #{real_window}" do
+      where(:model, :real_window) do
+        [
+          ["claude-opus-4-8", 1_000_000],
+          ["claude-sonnet-4-6", 1_000_000],
+          ["claude-haiku-4-5", 200_000],
+          ["claude-haiku-5-5", 1_000_000]
+        ]
+      end
+      with_them do
+        it "still resolves to its window" do
           expect(book.window_tokens(model)).to eq(real_window)
         end
       end
@@ -172,8 +178,9 @@ RSpec.describe Lain::ContextWindow do
     # the table holds. `false` as well as `nil`, because the hazard is a
     # truthiness test rather than a nil test.
     describe "a table entry that is present but malformed" do
-      [nil, false].each do |value|
-        it "answers the entry verbatim as published rather than degrading, for #{value.inspect}" do
+      where(:value) { [[nil], [false]] }
+      with_them do
+        it "answers the entry verbatim as published rather than degrading" do
           book = described_class.new(windows: { "weird" => value }, fallback: 8_192)
           resolution = book.resolve("weird")
 
@@ -181,7 +188,7 @@ RSpec.describe Lain::ContextWindow do
           expect(resolution.provenance).to eq(described_class::PUBLISHED)
         end
 
-        it "still refuses loudly at the occupancy guard, for #{value.inspect}" do
+        it "still refuses loudly at the occupancy guard" do
           book = described_class.new(windows: { "weird" => value }, fallback: 8_192)
 
           expect { book.occupancy(1, model: "weird") }.to raise_error(ArgumentError, /window_tokens/)
@@ -221,23 +228,26 @@ RSpec.describe Lain::ContextWindow do
     describe "the hosted arms keep their authority" do
       subject(:book) { described_class.default }
 
-      %w[
-        claude-opus-5
-        claude-opus-4-8
-        claude-sonnet-5
-        claude-sonnet-4-6
-        claude-haiku-4-5
-        claude-haiku-5-5
-        claude-opus-4-5
-        claude-sonnet-4-20250514
-        claude-fable-5
-        claude-mythos-5
-        claude-mythos-preview
-        anthropic.claude-opus-4-8
-        anthropic.claude-fable-5
-        us.anthropic.claude-sonnet-4-6-v1:0
-      ].each do |model|
-        it "resolves #{model} as published, and so as authoritative" do
+      where(:model) do
+        [
+          ["claude-opus-5"],
+          ["claude-opus-4-8"],
+          ["claude-sonnet-5"],
+          ["claude-sonnet-4-6"],
+          ["claude-haiku-4-5"],
+          ["claude-haiku-5-5"],
+          ["claude-opus-4-5"],
+          ["claude-sonnet-4-20250514"],
+          ["claude-fable-5"],
+          ["claude-mythos-5"],
+          ["claude-mythos-preview"],
+          ["anthropic.claude-opus-4-8"],
+          ["anthropic.claude-fable-5"],
+          ["us.anthropic.claude-sonnet-4-6-v1:0"]
+        ]
+      end
+      with_them do
+        it "resolves as published, so authoritative" do
           expect(book.resolve(model).provenance).to eq(described_class::PUBLISHED)
           expect(book.resolve(model)).to be_authoritative
         end
@@ -248,13 +258,16 @@ RSpec.describe Lain::ContextWindow do
       # missing families mattered is that their real window is 1M rather than
       # 8,192. Pinned as numbers so a wrong table row fails here, not in a
       # journal nobody reads.
-      {
-        "claude-fable-5" => 1_000_000,
-        "claude-mythos-5" => 1_000_000,
-        "claude-mythos-preview" => 1_000_000,
-        "anthropic.claude-fable-5" => 1_000_000
-      }.each do |model, window|
-        it "measures #{model} against its real #{window}-token window" do
+      where(:model, :window) do
+        [
+          ["claude-fable-5", 1_000_000],
+          ["claude-mythos-5", 1_000_000],
+          ["claude-mythos-preview", 1_000_000],
+          ["anthropic.claude-fable-5", 1_000_000]
+        ]
+      end
+      with_them do
+        it "measures against its real window" do
           expect(book.window_tokens(model)).to eq(window)
         end
       end
@@ -266,28 +279,31 @@ RSpec.describe Lain::ContextWindow do
     describe "the ollama cloud arm keeps its authority" do
       subject(:book) { described_class.default }
 
-      {
-        "gpt-oss:20b-cloud" => 128_000,
-        "gpt-oss:120b-cloud" => 128_000,
-        "deepseek-v4-pro:cloud" => 1_000_000,
-        "deepseek-v4-pro:0813-cloud" => 1_000_000,
-        "kimi-k3:cloud" => 1_000_000,
-        "deepseek-v4.1-flash:cloud" => 1_000_000,
-        "glm-5.3:cloud" => 1_000_000,
-        "glm-5.3-flash:cloud" => 1_000_000,
-        "kimi-k2.7-code:cloud" => 256_000,
-        "kimi-k2.6:cloud" => 256_000,
-        "glm-5.2:cloud" => 976_000,
-        "minimax-m2.7:cloud" => 196_608,
-        "minimax-m3:cloud" => 512_000,
-        "gemma4:cloud" => 256_000,
-        "gemma4:31b-cloud" => 256_000,
-        "nemotron-3-ultra:cloud" => 256_000,
-        "nemotron-3-super:cloud" => 256_000,
-        "nemotron-3-nano:30b-cloud" => 262_144,
-        "mistral-large-3:675b-cloud" => 256_000
-      }.each do |model, window|
-        it "measures #{model} against its published #{window}-token window, authoritatively" do
+      where(:model, :window) do
+        [
+          ["gpt-oss:20b-cloud", 128_000],
+          ["gpt-oss:120b-cloud", 128_000],
+          ["deepseek-v4-pro:cloud", 1_000_000],
+          ["deepseek-v4-pro:0813-cloud", 1_000_000],
+          ["kimi-k3:cloud", 1_000_000],
+          ["deepseek-v4.1-flash:cloud", 1_000_000],
+          ["glm-5.3:cloud", 1_000_000],
+          ["glm-5.3-flash:cloud", 1_000_000],
+          ["kimi-k2.7-code:cloud", 256_000],
+          ["kimi-k2.6:cloud", 256_000],
+          ["glm-5.2:cloud", 976_000],
+          ["minimax-m2.7:cloud", 196_608],
+          ["minimax-m3:cloud", 512_000],
+          ["gemma4:cloud", 256_000],
+          ["gemma4:31b-cloud", 256_000],
+          ["nemotron-3-ultra:cloud", 256_000],
+          ["nemotron-3-super:cloud", 256_000],
+          ["nemotron-3-nano:30b-cloud", 262_144],
+          ["mistral-large-3:675b-cloud", 256_000]
+        ]
+      end
+      with_them do
+        it "measures against its published window" do
           resolution = book.resolve(model)
 
           expect(resolution.window_tokens).to eq(window)
@@ -312,12 +328,19 @@ RSpec.describe Lain::ContextWindow do
       # wrong. A retired tag is exactly the "not carried" case above, not a
       # special one: it falls to the same fallback, not a raise, because a
       # stale session may still name it.
-      %w[
-        deepseek-v4-flash:preview-cloud deepseek-v4-pro:preview-cloud
-        deepseek-v4-flash:cloud deepseek-v4-flash:0731-cloud
-        qwen3.5:cloud qwen3.5:397b-cloud glm-5.1:cloud
-      ].each do |model|
-        it "no longer resolves the retired #{model} as published" do
+      where(:model) do
+        [
+          ["deepseek-v4-flash:preview-cloud"],
+          ["deepseek-v4-pro:preview-cloud"],
+          ["deepseek-v4-flash:cloud"],
+          ["deepseek-v4-flash:0731-cloud"],
+          ["qwen3.5:cloud"],
+          ["qwen3.5:397b-cloud"],
+          ["glm-5.1:cloud"]
+        ]
+      end
+      with_them do
+        it "no longer resolves as published" do
           resolution = book.resolve(model)
 
           expect(resolution.provenance).to eq(described_class::GUESSED)
@@ -476,20 +499,23 @@ RSpec.describe Lain::ContextWindow do
     describe "the rows that existed before the cloud section" do
       subject(:book) { described_class.default }
 
-      {
-        "opus" => 1_000_000,
-        "sonnet" => 1_000_000,
-        "fable" => 1_000_000,
-        "mythos" => 1_000_000,
-        "haiku" => 200_000,
-        "claude-opus-4-5" => 200_000,
-        "claude-opus-4-1" => 200_000,
-        "claude-sonnet-4-5" => 200_000,
-        "claude-sonnet-4-20250514" => 200_000,
-        "claude-3-5-sonnet" => 200_000,
-        "claude-haiku-5-5" => 1_000_000
-      }.each do |model, window|
-        it "answers #{model} with an unmoved #{window}, still published" do
+      where(:model, :window) do
+        [
+          ["opus", 1_000_000],
+          ["sonnet", 1_000_000],
+          ["fable", 1_000_000],
+          ["mythos", 1_000_000],
+          ["haiku", 200_000],
+          ["claude-opus-4-5", 200_000],
+          ["claude-opus-4-1", 200_000],
+          ["claude-sonnet-4-5", 200_000],
+          ["claude-sonnet-4-20250514", 200_000],
+          ["claude-3-5-sonnet", 200_000],
+          ["claude-haiku-5-5", 1_000_000]
+        ]
+      end
+      with_them do
+        it "answers with an unmoved window, still published" do
           resolution = book.resolve(model)
 
           expect(resolution.window_tokens).to eq(window)

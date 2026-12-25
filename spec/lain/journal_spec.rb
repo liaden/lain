@@ -429,7 +429,7 @@ RSpec.describe Lain::Journal do
     end
 
     it "lands on fd 2, leaving every line of the record file parseable" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         record_path = File.join(dir, "session.ndjson")
         stderr_path = File.join(dir, "stderr.log")
         opened = described_class.open(record_path)
@@ -446,7 +446,7 @@ RSpec.describe Lain::Journal do
     end
 
     it "cannot tear a record even with four writers and a warning between each" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         record_path = File.join(dir, "session.ndjson")
         opened = described_class.open(record_path)
 
@@ -476,7 +476,7 @@ RSpec.describe Lain::Journal do
     end
 
     it "closes a file it opened itself" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "session.ndjson")
         owned = described_class.open(path)
         owned.record("type" => "x")
@@ -494,7 +494,7 @@ RSpec.describe Lain::Journal do
 
   describe ".open" do
     it "creates the session file and its parent directory" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "nested", "s.ndjson")
         journal = described_class.open(path)
         journal.record("type" => "hello")
@@ -506,7 +506,7 @@ RSpec.describe Lain::Journal do
     # Default journal placement is Paths' concern now -- Journal just asks for
     # sessions_dir and appends its timestamp+pid naming.
     it "lands its default path under Paths' XDG state sessions_dir when no path is given" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         paths = Lain::Paths.new(env: { "HOME" => "/home/nobody", "XDG_STATE_HOME" => tmp })
 
         journal = described_class.open(paths:)
@@ -523,7 +523,7 @@ RSpec.describe Lain::Journal do
     # where the copy that drifts leaks an fd.
     describe "with a block" do
       it "answers what the block answered and closes the journal on the way out" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           path = File.join(dir, "s.ndjson")
           closed = nil
 
@@ -539,7 +539,7 @@ RSpec.describe Lain::Journal do
       end
 
       it "closes it when the block RAISES, which is the whole reason for the bracket" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           path = File.join(dir, "s.ndjson")
           escaped = nil
 
@@ -558,7 +558,7 @@ RSpec.describe Lain::Journal do
       # {Unwritten#discard}'s rule reaches through the bracket unchanged: a
       # block that journaled nothing leaves no file behind.
       it "removes a file it created and never wrote to" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           path = File.join(dir, "s.ndjson")
 
           described_class.open(path) { |journal| journal }
@@ -577,7 +577,7 @@ RSpec.describe Lain::Journal do
   # artifact.
   describe "a session file nothing was ever recorded into" do
     it "leaves no zero-byte file behind on close" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
 
         described_class.open(path).close
@@ -587,7 +587,7 @@ RSpec.describe Lain::Journal do
     end
 
     it "keeps the file once a single record has landed" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
         journal = described_class.open(path)
 
@@ -602,7 +602,7 @@ RSpec.describe Lain::Journal do
     # all (an already-recovered head). Unlinking on "we wrote nothing" would
     # destroy that record; the test is the file's own bytes, not ours.
     it "keeps an existing non-empty file it appended nothing to" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
         File.write(path, %({"type":"session"}\n))
 
@@ -615,7 +615,7 @@ RSpec.describe Lain::Journal do
     # Another writer on the same file lands bytes we never see. Zero-byte
     # means the FILE is empty, not that this Journal happened not to write.
     it "keeps a file another writer landed bytes in" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
         journal = described_class.open(path)
         File.open(path, "ab") { |other| other.write("{\"subject\":\"rust\"}\n") }
@@ -627,7 +627,7 @@ RSpec.describe Lain::Journal do
     end
 
     it "never unlinks anything for an injected IO -- a file we did not open is not ours to remove" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
         File.write(path, "")
 
@@ -724,7 +724,7 @@ RSpec.describe Lain::Journal do
   # CLI::Sessions) share for "this file holds no records at all".
   describe ".empty?" do
     it "is true for a zero-byte journal" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
         File.write(path, "")
 
@@ -733,7 +733,7 @@ RSpec.describe Lain::Journal do
     end
 
     it "is false for a file with bytes, even unparseable ones" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
         File.write(path, "not json at all\n")
 
@@ -744,13 +744,13 @@ RSpec.describe Lain::Journal do
     # A file that vanished between a listing and this read has nothing to
     # offer a reader either -- a refusal, never a raw Errno::ENOENT.
     it "is true for a path that does not exist" do
-      Dir.mktmpdir { |dir| expect(described_class).to be_empty(File.join(dir, "gone.ndjson")) }
+      in_tmpdir { |dir| expect(described_class).to be_empty(File.join(dir, "gone.ndjson")) }
     end
   end
 
   describe ".default_path" do
     it "is <sessions_dir>/<UTC-timestamp>-<pid>.ndjson" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         paths = Lain::Paths.new(env: { "HOME" => "/home/nobody", "XDG_STATE_HOME" => tmp })
 
         path = described_class.default_path(paths:)

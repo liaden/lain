@@ -183,7 +183,7 @@ RSpec.describe Lain::Session do
     end
 
     it "names a version by what a stat says, and one version for a path with nothing there" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "a.rb")
         File.write(path, "one\n")
         stat = File.stat(path)
@@ -489,7 +489,7 @@ RSpec.describe Lain::Session do
     end
 
     it "carries across spellings, as the rest of the read-set does" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         masked = described_class.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env: {}))
         masked.record_withheld(Lain::Session::Withheld::Source.file("./.env"))
 
@@ -548,7 +548,7 @@ RSpec.describe Lain::Session do
     # way: a refusal that did not in fact protect the contents would otherwise
     # pass on the exception alone.
     def edit_after(*spans)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "hello.txt")
         File.write(path, "hello world")
         session = described_class.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env: {}))
@@ -597,7 +597,7 @@ RSpec.describe Lain::Session do
     # over a path that does not exist, which no read could ever have covered.
     # Completeness must not accidentally block that.
     it "still lets write_file create a path that was never read" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         session = described_class.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env: {}))
         invocation = Lain::Tool::Invocation.new(tool_use_id: "tu_1", context: session)
 
@@ -611,7 +611,7 @@ RSpec.describe Lain::Session do
     # The case this card exists for: the model saw a redacted rendering, so an
     # overwrite would clobber the secrets it never actually read.
     it "refuses write_file's overwrite of a file seen only partially" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "existing.txt")
         File.write(path, "secret")
         session = described_class.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env: {}))
@@ -702,7 +702,7 @@ RSpec.describe Lain::Session do
   # the spelling the model happens to send cannot defeat it.
   describe "the edit contract across spellings", :seam do
     it "satisfies edit_file's precondition for a relative path read absolutely" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "hello.txt")
         File.write(path, "hello world")
         session = described_class.new(worker_env: Lain::WorkerEnv.new(cwd: dir, env: {}))
@@ -1738,7 +1738,7 @@ RSpec.describe Lain::Session do
     end
 
     it "journals the span, the file version and the call that carried the read" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "a.rb")
         File.write(path, "one\n")
 

@@ -108,7 +108,7 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
     let(:provider) { mock_for(tool_call(asks_human("which file")), settled("the researcher is done")) }
 
     it "prints the arrival note and a human> prompt, and the typed answer resolves the question" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = run_chat("@researcher[/critique] describe this file\nthe README\nquit\n", dir:, provider:)
 
         expect(output).to include("which file", "human> ", "the researcher is done")
@@ -117,7 +117,7 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
     end
 
     it "returns to the you> prompt afterwards, so the conversation is not wedged" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         talking = mock_for(tool_call(asks_human("which file")), settled("still talking"))
         output = run_chat("@researcher[/critique] describe this file\nthe README\nhello?\nquit\n",
                           dir:, provider: talking)
@@ -137,7 +137,7 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
     # The parked approval is the ladder's, and a write outside the project is what it parks; the sandbox boundary
     # runs the call without asking.
     it "offers the approval, and a granted one lets the tool run" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = run_chat("@dev[/critique] run it\ny\nquit\n", dir:, provider:, boundary: "ladder", approval: "ask")
 
         expect(output).to include("approve bash")
@@ -166,7 +166,7 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
     let(:provider) { mock_for(tool_call(asks_human("which file")), settled("settled")) }
 
     it "never has two reads parked on the one terminal at once" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         run_chat("please ask me\nthe README\nquit\n", dir:, provider:)
 
         expect(@stdin.peak).to eq(1)
@@ -174,7 +174,7 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
     end
 
     it "still delivers the human's answer to the parked question" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = run_chat("please ask me\nthe README\nquit\n", dir:, provider:)
 
         expect(output).to include("which file", "human> ")

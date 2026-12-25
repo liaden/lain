@@ -146,7 +146,7 @@ RSpec.describe ZeitwerkCensus do
   # printed a banner saying every internal require was removed.
   describe ".place" do
     it "removes an indented require_relative, not only a column-0 one" do
-      Dir.mktmpdir("zeitwerk-census-spec-") do |dir|
+      in_tmpdir(prefix: "zeitwerk-census-spec-") do |dir|
         source = File.join(dir, "index.rb")
         File.write(source, "module Foo\n  require_relative \"foo/bar\"\nend\n")
         ZeitwerkCensus::Survey.place(source, File.join(dir, "stripped.rb"))

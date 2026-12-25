@@ -44,8 +44,9 @@ RSpec.describe Lain::Improvement do
       expect { improvement(kind: "vibes") }.to raise_error(ArgumentError, /kind/)
     end
 
-    %w[slot skill].each do |kind|
-      it "accepts a #{kind} note with no target and no change" do
+    where(:kind) { [["slot"], ["skill"]] }
+    with_them do
+      it "accepts a note of this kind with no target and no change" do
         expect(improvement(kind:, target: nil, change: nil).kind).to eq(kind)
       end
     end

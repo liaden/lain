@@ -34,7 +34,7 @@ RSpec.describe "a spawned role's persona" do
   def mock(*responses) = Lain::Provider::Mock.new(responses:)
 
   def with_project(slots = {})
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       slots.each do |rel, body|
         path = File.join(root, ".lain", "slots", "#{rel}.md")
         FileUtils.mkdir_p(File.dirname(path))
@@ -128,7 +128,7 @@ RSpec.describe "a spawned role's persona" do
   def placed_slots(root) = Lain::Prompt::Slots.load(root:, environment: FixedEnvironment.call)
 
   it "tells a researcher its lease, and not the launch directory" do
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       text = placed_system(placed_slots(root), "/state/leases/r1").join("\n")
 
       expect(text).to include("Working directory: /state/leases/r1")
@@ -137,13 +137,13 @@ RSpec.describe "a spawned role's persona" do
   end
 
   it "tells an epic worker its worktree" do
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       expect(placed_system(placed_slots(root), "/w/issue-1", :dev).last).to end_with("Working directory: /w/issue-1")
     end
   end
 
   it "keeps 2 researchers' first segment byte-identical, only the role tail naming each lease" do
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       slots = placed_slots(root)
       first = placed_system(slots, "/state/leases/r1")
       second = placed_system(slots, "/state/leases/r2")

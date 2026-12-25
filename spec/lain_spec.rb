@@ -148,7 +148,7 @@ RSpec.describe "lain.rb without the compiled extension", :seam do
   # each run is the whole cost of this example.
   def lib_without_extension
     real = File.expand_path("../lib", __dir__)
-    Dir.mktmpdir("lain-no-ext") { |dir| yield mirrored(real, dir) }
+    in_tmpdir(prefix: "lain-no-ext") { |dir| yield mirrored(real, dir) }
   end
 
   # `lain/` is rebuilt entry by entry so the artifact can be left out; every

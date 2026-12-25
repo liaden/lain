@@ -44,7 +44,7 @@ RSpec.describe Lain::Daemon do
 
   describe "an unbuilt binary" do
     it "answers Absent, telling the notes how to build it, and Absent registers nothing" do
-      Dir.mktmpdir("unbuilt-daemon") do |dir|
+      in_tmpdir(prefix: "unbuilt-daemon") do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
         launch = Lain::Daemon::Launch.current(paths:).with(binary: File.join(dir, "missing"))
         notes = StringIO.new
@@ -90,7 +90,7 @@ RSpec.describe Lain::Daemon do
 
   describe "the off switch" do
     it "is read before the binary is hashed" do
-      Dir.mktmpdir("off-hash") do |dir|
+      in_tmpdir(prefix: "off-hash") do |dir|
         FileUtils.mkdir_p(File.join(dir, "release"))
         File.write(File.join(dir, "release", "lain-daemon"), "built")
         allow(Digest::SHA256).to receive(:file).and_call_original
@@ -105,7 +105,7 @@ RSpec.describe Lain::Daemon do
 
   describe ".attached" do
     it "refuses, naming rake daemon:build, when the binary is not built" do
-      Dir.mktmpdir("attached-unbuilt") do |dir|
+      in_tmpdir(prefix: "attached-unbuilt") do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
         env = { "CARGO_TARGET_DIR" => dir }
 
@@ -114,7 +114,7 @@ RSpec.describe Lain::Daemon do
     end
 
     it "refuses when the off switch is set, before it reads the binary" do
-      Dir.mktmpdir("attached-off") do |dir|
+      in_tmpdir(prefix: "attached-off") do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
 
         expect { Sync { described_class.attached(paths:, env: { "LAIN_DAEMON" => "off" }) } }
@@ -125,7 +125,7 @@ RSpec.describe Lain::Daemon do
 
   describe "in an example that does not opt in" do
     it "answers Absent without making the runtime dir" do
-      Dir.mktmpdir("off-daemon") do |dir|
+      in_tmpdir(prefix: "off-daemon") do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => dir }))
 
         expect(described_class.ensure(paths:)).to be_a(Lain::Daemon::Absent)
@@ -356,7 +356,7 @@ RSpec.describe Lain::Daemon do
 
     it "keeps an idle one of another build when the user's config cannot be read, and names the error" do
       @live_runs = 0
-      Dir.mktmpdir("unread-home") do |home|
+      in_tmpdir(prefix: "unread-home") do |home|
         paths = Lain::Paths.new(env: { "HOME" => home, "XDG_RUNTIME_DIR" => File.dirname(@paths.runtime_dir) })
         FileUtils.mkdir_p(File.dirname(paths.user_config))
         File.write(paths.user_config, "remote relay: \"127.0.0.1:7820\"\n")
@@ -504,7 +504,7 @@ RSpec.describe Lain::Daemon do
 
     # A lock or a pipe the starter holds open would otherwise be held by the daemon for its whole life.
     it "inherits no descriptor from the lain that started it" do
-      Dir.mktmpdir("inherited") do |dir|
+      in_tmpdir(prefix: "inherited") do |dir|
         pid = File.open(File.join(dir, "held.lock"), "w") do |inherited|
           inherited.close_on_exec = false
           Sync do

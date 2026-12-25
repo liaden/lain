@@ -54,7 +54,7 @@ RSpec.describe "A researcher spawn leases its own kept, confined directory", :se
   end
 
   def toolset_build(provider)
-    backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
+    backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @home)
     the_board = board
     Lain::CLI::Wiring::ToolsetBuild.new(
       human: Lain::CLI::Human.new(kind: :terminal),

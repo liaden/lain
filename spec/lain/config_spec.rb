@@ -7,7 +7,7 @@ require "tmpdir"
 RSpec.describe Lain::Config do
   describe "absence is all defaults" do
     it "resolves epics_home to :xdg without raising" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         config = described_class.load(root:, paths: Lain::Paths.new)
 
         expect(config.epics_home).to eq(:xdg)
@@ -15,13 +15,13 @@ RSpec.describe Lain::Config do
     end
 
     it "is the same value .empty returns" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.load(root:, paths: Lain::Paths.new)).to eq(described_class.empty)
       end
     end
 
     it "gives the worktree lifecycle its ruled defaults" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.load(root:, paths: Lain::Paths.new).isolation.to_h)
           .to eq(retain_days: 7, rebase_retries: 1, diff_algorithm: "histogram", conflict_style: "zdiff3",
                  verifier: "command", verify: [], verify_timeout: 1800, verify_keep: ["target/"],
@@ -40,11 +40,11 @@ RSpec.describe Lain::Config do
     end
 
     it "is TODOS.md without the verb" do
-      Dir.mktmpdir { |root| expect(described_class.load(root:, paths: Lain::Paths.new).todos.file).to eq("TODOS.md") }
+      in_tmpdir { |root| expect(described_class.load(root:, paths: Lain::Paths.new).todos.file).to eq("TODOS.md") }
     end
 
     it "is the project's file name" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "todos file: \"CHORES.md\"\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).todos.file).to eq("CHORES.md")
@@ -68,7 +68,7 @@ RSpec.describe Lain::Config do
 
   describe "the approval silence" do
     it "is hold unset, and read from the approval table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval silence: :deny\n")
 
         expect([described_class.load(root:, paths: Lain::Paths.new).approval_silence,
@@ -78,7 +78,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a word that is neither hold nor deny, naming both" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "\napproval silence: :approve\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -414,7 +414,7 @@ RSpec.describe Lain::Config do
 
   describe "the judge timeout" do
     it "is 30 seconds unset, and read from the approval table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval judge_timeout: 90\n")
 
         expect([described_class.load(root:, paths: Lain::Paths.new).judge_timeout,
@@ -437,7 +437,7 @@ RSpec.describe Lain::Config do
 
   describe "the judge memo" do
     it "is on unset, and read from the approval table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval judge_memo: false\n")
 
         expect([described_class.load(root:, paths: Lain::Paths.new).judge_memo,
@@ -480,7 +480,7 @@ RSpec.describe Lain::Config do
 
   describe "the env table" do
     it "is read by .load" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "env pass: %w[DATABASE_URL]\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).env_pass).to eq(%w[DATABASE_URL])
@@ -499,7 +499,7 @@ RSpec.describe Lain::Config do
 
   describe "the isolation table" do
     it "is read by .load" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "isolation retain_days: 3, rebase_retries: 0\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).isolation.to_h)
@@ -508,7 +508,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a bad value, naming the key and the file's line" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "\nisolation retain_days: -1\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -527,7 +527,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a misspelt key, naming the key and the file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "isolation retian_days: 7\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -538,11 +538,11 @@ RSpec.describe Lain::Config do
 
   describe "the think level" do
     it "is nil when no config declares one" do
-      Dir.mktmpdir { |root| expect(described_class.think(root:, paths: Lain::Paths.new)).to be_nil }
+      in_tmpdir { |root| expect(described_class.think(root:, paths: Lain::Paths.new)).to be_nil }
     end
 
     it "reads the level the config names" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "think \"low\"\n")
 
         expect(described_class.think(root:, paths: Lain::Paths.new)).to eq("low")
@@ -560,11 +560,11 @@ RSpec.describe Lain::Config do
     end
 
     it "is the author's when no config declares one" do
-      Dir.mktmpdir { |root| expect(described_class.review(root:, paths: Lain::Paths.new).choose(author: "glm-5.3").model).to eq("glm-5.3") }
+      in_tmpdir { |root| expect(described_class.review(root:, paths: Lain::Paths.new).choose(author: "glm-5.3").model).to eq("glm-5.3") }
     end
 
     it "reads the model the config names" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "review model: \"claude-sonnet-5-5\"\n")
 
         review = described_class.load(root:, paths: Lain::Paths.new).review
@@ -576,13 +576,13 @@ RSpec.describe Lain::Config do
 
   describe "the approval timeout" do
     it "is 300 seconds when no config declares one" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.approval_timeout(root:, paths: Lain::Paths.new)).to eq(300)
       end
     end
 
     it "is 300 seconds when the approval table sets no timeout" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval do\n  deny_tool \"web_fetch\"\nend\n")
 
         expect(described_class.approval_timeout(root:, paths: Lain::Paths.new)).to eq(300)
@@ -590,7 +590,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads the timeout the approval table declares" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval timeout: 900\n")
 
         expect(described_class.approval_timeout(root:, paths: Lain::Paths.new)).to eq(900)
@@ -598,7 +598,7 @@ RSpec.describe Lain::Config do
     end
 
     it "keeps the table's rules beside the timeout" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval timeout: 900 do\n  deny_tool \"web_fetch\"\nend\n")
 
         expect([described_class.approval_timeout(root:, paths: Lain::Paths.new), described_class.load(root:, paths: Lain::Paths.new).approval.deny_tools])
@@ -607,7 +607,7 @@ RSpec.describe Lain::Config do
     end
 
     it "is carried by the Config that load returns, and by one built directly" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval timeout: 900\n")
 
         expect([described_class.load(root:, paths: Lain::Paths.new).approval_timeout,
@@ -617,7 +617,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a timeout of 0, naming it and saying it must be above 0" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "\napproval timeout: 0\n")
 
         expect { described_class.approval_timeout(root:, paths: Lain::Paths.new) }
@@ -626,7 +626,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a timeout that is not a number" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval timeout: \"soon\"\n")
 
         expect { described_class.approval_timeout(root:, paths: Lain::Paths.new) }
@@ -635,7 +635,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a timeout that is not finite" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval timeout: Float::INFINITY\n")
 
         expect { described_class.approval_timeout(root:, paths: Lain::Paths.new) }
@@ -644,7 +644,7 @@ RSpec.describe Lain::Config do
     end
 
     it "is refused while the file is untrusted" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.mkdir_p(File.join(root, ".lain"))
         File.write(config_path(root), "# #{SecureRandom.hex}\napproval timeout: 900\n")
 
@@ -655,13 +655,13 @@ RSpec.describe Lain::Config do
 
   describe "the search table" do
     it "is empty when the file or the table is absent" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.search(root:, paths: Lain::Paths.new)).to eq(Lain::SearchRules.empty)
       end
     end
 
     it "reads the include globs and the limits" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "search include: [\"notes/**/*.md\"], max_entries: 5, max_bytes: 10\n")
 
         rules = described_class.search(root:, paths: Lain::Paths.new)
@@ -671,7 +671,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a misspelt key, naming it, the file's line and the known keys" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "\nsearch incldue: [\"x\"]\n")
 
         expect { described_class.search(root:, paths: Lain::Paths.new) }
@@ -680,7 +680,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses an include glob that leaves the project" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "search include: [\"../other/**\"]\n")
 
         expect { described_class.search(root:, paths: Lain::Paths.new) }
@@ -689,7 +689,7 @@ RSpec.describe Lain::Config do
     end
 
     it "is refused while the file is untrusted" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.mkdir_p(File.join(root, ".lain"))
         File.write(config_path(root), "search max_entries: 5\n")
 
@@ -700,7 +700,7 @@ RSpec.describe Lain::Config do
 
   describe "a file Ruby cannot run" do
     it "refuses a syntax error, naming the file and line" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\nshell exclude: [\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -709,7 +709,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses every reader alike, since the file is evaluated whole" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :nowhere\nshell exclude: %w[curl]\n")
 
         expect do
@@ -723,7 +723,7 @@ RSpec.describe Lain::Config do
     # The spec state home is shared by the process, so the bytes are made
     # unique: a mark another example granted must not make these trusted.
     it "never evaluates an untrusted file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.mkdir_p(File.join(root, ".lain"))
         File.write(config_path(root), "# #{SecureRandom.hex}\nshell exclude: %w[curl]\n")
         allow(Lain::Config::Builder).to receive(:evaluate).and_call_original
@@ -736,7 +736,7 @@ RSpec.describe Lain::Config do
     end
 
     it "is refused while a sibling .lain/*.rb is untrusted, since trust covers the set" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[curl]\n")
         File.write(File.join(root, ".lain", "services.rb"), "# #{SecureRandom.hex}\n")
 
@@ -749,7 +749,7 @@ RSpec.describe Lain::Config do
     def unique = "# #{SecureRandom.hex}\n"
 
     it "evaluates the bytes trust judged, even when the file changes after they were read" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "#{unique}shell exclude: %w[curl]\n")
         allow(Lain::Project::Trust).to receive(:for).and_wrap_original do |original, **kwargs|
           original.call(**kwargs).tap { File.write(config_path(root), "shell exclude: %w[wget]\n") }
@@ -762,8 +762,8 @@ RSpec.describe Lain::Config do
     end
 
     it "evaluates two roots holding the same bytes apart" do
-      Dir.mktmpdir do |one|
-        Dir.mktmpdir do |two|
+      in_tmpdir do |one|
+        in_tmpdir do |two|
           body = "#{unique}tests preset: :rspec\n"
           write_config(one, body)
           write_config(two, body)
@@ -778,7 +778,7 @@ RSpec.describe Lain::Config do
     end
 
     it "runs a failing file once, refusing every reader with the same refusal" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "#{unique}nosuch 1\n")
         allow(Lain::Config::Builder).to receive(:evaluate).and_call_original
 
@@ -794,7 +794,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a file already evaluated once its trust mark is gone" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "#{unique}shell exclude: %w[curl]\n")
         described_class.shell_exclusions(root:, paths: Lain::Paths.new)
         trust = Lain::Project::Trust.for(project_dir: Lain::ProjectDir.new(root:))
@@ -824,7 +824,7 @@ RSpec.describe Lain::Config do
     # The restricting tables would be dropped in silence if this read as an
     # absent file.
     it "refuses a config.rb that is not a regular file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.mkdir_p(config_path(root))
 
         expect { described_class.shell_exclusions(root:, paths: Lain::Paths.new) }
@@ -833,7 +833,7 @@ RSpec.describe Lain::Config do
     end
 
     it "evaluates the file once for all four readers in one process" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[curl]\ntests preset: :rspec\n")
         allow(Lain::Config::Builder).to receive(:evaluate).and_call_original
 
@@ -847,7 +847,7 @@ RSpec.describe Lain::Config do
     end
 
     it "evaluates an edited file afresh once its new bytes are trusted" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[curl]\n")
         described_class.shell_exclusions(root:, paths: Lain::Paths.new)
         write_config(root, "shell exclude: %w[wget]\n")
@@ -859,7 +859,7 @@ RSpec.describe Lain::Config do
 
   describe "an absent table" do
     it "loads and epics_home is still the default" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[curl]\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).epics_home).to eq(:xdg)
@@ -928,7 +928,7 @@ RSpec.describe Lain::Config do
     end
 
     it "compiles the project's patterns into rules the classifier can hold" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "sensitivity denied: %w[*.secret], gated: %w[*.private], exempt: %w[.gitconfig]\n")
 
         rules = described_class.sensitivity(root:, paths: Lain::Paths.new)
@@ -941,7 +941,7 @@ RSpec.describe Lain::Config do
     # which is the difference between "this project adds nothing" and "this
     # project has no boundary".
     it "answers empty rules when a config file carries no sensitivity table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\n")
 
         expect(described_class.sensitivity(root:, paths: Lain::Paths.new)).to eq(Lain::Sensitivity::Rules.empty)
@@ -949,13 +949,13 @@ RSpec.describe Lain::Config do
     end
 
     it "answers empty rules for a root with no config file at all" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.sensitivity(root:, paths: Lain::Paths.new)).to eq(Lain::Sensitivity::Rules.empty)
       end
     end
 
     it "refuses a list where a keyword belongs, naming the file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "sensitivity denied: \"*.secret\"\n")
 
         expect { described_class.sensitivity(root:, paths: Lain::Paths.new) }
@@ -964,7 +964,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a pattern that could never match, naming the file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "sensitivity denied: %w[config/secrets/prod.key]\n")
 
         expect { described_class.sensitivity(root:, paths: Lain::Paths.new) }
@@ -979,13 +979,13 @@ RSpec.describe Lain::Config do
     end
 
     it "permits every program for a root with no config file at all" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.shell_exclusions(root:, paths: Lain::Paths.new).permits?("curl")).to be(true)
       end
     end
 
     it "permits every program when the file carries no shell table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\n")
 
         expect(described_class.shell_exclusions(root:, paths: Lain::Paths.new)).to eq(Lain::Shell::Exclusions.empty)
@@ -993,7 +993,7 @@ RSpec.describe Lain::Config do
     end
 
     it "excludes the programs the table names, by basename" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[curl wget]\n")
 
         exclusions = described_class.shell_exclusions(root:, paths: Lain::Paths.new)
@@ -1005,7 +1005,7 @@ RSpec.describe Lain::Config do
     # The strictest posture the file can express, and legal precisely because
     # this table can only ever restrict.
     it "honours a wildcard entry" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[*]\n")
 
         expect(described_class.shell_exclusions(root:, paths: Lain::Paths.new).permits?("cat")).to be(false)
@@ -1013,7 +1013,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a key it does not read, naming the file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell excluded: %w[curl]\n")
 
         expect { described_class.shell_exclusions(root:, paths: Lain::Paths.new) }
@@ -1022,7 +1022,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a pattern that could never match, naming the file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[/usr/bin/curl]\n")
 
         expect { described_class.shell_exclusions(root:, paths: Lain::Paths.new) }
@@ -1037,13 +1037,13 @@ RSpec.describe Lain::Config do
     end
 
     it "is TestLayout::None for a root with no config file and no detected framework" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.test_layout(root:, paths: Lain::Paths.new)).to be(Lain::TestLayout::None)
       end
     end
 
     it "falls back to a detected framework's preset when the file carries no tests table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\n")
 
         expect(described_class.test_layout(root:, framework: "rspec",
@@ -1052,7 +1052,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads the table's preset and source roots" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "tests preset: :rspec, source_roots: %w[app]\n")
 
         expect(described_class.test_layout(root:, paths: Lain::Paths.new).mapping.test_path("app/models/order.rb",
@@ -1062,7 +1062,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads an untrusted copy of a trusted project's bytes when that project vouches" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         body = "tests preset: :rspec, source_roots: %w[app]\n"
         original = File.join(dir, "original")
         copy = File.join(dir, "copy")
@@ -1082,7 +1082,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads the tests table's timeout" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "tests preset: :cargo, timeout: 1800\n")
 
         expect(described_class.test_layout(root:, paths: Lain::Paths.new).timeout).to eq(1800)
@@ -1090,7 +1090,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a tests timeout of 0, naming the table and the key" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "tests preset: :cargo, timeout: 0\n")
 
         expect { described_class.test_layout(root:, paths: Lain::Paths.new) }
@@ -1099,7 +1099,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a misspelt key, naming the key and the file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "tests prest: :rspec\n")
 
         expect { described_class.test_layout(root:, paths: Lain::Paths.new) }
@@ -1116,7 +1116,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads a trusted project's registrations" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "#{stamp}middleware do\n  tool Stamp\n  model { |env, &down| down.call(env) }\nend\n")
 
         middleware = described_class.middleware(root:, paths: Lain::Paths.new)
@@ -1127,7 +1127,7 @@ RSpec.describe Lain::Config do
     end
 
     it "names the file and line of an unknown area" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "#{stamp}middleware { modle Stamp }\n")
 
         expect { described_class.middleware(root:, paths: Lain::Paths.new) }
@@ -1136,13 +1136,13 @@ RSpec.describe Lain::Config do
     end
 
     it "answers the empty value for a root with no config file" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.middleware(root:, paths: Lain::Paths.new).members(:tool)).to be_empty
       end
     end
 
     it "refuses an untrusted file before reading any middleware" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.mkdir_p(File.join(root, ".lain"))
         File.write(config_path(root), "# #{SecureRandom.hex}\nmiddleware { }\n")
 
@@ -1151,7 +1151,7 @@ RSpec.describe Lain::Config do
     end
 
     it "evaluates one file once for middleware and the shell table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "#{stamp}middleware { tool Stamp }\nshell exclude: %w[curl]\n")
         allow(Lain::Config::Builder).to receive(:evaluate).and_call_original
 
@@ -1425,7 +1425,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads the main worktree's tables when the lease has no config" do
-      Dir.mktmpdir do |base|
+      in_tmpdir do |base|
         main, lease = linked(base)
         write_config(main, "isolation retain_days: 3\n")
         FileUtils.mkdir_p(File.join(lease, ".lain"))
@@ -1435,7 +1435,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads its own config in preference to the main worktree's" do
-      Dir.mktmpdir do |base|
+      in_tmpdir do |base|
         main, lease = linked(base)
         write_config(main, "isolation retain_days: 3\n")
         write_config(lease, "isolation retain_days: 5\n")

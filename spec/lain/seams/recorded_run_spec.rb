@@ -291,16 +291,16 @@ module T14RecordedRun
                                    project: Lain::Project.new(root: project, cwd: project,
                                                               kind: :project, detected_by: :flag))
     recorder, session = wiring.run_state(nil)
-    agent = wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
+    agent = wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend: backend(project))
     agent.ask(PROMPT)
   end
 
   # temperature 0 and a fixed seed so a re-recording lands near the same bytes,
   # and NO `--num-ctx`: sending one reloads the runner at a different window and
   # makes the chat recording disagree with the `/api/ps` one.
-  def backend
+  def backend(root)
     Lain::CLI::Backend.new({ provider: "ollama", model: MODEL, api_base: API_BASE,
-                             max_tokens: 512, temperature: 0, seed: 1 }, root: Dir.pwd)
+                             max_tokens: 512, temperature: 0, seed: 1 }, root:)
   end
 
   # {Lain::Journal.records}' skipping contract is not wanted here: an unparseable

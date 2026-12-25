@@ -74,7 +74,7 @@ RSpec.describe "the dogfood config tree" do
 
   describe "the conventions slots rendered over the dogfood tree" do
     def render_over_dogfood(skill)
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         File.symlink(File.join(repo, "dogfood/lain"), File.join(root, ".lain"))
         Lain::Skill::Library.load(root:,
                                   locals: { epic_home: "/state/lain/epics/test",
@@ -93,8 +93,9 @@ RSpec.describe "the dogfood config tree" do
                                   "suite.lock", "LAIN_SPEC_WORKERS", "WHY", "Linus Torvalds", "Aaron Patterson")
     end
 
-    %w[research-epic plan-epic create-epic-issues iterate-epic].each do |skill|
-      it "keeps #{skill}'s conventions deferring to this repo's CLAUDE.md and the design plan" do
+    where(:skill) { [["research-epic"], ["plan-epic"], ["create-epic-issues"], ["iterate-epic"]] }
+    with_them do
+      it "defers to CLAUDE.md and the design plan" do
         rendered = render_over_dogfood(skill)
 
         expect(rendered).to include("CLAUDE.md", "design plan", "commit-grouping")
@@ -110,7 +111,7 @@ RSpec.describe "the dogfood config tree" do
 
   describe "the skills in the dogfood tree" do
     it "lists implement-careful with a model while the shipped implement has none" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         File.symlink(File.join(repo, "dogfood/lain"), File.join(root, ".lain"))
         catalog = Lain::Skill::Catalog.load(root:)
 

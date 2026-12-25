@@ -309,7 +309,7 @@ RSpec.describe Lain::Consolidation do
     end
 
     it "masks a credential region out of a file the clerk reads, with nobody there to release it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "key.pem")
         File.write(path, "#{pem}\n")
         provider = Lain::Provider::Mock.new(responses: [

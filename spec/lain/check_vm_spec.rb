@@ -465,8 +465,9 @@ RSpec.describe "bin/ci/check-vm", :seam do
     end
   end
 
-  { hook: "input", prio: 10, policy: "drop" }.each do |key, wrong|
-    it "fails a lain_mac table with the right rules but a #{key} of #{wrong}" do
+  where(:key, :wrong) { [[:hook, "input"], [:prio, 10], [:policy, "drop"]] }
+  with_them do
+    it "fails a lain_mac table with the right rules but one field wrong" do
       write_table(mac_rules, key => wrong)
 
       out, result = check

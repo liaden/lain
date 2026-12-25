@@ -292,15 +292,15 @@ RSpec.describe Lain::Arm do
   # names `--isolation` as the fix, so this is the claim that refusal rests on.
   describe "a leased arm's writes land in the leased checkout", :seam do
     it "writes where the lease says, not where the process was started" do
-      Dir.mktmpdir("lain-arm-lease") do |leased|
-        Dir.mktmpdir("lain-arm-cwd") do |started_in|
+      in_tmpdir(prefix: "lain-arm-lease") do |leased|
+        in_tmpdir(prefix: "lain-arm-cwd") do |started_in|
           provider = Lain::Provider::Mock.new(
             responses: [tool_response(["tu_1", "write_file", { "path" => "notes.md", "content" => "leased" }]),
                         text_response("done")]
           )
           seam = Lain::Bench::SpawnSeam.new(backend: Lain::CLI::Backend.new({ provider: "anthropic",
                                                                               model: "m", max_tokens: 64 },
-                                                                            root: Dir.pwd),
+                                                                            root: started_in),
                                             provider:)
           grader = Lain::Grader::Fixture.new("any") { |f| f.check("ran") { |timeline| timeline.to_a.any? } }
           isolation = LeasedIsolation.new(Lain::WorkerEnv.new(cwd: leased, env: {}))
