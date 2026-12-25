@@ -89,10 +89,14 @@ RSpec.describe Lain::Bench::DryReplay do
   end
 
   describe "a run compacted by an elide arm" do
+    in_tmpdir(:@root)
+
     let(:journal_io) { StringIO.new }
     let(:journal) { Lain::Journal.new(io: journal_io) }
     let(:session) { Lain::Session.new(journal:) }
-    let!(:compacted) { record_compacted_run(journal:, session:, toolset:, context:) }
+    let!(:compacted) do
+      record_compacted_run(journal:, session:, toolset:, context:, backend: compacting_backend(root: @root))
+    end
     let(:timeline) { compacted.first.timeline }
     let(:baseline) { compacted.last.requests }
 
@@ -121,10 +125,12 @@ RSpec.describe Lain::Bench::DryReplay do
   end
 
   describe "a chat compacted under keep_last 1" do
+    in_tmpdir(:@root)
+
     let(:session) { Lain::Session.new(journal: Lain::Journal.new(io: StringIO.new)) }
     let!(:compacted) do
-      record_compacted_chat(journal: Lain::Channel::Null.instance, session:, backend: compacting_backend(keep: 1),
-                            toolset:, context:)
+      backend = compacting_backend(root: @root, keep: 1)
+      record_compacted_chat(journal: Lain::Channel::Null.instance, session:, backend:, toolset:, context:)
     end
     let(:timeline) { compacted.first.timeline }
     let(:baseline) { compacted.last.requests }

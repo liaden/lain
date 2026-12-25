@@ -196,8 +196,10 @@ RSpec.describe Lain::Bench::Session do
   end
 
   describe "a session compacted by an elide arm" do
+    in_tmpdir(:@root)
+
     let(:session) { Lain::Session.new(journal:) }
-    let(:backend) { compacting_backend }
+    let(:backend) { compacting_backend(root: @root) }
     let(:run) { record_compacted_run(journal:, session:, backend:, toolset:, context:, workspace:) }
     let(:sent) { parsed_records.select { |record| record["type"] == "request_sent" }.map { |record| record["digest"] } }
 
@@ -226,8 +228,10 @@ RSpec.describe Lain::Bench::Session do
   end
 
   describe "a chat compacted under keep_last 1" do
+    in_tmpdir(:@root)
+
     let(:session) { Lain::Session.new(journal:) }
-    let(:backend) { compacting_backend(keep: 1) }
+    let(:backend) { compacting_backend(root: @root, keep: 1) }
     let(:run) { record_compacted_chat(journal:, session:, backend:, toolset:, context:, workspace:) }
 
     before { write_session(compaction: backend.compaction_header) }

@@ -748,6 +748,13 @@ RSpec.describe Lain::Provider::Ollama do
 
       expect(refused(stream: false)).not_to be_a(Lain::WindowExceeded)
     end
+
+    it "leaves a context-size refusal naming a zero-token context the plain status error it was" do
+      detail = { "type" => "exceed_context_size_error", "n_prompt_tokens" => 12_011, "n_ctx" => 0 }
+      stub_refusal(JSON.generate("error" => JSON.generate("error" => detail)))
+
+      expect(refused(stream: false)).not_to be_a(Lain::WindowExceeded)
+    end
   end
 
   describe "#complete on the non-streaming path" do

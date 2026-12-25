@@ -410,8 +410,12 @@ RSpec.describe Lain::Bench::Session::Loader do
   end
 
   describe "the compaction_cut chain" do
+    in_tmpdir(:@root)
+
+    # A method, not a let: a backend binds 1 session, and the resumed examples record a second.
+    def backend = compacting_backend(root: @root)
     let(:session) { Lain::Session.new(journal:) }
-    let(:run) { record_compacted_run(journal:, session:, toolset:, context:, workspace:) }
+    let(:run) { record_compacted_run(journal:, session:, backend:, toolset:, context:, workspace:) }
     let(:records) { entries(compact_strategy: "elide").map { |line| JSON.parse(line) } }
     let(:cut_records) { records.select { |record| record["type"] == "compaction_cut" } }
 
@@ -458,11 +462,12 @@ RSpec.describe Lain::Bench::Session::Loader do
         resumed.journals_into(resumed_journal)
         scribe = Lain::SessionRecord::Scribe.new(
           journal: resumed_journal, context:, toolset:, workspace:, writer: CoreGraph::NO_WRITER,
-          sections: SessionSections.complete(compaction: compacting_backend.compaction_header),
+          sections: SessionSections.complete(compaction: backend.compaction_header),
           written: agent.timeline.to_a.map(&:digest),
           resumed_from: { "file" => "a.ndjson", "head" => agent.timeline.head_digest }
         )
-        later, = record_compacted_run(journal: resumed_journal, session: resumed, toolset:, context:, workspace:,
+        later, = record_compacted_run(journal: resumed_journal, session: resumed, backend:, toolset:, context:,
+                                      workspace:,
                                       timeline: agent.timeline, rounds: 6)
         scribe.catch_up(later.timeline).close(reason: :exit)
         resumed_io.string.lines

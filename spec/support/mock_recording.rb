@@ -59,15 +59,15 @@ module MockRecording
 
   # What `lain chat --compact-strategy <strategy> --compact-keep <keep>` builds its compaction
   # from, at thresholds low enough that seven long tool rounds commit two elide cuts.
-  def compacting_backend(strategy: "elide", keep: 2)
+  def compacting_backend(root:, strategy: "elide", keep: 2)
     Lain::CLI::Backend.new({ provider: "anthropic", model: "claude-opus-4-8", max_tokens: 1024, compact_bytes: 3_000,
                              compact_cap: 3_000, compact_strategy: strategy, compact_keep: keep,
-                             summarizer_provider: "ollama" }, root: Dir.pwd)
+                             summarizer_provider: "ollama" }, root:)
   end
 
   # A journaled run through `backend`'s own pipeline source. Its cuts land wherever `session`
   # journals, which is `journal` for a session built on it.
-  def record_compacted_run(journal:, session:, backend: compacting_backend, rounds: 7, **)
+  def record_compacted_run(journal:, session:, backend:, rounds: 7, **)
     calls = Array.new(rounds) { |index| tool_response(["tu_#{index}", "echo", { "text" => "hi #{index} " * 120 }]) }
     pipeline_source = backend.pipeline_source(cache_profile: { ttl: nil }, journal:)
     record_journaled_run(calls + [text_response("done")], journal:, session:, pipeline_source:,
@@ -77,7 +77,7 @@ module MockRecording
   # Six asks answered in long text, so no tool pair pulls the cut back from the
   # keep_last boundary: a replay under a larger keep than the run's then refuses
   # a cut the run held.
-  def record_compacted_chat(journal:, session:, toolset:, context:, backend: compacting_backend, **)
+  def record_compacted_chat(journal:, session:, toolset:, context:, backend:, **)
     provider = Lain::Provider::Mock.new(responses: Array.new(6) { |index| text_response("an answer #{index} " * 40) })
     stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
     pipeline_source = backend.pipeline_source(cache_profile: { ttl: nil }, journal:)

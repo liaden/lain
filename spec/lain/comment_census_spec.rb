@@ -267,6 +267,11 @@ RSpec.describe CommentCensus do
       expect(described_class::Classifier.classify("E4")).to eq(:project)
     end
 
+    it "knows X509, the certificate standard OpenSSL's namespace is named for" do
+      expect(described_class::Classifier.classify("X509")).to eq(:third_party)
+      expect(described_class::Classifier.classify("X508")).to eq(:unknown)
+    end
+
     it "declares C1 ambiguous rather than sweeping it, because this tree uses it both ways" do
       expect(described_class::Classifier.classify("C1")).to eq(:ambiguous)
     end
