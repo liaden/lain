@@ -57,6 +57,7 @@ module HotPathBench
     "bash_true_ro" => 36.2,
     "bash_true_rw" => 40.1,
     "bash_true_workspace_masked" => 27.1,
+    "bash_true_sandbox_masked" => 58.1,
     "request_100000" => 1.17,
     "request_1000000" => 2.98,
     "request_guarded_1000000" => 5.49,
