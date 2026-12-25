@@ -1127,3 +1127,41 @@ After T10 lands:
 - Worktree prefix: tmp/worktrees/spc-T<id>, branch card/spc-T<id>, TMPDIR=$HOME/tmp/lain/spc-T<id>.
 - Memory 15 GB, about 8 available: at most 4 agents at once, landing counted as 1.
 - No path needs user approval. planning/qa/README.md holds the user's uncommitted edits, so its diff waits.
+
+### Events
+
+- 10:51 | T1 | started | cut at d4f511d94
+- 10:51 | T2 | started | cut at d4f511d94
+- 10:51 | T5 | started | cut at d4f511d94
+- T1 implementer: rust-implementer (sonnet). T2, T5: ruby-implementer (sonnet). Brief: spc/brief-common.md.
+- T2 worktree: main added rspec-parameterized ~> 2.0 to Gemfile and ran bundle install there (2.0.1, binding_of_caller 2.0.0).
+- 10:55 | T5 | handback | ruled: fix 3 stale :live comments in card
+- 10:56 | T5 | review | wiring applied (CLAUDE.md, configuration.md, concurrency.md, .rubocop.yml); sonnet panel at medium
+- 10:57 | T1 | review | wiring applied (.rubocop.yml 3 lines, toolchain-traps 2 names retired); qa/README.md:68 held for user; sonnet panel at medium
+- Held for close-out: planning/qa/README.md:68 (T1) default arms are --confine off and --tripwire observe.
+- 11:09 | spike | started | T8 codemod spike moved early, worktree spc-spike at d4f511d94; recount after T7
+- Schedule ruling (user: parallelize where possible): explicit Files overlaps computed. After T4: T3 and T10 in parallel (no shared files). After T3: T6 and T7 in parallel (no shared files). T8 after T6, T7 and T10; T9 last. T10 lands before the codemod so T8 runs over the final tree.
+- 11:26 | T5 | landed faf99b15d
+- 11:28 | T1 | review | sonnet panel APPROVE-WITH-FIXES: 1 weak example to delete, 1 Rust wrapper to fold; sent to implementer
+- 11:28 | T2 | handback | ruled: wrapper table over uv run and uv run -- only; frob is not transparent for known readers, its 13 lines stay as their own examples (all kept). Review next.
+- 11:29 | spike | done | in_tmpdir 957/1992 safe (48%), where 326/724 (45%); bench subtree 1:1, counts unchanged, +30 lines net; findings in spc/spike/
+- 11:34 | ruling | user: T8 runs both shapes on the safe subset; a little boilerplate is accepted where it reads better and in_tmpdir makes specs consistent. Note this in T8's commit bodies and Spike findings.
+- 11:34 | ruling | user: T10 runs early, in parallel with T3 after T4 lands.
+- 11:36 | T1 | hook red | 47504 examples, 1 failure: proxy server_spec 'leaves no descriptor and no thread of a call that spent its socket where a shutdown is refused' (wait_until 3s); green alone, 3 of 3 on base at seed 38976; REPEAT of the sandbox-first run's sighting -> F-card F1 at the end of this plan; relanding
+- 11:36 | T2 | review | sonnet panel APPROVE, 2 NITs skipped (optional)
+- 11:49 | T1 | landed d1cd852e2
+- 11:49 | T2 | hook red | 47535 examples, 2 failures: (a) neovim/rpc_thread_spec 'attached to a live editor sends what was queued before a stop, never ending the stream under it, and reports no death' Lua Invalid buffer id -1, seed 9508; green 3 of 3 card and base; REPEAT of 2026-12-02 sighting -> F1. (b) seams/qa_sandbox_pane_resolution_spec 'starts a tmux server that holds no descriptor of the file its caller was handed' ENOENT readlink /proc fd (vanished fd race), seed 34003; green 3 of 3 base; first sighting, known fix shape -> F1. Relanding.
+- F1 (owed, end of plan): fix 3 flakes: proxy server_spec 'spent its socket' (repeat), rpc_thread_spec 'sends what was queued before a stop' (repeat), qa_sandbox_pane_resolution 'holds no descriptor' (skip a vanished /proc fd entry).
+- 11:54 | T2 | landed 58590ab54
+- 11:54 | T4 | started | cut at 58590ab54
+- 11:54 | schedule | T10 also touches the lineages_spec helper T6 inlines, so T10 starts after T4 beside T3, and its lineages_spec item waits for T6 (done in a fix round before review)
+- 12:06 | T4 | handback | wiring applied (architecture.md, ROADMAP.md, toolchain-traps retire 1 name, cases.yml stale comment); qa/README.md:755 held for user; agent ran git checkout on its own 2 files (rule breach, harmless)
+- Held for close-out: planning/qa/README.md:755 (T4) drop the Toolset::Disclosure, both arms bullet.
+- 12:23 | T4 | hook red | 47409 examples, 114 failures: load 104.8 on 16 cores from another session's rake pspec (ruby 4.1.0, worktree tmp/worktrees/ruby-4.1, pid 716260) started after wait-quiet passed; 92 watchdog STARVED. 1 real T4 defect: question_spec still used be_multi after multi? was deleted (3 examples) -> fixed by main (arity eq MULTI), 56 green. Other 9 files untouched by T4; rerun alone once the other suite ends.
+- 12:26 | T4 | rerun | 9 starved files + question_spec alone: 1238 examples, 0 failures; relanding
+- 12:46 | T4 | hook red | 47386 examples, 26 failures, load up to 186: the ruby-4.1 session's back-to-back rake pspec again; all starved or timed out (cli_spec, host_box_spec subprocess waits) under load
+- 12:46 | ruling | user: take turns by lock. land-queue.sh now holds ~/.local/state/lain/locks/suite.lock (the lock rake pspec takes) across the whole landing, with LAIN_SUITE_LOCK_HELD=1 only for the landing's own hook. Relanding T4.
+- 12:47 | env | the ruby-4.1 session's suites always waited on the XDG suite lock; the load came from its unlocked builds (ruby 4.1 from source, nokogiri, cargo, full rubocop, zeitwerk-census). It now runs heavy steps under the same lock; its suite work is done.
+- 12:54 | T4 | landed 961b999b9
+- 12:54 | T3 | started | cut at 961b999b9
+- 12:54 | T10 | started | cut at 961b999b9
