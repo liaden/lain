@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "concurrent/map"
 require "digest"
 require "fileutils"
 require "rbconfig"
