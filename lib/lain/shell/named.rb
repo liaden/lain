@@ -605,14 +605,6 @@ module Lain
 
         FIND_ACTIONS = %w[-exec -execdir -ok -okdir -delete -fprint -fprint0 -fprintf -fls].freeze
 
-        # Derived from the readings themselves, so a program is listed when something here already knows it.
-        # A writer alone is read through for what it writes and no more: `pip install -r /etc/r.txt` runs no
-        # `install` the call must leave for.
-        HANDS_ON = [*Programs::RUNNERS, *Recursive::PLAIN.keys].to_set.freeze
-        WRITERS = [*Writes::EVERY_OPERAND, *Writes::DESTINATION, *Writes::OUTPUTS.keys,
-                   *Writes::PLAIN.keys].to_set.freeze
-        LISTED = (HANDS_ON | WRITERS).freeze
-
         # A list of exceptions rather than of directory changers, so a program
         # nobody listed -- ninja, bsdtar, pnpm -- stays opaque on `-C`.
         DIRECTORY_LETTERS = Hash.new("C").merge(
@@ -634,15 +626,15 @@ module Lain
 
         # @param word [String] a program as written, path included
         # @return [Boolean] whether some reading here knows the program, as a runner, a reader of trees or a writer
-        def self.listed?(word) = LISTED.include?(command_of(word.rpartition("/").last))
+        def self.listed?(word) = Listed::ALL.include?(command_of(word.rpartition("/").last))
 
         # @param word [String] a program as written, path included
         # @return [Boolean] whether it is a runner or a reader of trees, which a wrapper may hand its words to
-        def self.hands_on?(word) = HANDS_ON.include?(command_of(word.rpartition("/").last))
+        def self.hands_on?(word) = Listed::HANDS_ON.include?(command_of(word.rpartition("/").last))
 
         # @param word [String] a program as written, path included
         # @return [Boolean] whether the lists of what a program writes know it
-        def self.writes?(word) = WRITERS.include?(command_of(word.rpartition("/").last))
+        def self.writes?(word) = Listed::WRITERS.include?(command_of(word.rpartition("/").last))
 
         # A bare `.` is a directory far oftener than the `source` builtin it spells.
         PROGRAM_NAME = /\A[A-Za-z][\w.+-]*\z/
@@ -652,7 +644,7 @@ module Lain
         def self.wrapped_at(literals)
           literals.each_index.drop(1).select do |index|
             name = literals[index]&.text.to_s.rpartition("/").last
-            PROGRAM_NAME.match?(name) && LISTED.include?(command_of(name)) && !bundled_exec?(literals, index)
+            PROGRAM_NAME.match?(name) && Listed::ALL.include?(command_of(name)) && !bundled_exec?(literals, index)
           end
         end
 
