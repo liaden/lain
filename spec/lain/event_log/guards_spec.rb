@@ -39,14 +39,6 @@ RSpec.describe Lain::EventLog::Guards do
       turn("assistant", [{ "type" => "tool_use", "id" => "tu_1", "name" => "echo", "input" => {} }])
     end
 
-    it "is defined exactly once in lib/" do
-      lib_root = File.expand_path("../../../lib", __dir__)
-      definitions = Dir.glob("#{lib_root}/**/*.rb").sum do |file|
-        File.read(file).scan(/\bdef\s+(?:self\.)?pending_tool_use\?/).size
-      end
-      expect(definitions).to eq(1)
-    end
-
     it "answers true for a torn head: an assistant tool_use with no result" do
       expect(described_class.pending_tool_use?(torn)).to be(true)
     end

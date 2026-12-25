@@ -417,17 +417,6 @@ RSpec.describe Lain::CLI::PaneCommand do
       expect(described_class::PANE_ENV).to match_array(declared)
     end
 
-    # The desktop notifier LAIN_DESKTOP was the consent for is deleted, so the
-    # name has no reader anywhere in the tree and a pane exporting it would be
-    # carrying a variable nothing consults. The second list went with it, which
-    # puts PANE_ENV's exactness against exe/lain -- the drift check above, that a
-    # name no `EnvDefaults` call declares would have turned into a list of
-    # exceptions -- back to being the whole rule.
-    it "keeps ONE list, every name of which exe/lain declares as a flag default" do
-      expect(described_class).not_to be_const_defined(:CONSENT_ENV)
-      expect(described_class.lain_exports({ "LAIN_DESKTOP" => "0" })).to eq("")
-    end
-
     describe "operator variables" do
       let(:root) { File.expand_path("../../..", __dir__) }
 

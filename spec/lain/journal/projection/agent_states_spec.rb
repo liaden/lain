@@ -315,8 +315,9 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
     one = described_class.over([*done, Lain::AgentStates::Seen.new(agent: child)])
     every = described_class.over([*done, Lain::AgentStates::Seen.new(agent: nil)])
 
-    expect([one.done_unseen.map(&:id), every.done_unseen, described_class.over(done).done_unseen.map(&:id)])
-      .to eq([[other], [], [child, other]])
+    done_ids = ->(fold) { fold.agents.select { _1.state == :done }.map(&:id) }
+
+    expect([one, every, described_class.over(done)].map(&done_ids)).to eq([[other], [], [child, other]])
   end
 
   describe "read back from a file" do

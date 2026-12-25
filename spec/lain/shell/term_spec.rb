@@ -92,7 +92,7 @@ RSpec.describe Lain::Shell::Term do
       .to raise_error(ArgumentError, /pipelines must be Term::Pipeline/)
   end
 
-  describe "the shell_arm journal shape" do
+  describe "the journal shape" do
     it "names each pipeline's stages, with argv and discards" do
       quiet = described_class::Stage.new(argv: %w[ls missing], discards: %i[stderr])
       written = described_class.new(pipelines: [described_class::Pipeline.new(stages: [quiet, *term.stages])])
@@ -102,19 +102,6 @@ RSpec.describe Lain::Shell::Term do
                          { "argv" => %w[grep -n foo lib/a.rb], "discards" => [] },
                          { "argv" => %w[head -3], "discards" => [] }]]
       )
-    end
-
-    it "reads back from a parsed journal line into an equal, shareable term" do
-      stage = described_class::Stage.new(argv: %w[ls missing], discards: %i[stderr])
-      written = described_class.new(pipelines: [described_class::Pipeline.new(stages: [stage])])
-      line = JSON.parse(JSON.generate(written.to_journal))
-
-      expect(described_class.from_journal(line)).to eq(written)
-      expect(described_class.from_journal(line)).to be_deeply_frozen
-    end
-
-    it "reads an empty journal shape back as NONE itself" do
-      expect(described_class.from_journal({ "pipelines" => [] })).to be(described_class::NONE)
     end
   end
 end

@@ -2,8 +2,7 @@
 # (the explicit `prompt:` override deliberately differs from the task's real
 # prompt). When single-thread asks the actual task prompt, the replay provider
 # finds no committed recording that matches and raises MalformedRecording rather
-# than silently returning an empty answer and fabricating a wrong-guess score --
-# the same fail-loud DisclosureSweep's KeyError-into-fabricated-score guard has.
+# than silently returning an empty answer and fabricating a wrong-guess score.
 recordings:
   rename-method-and-callsite:
     whole:

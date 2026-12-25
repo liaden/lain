@@ -1492,10 +1492,4 @@ RSpec.describe Lain::Shell::Executable::RunFiles do
 
     expect(stage(%w[make])).to be_deeply_frozen
   end
-
-  it "is not what LandedFlags reads its build inputs from" do
-    source = File.read(File.expand_path("../../../../lib/lain/isolation/merge_coordinator/landed_flags.rb", __dir__))
-
-    expect(source).not_to include("RunFiles")
-  end
 end

@@ -2,8 +2,7 @@
 # present but carries no `answer` at all. Exercises
 # Bench::DeciderSweep::MalformedCase -- a malformed NESTED field must raise
 # the same named-and-located error a missing top-level field gets, never a
-# bare, case-less KeyError surfacing later at replay time (the same
-# reasoning Bench::DisclosureSweep::MalformedTask documents).
+# bare, case-less KeyError surfacing later at replay time.
 stale_after_turns: 5
 main_model: "claude-sonnet-4-5"
 base_conversation: []

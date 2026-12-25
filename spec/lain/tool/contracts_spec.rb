@@ -79,11 +79,8 @@ RSpec.describe Lain::Tool::Contracts do
   # already answered with a Result, and a Result says whether it failed -- so an
   # after-the-fact predicate had a whole vocabulary and no invariant to state.
   describe "the vocabulary" do
-    it "declares what must hold before the work, and nothing about after" do
+    it "declares what must hold before the work" do
       expect(Lain::Tool).to respond_to(:requires)
-      expect(Lain::Tool).not_to respond_to(:ensures)
-      expect(Lain::Tool).not_to respond_to(:postconditions)
-      expect(Lain::Tool).not_to respond_to(:own_postconditions)
     end
   end
 

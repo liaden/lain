@@ -506,13 +506,6 @@ RSpec.describe Lain::CLI::ToolGuard do
                                                    "spawn" => "blake3:spawn-s"))
       expect(journal_records(journal_io, "escalation").map { _1["requester"] }.uniq).to eq(["test_engineer"])
     end
-
-    it "defines no rail for who is asking or whose bounds hold" do
-      defined = %w[Lain::Approval::Parked::PolicySwitch::Requested Lain::CLI::ToolGuard::Celled
-                   Lain::CLI::ToolGuard::Celling].select { Object.const_defined?(_1) }
-
-      expect(defined).to be_empty
-    end
   end
 
   describe "whose bounds a path is judged against", :seam do

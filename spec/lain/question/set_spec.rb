@@ -25,7 +25,7 @@ RSpec.describe Lain::Question::Set do
 
     it "is Enumerable over its questions" do
       expect(set.size).to eq(2)
-      expect(set.select(&:multi?)).to eq([multi])
+      expect(set.select { _1.arity == "multi" }).to eq([multi])
     end
 
     it "fetches a question by id and reports whether it holds one" do

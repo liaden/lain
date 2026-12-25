@@ -7,7 +7,7 @@ module Lain
     # ollama, haiku, inline, and model_self_directed (the DCP `compress`-tool
     # arm) -- over one committed fixture of decision-point cases.
     #
-    # Unlike {Sweep} and {DisclosureSweep}, this one reuses {Compare} ITSELF
+    # Unlike {Sweep}, this one reuses {Compare} ITSELF
     # rather than just its Table and Distribution: {Compare} carries exactly the
     # cache-write column this sweep exists to surface, and once each arm is
     # priced through its own {Ledger}-backed {Ext::Timeline}, {Compare::Run}'s

@@ -297,12 +297,6 @@ RSpec.describe Lain::Epic::ReviewPack do
         expect(pack.failed).to eq("c1" => 1, "c2" => 1)
       end
 
-      it "counts no failed round for a record written before outcomes were kept" do
-        records.replace([failed_round.except("outcomes")])
-
-        expect(pack.failed).to eq("c1" => 0, "c2" => 0)
-      end
-
       it "names the ids that reached the limit and starts afresh after a verdict" do
         records.replace([failed_round, failed_round])
 
@@ -325,12 +319,6 @@ RSpec.describe Lain::Epic::ReviewPack do
     it "carries the digests the latest round showed its reviewers" do
       expect(pack.diff.shown).to eq(read_now.merge("issues/c1.md" => records.first.dig("documents", "issues/c1.md")))
       expect(pack.to_s).to include("shown below by its digest alone")
-    end
-
-    it "knows nothing from a record written before documents were recorded" do
-      records.replace([reviewed(%w[c1 c2].to_h { [_1, gated(_1)] }).except("documents")])
-
-      expect(pack.diff.shown).to eq({})
     end
 
     it "knows nothing from a round whose closing blocks did not parse" do

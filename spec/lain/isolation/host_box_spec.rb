@@ -206,13 +206,6 @@ RSpec.describe Lain::Isolation::HostBox do
 
         expect(words.each_cons(3)).to include(%w[--setenv RUSTUP_TOOLCHAIN stable-x])
       end
-
-      it "keeps one copy of the toolchain homes, the sandbox's" do
-        source = File.readlines(File.expand_path("../../../lib/lain/isolation/host_box.rb", __dir__))
-        code = source.grep_v(/\A\s*#/)
-
-        expect(code.grep(/DEFAULT_LINE|MISE_DATA_DIR|RUSTUP_HOME|CARGO_HOME/)).to be_empty
-      end
     end
 
     it "does not name the host's working directory in the env it sets" do

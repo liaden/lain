@@ -916,23 +916,5 @@ RSpec.describe Lain::Frontend::Neovim do
         expect(Lain::Ext.blake3_hex(loader.source)).not_to eq(before)
       end
     end
-
-    # The property the example above rests on, mechanised rather than described:
-    # a declared version somewhere in the frontend would be a number somebody has
-    # to remember, and the fifteen entries this replaced are the evidence that
-    # remembering is the part that fails. Both spellings the pair used, because
-    # either one coming back re-creates the whole defect.
-    it "declares no protocol version anywhere a bump could be forgotten" do
-      root = File.expand_path("../../..", __dir__)
-      sources = Dir[File.join(root, "lib/**/*.{rb,lua}")] + Dir[File.join(root, "plugin/**/*.{lua,vim}")]
-      expect(sources).not_to be_empty
-
-      # Unquoted counts. `PROTOCOL = 16` is the same defect as `PROTOCOL = "16"`
-      # and a regex asking for a quote misses half of it -- measured, by mutation:
-      # the quoted pair reddened this and the bare pair did not. The trailing `_`
-      # exclusion is what keeps Core's unrelated PROTOCOL_VERSION out of it.
-      declared = sources.select { |path| File.read(path).match?(/^\s*(?:local\s+)?[A-Z_]*PROTOCOL\s*=[^=]/) }
-      expect(declared).to be_empty, "a hand-maintained protocol version is back in: #{declared.inspect}"
-    end
   end
 end

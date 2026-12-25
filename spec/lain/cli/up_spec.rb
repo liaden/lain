@@ -4244,10 +4244,6 @@ RSpec.describe Lain::CLI::Up, "the phone relay" do
     expect(report.warnings.grep(/relay/)).to be_empty
     expect(File.exist?(Lain::Remote::Devices.for(paths:).path)).to be(false)
   end
-
-  it "keeps no relay of its own" do
-    expect(described_class.const_defined?(:Relay, false)).to be(false)
-  end
 end
 
 RSpec.describe Lain::CLI::Up, "the review count its HUD reads" do

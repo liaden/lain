@@ -130,7 +130,6 @@ module ToolRegistry
     "epic_review" => -> { Lain::Tools::EpicReview.new(homes: nil, critique: nil) },
     "web_fetch" => -> { Lain::Tools::WebFetch.new },
     "web_search" => -> { Lain::Tools::WebSearch.new },
-    "tool_search" => -> { Lain::Tools::ToolSearch.new(toolset: -> { Lain::Toolset.new([]) }) },
     # Construction-only, the same idiom -- and here the nil is the POINT: a
     # thunk over `Usage.zero` would be a fabricated zero, which is
     # the exact defect this tool exists to remove. Every property this table's

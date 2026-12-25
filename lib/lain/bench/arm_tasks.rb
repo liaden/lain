@@ -136,8 +136,7 @@ module Lain
       # Every `#fetch` a malformed task could trip -- its own top-level
       # fields and its `gold_files` -- happens IN THIS METHOD, inside the one
       # `rescue KeyError`, so every shape of malformed task gets the same
-      # named-and-located {MalformedTask} (the same reasoning
-      # `DisclosureSweep#build_task` documents) rather than a bare, task-less
+      # named-and-located {MalformedTask} rather than a bare, task-less
       # KeyError surfacing later at grade time. The entry-shape guard runs
       # first: a YAML entry that parses to a bare String (not a mapping) has
       # no `#fetch` at all, so it must be caught explicitly rather than

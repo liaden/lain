@@ -676,14 +676,6 @@ RSpec.describe Lain::Paths do
       expect(described_class.listing(%w[/a /b])).to eq("/a, /b")
     end
 
-    it "no longer answers a list of session directories" do
-      expect(store).not_to respond_to(:session_dirs)
-    end
-
-    it "no longer defines a place that pairs a root with a working directory" do
-      expect(described_class.const_defined?(:Place, false)).to be(false)
-    end
-
     it "files a chat under its root's directory alone" do
       expect(store.filing_dir(root: "/")).to eq(key("/"))
       expect(Dir.children(File.join(@state, "lain", "sessions")).length).to eq(1)

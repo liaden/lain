@@ -197,7 +197,6 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       content = read(path).fetch(:result).content
 
       expect(content).to include(format(Lain::Sensitivity::Regions::PLACEHOLDER, 1))
-      expect(described_class.const_defined?(:PLACEHOLDER, false)).to be(false)
     end
 
     # The entropy detector reaches each full 64-character line of a key, and not

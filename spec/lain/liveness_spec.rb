@@ -237,15 +237,6 @@ RSpec.describe Lain::Liveness do
       expect(%w[12 u1700000000 -].map { |start| token.match?(start) }).to eq([true] * 3)
       expect(%w[x u 1a u-1].map { |start| token.match?(start) }).to eq([false] * 4)
     end
-
-    it "is spelled out by none of the 3 patterns that read it" do
-      sources = %w[liveness isolation/lease_lock chores/item].map do |name|
-        File.read(File.expand_path("../../lib/lain/#{name}.rb", __dir__))
-      end
-
-      expect(sources.map { |source| source.scan("u\\d+").size }).to eq([0, 0, 0])
-      expect(sources.map { |source| source.scan("START_TOKEN").size }).to all(be >= 1)
-    end
   end
 
   describe "the header it writes" do

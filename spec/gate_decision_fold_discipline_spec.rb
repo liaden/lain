@@ -86,7 +86,6 @@ module GateDecisionFoldDiscipline
     "lain/grader/rubric/scale.rb" => "a grader judge's verdict",
     "lain/qa/answer.rb" => "a QA answer's verdict",
     "lain/review/session/replay.rb" => "a review_verdict record's verdict",
-    "lain/telemetry/shell_arm.rb" => "a shell arm record's verdict",
     "lain/tripwire/hit.rb" => "an approval record's verdict"
   }.freeze
 

@@ -95,12 +95,9 @@ Capability = Data.define(:key, :constants, :files, :consumers, :edits, :forces, 
 end
 
 module DeletionMap
-  # The two plans whose rows this map carries. The review surface's rows are
-  # the ones its own `## Deletion map` table is pinned against below; the
-  # verified-deletions plan ships no such table, which is why `plan` is a
-  # field rather than an assumption.
+  # The plan whose rows this map carries: the ones its own `## Deletion map`
+  # table is pinned against below.
   REVIEW_SURFACE = "planning/specs/chunk-review-surface.md"
-  VERIFIED_DELETIONS = "planning/specs/simplify-03-verified-deletions.md"
 
   # Every message BOTH review commands reach the outbox through, named once
   # because the rows below would otherwise drift apart one marker at a time
@@ -213,67 +210,6 @@ module DeletionMap
       },
       forces: %w[submit], plan: REVIEW_SURFACE, untestable: nil
     ),
-    # The rows below are not the review surface's. They are units the
-    # verified-deletions plan found unreachable and deliberately did not
-    # remove, because whether they get WIRED instead is another plan's
-    # question -- which is exactly the state a map of removable capabilities
-    # is for: the cost of removing each one, machine-checked, standing ready
-    # for whichever way that decision goes.
-    Capability.new(
-      key: "disclosure",
-      # `Disclosure` and `Deferred` are spelled qualified and `Upfront` is not,
-      # and the leaf name is the whole reason: `Approval::Disclosure` and
-      # `Epic::Gate::Policy::Deferred` are live classes ending in the same
-      # segment, so a bare name here would report the approval gate's files as
-      # unlisted consumers of a toolset strategy they have never heard of.
-      constants: %w[Toolset::Disclosure Upfront Disclosure::Deferred],
-      files: ["lib/lain/toolset/disclosure.rb", "lib/lain/toolset/disclosure/upfront.rb",
-              "lib/lain/toolset/disclosure/deferred.rb", "spec/lain/toolset/disclosure_spec.rb",
-              "spec/lain/toolset/disclosure/deferred_spec.rb"],
-      # Nothing renders a Toolset through an arm: no `lib/` file outside the
-      # bench sweep names either subclass, so the strategy seam has never been
-      # on a live request path.
-      consumers: [],
-      edits: {},
-      # The map's only LOAD-TIME force, now that `diagnostics` -> `prefill` has
-      # been executed: `disclosure_sweep.rb` reads both arms into `ARMS` while
-      # its class body runs, so removing this row alone is a NameError at boot
-      # rather than a missing feature. This row's boot example is that
-      # coupling's only assertion -- it is green only because this line is
-      # right, and reddens with a NameError naming `Disclosure` the moment it
-      # is not. The search tool is the deferred arm's other half by design and
-      # has no use without it -- that second force is a product decision, the
-      # way every other `forces:` here is.
-      forces: %w[disclosure_sweep tool_search],
-      plan: VERIFIED_DELETIONS, untestable: nil
-    ),
-    Capability.new(
-      key: "tool_search", constants: %w[ToolSearch],
-      files: ["lib/lain/tools/tool_search.rb", "spec/lain/tools/tool_search_spec.rb"],
-      # Both are whole-toolset properties, and neither is reached by wiring:
-      # the registry builds the tool so the cross-tool examples can ask it
-      # questions, and the bounds sweep exempts it by fully-qualified name.
-      consumers: ["spec/support/tool_registry.rb", "spec/tool_bounds_discipline_spec.rb"],
-      edits: {
-        # A roll call that spells the tool's model-facing NAME and never its
-        # constant, so the sweep is blind to it: the parallel-safety table's
-        # opted-out set.
-        "spec/lain/tools/parallel_safety_spec.rb" => ["web_fetch web_search tool_search"]
-      },
-      forces: [], plan: VERIFIED_DELETIONS, untestable: nil
-    ),
-    Capability.new(
-      key: "disclosure_sweep", constants: %w[DisclosureSweep],
-      # The committed task fixtures are the sweep's and no other reader's, so
-      # they are files rather than an edit.
-      files: ["lib/lain/bench/disclosure_sweep.rb", "spec/lain/bench/disclosure_sweep_spec.rb",
-              "spec/fixtures/bench/disclosure/tasks.yml", "spec/fixtures/bench/disclosure/malformed.yml",
-              "spec/fixtures/bench/disclosure/malformed_tool.yml",
-              "spec/fixtures/bench/disclosure/missing_recorded_arm.yml"],
-      consumers: ["spec/tool_bounds_discipline_spec.rb"],
-      edits: {},
-      forces: [], plan: VERIFIED_DELETIONS, untestable: nil
-    ),
     Capability.new(
       key: "epic_gate",
       constants: [], files: [], consumers: [], edits: {}, forces: [], plan: REVIEW_SURFACE,
@@ -295,7 +231,7 @@ module DeletionMap
   # survived until this pair existed -- is a red example rather than a green run
   # with fewer of them.
   TESTABLE = CAPABILITIES.select(&:testable?).freeze
-  KEYS = %w[thread docent submit github_pr disclosure tool_search disclosure_sweep].freeze
+  KEYS = %w[thread docent submit github_pr].freeze
 
   module_function
 
@@ -346,7 +282,7 @@ module TreeSweep
 
   # `(?<!\w)` and not `\b`: the leaf of a qualified name (`Review::Submit`) must
   # match, while a longer identifier that merely ends in it (`EpicSubmit`) must
-  # not. A name spelled qualified (`Toolset::Disclosure`) matches as written, or
+  # not. A name spelled qualified (`Review::Submit`) matches as written, or
   # as its bare leaf in a file that opens its namespace, where Ruby resolves the
   # leaf lexically; a leaf another namespace qualifies (`Approval::Disclosure`)
   # is a different constant and never matches.
@@ -518,17 +454,17 @@ RSpec.describe "the deletion map", :seam do
       .to eq([true, false, true, false])
   end
 
-  it "covers every row the two plans declare deletable" do
+  it "covers every row the plan declares deletable" do
     expect(map.map(&:key)).to eq(DeletionMap::KEYS + ["epic_gate"])
     expect(testable.size).to eq(DeletionMap::KEYS.size)
   end
 
-  # `plan` is a bare String, so the two named here are a closed set rather than
-  # a convention: a THIRD value on a new row would fall outside every table
+  # `plan` is a bare String, so the one named here is a closed set rather than
+  # a convention: a SECOND value on a new row would fall outside every table
   # block below with nothing to notice it. Adding a plan to this map is a
   # deliberate act that changes this line.
-  it "carries rows from exactly the two plans that decided them" do
-    expect(map.map(&:plan).uniq).to contain_exactly(DeletionMap::REVIEW_SURFACE, DeletionMap::VERIFIED_DELETIONS)
+  it "carries rows from exactly the plan that decided them" do
+    expect(map.map(&:plan).uniq).to contain_exactly(DeletionMap::REVIEW_SURFACE)
   end
 
   # Would have caught: the two lua modules named without their numeric prefixes.
@@ -681,11 +617,9 @@ RSpec.describe "the deletion map", :seam do
     # directly against `BootWithout` with only the forcing capability's own
     # files removed, and both boot CLEAN -- their `forces:` records a product
     # decision (a pane's messages have to become something; a source and its
-    # write path are owned together), not a load-time read. `disclosure` ->
-    # `disclosure_sweep` IS this shape, and is the only row that is: the sweep
-    # reads both arms into `ARMS` while its class body runs. That is still not
-    # a subject for the control, because a row is deletable by definition --
-    # `diagnostics` -> `prefill` was the class-body coupling this control used
+    # write path are owned together), not a load-time read. No row left is a
+    # class-body coupling, and a row is deletable by definition --
+    # `diagnostics` -> `prefill` was the one this control used
     # to borrow, and the day it was executed the control broke. So it gets its
     # own subject, INSTALLED rather than
     # shipped: `spec/fixtures/deletability_control/` holds `Forcer` and

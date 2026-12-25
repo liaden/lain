@@ -39,11 +39,6 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
     expect(emitted[1]).to include("cache_control" => { "type" => "ephemeral" })
   end
 
-  it "has no stride placement left of its own to place breakpoints" do
-    expect(described_class.private_instance_methods).not_to include(:with_stride_breakpoint)
-    expect(described_class.constants).not_to include(:CACHE_STRIDE)
-  end
-
   # The tools' `strict` field is capability-gated: Anthropic-shaped backends
   # that claim :strict_tools emit it, and one that does not -- a validator
   # rejecting it as an extra input -- gets it masked by the same shared encoder.

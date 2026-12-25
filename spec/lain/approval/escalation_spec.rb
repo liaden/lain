@@ -797,17 +797,6 @@ RSpec.describe Lain::Approval::Escalation do
       expect(ruling).to have_attributes(verdict: :allow, authority: :automatic)
       expect(rulings.map { _1["verdict"] }).not_to include("abstain")
     end
-
-    # Scenario: no stage mentions the removed rung
-    it "keeps no question of what a sandbox could run in the ladder, the sandbox, the profiles or the bash tool" do
-      asked = [described_class.const_defined?(:UNRUNNABLE), described_class.const_defined?(:Unrunnable, false),
-               able.respond_to?(:unrunnable), Lain::Tools::Bash.method_defined?(:planned_run),
-               Lain::Tools::Bash.method_defined?(:planned_request),
-               Lain::Confine::Profiles.method_defined?(:unrunnable),
-               Lain::Confine::Sandbox.private_method_defined?(:unrunnable)]
-
-      expect(asked).to all(be(false))
-    end
   end
 
   # Scenario: no refusal text tells the agent to ask a human who was never asked
@@ -2144,21 +2133,6 @@ RSpec.describe Lain::Approval::Escalation do
       ladder(rules_rung(allower)).rule(effect, barred)
 
       expect(rulings.first).to include("verdict" => "abstain", "rule" => allower.name)
-    end
-  end
-
-  # Scenario: no composed-term code or rule name remains
-  describe "the deleted read-only allowlist" do
-    let(:names) do
-      Regexp.union(%w[Composed Term].join, %w[composed term].join("_"), %w[PIN CHECKED].join("_"),
-                   %w[VERSION PROBES].join("_"))
-    end
-
-    it "is named nowhere in lib or spec" do
-      files = Dir.glob(File.expand_path("../../../{lib,spec}/**/*.rb", __dir__))
-      named = files.select { |file| File.read(file).match?(names) }
-
-      expect([files.empty?, named]).to eq([false, []])
     end
   end
 

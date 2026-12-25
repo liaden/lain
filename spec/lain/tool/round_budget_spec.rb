@@ -285,11 +285,6 @@ RSpec.describe Lain::Tool::RoundBudget do
     expect(records.first.budget).to eq(((8_192 - reserve) * Rational(131, 100)).floor)
   end
 
-  # A Float and the Rational floor alike at every window, so only the absence of a second constant pins it.
-  it "converts at the one shared density, not a constant of its own" do
-    expect(described_class.const_defined?(:BYTES_PER_TOKEN, false)).to be(false)
-  end
-
   it "delivers a result on an 8,192-token window after a 2,000-token last turn" do
     usage = Lain::Usage.new(input_tokens: 2_000)
     budget = described_class.window.for(head: nil) { room(window: 8_192, usage:) }

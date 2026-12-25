@@ -774,15 +774,6 @@ RSpec.describe Lain::CLI::Wiring::Observers do
       expect(foreign(observers, "x.example", "nobody.example")).to eq([true, false])
     end
 
-    it "count before what the chat itself is shown" do
-      filed("a.ndjson", *turns(committed(shows("x.example"))))
-      observers = register(continuing("a.ndjson"))
-      chronicle.durable_journal << Lain::Telemetry::ToolOutput.new(tool_use_id: "tu_9", stream: :stdout,
-                                                                   bytes: "https://x.example")
-
-      expect(seen(observers).shown_by("x.example", lineage: main)).to eq("tu_1")
-    end
-
     it "are every host when a line is torn, which the journal is told once" do
       filed("a.ndjson", { "type" => "x" })
       torn = File.join(paths.filing_dir(root: project.root), "a.ndjson")

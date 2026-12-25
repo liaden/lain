@@ -1482,15 +1482,7 @@ RSpec.describe Lain::CLI::Wiring do
       agent = wiring.wire_agent(channel:, recorder:, session:, backend:)
 
       expect(agent.ask("ping").text).to eq("settled")
-      expect(wiring).not_to respond_to(:notifier)
       expect(File).not_to exist(witness)
-    end
-
-    # The structural half, and the one that makes the example above an
-    # invariant rather than an observation: there is no adapter left to build,
-    # so no consent and no capability can reintroduce one.
-    it "offers no desktop notification surface at all, so consent has nothing left to turn on" do
-      expect(Lain).not_to be_const_defined(:Notify)
     end
   end
 

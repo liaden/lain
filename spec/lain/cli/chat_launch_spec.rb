@@ -2638,11 +2638,4 @@ RSpec.describe Lain::CLI::ChatLaunch, "the project poll request" do
 
     expect(registered_record.project_poll).to be(false)
   end
-
-  it "resolves flags over a header only through Recorded.over, the one allowed call of its own" do
-    source = File.read(File.expand_path("../../../lib/lain/cli/chat_launch.rb", __dir__))
-
-    expect(source).not_to include("def recorded_arms")
-    expect(source.scan(/\w+\.over\(/)).to all(satisfy { |call| %w[Recorded.over( BoundaryPin.over(].include?(call) })
-  end
 end

@@ -57,14 +57,12 @@ module Lain
 
       def ready? = !missing_layout? && unplaceable.empty?
 
-      # @return [String, nil] the `.lain/config.rb` line placing {#placed_by_proposal}; nil when none can be placed
+      # @return [String, nil] the `.lain/config.rb` line proposing a tests preset and source roots; nil when none
+      #   can be placed
       def proposal
         preset = proposed_preset
         preset && "tests preset: :#{preset}, source_roots: #{proposed_roots.inspect}"
       end
-
-      # @return [Array<String>] ids of the issues the proposed line would place
-      def placed_by_proposal = placeable.map(&:id)
 
       # @return [Array<String>] ids of tested issues with no subject, or one at the project root, which no
       #   source root can hold

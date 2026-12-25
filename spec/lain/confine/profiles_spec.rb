@@ -46,32 +46,7 @@ RSpec.describe Lain::Confine::Profiles do
 
   def mask(path) = Lain::Sensitivity::Policy::Mask.new(path:, reason: "secret")
 
-  describe "the program-keyed grant tables" do
-    let(:gone) do
-      [%w[Build Grant], %w[Mise Install], %w[Mise Pins], %w[Mise Registry], %w[MISE_REFUSED _BACKENDS],
-       %w[CARGO _WRITES], %w[Profile::GR ANTS], %w[grantable _ports], %w[RUSTUP_PROX IES]].map(&:join)
-    end
-
-    it "leaves no constant or method of one under lib or spec" do
-      pattern = /\b(?:#{gone.join("|")})\b/
-      root = File.expand_path("../../..", __dir__)
-      found = Dir.glob("#{root}/{lib,spec}/**/*.rb").select { File.read(_1).match?(pattern) }
-
-      expect(found).to eq([])
-    end
-  end
-
   describe "the one profile" do
-    let(:tiers) { [%w[Profile\\. reader], %w[Profiles# reader], %w[Uncontain able], %w[Remembered Allow]].map(&:join) }
-
-    it "leaves no tier name in lib or spec" do
-      pattern = /#{tiers.join("|")}/
-      root = File.expand_path("../../..", __dir__)
-      found = Dir.glob("#{root}/{lib,spec}/**/*.rb").select { File.read(_1).match?(pattern) }
-
-      expect(found).to eq([])
-    end
-
     it "traces a human's plain approval of a call that reads no secret, without confining it" do
       human = ruling("surfaces", authority: :human)
 

@@ -726,12 +726,6 @@ RSpec.describe Lain::Sandbox::Pinning do
     end
   end
 
-  it "has one table of bwrap flags, which Hidden reads its mounts through" do
-    source = File.read(File.expand_path("../../../lib/lain/sandbox/hidden.rb", __dir__))
-
-    expect(source).not_to match(/"--(ro-)?bind|--tmpfs|--overlay/)
-  end
-
   it "is deeply frozen, and says each breach in a line" do
     ruling = judge(root, rw("/p"), ro("/p/a/b"), rw("/q"), ro("/q/a"), rw("/q"))
 

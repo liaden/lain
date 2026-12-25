@@ -88,30 +88,12 @@ RSpec.describe Lain::CLI::Arms do
   end
 
   describe "the retired round budget and round dedup arms" do
-    it "are no arm: no member, no set, no flag value, no header key, no policy builder" do
-      expect(described_class.members).not_to include(:round_budget, :round_dedup)
-      expect(described_class::SETS).not_to include(:round_budget, :round_dedup)
-      expect(%i[ROUND_BUDGET ROUND_DEDUP].map { described_class.const_defined?(_1) }).to eq([false, false])
-      expect(described_class.from({}).to_header.keys).not_to include("round_budget", "round_dedup")
-      expect(described_class.from({}).respond_to?(:round_budget_policy)).to be(false)
-    end
-
     it "are ignored in an old header rather than read back" do
       header = { "arms" => { "round_budget" => "static", "round_dedup" => "on", "confine" => "off" } }
 
       expect(described_class.from_header(header).to_h).to eq(confine: :off, judge_facts: :off, tripwire: :observe,
                                                              judge_denials: :off, boundary: :ladder,
                                                              judge_history: :off)
-    end
-  end
-
-  describe "the retired judge_opaque arm" do
-    it "is no arm: no member, no set, no flag value, no header key" do
-      expect(described_class.members).not_to include(:judge_opaque)
-      expect(described_class::SETS).not_to have_key(:judge_opaque)
-      expect(described_class.const_defined?(:JUDGE_OPAQUE)).to be(false)
-      expect(described_class.from({}).to_header.keys).not_to include("judge_opaque")
-      expect(described_class.from_header({ "arms" => { "judge_opaque" => "on" } }).to_h).not_to have_key(:judge_opaque)
     end
   end
 

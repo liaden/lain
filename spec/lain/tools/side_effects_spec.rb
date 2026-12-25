@@ -36,8 +36,7 @@ module SideEffectsSpecSupport
     "epic_status" => [true, "unaudited: folds the journal and reads files the epic tools rewrite"],
     "epic_show" => [true, "unaudited: reads files the epic tools rewrite"],
     "web_fetch" => [true, "unaudited: reaches the network"],
-    "web_search" => [true, "unaudited: reaches the network"],
-    "tool_search" => [true, "unaudited: moves which tools the model holds"]
+    "web_search" => [true, "unaudited: reaches the network"]
   }.freeze
 end
 

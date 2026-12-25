@@ -61,18 +61,6 @@ module Lain
       raise Error, "#{self.class} must define #description"
     end
 
-    # The upfront-catalog-safe projection of {#description}: its first line only,
-    # and the SINGLE source both halves of deferred disclosure share --
-    # `Toolset::Disclosure::Deferred` renders it, and `Tools::ToolSearch` both
-    # renders AND matches queries against it. A search that matched the fuller
-    # `#description` while only ever rendering this truncation would let a caller
-    # binary-search substrings to infer text the catalog never shows; routing
-    # both through one method makes "search never discloses more than the catalog
-    # would" structural rather than two truncation rules that could drift.
-    def one_line_description
-      description.to_s.lines.first.to_s.strip
-    end
-
     # The `Tool::Input` class for this tool, or nil when it declares a raw schema.
     def input_model
       self.class.input_model

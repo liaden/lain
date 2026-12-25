@@ -56,10 +56,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
     expect([kept.nil?, reader.kept(call)]).to eq([false, nil])
   end
 
-  it "takes the paths its census lives under from its caller, and has none of its own" do
-    expect { described_class.new(root: checkout) }.to raise_error(ArgumentError, /paths/)
-  end
-
   it "refuses a write to a hook with a read-only file system, and journals the file it named" do
     capture = run("echo x > .git/hooks/pre-commit")
 

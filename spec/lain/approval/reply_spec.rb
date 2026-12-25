@@ -129,10 +129,6 @@ RSpec.describe Lain::Approval::Reply do
       expect { described_class.parse("network", network: true) }.to raise_error(ArgumentError, /network/)
       expect { described_class.parse("secrets", secrets: true) }.to raise_error(ArgumentError, /secrets/)
     end
-
-    it "cannot be rendered, since a verdict no longer carries them" do
-      expect(described_class.constants).not_to include(:NETWORK_WORD, :SECRETS_WORD, :CHOSEN, :BOTH)
-    end
   end
 
   describe "the once answer" do

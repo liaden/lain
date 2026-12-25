@@ -59,9 +59,6 @@ module Lain
         # @return [Symbol] the most urgent state of any agent
         def rollup = ::Lain::AgentStates::ORDER.find { |state| agents.any? { _1.state == state } }
 
-        # @return [Array<Agent>] the agents finished that no {::Lain::AgentStates::Seen} has cleared
-        def done_unseen = agents.select { _1.state == :done }
-
         # @return [Array<Agent>]
         def value = agents
 

@@ -166,9 +166,4 @@ RSpec.describe Lain::LlamaRdna::Container do
     expect(build.inspect_argv).to eq(["podman", "container", "inspect", "--format", format, "rdnaboost"])
     expect(build.inspect_argv("b" * 64).last).to eq("b" * 64)
   end
-
-  it "has a namespace file of its own, and no Provider constant" do
-    expect(Object.const_source_location("Lain::LlamaRdna").first).to end_with("lib/lain/llama_rdna.rb")
-    expect(Lain::Provider.const_defined?(:Container, false)).to be(false)
-  end
 end

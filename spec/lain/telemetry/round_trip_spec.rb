@@ -123,8 +123,6 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
                    identity: { "device" => 1, "inode" => 2, "mtime" => 3, "size" => 4 }, tool_use_id: "tu_1", head: d },
     SessionReadWithheld: { rounds: [[d, "tu_1"]] },
     SessionShared: { url: "https://gist.github.com/u/abc", format: :html, masked: 3 },
-    ShellArm: { tool_use_id: "tu_1", verdict: :allow, arm: :term, reason: "literal",
-                term: Lain::Shell::Term.of(%w[ls -la]) },
     SourceMasked: { tool_use_id: "tu_1", kind: :file, key: ".env", regions: 2, released: 1 },
     StreamStarted: { digest: d },
     SupersessionRecord: { supersession_digest: d, step_id: "s1", superseded_digest: d, superseding_digest: d,
@@ -202,12 +200,6 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
 
     # A carrier attribute named `errors` would replace ActiveModel's own, so that one count is cast by hand.
     expect(undeclared.reject { |_, members| members.empty? }).to eq(TestsRan: [:errors])
-  end
-
-  it "reads a ShellArm's term back through the class's own from_journal" do
-    record = population.fetch(:ShellArm).call
-
-    expect(parse.call(render.call(record)).term).to eq(record.term)
   end
 
   describe AlgebraLaws::RoundTrip do

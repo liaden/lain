@@ -185,7 +185,6 @@ RSpec.describe Lain::Approval::Disclosure do
 
     it "is judged by what it reads: no note, no holding, and not secret bearing" do
       expect(disclosure).to have_attributes(holdings: {}, unscanned: [], notes: [], secret_bearing?: false)
-      expect(disclosure).not_to respond_to(:unnameable)
     end
   end
 

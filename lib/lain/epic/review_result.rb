@@ -32,11 +32,6 @@ module Lain
 
       ID = /\Areview-\h{12}\z/
 
-      # Session files outlive the record's shape, and a fold that raised on an
-      # older line would cost a chat its review and submit tools; anything not
-      # named here still raises, so a torn record stays loud.
-      UNRECORDED = { "documents" => {}, "outcomes" => [] }.freeze
-
       UNKNOWN = "no review was journaled under %<id>s; pass the id epic_review returned"
 
       # @param findings [String] the merged critique, every cluster's closing block in it
@@ -82,13 +77,10 @@ module Lain
       end
       private_class_method :identified
 
-      # A record from before `documents` was journaled knows none, so a
-      # later round shows every document whole.
-      #
       # @param record [Hash{String=>Object}] an `epic_reviewed` journal line
       # @return [ReviewResult]
       def self.from_journal(record)
-        new(**members.to_h { [_1, record.fetch(_1.to_s) { |key| UNRECORDED.fetch(key) }] })
+        new(**members.to_h { [_1, record.fetch(_1.to_s)] })
       end
 
       # @param records [Enumerable<Hash>] journal lines, of any type

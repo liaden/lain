@@ -440,7 +440,6 @@ module Lain
     # and the arity above governs the options it does not have.
     def free_text? = options.empty?
     def single? = arity == SINGLE
-    def multi? = arity == MULTI
 
     # Plain wire form: String keys, every field always present so the shape is
     # stable across questions. A fresh COPY at every level -- the caller that

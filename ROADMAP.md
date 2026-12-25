@@ -1389,10 +1389,9 @@ XDG path relative, which put machine state back inside the user's repository)
    shapes it splits into: **doors for roadmapped seams** — the sweeps are the clearest case, with
    `Bench::CLI#arm_sweep_report` (`bench/cli.rb:66`) fully implemented and reachable from no Thor
    subcommand (item 19 narrowed Deviation 8 and left this half open), and `Bench::DeciderSweep`
-   (422 lines, which this file calls "the headline experiment" at § M5, above) and
-   `Bench::DisclosureSweep`
-   (332 lines with `Toolset::Disclosure` and `Tools::ToolSearch`) having no `Bench::CLI` method
-   at all, so neither runs without throwaway Ruby. And **deletion candidates where a ruling
+   (422 lines, which this file calls "the headline experiment" at § M5, above) having no
+   `Bench::CLI` method at all, so it does not run without throwaway Ruby. The tool-disclosure arms
+   were deleted on 2026-12-25, as chunk 13 had ruled. And **deletion candidates where a ruling
    already went the other way** — chunk 13 ruled the tool-disclosure arms out during planning and
    the machinery shipped anyway, and `Compaction::Prepared` (**167** lines by `wc -l`; the review's
    §1.1 table says 230, which does not reproduce) was built to pair with

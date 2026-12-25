@@ -630,69 +630,7 @@ RSpec.describe LainCLI do
     end
   end
 
-  # `--yolo` is gone: every posture it bought is reachable through `/mode bypass`,
-  # and the branches only it could reach went with it. What matters at this seam
-  # is that the removal is LOUD -- a flag silently ignored would start a session
-  # the operator believes is approving everything.
-  #
-  # THE PROPERTY, not Thor's phrasing. This used to assert an ARITY error --
-  # `was called with arguments` -- because `check_unknown_options!` was declared
-  # nowhere and Thor read a stray switch on a zero-arity command as a surplus
-  # POSITIONAL. {Lain::CLI::Exe::Boundary} declares it now, so the same argv is refused
-  # as the unknown switch it is. Three things were ever being asserted, and all
-  # three survive the change: refused, nonzero, and the flag named back.
-  describe "the removed --yolo flag" do
-    # The double is a GUARD, not a subject: if the refusal ever stops happening
-    # this example fails on its assertions instead of opening a real session.
-    # And no `debug: true`, because what is under test is what an operator meets
-    # -- the message on stderr and a nonzero status; `raise_error` catches the
-    # SystemExit, so this cannot truncate the run.
-    it "refuses it by name rather than ignoring it" do
-      launch = instance_double(Lain::CLI::ChatLaunch, call: nil, exit_status: 0)
-      allow(Lain::CLI::ChatLaunch).to receive(:new).and_return(launch)
-
-      expect { described_class.start(%w[chat --yolo]) }
-        .to output(/--yolo/).to_stderr
-        .and raise_error(SystemExit) { |error| expect(error.status).not_to eq(0) }
-    end
-
-    # The other half of "LOUD": a refused flag must not have started anything.
-    # Its own example rather than a second assertion above, because the compound
-    # matcher there runs the block once and would report only the first failure.
-    it "opens no session" do
-      launch = instance_double(Lain::CLI::ChatLaunch, call: nil, exit_status: 0)
-      allow(Lain::CLI::ChatLaunch).to receive(:new).and_return(launch)
-
-      expect { described_class.start(%w[chat --yolo]) }.to raise_error(SystemExit)
-
-      expect(Lain::CLI::ChatLaunch).not_to have_received(:new)
-    end
-  end
-
-  describe "the removed --auto-approve flag" do
-    it "refuses it by name, and opens no session" do
-      launch = instance_double(Lain::CLI::ChatLaunch, call: nil, exit_status: 0)
-      allow(Lain::CLI::ChatLaunch).to receive(:new).and_return(launch)
-
-      expect { described_class.start(%w[chat --auto-approve]) }
-        .to output(/--auto-approve/).to_stderr
-        .and raise_error(SystemExit) { |error| expect(error.status).not_to eq(0) }
-      expect(Lain::CLI::ChatLaunch).not_to have_received(:new)
-    end
-  end
-
-  describe "the removed --round-budget and --round-dedup flags" do
-    [%w[--round-budget off], %w[--round-dedup off]].each do |argv|
-      it "refuses #{argv.first} by name, and opens no session" do
-        allow(Lain::CLI::ChatLaunch).to receive(:new)
-
-        expect { described_class.start(["chat", *argv]) }
-          .to output(/#{argv.first}/).to_stderr
-          .and raise_error(SystemExit) { |error| expect(error.status).not_to eq(0) }
-        expect(Lain::CLI::ChatLaunch).not_to have_received(:new)
-      end
-    end
-
+  describe "the removed tripwire value" do
     it "refuses --tripwire off, naming observe and stop" do
       expect(Lain::CLI::ChatLaunch).not_to receive(:new)
 

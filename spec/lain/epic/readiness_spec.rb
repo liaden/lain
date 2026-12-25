@@ -79,8 +79,7 @@ RSpec.describe Lain::Epic::Readiness do
 
       after = described_class.of(issues, loaded(report.proposal))
 
-      expect(report.placed_by_proposal).to eq(["core"])
-      expect(after.unplaceable.keys & report.placed_by_proposal).to be_empty
+      expect(after.unplaceable.keys).not_to include("core")
       expect(after.unplaceable.keys).to eq(["deps"])
     end
 

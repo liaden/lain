@@ -292,10 +292,6 @@ module Lain
         !named.include?(host) && (state.fetch(:unread) || sightings(host, lineage).any?)
       end
 
-      # @return [String, nil] the first call that showed the host to the lineage, nil when none is on record, as for
-      #   a foreign host of an {.unknown} fold
-      def shown_by(host, lineage:) = sightings(self.class.normalize(host), lineage).min_by(&:at)&.call
-
       # @param text [String]
       # @param shapes [Array<Regexp>]
       # @return [Array<String>] each host in the text, in the order first met

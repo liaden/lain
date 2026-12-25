@@ -358,13 +358,11 @@ RSpec.describe Lain::Approval::Judge do
   end
 
   describe "the prompt's named paths" do
-    it "never says paths could not be named, and Place has no opaque member" do
+    it "never says paths could not be named" do
       provider = answering("defer")
       judge(provider).call(tool: "bash", input: { "command" => "ls" }, place:)
 
       expect(asked(provider)).not_to include("could not be named")
-      expect(described_class.const_defined?(:OPAQUE_LINE)).to be(false)
-      expect(described_class::Place.members).not_to include(:opaque)
     end
   end
 

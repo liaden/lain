@@ -47,8 +47,7 @@ module ParallelSafetySpecSupport
                   subagent session_usage].freeze
 
   # Every OTHER tool the toolset actually ships (exe/lain's `base_tools` plus
-  # the subagent/ask_human/run_skill layered on top, and tool_search, which
-  # {Toolset::Disclosure::Deferred} constructs separately): a model-controlled
+  # the subagent/ask_human/run_skill layered on top): a model-controlled
   # command string (bash), a Session write-set mutation (edit_file,
   # write_file, todo_write, memory_write), `improvement_write` (NOT a
   # Session write-set mutation -- it never touches Session at all -- but a
@@ -70,12 +69,12 @@ module ParallelSafetySpecSupport
   # `epic_submit` (parks on a human's answer and journals a gate decision,
   # so two submits of one stage race to decide it), or a
   # capability this card's audit never examined (run_skill, ask_human, the
-  # web tools, tool_search) -- none opted in without a deliberate audit of
+  # web tools) -- none opted in without a deliberate audit of
   # its own.
   FALSE_TOOLS = %w[bash edit_file write_file todo_write memory_write improvement_write
                    run_skill ask_human request_review epic_write epic_graph epic_submit epic_review
                    epic_status epic_show git_show
-                   web_fetch web_search tool_search send_message].freeze
+                   web_fetch web_search send_message].freeze
 
   # The builder table moved to spec/support/tool_registry.rb once a second
   # cross-tool property (the approval tier -- see

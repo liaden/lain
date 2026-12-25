@@ -16,7 +16,7 @@ module Lain
       # marker is there, a store that is missing or cannot be parsed trusts nothing, so every pin present is judged.
       # Every write takes a lock beside the store, reloads it, merges what another chat wrote and replaces the file
       # whole, synced before it returns. A lock another lain holds for over 2 seconds leaves the change in memory, which
-      # still holds for this part, and {#locked?} says so.
+      # still holds for this part, and {#trouble} says so.
       #
       # Deleting the project's directory in lain's state resets it to first use, which trusts HEAD again. That is
       # accepted: no sandboxed call can reach the state directory, since `Unit` refuses a root that holds it.
@@ -66,9 +66,6 @@ module Lain
             save
           end
         end
-
-        # @return [Boolean] whether the last write gave up on another lain's lock, so what is held is in memory only
-        def locked? = @trouble == :locked
 
         # @return [Symbol, nil] why what is held is in memory only: `:locked`, or `:unwritable` when the write failed
         attr_reader :trouble

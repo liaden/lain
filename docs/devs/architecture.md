@@ -2082,8 +2082,8 @@ the verdicts. `Recall`, `ToolSteering`, and `FrustrationRepair` are the other sh
 `grader/journaling.rb` is the decorator that puts any of them on the telemetry path.
 
 `Bench` (`lib/lain/bench.rb`) splits into `dry_replay.rb` (re-render from a recorded timeline,
-free and byte-diffable), `live_replay.rb` (re-run against the API), `variance.rb`, and 5 sweeps
-(`sweep.rb`, `arm_sweep.rb`, `decider_sweep.rb`, `disclosure_sweep.rb`, `plan_sweep.rb`).
+free and byte-diffable), `live_replay.rb` (re-run against the API), `variance.rb`, and 4 sweeps
+(`sweep.rb`, `arm_sweep.rb`, `decider_sweep.rb`, `plan_sweep.rb`).
 `bench/speculative.rb` is the branch search the content-addressed DAG makes cheap: `#fork` is
 identity over a shared Store, so N branches start from the same immutable node and it is the
 divergence, not the fork, that costs anything.

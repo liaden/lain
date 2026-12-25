@@ -77,20 +77,6 @@ module Lain
         new(pipelines: [Pipeline.new(stages: argvs.map { |argv| Stage.new(argv:, discards: []) })])
       end
 
-      # Words read back off the Journal arrive as fresh mutable Strings, and
-      # going through {Stage} interns them again.
-      #
-      # @param record [Hash{String=>Object}]
-      # @return [Term] {NONE} itself when no pipeline was written
-      def self.from_journal(record)
-        pipelines = record.fetch("pipelines").map do |stages|
-          Pipeline.new(stages: stages.map do |stage|
-            Stage.new(argv: stage.fetch("argv"), discards: stage.fetch("discards").map(&:to_sym))
-          end)
-        end
-        pipelines.empty? ? NONE : new(pipelines:)
-      end
-
       # @return [Array<Stage>] every pipeline's stages, in order
       def stages = pipelines.flat_map(&:stages)
 

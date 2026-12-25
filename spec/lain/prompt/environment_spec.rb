@@ -162,10 +162,6 @@ RSpec.describe Lain::Prompt::Environment do
   end
 
   describe "a spec-only constructor" do
-    it "is not defined on the class" do
-      expect(described_class).not_to respond_to(:fixed)
-    end
-
     it "is built by FixedEnvironment with constant text that names every field" do
       expect(FixedEnvironment.call.to_s).to include("Linux", "/bin/bash", "/work/project", "2026-01-02")
     end

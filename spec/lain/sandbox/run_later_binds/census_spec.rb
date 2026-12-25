@@ -72,13 +72,12 @@ RSpec.describe Lain::Sandbox::RunLaterBinds.const_get(:Census) do
     expect(one.load).to eq({})
   end
 
-  it "keeps its census where the paths put it, and takes no paths of its own" do
+  it "keeps its census where the paths put it" do
     paths = Lain::Paths.new(env: { "HOME" => @dir, "XDG_STATE_HOME" => File.join(@dir, "s") })
 
     described_class.for(@root, paths:).enter("a") { nil }
 
     expect(Dir.exist?(paths.run_later_dir(@root))).to be(true)
-    expect { described_class.for(@root) }.to raise_error(ArgumentError, /paths/)
   end
 
   it "keeps a target that is not ASCII as the filesystem names it, so it equals what readlink gives" do

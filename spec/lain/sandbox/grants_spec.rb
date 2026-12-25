@@ -727,8 +727,8 @@ RSpec.describe Lain::Sandbox::Grants do
 
   it "heeds a revoke whatever else its line says" do
     entry = host
-    arm = Lain::Telemetry::ShellArm.new(tool_use_id: "tu_1", verdict: :allow, arm: :string, reason: "r")
-    append("#{JSON.generate(arm.to_journal.merge("revoke" => entry.id))}\n")
+    other = { "type" => "turn_usage", "tool_use_id" => "tu_1", "verdict" => "allow", "reason" => "r" }
+    append("#{JSON.generate(other.merge("revoke" => entry.id))}\n")
 
     expect(granted?).to be(false)
   end

@@ -473,12 +473,6 @@ RSpec.describe Lain::Bench::HotPaths do
       expect(HotPathBench::CEILINGS.values_at("bash_true_ro", "bash_true_rw")).to all(be_a(Numeric).and(be_positive))
     end
 
-    it "names no row after the removed reader profile" do
-      table = File.expand_path("../../../lib/lain/bench/hot_paths.rb", __dir__)
-
-      expect([bench, table].map { File.read(_1).lines.grep(/reader/) }).to eq([[], []])
-    end
-
     it "measures every shell-read row without raising", :seam do
       measured = HotPathBench.shell_read_rows(described_class.new(turns: 10, reps: 1, sizes: [1_000]))
 

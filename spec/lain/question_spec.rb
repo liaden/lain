@@ -15,7 +15,6 @@ RSpec.describe Lain::Question do
 
     it "defaults to single-select and carries its options in order" do
       expect(question).to be_single
-      expect(question).not_to be_multi
       expect(question.options.map(&:id)).to eq(%w[yes no])
       expect(question.options.map(&:label)).to eq(["Ship now", "Hold"])
     end
@@ -37,12 +36,12 @@ RSpec.describe Lain::Question do
   describe "arity" do
     it "carries multi-select as first-class data" do
       multi = described_class.new(id: "who", body: "Who?", arity: "multi", options: [yes])
-      expect(multi).to be_multi
+      expect(multi.arity).to eq(described_class::MULTI)
       expect(multi).not_to be_single
     end
 
     it "takes a Symbol arity as the same message, frozen and interned" do
-      expect(described_class.new(id: "who", body: "Who?", arity: :multi)).to be_multi
+      expect(described_class.new(id: "who", body: "Who?", arity: :multi).arity).to eq(described_class::MULTI)
     end
 
     it "refuses an arity outside the closed set, naming the legal ones" do

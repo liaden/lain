@@ -127,10 +127,6 @@ RSpec.describe Lain::Shell::Executable do
       Dir.glob("**/*.rb", base: lib).select { File.read(File.join(lib, _1)).match?(pattern) }
     end
 
-    it "leaves no caller of trusted_class? or trusted_file?" do
-      expect(naming(/trusted_class\?|trusted_file\?/)).to eq([])
-    end
-
     it "reads run_files only where the written-code check, the lease commit and the executable itself do" do
       outside = naming(/\brun_files\b/).reject { _1.start_with?("lain/shell/executable/") || readers.include?(_1) }
 

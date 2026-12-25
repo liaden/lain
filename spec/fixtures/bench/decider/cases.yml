@@ -1,9 +1,8 @@
 # Synthetic-only fixture for Bench::DeciderSweep (T6, OR-4): one prune-scoring
 # decision point ("is this span stale?", T4's Oracle::PruneScoring), scored
 # across five arms -- heuristic, ollama, haiku, inline, model_self_directed --
-# with committed RECORDED answers standing in for each live call (the same
-# "committed answer replaces a live call" shape spec/fixtures/bench/disclosure
-# uses for its own arms). No PHI, no real patient data.
+# with committed RECORDED answers standing in for each live call. No PHI, no
+# real patient data.
 #
 # `stale_after_turns` mirrors the heuristic tier's own threshold
 # (Oracle::PruneScoring.heuristic). `main_model` is the model `inline` and

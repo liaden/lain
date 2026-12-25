@@ -70,12 +70,6 @@ RSpec.describe Lain::Sandbox::SeenHosts do
         .to eq([true] * 4)
     end
 
-    it "answers the first call that showed it" do
-      seen = fold(output("tu_1", "https://paste.example/a"), output("tu_2", "https://paste.example/b"))
-
-      expect(seen.shown_by("paste.example", lineage: main)).to eq("tu_1")
-    end
-
     it "reads a host:port shape and ignores the case of the name" do
       expect(fold(output("tu_1", "listening on Mirror.Example:8080")).foreign?("mirror.example",
                                                                                lineage: main)).to be(true)
@@ -196,13 +190,6 @@ RSpec.describe Lain::Sandbox::SeenHosts do
       expect(shown?(seen, "child.example", main)).to be(true)
     end
 
-    it "reads what a child's own tool_output and turn showed as first shown by the earlier call" do
-      seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), called("tu_3", "sp1"),
-                  child_result("tu_2", "https://x.example"), child_result("tu_3", "https://x.example"))
-
-      expect(seen.shown_by("x.example", lineage: "sp1")).to eq("tu_2")
-    end
-
     it "folds a child turn read back as a bare Hash" do
       record = child_result("tu_2", "https://child.example").to_journal.merge("type" => "child_turn")
       seen = fold(asked("t1"), spawned("sp1", "t1"), called("tu_2", "sp1"), record)
@@ -299,10 +286,6 @@ RSpec.describe Lain::Sandbox::SeenHosts do
 
     it "answers a lineage no spawn named from every set" do
       expect(%w[main.example child.example].map { shown?(child_spawns, _1, "unheard") }).to eq([true, true])
-    end
-
-    it "answers which call first showed a host the child took from its parent" do
-      expect(child_spawns.shown_by("main.example", lineage: "sp2")).to eq("tu_0")
     end
   end
 
@@ -510,14 +493,6 @@ RSpec.describe Lain::Sandbox::SeenHosts do
 
       expect([main, "sp1"].map { shown?(seen, "mainonly.example", _1) }).to eq([true, false])
     end
-
-    it "answers the first call of all when an unplaced call and the lineage's own both showed the host" do
-      stray = child_result("tu_2", "https://both.example")
-      own = result("tu_1", "https://both.example")
-
-      expect([[stray, own], [own, stray]].map { fold(*_1).shown_by("both.example", lineage: main) })
-        .to eq(%w[tu_2 tu_1])
-    end
   end
 
   describe "the fold" do
@@ -548,21 +523,19 @@ RSpec.describe Lain::Sandbox::SeenHosts do
   describe "the unknown fold" do
     let(:unknown) { described_class.unknown }
 
-    it "calls every host foreign for every lineage, and names no call that showed it" do
+    it "calls every host foreign for every lineage" do
       expect([main, "sp1", "unheard"].map { shown?(unknown, "nobody.example", _1) }).to all(be(true))
-      expect(unknown.shown_by("nobody.example", lineage: main)).to be_nil
     end
 
     it "does not call a host foreign once the human types it" do
       expect(shown?(unknown.over([typed("use crates.io")]), "crates.io", main)).to be(false)
     end
 
-    it "stays unknown over every kind of record, and answers the call that showed a host since" do
+    it "stays unknown over every kind of record" do
       seen = unknown.over([result("tu_1", "https://paste.example"), spawned("sp1", "t1"), called("tu_2", "sp1"),
                            child_result("tu_2", "https://child.example"), asked("t1")])
 
       expect(shown?(seen, "nobody.example", "sp1")).to be(true)
-      expect(seen.shown_by("paste.example", lineage: main)).to eq("tu_1")
     end
 
     it "is not the fold over no records" do
@@ -813,20 +786,6 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
 
   def seen = bounded { seeding.projection }
 
-  it "folds the records told while it reads after the history, in order" do
-    seeding << output("tu_2", "x.example") << output("tu_3", "x.example")
-    gate << -> { Lain::Sandbox::SeenHosts.over([output("tu_1", "old.example")]) }
-
-    expect([foreign?("old.example"), seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_2"])
-  end
-
-  it "reads a host in both as first shown by the history" do
-    seeding << output("tu_2", "x.example")
-    gate << -> { Lain::Sandbox::SeenHosts.over([output("tu_1", "x.example")]) }
-
-    expect(seen.shown_by("x.example", lineage: main)).to eq("tu_1")
-  end
-
   it "folds what it is told once the history is in" do
     gate << -> { Lain::Sandbox::SeenHosts.unit }
     seen
@@ -913,7 +872,6 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
       seeding << output("tu_1", "x.example") << sent << typed
 
       expect([foreign?("x.example"), foreign?("typed.example")]).to eq([true, false])
-      expect(seen.shown_by("x.example", lineage: main)).to eq("tu_1")
     end
 
     it "is unknown, and says so, when no thread can be started" do
@@ -934,8 +892,7 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
       faults = Thread::Queue.new.tap { journal.observe(_1) }
       gate << -> { raise fault, "https://secret.example" }
 
-      expect([foreign?("nobody.example"),
-              seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_1"])
+      expect(foreign?("nobody.example")).to be(true)
       faults.pop(timeout: 20)
       expect(degraded.sole).to include("capability" => "seen_hosts", "provider" => include(fault.name))
       expect(io.string).not_to include("secret.example")
@@ -958,7 +915,7 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
         seeding << faulting(fault) << output("tu_1", "x.example")
         gate << -> { Lain::Sandbox::SeenHosts.unit }
 
-        expect([foreign?("nobody.example"), seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_1"])
+        expect(foreign?("nobody.example")).to be(true)
       end
 
       it "is unknown when it raises #{fault} once the history is in, and raises on for the journal to record" do
@@ -1049,7 +1006,7 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
     seeding << { "type" => "turn", "role" => "user", "content" => [1] } << output("tu_1", "x.example")
     gate << -> { Lain::Sandbox::SeenHosts.unit }
 
-    expect([foreign?("nobody.example"), seen.shown_by("x.example", lineage: main)]).to eq([true, "tu_1"])
+    expect(foreign?("nobody.example")).to be(true)
   end
 
   it "answers a reader that holds the journal while the thread has a fault to record" do

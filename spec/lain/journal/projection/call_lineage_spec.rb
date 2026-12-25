@@ -332,15 +332,4 @@ RSpec.describe Lain::Journal::Projection::CallLineage do
       expect(lineage.combine(lineage)).to eq(lineage)
     end
   end
-
-  describe "the one placing fold" do
-    it "leaves neither projection a copy of it" do
-      placing = /def (call_lineages|spawning_lineage|lineage_of|child_lineage|started_by)/
-      sources = %w[sandbox/seen_hosts.rb tripwire/marks.rb].map do |file|
-        File.read(File.expand_path("../../../../lib/lain/#{file}", __dir__))
-      end
-
-      expect(sources.map { _1.scan(placing) }).to eq([[], []])
-    end
-  end
 end

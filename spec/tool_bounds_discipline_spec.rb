@@ -350,16 +350,6 @@ module ToolBoundsRegistry
               "sentence, the address the model sent and the live actors' addresses. The note is never quoted back"
     ),
     ToolExemption.new(
-      tool: "Lain::Tools::ToolSearch", grounds: ToolExemption::FIXED_RESULT,
-      reason: "renders one tool's schema or a match list over the toolset, so its size is set by " \
-              "the toolset a run was configured with and not by anything the model or the world supplies"
-    ),
-    ToolExemption.new(
-      tool: "Lain::Bench::DisclosureSweep::FixtureTool", grounds: ToolExemption::FIXED_RESULT,
-      reason: "a bench fixture carrying a name and a description read from a committed YAML file; " \
-              "it is never routed through Tool#call and returns no result at all"
-    ),
-    ToolExemption.new(
       tool: "Lain::Bench::VarianceFixtures::DosingLookup", grounds: ToolExemption::FIXED_RESULT,
       reason: "a bench fixture answering one synthetic sentence with the drug name interpolated " \
               "into it; never wired into a shipped toolset"

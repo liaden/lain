@@ -474,8 +474,8 @@ module Lain
       # derivation that could disagree with the partition and downgrade a safe
       # run to sequential. A name the set does not hold resolves to
       # {Toolset::Unheld}, never parallel-safe. Per-TURN on purpose, never
-      # per-runner: deferred disclosure can add tools mid-session, so a name's
-      # answer is only stable within one turn.
+      # per-runner: a live toolset can move between turns under a `/mode` flip,
+      # so a name's answer is only stable within one turn.
       #
       # @return [Hash{String => Boolean}]
       def safety_by_name(uses)

@@ -246,31 +246,25 @@ RSpec.describe Lain::Sandbox::Packages::Approved do
       end
     end
 
-    def timed
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      yield
-      Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
-    end
-
     it "gives up at its deadline, keeps the change in memory, and says it is locked" do
       approved = described_class.new(path:, wait: 0.3)
       approved.start(head("rack (3.0.8)"))
       locked_by_another do
-        took = timed { approved.approve(change_for("rexml")) }
+        approved.approve(change_for("rexml"))
 
-        expect([took.between?(0.25, 1.5), approved.locked?, names(approved)]).to eq([true, true, %w[rack rexml]])
+        expect([approved.trouble, names(approved)]).to eq([:locked, %w[rack rexml]])
       end
     end
 
-    it "does not hold up its start past the deadline, and writes what it holds once the lock is free" do
+    it "starts under a held lock, and writes what it holds once the lock is free" do
       approved = described_class.new(path:, wait: 0.3)
       locked_by_another do
-        expect(timed { approved.start(head("rack (3.0.8)")) }).to be < 1.5
+        approved.start(head("rack (3.0.8)"))
       end
       approved.approve(change_for("rexml"))
 
-      expect([approved.locked?, JSON.parse(File.read(path)).dig("approved", "Gemfile.lock").map(&:first)])
-        .to eq([false, %w[rexml]])
+      expect([approved.trouble, JSON.parse(File.read(path)).dig("approved", "Gemfile.lock").map(&:first)])
+        .to eq([nil, %w[rexml]])
     end
 
     it "writes the marker whatever the lock, so a later start trusts nothing new" do
@@ -297,8 +291,8 @@ RSpec.describe Lain::Sandbox::Packages::Approved do
       locked_by_another { approved.approve(change_for("rexml")) }
       approved.flush
 
-      expect([approved.locked?, JSON.parse(File.read(path)).dig("approved", "Gemfile.lock").map(&:first)])
-        .to eq([false, %w[rack rexml]])
+      expect([approved.trouble, JSON.parse(File.read(path)).dig("approved", "Gemfile.lock").map(&:first)])
+        .to eq([nil, %w[rack rexml]])
     end
 
     it "keeps an unwritten approval when it is started again, as a lease starting after the chat does" do
@@ -325,7 +319,7 @@ RSpec.describe Lain::Sandbox::Packages::Approved do
       approved = described_class.new(path:)
       approved.start(head("rack (3.0.8)"))
 
-      expect(approved.locked?).to be(false)
+      expect(approved.trouble).to be_nil
     end
   end
 

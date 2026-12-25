@@ -4,7 +4,7 @@
 # heuristic vs ollama vs haiku vs inline vs model_self_directed over a
 # committed, zero-network fixture (spec/fixtures/bench/decider/cases.yml) --
 # reusing {Lain::Compare} itself (its cache-write column is exactly why this
-# sweep, unlike {Lain::Bench::Sweep}/{Lain::Bench::DisclosureSweep}, can).
+# sweep, unlike {Lain::Bench::Sweep}, can).
 RSpec.describe Lain::Bench::DeciderSweep do
   def fixture_path(name) = File.join(__dir__, "..", "..", "fixtures", "bench", "decider", "#{name}.yml")
 
@@ -20,8 +20,7 @@ RSpec.describe Lain::Bench::DeciderSweep do
 
   # [arm, n, total tokens, cache hit ratio, cost, grader score, cache write
   # tokens], parsed from the ACTUAL rendered bytes (Compare::Table's
-  # two-space column rule) -- spec/lain/bench/disclosure_sweep_spec.rb's own
-  # precedent, never a private accessor.
+  # two-space column rule), never a private accessor.
   def arm_rows(section)
     section.lines.map(&:chomp).filter_map do |line|
       cells = line.split(/\s{2,}/)
