@@ -147,7 +147,7 @@ fn read_all(file: &mut File) -> String {
     out
 }
 
-fn forwarded_command(socket: &Path, command: &[&str]) -> Command {
+fn forwarded_command(flags: &[&str], socket: &Path, command: &[&str]) -> Command {
     let forward = format!("{LISTEN}={}", socket.display());
     let mut bwrap = Command::new("bwrap");
     bwrap
@@ -155,13 +155,14 @@ fn forwarded_command(socket: &Path, command: &[&str]) -> Command {
         .arg("--")
         .arg(FENCE)
         .args(GRANTS)
+        .args(flags)
         .args(["--forward", &forward, "--"])
         .args(command);
     bwrap
 }
 
 fn forwarded(socket: &Path, command: &[&str]) -> Output {
-    Bounded::spawn(forwarded_command(socket, command)).finish(DEADLINE)
+    Bounded::spawn(forwarded_command(&[], socket, command)).finish(DEADLINE)
 }
 
 /// Kills what it finds, so a failing run leaves no relay behind.
@@ -306,7 +307,11 @@ fn the_forwarder_holds_no_fd_but_its_listener() {
     }
     let server = echo_server();
     let script = format!("{ECHO_THROUGH}; exec 3<&-; exec sleep 30");
-    let mut run = Bounded::spawn(forwarded_command(&server.socket, &["sh", "-c", &script]));
+    let mut run = Bounded::spawn(forwarded_command(
+        &[],
+        &server.socket,
+        &["sh", "-c", &script],
+    ));
     let deadline = Instant::now() + DEADLINE;
     while run.stdout_so_far().is_empty() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20));
@@ -355,4 +360,36 @@ fn status_reports_the_flag_as_known() {
     let report = common::status(&["--status", "--exec-dir", "/usr"]);
 
     assert_eq!(report["forward"], serde_json::json!(true), "{report}");
+}
+
+const THROUGH_THE_RELAY: &str = r#"
+import socket
+try:
+    socket.socket(socket.AF_UNIX)
+    print("unix opened")
+except OSError as e:
+    print("unix refused", e.errno)
+s = socket.create_connection(("127.0.0.1", 3128), timeout=10)
+s.sendall(b"hi\n")
+print(s.makefile().readline().strip())
+"#;
+
+/// The relay starts before the filter, so it still reaches its Unix socket
+/// while the command cannot open one.
+#[test]
+fn the_relay_still_reaches_its_socket_under_no_unix_sockets() {
+    if cannot_run("forward with no unix sockets") {
+        return;
+    }
+    let server = echo_server();
+
+    let out = Bounded::spawn(forwarded_command(
+        &["--no-unix-sockets"],
+        &server.socket,
+        &["python3", "-I", "-c", THROUGH_THE_RELAY],
+    ))
+    .finish(DEADLINE);
+
+    assert_eq!(text(&out.stdout), "unix refused 1\nhi\n", "{out:?}");
+    assert!(out.status.success(), "{out:?}");
 }

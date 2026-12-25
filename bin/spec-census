@@ -523,7 +523,6 @@ module SpecCensus
       stays exactly as worded on purpose). Verified NOT vacuous on a manual
       read, despite landing in "unclear":
         spec/lain/structural/queries_spec.rb:33,93,142,198
-        spec/lain/mode/posture_spec.rb:113,117
         spec/lain/skill/shipped_skills_spec.rb:85
         spec/lain/sensitivity/regions_spec.rb:384,388,397,537
         spec/lain/frontend/completion_spec.rb:191

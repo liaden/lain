@@ -52,7 +52,7 @@ RSpec.describe Lain::Ext::Store do
       Lain::Plan::Supersession.new(step_id: "P1", superseded: "blake3:old", superseding: "blake3:new")
     end
     let(:closure) do
-      Lain::Plan::Closure.new(step_id: "P1", title: "Port", status: "done", size: "M", criteria_digest: nil,
+      Lain::Plan::Closure.new(step_id: "P1", title: "Port", status: "done", criteria_digest: nil,
                               passed: true, score: 0.75, why: "green", files: ["a.rb"], snapshot_scope: nil,
                               elided_digests: [], error_digests: [], notes_for_future_steps: [])
     end

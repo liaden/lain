@@ -162,58 +162,8 @@ fn writes_are_limited_to_the_granted_dirs() {
 }
 
 #[test]
-fn tcp_connect_is_limited_by_port() {
-    if too_old_for(4, "TCP port rules") {
-        return;
-    }
-    let allowed = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let refused = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let allowed_port = allowed.local_addr().unwrap().port().to_string();
-    let refused_port = refused.local_addr().unwrap().port().to_string();
-    let connect = |port: &str| {
-        fence(&[
-            "--exec-dir",
-            "/usr",
-            "--connect-port",
-            &allowed_port,
-            "--",
-            "bash",
-            "-c",
-            "echo hi > \"/dev/tcp/127.0.0.1/$1\"",
-            "bash",
-            port,
-        ])
-    };
-
-    let through = connect(&allowed_port);
-    let blocked = connect(&refused_port);
-    let bound = fence(&[
-        "--exec-dir",
-        "/usr",
-        "--read-dir",
-        "/usr",
-        "--connect-port",
-        &allowed_port,
-        "--",
-        "python3",
-        "-c",
-        "import socket, sys; socket.socket().bind(('127.0.0.1', int(sys.argv[1])))",
-        &allowed_port,
-    ]);
-
-    assert!(through.status.success(), "{through:?}");
-    assert!(!bound.status.success());
-    assert!(text(&bound.stderr).contains("PermissionError"), "{bound:?}");
-    assert!(!blocked.status.success());
-    assert!(
-        text(&blocked.stderr).contains("Permission denied"),
-        "{blocked:?}"
-    );
-}
-
-#[test]
 fn status_names_the_abi_and_each_requested_right() {
-    let report = status(&["--status", "--exec-dir", "/usr", "--connect-port", "443"]);
+    let report = status(&["--status", "--exec-dir", "/usr"]);
 
     let abi = report["abi"].as_u64().expect("abi");
     let rights = report["rights"].as_object().expect("rights map");
@@ -508,7 +458,7 @@ fn a_read_dir_grants_listing() {
 }
 
 #[test]
-fn a_unix_socket_is_reachable_only_beneath_a_unix_dir() {
+fn a_unix_socket_is_reachable_only_beneath_a_write_dir() {
     if too_old_for(9, "Unix socket path rules") {
         return;
     }
@@ -524,7 +474,7 @@ fn a_unix_socket_is_reachable_only_beneath_a_unix_dir() {
     let granted = fence(
         &[
             &grants[..],
-            &["--unix-dir", dir_path, "--", "python3", "-c", client, path],
+            &["--write-dir", dir_path, "--", "python3", "-c", client, path],
         ]
         .concat(),
     );
@@ -535,4 +485,17 @@ fn a_unix_socket_is_reachable_only_beneath_a_unix_dir() {
         "{refused:?}"
     );
     assert!(granted.status.success(), "{granted:?}");
+}
+
+#[test]
+fn the_removed_grant_flags_are_refused_by_name() {
+    for flag in [["--connect-port", "443"], ["--unix-dir", "/tmp"]] {
+        let out = fence(&[&flag[..], &["--", "true"]].concat());
+
+        assert!(!out.status.success(), "{flag:?}: {out:?}");
+        assert!(
+            text(&out.stderr).contains(&format!("unknown argument {}", flag[0])),
+            "{flag:?}: {out:?}"
+        );
+    }
 }

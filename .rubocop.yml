@@ -349,7 +349,6 @@ ThreadSafety/ClassInstanceVariable:
     - "lib/lain/declarative/carrier.rb"
     - "lib/lain/frontend/completion.rb"
     - "lib/lain/frontend/line_editor.rb"
-    - "lib/lain/guard.rb"
     - "lib/lain/prompt/slots.rb"
     - "lib/lain/provider/http/configuration.rb"
     - "lib/lain/provider/http/streaming.rb"
@@ -490,7 +489,6 @@ RSpec/VerifiedDoubles:
 RSpec/AnyInstance:
   Exclude:
     - "spec/lain/provider/anthropic_spec.rb"
-    - "spec/lain/provider/bedrock_spec.rb"
     - "spec/lain/provider/response_wal_spec.rb"
     - "spec/lain/session_record/salvage_spec.rb"
 
@@ -584,7 +582,6 @@ RSpec/DescribeMethod:
 RSpec/IndexedLet:
   Exclude:
     - "spec/lain/memory/index_spec.rb"
-    - "spec/lain/plan/calibration_spec.rb"
 
 # describe class -> describe method -> context when -> context with is four levels and
 # reads correctly. Raised one step rather than flattening a nesting that carries

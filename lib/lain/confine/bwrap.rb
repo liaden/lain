@@ -10,7 +10,7 @@ module Lain
     # outermost because the fence opens its paths inside bwrap's namespace;
     # strace sits inside bwrap, where its cost simply adds. Each stage gets its
     # own stack, so the pipeline still wires its stages together. A call is
-    # given no --connect-port, so the fence refuses all of its TCP.
+    # granted no TCP, so the fence refuses all of it.
     #
     # An unconfined profile has no bwrap, whose pid namespace is what ends a
     # call's processes with the call, so its fence runs as a reaper only: a

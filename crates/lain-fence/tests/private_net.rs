@@ -216,14 +216,3 @@ fn status_says_whether_the_private_net_is_in_force() {
     }
     assert_eq!(private["rights"]["inet_socket_types"], "enforced");
 }
-
-#[test]
-fn the_flag_takes_no_connect_port() {
-    let out = Command::new(FENCE)
-        .args(["--private-net", "--connect-port", "443", "--", "true"])
-        .output()
-        .expect("spawn fence");
-
-    assert_eq!(out.status.code(), Some(125), "{out:?}");
-    assert!(text(&out.stderr).contains("--connect-port"), "{out:?}");
-}

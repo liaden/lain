@@ -7,20 +7,18 @@
 //! - `--exec-file F`: run and read exactly F, a regular file
 //! - `--read-dir D`: read files and list directories beneath D
 //! - `--write-dir D`: read and write beneath D
-//! - `--unix-dir D`: connect to Unix sockets beneath D
-//! - `--connect-port P`: TCP connect to port P
 //! - `--private-net`: any TCP bind and connect, inside a netns with only lo
 //! - `--forward HOST:PORT=PATH`: listen on HOST:PORT and relay each connection
 //!   to the Unix socket at PATH
 //! - `--no-unix-sockets`: refuse socket(2) for AF_UNIX too, after any
 //!   `--forward` relay is up; socketpair(2) still works
 //!
-//! Without `--private-net`, TCP connect and bind are handled, so with no
-//! `--connect-port` the command has no TCP at all, and it can never bind.
+//! Without `--private-net`, TCP connect and bind are handled and never granted,
+//! so the command has no TCP at all, and it can never bind.
 //! With it, the fence first refuses (exit 125) unless `/proc/self/net/dev`
 //! lists only `lo`, then leaves Landlock's net rights unhandled, since no rule
 //! can grant every port; the netns is the boundary, and nothing routes out of
-//! it. It takes no `--connect-port`. The socket filter below still applies. Abstract Unix sockets and
+//! it. The socket filter below still applies. Abstract Unix sockets and
 //! signals are always scoped to the domain. A seccomp filter refuses
 //! memfd_create(2) without `MFD_NOEXEC_SEAL`, since a memfd is executable
 //! code no path grant can name; the status line reports it as `memfd_noexec`.

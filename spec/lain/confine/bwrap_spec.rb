@@ -135,10 +135,6 @@ RSpec.describe Lain::Confine::Bwrap do
       expect(handed.values.map(&:read)).to match(["", /\A\h{32}\z/, "", /\A\h{32}\z/])
     end
 
-    it "gives a profile no connect-port or unix-dir flag" do
-      expect(argv_of(wrapping(launcher, term, grepping, trace_fd: 3))).not_to include("--connect-port", "--unix-dir")
-    end
-
     it "binds back each read dir under /tmp after the private /tmp hides it, then masks" do
       under = box_profile(root: "/tmp/p", home: "/h", masks: ["/tmp/p/.env"])
       expect(argv_of(wrapping(launcher, term, under, trace_fd: 3)).each_cons(3).to_a).to include(

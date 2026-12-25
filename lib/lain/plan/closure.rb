@@ -13,9 +13,7 @@ module Lain
     # frozen value derived entirely from content-addressed sources, so nothing in
     # it is a fresh claim a replay could not reproduce.
     #
-    # * step id/title/status/size/criteria_digest come from the {Plan::Step}.
-    #   The S/M/L `size` is journaled with the closure because
-    #   {Plan::Document} never is, so no other record keeps it.
+    # * step id/title/status/criteria_digest come from the {Plan::Step}.
     # * pass/score/why come from the chunk's {Grader::Grade}.
     # * files + blob digests come from the {Workspace::Snapshot} in force at the
     #   seam ({EventLog::Projection#workspace_at}), carried with the snapshot's OWN
@@ -37,7 +35,7 @@ module Lain
     # {Telemetry::ClosureRecord} pointer -- the same Store-pointer-in-the-Journal
     # move {Telemetry::MemoryRoot} makes -- so any later session recovers the
     # closure from the Journal alone.
-    Closure = Data.define(:step_id, :title, :status, :size, :criteria_digest,
+    Closure = Data.define(:step_id, :title, :status, :criteria_digest,
                           :passed, :score, :why,
                           :files, :snapshot_scope,
                           :elided_digests, :error_digests, :notes_for_future_steps) do
@@ -53,7 +51,7 @@ module Lain
       #   before any snapshot landed (files empty, scope note still carried)
       def self.build(step:, timeline:, chunk_range:, grade:, snapshot:)
         turns = chunk_turns(timeline, chunk_range)
-        new(step_id: step.id, title: step.title, status: step.status, size: step.size,
+        new(step_id: step.id, title: step.title, status: step.status,
             criteria_digest: step.criteria_digest,
             passed: grade.pass?, score: grade.score, why: grade.why,
             files: snapshot_files(snapshot), snapshot_scope: snapshot_scope(snapshot),
@@ -132,10 +130,10 @@ module Lain
       end
       private_class_method :error_evidence
 
-      def initialize(step_id:, title:, status:, size:, criteria_digest:, passed:, score:, why:,
+      def initialize(step_id:, title:, status:, criteria_digest:, passed:, score:, why:,
                      files:, snapshot_scope:, elided_digests:, error_digests:, notes_for_future_steps:)
         super(
-          step_id: interned(step_id), title: interned(title), status: interned(status), size: interned(size),
+          step_id: interned(step_id), title: interned(title), status: interned(status),
           criteria_digest: interned(criteria_digest),
           passed: passed ? true : false, score: score.to_f, why: interned(why),
           files: Canonical.normalize(files), snapshot_scope: interned(snapshot_scope),
@@ -153,8 +151,7 @@ module Lain
       # @return [String] the closure's content address
       def record(store:, plan_digest:, journal: Channel::Null::INSTANCE)
         store.put(self)
-        journal << Telemetry::ClosureRecord.new(closure_digest: digest, step_id:, plan_digest:, size:,
-                                                chunk_turn_digests: elided_digests)
+        journal << Telemetry::ClosureRecord.new(closure_digest: digest, step_id:, plan_digest:)
         digest
       end
 
@@ -164,7 +161,7 @@ module Lain
 
       # Plain-hash wire form for {Canonical}; String keys, sorted downstream.
       def canonical
-        { "step_id" => step_id, "title" => title, "status" => status, "size" => size,
+        { "step_id" => step_id, "title" => title, "status" => status,
           "criteria_digest" => criteria_digest,
           "passed" => passed, "score" => score, "why" => why,
           "files" => files, "snapshot_scope" => snapshot_scope,

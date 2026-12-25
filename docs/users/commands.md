@@ -1342,7 +1342,7 @@ session` (the first 5, then "and N more"): the run is contained again, and the f
 shown to what reads them until the session ends. Otherwise, and after a second failure, the row is
 `y runs it unconfined, with network, this once`. Only a human answers such a row: under `auto` the judge may refuse it but never allow it, and
 under `bypass` the retry runs contained again. Where lain cannot contain the call, the row names the unconfined grant at once; with `--confine
-off` or `--confine classes` the row says the call will run unconfined. A grant is never
+off` the row says the call will run unconfined. A grant is never
 remembered, a note never takes one, and `network` and `secrets` are no longer answers. The phone's
 approve takes the grant the row names, which its notes say.
 

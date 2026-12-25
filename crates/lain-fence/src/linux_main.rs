@@ -60,12 +60,10 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
             "--reap-only" => reap = true,
             "--status" => status = true,
             "--status-fd" => status_fd = Some(above_stdio(&flag, args.next())?),
-            "--connect-port" => grants.connect_ports.push(number(&flag, args.next())?),
             "--exec-dir" => grants.exec_dirs.push(value(&flag, args.next())?),
             "--exec-file" => grants.exec_files.push(value(&flag, args.next())?),
             "--read-dir" => grants.read_dirs.push(value(&flag, args.next())?),
             "--write-dir" => grants.write_dirs.push(value(&flag, args.next())?),
-            "--unix-dir" => grants.unix_dirs.push(value(&flag, args.next())?),
             "--private-net" => grants.private_net = true,
             "--no-unix-sockets" => filter.no_unix_sockets = true,
             "--forward" => forwards.push(forward::parse(&flag, &value(&flag, args.next())?)?),
@@ -78,9 +76,6 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
             filter,
             mode,
         });
-    }
-    if grants.private_net && !grants.connect_ports.is_empty() {
-        return Err("--private-net grants every port and takes no --connect-port".into());
     }
     let mode = match (status, status_fd, argv.is_empty()) {
         (true, None, true) if forwards.is_empty() => Mode::Status,

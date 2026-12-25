@@ -211,7 +211,6 @@ The CoreGraph descriptor count above went red again the same day (10 against 8).
 Added later on 2026-10-28, from landing suites beside 2 reviewers running specs (load 26) and later ones beside working agents, each green alone and with its failing seed 3 of 3 on the base and on the card:
 
 - `the review records' journal discriminators answers for every includer, including the ones no generic dummy constructs` (136 unique against 138 includers; fixed 2026-11-10, see below)
-- `Lain::Bench::CLI#arms_report under --confine reader with --confine workspace hands every arm's tools a sandbox with the workspace switch on, and says so in the report` (watchdog STUCK inside `Confine::MaskList`'s walk)
 - all 4 examples of `two cockpits on one machine` (a `you>` line never held in the input pane within 15s, and once STUCK at 30s awaiting the prompt: a launch is 5 boots in a row that outrun the waits under load)
 
 The CredentialPatterns "on both sides" timing example is gone; see the retired list.
@@ -377,7 +376,6 @@ A live demonstration of why this list is by NAME and not by line: `buffers_spec.
 
 Added 2026-11-25, from the phase 6 fixes run's landing hooks. Each was red in a landing suite under load and green alone:
 
-- `Lain::CLI::FleetWindows against a real tmux server reports the window whose command a real tmux pane could not run` (2026-11-24, `deaths_seen` empty; first sighting, green alone 75 of 75 in its file)
 - `Identity aliased on the way out and restored on the way in journals the session's turns with the real values` and `... keeps a file's real contents when the model reads it, edits one line and writes it back` (2026-11-24, red under 12 workers and green serially, so contention)
 - `cockpit answer surfaces an idle chat's child park is listed in lain://approval without any line being typed` (2026-11-25 at a high load, a `command> ` prompt opened; not reproduced in 3 runs, so 1 sighting)
 - `exe/lain-pane exits with the status the spawner relays, under a pty, from a real spawner` (spec/lain/lain_pane_spec.rb; 2026-11-25, got `[0, "fallback 3"]` because the real spawner did not answer in time; green alone in the card's tree and 3 of 3 alone on the base)
@@ -387,6 +385,8 @@ Added 2026-11-25, from the phase 6 fixes run's landing hooks. Each was red in a 
 
 Keep a retired name here so a later red under it reads as a regression, not as a known flake.
 
+- 2026-12-25: `Lain::Bench::CLI#arms_report under --confine reader with --confine workspace hands every arm's tools a sandbox with the workspace switch on, and says so in the report` (listed 2026-10-28). The example went with the `--confine reader` arm, so the name cannot red again.
+- 2026-12-25: `Lain::CLI::FleetWindows against a real tmux server reports the window whose command a real tmux pane could not run` (listed 2026-11-24), fixed by bc676b7a3. A red under this name again is a regression.
 - 2026-11-27: `Lain::Daemon with the daemon opted in inherits no descriptor from the lain that started it` (ENOENT; listed 2026-11-20, repeated in 2 landing hooks). The spec's descriptor helper listed `/proc/<pid>/fd` then read each link, and an fd closed between the 2 raised. The helper now skips a vanished entry.
 - 2026-11-25: `Lain::Daemon::Spawner::PaneListener`, the whole file in 1 worker ("file descriptor was not passed" at `recv_io`; listed 2026-11-23, red again in a landing hook on 2026-11-25). `input_pane_spec`'s Ctrl-C redraws left Reline's CONT handler calling itself in the worker, and the spec's forked client sent itself CONT by giving up its terminal. The client now resets CONT first and exits 1 unless it finished, and a dead client is named as such. A red under this name again is a regression.
 - 2026-11-25: `two cockpits on one machine answers an RPC evaluate from both editors` (STUCK at 60.8 s at load 13.3; a repeat of the 2026-11-11 entry, whose `starvable:` fix did not cover it). A chat that reached nvim's socket before nvim listened died of ENOENT. The attach now waits for the editor to listen, up to 30 s, and an e2e boot the watchdog ends now prints the chat pane.

@@ -7,8 +7,8 @@ use std::fs::{File, FileType, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
 
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, BitFlags, NetPort, PathBeneath, Ruleset, RulesetAttr,
-    RulesetCreated, RulesetCreatedAttr, RulesetError, RulesetStatus, Scope,
+    ABI, Access, AccessFs, AccessNet, BitFlags, PathBeneath, Ruleset, RulesetAttr, RulesetCreated,
+    RulesetCreatedAttr, RulesetError, RulesetStatus, Scope,
 };
 use nix::fcntl::OFlag;
 
@@ -24,8 +24,6 @@ pub struct Grants {
     pub exec_files: Vec<String>,
     pub read_dirs: Vec<String>,
     pub write_dirs: Vec<String>,
-    pub unix_dirs: Vec<String>,
-    pub connect_ports: Vec<u16>,
     pub private_net: bool,
 }
 
@@ -79,9 +77,6 @@ impl Grants {
         }
         let ruleset = ruleset.scope(requested.scope)?;
         let mut created = ruleset.create()?;
-        for port in &self.connect_ports {
-            created = created.add_rule(NetPort::new(*port, AccessNet::ConnectTcp))?;
-        }
         let mut skipped = Vec::new();
         let read = AccessFs::ReadFile | AccessFs::ReadDir;
         created = beneath(
@@ -96,12 +91,6 @@ impl Grants {
             created,
             &self.write_dirs,
             AccessFs::from_write(TARGET) | read,
-            &mut skipped,
-        )?;
-        created = beneath(
-            created,
-            &self.unix_dirs,
-            AccessFs::ResolveUnix.into(),
             &mut skipped,
         )?;
         let restriction = created.restrict_self()?;

@@ -26,7 +26,7 @@ RSpec.describe Lain::Telemetry, ".read over every journaled record" do
     ChildTurn: { digest: d, kind: :turn, from: "a", to: "b", render_parent: d, payload: { "role" => "user" },
                  causal_parents: [d], correlation: { "ask" => d } },
     ClaimDemoted: { strategy: "summarize", count: 2 },
-    ClosureRecord: { closure_digest: d, step_id: "s1", plan_digest: d, size: "S", chunk_turn_digests: [d] },
+    ClosureRecord: { closure_digest: d, step_id: "s1", plan_digest: d },
     CommandRedacted: { tool_use_id: "tu_1", regions: 2, prior: 1 },
     Compaction: { trigger: %i[token_threshold], cache_state: :warm, bytes_before: 100, bytes_after: 50,
                   cost_saved: BigDecimal("0.002"), cost_spent: BigDecimal("0.0005"), model: "m",
