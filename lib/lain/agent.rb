@@ -96,7 +96,7 @@ module Lain
     #   Toolset, Workspace) -> Request`. Asked for per turn through
     #   `instrumentation.pipeline_source`, so a strategy that must re-decide
     #   every turn (compaction) has somewhere to stand.
-    # @param handler [Effect::Handler] the tool-effect interpreter; nil is refused
+    # @param handler [Effect::Handler] the tool-effect interpreter
     # @param instrumentation [Instrumentation] where this run's records, phases
     #   and observers go. Defaults to the all-Null value: a run that reports
     #   nowhere.
@@ -165,17 +165,14 @@ module Lain
                    request_override: RequestOverride::None, snapshot_slot: SnapshotSlot.new, grace: 0,
                    context_window: ContextWindow.default, display: Channel::Null.instance, display_as: "lain",
                    line_mask: Sensitivity::LineMask.new, turn_landed: -> {})
+      refuse_nil(provider:, toolset:, context:, handler:, instrumentation:, accounting:, retrying:)
       super() # state_machines sets the initial state through the super chain.
       @toolset = toolset
       @context = context
       @timeline = timeline || Dag::Factory.timeline(store: Dag::Factory.store)
-      @workspace = workspace
-      @mailbox = mailbox
-      @context_window = context_window
-      @turn_landed = turn_landed
+      seed_run_inputs(workspace:, mailbox:, context_window:, turn_landed:, request_override:)
       @instrumentation = instrumentation
       @accounting = accounting
-      @request_override = request_override
       @model_caller = built_model_caller(provider, retrying)
       @tool_runner = built_tool_runner(handler, display:, line_mask:, round_budget:, before_effect:, judge_prefetch:,
                                                 origin:, call_sources:)
@@ -474,6 +471,19 @@ module Lain
 
     def built_model_caller(provider, retrying)
       ModelCaller.new(provider:, middleware: @instrumentation.model_middleware, retrying:)
+    end
+
+    def seed_run_inputs(workspace:, mailbox:, context_window:, turn_landed:, request_override:)
+      @workspace = workspace
+      @mailbox = mailbox
+      @context_window = context_window
+      @turn_landed = turn_landed
+      @request_override = request_override
+    end
+
+    def refuse_nil(**collaborators)
+      nils = collaborators.select { |_, value| value.nil? }.keys
+      raise ArgumentError, "Agent needs #{nils.join(", ")}, got nil" unless nils.empty?
     end
 
     def built_tool_runner(handler, **forwarded)

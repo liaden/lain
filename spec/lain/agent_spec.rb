@@ -3230,11 +3230,17 @@ RSpec.describe Lain::Agent do
         .to raise_error(ArgumentError, /missing keyword: :provider/)
     end
 
-    # Unguarded, a nil handler builds fine and fails only at the first tool call, after the model turn is paid
-    # for and committed.
     it "refuses a nil handler by name before any tool can run" do
       expect { described_class.new(provider: CoreGraph.provider, toolset:, context:, handler: nil) }
-        .to raise_error(ArgumentError, /handler: was given as nil/)
+        .to raise_error(ArgumentError, /Agent needs handler, got nil/)
+    end
+
+    it "names every nil collaborator and sends no request" do
+      provider = CoreGraph.provider(text_response)
+
+      expect { described_class.new(provider:, toolset:, context:, accounting: nil, retrying: nil) }
+        .to raise_error(ArgumentError, /Agent needs accounting, retrying, got nil/)
+      expect(provider.requests).to be_empty
     end
 
     # A resumed run's spend survives construction.

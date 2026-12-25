@@ -178,10 +178,6 @@ module Lain
       # front of it: readable so a wiring's stack order can be inspected.
       attr_reader :toolset, :handler, :middleware
 
-      NO_HANDLER = "handler: was given as nil. Pass an Effect::Handler, or omit it on Agent.new to take the Live " \
-                   "one; nil is not a wiring value, and reading it as one would hide the mistake."
-      private_constant :NO_HANDLER
-
       # The room a runner told nothing about its window has: none, so a budget
       # handed to it errs toward withholding.
       ROOMLESS = ->(usage) { Tool::Room.new(window: 0, usage:, ceiling: 0) }
@@ -207,7 +203,7 @@ module Lain
                      before_effect: BeforeEffect::NONE, judge_prefetch: Approval::JudgePrefetch::NONE,
                      origin: CallContext::Origin::MAIN, call_sources: CallContext::Sources::NULL,
                      intent: Approval::Judge::Unrequested, checkout: READ_WRITE)
-        @handler = handler || raise(ArgumentError, NO_HANDLER)
+        @handler = handler
         @origin = origin
         @call_sources = call_sources
         @intent = intent

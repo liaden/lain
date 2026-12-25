@@ -132,12 +132,6 @@ RSpec.describe Lain::Agent::ToolRunner do
     expect(blocks.map { |block| block["content"] }).to eq(["ran tu_1", "ran tu_2"])
   end
 
-  # Unguarded, a nil handler builds fine and fails only at the first tool call, after the model turn is paid for
-  # and committed.
-  it "refuses a nil handler by name" do
-    expect { described_class.new(handler: nil) }.to raise_error(ArgumentError, /handler: was given as nil/)
-  end
-
   it "reports a failed tool as is_error rather than raising past the loop (gate 3)" do
     handler = Lain::Effect::Handler::Mock.new do |_effect, _context|
       Lain::Tool::Result.error("boom")
