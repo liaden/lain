@@ -176,13 +176,13 @@ was worth removing.
     lines unparsed, and a `.wal` emptied once a turn is durable;
   - a turn's bash calls judged at once and run in order;
   - masking decisions, entropy and recurrences in Rust, behind a frozen corpus of today's answers.
-- **`Exec::Docker` and compose isolation (2026-11-26).** `[parked]` An open decision from
-  `planning/trial-retrospective-research-2026-11.md` (decision 3). `--exec docker` runs the model's
-  bash on the user's own daemon with the project mounted read-write, and its only boundary is the
-  approval ladder, which the sandbox-first stages plan to delete. It likely stays for the work
-  environment and `docker compose` services. To decide before the ladder deletions: keep it and give it
-  its own isolation (the options are in `planning/trial-retrospective-research-2026-11/external-r5.md`),
-  or delete it. Until then the ladder stays for Docker calls.
+- **`Exec::Docker` and compose isolation (2026-11-26, ruled 2026-11-27).** `[planned]` Kept, on the
+  user's ruling at the sandbox-first run's Docker gate. `--exec docker` runs the model's bash on the
+  user's own daemon with the project mounted read-write, and it stays for the work environment and
+  `docker compose` services. It gets its own isolation in a follow-up plan: rootless Docker or Podman
+  behind `DOCKER_HOST` (the options are in `planning/trial-retrospective-research-2026-11/external-r5.md`).
+  Until that lands, Docker calls keep the approval ladder, and a call the ladder cannot place goes to
+  the judge or a human; the composed-read auto-allow they used is gone.
 - **Small local models on mnemosyne (2026-11-26).** `[parked]` Vulkan ollama on the RX 5700, serving
   a 4B to 8B model for the summarizer, commit messages, compaction, the embedder and a judge
   pre-screen. Measure with `llama-bench` before wiring a role to it. Evidence:
