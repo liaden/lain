@@ -198,6 +198,16 @@ was worth removing.
   shrink `spec/` after the sandbox-first run: leftovers and dead code deleted, tiers from 9 to 6, shared
   helpers and `rspec-parameterized` tables over old and new specs, redundant rows removed, and `Agent` taking
   its collaborators directly. Done when the integration checks pass with the example count accounted for.
+- **State-machine small fixes (2026-12-25).** `[planned]` `planning/specs/state-machine-small-fixes.md`, 9 cards from
+  `planning/state-machines-research-2026-12.md`: 3 defects (a paused actor briefed as ended, a price-tier verdict
+  shared across bench lanes, the iteration count kept twice), 2 deletions (`cache_cold_confirmed`, `Effect::ModelCall`)
+  and 4 guards and clean-ups. Runs after the spec suite clean-up. Done when the integration checks pass.
+- **CLI placement (2026-12-25).** `[planned]` `planning/specs/cli-placement.md`, 16 cards from
+  `planning/cli-placement-research-2026-12.md`: move only what code outside `cli/` and `bench/` uses out of
+  `Lain::CLI`, leaves first, with a spec that keeps it out. Runs after the small fixes. Done when that spec passes.
+- **Lifecycle tables (2026-12-25).** `[planned]` `planning/specs/lifecycle-tables.md`, 8 cards: the `workflow` gem
+  declares the spawn, epic issue and chore item tables, run as frozen `TransitionTable`s; a whole-file rebuild raises
+  on an illegal move, and the spawn readers are checked against the table. Runs last of the 3.
 - **M0–M1 — housekeeping + the spine.** `[built]` `Canonical`, content-addressed `Timeline`
   (meet-semilattice property-tested), provider-neutral value objects, `Tool`/`Toolset`,
   `Effect`/`Handler`/`Middleware`, `Provider`, pure `Context#render`,
