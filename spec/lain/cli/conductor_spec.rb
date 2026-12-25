@@ -1591,8 +1591,9 @@ RSpec.describe Lain::CLI::Conductor do
       typing&.stop
     end
 
-    ["an ask", "a you>"].each do |what|
-      it "is a HUP that ends the chat, whichever step of #{what} it lands on", budget: 120 do
+    where(:what) { [["an ask"], ["a you>"]] }
+    with_them do
+      it "is a HUP that ends the chat, whichever step of that input it lands on", budget: 120 do
         ended = (1..).lazy.map { |step| hung_up_run(what, step) }.take_while(&:all?).count
 
         expect(ended).to be > 20

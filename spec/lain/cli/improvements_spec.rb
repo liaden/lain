@@ -614,8 +614,9 @@ RSpec.describe Lain::CLI::Improvements do
     end
 
     describe "a note that is advice" do
-      %w[slot skill].each do |kind|
-        it "prints a #{kind} note, writes no file, asks nothing and marks it accepted" do
+      where(:kind) { [["slot"], ["skill"]] }
+      with_them do
+        it "prints that kind of note, writes no file, asks nothing and marks it accepted" do
           note = append(project_hash: here, kind:, note: "fill the #{kind} like this", signal: "unbacked_claim")
 
           result = settle("").accept(note.id)

@@ -1700,8 +1700,9 @@ RSpec.describe Lain::CLI::HumanReplies do
         expect(lapses).not_to have_received(:forget_lapsed)
       end
 
-      ["postgres", ""].each do |line|
-        it "lifts them and echoes the answer when a human typed #{line.inspect}" do
+      where(:line) { [["postgres"], [""]] }
+      with_them do
+        it "lifts them and echoes the answer when a human types that line" do
           allow(conductor).to receive(:read_reply).and_return(line)
 
           dispatched
@@ -1756,8 +1757,9 @@ RSpec.describe Lain::CLI::HumanReplies do
     # {AnswerLoop#exchange}, which rendered them and settled the line -- the
     # inbox row deleted while the asker stayed parked forever, which is the
     # exact end state this surface's own comments say must never happen.
-    %w[EOFError Errno::EIO].each do |raised|
-      it "refuses the parked set when the read raises #{raised} rather than returning nil" do
+    where(:raised) { [["EOFError"], ["Errno::EIO"]] }
+    with_them do
+      it "refuses the parked set when the read raises that rather than returning nil" do
         allow(conductor).to receive(:read_reply).and_raise(Object.const_get(raised))
 
         result = dispatched

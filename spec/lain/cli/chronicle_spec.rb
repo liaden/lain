@@ -42,7 +42,7 @@ RSpec.describe Lain::CLI::Chronicle do
 
   describe ".for" do
     it "opens a recording Chronicle on a Paths-based journal that fsyncs only when synced" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         allow(Lain::Journal).to receive(:open).and_call_original
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
@@ -59,7 +59,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "chains every line of the session file to the line before it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         opened = described_class.for(enabled: true,
                                      paths: Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir })),
                                      root: Dir.pwd)
@@ -76,7 +76,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "files the journal under the given project root rather than the working directory" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: "/")
 
@@ -86,7 +86,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "records the resolved project root in the session header, and the Loader still loads the file" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         root = File.join(dir, "repo")
         FileUtils.mkdir_p(root)
         link = File.join(dir, "link")
@@ -103,7 +103,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "still starts when the project root is deleted after the chronicle opened" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         root = File.join(dir, "gone")
         FileUtils.mkdir_p(root)
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
@@ -148,7 +148,7 @@ RSpec.describe Lain::CLI::Chronicle do
     # /fork composes `<session>@<head>` from this reader, so the opened
     # chronicle must name the very file `.for` put on disk.
     it "exposes the opened journal's path -- the session identity /fork forks" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
 
@@ -168,7 +168,7 @@ RSpec.describe Lain::CLI::Chronicle do
   # beside the NDJSON, not by trusting a stubbed path.
   describe "#spool" do
     it "opens no file until the spool is actually used" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
 
@@ -178,7 +178,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "passes the wire through to the frame it opens" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
 
@@ -191,7 +191,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "spools a frame into <session-stem>.wal, beside the NDJSON" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
 
@@ -207,7 +207,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "memoizes the spool -- every provider this run builds tees into the SAME file" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
 
@@ -221,7 +221,7 @@ RSpec.describe Lain::CLI::Chronicle do
     # long-lived append handle spanning every frame of the session -- had no
     # production caller of its own #close at all.
     it "#close closes the spool it opened, once the spool has actually been used" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
 
@@ -234,7 +234,7 @@ RSpec.describe Lain::CLI::Chronicle do
     # Never force the lazy open just to close it: a run that never spooled a
     # frame must still create no `.wal` file, even at teardown.
     it "#close does not open the spool merely to close it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         opened = described_class.for(enabled: true, paths:, root: Dir.pwd)
 
@@ -258,7 +258,7 @@ RSpec.describe Lain::CLI::Chronicle do
     def wal_files(dir, pattern) = Dir.glob(File.join(dir, "lain", "sessions", "**", pattern))
 
     it "leaves no .wal beside the session when every turn landed" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         opened = spooled_chronicle(dir)
         frame = opened.spool.open_frame(request_digest: "blake3:abc", wire: "anthropic-sse")
         frame.append("hello")
@@ -273,7 +273,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "keeps a frame nobody recorded as a smaller .wal.gz with the same frames" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         opened = spooled_chronicle(dir)
         frame = opened.spool.open_frame(request_digest: "blake3:abc", wire: "anthropic-sse")
         frame.append("hello" * 1000)
@@ -289,7 +289,7 @@ RSpec.describe Lain::CLI::Chronicle do
     end
 
     it "keeps the raw .wal when the session ends for any other reason" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         opened = spooled_chronicle(dir)
         opened.spool.open_frame(request_digest: "blake3:abc", wire: "anthropic-sse").close(complete: true)
         opened.close(reason: :interrupted)
@@ -805,7 +805,7 @@ RSpec.describe Lain::CLI::Chronicle do
 
   describe "#close" do
     it "closes the spool and the journal, raising nothing more, once the record could not be made durable" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         io = Class.new(StringIO) { def fsync = raise(Errno::EIO) }.new
         failed = described_class.new(journal: Lain::Journal.new(io:, fsync: :on_sync, owns_io: true),
                                      journal_path: File.join(dir, "s.ndjson"))
@@ -1152,7 +1152,7 @@ RSpec.describe Lain::CLI::Chronicle do
   # the real dispatched request's digest, never the resend's.
   describe "end-to-end: a chronicle-produced file with an nvim resend round-trips clean" do
     it "loads through Loader, excludes the resend from RequestReplay, and salvage finds the real digest" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         real_paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
         chronicle = described_class.for(enabled: true, paths: real_paths, root: Dir.pwd)
         recorder = Lain::Memory::Recorder.new
@@ -1259,7 +1259,7 @@ RSpec.describe Lain::CLI::Chronicle do
       def tee_records = tee_journal_io.string.each_line.map { |record| JSON.parse(record) }
 
       it "clears a feed's reading on a rewind past it, through the views LiveViews joins" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           feed = Lain::StatusFeed.new(path: File.join(dir, "state.json"),
                                       context_window: Lain::ContextWindow.new(windows: { "qwen3" => 8192 }), store:)
           Lain::CLI::LiveViews.new(options: { nvim: "/nonexistent.sock" }, chronicle: null, status_feed: feed,

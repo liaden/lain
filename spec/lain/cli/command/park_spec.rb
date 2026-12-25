@@ -84,7 +84,7 @@ RSpec.describe Lain::CLI::Command::Park do
   end
 
   it "names a failing notify-feed on the notes it is given" do
-    Dir.mktmpdir("park-feed") do |dir|
+    in_tmpdir(prefix: "park-feed") do |dir|
       File.write(File.join(dir, "notify-feed"), "#!/bin/sh\nexit 1\n", perm: 0o755)
       notes = StringIO.new
 
@@ -95,7 +95,7 @@ RSpec.describe Lain::CLI::Command::Park do
   end
 
   it "runs the machine's notify-feed when no feed is handed in" do
-    Dir.mktmpdir("park-feed") do |dir|
+    in_tmpdir(prefix: "park-feed") do |dir|
       out = File.join(dir, "out")
       File.write(File.join(dir, "notify-feed"), "#!/bin/sh\n{ printf '%s|' \"$@\"; cat; } > #{out}\n", perm: 0o755)
 

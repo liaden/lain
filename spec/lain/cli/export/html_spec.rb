@@ -77,7 +77,7 @@ RSpec.describe Lain::CLI::Export::Html do
   end
 
   it "scrubs the realpath form of the home as well as the given one" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       real = File.realpath(FileUtils.mkdir_p(File.join(dir, "real")).first)
       link = File.join(dir, "link")
       File.symlink(real, link)

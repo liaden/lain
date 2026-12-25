@@ -380,12 +380,19 @@ RSpec.describe Lain::CLI::CompactionStrategy do
         .to raise_error(Lain::CLI::CompactionStrategy::Unknown, /"summarizing\+elide"/)
     end
 
-    [
-      "summarizing+elide-tools", "elide+summarize-conversation", "summarizing+summarize-conversation",
-      "elide+elide-tools", "elide-tools+elide-tools", "summarize-conversation+elide-tools+elide",
-      "elide+elide"
-    ].each do |name|
-      it "refuses #{name.inspect} by name, pointing at the one composable pair" do
+    where(:name) do
+      [
+        ["summarizing+elide-tools"],
+        ["elide+summarize-conversation"],
+        ["summarizing+summarize-conversation"],
+        ["elide+elide-tools"],
+        ["elide-tools+elide-tools"],
+        ["summarize-conversation+elide-tools+elide"],
+        ["elide+elide"]
+      ]
+    end
+    with_them do
+      it "refuses by name, pointing at the one composable pair" do
         expect { resolve(name, tier: tier_factory, journal: []) }
           .to raise_error(Lain::CLI::CompactionStrategy::Unknown,
                           /#{Regexp.escape(name.inspect)}.*elide-tools\+summarize-conversation/)

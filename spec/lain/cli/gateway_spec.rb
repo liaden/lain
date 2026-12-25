@@ -116,8 +116,9 @@ RSpec.describe Lain::CLI::Gateway do
     expect { TCPSocket.new("127.0.0.1", port).close }.to raise_error(Errno::ECONNREFUSED)
   end
 
-  [99_999, -1, 1.5, "80"].each do |port|
-    it "refuses a port of #{port.inspect} before it listens" do
+  where(:port) { [[99_999], [-1], [1.5], ["80"]] }
+  with_them do
+    it "refuses that port before it listens" do
       expect { gateway(options.merge("port" => port)).run }.to raise_error(Lain::Error, /port/)
       expect(console.announced).to be_empty
     end

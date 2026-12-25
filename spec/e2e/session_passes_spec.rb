@@ -63,8 +63,9 @@ RSpec.describe "the journal passes over a recorded session", :e2e do
     expect(journey.fetch(:launch)).to include("to_approval" => "auto", "surface" => Lain::CLI::Switchboard::LAUNCH_SURFACE)
   end
 
-  %w[consolidate improve].each do |pass|
-    it "runs #{pass} on the model and num_batch the session header recorded" do
+  where(:pass) { [["consolidate"], ["improve"]] }
+  with_them do
+    it "runs that pass on the model and num_batch the session header recorded" do
       run = journey.fetch(:runs).fetch(pass)
       header = journey.fetch(:header)
 

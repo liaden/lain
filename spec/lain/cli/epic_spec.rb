@@ -952,8 +952,9 @@ RSpec.describe Lain::CLI::Epic do
       expect(graph_revisions).to be_empty
     end
 
-    %w[late_discovery a.b].each do |bad|
-      it "refuses add of the id #{bad.inspect} naming the id and the rule, leaving epic.md unchanged" do
+    where(:bad) { [["late_discovery"], ["a.b"]] }
+    with_them do
+      it "refuses add of that id, naming the id and the rule, leaving epic.md unchanged" do
         write_epic("alpha", chain)
         before = epic_home.epic.read
 

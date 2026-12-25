@@ -725,8 +725,9 @@ RSpec.describe Lain::CLI::Resume do
       # The crashed request's tail is a prompt the file never held, so the
       # recovery rebuilds it; the BUG this guards is a second rebuilt prompt
       # or a duplicate recovery.
-      [0, 1, 2, 3, 4].each do |prefix|
-        it "recovers exactly once when #{prefix} of the 4 closing records already landed before the crash" do
+      where(:prefix) { [[0], [1], [2], [3], [4]] }
+      with_them do
+        it "recovers exactly once when that many of the 4 closing records already landed before the crash" do
           name = "20260101T000000-1.ndjson"
           request = in_flight_request
           write_crashed_session(name, request)
@@ -768,8 +769,9 @@ RSpec.describe Lain::CLI::Resume do
 
       # The cancellation and the prompt are two turns the file never held, so
       # a crash between their two records must not lose the second.
-      [0, 1, 2, 3, 4, 5].each do |prefix|
-        it "rebuilds the cancellation and the prompt once when #{prefix} of the 5 closing records landed" do
+      where(:prefix) { [[0], [1], [2], [3], [4], [5]] }
+      with_them do
+        it "rebuilds the cancellation and the prompt once when that many of the 5 closing records landed" do
           name = "20260101T000000-1.ndjson"
           request, original = asked_over_stranded
           write_crashed_mid_tool(name, request)

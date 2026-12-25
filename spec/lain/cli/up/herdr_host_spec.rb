@@ -512,8 +512,9 @@ RSpec.describe Lain::CLI::Up::HerdrHost do
       expect(plan.messages.grep(/w1:t/)).to be_empty
     end
 
-    { "w1:p21" => "input pane", "w1:p20" => "chat" }.each do |gone, role|
-      it "refuses, building nothing, while the cockpit runs on after its #{role} went" do
+    where(:gone, :role) { [["w1:p21", "input pane"], ["w1:p20", "chat"]] }
+    with_them do
+      it "refuses, building nothing, while the cockpit runs on after that pane went" do
         launch.call(env: ENV)
         @stand_in.close_pane(gone)
 

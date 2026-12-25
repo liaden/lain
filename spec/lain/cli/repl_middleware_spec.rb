@@ -27,7 +27,7 @@ RSpec.describe Lain::CLI::ReplMiddleware do
   # Catalog.load overlays onto the (empty) shipped tree. No front-matter, so the
   # scaffold needs no hole-default fixtures to render.
   def with_project(&block)
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       write(File.join(root, ".lain", "skills", "greet", "skill.md"), "# Greet\nSay hello.\n")
       yield(root)
     end

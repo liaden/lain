@@ -3247,8 +3247,19 @@ RSpec.describe Lain::CLI::Up do
         expect(calls.flatten & %w[new-session set-option split-window]).to be_empty
       end
 
-      ["tmux 3.5", "tmux 3.5a", "tmux 3.6", "tmux 3.10", "tmux 4.0", "tmux next-3.6", "tmux next-3.7"].each do |banner|
-        it "starts on #{banner.inspect}" do
+      where(:banner) do
+        [
+          ["tmux 3.5"],
+          ["tmux 3.5a"],
+          ["tmux 3.6"],
+          ["tmux 3.10"],
+          ["tmux 4.0"],
+          ["tmux next-3.6"],
+          ["tmux next-3.7"]
+        ]
+      end
+      with_them do
+        it "starts on that banner" do
           calls = []
 
           described_class.new(state_path:, shell_out_factory: versioned(banner, calls)).call
@@ -3257,15 +3268,17 @@ RSpec.describe Lain::CLI::Up do
         end
       end
 
-      ["tmux 3.4a", "tmux 2.9", "tmux next-3.4", "tmux next-3.5"].each do |banner|
-        it "refuses #{banner.inspect}" do
+      where(:banner) { [["tmux 3.4a"], ["tmux 2.9"], ["tmux next-3.4"], ["tmux next-3.5"]] }
+      with_them do
+        it "refuses that banner" do
           expect { described_class.new(state_path:, shell_out_factory: versioned(banner)).call }
             .to raise_error(Lain::CLI::Up::TmuxUnavailable, /needs tmux 3\.5/)
         end
       end
 
-      ["", "tmux", "tmux wibble", "tmux master", "tmux openbsd-7.4"].each do |banner|
-        it "refuses an unreadable banner #{banner.inspect} rather than assuming it is new enough" do
+      where(:banner) { [[""], ["tmux"], ["tmux wibble"], ["tmux master"], ["tmux openbsd-7.4"]] }
+      with_them do
+        it "refuses that unreadable banner rather than assuming it is new enough" do
           expect { described_class.new(state_path:, shell_out_factory: versioned(banner)).call }
             .to raise_error(Lain::CLI::Up::TmuxUnavailable, /cannot read the tmux version/)
         end

@@ -3,6 +3,7 @@
 # The guard and the identity alias must stay on the llama-server arm: nothing
 # but WebMock stands between the Backend and the HTTP stack here.
 RSpec.describe Lain::CLI::Backend, "on llama-server" do
+  in_tmpdir(:@root)
   let(:secret) { "spec-lent-secret-value-24" }
   let(:url) { "http://127.0.0.1:8099/v1/chat/completions" }
   let(:records) { [] }
@@ -25,7 +26,7 @@ RSpec.describe Lain::CLI::Backend, "on llama-server" do
   # lend an identity at; nothing on the backend is replaced.
   before { allow(Lain::Sensitivity::Secrets::Identity).to receive(:session).and_return(identity) }
 
-  def backend_for(**options) = described_class.new({ provider: "llama-server", **options }, root: Dir.pwd)
+  def backend_for(**options) = described_class.new({ provider: "llama-server", **options }, root: @root)
 
   def bind(backend, *refused)
     egress = Lain::Sensitivity::Secrets::Egress.new(refused:, flagged: [])

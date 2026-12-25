@@ -74,9 +74,10 @@ end
 # cards queued against it. Driven here as the standalone object the extraction
 # claims it is: a real Backend, a real recorder, no Wiring anywhere.
 RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
+  in_tmpdir(:@root)
   subject(:toolset_build) { build_with(options) }
 
-  let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd) }
+  let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @root) }
   let(:chronicle) { ToolsetBuildChronicle.new }
   let(:recorder) { Lain::Memory::Recorder.new }
   let(:journal) { RecordingChannel.new }
@@ -252,7 +253,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     end
 
     it "builds a chat toolset whose grep answers a lookaround pattern" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "a.txt"), "foobar\nfoobaz\n")
 
         grep = toolset_build.build(recorder, ask_human:).fetch("grep")
@@ -1091,7 +1092,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         # Under --compact-strategy elide, the run's arm is "elide".
         def eliding(session)
           flags = { provider: "ollama", model: nil, max_tokens: 64, compact_strategy: "elide" }
-          backend = Lain::CLI::Backend.new(flags, root: Dir.pwd)
+          backend = Lain::CLI::Backend.new(flags, root: @root)
           described_class.new(backend:, provider:, chronicle:, options:, supervisor:, parent:, journal:, library:,
                               epic:, root:, switchboard: -> { SpecNulls::NoSwitchboard },
                               askers: SpecNulls::UnwiredAskers.build, session:, **SpecNulls.unloaded_project,
@@ -1229,7 +1230,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         end
 
         it "tells its child the toolchain the project's files declare" do
-          Dir.mktmpdir do |dir|
+          in_tmpdir do |dir|
             File.write(File.join(dir, ".ruby-version"), "4.0.10\n")
             kept = File.join(Lain::Paths.new.state_home, "research", "*", "scratch", "research-*")
             before = Dir.glob(kept)
@@ -1521,7 +1522,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     # The profile the sandbox journals for one judge-approved call, read off its own record.
     def judged_profile(exec, journal)
-      Dir.mktmpdir("judged-profile") do |dir|
+      in_tmpdir(prefix: "judged-profile") do |dir|
         root = File.realpath(dir)
         ruling = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "spec")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "tu_judged")
@@ -2135,8 +2136,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       end
     end
 
-    %i[off classes].each do |arm|
-      it "builds no sandbox under --confine #{arm}" do
+    where(:arm) { [[:off], [:classes]] }
+    with_them do
+      it "builds no sandbox under that --confine" do
         exec = bash_exec(built(Lain::CLI::Arms::OFF.with(confine: arm)))
 
         expect([exec.class, exec.__getobj__.class]).to eq([Lain::Exec::Priming, Lain::Exec::Local])
@@ -2933,7 +2935,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     describe "the toolchain card a role child is told" do
       def project_with_toolchain
-        Dir.mktmpdir do |home|
+        in_tmpdir do |home|
           paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => File.join(home, "state"),
                                          "XDG_CONFIG_HOME" => File.join(home, "config") })
           root = File.join(home, "project")

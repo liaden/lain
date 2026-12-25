@@ -89,7 +89,7 @@ RSpec.describe E2E::Cassette, :e2e do
   end
 
   it "fails a replay whose recording offered a tool the request does not, naming the field and the fix" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       replay = E2E::Cassette::Replay.load(cassette_holding(chat_request(tools: %w[read_file grep]), dir))
 
       reply = replay.call(chat_request(tools: %w[read_file]))
@@ -101,7 +101,7 @@ RSpec.describe E2E::Cassette, :e2e do
   end
 
   it "names the drift and the fix even when the drift stalls the journey" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       stub_const("E2E::Cassette::DIR", dir)
       cassette_holding(chat_request(tools: %w[read_file grep]), dir)
       File.rename(File.join(dir, "stale.yml"), File.join(dir, "stalled.yml"))
@@ -118,7 +118,7 @@ RSpec.describe E2E::Cassette, :e2e do
   end
 
   it "writes nothing when a recording fails, and says the recording failed" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       stub_const("E2E::Cassette::DIR", dir)
       allow(VcrRecording).to receive(:requested).and_return("ollama")
 
@@ -131,7 +131,7 @@ RSpec.describe E2E::Cassette, :e2e do
   end
 
   it "records a real /api/show the first time a journey asks for one", :ollama do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       path = File.join(dir, "probes.yml")
       show = E2E::Upstream::Request.new(verb: "POST", path: "/api/show", body: { "model" => "qwen3:4b" })
 
@@ -255,7 +255,7 @@ RSpec.describe E2E::Cassette, :e2e do
 
     it "numbers a sandbox from those made since its journey's cassette began serving" do
       E2E::Sandbox.create
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         stub_const("E2E::Cassette::DIR", dir)
         recorded = chat_request(tools: %w[read_file])
         File.rename(cassette_holding(recorded, dir), File.join(dir, "numbered.yml"))
@@ -318,7 +318,7 @@ RSpec.describe E2E::Cassette, :e2e do
       forwarded = described_class::Interaction.new(verb: "post", path: "/api/chat", request: {}, status: 200,
                                                    message: "OK", response: said, recorded_at: "now")
       allow(described_class::Ollama).to receive(:forward).and_return(forwarded)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         recorder = described_class::Recorder.new(File.join(dir, "named.yml"))
 
         expect(recorder.call(request).lines.join).to include("look in #{sandbox.project}")
@@ -329,7 +329,7 @@ RSpec.describe E2E::Cassette, :e2e do
     end
 
     it "replays a recorded placeholder as the live sandbox's path" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         request = chat_request(tools: %w[read_file grep])
         recorded = "{\"cwd\":\"<SANDBOX1>/proj\"}\n"
         replay = described_class::Replay.load(cassette_holding(request, dir, response: recorded))

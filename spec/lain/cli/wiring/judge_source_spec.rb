@@ -4,6 +4,7 @@
 load File.expand_path("../../../../exe/lain", __dir__)
 
 RSpec.describe Lain::CLI::Wiring::JudgeSource do
+  in_tmpdir(:@root)
   let(:question) { { tool: "bash", input: { "command" => "rm -rf build" }, place: } }
   let(:place) { Lain::Approval::Judge::Place.new(root: "/p", cwd: "/p", requester: "main", outside: []) }
   let(:judge) { instance_double(Lain::Approval::Judge, call: :approve) }
@@ -101,7 +102,7 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
 
   describe "a judge built through .for on an ollama chat" do
     let(:backend) do
-      Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", num_batch: 1024, num_ctx: 8192 }, root: Dir.pwd)
+      Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", num_batch: 1024, num_ctx: 8192 }, root: @root)
                         .tap { |built| allow(built).to receive(:provider).and_return(provider) }
     end
     let(:model_switch) { Lain::Context::ModelSwitch.new("qwen3:4b", journal: instance_double(Lain::Journal, record: nil)) }
@@ -369,20 +370,23 @@ RSpec.describe Lain::CLI::Wiring::JudgeSource do
     end
 
     def contextless_backend(argv)
-      Lain::CLI::Backend.new(parse(*argv), root: Dir.pwd).tap do |backend|
+      Lain::CLI::Backend.new(parse(*argv), root: @root).tap do |backend|
         allow(backend).to receive(:provider).and_return(provider)
         allow(backend).to receive(:context).and_raise("a whole Context was built just to read a model name")
       end
     end
 
-    [
-      ["the default anthropic model", %w[--provider anthropic]],
-      ["an explicit anthropic model", %w[--provider anthropic --model claude-opus-4-6]],
-      ["the default ollama model", %w[--provider ollama]],
-      ["an explicit ollama model", %w[--provider ollama --model qwen3-coder:30b]]
-    ].each do |kind, argv|
-      it "gives the judge the chat's model for #{kind} without building a Context" do
-        chat_model = Lain::CLI::Backend.new(parse(*argv), root: Dir.pwd).context.model
+    where(:argv) do
+      [
+        [["--provider", "anthropic"]], # the default anthropic model
+        [["--provider", "anthropic", "--model", "claude-opus-4-6"]], # an explicit anthropic model
+        [["--provider", "ollama"]], # the default ollama model
+        [["--provider", "ollama", "--model", "qwen3-coder:30b"]] # an explicit ollama model
+      ]
+    end
+    with_them do
+      it "reads the chat's model without a Context" do
+        chat_model = Lain::CLI::Backend.new(parse(*argv), root: @root).context.model
 
         expect(judge_model(contextless_backend(argv))).to eq(chat_model)
       end

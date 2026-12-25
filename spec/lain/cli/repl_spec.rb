@@ -484,7 +484,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "exits zero when the ask completed", :seam do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         wiring, output = run_headless("hello?", dir:)
 
         expect(output).to include("hello from the mock")
@@ -493,7 +493,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "reads no second line: the question it was given is the whole conversation", :seam do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         run_headless("hello?", dir:)
 
         expect(mock_provider.call_count).to eq(1)
@@ -501,7 +501,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "reports a turn that could not finish in the exit status", :seam do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         wiring, output = run_headless("hello?", dir:, provider: UnreachableProvider.new)
 
         expect(output).to include("nothing is listening")
@@ -516,7 +516,7 @@ RSpec.describe Lain::CLI::Repl do
     # spec'd exhaustively there; these two go through the real Wiring, because
     # a rule nothing consults is worth nothing.
     it "reports an answer cut off at max_tokens, though the words reached the terminal", :seam do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         wiring, output = run_headless("hello?", dir:, provider: stopping_at(:max_tokens))
 
         expect(output).to include("half a sen")
@@ -525,7 +525,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "reports the model refusing", :seam do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         wiring, = run_headless("hello?", dir:, provider: stopping_at(:refusal))
 
         expect(wiring.exit_status).not_to eq(0)
@@ -539,7 +539,7 @@ RSpec.describe Lain::CLI::Repl do
     # repl phase is assembled from the command surface there, and this fault is
     # a middleware's, not a command's.
     it "reports a middleware that broke its own contract, which it already names loudly" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = StringIO.new
         repl = repl_over_middleware(silent_middleware, output:, dir:)
 
@@ -564,7 +564,7 @@ RSpec.describe Lain::CLI::Repl do
       end
 
       it "refuses by name rather than parking on a reply nobody will type" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           wiring, = run_headless("ask me something", dir:, provider: asking_provider)
 
           expect(tool_results(wiring.command_env.agent)).to include("ask_human", "no human")
@@ -572,7 +572,7 @@ RSpec.describe Lain::CLI::Repl do
       end
 
       it "lets the turn carry on to its own conclusion" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           _wiring, output = run_headless("ask me something", dir:, provider: asking_provider)
 
           expect(output).to include("settled alone")
@@ -582,7 +582,7 @@ RSpec.describe Lain::CLI::Repl do
   end
 
   it "settles one converse round-trip built through Wiring, and the journal records it", :seam do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       # Paths is injected (the chronicle_spec/journal_spec idiom), never a
       # global ENV mutation: the journal lands under this tmpdir by construction.
       paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
@@ -603,7 +603,7 @@ RSpec.describe Lain::CLI::Repl do
   # The turn lands after the last sync a model turn makes on its own, so the line's own sync is
   # the one that makes it durable and lets its response frame go.
   it "leaves no response log, raw or compressed, once the sync that ends the line found the turn landed", :seam do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
       chronicle = Lain::CLI::Chronicle.for(enabled: true, paths:, root: Dir.pwd)
       spool = chronicle.spool
@@ -645,7 +645,7 @@ RSpec.describe Lain::CLI::Repl do
     def before_close = events.take_while { _1 != [:record, "session_closed"] }
 
     it "leaves nothing unsynced after an ask that settled" do
-      Dir.mktmpdir { |dir| run_chat("hello?\n", dir:, chronicle:) }
+      in_tmpdir { |dir| run_chat("hello?\n", dir:, chronicle:) }
 
       expect(before_close.last).to eq([:fsync])
       expect(before_close).to include([:record, "ask_settled"])
@@ -653,27 +653,27 @@ RSpec.describe Lain::CLI::Repl do
 
     it "leaves nothing unsynced after an ask the provider tore" do
       torn = OfflineBackend.over(Lain::Provider::Mock.new(responses: []), root: @backend_root)
-      Dir.mktmpdir { |dir| run_chat("hello?\n", dir:, chronicle:, backend: torn) }
+      in_tmpdir { |dir| run_chat("hello?\n", dir:, chronicle:, backend: torn) }
 
       expect(before_close.last).to eq([:fsync])
       expect(before_close).to include([:record, "run_interrupted"])
     end
 
     it "leaves nothing unsynced after a /rewind" do
-      Dir.mktmpdir { |dir| run_chat("hello?\n/rewind 1\n", dir:, chronicle:) }
+      in_tmpdir { |dir| run_chat("hello?\n/rewind 1\n", dir:, chronicle:) }
 
       expect(before_close.last).to eq([:fsync])
       expect(before_close).to include([:record, Lain::SessionRecord::REWOUND_TYPE])
     end
 
     it "leaves nothing unsynced after an /undo" do
-      Dir.mktmpdir { |dir| run_chat("/undo\n", dir:, chronicle:) }
+      in_tmpdir { |dir| run_chat("/undo\n", dir:, chronicle:) }
 
       expect(before_close.last).to eq([:fsync])
     end
 
     it "leaves nothing unsynced after a line the command refused" do
-      Dir.mktmpdir { |dir| expect(run_chat("/rewind 99\n", dir:, chronicle:)).to include("nothing to rewind") }
+      in_tmpdir { |dir| expect(run_chat("/rewind 99\n", dir:, chronicle:)).to include("nothing to rewind") }
 
       expect(before_close.last).to eq([:fsync])
     end
@@ -690,7 +690,7 @@ RSpec.describe Lain::CLI::Repl do
       end
 
       def chat_until_stopped
-        Dir.mktmpdir { |dir| run_chat("go\nand again\n", dir:, chronicle:) }
+        in_tmpdir { |dir| run_chat("go\nand again\n", dir:, chronicle:) }
       end
 
       context "when it fails before a call with side effects" do
@@ -731,7 +731,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "is drawn below the reply, on a real terminal's render thread" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         text = run_chat("hello\n", dir:, chronicle: slow_chronicle)
 
         expect(text.index("hello from the mock")).to be < text.index("ask settled")
@@ -835,7 +835,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "binds the attached frontend as the review editor, so the tool's seams resolve to it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         replies = chat_with_editor(dir).command_env.replies
 
         expect(replies.review_surface).to be_a(Lain::Review::Surface::Neovim)
@@ -850,7 +850,7 @@ RSpec.describe Lain::CLI::Repl do
     # this, that slot held {Frontend::Neovim::NoReviewWrites} for the life of
     # every session ever run, because nothing called the binder.
     it "binds the frontend itself, so a review reaches the write rail nothing could reach before" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         replies = chat_with_editor(dir).command_env.replies
         frontend = replies.instance_variable_get(:@review_editor)
         review = Class.new do
@@ -868,7 +868,7 @@ RSpec.describe Lain::CLI::Repl do
 
   describe "command dispatch", :seam do
     it "consults the registry before the skill middleware: /help runs lib-side, zero model turns" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = run_chat("/help\n", dir:)
 
         expect(output).to include("/help", "/quit")
@@ -878,7 +878,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "an unregistered /word still reaches SkillDispatch unchanged" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = run_chat("/nope\n", dir:)
 
         expect(output).to include("unknown skill \"nope\"")
@@ -887,7 +887,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "/quit winds down through the same path as bare quit -- the next line is never read" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = run_chat("/quit\nnever dispatched\n", dir:)
 
         expect(mock_provider.call_count).to eq(0)
@@ -926,7 +926,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     def settled_output(outcome, enabled: true)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         output = StringIO.new
         settle(outcome, tty: tty_over(output, enabled:, dir:))
         output.string
@@ -950,7 +950,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "ends the conversation on :quit -- the next prompt is never read" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         settle(:quit, tty: tty_over(StringIO.new, enabled: false, dir:))
 
         expect(conductor).not_to have_received(:read_prompt)
@@ -1312,7 +1312,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "refuses /mode +goal with no standing goal, naming how to set one" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(run_chat("/mode +goal\nquit\n", dir:)).to include("/goal <objective>")
       end
     end
@@ -1321,14 +1321,14 @@ RSpec.describe Lain::CLI::Repl do
       journal_io = StringIO.new
       chronicle = Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io), journal_path: "repl-goal.ndjson")
 
-      Dir.mktmpdir { |dir| run_chat("/goal ship it\nquit\n", dir:, chronicle:) }
+      in_tmpdir { |dir| run_chat("/goal ship it\nquit\n", dir:, chronicle:) }
 
       flips = Lain::Journal.records(journal_io.string.lines, type: "mode_switch").select { |r| r["surface"] == "goal" }
       expect(flips.map { |flip| flip["to_layers"] }.to_a).to eq([["goal"], []])
     end
 
     it "hands the editor's goal_off verb to the driver the chat polls" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         tty_factory = lambda do |channel:, **|
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
         end
@@ -1518,7 +1518,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "signals nothing once it has been reaped, since its pid may already be another process's" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         terminal = terminal_in(dir, "nil")
         terminal.exitstatus_and_termsig
         allow(Process).to receive(:kill).and_call_original
@@ -1531,7 +1531,7 @@ RSpec.describe Lain::CLI::Repl do
 
     # An earlier spec in the same worker can leave the user's inputrc loaded.
     it "reads its line with a fresh line editor, whatever inputrc the worker loaded" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         inputrc = File.join(dir, "worker-inputrc")
         File.write(inputrc, "set editing-mode vi\n\"l\": ed-unassigned\n")
 
@@ -1576,7 +1576,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "ends with its own status however it ends, running none of the worker's traps or at_exit hooks" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         statuses, ran = ForkedChild.in_a_worker_with_hooks(dir) do
           endings.to_h { |name, ending| [name, Dir.mktmpdir(nil, dir) { |child| ended(child, ending) }] }
         end
@@ -1656,7 +1656,7 @@ RSpec.describe Lain::CLI::Repl do
       end
       allow(conductor).to receive(:read_prompt).and_return(nil)
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         tty = tty_for(dir)
         replies = Lain::CLI::HumanReplies.new(tty:, conductor:, questions: Async::Queue.new,
                                               ask_human: instance_double(Lain::Tools::AskHuman::Directory))
@@ -1679,7 +1679,7 @@ RSpec.describe Lain::CLI::Repl do
       end
       allow(conductor).to receive(:read_prompt).and_return(nil)
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         tty = tty_for(dir)
         replies = Lain::CLI::HumanReplies.new(tty:, conductor:, questions: Async::Queue.new,
                                               ask_human: instance_double(Lain::Tools::AskHuman::Directory))
@@ -1698,7 +1698,7 @@ RSpec.describe Lain::CLI::Repl do
       registration = instance_spy(Lain::Daemon::Registration)
       allow(conductor).to receive(:read_prompt).and_return(nil)
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         tty = tty_for(dir)
         replies = Lain::CLI::HumanReplies.new(tty:, conductor:, questions: Async::Queue.new,
                                               ask_human: instance_double(Lain::Tools::AskHuman::Directory))
@@ -1717,7 +1717,7 @@ RSpec.describe Lain::CLI::Repl do
       screen = StringIO.new
       allow(conductor).to receive(:read_prompt).and_return(nil)
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         tty = Lain::Frontend::TTY.new(channel: Lain::Channel.new, output: screen, input: StringIO.new,
                                       history_path: File.join(dir, "history"), alternate_screen: true)
         registration = instance_spy(Lain::Daemon::Registration)
@@ -1741,7 +1741,7 @@ RSpec.describe Lain::CLI::Repl do
       docs = Object.new
       allow(Lain::Frontend::Neovim).to receive(:new).and_return(nil)
       allow(conductor).to receive(:read_prompt).and_return(nil)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         nvim = { channel: Lain::Channel.new, socket_path: "unused" }
         Timeout.timeout(10) do
           repl_over(tty_for(dir)).run(forks: no_forks, nvim:, store: nil, session: nil, epic_docs: docs)
@@ -1754,7 +1754,7 @@ RSpec.describe Lain::CLI::Repl do
     # THE REGRESSION. Nothing but the prompt read is running: no ask, no
     # #respond, no surface #respond starts. The gesture must still be answered.
     it "answers a gesture that arrives while the human sits idle at you>, with no ask in flight" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         run_idling(dir) do
           rail.push(mark)
           wait_until(reason: "the idle gesture reached the changeset review") { review.gestures.any? }
@@ -1768,7 +1768,7 @@ RSpec.describe Lain::CLI::Repl do
     # The other half of the same fact: the answer goes back out on the rail the
     # gesture came from, which is the human's only signal at `you>`.
     it "reports an idle gesture the review could not answer back in the editor" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         run_idling(dir) do
           rail.push(["open", [4, 2]]) # no views are bound, so this one cannot land
           wait_until(reason: "the refusal reached the editor") { rail.refusals.any? }
@@ -1784,7 +1784,7 @@ RSpec.describe Lain::CLI::Repl do
     # was stopped. The bound on `run_idling` is what turns "never stopped" into
     # a failing example rather than a hung suite.
     it "stops that consumer when the conversation ends, so the session's Sync can return" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         run_idling(dir) do
           rail.push(mark)
           wait_until(reason: "the idle gesture reached the changeset review") { review.gestures.any? }
@@ -1801,7 +1801,7 @@ RSpec.describe Lain::CLI::Repl do
     # same on EVERY exit, and a raise climbing out of the conversation is the
     # one an ensure is for.
     it "stops it when a Lain::Error tears the conversation down" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect do
           run_idling(dir) do
             rail.push(mark)
@@ -1816,7 +1816,7 @@ RSpec.describe Lain::CLI::Repl do
     # rescue in the repl -- and the consumer must still be stopped, or the
     # process ends holding a fiber the reactor is still waiting on.
     it "stops it when an Interrupt lands at the prompt" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect do
           run_idling(dir) do
             rail.push(mark)
@@ -1830,7 +1830,7 @@ RSpec.describe Lain::CLI::Repl do
     # The /quit command's action, which leaves through {Repl#next_text} rather
     # than through farewell?: a different exit, the same ensure.
     it "stops it when a command ends the conversation with :quit" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         allow(commands).to receive(:dispatch).and_return(:quit)
         run_idling(dir) do
           rail.push(mark)
@@ -1875,20 +1875,20 @@ RSpec.describe Lain::CLI::Repl do
       end
 
       it "says goodbye when a command ends the conversation with :quit" do
-        Dir.mktmpdir { |dir| converse_ending_with(:quit, recording_pump, dir) }
+        in_tmpdir { |dir| converse_ending_with(:quit, recording_pump, dir) }
 
         expect(recording_pump.stops).to eq([true])
       end
 
       it "says no goodbye when a command ends it with :restart" do
-        Dir.mktmpdir { |dir| converse_ending_with(:restart, recording_pump, dir) }
+        in_tmpdir { |dir| converse_ending_with(:restart, recording_pump, dir) }
 
         expect(recording_pump.stops).to eq([false])
       end
 
       it "says no goodbye, and exits with the restart status, when a command ends it with :relaunch" do
         repl = nil
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           allow(commands).to receive(:dispatch).and_return(:relaunch)
           allow(conductor).to receive(:read_prompt).and_return("/clear")
           repl = repl_pumped_by(recording_pump, dir)
@@ -1901,7 +1901,7 @@ RSpec.describe Lain::CLI::Repl do
 
       it "exits 0 after a :restart, which tmux respawns on its own" do
         repl = nil
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           allow(commands).to receive(:dispatch).and_return(:restart)
           allow(conductor).to receive(:read_prompt).and_return("/clear")
           repl = repl_pumped_by(recording_pump, dir)
@@ -1922,7 +1922,7 @@ RSpec.describe Lain::CLI::Repl do
     # conversation opens the lifetime and closes it, and the failure this pins
     # was the very first line of the opening.
     it "converses on its own default supervisor when a caller wires none" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         replies = Lain::CLI::HumanReplies.new(tty: tty_for(dir), conductor:, questions: Async::Queue.new,
                                               ask_human: instance_double(Lain::Tools::AskHuman::Directory))
         repl = described_class.new(agent:, tty: tty_for(dir), replies: AttachedReplies.new(replies),
@@ -2045,7 +2045,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "renders the ceiling and the count on the terminal" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         rendered = nil
         stderr_during { rendered = converse_once(dir, looping_thrice, budget: ceiling) }
 
@@ -2054,7 +2054,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "announces no unhandled exception, and prints no backtrace, for that refusal" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         noise = stderr_during { converse_once(dir, looping_thrice, budget: ceiling) }
 
         expect(noise).not_to include("Task may have ended with unhandled exception")
@@ -2083,7 +2083,7 @@ RSpec.describe Lain::CLI::Repl do
     # `StandardError` satisfies neither -- it would swallow the TypeError into a
     # rendered line, and the Async warning would never be logged at all.
     it "still lets a genuine crash terminate its task loudly" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         escaped = nil
         noise = stderr_during do
           converse_once(dir, [], budget: Lain::Budget.ceilings, provider: ExplodingProvider.new(responses: []))
@@ -2955,7 +2955,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "gives /create-epic-issues on a 33-issue epic room for its plan, and the next plain line keeps it" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         done = Lain::Response.new(content: [{ "type" => "text", "text" => "planned" }], stop_reason: :end_turn)
         provider = converse(["/create-epic-issues", "and now?"], [*tool_turns(40), done, *tool_turns(30), done],
                             middleware_in(root, issues: 33))
@@ -2969,7 +2969,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "leaves a plain line the chat's own ceiling, which is the table's default row, when no skill has granted one" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         table = Lain::Budget::Table.new(rows: { "default" => 30 })
         configured = Lain::Budget.ceilings(iterations: table.iterations, tokens: 100_000).with(dollars: 5.0)
         provider = converse(["go"], tool_turns(40), middleware_in(root, issues: 0, table:), ceilings: configured)

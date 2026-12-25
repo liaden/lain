@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 RSpec.describe Lain::CLI::Backend::Tier do
+  in_tmpdir(:@root)
   let(:journal) { [] }
   let(:provider) { Lain::Provider::Mock.new(responses: [text_response("ok")]) }
   let(:backend) do
-    Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", num_batch: 1024, num_ctx: 8192 }, root: Dir.pwd)
+    Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", num_batch: 1024, num_ctx: 8192 }, root: @root)
                       .tap { |built| allow(built).to receive(:provider).and_return(provider) }
   end
   let(:model_switch) { Lain::Context::ModelSwitch.new("qwen3:4b", journal: instance_double(Lain::Journal, record: nil)) }

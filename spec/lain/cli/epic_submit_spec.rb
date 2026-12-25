@@ -1467,8 +1467,9 @@ RSpec.describe Lain::CLI::EpicSubmit do
           end
         end
 
-        ["lgtm", "approve it", "approve?", "yes?"].each do |reply|
-          it "asks again after #{reply.inspect}, recording no decision for it" do
+        where(:reply) { [["lgtm"], ["approve it"], ["approve?"], ["yes?"]] }
+        with_them do
+          it "asks again after that reply, recording no decision for it" do
             said = answered_in_turn(reply, "deny")
 
             expect(said).to include("denied")
@@ -1782,8 +1783,9 @@ RSpec.describe Lain::CLI::EpicSubmit do
         .to raise_error(Lain::Error, /#{prefix}.*ambiguous/)
     end
 
-    ["abc", "not-hex", "--foo", "--end-of-options"].each do |digest|
-      it "refuses #{digest.inspect} as not a commit without running git" do
+    where(:digest) { [["abc"], ["not-hex"], ["--foo"], ["--end-of-options"]] }
+    with_them do
+      it "refuses it as not a commit without running git" do
         commit_sha
         expect(Lain::Isolation::Checkout).not_to receive(:new)
 
@@ -2666,8 +2668,9 @@ RSpec.describe Lain::CLI::EpicSubmit do
           .to raise_error(ArgumentError, /tool_middlewere/)
       end
 
-      %i[provider context_factory parent].each do |member|
-        it "takes no #{member}, which is not the pair's to be handed" do
+      where(:member) { [[:provider], [:context_factory], [:parent]] }
+      with_them do
+        it "takes no such member, which is not the pair's to be handed" do
           expect { pair(member => :smuggled) }.to raise_error(ArgumentError, /#{member}/)
         end
       end

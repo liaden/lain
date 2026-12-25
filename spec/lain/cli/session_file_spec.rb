@@ -40,7 +40,7 @@ RSpec.describe Lain::CLI::SessionFile do
     end
 
     it "resolves an explicit path directly, wherever it lives" do
-      Dir.mktmpdir do |elsewhere|
+      in_tmpdir do |elsewhere|
         path = File.join(elsewhere, "kept.ndjson")
         File.write(path, "{}\n")
 
@@ -75,7 +75,7 @@ RSpec.describe Lain::CLI::SessionFile do
   end
 
   it "names the one candidate, in the root's directory, when nothing answers" do
-    Dir.mktmpdir do |state|
+    in_tmpdir do |state|
       store = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => state }))
       root = instance_double(Lain::Project, root: File.realpath(state))
 

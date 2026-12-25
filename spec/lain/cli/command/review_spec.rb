@@ -1100,7 +1100,7 @@ RSpec.describe Lain::CLI::Command::Review, :seam do
 
     it "opens a new round with a banner saying the earlier notes are not carried over" do
       attached
-      Dir.mktmpdir("lain-review-resumed") do |dir|
+      in_tmpdir(prefix: "lain-review-resumed") do |dir|
         answer = command.call("feature", resumed(dir))
 
         expect(answer).to include("not carried over").and include("branch feature")
@@ -1124,7 +1124,7 @@ RSpec.describe Lain::CLI::Command::Review, :seam do
     it "says nothing about an earlier round on another target" do
       git(@repo, "branch", "other", "feature")
       attached
-      Dir.mktmpdir("lain-review-resumed") do |dir|
+      in_tmpdir(prefix: "lain-review-resumed") do |dir|
         answer = command.call("feature", resumed(dir, earlier: "other"))
 
         expect(answer).not_to include("not carried over")
@@ -1144,7 +1144,7 @@ RSpec.describe Lain::CLI::Command::Review, :seam do
 
     it "says so when the earlier round was opened as refs/heads/feature" do
       attached
-      Dir.mktmpdir("lain-review-resumed") do |dir|
+      in_tmpdir(prefix: "lain-review-resumed") do |dir|
         expect(command.call("feature", resumed(dir, earlier: "refs/heads/feature"))).to include("not carried over")
       end
     end
@@ -1163,7 +1163,7 @@ RSpec.describe Lain::CLI::Command::Review, :seam do
 
       it "opens the round over a MISSING earlier file, naming the file it could not read" do
         attached
-        Dir.mktmpdir("lain-review-resumed") do |dir|
+        in_tmpdir(prefix: "lain-review-resumed") do |dir|
           answer = command.call("feature", resumed_over(dir, nil))
 
           expect(answer).to include("branch feature").and include("could not read").and include("earlier.ndjson")
@@ -1175,7 +1175,7 @@ RSpec.describe Lain::CLI::Command::Review, :seam do
         attached
         malformed = JSON.generate("type" => "changeset_opened", "source" => "local_branch", "base_ref" => "",
                                   "head_ref" => "x", "digest" => "d", "target" => "branch feature")
-        Dir.mktmpdir("lain-review-resumed") do |dir|
+        in_tmpdir(prefix: "lain-review-resumed") do |dir|
           answer = command.call("feature", resumed_over(dir, ["#{malformed}\n"]))
 
           expect(answer).to include("could not read").and include("earlier.ndjson")
@@ -1185,7 +1185,7 @@ RSpec.describe Lain::CLI::Command::Review, :seam do
 
       it "opens the round over a TORN trailing line, which is a killed session and not damage" do
         attached
-        Dir.mktmpdir("lain-review-resumed") do |dir|
+        in_tmpdir(prefix: "lain-review-resumed") do |dir|
           answer = command.call("feature", resumed_over(dir, ['{"type":"changeset_opened","sou']))
 
           expect(answer).to include("branch feature")

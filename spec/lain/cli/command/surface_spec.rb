@@ -7,7 +7,7 @@ RSpec.describe Lain::CLI::Command::Surface do
   # observable from BOTH halves of the surface: /help's listing and the skill
   # middleware's dispatch.
   def with_project(&block)
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       path = File.join(root, ".lain", "skills", "greet", "skill.md")
       FileUtils.mkdir_p(File.dirname(path))
       File.write(path, "# Greet\nSay hello.\n")

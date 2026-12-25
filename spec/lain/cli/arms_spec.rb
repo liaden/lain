@@ -28,8 +28,9 @@ RSpec.describe Lain::CLI::Arms do
         .to raise_error(described_class::Unknown, /sideways.*off, workspace/)
     end
 
-    %w[classes reader].each do |retired|
-      it "refuses the retired confine value #{retired} by name" do
+    where(:retired) { [["classes"], ["reader"]] }
+    with_them do
+      it "refuses the retired confine value by name" do
         expect { described_class.from({ confine: retired }) }
           .to raise_error(described_class::Unknown, /--confine value "#{retired}", expected one of off, workspace/)
       end
@@ -153,8 +154,9 @@ RSpec.describe Lain::CLI::Arms do
       expect(described_class.from_header({ "model" => "qwen3:4b" })).to eq(described_class::OFF)
     end
 
-    %w[classes reader].each do |retired|
-      it "refuses a header recording confine #{retired}, naming the session header" do
+    where(:retired) { [["classes"], ["reader"]] }
+    with_them do
+      it "refuses a header recording confine, naming the session header" do
         expect { described_class.from_header({ "arms" => { "confine" => retired } }) }
           .to raise_error(described_class::Unknown, /session header records confine "#{retired}".*off, workspace/)
       end

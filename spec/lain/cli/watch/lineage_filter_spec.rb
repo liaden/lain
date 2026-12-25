@@ -128,7 +128,7 @@ RSpec.describe Lain::CLI::Watch::LineageFilter do
     end
 
     it "admits the records of the lineage read back from the closed file" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = session.write(File.join(dir, "s.ndjson"))
         lineage = Lain::Bench::Session::Lineages.read(path).first
         folded = Lain::Journal::Projection::Lineage.over(

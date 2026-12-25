@@ -207,7 +207,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     it "judges a build after an unreadable command by the gate alone", :seam do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         base = File.realpath(dir)
         project, bin = %w[project bin].map { File.join(base, _1).tap { |made| FileUtils.mkdir_p(made) } }
         File.write(File.join(project, "Cargo.toml"), "[package]\n")
@@ -743,7 +743,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
       end
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "creds.txt").tap { |made| File.write(made, "aws_access_key_id = AKIAIOSFODNN7EXAMPLE\n") }
         Sync do |task|
           run = task.async { read.call(path) }
@@ -1775,7 +1775,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       end
 
       it "asks it for a worker leased a checkout, as the run's own agent" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           bash_gate(Lain::WorkerEnv.default.with(cwd: File.realpath(dir), checkout: File.realpath(dir)))
         end
 
@@ -1784,7 +1784,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
       it "asks it in the name of the call's origin, leased or not" do
         qa = a_child_call(requester: "qa")
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           bash_gate(Lain::WorkerEnv.default, call: qa)
           bash_gate(Lain::WorkerEnv.default.with(cwd: File.realpath(dir), checkout: File.realpath(dir)), call: qa)
         end
@@ -1794,7 +1794,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     def outside_read(builder)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         stack = builder.call(Lain::WorkerEnv.default.with(cwd: File.realpath(dir)))
         stack.call({ effect: read_call("/etc/hosts"), tool: Lain::Tools::ReadFile.new,
                      context: Lain::Session.new }) do |passed|
@@ -1814,7 +1814,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     # The run's own tree is in scope wherever the child stands, so an epic
     # adjudicator launched from a subdirectory still reads the whole project.
     it "lets a never-parking child read inside the roots the run was built over" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         project = File.realpath(dir)
         path = File.join(project, "notes.md").tap { File.write(_1, "in the project\n") }
         stack = described_class.detached(journal:, roots: [project]).never_parking
@@ -1846,7 +1846,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     it "holds a leased run inside its checkout, behind the chat's own scope guard" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         leased = Lain::WorkerEnv.new(cwd: dir, env: {}, checkout: dir)
 
         expect(described_class.detached(journal:).call(leased).to_a.map(&:class).first(4))
@@ -1890,7 +1890,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
     # Nobody is at an out-of-chat run's surface to release a region.
     it "masks a credential region, because nobody out of chat can release it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "creds.txt")
         File.write(path, "harmless line\naws_access_key_id = #{secret}\ntail\n")
 
@@ -1904,7 +1904,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
   describe ".held_for" do
     it "holds a leased environment inside its checkout" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         leased = Lain::WorkerEnv.new(cwd: dir, env: {}, checkout: dir)
 
         expect(described_class.held_for(leased, home: nil))
@@ -1962,7 +1962,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
     # The hold ahead of the gate refuses such a path first today, so this is asked of the policy itself.
     it "never claims that a write it cannot resolve runs later" do
-      Dir.mktmpdir("lain-leased-loop") do |dir|
+      in_tmpdir(prefix: "lain-leased-loop") do |dir|
         lease = File.realpath(dir)
         File.symlink("loop", File.join(lease, "loop"))
         held = Lain::Sensitivity::Policy::Null.holding_writes.confined(Lain::Sensitivity::Bounds::NONE)
@@ -2342,9 +2342,16 @@ RSpec.describe Lain::CLI::ToolGuard do
           ruling.deny? && ruling.final? && ruling.rung == "lease"
         end
 
-        ["git --git-dir=x/.git status", "git --git-dir x/.git status", "git -C x status",
-         "git --git-dir=.git -C x status"].each do |command|
-          it "refuses #{command.inspect} leased and holds it unattended, as -C is" do
+        where(:command) do
+          [
+            ["git --git-dir=x/.git status"],
+            ["git --git-dir x/.git status"],
+            ["git -C x status"],
+            ["git --git-dir=.git -C x status"]
+          ]
+        end
+        with_them do
+          it "refuses it leased and holds it unattended, as -C is" do
             expect([refused?(command), held?(command)]).to eq([true, true])
           end
         end
@@ -3479,8 +3486,9 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
 
         # A process the run left behind could swap an entry while the build runs, and the snapshot would credit it.
-        ["true &", "tmux new -d true", "nohup true", "setsid true"].each do |left|
-          it "holds what a later plain uv sync built once `#{left}` left a stage running", :seam do
+        where(:left) { [["true &"], ["tmux new -d true"], ["nohup true"], ["setsid true"]] }
+        with_them do
+          it "holds what a later plain uv sync built once that command left a stage running", :seam do
             settled
             expect(bash("uv sync")).to be_ok
             bash(left)
@@ -3693,7 +3701,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       def lease = Lain::WorkerEnv.new(cwd: @lease, env: {}, checkout: @lease)
 
       it "hands a vetted config to the lease that holds it and to no other, read from the journal" do
-        Dir.mktmpdir do |made|
+        in_tmpdir do |made|
           elsewhere = File.realpath(made)
           config = File.join(@lease, "sub", ".git", "config").tap do |path|
             FileUtils.mkdir_p(File.dirname(path))
@@ -3870,7 +3878,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     it "reads a `~` as the run's home through the leased stack" do
-      Dir.mktmpdir do |lease|
+      in_tmpdir do |lease|
         expect(leased_bash("cat ~/notes.txt", home: "/home/tester", lease: File.realpath(lease)))
           .to have_attributes(is_error: false, content: "ran")
       end
@@ -3998,8 +4006,9 @@ RSpec.describe Lain::CLI::ToolGuard do
     # accidental print, not a command written to reshape output past the
     # detector, which is why the approval predicates, not this layer, keep such a
     # command in front of a human.
-    ["fold -w 16 notes.txt", "sed 's/./& /g' notes.txt", "xxd notes.txt"].each do |reshaping|
-      it "does not see a key reshaped past the detector by `#{reshaping}`" do
+    where(:reshaping) { [["fold -w 16 notes.txt"], ["sed 's/./& /g' notes.txt"], ["xxd notes.txt"]] }
+    with_them do
+      it "does not see a key reshaped past the detector by that command" do
         board = board_approving
         board.mode_switch.switch(Lain::Mode.new(approval: :bypass), surface: "tty")
 
@@ -4068,7 +4077,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
 
     def with_secret_file
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "creds.txt")
         File.write(path, body)
         yield path
@@ -4163,8 +4172,9 @@ RSpec.describe Lain::CLI::ToolGuard do
         expect(tripwire_denials.sole).to include("requester" => "researcher", "verdict" => "deny", "final" => true)
       end
 
-      %i[ask auto].each do |approval|
-        it "parks a paused main's next call for a human under #{approval}, though the judge would approve it" do
+      where(:approval) { [[:ask], [:auto]] }
+      with_them do
+        it "parks a paused main's next call for a human, though the judge would approve it" do
           held = board(approval)
           pending, told = answered_by_human(held) { read_through(described_class.stack(chronicle, held)) }
 
@@ -4172,7 +4182,7 @@ RSpec.describe Lain::CLI::ToolGuard do
           expect(told.content).to include("frozen_string_literal")
         end
 
-        it "refuses a paused main's call in the tripwire's words under unattended #{approval}" do
+        it "refuses a paused main's call in the tripwire's words when unattended" do
           told = read_through(described_class.stack(chronicle, board(approval, attended: false)))
 
           expect(told.content).to include("the tripwire paused the main agent after researcher tripped it")

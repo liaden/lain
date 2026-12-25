@@ -775,7 +775,7 @@ RSpec.describe Lain::CLI::Watch do
     # The system clock stepping forward moves nothing a start in clock ticks is
     # compared against, so a live writer stays live however far it steps.
     it "keeps tailing a live writer after the wall clock steps forward by hours" do
-      Dir.mktmpdir("lain-proc") do |proc_root|
+      in_tmpdir(prefix: "lain-proc") do |proc_root|
         FileUtils.mkdir_p(File.join(proc_root, Process.pid.to_s))
         # Read and written rather than copied: a procfs file reports its size as zero.
         File.write(File.join(proc_root, Process.pid.to_s, "stat"), File.read("/proc/#{Process.pid}/stat"))

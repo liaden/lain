@@ -66,7 +66,7 @@ RSpec.describe Lain::CLI::Backend::SpanSummarizer do
   # The project's own `.lain/summarizers.rb`, trusted, in a throwaway tree the
   # example stands in, because {#summarizing_backend} names `Dir.pwd` as its root.
   def in_project_declaring(kind, &)
-    Dir.mktmpdir("lain-span-summarizer") do |root|
+    in_tmpdir(prefix: "lain-span-summarizer") do |root|
       FileUtils.mkdir_p(File.join(root, ".lain"))
       File.write(File.join(root, ".lain", "summarizers.rb"), SpanSummarizerSpecSupport::DECLARATIONS.fetch(kind))
       trust_project(root)
@@ -182,11 +182,12 @@ RSpec.describe Lain::CLI::Backend::SpanSummarizer do
   # compacting turn journals from -- can name the arm without {Lain::CLI::
   # Backend} growing a second keyword it has no `Metrics/ClassLength` left for.
   describe "the arm the built pipeline source names" do
+    in_tmpdir(:@root)
     # `elide-tools` and not `summarizing`: it resolves with no oracle tier, so
     # what this example measures is the wiring and nothing about a summarizer.
     it "carries the operator's own word through to the source the run compacts with" do
       backend = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64,
-                                         compact_strategy: "elide-tools" }, root: Dir.pwd)
+                                         compact_strategy: "elide-tools" }, root: @root)
 
       built = backend.pipeline_source(cache_profile: Lain::CacheProfile::NO_CACHING, journal:, sink:)
 
@@ -194,7 +195,7 @@ RSpec.describe Lain::CLI::Backend::SpanSummarizer do
     end
 
     it "names the eager control arm for a run launched with no flag at all" do
-      backend = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64 }, root: Dir.pwd)
+      backend = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64 }, root: @root)
 
       built = backend.pipeline_source(cache_profile: Lain::CacheProfile::NO_CACHING, journal:, sink:)
 

@@ -11,7 +11,8 @@ require "tmpdir"
 # a Thor::Error, but below the frontend an unknown provider is a plain Lain
 # error (CLAUDE.md output/error discipline -- thor never crosses into lib/).
 RSpec.describe Lain::CLI::Backend do
-  subject(:backend) { described_class.new(options, root: Dir.pwd) }
+  in_tmpdir(:@root)
+  subject(:backend) { described_class.new(options, root: @root) }
 
   let(:options) { {} }
 
@@ -32,7 +33,7 @@ RSpec.describe Lain::CLI::Backend do
   # `root:` is the Backend's own required keyword, not one of the flags, so it
   # is peeled off the options bag here -- a spec that passed it inside the bag
   # would be exercising an unread Hash key.
-  def backend_for(root: Dir.pwd, **options) = described_class.new(options, root:)
+  def backend_for(root: @root, **options) = described_class.new(options, root:)
 
   # A backend whose egress literals are bound as Wiring binds them, over a
   # source holding no secret, for an example that sends a request.
@@ -654,7 +655,7 @@ RSpec.describe Lain::CLI::Backend do
 
     def classes_of(provider) = entries_of(provider).map(&:first)
 
-    def backend_with(middleware, **options) = described_class.new(options, root: Dir.pwd, middleware:)
+    def backend_with(middleware, **options) = described_class.new(options, root: @root, middleware:)
 
     it "hands the entries to the anthropic provider" do
       provider = with_env("ANTHROPIC_API_KEY" => "sk-test") do
@@ -1730,7 +1731,7 @@ RSpec.describe Lain::CLI::Backend do
       human: Lain::CLI::Human.new(kind: :terminal),
       backend:, provider: backend.provider(spool: chronicle.spool), chronicle:, options: {},
       supervisor: Lain::Supervisor.new(journal:), parent: -> { CoreGraph.timeline }, journal:,
-      library: backend.library, epic: SpecNulls.unmounted_epic, root: Dir.pwd,
+      library: backend.library, epic: SpecNulls.unmounted_epic, root: @root,
       switchboard: -> { SpecNulls::NoSwitchboard }, askers: SpecNulls::UnwiredAskers.build,
       **SpecNulls.unloaded_project
     )
@@ -1758,7 +1759,7 @@ RSpec.describe Lain::CLI::Backend do
 
     it "renders the given environment into the system prompt" do
       environment = FixedEnvironment.call
-      backend = described_class.new({ provider: "ollama", max_tokens: 1024 }, root: Dir.pwd, environment:)
+      backend = described_class.new({ provider: "ollama", max_tokens: 1024 }, root: @root, environment:)
 
       expect(backend.context.system).to include(environment.to_s)
     end
@@ -1769,7 +1770,7 @@ RSpec.describe Lain::CLI::Backend do
 
     it "hands the chat's researcher child the same environment block" do
       environment = FixedEnvironment.call
-      backend = described_class.new({ provider: "ollama", max_tokens: 1024 }, root: Dir.pwd, environment:)
+      backend = described_class.new({ provider: "ollama", max_tokens: 1024 }, root: @root, environment:)
 
       expect(researcher_system(backend)).to include(environment.to_s)
     end
@@ -1829,8 +1830,9 @@ RSpec.describe Lain::CLI::Backend do
 
       # Run once with no Anthropic key, where the book falls back to Unresolved, and once with one, where it
       # holds a real provider: the second is the path a live run takes.
-      [nil, "sk-ant-dummy"].each do |key|
-        it "holds no backend in its per-model ceiling (ANTHROPIC_API_KEY #{key.inspect})" do
+      where(:key) { [[nil], ["sk-ant-dummy"]] }
+      with_them do
+        it "holds no backend in its per-model ceiling under that ANTHROPIC_API_KEY" do
           with_env("ANTHROPIC_API_KEY" => key) do
             backend = backend_for(provider: "anthropic", model: "claude-opus-4-6")
             reached = reachable_from(backend.context.instance_variable_get(:@ceiling))
@@ -1866,14 +1868,14 @@ RSpec.describe Lain::CLI::Backend do
 
       it "names a command's own default ceiling for what it is, not a typed value" do
         context = described_class.new({ provider: "anthropic", model: "claude-opus-4-6", max_tokens: 1024 },
-                                      root: Dir.pwd, ceiling_default: 1024).context
+                                      root: @root, ceiling_default: 1024).context
 
         expect([request_of(context).max_tokens, context.output_ceiling.source]).to eq([1_024, :command_default])
       end
 
       it "keeps a typed value that differs from the command's default typed" do
         context = described_class.new({ provider: "anthropic", model: "claude-opus-4-6", max_tokens: 2048 },
-                                      root: Dir.pwd, ceiling_default: 1024).context
+                                      root: @root, ceiling_default: 1024).context
 
         expect(context.output_ceiling.source).to eq(:typed)
       end
@@ -2050,7 +2052,7 @@ RSpec.describe Lain::CLI::Backend do
       end
 
       it "tells the agent, in each epic skill, the approval timeout and the denial form" do
-        Dir.mktmpdir("lain-gate-window") do |project|
+        in_tmpdir(prefix: "lain-gate-window") do |project|
           write_config(project, "approval timeout: 900\n")
 
           render_epic_skills(project).each_value do |rendered|
@@ -2060,7 +2062,7 @@ RSpec.describe Lain::CLI::Backend do
       end
 
       it "names a fractional-looking timeout without its trailing zero" do
-        Dir.mktmpdir("lain-gate-window") do |project|
+        in_tmpdir(prefix: "lain-gate-window") do |project|
           write_config(project, "approval timeout: 900.0\n")
 
           expect(render_epic_skills(project)[:"research-epic"]).to include("gate waits 900 seconds")
@@ -2068,7 +2070,7 @@ RSpec.describe Lain::CLI::Backend do
       end
 
       it "names the default window when the project sets none" do
-        Dir.mktmpdir("lain-gate-window") do |project|
+        in_tmpdir(prefix: "lain-gate-window") do |project|
           expect(render_epic_skills(project)[:"research-epic"]).to include("gate waits 300 seconds")
         end
       end
@@ -2087,7 +2089,7 @@ RSpec.describe Lain::CLI::Backend do
       end
 
       it "says 3 concurrent requests on ollama-cloud, with the researcher's iterations and answer bound" do
-        Dir.mktmpdir("lain-width") do |project|
+        in_tmpdir(prefix: "lain-width") do |project|
           phase = phase_two(project, provider: "ollama-cloud")
 
           expect(phase).to include("runs 3 requests at once", "at most 3 researchers at a time",
@@ -2096,13 +2098,13 @@ RSpec.describe Lain::CLI::Backend do
       end
 
       it "says lain enforces no concurrency limit for a provider with no declared width" do
-        Dir.mktmpdir("lain-width") do |project|
+        in_tmpdir(prefix: "lain-width") do |project|
           expect(phase_two(project, provider: "anthropic")).to include("no concurrency limit that lain enforces")
         end
       end
 
       it "reads the narrowed width when the skill renders next" do
-        Dir.mktmpdir("lain-width") do |project|
+        in_tmpdir(prefix: "lain-width") do |project|
           backend = backend_for(provider: "ollama-cloud", max_tokens: 1024, root: project)
           render = -> { backend.library.renderer.render(:"research-epic") }
           render.call
@@ -2114,7 +2116,7 @@ RSpec.describe Lain::CLI::Backend do
     end
 
     it "reads the epic home only when a skill renders, so a refusing config does not fail the library" do
-      Dir.mktmpdir("lain-lazy-home") do |project|
+      in_tmpdir(prefix: "lain-lazy-home") do |project|
         FileUtils.mkdir_p(File.join(project, ".lain"))
         File.write(File.join(project, ".lain", "config.rb"), "epics home: :repo\n")
         library = backend_for(provider: "ollama", max_tokens: 1024, root: project).library
@@ -2164,11 +2166,11 @@ RSpec.describe Lain::CLI::Backend do
     # Two directories, and the second one is the whole claim: a project's
     # override has to reach the prompt from a working directory that is NOT it.
     def from_elsewhere(slot_name, body)
-      Dir.mktmpdir("lain-rooted-project") do |project|
+      in_tmpdir(prefix: "lain-rooted-project") do |project|
         Dir.mkdir(File.join(project, ".lain"))
         Dir.mkdir(File.join(project, ".lain", "slots"))
         File.write(File.join(project, ".lain", "slots", slot_name), body)
-        Dir.mktmpdir("lain-elsewhere") { |elsewhere| Dir.chdir(elsewhere) { yield project } }
+        in_tmpdir(prefix: "lain-elsewhere") { |elsewhere| Dir.chdir(elsewhere) { yield project } }
       end
     end
 
@@ -2321,7 +2323,7 @@ RSpec.describe Lain::CLI::Backend do
     it "asks no Summarize oracle on a resume that inherits a strategy" do
       recorded = Lain::CLI::CompactionProfile.from_header("compact_strategy" => "elide")
       backend = described_class.new({ provider: "anthropic", model: "claude-opus-4-8", max_tokens: 64 },
-                                    compaction: Lain::CLI::CompactionProfile::UNSET.over(recorded), root: Dir.pwd)
+                                    compaction: Lain::CLI::CompactionProfile::UNSET.over(recorded), root: @root)
 
       expect(oracle_asks_for(backend)).not_to have_received(:ask)
     end
@@ -2329,7 +2331,7 @@ RSpec.describe Lain::CLI::Backend do
     it "skips the eager tier on a resume that inherits a recorded strategy" do
       recorded = Lain::CLI::CompactionProfile.from_header("compact_strategy" => "elide")
       backend = described_class.new({ provider: "anthropic", model: "claude-opus-4-8", max_tokens: 64 },
-                                    compaction: Lain::CLI::CompactionProfile::UNSET.over(recorded), root: Dir.pwd)
+                                    compaction: Lain::CLI::CompactionProfile::UNSET.over(recorded), root: @root)
 
       expect(backend.tool_observer).to be_a(Lain::Agent::ToolRunner::Observer::Null)
     end
@@ -2398,8 +2400,9 @@ RSpec.describe Lain::CLI::Backend do
         expect(child_of(backend)).not_to be(child_of(backend))
       end
 
-      ["elide-tools+summarize-conversation", nil].each do |arm|
-        it "collapses under the run's arm when --compact-strategy is #{arm.inspect}" do
+      where(:arm) { [["elide-tools+summarize-conversation"], [nil]] }
+      with_them do
+        it "collapses under the run's arm for that --compact-strategy" do
           backend = compacting_backend(compact_strategy: arm)
           run = backend.pipeline_source(cache_profile: profile, journal:)
 
@@ -2672,15 +2675,16 @@ RSpec.describe Lain::CLI::Backend do
         end
 
         bad_counts = [0, -1, 1.5]
-        { compact_bytes: "--compact-bytes", compact_cap: "--compact-cap" }.each do |key, flag|
-          it "refuses a zero, negative or fractional #{flag} by name" do
+        where(:key, :flag) { [[:compact_bytes, "--compact-bytes"], [:compact_cap, "--compact-cap"]] }
+        with_them do
+          it "refuses a zero, negative or fractional value of that flag by name" do
             bad_counts.each do |bad|
               expect { compacting_backend(key => bad).refuse_compaction_flags! }
                 .to raise_error(Lain::CLI::Backend::InvalidCeiling, /#{flag}/)
             end
           end
 
-          it "refuses #{flag} even under --no-compact" do
+          it "refuses even under --no-compact" do
             expect { compacting_backend(compact: false, key => 0).refuse_compaction_flags! }
               .to raise_error(Lain::CLI::Backend::InvalidCeiling, /#{flag}/)
           end
@@ -2762,7 +2766,7 @@ RSpec.describe Lain::CLI::Backend do
         it "runs no compaction when the profile handed in recorded --no-compact, whatever the options say" do
           recorded = Lain::CLI::CompactionProfile.from_header({ "compact" => false })
           backend = described_class.new({ provider: "anthropic", model: "claude-opus-4-8", max_tokens: 64,
-                                          compact: true }, compaction: recorded, root: Dir.pwd)
+                                          compact: true }, compaction: recorded, root: @root)
 
           expect(backend.compaction?).to be(false)
           expect(backend.pipeline_source(cache_profile: profile, journal:)).to be(Lain::Agent::PipelineSource::Null)
@@ -2798,7 +2802,7 @@ RSpec.describe Lain::CLI::Backend do
         recorded = Lain::CLI::CompactionProfile.typed({ compact_keep: 4, compact_fallback: "none" })
         backend = described_class.new({ provider: "anthropic", model: "claude-opus-4-8", max_tokens: 64,
                                         summarizer_provider: "ollama" },
-                                      compaction: recorded, root: Dir.pwd)
+                                      compaction: recorded, root: @root)
 
         expect(fallback_of(backend)).to be(Lain::Compaction::Source::Fallback::None)
         expect(backend.pipeline_source(cache_profile: profile,
@@ -3424,7 +3428,7 @@ RSpec.describe Lain::CLI::Backend do
                    body: JSON.generate("thinking" => { "values" => %w[low high max] }))
     end
 
-    def sent_think(root: Dir.pwd, **options)
+    def sent_think(root: @root, **options)
       request = described_class.new({ max_tokens: 1024, provider: "ollama", model: "glm-5.3", **options }, root:)
                                .context.render(timeline:, toolset: Lain::Toolset.new)
       Lain::Provider::Ollama.new.encode(request)[:think]
@@ -3435,11 +3439,11 @@ RSpec.describe Lain::CLI::Backend do
     end
 
     it "sends none when neither the flag nor the config names one" do
-      Dir.mktmpdir { |root| expect(sent_think(root:)).to be_nil }
+      in_tmpdir { |root| expect(sent_think(root:)).to be_nil }
     end
 
     it "lets the flag beat the project's config" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "think \"high\"\n")
 
         expect(sent_think(root:, think: "low")).to eq("low")
@@ -3447,7 +3451,7 @@ RSpec.describe Lain::CLI::Backend do
     end
 
     it "applies the project's config when there is no flag" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "think \"high\"\n")
 
         expect(sent_think(root:)).to eq("high")
@@ -3735,16 +3739,16 @@ RSpec.describe Lain::CLI::Backend do
 
   describe ".headless" do
     it "binds the egress literals to the environment's secrets" do
-      expect(described_class.headless(options, root: Dir.pwd).egress_literals.egress.refused)
+      expect(described_class.headless(options, root: @root).egress_literals.egress.refused)
         .to eq(Lain::Sensitivity::Secrets::Source::DEFAULT.egress.refused)
     end
 
     it "takes the keywords the constructor takes" do
-      expect(described_class.headless(options, root: Dir.pwd, ceiling_default: 7)).to be_a(described_class)
+      expect(described_class.headless(options, root: @root, ceiling_default: 7)).to be_a(described_class)
     end
 
     it "rejects a keyword the constructor does not know" do
-      expect { described_class.headless(options, root: Dir.pwd, bogus: 1) }.to raise_error(ArgumentError)
+      expect { described_class.headless(options, root: @root, bogus: 1) }.to raise_error(ArgumentError)
     end
 
     it "leaves a plain backend fail-closed before attach" do
@@ -3753,7 +3757,7 @@ RSpec.describe Lain::CLI::Backend do
 
     it "keeps refusing every request under --supervise-egress all" do
       chat = stub_request(:post, "http://localhost:11434/api/chat")
-      headless = described_class.headless({ provider: "ollama", supervise_egress: "all" }, root: Dir.pwd)
+      headless = described_class.headless({ provider: "ollama", supervise_egress: "all" }, root: @root)
       request = Lain::Request.new(model: "qwen3:4b", max_tokens: 64, stream: false,
                                   messages: [{ role: "user", content: "hello" }])
 

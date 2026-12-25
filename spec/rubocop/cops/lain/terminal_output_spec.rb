@@ -69,7 +69,7 @@ RSpec.describe RuboCop::Cop::Lain::TerminalOutput do
     end
 
     it "names a planted write, and spares the frontend and the forked run's spawner" do
-      Dir.mktmpdir do |tree|
+      in_tmpdir do |tree|
         FileUtils.cp(File.join(root, ".rubocop.yml"), tree)
         FileUtils.cp_r(File.join(root, ".rubocop"), tree)
         plant(tree, "lib/lain/scratch.rb", '$stderr.write("x")')

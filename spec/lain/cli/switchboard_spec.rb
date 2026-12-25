@@ -73,7 +73,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
   describe "a git read under auto approval" do
     def asked_under(**masking)
-      Dir.mktmpdir("lain-switchboard-masked") do |dir|
+      in_tmpdir(prefix: "lain-switchboard-masked") do |dir|
         root = File.join(File.realpath(dir), "repo")
         SeedRepo.git(dir, "init", "-q", root)
         policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home: dir, cwd: root, root:),
@@ -1619,12 +1619,13 @@ RSpec.describe Lain::CLI::Switchboard do
   # switch. The provider answers APPROVE to anything, so a provider that was
   # never asked is proof no judge ran.
   describe "the board, over the toolset build a chat assembles" do
+    in_tmpdir(:@root)
     let(:chronicle) { instance_double(Lain::CLI::Chronicle, record_journal: journal) }
     let(:home) { "/home/tester" }
     let(:sensitivity) do
       Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: "#{home}/proj"))
     end
-    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @root) }
     let(:provider) { Lain::Provider::Mock.new(responses: [text_response("APPROVE")]) }
     let(:ran) { [] }
     let(:handler) do
@@ -1752,7 +1753,7 @@ RSpec.describe Lain::CLI::Switchboard do
     end
 
     def in_project
-      Dir.mktmpdir("lain-switchboard-judge") do |dir|
+      in_tmpdir(prefix: "lain-switchboard-judge") do |dir|
         base = File.realpath(dir)
         root = File.join(base, "repo")
         FileUtils.mkdir_p(File.join(root, ".lain"))
@@ -1917,7 +1918,7 @@ RSpec.describe Lain::CLI::Switchboard do
     end
 
     def in_lease
-      Dir.mktmpdir("lain-switchboard-lease") do |dir|
+      in_tmpdir(prefix: "lain-switchboard-lease") do |dir|
         lease = File.join(File.realpath(dir), "lease")
         FileUtils.mkdir_p(File.join(lease, ".lain"))
         yield lease, File.join(File.realpath(dir), "home")
@@ -2310,8 +2311,9 @@ RSpec.describe Lain::CLI::Switchboard do
     end
 
     # A loop's stages are not read, and a loop is opaque, so no judge weighs it and an unattended run refuses it.
-    %w[auto bypass].each do |approval|
-      it "refuses under unattended #{approval} a loop that runs a script, though the judge would approve it" do
+    where(:approval) { [["auto"], ["bypass"]] }
+    with_them do
+      it "refuses a loop that runs a script when unattended, though the judge would approve it" do
         in_lease do |lease, home|
           File.write(File.join(lease, "run.py"), "print(1)\n")
           board = drained_board(lease, home, approval:)
@@ -2374,21 +2376,28 @@ RSpec.describe Lain::CLI::Switchboard do
     end
 
     # What auto never hands its judge, bypass must not approve with nobody attached.
-    ["cd . ; python3 run.py", "echo run.py | xargs python3",
-     %(python3 -c "exec(open('run.py').read())"), "python3 -m run", "PYTHONSTARTUP=run.py python3 -i -c 1"]
-      .each do |command|
-        it "refuses under unattended bypass a command whose words lain cannot name: #{command}" do
-          in_lease do |lease, home|
-            File.write(File.join(lease, "run.py"), "print(1)\n")
-            board = drained_board(lease, home, approval: "bypass")
+    where(:command) do
+      [
+        ["cd . ; python3 run.py"],
+        ["echo run.py | xargs python3"],
+        [%(python3 -c "exec(open('run.py').read())")],
+        ["python3 -m run"],
+        ["PYTHONSTARTUP=run.py python3 -i -c 1"]
+      ]
+    end
+    with_them do
+      it "refuses it under unattended bypass, its words unnamed" do
+        in_lease do |lease, home|
+          File.write(File.join(lease, "run.py"), "print(1)\n")
+          board = drained_board(lease, home, approval: "bypass")
 
-            result = dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_o")
+          result = dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_o")
 
-            expect(ran).to be_empty
-            expect(result).to have_attributes(is_error: true, content: /cannot be read/)
-          end
+          expect(ran).to be_empty
+          expect(result).to have_attributes(is_error: true, content: /cannot be read/)
         end
       end
+    end
 
     it "still runs under attended bypass a command whose words lain cannot name" do
       in_lease do |lease, home|
@@ -2453,8 +2462,9 @@ RSpec.describe Lain::CLI::Switchboard do
         end
       end
 
-      %w[auto bypass].each do |approval|
-        it "refuses under unattended #{approval} a wrapper running a script the run wrote, naming it" do
+      where(:approval) { [["auto"], ["bypass"]] }
+      with_them do
+        it "refuses a wrapper running a script the run wrote when unattended, naming it" do
           in_lease do |lease, home|
             board = drained_board(lease, home, approval:)
             write_run_py(board, lease)
@@ -2469,7 +2479,7 @@ RSpec.describe Lain::CLI::Switchboard do
           end
         end
 
-        it "still refuses under unattended #{approval} a wrapper around a command lain cannot read" do
+        it "still refuses a wrapper around a command lain cannot read" do
           in_lease do |lease, home|
             File.write(File.join(lease, "old.py"), "print(1)\n")
             board = drained_board(lease, home, approval:)
@@ -2554,7 +2564,7 @@ RSpec.describe Lain::CLI::Switchboard do
     end
 
     def in_linked_lease
-      Dir.mktmpdir("lain-written-in-lease") do |dir|
+      in_tmpdir(prefix: "lain-written-in-lease") do |dir|
         base = File.realpath(dir)
         root = FileUtils.mkdir_p(File.join(base, "repo", ".git")).first.then { File.dirname(_1) }
         lease = FileUtils.mkdir_p(File.join(base, "lease")).first
@@ -3139,7 +3149,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
   describe "a flip whose state-feed publish fails", :seam do
     it "applies whole, writes one record however often it is retried, and leaves the record loadable" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         blocked = File.join(dir, "not-a-dir").tap { |path| File.write(path, "") }
         feed = Lain::StatusFeed.new(path: File.join(blocked, "state.json"))
         board = described_class.new(journal: Lain::CLI::JournalTee.new(journal, feed), model: "m", toolset: base,

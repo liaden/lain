@@ -64,7 +64,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
 
   let(:layout_mini) { File.expand_path("../../../fixtures/projects/layout_mini", __dir__) }
   let(:target) { "spec/unit/models/order_spec.rb" }
-  let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd) }
+  let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @root) }
   let(:config) { Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg, gates: {})) }
   let(:paths) { Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@root, "state"), "HOME" => @root }) }
   let(:home) { Lain::Epic::Home.resolve(config:, paths:, root: repo, slug: "demo") }
@@ -2033,8 +2033,9 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor::EarlierAttempts do
   end
 
   describe "how the attempt ended" do
-    %i[sort reverse].each do |order|
-      it "reads an actor's stopped note, and walks from the head it names, its parents in #{order} order" do
+    where(:order) { [[:sort], [:reverse]] }
+    with_them do
+      it "reads an actor's stopped note, and walks from the head it names, its parents in that order" do
         spawn = spawned("s")
         records = parsed(spawn, turn("a1", nil, "assistant", [text("the actor's last words")]),
                          ended(spawn, "a1", order:, lifecycle: "settled", text: "the answer"),

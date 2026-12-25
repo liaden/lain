@@ -1084,7 +1084,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
     it "builds the Backend on that project's root, not the subdirectory it stands in" do
       allow(Lain::CLI::Backend).to receive(:new).and_call_original
 
-      Dir.mktmpdir("lain-launch-root") do |dir|
+      in_tmpdir(prefix: "lain-launch-root") do |dir|
         root = File.realpath(dir)
         cwd = File.join(root, "services", "ingest")
         FileUtils.mkdir_p(cwd)
@@ -1129,7 +1129,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
     end
 
     it "defaults to the working directory's own project" do
-      Dir.mktmpdir("lain-chat-launch-project") do |dir|
+      in_tmpdir(prefix: "lain-chat-launch-project") do |dir|
         Dir.chdir(File.realpath(dir)) do
           project = launch({ journal: false }).project
 
@@ -2074,16 +2074,24 @@ RSpec.describe Lain::CLI::ChatLaunch, "over a config that will not load" do
 
   def session_files = Dir.glob(File.join(Lain::Paths.new.sessions_dir, "*"))
 
-  [%(shell exclude: "curl"), "nosuch_verb 1", "isolation retain_days: 0", "tests preset: :nose",
-   %(raise "boom")].each do |line|
-    it "refuses the launch at the file and line, and writes no session file, given `#{line}`" do
+  where(:line) do
+    [
+      [%(shell exclude: "curl")],
+      ["nosuch_verb 1"],
+      ["isolation retain_days: 0"],
+      ["tests preset: :nose"],
+      [%(raise "boom")]
+    ]
+  end
+  with_them do
+    it "refuses the launch at the file and line, and writes no session file" do
       expect { launch_over(line) }.to raise_error(Lain::Config::Refusal, /config\.rb:2/)
       expect(session_files).to be_empty
     end
 
     # The pre-flight is `lain up`'s only gate before it builds a tmux session, so
     # a config it does not evaluate reaches the operator as a dead pane.
-    it "refuses a pre-flight at the file and line, given `#{line}`" do
+    it "refuses a pre-flight at the file and line" do
       root = File.join(@dir, "repo")
       write_config(root, "\n#{line}\n")
       project = throwaway_project(root)

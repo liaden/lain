@@ -27,7 +27,7 @@ RSpec.describe Lain::CLI::Backend::SkillLocals do
   end
 
   it "names the approval timeout without a trailing zero" do
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       write_config(root, "approval timeout: 900.0\n")
 
       expect(locals(root:).fetch(:gate_window).call).to eq("900")
@@ -36,7 +36,7 @@ RSpec.describe Lain::CLI::Backend::SkillLocals do
 
   it "follows the configured researcher iterations and the answer bound, not a literal" do
     stub_const("Lain::Tools::Subagent::ANSWER_BOUND", Lain::Tool::Bounds::Artifact.new(limit: 2048))
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       write_config(root, "budget iterations: { \"researcher\" => 80 }\n")
 
       expect(locals(root:).fetch(:researcher_limits).call).to eq("80 iterations and a 2048-byte answer")

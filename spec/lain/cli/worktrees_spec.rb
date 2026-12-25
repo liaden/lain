@@ -118,7 +118,7 @@ RSpec.describe Lain::CLI::Worktrees do
   end
 
   it "refuses outside a git repository, naming what it needs" do
-    Dir.mktmpdir("lain-not-a-repo") do |elsewhere|
+    in_tmpdir(prefix: "lain-not-a-repo") do |elsewhere|
       expect { worktrees(gc_factory: reaper([]), root: elsewhere).gc }
         .to raise_error(Lain::Error, /lain worktrees gc needs a git repository/)
     end
@@ -139,7 +139,7 @@ RSpec.describe Lain::CLI::Worktrees do
   end
 
   it "hands the reaper the trunk it found, not an assumed main", :seam do
-    Dir.mktmpdir("lain-worktrees-trunk") do |dir|
+    in_tmpdir(prefix: "lain-worktrees-trunk") do |dir|
       repo = File.realpath(dir)
       FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", repo)
       SeedRepo.git(repo, "branch", "-M", "master")

@@ -134,7 +134,7 @@ RSpec.describe Lain::CLI::Command::ImplementEpic do
   context "when deciding whether the chat carrying the run was resumed" do
     def over_session(header)
       driver = ImplementEpicSpecDriver.new("done")
-      Dir.mktmpdir("lain-implement-epic") do |dir|
+      in_tmpdir(prefix: "lain-implement-epic") do |dir|
         path = File.join(dir, "session.ndjson")
         File.write(path, "#{JSON.generate(header)}\n")
         chronicle = instance_double(Lain::CLI::Chronicle, journal_path: path)

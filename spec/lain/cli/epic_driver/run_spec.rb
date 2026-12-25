@@ -355,13 +355,14 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
       # failure `width!`'s own comment describes: {Bounds} guards nothing and
       # `room?` compares the live count against it, so the loop launches nothing
       # and reports nothing wrong.
-      [0, -1, "2", 2.5, true, [], Float::INFINITY].each do |bad|
-        it "refuses a configured width of #{bad.inspect}" do
+      where(:bad) { [[0], [-1], ["2"], [2.5], [true], [[]], [Float::INFINITY]] }
+      with_them do
+        it "refuses it as a configured width" do
           expect { described_class.width_for(configured: bad) }
             .to raise_error(Lain::Config::Refusal, /is not a whole number of issues above zero/)
         end
 
-        it "refuses a typed width of #{bad.inspect}" do
+        it "refuses it as a typed width" do
           expect { described_class.width_for(typed: bad) }
             .to raise_error(Lain::Config::Refusal, /is not a whole number of issues above zero/)
         end

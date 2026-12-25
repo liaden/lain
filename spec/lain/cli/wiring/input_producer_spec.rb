@@ -57,7 +57,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
     end
 
     it "ends with the review count the poll wrote" do
-      Dir.mktmpdir do |home|
+      in_tmpdir do |home|
         paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => File.join(home, "state") })
         FileUtils.mkdir_p(File.dirname(paths.review_counts))
         File.write(paths.review_counts, JSON.generate("hud" => "reviews 3+1", "stale" => true))
@@ -71,7 +71,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
     end
 
     it "ends with the project's count when the project has github settings of its own" do
-      Dir.mktmpdir do |home|
+      in_tmpdir do |home|
         paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => File.join(home, "state"),
                                        "XDG_CONFIG_HOME" => File.join(home, "config") })
         root = File.join(home, "project")
@@ -96,7 +96,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
     let(:registration) { InputProducerSpecSupport::Registration.new }
 
     def producer(attended:)
-      Dir.mktmpdir do |home|
+      in_tmpdir do |home|
         paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => File.join(home, "state") })
         human = Lain::CLI::Wiring::HumanInput.new(input: nil, attended:, stdin: StringIO.new, paths:, cwd: home)
         producer = described_class.new(human:, attended:, cockpit: false, pending: nil, stdin: StringIO.new,
@@ -273,7 +273,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
     end
 
     it "says a dirty-tree request's own reason when the tree has nothing to snapshot" do
-      Dir.mktmpdir("lain-offer-clean") do |repo|
+      in_tmpdir(prefix: "lain-offer-clean") do |repo|
         root = File.realpath(repo)
         SeedRepo.into(root, {})
         offer({ "kind" => "dirty", "repo_root" => root })
@@ -431,7 +431,7 @@ RSpec.describe Lain::CLI::Wiring::InputProducer do
       end
 
       it "is refused naming the field for a request whose line cannot be rebuilt" do
-        Dir.mktmpdir("lain-offer-clean") do |repo|
+        in_tmpdir(prefix: "lain-offer-clean") do |repo|
           root = File.realpath(repo)
           SeedRepo.into(root, {})
 

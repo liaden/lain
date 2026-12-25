@@ -11,6 +11,7 @@
 # is summarizing. So both are pinned, each in its own file.
 
 RSpec.describe Lain::CLI::Backend::Summarizer do
+  in_tmpdir(:@root)
   let(:journal) { RecordingChannel.new }
 
   let(:reply) do
@@ -24,7 +25,7 @@ RSpec.describe Lain::CLI::Backend::Summarizer do
   let(:queue_answers) { [] }
   let(:backend) do
     Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b", max_tokens: 64, **options },
-                           root: Dir.pwd).tap do |built|
+                           root: @root).tap do |built|
       built.journal_slot.bind(journal)
       allow(built).to receive(:provider) do |queue:, **|
         queue_answers << queue

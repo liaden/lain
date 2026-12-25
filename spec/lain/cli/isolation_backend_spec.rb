@@ -225,7 +225,7 @@ RSpec.describe Lain::CLI::IsolationBackend, :seam do
     # about. Injected, never `ENV["HOME"]`: the machine running this suite has
     # a real one and it is not the subject.
     def in_git_home
-      Dir.mktmpdir("lain-isolation-home") do |home|
+      in_tmpdir(prefix: "lain-isolation-home") do |home|
         real = File.realpath(home)
         init_repo(real)
         yield(real)

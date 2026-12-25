@@ -204,7 +204,7 @@ RSpec.describe Lain::CLI::PaneCommand do
 
     # The pane's PATH is whatever tmux handed it, so nothing on the line may be found through it.
     it "reaches today's command through the real pane client with no spawner and a PATH that finds nothing" do
-      Dir.mktmpdir("pane launch") do |dir|
+      in_tmpdir(prefix: "pane launch") do |dir|
         line = described_class.launch("/bin/echo", %w[today], env: { "XDG_RUNTIME_DIR" => dir },
                                                               host_os: "linux-gnu")
         out, = Open3.capture2({ "PATH" => "/nonexistent", "RUBYOPT" => nil }, "/bin/sh", "-c", line,
@@ -224,7 +224,7 @@ RSpec.describe Lain::CLI::PaneCommand do
       after { FileUtils.remove_entry(File.dirname(stand_in)) }
 
       it "execs today's command directly when no spawner socket exists" do
-        Dir.mktmpdir("pane launch") do |dir|
+        in_tmpdir(prefix: "pane launch") do |dir|
           line = described_class.launch("/bin/echo", %w[today], env: { "XDG_RUNTIME_DIR" => dir },
                                                                 host_os: "linux-gnu", client: stand_in)
 
@@ -248,7 +248,7 @@ RSpec.describe Lain::CLI::PaneCommand do
     end
 
     it "hands the shell's own arguments to both execs when it forwards them" do
-      Dir.mktmpdir("pane launch") do |dir|
+      in_tmpdir(prefix: "pane launch") do |dir|
         line = described_class.launch("/bin/echo", %w[chat], env: { "XDG_RUNTIME_DIR" => dir }, host_os: "linux-gnu",
                                                              forwarding: true)
         through_client, = Open3.capture2({ "RUBYOPT" => nil }, "/bin/sh", "-c", line, "sh", "--resume", "a b")
@@ -297,7 +297,7 @@ RSpec.describe Lain::CLI::PaneCommand do
     # The packaged gem ships no Gemfile beside exe/, so under another project's `bundle exec` the pane
     # keeps that project's bundle.
     it "leaves RUBYOPT alone for a program with no Gemfile beside it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         program = File.join(dir, "exe", "lain")
 
         expect(described_class.bundle_exports({ "RUBYOPT" => "-rbundler/setup" }, program:)).to eq("")

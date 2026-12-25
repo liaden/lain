@@ -100,14 +100,15 @@ RSpec.describe Lain::CLI::Wiring::Observers do
                        .marks.for(Lain::Tripwire::Marks::MAIN).keys
       end
 
-      %w[SourceMasked SearchRedacted ReadReleased ReadRefused].each do |kind|
-        it "marks a #{kind} for a path outside the exempt directories, live and resumed alike" do
+      where(:kind) { [["SourceMasked"], ["SearchRedacted"], ["ReadReleased"], ["ReadRefused"]] }
+      with_them do
+        it "marks that kind for a path outside the exempt directories, live and resumed alike" do
           record = record_of(kind, outside)
 
           expect([live(record), resumed_from(record)]).to eq([[:touched_secret], [:touched_secret]])
         end
 
-        it "leaves a #{kind} in lain's own directory unmarked in either spelling of its home, live and resumed" do
+        it "leaves that kind in lain's own directory unmarked in either spelling of its home, live and resumed" do
           [File.join(paths.state_home, "epics", "p.md"), File.join(real_state, "epics", "p.md")].each do |path|
             record = record_of(kind, path)
 
@@ -786,14 +787,19 @@ RSpec.describe Lain::CLI::Wiring::Observers do
       expect(journal_records(io).count { _1["capability"] == "seen_hosts" }).to eq(1)
     end
 
-    { "a chain with a file gone" => "gone.ndjson", "a header whose parent is no file name" => ["x"] }
-      .each do |label, from|
-        it "are every host, and the launch goes on, for #{label}" do
-          filed("a.ndjson", from:)
+    where(:label, :from) do
+      [
+        ["a chain with a file gone", "gone.ndjson"],
+        ["a header whose parent is no file name", ["x"]]
+      ]
+    end
+    with_them do
+      it "are every host, and the launch goes on" do
+        filed("a.ndjson", from:)
 
-          expect(foreign(register(continuing("a.ndjson")), "nobody.example")).to eq([true])
-        end
+        expect(foreign(register(continuing("a.ndjson")), "nobody.example")).to eq([true])
       end
+    end
 
     it "are every host, and the launch goes on, for a header whose parent is no object" do
       File.write(File.join(paths.filing_dir(root: project.root), "a.ndjson"), %({"type":"session","resumed_from":7}\n))

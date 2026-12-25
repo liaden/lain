@@ -24,7 +24,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
   let(:toolset) { Lain::Toolset.new(ToolRegistry.names.map { |name| ToolRegistry.build(name) }) }
 
   def in_tree(config: nil)
-    Dir.mktmpdir("lain-board-build") do |dir|
+    in_tmpdir(prefix: "lain-board-build") do |dir|
       base = File.realpath(dir)
       root = File.join(base, "repo")
       FileUtils.mkdir_p(File.join(root, ".lain"))
@@ -69,7 +69,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
   def read_of(path) = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "read_file", input: { "path" => path })
 
   it "hands the board the Human it is given, so nobody attached wires no queue" do
-    Dir.mktmpdir("board-human") do |dir|
+    in_tmpdir(prefix: "board-human") do |dir|
       base = File.realpath(dir)
       root, home = %w[repo home].map { File.join(base, _1).tap { |made| FileUtils.mkdir_p(made) } }
 
@@ -79,7 +79,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
 
   describe "whether the session can contain a call" do
     it "reaches the board's queue as the toolset says it" do
-      Dir.mktmpdir("board-containment") do |dir|
+      in_tmpdir(prefix: "board-containment") do |dir|
         base = File.realpath(dir)
         root, home = %w[repo home].map { File.join(base, _1).tap { |made| FileUtils.mkdir_p(made) } }
         containment = Lain::Confine::Sandbox::Containment::ABLE
@@ -90,7 +90,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     end
 
     it "asks the box nothing about a private network while the board is built, attended or not" do
-      Dir.mktmpdir("board-containment") do |dir|
+      in_tmpdir(prefix: "board-containment") do |dir|
         base = File.realpath(dir)
         root, home = %w[repo home].map { File.join(base, _1).tap { |made| FileUtils.mkdir_p(made) } }
         asked = []
@@ -984,14 +984,17 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
   # The file is evaluated whole, so a failure anywhere in it refuses every
   # reader: there is no table a session can carry on without.
   describe "a config that will not load" do
-    {
-      "an excluded program that is not a list" => %(shell exclude: "curl"),
-      "a verb nothing declares" => "nosuch_verb 1",
-      "a retention of zero days" => "isolation retain_days: 0",
-      "an unknown test preset" => "tests preset: :nose",
-      "a raise" => %(raise "boom")
-    }.each do |what, line|
-      it "refuses every reader at the file and line, given #{what}" do
+    where(:what, :line) do
+      [
+        ["an excluded program that is not a list", %(shell exclude: "curl")],
+        ["a verb nothing declares", "nosuch_verb 1"],
+        ["a retention of zero days", "isolation retain_days: 0"],
+        ["an unknown test preset", "tests preset: :nose"],
+        ["a raise", %(raise "boom")]
+      ]
+    end
+    with_them do
+      it "refuses all readers at file and line" do
         in_tree(config: "\n#{line}\n") do |root, home|
           project = project_at(root)
           readers = [-> { described_class.rules(project:, paths: paths_at(home)) },

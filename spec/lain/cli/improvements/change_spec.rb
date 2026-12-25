@@ -30,8 +30,25 @@ RSpec.describe Lain::CLI::Improvements::Change do
       expect(change("approval judge_timeout: 60")).to be_loosens
     end
 
-    %i[theme attention keys roles review budget sensitivity env isolation shell todos think middleware].each do |verb|
-      it "treats #{verb}, which can reach approval, prompts, models or limits, as loosening" do
+    where(:verb) do
+      [
+        [:theme],
+        [:attention],
+        [:keys],
+        [:roles],
+        [:review],
+        [:budget],
+        [:sensitivity],
+        [:env],
+        [:isolation],
+        [:shell],
+        [:todos],
+        [:think],
+        [:middleware]
+      ]
+    end
+    with_them do
+      it "treats that verb, which can reach approval, prompts, models or limits, as loosening" do
         call = Lain::Config::VerbLine::Call.new(verb:, args: [], kwargs: {}, block: nil)
 
         expect(change("#{verb} x: 1", call:)).to be_loosens

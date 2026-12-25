@@ -259,7 +259,7 @@ end
 
 RSpec.describe "the /btw and /keep registration" do
   it "claims both names in the shipped surface, ahead of the skill fallthrough" do
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       surface = Lain::CLI::Command::Surface.new(
         agent: instance_spy(Lain::Agent), replies: instance_spy(Lain::CLI::HumanReplies), supervisor: Lain::Supervisor::Null,
         role_spawn: instance_spy(Lain::Skill::RoleSpawn), root:, chronicle: Lain::CLI::Chronicle::Null.new,

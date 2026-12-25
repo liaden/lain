@@ -153,7 +153,7 @@ class WiringSpecTurnStamp < Lain::Middleware::Base; end
 class WiringAgentSpecBackend < Lain::CLI::Backend
   attr_reader :provider_calls
 
-  def initialize(options, mock:, root: Dir.pwd)
+  def initialize(options, mock:, root:)
     super(options, root:)
     @mock = mock
     @provider_calls = []
@@ -674,8 +674,9 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     # With nobody at the terminal a signal must interrupt at once, so the conductor is told who is there.
-    { remote: false, none: false, terminal: true }.each do |kind, attended|
-      it "opens the Conductor of a #{kind} human with attended #{attended}", :seam do
+    where(:kind, :attended) { [[:remote, false], [:none, false], [:terminal, true]] }
+    with_them do
+      it "opens the Conductor with the attendance the row names", :seam do
         seen = []
         opener = lambda do |**kwargs|
           seen << kwargs[:attended]
@@ -3154,7 +3155,7 @@ RSpec.describe Lain::CLI::Wiring do
     # render are the real wiring under test.
     let(:summarizing_backend_class) do
       Class.new(Lain::CLI::Backend) do
-        def initialize(options, mock:, oracle:, root: Dir.pwd)
+        def initialize(options, mock:, oracle:, root:)
           super(options, root:)
           @mock = mock
           @oracle = oracle
@@ -3760,6 +3761,7 @@ RSpec.describe Lain::CLI::Wiring do
   end
 
   describe "#run" do
+    in_tmpdir(:@root)
     require "stringio"
     require "tmpdir"
 
@@ -3780,7 +3782,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     it "hands the editor the very Signals the conductor's guard yields, whatever else it routes", :seam do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         yielded = []
         built = []
         opener = lambda do |**kwargs|
@@ -3932,7 +3934,7 @@ RSpec.describe Lain::CLI::Wiring do
     # the endpoint the chat's own provider resolves, and a stand-in answering
     # one would be answering the question under test. Nothing dials out --
     # `quit` ends the chat before a turn is taken.
-    def backend_on(provider) = Lain::CLI::Backend.new({ provider:, model: nil, max_tokens: 64 }, root: Dir.pwd)
+    def backend_on(provider) = Lain::CLI::Backend.new({ provider:, model: nil, max_tokens: 64 }, root: @root)
 
     # The seams wiring really built, caught as they are handed to the surface.
     def epic_seams_over(backend)
@@ -6807,7 +6809,9 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
                                                   stop_reason: :end_turn)
                              ])
   end
-  let(:backend) { WiringAgentSpecBackend.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider) }
+  let(:backend) do
+    WiringAgentSpecBackend.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider, root: @root)
+  end
   let(:chronicle) { WiringAgentSpecChronicle.new }
   let(:channel) { Lain::Channel.new }
   let(:board) { WiringAgentSpecBoard.new(Lain::Toolset.new) }
@@ -6892,7 +6896,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
       recorder, session = wiring.run_state(nil)
       wiring.wire_agent(channel:, recorder:, session:,
                         backend: WiringAgentSpecBackend.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                                            mock: lacking))
+                                                            mock: lacking, root: @root))
     end
 
     it "writes one record per capability the provider cannot give the context" do
@@ -7122,7 +7126,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
       )
       recorder, session = wiring.run_state(nil)
       [wiring, wiring.wire_agent(channel:, recorder:, session:, backend: WiringAgentSpecBackend.new(
-        { provider: "ollama", model: nil, max_tokens: 64 }, mock: provider
+        { provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: @root
       ))]
     end
 
@@ -7325,7 +7329,8 @@ RSpec.describe Lain::CLI::Wiring::BaseTools do
   # a real command and NO double anywhere below the assembler. What is asserted
   # is that the record lands in the journal that session was built with.
   describe "the journal a live session's assembler hands the floor" do
-    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd) }
+    in_tmpdir(:@root)
+    let(:backend) { Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @root) }
     let(:chronicle) { Lain::CLI::Chronicle::Null.new }
     let(:journal) { RecordingChannel.new }
     let(:parent) { -> { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store) } }
@@ -7334,7 +7339,7 @@ RSpec.describe Lain::CLI::Wiring::BaseTools do
                                           backend:, provider: backend.provider(spool: chronicle.spool),
                                           chronicle:, options: {}, supervisor: Lain::Supervisor.new(journal:),
                                           parent:, journal:, library: backend.library,
-                                          epic: SpecNulls.unmounted_epic, root: Dir.pwd,
+                                          epic: SpecNulls.unmounted_epic, root: @root,
                                           switchboard: -> { SpecNulls::NoSwitchboard },
                                           askers: SpecNulls::UnwiredAskers.build,
                                           **SpecNulls.unloaded_project)

@@ -126,7 +126,7 @@ RSpec.describe Lain::CLI::Command::Share do
   end
 
   it "refuses a session with no turns and spawns nothing" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       bare = File.join(dir, "bare.ndjson")
       File.write(bare, "#{JSON.generate({ "type" => "session" })}\n")
       empty = lambda { |file|
@@ -145,7 +145,7 @@ RSpec.describe Lain::CLI::Command::Share do
   end
 
   it "refuses by name when an earlier file of the resume chain is gone, and spawns nothing" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       orphan = File.join(dir, "orphan.ndjson")
       header = { "type" => "session", "resumed_from" => { "file" => "gone.ndjson" } }
       File.write(orphan, "#{JSON.generate(header)}\n")

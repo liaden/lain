@@ -221,8 +221,9 @@ RSpec.describe Lain::CLI::Shutdown do
   end
 
   describe "a signal with nobody at the keyboard" do
-    %i[sigint sigterm].each do |input|
-      it "interrupts at once on #{input}, never arming grace" do
+    where(:input) { [[:sigint], [:sigterm]] }
+    with_them do
+      it "interrupts at once on that signal, never arming grace" do
         entered = Async::Queue.new
         release = Async::Queue.new
         agent = build_agent(park_on: 1, entered:, release:, responses: [text_response])

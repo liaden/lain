@@ -158,7 +158,7 @@ RSpec.describe Lain::CLI::Backend::OllamaTier do
       # path WORKS: a round trip completed through a tier-built provider leaves
       # a readable, complete frame in the file the run would salvage from.
       it "leaves a complete frame in the WAL file after a round trip", :webmock do
-        Dir.mktmpdir("tier-wal") do |dir|
+        in_tmpdir(prefix: "tier-wal") do |dir|
           path = File.join(dir, "session.wal")
           body = '{"message":{"role":"assistant","content":"hi"},"done":true,"done_reason":"stop"}'
           stub_request(:post, "http://localhost:11434/api/chat")
@@ -461,8 +461,9 @@ RSpec.describe Lain::CLI::Backend::OllamaTier do
       expect(notices_with("LAIN_OLLAMA_CLOUD_CONCURRENCY" => nil).join).not_to include("retired")
     end
 
-    %w[2 5].each do |value|
-      it "reports the plain width when the variable sets #{value} on a loopback base" do
+    where(:value) { [["2"], ["5"]] }
+    with_them do
+      it "reports the plain width when the variable is set on a loopback base" do
         notice = with_env(provider_key => value, "OLLAMA_API_KEY" => "sk-ollama-test") do
           cloud(api_base: "https://127.0.0.1:9443").startup_notices.first
         end

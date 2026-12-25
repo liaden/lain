@@ -27,10 +27,11 @@ RSpec.describe Lain::CLI::Backend::WindowBook do
   let(:costly) { Lain::CLI::Backend::WindowBook::Lookup::COSTLY_SECONDS }
 
   describe "on a llama-server chat, through the real book" do
+    in_tmpdir(:@root)
     let(:json) { { "Content-Type" => "application/json" } }
     let(:model) { "qwen3.8:27b" }
 
-    def backend = Lain::CLI::Backend.new({ provider: "llama-server", model:, max_tokens: 64 }, root: Dir.pwd)
+    def backend = Lain::CLI::Backend.new({ provider: "llama-server", model:, max_tokens: 64 }, root: @root)
 
     def serving(window)
       stub_request(:get, "http://127.0.0.1:8099/health").to_return(status: 200, headers: json, body: "{}")
