@@ -418,7 +418,7 @@ RSpec.describe Lain::Tools::GitShow, :seam do
       older = call("git_show", { "ref" => "main", "path" => "settings.txt" })
       shown = through(Lain::Middleware::Stack.new([redact]), older, with: tool)
 
-      expect(shown.text).not_to include(api_key)
+      expect(shown.text).to withhold(api_key)
       expect(ledger.released?(path, working.first.digest)).to be(true)
     end
 
@@ -435,7 +435,7 @@ RSpec.describe Lain::Tools::GitShow, :seam do
       shown = through(Lain::Middleware::Stack.new([redact]),
                       call("git_show", { "ref" => "main", "path" => "settings.txt" }), with: tool)
 
-      expect(shown.text).not_to include(api_key)
+      expect(shown.text).to withhold(api_key)
     end
 
     it "masks a secret region in the blob exactly as read_file masks the same bytes" do
@@ -452,7 +452,7 @@ RSpec.describe Lain::Tools::GitShow, :seam do
       shown = through(stack, call("git_show", { "ref" => "main~1", "path" => "settings.txt" }), with: tool)
       read = through(stack, call("read_file", { "path" => "copy.txt" }), with: Lain::Tools::ReadFile.new)
 
-      expect(shown.text).not_to include(api_key)
+      expect(shown.text).to withhold(api_key)
       expect(shown).to eq(read)
     end
   end

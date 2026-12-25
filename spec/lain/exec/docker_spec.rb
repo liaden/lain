@@ -622,7 +622,7 @@ RSpec.describe Lain::Exec::Docker do
       run(env: { "LAIN_TOKEN" => secret, "LANG" => "en_GB.UTF-8" })
 
       expect(argv.grep(/#{Regexp.escape(secret)}/)).to be_empty
-      expect(argv.join(" ")).not_to include(secret)
+      expect(argv.join(" ")).to withhold(secret)
     end
 
     it "names the variable instead, so docker forwards it from the client's own environment" do

@@ -1417,7 +1417,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     end
 
     it "shows no secret bytes: a human is told WHICH file and HOW MANY, never a value" do
-      expect(rendered(disclosing)).not_to include(secret)
+      expect(rendered(disclosing)).to withhold(secret)
     end
 
     # These bytes changed deliberately: the question now leads with WHO is

@@ -273,7 +273,7 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
 
     before do
       allow(Lain::Isolation::HostBox).to receive(:detect).and_call_original
-      skip "no user namespaces on this box" unless box.confined?
+      SandboxGate.require!(:confined, probe: box)
     end
 
     it "gives the command a tmpfs home and no network" do

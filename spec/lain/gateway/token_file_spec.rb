@@ -213,7 +213,7 @@ RSpec.describe Lain::Gateway::TokenFile do
 
       message = refusal { file.read }.message
       expect(message).to include(file.path, "0600")
-      expect(message).not_to include(token)
+      expect(message).to withhold(token)
     end
 
     it "refuses a symlink, though it points at a good file" do

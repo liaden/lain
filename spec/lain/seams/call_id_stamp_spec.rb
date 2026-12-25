@@ -111,8 +111,7 @@ RSpec.describe "the call id on a call's journal records", :seam do
     let(:session) { Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @root, env: ENV.to_h, checkout: @root)) }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence}") unless File.executable?(fence)
+      SandboxGate.require!(:strace)
       skip("the box cannot contain a call: #{box.containment.because}") unless box.containment.able?
       box.prime
     end

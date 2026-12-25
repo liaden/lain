@@ -110,7 +110,7 @@ RSpec.describe "A child's tools run behind its parent's guard", :seam do
 
       expect(asked.map(&:tool)).to eq(["read_file"])
       expect(result_of("tu_child")).to include("<redacted:1>").and include("harmless line")
-      expect(result_of("tu_child")).not_to include(secret)
+      expect(result_of("tu_child")).to withhold(secret)
     end
 
     # The run has ONE region ledger, and the child's guard releases into it:
@@ -250,7 +250,7 @@ RSpec.describe "A child's tools run behind its parent's guard", :seam do
       submit.submit("research")
 
       expect(result_of("tu_judge")).to include("<redacted:1>")
-      expect(result_of("tu_judge")).not_to include(secret)
+      expect(result_of("tu_judge")).to withhold(secret)
     end
   end
 end

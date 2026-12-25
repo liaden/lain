@@ -225,9 +225,9 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView::Row do
       held = row(input: { "command" => "echo #{token}", "cwd" => "/srv/#{token}", "env" => "K=#{token}" },
                  mask: masking)
 
-      expect(held.glimpse(80)).not_to include(token)
+      expect(held.glimpse(80)).to withhold(token)
       expect(held.glimpse(80)).to include("<redacted")
-      expect(held.head).not_to include(token)
+      expect(held.head).to withhold(token)
     end
 
     it "names the working directory an input carries, and counts it as hidden when the room has none" do

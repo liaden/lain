@@ -1945,7 +1945,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           end
 
           expect([asked.map(&:summary).uniq.size, asked.map(&:digest).uniq.size]).to eq([3, 3])
-          expect(asked.map(&:summary).join).not_to include(token)
+          expect(asked.map(&:summary).join).to withhold(token)
         end
 
         it "gives 2 long commands with the same prefix and length 2 digests, so a yes for one is not the other's" do

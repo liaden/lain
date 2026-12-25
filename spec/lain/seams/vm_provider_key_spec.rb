@@ -145,8 +145,7 @@ RSpec.describe "A provider key saved in the VM", :seam do
     let(:sandbox_journal) { RecordingChannel.new }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+      SandboxGate.require!(:strace)
       skip("tmux is not installed") unless system("tmux", "-V", %i[out err] => File::NULL)
     end
 
@@ -190,7 +189,7 @@ RSpec.describe "A provider key saved in the VM", :seam do
 
         expect(held).to include(key)
         expect(capture.stdout).to include("PATH=", "finished")
-        expect(capture.stdout + capture.stderr).not_to include(key)
+        expect(capture.stdout + capture.stderr).to withhold(key)
         expect(capture.stdout + capture.stderr).not_to include("ANTHROPIC_API_KEY=")
       end
     end

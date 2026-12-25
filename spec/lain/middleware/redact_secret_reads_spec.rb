@@ -162,7 +162,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       content = read(path).fetch(:result).content
 
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(content).to include("<redacted:1>")
     end
 
@@ -247,7 +247,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       content = Sync { dispatch(shown, tool: blob) }.fetch(:result).content
 
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(parks.size).to eq(1)
     end
   end
@@ -271,7 +271,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       shown(file) { |q| q.dequeue.deny(surface: "spec") }
       again = shown(file, tool_use_id: "tu_2").fetch(:result).content
 
-      expect(again).not_to include(api_key)
+      expect(again).to withhold(api_key)
       expect(parks.size).to eq(1)
       read(file, tool_use_id: "tu_3")
       expect(parks.size).to eq(2)
@@ -397,7 +397,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       File.write(path, one_secret)
       content = read(path, tool_use_id: "tu_3").fetch(:result).content
 
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(content).to include("<redacted:1>")
     end
 
@@ -407,7 +407,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       content = read(path).fetch(:result).content
 
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(ledger.released?(path, Lain::Sensitivity::Regions.detect(one_secret).first.digest)).to be(false)
     end
 
@@ -416,7 +416,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       content = read(path) { |q| q.dequeue.deny(surface: "spec") }.fetch(:result).content
 
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(ledger).to be_empty
     end
   end
@@ -608,7 +608,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "keeps the released bytes out of the release record" do
       read(write("notes.txt", one_secret)) { |q| approve(q) }
 
-      expect(releases.map(&:to_journal).to_s).not_to include(api_key)
+      expect(releases.map(&:to_journal).to_s).to withhold(api_key)
     end
 
     # Evidence must not cost the read it describes: the release has happened,
@@ -650,7 +650,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "keeps the released bytes out of the failure record" do
       read(write("notes.txt", one_secret), tool_use_id: "") { |q| approve(q) }
 
-      expect(journal.to_s).not_to include(api_key)
+      expect(journal.to_s).to withhold(api_key)
     end
 
     # The record describes ONE read. `unreleased` is snapshotted before the
@@ -680,8 +680,8 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "keeps the masked bytes out of the journal entirely" do
       read(write("notes.txt", one_secret))
 
-      expect(redactions.map(&:to_journal).to_s).not_to include(api_key)
-      expect(journal_io.string).not_to include(api_key)
+      expect(redactions.map(&:to_journal).to_s).to withhold(api_key)
+      expect(journal_io.string).to withhold(api_key)
     end
   end
 
@@ -798,7 +798,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       content = block_dispatch(write("notes.txt", one_secret)).fetch(:result).content
 
       expect(content.first["text"]).to include("<redacted:1>")
-      expect(content.first["text"]).not_to include(api_key)
+      expect(content.first["text"]).to withhold(api_key)
       expect(content[1]).to eq(blocks.last)
       expect(blocks.first["text"]).to eq(one_secret)
     end
@@ -813,7 +813,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       it "masks text arriving as #{shape}" do
         content = block_dispatch(write("notes.txt", one_secret), build.call(one_secret)).fetch(:result).content
 
-        expect(content.to_s).not_to include(api_key)
+        expect(content.to_s).to withhold(api_key)
         expect(content.to_s).to include("<redacted:1>")
       end
     end
@@ -830,7 +830,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       expect(result).to be_error
       expect(result.content).to include("cannot scan")
-      expect(result.content).not_to include(api_key)
+      expect(result.content).to withhold(api_key)
     end
 
     # `Ledger#outstanding` RECONCILES -- it drops the releases for regions the
@@ -936,7 +936,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       carried = Sync { dispatch(effect(path), subject_stack: Lain::Middleware::Stack.new([raising])) }
 
-      expect(carried.fetch(:result).content).not_to include(api_key)
+      expect(carried.fetch(:result).content).to withhold(api_key)
     end
   end
 
@@ -959,7 +959,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       content = read(path, tool_use_id: "tu_2").fetch(:result).content
 
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(content).to include("<redacted:1>")
     end
 
@@ -1120,7 +1120,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       content = read(path).fetch(:result).content
 
       expect(parks).to be_empty
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(content).to include("<redacted:1>")
     end
 
@@ -1223,7 +1223,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       content = read(path).fetch(:result).content
 
-      expect(content).not_to include(aws_key)
+      expect(content).to withhold(aws_key)
       expect(content).to include("<redacted:1>", integrity("a"), integrity("b"))
       expect(content).not_to include("<redacted:2>")
       expect(parks.size).to eq(1)
@@ -1241,7 +1241,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
       content = read(path).fetch(:result).content
 
-      expect(content).not_to include(url_token)
+      expect(content).to withhold(url_token)
       expect(content).to include("<redacted:1>", integrity("a"))
       expect(content).not_to include("<redacted:2>")
       expect(parks.size).to eq(1)
@@ -1291,7 +1291,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       end
 
       expect(content).to include(hex("serde"), hex("rand"), "token: <redacted:1>")
-      expect(content).not_to include(aws_key)
+      expect(content).to withhold(aws_key)
     end
 
     describe "a value a checksum key does not name" do
@@ -1432,7 +1432,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
         task.with_timeout(10) { dispatch_call("read_file", { "path" => path }, toolset:, layers:, context: session) }
       end
 
-      expect(result.content).not_to include(aws_key)
+      expect(result.content).to withhold(aws_key)
       expect(result.content).to include("<redacted:1>")
       expect(scanner).to have_received(:scan).with(a_string_including(aws_key)).at_least(:once)
     end
@@ -1469,7 +1469,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
                 .fetch(:result).content
 
       expect(content).to include("<redacted:1>").and include("no human is attached to this run to release it")
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(releases).to be_empty
     end
 
@@ -1555,7 +1555,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       content = grep("config")
 
       expect(rows(content).first).to eq("settings.yml:2:  token: <redacted:1>")
-      expect(content).not_to include(token)
+      expect(content).to withhold(token)
     end
 
     it "ends the result with a line saying how many rows were masked and how to ask for release" do
@@ -1635,7 +1635,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
                        name: "ast_search", tool: Lain::Tools::AstSearch.new)
 
       expect(rows(content).first).to eq('lib/conf.rb:1:TOKEN = "<redacted:1>" {VALUE="\"<redacted:2>\""}')
-      expect(content).not_to include(token)
+      expect(content).to withhold(token)
     end
 
     it "journals a search row under where a linked directory leads" do
@@ -1825,7 +1825,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       result = bash("printf #{token}; echo oops >&2")
 
       expect(result.content).to include("--- stdout ---\n<redacted:1>\n--- stderr ---\noops\n")
-      expect(result.content).not_to include(token)
+      expect(result.content).to withhold(token)
     end
 
     context "when a lease sits under a state home whose path holds a non-word segment" do
@@ -1926,7 +1926,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       expect(result.content.lines.last).to include("1 region was masked")
       expect(result.content.lines.last).to include("read_file", "/release")
       expect(result.content.lines.last).not_to match(/approves? a command|respell/)
-      expect(result.content).not_to include(token)
+      expect(result.content).to withhold(token)
       expect(queue.to_a).to be_empty
     end
 
@@ -2111,7 +2111,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
         expect(result).to have_attributes(is_error: true)
         expect(result.content).to include("bash could not be checked", "nothing was returned")
-        expect(result.content).not_to include(token)
+        expect(result.content).to withhold(token)
         expect(journal.grep(Lain::Telemetry::CommandRedacted)).to be_empty
       end
     end
@@ -2151,7 +2151,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       it "never serializes the masked bytes" do
         bash("echo #{aws_key}; echo #{password}")
 
-        expect(commands.map(&:to_journal).to_json).not_to include(aws_key, password)
+        expect(commands.map(&:to_journal).to_json).to withhold(aws_key, password)
       end
     end
   end
@@ -2179,7 +2179,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       content = read(path).fetch(:result).content
 
       expect(content).to start_with("pw=<redacted:1>\n")
-      expect(content).not_to include(password)
+      expect(content).to withhold(password)
       expect(queue.to_a).to be_empty
     end
 
@@ -2189,7 +2189,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       content = grep("pw=")
 
       expect(content).to include("deploy.txt:1:pw=<redacted:1>")
-      expect(content).not_to include(password)
+      expect(content).to withhold(password)
       expect(content.lines.last).to include("A multi-line secret lain does not already hold")
     end
 
@@ -2240,7 +2240,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
         content = read(path).fetch(:result).content
 
         expect(content).to start_with("deploy as <redacted:1>\n")
-        expect(content).not_to include(token)
+        expect(content).to withhold(token)
       end
     end
 
@@ -2250,7 +2250,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       content = read(path) { approve(queue) }.fetch(:result).content
 
       expect(content).to include(api_key)
-      expect(content).not_to include(password)
+      expect(content).to withhold(password)
     end
 
     it "shows it inside a region the human released in that read, and masks it everywhere else" do
@@ -2283,8 +2283,8 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       read(path) { approve(queue) }
       grep("pw=")
 
-      expect(journal.map { _1.respond_to?(:to_journal) ? _1.to_journal : _1 }.to_json).not_to include(password)
-      expect(journal_io.string).not_to include(password)
+      expect(journal.map { _1.respond_to?(:to_journal) ? _1.to_journal : _1 }.to_json).to withhold(password)
+      expect(journal_io.string).to withhold(password)
     end
 
     describe "what a known value's mask journals" do
@@ -2826,15 +2826,15 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       result = bash("cat deploy.conf", authority: :human)
 
       expect(result.content).to include("<redacted:1>", "<redacted:2>")
-      expect(result.content).not_to include(api_key)
-      expect(result.content).not_to include(token)
+      expect(result.content).to withhold(api_key)
+      expect(result.content).to withhold(token)
       expect([releases, ledger.released(deploy), ledger.released_digests.to_a]).to eq([[], [], []])
     end
 
     it "releases nothing on a judged approve" do
       result = bash("cat .lain/config.rb", authority: :automatic)
 
-      expect(result.content).not_to include(api_key)
+      expect(result.content).to withhold(api_key)
       expect([releases, ledger.released(config)]).to eq([[], []])
     end
 
@@ -2847,7 +2847,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       result = bash("cat deploy.conf", authority: :human)
 
       expect(result.content).to include(api_key, "GITHUB_TOKEN=<redacted:")
-      expect(result.content).not_to include(token)
+      expect(result.content).to withhold(token)
     end
 
     it "scans no named file's bytes, even under a human's approval" do
@@ -2873,7 +2873,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
     it "still parks a later read_file of a file a human-approved cat printed" do
       bash("cat .lain/config.rb", authority: :human)
 
-      expect(read(config).fetch(:result).content).not_to include(api_key)
+      expect(read(config).fetch(:result).content).to withhold(api_key)
       expect(parks.length).to eq(1)
     end
   end

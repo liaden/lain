@@ -41,8 +41,8 @@ RSpec.describe Lain::Provider::HTTP::Configuration do
           config = described_class.new
           config.public_send("#{key}=", secret)
 
-          expect(config.inspect).not_to include(secret)
-          expect(pretty(config)).not_to include(secret)
+          expect(config.inspect).to withhold(secret)
+          expect(pretty(config)).to withhold(secret)
         end
       end
     end
@@ -51,8 +51,8 @@ RSpec.describe Lain::Provider::HTTP::Configuration do
       config = described_class.new
       config.anthropic_api_key = secret
 
-      expect(config.inspect).not_to include(secret)
-      expect(pretty(config)).not_to include(secret)
+      expect(config.inspect).to withhold(secret)
+      expect(pretty(config)).to withhold(secret)
     end
   end
 

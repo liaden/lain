@@ -133,7 +133,7 @@ RSpec.describe Lain::Grader::TestHarness do
     let(:mini) { File.join(@mini_dir, "rspec_mini") }
     let(:unboxed) { described_class.new(mini, box: Lain::Isolation::HostBox::EnvOnly).run(worker_env_for(mini, worker_env_class)) }
 
-    before { skip "bwrap cannot make a user namespace here" unless box.confined? }
+    before { SandboxGate.require!(:confined, probe: box) }
 
     # A copy, because the box binds its directory read-write and the fixture is the repo's own.
     around do |example|

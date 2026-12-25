@@ -87,7 +87,7 @@ RSpec.describe Lain::Sandbox::Parking do
         answers << pending
       end
 
-      expect(journal_io.string).not_to include(secret)
+      expect(journal_io.string).to withhold(secret)
     end
 
     it "keeps a long host's subject byte for byte the key the proxy names" do

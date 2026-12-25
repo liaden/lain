@@ -335,7 +335,7 @@ RSpec.describe "a survey, from a directory to a rendering", :seam do
 
       expect(placed.map { |record| record["anchor_text"] })
         .to eq(["API_KEY=#{format(Lain::Sensitivity::Regions::PLACEHOLDER, 1)}"])
-      expect(entries.join).not_to include(api_key)
+      expect(entries.join).to withhold(api_key)
     end
 
     it "names the corpus's own head as the revision the evidence was read at" do

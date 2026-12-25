@@ -1166,10 +1166,8 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       end
 
       before do
-        skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-        skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
-        skip("bwrap cannot make a user namespace on this host") unless
-          system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+        SandboxGate.require!(:strace)
+        SandboxGate.require!(:userns)
       end
 
       def run_lent(command, lend)
@@ -1921,10 +1919,8 @@ RSpec.describe Lain::Confine::MaskList, :seam do
     let(:fence) { Lain::Confine::Bwrap.fence_binary }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
-      skip("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      SandboxGate.require!(:strace)
+      SandboxGate.require!(:userns)
     end
 
     # Under $HOME, as the workspace profile refuses a TMPDIR that holds home.
@@ -2092,10 +2088,8 @@ RSpec.describe Lain::Confine::MaskList, :seam do
     let(:token) { %w[hf ZqX7mN2vB9kL4pR8sT1wY6].join("_") }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
-      skip("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      SandboxGate.require!(:strace)
+      SandboxGate.require!(:userns)
     end
 
     # The workspace profile as `Profiles` builds it over the list: the project's masks and each related one.
@@ -2129,7 +2123,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
       read = confined("cat #{cache}/hub/version.txt; cat #{cache}/token", policy)
 
       expect(read).to start_with("1\n")
-      expect(read).not_to include(token)
+      expect(read).to withhold(token)
     end
 
     it "shows a cargo checkout's .git/config empty or as a decoy, whatever its remote URL carries" do

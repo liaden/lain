@@ -50,15 +50,15 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
       expect(called).to be(false)
       expect(env.fetch(:result)).to be_a(Lain::Tool::Result)
       expect(env.fetch(:result).error?).to be(true)
-      expect(env.fetch(:result).content).not_to include(secret)
+      expect(env.fetch(:result).content).to withhold(secret)
 
       expect(journal.events.size).to eq(1)
       refusal = journal.events.first
       expect(refusal).to be_a(Lain::Telemetry::WriteRefused)
       expect(refusal.tool_use_id).to eq("tu_1")
       expect(refusal.pattern).to eq("openai-style api key")
-      expect(refusal.pattern).not_to include(secret)
-      expect(JSON.generate(refusal.to_journal)).not_to include(secret)
+      expect(refusal.pattern).to withhold(secret)
+      expect(JSON.generate(refusal.to_journal)).to withhold(secret)
     end
   end
 
@@ -381,7 +381,7 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
       expect(called).to be(false)
       expect(env.fetch(:result).error?).to be(true)
       expect(env.fetch(:result).content).to include("improvement_write refused")
-      expect(env.fetch(:result).content).not_to include(secret)
+      expect(env.fetch(:result).content).to withhold(secret)
 
       refusal = journal.events.first
       expect(refusal).to be_a(Lain::Telemetry::WriteRefused)

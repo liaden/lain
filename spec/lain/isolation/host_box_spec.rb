@@ -87,6 +87,8 @@ RSpec.describe Lain::Isolation::HostBox do
 
     def words(box) = box.wrap(%w[true], cwd: @dir, env: {}).argv
 
+    def mount_at(argv, kind, path) = BwrapArgv.decode(argv).index { _1.kind == kind && _1.dest == path }
+
     before do
       FileUtils.mkdir_p(%w[registry git bin].map { File.join(cargo, _1) })
       FileUtils.mkdir_p(File.join(home, ".config", "gh"))
@@ -96,9 +98,8 @@ RSpec.describe Lain::Isolation::HostBox do
     it "lays a throwaway overlay over the cargo registry when bwrap offers one, else binds it read-only" do
       registry = File.join(cargo, "registry")
 
-      expect([words(box).each_cons(2).include?(["--tmp-overlay", registry]),
-              words(box(overlay: false)).each_cons(3).include?(["--ro-bind", registry, registry])])
-        .to eq([true, true])
+      expect(words(box)).to include_bwrap_mount("--tmp-overlay", registry)
+      expect(words(box(overlay: false))).to include_bwrap_mount("--ro-bind", registry, registry)
     end
 
     it "binds nothing from the cargo root back, only bin and its caches" do
@@ -115,8 +116,9 @@ RSpec.describe Lain::Isolation::HostBox do
       words = words(box(CARGO_HOME: cargo_home, RUSTUP_HOME: rustup_home))
 
       hidden = { cargo_home => "bin", rustup_home => "toolchains" }.map do |root, child|
-        tmpfs = words.each_cons(2).find_index(["--tmpfs", root])
-        !tmpfs.nil? && tmpfs < words.index(File.join(root, child))
+        tmpfs = mount_at(words, :own, root)
+        bound = BwrapArgv.decode(words).index { _1.dest == File.join(root, child) }
+        !tmpfs.nil? && !bound.nil? && tmpfs < bound
       end
 
       expect(hidden).to eq([true, true])
@@ -190,7 +192,7 @@ RSpec.describe Lain::Isolation::HostBox do
         uv = FileUtils.mkdir_p(File.join(@dir, "uv")).first
         words = words(box(XDG_DATA_HOME: File.join(@dir, "data"), UV_TOOL_DIR: uv))
 
-        expect([installs, uv].map { words.each_cons(3).include?(["--ro-bind", _1, _1]) }).to eq([true, true])
+        expect([installs, uv].map { BwrapArgv.targets(words, "--ro-bind").include?(_1) }).to eq([true, true])
       end
 
       it "refuses a relative toolchain home, as the sandbox does" do
@@ -259,9 +261,9 @@ RSpec.describe Lain::Isolation::HostBox do
       File.write(File.join(own, "gitdir"), "#{checkout}/.git\n")
       File.write(File.join(checkout, ".git"), "gitdir: #{own}\n")
       words = box.wrap(%w[true], cwd: checkout, env: {}).argv
-      shared = words.each_cons(3).find_index(["--ro-bind", common, common])
+      shared = mount_at(words, :readonly, common)
 
-      expect(!shared.nil? && shared < words.each_cons(3).find_index(["--bind", own, own])).to be(true)
+      expect(!shared.nil? && shared < mount_at(words, :writable, own)).to be(true)
     end
 
     describe "a linked worktree's git dir" do
@@ -283,25 +285,27 @@ RSpec.describe Lain::Isolation::HostBox do
         raise "#{script}: #{out}" unless status.success?
       end
 
-      def triples(cwd) = box.wrap(%w[true], cwd:, env: {}).argv.each_cons(3).to_a
+      def argv_in(cwd) = box.wrap(%w[true], cwd:, env: {}).argv
 
       it "binds no common dir that its commondir names without naming it back" do
         other = File.join(@dir, "other").tap { git("git init -q #{_1}") }
         File.write(File.join(own, "commondir"), "#{other}/.git\n")
         planted = File.join(other, ".git")
 
-        expect(triples(wt)).not_to include(["--ro-bind", planted, planted], ["--ro-bind", own, own])
+        expect(argv_in(wt)).not_to include_bwrap_mount("--ro-bind", planted, planted)
+        expect(argv_in(wt)).not_to include_bwrap_mount("--ro-bind", own, own)
       end
 
       it "binds the same through a `.git` that is a link to the gitfile, as git follows it" do
         common = File.join(plain, ".git")
         File.rename(File.join(wt, ".git"), File.join(wt, ".git-file"))
         File.symlink(".git-file", File.join(wt, ".git"))
-        words = triples(wt)
+        words = argv_in(wt)
 
-        expect(words).to include(["--ro-bind", File.join(wt, ".git"), File.join(wt, ".git")],
-                                 ["--ro-bind", common, common], ["--bind", own, own],
-                                 ["--ro-bind", File.join(own, "commondir"), File.join(own, "commondir")])
+        expect(words).to include_bwrap_mount("--ro-bind", File.join(wt, ".git"), File.join(wt, ".git"))
+        expect(words).to include_bwrap_mount("--ro-bind", common, common)
+        expect(words).to include_bwrap_mount("--bind", own, own)
+        expect(words).to include_bwrap_mount("--ro-bind", File.join(own, "commondir"), File.join(own, "commondir"))
       end
     end
 
@@ -365,7 +369,7 @@ RSpec.describe Lain::Isolation::HostBox do
         described_class.detect(env: { "HOME" => home, "PATH" => bin_dir_with_bwrap(@dir) }, runner: answer)
       end
 
-      def emptied?(argv, path) = argv.each_cons(2).include?(["--tmpfs", path])
+      def emptied?(argv, path) = !mount_at(argv, :own, path).nil?
 
       it "is emptied, whole or in part, before anything is bound" do
         part = FileUtils.mkdir_p(File.join(@dir, "part")).first
@@ -373,7 +377,7 @@ RSpec.describe Lain::Isolation::HostBox do
         argv = detected.wrap(%w[true], cwd: app, env: {}).argv
 
         expect([out, part].map { emptied?(argv, _1) }).to eq([true, true])
-        expect(argv.index(out)).to be < argv.index("--bind")
+        expect(mount_at(argv, :own, out)).to be < BwrapArgv.decode(argv).index(&:writable?)
       end
 
       it "leaves the checkout bound over it" do
@@ -381,7 +385,7 @@ RSpec.describe Lain::Isolation::HostBox do
         reading(mountinfo([61, 31, "259:1", "/me", out]))
         argv = detected.wrap(%w[true], cwd: inner, env: {}).argv
 
-        expect(argv.index(out)).to be < argv.each_cons(3).find_index(["--bind", inner, inner])
+        expect(mount_at(argv, :own, out)).to be < mount_at(argv, :writable, inner)
       end
 
       it "is read once for a box, however many commands it wraps, and not for a run with no box" do
@@ -811,7 +815,7 @@ RSpec.describe Lain::Isolation::HostBox do
 
     let(:checkout) { File.join(@dir, "checkout").tap { FileUtils.mkdir_p(_1) } }
 
-    before { skip "bwrap cannot start a user namespace on this box" unless box.confined? }
+    before { SandboxGate.require!(:confined, probe: box) }
 
     def run(script, cwd: checkout, env: {}, writable: [], host: box)
       wrapped = host.wrap(["sh", "-c", script], cwd:, env:, writable:)
@@ -1158,7 +1162,7 @@ RSpec.describe Lain::Isolation::HostBox do
       raise "#{script}: #{out}" unless status.success?
     end
 
-    def ro_bound?(wrapped, path) = wrapped.argv.each_cons(3).include?(["--ro-bind", path, path])
+    def ro_bound?(wrapped, path) = BwrapArgv.targets(wrapped.argv, "--ro-bind").include?(path)
 
     before do
       git("git worktree add -q #{inner} && git worktree add -q #{outer} && echo tmp/ > .git/info/exclude", main)
@@ -1263,7 +1267,7 @@ RSpec.describe Lain::Isolation::HostBox do
     describe "in a real box", :seam do
       subject(:real) { described_class.detect }
 
-      before { skip "bwrap cannot start a user namespace on this box" unless real.confined? }
+      before { SandboxGate.require!(:confined, probe: real) }
 
       def run(script)
         wrapped = real.wrap(["sh", "-c", script], cwd: main, env: git_env.compact)

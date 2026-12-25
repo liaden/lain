@@ -58,6 +58,6 @@ RSpec.describe "A judge-approved git log over a secret in history", :seam do
 
     expect(asked).to eq(["bash"])
     expect(content).to include("drop the env file", "APP_COLOUR=<redacted:")
-    expect(content).not_to include(secret)
+    expect(content).to withhold(secret)
   end
 end

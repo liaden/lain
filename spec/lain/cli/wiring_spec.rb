@@ -1192,9 +1192,7 @@ RSpec.describe Lain::CLI::Wiring do
       let(:noise) { File.join(base, "noexec", "wc") }
 
       before do
-        fence = Lain::Confine::Bwrap.fence_binary
-        skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-        skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+        SandboxGate.require!(:strace)
         FileUtils.mkdir_p([project_root, File.join(base, "s"), File.join(base, "h")])
         File.write(File.join(project_root, "README.md"), "the readme\n")
         FileUtils.mkdir_p(File.dirname(noise))
@@ -1896,7 +1894,7 @@ RSpec.describe Lain::CLI::Wiring do
       end
 
       expect(refusal.message).to include("did not prove")
-      expect(refusal.message).not_to include(token)
+      expect(refusal.message).to withhold(token)
     end
 
     describe "--secret-oracle" do
@@ -2023,7 +2021,7 @@ RSpec.describe Lain::CLI::Wiring do
       body = JSON.parse(shown.first.body)
       expect(body["stream"]).to be(false)
       expect(body.dig("messages", 0, "content")).to include('"/repo/config/app.yml"', "tool: read_file", "1 sensitive")
-      expect(body.dig("messages", 0, "content")).not_to include(secret)
+      expect(body.dig("messages", 0, "content")).to withhold(secret)
     end
   end
 

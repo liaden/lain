@@ -32,7 +32,7 @@ RSpec.describe Lain::Sensitivity::LineMask do
   end
 
   it "still masks a token inside that path" do
-    expect(described_class.new(known_paths: known).text("#{root}/#{token}", nil)).not_to include(token)
+    expect(described_class.new(known_paths: known).text("#{root}/#{token}", nil)).to withhold(token)
   end
 
   it "is a frozen value, equal to another over the same members" do

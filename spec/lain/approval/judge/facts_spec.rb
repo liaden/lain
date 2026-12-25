@@ -278,7 +278,7 @@ RSpec.describe Lain::Approval::Judge::Facts do
 
       script = read("python3 - <<'EOF'\nkey = '#{key}'\nprint(1)\nEOF")
 
-      expect(script.body).not_to include(key)
+      expect(script.body).to withhold(key)
       expect(script.body).to include("print(1)")
     end
 

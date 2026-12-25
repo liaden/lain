@@ -47,14 +47,8 @@ RSpec.describe Lain::Sandbox::Caches do
 
   def words(caches = self.caches) = caches.binds(call)
 
-  def targets(words, *flags)
-    words.each_with_index.filter_map { |word, i| words[i + (word == "--tmpfs" ? 1 : 2)] if flags.include?(word) }
-  end
-
   def binds(caches = self.caches)
-    words(caches).each_with_index.filter_map do |word, i|
-      [words(caches)[i + 2], words(caches)[i + 1]] if word == "--bind"
-    end.to_h
+    BwrapArgv.decode(words(caches)).select(&:writable?).to_h { [_1.dest, _1.source] }
   end
 
   def crates = Dir.children(File.join(private_dir, "registry", "cache", registry)).sort
@@ -79,7 +73,7 @@ RSpec.describe Lain::Sandbox::Caches do
           File.join(@home, ".cache/mise") => within("mise"), File.join(@home, "tmp") => within("tmp")
         )
       )
-      expect(words.take(2)).to eq(["--tmpfs", cargo_home])
+      expect(BwrapArgv.decode(words).first).to have_attributes(kind: :own, dest: cargo_home)
       expect(words.grep(/-try\z/)).to eq([])
       expect(degraded).to eq([])
     end
@@ -123,7 +117,7 @@ RSpec.describe Lain::Sandbox::Caches do
 
       expect(binds).to include(File.join(@home, "disk", "registry") => within("registry"),
                                File.join(cargo_home, "registry") => within("registry"))
-      expect(targets(words, "--tmpfs")).to contain_exactly(File.join(@home, "disk"), cargo_home)
+      expect(BwrapArgv.targets(words, "--tmpfs")).to contain_exactly(File.join(@home, "disk"), cargo_home)
     end
 
     it "empties a home outside the emptied roots before it binds there, and leaves out one that is not there" do
@@ -133,8 +127,11 @@ RSpec.describe Lain::Sandbox::Caches do
       FileUtils.mkdir_p(outside)
       made = started(build(env:))
 
-      at = words(made).index(outside)
-      expect(words(made)[at - 1, 5]).to eq(["--tmpfs", outside, "--bind", within("pre-commit"), outside])
+      expect(words(made)).to include_bwrap_mount("--tmpfs", outside)
+      expect(words(made)).to include_bwrap_mount("--bind", within("pre-commit"), outside)
+      mounts = BwrapArgv.decode(words(made))
+      expect(mounts.index { _1.kind == :own && _1.dest == outside })
+        .to be < mounts.index { _1.kind == :writable && _1.dest == outside }
       expect([binds(made).key?("#{outside}-absent"), degraded]).to eq([false, [:sandbox_cache_mise]])
     end
 
@@ -826,8 +823,8 @@ RSpec.describe Lain::Sandbox::Caches do
     end
 
     def under(words)
-      writable = targets(words, "--bind")
-      targets(words, "--bind", "--ro-bind-try", "--ro-bind", "--tmpfs").select do |target|
+      writable = BwrapArgv.targets(words, "--bind")
+      BwrapArgv.targets(words, "--bind", "--ro-bind-try", "--ro-bind", "--tmpfs").select do |target|
         writable.any? { _1 != target && Lain::Landing.under?(target, _1) }
       end
     end
@@ -888,8 +885,7 @@ RSpec.describe Lain::Sandbox::Caches do
     end
 
     def mounted(argv)
-      words = { "--tmpfs" => 1, "--bind" => 2, "--ro-bind" => 2, "--ro-bind-try" => 2, "--bind-try" => 2 }
-      argv.each_with_index.filter_map { |word, i| [word, argv[i + words[word]]] if words.key?(word) }
+      BwrapArgv.decode(argv).reject(&:entry?).map { [_1.kind, _1.dest] }
     end
 
     def loose(argv)
@@ -901,7 +897,7 @@ RSpec.describe Lain::Sandbox::Caches do
       mounts.each_with_index.flat_map do |(_, dest), at|
         over, above = mounts.take(at).select { |_, dir| dir != dest && Lain::Landing.under?(dest, dir) }
                             .max_by { |_, dir| dir.size }
-        over == "--bind" ? (between(above, dest) - mounts.map(&:last)).map { [dest, _1] } : []
+        over == :writable ? (between(above, dest) - mounts.map(&:last)).map { [dest, _1] } : []
       end
     end
 

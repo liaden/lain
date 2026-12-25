@@ -185,7 +185,7 @@ RSpec.describe Lain::Bench::Harness do
 
       content = read(path).fetch(:result).content
 
-      expect(content).not_to include(api_key)
+      expect(content).to withhold(api_key)
       expect(content).to include("API_KEY=", "<redacted:1>")
     end
 

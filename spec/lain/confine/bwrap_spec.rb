@@ -220,7 +220,7 @@ RSpec.describe Lain::Confine::Bwrap do
       it "never binds the user's own home writable, though the fence lets the call write the private one" do
         argv = argv_of(wrapping(launcher, term, workspace(writes: %w[registry]), trace_fd: 3))
 
-        expect(argv.each_cons(3).to_a).not_to include(%w[--bind-try /h/.cargo /h/.cargo])
+        expect(argv).not_to include_bwrap_mount("--bind-try", "/h/.cargo", "/h/.cargo")
         expect(argv[argv.index("/f/lain-fence")..]).to include("/h/.cargo")
       end
 
@@ -288,7 +288,7 @@ RSpec.describe Lain::Confine::Bwrap do
 
       def binds(profile) = argv_of(wrapping(launcher, term, profile, trace_fd: 3)).then { _1[0..._1.index("--")] }
 
-      def bound(profile, flag) = binds(profile).each_cons(2).select { _1.first == flag }.map(&:last)
+      def bound(profile, flag) = BwrapArgv.targets(binds(profile), flag)
 
       it "binds each root's own seals, never those of a root it bound before" do
         binds(workspace)
@@ -479,7 +479,7 @@ RSpec.describe Lain::Confine::Bwrap do
       landing = "/run/NetworkManager/resolv.conf"
       argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: [landing]))
 
-      expect(argv.each_cons(3).to_a).to include(["--ro-bind-try", landing, landing])
+      expect(argv).to include_bwrap_mount("--ro-bind-try", landing, landing)
       expect(argv.index("--ro-bind-try")).to be < argv.index("--remount-ro")
       expect(argv.last(2)).to eq(%w[--remount-ro /run])
     end
@@ -501,7 +501,7 @@ RSpec.describe Lain::Confine::Bwrap do
       Dir.mktmpdir("lain-runtime") do |dir|
         argv = flags(grepping, using: at_runtime(dir))
 
-        expect(argv.each_cons(2).to_a).to include(["--tmpfs", dir])
+        expect(argv).to include_bwrap_mount("--tmpfs", dir)
         expect(argv.index(dir)).to be < argv.index("--unshare-pid")
         expect(argv.last(4)).to eq(["--remount-ro", dir, "--remount-ro", "/run"])
       end
@@ -513,7 +513,7 @@ RSpec.describe Lain::Confine::Bwrap do
         argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: [inner]),
                      using: at_runtime(dir))
 
-        expect(argv.each_cons(3).to_a).to include(["--ro-bind-try", inner, inner])
+        expect(argv).to include_bwrap_mount("--ro-bind-try", inner, inner)
         expect(argv.index("--ro-bind-try")).to be > argv.index(dir)
       end
     end
@@ -536,7 +536,7 @@ RSpec.describe Lain::Confine::Bwrap do
         argv = flags(grepping, using: at_runtime(missing))
 
         expect(File.stat(missing).mode & 0o777).to eq(0o700)
-        expect(argv.each_cons(2).to_a).to include(["--tmpfs", missing])
+        expect(argv).to include_bwrap_mount("--tmpfs", missing)
       end
     end
 
@@ -546,7 +546,7 @@ RSpec.describe Lain::Confine::Bwrap do
 
       argv = flags(at_tmp, using: at_runtime(missing))
 
-      expect(argv.each_cons(2).to_a).to include(["--tmpfs", missing])
+      expect(argv).to include_bwrap_mount("--tmpfs", missing)
     ensure
       FileUtils.rm_rf(missing)
     end
@@ -588,7 +588,7 @@ RSpec.describe Lain::Confine::Bwrap do
       it "binds back what #{grant} names under /run" do
         argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, grant => [granted]))
 
-        expect(argv.each_cons(3).to_a).to include(["--ro-bind-try", granted, granted])
+        expect(argv).to include_bwrap_mount("--ro-bind-try", granted, granted)
       end
     end
 
@@ -601,7 +601,7 @@ RSpec.describe Lain::Confine::Bwrap do
       )
 
       expect(flags(profile)).not_to include("/tmp/sockets", "/run/sockets")
-      expect(flags(profile).each_cons(3).to_a).to include(%w[--ro-bind /p/.envrc /p/.envrc])
+      expect(flags(profile)).to include_bwrap_mount("--ro-bind", "/p/.envrc", "/p/.envrc")
     end
 
     it "keeps a seal under /tmp that a write holds" do
@@ -609,14 +609,14 @@ RSpec.describe Lain::Confine::Bwrap do
       profile = Lain::Confine::Profile.new(name: :workspace, trace: false, write_dirs: ["/tmp/p"],
                                            sealed: [seal.new(path: "/tmp/p/.envrc", absent: false)])
 
-      expect(flags(profile).each_cons(3).to_a).to include(%w[--ro-bind /tmp/p/.envrc /tmp/p/.envrc])
+      expect(flags(profile)).to include_bwrap_mount("--ro-bind", "/tmp/p/.envrc", "/tmp/p/.envrc")
     end
 
     it "hides a runtime directory that a wider write grant under /run would show" do
       present("/run/user/1")
       wide = Lain::Confine::Profile.new(name: :workspace, trace: false, write_dirs: ["/run/user"])
 
-      expect(flags(wide, using: at_runtime("/run/user/1")).each_cons(2).to_a).to include(%w[--tmpfs /run/user/1])
+      expect(flags(wide, using: at_runtime("/run/user/1"))).to include_bwrap_mount("--tmpfs", "/run/user/1")
     end
 
     %w[/ /tmp /run].each do |held|
@@ -670,7 +670,7 @@ RSpec.describe Lain::Confine::Bwrap do
           argv = flags(granted, using: at_runtime(dir))
 
           expect(argv.each_cons(3).select { _1.first.end_with?("bind-try") }).to eq([])
-          expect(argv.each_cons(2).to_a).to include(["--tmpfs", dir])
+          expect(argv).to include_bwrap_mount("--tmpfs", dir)
         end
       end
     end
@@ -696,7 +696,7 @@ RSpec.describe Lain::Confine::Bwrap do
       present("/tmp/lain")
       at_tmp = box_profile(root: "/tmp", home: "/h")
 
-      expect(flags(at_tmp, using: at_runtime("/tmp")).each_cons(2).to_a).to include(%w[--tmpfs /tmp/lain])
+      expect(flags(at_tmp, using: at_runtime("/tmp"))).to include_bwrap_mount("--tmpfs", "/tmp/lain")
     end
 
     it "binds nothing for a read grant of a runtime directory under /run" do
@@ -779,7 +779,7 @@ RSpec.describe Lain::Confine::Bwrap do
         FileUtils.mkdir_p(target = File.join(@home, "project"))
         File.symlink(target, link = File.join(elsewhere, "link"))
 
-        expect(flags(workspace(read_dirs: [link])).each_cons(3).to_a).to include(["--ro-bind-try", target, target])
+        expect(flags(workspace(read_dirs: [link]))).to include_bwrap_mount("--ro-bind-try", target, target)
       end
     end
 
@@ -801,7 +801,7 @@ RSpec.describe Lain::Confine::Bwrap do
       argv = flags(sealed)
 
       expect(argv).not_to include(hooks)
-      expect(argv.each_cons(3).to_a).to include(["--ro-bind", envrc, envrc])
+      expect(argv).to include_bwrap_mount("--ro-bind", envrc, envrc)
     end
 
     it "leaves a missing runtime directory under home unmade, since the hidden home already covers it" do
@@ -815,7 +815,7 @@ RSpec.describe Lain::Confine::Bwrap do
     it "mounts nothing over a home that is absent, is /, or is under the private /tmp" do
       Dir.mktmpdir("h", "/tmp") do |under_tmp|
         ["/h-absent-#{SecureRandom.hex(4)}", "/", under_tmp].each do |home|
-          expect(flags(grepping, using: at_home(home)).each_cons(2).to_a).not_to include(["--tmpfs", home])
+          expect(flags(grepping, using: at_home(home))).not_to include_bwrap_mount("--tmpfs", home)
         end
       end
     end
@@ -830,10 +830,8 @@ RSpec.describe Lain::Confine::Bwrap do
     let(:fence) { described_class.fence_binary }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
-      skip("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      SandboxGate.require!(:strace)
+      SandboxGate.require!(:userns)
     end
 
     around do |example|
@@ -1049,10 +1047,8 @@ RSpec.describe Lain::Confine::Bwrap do
     let(:fence) { described_class.fence_binary }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
-      skip("bwrap cannot make a user namespace on this host") unless
-        system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+      SandboxGate.require!(:strace)
+      SandboxGate.require!(:userns)
     end
 
     # Under $HOME, so a write beside the project lands somewhere the profile does not grant.

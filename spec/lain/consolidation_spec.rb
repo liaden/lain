@@ -197,7 +197,7 @@ RSpec.describe Lain::Consolidation do
       transcript = described_class::Scaffold.new(lineages.first).transcript
 
       expect(transcript).to include("<redacted:1>", "<redacted:2>")
-      expect(transcript).not_to include(secret)
+      expect(transcript).to withhold(secret)
     end
 
     # Only the RECORD's bytes are masked. A turn digest is a high-entropy token

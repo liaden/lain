@@ -39,10 +39,10 @@ RSpec.describe Lain::Sandbox::Toolchains do
 
   def discover(env = host) = described_class.discover(env:, root: checkout)
 
-  def sources(words) = words.each_cons(2).filter_map { |flag, source| source if flag == "--ro-bind-try" }
+  def sources(words) = BwrapArgv.decode(words).select { _1.kind == :readonly }.map(&:source)
 
   def masked(env = host)
-    discover(env).binds(call).each_cons(2).filter_map { |flag, path| path if flag == "--tmpfs" }
+    BwrapArgv.targets(discover(env).binds(call), "--tmpfs")
   end
 
   def bound(env = host) = sources(discover(env).binds(call))
@@ -638,7 +638,7 @@ RSpec.describe Lain::Sandbox::Toolchains do
       part = discover
       data = cluster("data")
 
-      expect(part.binds(call).each_cons(2)).to include(["--tmpfs", data])
+      expect(part.binds(call)).to include_bwrap_mount("--tmpfs", data)
     end
 
     it "refuses by name an install that holds a file only its owner can read, at depth 1 or 2" do

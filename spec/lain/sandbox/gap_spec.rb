@@ -156,7 +156,7 @@ RSpec.describe Lain::Sandbox::Gap do
     it "masks a secret in the command" do
       token = "ghp_#{"a1" * 18}"
 
-      expect(gap.unsandboxed("curl -H 'Authorization: #{token}' x")).not_to include(token)
+      expect(gap.unsandboxed("curl -H 'Authorization: #{token}' x")).to withhold(token)
     end
 
     it "shows a term's words" do

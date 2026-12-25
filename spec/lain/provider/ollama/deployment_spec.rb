@@ -530,19 +530,19 @@ RSpec.describe Lain::Provider::Ollama::Deployment do
     end
 
     it "does not echo the key from inspect" do
-      expect(deployment.inspect).not_to include(key)
+      expect(deployment.inspect).to withhold(key)
     end
 
     it "does not echo the key from to_s either, which Data aliases to inspect" do
-      expect(deployment.to_s).not_to include(key)
+      expect(deployment.to_s).to withhold(key)
     end
 
     it "does not echo the key from pretty_inspect" do
-      expect(deployment.pretty_inspect).not_to include(key)
+      expect(deployment.pretty_inspect).to withhold(key)
     end
 
     it "does not echo the key through PP, which is what `pp` reaches for" do
-      expect(PP.pp(deployment, +"")).not_to include(key)
+      expect(PP.pp(deployment, +"")).to withhold(key)
     end
 
     it "keeps the memoized header Hash out of reach of a differ that walks ivars" do
@@ -563,7 +563,7 @@ RSpec.describe Lain::Provider::Ollama::Deployment do
     # `Data` supplies `#to_h` for free, and a Journal record is a Hash. This is
     # the guard the two-class version did not have.
     it "does not hand the key out through to_h, which Data supplies for free" do
-      expect(deployment.to_h.values.map(&:inspect).join).not_to include(key)
+      expect(deployment.to_h.values.map(&:inspect).join).to withhold(key)
     end
 
     it "still names both members in to_h, so the redaction is not a deletion" do

@@ -84,7 +84,7 @@ RSpec.describe "first contact with a host", :seam do
   def connect_as_the_sandbox(command)
     call = Lain::CallContext.current
     proxy.arm(call)
-    socket = UNIXSocket.new(proxy.binds(call).each_cons(2).find { _1.first == "--bind" }.last)
+    socket = UNIXSocket.new(BwrapArgv.decode(proxy.binds(call)).find(&:writable?).source)
     socket.write("CONNECT #{host}:443 HTTP/1.1\r\nHost: #{host}:443\r\n\r\n")
     connected << socket.gets
     socket.close

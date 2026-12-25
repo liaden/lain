@@ -167,7 +167,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
 
       expect(shown).to include("rc=0")
       expect(shown).not_to include(canary)
-      expect(argv.last.each_cons(2).to_a).not_to include(["--bind", File.join(lease, "keys")])
+      expect(argv.last).not_to include_bwrap_mount("--bind", File.join(lease, "keys"), File.join(lease, "keys"))
     end
 
     it "keeps the lease's secret files as they were after a call writes them, and names each in the notes" do
@@ -246,7 +246,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
     chat.start
     out = leases.hold("dev", journal:) { |worker_env, *| run_bash(worker_env, "env") }.value
 
-    expect(out).not_to include(key)
+    expect(out).to withhold(key)
   end
 
   it "runs a call whose env names no unit in the chat's" do

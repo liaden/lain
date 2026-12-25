@@ -855,9 +855,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     end
 
     before do
-      fence = Lain::Confine::Bwrap.fence_binary
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+      SandboxGate.require!(:strace)
       allow(SecureRandom).to receive(:hex).and_call_original
       allow(SecureRandom).to receive(:hex).with(4).and_return("0a1b2c3d")
     end
@@ -1767,7 +1765,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
 
       section = attempt_section(brief_of(relaunched))
       expect(section).to include("<redacted:")
-      expect(section).not_to include(secret)
+      expect(section).to withhold(secret)
     end
 
     it "cuts an oversize last paragraph to a bound, and says the quote was cut" do
@@ -1822,7 +1820,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
 
         prompt = first_prompt(relaunched(attempt: 1).first)
         expect(prompt).to include("Is <redacted:", "Yes, <redacted:", "I probed with <redacted:")
-        expect(prompt).not_to include(secret)
+        expect(prompt).to withhold(secret)
       end
     end
 
@@ -1858,7 +1856,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
 
       section = attempt_section(brief_of(relaunched))
       expect(section).to include("[<redacted:")
-      expect(section).not_to include(secret)
+      expect(section).to withhold(secret)
     end
 
     # The records a real launch writes, through the epic_subagent path a run takes, journaled as the chat's

@@ -72,6 +72,35 @@ RSpec.describe SandboxGate do
       expect(gate(:overlay, probe: instance_double(SandboxGate::Probe, supports?: true))).to be_nil
     end
 
+    it "skips an optional feature even where a switch requires the sandbox" do
+      stub_const("SandboxGate::REQUIRED", true)
+      gate(:strace)
+
+      expect(host.skipped).to eq("bwrap, strace or lain-fence is not installed")
+    end
+
+    context "with :confined, which asks the example's own box" do
+      let(:box) { Struct.new(:confined) { alias_method :confined?, :confined } }
+      let(:confining) { box.new(true) }
+      let(:bare) { box.new(false) }
+      let(:other_host) { host.class.new }
+
+      it "runs the example whose box confines and skips the one whose box does not, reusing neither answer" do
+        described_class.require!(:confined, probe: confining, example: host)
+        described_class.require!(:confined, probe: bare, example: other_host)
+        described_class.require!(:confined, probe: confining, example: host)
+
+        expect([host.skipped, other_host.skipped]).to eq([nil, "the box cannot confine a call here"])
+      end
+
+      it "skips even where a switch requires the sandbox" do
+        stub_const("SandboxGate::REQUIRED", true)
+        described_class.require!(:confined, probe: bare, example: host)
+
+        expect(host.skipped).to eq("the box cannot confine a call here")
+      end
+    end
+
     it "refuses a feature it has no name for" do
       expect { gate(:wormhole) }.to raise_error(KeyError, /wormhole/)
     end
@@ -132,6 +161,35 @@ RSpec.describe SandboxGate do
       expect(described_class.new(runner: ->(_) { raise Errno::ENOENT }).supports?(:overlay)).to be(false)
     end
 
+    describe "for strace, which it answers from the files and runs nothing" do
+      let(:fence) { Lain::Confine::Bwrap.fence_binary }
+      let(:needed) { ["/usr/bin/bwrap", "/usr/bin/strace", fence] }
+
+      def present_except(missing)
+        allow(File).to receive(:executable?).and_call_original
+        needed.each { |path| allow(File).to receive(:executable?).with(path).and_return(path != missing) }
+      end
+
+      it "answers true when bwrap, strace and the fence are all there" do
+        present_except(nil)
+
+        expect([probe.supports?(:strace), ran]).to eq([true, []])
+      end
+
+      it "answers false when any one of them is missing" do
+        answers = needed.map do |path|
+          present_except(path)
+          described_class.new(runner: ->(_) { ["", true] }).supports?(:strace)
+        end
+
+        expect(answers).to eq([false, false, false])
+      end
+    end
+
+    it "refuses a feature it cannot probe, :confined among them" do
+      expect { probe.supports?(:confined) }.to raise_error(KeyError, /confined/)
+    end
+
     it "asks once per feature" do
       2.times { probe.supports?(:userns) }
 
@@ -167,7 +225,7 @@ RSpec.describe SandboxGate do
     it "fails each example that needs bwrap by name where the gate's probe answers no, and skips none" do
       examples = run_children
       failed = examples.select { _1["status"] == "failed" }
-      unnamed = failed.reject { _1.dig("exception", "message").include?(SandboxGate::REASONS.fetch(:userns)) }
+      unnamed = failed.reject { _1.dig("exception", "message").include?(SandboxGate::REASONS.fetch(:userns).text) }
 
       expect([examples.count { _1["status"] == "pending" }, failed.map { _1["file_path"] }.uniq.size, unnamed])
         .to eq([0, files.size, []])

@@ -45,7 +45,7 @@ RSpec.describe Lain::Approval::JudgeMemo do
               key(classified: { "/repo/notes.txt" => gated }), key(facts:), key(request:)]
 
     expect(others.uniq.size).to eq(6)
-    expect(others).not_to include(key)
+    expect(others).to withhold(key)
   end
 
   it "keys apart a change to any member of the place" do

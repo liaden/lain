@@ -215,13 +215,13 @@ RSpec.describe Lain::Approval::Judged do
     end
 
     it "never shows the judge a URL's credential through the paths the call names" do
-      expect(prompt_for("curl -o out https://bob:#{key}@example.com/x")).not_to include(key)
+      expect(prompt_for("curl -o out https://bob:#{key}@example.com/x")).to withhold(key)
     end
 
     it "never shows the judge a token named as a path" do
       token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
 
-      expect(prompt_for("cat /tmp/#{token}")).not_to include(token)
+      expect(prompt_for("cat /tmp/#{token}")).to withhold(token)
     end
   end
 

@@ -999,7 +999,7 @@ RSpec.describe Lain::Approval::RemoteSurface do
       secret = "hunter2-correct-horse-battery"
 
       with_a_parked_call(secrets: [secret], command: "deploy --password #{secret}") do |phone, call, item|
-        expect(item.input).not_to include(secret)
+        expect(item.input).to withhold(secret)
         phone.answer(wire::Answer::Call.new(id: item.id, verdict: Lain::Approval::Verdict::Deny.new, device: nil))
         call.wait
       end

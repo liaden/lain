@@ -444,8 +444,7 @@ RSpec.describe Lain::Confine::Sandbox do
     let(:fence) { Lain::Confine::Bwrap.fence_binary }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+      SandboxGate.require!(:strace)
     end
 
     around do |example|
@@ -694,8 +693,7 @@ RSpec.describe Lain::Confine::Sandbox do
     let(:fence) { Lain::Confine::Bwrap.fence_binary }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+      SandboxGate.require!(:strace)
     end
 
     around do |example|
@@ -852,8 +850,7 @@ RSpec.describe Lain::Confine::Sandbox do
     let(:fence) { Lain::Confine::Bwrap.fence_binary }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+      SandboxGate.require!(:strace)
     end
 
     around do |example|
@@ -943,8 +940,7 @@ RSpec.describe Lain::Confine::Sandbox do
     let(:fence) { Lain::Confine::Bwrap.fence_binary }
 
     before do
-      skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+      SandboxGate.require!(:strace)
     end
 
     around do |example|

@@ -345,7 +345,7 @@ RSpec.describe Lain::CLI::Improve do
       improve(provider).report
 
       expect(result_of(provider, "tu_r")).to include("<redacted:1>")
-      expect(result_of(provider, "tu_r")).not_to include(secret)
+      expect(result_of(provider, "tu_r")).to withhold(secret)
     end
   end
 
@@ -435,7 +435,7 @@ RSpec.describe Lain::CLI::Improve do
 
       seen = prompts_seen(provider).join("\n")
       expect(seen).to include("<redacted:1>")
-      expect(seen).not_to include(secret)
+      expect(seen).to withhold(secret)
     end
 
     # Only the RECORD's bytes are masked. A turn digest is a high-entropy token
@@ -449,7 +449,7 @@ RSpec.describe Lain::CLI::Improve do
       report = dry("leaky").dry_report
 
       expect(report).to include(digest)
-      expect(report).not_to include(secret)
+      expect(report).to withhold(secret)
     end
 
     it "masks a value the run's environment lent, wherever it appears, though no detector shapes it" do

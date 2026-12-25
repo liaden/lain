@@ -55,7 +55,7 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
 
   before { seed_main }
 
-  def targets(words) = words.each_slice(3).map(&:last)
+  def targets(words) = BwrapArgv.decode(words).map(&:dest)
 
   describe "in a linked worktree whose common dir is outside the checkout" do
     before do
@@ -209,8 +209,8 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
 
       words = described_class.for(root: checkout).binds(call)
 
-      expect(words.each_slice(3).map(&:last)).not_to include(forged)
-      expect(words[2]).to eq(File.realpath(admin))
+      expect(targets(words)).not_to include(forged)
+      expect(targets(words).first).to eq(File.realpath(admin))
     end
   end
 
@@ -266,7 +266,7 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
 
       words = described_class.for(root: checkout).binds(call)
 
-      expect(words.first(3)).to eq(["--bind", File.realpath(common), File.realpath(common)])
+      expect(words).to include_bwrap_mount("--bind", File.realpath(common), File.realpath(common))
     end
   end
 
@@ -474,7 +474,7 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
     end
 
     it "names no path twice, since a second bind would be a second rule for it" do
-      mounts = parts.flat_map { _1.binds(call) }.each_slice(3).map(&:last)
+      mounts = targets(parts.flat_map { _1.binds(call) })
 
       expect(mounts.tally.select { |_, count| count > 1 }.keys).to eq([])
     end
@@ -499,7 +499,7 @@ RSpec.describe Lain::Sandbox::GitDir, :seam do
 
       words = described_class.for(root: checkout).binds(call.with(checkout: :ro))
 
-      expect(words.each_slice(3).map(&:first).uniq).to eq(["--ro-bind"])
+      expect(BwrapArgv.decode(words).map(&:kind).uniq).to eq([:readonly])
     end
   end
 end

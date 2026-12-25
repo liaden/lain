@@ -107,7 +107,7 @@ RSpec.describe Lain::Middleware::WithholdAutomaticOutput do
                                            result: Lain::Tool::Result.ok("hello #{token}\n"))
 
       expect(env.fetch(:result).content).to include("1 credential-shaped region (1 high-entropy token)")
-      expect(env.fetch(:result).content).not_to include(token)
+      expect(env.fetch(:result).content).to withhold(token)
     end
 
     it "counts every region the output held" do
@@ -385,7 +385,7 @@ RSpec.describe Lain::Middleware::WithholdAutomaticOutput do
       result = automatic("cat notes.txt", "#{token}\n")
 
       expect(seen.count { _1.include?(token) }).to eq(1)
-      expect(result.content).not_to include(token)
+      expect(result.content).to withhold(token)
     end
 
     # A spill's head and its whole are 2 texts one command is scanned over; the second keeps its own regions.

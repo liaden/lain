@@ -82,11 +82,9 @@ RSpec.describe "A confined call's view of the runtime sockets", :seam do
   end
 
   before do
-    skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace /usr/bin/python3]
-                                                    .all? { File.executable?(_1) }
-    skip("lain-fence is not built at #{fence}") unless File.executable?(fence)
-    skip("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    skip("python3 is not installed") unless File.executable?("/usr/bin/python3")
+    SandboxGate.require!(:strace)
+    SandboxGate.require!(:userns)
   end
 
   # The home bwrap hides is the fixture home the profiles are built over, wherever the TMPDIR sits.

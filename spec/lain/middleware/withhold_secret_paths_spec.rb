@@ -160,7 +160,7 @@ RSpec.describe Lain::Middleware::WithholdSecretPaths, :seam do
 
       shown = content(grep("API_KEY"))
 
-      expect(shown).not_to include(secret)
+      expect(shown).to withhold(secret)
       expect(shown).to include("2 matches withheld (credential)")
     end
 
@@ -305,7 +305,7 @@ RSpec.describe Lain::Middleware::WithholdSecretPaths, :seam do
       env = grep("API_KEY", path: "notes.txt")
 
       expect(content(env)).to eq(described_class::GATED_FILE_SEARCH)
-      expect(content(env)).not_to include(secret)
+      expect(content(env)).to withhold(secret)
     end
 
     context "with an exemption at one exact path" do
@@ -687,7 +687,7 @@ RSpec.describe Lain::Middleware::WithholdSecretPaths, :seam do
       expect(shown.split("\n")).to include(notice)
       expect(shown).to end_with("\n1 path withheld (named)")
       expect(shown).not_to include("credentials.json")
-      expect(shown).not_to include(secret)
+      expect(shown).to withhold(secret)
     end
 
     it "keeps list_files' cap notice as an ordinary row too" do

@@ -84,8 +84,8 @@ RSpec.describe "A diff docent's grep after a release was answered", :seam do
 
     expect(result_of("tu_read")).to include("<redacted:1>").and(satisfy { |text| !text.include?(token) })
     expect(result_of("tu_grep")).to include("gh.yml:2:token: <redacted:1>")
-    expect(result_of("tu_grep")).not_to include(token)
-    expect(File.read(journal_path)).not_to include(token)
+    expect(result_of("tu_grep")).to withhold(token)
+    expect(File.read(journal_path)).to withhold(token)
   end
 
   it "leaves the row unmasked when the release was approved" do

@@ -71,8 +71,7 @@ RSpec.describe "A project's own tests inside the workspace profile", :seam do
   end
 
   before do
-    skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-    skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+    SandboxGate.require!(:strace)
   end
 
   # This ruby runs both, since a script's `env ruby` could reach a mise shim on some PATH.
@@ -135,8 +134,7 @@ RSpec.describe "A string-arm call allowed automatically, inside the workspace pr
   end
 
   before do
-    skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-    skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+    SandboxGate.require!(:strace)
   end
 
   # The spec runs under bundler, whose env would point the call at this checkout's Gemfile.

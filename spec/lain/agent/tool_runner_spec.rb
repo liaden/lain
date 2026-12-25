@@ -611,7 +611,7 @@ RSpec.describe Lain::Agent::ToolRunner do
 
       run_with(ok_handler, ["tu_1", "bash", { "command" => "curl -H 'Authorization: token #{secret}' x" }])
 
-      expect(display.first.summary).not_to include(secret)
+      expect(display.first.summary).to withhold(secret)
     end
 
     it "shows a file under the project root it is told of" do
@@ -639,7 +639,7 @@ RSpec.describe Lain::Agent::ToolRunner do
 
       run_with(handler, ["tu_1", "web_fetch", { "url" => "https://x.io" }])
 
-      expect(display.last.outcome).not_to include(token)
+      expect(display.last.outcome).to withhold(token)
     end
 
     it "never cuts a placeholder in two" do

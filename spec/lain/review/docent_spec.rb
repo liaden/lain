@@ -321,8 +321,8 @@ RSpec.describe Lain::Review::Docent do
       end
 
       expect(prompts.first).to include("<redacted:1>")
-      expect(prompts.first).not_to include(token)
-      expect(journal.map { |record| JSON.generate(record.to_h) }.join).not_to include(token)
+      expect(prompts.first).to withhold(token)
+      expect(journal.map { |record| JSON.generate(record.to_h) }.join).to withhold(token)
     end
   end
 

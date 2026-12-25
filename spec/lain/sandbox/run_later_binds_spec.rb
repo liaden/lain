@@ -1296,7 +1296,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       host_git("config", "include.path", "../tools/a")
 
       part.arm(call)
-      bound = part.binds(call).each_slice(3).map(&:last)
+      bound = BwrapArgv.decode(part.binds(call)).map(&:dest)
       part.after(call, journal:)
 
       expect(bound).to include(File.join(checkout, "tools", "a"))
@@ -1373,16 +1373,18 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   end
 
   describe "the bind of .git" do
-    def dot_git_words(mode) = part.binds(call.with(checkout: mode)).each_slice(3).find { _1.last == "#{checkout}/.git" }
+    def dot_git_kind(mode)
+      BwrapArgv.decode(part.binds(call.with(checkout: mode))).find { _1.dest == "#{checkout}/.git" }.kind
+    end
 
     it "is read-write for a call that may write, and read-only for one that may not" do
-      expect([dot_git_words(:rw).first, dot_git_words(:ro).first]).to eq(%w[--bind --ro-bind])
+      expect([dot_git_kind(:rw), dot_git_kind(:ro)]).to eq(%i[writable readonly])
     end
 
     it "is read-only whatever the call may write where the unit's overlay is on" do
       overlaid = built(overlaid: -> { true })
 
-      expect(overlaid.binds(call).first).to eq("--ro-bind")
+      expect(BwrapArgv.decode(overlaid.binds(call)).first.kind).to eq(:readonly)
     end
   end
 
@@ -1392,7 +1394,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       File.write(File.join(checkout, ".cargo", "config.toml"), "")
     end
 
-    def parents(part) = part.binds(call).each_slice(3).select { _1.first == "--bind" }.map(&:last).grep_v(/\.git\z/)
+    def parents(part) = BwrapArgv.targets(part.binds(call), "--bind").grep_v(/\.git\z/)
 
     it "are bound over themselves" do
       expect(parents(built)).to eq([File.join(checkout, ".cargo")])
@@ -1458,7 +1460,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       target = File.join(@home, "shared-CLAUDE.md").tap { File.write(_1, "x\n") }
       File.symlink(target, File.join(checkout, "CLAUDE.md"))
 
-      expect(built.binds(call).each_slice(3).map(&:last))
+      expect(BwrapArgv.decode(built.binds(call)).map(&:dest))
         .not_to include(File.join(checkout, ".envrc"), File.join(checkout, "CLAUDE.md"), target)
       expect(run("echo hi").stdout).to eq("hi\n")
     end
@@ -1468,7 +1470,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       File.write(File.join(checkout, "docs", "agent.md"), "x\n")
       File.symlink("docs/agent.md", File.join(checkout, "CLAUDE.md"))
 
-      expect(built.binds(call).each_slice(3).map(&:last))
+      expect(BwrapArgv.decode(built.binds(call)).map(&:dest))
         .to include(File.join(checkout, "docs", "agent.md"))
     end
 

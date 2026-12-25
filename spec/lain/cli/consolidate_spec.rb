@@ -481,7 +481,7 @@ RSpec.describe Lain::CLI::Consolidate do
 
       seen = prompts_seen(provider).join("\n")
       expect(seen).to include("<redacted:1>")
-      expect(seen).not_to include(secret)
+      expect(seen).to withhold(secret)
     end
 
     # The dry surface renders the same {Scaffold} objects the live pass asks,
@@ -492,7 +492,7 @@ RSpec.describe Lain::CLI::Consolidate do
       report = cli(Lain::Provider::Mock.new).dry_report
 
       expect(report).to include("the deploy key is <redacted:1> and it works")
-      expect(report).not_to include(secret)
+      expect(report).to withhold(secret)
     end
 
     # The frame is lain's own, and a turn digest is a high-entropy token the

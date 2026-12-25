@@ -224,9 +224,7 @@ RSpec.describe Lain::Confine::Probe do
 
     it "runs the true on PATH, never a failing one in the cwd through an empty PATH entry", :seam do
       skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-      skip("bwrap cannot build a pid namespace with its own /proc on this host") unless
-        system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--proc", "/proc", "--unshare-pid", "--", "/usr/bin/true",
-               %i[out err] => File::NULL)
+      SandboxGate.require!(:userns)
       Dir.mktmpdir("lain-probe-cwd-true") do |dir|
         FileUtils.mkdir_p(File.join(dir, "empty"))
         File.write(File.join(dir, "true"), "#!/bin/sh\nexit 1\n")
@@ -262,9 +260,7 @@ RSpec.describe Lain::Confine::Probe do
 
     it "finds bwrap working on a box where the namespace can be built", :seam do
       skip("/usr/bin/bwrap is not installed") unless File.executable?("/usr/bin/bwrap")
-      skip("bwrap cannot build a pid namespace with its own /proc on this host") unless
-        system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--proc", "/proc", "--unshare-pid", "--", "true",
-               %i[out err] => File::NULL)
+      SandboxGate.require!(:userns)
 
       expect(described_class.new(fence: Lain::Confine::Bwrap.fence_binary, journal:).supports?(:bwrap)).to be(true)
     end

@@ -376,7 +376,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
           spun_until { queue.one? }
           view.sweep(queue)
 
-          expect(heads.first).not_to include(token)
+          expect(heads.first).to withhold(token)
           expect(heads.first.scan("<").size).to eq(heads.first.scan(">").size)
           expect(full_row).to include("<redacted")
         ensure
@@ -600,7 +600,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       token = "ghp_#{"Q" * 36}"
       report = gated { |_queue| view.decide(1, token, generation:) }[:outcome].report
 
-      expect(report).not_to include(token)
+      expect(report).to withhold(token)
       expect(report).to include("withheld")
     end
 
@@ -924,7 +924,7 @@ RSpec.describe Lain::Frontend::Neovim::ApprovalView do
       end
 
       it "puts none of the regions' bytes in the editor" do
-        expect(row).not_to include(secret)
+        expect(row).to withhold(secret)
       end
 
       it "leaves an ordinary row exactly as it was, bar the actor it now names" do

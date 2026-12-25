@@ -381,11 +381,11 @@ RSpec.describe Lain::Review::Source::Corpus do
 
       expect(corpus.files.map(&:path)).to eq([".env"])
       expect(body).to include("API_KEY=", format(Lain::Sensitivity::Regions::PLACEHOLDER, 1))
-      expect(body).not_to include(api_key)
+      expect(body).to withhold(api_key)
     end
 
     it "reads masked through #file_at too, so no renderer sees what a unit does not" do
-      expect(corpus.file_at(corpus.head_ref, ".env")).not_to include(api_key)
+      expect(corpus.file_at(corpus.head_ref, ".env")).to withhold(api_key)
     end
 
     it "answers the verdict it was listed under, and none for a path it does not carry" do

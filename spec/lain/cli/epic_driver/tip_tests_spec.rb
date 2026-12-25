@@ -86,7 +86,7 @@ RSpec.describe Lain::CLI::EpicDriver::TipTests, :seam do
 
   it "counts a green tip's examples when the suite runs in the host box" do
     box = Lain::Isolation::HostBox.detect
-    skip "bwrap cannot make a user namespace here" unless box.confined?
+    SandboxGate.require!(:confined, probe: box)
     boxed = ->(root) { Lain::Grader::TestHarness.new(root, adapter: Lain::Grader::TestHarness::Adapter::Rspec.new, box:) }
     green = commit("a passing suite", target => passing)
 

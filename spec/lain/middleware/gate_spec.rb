@@ -382,7 +382,7 @@ RSpec.describe Lain::Middleware::Gate do
       told = through(described_class.new(policy:), tool_call("dangerous")).first.content
 
       expect(told).to start_with("downstream ran\nthe human approved this, and said: use ")
-      expect(told).not_to include(key)
+      expect(told).to withhold(key)
     end
 
     it "adds a text block to a result of blocks" do

@@ -35,7 +35,7 @@ RSpec.describe Lain::Remote::Devices do
     it "stores a hash of each token and never the token" do
       token = devices.pair("pixel")
 
-      expect(File.read(devices.path)).not_to include(token)
+      expect(File.read(devices.path)).to withhold(token)
     end
 
     it "makes a new random token for each device" do

@@ -395,7 +395,7 @@ RSpec.describe Lain::Grader::TestHarness::Adapter::Cargo do
           env = { "HOME" => home, "PATH" => "#{proxy}:/usr/bin:/bin", "CARGO_HOME" => File.join(home, ".cargo"),
                   "RUSTUP_HOME" => File.join(home, ".rustup") }
           box = Lain::Isolation::HostBox.detect(env:)
-          skip "no bwrap with a user namespace here" unless box.confined?
+          SandboxGate.require!(:confined, probe: box)
 
           with_env(env) { described_class.new(checkout, box:).command(paths: ["#{checkout}/src/lib.rs"]) }
 

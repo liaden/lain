@@ -501,7 +501,7 @@ RSpec.describe Lain::Approval::Judge do
 
       judge(provider).call(tool: "bash", input:, place:)
 
-      expect(asked(provider)).not_to include(key)
+      expect(asked(provider)).to withhold(key)
       expect(asked(provider)).to include("curl -H", "https://example.com")
     end
 

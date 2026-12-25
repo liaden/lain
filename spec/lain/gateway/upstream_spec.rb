@@ -172,7 +172,7 @@ RSpec.describe Lain::Gateway::Upstream do
       it "refuses a key holding #{shape}, never quoting it" do
         with_env("OLLAMA_API_KEY" => key) do
           expect { ollama.forward("/api/chat", body) }.to raise_error(described_class::MissingKey) do |raised|
-            expect(raised.message).not_to include(key)
+            expect(raised.message).to withhold(key)
           end
         end
       end

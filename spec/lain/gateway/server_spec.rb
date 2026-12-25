@@ -97,7 +97,7 @@ RSpec.describe Lain::Gateway::Server, :seam do
   describe "binding" do
     it "shows its token-free URL when inspected, never the token" do
       expect(server.inspect).to include(server.url)
-      expect(server.inspect).not_to include(token)
+      expect(server.inspect).to withhold(token)
     end
 
     it "listens on loopback, its URL carrying no token" do
@@ -315,7 +315,7 @@ RSpec.describe Lain::Gateway::Server, :seam do
     reply = post(JSON.generate({ model: "m", stream: false, messages: [{ role: "user", content: secret }] }))
 
     expect(reply[:status]).to eq(403)
-    expect(reply[:body]).not_to include(secret)
+    expect(reply[:body]).to withhold(secret)
     expect(console.shown).to be_empty
     expect(a_request(:post, chat)).not_to have_been_made
   end

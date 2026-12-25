@@ -147,13 +147,13 @@ RSpec.describe Lain::Agent::ToolRunner::Announcer do
       it "still masks a token inside the path" do
         run_call({ "path" => "#{root}/#{token}" })
 
-        expect(display.first.summary).not_to include(token)
+        expect(display.first.summary).to withhold(token)
       end
 
       it "still masks a token inside the path in a refusal" do
         run_call({ "path" => "x" }, block: { "is_error" => true, "content" => "#{root}/#{token}: refused" })
 
-        expect(display.last.outcome).not_to include(token)
+        expect(display.last.outcome).to withhold(token)
       end
 
       it "still masks a random segment beside the root's own" do
@@ -161,7 +161,7 @@ RSpec.describe Lain::Agent::ToolRunner::Announcer do
 
         run_call({ "path" => "#{root}/#{key}" })
 
-        expect(display.first.summary).not_to include(key)
+        expect(display.first.summary).to withhold(key)
       end
     end
   end

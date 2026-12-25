@@ -37,7 +37,7 @@ RSpec.describe Lain::Sensitivity::TextMask do
     end
 
     it "still masks a token inside the path" do
-      expect(described_class.text("#{root}/#{token}", secrets: [], known_paths: known)).not_to include(token)
+      expect(described_class.text("#{root}/#{token}", secrets: [], known_paths: known)).to withhold(token)
     end
   end
 

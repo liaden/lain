@@ -2157,7 +2157,7 @@ RSpec.describe Lain::Approval::Parked::Queue do
         run.wait
       end
 
-      expect(journal_io.string).not_to include(secret)
+      expect(journal_io.string).to withhold(secret)
     end
 
     # The card's ruling: `decide` stays a pure single-shot decision, and

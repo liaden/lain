@@ -3133,7 +3133,7 @@ RSpec.describe Lain::Tools::Subagent do
         it "still masks a token inside the path" do
           token = "ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5"
 
-          expect(shown_summary("#{root}/#{token}", known_paths: known)).not_to include(token)
+          expect(shown_summary("#{root}/#{token}", known_paths: known)).to withhold(token)
         end
       end
 

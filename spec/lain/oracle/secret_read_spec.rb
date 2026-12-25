@@ -532,7 +532,7 @@ RSpec.describe Lain::Oracle::SecretRead do
         message = refusal_of { link("http://127.0.0.1:4000/?token=#{token}") }.message
 
         expect(message).to include("?token=", Lain::Gateway::TokenFile.for(4000).path)
-        expect(message).not_to include(token)
+        expect(message).to withhold(token)
       end
 
       ["http://127.0.0.1:4000/#frag", "http://me@127.0.0.1:4000"].each do |url|
@@ -553,11 +553,11 @@ RSpec.describe Lain::Oracle::SecretRead do
 
         message = refusal_of { described_class::GatewayLink.from_url("http://127.0.0.1:4000") }.message
         expect(message).to include(Lain::Gateway::TokenFile.for(4000).path)
-        expect(message).not_to include(token)
+        expect(message).to withhold(token)
       end
 
       it "keeps the token out of what it shows" do
-        expect([link.base, link.inspect, link.to_s].join).not_to include(token)
+        expect([link.base, link.inspect, link.to_s].join).to withhold(token)
       end
     end
 
@@ -614,7 +614,7 @@ RSpec.describe Lain::Oracle::SecretRead do
         2.times { link.prove!("/api/chat") }
 
         expect(nonces.uniq.size).to eq(2)
-        expect(nonces.join).not_to include(token)
+        expect(nonces.join).to withhold(token)
       end
     end
 
@@ -675,7 +675,7 @@ RSpec.describe Lain::Oracle::SecretRead do
 
         message = refusal_of { tier.ask(**inputs) }.message
         expect(message).to include("port 4000 changed", "restart the chat or the gateway")
-        expect(message).not_to include(token, renewed)
+        expect(message).to withhold(token, renewed)
         expect(asked).not_to have_been_requested
       end
 

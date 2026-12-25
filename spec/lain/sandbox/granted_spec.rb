@@ -440,10 +440,11 @@ RSpec.describe Lain::Sandbox::Granted do
     def unit_binds(*grants) = unit.parts.flat_map { _1.binds(call.call.tap { held.replace(grants) }) }
 
     it "binds a granted device and refuses a granted credential directory, journaling the refusal" do
-      device = ["--dev-bind-try", landing("/dev/dri"), landing("/dev/dri")]
+      device = landing("/dev/dri")
       bound = unit_binds("device:/dev/dri", "read:~/.ssh")
 
-      expect([bound.each_cons(3).include?(device), bound.include?(File.join(home, ".ssh"))]).to eq([true, false])
+      expect(bound).to include_bwrap_mount("--dev-bind-try", device, device)
+      expect(bound).not_to include(File.join(home, ".ssh"))
       expect(refusals).to eq(%w[credential])
     end
   end

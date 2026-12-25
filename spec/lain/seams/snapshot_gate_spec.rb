@@ -96,9 +96,7 @@ RSpec.describe "the snapshot a round stages", :seam do
   end
 
   def sandbox!
-    fence = Lain::Confine::Bwrap.fence_binary
-    skip("bwrap is not installed") unless File.executable?("/usr/bin/bwrap")
-    skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+    SandboxGate.require!(:strace)
   end
 
   describe "/undo over the round shapes" do

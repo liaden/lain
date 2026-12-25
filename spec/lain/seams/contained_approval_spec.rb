@@ -44,8 +44,7 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
   end
 
   before do
-    skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-    skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+    SandboxGate.require!(:strace)
     skip("curl is not installed") unless File.executable?("/usr/bin/curl")
   end
 

@@ -83,7 +83,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
     it "does not quote the value in its message" do
       stub_request(:post, url).to_return(ok)
 
-      expect(refusal_of(body(secret)).message).not_to include(secret)
+      expect(refusal_of(body(secret)).message).to withhold(secret)
     end
   end
 
@@ -188,7 +188,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
       build_connection.post("/v1/messages", body("hello", "a token nobody listed: #{token}"))
 
       expect(journal.map(&:to_journal).first).to include("turn" => 2, "shapes" => ["github token"])
-      expect(journal.map(&:to_journal).to_s).not_to include(token)
+      expect(journal.map(&:to_journal).to_s).to withhold(token)
     end
 
     it "lists each built-in shape once, sorted, however many regions and in whatever order they come" do
@@ -285,7 +285,7 @@ RSpec.describe Lain::Provider::HTTP::EgressGuard do
 
         connection.post("/v1/messages", body(*first, "thanks"))
 
-        expect(detected.join).not_to include(token)
+        expect(detected.join).to withhold(token)
         expect(flags.size).to eq(1)
       end
 

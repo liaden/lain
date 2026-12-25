@@ -739,7 +739,7 @@ RSpec.describe Lain::Tools::Bash do
         end
 
         expect(read.content).to include("line", "API_KEY=")
-        expect(read.content).not_to include(api_key)
+        expect(read.content).to withhold(api_key)
       end
 
       it "still refuses through its Null, keeping nothing" do

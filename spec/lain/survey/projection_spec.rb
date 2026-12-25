@@ -35,7 +35,7 @@ RSpec.describe Lain::Survey::Projection do
       projected = projection.project(path, dotenv, verdict:)
 
       expect(projected).to include("API_KEY=", "DATABASE_PASSWORD=", "SESSION_SECRET=")
-      expect(projected).not_to include(api_key, password, session_secret)
+      expect(projected).to withhold(api_key, password, session_secret)
     end
 
     it "stands one placeholder in for each value, numbered in reading order" do
@@ -90,7 +90,7 @@ RSpec.describe Lain::Survey::Projection do
       lending = described_class.new(ledger:, secrets: [api_key])
       ledger.release(path, [regions_in(dotenv).first])
 
-      expect(lending.project(path, dotenv, verdict:)).not_to include(api_key)
+      expect(lending.project(path, dotenv, verdict:)).to withhold(api_key)
     end
 
     it "leaves a projection with no secrets masking only what it detects" do
@@ -105,7 +105,7 @@ RSpec.describe Lain::Survey::Projection do
       projected = projection.project(path, dotenv, verdict:)
 
       expect(projected).to include(api_key)
-      expect(projected).not_to include(password, session_secret)
+      expect(projected).to withhold(password, session_secret)
     end
 
     it "renumbers what is left, so the ordinals still count masked regions" do
@@ -141,7 +141,7 @@ RSpec.describe Lain::Survey::Projection do
 
       projected = projection.project("/repo/notes.txt", pasted, verdict:)
 
-      expect(projected).not_to include(api_key)
+      expect(projected).to withhold(api_key)
       expect(projected).to include("Deploy notes", "Ask Sam before restarting.")
     end
 
@@ -168,7 +168,7 @@ RSpec.describe Lain::Survey::Projection do
       ledger.release(path, regions_in(dotenv))
       projection.project(path, "API_KEY=\n", verdict:)
 
-      expect(projection.project(path, dotenv, verdict:)).not_to include(api_key)
+      expect(projection.project(path, dotenv, verdict:)).to withhold(api_key)
     end
 
     it "keeps a release across a projection that still holds the region" do
@@ -364,7 +364,7 @@ RSpec.describe Lain::Survey::Projection do
       ledger.release(path, regions_in(dotenv))
       projection.project(path, "hunter2\n", verdict: named)
 
-      expect(projection.project(path, dotenv, verdict:)).not_to include(api_key)
+      expect(projection.project(path, dotenv, verdict:)).to withhold(api_key)
     end
 
     it "stays masked after a release, because a whole-file mask has no release route" do
@@ -416,7 +416,7 @@ RSpec.describe Lain::Survey::Projection do
       end
 
       expect(projected.keys).to eq([".env"])
-      expect(projected.values.join).not_to include(private_key, api_key)
+      expect(projected.values.join).to withhold(private_key, api_key)
       expect(walk.withheld.map(&:path)).to eq([".ssh/id_ed25519"])
     end
   end

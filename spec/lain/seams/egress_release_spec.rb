@@ -145,7 +145,7 @@ RSpec.describe "A released secret reaching the egress guard", :seam do
         content = dispatch(path).content
 
         expect(content).to include("<redacted:1>")
-        expect(content).not_to include(api_key)
+        expect(content).to withhold(api_key)
         expect(send_text("after the read: #{api_key}")).to eq(:refused)
       end
     end

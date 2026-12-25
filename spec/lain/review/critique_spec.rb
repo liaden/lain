@@ -679,7 +679,7 @@ RSpec.describe Lain::Review::Critique do
       patch = described_class.of(Lain::Review::Changeset.new(source:).file("creds.rb"))
 
       expect(patch).to include("+API_KEY=<redacted:1>")
-      expect(patch).not_to include(token)
+      expect(patch).to withhold(token)
     end
   end
 

@@ -345,9 +345,9 @@ RSpec.describe Lain::Chores::Runner, :seam do
       secret = "hunter2-known-value-9f3a"
       runner(spawner: chat(exit: 1, stderr: "bad token #{secret}"), secrets: [secret]).to_a
 
-      expect(line).not_to include(secret)
+      expect(line).to withhold(secret)
       expect(line).to include("bad token ")
-      expect(File.read(log)).not_to include(secret)
+      expect(File.read(log)).to withhold(secret)
     end
 
     it "keeps the log private to its owner, even where an earlier run left it open" do
@@ -372,7 +372,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
       thread.kill.join
 
       expect(live).to include("token ")
-      expect(live).not_to include(secret)
+      expect(live).to withhold(secret)
     end
 
     it "keeps only the tail of a very noisy stderr, and says so" do

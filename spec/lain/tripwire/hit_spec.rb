@@ -33,8 +33,7 @@ RSpec.describe Lain::Tripwire::Hit, :seam do
   let(:ledger) { Lain::Tripwire::Ledger.new(journal:, stops:) }
 
   before do
-    skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-    skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
+    SandboxGate.require!(:strace)
   end
 
   def mkdir(name) = File.join(@base, name).tap { FileUtils.mkdir_p(_1) }

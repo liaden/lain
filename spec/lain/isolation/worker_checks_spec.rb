@@ -438,7 +438,7 @@ RSpec.describe Lain::Isolation::WorkerChecks, :seam do
     end
 
     it "hides the home, lands the check's file in the worker's tree, and sweeps it as before" do
-      skip "bwrap cannot make a user namespace here" unless box.confined?
+      SandboxGate.require!(:confined, probe: box)
       break_foo
 
       result = run_checks
@@ -452,7 +452,7 @@ RSpec.describe Lain::Isolation::WorkerChecks, :seam do
       let(:check) { runner("rspec", 'cd "$TMPDIR" && git init -q hid && touch hid/x && chmod -R 555 hid') }
 
       it "is refused, since the scratch dir is gone before the audit and the repo is not" do
-        skip "bwrap cannot make a user namespace here" unless box.confined?
+        SandboxGate.require!(:confined, probe: box)
         break_foo
 
         result = run_checks
@@ -470,7 +470,7 @@ RSpec.describe Lain::Isolation::WorkerChecks, :seam do
       end
 
       it "is refused, so the planted entry never reaches the human's next git run" do
-        skip "bwrap cannot make a user namespace here" unless box.confined?
+        SandboxGate.require!(:confined, probe: box)
         break_foo
 
         result = run_checks

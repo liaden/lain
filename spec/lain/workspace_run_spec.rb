@@ -19,10 +19,8 @@ RSpec.describe "bin/workspace-run", :seam do
   end
 
   before do
-    skip("bwrap or strace is not installed") unless %w[/usr/bin/bwrap /usr/bin/strace].all? { File.executable?(_1) }
-    skip("lain-fence is not built at #{fence} -- run `bundle exec rake compile`") unless File.executable?(fence)
-    skip("bwrap cannot make a user namespace on this host") unless
-      system("/usr/bin/bwrap", "--ro-bind", "/", "/", "--", "true", %i[out err] => File::NULL)
+    SandboxGate.require!(:strace)
+    SandboxGate.require!(:userns)
   end
 
   def root = File.join(@base, "root")

@@ -27,7 +27,7 @@ RSpec.describe Lain::Sandbox::GitLayout do
 
   def link_worktree = git(main, "worktree", "add", "-q", "--detach", checkout)
 
-  def targets(words, flag) = words.each_slice(3).select { _1.first == flag }.map(&:last)
+  def targets(words, flag) = BwrapArgv.targets(words, flag)
 
   around do |example|
     socket_tmpdir("git-layout") do |dir|
@@ -136,7 +136,7 @@ RSpec.describe Lain::Sandbox::GitLayout do
         unit.parts.each { _1.after(call, journal:) }
       end
 
-      held = words.each_index.select { words[_1] == "--ro-bind" }.map { words[_1 + 2] }
+      held = targets(words, "--ro-bind")
       expect(held).to include(File.join(checkout, "tools", "hooks"), File.join(common, "inc", "a.cfg"))
       expect(armed).to eq(before)
     end
@@ -237,8 +237,8 @@ RSpec.describe Lain::Sandbox::GitLayout do
       reader = described_class::Reader.new(root: checkout)
       words = Lain::Sandbox::GitDir.for(root: checkout, layout: reader).binds(call)
 
-      expect([reader.read.vouched_common, words.first(3)])
-        .to eq([nil, ["--ro-bind", File.realpath(elsewhere), File.realpath(elsewhere)]])
+      expect(reader.read.vouched_common).to be_nil
+      expect(words).to include_bwrap_mount("--ro-bind", File.realpath(elsewhere), File.realpath(elsewhere))
       expect(targets(words, "--bind")).to eq([])
     end
 

@@ -20,7 +20,7 @@ RSpec.describe Lain::Gateway::Inspection do
     verdict = inspection.call(asking("the key is #{secret}"))
 
     expect(verdict).to have_attributes(refuse: true, reason: a_string_including("known secret"))
-    expect(verdict.reason).not_to include(secret)
+    expect(verdict.reason).to withhold(secret)
   end
 
   it "refuses a secret written as a JSON number, which no decoded string holds" do

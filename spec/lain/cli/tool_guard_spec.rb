@@ -254,7 +254,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
 
         expect(content).to include("2:DB_PASSWORD=<redacted:1>")
-        expect(content).not_to include(password)
+        expect(content).to withhold(password)
       end
     end
 
@@ -334,7 +334,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         content = grep_through("config")
 
         expect(content).to include("settings.yml:2:  token: <redacted:1>")
-        expect(content).not_to include(token)
+        expect(content).to withhold(token)
       end
 
       it "masks the token in an absolute single-file grep's row" do
@@ -343,7 +343,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         content = grep_through(absolute)
 
         expect(content).to include("#{absolute}:2:  token: <redacted:1>")
-        expect(content).not_to include(token)
+        expect(content).to withhold(token)
       end
 
       it "masks the token in a relative single-file grep's row" do
@@ -361,7 +361,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         content = grep_through("config/app.conf", pattern: "DB_")
 
         expect(content.lines.first.chomp).to eq("config/app.conf:2:DB_PASSWORD=<redacted:1>")
-        expect(content).not_to include(password)
+        expect(content).to withhold(password)
       end
 
       # The file is a link to a credential file only while grep reads it, so
@@ -381,7 +381,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         content = grep_through("config/settings.yml", before: relink, after: refile)
 
         expect(content.lines.first.chomp).to eq("config/settings.yml:2:  token: <redacted:1>")
-        expect(content).not_to include(token)
+        expect(content).to withhold(token)
       end
     end
 
@@ -1292,7 +1292,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       told = Sync { |task| task.with_timeout(5) { read_through(spawned(parking).never_parking, creds) } }
 
       expect(told.content).to include("<redacted:1>", "harmless line")
-      expect(told.content).not_to include(secret)
+      expect(told.content).to withhold(secret)
       expect(queue.count).to eq(0)
     end
 
@@ -1897,7 +1897,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         content = detached_read(described_class.detached(journal:).call(Lain::WorkerEnv.default), path)
 
         expect(content).to include("<redacted:1>").and include("harmless line")
-        expect(content).not_to include(secret)
+        expect(content).to withhold(secret)
       end
     end
   end
@@ -4077,7 +4077,7 @@ RSpec.describe Lain::CLI::ToolGuard do
       expect(told).to have_attributes(is_error: false)
       expect(told.content).to include("--- stdout ---\n<redacted:1>\n")
       expect(told.content.lines.last).to include("1 region was masked")
-      expect(told.content).not_to include(token)
+      expect(told.content).to withhold(token)
       expect(board.approvals.each.count).to eq(0)
     end
 
@@ -4141,7 +4141,7 @@ RSpec.describe Lain::CLI::ToolGuard do
         content = bytes_read_through(described_class.stack(chronicle, board), path)
 
         expect(content).to include("<redacted:1>").and include("no human is attached")
-        expect(content).not_to include(secret)
+        expect(content).to withhold(secret)
       end
       expect(journal_records(journal_io, "read_released")).to be_empty
     end

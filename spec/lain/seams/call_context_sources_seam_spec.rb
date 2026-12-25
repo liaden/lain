@@ -125,7 +125,7 @@ RSpec.describe "the grants and marks a call is dispatched with", :seam do
     it "binds the directory writable in the argv the sandbox makes for the call" do
       ask
 
-      expect(argvs.sole.each_cons(3)).to include(["--bind-try", @data, @data])
+      expect(argvs.sole).to include_bwrap_mount("--bind-try", @data, @data)
     end
   end
 

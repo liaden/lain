@@ -382,7 +382,7 @@ RSpec.describe Lain::CLI::Backend::OllamaTier do
     # #inspect can reach.
     it "holds nothing that reaches the key through an object it kept" do
       tier = with_key(secret) { cloud }
-      expect(held_by(tier).map(&:inspect).join).not_to include(secret)
+      expect(held_by(tier).map(&:inspect).join).to withhold(secret)
     end
 
     # The other half: it keeps no Deployment at all. #to_h withholds the key

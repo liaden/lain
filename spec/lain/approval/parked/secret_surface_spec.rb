@@ -212,7 +212,7 @@ RSpec.describe Lain::Approval::Parked::SecretSurface do
                                         "path" => path, "verdict" => "approve", "tool_use_id" => "tu_read_file",
                                         "requester" => Lain::Approval::Parked::Queue::REQUESTER.name,
                                         "because" => described_class::PATTERN_RULE)
-      expect(journaled.to_s).not_to include(token)
+      expect(journaled.to_s).to withhold(token)
     end
 
     it "leaves a pattern region parked even beside an entropy-only one" do
@@ -416,7 +416,7 @@ RSpec.describe Lain::Approval::Parked::SecretSurface do
     it "journals no region bytes in the fault either" do
       parked(surface(tier))
 
-      expect(journaled.last.to_s).not_to include(secret)
+      expect(journaled.last.to_s).to withhold(secret)
     end
 
     it "survives an answer the schema rejects, the same way" do
@@ -554,7 +554,7 @@ RSpec.describe Lain::Approval::Parked::SecretSurface do
       tier = oracle(verdict: "defer", confidence: 1.0)
       parked(surface(tier))
 
-      expect(tier.asks.first.to_s).not_to include(secret)
+      expect(tier.asks.first.to_s).to withhold(secret)
     end
 
     # The same rule {Approval::Parked::Queue::Outstanding#preamble} carries one surface
@@ -688,7 +688,7 @@ RSpec.describe Lain::Approval::Parked::SecretSurface do
 
       expect(tier.asks.size).to eq(1)
       expect(released.grep(Lain::Telemetry::ReadReleased)).to be_empty
-      expect(content).not_to include(secret)
+      expect(content).to withhold(secret)
     end
 
     it "journals no release of a ghp_ token in an ordinary file on a certain approve, and records the deferral" do
@@ -697,7 +697,7 @@ RSpec.describe Lain::Approval::Parked::SecretSurface do
 
       expect(tier.asks.size).to eq(1)
       expect(released.grep(Lain::Telemetry::ReadReleased)).to be_empty
-      expect(content).not_to include(token)
+      expect(content).to withhold(token)
       expect(journaled).to include(a_hash_including("type" => described_class::DEFERRED_TYPE,
                                                     "tool_use_id" => "tu_read"))
     end

@@ -222,7 +222,7 @@ RSpec.describe Lain::Bench::HotPaths do
 
         bash.caller_for("sandbox").call
 
-        expect(argv.sole.each_cons(3).select { _1.first == "--ro-bind" }.map(&:last))
+        expect(BwrapArgv.targets(argv.sole, "--ro-bind"))
           .to include(File.join(scratch, ".env"))
       ensure
         bash&.close
@@ -246,7 +246,7 @@ RSpec.describe Lain::Bench::HotPaths do
 
         expect(secrets.size).to be_between(28, 32)
         expect(secrets.map { _1.count("/") }.uniq.sort).to eq([2, 3])
-        expect(argv.sole.each_cons(3).select { _1.first == "--ro-bind" }.map(&:last))
+        expect(BwrapArgv.targets(argv.sole, "--ro-bind"))
           .to include(*secrets.map { File.join(scratch, _1) })
       ensure
         bash&.close
@@ -363,7 +363,7 @@ RSpec.describe Lain::Bench::HotPaths do
       capture = bash.caller_for("ro").call
 
       expect(capture.exit_status).to eq(0)
-      expect(argv.sole.each_cons(3).to_a).to include(["--ro-bind", @scratch, @scratch])
+      expect(argv.sole).to include_bwrap_mount("--ro-bind", @scratch, @scratch)
       expect(built).to be_empty
     end
 
@@ -381,7 +381,7 @@ RSpec.describe Lain::Bench::HotPaths do
       captures = [call.call, call.call]
 
       expect(captures.map(&:exit_status)).to eq([0, 0])
-      expect(argv.last.each_cons(3).to_a).to include(["--bind", @scratch, @scratch])
+      expect(argv.last).to include_bwrap_mount("--bind", @scratch, @scratch)
       expect(built.sole).to have_received(:prime).twice
       expect(staged).to eq(1)
     end

@@ -79,7 +79,7 @@ RSpec.describe Lain::CLI::Wiring::SecretOracle do
 
       line = lock.hold { lock.holder }
       expect(line).to include("--gateway http://127.0.0.1:4000")
-      expect(line).not_to include(token)
+      expect(line).to withhold(token)
     end
   end
 

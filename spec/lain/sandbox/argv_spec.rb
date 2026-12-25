@@ -25,9 +25,8 @@ RSpec.describe Lain::Sandbox::Argv do
     it "mounts the root read-only and a tmpfs over every root a home's contents live under, the home included" do
       words = bwrap_words(argv([]))
 
-      expect([words.each_cons(3).include?(%w[--ro-bind / /]),
-              words.each_cons(2).select { _1.first == "--tmpfs" }.map(&:last)])
-        .to eq([true, %w[/home /run /tmp /mnt /root /home/user]])
+      expect(words).to include_bwrap_mount("--ro-bind", "/", "/")
+      expect(BwrapArgv.targets(words, "--tmpfs")).to eq(%w[/dev /proc /home /run /tmp /mnt /root /home/user])
     end
 
     it "reads the real /etc/passwd, mounting nothing over /etc" do
@@ -59,16 +58,15 @@ RSpec.describe Lain::Sandbox::Argv do
       link = File.join(File.realpath(dir), "link").tap { File.symlink(real, _1) }
       words = described_class.for([], call, term:, home: link, fence: "/opt/lain-fence")
 
-      expect(words.each_cons(2).select { _1.first == "--tmpfs" }.map(&:last))
-        .to eq([*described_class::TMPFS_ROOTS, real])
+      expect(BwrapArgv.targets(words, "--tmpfs")).to eq(["/dev", "/proc", *described_class::TMPFS_ROOTS, real])
     end
   end
 
   it "empties each directory it is given after the roots, once, and before any part's bind" do
     words = argv([Lain::Sandbox::Home.new(root: "/data/me/app")], masks: %w[/data/me /run])
 
-    expect(words.each_cons(2).select { _1.first == "--tmpfs" }.map(&:last))
-      .to eq([*described_class.roots("/home/user"), "/data/me"])
+    expect(BwrapArgv.targets(words, "--tmpfs"))
+      .to eq(["/dev", "/proc", *described_class.roots("/home/user"), "/data/me"])
     expect(words.index("/data/me")).to be < words.index("--bind")
   end
 

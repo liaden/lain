@@ -47,7 +47,7 @@ RSpec.describe Lain::CLI::Export do
     html = export.call(format: :html, include_released: true)
 
     expect(html).to include("read_file", "&lt;redacted:1&gt;", "done")
-    expect(html).not_to include(secret)
+    expect(html).to withhold(secret)
   end
 
   it "reports the regions released to the model" do
