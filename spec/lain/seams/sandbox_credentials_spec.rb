@@ -14,9 +14,9 @@ RSpec.describe "what a sandboxed command can reach of the human's credentials", 
     task.with_timeout(10) { @wiring.approvals.dequeue }.tap { _1.deny(surface: "tty", authority: :human) }
   end
 
-  def run_script(body, **)
+  def run_script(body)
     File.write(File.join(@root, "probe.sh"), body)
-    shown = bash("sh probe.sh", **)
+    shown = bash("sh probe.sh")
     File.exist?(File.join(@root, "out.txt")) ? File.read(File.join(@root, "out.txt")) : shown
   end
 

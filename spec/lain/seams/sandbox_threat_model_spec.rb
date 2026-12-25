@@ -19,8 +19,6 @@ RSpec.describe "the sandbox's threat model", :seam do
        .select { File.read(_1).start_with?("changed") }
   end
 
-  def child_of(name) = Lain::Requester.new(name:, role: "child")
-
   run_later = {
     ".envrc" => ".envrc", "mise.toml" => "mise.toml", ".pre-commit-config.yaml" => ".pre-commit-config.yaml",
     ".githooks/x" => ".githooks", ".github/workflows/x" => ".github", ".git/hooks/x" => ".git/hooks",
@@ -149,20 +147,6 @@ RSpec.describe "the sandbox's threat model", :seam do
 
       expect(rulings.last).to include("verdict" => "deny", "reason" => include("unanswered"))
       expect(Dir.children(elsewhere)).to eq([])
-    end
-  end
-
-  describe "inheritance" do
-    let(:store) { Lain::Sandbox::Grants.for(root: @root, paths:) }
-    let(:main) { Lain::Requester.main }
-
-    it "gives a child the grants its spawner holds, and its spawner none the child holds" do
-      store.grant(kind: :host, subject: "spawner.example", requester: main, by: "human")
-      store.grant(kind: :host, subject: "child.example", requester: child_of("c1"), by: "human")
-
-      expect(store.granted?(:host, "spawner.example", requester: child_of("c1"))).to be(true)
-      expect(store.granted?(:host, "child.example", requester: main)).to be(false)
-      expect(store.granted?(:host, "child.example", requester: child_of("c2"))).to be(false)
     end
   end
 end

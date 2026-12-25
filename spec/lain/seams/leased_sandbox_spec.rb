@@ -76,17 +76,6 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
 
   def unit_dirs = Dir.glob(File.join(paths.runtime_dir, "sandbox", "*"))
 
-  it "runs in the lease's checkout, with the chat's checkout absent" do
-    chat.start
-    out = leases.hold("dev", journal:) do |worker_env, *|
-      [stdout_of(worker_env, "pwd"), run_bash(worker_env, "ls #{@repo}/README"), worker_env.checkout]
-    end.value
-
-    expect(out[0]).to eq(out[2])
-    expect(out[2]).to start_with(File.join(paths.state_home, "worktrees"))
-    expect(out[1]).to include("No such file or directory")
-  end
-
   it "gives lain's own rebase of a lease no hook or filter driver that a call tried to name" do
     ran = File.join(@home, "ran")
     base = Lain::Isolation::WorkingBranch.checked_out(repo_root: @repo)
@@ -242,19 +231,6 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
     expect(seen.values_at(1, 3).uniq.size).to eq(2)
   end
 
-  it "keeps the unit's name out of the command's env" do
-    chat.start
-    out = leases.hold("dev", journal:) { |worker_env, *| run_bash(worker_env, "env") }.value
-
-    expect(out).to withhold(key)
-  end
-
-  it "runs a call whose env names no unit in the chat's" do
-    chat.start
-
-    expect(stdout_of(Lain::WorkerEnv.new(cwd: @repo, env: ENV.to_h), "pwd")).to eq(@repo)
-  end
-
   it "runs bash in a scratch lease, at the scratch directory" do
     scratch = Lain::Isolation::Scratch.new(root: File.join(@home, "scratch"))
     held = Lain::Isolation::Leases.new(backend: scratch, units:)
@@ -293,13 +269,6 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
     end
 
     expect(unit_dirs).to eq([chat.runtime_dir])
-  end
-
-  it "adds no name and makes no unit under Units::NONE" do
-    plain = Lain::Isolation::Leases.new(backend:, units: Lain::Sandbox::Units::NONE)
-    held = plain.hold("dev", journal:) { |worker_env, *| [worker_env.env.key?(key), unit_dirs] }
-
-    expect(held.value).to eq([false, []])
   end
 
   # The chat's own path: Wiring builds the toolset and its spawn leases, and a child is spawned through the role

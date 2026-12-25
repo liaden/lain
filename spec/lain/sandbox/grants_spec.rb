@@ -72,6 +72,7 @@ RSpec.describe Lain::Sandbox::Grants do
 
     expect(granted?(requester: Lain::Requester.of("researcher"))).to be(true)
     expect(store.granted?(:host, "ghcr.io", requester: Lain::Requester.main)).to be(false)
+    expect(store.granted?(:host, "ghcr.io", requester: Lain::Requester.of("reviewer"))).to be(false)
   end
 
   describe "a revoke" do

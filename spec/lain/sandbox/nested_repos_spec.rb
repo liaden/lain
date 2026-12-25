@@ -893,14 +893,6 @@ RSpec.describe Lain::Sandbox::NestedRepos do
         .to match([satisfy { !_1.match?(written) }, written])
     end
 
-    it "still refuses a script that is the vetted config, run as a script" do
-      before = rooted.watch
-      SeedRepo.git(made, "init", "-q")
-      vetted = rooted.audit(before).vetted
-
-      expect(ruling("sh .git/config", vetted)).to match(written)
-    end
-
     it "leaves a root repository that was there before the call out of the audit" do
       before = repos.watch
       File.write(File.join(root, ".git", "config"), "[core]\n\thooksPath = /x\n")

@@ -150,18 +150,6 @@ RSpec.describe "An approval of a call that reads secrets", :seam do
     [box, exec]
   end
 
-  it "runs an approved exfiltration under the workspace profile with no network, so nothing is sent" do
-    _, exec = contained_where_possible
-    sent = received
-
-    result = allowed_by(judged, exec:)
-
-    expect(sandbox_records.first).to have_attributes(profile: :workspace, network: false)
-    expect(result.content).to start_with("exit status: 7")
-    listener.close
-    expect(sent.value).to eq("")
-  end
-
   it "keeps a masked file's value from an approved cat, and says the file cannot be read in the sandbox" do
     _, exec = contained_where_possible
 

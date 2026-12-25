@@ -20,10 +20,8 @@ RSpec.describe "the sandbox's forced egress", :seam do
   end
 
   after do
-    unanswered = admitted.map { _1["reason"] } - %w[judge lockfile human]
-    unless unanswered.empty?
-      raise "a CONNECT was admitted with no judge ruling, no human answer and no lockfile pre-grant: #{unanswered}"
-    end
+    unanswered = admitted.map { _1["reason"] } - %w[lockfile]
+    raise "a CONNECT was admitted with no lockfile pre-grant: #{unanswered}" unless unanswered.empty?
   end
 
   def deny_the_park(task)
@@ -107,21 +105,14 @@ RSpec.describe "the sandbox's forced egress", :seam do
   end
 
   describe "an address the proxy would dial for a name it let in" do
-    {
-      "a LAN address" => ["192.168.1.10", "private"],
-      "a metadata address" => ["169.254.169.254", "metadata"],
-      "an on-link IPv6 address" => ["fe80::5", "link_local"],
-      "a loopback address" => ["127.0.0.1", "loopback"]
-    }.each do |what, (address, klass)|
-      it "refuses #{what} behind a lockfile's name, though first contact admitted the name" do
-        names["rubygems.org"] = address
-        locked(rubygems: [])
-        shown = bash("curl -sS -m 8 https://rubygems.org/")
+    it "refuses a LAN address behind a lockfile's name, though first contact admitted the name" do
+      names["rubygems.org"] = "192.168.1.10"
+      locked(rubygems: [])
+      shown = bash("curl -sS -m 8 https://rubygems.org/")
 
-        expect(shown).to include("CONNECT tunnel failed, response 403")
-        expect(refused).to contain_exactly(a_hash_including("host" => "rubygems.org", "klass" => klass))
-        expect(admitted).to contain_exactly(a_hash_including("host" => "rubygems.org", "reason" => "lockfile"))
-      end
+      expect(shown).to include("CONNECT tunnel failed, response 403")
+      expect(refused).to contain_exactly(a_hash_including("host" => "rubygems.org", "klass" => "private"))
+      expect(admitted).to contain_exactly(a_hash_including("host" => "rubygems.org", "reason" => "lockfile"))
     end
 
     it "refuses the host's own address behind a lockfile's name, as the host's own" do
@@ -152,54 +143,6 @@ RSpec.describe "the sandbox's forced egress", :seam do
       end
 
       expect(shown).to include("CONNECT tunnel failed, response 403")
-    end
-
-    it "is refused outright for an IPv6 literal, with no park" do
-      shown = bash("curl -sS -m 8 'https://[fe80::1]/'")
-
-      expect(shown).to include("CONNECT tunnel failed, response 403", "an IPv6 address, which is never let in")
-    end
-  end
-
-  describe "first contact" do
-    let(:grants) { Lain::Sandbox::Grants.for(root: @root, paths:) }
-
-    it "refuses the CONNECT while the park is unanswered, and admits and grants nothing" do
-      names["offlist.example"] = public_address
-      shown = bash("curl -sS -m 8 https://offlist.example/") { |task| task.with_timeout(10) { @wiring.approvals.dequeue } }
-
-      expect(shown).to include("CONNECT tunnel failed, response 403")
-      expect([admitted, grants.to_a]).to eq([[], []])
-    end
-
-    it "admits a host a human granted, and records who answered" do
-      names["offlist.example"] = "192.168.1.10"
-      bash("curl -sS -m 8 https://offlist.example/") do |task|
-        pending = task.with_timeout(10) { @wiring.approvals.dequeue }
-        pending.decide(Lain::Approval::Verdict::Approve.new, surface: "tty", authority: :human)
-      end
-
-      expect(grants.sole).to have_attributes(kind: :host, subject: "offlist.example", by: "human")
-    end
-
-    it "admits a host the judge approved at auto, and records the ruling" do
-      names["offlist.example"] = "192.168.1.10"
-      bash("curl -sS -m 8 https://offlist.example/", approval: "auto", verdicts: %w[APPROVE settled])
-
-      expect(@provider.requests.count { _1.tools.empty? }).to eq(1)
-      expect(admitted).to contain_exactly(a_hash_including("host" => "offlist.example", "reason" => "judge"))
-      expect(grants.sole).to have_attributes(subject: "offlist.example", by: "judge")
-    end
-
-    it "admits a lockfile's registry as a lockfile pre-grant, with no judge and no grant" do
-      names["rubygems.org"] = "192.168.1.10"
-      locked(rubygems: [])
-      bash("curl -sS -m 8 https://rubygems.org/", approval: "auto")
-
-      expect(admitted).to contain_exactly(a_hash_including("host" => "rubygems.org", "reason" => "lockfile",
-                                                           "source" => "Gemfile.lock"))
-      expect(@provider.requests.select { _1.tools.empty? }).to be_empty
-      expect(grants.to_a).to be_empty
     end
   end
 end

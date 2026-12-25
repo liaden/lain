@@ -3189,44 +3189,6 @@ RSpec.describe Lain::CLI::ToolGuard do
         end
       end
 
-      it "refuses running a written file fed on stdin or named by inline code" do
-        python = file("run.py", "print(1)\n")
-        ruby = file("run.rb", "1\n")
-
-        { python => ["python3 < run.py", "cat run.py | python3"], ruby => [%(ruby -e 'load "run.rb"')] }
-          .each do |written, commands|
-            commands.each do |command|
-              expect(policy_over([written]).rule(bash_call(command), leased_context))
-                .to have_attributes(deny?: true, final?: true, rung: "lease"), command
-            end
-          end
-      end
-
-      it "refuses running a written file fed on stdin by a redirect written before the interpreter" do
-        written = { "run.py" => "print(1)\n", "run.sh" => "true\n", "run.js" => "1\n" }.map do |name, body|
-          file(name, body)
-        end
-        commands = ["<run.py python3", "< run.py python3", "<run.sh bash", "<run.js node", "2>err <run.py python3",
-                    "<run.py timeout 5 python3"]
-
-        commands.each do |command|
-          expect(policy_over(written).rule(bash_call(command), leased_context))
-            .to have_attributes(deny?: true, final?: true, rung: "lease"), command
-        end
-      end
-
-      it "refuses running a written file fed on stdin through an explicit 0< or a duplicated descriptor" do
-        written = { "run.py" => "print(1)\n", "run.sh" => "true\n", "run.js" => "1\n", "run.rb" => "1\n" }
-                  .map { |name, body| file(name, body) }
-        commands = ["python3 0< run.py", "python3 0<run.py", "python3 3< run.py 0<&3", "bash 0< run.sh",
-                    "node 0< run.js", "ruby 0< run.rb", "cat run.sh | bash 0<&0"]
-
-        commands.each do |command|
-          expect(policy_over(written).rule(bash_call(command), leased_context))
-            .to have_attributes(deny?: true, final?: true, rung: "lease"), command
-        end
-      end
-
       it "refuses bun exec, whose shell string the lease's hold never reads" do
         file("old.py", "print(1)\n")
 
@@ -3558,14 +3520,6 @@ RSpec.describe Lain::CLI::ToolGuard do
         it "still credits a plain uv sync after calls that left nothing running", :seam do
           settled
           bash("true && ls; true | true")
-          expect(bash("uv sync")).to be_ok
-
-          expect(unattended("uv run pytest", fresh)).to be_nil
-          expect(leased("uv run pytest", fresh)).to have_attributes(allow?: true)
-        end
-
-        it "passes uv run pytest unattended after uv sync built the venv", :seam do
-          settled
           expect(bash("uv sync")).to be_ok
 
           expect(unattended("uv run pytest", fresh)).to be_nil

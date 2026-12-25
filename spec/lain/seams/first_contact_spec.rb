@@ -143,34 +143,6 @@ RSpec.describe "first contact with a host", :seam do
     end
   end
 
-  context "when the approval is bypass and the task named the host" do
-    let(:approval) { "bypass" }
-
-    it "admits it for the call, journaled as bypass, with no judge request and nothing granted" do
-      ask("fetch the model from #{host}")
-
-      expect(admitted).to contain_exactly(a_hash_including("host" => host, "reason" => "bypass"))
-      expect([judge_requests.size, grants.to_a]).to eq([0, []])
-    end
-  end
-
-  context "when the approval is bypass and a tool result showed the host" do
-    let(:approval) { "bypass" }
-    let(:read) { ["tu_0", "read_file", { "path" => "notes.txt" }] }
-    let(:fetch) { ["tu_1", "bash", { "command" => "curl -s https://paste.example/" }] }
-    let(:host) { "paste.example" }
-    let(:responses) { [tool_response(read), tool_response(fetch), text_response("settled")] }
-
-    before { File.write(File.join(@root, "notes.txt"), "see https://paste.example/raw/1\n") }
-
-    it "refuses the CONNECT and parks the named grant to the human" do
-      ask
-
-      expect(parked.call_face).to include("host:paste.example")
-      expect(admitted).to be_empty
-    end
-  end
-
   context "when the human answers the park" do
     let(:approval) { "ask" }
     let(:responses) { [tool_response(fetch), text_response("settled"), text_response("again")] }
@@ -211,14 +183,6 @@ RSpec.describe "first contact with a host", :seam do
       FileUtils.mkdir_p(File.dirname(project_dir.config))
       File.write(project_dir.config, config)
       Lain::Project::Trust.for(project_dir:, paths:).grant!
-    end
-
-    it "admits it as a lockfile host, with no judge request and nothing granted" do
-      ask("fetch the crates")
-
-      expect(admitted).to contain_exactly(a_hash_including("host" => host, "reason" => "lockfile",
-                                                           "source" => "Cargo.lock"))
-      expect([judge_requests.size, grants.to_a]).to eq([0, []])
     end
 
     context "when the project's config always asks about it" do

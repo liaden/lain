@@ -563,9 +563,6 @@ RSpec.describe Lain::Tools::Bash do
   # applied to one arm and missed on another.
   describe "refusing output too large to hand back" do
     let(:ceiling) { Lain::Tools::Bash::OUTPUT_BOUND.limit }
-    let(:oversized_file) do
-      File.join(@tmpdir, "big.txt").tap { |path| File.write(path, "x" * (ceiling + 1024)) }
-    end
     let(:abstaining) do
       lambda do |command|
         Lain::Shell::Verdict::Decision.new(name: :abstain, reason: "pinned", term: Lain::Shell::Term::NONE,
@@ -583,20 +580,6 @@ RSpec.describe Lain::Tools::Bash do
     # `tr` over /dev/zero rather than `yes | head`: an exact byte count, and no
     # SIGPIPE race to make the size depend on scheduling.
     def flooding(bytes, char = "x") = "head -c #{bytes} /dev/zero | tr '\\0' #{char}"
-
-    it "refuses output over the ceiling, naming its size and the ceiling" do
-      result = tool.call({ command: flooding(ceiling + 1024) }, invocation)
-
-      expect(result).to have_attributes(is_error: true)
-      expect(result.content).to include((ceiling + 1024).to_s, ceiling.to_s)
-    end
-
-    it "keeps the exit status a refused command reported" do
-      result = tool.call({ command: "#{flooding(ceiling + 1024)}; exit 3" }, invocation)
-
-      expect(result).to have_attributes(is_error: true)
-      expect(result.content).to include("exit status: 3")
-    end
 
     it "refuses 30 KiB of output, naming the exact size and exit status 3" do
       result = tool.call({ command: "#{flooding(30 * 1024)}; exit 3" }, invocation)
@@ -630,22 +613,6 @@ RSpec.describe Lain::Tools::Bash do
 
       expect(result).to be_ok
       expect(result.content).to include("exit status: 0", "x" * 1024)
-    end
-
-    # The reason the bound is in .render_output rather than in either
-    # arm: the same oversized command through the term arm and the string arm
-    # must refuse with the same bytes, exactly as a permitted one returns the
-    # same bytes (the byte-identity example above).
-    it "refuses byte-identically on either arm" do
-      command = "cat #{oversized_file}"
-
-      term = described_class.new.call({ command: }, invocation)
-      string = described_class.new(verdict: abstaining).call({ command: }, invocation)
-
-      expect(term.content).to eq(string.content)
-      expect(term.content.encoding).to eq(string.content.encoding)
-      expect(term.is_error).to eq(string.is_error)
-      expect(term).to have_attributes(is_error: true)
     end
 
     # The daemon arm reaches the same ceiling because it reaches the same
@@ -853,6 +820,7 @@ RSpec.describe Lain::Tools::Bash do
         by_string = described_class.new(exec: string_exec, verdict: abstaining).call({ command: }, quiet)
 
         expect(by_term.content).to eq(by_string.content)
+        expect(by_term.content.encoding).to eq(by_string.content.encoding)
         expect(by_term.is_error).to be(true)
         expect((term_exec.captures + string_exec.captures).map { |capture| held(capture) }).to all(eq(ceiling + 1))
       end

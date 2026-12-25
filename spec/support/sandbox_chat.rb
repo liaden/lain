@@ -61,14 +61,14 @@ RSpec.shared_context "with a sandbox chat" do
     end
   end
 
-  def chat(*calls, approval: "ask", verdicts: ["settled"], &)
-    @provider = provider_for(calls, verdicts.map { text_response(_1) })
-    @wiring = wiring_for(approval)
+  def chat(*calls, &)
+    @provider = provider_for(calls, [text_response("settled")])
+    @wiring = wiring_for("ask")
     ask_through(@wiring, &)
     @provider.requests.last.messages.last.fetch("content").map { _1["content"] }
   end
 
-  def bash(command, **, &) = chat(["tu_1", "bash", { "command" => command }], **, &).first
+  def bash(command, &) = chat(["tu_1", "bash", { "command" => command }], &).first
 
   def next_park(task) = task.with_timeout(10) { @wiring.approvals.dequeue }
 

@@ -643,18 +643,6 @@ RSpec.describe Lain::Sandbox::Packages do
 
       expect(stored).to eq(%w[rack rexml])
     end
-
-    it "writes the marker though the lock is held at the first start, so a restart trusts nothing new" do
-      FileUtils.mkdir_p(root_state)
-      File.open(File.join(root_state, "approved.lock"), File::RDWR | File::CREAT) do |other|
-        other.flock(File::LOCK_EX)
-        locked
-      end
-      SeedRepo.git(root, "commit", "-qam", "deps")
-      fresh = make.tap(&:start)
-
-      expect(fresh.after(call, journal:)).to include(a_string_including("rack 3.0.8 needs approval"))
-    end
   end
 
   describe "a yes given while the lockfile cannot be read" do

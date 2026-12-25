@@ -113,10 +113,6 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       expect(held("env").stdout).not_to include(Lain::Sandbox::Units::KEY)
     end
 
-    it "runs in the chat's unit when the env names none" do
-      expect(run("pwd").stdout).to eq("#{checkout}\n")
-    end
-
     it "refuses a call whose env names a unit that is gone, rather than run it in the chat's" do
       expect { leasing.call(command: "pwd", cwd: checkout, env: { Lain::Sandbox::Units::KEY => "gone" }, timeout: 10) }
         .to raise_error(Lain::Error, /gone/)

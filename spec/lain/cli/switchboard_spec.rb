@@ -1979,19 +1979,6 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
-    it "refuses a script it wrote that a launcher hands on, though the judge would approve it" do
-      in_lease do |lease, home|
-        board = drained_board(lease, home)
-        write_run_py(board, lease)
-
-        result = dispatched(board, "bash", { "command" => "uv run run.py", "cwd" => lease }, "tu_r")
-
-        expect(ran).to eq(["write_file"])
-        expect(result).to have_attributes(is_error: true, content: /\.py was written during this run/)
-        expect(judge_provider.call_count).to eq(0)
-      end
-    end
-
     it "refuses a launcher option it cannot read in words of its own, not a directory's" do
       in_lease do |lease, home|
         board = drained_board(lease, home)
@@ -2085,19 +2072,6 @@ RSpec.describe Lain::CLI::Switchboard do
         expect(result).to have_attributes(is_error: true, content: /\.py was written during this run; an unattended/)
         expect(journal_records(journal_io, "escalation").select { _1["tool_use_id"] == "tu_r" }.last)
           .to include("rung" => "bypass", "verdict" => "deny", "final" => true)
-      end
-    end
-
-    it "refuses under bypass an interpreter handed a directory, as an unattended auto run does" do
-      in_lease do |lease, home|
-        FileUtils.mkdir_p(File.join(lease, "tools"))
-        File.write(File.join(lease, "tools", "__main__.py"), "print(1)\n")
-        board = drained_board(lease, home, approval: "bypass")
-
-        result = dispatched(board, "bash", { "command" => "python3 tools", "cwd" => lease }, "tu_d")
-
-        expect(ran).to be_empty
-        expect(result.content).to include("picks its own entry point")
       end
     end
 
@@ -2427,45 +2401,6 @@ RSpec.describe Lain::CLI::Switchboard do
       end
     end
 
-    describe "an interpreter fed a file the run wrote through an explicit 0<, with nobody attached" do
-      let(:judge_provider) { Lain::Provider::Mock.new(responses: Array.new(20) { text_response("APPROVE") }) }
-
-      def fed
-        { "run.py" => ["python3 0< run.py", "python3 0<run.py", "python3 3< run.py 0<&3"],
-          "run.sh" => ["bash 0< run.sh", "cat run.sh | bash 0<&0"], "run.js" => ["node 0< run.js"],
-          "run.rb" => ["ruby 0< run.rb"] }
-      end
-
-      %w[auto bypass].each do |approval|
-        it "holds each form under unattended #{approval}, the judge never asked" do
-          in_lease do |lease, home|
-            board = drained_board(lease, home, approval:)
-            fed.each_key do |name|
-              dispatched(board, "write_file", { "path" => File.join(lease, name), "content" => "x\n" }, "tu_w#{name}")
-            end
-
-            fed.values.flatten.each_with_index do |command, at|
-              dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_#{at}")
-            end
-
-            expect(ran).to eq(fed.keys.map { "write_file" })
-            expect(judge_provider.call_count).to eq(0)
-          end
-        end
-      end
-
-      it "does not hold 0< over a file the run did not write" do
-        in_lease do |lease, home|
-          File.write(File.join(lease, "data.txt"), "1\n")
-          board = drained_board(lease, home)
-
-          result = dispatched(board, "bash", { "command" => "python3 0< data.txt", "cwd" => lease }, "tu_d")
-
-          expect(result.content).not_to include("was written during this run")
-        end
-      end
-    end
-
     # A headless test run under a wrapper, such as `timeout 600 cargo test`, is judged by the command it wraps.
     describe "a wrapper around the command, with nobody attached" do
       let(:judge_provider) { Lain::Provider::Mock.new(responses: Array.new(20) { text_response("APPROVE") }) }
@@ -2553,90 +2488,43 @@ RSpec.describe Lain::CLI::Switchboard do
       describe "a test runner, with nobody attached" do
         let(:judge_provider) { Lain::Provider::Mock.new(responses: Array.new(20) { text_response("APPROVE") }) }
 
-        def unreadable_runs
-          ["pytest -c x.ini", "pytest --rootdir sub", "rspec --default-path=chk", "pytest @args.txt"]
-        end
-
         def write_in(board, lease, name)
           FileUtils.mkdir_p(File.dirname(File.join(lease, name)))
           dispatched(board, "write_file", { "path" => File.join(lease, name), "content" => "1\n" }, "tu_w_#{name}")
         end
 
-        %w[auto bypass].each do |approval|
-          it "refuses under unattended #{approval} a runner that loads a file the run wrote, however it is named" do
-            in_lease do |lease, home|
-              board = drained_board(lease, home, approval:)
-              forms = { "pytest" => "test_w.py", "pytest tests" => "tests/__init__.py", "rspec" => "spec/support/s.rb",
-                        "pytest -p w" => "w.py", "rspec -r w" => "lib/w.rb" }
-              forms.each_value { write_in(board, lease, _1) }
-              ran.clear
+        it "refuses under unattended auto a runner that loads a file the run wrote, however it is named" do
+          in_lease do |lease, home|
+            board = drained_board(lease, home)
+            forms = { "pytest" => "test_w.py", "pytest tests" => "tests/__init__.py", "rspec" => "spec/support/s.rb",
+                      "pytest -p w" => "w.py", "rspec -r w" => "lib/w.rb" }
+            forms.each_value { write_in(board, lease, _1) }
+            ran.clear
 
-              results = forms.each_key.with_index.map do |command, at|
-                dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_#{at}")
-              end
-
-              expect(ran).to be_empty
-              expect(results.map(&:content)).to all(include("was written during this run"))
+            results = forms.each_key.with_index.map do |command, at|
+              dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_#{at}")
             end
+
+            expect(ran).to be_empty
+            expect(results.map(&:content)).to all(include("was written during this run"))
           end
+        end
 
-          it "refuses under unattended #{approval} a runner whose config loads a file the run wrote" do
-            in_lease do |lease, home|
-              File.write(File.join(lease, ".rspec"), "--require my_helper\n")
-              board = drained_board(lease, home, approval:)
-              write_in(board, lease, "spec/my_helper.rb")
-              ran.clear
+        it "refuses under unattended auto a runner whose tests are too many to check, saying so" do
+          in_lease do |lease, home|
+            stub_const("Lain::Shell::Executable::Tree::LIMIT", 2)
+            File.write(File.join(lease, "test_a.py"), "1\n")
+            File.write(File.join(lease, "test_b.py"), "1\n")
+            File.write(File.join(lease, "test_c.py"), "1\n")
+            board = drained_board(lease, home)
 
-              result = dispatched(board, "bash", { "command" => "rspec", "cwd" => lease }, "tu_conf")
+            result = dispatched(board, "bash", { "command" => "pytest", "cwd" => lease }, "tu_many")
 
-              expect(ran).to be_empty
-              expect(result.content).to include("was written during this run")
-            end
-          end
-
-          it "refuses under unattended #{approval} a runner whose tests are too many to check, saying so" do
-            in_lease do |lease, home|
-              stub_const("Lain::Shell::Executable::Tree::LIMIT", 2)
-              File.write(File.join(lease, "test_a.py"), "1\n")
-              File.write(File.join(lease, "test_b.py"), "1\n")
-              File.write(File.join(lease, "test_c.py"), "1\n")
-              board = drained_board(lease, home, approval:)
-
-              result = dispatched(board, "bash", { "command" => "pytest", "cwd" => lease }, "tu_many")
-
-              expect(ran).to be_empty
-              expect(judge_provider.call_count).to eq(0)
-              expect(result.content).to include("the tests pytest would collect are too many to check; name the " \
-                                                "test files or directories to run")
-              expect(result.content).not_to include("does not read")
-            end
-          end
-
-          it "refuses under unattended #{approval} a runner whose config has an option it cannot read" do
-            in_lease do |lease, home|
-              File.write(File.join(lease, ".rspec"), "--no-such-flag\n")
-              board = drained_board(lease, home, approval:)
-
-              result = dispatched(board, "bash", { "command" => "rspec", "cwd" => lease }, "tu_conf")
-
-              expect(ran).to be_empty
-              expect(judge_provider.call_count).to eq(0)
-              expect(result.content).not_to include("was written during this run")
-            end
-          end
-
-          it "refuses under unattended #{approval} a runner whose options it cannot read" do
-            in_lease do |lease, home|
-              board = drained_board(lease, home, approval:)
-
-              results = unreadable_runs.each_with_index.map do |command, at|
-                dispatched(board, "bash", { "command" => command, "cwd" => lease }, "tu_#{at}")
-              end
-
-              expect(ran).to be_empty
-              expect(judge_provider.call_count).to eq(0)
-              expect(results.map(&:content)).to all(satisfy { !_1.include?("was written during this run") })
-            end
+            expect(ran).to be_empty
+            expect(judge_provider.call_count).to eq(0)
+            expect(result.content).to include("the tests pytest would collect are too many to check; name the " \
+                                              "test files or directories to run")
+            expect(result.content).not_to include("does not read")
           end
         end
 

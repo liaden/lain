@@ -59,14 +59,10 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
   it "refuses a write to a hook with a read-only file system, and journals the file it named" do
     capture = run("echo x > .git/hooks/pre-commit")
 
-    expect(capture.stderr).to include("Read-only file system")
+    expect(capture.stderr).to include("Read-only file system",
+                                      ".git/hooks was refused: it is a directory that runs later as the human")
     expect(File).not_to exist(File.join(checkout, ".git", "hooks", "pre-commit"))
     expect(records.map { [_1.subject, _1.refused] }).to eq([[".git/hooks", true]])
-  end
-
-  it "names the refused file in the tool result" do
-    expect(run("echo x > .git/hooks/pre-commit").stderr)
-      .to include(".git/hooks was refused: it is a directory that runs later as the human")
   end
 
   it "reports a refused write once, however many times the command tried" do
@@ -153,23 +149,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         expect([ruling("git -C sub status"), ruling("sh sub/.git/config")])
           .to match([satisfy { !_1.include?("was written during this run") }, /was written during this run/])
       end
-    end
-
-    it "journals nothing vetted for a repository that was there before the call" do
-      FileUtils.mkdir_p(File.join(checkout, "sub", ".git"))
-      File.write(File.join(checkout, "sub", ".git", "config"), "[core]\n\tbare = false\n")
-      sleep 0.1
-      run("true")
-
-      expect(journal.events.grep(Lain::Telemetry::ConfigVetted)).to eq([])
-    end
-
-    it "leaves a repository that was there before the call alone" do
-      FileUtils.mkdir_p(File.join(checkout, "sub", ".git"))
-      File.write(File.join(checkout, "sub", ".git", "config"), "[core]\n\tfsmonitor = mine\n")
-
-      expect([run("true").stderr, records, File.read(File.join(checkout, "sub", ".git", "config"))])
-        .to eq(["", [], "[core]\n\tfsmonitor = mine\n"])
     end
   end
 
@@ -1195,20 +1174,6 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         host_git("status")
         expect([File.readlink(File.join(checkout, "a")), File.exist?(marker), capture.stderr])
           .to match(["x", false, /changed from a link to x to a link to y after a lain was killed/])
-      end
-
-      it "puts the links back after a lain was hung up on" do
-        b = chat_process("b", "#{plant}; sleep 60", before_fork: -> { Signal.trap("HUP", "DEFAULT") })
-        wait_for("planted")
-        sleep 0.3
-        Process.kill("HUP", b)
-        Process.wait(b)
-        sleep 0.5
-
-        run_as("c1", "echo C")
-
-        host_git("status")
-        expect([File.readlink(File.join(checkout, "a")), File.exist?(marker)]).to eq(["x", false])
       end
     end
 

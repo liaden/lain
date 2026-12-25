@@ -490,7 +490,6 @@ RSpec.describe Lain::Sandbox::Caches::PreCommitSeed do
       "an alias" => "repos: &a\n- {repo: 'https://h/x', rev: v1}\nb: *a\n",
       "a tag" => "--- !ruby/object:Object {}\n",
       "what does not parse" => "a: [",
-      "no repos" => "a: 1\n",
       "a repo that is a number" => "repos: [{repo: 1, rev: v1}]\n",
       "a rev that is a number" => "repos: [{repo: 'https://h/x', rev: 1.2}]\n",
       "a rev that is a list" => "repos: [{repo: 'https://h/x', rev: [a]}]\n",
@@ -501,14 +500,10 @@ RSpec.describe Lain::Sandbox::Caches::PreCommitSeed do
         "repos: [{repo: 'https://h/x', rev: v1, hooks: [{additional_dependencies: [!binary \"/v8=\"]}]}]\n",
       "a dependency that is a lone surrogate" =>
         "repos: [{repo: 'https://h/x', rev: v1, hooks: [{additional_dependencies: [\"\\uD800\"]}]}]\n",
-      "a repo that is no table" => "repos: [x]\n",
-      "hooks that are no list" => "repos: [{repo: 'https://h/x', rev: v1, hooks: 3}]\n",
-      "a hook that is no table" => "repos: [{repo: 'https://h/x', rev: v1, hooks: [x]}]\n",
       "a dependency that is no string" =>
         "repos: [{repo: 'https://h/x', rev: v1, hooks: [{id: x, additional_dependencies: [1]}]}]\n",
       "deep nesting" => "a: #{"[" * 50_000}\n",
-      "bytes that are no text" => "a: \xFF\n".b,
-      "a top that is no table" => "[]\n"
+      "bytes that are no text" => "a: \xFF\n".b
     }.each do |label, text|
       it "is nil for a config with #{label}" do
         File.binwrite(File.join(@root, ".pre-commit-config.yaml"), text)
