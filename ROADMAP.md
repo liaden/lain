@@ -194,6 +194,10 @@ was worth removing.
   workspace sandbox on today's paths with a host proxy and named grants, then the trial-gated removal of the
   ladder; beside it, the patched ROCm `llama-server` for `qwen3.8:27b` behind a new provider. Done when the
   plan's integration checks pass and gates Q5 and Q12 have passed.
+- **Spec suite clean-up (2026-12-25).** `[planned]` `planning/specs/spec-suite-cleanup.md`, 10 cards that
+  shrink `spec/` after the sandbox-first run: leftovers and dead code deleted, tiers from 9 to 6, shared
+  helpers and `rspec-parameterized` tables over old and new specs, redundant rows removed, and `Agent` taking
+  its collaborators directly. Done when the integration checks pass with the example count accounted for.
 - **M0–M1 — housekeeping + the spine.** `[built]` `Canonical`, content-addressed `Timeline`
   (meet-semilattice property-tested), provider-neutral value objects, `Tool`/`Toolset`,
   `Effect`/`Handler`/`Middleware`, `Provider`, pure `Context#render`,
