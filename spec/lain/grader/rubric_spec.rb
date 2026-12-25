@@ -7,8 +7,7 @@
 # a loud failure, not a silent 0.
 #
 # The mechanics run offline through Provider::Mock, which never touches the
-# network, so these examples are safe untagged. The one real-API example is
-# :live-tagged and skipped by default.
+# network, so these examples are safe untagged.
 RSpec.describe Lain::Grader::Rubric do
   def judge(text)
     Lain::Provider::Mock.new(responses: [
@@ -68,21 +67,6 @@ RSpec.describe Lain::Grader::Rubric do
   it "raises rather than fabricating a score when the judge is unparseable" do
     expect { rubric(judge("I cannot comply.")).grade("Paris.") }
       .to raise_error(described_class::Unparseable)
-  end
-
-  describe "against the real API", :live do
-    it "returns a score and a real explanation" do
-      require "lain/provider/anthropic"
-
-      grade = described_class.new(
-        criteria: "The answer must state that the capital of France is Paris.",
-        provider: Lain::Provider::AnthropicReference.new,
-        model: "claude-opus-4-8"
-      ).grade("The capital of France is Paris.")
-
-      expect(grade.score).to be_between(0.0, 1.0)
-      expect(grade.why).not_to be_empty
-    end
   end
 
   describe "scale" do

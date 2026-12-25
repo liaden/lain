@@ -438,7 +438,7 @@ RSpec.describe Lain::CLI::PaneCommand do
       # LAIN_RUN_* and LAIN_KEEP_FAILED are the herdr plugin script's own inputs, passed to one pane by `--env`.
       # LAIN_UP_HOST and LAIN_CHAT_RESTART belong to the one herdr cockpit pane that set them, never a child's.
       let(:excluded) do
-        %w[LAIN_INTEGRATION LAIN_LIVE LAIN_NVIM LAIN_START LAIN_PREFLIGHT LAIN_OLLAMA_CLOUD_CONCURRENCY
+        %w[LAIN_INTEGRATION LAIN_NVIM LAIN_START LAIN_PREFLIGHT LAIN_OLLAMA_CLOUD_CONCURRENCY
            LAIN_SUITE_LOCK_HELD LAIN_RUN_COMMAND LAIN_RUN_STATUS LAIN_KEEP_FAILED LAIN_UP_HOST LAIN_CHAT_RESTART
            LAIN_SANDBOX_UNIT]
       end

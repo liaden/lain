@@ -13,7 +13,7 @@ module Lain
     # than guessed at here.
     #
     # Provider-agnostic: only the injected provider decides whether the network
-    # is touched, so the same object runs against the real API under `:live` and
+    # is touched, so the same object runs against the real API under `:api_integration` and
     # against {Provider::Mock} in an offline spec.
     class LiveReplay
       # The outcome of a fresh run: the new Timeline, the accumulated fresh
@@ -35,7 +35,7 @@ module Lain
         block && block["text"]
       end
 
-      # @param provider [Lain::Provider] real under :live, a Mock offline
+      # @param provider [Lain::Provider] real under :api_integration, a Mock offline
       # @param toolset [Lain::Toolset] the capabilities the fresh Agent replays
       #   with -- the same toolset the recorded run used
       # @param context [Lain::Context] the frozen render context every replayed

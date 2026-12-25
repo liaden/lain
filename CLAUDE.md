@@ -48,7 +48,7 @@ cargo test && cargo clippy --all-targets -- -D warnings
 pre-commit run --all-files     # what the git hook runs
 ```
 
-Nine tiers are excluded by default (`:api_integration`, `:spike`, `:services`, `:core`, `:live`, `:slow`, `:ollama`, `:ollama_cloud`, `:llama_server`); gated in `spec/support/tags.rb` and its three siblings (`ollama_tag.rb`, `ollama_cloud_tag.rb`, `llama_server_tag.rb`):
+Six tiers are excluded by default (`:api_integration`, `:core`, `:slow`, `:ollama`, `:ollama_cloud`, `:llama_server`); gated in `spec/support/tags.rb` and its three siblings (`ollama_tag.rb`, `ollama_cloud_tag.rb`, `llama_server_tag.rb`):
 
 ```bash
 LAIN_INTEGRATION=1 ANTHROPIC_API_KEY=sk-... bundle exec rspec   # :api_integration -- costs money

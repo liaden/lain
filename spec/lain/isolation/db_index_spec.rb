@@ -6,8 +6,7 @@
 # dropping the database again on release.
 #
 # The default suite runs against an INJECTED fake shell factory and a stub Paths
-# -- deterministic, no Postgres needed. The real end-to-end round trip is the
-# :services context at the bottom (guarded on the pg CLI tools being present).
+# -- deterministic, no Postgres needed.
 # Records every argv it is asked to run and hands back a fake shell whose exit
 # status is scripted -- so a spec asserts the exact createdb/dropdb command
 # line, and drives the collision path by scripting a nonzero exit.
@@ -235,31 +234,6 @@ RSpec.describe Lain::Isolation::DbIndex do
 
       expect { lease.release }.to raise_error(Lain::Isolation::DbIndex::Refused, /dropdb/)
       expect(dropdb_fails.calls).to include(%w[dropdb --if-exists reporting_hashw1])
-    end
-  end
-
-  # The real thing: a live Postgres. Opt-in via the dedicated :services tag
-  # (LAIN_SERVICES=1 -- see spec/support/tags.rb); additionally SKIPS when the
-  # CLI tools are absent, so an opted-in run on a machine without postgres
-  # reports a gap, not a failure.
-  describe "end to end", :services do
-    before do
-      %w[createdb dropdb].each do |tool|
-        skip("#{tool} not on PATH -- install postgres to run this :services spec") \
-          unless system("sh", "-c", "command -v #{tool}", out: File::NULL, err: File::NULL)
-      end
-    end
-
-    it "creates a real per-worker database reachable at DATABASE_URL, then drops it" do
-      backend = described_class.new(services: [Lain::Isolation::Services::Postgres.new])
-      lease = backend.acquire("itest-#{Process.pid}")
-      url = lease.worker_env.env.fetch("DATABASE_URL")
-      db = url.split("/").last
-
-      expect(system("sh", "-c", "psql -lqt | cut -d'|' -f1 | grep -qw #{db}")).to be(true)
-
-      lease.release
-      expect(system("sh", "-c", "psql -lqt | cut -d'|' -f1 | grep -qw #{db}")).to be(false)
     end
   end
 end

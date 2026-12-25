@@ -5,7 +5,7 @@ require "stringio"
 
 # LiveReplay re-runs a recorded task against a real provider, SEQUENTIALLY (n:
 # sweeps are deferred to a later concurrency choice), and records fresh
-# Usage/Journal. The network path is exercised only under :live; the mechanics
+# Usage/Journal. The network path is exercised only under :api_integration; the mechanics
 # below drive it with Provider::Mock, which never touches the network, so they
 # are safe untagged.
 RSpec.describe Lain::Bench::LiveReplay do
@@ -92,10 +92,10 @@ RSpec.describe Lain::Bench::LiveReplay do
     end
   end
 
-  # The one network-touching example: real money, opt-in (LAIN_LIVE=1 + a key),
+  # The one network-touching example: real money, opt-in (LAIN_INTEGRATION=1 + a key),
   # skipped otherwise. It re-runs a trivial recorded task against the API and
   # asserts fresh usage came back and was journaled.
-  describe "against the real API", :live do
+  describe "against the real API", :api_integration do
     it "re-runs the task live and records fresh Usage" do
       require "lain/provider/anthropic"
 

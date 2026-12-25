@@ -19,7 +19,7 @@ module Lain
     #
     # One round trip, no loop: judging is a single completion, so this drives a
     # {Provider} directly rather than an Agent. That keeps it usable against the
-    # real API under `:live` and against {Provider::Mock} offline with no change.
+    # real API under `:api_integration` and against {Provider::Mock} offline with no change.
     class Rubric
       # The judge answered in a shape we cannot read a verdict out of. Raising
       # rather than inventing a score keeps a malformed judgment from silently

@@ -4,8 +4,8 @@
 #
 #   :vcr   replays a committed cassette through the REAL Faraday/SSE stack,
 #          proving the parse against a full recorded body -- free, offline.
-#   :live  one call each against the API, asserting Anthropic and the SDK
-#          oracle agree. Real money, opt-in (LAIN_LIVE=1), skipped otherwise.
+#   :api_integration  one call each against the API, asserting Anthropic and the
+#          SDK oracle agree. Real money, opt-in (LAIN_INTEGRATION=1), skipped otherwise.
 RSpec.describe Lain::Provider::Anthropic do
   def prompt
     Lain::Request.new(model: "claude-opus-4-8", max_tokens: 64,
@@ -32,10 +32,10 @@ RSpec.describe Lain::Provider::Anthropic do
     end
   end
 
-  # Real money on every run; only with LAIN_LIVE=1 and a key (see tags.rb). This
+  # Real money on every run; only with LAIN_INTEGRATION=1 and a key (see tags.rb). This
   # is the branch's ultimate proof: the forked transport and the SDK oracle
   # produce the same Lain::Response for one identical Request.
-  describe "live differential against the SDK oracle", :live do
+  describe "live differential against the SDK oracle", :api_integration do
     it "yields the same content shape and stop_reason from both providers" do
       forked = described_class.new
       oracle = Lain::Provider::AnthropicReference.new

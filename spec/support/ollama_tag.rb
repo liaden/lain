@@ -59,8 +59,8 @@ module OllamaTestServer
 end
 
 # What is ollama's own about a cassette-backed example: whether it probes for a
-# server first. The PERMISSION question is not ollama's -- :api_integration and
-# :live had the identical silent-cassette-drop bug, so it lives in one place, in
+# server first. The PERMISSION question is not ollama's -- :api_integration had
+# the identical silent-cassette-drop bug, so it lives in one place, in
 # ExampleNetwork (spec/support/tags.rb), and this file is one of its callers.
 module OllamaTagPosture
   # A cassette-backed example does not probe for a server. Replaying one needs
@@ -78,8 +78,8 @@ end
 
 RSpec.configure do |config|
   # :ollama examples reach localhost for their duration only, then isolation is
-  # restored even on raise -- the same permission the :api_integration and :live
-  # tags take, through the same object, which is also what makes a cassette-backed
+  # restored even on raise -- the same permission the :api_integration
+  # tag takes, through the same object, which is also what makes a cassette-backed
   # :ollama example keep its cassette. See ExampleNetwork for what that cost.
   config.around(:each, :ollama) do |example|
     ExampleNetwork.permit(example.metadata) { example.run }

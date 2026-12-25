@@ -70,7 +70,7 @@ user interrupts, the 3 cancellation triggers this loop needs.
 > the first and third spike results and their pinned versions) records what was measured
 > while the `bash` tool ran on that gem. The gem is gone: `Lain::Shell::Out` spawns its
 > child with `Process.spawn` and waits with `IO.select` and `waitpid`, and the 2
-> spikes under `spec/spikes` now pin that runner. The measurements are kept as dated,
+> spikes that pinned that runner under `spec/spikes` were deleted on 2026-12-25. The measurements are kept as dated,
 > because they are what made the answer (cooperative) trustworthy. Read the gem's file
 > and line references as pointing at a dependency no longer in the bundle.
 
@@ -194,8 +194,7 @@ the `Mixlib::ShellOut` and fiber-scheduler spike, is answered below.
 ## 2026-07-13: spike result, `Mixlib::ShellOut` cooperates
 
 Pinned versions: ruby 4.0.5 (`+PRISM`), `async` 2.42.0, `mixlib-shellout` 3.4.10. Spike
-spec: `spec/spikes/async_shellout_spike_spec.rb`, run via `LAIN_SPIKE=1 bundle exec rspec
-spec/spikes`.
+spec: `spec/spikes/async_shellout_spike_spec.rb`, deleted on 2026-12-25.
 
 Method: inside one `Async` reactor, one task runs `Mixlib::ShellOut.new("sleep 1")
 .run_command`; a second task ticks a monotonic timestamp into an array every 50ms, 30
@@ -246,7 +245,7 @@ a nondeterministic result (stop and report rather than commit) did not fire.
 ## 2026-07-15: spike result, effects via Fiber or handler objects
 
 Pinned versions: ruby 4.0.5 (`+PRISM`). Spike spec: `spec/spikes/effects_fiber_spike_spec.rb`,
-run via `LAIN_SPIKE=1 bundle exec rspec spec/spikes`. It answers the plan's open question:
+deleted on 2026-12-25. The spike answered the plan's open question:
 "Effects via `Fiber` vs plain handler objects. Fibers make multi-shot resumption
 (speculative branching) natural but wreck stack traces when a tool raises. The
 `Middleware` API is identical either way. Prototype both." Both halves of that claim are
@@ -366,8 +365,7 @@ Recommendation, with reasons:
 
 Pinned versions: ruby 4.0.5 (`+PRISM`), `async` 2.42.0, `mixlib-shellout` 3.4.10. Specs:
 `spec/lain/agent_cancellation_spec.rb` (default suite) and
-`spec/spikes/async_shellout_flood_spec.rb` (`:spike`, run via `LAIN_SPIKE=1 bundle exec rspec
-spec/spikes`).
+`spec/spikes/async_shellout_flood_spec.rb` (a spike, deleted on 2026-12-25).
 
 This is the adoption the 2 spikes above cleared the way for: fibers become the
 concurrency model, chosen with the bench in hand as the summary promised. What landed is

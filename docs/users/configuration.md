@@ -63,7 +63,7 @@ project. There is nothing to fall back to, so lain says so and stops.
 | `LAIN_STREAM_STALL_TIMEOUT` | the provider's stall watch | Seconds of silence on an open stream before lain reports `stalled_stream` and stops. Defaults to 30, except on `--provider ollama` and `ollama-cloud`, which default to 5 seconds under their request timeout: 295 for a local ollama (request timeout 300) and 115 for ollama cloud (120). Ollama sends a tool call's arguments whole, after a silence that grows with their size, so a long `epic_write` needs the room. A set variable wins on every provider, and `0` turns the check off. A stalled ask names this variable in the message that ends it. |
 | `LAIN_CONNECT_TIMEOUT` | the provider's connect watch | Seconds to wait for a connection before giving up; defaults to 5, and `0` folds connect time back into the request timeout. |
 | `LAIN_STREAM_DEBUG` | the SSE engine | Dumps raw stream frames while debugging a provider. |
-| `LAIN_INTEGRATION`, `LAIN_OLLAMA`, `LAIN_OLLAMA_CLOUD`, `LAIN_SPIKE` | the test suite | Opt in to the specs that cost money, need a local Ollama, spend Ollama Cloud quota, or run a spike. |
+| `LAIN_INTEGRATION`, `LAIN_OLLAMA`, `LAIN_OLLAMA_CLOUD` | the test suite | Opt in to the specs that cost money, need a local Ollama, or spend Ollama Cloud quota. |
 
 The library does not read `OLLAMA_API_BASE`. The Ollama base is a constructor argument or the
 `--api-base` flag; the env var is a convenience for the specs only. `OLLAMA_API_KEY` is the

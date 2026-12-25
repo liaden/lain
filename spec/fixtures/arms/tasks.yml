@@ -27,7 +27,7 @@
 # declared check is a HARD assertion (Grader::Fixture), scored against a
 # Trajectory (path => content) standing in for the files an arm's real run
 # produced -- deterministic, no model in the loop. None of these tasks needs
-# a live judgment call, so none is `:live`-tagged.
+# a live judgment call.
 #
 # `fix-off-by-one-loop` and `add-license-headers` use the structured form
 # (review panel fix round, item 3): a bare `contains` check cannot rule out a

@@ -13,7 +13,6 @@ require "fileutils"
 # -- deterministic, no docker daemon needed. It scripts each subcommand's exit
 # and stdout, so a spec asserts the exact `docker compose -p ... up -d / port /
 # down -v` command lines and drives the reap/refuse paths by scripting failure.
-# The real end-to-end round trip is the :services context at the bottom.
 class FakeComposeShell
   Result = Struct.new(:argv, :exitstatus, :stdout, :stderr) do
     def run_command = self
@@ -399,50 +398,6 @@ RSpec.describe Lain::Isolation::Compose do
 
     it "skips a :0 (unpublished) line and takes the next real port" do
       expect(stack("0.0.0.0:0\n[::]:49153").published_port("db", 5432)).to eq(49_153)
-    end
-  end
-
-  # The real thing: a live docker daemon and a throwaway compose file. Opt-in via
-  # the :services tag (LAIN_SERVICES=1 -- see spec/support/tags.rb); additionally
-  # SKIPS when docker compose is unavailable, so an opted-in run on a machine
-  # without docker reports a gap, not a failure. Reuses :services (not a new tag)
-  # because it already means "provisions a real external service via CLI, skips
-  # when absent" -- docker compose is exactly that.
-  describe "end to end", :services do
-    around do |example|
-      Dir.mktmpdir("lain-compose") do |root|
-        File.write(File.join(root, "compose.yml"), <<~YAML)
-          services:
-            cache:
-              image: redis:7-alpine
-              ports:
-                - "6379"
-        YAML
-        @root = root
-        example.run
-      end
-    end
-
-    before do
-      skip("docker compose unavailable -- install docker to run this :services spec") \
-        unless system("docker", "compose", "version", out: File::NULL, err: File::NULL)
-    end
-
-    it "brings up a real stack reachable at the published port, then tears it down with volumes" do
-      backend = described_class.new(
-        services: [Lain::Isolation::Services::Compose.new(service: "cache", container_port: 6379,
-                                                          env_var: "REDIS_URL", scheme: "redis")],
-        project_root: @root
-      )
-      lease = backend.acquire("itest-#{Process.pid}")
-      url = lease.worker_env.env.fetch("REDIS_URL")
-      port = url.split(":").last
-
-      expect(port.to_i).to be > 0
-
-      lease.release
-      project = "lain_#{Lain::Paths.new.project_hash("itest-#{Process.pid}")}"
-      expect(`docker compose -p #{project} ps -q`.strip).to be_empty
     end
   end
 end

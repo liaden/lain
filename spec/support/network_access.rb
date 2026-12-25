@@ -3,7 +3,7 @@
 require "net/http"
 require "vcr"
 
-# The one true way through the offline default, for :api_integration and :live.
+# The one true way through the offline default, for :api_integration.
 #
 # `WebMock.allow_net_connect!` is NOT sufficient once VCR has hooked into
 # WebMock (see vcr_configuration.rb): from that point VCR -- not WebMock --

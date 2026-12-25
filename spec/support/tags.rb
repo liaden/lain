@@ -11,9 +11,6 @@
 #                 calling both of them "integration" hid the distinction that matters --
 #                 one costs money and can fail because somebody else's service is down.
 #   :vcr          replays a recorded cassette. Free, offline. See vcr_configuration.rb.
-#   :live         end-to-end differential run against the API. Opt-in, costs real money.
-#   :spike        measurement experiments (spec/spikes/). Free and offline, but slow and
-#                 environment-shaped -- they pin scheduler behavior, not lain behavior.
 
 # :api_integration specs talk to the real Claude API. They cost money and are
 # nondeterministic, so they are skipped unless BOTH are set. The env var keeps its
@@ -26,9 +23,9 @@ INTEGRATION_ENABLED = ENV["LAIN_INTEGRATION"] == "1" && !ENV["ANTHROPIC_API_KEY"
 # Whether ONE example may take the blunt network permission -- which is a
 # different question once a CASSETTE is in play.
 #
-# Four tags reach for `NetworkAccess.permit`: :api_integration and :live here,
-# :ollama in ollama_tag.rb, :llama_server in llama_server_tag.rb. All four
-# register an `around`, all four are in
+# Three tags reach for `NetworkAccess.permit`: :api_integration here,
+# :ollama in ollama_tag.rb, :llama_server in llama_server_tag.rb. All three
+# register an `around`, all three are in
 # files that sort before vcr_configuration.rb in `Dir[]` order, and VCR 6.4.0
 # inserts a cassette from a `before(:each, :vcr)` -- NOT an `around`
 # (vcr/test_frameworks/rspec.rb:36). So for a cassette-backed example in any of
@@ -107,24 +104,6 @@ RSpec.configure do |config|
   end
 end
 
-# :live specs run a full round trip against the real API with no cassette to
-# fall back to -- real money on every single run, not just the first. Opt-in
-# on exactly the same shape as :api_integration: BOTH env vars, or it is skipped.
-#
-#     LAIN_LIVE=1 ANTHROPIC_API_KEY=sk-... bundle exec rspec
-LIVE_ENABLED = ENV["LAIN_LIVE"] == "1" && !ENV["ANTHROPIC_API_KEY"].to_s.empty?
-
-# :spike specs are one-off measurements (the 5-0 concurrency spike). They cost no
-# money and touch no network, but they take wall-clock seconds and assert facts about
-# the runtime environment rather than about lain -- so they run only on request:
-#
-#     LAIN_SPIKE=1 bundle exec rspec spec/spikes
-SPIKE_ENABLED = ENV["LAIN_SPIKE"] == "1"
-
-RSpec.configure do |config|
-  config.filter_run_excluding(:spike) unless SPIKE_ENABLED
-end
-
 # :nvim specs drive a REAL headless nvim over msgpack-RPC (spec/lain/frontend/neovim_spec.rb).
 # They cost no money and touch no network. Opt-OUT, not opt-in: they run on a plain `rspec`,
 # and `LAIN_NVIM=0` skips them.
@@ -164,8 +143,8 @@ end
 # A :seam spec wires TWO OR MORE real components together with NO test double
 # between them, and may drive a real local resource -- git, an editor, the
 # compiled extension, a live fd. It costs no money and touches no network, which
-# is what separates it from :api_integration (the real API) and :live (a full
-# differential run). `spec/lain/seams/` is the home for seams belonging to no
+# is what separates it from :api_integration (the real API).
+# `spec/lain/seams/` is the home for seams belonging to no
 # single subject; a seam WITH an obvious subject stays at its mirror path and
 # carries the tag instead, because a spec should sit where its subject does.
 #
@@ -185,22 +164,6 @@ end
 RSpec.configure do |config|
   config.define_derived_metadata(file_path: %r{/spec/e2e/}) { |meta| meta[:e2e] = true }
   config.after(:example, :e2e) { E2E::Sandbox.reap_all! }
-end
-
-# :services specs provision a REAL Postgres for the DB-index isolation
-# strategy (spec/lain/isolation/db_index_spec.rb). They cost no money and touch
-# no network -- they shell out to createdb/dropdb against a local
-# server -- but they need that server running, so they are opt-in like :nvim,
-# run only with LAIN_SERVICES=1. When opted in but the CLI tools are absent, an
-# example SKIPS (never fails): a missing server is an environment gap, not a
-# lain regression. Kept separate from :api_integration precisely because it needs no
-# ANTHROPIC_API_KEY.
-#
-#     LAIN_SERVICES=1 bundle exec rspec spec/lain/isolation/db_index_spec.rb
-SERVICES_ENABLED = ENV["LAIN_SERVICES"] == "1"
-
-RSpec.configure do |config|
-  config.filter_run_excluding(:services) unless SERVICES_ENABLED
 end
 
 # The one :core spec drives the REAL compiled lain-daemon over its Unix socket
@@ -232,22 +195,6 @@ end
 RSpec.configure do |config|
   config.include BinaryGate
   config.filter_run_excluding(:core)
-end
-
-RSpec.configure do |config|
-  config.around(:each, :live) do |example|
-    ExampleNetwork.permit(example.metadata) { example.run }
-  end
-
-  unless LIVE_ENABLED
-    config.filter_run_excluding(:live)
-
-    config.before(:suite) do
-      RSpec.configuration.reporter.message(
-        "Skipping :live specs. Set LAIN_LIVE=1 and ANTHROPIC_API_KEY to run them."
-      )
-    end
-  end
 end
 
 # A renamed file must not leave a silent hole in the suite, so the list is checked at load.

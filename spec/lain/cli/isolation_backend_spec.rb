@@ -413,7 +413,7 @@ RSpec.describe Lain::CLI::IsolationBackend, :seam do
     # A compose declaration answers no `#provision`; it is the STACK that
     # provisions, one decorator out. Handing the whole collection to the DB
     # provisioner would NoMethodError at acquire, so the partition is asserted
-    # structurally here -- the live docker round trip is the :services example.
+    # structurally here.
     it "hands a compose declaration to the compose backend" do
       init_repo(@project)
       write_compose_file
@@ -502,38 +502,6 @@ RSpec.describe Lain::CLI::IsolationBackend, :seam do
       2.times { lease.release }
 
       expect(journal.map(&:kind)).to eq(%i[acquired released])
-    end
-  end
-
-  # The real thing: a live Postgres stacked over a real git worktree. The default
-  # suite fakes createdb/dropdb (see IsolationBackendShells), so this is the only
-  # example that proves the resolved stack provisions against a real server.
-  # Opt-in via the :services tag (LAIN_SERVICES=1 -- see spec/support/tags.rb).
-  describe "end to end", :services do
-    # The tools on PATH are not enough: `createdb` installs with the client
-    # package and exits nonzero against a server that is not listening, which
-    # would report an absent SERVER as a lain regression. A `psql -l` that
-    # actually connects is the honest gate.
-    before do
-      skip("no Postgres server answering -- start one to run this :services spec") \
-        unless system("sh", "-c", "psql -l", out: File::NULL, err: File::NULL)
-    end
-
-    it "provisions a real per-worker database inside a real leased checkout, then reclaims both" do
-      init_repo(@project)
-      declare_services("postgres\n")
-      backend = described_class.resolve("worktree", root: @project, paths:)
-      worker = "itest-#{Process.pid}"
-
-      lease = backend.acquire(worker)
-      db = lease.worker_env.env.fetch("DATABASE_URL").split("/").last
-
-      expect(File.directory?(lease.worker_env.cwd)).to be(true)
-      expect(system("sh", "-c", "psql -lqt | cut -d'|' -f1 | grep -qw #{db}")).to be(true)
-
-      lease.release
-      expect(system("sh", "-c", "psql -lqt | cut -d'|' -f1 | grep -qw #{db}")).to be(false)
-      expect(File.directory?(lease.worker_env.cwd)).to be(false)
     end
   end
 

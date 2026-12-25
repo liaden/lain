@@ -219,7 +219,7 @@ module Lain
       # is then the cheaper half of the answer rather than the whole of it.
       #
       # An explicit allowlist, NOT a `LAIN_` prefix sweep: the prefix is shared
-      # with the suite's own controls (LAIN_INTEGRATION, LAIN_LIVE, LAIN_NVIM
+      # with the suite's own controls (LAIN_INTEGRATION, LAIN_NVIM
       # and their kin), which are set on exactly the developer machines that
       # also run `lain up`, so a sweep would hand a live chat pane the test
       # wiring of whoever launched it.
