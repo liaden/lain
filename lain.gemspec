@@ -18,7 +18,7 @@ Gem::Specification.new do |spec|
   DESC
   spec.homepage = "https://github.com/joeljohnson/lain"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.2.0"
+  spec.required_ruby_version = ">= 4.0.10"
   spec.required_rubygems_version = ">= 3.3.11"
 
   spec.metadata["allowed_push_host"] = "https://rubygems.org"
@@ -96,6 +96,9 @@ Gem::Specification.new do |spec|
   # and markup spends that window on tags; the converter keeps the words.
   spec.add_dependency "nokogiri", "~> 1.19"
   spec.add_dependency "pastel", "~> 0.8"
+  # Prompt::LockedBinding parses with it. Ruby 4.1 moved it from a default gem to a
+  # bundled one, so a bundle no longer gets it without asking.
+  spec.add_dependency "prism", "~> 2.1"
   spec.add_dependency "rb_sys", "~> 0.9.91"
   # Line editing for Frontend::TTY, via Frontend::LineEditor. Declared even though
   # reline ships with Ruby, and pinned to a minor series: the key-action seam binds

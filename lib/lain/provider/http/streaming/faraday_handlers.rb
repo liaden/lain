@@ -98,10 +98,10 @@ module Lain
           # `FiberError: fiber called across threads` rather than the error it
           # was handed.
           module Delivery
-            # `fiber_interrupt` (Ruby 3.4) and `kernel_sleep` are OPTIONAL
-            # `Fiber::Scheduler` hooks -- no part of that interface is mandatory
-            # -- so the question is never "is a scheduler installed" but "can
-            # this one take a deferred interrupt".
+            # `kernel_sleep` is an OPTIONAL `Fiber::Scheduler` hook, and so was
+            # `fiber_interrupt` (Ruby 3.4) until 4.1 made it required -- so on
+            # the older Rubies the gemspec admits, the question is never "is a
+            # scheduler installed" but "can this one take a deferred interrupt".
             HOOKS = %i[fiber_interrupt kernel_sleep].freeze
 
             # The reactor case. `fiber_interrupt` is the standard hook for

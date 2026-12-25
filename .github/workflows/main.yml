@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  RUBYGEMS_VERSION: '4.0.3'
+  RUBYGEMS_VERSION: '4.1.4'
   CARGO_DENY_VERSION: '0.21.0'
   # One list for the save and both restores: the path set is part of a cache
   # entry's identity, so a restore naming a different set never hits.
